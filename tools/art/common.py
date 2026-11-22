@@ -1,0 +1,195 @@
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+
+def output_dir():
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    return args[0] if args else "client/public/models"
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def hex_color(value):
+    value = value.lstrip("#")
+    srgb = [int(value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    return [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb] + [1.0]
+
+
+_materials = {}
+
+
+def material(name, color, roughness=0.6, metallic=0.0, emission=None, strength=1.0, alpha=1.0):
+    if name in _materials:
+        return _materials[name]
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = hex_color(color)
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = metallic
+    if emission:
+        bsdf.inputs["Emission Color"].default_value = hex_color(emission)
+        bsdf.inputs["Emission Strength"].default_value = strength
+    if alpha < 1:
+        bsdf.inputs["Alpha"].default_value = alpha
+        mat.surface_render_method = "BLENDED"
+    _materials[name] = mat
+    return mat
+
+
+def clear_materials():
+    _materials.clear()
+
+
+def chamfer(bm, amount):
+    if amount > 0:
+        bmesh.ops.bevel(
+            bm,
+            geom=list(bm.edges),
+            offset=amount,
+            segments=1,
+            affect="EDGES",
+            clamp_overlap=True,
+        )
+    return bm
+
+
+def box(size, loc=(0, 0, 0), bevel=0.0, rot=None):
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+    chamfer(bm, bevel)
+    place(bm, loc, rot)
+    return bm
+
+
+def cylinder(radius, depth, segments=10, loc=(0, 0, 0), axis="Z", radius_top=None):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        segments=segments,
+        radius1=radius,
+        radius2=radius if radius_top is None else radius_top,
+        depth=depth,
+    )
+    turn = {"Z": None, "Y": ("X", math.pi / 2), "X": ("Y", math.pi / 2)}[axis]
+    place(bm, loc, turn)
+    return bm
+
+
+def place(bm, loc, rot=None):
+    if rot:
+        bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(rot[1], 3, rot[0]))
+    bmesh.ops.translate(bm, vec=Vector(loc), verts=bm.verts)
+    return bm
+
+
+def profile(points_xz, half_width, bevel=0.0):
+    bm = bmesh.new()
+    left = [bm.verts.new((x, half_width, z)) for x, z in points_xz]
+    right = [bm.verts.new((x, -half_width, z)) for x, z in points_xz]
+    bm.faces.new(left)
+    bm.faces.new(list(reversed(right)))
+    count = len(points_xz)
+    for i in range(count):
+        j = (i + 1) % count
+        bm.faces.new([left[j], left[i], right[i], right[j]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return chamfer(bm, bevel)
+
+
+def quad(corners):
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(c) for c in corners])
+    return bm
+
+
+def beam(start, end, thickness, width=None):
+    start, end = Vector(start), Vector(end)
+    axis = end - start
+    bm = box((axis.length, width or thickness, thickness))
+    rotation = axis.to_track_quat("X", "Z").to_matrix()
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=rotation)
+    bmesh.ops.translate(bm, vec=(start + end) / 2, verts=bm.verts)
+    return bm
+
+
+class Builder:
+    def __init__(self):
+        self.bm = bmesh.new()
+        self.mats = []
+
+    def add(self, part, mat):
+        if mat not in self.mats:
+            self.mats.append(mat)
+        index = self.mats.index(mat)
+        vmap = {v: self.bm.verts.new(v.co) for v in part.verts}
+        for face in part.faces:
+            self.bm.faces.new([vmap[v] for v in face.verts]).material_index = index
+        part.free()
+        return self
+
+    def object(self, name, parent=None, loc=(0, 0, 0)):
+        mesh = bpy.data.meshes.new(name)
+        self.bm.to_mesh(mesh)
+        self.bm.free()
+        for mat in self.mats:
+            mesh.materials.append(mat)
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.location = loc
+        obj.parent = parent
+        return obj
+
+
+def empty(name, parent=None, loc=(0, 0, 0)):
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.location = loc
+    obj.parent = parent
+    return obj
+
+
+def descendants(root):
+    return [root] + [child for child in root.children_recursive]
+
+
+def triangles(root):
+    total = 0
+    for obj in descendants(root):
+        if obj.type == "MESH":
+            total += sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    return total
+
+
+def export(roots, filename, budget):
+    for root in roots:
+        count = triangles(root)
+        flag = "" if count <= budget else f"  OVER BUDGET ({budget})"
+        print(f"{filename}: {root.name} {count} tris{flag}")
+    bpy.ops.object.select_all(action="DESELECT")
+    for root in roots:
+        for obj in descendants(root):
+            obj.select_set(True)
+    path = os.path.abspath(os.path.join(output_dir(), filename))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=path,
+        export_format="GLB",
+        use_selection=True,
+        export_texcoords=False,
+        export_normals=False,
+        export_yup=True,
+        export_apply=True,
+        export_extras=False,
+        export_animations=False,
+    )
+    print(f"wrote {path} ({os.path.getsize(path)} bytes)")

@@ -1,0 +1,248 @@
+import { describe, expect, it } from "vitest";
+import { PERIMETER_INSET, type BlockadeProp, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  BANK_MARGIN,
+  PAVEMENT,
+  ROAD_STOP,
+  buildPerimeter,
+  findCrossings,
+  innerRect,
+  insertRoadStops,
+  mergeIntervals,
+  perimeterLines,
+  placeBlockades,
+  uncoveredCrossings,
+} from "./perimeter.ts";
+
+const BOUNDS = { minX: -100, minY: -100, maxX: 100, maxY: 100 };
+const RECT = innerRect(BOUNDS);
+const EDGE = 100 - PERIMETER_INSET;
+
+function road(points: Vec2[], width = 8): Road {
+  return { kind: "minor", width, bridge: false, points };
+}
+
+const sourced = (item: Road, osmId = 1) => ({ item, osmId });
+
+const lineLength = (lines: Vec2[][]): number =>
+  lines.reduce(
+    (sum, line) =>
+      sum +
+      line.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - line[i]![0], p[1] - line[i]![1]), 0),
+    0,
+  );
+
+describe("findCrossings", () => {
+  it("finds a road leaving through the east", () => {
+    const [crossing] = findCrossings(
+      [
+        road([
+          [0, 0],
+          [100, 0],
+        ]),
+      ],
+      RECT,
+    );
+    expect(crossing).toMatchObject({ road: 0, segment: 1, side: 1 });
+    expect(crossing!.t).toBeCloseTo(EDGE / 100);
+  });
+
+  it("ignores roads inside the perimeter", () => {
+    const inner = road([
+      [-50, 0],
+      [50, 0],
+    ]);
+    expect(findCrossings([inner], RECT)).toEqual([]);
+  });
+
+  it("ignores roads running outside it", () => {
+    const outside = road([
+      [-100, 98],
+      [100, 98],
+    ]);
+    expect(findCrossings([outside], RECT)).toEqual([]);
+  });
+
+  describe("with an oblique road", () => {
+    it("widens the span across the line", () => {
+      const [crossing] = findCrossings(
+        [
+          road([
+            [0, 0],
+            [100, 100],
+          ]),
+        ],
+        RECT,
+      );
+      expect(crossing!.halfSpan).toBeCloseTo((4 + PAVEMENT) * Math.SQRT2);
+    });
+  });
+});
+
+describe("mergeIntervals", () => {
+  it("joins overlapping and close spans", () => {
+    expect(
+      mergeIntervals([
+        [10, 20],
+        [0, 5],
+        [19, 30],
+        [30.5, 32],
+      ]),
+    ).toEqual([
+      [0, 5],
+      [10, 32],
+    ]);
+  });
+});
+
+describe("placeBlockades", () => {
+  it("spans the road plus pavements", () => {
+    const crossings = findCrossings(
+      [
+        road([
+          [0, 0],
+          [0, -100],
+        ]),
+      ],
+      RECT,
+    );
+    expect(placeBlockades(crossings, RECT)).toEqual([
+      { kind: "blockade", position: [0, -EDGE], heading: 1.571, width: 8 + 2 * PAVEMENT },
+    ]);
+  });
+
+  describe("with a dual carriageway", () => {
+    it("places one wide blockade", () => {
+      const roads = [-5, 5].map((x) =>
+        road([
+          [x, 0],
+          [x, 100],
+        ]),
+      );
+      const blockades = placeBlockades(findCrossings(roads, RECT), RECT);
+      expect(blockades).toHaveLength(1);
+      expect(blockades[0]!.width).toBeCloseTo(10 + 8 + 2 * PAVEMENT);
+    });
+  });
+
+  it("faces into the city on every side", () => {
+    const roads: Road[] = [
+      [100, 0],
+      [-100, 0],
+      [0, 100],
+      [0, -100],
+    ].map((end) => road([[0, 0], end as Vec2]));
+    const headings = placeBlockades(findCrossings(roads, RECT), RECT).map((b) => b.heading);
+    expect(headings.sort()).toEqual([-1.571, 0, 1.571, 3.142].sort());
+  });
+});
+
+describe("insertRoadStops", () => {
+  it("adds a stop on each side of the line", () => {
+    const line = road([
+      [0, 0],
+      [80, 0],
+      [100, 0],
+    ]);
+    const stopped = insertRoadStops(line, findCrossings([line], RECT));
+    expect(stopped.points).toEqual([
+      [0, 0],
+      [80, 0],
+      [EDGE - ROAD_STOP, 0],
+      [100, 0],
+    ]);
+  });
+
+  it("keeps roads without crossings", () => {
+    const line = road([
+      [0, 0],
+      [50, 0],
+    ]);
+    expect(insertRoadStops(line, [])).toEqual(line);
+  });
+});
+
+describe("perimeterLines", () => {
+  describe("without gaps", () => {
+    const lines = perimeterLines(RECT, [], []);
+
+    it("closes into one loop", () => {
+      expect(lines).toHaveLength(1);
+      expect(lines[0]![0]).toEqual(lines[0]!.at(-1));
+    });
+
+    it("runs the full perimeter", () => {
+      expect(lineLength(lines)).toBeCloseTo(8 * EDGE);
+    });
+  });
+
+  describe("with a blockade", () => {
+    const blockade: BlockadeProp = {
+      kind: "blockade",
+      position: [EDGE, 0],
+      heading: 3.142,
+      width: 10,
+    };
+
+    it("leaves a gap the blockade fills", () => {
+      const lines = perimeterLines(RECT, [blockade], []);
+      expect(lineLength(lines)).toBeCloseTo(8 * EDGE - 10);
+      expect(lines.flat()).toContainEqual([EDGE, -5]);
+      expect(lines.flat()).toContainEqual([EDGE, 5]);
+    });
+  });
+
+  describe("with water across the line", () => {
+    it("stops a cell short of the banks", () => {
+      const river: Vec2[] = [
+        [-20, -200],
+        [20, -200],
+        [20, 200],
+        [-20, 200],
+      ];
+      const lines = perimeterLines(RECT, [], [river]);
+      expect(lines).toHaveLength(2);
+      expect(Math.abs(lineLength(lines) - (8 * EDGE - 80 - 4 * BANK_MARGIN))).toBeLessThanOrEqual(
+        2,
+      );
+    });
+  });
+});
+
+describe("buildPerimeter", () => {
+  const roads = [
+    sourced(
+      road([
+        [0, 0],
+        [100, 0],
+      ]),
+    ),
+  ];
+  const perimeter = buildPerimeter(BOUNDS, roads, []);
+
+  it("blockades every crossing", () => {
+    expect(perimeter.blockades).toHaveLength(1);
+    const city = { roads: perimeter.roads.map((r) => r.item), props: perimeter.blockades };
+    expect(uncoveredCrossings({ ...city, bounds: BOUNDS })).toEqual([]);
+  });
+
+  it("keeps the source ids", () => {
+    expect(perimeter.roads.map((r) => r.osmId)).toEqual([1]);
+  });
+});
+
+describe("uncoveredCrossings", () => {
+  it("reports a road without a blockade", () => {
+    const city = {
+      roads: [
+        road([
+          [0, 0],
+          [100, 0],
+        ]),
+      ],
+      props: [],
+      bounds: BOUNDS,
+    };
+    expect(uncoveredCrossings(city)).toEqual([[EDGE, 0]]);
+  });
+});

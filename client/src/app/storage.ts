@@ -1,0 +1,88 @@
+import {
+  CAR_IDS,
+  DRIVER_IDS,
+  type AuthResponse,
+  type CarId,
+  type DriverId,
+} from "@taxiworld/shared";
+
+const SESSION_KEY = "taxiworld.session";
+const LOADOUT_KEY = "taxiworld.loadout";
+const NAME_KEY = "taxiworld.name";
+const MUTED_KEY = "taxiworld.muted";
+
+export type Session = AuthResponse;
+
+export interface Loadout {
+  car: CarId;
+  driver: DriverId;
+}
+
+const DEFAULT_LOADOUT: Loadout = { car: "cabbie", driver: "pearl" };
+
+function read(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    return;
+  }
+}
+
+function isSession(value: unknown): value is Session {
+  if (typeof value !== "object" || value === null) return false;
+  const { token, user } = value as Partial<Session>;
+  return (
+    typeof token === "string" &&
+    typeof user?.id === "string" &&
+    typeof user.username === "string" &&
+    typeof user.guest === "boolean"
+  );
+}
+
+export function loadSession(): Session | undefined {
+  const value = read(SESSION_KEY);
+  return isSession(value) ? value : undefined;
+}
+
+export function saveSession(session: Session | undefined): void {
+  write(SESSION_KEY, session);
+}
+
+export function loadLoadout(): Loadout {
+  const value = read(LOADOUT_KEY) as Partial<Loadout> | undefined;
+  const car = CAR_IDS.find((id) => id === value?.car) ?? DEFAULT_LOADOUT.car;
+  const driver = DRIVER_IDS.find((id) => id === value?.driver) ?? DEFAULT_LOADOUT.driver;
+  return { car, driver };
+}
+
+export function saveLoadout(loadout: Loadout): void {
+  write(LOADOUT_KEY, loadout);
+}
+
+export function loadName(): string {
+  const value = read(NAME_KEY);
+  return typeof value === "string" ? value : "";
+}
+
+export function saveName(name: string): void {
+  write(NAME_KEY, name);
+}
+
+export function loadMuted(fallback: boolean): boolean {
+  const value = read(MUTED_KEY);
+  return typeof value === "boolean" ? value : fallback;
+}
+
+export function saveMuted(muted: boolean): void {
+  write(MUTED_KEY, muted);
+}

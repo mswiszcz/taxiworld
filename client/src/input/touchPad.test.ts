@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import { DriveInputSampler, actionForKey, keyboardControls, mergeControls } from "./mapping.ts";
+import {
+  JOYSTICK_DEAD_ZONE,
+  STEER_CURVE,
+  STICK_RADIUS,
+  TouchPad,
+  joystickAxes,
+} from "./touchPad.ts";
+
+function padWithStick(dx: number, dy: number): TouchPad {
+  const pad = new TouchPad();
+  pad.startStick(1, 100, 200);
+  pad.moveStick(1, 100 + dx, 200 + dy);
+  return pad;
+}
+
+describe("joystickAxes", () => {
+  describe("when inside the dead zone", () => {
+    it("reads as neutral", () => {
+      const small = STICK_RADIUS * JOYSTICK_DEAD_ZONE * 0.9;
+      expect(joystickAxes(small, -small * 0.1)).toEqual({ steer: 0, throttle: 0 });
+    });
+  });
+
+  describe("when just past the dead zone", () => {
+    it("rescales from zero", () => {
+      const just = STICK_RADIUS * (JOYSTICK_DEAD_ZONE + 0.01);
+      expect(joystickAxes(0, -just).throttle).toBeCloseTo(0.01 / (1 - JOYSTICK_DEAD_ZONE));
+    });
+  });
+
+  it("gives full throttle when pushed up", () => {
+    expect(joystickAxes(0, -STICK_RADIUS)).toEqual({ steer: 0, throttle: 1 });
+  });
+
+  it("brakes when pulled down", () => {
+    expect(joystickAxes(0, STICK_RADIUS / 2).throttle).toBeLessThan(0);
+  });
+
+  it("steers left as positive", () => {
+    expect(joystickAxes(-STICK_RADIUS, 0).steer).toBe(1);
+  });
+
+  it("curves steering for precision", () => {
+    const half = (0.5 * (1 - JOYSTICK_DEAD_ZONE) + JOYSTICK_DEAD_ZONE) * STICK_RADIUS;
+    expect(joystickAxes(half, 0).steer).toBeCloseTo(-(0.5 ** STEER_CURVE));
+  });
+
+  describe("when dragged past the radius", () => {
+    it("clamps to full deflection", () => {
+      expect(joystickAxes(STICK_RADIUS * 3, 0).steer).toBe(-1);
+    });
+  });
+});
+
+describe("TouchPad stick", () => {
+  it("drives from the drag vector", () => {
+    const controls = padWithStick(0, -STICK_RADIUS).poll();
+    expect([controls.throttle, controls.steer]).toEqual([1, 0]);
+  });
+
+  it("clamps the knob to the radius", () => {
+    expect(padWithStick(STICK_RADIUS * 2, 0).stick).toMatchObject({ dx: STICK_RADIUS, dy: 0 });
+  });
+
+  describe("when released", () => {
+    it("returns to neutral", () => {
+      const pad = padWithStick(0, -STICK_RADIUS);
+      pad.release(1);
+      expect([pad.poll().throttle, pad.stick]).toEqual([0, undefined]);
+    });
+  });
+
+  describe("with a second finger on the zone", () => {
+    it("keeps the first stick", () => {
+      const pad = padWithStick(0, -STICK_RADIUS);
+      expect(pad.startStick(2, 0, 0)).toBe(false);
+      pad.moveStick(2, 0, 500);
+      expect(pad.poll().throttle).toBe(1);
+    });
+  });
+});
+
+describe("TouchPad buttons", () => {
+  describe("when drift is held", () => {
+    it("holds the handbrake", () => {
+      const pad = new TouchPad();
+      pad.press(5, "drift");
+      pad.poll();
+      expect(pad.poll().handbrake).toBe(true);
+    });
+  });
+
+  describe("when hop is held across ticks", () => {
+    it("hops once", () => {
+      const pad = new TouchPad();
+      const sampler = new DriveInputSampler();
+      pad.press(5, "hop");
+      sampler.update(pad.poll());
+      const first = sampler.sample().hop;
+      sampler.update(pad.poll());
+      expect([first, sampler.sample().hop]).toEqual([true, false]);
+    });
+  });
+
+  describe("when dash is tapped between polls", () => {
+    it("still dashes", () => {
+      const pad = new TouchPad();
+      const sampler = new DriveInputSampler();
+      pad.press(5, "dash");
+      pad.release(5);
+      sampler.update(pad.poll());
+      expect(sampler.sample().dash).toBe(true);
+    });
+  });
+
+  it("sends useItem once per tap", () => {
+    const pad = new TouchPad();
+    pad.press(5, "item");
+    pad.press(5, "item");
+    pad.poll();
+    expect([pad.takeCommands(), pad.takeCommands()]).toEqual([["useItem"], []]);
+  });
+
+  it("maps pause to the menu", () => {
+    const pad = new TouchPad();
+    pad.press(6, "pause");
+    expect(pad.takeCommands()).toEqual(["menu"]);
+  });
+
+  it("drives stick and buttons together", () => {
+    const pad = padWithStick(-STICK_RADIUS, 0);
+    pad.press(2, "drift");
+    expect(pad.poll()).toMatchObject({ steer: 1, handbrake: true });
+  });
+
+  describe("when the pointer is cancelled", () => {
+    it("releases only that button", () => {
+      const pad = new TouchPad();
+      pad.press(5, "drift");
+      pad.press(6, "hop");
+      pad.release(5);
+      pad.poll();
+      expect([pad.isPressed("drift"), pad.isPressed("hop")]).toEqual([false, true]);
+    });
+  });
+
+  describe("when everything is released", () => {
+    it("drops stick, buttons and taps", () => {
+      const pad = padWithStick(0, -STICK_RADIUS);
+      pad.press(5, "hop");
+      pad.releaseAll();
+      expect(pad.poll()).toMatchObject({ throttle: 0, hopHeld: false });
+    });
+  });
+});
+
+describe("TouchPad with keyboard", () => {
+  const keyboard = (code: string) => keyboardControls(new Set([actionForKey(code)!]));
+
+  it("lets the keyboard drive alone", () => {
+    expect(mergeControls(keyboard("KeyW"), new TouchPad().poll()).throttle).toBe(1);
+  });
+
+  it("lets the stick drive alone", () => {
+    const touch = padWithStick(-STICK_RADIUS, 0).poll();
+    expect(mergeControls(keyboard("KeyM"), touch).steer).toBe(1);
+  });
+});

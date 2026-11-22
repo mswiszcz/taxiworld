@@ -1,0 +1,64 @@
+import type { CabTier } from "@taxiworld/shared";
+import { el } from "./dom.ts";
+import { crownIcon } from "./icons.ts";
+
+export interface TagState {
+  net: number;
+  name: string;
+  bot: boolean;
+  crown: boolean;
+  tier: CabTier;
+  x: number;
+  y: number;
+  opacity: number;
+  scale: number;
+}
+
+interface Tag {
+  element: HTMLElement;
+  key: string;
+}
+
+export class NameTags {
+  readonly root = el("div", { class: "name-tags", "aria-hidden": "true" });
+  private readonly tags = new Map<number, Tag>();
+  private readonly spare: HTMLElement[] = [];
+
+  update(states: readonly TagState[]): void {
+    const seen = new Set<number>();
+    for (const state of states) {
+      seen.add(state.net);
+      const tag = this.tagFor(state);
+      const style = tag.element.style;
+      style.transform = `translate(${state.x.toFixed(1)}px, ${state.y.toFixed(1)}px) translate(-50%, -100%) scale(${state.scale.toFixed(3)})`;
+      style.opacity = state.opacity.toFixed(2);
+    }
+    for (const [net, tag] of this.tags) {
+      if (seen.has(net)) continue;
+      tag.element.hidden = true;
+      this.spare.push(tag.element);
+      this.tags.delete(net);
+    }
+  }
+
+  private tagFor(state: TagState): Tag {
+    const key = `${state.name}|${state.bot}|${state.crown}|${state.tier}`;
+    let tag = this.tags.get(state.net);
+    if (!tag) {
+      const element = this.spare.pop() ?? this.root.appendChild(el("div", { class: "name-tag" }));
+      element.hidden = false;
+      tag = { element, key: "" };
+      this.tags.set(state.net, tag);
+    }
+    if (tag.key !== key) {
+      tag.key = key;
+      tag.element.className = `name-tag tier-${state.tier}`;
+      tag.element.replaceChildren(
+        ...(state.crown ? [crownIcon("name-tag-crown")] : []),
+        el("span", { class: "name-tag-name" }, state.name),
+        ...(state.bot ? [el("span", { class: "name-tag-bot" }, "BOT")] : []),
+      );
+    }
+    return tag;
+  }
+}

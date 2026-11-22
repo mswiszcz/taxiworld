@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.claude/worktrees/
+*.log
+.DS_Store
+coverage/
+tools/mapgen/.cache/
+.impeccable/
+__pycache__/

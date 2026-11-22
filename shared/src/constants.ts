@@ -1,0 +1,179 @@
+export const TICK_RATE = 30;
+export const TICK_DT = 1 / TICK_RATE;
+export const SNAPSHOT_RATE = 15;
+
+export const MAX_PLAYERS_PER_WORLD = 100;
+export const WORLD_BOT_FILL = 20;
+export const RECONNECT_GRACE_SECONDS = 10;
+export const INTEREST_RADIUS = 250;
+export const LIVE_BOARD_SIZE = 5;
+
+export const FIRST_SHIFT_SECONDS = 90;
+export const NEXT_SHIFT_SECONDS = 60;
+export const SPLASH_PENALTY_SECONDS = 3;
+export const TRAFFIC_CARS = 40;
+
+export const PICKUP_RADIUS = 9;
+export const DROPOFF_RADIUS = 14;
+export const STOPPED_SPEED = 2.5;
+
+export const FARE_BASE = 5;
+export const FARE_PER_METER = 0.02;
+
+export const TIME_BONUS = { speedy: 5, normal: 2, slow: 0 } as const;
+export type FareRating = keyof typeof TIME_BONUS;
+
+export const CUSTOMER_TIERS = [
+  { color: "red", maxDistance: 400 },
+  { color: "orange", maxDistance: 700 },
+  { color: "yellow", maxDistance: 1000 },
+  { color: "lime", maxDistance: 1400 },
+  { color: "green", maxDistance: Infinity },
+] as const;
+export type CustomerColor = (typeof CUSTOMER_TIERS)[number]["color"];
+export const CUSTOMER_COLORS: readonly CustomerColor[] = CUSTOMER_TIERS.map((tier) => tier.color);
+
+export const CUSTOMERS = {
+  base: 12,
+  perCab: 0.6,
+  min: 12,
+  max: 120,
+  minFareDistance: 150,
+  firstCustomerRadius: 150,
+  hotspotShare: 0.5,
+  nearEmptyCabShare: 0.25,
+  hotspotRadius: 80,
+  nearEmptyCabRadius: 250,
+} as const;
+
+export const TIPS = {
+  drift: { label: "Drift", amount: 1.5, minSeconds: 0.8 },
+  nearMiss: { label: "Close Shave", amount: 2, distance: 3, minSpeed: 15 },
+  hop: { label: "Hop Over", amount: 1, minAirSeconds: 0.5 },
+  air: { label: "Air Time", amount: 1.5, minAirSeconds: 0.5 },
+  smash: { label: "Smash", amount: 0.5 },
+  poach: { label: "Poach", amount: 3 },
+} as const;
+export type TipKind = keyof typeof TIPS;
+
+export const POACH = {
+  minClosingSpeed: 12,
+  pickupImmunitySeconds: 3,
+  victimCooldownSeconds: 6,
+  jumpOutDistance: 4,
+  prioritySeconds: 1.5,
+  crownBounty: 10,
+  botCooldownSeconds: 30,
+} as const;
+
+export const PARCELS = {
+  base: 20,
+  perCab: 0.4,
+  min: 20,
+  max: 80,
+  respawnSeconds: 20,
+  pickupRadius: 3,
+} as const;
+
+export const COINS = {
+  value: 0.2,
+  trailBonus: 1,
+  base: 30,
+  perCab: 0.8,
+  min: 30,
+  max: 120,
+  respawnSeconds: 25,
+  trailGapSeconds: 2,
+  reach: 0.8,
+  verticalReach: 1.6,
+  bodyLift: 0.7,
+  hoverHeight: 1,
+  spacing: 6,
+  minTrail: 5,
+  maxTrail: 9,
+  trailMargin: 10,
+  trailEvery: 140,
+  siteGap: 40,
+  ringCoins: 8,
+  ringRadius: 1.6,
+  ringLift: 2.2,
+  bridgeRingLift: 1.9,
+  rampRingAhead: 5,
+  hotspotRadius: 250,
+} as const;
+
+export const ITEM_TIERS = ["common", "uncommon", "rare"] as const;
+export type ItemTier = (typeof ITEM_TIERS)[number];
+
+export const ITEM_TIER_WEIGHTS: Record<ItemTier, { richest: number; poorest: number }> = {
+  common: { richest: 0.7, poorest: 0.3 },
+  uncommon: { richest: 0.25, poorest: 0.35 },
+  rare: { richest: 0.05, poorest: 0.35 },
+};
+
+export const ITEM_IDS = [
+  "turboTea",
+  "oilSlick",
+  "hailHorn",
+  "brollyShield",
+  "peaSouper",
+  "pigeonStrike",
+  "doubleDecker",
+] as const;
+export type ItemId = (typeof ITEM_IDS)[number];
+
+export const ITEMS = {
+  turboTea: { name: "Turbo Tea", tier: "common", seconds: 2.5 },
+  oilSlick: { name: "Oil Slick", tier: "common", radius: 4, lifetime: 15, spinSeconds: 1.2 },
+  hailHorn: { name: "Hail Horn", tier: "common", seconds: 4, pickupRadiusFactor: 3, reach: 60 },
+  brollyShield: { name: "Brolly Shield", tier: "uncommon", seconds: 6 },
+  peaSouper: { name: "Pea-Souper", tier: "uncommon", seconds: 5, reach: 80 },
+  pigeonStrike: { name: "Pigeon Strike", tier: "rare", reach: 150, speed: 45, spinSeconds: 1.5 },
+  doubleDecker: { name: "Double-Decker", tier: "rare", seconds: 5 },
+} as const satisfies Record<
+  ItemId,
+  { name: string; tier: ItemTier; [key: string]: string | number }
+>;
+
+export const HAIL_HORN_WALK_SPEED = 4;
+export const PIGEON_HIT_RADIUS = 3;
+export const PROP_RESPAWN_SECONDS = 30;
+export const PIGEON_LIFETIME = 5;
+
+export const CAB_TIERS = [
+  { tier: "plain", minStreak: 0 },
+  { tier: "chrome", minStreak: 2 },
+  { tier: "gold", minStreak: 4 },
+  { tier: "royal", minStreak: 7 },
+] as const;
+export type CabTier = (typeof CAB_TIERS)[number]["tier"];
+
+export const LICENCE_GRADES = [
+  { grade: "S", minMoney: 750 },
+  { grade: "A", minMoney: 500 },
+  { grade: "B", minMoney: 350 },
+  { grade: "C", minMoney: 200 },
+  { grade: "D", minMoney: 100 },
+  { grade: "E", minMoney: 0 },
+] as const;
+export type LicenceGrade = (typeof LICENCE_GRADES)[number]["grade"];
+
+export const CITIES = ["london"] as const;
+export type CityId = (typeof CITIES)[number];
+
+export const CITY_HOTSPOTS: Record<CityId, readonly string[]> = {
+  london: [
+    "trafalgar-square",
+    "charing-cross",
+    "london-waterloo",
+    "leicester-square",
+    "covent-garden-market",
+  ],
+};
+
+export const LEADERBOARD_PERIODS = ["day", "week", "all"] as const;
+export type LeaderboardPeriod = (typeof LEADERBOARD_PERIODS)[number];
+
+export const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
+export const GUEST_NAME_PATTERN = /^[a-zA-Z0-9_]{3,16}$/;
+export const PASSWORD_MIN_LENGTH = 8;

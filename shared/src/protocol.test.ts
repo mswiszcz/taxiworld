@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import {
+  clientMessageSchema,
+  decodeSnapshot,
+  effectBits,
+  effectsFromBits,
+  encodeSnapshot,
+  type Snapshot,
+} from "./protocol.ts";
+
+function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
+  return {
+    tick: 42,
+    cars: [
+      {
+        net: 3,
+        x: 12.34,
+        y: -56.78,
+        z: 0.5,
+        heading: 1.234,
+        vx: 20.01,
+        vy: -3.5,
+        drifting: true,
+        hasFare: false,
+        onShift: true,
+        parked: false,
+        airborne: true,
+        tier: "gold",
+        effects: ["turbo", "shield"],
+      },
+    ],
+    traffic: [{ id: 7, x: 1.5, y: 2.25, heading: -0.5 }],
+    customers: [
+      { id: 9, x: 100, y: 200, color: "lime", destination: 4, reservedFor: null },
+      { id: 10, x: 1, y: 2, color: "red", destination: 0, reservedFor: 3 },
+    ],
+    parcels: [{ id: 2, x: -4, y: 8.5 }],
+    slicks: [{ id: 1, x: 3, y: 4, remaining: 12.5 }],
+    pigeons: [{ id: 5, x: 30, y: 40, target: 3 }],
+    coins: [
+      { site: 12, mask: 0b101101 },
+      { site: 0, mask: 1 },
+    ],
+    board: [{ net: 3, money: 123.45 }],
+    crown: { net: 3, x: 12.34, y: -56.78 },
+    self: {
+      net: 3,
+      timeLeft: 44.5,
+      money: 123.45,
+      fares: 4,
+      poaches: 1,
+      onShift: true,
+      fare: { customerId: 9, destination: 4, timeLeft: 10.25, timeLimit: 30, tips: 2.5 },
+      item: "oilSlick",
+      effects: [{ kind: "turbo", remaining: 1.5 }],
+      streak: 4,
+      tier: "gold",
+      rank: 1,
+      ranked: 12,
+      lastInputSeq: 99,
+    },
+    ...overrides,
+  };
+}
+
+describe("snapshot encoding", () => {
+  it("round-trips every field", () => {
+    const original = snapshot();
+    expect(decodeSnapshot(encodeSnapshot(original))).toEqual(original);
+  });
+
+  it("survives JSON transport", () => {
+    const original = snapshot({ crown: null });
+    const wire = JSON.parse(JSON.stringify(encodeSnapshot(original)));
+    expect(decodeSnapshot(wire)).toEqual(original);
+  });
+
+  it("rounds positions to centimetres", () => {
+    const encoded = encodeSnapshot(
+      snapshot({ traffic: [{ id: 1, x: 1.23456, y: 0, heading: 0.12345 }] }),
+    );
+    expect(encoded.r[0]).toEqual([1, 1.23, 0, 0.123]);
+  });
+
+  it("packs coin groups as site and mask", () => {
+    expect(encodeSnapshot(snapshot()).m).toEqual([
+      [12, 45],
+      [0, 1],
+    ]);
+  });
+
+  it("packs cars into flat arrays", () => {
+    const encoded = encodeSnapshot(snapshot());
+    expect(encoded.c[0]).toEqual([3, 12.34, -56.78, 0.5, 1.234, 20.01, -3.5, 21, 9, 2]);
+  });
+});
+
+describe("effect bits", () => {
+  it("restores the same effect set", () => {
+    expect(effectsFromBits(effectBits(["fog", "doubleDecker", "spin"]))).toEqual([
+      "spin",
+      "fog",
+      "doubleDecker",
+    ]);
+  });
+
+  it("encodes no effects as zero", () => {
+    expect(effectBits([])).toBe(0);
+  });
+});
+
+describe("clientMessageSchema", () => {
+  it("accepts useItem", () => {
+    expect(clientMessageSchema.safeParse({ t: "useItem" }).success).toBe(true);
+  });
+
+  it("rejects unknown message types", () => {
+    expect(clientMessageSchema.safeParse({ t: "teleport" }).success).toBe(false);
+  });
+});

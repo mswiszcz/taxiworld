@@ -1,0 +1,124 @@
+import {
+  MAX_PLAYERS_PER_WORLD,
+  SNAPSHOT_RATE,
+  TICK_RATE,
+  type ClientMessage,
+  type ServerMessage,
+} from "@taxiworld/shared";
+import type { CabProfile } from "./cab.ts";
+import {
+  Simulation,
+  type CityRuntime,
+  type ShiftRecorder,
+  type SimulationOptions,
+} from "./simulation.ts";
+import { SnapshotFrame, eventVisible } from "./snapshots.ts";
+
+export const TICKS_PER_SNAPSHOT = Math.max(1, Math.round(TICK_RATE / SNAPSHOT_RATE));
+const MAX_CATCH_UP_TICKS = 5;
+
+export interface WorldClient {
+  send(message: ServerMessage): void;
+}
+
+export type GameplayMessage = Exclude<ClientMessage, { t: "hello" }>;
+
+export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget"> & {
+  onEmpty?: (world: World) => void;
+};
+
+export class World {
+  readonly simulation: Simulation;
+  private readonly clients = new Map<string, WorldClient>();
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    readonly id: string,
+    readonly city: CityRuntime,
+    shifts: ShiftRecorder,
+    private readonly options: WorldOptions = {},
+  ) {
+    this.simulation = new Simulation({ city, shifts, ...options });
+  }
+
+  get humans(): number {
+    return this.simulation.humans;
+  }
+
+  get isFull(): boolean {
+    return this.humans >= MAX_PLAYERS_PER_WORLD;
+  }
+
+  isParked(id: string): boolean {
+    return this.simulation.find(id)?.parked ?? false;
+  }
+
+  add(profile: CabProfile, client: WorldClient): void {
+    const resumed = this.simulation.resume(profile.id);
+    const cab = resumed ?? this.simulation.join(profile);
+    this.clients.set(profile.id, client);
+    client.send({
+      t: "welcome",
+      selfId: profile.id,
+      net: cab.net,
+      city: this.city.id,
+      tickRate: TICK_RATE,
+      resumed: resumed !== null,
+      roster: this.simulation.roster(),
+      brokenProps: [...this.simulation.world.brokenProps],
+    });
+  }
+
+  disconnect(id: string): void {
+    this.clients.delete(id);
+    this.simulation.park(id);
+  }
+
+  handle(id: string, message: GameplayMessage): void {
+    if (message.t === "startShift") this.simulation.startShift(id);
+    else if (message.t === "useItem") this.simulation.requestItem(id);
+    else this.simulation.applyInput(id, message);
+  }
+
+  step(): void {
+    const events = this.simulation.step();
+    if (events.length > 0) {
+      for (const [id, client] of this.clients) {
+        const viewer = this.simulation.find(id);
+        if (!viewer) continue;
+        const visible = events.filter((event) => eventVisible(event, viewer, this.simulation));
+        if (visible.length > 0) client.send({ t: "events", events: visible });
+      }
+    }
+    if (this.simulation.tick % TICKS_PER_SNAPSHOT === 0) this.sendSnapshots();
+    if (this.humans === 0) this.options.onEmpty?.(this);
+  }
+
+  start(): void {
+    if (this.timer) return;
+    const tickMs = 1000 / TICK_RATE;
+    let due = performance.now();
+    this.timer = setInterval(() => {
+      const now = performance.now();
+      for (let ticks = 0; due <= now && ticks < MAX_CATCH_UP_TICKS; ticks++) {
+        this.step();
+        due += tickMs;
+      }
+      if (due <= now) due = now + tickMs;
+    }, tickMs);
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  private sendSnapshots(): void {
+    if (this.clients.size === 0) return;
+    const frame = new SnapshotFrame(this.simulation);
+    for (const [id, client] of this.clients) {
+      const cab = this.simulation.find(id);
+      if (cab) client.send(frame.messageFor(cab));
+    }
+  }
+}

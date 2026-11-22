@@ -1,0 +1,420 @@
+import { z } from "zod";
+import {
+  CAB_TIERS,
+  CITIES,
+  CUSTOMER_COLORS,
+  type CabTier,
+  type CustomerColor,
+  type FareRating,
+  type ItemId,
+  type LicenceGrade,
+  type TipKind,
+} from "./constants.ts";
+import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
+import { CAR_IDS, DRIVER_IDS, type CarId, type DriverId } from "./roster.ts";
+
+export const inputSchema = z.object({
+  t: z.literal("input"),
+  seq: z.number().int().nonnegative(),
+  throttle: z.number().min(-1).max(1),
+  steer: z.number().min(-1).max(1),
+  handbrake: z.boolean(),
+  hop: z.boolean(),
+  dash: z.boolean(),
+});
+export type InputMessage = z.infer<typeof inputSchema>;
+
+export const clientMessageSchema = z.discriminatedUnion("t", [
+  z.object({
+    t: z.literal("hello"),
+    token: z.string().min(1).max(200),
+    city: z.enum(CITIES),
+    car: z.enum(CAR_IDS),
+    driver: z.enum(DRIVER_IDS),
+  }),
+  z.object({ t: z.literal("startShift") }),
+  z.object({ t: z.literal("useItem") }),
+  inputSchema,
+]);
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+export interface RosterEntry {
+  net: number;
+  name: string;
+  car: CarId;
+  driver: DriverId;
+  bot: boolean;
+}
+
+export interface CarView {
+  net: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  vx: number;
+  vy: number;
+  drifting: boolean;
+  hasFare: boolean;
+  onShift: boolean;
+  parked: boolean;
+  airborne: boolean;
+  tier: CabTier;
+  effects: EffectKind[];
+}
+
+export interface TrafficView {
+  id: number;
+  x: number;
+  y: number;
+  heading: number;
+}
+
+export interface CustomerView {
+  id: number;
+  x: number;
+  y: number;
+  color: CustomerColor;
+  destination: number;
+  reservedFor: number | null;
+}
+
+export interface ParcelView {
+  id: number;
+  x: number;
+  y: number;
+}
+
+export interface SlickView {
+  id: number;
+  x: number;
+  y: number;
+  remaining: number;
+}
+
+export interface PigeonView {
+  id: number;
+  x: number;
+  y: number;
+  target: number;
+}
+
+export interface CoinGroupView {
+  site: number;
+  mask: number;
+}
+
+export interface BoardEntry {
+  net: number;
+  money: number;
+}
+
+export interface CrownView {
+  net: number;
+  x: number;
+  y: number;
+}
+
+export interface SelfState {
+  net: number;
+  timeLeft: number;
+  money: number;
+  fares: number;
+  poaches: number;
+  onShift: boolean;
+  fare: null | {
+    customerId: number;
+    destination: number;
+    timeLeft: number;
+    timeLimit: number;
+    tips: number;
+  };
+  item: ItemId | null;
+  effects: ActiveEffect[];
+  streak: number;
+  tier: CabTier;
+  rank: number;
+  ranked: number;
+  lastInputSeq: number;
+}
+
+export interface Snapshot {
+  tick: number;
+  cars: CarView[];
+  traffic: TrafficView[];
+  customers: CustomerView[];
+  parcels: ParcelView[];
+  slicks: SlickView[];
+  pigeons: PigeonView[];
+  coins: CoinGroupView[];
+  board: BoardEntry[];
+  crown: CrownView | null;
+  self: SelfState;
+}
+
+export type CarTuple = [
+  net: number,
+  x: number,
+  y: number,
+  z: number,
+  heading: number,
+  vx: number,
+  vy: number,
+  flags: number,
+  effects: number,
+  tier: number,
+];
+export type TrafficTuple = [id: number, x: number, y: number, heading: number];
+export type CustomerTuple = [
+  id: number,
+  x: number,
+  y: number,
+  color: number,
+  destination: number,
+  reservedFor: number,
+];
+export type ParcelTuple = [id: number, x: number, y: number];
+export type SlickTuple = [id: number, x: number, y: number, remaining: number];
+export type PigeonTuple = [id: number, x: number, y: number, target: number];
+export type CoinTuple = [site: number, mask: number];
+export type BoardTuple = [net: number, money: number];
+export type CrownTuple = [net: number, x: number, y: number];
+
+export interface SnapshotMessage {
+  t: "snapshot";
+  k: number;
+  c: CarTuple[];
+  r: TrafficTuple[];
+  u: CustomerTuple[];
+  p: ParcelTuple[];
+  o: SlickTuple[];
+  g: PigeonTuple[];
+  m: CoinTuple[];
+  b: BoardTuple[];
+  w: CrownTuple | null;
+  s: SelfState;
+}
+
+const CAR_FLAGS = { drifting: 1, hasFare: 2, onShift: 4, parked: 8, airborne: 16 } as const;
+const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
+
+const cm = (value: number) => Math.round(value * 100) / 100;
+const mrad = (value: number) => Math.round(value * 1000) / 1000;
+
+export function effectBits(effects: readonly EffectKind[]): number {
+  return effects.reduce((bits, kind) => bits | (1 << EFFECT_KINDS.indexOf(kind)), 0);
+}
+
+export function effectsFromBits(bits: number): EffectKind[] {
+  return EFFECT_KINDS.filter((_, index) => (bits & (1 << index)) !== 0);
+}
+
+export function encodeCar(car: CarView): CarTuple {
+  const flags =
+    (car.drifting ? CAR_FLAGS.drifting : 0) |
+    (car.hasFare ? CAR_FLAGS.hasFare : 0) |
+    (car.onShift ? CAR_FLAGS.onShift : 0) |
+    (car.parked ? CAR_FLAGS.parked : 0) |
+    (car.airborne ? CAR_FLAGS.airborne : 0);
+  return [
+    car.net,
+    cm(car.x),
+    cm(car.y),
+    cm(car.z),
+    mrad(car.heading),
+    cm(car.vx),
+    cm(car.vy),
+    flags,
+    effectBits(car.effects),
+    TIER_NAMES.indexOf(car.tier),
+  ];
+}
+
+export function decodeCar([
+  net,
+  x,
+  y,
+  z,
+  heading,
+  vx,
+  vy,
+  flags,
+  effects,
+  tier,
+]: CarTuple): CarView {
+  return {
+    net,
+    x,
+    y,
+    z,
+    heading,
+    vx,
+    vy,
+    drifting: (flags & CAR_FLAGS.drifting) !== 0,
+    hasFare: (flags & CAR_FLAGS.hasFare) !== 0,
+    onShift: (flags & CAR_FLAGS.onShift) !== 0,
+    parked: (flags & CAR_FLAGS.parked) !== 0,
+    airborne: (flags & CAR_FLAGS.airborne) !== 0,
+    tier: TIER_NAMES[tier] ?? "plain",
+    effects: effectsFromBits(effects),
+  };
+}
+
+export function encodeTraffic(car: TrafficView): TrafficTuple {
+  return [car.id, cm(car.x), cm(car.y), mrad(car.heading)];
+}
+
+export function encodeCustomer(customer: CustomerView): CustomerTuple {
+  return [
+    customer.id,
+    cm(customer.x),
+    cm(customer.y),
+    CUSTOMER_COLORS.indexOf(customer.color),
+    customer.destination,
+    customer.reservedFor ?? 0,
+  ];
+}
+
+export function encodeParcel(parcel: ParcelView): ParcelTuple {
+  return [parcel.id, cm(parcel.x), cm(parcel.y)];
+}
+
+export function encodeSlick(slick: SlickView): SlickTuple {
+  return [slick.id, cm(slick.x), cm(slick.y), cm(slick.remaining)];
+}
+
+export function encodePigeon(pigeon: PigeonView): PigeonTuple {
+  return [pigeon.id, cm(pigeon.x), cm(pigeon.y), pigeon.target];
+}
+
+export function encodeCoins(group: CoinGroupView): CoinTuple {
+  return [group.site, group.mask];
+}
+
+export function encodeSelf(self: SelfState): SelfState {
+  return {
+    ...self,
+    timeLeft: cm(self.timeLeft),
+    fare: self.fare && {
+      ...self.fare,
+      timeLeft: cm(self.fare.timeLeft),
+      timeLimit: cm(self.fare.timeLimit),
+    },
+    effects: self.effects.map((effect) => ({ kind: effect.kind, remaining: cm(effect.remaining) })),
+  };
+}
+
+export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
+  return {
+    t: "snapshot",
+    k: snapshot.tick,
+    c: snapshot.cars.map(encodeCar),
+    r: snapshot.traffic.map(encodeTraffic),
+    u: snapshot.customers.map(encodeCustomer),
+    p: snapshot.parcels.map(encodeParcel),
+    o: snapshot.slicks.map(encodeSlick),
+    g: snapshot.pigeons.map(encodePigeon),
+    m: snapshot.coins.map(encodeCoins),
+    b: snapshot.board.map((entry) => [entry.net, entry.money]),
+    w: snapshot.crown && [snapshot.crown.net, cm(snapshot.crown.x), cm(snapshot.crown.y)],
+    s: encodeSelf(snapshot.self),
+  };
+}
+
+export function decodeSnapshot(message: SnapshotMessage): Snapshot {
+  return {
+    tick: message.k,
+    cars: message.c.map(decodeCar),
+    traffic: message.r.map(([id, x, y, heading]) => ({ id, x, y, heading })),
+    customers: message.u.map(([id, x, y, color, destination, reservedFor]) => ({
+      id,
+      x,
+      y,
+      color: CUSTOMER_COLORS[color] ?? "red",
+      destination,
+      reservedFor: reservedFor === 0 ? null : reservedFor,
+    })),
+    parcels: message.p.map(([id, x, y]) => ({ id, x, y })),
+    slicks: message.o.map(([id, x, y, remaining]) => ({ id, x, y, remaining })),
+    pigeons: message.g.map(([id, x, y, target]) => ({ id, x, y, target })),
+    coins: message.m.map(([site, mask]) => ({ site, mask })),
+    board: message.b.map(([net, money]) => ({ net, money })),
+    crown: message.w && { net: message.w[0], x: message.w[1], y: message.w[2] },
+    self: message.s,
+  };
+}
+
+export type SpinCause = "slick" | "pigeon";
+
+export type GameEvent =
+  | { kind: "pickup"; net: number; customerId: number }
+  | { kind: "dropoff"; net: number; rating: FareRating; earned: number; timeBonus: number }
+  | { kind: "fareFailed"; net: number }
+  | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number }
+  | { kind: "splash"; net: number }
+  | {
+      kind: "poach";
+      net: number;
+      victim: number;
+      customerId: number;
+      tip: number;
+      bounty: number;
+      cause: "ram" | "pigeon";
+    }
+  | { kind: "parcel"; net: number; item: ItemId }
+  | { kind: "itemUsed"; net: number; item: ItemId }
+  | { kind: "coin"; net: number; site: number; coin: number; amount: number }
+  | { kind: "coinTrail"; net: number; site: number; amount: number }
+  | { kind: "spun"; net: number; cause: SpinCause }
+  | {
+      kind: "shiftOver";
+      net: number;
+      money: number;
+      fares: number;
+      poaches: number;
+      rank: number;
+      ranked: number;
+      grade: LicenceGrade;
+    }
+  | { kind: "propBroken"; net: number; prop: number }
+  | { kind: "propRestored"; prop: number }
+  | { kind: "joined"; net: number; player: RosterEntry }
+  | { kind: "left"; net: number };
+
+export interface WelcomeMessage {
+  t: "welcome";
+  selfId: string;
+  net: number;
+  city: string;
+  tickRate: number;
+  resumed: boolean;
+  roster: RosterEntry[];
+  brokenProps: number[];
+}
+
+export type ServerMessage =
+  | WelcomeMessage
+  | SnapshotMessage
+  | { t: "events"; events: GameEvent[] }
+  | { t: "error"; code: "unauthorized" | "badMessage"; message: string };
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  guest: boolean;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface LeaderboardEntry {
+  username: string;
+  money: number;
+  fares: number;
+  grade: LicenceGrade;
+  car: CarId;
+  driver: DriverId;
+  playedAt: string;
+}

@@ -1,0 +1,78 @@
+import {
+  decodeSnapshot,
+  type CarView,
+  type GameEvent,
+  type RosterEntry,
+  type Snapshot,
+  type SnapshotMessage,
+} from "@taxiworld/shared";
+
+export interface RemoteCab extends CarView {
+  name: string;
+  car: RosterEntry["car"];
+  driver: RosterEntry["driver"];
+  bot: boolean;
+}
+
+export interface WorldFrame {
+  snapshot: Snapshot;
+  own: CarView | undefined;
+  remotes: Map<number, RemoteCab>;
+}
+
+const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name"> = {
+  car: "cabbie",
+  driver: "pearl",
+  bot: false,
+};
+
+export class Roster {
+  private readonly entries = new Map<number, RosterEntry>();
+
+  reset(entries: readonly RosterEntry[]): void {
+    this.entries.clear();
+    for (const entry of entries) this.entries.set(entry.net, entry);
+  }
+
+  apply(event: GameEvent): void {
+    if (event.kind === "joined") this.entries.set(event.net, event.player);
+    else if (event.kind === "left") this.entries.delete(event.net);
+  }
+
+  get(net: number): RosterEntry | undefined {
+    return this.entries.get(net);
+  }
+
+  name(net: number): string {
+    return this.entries.get(net)?.name ?? `Cab ${net}`;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+}
+
+export function readSnapshot(
+  message: SnapshotMessage,
+  roster: Roster,
+  selfNet: number,
+): WorldFrame {
+  const snapshot = decodeSnapshot(message);
+  const remotes = new Map<number, RemoteCab>();
+  let own: CarView | undefined;
+  for (const car of snapshot.cars) {
+    if (car.net === selfNet) {
+      own = car;
+      continue;
+    }
+    const entry = roster.get(car.net);
+    remotes.set(car.net, {
+      ...car,
+      name: entry?.name ?? `Cab ${car.net}`,
+      car: entry?.car ?? UNKNOWN_CAB.car,
+      driver: entry?.driver ?? UNKNOWN_CAB.driver,
+      bot: entry?.bot ?? UNKNOWN_CAB.bot,
+    });
+  }
+  return { snapshot, own, remotes };
+}

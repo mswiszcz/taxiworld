@@ -1,0 +1,184 @@
+import { wrapAngle } from "../game/angles.ts";
+
+export interface SpringSettings {
+  stiffness: number;
+  damping: number;
+}
+
+const MAX_STEP = 1 / 120;
+
+export class Spring {
+  value = 0;
+  velocity = 0;
+
+  constructor(private readonly settings: SpringSettings) {}
+
+  step(target: number, dt: number): number {
+    if (!(dt > 0)) return this.value;
+    const steps = Math.ceil(dt / MAX_STEP);
+    const h = dt / steps;
+    const { stiffness, damping } = this.settings;
+    for (let i = 0; i < steps; i++) {
+      this.velocity += (-stiffness * (this.value - target) - damping * this.velocity) * h;
+      this.value += this.velocity * h;
+    }
+    return this.value;
+  }
+
+  impulse(velocity: number): void {
+    this.velocity += velocity;
+  }
+
+  reset(): void {
+    this.value = 0;
+    this.velocity = 0;
+  }
+}
+
+export interface BodyInput {
+  forward: number;
+  heading: number;
+  z: number;
+  airborne: boolean;
+  drifting: boolean;
+}
+
+export interface BodyPose {
+  roll: number;
+  pitch: number;
+  heave: number;
+  squash: number;
+}
+
+export interface BodyTuning {
+  rollPerAccel: number;
+  pitchPerAccel: number;
+  driftRoll: number;
+  maxRoll: number;
+  maxPitch: number;
+}
+
+export const CAB_BODY: BodyTuning = {
+  rollPerAccel: 0.0075,
+  pitchPerAccel: 0.006,
+  driftRoll: 0.05,
+  maxRoll: 0.16,
+  maxPitch: 0.09,
+};
+
+const ROLL_SPRING: SpringSettings = { stiffness: 90, damping: 9 };
+const PITCH_SPRING: SpringSettings = { stiffness: 110, damping: 10 };
+const HEAVE_SPRING: SpringSettings = { stiffness: 160, damping: 9 };
+const MAX_ACCEL = 30;
+const MAX_VERTICAL_ACCEL = 40;
+const HEAVE_PER_ACCEL = 0.004;
+const MAX_HEAVE = 0.14;
+const LANDING_GAIN = 0.2;
+const MAX_LANDING_KICK = 1.6;
+const SQUASH_PER_METRE = 0.9;
+const TELEPORT_METRES = 3;
+const TELEPORT_YAW = 1.2;
+const STALE_SECONDS = 0.25;
+const HOLD_SECONDS = 0.08;
+const ACCEL_SMOOTHING = 14;
+
+function clamp(value: number, limit: number): number {
+  return Math.min(limit, Math.max(-limit, value));
+}
+
+export class BodyDynamics {
+  private readonly roll = new Spring(ROLL_SPRING);
+  private readonly pitch = new Spring(PITCH_SPRING);
+  private readonly heave = new Spring(HEAVE_SPRING);
+  private last: BodyInput | undefined;
+  private pending = 0;
+  private verticalSpeed = 0;
+  private lateral = 0;
+  private longitudinal = 0;
+  private vertical = 0;
+
+  constructor(private readonly tuning: BodyTuning = CAB_BODY) {}
+
+  update(input: BodyInput, dt: number): BodyPose {
+    if (dt > 0) this.sample(input, dt);
+    const { tuning } = this;
+    const lean = input.drifting && !input.airborne ? Math.sign(this.lateral) * tuning.driftRoll : 0;
+    const rollTarget = input.airborne
+      ? 0
+      : clamp(this.lateral * tuning.rollPerAccel + lean, tuning.maxRoll);
+    const pitchTarget = input.airborne
+      ? 0
+      : clamp(this.longitudinal * tuning.pitchPerAccel, tuning.maxPitch);
+    const heaveTarget = input.airborne ? 0 : clamp(-this.vertical * HEAVE_PER_ACCEL, MAX_HEAVE);
+    const roll = this.roll.step(rollTarget, dt);
+    const pitch = this.pitch.step(pitchTarget, dt);
+    const heave = clamp(this.heave.step(heaveTarget, dt), MAX_HEAVE * 1.5);
+    return {
+      roll: clamp(roll, tuning.maxRoll * 1.4),
+      pitch: clamp(pitch, tuning.maxPitch * 1.4),
+      heave,
+      squash: clamp(-heave * SQUASH_PER_METRE, 0.14),
+    };
+  }
+
+  reset(): void {
+    this.roll.reset();
+    this.pitch.reset();
+    this.heave.reset();
+    this.last = undefined;
+    this.pending = 0;
+    this.verticalSpeed = 0;
+    this.lateral = 0;
+    this.longitudinal = 0;
+    this.vertical = 0;
+  }
+
+  private sample(input: BodyInput, dt: number): void {
+    const last = this.last;
+    this.pending += dt;
+    const blend = 1 - Math.exp(-ACCEL_SMOOTHING * dt);
+    if (!last || this.pending > STALE_SECONDS) {
+      this.last = { ...input };
+      this.pending = 0;
+      this.verticalSpeed = 0;
+      this.relax(1);
+      return;
+    }
+    const moved =
+      input.forward !== last.forward || input.heading !== last.heading || input.z !== last.z;
+    if (!moved) {
+      if (this.pending > HOLD_SECONDS) this.relax(blend);
+      return;
+    }
+    const span = this.pending;
+    this.pending = 0;
+    const yaw = wrapAngle(input.heading - last.heading);
+    const dz = input.z - last.z;
+    if (Math.abs(dz) > TELEPORT_METRES || Math.abs(yaw) > TELEPORT_YAW) {
+      this.last = { ...input };
+      this.verticalSpeed = 0;
+      return;
+    }
+    const verticalSpeed = dz / span;
+    const lateral = clamp(input.forward * (yaw / span), MAX_ACCEL);
+    const longitudinal = clamp((input.forward - last.forward) / span, MAX_ACCEL);
+    const vertical = last.airborne
+      ? 0
+      : clamp((verticalSpeed - this.verticalSpeed) / span, MAX_VERTICAL_ACCEL);
+    if (last.airborne && !input.airborne) {
+      const fall = Math.min(0, this.verticalSpeed);
+      this.heave.impulse(Math.max(-MAX_LANDING_KICK, fall * LANDING_GAIN));
+    }
+    this.lateral += (lateral - this.lateral) * blend;
+    this.longitudinal += (longitudinal - this.longitudinal) * blend;
+    this.vertical += (vertical - this.vertical) * blend;
+    this.verticalSpeed = verticalSpeed;
+    this.last = { ...input };
+  }
+
+  private relax(blend: number): void {
+    this.lateral -= this.lateral * blend;
+    this.longitudinal -= this.longitudinal * blend;
+    this.vertical -= this.vertical * blend;
+  }
+}

@@ -1,0 +1,210 @@
+import type { CrunchKind } from "../audio/sound.ts";
+import { PROP_BODIES } from "./propHits.ts";
+import type { ScatterKind } from "./scatter.ts";
+
+export const REGROW_SECONDS = 45;
+export const GROW_SECONDS = 0.6;
+
+interface ChunkPart {
+  color: string;
+  share: number;
+  from: number;
+  to: number;
+  size: number;
+}
+
+interface BreakRecipe {
+  count: number;
+  sound: CrunchKind;
+  parts: readonly ChunkPart[];
+}
+
+const LEAF = "#4CBB4A";
+const LEAF_DARK = "#2E9E45";
+const LEAF_LIGHT = "#7BD35A";
+const TRUNK = "#7A5233";
+const IRON = "#1E2124";
+const GOLD = "#E8B84A";
+const GLOW = "#FFE7A0";
+const RED = "#D21F1A";
+const GLASS = "#BFE6FF";
+const WOOD = "#A8703F";
+const STONE = "#CFC8BC";
+const PINK = "#F29BB4";
+
+const TREE: readonly ChunkPart[] = [
+  { color: LEAF, share: 0.35, from: 0.55, to: 1, size: 0.8 },
+  { color: LEAF_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7 },
+  { color: LEAF_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55 },
+  { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45 },
+];
+
+export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
+  tree_round: { count: 26, sound: "wood", parts: TREE },
+  tree_tall: { count: 28, sound: "wood", parts: TREE },
+  tree_small: { count: 18, sound: "wood", parts: TREE },
+  lamp_post: {
+    count: 16,
+    sound: "glass",
+    parts: [
+      { color: GLOW, share: 0.4, from: 0.75, to: 0.9, size: 0.18 },
+      { color: IRON, share: 0.45, from: 0, to: 1, size: 0.22 },
+      { color: GOLD, share: 0.15, from: 0.2, to: 0.95, size: 0.12 },
+    ],
+  },
+  phone_box: {
+    count: 20,
+    sound: "glass",
+    parts: [
+      { color: RED, share: 0.6, from: 0, to: 1, size: 0.32 },
+      { color: GLASS, share: 0.3, from: 0.3, to: 0.85, size: 0.18 },
+      { color: IRON, share: 0.1, from: 0, to: 0.2, size: 0.2 },
+    ],
+  },
+  post_box: {
+    count: 12,
+    sound: "metal",
+    parts: [
+      { color: RED, share: 0.8, from: 0.1, to: 1, size: 0.25 },
+      { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.2 },
+    ],
+  },
+  bench: {
+    count: 12,
+    sound: "wood",
+    parts: [
+      { color: WOOD, share: 0.7, from: 0.4, to: 1, size: 0.3 },
+      { color: IRON, share: 0.3, from: 0, to: 0.7, size: 0.18 },
+    ],
+  },
+  bus_stop: {
+    count: 20,
+    sound: "glass",
+    parts: [
+      { color: GLASS, share: 0.5, from: 0.2, to: 0.9, size: 0.25 },
+      { color: RED, share: 0.2, from: 0.85, to: 1, size: 0.3 },
+      { color: IRON, share: 0.3, from: 0, to: 1, size: 0.2 },
+    ],
+  },
+  planter: {
+    count: 14,
+    sound: "wood",
+    parts: [
+      { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
+      { color: LEAF, share: 0.35, from: 0.6, to: 1, size: 0.3 },
+      { color: PINK, share: 0.2, from: 0.7, to: 1, size: 0.18 },
+    ],
+  },
+};
+
+export const MIN_CHUNKS = 4;
+const MAX_PUSH = 25;
+const PUSH_SHARE = 0.45;
+
+export interface Chunk {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  color: string;
+  size: number;
+  life: number;
+}
+
+export interface Impact {
+  x: number;
+  y: number;
+  base: number;
+  vx: number;
+  vy: number;
+}
+
+export function chunkCount(kind: ScatterKind, budget: number): number {
+  return Math.max(MIN_CHUNKS, Math.round(BREAK_RECIPES[kind].count * budget));
+}
+
+export function shatterChunks(
+  kind: ScatterKind,
+  impact: Impact,
+  budget: number,
+  random: () => number,
+): Chunk[] {
+  const { parts } = BREAK_RECIPES[kind];
+  const { height } = PROP_BODIES[kind];
+  const count = chunkCount(kind, budget);
+  const speed = Math.hypot(impact.vx, impact.vy);
+  const push = Math.min(speed, MAX_PUSH) * PUSH_SHARE;
+  const dirX = speed > 0 ? impact.vx / speed : 0;
+  const dirY = speed > 0 ? impact.vy / speed : 0;
+  const chunks: Chunk[] = [];
+  let cursor = 0;
+  for (const part of parts) {
+    cursor += part.share;
+    const until = Math.round(cursor * count);
+    while (chunks.length < until) {
+      const angle = random() * Math.PI * 2;
+      const outward = 2 + random() * 4;
+      const band = part.from + (part.to - part.from) * random();
+      chunks.push({
+        x: impact.x + Math.cos(angle) * 0.4,
+        y: impact.y + Math.sin(angle) * 0.4,
+        z: impact.base + height * band,
+        vx: dirX * push * (0.6 + random() * 0.8) + Math.cos(angle) * outward,
+        vy: dirY * push * (0.6 + random() * 0.8) + Math.sin(angle) * outward,
+        vz: 3 + random() * 5,
+        color: part.color,
+        size: part.size * (0.7 + random() * 0.6),
+        life: 1.6 + random() * 0.8,
+      });
+    }
+  }
+  return chunks;
+}
+
+export function growScale(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const overshoot = 1.70158;
+  const u = t - 1;
+  return 1 + (overshoot + 1) * u * u * u + overshoot * u * u;
+}
+
+export interface ShatterTick {
+  growing: { index: number; scale: number }[];
+  restored: number[];
+}
+
+export class ShatterClock {
+  private readonly brokenAt = new Map<number, number>();
+
+  break(index: number, now: number): boolean {
+    if (this.brokenAt.has(index)) return false;
+    this.brokenAt.set(index, now);
+    return true;
+  }
+
+  has(index: number): boolean {
+    return this.brokenAt.has(index);
+  }
+
+  get count(): number {
+    return this.brokenAt.size;
+  }
+
+  tick(now: number): ShatterTick {
+    const tick: ShatterTick = { growing: [], restored: [] };
+    for (const [index, at] of this.brokenAt) {
+      const grown = (now - at - REGROW_SECONDS) / GROW_SECONDS;
+      if (grown < 0) continue;
+      if (grown >= 1) {
+        this.brokenAt.delete(index);
+        tick.restored.push(index);
+      } else {
+        tick.growing.push({ index, scale: growScale(grown) });
+      }
+    }
+    return tick;
+  }
+}

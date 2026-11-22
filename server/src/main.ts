@@ -1,0 +1,54 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Redis } from "ioredis";
+import pg from "pg";
+import { buildApp } from "./app.ts";
+import { loadConfig, type Config } from "./config.ts";
+import { migrate } from "./db/migrate.ts";
+
+const CITY_DIRECTORY = fileURLToPath(new URL("../../shared/data", import.meta.url));
+const CLIENT_DIRECTORY = fileURLToPath(new URL("../../client/dist", import.meta.url));
+
+function clientDirectoryFor(config: Config): string | undefined {
+  if (config.NODE_ENV !== "production") return undefined;
+  return existsSync(CLIENT_DIRECTORY) ? CLIENT_DIRECTORY : undefined;
+}
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+  const redis = new Redis(config.REDIS_URL, { lazyConnect: true });
+  const clientDirectory = clientDirectoryFor(config);
+  const app = await buildApp({
+    pool,
+    redis,
+    cityDirectory: CITY_DIRECTORY,
+    clientDirectory,
+    logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
+  });
+  pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
+  redis.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));
+  if (config.NODE_ENV === "production" && !clientDirectory) {
+    app.log.warn({ path: CLIENT_DIRECTORY }, "client build not found; serving API only");
+  }
+
+  await redis.connect();
+  const applied = await migrate(pool);
+  if (applied.length > 0) app.log.info({ applied }, "migrations applied");
+
+  const shutdown = async (signal: string) => {
+    app.log.info({ signal }, "shutting down");
+    await app.close();
+    await Promise.allSettled([pool.end(), redis.quit()]);
+    process.exit(0);
+  };
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+
+  await app.listen({ port: config.PORT, host: "0.0.0.0" });
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

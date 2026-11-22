@@ -1,0 +1,270 @@
+import type { Area, Building, CityData, Vec2 } from "@taxiworld/shared";
+import { pointInPolygon } from "@taxiworld/shared";
+import {
+  FootprintIndex,
+  bboxCentre,
+  longestEdgeAngle,
+  ringCentroid,
+  signedArea,
+} from "./cityMath.ts";
+import type { FacadeKind } from "./facades.ts";
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+export interface LandmarkSpec {
+  landmark: string;
+  at: LatLon;
+  model?: string;
+  heading?: number | "footprint";
+  anchor?: LatLon;
+  hide?: boolean;
+  centre?: boolean;
+  onRoof?: boolean;
+  restyle?: { facade: FacadeKind; height: number; pinnacles?: boolean };
+  body?: { length: number; width: number; height: number; facade: FacadeKind };
+}
+
+export interface ModelPlacement {
+  model: string;
+  position: Vec2;
+  base: number;
+  heading: number;
+}
+
+export interface Restyle {
+  facade: FacadeKind;
+  height: number;
+  pinnacles: boolean;
+}
+
+export interface ExtraBuilding {
+  building: Building;
+  facade: FacadeKind;
+}
+
+export interface LandmarkPlan {
+  models: ModelPlacement[];
+  hidden: Set<number>;
+  restyled: Map<number, Restyle>;
+  extras: ExtraBuilding[];
+}
+
+type PlanCity = Pick<CityData, "origin" | "landmarks" | "buildings">;
+
+const EARTH_RADIUS = 6_371_008.8;
+const DEG = Math.PI / 180;
+
+export function projectLatLon(origin: LatLon, point: LatLon): Vec2 {
+  const metresPerDegLat = EARTH_RADIUS * DEG;
+  const metresPerDegLon = metresPerDegLat * Math.cos(origin.lat * DEG);
+  return [(point.lon - origin.lon) * metresPerDegLon, (point.lat - origin.lat) * metresPerDegLat];
+}
+
+export function planLandmarks(
+  city: PlanCity,
+  specs: readonly LandmarkSpec[],
+  groundAt: (x: number, y: number) => number,
+): LandmarkPlan {
+  const ids = new Set(city.landmarks.map((landmark) => landmark.id));
+  const index = new FootprintIndex(city.buildings.map((building) => building.footprint));
+  const plan: LandmarkPlan = { models: [], hidden: new Set(), restyled: new Map(), extras: [] };
+  const active = specs.filter((spec) => ids.has(spec.landmark));
+  const anchorsOf = (spec: LandmarkSpec) => {
+    const [ax, ay] = projectLatLon(city.origin, spec.anchor ?? spec.at);
+    return index.containing(ax, ay);
+  };
+
+  for (const spec of active) {
+    const [anchor] = anchorsOf(spec);
+    if (anchor === undefined || !spec.restyle) continue;
+    const building = city.buildings[anchor]!;
+    const street = groundAt(...projectLatLon(city.origin, spec.anchor ?? spec.at));
+    plan.restyled.set(anchor, {
+      facade: spec.restyle.facade,
+      height: Math.max(building.height, street + spec.restyle.height - building.base),
+      pinnacles: spec.restyle.pinnacles ?? false,
+    });
+  }
+
+  for (const spec of active) {
+    const anchors = anchorsOf(spec);
+    const anchor = anchors[0];
+    const building = anchor === undefined ? undefined : city.buildings[anchor];
+    if (spec.hide) for (const hidden of anchors) plan.hidden.add(hidden);
+    if (!spec.model) continue;
+    const position =
+      spec.centre && building
+        ? bboxCentre(building.footprint)
+        : projectLatLon(city.origin, spec.at);
+    const heading = headingOf(spec, building);
+    const roof = building ? (plan.restyled.get(anchor!)?.height ?? building.height) : 0;
+    const ground = building ? building.base : groundAt(...position);
+    plan.models.push({
+      model: spec.model,
+      position,
+      base: spec.onRoof ? ground + roof : ground,
+      heading,
+    });
+    if (spec.body) plan.extras.push(bodyBehind(position, heading, ground, spec.body));
+  }
+  return plan;
+}
+
+function headingOf(spec: LandmarkSpec, building: Building | undefined): number {
+  if (spec.heading === "footprint") return building ? longestEdgeAngle(building.footprint) : 0;
+  return (spec.heading ?? 0) * DEG;
+}
+
+function bodyBehind(
+  front: Vec2,
+  heading: number,
+  base: number,
+  body: NonNullable<LandmarkSpec["body"]>,
+): ExtraBuilding {
+  const fx = Math.cos(heading);
+  const fy = Math.sin(heading);
+  const corner = (u: number, v: number): Vec2 => [
+    front[0] + u * fx - v * fy,
+    front[1] + u * fy + v * fx,
+  ];
+  const near = -6;
+  const far = near - body.length;
+  const half = body.width / 2;
+  const ring = [corner(near, -half), corner(near, half), corner(far, half), corner(far, -half)];
+  const footprint = signedArea(ring) < 0 ? ring.reverse() : ring;
+  return { building: { height: body.height, base, footprint }, facade: body.facade };
+}
+
+export interface FountainSpot {
+  position: Vec2;
+  scale: number;
+  water: Area;
+}
+
+const FOUNTAIN_MAX_AREA = 1500;
+const FOUNTAIN_REFERENCE_SPAN = 14;
+
+export function fountainSpots(areas: readonly Area[]): FountainSpot[] {
+  const plazas = areas.filter((area) => area.kind === "plaza");
+  return areas.flatMap((area) => {
+    if (area.kind !== "water") return [];
+    const size = Math.abs(signedArea(area.polygon));
+    if (size > FOUNTAIN_MAX_AREA || size < 20) return [];
+    const centre = ringCentroid(area.polygon);
+    if (!plazas.some((plaza) => pointInPolygon(centre[0], centre[1], plaza.polygon))) return [];
+    const span = Math.sqrt(size);
+    const scale = Math.min(1.6, Math.max(0.6, span / FOUNTAIN_REFERENCE_SPAN));
+    return [{ position: centre, scale, water: area }];
+  });
+}
+
+export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
+  {
+    landmark: "big-ben",
+    model: "elizabeth_tower",
+    at: { lat: 51.50073, lon: -0.12462 },
+    heading: "footprint",
+    hide: true,
+    centre: true,
+  },
+  {
+    landmark: "palace-of-westminster",
+    at: { lat: 51.4999, lon: -0.1247 },
+    restyle: { facade: "gothic", height: 24, pinnacles: true },
+  },
+  {
+    landmark: "palace-of-westminster",
+    model: "palace_spire",
+    at: { lat: 51.499471, lon: -0.12475 },
+    onRoof: true,
+  },
+  {
+    landmark: "palace-of-westminster",
+    model: "victoria_tower",
+    at: { lat: 51.49826, lon: -0.12536 },
+  },
+  {
+    landmark: "london-eye",
+    model: "london_eye",
+    at: { lat: 51.503342, lon: -0.119677 },
+    heading: 172.7,
+    hide: true,
+  },
+  {
+    landmark: "london-eye",
+    at: { lat: 51.503302, lon: -0.119599 },
+    hide: true,
+  },
+  {
+    landmark: "trafalgar-square",
+    model: "nelsons_column",
+    at: { lat: 51.50775, lon: -0.12802 },
+    heading: "footprint",
+    hide: true,
+    centre: true,
+  },
+  {
+    landmark: "westminster-abbey",
+    at: { lat: 51.49929, lon: -0.12731 },
+    restyle: { facade: "gothic", height: 26, pinnacles: true },
+  },
+  {
+    landmark: "westminster-abbey",
+    model: "abbey_west_front",
+    at: { lat: 51.499467, lon: -0.128552 },
+    heading: 175.3,
+  },
+  {
+    landmark: "national-gallery",
+    at: { lat: 51.5089, lon: -0.1283 },
+    restyle: { facade: "civic", height: 15 },
+  },
+  {
+    landmark: "national-gallery",
+    model: "gallery_portico",
+    at: { lat: 51.50855, lon: -0.128608 },
+    heading: -85,
+  },
+  {
+    landmark: "st-martin-in-the-fields",
+    model: "st_martin_steeple",
+    at: { lat: 51.508827, lon: -0.127033 },
+    anchor: { lat: 51.50887, lon: -0.12658 },
+    heading: 180,
+    hide: true,
+    body: { length: 44, width: 25, height: 16, facade: "civic" },
+  },
+  {
+    landmark: "cleopatra-s-needle",
+    model: "cleopatras_needle",
+    at: { lat: 51.508515, lon: -0.120316 },
+    heading: "footprint",
+    hide: true,
+    centre: true,
+  },
+];
+
+export function landmarkModelNames(specs: readonly LandmarkSpec[]): string[] {
+  return [...new Set(specs.flatMap((spec) => (spec.model ? [spec.model] : [])))];
+}
+
+export function roofline(ring: readonly Vec2[], spacing: number): Vec2[] {
+  const points: Vec2[] = [];
+  let carry = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let s = carry;
+    while (s < length) {
+      const t = s / length;
+      points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      s += spacing;
+    }
+    carry = s - length;
+  }
+  return points;
+}

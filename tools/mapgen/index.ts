@@ -1,0 +1,51 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { CITIES } from "./cities.ts";
+import { convertCity } from "./convert.ts";
+import { loadElevation } from "./elevation.ts";
+import { buildQuery, fetchOverpass } from "./overpass.ts";
+import { MAX_FILE_BYTES, validateCity } from "./validate.ts";
+
+const cityId = process.argv[2];
+const config = cityId ? CITIES[cityId] : undefined;
+if (!config) {
+  console.error(`Usage: npm run mapgen -- <city>  (known: ${Object.keys(CITIES).join(", ")})`);
+  process.exit(1);
+}
+
+const cacheDir = process.env.MAPGEN_CACHE_DIR ?? join(import.meta.dirname, ".cache");
+const elements = await fetchOverpass(buildQuery(config.bbox), cacheDir);
+const elevationSource = await loadElevation(config.bbox, cacheDir);
+const { city, warnings, elevation, overlaps } = convertCity(elements, config, elevationSource);
+const json = JSON.stringify(city);
+const bytes = Buffer.byteLength(json);
+
+for (const warning of warnings) console.warn(`warning: ${warning}`);
+console.log(
+  [
+    `roads: ${city.roads.length}`,
+    `buildings: ${city.buildings.length}`,
+    `areas: ${city.areas.length} (water ${city.areas.filter((a) => a.kind === "water").length})`,
+    `landmarks: ${city.landmarks.length}`,
+    `spawn points: ${city.spawnPoints.length}`,
+    `elevation: ${elevation.rawMin.toFixed(1)}–${elevation.rawMax.toFixed(1)} m raw, ×${config.verticalScale} → 0–${((elevation.rawMax - elevation.rawMin) * config.verticalScale).toFixed(1)} m (${city.terrain.cols}×${city.terrain.rows} @ ${city.terrain.cellSize} m)`,
+    `building overlaps resolved: ${overlaps.pairs} pairs, ${overlaps.area.toFixed(0)} m²; party walls on ${city.buildings.filter((b) => b.party).length} buildings`,
+    `perimeter: ${city.perimeter.length} hoarding lines, ${city.perimeter.reduce((sum, line) => sum + line.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - line[i]![0], p[1] - line[i]![1]), 0), 0).toFixed(0)} m`,
+    `props: ${(["ramp", "stall", "bin", "bollard", "blockade"] as const).map((kind) => `${kind} ${city.props.filter((p) => p.kind === kind).length}`).join(", ")}`,
+    `size: ${(bytes / 1024 / 1024).toFixed(2)} MB`,
+  ].join("\n"),
+);
+
+const errors = validateCity(city, config.expectWater);
+if (bytes > MAX_FILE_BYTES) errors.push(`Output is ${bytes} bytes, limit ${MAX_FILE_BYTES}`);
+if (errors.length > 0) {
+  for (const error of errors) console.error(`error: ${error}`);
+  console.error(`Validation failed; ${config.id}.json not written`);
+  process.exit(1);
+}
+
+const outDir = join(import.meta.dirname, "../../shared/data");
+await mkdir(outDir, { recursive: true });
+const outFile = join(outDir, `${config.id}.json`);
+await writeFile(outFile, json);
+console.log(`Wrote ${outFile}`);

@@ -1,0 +1,304 @@
+import { Group, Vector3, type PerspectiveCamera, type Texture } from "three";
+import type { Particles } from "../particles.ts";
+import type { QualityProfile } from "../quality.ts";
+import type { CabFx } from "./cabFx.ts";
+import { SkidMarks } from "./skidMarks.ts";
+import { SoftPoints } from "./softPoints.ts";
+import { SpeedTrails } from "./speedTrails.ts";
+import { coinTexture, confettiTexture, puffTexture } from "./sprites.ts";
+
+const REAR_AXLE = 1.25;
+const TRACK_HALF = 0.78;
+const TAIL_BACK = 2.25;
+const TAIL_HALF = 0.62;
+const TAIL_HEIGHT = 0.7;
+const EXHAUST_HEIGHT = 0.45;
+const FLAME = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
+const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
+const STREAK_TURBO = "#ff7a2f";
+const STREAK_FAST = "#9ef0ff";
+const DUST = "#e8dcc2";
+const SMOKE = "#ffffff";
+const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
+const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
+
+export interface CabPoseFx {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+}
+
+export class CabEffects {
+  readonly root = new Group();
+  private readonly smoke: SoftPoints;
+  private readonly coins: SoftPoints;
+  private readonly confettiBits: SoftPoints;
+  private readonly skids = new SkidMarks();
+  private readonly trails = new SpeedTrails(2);
+  private readonly textures: Texture[];
+  private readonly anchors = [new Vector3(), new Vector3()];
+  private readonly scale: number;
+  private smokeDebt = 0;
+  private flameDebt = 0;
+  private placed = false;
+
+  constructor(
+    quality: QualityProfile,
+    private readonly sparks: Particles,
+  ) {
+    this.scale = quality.vfx;
+    const puff = puffTexture();
+    const coin = coinTexture();
+    const confetti = confettiTexture();
+    this.textures = [puff, coin, confetti];
+    this.smoke = new SoftPoints({
+      map: puff,
+      capacity: Math.ceil(320 * quality.vfx),
+      drag: 1.8,
+      gravity: -0.6,
+    });
+    this.coins = new SoftPoints({ map: coin, capacity: 64, gravity: 16, drag: 0.4 });
+    this.confettiBits = new SoftPoints({
+      map: confetti,
+      capacity: Math.ceil(160 * quality.vfx),
+      gravity: 5,
+      drag: 1.6,
+    });
+    this.root.add(
+      this.skids.mesh,
+      this.smoke.points,
+      this.coins.points,
+      this.confettiBits.points,
+      this.trails.mesh,
+    );
+  }
+
+  update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const at = (back: number, left: number, up: number, out: Vector3) =>
+      out.set(pose.x - cos * back - sin * left, pose.z + up, -(pose.y - sin * back + cos * left));
+
+    for (const [wheel, side] of [
+      [0, TRACK_HALF],
+      [1, -TRACK_HALF],
+    ] as const) {
+      const point = at(REAR_AXLE, side, 0, this.anchors[wheel]!);
+      if (fx.skidding) this.skids.mark(wheel, point.x, point.y, point.z);
+      else this.skids.lift(wheel);
+    }
+
+    this.smokeDebt += fx.smokeRate * this.scale * dt;
+    while (this.smokeDebt >= 1) {
+      this.smokeDebt -= 1;
+      const wheel = Math.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
+      const point = at(REAR_AXLE + 0.3, wheel * 1.1, 0.3, this.anchors[0]!);
+      this.smoke.emit({
+        x: point.x,
+        y: point.y,
+        z: point.z,
+        vx: (Math.random() - 0.5) * 2 - cos * 1.5,
+        vy: 0.6 + Math.random() * 0.8,
+        vz: (Math.random() - 0.5) * 2 + sin * 1.5,
+        color: SMOKE,
+        life: 0.7 + Math.random() * 0.4,
+        size: 0.55,
+        grow: 1.7,
+        opacity: 0.75,
+      });
+    }
+
+    this.flameDebt += (fx.boost ? 90 : 0) * this.scale * dt;
+    while (this.flameDebt >= 1) {
+      this.flameDebt -= 1;
+      const point = at(TAIL_BACK, (Math.random() - 0.5) * 0.5, EXHAUST_HEIGHT, this.anchors[0]!);
+      this.sparks.emit(
+        point.x,
+        point.y,
+        point.z,
+        -cos * 7 + (Math.random() - 0.5) * 1.5,
+        0.6 + Math.random(),
+        sin * 7 + (Math.random() - 0.5) * 1.5,
+        FLAME[Math.floor(Math.random() * FLAME.length)]!,
+        0.25 + Math.random() * 0.15,
+      );
+    }
+    if (fx.dashed) this.flameBurst(pose, at);
+    if (fx.landedAfter > 0) this.dust(pose, Math.min(1, fx.landedAfter / 1.5));
+
+    at(TAIL_BACK, TAIL_HALF, TAIL_HEIGHT, this.anchors[0]!);
+    at(TAIL_BACK, -TAIL_HALF, TAIL_HEIGHT, this.anchors[1]!);
+    if (!this.placed) {
+      this.trails.reset(this.anchors);
+      this.placed = true;
+    }
+    this.trails.update(
+      this.anchors,
+      camera.position,
+      fx.streaks,
+      fx.boost ? STREAK_TURBO : STREAK_FAST,
+      dt,
+    );
+
+    this.smoke.setViewport(height, camera.fov);
+    this.coins.setViewport(height, camera.fov);
+    this.confettiBits.setViewport(height, camera.fov);
+    this.smoke.update(dt);
+    this.coins.update(dt);
+    this.confettiBits.update(dt);
+  }
+
+  teleported(): void {
+    this.placed = false;
+    this.skids.lift(0);
+    this.skids.lift(1);
+  }
+
+  pickupBurst(x: number, y: number, z: number): void {
+    this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);
+    for (let i = 0; i < 10 * this.scale; i++) {
+      const angle = (i / 10) * Math.PI * 2;
+      this.smoke.emit({
+        x: x + Math.cos(angle) * 1.6,
+        y: y + 0.2,
+        z: z + Math.sin(angle) * 1.6,
+        vx: Math.cos(angle) * 2,
+        vy: 1.2,
+        vz: Math.sin(angle) * 2,
+        color: "#c9ffd9",
+        life: 0.7,
+        size: 0.8,
+        grow: 1.6,
+        opacity: 0.7,
+      });
+    }
+  }
+
+  dropoffBurst(x: number, y: number, z: number): void {
+    const count = Math.max(8, Math.ceil(24 * this.scale));
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const pace = 2 + Math.random() * 3;
+      this.coins.emit({
+        x,
+        y: y + 1.4,
+        z,
+        vx: Math.cos(angle) * pace,
+        vy: 7 + Math.random() * 4,
+        vz: Math.sin(angle) * pace,
+        color: "#ffffff",
+        life: 1.1 + Math.random() * 0.4,
+        size: 0.5,
+        grow: 0,
+      });
+    }
+    this.sparks.burst(x, y + 1.2, z, Math.ceil(30 * this.scale), FLAME, 6, 0.8, 0.4);
+  }
+
+  confetti(x: number, y: number, z: number, strength: number): void {
+    const count = Math.ceil(90 * strength * this.scale);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const pace = 2 + Math.random() * 5;
+      this.confettiBits.emit({
+        x,
+        y: y + 1.6,
+        z,
+        vx: Math.cos(angle) * pace,
+        vy: 6 + Math.random() * 6,
+        vz: Math.sin(angle) * pace,
+        color: CONFETTI[i % CONFETTI.length]!,
+        life: 1.4 + Math.random() * 0.8,
+        size: 0.32 + Math.random() * 0.12,
+        grow: 0,
+      });
+    }
+  }
+
+  coinPop(x: number, y: number, z: number): void {
+    this.coins.emit({
+      x,
+      y,
+      z,
+      vx: 0,
+      vy: 6.5,
+      vz: 0,
+      color: "#ffffff",
+      life: 0.45,
+      size: 0.9,
+      grow: -0.6,
+    });
+    this.sparks.burst(x, y, z, Math.ceil(9 * this.scale), COIN_SPARKS, 6, 0.45, 0.3);
+  }
+
+  debrisPuff(x: number, y: number, z: number): void {
+    for (let i = 0; i < 6 * this.scale; i++) {
+      this.smoke.emit({
+        x: x + (Math.random() - 0.5),
+        y,
+        z: z + (Math.random() - 0.5),
+        vx: (Math.random() - 0.5) * 3,
+        vy: 1 + Math.random(),
+        vz: (Math.random() - 0.5) * 3,
+        color: DUST,
+        life: 0.8,
+        size: 0.8,
+        grow: 1.8,
+        opacity: 0.8,
+      });
+    }
+  }
+
+  dispose(): void {
+    this.smoke.dispose();
+    this.coins.dispose();
+    this.confettiBits.dispose();
+    this.skids.dispose();
+    this.trails.dispose();
+    for (const texture of this.textures) texture.dispose();
+    this.root.clear();
+  }
+
+  private flameBurst(
+    pose: CabPoseFx,
+    at: (back: number, left: number, up: number, out: Vector3) => Vector3,
+  ): void {
+    const point = at(TAIL_BACK, 0, EXHAUST_HEIGHT, new Vector3());
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    for (let i = 0; i < 26 * this.scale; i++) {
+      this.sparks.emit(
+        point.x,
+        point.y,
+        point.z,
+        -cos * (8 + Math.random() * 5) + (Math.random() - 0.5) * 3,
+        Math.random() * 2,
+        sin * (8 + Math.random() * 5) + (Math.random() - 0.5) * 3,
+        FLAME[i % FLAME.length]!,
+        0.35 + Math.random() * 0.2,
+      );
+    }
+  }
+
+  private dust(pose: CabPoseFx, strength: number): void {
+    const count = Math.ceil((10 + 14 * strength) * this.scale);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const pace = 3 + strength * 4;
+      this.smoke.emit({
+        x: pose.x + Math.cos(angle) * 1.2,
+        y: pose.z + 0.2,
+        z: -pose.y + Math.sin(angle) * 1.2,
+        vx: Math.cos(angle) * pace,
+        vy: 0.4 + Math.random() * 0.6,
+        vz: Math.sin(angle) * pace,
+        color: DUST,
+        life: 0.8 + Math.random() * 0.4,
+        size: 1,
+        grow: 2.4 + strength * 2,
+        opacity: 0.9,
+      });
+    }
+  }
+}

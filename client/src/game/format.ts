@@ -1,0 +1,79 @@
+import { ITEMS, TIPS, type FareRating, type ItemId, type TipKind } from "@taxiworld/shared";
+import type { TipPanel } from "./tipStack.ts";
+
+const moneyFormat = new Intl.NumberFormat("en-GB", {
+  style: "currency",
+  currency: "GBP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatClock(seconds: number): string {
+  const whole = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return `${minutes}:${rest.toString().padStart(2, "0")}`;
+}
+
+export function formatMoney(amount: number): string {
+  return moneyFormat.format(Math.round(amount * 100) / 100);
+}
+
+const AIR_TIPS: ReadonlySet<TipKind> = new Set(["air", "hop"]);
+
+export function tipPanel(tip: TipKind, amount: number, combo: number, airTime = 0): TipPanel {
+  const label = TIPS[tip].label.toUpperCase();
+  const title = AIR_TIPS.has(tip) && airTime > 0 ? `${label} ${airTime.toFixed(1)} s` : label;
+  return { key: tip, title, value: `+${formatMoney(amount)}`, combo };
+}
+
+const RATING_LABELS: Record<FareRating, string> = {
+  speedy: "SPEEDY",
+  normal: "NORMAL",
+  slow: "SLOW",
+};
+
+export function ratingLabel(rating: FareRating): string {
+  return RATING_LABELS[rating];
+}
+
+export function formatRank(rank: number, ranked: number): string {
+  return ranked > 0 ? `#${rank} of ${ranked}` : "–";
+}
+
+export function itemName(item: ItemId): string {
+  return ITEMS[item].name;
+}
+
+export interface PoachNotice {
+  lines: string[];
+  tone: "good" | "bad";
+}
+
+export interface PoachFacts {
+  net: number;
+  victim: number;
+  tip: number;
+  bounty: number;
+}
+
+export function poachNotice(
+  event: PoachFacts,
+  selfNet: number,
+  nameOf: (net: number) => string,
+): PoachNotice | undefined {
+  if (event.net === selfNet) {
+    const lines = [`POACHED! +${formatMoney(event.tip)}`];
+    if (event.bounty > 0) lines.push(`+${formatMoney(event.bounty)} BOUNTY`);
+    return { lines, tone: "good" };
+  }
+  if (event.victim === selfNet) {
+    return { lines: [`Passenger stolen by ${nameOf(event.net)}!`], tone: "bad" };
+  }
+  return undefined;
+}
+
+export function shortAttribution(full: string): string {
+  const [first, ...rest] = full.split(";");
+  return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;
+}

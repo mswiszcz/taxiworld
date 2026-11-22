@@ -1,0 +1,79 @@
+export interface CabFxInput {
+  speed: number;
+  topSpeed: number;
+  drifting: boolean;
+  handbrake: boolean;
+  airborne: boolean;
+  airTime: number;
+  dashCooldown: number;
+  turbo: boolean;
+}
+
+export interface CabFx {
+  smokeRate: number;
+  skidding: boolean;
+  dashed: boolean;
+  landedAfter: number;
+  boost: boolean;
+  streaks: number;
+  speedLines: number;
+}
+
+const SKID_MIN_SPEED = 8;
+const SMOKE_BASE = 12;
+const SMOKE_PER_SPEED = 22;
+const DASH_JUMP = 0.5;
+const BOOST_SECONDS = 0.6;
+const LANDING_MIN_AIR = 0.35;
+const STREAK_FROM = 0.72;
+const STREAK_FULL = 0.98;
+const LINES_FROM = 0.86;
+const LINES_FULL = 1.05;
+
+function ramp(value: number, from: number, to: number): number {
+  return Math.min(1, Math.max(0, (value - from) / (to - from)));
+}
+
+export class CabFxTracker {
+  private lastDashCooldown = 0;
+  private wasAirborne = false;
+  private airTime = 0;
+  private boostLeft = 0;
+
+  update(input: CabFxInput, dt: number): CabFx {
+    const dashed = input.dashCooldown > this.lastDashCooldown + DASH_JUMP;
+    this.lastDashCooldown = input.dashCooldown;
+    if (dashed) this.boostLeft = BOOST_SECONDS;
+    else this.boostLeft = Math.max(0, this.boostLeft - dt);
+
+    const landed = !input.airborne && this.wasAirborne;
+    const landedAfter = landed && this.airTime >= LANDING_MIN_AIR ? this.airTime : 0;
+    this.airTime = input.airborne ? input.airTime : 0;
+    this.wasAirborne = input.airborne;
+
+    const speed = Math.abs(input.speed);
+    const ratio = input.topSpeed > 0 ? speed / input.topSpeed : 0;
+    const skidding =
+      !input.airborne && (input.drifting || input.handbrake) && speed > SKID_MIN_SPEED;
+    const boost = input.turbo || this.boostLeft > 0;
+    const dashPush = this.boostLeft / BOOST_SECONDS;
+    return {
+      smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
+      skidding,
+      dashed,
+      landedAfter,
+      boost,
+      streaks: input.turbo
+        ? 1
+        : Math.max(ramp(ratio, STREAK_FROM, STREAK_FULL), dashPush * ramp(ratio, 0.2, 0.5)),
+      speedLines: input.turbo ? 1 : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), dashPush * 0.7),
+    };
+  }
+
+  reset(): void {
+    this.lastDashCooldown = 0;
+    this.wasAirborne = false;
+    this.airTime = 0;
+    this.boostLeft = 0;
+  }
+}

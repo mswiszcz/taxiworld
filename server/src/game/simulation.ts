@@ -1,0 +1,802 @@
+import {
+  CARS,
+  CAR_IDS,
+  COINS,
+  CITY_HOTSPOTS,
+  CUSTOMERS,
+  CollisionWorld,
+  DRIVER_IDS,
+  DROPOFF_RADIUS,
+  FARE_BASE,
+  FARE_PER_METER,
+  FIRST_SHIFT_SECONDS,
+  IDLE_INPUT,
+  INTEREST_RADIUS,
+  ITEMS,
+  NEXT_SHIFT_SECONDS,
+  PICKUP_RADIUS,
+  POACH,
+  PROP_RESPAWN_SECONDS,
+  RECONNECT_GRACE_SECONDS,
+  RoadGraph,
+  SPLASH_PENALTY_SECONDS,
+  STOPPED_SPEED,
+  TICK_DT,
+  TIME_BONUS,
+  TIPS,
+  TRAFFIC_CARS,
+  WORLD_BOT_FILL,
+  addEffect,
+  applyEffects,
+  coinSites,
+  createCarState,
+  hasEffect,
+  isBlockade,
+  resolveCarPair,
+  speedOf,
+  stepCar,
+  tickEffects,
+  type CarView,
+  type CityData,
+  type CityId,
+  type CoinSite,
+  type FareRating,
+  type GameEvent,
+  type InputMessage,
+  type LicenceGrade,
+  type RosterEntry,
+  type SelfState,
+  type StepResult,
+  type Vec2,
+} from "@taxiworld/shared";
+import type { ShiftRecord } from "../db/shifts.ts";
+import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
+import type { Cab, CabProfile } from "./cab.ts";
+import { CoinField, coinTarget } from "./coins.ts";
+import { CustomerPool, customerTarget } from "./customers.ts";
+import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
+import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
+import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
+import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
+import { innerSpawnPoints } from "./spawns.ts";
+import { HOP_CLEARANCE, TipTracker } from "./tips.ts";
+import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
+
+const SHIFT_SPAWN_EDGE_MARGIN = 150;
+
+const CLOCK_EPSILON = 1e-6;
+export const FARE_SPEED = 12;
+export const FARE_GRACE_SECONDS = 8;
+export const RATING_LIMITS: readonly { rating: FareRating; minTimeLeft: number }[] = [
+  { rating: "speedy", minTimeLeft: 0.5 },
+  { rating: "normal", minTimeLeft: 0.2 },
+];
+export const BOT_NAMES = [
+  "Kev",
+  "Sharon",
+  "Del",
+  "Bev",
+  "Trev",
+  "Mo",
+  "Dot",
+  "Gaz",
+  "Shaz",
+  "Reg",
+  "Babs",
+  "Clive",
+  "Tel",
+  "Jas",
+  "Nell",
+  "Wes",
+  "Fliss",
+  "Baz",
+  "Lol",
+  "Ade",
+];
+
+export interface ShiftRecorder {
+  record(shift: ShiftRecord): void;
+}
+
+export interface CityRuntime {
+  id: CityId;
+  data: CityData;
+  network: RoadNetwork;
+  graph: RoadGraph;
+  hotspots: readonly string[];
+  coinSites: readonly CoinSite[];
+}
+
+export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
+  const world = new CollisionWorld(data);
+  return {
+    id,
+    data,
+    network: new RoadNetwork(data.roads, data.props.filter(isBlockade)),
+    graph: new RoadGraph(
+      data.roads,
+      (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+    ),
+    hotspots: CITY_HOTSPOTS[id],
+    coinSites: coinSites(data, world),
+  };
+}
+
+export interface SimulationOptions {
+  city: CityRuntime;
+  shifts: ShiftRecorder;
+  random?: () => number;
+  botTarget?: number;
+}
+
+export function fareTimeLimit(distance: number): number {
+  return distance / FARE_SPEED + FARE_GRACE_SECONDS;
+}
+
+export function rateFare(timeLeft: number, timeLimit: number): FareRating {
+  const left = timeLeft / timeLimit;
+  return RATING_LIMITS.find((limit) => left > limit.minTimeLeft)?.rating ?? "slow";
+}
+
+interface Obstacle {
+  key: string;
+  car: { x: number; y: number; z: number };
+  radius: number;
+}
+
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export class Simulation implements ItemContext {
+  tick = 0;
+  now = 0;
+  readonly customers: CustomerPool;
+  readonly parcels: ParcelField;
+  readonly coins: CoinField;
+  readonly items: ItemSystem;
+  readonly standings = new Standings();
+  readonly traffic: Traffic;
+  readonly world: CollisionWorld;
+  private restores: { index: number; at: number }[] = [];
+  private readonly byId = new Map<string, Cab>();
+  private readonly byNet = new Map<number, Cab>();
+  private readonly pilots = new Map<number, BotPilot>();
+  private readonly random: () => number;
+  private readonly shiftSpawns: Vec2[];
+  private readonly botTarget: number;
+  private nextNet = 1;
+  private planSlots = 0;
+  private events: GameEvent[] = [];
+
+  constructor(private readonly options: SimulationOptions) {
+    this.random = options.random ?? Math.random;
+    this.botTarget = options.botTarget ?? WORLD_BOT_FILL;
+    const { data, hotspots } = options.city;
+    this.customers = new CustomerPool(data, hotspots, this.random);
+    this.parcels = new ParcelField(data.spawnPoints, this.random);
+    const hotspotSpots = data.landmarks
+      .filter((landmark) => hotspots.includes(landmark.id))
+      .map((landmark) => landmark.position);
+    this.coins = new CoinField(options.city.coinSites, hotspotSpots, this.random);
+    this.shiftSpawns = innerSpawnPoints(data.spawnPoints, data.bounds, SHIFT_SPAWN_EDGE_MARGIN);
+    this.items = new ItemSystem(this);
+    this.world = new CollisionWorld(data);
+    this.traffic = new Traffic(options.city.network, TRAFFIC_CARS, this.random, this.world);
+    this.balanceBots();
+    this.refill();
+  }
+
+  get humans(): number {
+    let count = 0;
+    for (const cab of this.byId.values()) if (!cab.profile.bot) count++;
+    return count;
+  }
+
+  cabs(): Iterable<Cab> {
+    return this.byNet.values();
+  }
+
+  cab(net: number): Cab | undefined {
+    return this.byNet.get(net);
+  }
+
+  find(id: string): Cab | undefined {
+    return this.byId.get(id);
+  }
+
+  roster(): RosterEntry[] {
+    return [...this.byNet.values()].map((cab) => this.rosterEntry(cab));
+  }
+
+  join(profile: CabProfile): Cab {
+    const cab: Cab = {
+      net: this.nextNet++,
+      profile,
+      spec: CARS[profile.car],
+      car: createCarState([0, 0]),
+      input: { ...IDLE_INPUT },
+      lastInputSeq: 0,
+      lastStep: {
+        hitWall: false,
+        splashed: false,
+        launched: false,
+        landed: false,
+        airTime: 0,
+        smashed: [],
+      },
+      parked: false,
+      parkedSeconds: 0,
+      onShift: false,
+      timeLeft: 0,
+      shiftSeconds: 0,
+      money: 0,
+      fares: 0,
+      poaches: 0,
+      streak: 0,
+      fare: null,
+      tips: new TipTracker(),
+      item: null,
+      itemRequested: false,
+      effects: [],
+      lastPoachedAt: -Infinity,
+      lastPoachAt: -Infinity,
+    };
+    this.byId.set(profile.id, cab);
+    this.byNet.set(cab.net, cab);
+    if (profile.bot) this.pilots.set(cab.net, new BotPilot(this.random));
+    this.beginShift(cab, FIRST_SHIFT_SECONDS);
+    this.events.push({ kind: "joined", net: cab.net, player: this.rosterEntry(cab) });
+    if (!profile.bot) this.balanceBots();
+    return cab;
+  }
+
+  park(id: string): void {
+    const cab = this.byId.get(id);
+    if (!cab) return;
+    cab.parked = true;
+    cab.parkedSeconds = 0;
+    cab.input = { ...IDLE_INPUT, handbrake: true };
+  }
+
+  resume(id: string): Cab | null {
+    const cab = this.byId.get(id);
+    if (!cab || !cab.parked) return null;
+    cab.parked = false;
+    cab.input = { ...IDLE_INPUT };
+    cab.lastInputSeq = 0;
+    return cab;
+  }
+
+  leave(id: string): void {
+    const cab = this.byId.get(id);
+    if (!cab) return;
+    if (cab.onShift) this.bank(cab);
+    this.byId.delete(id);
+    this.byNet.delete(cab.net);
+    this.pilots.delete(cab.net);
+    this.events.push({ kind: "left", net: cab.net });
+    if (!cab.profile.bot) this.balanceBots();
+  }
+
+  applyInput(id: string, message: InputMessage): void {
+    const cab = this.byId.get(id);
+    if (!cab || cab.parked || message.seq < cab.lastInputSeq) return;
+    cab.lastInputSeq = message.seq;
+    cab.input = {
+      throttle: message.throttle,
+      steer: message.steer,
+      handbrake: message.handbrake,
+      hop: cab.input.hop || message.hop,
+      dash: cab.input.dash || message.dash,
+    };
+  }
+
+  requestItem(id: string): void {
+    const cab = this.byId.get(id);
+    if (cab && !cab.parked) cab.itemRequested = true;
+  }
+
+  startShift(id: string): void {
+    const cab = this.byId.get(id);
+    if (cab && !cab.onShift) this.beginShift(cab, NEXT_SHIFT_SECONDS);
+  }
+
+  step(): GameEvent[] {
+    this.tick++;
+    this.now += TICK_DT;
+    this.planSlots = BOT_PLANS_PER_TICK;
+    this.pilotBots();
+    for (const cab of this.byNet.values()) this.useRequestedItem(cab);
+    for (const cab of this.byNet.values()) this.drive(cab);
+    this.traffic.step(TICK_DT);
+    this.restoreProps();
+    const collisions = this.collide();
+    for (const cab of this.byNet.values()) this.observeTips(cab, collisions.get(cab.net)!);
+    this.collectParcels();
+    this.collectCoins();
+    this.items.step(TICK_DT);
+    const slowestFirst = [...this.byNet.values()].sort((a, b) => speedOf(a.car) - speedOf(b.car));
+    for (const cab of slowestFirst) this.handleFares(cab);
+    for (const cab of [...this.byNet.values()]) this.runClocks(cab);
+    this.standings.update(this.byNet.values());
+    this.refill();
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  emit(event: GameEvent): void {
+    this.events.push(event);
+  }
+
+  spin(cab: Cab, cause: "slick" | "pigeon", seconds: number): void {
+    addEffect(cab.effects, "spin", seconds);
+    this.events.push({ kind: "spun", net: cab.net, cause });
+  }
+
+  pigeonStrike(owner: Cab, target: Cab): void {
+    if (canPoach(owner, this.now) && canBePoached(target, this.now)) {
+      this.poach(owner, target, "pigeon");
+    }
+  }
+
+  carView(cab: Cab): CarView {
+    const { car } = cab;
+    return {
+      net: cab.net,
+      x: car.x,
+      y: car.y,
+      z: car.z,
+      heading: car.heading,
+      vx: car.vx,
+      vy: car.vy,
+      drifting: car.drifting,
+      hasFare: cab.fare !== null,
+      onShift: cab.onShift,
+      parked: cab.parked,
+      airborne: car.airborne,
+      tier: cabTier(cab.streak),
+      effects: cab.effects.map((effect) => effect.kind),
+    };
+  }
+
+  selfState(cab: Cab): SelfState {
+    return {
+      net: cab.net,
+      timeLeft: cab.timeLeft,
+      money: cab.money,
+      fares: cab.fares,
+      poaches: cab.poaches,
+      onShift: cab.onShift,
+      fare: cab.fare && {
+        customerId: cab.fare.customerId,
+        destination: cab.fare.destinationIndex,
+        timeLeft: cab.fare.timeLeft,
+        timeLimit: cab.fare.timeLimit,
+        tips: cab.fare.tips,
+      },
+      item: cab.item,
+      effects: cab.effects.map((effect) => ({ ...effect })),
+      streak: cab.streak,
+      tier: cabTier(cab.streak),
+      rank: this.standings.positionOf(cab),
+      ranked: this.standings.ranked,
+      lastInputSeq: cab.lastInputSeq,
+    };
+  }
+
+  private rosterEntry(cab: Cab): RosterEntry {
+    const { name, car, driver, bot } = cab.profile;
+    return { net: cab.net, name, car, driver, bot };
+  }
+
+  private beginShift(cab: Cab, seconds: number): void {
+    const position = this.shiftSpawns[Math.floor(this.random() * this.shiftSpawns.length)] ?? [
+      0, 0,
+    ];
+    Object.assign(cab, {
+      car: createCarState(position, this.roadHeading(position), this.world),
+      onShift: true,
+      timeLeft: seconds,
+      shiftSeconds: 0,
+      money: 0,
+      fares: 0,
+      poaches: 0,
+      streak: 0,
+      fare: null,
+      item: null,
+      effects: [],
+    });
+    cab.tips.resetCombo();
+    this.customers.ensureNear(position, CUSTOMERS.firstCustomerRadius, cab.net, this.now);
+  }
+
+  private balanceBots(): void {
+    const wanted = Math.max(0, this.botTarget - this.humans);
+    const bots = [...this.byNet.values()].filter((cab) => cab.profile.bot);
+    for (let count = bots.length; count < wanted; count++) this.addBot();
+    for (const bot of bots.slice(wanted).reverse()) this.leave(bot.profile.id);
+  }
+
+  private addBot(): void {
+    const net = this.nextNet;
+    const pick = <T>(items: readonly T[]) => items[Math.floor(this.random() * items.length)]!;
+    this.join({
+      id: `bot-${net}`,
+      name: BOT_NAMES[net % BOT_NAMES.length]!,
+      car: pick(CAR_IDS),
+      driver: pick(DRIVER_IDS),
+      guest: false,
+      bot: true,
+    });
+  }
+
+  private botWorld(): BotWorld {
+    return {
+      now: this.now,
+      graph: this.options.city.graph,
+      customers: this.customers.all,
+      cabs: () => this.byNet.values(),
+      takePlanSlot: () => this.planSlots-- > 0,
+    };
+  }
+
+  private pilotBots(): void {
+    if (this.pilots.size === 0) return;
+    const world = this.botWorld();
+    for (const [net, pilot] of this.pilots) {
+      const cab = this.byNet.get(net)!;
+      if (!cab.onShift) this.beginShift(cab, NEXT_SHIFT_SECONDS);
+      const decision = pilot.decide(cab, world, TICK_DT);
+      cab.input = decision.input;
+      cab.itemRequested = decision.useItem;
+    }
+  }
+
+  private useRequestedItem(cab: Cab): void {
+    if (!cab.itemRequested) return;
+    cab.itemRequested = false;
+    if (cab.onShift) this.items.use(cab);
+  }
+
+  private drive(cab: Cab): void {
+    const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
+    const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
+    cab.input = { ...cab.input, hop: false, dash: false };
+    this.handleStepResult(cab, result);
+  }
+
+  private handleStepResult(cab: Cab, result: StepResult): void {
+    cab.lastStep = result;
+    if (result.smashed.length > 0) this.smash(cab, result.smashed);
+    if (result.splashed) this.splash(cab);
+  }
+
+  private smash(cab: Cab, props: number[]): void {
+    for (const index of props) {
+      this.restores.push({ index, at: this.now + PROP_RESPAWN_SECONDS });
+    }
+    for (const prop of props) this.events.push({ kind: "propBroken", net: cab.net, prop });
+    if (!cab.fare) return;
+    const award = cab.tips.pay("smash", this.now);
+    cab.fare.tips = roundCents(cab.fare.tips + award.amount);
+    this.events.push({ kind: "tip", net: cab.net, ...award });
+  }
+
+  private restoreProps(): void {
+    if (this.restores.length === 0 || this.restores[0]!.at > this.now) return;
+    const due = this.restores.filter((restore) => restore.at <= this.now);
+    this.restores = this.restores.filter((restore) => restore.at > this.now);
+    for (const { index } of due) {
+      this.world.restoreProp(index);
+      this.events.push({ kind: "propRestored", prop: index });
+    }
+  }
+
+  private splash(cab: Cab): void {
+    const position = this.nearestSpawnPoint(cab.car);
+    cab.car = createCarState(position, this.roadHeading(position), this.world);
+    if (cab.onShift) cab.timeLeft = Math.max(0, cab.timeLeft - SPLASH_PENALTY_SECONDS);
+    cab.tips.resetCombo();
+    this.events.push({ kind: "splash", net: cab.net });
+  }
+
+  private collide(): Map<number, Set<string>> {
+    const collisions = new Map<number, Set<string>>();
+    const cabs = [...this.byNet.values()];
+    for (const cab of cabs) collisions.set(cab.net, new Set());
+    const masses = new Map(
+      cabs.map((cab) => [cab.net, applyEffects(cab.spec, IDLE_INPUT, cab.effects).spec]),
+    );
+    for (let i = 0; i < cabs.length; i++) {
+      const a = cabs[i]!;
+      for (let j = i + 1; j < cabs.length; j++) {
+        const b = cabs[j]!;
+        const reach = a.spec.radius + b.spec.radius;
+        if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) continue;
+        const closing = closingSpeed(a.car, b.car);
+        if (!this.bump(a, b, masses)) continue;
+        collisions.get(a.net)!.add(`cab:${b.net}`);
+        collisions.get(b.net)!.add(`cab:${a.net}`);
+        const { attacker, victim } = rammer(a, b);
+        if (ramPoaches(attacker, victim, closing, this.now)) this.poach(attacker, victim, "ram");
+      }
+      for (const trafficCar of this.traffic.cars) {
+        const kinematic = { ...trafficCar.state };
+        if (resolveCarPair(a.car, masses.get(a.net)!, kinematic, TRAFFIC_BODY)) {
+          collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
+        }
+      }
+    }
+    return collisions;
+  }
+
+  private bump(a: Cab, b: Cab, masses: Map<number, { radius: number; mass: number }>): boolean {
+    const aBus = hasEffect(a.effects, "doubleDecker");
+    const bBus = hasEffect(b.effects, "doubleDecker");
+    if (aBus === bBus) return resolveCarPair(a.car, masses.get(a.net)!, b.car, masses.get(b.net)!);
+    const [bus, other] = aBus ? [a, b] : [b, a];
+    const immovable = { radius: bus.spec.radius, mass: TRAFFIC_BODY.mass };
+    return resolveCarPair(other.car, masses.get(other.net)!, { ...bus.car }, immovable);
+  }
+
+  private poach(attacker: Cab, victim: Cab, cause: "ram" | "pigeon"): void {
+    const fare = victim.fare!;
+    const dx = attacker.car.x - victim.car.x;
+    const dy = attacker.car.y - victim.car.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const position: Vec2 = [
+      victim.car.x + (dx / length) * POACH.jumpOutDistance,
+      victim.car.y + (dy / length) * POACH.jumpOutDistance,
+    ];
+    const customer = this.customers.release({
+      destination: fare.destination,
+      destinationIndex: fare.destinationIndex,
+      distance: fare.distance,
+      carried: { timeLimit: fare.timeLimit, timeLeft: fare.timeLeft },
+      position,
+      reservedFor: attacker.net,
+      reservedUntil: this.now + POACH.prioritySeconds,
+    });
+    victim.fare = null;
+    victim.tips.resetCombo();
+    victim.streak = dropOneTier(victim.streak);
+    victim.lastPoachedAt = this.now;
+    attacker.lastPoachAt = this.now;
+    attacker.poaches++;
+    const tip = attacker.tips.pay("poach", this.now).amount;
+    const bounty = this.standings.crown === victim ? POACH.crownBounty : 0;
+    attacker.money = roundCents(attacker.money + tip + bounty);
+    this.events.push({
+      kind: "poach",
+      net: attacker.net,
+      victim: victim.net,
+      customerId: customer.id,
+      tip,
+      bounty,
+      cause,
+    });
+  }
+
+  private obstaclesAround(cab: Cab): Obstacle[] {
+    const obstacles: Obstacle[] = [];
+    const reach = cab.spec.radius + TRAFFIC_BODY.radius + TIPS.nearMiss.distance;
+    const near = (x: number, y: number) =>
+      Math.abs(x - cab.car.x) <= reach && Math.abs(y - cab.car.y) <= reach;
+    for (const other of this.byNet.values()) {
+      if (other === cab || !near(other.car.x, other.car.y)) continue;
+      obstacles.push({ key: `cab:${other.net}`, car: other.car, radius: other.spec.radius });
+    }
+    for (const { id, state } of this.traffic.cars) {
+      if (!near(state.x, state.y)) continue;
+      obstacles.push({ key: `traffic:${id}`, car: state, radius: TRAFFIC_BODY.radius });
+    }
+    return obstacles;
+  }
+
+  private observeTips(cab: Cab, collided: Set<string>): void {
+    if ([...collided].some((key) => key.startsWith("traffic:"))) cab.tips.resetCombo();
+    const near = new Set<string>();
+    let clearedObstacle = false;
+    for (const obstacle of this.obstaclesAround(cab)) {
+      const distance = Math.hypot(obstacle.car.x - cab.car.x, obstacle.car.y - cab.car.y);
+      const touching = cab.spec.radius + obstacle.radius;
+      if (distance <= touching + TIPS.nearMiss.distance) near.add(obstacle.key);
+      if (distance < touching && cab.car.z - obstacle.car.z > HOP_CLEARANCE) {
+        clearedObstacle = true;
+      }
+    }
+    const awards = cab.tips.observe({
+      now: this.now,
+      dt: TICK_DT,
+      car: cab.car,
+      speed: speedOf(cab.car),
+      launched: cab.lastStep.launched,
+      landed: cab.lastStep.landed,
+      airTime: cab.lastStep.airTime,
+      airborne: cab.car.airborne,
+      carryingFare: cab.fare !== null,
+      clearedObstacle,
+      nearObstacles: near,
+      collidedObstacles: collided,
+    });
+    for (const award of awards) {
+      cab.fare!.tips = roundCents(cab.fare!.tips + award.amount);
+      this.events.push({ kind: "tip", net: cab.net, ...award });
+    }
+  }
+
+  private collectParcels(): void {
+    this.parcels.respawn(this.now);
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.item || cab.parked) continue;
+      if (!this.parcels.collect(cab.car.x, cab.car.y, this.now)) continue;
+      cab.item = rollItem(this.random, this.standings.poorness(cab));
+      this.events.push({ kind: "parcel", net: cab.net, item: cab.item });
+    }
+  }
+
+  private collectCoins(): void {
+    this.coins.respawn(this.now);
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked) continue;
+      const collector = { net: cab.net, car: cab.car, radius: cab.spec.radius };
+      for (const pickup of this.coins.collect(collector, this.now)) {
+        cab.money = roundCents(cab.money + COINS.value);
+        this.events.push({
+          kind: "coin",
+          net: cab.net,
+          site: pickup.site,
+          coin: pickup.coin,
+          amount: COINS.value,
+        });
+        if (!pickup.bonus) continue;
+        cab.money = roundCents(cab.money + COINS.trailBonus);
+        this.events.push({
+          kind: "coinTrail",
+          net: cab.net,
+          site: pickup.site,
+          amount: COINS.trailBonus,
+        });
+      }
+    }
+  }
+
+  private handleFares(cab: Cab): void {
+    if (!cab.onShift || cab.parked || cab.car.airborne) return;
+    if (speedOf(cab.car) >= STOPPED_SPEED) return;
+    if (cab.fare) {
+      this.tryDropoff(cab);
+      return;
+    }
+    const radius = hasEffect(cab.effects, "horn")
+      ? PICKUP_RADIUS * ITEMS.hailHorn.pickupRadiusFactor
+      : PICKUP_RADIUS;
+    const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
+    if (!customer) return;
+    const timeLimit = customer.carried?.timeLimit ?? fareTimeLimit(customer.distance);
+    cab.fare = {
+      customerId: customer.id,
+      destination: customer.destination,
+      destinationIndex: customer.destinationIndex,
+      distance: customer.distance,
+      timeLimit,
+      timeLeft: customer.carried?.timeLeft ?? timeLimit,
+      tips: 0,
+      aboardSeconds: 0,
+    };
+    this.events.push({ kind: "pickup", net: cab.net, customerId: customer.id });
+  }
+
+  private tryDropoff(cab: Cab): void {
+    const fare = cab.fare!;
+    const [dx, dy] = fare.destination.position;
+    if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
+    const rating = rateFare(fare.timeLeft, fare.timeLimit);
+    const earned = roundCents(FARE_BASE + fare.distance * FARE_PER_METER + fare.tips);
+    const timeBonus = TIME_BONUS[rating];
+    cab.money = roundCents(cab.money + earned);
+    cab.fares++;
+    cab.timeLeft += timeBonus;
+    cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
+    this.endFare(cab);
+    this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus });
+  }
+
+  private runClocks(cab: Cab): void {
+    cab.effects = tickEffects(cab.effects, TICK_DT);
+    if (cab.parked) {
+      cab.parkedSeconds += TICK_DT;
+      if (cab.parkedSeconds >= RECONNECT_GRACE_SECONDS - CLOCK_EPSILON) {
+        this.leave(cab.profile.id);
+        return;
+      }
+    }
+    if (!cab.onShift) return;
+    cab.shiftSeconds += TICK_DT;
+    cab.timeLeft = Math.max(0, cab.timeLeft - TICK_DT);
+    if (cab.fare) {
+      cab.fare.aboardSeconds += TICK_DT;
+      cab.fare.timeLeft -= TICK_DT;
+      if (cab.fare.timeLeft <= CLOCK_EPSILON) {
+        cab.streak = dropOneTier(cab.streak);
+        this.endFare(cab);
+        this.events.push({ kind: "fareFailed", net: cab.net });
+      }
+    }
+    if (cab.timeLeft <= CLOCK_EPSILON) this.endShift(cab);
+  }
+
+  private endFare(cab: Cab): void {
+    cab.fare = null;
+    cab.tips.resetCombo();
+  }
+
+  private endShift(cab: Cab): void {
+    const rank = this.standings.positionOf(cab);
+    const ranked = Math.max(this.standings.ranked, rank);
+    const grade = this.bank(cab);
+    this.events.push({
+      kind: "shiftOver",
+      net: cab.net,
+      money: cab.money,
+      fares: cab.fares,
+      poaches: cab.poaches,
+      rank,
+      ranked,
+      grade,
+    });
+  }
+
+  private bank(cab: Cab): LicenceGrade {
+    const { profile } = cab;
+    const grade = licenceGrade(cab.money);
+    cab.onShift = false;
+    this.endFare(cab);
+    if (profile.guest || profile.bot || cab.money <= 0) return grade;
+    this.options.shifts.record({
+      userId: profile.id,
+      city: this.options.city.id,
+      car: profile.car,
+      driver: profile.driver,
+      money: cab.money,
+      fares: cab.fares,
+      poaches: cab.poaches,
+      grade,
+      durationSeconds: Math.round(cab.shiftSeconds),
+    });
+    return grade;
+  }
+
+  private refill(): void {
+    const everyone: Vec2[] = [];
+    const empty: Vec2[] = [];
+    for (const cab of this.byNet.values()) {
+      everyone.push([cab.car.x, cab.car.y]);
+      if (cab.onShift && !cab.fare) empty.push([cab.car.x, cab.car.y]);
+    }
+    const target = customerTarget(everyone.length);
+    this.customers.replenish(target, empty);
+    this.customers.trim(target, everyone, INTEREST_RADIUS);
+    this.parcels.resize(parcelTarget(everyone.length));
+    this.coins.resize(coinTarget(everyone.length), everyone);
+  }
+
+  private nearestSpawnPoint(car: { x: number; y: number }): Vec2 {
+    let nearest: Vec2 = [car.x, car.y];
+    let best = Infinity;
+    for (const point of this.options.city.data.spawnPoints) {
+      const distance = Math.hypot(point[0] - car.x, point[1] - car.y);
+      if (distance < best) {
+        best = distance;
+        nearest = point;
+      }
+    }
+    return nearest;
+  }
+
+  private roadHeading(position: Vec2): number {
+    return headingAlongNearestRoad(this.options.city.data.roads, position);
+  }
+}

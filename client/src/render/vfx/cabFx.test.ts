@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { CabFxTracker, type CabFxInput } from "./cabFx.ts";
+
+const cruising: CabFxInput = {
+  speed: 10,
+  topSpeed: 40,
+  drifting: false,
+  handbrake: false,
+  airborne: false,
+  airTime: 0,
+  dashCooldown: 0,
+  turbo: false,
+};
+
+const DT = 1 / 60;
+
+describe("CabFxTracker", () => {
+  describe("when cruising", () => {
+    it("emits no smoke, streaks or lines", () => {
+      const fx = new CabFxTracker().update(cruising, DT);
+      expect(fx).toMatchObject({ smokeRate: 0, skidding: false, streaks: 0, speedLines: 0 });
+    });
+  });
+
+  describe("when drifting fast", () => {
+    it("smokes and leaves skid marks", () => {
+      const fx = new CabFxTracker().update({ ...cruising, speed: 25, drifting: true }, DT);
+      expect(fx.skidding).toBe(true);
+      expect(fx.smokeRate).toBeGreaterThan(0);
+    });
+
+    it("smokes harder at higher speed", () => {
+      const tracker = new CabFxTracker();
+      const slow = tracker.update({ ...cruising, speed: 12, handbrake: true }, DT);
+      const fast = tracker.update({ ...cruising, speed: 36, handbrake: true }, DT);
+      expect(fast.smokeRate).toBeGreaterThan(slow.smokeRate);
+    });
+  });
+
+  describe("when handbraking at a crawl", () => {
+    it("does not skid", () => {
+      const fx = new CabFxTracker().update({ ...cruising, speed: 3, handbrake: true }, DT);
+      expect(fx.skidding).toBe(false);
+    });
+  });
+
+  describe("when airborne", () => {
+    it("does not skid", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 30, drifting: true, airborne: true },
+        DT,
+      );
+      expect(fx.skidding).toBe(false);
+    });
+  });
+
+  describe("when landing", () => {
+    it("reports the air time after a big jump", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, airborne: true, airTime: 1.2 }, DT);
+      expect(tracker.update(cruising, DT).landedAfter).toBe(1.2);
+    });
+
+    it("ignores a tiny bump", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, airborne: true, airTime: 0.1 }, DT);
+      expect(tracker.update(cruising, DT).landedAfter).toBe(0);
+    });
+
+    it("reports a landing only once", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, airborne: true, airTime: 1 }, DT);
+      tracker.update(cruising, DT);
+      expect(tracker.update(cruising, DT).landedAfter).toBe(0);
+    });
+  });
+
+  describe("when dashing", () => {
+    it("fires once as the cooldown starts", () => {
+      const tracker = new CabFxTracker();
+      expect(tracker.update({ ...cruising, dashCooldown: 1.5 }, DT).dashed).toBe(true);
+      expect(tracker.update({ ...cruising, dashCooldown: 1.48 }, DT).dashed).toBe(false);
+    });
+
+    it("boosts briefly then stops", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, dashCooldown: 1.5 }, DT);
+      expect(tracker.update({ ...cruising, dashCooldown: 1.3 }, 0.2).boost).toBe(true);
+      expect(tracker.update({ ...cruising, dashCooldown: 0.8 }, 0.5).boost).toBe(false);
+    });
+  });
+
+  describe("with Turbo Tea", () => {
+    it("runs full streaks, lines and boost", () => {
+      const fx = new CabFxTracker().update({ ...cruising, turbo: true }, DT);
+      expect(fx).toMatchObject({ boost: true, streaks: 1, speedLines: 1 });
+    });
+  });
+
+  describe("when near top speed", () => {
+    it("adds streaks and speed lines", () => {
+      const fx = new CabFxTracker().update({ ...cruising, speed: 40 }, DT);
+      expect(fx.streaks).toBe(1);
+      expect(fx.speedLines).toBeGreaterThan(0);
+    });
+  });
+});

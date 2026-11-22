@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { TIPS } from "@taxiworld/shared";
+import { formatClock, formatMoney, formatRank, itemName, poachNotice, tipPanel } from "./format.ts";
+
+describe("formatClock", () => {
+  it("pads seconds", () => {
+    expect(formatClock(65)).toBe("1:05");
+  });
+
+  it("rounds partial seconds up", () => {
+    expect(formatClock(59.2)).toBe("1:00");
+  });
+
+  describe("with negative time", () => {
+    it("shows zero", () => {
+      expect(formatClock(-3)).toBe("0:00");
+    });
+  });
+});
+
+describe("formatMoney", () => {
+  it("shows two decimals", () => {
+    expect(formatMoney(1.5)).toBe("£1.50");
+  });
+
+  it("groups thousands", () => {
+    expect(formatMoney(1234.567)).toBe("£1,234.57");
+  });
+});
+
+describe("tipPanel", () => {
+  it("titles the panel with the tip label", () => {
+    expect(tipPanel("drift", 1.5, 1)).toEqual({
+      key: "drift",
+      title: TIPS.drift.label.toUpperCase(),
+      value: "+£1.50",
+      combo: 1,
+    });
+  });
+
+  describe("with an air tip and air time", () => {
+    it("adds the seconds to the title", () => {
+      expect(tipPanel("air", 1.5, 2, 1.64).title).toBe(`${TIPS.air.label.toUpperCase()} 1.6 s`);
+    });
+  });
+
+  describe("with a ground tip and air time", () => {
+    it("keeps the plain title", () => {
+      expect(tipPanel("nearMiss", 2, 1, 1.2).title).toBe(TIPS.nearMiss.label.toUpperCase());
+    });
+  });
+});
+
+describe("formatRank", () => {
+  it("shows position of total", () => {
+    expect(formatRank(7, 63)).toBe("#7 of 63");
+  });
+
+  describe("without ranked cabs", () => {
+    it("shows a dash", () => {
+      expect(formatRank(0, 0)).toBe("–");
+    });
+  });
+});
+
+describe("itemName", () => {
+  it("uses the roster name", () => {
+    expect(itemName("peaSouper")).toBe("Pea-Souper");
+  });
+});
+
+describe("poachNotice", () => {
+  const names = (net: number) => (net === 2 ? "Rival" : "Someone");
+  const poach = { net: 1, victim: 2, tip: 3, bounty: 0 };
+
+  describe("when you poach", () => {
+    it("shouts the tip", () => {
+      expect(poachNotice(poach, 1, names)).toEqual({ lines: ["POACHED! +£3.00"], tone: "good" });
+    });
+
+    it("adds the crown bounty", () => {
+      const notice = poachNotice({ ...poach, bounty: 10 }, 1, names);
+      expect(notice?.lines).toEqual(["POACHED! +£3.00", "+£10.00 BOUNTY"]);
+    });
+  });
+
+  describe("when you are the victim", () => {
+    it("names the attacker", () => {
+      const notice = poachNotice({ ...poach, net: 2, victim: 1 }, 1, names);
+      expect(notice).toEqual({ lines: ["Passenger stolen by Rival!"], tone: "bad" });
+    });
+  });
+
+  describe("when two rivals clash", () => {
+    it("says nothing", () => {
+      expect(poachNotice({ ...poach, net: 3, victim: 4 }, 1, names)).toBeUndefined();
+    });
+  });
+});

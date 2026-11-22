@@ -1,0 +1,448 @@
+import { describe, expect, it } from "vitest";
+import { TerrainSampler, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  areaKind,
+  buildingHeight,
+  classifyRoad,
+  convertCity,
+  landmarkRank,
+  selectLandmarks,
+  slugify,
+  snapToRoad,
+  toRoads,
+} from "./convert.ts";
+import { signedArea, type LatLon } from "./geometry.ts";
+import {
+  METRES_PER_DEGREE,
+  buildConfig,
+  buildNode,
+  buildRelation,
+  buildWay,
+  square,
+} from "./testing/factories.ts";
+
+const always = (): boolean => true;
+
+function road(points: Vec2[], overrides: Partial<Road> = {}): Road {
+  return { kind: "minor", width: 8, bridge: false, points, ...overrides };
+}
+
+describe("classifyRoad", () => {
+  it.each([
+    ["primary", "major", 12],
+    ["tertiary_link", "major", 12],
+    ["residential", "minor", 8],
+    ["living_street", "minor", 8],
+    ["service", "service", 5],
+    ["pedestrian", "pedestrian", 6],
+  ])("maps %s to %s", (highway, kind, width) => {
+    expect(classifyRoad({ highway })).toMatchObject({ kind, width, bridge: false });
+  });
+
+  it.each(["footway", "path", "steps", "cycleway", "construction"])("skips %s", (highway) => {
+    expect(classifyRoad({ highway })).toBeNull();
+  });
+
+  describe("with a width tag", () => {
+    it("uses metres from the tag", () => {
+      expect(classifyRoad({ highway: "primary", width: "15.5 m" })?.width).toBe(15.5);
+    });
+
+    it("falls back when unparseable", () => {
+      expect(classifyRoad({ highway: "service", width: "narrow" })?.width).toBe(5);
+    });
+  });
+
+  describe("with bridge and name tags", () => {
+    it("marks the bridge and keeps the name", () => {
+      expect(
+        classifyRoad({ highway: "primary", bridge: "yes", name: "Westminster Bridge" }),
+      ).toMatchObject({ bridge: true, name: "Westminster Bridge" });
+    });
+  });
+
+  describe("when the way is a tunnel", () => {
+    it("skips it", () => {
+      expect(classifyRoad({ highway: "primary", tunnel: "yes" })).toBeNull();
+    });
+  });
+
+  describe("when a pedestrian way is an area", () => {
+    it("leaves it to the plaza areas", () => {
+      expect(classifyRoad({ highway: "pedestrian", area: "yes" })).toBeNull();
+      expect(areaKind({ highway: "pedestrian", area: "yes" }, false)).toBe("plaza");
+    });
+  });
+});
+
+describe("toRoads", () => {
+  it("clips and simplifies the polyline", () => {
+    const roads = toRoads(
+      { kind: "major", width: 12, bridge: false },
+      [
+        [-50, 50],
+        [20, 50.1],
+        [150, 50],
+      ],
+      { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    );
+    expect(roads).toEqual([
+      {
+        kind: "major",
+        width: 12,
+        bridge: false,
+        points: [
+          [0, 50.1],
+          [100, 50],
+        ],
+      },
+    ]);
+  });
+});
+
+describe("buildingHeight", () => {
+  it("prefers the height tag", () => {
+    expect(buildingHeight(1, { height: "30", "building:levels": "2" })).toBe(30);
+  });
+
+  it("derives height from levels", () => {
+    expect(buildingHeight(1, { "building:levels": "5" })).toBe(16);
+  });
+
+  describe("without height or levels", () => {
+    it("is deterministic per OSM id", () => {
+      expect(buildingHeight(42, {})).toBe(buildingHeight(42, {}));
+    });
+
+    it("stays within 12–24 m", () => {
+      const heights = Array.from({ length: 500 }, (_, id) => buildingHeight(id, {}));
+      expect(Math.min(...heights)).toBeGreaterThanOrEqual(12);
+      expect(Math.max(...heights)).toBeLessThanOrEqual(24);
+      expect(new Set(heights).size).toBeGreaterThan(50);
+    });
+  });
+});
+
+describe("areaKind", () => {
+  it.each([
+    [{ natural: "water" }, "water"],
+    [{ waterway: "riverbank" }, "water"],
+    [{ leisure: "park" }, "park"],
+    [{ leisure: "garden" }, "park"],
+    [{ landuse: "grass" }, "park"],
+    [{ place: "square" }, "plaza"],
+  ])("maps %o to %s", (tags, kind) => {
+    expect(areaKind(tags, false)).toBe(kind);
+  });
+
+  describe("when a pedestrian way is linear", () => {
+    it("is not an area", () => {
+      expect(areaKind({ highway: "pedestrian" }, false)).toBeNull();
+    });
+  });
+});
+
+describe("landmarkRank", () => {
+  it("ranks attractions above stations above historic", () => {
+    const attraction = landmarkRank({ name: "A", tourism: "attraction" })!;
+    const station = landmarkRank({ name: "S", railway: "station" })!;
+    const memorial = landmarkRank({ name: "M", historic: "memorial" })!;
+    expect(attraction).toBeLessThan(station);
+    expect(station).toBeLessThan(memorial);
+  });
+
+  describe("without a name", () => {
+    it("is not a landmark", () => {
+      expect(landmarkRank({ tourism: "museum" })).toBeNull();
+    });
+  });
+});
+
+describe("slugify", () => {
+  it("makes ascii kebab-case ids", () => {
+    expect(slugify("Noël Coward's Theatre")).toBe("noel-coward-s-theatre");
+  });
+});
+
+describe("snapToRoad", () => {
+  const street = road([
+    [0, 0],
+    [100, 0],
+  ]);
+
+  it("returns the nearest point on a road", () => {
+    expect(snapToRoad([40, 12], [street], always)).toEqual([40, 0]);
+  });
+
+  describe("with a closer pedestrian street", () => {
+    it("snaps to the drivable road", () => {
+      const plaza = road(
+        [
+          [0, 10],
+          [100, 10],
+        ],
+        { kind: "pedestrian" },
+      );
+      expect(snapToRoad([40, 12], [plaza, street], always)).toEqual([40, 0]);
+    });
+  });
+
+  describe("with a closer bridge", () => {
+    it("prefers the non-bridge road", () => {
+      const bridge = road(
+        [
+          [0, 10],
+          [100, 10],
+        ],
+        { bridge: true },
+      );
+      expect(snapToRoad([40, 12], [bridge, street], always)).toEqual([40, 0]);
+    });
+  });
+
+  describe("when the nearest point is blocked", () => {
+    it("uses the next free road", () => {
+      const other = road([
+        [0, 30],
+        [100, 30],
+      ]);
+      const isFree = (p: Vec2): boolean => p[1] !== 0;
+      expect(snapToRoad([40, 12], [street, other], isFree)).toEqual([40, 30]);
+    });
+  });
+
+  describe("without drivable roads", () => {
+    it("returns null", () => {
+      expect(snapToRoad([0, 0], [], always)).toBeNull();
+    });
+  });
+});
+
+describe("selectLandmarks", () => {
+  const roads = [
+    road(
+      [
+        [0, 0],
+        [1000, 0],
+      ],
+      { name: "Long Street" },
+    ),
+  ];
+
+  it("deduplicates by name keeping the best rank", () => {
+    const warnings: string[] = [];
+    const landmarks = selectLandmarks(
+      [
+        { name: "Gallery", rank: 5, point: [100, 10] },
+        { name: "gallery", rank: 1, point: [500, 10] },
+      ],
+      [],
+      roads,
+      always,
+      (w) => warnings.push(w),
+    );
+    expect(landmarks).toEqual([{ id: "gallery", name: "gallery", position: [500, 0] }]);
+  });
+
+  it("skips candidates crowding a chosen one", () => {
+    const landmarks = selectLandmarks(
+      [
+        { name: "Big Museum", rank: 0, point: [100, 10] },
+        { name: "Tiny Plaque", rank: 6, point: [120, 10] },
+        { name: "Far Theatre", rank: 4, point: [600, 10] },
+      ],
+      [],
+      roads,
+      always,
+      () => {},
+    );
+    expect(landmarks.map((l) => l.name)).toEqual(["Big Museum", "Far Theatre"]);
+  });
+
+  describe("with featured names", () => {
+    it("puts them first and falls back to roads", () => {
+      const warnings: string[] = [];
+      const landmarks = selectLandmarks(
+        [
+          { name: "Museum", rank: 0, point: [100, 10] },
+          { name: "Station", rank: 2, point: [800, 10] },
+        ],
+        ["Station", "Long Street", "Atlantis"],
+        roads,
+        always,
+        (w) => warnings.push(w),
+      );
+      expect(landmarks.map((l) => l.name)).toEqual(["Station", "Long Street", "Museum"]);
+      expect(landmarks[1]!.position).toEqual([500, 0]);
+      expect(warnings).toEqual(['Featured landmark "Atlantis" not found in OSM data']);
+    });
+  });
+
+  describe("when no free road point exists", () => {
+    it("drops the landmark with a warning", () => {
+      const warnings: string[] = [];
+      const landmarks = selectLandmarks(
+        [{ name: "Island", rank: 0, point: [100, 10] }],
+        [],
+        roads,
+        () => false,
+        (w) => warnings.push(w),
+      );
+      expect(landmarks).toEqual([]);
+      expect(warnings).toHaveLength(1);
+    });
+  });
+});
+
+describe("convertCity", () => {
+  const river = buildRelation(1, { natural: "water", water: "river" }, [
+    {
+      role: "outer",
+      points: [
+        [-300, -100],
+        [300, -100],
+      ],
+    },
+    {
+      role: "outer",
+      points: [
+        [-300, -60],
+        [300, -60],
+      ],
+    },
+    {
+      role: "outer",
+      points: [
+        [300, -60],
+        [300, -100],
+      ],
+    },
+    {
+      role: "outer",
+      points: [
+        [-300, -100],
+        [-300, -60],
+      ],
+    },
+    { role: "inner", points: square(0, -80, 5) },
+  ]);
+  const elements = [
+    river,
+    buildWay(10, { highway: "primary", name: "High Street" }, [
+      [-300, 0],
+      [300, 0],
+    ]),
+    buildWay(11, { highway: "footway" }, [
+      [0, -50],
+      [0, 50],
+    ]),
+    buildWay(20, { building: "yes", height: "40" }, square(50, 30, 15)),
+    buildWay(21, { building: "yes" }, square(-50, 30, 1)),
+    buildWay(22, { building: "yes" }, square(-120, 0, 10).reverse()),
+    buildNode(30, { name: "Old Museum", tourism: "museum" }, [60, 60]),
+    buildNode(31, { name: "Far Away", tourism: "museum" }, [900, 900]),
+  ];
+  const eastward = ({ lon }: LatLon) => 10 + (lon * METRES_PER_DEGREE) / 20;
+  const { city, elevation } = convertCity(elements, buildConfig(200), eastward);
+
+  describe("with a road that is partly tunnelled", () => {
+    const tunnelled = convertCity(
+      [
+        river,
+        buildWay(40, { highway: "primary", name: "Low Underpass", tunnel: "yes" }, [
+          [-150, 150],
+          [-100, 150],
+        ]),
+        buildWay(41, { highway: "primary", name: "Low Underpass", bridge: "yes" }, [
+          [-100, 150],
+          [-60, 150],
+        ]),
+        buildWay(42, { highway: "primary", name: "Tall Bridge", bridge: "yes" }, [
+          [100, 150],
+          [150, 150],
+        ]),
+      ],
+      buildConfig(200),
+      eastward,
+    ).city;
+
+    it("drops its orphaned bridge pieces", () => {
+      const names = tunnelled.roads.map((road) => road.name);
+      expect(names).not.toContain("Low Underpass");
+      expect(tunnelled.roads.find((road) => road.name === "Tall Bridge")?.bridge).toBe(true);
+    });
+  });
+
+  it("sets bounds and attribution", () => {
+    expect(city.bounds).toEqual({ minX: -200, minY: -200, maxX: 200, maxY: 200 });
+    expect(city.attribution).toMatch(/^© OpenStreetMap contributors, ODbL; Terrain: /);
+    expect(city.attribution).toContain("© Environment Agency");
+  });
+
+  it("builds exaggerated terrain rising east", () => {
+    const sampler = TerrainSampler.fromCity(city.terrain);
+    expect(elevation.rawMax - elevation.rawMin).toBeGreaterThan(15);
+    expect(sampler.heightAt(100, 100) - sampler.heightAt(-100, 100)).toBeCloseTo(30, 0);
+  });
+
+  it("flattens the river to the water level", () => {
+    const sampler = TerrainSampler.fromCity(city.terrain);
+    expect(sampler.heightAt(150, -80)).toBeCloseTo(city.terrain.waterLevel, 1);
+  });
+
+  it("sits buildings on their lowest ground", () => {
+    const sampler = TerrainSampler.fromCity(city.terrain);
+    const tower = city.buildings.find((b) => b.height === 40)!;
+    expect(tower.base).toBeCloseTo(sampler.heightAt(35, 30), 0);
+  });
+
+  it("assembles and clips the river as water", () => {
+    const water = city.areas.filter((a) => a.kind === "water");
+    expect(water).toHaveLength(1);
+    expect(signedArea(water[0]!.polygon)).toBe(400 * 40);
+  });
+
+  it("clips roads and skips footways", () => {
+    expect(city.roads).toEqual([
+      {
+        kind: "major",
+        width: 12,
+        bridge: false,
+        name: "High Street",
+        points: [
+          [-200, 0],
+          [-189, 0],
+          [189, 0],
+          [200, 0],
+        ],
+      },
+    ]);
+  });
+
+  it("blockades the road at the perimeter", () => {
+    expect(city.props.filter((prop) => prop.kind === "blockade")).toEqual([
+      { kind: "blockade", position: [195, 0], heading: 3.142, width: 15 },
+      { kind: "blockade", position: [-195, 0], heading: 0, width: 15 },
+    ]);
+  });
+
+  it("keeps counter-clockwise footprints ≥ 12 m²", () => {
+    expect(city.buildings.map((b) => b.height)).toEqual([40, expect.any(Number)]);
+    for (const building of city.buildings) {
+      expect(signedArea(building.footprint)).toBeGreaterThanOrEqual(12);
+      expect(building.footprint).toHaveLength(4);
+    }
+  });
+
+  it("snaps in-bounds landmarks to the road", () => {
+    expect(city.landmarks).toEqual([{ id: "old-museum", name: "Old Museum", position: [60, 0] }]);
+  });
+
+  it("samples spawn points outside buildings", () => {
+    expect(city.spawnPoints.length).toBeGreaterThan(8);
+    for (const [x, y] of city.spawnPoints) {
+      expect(y).toBe(0);
+      expect(Math.abs(x + 120)).toBeGreaterThan(10);
+    }
+  });
+});

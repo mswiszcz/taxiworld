@@ -1,0 +1,495 @@
+import type { DriverSpec, ItemId } from "@taxiworld/shared";
+import type { BoardRow } from "../game/board.ts";
+import {
+  formatClock,
+  formatMoney,
+  formatRank,
+  itemName,
+  shortAttribution,
+} from "../game/format.ts";
+import type { Objective } from "../game/objective.ts";
+import { tickToward } from "../game/presentation.ts";
+import type { EdgePointer } from "../game/screenSpace.ts";
+import { ComboMeter, TipStack, type TipEntry, type TipPanel } from "../game/tipStack.ts";
+import { isTouchMode } from "../input/touchMode.ts";
+import { el, setText } from "./dom.ts";
+import { crownIcon, itemIcon } from "./icons.ts";
+import { driverPortrait, passengerAvatar } from "./portrait.ts";
+import { resultsView, type ResultsCard, type ResultsCues } from "./resultsCard.ts";
+import { Speedometer } from "./speedometer.ts";
+
+const TOAST_MS = 2600;
+const BURST_MS = 1600;
+const LOW_TIME = 10;
+const NO_FARE_COLOR = "#9aa0ab";
+
+export type ToastTone = "good" | "bad" | "info";
+
+export interface HudFrame {
+  time: number;
+  onShift: boolean;
+  timeLeft: number;
+  money: number;
+  fares: number;
+  poaches: number;
+  mph: number;
+  rank: number;
+  ranked: number;
+  fare: { timeLeft: number; timeLimit: number; rating: string } | undefined;
+  objective: Objective;
+  passengerColor: string | undefined;
+  item: ItemId | null;
+  board: readonly BoardRow[];
+  fogged: boolean;
+  boost: boolean;
+  speedLines: number;
+}
+
+export interface MenuActions {
+  resume: () => void;
+  exit: () => void;
+}
+
+export interface HudOptions {
+  minimap: HTMLCanvasElement;
+  tags: HTMLElement;
+  attribution: string;
+  driver: DriverSpec;
+  maxMph: number;
+  onPrompt: () => void;
+}
+
+function outlined(className: string, text = ""): HTMLElement {
+  return el("span", { class: `${className} ink` }, text);
+}
+
+export class Hud {
+  readonly root: HTMLElement;
+  private readonly timer = outlined("hud-panel-value");
+  private readonly timerPanel = el(
+    "div",
+    { class: "hud-panel hud-time", role: "timer", "aria-label": "Shift time left" },
+    el("span", { class: "hud-panel-label ink" }, "Time"),
+    this.timer,
+  );
+  private readonly money = outlined("hud-panel-value");
+  private readonly stats = el("div", { class: "hud-stats" });
+  private readonly fareMeter = el("div", { class: "hud-fare", hidden: true });
+  private readonly fareFill = el("span", { class: "hud-fare-fill" });
+  private readonly fareTime = outlined("hud-fare-time");
+  private readonly fareRating = outlined("hud-fare-rating");
+  private readonly objectiveChip = el("div", { class: "hud-objective", "aria-live": "polite" });
+  private readonly objectiveTitle = el("span", { class: "hud-objective-title ink" });
+  private readonly objectiveDetail = el("span", { class: "hud-objective-detail" });
+  private objectiveColor: string | undefined | null = null;
+  private readonly objectiveAvatar = el("span", { class: "hud-objective-avatar" });
+  private readonly board = el("ol", {
+    class: "hud-board",
+    id: "hud-board",
+    "aria-label": "Live board",
+  });
+  private readonly boardToggle = el(
+    "button",
+    { type: "button", class: "hud-board-title", "aria-controls": "hud-board" },
+    "Live board",
+  );
+  private readonly boardKey = { value: "" };
+  private boardOpen = true;
+  private readonly speedometer: Speedometer;
+  private readonly item = el("div", { class: "hud-item is-empty", "aria-live": "polite" });
+  private itemShown: ItemId | null | undefined;
+  private readonly prompt = el("button", { type: "button", class: "hud-prompt", hidden: true });
+  private readonly toasts = el("div", { class: "hud-toasts", "aria-live": "polite" });
+  private readonly tipList = el("div", { class: "hud-tips", "aria-live": "polite" });
+  private readonly tipNodes = new Map<number, HTMLElement>();
+  private readonly tips = new TipStack();
+  private readonly comboMeter = new ComboMeter();
+  private readonly combo = el("div", { class: "hud-combo", hidden: true, "aria-hidden": "true" });
+  private readonly comboValue = el("span", { class: "hud-combo-value ink" });
+  private shownCombo = 0;
+  private readonly bursts = el("div", { class: "hud-bursts", "aria-live": "assertive" });
+  private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
+  private readonly fog = el("div", { class: "hud-fog", hidden: true });
+  private readonly speedLines = el("div", { class: "hud-speedlines", "aria-hidden": "true" });
+  private readonly crown = el("div", { class: "hud-crown-pointer", hidden: true });
+  private readonly crownDistance = el("span", { class: "hud-crown-distance" });
+  private readonly minimap: HTMLElement;
+  private readonly modal = el("div", { class: "hud-modal", hidden: true });
+  private readonly attribution: string;
+  private closeView: (() => void) | undefined;
+  private now = 0;
+  private shownMoney = 0;
+
+  constructor(options: HudOptions) {
+    this.attribution = options.attribution;
+    this.speedometer = new Speedometer(options.maxMph);
+    this.prompt.addEventListener("click", options.onPrompt);
+    this.setBoardOpen(!isTouchMode());
+    this.boardToggle.addEventListener("click", () => this.setBoardOpen(!this.boardOpen));
+    this.fareMeter.append(
+      el("span", { class: "hud-fare-track" }, this.fareFill),
+      el("span", { class: "hud-fare-row" }, this.fareTime, this.fareRating),
+    );
+    this.objectiveChip.append(
+      this.objectiveAvatar,
+      el("span", { class: "hud-objective-text" }, this.objectiveTitle, this.objectiveDetail),
+    );
+    this.combo.append(
+      el("span", { class: "hud-combo-label ink" }, "Combo"),
+      this.comboValue,
+      el("span", { class: "hud-combo-streaks" }),
+    );
+    this.crown.append(
+      el("span", { class: "hud-crown-arrow" }),
+      crownIcon("hud-crown-icon", "Crown holder"),
+      this.crownDistance,
+    );
+    this.minimap = el(
+      "div",
+      { class: "hud-minimap" },
+      options.minimap,
+      el("span", { class: "hud-minimap-north", "aria-hidden": "true" }, "N"),
+    );
+    this.root = el(
+      "div",
+      { class: "hud" },
+      this.speedLines,
+      options.tags,
+      this.fog,
+      this.banner,
+      el(
+        "div",
+        { class: "hud-driver" },
+        el("div", { class: "hud-badge" }, driverPortrait(options.driver, "hud-portrait")),
+        el(
+          "div",
+          { class: "hud-driver-info" },
+          el("span", { class: "hud-driver-name ink" }, options.driver.name.split(" ")[0]!),
+          this.fareMeter,
+        ),
+      ),
+      this.tipList,
+      el(
+        "div",
+        { class: "hud-top" },
+        this.timerPanel,
+        el(
+          "div",
+          { class: "hud-panel hud-money", "aria-label": "Money" },
+          el("span", { class: "hud-panel-label ink" }, "Fare"),
+          this.money,
+        ),
+        this.stats,
+      ),
+      el(
+        "div",
+        { class: "hud-right" },
+        this.objectiveChip,
+        this.combo,
+        el("div", { class: "hud-board-wrap" }, this.boardToggle, this.board),
+      ),
+      this.speedometer.root,
+      this.item,
+      this.prompt,
+      this.bursts,
+      this.toasts,
+      this.crown,
+      this.minimap,
+      el("p", { class: "hud-attribution" }, shortAttribution(this.attribution)),
+      this.modal,
+    );
+  }
+
+  update(frame: HudFrame): void {
+    const dt = Math.max(0, frame.time - this.now);
+    this.now = frame.time;
+    this.timerPanel.hidden = !frame.onShift;
+    setText(this.timer, formatClock(frame.timeLeft));
+    this.timerPanel.classList.toggle("is-low", frame.onShift && frame.timeLeft <= LOW_TIME);
+    this.shownMoney = tickToward(this.shownMoney, frame.money, dt);
+    setText(this.money, formatMoney(this.shownMoney));
+    this.money.classList.toggle("is-ticking", this.shownMoney < frame.money);
+    setText(
+      this.stats,
+      `${frame.onShift ? formatRank(frame.rank, frame.ranked) : "Off shift"} · ${frame.fares} fare${frame.fares === 1 ? "" : "s"} · ${frame.poaches} poach${frame.poaches === 1 ? "" : "es"}`,
+    );
+    this.speedometer.update(frame.mph, frame.boost);
+    this.renderFare(frame.fare);
+    this.renderObjective(frame.objective, frame.passengerColor);
+    this.renderItem(frame.item);
+    this.renderBoard(frame.board);
+    this.renderTips();
+    this.renderCombo();
+    this.fog.hidden = !frame.fogged;
+    this.minimap.hidden = frame.fogged;
+    this.speedLines.style.setProperty("--lines", frame.speedLines.toFixed(2));
+    this.speedLines.classList.toggle("is-boost", frame.boost);
+  }
+
+  layer(...nodes: HTMLElement[]): void {
+    this.modal.before(...nodes);
+  }
+
+  anchor(x: number, y: number): void {
+    this.bursts.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+  }
+
+  pointCrown(pointer: EdgePointer | undefined, distance: number, width: number, height: number) {
+    this.crown.hidden = !pointer || pointer.onScreen;
+    if (!pointer || pointer.onScreen) return;
+    this.crown.style.transform = `translate(${(pointer.x * width).toFixed(0)}px, ${(pointer.y * height).toFixed(0)}px) translate(-50%, -50%)`;
+    this.crown.style.setProperty("--angle", `${pointer.angle}rad`);
+    setText(this.crownDistance, `${Math.round(distance)} m`);
+  }
+
+  flashItem(): void {
+    this.item.classList.remove("is-flash");
+    void this.item.offsetWidth;
+    this.item.classList.add("is-flash");
+  }
+
+  setPrompt(text: string | undefined): void {
+    this.prompt.hidden = !text;
+    if (text) setText(this.prompt, text);
+  }
+
+  setBanner(text: string | undefined): void {
+    this.banner.hidden = !text;
+    if (text) setText(this.banner, text);
+  }
+
+  toast(text: string, tone: ToastTone = "info"): void {
+    const toast = el("div", { class: `hud-toast tone-${tone}` }, el("span", {}, text));
+    this.toasts.append(toast);
+    setTimeout(() => toast.remove(), TOAST_MS);
+  }
+
+  tip(panel: TipPanel): void {
+    const entry = this.tips.push(panel, this.now);
+    if (panel.combo > 0) this.comboMeter.record(panel.combo, this.now);
+    const existing = this.tipNodes.get(entry.id);
+    if (existing) {
+      this.fillTip(existing, entry);
+      existing.classList.remove("is-bump");
+      void existing.offsetWidth;
+      existing.classList.add("is-bump");
+    }
+    this.renderTips();
+  }
+
+  resetCombo(): void {
+    this.comboMeter.reset();
+  }
+
+  burst(lines: readonly string[], tone: ToastTone): void {
+    const burst = el(
+      "div",
+      { class: `hud-burst tone-${tone}` },
+      ...lines.map((line, i) =>
+        el("div", { class: `${i === 0 ? "burst-main" : "burst-sub"} ink` }, line),
+      ),
+    );
+    this.bursts.replaceChildren(burst);
+    setTimeout(() => burst.remove(), BURST_MS);
+  }
+
+  get modalOpen(): boolean {
+    return !this.modal.hidden;
+  }
+
+  showMenu(actions: MenuActions): void {
+    const resume = el("button", { type: "button", class: "btn btn-primary" }, "Resume");
+    const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
+    resume.addEventListener("click", actions.resume);
+    exit.addEventListener("click", actions.exit);
+    this.openModal(
+      el(
+        "div",
+        {
+          class: "panel modal-card",
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-labelledby": "menu-title",
+        },
+        el("h2", { id: "menu-title", class: "ink" }, "Paused"),
+        el("p", { class: "muted" }, "The meter keeps running for everyone else."),
+        controlsTable(),
+        resume,
+        exit,
+        el("p", { class: "credits" }, this.attribution),
+      ),
+      resume,
+    );
+  }
+
+  showResults(results: ResultsCard, actions: MenuActions, cues: ResultsCues): void {
+    const again = el(
+      "button",
+      { type: "button", class: "btn btn-primary" },
+      isTouchMode() ? "Next shift" : "Next shift (Enter)",
+    );
+    const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
+    again.addEventListener("click", actions.resume);
+    exit.addEventListener("click", actions.exit);
+    const view = resultsView(results, [again, exit], cues);
+    this.openModal(view.card, view.focus);
+    this.closeView = view.dispose;
+  }
+
+  closeModal(): void {
+    this.closeView?.();
+    this.closeView = undefined;
+    this.modal.hidden = true;
+    this.modal.replaceChildren();
+  }
+
+  private openModal(card: HTMLElement, focus: HTMLElement): void {
+    this.closeView?.();
+    this.closeView = undefined;
+    this.modal.replaceChildren(card);
+    this.modal.hidden = false;
+    focus.focus();
+  }
+
+  private setBoardOpen(open: boolean): void {
+    this.boardOpen = open;
+    this.board.hidden = !open;
+    this.boardToggle.setAttribute("aria-expanded", String(open));
+  }
+
+  private renderFare(fare: HudFrame["fare"]): void {
+    this.fareMeter.hidden = !fare;
+    if (!fare) return;
+    const share = fare.timeLimit > 0 ? Math.max(0, fare.timeLeft / fare.timeLimit) : 0;
+    this.fareFill.style.transform = `scaleX(${share.toFixed(3)})`;
+    setText(this.fareTime, formatClock(fare.timeLeft));
+    setText(this.fareRating, fare.rating);
+    this.fareMeter.dataset.rating = fare.rating.toLowerCase();
+  }
+
+  private renderObjective(objective: Objective, color: string | undefined): void {
+    setText(this.objectiveTitle, objective.title);
+    setText(this.objectiveDetail, objective.detail);
+    this.objectiveChip.dataset.kind = objective.kind;
+    const avatarColor = objective.kind === "deliver" ? (color ?? NO_FARE_COLOR) : undefined;
+    if (avatarColor === this.objectiveColor) return;
+    this.objectiveColor = avatarColor;
+    this.objectiveAvatar.replaceChildren(
+      avatarColor
+        ? passengerAvatar(avatarColor, "hud-objective-face")
+        : el("span", { class: "hud-objective-flag", "aria-hidden": "true" }),
+    );
+  }
+
+  private renderTips(): void {
+    this.tips.prune(this.now);
+    const live = new Set(this.tips.entries.map((entry) => entry.id));
+    for (const [id, node] of this.tipNodes) {
+      if (live.has(id)) continue;
+      node.remove();
+      this.tipNodes.delete(id);
+    }
+    for (const entry of this.tips.entries) {
+      if (this.tipNodes.has(entry.id)) continue;
+      const node = el("div", { class: "hud-tip" });
+      this.fillTip(node, entry);
+      this.tipNodes.set(entry.id, node);
+      this.tipList.append(node);
+    }
+  }
+
+  private fillTip(node: HTMLElement, entry: TipEntry): void {
+    node.replaceChildren(
+      el("span", { class: "hud-tip-title ink" }, entry.title),
+      el(
+        "span",
+        { class: "hud-tip-value ink" },
+        entry.value,
+        entry.combo > 1 ? el("small", { class: "hud-tip-combo" }, ` ×${entry.combo}`) : "",
+      ),
+    );
+  }
+
+  private renderCombo(): void {
+    const combo = this.comboMeter.shown(this.now);
+    if (combo === this.shownCombo) return;
+    this.shownCombo = combo;
+    this.combo.hidden = combo === 0;
+    if (combo === 0) return;
+    setText(this.comboValue, `×${combo}`);
+    this.combo.classList.remove("is-bump");
+    void this.combo.offsetWidth;
+    this.combo.classList.add("is-bump");
+  }
+
+  private renderItem(item: ItemId | null): void {
+    if (item === this.itemShown) return;
+    this.itemShown = item;
+    this.item.classList.toggle("is-empty", !item);
+    this.item.replaceChildren(
+      ...(item
+        ? [
+            itemIcon(item, "hud-item-icon"),
+            el("span", { class: "hud-item-name ink" }, itemName(item)),
+            el("kbd", { class: "hud-item-key" }, "Q / Y"),
+          ]
+        : [el("span", { class: "hud-item-name" }, "No item · grab a parcel")]),
+    );
+  }
+
+  private renderBoard(rows: readonly BoardRow[]): void {
+    const key = rows.map((row) => `${row.name}:${row.money}:${row.crown}`).join("|");
+    if (key === this.boardKey.value) return;
+    this.boardKey.value = key;
+    this.board.replaceChildren(
+      ...rows.map((row) =>
+        el(
+          "li",
+          { class: `hud-board-row${row.me ? " is-me" : ""}${row.crown ? " has-crown" : ""}` },
+          el("span", { class: "hud-board-pos" }, String(row.position)),
+          row.crown
+            ? crownIcon("hud-board-crown", "Crown")
+            : el("span", { class: "hud-board-crown" }),
+          el("span", { class: "hud-board-name" }, row.name),
+          row.bot ? el("span", { class: "hud-board-bot" }, "BOT") : "",
+          el("span", { class: "hud-board-money" }, row.money),
+        ),
+      ),
+    );
+  }
+}
+
+const TOUCH_CONTROLS: [string, string][] = [
+  ["Drive", "Left thumb: drag anywhere on the left half"],
+  ["Handbrake", "Hold DRIFT"],
+  ["Crazy Dash", "Tap DASH"],
+  ["Crazy Hop", "Tap HOP"],
+  ["Use item", "Tap ITEM"],
+  ["Menu", "Pause button, top right"],
+];
+
+const CONTROLS: [string, string][] = [
+  ["Drive", "W A S D / arrows · RT/LT + stick"],
+  ["Handbrake", "Space · B"],
+  ["Crazy Dash", "Shift · X"],
+  ["Crazy Hop", "E or Ctrl · A"],
+  ["Use item", "Q · Y"],
+  ["Next shift", "Enter · Start"],
+  ["Menu", "Esc"],
+  ["Mute", "M"],
+];
+
+function controlsTable(): HTMLElement {
+  return el(
+    "table",
+    { class: "controls" },
+    el("caption", {}, "Controls"),
+    el(
+      "tbody",
+      {},
+      ...(isTouchMode() ? TOUCH_CONTROLS : CONTROLS).map(([action, keys]) =>
+        el("tr", {}, el("th", { scope: "row" }, action), el("td", {}, keys)),
+      ),
+    ),
+  );
+}

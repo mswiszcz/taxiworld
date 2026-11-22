@@ -1,0 +1,29 @@
+# Taxiworld
+
+3D multiplayer arcade taxi game in the browser, set in real cities generated from OpenStreetMap. Inspired by Crazy Taxi 1 and 3 — see `docs/gdd/` for the game design.
+
+## Layout
+
+- `shared/` — code and types used by both sides: constants, car/driver roster, city data format, WebSocket protocol (zod schemas for client→server), arcade car physics. Server tick rate and message formats live here only.
+- `server/` — Node + TypeScript. Fastify for HTTP (auth, leaderboard, health), `ws` via `@fastify/websocket` for gameplay. Authoritative for positions, scoring, fares.
+- `client/` — Vite + TypeScript + three.js. Sends inputs, renders snapshots (with local prediction from `shared` physics).
+- `tools/mapgen/` — generates `shared/data/<city>.json` from OpenStreetMap (Overpass API). Cities are data, never hardcoded geometry.
+- `docs/` — Obsidian-flavoured Markdown docs. Update them with every feature.
+
+## Conventions
+
+- World coordinates are metres in a local plane: `x` = east, `y` = north, origin at the city's `origin` lat/lon. Heading is radians, 0 = east, counter-clockwise. three.js mapping: `(x, z_height, -y)` → `Vector3(x, height, -y)`.
+- Server is authoritative. Client messages are validated with the zod schemas in `shared/src/protocol.ts`.
+- Persistent data → Postgres (`DATABASE_URL`). Realtime/ephemeral state (auth sessions) → Redis (`REDIS_URL`). Never hardcode connection settings; see `.env.example`.
+
+## Commands
+
+Run at the repo root:
+
+- `npm install` — once before first start.
+- `npm run dev` — server on :3000, client on :5173.
+- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one).
+- `npm run lint`, `npm run typecheck`.
+- `npm run mapgen -- london` — regenerate a city from OSM.
+
+In the Claude Code sandbox `~/.npm` is not writable: prefix npm commands with `npm_config_cache=$TMPDIR/npm-cache`.

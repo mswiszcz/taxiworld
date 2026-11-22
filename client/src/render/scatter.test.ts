@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { pointInPolygon, type Road, type Vec2 } from "@taxiworld/shared";
+import { distanceToSegment } from "./cityMath.ts";
+import { scatterStreetLife, type ScatterCity } from "./scatter.ts";
+
+function square(x: number, y: number, size: number): Vec2[] {
+  return [
+    [x, y],
+    [x + size, y],
+    [x + size, y + size],
+    [x, y + size],
+  ];
+}
+
+const avenue: Road = {
+  kind: "major",
+  width: 12,
+  bridge: false,
+  points: [
+    [0, 0],
+    [600, 0],
+  ],
+};
+
+const empty: ScatterCity = {
+  roads: [],
+  areas: [],
+  buildings: [],
+  props: [],
+  landmarks: [],
+  spawnPoints: [],
+};
+
+const open = { isFree: () => true };
+
+describe("scatterStreetLife", () => {
+  describe("with a major road", () => {
+    const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+
+    it("lines it with lamps and trees", () => {
+      const kinds = new Set(items.map((item) => item.kind));
+      expect(kinds.has("lamp_post")).toBe(true);
+      expect(kinds.has("tree_round") || kinds.has("tree_small")).toBe(true);
+    });
+
+    it("keeps every item off the carriageway", () => {
+      for (const { position } of items) {
+        expect(distanceToSegment(position[0], position[1], [0, 0], [600, 0])).toBeGreaterThan(6.3);
+      }
+    });
+
+    it("turns bus stops to the road", () => {
+      for (const item of items.filter((entry) => entry.kind === "bus_stop")) {
+        const facing = Math.sin(item.heading);
+        expect(Math.sign(facing)).toBe(-Math.sign(item.position[1]));
+      }
+    });
+
+    it("is deterministic", () => {
+      expect(scatterStreetLife({ ...empty, roads: [avenue] }, open)).toEqual(items);
+    });
+  });
+
+  describe("with lower density", () => {
+    it("places fewer trees", () => {
+      const trees = (density: number) =>
+        scatterStreetLife({ ...empty, roads: [avenue] }, open, density).filter((item) =>
+          item.kind.startsWith("tree"),
+        ).length;
+      expect(trees(0.35)).toBeLessThan(trees(1));
+    });
+  });
+
+  describe("with a building beside the road", () => {
+    it("places nothing inside it", () => {
+      const footprint = square(100, 6.5, 200);
+      const items = scatterStreetLife(
+        { ...empty, roads: [avenue], buildings: [{ height: 10, base: 0, footprint }] },
+        open,
+      );
+      expect(
+        items.some(({ position }) => pointInPolygon(position[0], position[1], footprint)),
+      ).toBe(false);
+    });
+  });
+
+  describe("with a landmark and a smashable", () => {
+    it("keeps clear of both", () => {
+      const items = scatterStreetLife(
+        {
+          ...empty,
+          roads: [avenue],
+          landmarks: [{ id: "x", name: "X", position: [300, 9] }],
+          props: [{ kind: "bin", position: [150, 8.6], heading: 0 }],
+        },
+        open,
+      );
+      for (const { position } of items) {
+        expect(Math.hypot(position[0] - 300, position[1] - 9)).toBeGreaterThan(9);
+        expect(Math.hypot(position[0] - 150, position[1] - 8.6)).toBeGreaterThan(1.5);
+      }
+    });
+  });
+
+  describe("when the world blocks a spot", () => {
+    it("skips it", () => {
+      const items = scatterStreetLife({ ...empty, roads: [avenue] }, { isFree: (x) => x > 300 });
+      expect(items.every(({ position }) => position[0] > 300)).toBe(true);
+    });
+  });
+
+  describe("with a park", () => {
+    const park = square(0, 0, 120);
+
+    it("plants trees inside it", () => {
+      const items = scatterStreetLife({ ...empty, areas: [{ kind: "park", polygon: park }] }, open);
+      const trees = items.filter((item) => item.kind.startsWith("tree"));
+      expect(trees.length).toBeGreaterThan(20);
+      for (const { position } of trees)
+        expect(pointInPolygon(position[0], position[1], park)).toBe(true);
+    });
+
+    it("leaves ramp run-ups clear", () => {
+      const items = scatterStreetLife(
+        {
+          ...empty,
+          areas: [{ kind: "park", polygon: park }],
+          props: [
+            { kind: "ramp", position: [60, 60], heading: 0, length: 10, width: 6, height: 2 },
+          ],
+        },
+        open,
+      );
+      const inLane = items.filter(
+        ({ position }) => Math.abs(position[1] - 60) < 6 && position[0] > 15 && position[0] < 85,
+      );
+      expect(inLane).toEqual([]);
+    });
+  });
+});

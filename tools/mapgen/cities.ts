@@ -1,0 +1,51 @@
+export interface BBox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export interface CityConfig {
+  id: string;
+  name: string;
+  bbox: BBox;
+  expectWater: boolean;
+  verticalScale: number;
+  featuredLandmarks: string[];
+}
+
+export const CITIES: Record<string, CityConfig> = {
+  london: {
+    id: "london",
+    name: "London",
+    bbox: { south: 51.4985, west: -0.142, north: 51.5135, east: -0.11 },
+    expectWater: true,
+    verticalScale: 3,
+    featuredLandmarks: [
+      "Trafalgar Square",
+      "Big Ben",
+      "Westminster Abbey",
+      "London Eye",
+      "National Gallery",
+      "Charing Cross",
+      "London Waterloo",
+      "Covent Garden Market",
+      "Leicester Square",
+      "Piccadilly Circus",
+      "Downing Street",
+      "Horse Guards",
+      "Somerset House",
+      "Parliament Square",
+      "Royal Opera House",
+      "Churchill War Rooms",
+      "Cleopatra's Needle",
+      "Royal Festival Hall",
+      "St Martin-in-the-Fields",
+      "London Transport Museum",
+      "Banqueting House",
+      "Chinatown",
+      "Embankment",
+      "Westminster",
+    ],
+  },
+};

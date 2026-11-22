@@ -1,0 +1,55 @@
+---
+title: Art Direction
+tags:
+  - art
+  - design
+---
+
+# Art Direction
+
+Target look: the four reference images in `docs/art/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, toy-like proportions, readable silhouettes, cartoon energy. London is our first city: `london-pickup.jpg` is the closest target.
+
+> [!warning] Original work only
+> References are mood targets. No logos, brand names or real-product markings. Landmarks are stylised interpretations.
+
+## Pillars
+
+1. **Sunny and saturated.** Warm sun, cyan-blue sky with fluffy low-poly clouds, light-blue distance haze (not grey fog).
+2. **Chunky low-poly, flat-shaded.** Bevelled boxes, few big faces, flat or vertex colours; detail via silhouette and colour blocks, not textures. Slightly exaggerated proportions (cars a bit tall and short, wheels big).
+3. **Busy, alive streets.** Trees, lamp posts, crowds on pavements, buses, traffic, birds, boats on the Thames, shop awnings.
+4. **Landmarks as hero props.** Each city has a few big, recognisable, stylised landmarks visible from far away (London: Elizabeth Tower with clock faces, Palace of Westminster, London Eye, Nelson's Column, red double-decker buses, red phone boxes).
+5. **Loud arcade UI.** Heavy italic display type with dark outline and drop shadow, slanted dark panels, yellow/orange/purple accents, big numbers, punchy popups.
+
+## Palette
+
+| Role              | Colours                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                 |
+| Sky               | top `#2E8BFF` → horizon `#9ED8FF`; clouds white `#FFFFFF`, shade `#DCE9F7`                         |
+| London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                           |
+| Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`   |
+| Street            | asphalt `#4A4E5A`, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#CFC8BC`, kerb `#9A9488` |
+| Nature            | grass `#7BD35A`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                           |
+| Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`               |
+
+## Lighting & rendering (three.js)
+
+- `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.35 + environment map for a toy-glossy look.
+- Hemisphere light (sky blue / warm ground) + one warm directional sun (`#FFF1D6`) with soft shadows; ACES filmic tone mapping, exposure ~1.1, sRGB output.
+- Post (desktop/phone-high only): subtle bloom on emissive/bright, mild saturation boost, light vignette; speed lines and FOV kick at high speed. Phones on the `low` quality profile skip post.
+- Distance: light-blue exponential fog matching the horizon colour.
+
+## Characters
+
+Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box limbs), sunglasses and caps common, bright clothes. Drivers lean an arm out of the window and fist-pump on tips. Pedestrians wave and cheer near the cab; the customer runs and leaps into the cab on pickup.
+
+## Assets pipeline
+
+- Models are authored as **Blender Python scripts** (`tools/art/*.py`), run headless (`Blender --background --factory-startup --python <script> -- <out.glb>`), exported to `client/public/models/*.glb`. Scripts are the source of truth; GLBs are committed build output.
+- Budget: each vehicle ≤ 3k tris, each pedestrian ≤ 600 tris, each landmark ≤ 15k tris, total models ≤ 3 MB.
+- Named nodes for animation (`wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `steer_fl`, `steer_fr`, `driver_arm`, `door_l`, `eye_wheel`…).
+
+## Related
+
+- [[IO Design v2]] — gameplay.
+- [[Client]] — render pipeline.

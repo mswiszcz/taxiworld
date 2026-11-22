@@ -1,0 +1,146 @@
+---
+title: UI and VFX
+tags:
+  - art
+  - ui
+  - vfx
+  - client
+---
+
+# UI and VFX
+
+How the client turns [[Art Direction]] pillar 5 ("loud arcade UI") and the reference HUDs into code: type, the UI kit, HUD layout, post-processing, effects and camera. Module wiring lives in [[Client]].
+
+## Typography
+
+| Use                     | Font                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| Display (HUD, headings) | **Lilita One** (SIL OFL 1.1), self-hosted at `client/public/fonts/lilita-one-latin.woff2`, latin subset |
+| Body (hints, tables)    | system UI stack                                                                                         |
+
+The licence ships next to the font as `client/public/fonts/OFL-LilitaOne.txt`. Lilita One has no italic: slant comes from synthetic oblique (`font-style: italic`) or from skewed panels.
+
+> [!tip] Outlined text
+> Add the `ink` class to any display text: a dark `-webkit-text-stroke` painted under the fill (`paint-order: stroke fill`) plus a hard drop shadow. `--stroke` sets the outline width per element (default `0.16em`).
+
+## UI kit (`client/src/styles.css`)
+
+| Token / piece | Value                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| Colours       | `--taxi #FFC21A`, `--orange #FF8A00`, `--purple #5B2BC2`, `--go #3BE37A`, `--stop #FF4D5E`, outline `#1B1B1F` |
+| Panels        | dark purple gradient, 3 px outline, hard bottom shadow, `skewX(-10deg)` (`--slant`)                           |
+| Buttons       | chunky with a 4 px "lip" shadow that presses in; primary = yellow gradient                                    |
+| Choice cards  | car silhouette or driver portrait + name; selected = yellow with glow                                         |
+| Background    | blue → purple gradient (storyboard world-select mood)                                                         |
+
+## HUD layout
+
+```mermaid
+flowchart TB
+  subgraph Desktop
+    TL[Driver badge + fare bar] --- TC[TIME / FARE panels + rank chip] --- TR[Objective chip, COMBO ×N, live board]
+    L[Tip stack: slanted purple panels]
+    BL[Round minimap] --- BC[Item slot, toasts] --- BR[Speedometer dial]
+  end
+```
+
+| Element        | Behaviour                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Driver badge   | SVG portrait drawn from the driver's roster colours (skin, hair, jacket, hat) in `ui/portrait.ts`; no WebGL context needed. Under it the fare bar: share of `timeLeft / timeLimit`, coloured by rating                                     |
+| TIME / FARE    | shift clock (red pulse under 10 s) and money                                                                                                                                                                                               |
+| Objective chip | `objective()` in `game/objective.ts`: "Find a fare · N waiting nearby", "Take your fare to <landmark>" with a passenger avatar in the fare colour, "Off shift"                                                                             |
+| Tip stack      | `TipStack` (`game/tipStack.ts`): up to 4 panels, 2.4 s each, a repeat of the newest tip updates it in place (bump animation). Air and hop tips add the measured air time ("AIR TIME 1.6 s")                                                |
+| COMBO ×N       | `ComboMeter`: shown while the last tip's combo > 1 and less than 3 s old ([[Game Rules#Combo]]); cleared on dropoff, fare failure, splash and being poached                                                                                |
+| Bursts         | big text anchored above your cab (projected each frame): parcel and poach shouts                                                                                                                                                           |
+| Callouts       | storyboard-style "PICK UP!" and "DROP-OFF COMPLETE!" with a counting breakdown, plus the shift-start countdown ([[Game Feel]])                                                                                                             |
+| Speedometer    | SVG dial (`ui/speedometer.ts`): 270° sweep, scale = car top speed × 1.25 rounded up to 20 mph (`game/dial.ts`), blue/yellow/red bands, live arc, needle, flame while boosting                                                              |
+| Minimap        | round, north-up, 600 m: route line (yellow on black) through the bridge waypoint to the destination, checkered flag (pinned to the rim when off the map, `game/minimapRoute.ts`), customers as outlined fare-colour dots, red player arrow |
+| Speed lines    | conic overlay whose opacity follows `speedLines` (top speed, dash, Turbo Tea); orange during boost                                                                                                                                         |
+| Results card   | "Shift complete!", staged count-up of money, fares and poaches, licence grade slam with ray burst and flash, rank ([[Game Feel#Results card]])                                                                                             |
+
+### Touch layout
+
+Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap top-right next to pause, dial bottom-centre between stick and buttons, objective and combo in the centre column under the panels, live board collapsed under the badge, tips below it, attribution bottom-left under the stick hint.
+
+## Lighting and post
+
+| Setting    | Value                                                                                                                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tone map   | ACES filmic, exposure 1.1, sRGB output                                                                                                                    |
+| Sun        | `#FFF1D6`, intensity 2.6, PCF shadows radius 3, box ±70 m centred 25 m ahead of the cab, snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl |
+| Hemisphere | sky `#BFE3FF`, ground `#8C7A5E`, 1.25                                                                                                                     |
+| Sky / fog  | gradient dome `#2E8BFF` → `#9ED8FF` (exponent 0.45, tone-mapped like the scene on every path), linear fog in the horizon colour from 220 m                |
+
+Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
+
+| Level   | Profile | Passes                                                                                                                                     |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → UnrealBloom (0.45, r 0.4, threshold 1.6) → Grade |
+| `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                       |
+| `off`   | low     | direct render, canvas MSAA on                                                                                                              |
+
+The bloom threshold sits above lit white (pavement, zebras, white stucco reach about 1.0–1.2 in linear HDR), so only emissive or additive things glow: TAXI sign, lamps, beacon, tips VFX. The old 0.92 threshold bloomed every sunlit white surface and caused the milky haze.
+
+`OcclusionPass` extends three's `GTAOPass`: it reads the composer's resolved MSAA depth (normals reconstructed from depth, no extra scene render), radius 1.6 m, 12 samples, 8-sample denoise, blend 0.85. The composer swaps buffers every frame, so the pass picks up the read buffer's depth texture each frame.
+
+`GradePass` extends three's `OutputPass`: it tone-maps and converts to sRGB like the original, then applies saturation 1.18, contrast 1.08 and a vignette 0.22 in the same draw, so grading costs no extra pass.
+
+### Baked depth cues (every profile)
+
+| Cue                      | How                                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wall foot                | facade shader darkens building walls over the bottom 2.4 m (depth 0.42, smoothstep, `WALL_OCCLUSION`)                                         |
+| Ground at building bases | one merged transparent skirt mesh around every footprint, 1.6 m wide, alpha from `contactOcclusion` (`groundOcclusion.ts`), under roads       |
+| Contact shadows          | `ContactShadows`: one instanced radial blob under every cab, traffic car and pedestrian, tilted to the ground slope, shrinking while airborne |
+
+### Surface detail
+
+`groundDetail.ts` builds one tiling RGBA `DataTexture` at runtime (asphalt grain, pavement slabs, plaza setts, grass clumps, one channel each). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m). The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
+
+> [!info] Cost (headless Chrome, SwiftShader, 1280×720, DPR 1)
+> Plain render ~132–156 ms, `light` without MSAA ~157 ms (+19 %), `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen pass are the real cost (+14 draw calls). That is why phones get `light` without MSAA.
+
+### Atmosphere hook
+
+`Stage.setAtmosphere({ skyTop?, horizon?, fogNear?, fogFar? })` updates the dome uniforms, `scene.background` and the fog together (fog far is capped by the quality profile). City scenery can replace the dome: `stage.sky.visible = false`, add its own, then call `setAtmosphere({ horizon })` so the fog matches.
+
+## VFX
+
+All per-cab effects are for **your** cab only and live in `render/vfx/`. `CabFxTracker` (`cabFx.ts`, pure) turns the predicted car state into emission rules each frame; `CabEffects` (glue) draws them. Counts scale with the quality profile's `vfx` (desktop 1, phone 0.6, low 0.35).
+
+| Effect         | Trigger (`CabFxTracker`)                                                | Drawn by                                                                                                     |
+| -------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Tyre smoke     | on the ground, drifting or handbrake, over 8 m/s; rate grows with speed | `SoftPoints` (normal-blended puffs that grow and fade)                                                       |
+| Skid marks     | same as smoke                                                           | `SkidMarks`: 600-segment ring buffer of dark quads at both rear wheels                                       |
+| Exhaust flame  | `boost` = Turbo Tea or 0.6 s after a dash                               | additive `Particles` (shared with `WorldView`)                                                               |
+| Dash burst     | dash cooldown jumps up                                                  | flame burst + FOV kick + shake                                                                               |
+| Speed streaks  | ramp from 72 % to 98 % of top speed, full on Turbo Tea, brief on dash   | `SpeedTrails`: two camera-facing additive ribbons from the tail lights, max 7 m, cyan (orange when boosting) |
+| Landing dust   | landing after ≥ 0.35 s in the air, size by air time                     | ring of dust puffs + camera kick                                                                             |
+| Pickup sparkle | `pickup` event                                                          | additive sparkle burst + green puff ring                                                                     |
+| Dropoff coins  | `dropoff` event                                                         | `SoftPoints` with a "£" coin texture under gravity + flame sparks + confetti (`SoftPoints`, scaled by `vfx`) |
+| Smash          | a prop breaks                                                           | brighter debris colours + dust puff + light shake                                                            |
+| Coin pop       | own cab collects a coin (predicted)                                     | coin sprite flips up + gold sparks + "+£0.20" popup ([[Game Feel#Coins]])                                    |
+| Prop shatter   | any cab drives into a tree, lamp, phone box…                            | tumbling low-poly chunks in the prop's colours + dust puff ([[Game Feel#Shattering street props]])           |
+
+> [!note] Reduced motion
+> With `prefers-reduced-motion: reduce` the camera never shakes, CSS animations stop and the speed-line overlay is hidden.
+
+## Camera
+
+`CameraBoom` keeps the chase camera out of buildings: a ray from a pivot 1.5 m above the cab to the wanted camera spot is tested against every building wall (`CameraObstacles`, 2D segments with base and roof heights, 16 m grid). The camera stops 1.1 m short of the first hit, snaps in at once, eases back out at rate 2.5/s, rises up to 2.2 m while pulled in, is pushed 1.1 m clear of nearby walls and keeps 1.8 m over the terrain sampled along the ray.
+
+`ChaseCamera.kick(fov, shake)` adds a decaying FOV kick (up to +9°) and positional shake. `CameraMoments` runs after it for the shift-start swoop and the pickup/drop-off punch-in ([[Game Feel]]). While airborne the camera lowers from 3.2 m to 2.1 m and looks 1.4 m higher, blended at rate 3/s. Base FOV opens from 50° to 56° with speed.
+
+## Markers
+
+| Marker      | Look                                                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Guide arrow | bevelled glossy extrusion with a dark backing, yellow `#FFC21A` toward customers, green `#3BE37A` when carrying, slight pulse |
+| Pickup ring | lime ring + additive halo on the customer the arrow points at                                                                 |
+| Destination | pulsing double ring, glowing column, checkered flag on a pole, "DROP-OFF <NAME>" slanted label in the display font            |
+
+## Related
+
+- [[Art Direction]]
+- [[Client]]
+- [[Game Rules]]

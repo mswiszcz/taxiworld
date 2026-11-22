@@ -1,0 +1,79 @@
+export interface QualityProfile {
+  name: "desktop" | "phone" | "low";
+  maxPixelRatio: number;
+  antialias: boolean;
+  shadowMapSize: number;
+  fogFar: number;
+  post: PostLevel;
+  vfx: number;
+  facadeTile: number;
+  groundTexture: number;
+  anisotropy: number;
+}
+
+export type PostLevel = "full" | "light" | "off";
+
+export interface DeviceTraits {
+  coarsePointer: boolean;
+  memoryGb: number | undefined;
+  cores: number | undefined;
+}
+
+const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
+  desktop: {
+    name: "desktop",
+    maxPixelRatio: 1.75,
+    antialias: true,
+    shadowMapSize: 2048,
+    fogFar: 850,
+    post: "full",
+    vfx: 1,
+    facadeTile: 512,
+    groundTexture: 1024,
+    anisotropy: 16,
+  },
+  phone: {
+    name: "phone",
+    maxPixelRatio: 1.5,
+    antialias: true,
+    shadowMapSize: 1024,
+    fogFar: 700,
+    post: "light",
+    vfx: 0.6,
+    facadeTile: 256,
+    groundTexture: 512,
+    anisotropy: 4,
+  },
+  low: {
+    name: "low",
+    maxPixelRatio: 1,
+    antialias: true,
+    shadowMapSize: 0,
+    fogFar: 550,
+    post: "off",
+    vfx: 0.35,
+    facadeTile: 128,
+    groundTexture: 256,
+    anisotropy: 2,
+  },
+};
+
+const WEAK_MEMORY_GB = 3;
+const WEAK_CORES = 4;
+
+export function selectQuality(device: DeviceTraits): QualityProfile {
+  if (!device.coarsePointer) return PROFILES.desktop;
+  const weak =
+    (device.memoryGb !== undefined && device.memoryGb <= WEAK_MEMORY_GB) ||
+    (device.cores !== undefined && device.cores <= WEAK_CORES);
+  return weak ? PROFILES.low : PROFILES.phone;
+}
+
+export function deviceTraits(): DeviceTraits {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  return {
+    coarsePointer: window.matchMedia("(pointer: coarse)").matches,
+    memoryGb: nav.deviceMemory,
+    cores: nav.hardwareConcurrency || undefined,
+  };
+}

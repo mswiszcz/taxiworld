@@ -1,0 +1,186 @@
+import { clientMessageSchema, type ClientMessage, type ServerMessage } from "@taxiworld/shared";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import type { WebSocket } from "ws";
+import type { SessionStore } from "../auth/sessions.ts";
+import type { UserRepository } from "../db/users.ts";
+import type { Lobby } from "../game/lobby.ts";
+import type { World } from "../game/world.ts";
+
+export const HELLO_TIMEOUT_MS = 20_000;
+export const MAX_MESSAGE_BYTES = 1024;
+export const MAX_MESSAGES_PER_SECOND = 90;
+export const MAX_BAD_MESSAGES = 10;
+export const MAX_BUFFERED_BYTES = 256 * 1024;
+
+export const CLOSE_CODES = {
+  policy: 1008,
+  internalError: 1011,
+  unavailable: 1013,
+  unauthorized: 4401,
+  helloTimeout: 4408,
+  replaced: 4409,
+} as const;
+
+export interface GameSocketDeps {
+  sessions: SessionStore;
+  users: UserRepository;
+  lobby: Lobby;
+}
+
+type Phase = "awaitingHello" | "authenticating" | "playing" | "closed";
+
+class GameConnection {
+  private phase: Phase = "awaitingHello";
+  private world: World | null = null;
+  private userId: string | null = null;
+  private badMessages = 0;
+  private windowStart = Date.now();
+  private windowCount = 0;
+  private readonly helloTimer: NodeJS.Timeout;
+
+  constructor(
+    private readonly socket: WebSocket,
+    private readonly deps: GameSocketDeps,
+    private readonly connections: Map<string, GameConnection>,
+    private readonly log: FastifyBaseLogger,
+  ) {
+    this.helloTimer = setTimeout(
+      () => this.reject("unauthorized", "hello not received in time", CLOSE_CODES.helloTimeout),
+      HELLO_TIMEOUT_MS,
+    );
+    socket.on("message", (data, isBinary) => this.receive(data.toString(), isBinary));
+    socket.on("close", () => this.dispose());
+    socket.on("error", (error) => this.log.warn({ err: error }, "websocket error"));
+  }
+
+  close(code: number, reason: string): void {
+    this.dispose();
+    this.socket.close(code, reason);
+  }
+
+  private receive(raw: string, isBinary: boolean): void {
+    if (this.phase === "closed" || this.exceedsRate()) return;
+    const message = isBinary ? null : parse(raw);
+    if (!message) {
+      this.badMessage("Message does not match the protocol");
+      return;
+    }
+    if (this.phase === "awaitingHello") {
+      if (message.t !== "hello") this.reject("unauthorized", "hello required first");
+      else this.hello(message).catch((error: unknown) => this.fail(error));
+      return;
+    }
+    if (this.phase !== "playing" || !this.world || !this.userId) return;
+    if (message.t === "hello") this.badMessage("Already joined");
+    else this.world.handle(this.userId, message);
+  }
+
+  private async hello(message: Extract<ClientMessage, { t: "hello" }>): Promise<void> {
+    this.phase = "authenticating";
+    clearTimeout(this.helloTimer);
+    const player = await this.identify(message.token);
+    if (this.phase !== "authenticating") return;
+    if (!player) {
+      this.reject("unauthorized", "Invalid or expired session");
+      return;
+    }
+    this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
+    this.connections.set(player.id, this);
+    this.userId = player.id;
+    const world = await this.deps.lobby.join(
+      message.city,
+      { ...player, car: message.car, driver: message.driver, bot: false },
+      { send: (outgoing) => this.send(outgoing) },
+    );
+    if (this.phase !== "authenticating") {
+      world?.disconnect(player.id);
+      return;
+    }
+    if (!world) {
+      this.send({ t: "error", code: "badMessage", message: "City is not available" });
+      this.close(CLOSE_CODES.unavailable, "city unavailable");
+      return;
+    }
+    this.world = world;
+    this.phase = "playing";
+  }
+
+  private async identify(
+    token: string,
+  ): Promise<{ id: string; name: string; guest: boolean } | null> {
+    const identity = await this.deps.sessions.resolve(token);
+    if (!identity) return null;
+    if (identity.guest) return { id: identity.id, name: identity.name, guest: true };
+    const user = await this.deps.users.findById(identity.id);
+    return user && { id: user.id, name: user.username, guest: false };
+  }
+
+  private fail(error: unknown): void {
+    this.log.error({ err: error }, "websocket hello failed");
+    this.close(CLOSE_CODES.internalError, "internal error");
+  }
+
+  private send(message: ServerMessage): void {
+    if (this.socket.readyState !== this.socket.OPEN) return;
+    if (message.t === "snapshot" && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
+    this.socket.send(JSON.stringify(message));
+  }
+
+  private badMessage(text: string): void {
+    this.send({ t: "error", code: "badMessage", message: text });
+    if (++this.badMessages > MAX_BAD_MESSAGES)
+      this.close(CLOSE_CODES.policy, "too many bad messages");
+  }
+
+  private reject(
+    code: "unauthorized",
+    text: string,
+    closeCode: number = CLOSE_CODES.unauthorized,
+  ): void {
+    this.send({ t: "error", code, message: text });
+    this.close(closeCode, text);
+  }
+
+  private exceedsRate(): boolean {
+    const now = Date.now();
+    if (now - this.windowStart >= 1000) {
+      this.windowStart = now;
+      this.windowCount = 0;
+    }
+    if (++this.windowCount <= MAX_MESSAGES_PER_SECOND) return false;
+    this.close(CLOSE_CODES.policy, "message rate exceeded");
+    return true;
+  }
+
+  private dispose(): void {
+    if (this.phase === "closed") return;
+    this.phase = "closed";
+    clearTimeout(this.helloTimer);
+    this.world?.disconnect(this.userId!);
+    this.world = null;
+    if (this.userId && this.connections.get(this.userId) === this) {
+      this.connections.delete(this.userId);
+    }
+  }
+}
+
+function parse(raw: string): ClientMessage | null {
+  try {
+    const parsed = clientMessageSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): void {
+  const connections = new Map<string, GameConnection>();
+  app.get("/ws", { websocket: true }, (socket, request) => {
+    new GameConnection(socket, deps, connections, request.log);
+  });
+  app.addHook("preClose", async () => {
+    for (const connection of [...connections.values()]) {
+      connection.close(CLOSE_CODES.unavailable, "server shutting down");
+    }
+  });
+}

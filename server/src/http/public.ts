@@ -1,0 +1,57 @@
+import { CITIES, LEADERBOARD_PERIODS } from "@taxiworld/shared";
+import type { FastifyInstance } from "fastify";
+import type { Redis } from "ioredis";
+import type { Pool } from "pg";
+import { z } from "zod";
+import type { CityStore } from "../cities/cityStore.ts";
+import type { ShiftRepository } from "../db/shifts.ts";
+
+export const LEADERBOARD_MAX_LIMIT = 100;
+
+const leaderboardQuery = z.object({
+  city: z.enum(CITIES),
+  period: z.enum(LEADERBOARD_PERIODS).default("all"),
+  limit: z.coerce.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).default(20),
+});
+
+const cityParams = z.object({ id: z.enum(CITIES) });
+
+export interface PublicDeps {
+  pool: Pick<Pool, "query">;
+  redis: Pick<Redis, "ping">;
+  cities: CityStore;
+  shifts: ShiftRepository;
+}
+
+export function registerPublicRoutes(
+  app: FastifyInstance,
+  { pool, redis, cities, shifts }: PublicDeps,
+): void {
+  app.get("/health", async (request, reply) => {
+    try {
+      await Promise.all([pool.query("SELECT 1"), redis.ping()]);
+      return { ok: true };
+    } catch (error) {
+      request.log.error({ err: error }, "health check failed");
+      return reply.code(503).send({ ok: false });
+    }
+  });
+
+  app.get("/api/cities/:id", async (request, reply) => {
+    const params = cityParams.safeParse(request.params);
+    if (!params.success) return reply.code(404).send({ error: "Unknown city" });
+    const city = await cities.load(params.data.id);
+    if (!city) return reply.code(503).send({ error: "City data is not available yet" });
+    return reply
+      .type("application/json")
+      .header("cache-control", "public, max-age=3600")
+      .send(city.json);
+  });
+
+  app.get("/api/leaderboard", async (request, reply) => {
+    const query = leaderboardQuery.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: query.error.issues[0]!.message });
+    const { city, period, limit } = query.data;
+    return shifts.leaderboard(city, period, limit);
+  });
+}

@@ -1,0 +1,453 @@
+import {
+  AdditiveBlending,
+  Box3,
+  BoxGeometry,
+  BufferAttribute,
+  CanvasTexture,
+  CircleGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  Sprite,
+  SpriteMaterial,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+  type Texture,
+} from "three";
+import { CARS, DRIVERS, type CabTier, type CarId, type DriverId } from "@taxiworld/shared";
+import { armRaise, doorSwing, DOOR_SECONDS, PUMP_SECONDS } from "../carMotion.ts";
+import { BodyDynamics } from "../suspension.ts";
+import { buildDriver } from "./driver.ts";
+import { modelNode } from "./library.ts";
+import { box, paint } from "./parts.ts";
+
+const MAX_WHEEL_ANGLE = 0.5;
+const STEERING_TURN = 1.2;
+const STEER_RATE = 10;
+const BRAKE_GLOW = 3;
+const BRAKE_IDLE = 0.6;
+const HEADLIGHT_GLOW = 2.4;
+const DEFAULT_WHEEL_RADIUS = 0.4;
+const BODY_PIVOT = 0.55;
+const BLUR_FROM = 16;
+const BLUR_FULL = 30;
+const BLUR_SWAP = 0.55;
+const DISC_OFFSET = 0.19;
+const HALO_HEAD = { color: "#fff1c4", size: 1.1, opacity: 0.5 };
+const HALO_TAIL = { color: "#ff2a2a", size: 0.8, opacity: 0.25, braking: 0.95, grow: 1.5 };
+const REVERSE_LIGHT = new Color("#ffffff").multiplyScalar(3);
+const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
+const WHEELS = [
+  ["wheel_fl", "steer_fl"],
+  ["wheel_fr", "steer_fr"],
+  ["wheel_rl", undefined],
+  ["wheel_rr", undefined],
+] as const;
+const RUNNING_GEAR = /^(wheel|steer)_/;
+const RIM_MATERIALS = new Set(["rim", "chrome"]);
+
+const GOLD_PAINT = paint("#d9a930", 0.25, 0.85);
+const CHROME = paint("#e3e7ec", 0.2, 0.9);
+const ROYAL_TRIM = new MeshStandardMaterial({
+  color: "#9b6bff",
+  emissive: "#7a3cff",
+  emissiveIntensity: 0.8,
+  roughness: 0.3,
+  metalness: 0.6,
+  flatShading: true,
+});
+const HEADLIGHT = new MeshStandardMaterial({
+  name: "light_head",
+  color: "#fff6d8",
+  emissive: "#fff0c0",
+  emissiveIntensity: HEADLIGHT_GLOW,
+  roughness: 0.3,
+  flatShading: true,
+});
+
+export interface CarFrame {
+  forward: number;
+  heading: number;
+  z: number;
+  steer: number;
+  braking: boolean;
+  reversing: boolean;
+  airborne: boolean;
+  drifting: boolean;
+}
+
+export const PARKED: CarFrame = {
+  forward: 0,
+  heading: 0,
+  z: 0,
+  steer: 0,
+  braking: false,
+  reversing: false,
+  airborne: false,
+  drifting: false,
+};
+
+export interface CarRig {
+  root: Group;
+  update(dt: number, frame: CarFrame): void;
+  celebrate(): void;
+  swingDoor(): void;
+  dispose(): void;
+}
+
+const plates = new Map<CarId, MeshStandardMaterial>();
+let haloMap: Texture | undefined;
+let blurMap: Texture | undefined;
+
+function canvasTexture(size: number, draw: (context: CanvasRenderingContext2D) => void): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) draw(context);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+function haloTexture(): Texture {
+  haloMap ??= canvasTexture(64, (context) => {
+    const glow = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    glow.addColorStop(0, "rgba(255,255,255,1)");
+    glow.addColorStop(0.2, "rgba(255,255,255,0.75)");
+    glow.addColorStop(0.5, "rgba(255,255,255,0.18)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    context.fillStyle = glow;
+    context.fillRect(0, 0, 64, 64);
+  });
+  return haloMap;
+}
+
+function blurTexture(): Texture {
+  blurMap ??= canvasTexture(128, (context) => {
+    const hub = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+    hub.addColorStop(0, "rgba(235,238,245,0.95)");
+    hub.addColorStop(0.2, "rgba(170,176,188,0.85)");
+    hub.addColorStop(0.58, "rgba(120,126,138,0.8)");
+    hub.addColorStop(0.62, "rgba(34,34,40,0.95)");
+    hub.addColorStop(0.97, "rgba(26,26,30,0.95)");
+    hub.addColorStop(1, "rgba(26,26,30,0)");
+    context.fillStyle = hub;
+    context.fillRect(0, 0, 128, 128);
+    context.lineWidth = 2;
+    for (const [radius, alpha] of [
+      [22, 0.5],
+      [30, 0.3],
+      [44, 0.25],
+      [52, 0.2],
+    ] as const) {
+      context.strokeStyle = `rgba(255,255,255,${alpha})`;
+      context.beginPath();
+      context.arc(64, 64, radius, 0, Math.PI * 2);
+      context.stroke();
+    }
+  });
+  return blurMap;
+}
+
+function plateTexture(text: string): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = "#f4f1e6";
+    context.fillRect(0, 0, 256, 64);
+    context.strokeStyle = "#1b1b1f";
+    context.lineWidth = 6;
+    context.strokeRect(3, 3, 250, 58);
+    context.fillStyle = "#1b1b1f";
+    context.font = "bold 44px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(text, 128, 34);
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+function plateMaterial(carId: CarId): MeshStandardMaterial {
+  let material = plates.get(carId);
+  if (!material) {
+    material = new MeshStandardMaterial({
+      map: plateTexture(PLATES[carId]),
+      roughness: 0.5,
+      flatShading: true,
+    });
+    plates.set(carId, material);
+  }
+  return material;
+}
+
+function mapPlate(geometry: BufferGeometry): void {
+  if (geometry.getAttribute("uv")) return;
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  const width = max.z - min.z || 1;
+  const height = max.y - min.y || 1;
+  const position = geometry.getAttribute("position");
+  const uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i++) {
+    const z = position.getZ(i);
+    uv[i * 2] = position.getX(i) > 0 ? (max.z - z) / width : (z - min.z) / width;
+    uv[i * 2 + 1] = (position.getY(i) - min.y) / height;
+  }
+  geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+}
+
+function trimMaterial(tier: CabTier): Material | undefined {
+  if (tier === "royal") return ROYAL_TRIM;
+  return tier === "plain" ? undefined : CHROME;
+}
+
+function bodyPaint(carId: CarId, tier: CabTier): Material {
+  return tier === "gold" || tier === "royal" ? GOLD_PAINT : paint(CARS[carId].color, 0.35, 0.1);
+}
+
+function standIn(carId: CarId): Object3D {
+  const model = new Group();
+  model.add(box([4, 1.1, 1.9], paint(CARS[carId].color, 0.35, 0.1), [0, 0.85, 0]));
+  return model;
+}
+
+function wheelRadius(wheel: Object3D | undefined): number {
+  if (!wheel) return DEFAULT_WHEEL_RADIUS;
+  return new Box3().setFromObject(wheel).getSize(new Vector3()).y / 2 || DEFAULT_WHEEL_RADIUS;
+}
+
+function ramp(value: number, from: number, to: number): number {
+  return Math.min(1, Math.max(0, (value - from) / (to - from)));
+}
+
+function onChassis(model: Object3D): Group {
+  const chassis = new Group();
+  chassis.name = "chassis";
+  chassis.position.y = BODY_PIVOT;
+  const body = new Group();
+  body.position.y = -BODY_PIVOT;
+  chassis.add(body);
+  for (const child of [...model.children]) {
+    if (!RUNNING_GEAR.test(child.name)) body.add(child);
+  }
+  model.add(chassis);
+  return chassis;
+}
+
+function lightBounds(model: Object3D, material: Material): Box3 | undefined {
+  let bounds: Box3 | undefined;
+  model.updateMatrixWorld(true);
+  model.traverse((object) => {
+    if (object instanceof Mesh && object.material === material) {
+      bounds = (bounds ?? new Box3()).union(new Box3().setFromObject(object));
+    }
+  });
+  return bounds;
+}
+
+interface Lamp {
+  sprite: Sprite;
+  material: SpriteMaterial;
+}
+
+function halo(color: string, size: number, opacity: number, at: Vector3): Lamp {
+  const material = new SpriteMaterial({
+    map: haloTexture(),
+    color,
+    opacity,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+  });
+  const sprite = new Sprite(material);
+  sprite.position.copy(at);
+  sprite.scale.setScalar(size);
+  sprite.renderOrder = 4;
+  return { sprite, material };
+}
+
+function pairAcross(bounds: Box3, x: number, inset: number, lift = 0): Vector3[] {
+  const y = (bounds.min.y + bounds.max.y) / 2 + lift;
+  return [new Vector3(x, y, bounds.min.z + inset), new Vector3(x, y, bounds.max.z - inset)];
+}
+
+export function buildCar(
+  carId: CarId,
+  driverId: DriverId | undefined,
+  tier: CabTier = "plain",
+): CarRig {
+  const root = new Group();
+  root.name = `car:${carId}`;
+  const source = modelNode(carId, carId);
+  const model = source ? source.clone() : standIn(carId);
+  root.add(model);
+
+  const owned: { dispose(): void }[] = [];
+  const brake = new MeshStandardMaterial({
+    name: "light_brake",
+    color: "#7a0d0d",
+    emissive: "#ff2a2a",
+    emissiveIntensity: BRAKE_IDLE,
+    flatShading: true,
+  });
+  owned.push(brake);
+  const swaps = (name: string): Material | undefined => {
+    if (name.startsWith("paint")) return bodyPaint(carId, tier);
+    if (name === "trim") return trimMaterial(tier);
+    if (name === "light_brake") return brake;
+    if (name === "light_head") return HEADLIGHT;
+    if (name === "plate" && typeof document !== "undefined") return plateMaterial(carId);
+    return undefined;
+  };
+  const rims: Mesh[] = [];
+  model.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const name = (object.material as Material).name;
+    if (name === "plate") mapPlate(object.geometry as BufferGeometry);
+    if (RIM_MATERIALS.has(name)) rims.push(object);
+    object.material = swaps(name) ?? object.material;
+    object.castShadow = name !== "glass";
+  });
+
+  const seat = model.getObjectByName("driver_seat");
+  if (driverId && seat) seat.add(buildDriver(DRIVERS[driverId]));
+  const arm = model.getObjectByName("driver_arm");
+  const door = model.getObjectByName("door_l");
+  const steering = model.getObjectByName("steering_wheel");
+  const wheels = WHEELS.map(([spin, steer]) => ({
+    spin: model.getObjectByName(spin),
+    steer: steer && model.getObjectByName(steer),
+  }));
+  root.updateMatrixWorld(true);
+  const radius = wheelRadius(wheels[0]?.spin);
+  const chassis = onChassis(model);
+  const body = new BodyDynamics();
+  const lamps = typeof document === "undefined" ? undefined : buildLamps();
+  const discs = typeof document === "undefined" ? [] : buildDiscs();
+  let pumpTime = PUMP_SECONDS;
+  let doorTime = DOOR_SECONDS;
+  let steerShown = 0;
+
+  function buildLamps() {
+    const head = lightBounds(chassis, HEADLIGHT);
+    const tail = lightBounds(chassis, brake);
+    const heads = head
+      ? pairAcross(head, head.max.x + 0.05, 0.15).map((at) =>
+          halo(HALO_HEAD.color, HALO_HEAD.size, HALO_HEAD.opacity, at),
+        )
+      : [];
+    const tails = tail
+      ? pairAcross(tail, tail.min.x - 0.05, 0.15).map((at) =>
+          halo(HALO_TAIL.color, HALO_TAIL.size, HALO_TAIL.opacity, at),
+        )
+      : [];
+    const reverseMaterial = new MeshBasicMaterial({ color: REVERSE_LIGHT });
+    const reverseGeometry = new BoxGeometry(0.05, 0.1, 0.16);
+    owned.push(reverseMaterial, reverseGeometry);
+    const reverse = new Group();
+    reverse.visible = false;
+    if (tail) {
+      for (const at of pairAcross(tail, tail.min.x - 0.01, 0.15, -0.17)) {
+        const lamp = new Mesh(reverseGeometry, reverseMaterial);
+        lamp.position.copy(at);
+        reverse.add(lamp);
+      }
+    }
+    const lights = new Group();
+    lights.name = "lights";
+    for (const lamp of [...heads, ...tails]) {
+      lights.add(lamp.sprite);
+      owned.push(lamp.material);
+    }
+    lights.add(reverse);
+    const frame = chassis.children[0]!;
+    frame.add(lights);
+    frame.updateMatrixWorld(true);
+    const placed: Object3D[] = [...heads, ...tails].map((lamp) => lamp.sprite);
+    for (const light of [...placed, ...reverse.children]) {
+      frame.worldToLocal(light.position);
+    }
+    return { tails, reverse };
+  }
+
+  function buildDiscs() {
+    const geometry = new CircleGeometry(radius * 0.98, 20);
+    owned.push(geometry);
+    return wheels.flatMap(({ spin }) => {
+      if (!spin) return [];
+      const material = new MeshBasicMaterial({
+        map: blurTexture(),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      owned.push(material);
+      const disc = new Mesh(geometry, material);
+      const side = Math.sign(spin.getWorldPosition(new Vector3()).z) || 1;
+      disc.position.z = side * DISC_OFFSET;
+      disc.visible = false;
+      spin.add(disc);
+      const parts = rims.filter((rim) => rim.parent === spin || rim.parent?.parent === spin);
+      return [{ disc, material, parts }];
+    });
+  }
+
+  return {
+    root,
+    update(dt, frame) {
+      steerShown += (frame.steer - steerShown) * (1 - Math.exp(-STEER_RATE * dt));
+      const spin = frame.forward / radius;
+      for (const wheel of wheels) {
+        if (wheel.spin) wheel.spin.rotation.z -= spin * dt;
+        if (wheel.steer) wheel.steer.rotation.y = steerShown * MAX_WHEEL_ANGLE;
+      }
+      const blur = ramp(Math.abs(spin), BLUR_FROM, BLUR_FULL);
+      for (const { disc, material, parts } of discs) {
+        disc.visible = blur > 0;
+        material.opacity = blur;
+        for (const part of parts) part.visible = blur < BLUR_SWAP;
+      }
+      if (steering) steering.rotation.x = -steerShown * STEERING_TURN;
+
+      const pose = body.update(frame, dt);
+      chassis.rotation.set(pose.roll, 0, pose.pitch);
+      chassis.position.y = BODY_PIVOT + pose.heave;
+      chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);
+
+      brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
+      if (lamps) {
+        for (const lamp of lamps.tails) {
+          lamp.material.opacity = frame.braking ? HALO_TAIL.braking : HALO_TAIL.opacity;
+          lamp.sprite.scale.setScalar(HALO_TAIL.size * (frame.braking ? HALO_TAIL.grow : 1));
+        }
+        lamps.reverse.visible = frame.reversing;
+      }
+
+      pumpTime += dt;
+      doorTime += dt;
+      if (arm) arm.rotation.x = -armRaise(pumpTime);
+      if (door) door.rotation.y = -doorSwing(doorTime);
+    },
+    celebrate() {
+      pumpTime = 0;
+    },
+    swingDoor() {
+      doorTime = 0;
+    },
+    dispose() {
+      for (const resource of owned) resource.dispose();
+    },
+  };
+}

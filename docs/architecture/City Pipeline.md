@@ -1,0 +1,219 @@
+---
+tags:
+  - architecture
+  - mapgen
+  - openstreetmap
+  - terrain
+aliases:
+  - mapgen
+  - City generator
+---
+
+# City Pipeline
+
+Cities are data, never hardcoded geometry. `tools/mapgen` turns an OpenStreetMap bounding box into `shared/data/<city>.json`, a `CityData` document (see `shared/src/city.ts`) that both the server ([[Physics]] via `CollisionWorld`) and the client renderer load.
+
+```bash
+npm run mapgen -- london
+```
+
+> [!warning] Attribution is a licence requirement
+> OpenStreetMap data is licensed under the ODbL; the elevation sources require credit too. Every generated file carries `attribution` = `"© OpenStreetMap contributors, ODbL; "` + `ELEVATION_ATTRIBUTION` (see [[#Elevation]]), and the client must show it on screen wherever the map is visible. Do not remove or shorten it.
+
+## Stages
+
+```mermaid
+flowchart LR
+  A[cities.ts bbox] --> B[Overpass query]
+  A --> T[Terrarium z15 tiles]
+  B -->|cached| C[OSM elements]
+  T -->|cached| S[elevation source]
+  C --> D[convertCity]
+  S --> D
+  D --> E[validateCity]
+  E -->|pass| F[shared/data/city.json]
+  E -->|fail| G[exit 1, nothing written]
+```
+
+| Module          | Role                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `cities.ts`     | City configs: id, name, bbox, `expectWater`, `verticalScale`, featured landmark names |
+| `overpass.ts`   | Builds the Overpass QL query, POSTs it, caches the raw response                       |
+| `elevation.ts`  | Terrarium tile fetch/cache/decode, bilinear elevation source, attribution text        |
+| `terrain.ts`    | Height grid sampling, water-masked blur, exaggeration, water flattening, `base`       |
+| `geometry.ts`   | Projection (and inverse), clipping, ring assembly, simplification, sampling           |
+| `convert.ts`    | OSM tags → roads, buildings, areas, landmarks, spawn points; wires terrain and props  |
+| `footprints.ts` | Overlap resolution, party-wall inset, party-wall flags (uses `polygon-clipping`)      |
+| `perimeter.ts`  | Boundary crossings, blockades, road stops, hoarding lines, coverage check             |
+| `props.ts`      | Ramps and smashable street furniture                                                  |
+| `hash.ts`       | `hashUnit(id, salt)` — deterministic 0–1 value per OSM id                             |
+| `validate.ts`   | Free-spot and clearance checks, post-generation assertions                            |
+| `index.ts`      | CLI wiring, stats output, file write                                                  |
+
+### Fetch
+
+- Endpoint `https://overpass-api.de/api/interpreter`, form field `data`, headers `User-Agent: taxiworld-mapgen/0.1` and `Accept: application/json` (without them Overpass answers 406).
+- One query fetches highways, buildings, parks, squares, water and landmark-tagged features with `out body geom`, so ways and relation members arrive with coordinates.
+- HTTP 429/502/503/504 are retried up to four attempts with growing waits; other failures and Overpass `remark` errors abort.
+- Responses are cached by query hash in `tools/mapgen/.cache/` (gitignored) or `$MAPGEN_CACHE_DIR`. Delete the cache file to refetch fresh data.
+
+> [!tip] Running inside the Claude Code sandbox
+> The `tsx` CLI opens an IPC socket the sandbox forbids. Use `NODE_USE_ENV_PROXY=1 node --import tsx tools/mapgen/index.ts london` instead; the env var makes Node's `fetch` use the sandbox proxy. The run needs `overpass-api.de` and `s3.amazonaws.com` (allow them for the command).
+
+### Elevation
+
+- Source: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen/Tilezen "joerd"), Terrarium PNG encoding, public, no key: `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`.
+- Decoding: `metres = R × 256 + G + B / 256 − 32768` (`decodeTerrarium`), PNGs decoded with `pngjs` (dev dependency, tools only).
+- Zoom 15 (≈ 3 m/px at London). Every tile touching the bbox is fetched once (9 for London) and cached as `terrarium-<z>-<x>-<y>.png` next to the Overpass cache.
+- `createElevationSource` samples the tiles bilinearly between pixel centres, across tile seams. A point outside the loaded tiles throws.
+
+> [!warning] Elevation attribution
+> The terrain tiles bundle several datasets, each with its own credit line ([tilezen/joerd attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). `ELEVATION_ATTRIBUTION` in `elevation.ts` carries the lines that apply to London: Mapzen Terrain Tiles on AWS; "United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved"; Copernicus EU-DEM; USGS SRTM/GMTED2010; NOAA ETOPO1. A city outside the UK/Europe must add its regional source line from that page (e.g. "United States 3DEP … courtesy of the U.S. Geological Survey").
+
+### Terrain grid
+
+1. Grid nodes every **8 m** (`CELL_SIZE`) from `(bounds.minX, bounds.minY)`, `cols × rows` = `ceil(extent / 8) + 1` each way. Each node is unprojected to lat/lon and sampled.
+2. Nodes inside a water polygon get that body's class; all others are land.
+3. Gaussian blur, σ = 1 cell, **masked by class**: land averages only land, each water body only itself. This removes LiDAR noise without dragging river banks down.
+4. Exaggeration: `h' = (h − rawMin) × verticalScale`, where `rawMin` is the lowest blurred sample (London: `verticalScale = 3`).
+5. Each water body is flattened to its own lowest exaggerated node. `terrain.waterLevel` is the level of the largest body (the river).
+6. Encoded as `heights` = base64 of little-endian Int16 **decimetres**, row-major from `(minX, minY)` (`encodeHeights` / `decodeHeights` in `shared/src/terrain.ts`).
+
+> [!note] No flattened bank margin
+> A bank margin flattened to river level would also flatten roads running along the river wall (Victoria Embankment) and the bridge abutments. The masked blur keeps banks sharp instead; the river wall is the one-cell slope between the last land node and the first water node.
+
+Physics, bridge decks and ramp surfaces built on this grid are described in [[Terrain and Physics]].
+
+### Projection and clipping
+
+- Equirectangular projection around the bbox centre, which becomes `origin`. Metres, `x` = east, `y` = north (see the conventions in `CLAUDE.md`).
+- `bounds` is the bbox in metres. Polygons are clipped with Sutherland–Hodgman against that rectangle; polylines are clipped per segment (Liang–Barsky) and split into separate roads where they leave and re-enter.
+- All coordinates are rounded to 0.1 m.
+
+### Roads
+
+| `highway`                                                   | kind       | default width |
+| ----------------------------------------------------------- | ---------- | ------------- |
+| motorway, trunk, primary, secondary, tertiary (and `_link`) | major      | 12 m          |
+| residential, unclassified, living_street                    | minor      | 8 m           |
+| service                                                     | service    | 5 m           |
+| pedestrian                                                  | pedestrian | 6 m           |
+
+- `width` tag wins when it is a plain metre value (`"10"`, `"10 m"`).
+- `bridge` other than `no` → `bridge: true`; the [[Terrain and Physics|physics]] turns bridges into level decks between their bank heights.
+- Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings); `area=yes` pedestrian ways (they become plazas).
+- Bridge pieces of a road that also has tunnel pieces (same `name`) are dropped: with the tunnel skipped they would float as orphaned decks (e.g. the Strand Underpass).
+- Polylines are simplified with Douglas–Peucker at 0.4 m.
+
+### Buildings
+
+- `building` ways and multipolygon relations (outer rings only); `building=no` and `building=roof` (canopies cars drive under) are skipped.
+- Height: `height` tag → `building:levels` × 3.2 m → deterministic pseudo-random 12–24 m seeded by the OSM id, so regenerating never reshuffles the skyline.
+- Rings are clipped, simplified (0.4 m), stripped of the repeated closing point, made counter-clockwise; footprints under 12 m² are dropped.
+- `base`: the lowest terrain height under the footprint (vertices plus interior 8 m grid points), so the renderer can sit the building on the slope. Height is measured from `base`.
+
+#### Overlaps and party walls
+
+OSM outlines overlap (duplicate outlines, multipolygon outers with buildings mapped inside them, imprecise neighbours) and terraces share walls exactly. Extruded as-is they interpenetrate and z-fight. `resolveFootprints` fixes this in the data, so physics and rendering agree:
+
+1. **Priority**: taller first, then larger area, then lower OSM id. The taller volume is the one you see, so trimming the lower building loses nothing visible.
+2. **Subtract** every already placed footprint from the next one (`polygon-clipping` `difference`, a tools-only dev dependency: the sweep-line boolean handles the degenerate, touching and collinear cases hand-written clipping gets wrong).
+3. **No holes**: a piece with a hole (a tower inside a lower block) is cut by a vertical line through the hole until no piece has one. The cut x is kept as a **seam**.
+4. **Clean**: drop collinear points (0.05 m), round to 0.01 m, repair self-touching rings (Sutherland–Hodgman spikes along the bbox) with a `union`, drop **slivers** (< 4 m² or `2·area/perimeter` < 1 m), make counter-clockwise.
+5. **Inset** every wall except seams by 0.1 m (mitred offset; edges that would flip are merged away). Terraced neighbours end up 0.2 m apart, so no two walls are coplanar. Seam walls stay flush: they face each other inside one building and are never seen. A piece whose inset is not a simple ring (a sharp spike) keeps its un-inset footprint and prints a warning (9 in London).
+6. **Party walls**: each wall is probed every 0.25 m, 0.3 m outside. Probes inside another footprint are covered; covered or open runs shorter than 1 m are smoothed away. A wall partly covered is split at the run boundaries. `Building.party` lists the indices of covered walls (edge `i` runs from `footprint[i]` to `footprint[i + 1]`); it is omitted when empty. The renderer puts no parapet or awning on them (see [[City and Landmarks#Buildings]]).
+
+London: 276 overlapping pairs (8934 m²) before, none after; 2050 exactly shared edges before; party walls on 2651 of 2942 buildings.
+
+> [!note] Landmarks still find their buildings
+> Landmark specs hide and restyle the footprints containing their anchor point. After resolution a point lies in exactly one footprint, the tallest one there, so Big Ben's tower, the Eye slab and the Palace restyle resolve to the same buildings as before.
+
+### Areas
+
+| kind  | OSM tags                                                                |
+| ----- | ----------------------------------------------------------------------- |
+| water | `natural=water`, `waterway=riverbank`                                   |
+| park  | `leisure=park`, `leisure=garden`, `landuse=grass`                       |
+| plaza | `place=square`, `highway=pedestrian` areas (`area=yes` or multipolygon) |
+
+> [!note] Rivers are multipolygon relations
+> The Thames is relation `natural=water` + `water=river` whose outline is split across dozens of member ways spanning far beyond the bbox. `assembleRings` joins outer members end-to-end (reversing ways as needed) into closed rings, then the ring is clipped to the bbox. Chains that fail to close are reported as warnings.
+
+### Landmarks
+
+1. Candidates: named features with `tourism=attraction|museum|gallery` or `place=square` (rank 0), `railway=station` (1), `amenity=theatre|cinema` (2), `historic=*` (3). Ways/relations beat nodes within a rank. Centres outside the bbox are ignored.
+2. Duplicates by name (case-insensitive) keep the best-ranked one.
+3. The city's `featuredLandmarks` go first, in order. A featured name with no tagged feature falls back to the centre of roads carrying that name (e.g. Downing Street). Missing names produce a warning.
+4. The rest fill up to 50 landmarks by rank, skipping anything within 70 m of an already chosen landmark.
+5. Each position is snapped to the nearest point on a drivable road (non-pedestrian, non-bridge preferred) that passes the free-spot check, so a taxi can stop there. `id` is the ASCII slug of the name.
+
+### Spawn points
+
+Sampled every 35 m along major and minor roads (first sample at 17.5 m), keeping only free spots.
+
+A spot is free when it lies inside the perimeter (2.5 m margin), is at least `BLOCKADE_KEEPOUT` (15 m) from every blockade, `CollisionWorld.isBlocked(x, y, 2.5)` is false, `isInWater` is false, the point is not inside any building footprint (wall checks alone miss the interior of large buildings that a road passes under), and no bridge deck rises more than `DECK_STEP` (1 m) above the terrain there. The last rule drops spots under a viaduct (Victoria Embankment under Waterloo Bridge) and on decks high over the river, so `createCarState(position, heading, world)` — which puts the car on the highest surface — is never ambiguous.
+
+### Perimeter
+
+The playable city ends at a closed perimeter `PERIMETER_INSET` (5 m) inside `bounds` (`shared/src/perimeter.ts`, `tools/mapgen/perimeter.ts`):
+
+- **Crossings**: every road segment (all kinds, bridges too) whose ends lie on different sides of the perimeter line.
+- **Blockades**: per side, each crossing claims a span of `(width/2 + 1.5 m pavement) / sin(angle)` (oblique roads at most 2.5× wider); overlapping spans (closer than 1 m, e.g. dual carriageways) merge into one. Each span becomes `{ kind: "blockade", position, heading, width }` on the perimeter line, `heading` pointing into the city, `width` along the line. They are appended after ramps and smashables in `props`.
+- **Road stops**: a vertex is inserted 6 m before (and, when it fits in the segment, 6 m after) every crossing, so the road graph and traffic lanes end close to the barrier.
+- **Hoarding**: `CityData.perimeter` holds the polylines of the perimeter line minus blockade spans and water (± 8 m bank margin, so panels never stand on the river wall). Corners join, a gap-free loop closes.
+- Blockades and hoarding are solid walls ([[Terrain and Physics#Ground|physics]]); `clampToBounds` stays as the last safety net.
+
+London: 96 blockades, 99 hoarding lines, 5436 m of hoarding.
+
+### Props
+
+`generateProps` (`props.ts`) adds `CityData.props`, deterministic per OSM id (`hashUnit(osmId, salt)`), independent of element order, sorted ramps first, then smashables, each by position, then the blockades (indices are stable across runs and are what the server and client exchange for smashed props).
+
+**Ramps** — `{ kind: "ramp", position, heading, length, width, height }`, `position` = footprint centre, `heading` = uphill direction; the surface rises linearly from 0 at the back edge to `height` at the front edge, on top of the terrain.
+
+| Type   | Where                                                                                                                                          | Size                                        | Cap |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | --- |
+| Area   | Parks and plazas ≥ 1500 m², along the longest axis (minimum-width orientation), centre inside the polygon; two for areas ≥ 2 ha (≥ 60 m apart) | length 8–12 m, width 6–8 m, slope 0.20–0.28 | 26  |
+| Kicker | Straight major/minor segments ≥ 80 m, not bridges, ≥ 30 m from every road endpoint (junctions), in the left lane (`width / 4` off centre)      | length 6 m, width ≤ 4 m, height 1.2–1.6 m   | 14  |
+
+Every ramp needs a clear **40 m run-up** behind it and **20 m landing** after it (lane-width clearance), its footprint clear of buildings, water and bridge decks, ≥ 40 m from other ramps (kickers ≥ 150 m from each other).
+
+**Smashables** — `{ kind: "stall" | "bin" | "bollard", position, heading }`:
+
+- Stalls: on a 9 m grid along the axis of plazas ≥ 600 m², ~35 % of grid points, ≤ 12 per plaza.
+- Bins: alternating sides every 20 m along pedestrian streets; every 80 m on the left edge of major/minor roads.
+- Bollards: a row of three (1.6 m apart) across each end of every pedestrian street.
+- At most 400, chosen by hash rank; ≥ 1.2 m apart, ≥ 2 m clear of ramps, clear of walls/water/decks.
+
+Ramps and smashables must be inside the perimeter (`isClear` checks it with the prop's radius). All props keep `10 m + reach` from landmarks and `2.5 m + reach` from spawn points (reach = smashable radius, or half the ramp diagonal).
+
+### Validation
+
+The CLI fails loudly and writes nothing when:
+
+- any landmark is not a free spot;
+- fewer than 95% of spawn points are free;
+- `expectWater` is set and no water area is at least 1 ha (fountains do not count);
+- the terrain grid does not cover the bounds;
+- a ramp footprint overlaps a building, water or a bridge deck;
+- a prop is within 10 m (+ reach) of a landmark or sits on a spawn point;
+- two building footprints overlap by more than 0.5 m²;
+- a road crosses the perimeter without a blockade spanning it;
+- the minified JSON exceeds 5 MB.
+
+It always prints counts of roads, buildings, areas, landmarks, spawn points, the raw and exaggerated elevation range, the overlaps it resolved, buildings with party walls, hoarding length, prop counts by kind (blockades included) and the file size.
+
+## Adding a city
+
+1. Add an entry to `CITIES` in `tools/mapgen/cities.ts`: `id` (file name), `name`, a bbox of roughly 2 × 1.7 km (`south`, `west`, `north`, `east` in degrees), `expectWater` if a river or lake must be present, `verticalScale` (relief exaggeration; 3 for a gently sloping centre, lower for a hilly city), and `featuredLandmarks` — names exactly as tagged in OSM.
+2. Check that `ELEVATION_ATTRIBUTION` covers the city's region (see [[#Elevation]]).
+3. Run `npm run mapgen -- <id>` and read the warnings: missing featured names usually mean a different OSM spelling.
+4. Check the counts, relief and size, then commit `shared/data/<id>.json`.
+
+## Current cities
+
+| id     | bbox (S, W, N, E)                  | size          | raw elevation | relief (×3) | ramps | smashables | file    |
+| ------ | ---------------------------------- | ------------- | ------------- | ----------- | ----- | ---------- | ------- |
+| london | 51.4985, −0.1420, 51.5135, −0.1100 | 2215 × 1668 m | −2.6–27.8 m   | 0–91.4 m    | 40    | 400        | 1.04 MB |
+
+London's hills: the Thames is the floor (0 m); the Embankment sits at ~20 m, Whitehall 20–29 m, Trafalgar Square ~40 m, Strand 32–53 m, and the ground keeps climbing north-west to Piccadilly Circus (~69 m), Covent Garden (~71 m), Soho/Chinatown (~77 m) and Charing Cross Road (up to 78 m). Haymarket and Regent Street St James's climb ~27 m from Pall Mall to Piccadilly; Villiers Street and Savoy Street are short, steep climbs off the Embankment. Road slopes: median 3 %, 90th percentile 10 %, 99th 25 %.

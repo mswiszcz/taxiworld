@@ -1,0 +1,328 @@
+---
+tags:
+  - architecture
+  - client
+  - netcode
+  - rendering
+  - mobile
+---
+
+# Client
+
+Browser client for Taxiworld v2 ([[IO Design v2]]): Vite + TypeScript + three.js, no UI framework. It renders a city with terrain from [[City Pipeline|CityData]], drives the player's cab with local prediction (shared physics and effects) and talks to the [[Server]] over one WebSocket ([[Protocol]]). Gameplay rules are the server's; see [[Game Rules]].
+
+> [!info] Run it
+> `npm run dev` at the repo root starts the server on :3000 and Vite on :5173. Vite proxies `/api` and `/ws` to `TAXIWORLD_SERVER_URL` (default `http://localhost:3000`), so the client always uses same-origin URLs. Example: `TAXIWORLD_SERVER_URL=http://localhost:3100 npm run dev -w client`.
+
+## Module map
+
+Pure modules (no DOM, no WebGL) carry the logic and have unit tests. Glue modules wire them to three.js and the DOM.
+
+| Folder    | Module                                                                                                                            | Kind      | Role                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`    | `api.ts`                                                                                                                          | glue      | `fetch` wrapper: guest/login/register, `/api/me`, city, leaderboard with `period`. Errors become `ApiError`.                                        |
+|           | `storage.ts`                                                                                                                      | glue      | Session, last name, last car/driver in `localStorage`, every access in try/catch.                                                                   |
+|           | `validation.ts`                                                                                                                   | pure      | Account rules (`USERNAME_PATTERN`, `PASSWORD_MIN_LENGTH`) and guest names (`GUEST_NAME_PATTERN`).                                                   |
+| `input/`  | `mapping.ts`, `controls.ts`                                                                                                       | pure/glue | Key and gamepad bindings, `EdgeTrigger`, `DriveInputSampler`; commands (Enter, Q/Y, Esc, M); merges every `ControlSource`.                          |
+|           | `touchPad.ts`                                                                                                                     | pure      | `TouchPad` (`ControlSource`): floating stick math, pointer-id → button tracking, tap latching, item/pause commands.                                 |
+|           | `touchMode.ts`                                                                                                                    | glue      | `html.touch` class (coarse pointer or first touch), `buzz` haptics, fullscreen + landscape lock on Drive.                                           |
+| `net/`    | `worldModel.ts`                                                                                                                   | pure      | `Roster` (welcome + `joined`/`left`) and `readSnapshot` → own cab, remote cabs with names/looks, decoded `Snapshot`.                                |
+|           | `prediction.ts`                                                                                                                   | pure      | `CarPredictor`: own-cab prediction with `applyEffects`, reconciliation, correction offset.                                                          |
+|           | `interpolation.ts`                                                                                                                | pure      | `InterpolationBuffer` for remote cabs and traffic.                                                                                                  |
+|           | `socket.ts`                                                                                                                       | glue      | `GameSocket` with reconnect backoff.                                                                                                                |
+| `game/`   | `format.ts`, `board.ts`, `fare.ts`, `navigation.ts`, `screenSpace.ts`, `propMirror.ts`, `angles.ts`                               | pure      | HUD text, live board rows, rating window, road routes and arrow aim ([[Navigation]]), name-tag fade, crown pointer, prop mirror.                    |
+|           | `dial.ts`, `tipStack.ts`, `objective.ts`, `minimapRoute.ts`                                                                       | pure      | Speedometer mapping, tip panel stack and combo meter, objective chip text, minimap route and rim pinning.                                           |
+|           | `coinPrediction.ts`                                                                                                               | pure      | Own-cab coin prediction: hide at once, keep on confirm, restore after 0.5 s ([[Game Feel#Prediction]]).                                             |
+|           | `ceremony.ts`, `presentation.ts`, `speech.ts`                                                                                     | pure      | Shift-start countdown and swoop, callout queue and count-ups, speech lines ([[Game Feel]]).                                                         |
+| `audio/`  | `gearbox.ts`, `sequencer.ts`                                                                                                      | pure      | Engine gears and pitch, procedural music loop.                                                                                                      |
+|           | `sound.ts`                                                                                                                        | glue      | WebAudio engine, screech, cues, music bus with ducking.                                                                                             |
+|           | `bark.ts`                                                                                                                         | glue      | Procedural dog bark, played through `Sound.play` on the effects bus.                                                                                |
+| `render/` | `terrainGeometry.ts`, `cityGeometry.ts`, `roadBed.ts`, `routeRibbon.ts`                                                           | pure      | Height grid → terrain mesh sunk under roads; buildings, draped roads, bridge decks, water, ramps, route ribbon → `BufferGeometry` (tested in Node). |
+|           | `crowd.ts`, `crowdMood.ts`, `carMotion.ts`, `suspension.ts`                                                                       | pure      | Pavement spot sampling and LOD, pedestrian moods and poses, fist-pump and door curves, spring-damper body dynamics.                                 |
+|           | `figures.ts`                                                                                                                      | glue      | Instanced pedestrians with posed arms.                                                                                                              |
+|           | `facades.ts`, `streetMarkings.ts`, `landmarks.ts`, `scatter.ts`, `river.ts`, `skyline.ts`, `cityMath.ts`                          | pure      | City dressing rules: facade styles, lane markings and zebras, landmark plan, street-life scatter, river path, outskirts.                            |
+|           | `facadeAtlas.ts`, `modelBake.ts`, `landmarkView.ts`, `streetLife.ts`, `ambience.ts`, `assets.ts`                                  | glue      | Facade atlas shader, GLB → vertex-coloured geometry, landmarks, batched street props, clouds/gulls/boats/horizon.                                   |
+|           | `cityView.ts`, `worldView.ts`, `instanceLayer.ts`, `particles.ts`, `stage.ts`, `chaseCamera.ts`, `markers.ts`, `garagePreview.ts` | glue      | Materials, instanced layers, effects, lights, camera, arrow, beacon.                                                                                |
+|           | `propHits.ts`, `shatter.ts`                                                                                                       | pure      | Street-prop hit grid; shatter chunk recipes, regrow clock ([[Game Feel#Shattering street props]]).                                                  |
+|           | `coinView.ts`, `chunks.ts`                                                                                                        | glue      | Instanced spinning coins and ring hoops; pooled tumbling debris chunks.                                                                             |
+|           | `cameraMoments.ts`                                                                                                                | glue      | Intro swoop and punch-in applied after the chase camera.                                                                                            |
+|           | `models/*`                                                                                                                        | glue      | GLB cars (with tiers), drivers, traffic, pedestrians; procedural props and effect overlays.                                                         |
+|           | `fauna/placement.ts`, `fauna/flock.ts`, `fauna/behaviour.ts`, `fauna/budget.ts`                                                   | pure      | Animal placement from city data, pigeon flock flights, startle/climb/fetch/leash behaviours, per-profile caps ([[Animals]]).                        |
+|           | `fauna/fauna.ts`, `fauna/animalLayer.ts`                                                                                          | glue      | One instanced, vertex-animated mesh per species, leads and blob shadows.                                                                            |
+|           | `post/postSettings.ts`, `vfx/cabFx.ts`                                                                                            | pure      | Quality level → post passes; car state → VFX emission rules.                                                                                        |
+|           | `cameraObstacles.ts`, `cameraBoom.ts`, `shadowSnap.ts`, `occlusion.ts`, `groundOcclusion.ts`, `groundDetail.ts`                   | pure      | Camera collision, shadow texel snapping, baked AO profile and skirts, procedural ground detail.                                                     |
+|           | `contactShadows.ts`, `post/occlusionPass.ts`                                                                                      | glue      | Instanced blob shadows; half-resolution GTAO on the composer depth.                                                                                 |
+|           | `post/postChain.ts`, `post/gradePass.ts`, `vfx/*`                                                                                 | glue      | Composer (bloom, grade + vignette), smoke, skid marks, speed trails, coins ([[UI and VFX]]).                                                        |
+| `play/`   | `match.ts`                                                                                                                        | glue      | One session: socket, fixed-step loop, events, rendering, HUD.                                                                                       |
+|           | `coinRun.ts`, `streetSmash.ts`                                                                                                    | glue      | Coins: snapshot masks, prediction, pops, bonus; shattering street props for every cab.                                                              |
+|           | `presentation.ts`                                                                                                                 | glue      | `Presentation`: ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`.                                                      |
+| `ui/`     | `landingScreen.ts`, `authForm.ts`, `leaderboard.ts`, `hud.ts`, `nameTags.ts`, `minimap.ts`, `icons.ts`, `dom.ts`                  | glue      | Screens and overlays as plain DOM. One stylesheet: `src/styles.css`.                                                                                |
+|           | `speedometer.ts`, `portrait.ts`, `cityCard.ts`                                                                                    | glue      | SVG speed dial, driver/passenger portraits, London world card.                                                                                      |
+|           | `callouts.ts`, `speechBubbles.ts`, `resultsCard.ts`, `loadingScreen.ts`                                                           | glue      | Countdown and pickup/drop-off callouts, world speech bubbles, staged results card, loading screen.                                                  |
+|           | `popups.ts`                                                                                                                       | glue      | World-anchored "+£0.20", "TRAIL BONUS" and "SMASH!" popups.                                                                                         |
+|           | `touchControls.ts`                                                                                                                | glue      | Touch overlay: stick zone, DRIFT/HOP/DASH/ITEM, pause, rotate overlay; Pointer Events → `TouchPad`.                                                 |
+
+## Screens
+
+```mermaid
+flowchart LR
+  boot{account token?} -- yes, /api/me ok --> landing
+  boot -- no / 401 --> landing[Landing]
+  landing -- Drive as guest --> guest[POST /api/auth/guest] --> match[Match]
+  landing -- Drive with account --> match
+  landing -- Log in / Register dialog --> landing
+  match -- Esc → Back to garage --> landing
+  match -- WS error unauthorized --> landing
+```
+
+- **Landing** = instant play: the TAXIWORLD logo and the London world card, cab name (prefilled from last time, validated with `GUEST_NAME_PATTERN`), car and driver pickers with the rotating 3D preview, big **Drive**. A guest token is reused while the name is unchanged (the server rate-limits guest creation to 5 per minute), otherwise `POST /api/auth/guest` creates one. **Log in / Register** opens a `<dialog>` with the account form; signed-in players drive under their username and their shifts reach the persistent boards.
+- **Leaderboard panel**: Day / Week / All-time tabs (`?period=day|week|all`, ARIA tabs with arrow-key navigation), showing money, fares and the licence grade badge.
+- **Match**: loading screen (logo, London card, progress bar, rotating tips) while the city downloads and builds, then the game view with HUD. Drivers are on shift immediately; each shift opens with the start ceremony (camera swoop, 3 · 2 · 1 · GO! on the first shift, GO! afterwards). See [[Game Feel]].
+
+## Render pipeline
+
+1. `fetchCity("london")` (cached per page load) and a client `CollisionWorld` built from the same data as the server.
+2. `CityView`:
+   - **Terrain**: `buildTerrainGeometry` turns the 8 m height grid (`decodeHeights`) into one indexed mesh, two triangles per cell, plus an outer ring of vertices 900 m beyond the grid at the edge heights so the horizon has no cliff. Vertex colours: paving by default, grass in parks, paving tint in plazas, mud under water; nodes within 3 cells of water blend towards a dark bank colour. Parks and plazas are painted, not separate meshes.
+   - **Buildings**: footprint → `ExtrudeGeometry` (no floor) from `Building.base` (the lowest ground under the footprint) up by `height`, styled per building (wall/trim/roof colours, window rows from the facade atlas, shopfronts, parapet, awnings, chimneys) → merged per **256 m chunk**. Landmark footprints can be hidden or restyled; see [[City and Landmarks]].
+   - **Roads**: every polyline is subdivided to ≤ 3 m steps along (`drapeLine`) and to ≤ `roadSpan` across (2.5 m desktop, 3.5 m phone, 5 m low), and every vertex sits on the original terrain surface (`meshHeight`) plus 0.10–0.13 m per kind. The terrain mesh itself is drawn from `sinkRoadBed` heights: every grid node inside a non-bridge carriageway drops to the lowest original surface within 4 m minus 0.1 m, so no terrain triangle can rise through the asphalt. Kerbs (non-pedestrian roads) are a bevel each side: a 0.06 m face up from the road edge, then 0.45 m sloping down to the pavement, draped every 6 m.
+   - **Ground layer order**: road layers draw after everything opaque, in a fixed order, without writing depth: terrain (writes depth) → building contact shading (`renderOrder` 1) → kerbs, then asphalt by kind pedestrian → service → minor → major in one mesh (`renderOrder` 2) → lane markings and zebras (`renderOrder` 3) → route ribbon (transparent). Overlaps are resolved by draw order instead of depth, so junctions and stacked ribbons never z-fight. Lane markings and zebra crossings are one more draped mesh 0.03 m above the road.
+   - **Bridges**: deck ribbons at `CollisionWorld.groundHeight` (the physics deck: level between abutment heights, never at water level), parapets following the deck, stone piers every 36 m down to the ground, and a 16 m abutment deck with a stone block under it at each outer end, mirroring the physics abutments.
+   - **Water**: each water area is a flat shape at its own level (lowest terrain node inside it, river at `terrain.waterLevel`) + 0.35 m, with an animated bright-blue texture; the river continues past the map edge.
+   - **Ramps**: wedges built from the ramp footprint on the terrain, slope and front face hazard-striped, sides red.
+   - **Smashables**: stall, bin and bollard GLBs baked to vertex colours, one `InstancedMesh` per kind; a broken prop gets a zero-scale matrix.
+   - **Landmarks, street life, ambience**: hero models, one `BatchedMesh` of trees/lamps/phone boxes/benches/bus stops/planters, clouds, gulls, boats, outskirts blocks and the horizon ring. `match.ts` loads the city JSON and `CITY_MODELS` (GLBs through `assets.ts`) in parallel, and `CityView.animate(time, cameraPosition)` drives the Eye, culling and ambience. Details and budgets: [[City and Landmarks]].
+3. `Fauna` (`render/fauna/`): ambient animals near your cab — dogs on leads beside crowd pedestrians, pigeon flocks that take off, ducks and swans, squirrels, cats, foxes and the Household Cavalry. `Fauna.update(time, ownCab, cameraPosition)` runs after `CityView.animate`; at most 11 draw calls. See [[Animals]].
+4. `Stage`: sky dome shader, fog from 220 m, hemisphere light, one warm shadow-casting sun that follows the player (±70 m box centred 25 m ahead, texel-snapped), PMREM room environment for reflections, ACES at exposure 1.1 and the post chain. Pixel ratio cap, antialiasing, shadow map size, fog distance and post level come from the [[#Quality profile]]; the far plane sits 150 m past the fog and the sky dome just inside it. `setAtmosphere()` recolours sky, background and fog together. Values and the post chain: [[UI and VFX#Lighting and post]].
+
+> [!tip] Coordinates
+> World `(x, y, z)` (east, north, absolute height) maps to three.js `Vector3(x, z, -y)` via `toScene`. Heading is used directly as `rotation.y`, because models face +x and three.js rotates counter-clockwise seen from above.
+
+### Dynamic world (`WorldView`)
+
+Everything that moves is drawn through `InstanceLayer` (an `InstancedMesh` that grows by doubling and is refilled every frame), so draw calls do not scale with entity count:
+
+| Layer                                       | Batches                                                                                                                                      |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote cabs                                 | one per car × driver × tier in view; each cab model (with its driver) baked to one geometry                                                  |
+| Traffic                                     | one per body style (5 cars, black cab, bus); car bodies tinted per instance                                                                  |
+| Customers and crowds                        | 6 pedestrian variants × (body, left arm, right arm, still figure) + ring + marker                                                            |
+| Parcels                                     | one spinning, bobbing gift box with a "?" texture                                                                                            |
+| Oil slicks                                  | one dark glossy puddle, shrinking in its last 2 s                                                                                            |
+| Pigeons                                     | 7 flapping birds per flock, smoothed towards the snapshot position                                                                           |
+| Double-Decker / Brolly / Pea-Souper / Royal | bus overlay (cab scaled ×1.2), striped umbrella dome, fog cloud on rivals, additive glow                                                     |
+| Particles                                   | one `Points` buffer: gold/royal trails, Turbo Tea exhaust flame, smash debris, parcel pop, dash flames and pickup sparkles from `CabEffects` |
+
+Your own cab keeps the full rig (spinning wheels with a motion-blur disc at speed, smoothed steering, body on springs with roll, pitch, bounce and landing squash, glowing head/brake/reverse lights, seated driver, fist-pump on tips, door swing on pickup and dropoff) and is rebuilt when its tier changes. Remote cabs lean through their instance matrix ([[Game Feel#Cab body dynamics]]). Spin-outs add a fast visual yaw on top of the physics heading. Customers leap into the cab on pickup, hop out and cheer on dropoff, and arc 4 m towards the attacker when poached, while the real customer is hidden. Pavement crowds near your cab wave, cheer after tips and scatter when you drive at them; see [[Vehicles and Characters#Crowds and customers]].
+
+### Cab tiers
+
+| Tier   | Look                                                                          |
+| ------ | ----------------------------------------------------------------------------- |
+| plain  | roster paint (taxi yellows), dark bumpers                                     |
+| chrome | chrome belt-line strips and bumper bars                                       |
+| gold   | gold metallic body, chrome trim, gold sparkle trail                           |
+| royal  | gold body, glowing purple trim, ground glow, dense gold/violet particle trail |
+
+### Broken props
+
+`PropMirror` (pure) applies breaks and restores to the client `CollisionWorld` and reports which instances to hide or show. Props smashed by local prediction hide immediately (with a debris burst); `welcome.brokenProps` resets the mirror to the server's set at join, and `propBroken` / `propRestored` events (sent to everyone) break and restore props afterwards. Any newly hidden prop after the join gets a debris burst.
+
+The decorative street life is separate: `StreetSmash` breaks it locally for any cab that drives into it and regrows it after 45 s, without the server ([[Game Feel#Shattering street props]]).
+
+### Coins
+
+`CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (two instanced layers: coins and ring hoops). Own-cab collection is predicted; see [[Game Feel#Coins]].
+
+## Netcode
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C->>S: hello {token, city, car, driver}
+  S->>C: welcome {net, roster, resumed}
+  loop every TICK_DT (1/30 s)
+    C->>C: sample input, applyEffects + stepCar (prediction)
+    C->>S: input {seq, ...}
+  end
+  loop 15 Hz
+    S->>C: snapshot (tuples, decodeSnapshot)
+    C->>C: reconcile own cab, buffer remote cabs and traffic
+  end
+  S->>C: events [joined, left, poach, parcel, itemUsed, tip, ...]
+  C->>S: useItem (Q / Y)
+```
+
+- `welcome` resets the roster, the predictor and both interpolation buffers and restarts `seq` at 0 — after a fresh join and after a resume alike (`lastInputSeq` restarts on the server too).
+- Snapshots are decoded with `decodeSnapshot`; `readSnapshot` splits out the own cab and joins remote cabs with their roster entry (name, car, driver, `bot`). A cab missing from the roster renders as a generic cab rather than disappearing. Anything missing from a snapshot is out of range and removed.
+
+### Prediction and reconciliation (own cab)
+
+- The match loop runs fixed `TICK_DT` steps (at most 5 per frame). Each step samples one `DriveInput`, runs `applyEffects(spec, input, effects)` then `stepCar` with the client `CollisionWorld` (terrain, decks, ramps, smashables), ticks the effects down with `tickEffects`, stores the input as pending and sends it with the next `seq`.
+- On every snapshot, inputs with `seq ≤ self.lastInputSeq` are dropped. The car resets to the server state, the effects reset to `self.effects`, and the remaining inputs are replayed with the same order (effects applied, step, tick) as the server, so Turbo Tea, spin, Double-Decker and slick predict identically.
+- The snapshot carries `airborne` (flag bit 16) but no `vz`, `airTime` or cooldowns. On the ground, `vz` is recomputed from the ground gradient (exactly what the server's settle step stores); in the air, `vz` and `airTime` come from the predicted state of the last acknowledged input.
+- The difference between the old and new prediction becomes a visual offset that decays exponentially (rate 10/s). Errors over 12 m or 90° (splash respawn, new shift) snap.
+
+### Interpolation (remote cabs, traffic)
+
+Snapshots are stamped with their arrival time and buffered (32 frames); rendering samples at `now − 100 ms` (linear position, shortest-arc heading, snap over 30 m). Traffic tuples carry no height: each car follows `groundHeight(x, y, previous z)` so it stays on the road it is on (under or over a viaduct).
+
+### Connection
+
+`GameSocket` resends `hello` on every open and retries after 0.5 s, 1 s, 2 s … capped at 8 s; the HUD shows a red banner with the countdown. `error unauthorized` returns to the landing screen with a notice (an expired guest pass just needs Drive again).
+
+## HUD
+
+Layout, kit and styling: [[UI and VFX]]. Data sources:
+
+| Element                   | Source                                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TIME panel                | `self.timeLeft` while on shift; red pulse under 10 s                                                                                                                                                        |
+| FARE panel, rank chip     | `self.money`; `#rank of ranked`, `self.fares`, `self.poaches`                                                                                                                                               |
+| Driver badge + fare bar   | loadout driver portrait; `self.fare.timeLeft / timeLimit`, SPEEDY/NORMAL/SLOW from `ratingWindow` (> 50 %, > 20 %)                                                                                          |
+| Objective chip            | `objective()`: destination landmark (`city.landmarks[fare.destination]`) with the picked-up customer's colour, or customers in the snapshot                                                                 |
+| Live board                | snapshot `b` (top 5) named through the roster; your row highlighted, crown holder with a crown, BOT badge. The title toggles it; collapsed by default on touch                                              |
+| Item slot (bottom centre) | `self.item` icon + name + **Q / Y** hint; flashes on `parcel` and `itemUsed`. On touch it lives in the ITEM button instead                                                                                  |
+| Name tags                 | pooled DOM labels above remote cabs: name, **BOT** badge, crown, border in the tier colour; full opacity to 35 m, fading out by 110 m, shrinking with distance                                              |
+| Crown pointer             | snapshot `w`: when the crown cab is off-screen (or behind), a pill with an arrow and the distance sits on the screen edge in its direction                                                                  |
+| Bursts (above your cab)   | `pickup` "PICK UP!", `dropoff` money + rating + time bonus, `poach` "POACHED! +£3.00" / "+£10.00 BOUNTY" / "Passenger stolen by <name>!"                                                                    |
+| Tip stack, COMBO ×N       | `tip` events (label from `TIPS`, amount, combo; air time from the local landing), parcel and item names                                                                                                     |
+| Toasts                    | fare failed, splash, spun out, mute, human drivers clocking in                                                                                                                                              |
+| Speedometer               | predicted speed in mph; flame while boosting (dash or Turbo Tea)                                                                                                                                            |
+| Pea-Souper                | when **you** are fogged: thick yellow-grey overlay, guide arrow, route ribbon and minimap hidden                                                                                                            |
+| Speed lines               | `CabFx.speedLines`: near top speed, after a dash, full on Turbo Tea                                                                                                                                         |
+| Results card              | `shiftOver`: big licence grade letter (E…S) on a ray burst, money, fares, poaches, rank; **Enter** (or the button) starts the next shift                                                                    |
+| Next-shift prompt         | off shift with no card open: a button, "Press Enter…" / "Tap to start…" by input mode                                                                                                                       |
+| Minimap                   | 600 m north-up disc: roads and areas, parcels, customers by colour, cabs (bots dimmer), the planned road route (yellow hunting, green carrying), checkered flag to the destination, crown pinned to the rim |
+| Attribution               | `city.attribution` in full, bottom-centre in small text and in the pause menu (OSM + elevation credits)                                                                                                     |
+
+### Guide arrow and beacon
+
+The guide arrow floats 3.1 m above the cab: yellow while empty, green while carrying. It points at a look-ahead point 32 m along the planned road route (straight at the target inside 40 m), turns toward it with exponential smoothing, dips its nose 0.3 rad and rolls its flat face toward the camera. The same route is drawn on the road as a chevron ribbon and on the minimap; see [[Navigation]]. The target customer gets a lime pickup ring. The destination gets a glowing column, pulsing `DROPOFF_RADIUS` rings at ground height, a checkered flag and a constant-size "DROP-OFF" label.
+
+### Chase camera
+
+9 m behind the cab's centre, 3.2 m up, looking 10 m ahead and 1 m up; position locked to the cab, yaw smoothed. With speed it pulls back by up to 1 m and the FOV opens from 50° to 56°. While airborne it drops to 2.1 m and looks 1.4 m higher. Dashes, big landings and smashes call `kick(fov, shake)` (decaying FOV kick and shake; no shake with reduced motion). Camera collision (`CameraBoom` + `CameraObstacles`, built by `CityView` from the building footprints): pulls in short of walls, rises while pulled in, never closer than 1.1 m to a wall and 1.8 m above the terrain along the view ray. Details: [[UI and VFX#Camera]].
+
+## Controls
+
+| Action                   | Keyboard       | Gamepad (standard mapping)  |
+| ------------------------ | -------------- | --------------------------- |
+| Throttle / brake-reverse | W / S or ↑ / ↓ | RT / LT                     |
+| Steer                    | A / D or ← / → | Left stick (dead zone 0.15) |
+| Handbrake                | Space          | B                           |
+| Dash                     | Shift          | X                           |
+| Hop                      | E or Ctrl      | A                           |
+| Use item                 | Q              | Y                           |
+| Next shift               | Enter          | Start                       |
+| Menu                     | Esc            | –                           |
+| Mute                     | M              | –                           |
+
+Hop and dash are edge-triggered and latch until the next tick; Q / Y and Enter are commands. Keys aimed at a focused button or input are left to the browser, except Esc.
+
+### Touch
+
+`Controls` merges keyboard, gamepad and every `ControlSource` (today: the `TouchPad`) with `mergeControls`, so all of them drive at once and prediction and input sending are unchanged.
+
+| Action                   | Touch                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| Steer                    | Floating stick: touch anywhere in the left 45 %, drag left/right                  |
+| Throttle / brake-reverse | Same stick, up / down (analog)                                                    |
+| Handbrake                | Hold **DRIFT**                                                                    |
+| Hop / Dash               | Tap **HOP** / **DASH** (a tap shorter than a frame still fires: taps are latched) |
+| Use item                 | Tap **ITEM** (shows the held item, dimmed when empty); one `useItem` per tap      |
+| Menu                     | Pause button, top right                                                           |
+| Next shift               | Tap the prompt or the results card button                                         |
+
+Stick math (`joystickAxes`): the drag vector is clamped to a 60 CSS px radius and normalised, a radial dead zone of 0.12 is cut and the rest rescaled from zero, then steer = −sign(x)·|x|^1.4 (left positive, finer near centre) and throttle = −y (up = throttle, down = brake).
+
+- Pointer Events with `setPointerCapture`; pointers are tracked by id, so the stick and any buttons work together. `pointerup`, `pointercancel` and `lostpointercapture` release that pointer; window `blur`, `visibilitychange` and an orientation change release everything.
+- **Touch mode** (`html.touch`) turns on for `(pointer: coarse)` or on the first touch pointer. It shows the overlay, swaps hints to touch wording (pause menu controls table, prompt, results button) and enables `buzz` haptics: `navigator.vibrate` 25 ms on pickup and tips, 60 ms on dropoff and poach (no-op where unsupported, e.g. iOS).
+- **Drive** from touch mode requests fullscreen and then `screen.orientation.lock("landscape")`; failures are ignored (iOS Safari supports neither on a page).
+- **Portrait** during a match shows a "Rotate your phone" overlay over everything. The game keeps running; touches cannot reach the controls and held input is released.
+
+> [!warning] Browser gestures
+> The game surface (`.game`) sets `touch-action: none`, no text selection or callouts, and blocks `contextmenu` and Safari `gesturestart`. `html, body` have `overscroll-behavior: none` against pull-to-refresh. The viewport meta is `width=device-width, initial-scale=1, viewport-fit=cover` with no `user-scalable=no`, so the landing page can still be zoomed.
+
+## Mobile layout
+
+Under `html.touch` nothing sits under the thumbs:
+
+| Element            | Where                                                                |
+| ------------------ | -------------------------------------------------------------------- |
+| Stick hint ring    | bottom-left; the live stick appears under the thumb                  |
+| Buttons            | thumb arc bottom-right: DRIFT (88 px) in the corner, DASH, HOP, ITEM |
+| Pause              | top-right corner, 48 px                                              |
+| Minimap            | top-right, left of pause, 80–120 px                                  |
+| Toasts             | right edge, below the minimap                                        |
+| Badge, board, tips | top-left; board collapsed behind its title, tips under it            |
+| Speedometer        | bottom centre                                                        |
+| Objective, combo   | centre column under the TIME / FARE panels                           |
+| Attribution        | bottom-left, under the stick hint                                    |
+
+All positions respect `env(safe-area-inset-*)`, HUD text scales with `clamp()` on viewport height, buttons in menus are at least 52 px tall. The landing screen stacks below 900 px wide with a sticky **Drive** button; below 500 px tall (phone landscape) preview and picks sit side by side and the preview sticks while the picks scroll.
+
+> [!note] Known overlap
+> The crown edge pointer can sit over the bottom-right buttons when the crown is behind and to the right. It takes no input, so touches still reach the buttons.
+
+## Quality profile
+
+`render/quality.ts` picks one profile from `deviceTraits()` (coarse pointer, `navigator.deviceMemory`, `hardwareConcurrency`) with `selectQuality`; `Stage` reads it.
+
+| Profile   | When                                   | Pixel ratio cap | Antialias       | Shadow map | Fog far | Post    | VFX scale |
+| --------- | -------------------------------------- | --------------- | --------------- | ---------- | ------- | ------- | --------- |
+| `desktop` | fine pointer                           | 1.75            | 4× MSAA in post | 2048²      | 850 m   | `full`  | 1         |
+| `phone`   | coarse pointer                         | 1.5             | 4× MSAA in post | 1024²      | 700 m   | `light` | 0.6       |
+| `low`     | coarse pointer and ≤ 3 GB or ≤ 4 cores | 1               | canvas MSAA     | off        | 550 m   | `off`   | 0.35      |
+
+With post on, the canvas is created without antialiasing and the composer's render target carries the MSAA samples instead. Texture detail per profile: facade atlas tile 512 / 256 / 128 px, ground detail texture 1024² / 512² / 256², anisotropy cap 16 / 4 / 2 (three clamps it to the GPU limit). `Stage` resets `renderer.info` once per frame, so `__taxiworld.stats()` counts every pass, not just the last one.
+
+## Performance
+
+Measured on the generated London data (2949 buildings, 1995 roads, 400 smashables, 40 ramps):
+
+| Item                             | Value                                                                |
+| -------------------------------- | -------------------------------------------------------------------- |
+| `buildTerrainGeometry` (Node)    | ~215 ms, 1 mesh, ~118k triangles                                     |
+| `buildCityGeometry` (Node)       | ~275 ms                                                              |
+| Building chunks                  | 77 meshes, ~229k triangles                                           |
+| Road ribbons + kerbs (draped)    | 1 mesh, ~313k triangles (desktop span; phone and low are coarser)    |
+| Road graph on the client         | ~115 ms once, after the first frame; 2367 nodes; a path ≈ 0.1–0.2 ms |
+| Lane markings and zebras         | 1 mesh, ~61k triangles                                               |
+| Street-life props                | 1 `BatchedMesh`, 5085 instances                                      |
+| Bridges (decks, parapets, piers) | 1 mesh, ~16k triangles                                               |
+
+The busy-scene browser figures are in [[#Busy scene]].
+
+### Busy scene
+
+See the table filled from a live run (draw calls include the shadow pass). In development builds `window.__taxiworld.stats()` returns `{ calls, triangles, geometries, cabsDrawn, peopleDrawn, particles }` for the last frame. With 90–140 pedestrians and customers drawn the frame took 141–155 calls (people add at most 24 layers plus 6 shadow casters, whatever the crowd size).
+
+> [!note] Headless numbers
+> The fps measured in headless Chrome uses SwiftShader (software GL) and says nothing about a laptop GPU. The draw call and triangle counts are the useful figures.
+
+## Models
+
+Cars, drivers, traffic and people are GLBs authored as Blender Python scripts in `tools/art/` and loaded through `render/assets.ts` (`loadLibrary` in `render/models/library.ts`); see [[Vehicles and Characters]] for files, node names, materials and budgets. City models (landmarks, street props, smashables, boats, gulls, clouds) come from the same pipeline; see [[City and Landmarks#Models]].
+
+- **Hackney Classic (`cabbie`)**, **Thames Roadster (`roadster`)**, **Soho Hopper (`hatch`)**: chunky yellow taxis with a checker stripe, `TAXI` roof sign, plates, open side windows and the driver's arm on the ledge; tier paint and trim are material swaps.
+- **Drivers**: blocky figure with sunglasses; flat cap, beanie or spiky hair; skin, hair and jacket from the roster.
+- **Traffic**: sedan, hatchback, van, estate, compact (red, blue, white, teal, purple, orange), black cab and red double-decker.
+- **Pedestrians and customers**: six blocky variants with posable arms; shirt tinted per instance.
+- **Props**: GLB market stall, litter bin and bollard; ramps hazard-striped.
+- **Animals** (`animals.glb`): dog, cat, fox, squirrel, pigeon, duck, swan, horse with rider, ball; see [[Animals]].
+- **Overlays** (procedural): red double-decker body, striped umbrella dome, pea-soup cloud, pigeon flock, royal glow.
+
+## Audio
+
+A WebAudio sawtooth through a low-pass filter hums with speed; tips, pickups, dropoffs, parcels, items and poaches play short blips. The context starts on the Drive click or first key press. M toggles mute.
+
+## Related
+
+- [[Server]]
+- [[Protocol]]
+- [[Game Rules]]
+- [[Terrain and Physics]]
+- [[City Pipeline]]
+- [[City and Landmarks]]

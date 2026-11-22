@@ -1,0 +1,423 @@
+import {
+  CustomBlending,
+  DoubleSide,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+  type Texture,
+} from "three";
+import {
+  decodeHeights,
+  isBlockade,
+  type CityData,
+  type CollisionWorld,
+  type SmashableKind,
+  type SmashableProp,
+  type Vec2,
+} from "@taxiworld/shared";
+import { loadModel } from "./assets.ts";
+import { Ambience, type AmbienceOptions } from "./ambience.ts";
+import { CameraObstacles, buildingWalls } from "./cameraObstacles.ts";
+import {
+  CLOSURE_MODELS,
+  blockadeLayout,
+  closureChunks,
+  hoardingLayout,
+  type ClosureModel,
+} from "./closures.ts";
+import { signedArea } from "./cityMath.ts";
+import {
+  FULL_DETAIL,
+  MIN_BUILDING_HEIGHT,
+  WATER_LIFT,
+  buildCityGeometry,
+  type CityDetail,
+  type CitySurface,
+} from "./cityGeometry.ts";
+import { facadeAtlas, facadeMaterial } from "./facadeAtlas.ts";
+import { applyGroundDetail, groundDetailTexture } from "./groundDetail.ts";
+import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
+import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
+import { LandmarkView } from "./landmarkView.ts";
+import { bakeSingle } from "./modelBake.ts";
+import type { QualityProfile } from "./quality.ts";
+import { riverPath, waterExits } from "./river.ts";
+import { sinkRoadBed } from "./roadBed.ts";
+import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
+import { blocksGeometry, exitRects, outskirtBlocks, rectsGeometry } from "./skyline.ts";
+import { StreetLife } from "./streetLife.ts";
+import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
+import { hazardTexture, waterTexture } from "./textures.ts";
+
+const TERRAIN_MARGIN = 900;
+const SMASHABLE_KINDS: readonly SmashableKind[] = ["stall", "bin", "bollard"];
+const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull", "cloud_a", "cloud_b", "cloud_c"];
+const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+const UP = new Vector3(0, 1, 0);
+const BIG_LANDMARK_KEEPOUT = 16;
+
+export const CITY_MODELS: readonly string[] = [
+  ...landmarkModelNames(LONDON_LANDMARKS),
+  "fountain",
+  "palace_pinnacle",
+  ...SCATTER_KINDS,
+  ...SMASHABLE_KINDS,
+  ...CLOSURE_MODELS,
+  ...AMBIENT_MODELS,
+];
+
+export async function loadCityModels(): Promise<Map<string, Object3D>> {
+  const entries = await Promise.all(
+    CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const),
+  );
+  return new Map(entries);
+}
+
+interface CityQuality {
+  detail: CityDetail;
+  density: number;
+  scatterRadius: number;
+  outskirts: number;
+  ambience: Omit<AmbienceOptions, "horizon">;
+}
+
+const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
+  desktop: {
+    detail: FULL_DETAIL,
+    density: 1,
+    scatterRadius: 300,
+    outskirts: 650,
+    ambience: { clouds: 26, boats: 6, flocks: 5 },
+  },
+  phone: {
+    detail: { cornices: true, awnings: true, roofDetail: false, roadSpan: 3.5 },
+    density: 0.6,
+    scatterRadius: 240,
+    outskirts: 450,
+    ambience: { clouds: 16, boats: 4, flocks: 3 },
+  },
+  low: {
+    detail: { cornices: false, awnings: false, roofDetail: false, roadSpan: 5 },
+    density: 0.35,
+    scatterRadius: 170,
+    outskirts: 300,
+    ambience: { clouds: 10, boats: 3, flocks: 2 },
+  },
+};
+
+interface PropSlot {
+  mesh: InstancedMesh;
+  slot: number;
+  matrix: Matrix4;
+}
+
+export class CityView {
+  readonly root = new Group();
+  readonly surface: CitySurface;
+  readonly cameraObstacles: CameraObstacles;
+  readonly propPositions = new Map<number, Vector3>();
+  readonly trees: Vec2[];
+  private readonly water: Texture;
+  private readonly owned: (BufferGeometry | Material | Texture)[] = [];
+  private readonly props = new Map<number, PropSlot>();
+  private readonly landmarks: LandmarkView;
+  readonly streetLife: StreetLife;
+  private readonly ambience: Ambience;
+
+  constructor(
+    city: CityData,
+    world: CollisionWorld,
+    models: ReadonlyMap<string, Object3D>,
+    quality: QualityProfile,
+  ) {
+    const settings = CITY_QUALITY[quality.name];
+    const shadows = quality.shadowMapSize > 0;
+    const heights = decodeHeights(city.terrain.heights);
+    const grid = city.terrain;
+    this.surface = {
+      surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
+      deckHeight: (x, y) => world.groundHeight(x, y),
+      waterLevel: (polygon) => waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
+    };
+    this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, MIN_BUILDING_HEIGHT));
+    const plan = planLandmarks(city, LONDON_LANDMARKS, this.surface.surfaceHeight);
+    const geometry = buildCityGeometry(city, this.surface, {
+      hidden: plan.hidden,
+      restyled: plan.restyled,
+      extras: plan.extras,
+      detail: settings.detail,
+    });
+    const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
+    const detail = groundDetailTexture(quality.groundTexture, quality.anisotropy);
+    this.water = waterTexture();
+    this.owned.push(atlas, detail, this.water);
+
+    const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    applyGroundDetail(terrainMaterial, detail);
+    this.add(
+      buildTerrainGeometry(
+        grid,
+        sinkRoadBed(grid, heights, city.roads),
+        city.areas,
+        TERRAIN_MARGIN,
+      ),
+      terrainMaterial,
+      { cast: false, receive: true },
+    );
+    const occlusion = groundOcclusionGeometry(
+      city.buildings.filter((_, index) => !plan.hidden.has(index)),
+      this.surface.surfaceHeight,
+    );
+    if (occlusion) {
+      this.add(
+        occlusion,
+        new MeshBasicMaterial({
+          vertexColors: true,
+          blending: CustomBlending,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -2,
+        }),
+        { cast: false, receive: false },
+        GROUND_LAYERS.occlusion,
+      );
+    }
+
+    const buildingMaterial = facadeMaterial(atlas);
+    for (const chunk of geometry.buildingChunks) {
+      this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
+    }
+
+    if (geometry.roads) {
+      const roadMaterial = new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.95,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+      });
+      applyGroundDetail(roadMaterial, detail);
+      this.add(geometry.roads, roadMaterial, { cast: false, receive: true }, GROUND_LAYERS.roads);
+    }
+    if (geometry.markings) {
+      this.add(
+        geometry.markings,
+        new MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.7,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -8,
+        }),
+        { cast: false, receive: true },
+        GROUND_LAYERS.markings,
+      );
+    }
+    if (geometry.bridges) {
+      this.add(geometry.bridges, new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), {
+        cast: shadows,
+        receive: true,
+      });
+    }
+
+    const waterMaterial = new MeshStandardMaterial({
+      map: this.water,
+      roughness: 0.12,
+      metalness: 0.05,
+      color: "#ffffff",
+    });
+    if (geometry.water) this.add(geometry.water, waterMaterial, { cast: false, receive: false });
+
+    const river = city.areas
+      .filter((area) => area.kind === "water")
+      .sort((a, b) => Math.abs(signedArea(b.polygon)) - Math.abs(signedArea(a.polygon)))[0];
+    const exits = river
+      ? exitRects(waterExits(river.polygon, city.bounds), city.bounds, settings.outskirts)
+      : [];
+    const outerWater = rectsGeometry(exits, grid.waterLevel + WATER_LIFT);
+    if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
+    const outskirts = blocksGeometry(
+      outskirtBlocks(city.bounds, settings.outskirts, exits),
+      this.surface.surfaceHeight,
+    );
+    if (outskirts) this.add(outskirts, buildingMaterial, { cast: false, receive: false });
+
+    if (geometry.ramps) {
+      const hazard = hazardTexture();
+      this.owned.push(hazard);
+      this.add(
+        geometry.ramps,
+        [
+          new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide }),
+          new MeshStandardMaterial({ color: "#E2231A", roughness: 0.7, side: DoubleSide }),
+        ],
+        { cast: shadows, receive: true },
+      );
+    }
+
+    this.landmarks = new LandmarkView(city, plan, models, this.surface, shadows);
+    this.root.add(this.landmarks.root);
+
+    const keepouts = [
+      ...plan.models.map((model) => ({ position: model.position, radius: BIG_LANDMARK_KEEPOUT })),
+      ...fountainSpots(city.areas).map((spot) => ({ position: spot.position, radius: 9 })),
+    ];
+    const items = scatterStreetLife(
+      city,
+      { isFree: (x, y, r) => !world.isBlocked(x, y, r) && !world.isInWater(x, y) },
+      settings.density,
+      keepouts,
+    );
+    this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
+    const scatterGeometries = new Map<ScatterKind, BufferGeometry>();
+    for (const kind of SCATTER_KINDS) {
+      const model = models.get(kind);
+      if (model) scatterGeometries.set(kind, bakeSingle(model));
+    }
+    this.streetLife = new StreetLife(items, scatterGeometries, this.surface.surfaceHeight, {
+      radius: settings.scatterRadius,
+      shadows,
+    });
+    for (const scatter of scatterGeometries.values()) scatter.dispose();
+    this.root.add(this.streetLife.mesh);
+
+    const ambientGeometries = new Map<string, BufferGeometry>();
+    for (const name of AMBIENT_MODELS) {
+      const model = models.get(name);
+      if (model) ambientGeometries.set(name, bakeSingle(model));
+    }
+    this.ambience = new Ambience(
+      city,
+      ambientGeometries,
+      river ? riverPath(river.polygon, city.bounds) : { points: [], halfWidths: [] },
+      this.surface.surfaceHeight,
+      { ...settings.ambience, horizon: quality.fogFar },
+    );
+    for (const ambient of ambientGeometries.values()) ambient.dispose();
+    this.root.add(this.ambience.root);
+
+    this.addSmashables(city.props, world, models, shadows);
+    this.addClosures(city, world, models, shadows);
+  }
+
+  setPropBroken(index: number, broken: boolean): void {
+    const prop = this.props.get(index);
+    if (!prop) return;
+    prop.mesh.setMatrixAt(prop.slot, broken ? HIDDEN : prop.matrix);
+    prop.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  animate(time: number, camera: Vector3): void {
+    this.water.offset.set(time * 0.012, time * 0.02);
+    this.landmarks.animate(time);
+    this.streetLife.update(camera);
+    this.ambience.update(time, camera);
+  }
+
+  dispose(): void {
+    for (const resource of this.owned) resource.dispose();
+    this.landmarks.dispose();
+    this.streetLife.dispose();
+    this.ambience.dispose();
+    this.root.clear();
+  }
+
+  private addSmashables(
+    props: CityData["props"],
+    world: CollisionWorld,
+    models: ReadonlyMap<string, Object3D>,
+    shadows: boolean,
+  ): void {
+    const byKind = new Map<SmashableKind, [number, SmashableProp][]>();
+    props.forEach((prop, index) => {
+      if (prop.kind === "ramp" || prop.kind === "blockade") return;
+      const list = byKind.get(prop.kind) ?? [];
+      list.push([index, prop]);
+      byKind.set(prop.kind, list);
+    });
+    const rotation = new Quaternion();
+    const scale = new Vector3(1, 1, 1);
+    const material = new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.7,
+      flatShading: true,
+    });
+    this.owned.push(material);
+    for (const kind of SMASHABLE_KINDS) {
+      const entries = byKind.get(kind);
+      const model = models.get(kind);
+      if (!entries || !model) continue;
+      const geometry = bakeSingle(model);
+      this.owned.push(geometry);
+      const mesh = new InstancedMesh(geometry, material, entries.length);
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = shadows;
+      entries.forEach(([index, prop], slot) => {
+        const [x, y] = prop.position;
+        const position = new Vector3(x, world.groundHeight(x, y), -y);
+        const matrix = new Matrix4().compose(
+          position,
+          rotation.setFromAxisAngle(UP, prop.heading),
+          scale,
+        );
+        mesh.setMatrixAt(slot, matrix);
+        this.props.set(index, { mesh, slot, matrix });
+        this.propPositions.set(index, position);
+      });
+      mesh.computeBoundingSphere();
+      this.root.add(mesh);
+    }
+  }
+
+  private addClosures(
+    city: CityData,
+    world: CollisionWorld,
+    models: ReadonlyMap<string, Object3D>,
+    shadows: boolean,
+  ): void {
+    const baked = new Map<ClosureModel, BufferGeometry>();
+    for (const name of CLOSURE_MODELS) {
+      const model = models.get(name);
+      if (model) baked.set(name, bakeSingle(model));
+    }
+    const placements = [
+      ...city.props.filter(isBlockade).flatMap(blockadeLayout),
+      ...hoardingLayout(city.perimeter),
+    ];
+    const material = new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.7,
+      flatShading: true,
+    });
+    for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
+      this.add(chunk, material, { cast: shadows, receive: true });
+    }
+    for (const geometry of baked.values()) geometry.dispose();
+  }
+
+  private add(
+    geometry: BufferGeometry,
+    material: Material | Material[],
+    shadows: { cast: boolean; receive: boolean },
+    renderOrder = 0,
+  ): void {
+    const mesh = new Mesh(geometry, material);
+    mesh.renderOrder = renderOrder;
+    mesh.castShadow = shadows.cast;
+    mesh.receiveShadow = shadows.receive;
+    mesh.matrixAutoUpdate = false;
+    this.root.add(mesh);
+    this.owned.push(geometry, ...(Array.isArray(material) ? material : [material]));
+  }
+}

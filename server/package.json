@@ -1,0 +1,32 @@
+{
+  "name": "@taxiworld/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
+    "start": "tsx --env-file-if-exists=../.env src/main.ts",
+    "bench": "node --import tsx scripts/benchmark.ts"
+  },
+  "dependencies": {
+    "@fastify/compress": "9.3.0",
+    "@fastify/rate-limit": "11.2.2",
+    "@fastify/static": "10.1.10",
+    "@fastify/websocket": "11.3.7",
+    "@taxiworld/shared": "*",
+    "argon2": "0.45.2",
+    "fastify": "5.12.8",
+    "ioredis": "5.11.1",
+    "pg": "8.23.1",
+    "tsx": "4.23.15",
+    "ws": "8.23.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "@electric-sql/pglite-socket": "0.2.19",
+    "@types/ioredis-mock": "8.2.8",
+    "@types/pg": "8.23.1",
+    "@types/ws": "8.18.2",
+    "ioredis-mock": "8.13.1"
+  }
+}

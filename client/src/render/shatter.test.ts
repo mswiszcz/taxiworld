@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { PROP_BODIES, PropGrid } from "./propHits.ts";
+import type { ScatterItem } from "./scatter.ts";
+import {
+  BREAK_RECIPES,
+  GROW_SECONDS,
+  MIN_CHUNKS,
+  REGROW_SECONDS,
+  ShatterClock,
+  chunkCount,
+  growScale,
+  shatterChunks,
+} from "./shatter.ts";
+
+function item(kind: ScatterItem["kind"], x: number, y: number): ScatterItem {
+  return { kind, position: [x, y], heading: 0 };
+}
+
+function seeded(seed = 7): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+const IMPACT = { x: 0, y: 0, base: 10, vx: 20, vy: 0 };
+
+describe("PropGrid", () => {
+  const props = [item("lamp_post", 0, 0), item("tree_round", 30, 0), item("bench", 0, 50)];
+  const grid = new PropGrid(props, () => 0);
+
+  it("hits props the cab body touches", () => {
+    expect(grid.hits({ x: 1.5, y: 0, z: 0, radius: 2 })).toEqual([0]);
+  });
+
+  it("misses props just out of reach", () => {
+    const reach = 2 * 0.75 + PROP_BODIES.lamp_post.hitRadius;
+    expect(grid.hits({ x: reach + 0.05, y: 0, z: 0, radius: 2 })).toEqual([]);
+  });
+
+  it("finds props across grid cells", () => {
+    expect(grid.hits({ x: 30, y: -1.9, z: 0, radius: 2 })).toEqual([1]);
+  });
+
+  it("skips props already broken", () => {
+    expect(grid.hits({ x: 0, y: 0, z: 0, radius: 2 }, (index) => index === 0)).toEqual([]);
+  });
+
+  describe("when airborne", () => {
+    it("clears a bench far below", () => {
+      expect(grid.hits({ x: 0, y: 50, z: 1.5, radius: 2 })).toEqual([]);
+    });
+
+    it("still clips a tall tree", () => {
+      expect(grid.hits({ x: 30, y: 0, z: 5, radius: 2 })).toEqual([1]);
+    });
+  });
+
+  it("measures height from the prop base", () => {
+    const hilly = new PropGrid([item("bench", 0, 0)], () => 20);
+    expect(hilly.hits({ x: 0, y: 0, z: 20.5, radius: 2 })).toEqual([0]);
+  });
+});
+
+describe("shatterChunks", () => {
+  it("scales the count with the quality budget", () => {
+    expect(shatterChunks("tree_round", IMPACT, 1, seeded())).toHaveLength(26);
+    expect(shatterChunks("tree_round", IMPACT, 0.35, seeded())).toHaveLength(9);
+  });
+
+  it("never drops below the minimum", () => {
+    expect(chunkCount("post_box", 0.01)).toBe(MIN_CHUNKS);
+  });
+
+  it("uses only the prop's colours", () => {
+    const colours = new Set(BREAK_RECIPES.phone_box.parts.map((part) => part.color));
+    const chunks = shatterChunks("phone_box", IMPACT, 1, seeded());
+    expect(chunks.every((chunk) => colours.has(chunk.color))).toBe(true);
+  });
+
+  it("puts leaves high and trunk low", () => {
+    const chunks = shatterChunks("tree_tall", IMPACT, 1, seeded());
+    const height = (color: string) =>
+      Math.max(...chunks.filter((c) => c.color === color).map((c) => c.z - IMPACT.base));
+    const lowest = (color: string) =>
+      Math.min(...chunks.filter((c) => c.color === color).map((c) => c.z - IMPACT.base));
+    expect(height("#7A5233")).toBeLessThanOrEqual(PROP_BODIES.tree_tall.height * 0.55);
+    expect(lowest("#4CBB4A")).toBeGreaterThanOrEqual(PROP_BODIES.tree_tall.height * 0.55);
+  });
+
+  it("throws debris up and along the impact", () => {
+    const chunks = shatterChunks("bench", IMPACT, 1, seeded());
+    const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
+    expect(meanVx).toBeGreaterThan(4);
+    expect(chunks.every((chunk) => chunk.vz > 0)).toBe(true);
+  });
+
+  describe("without impact speed", () => {
+    it("bursts evenly", () => {
+      const still = { ...IMPACT, vx: 0, vy: 0 };
+      const chunks = shatterChunks("tree_round", still, 1, seeded());
+      const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
+      expect(Math.abs(meanVx)).toBeLessThan(2);
+    });
+  });
+});
+
+describe("growScale", () => {
+  it("grows from nothing to full size", () => {
+    expect([growScale(-1), growScale(0), growScale(1), growScale(2)]).toEqual([0, 0, 1, 1]);
+  });
+
+  it("overshoots before settling", () => {
+    expect(growScale(0.8)).toBeGreaterThan(1);
+  });
+});
+
+describe("ShatterClock", () => {
+  it("breaks each prop once", () => {
+    const clock = new ShatterClock();
+    expect(clock.break(4, 0)).toBe(true);
+    expect(clock.break(4, 1)).toBe(false);
+  });
+
+  it("keeps a prop gone for 45 s", () => {
+    const clock = new ShatterClock();
+    clock.break(4, 0);
+    expect(clock.tick(REGROW_SECONDS - 0.01)).toEqual({ growing: [], restored: [] });
+  });
+
+  it("scales the prop back in", () => {
+    const clock = new ShatterClock();
+    clock.break(4, 0);
+    const { growing } = clock.tick(REGROW_SECONDS + GROW_SECONDS / 2);
+    expect(growing.map((entry) => entry.index)).toEqual([4]);
+    expect(growing[0]!.scale).toBeCloseTo(growScale(0.5));
+  });
+
+  it("restores the prop when grown", () => {
+    const clock = new ShatterClock();
+    clock.break(4, 0);
+    expect(clock.tick(REGROW_SECONDS + GROW_SECONDS).restored).toEqual([4]);
+    expect(clock.has(4)).toBe(false);
+    expect(clock.break(4, 50)).toBe(true);
+  });
+});

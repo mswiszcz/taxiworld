@@ -1,0 +1,199 @@
+import { BufferAttribute, BufferGeometry, Color } from "three";
+import { pointInPolygon, type Area, type Terrain, type Vec2 } from "@taxiworld/shared";
+import { surfaceWeights, type Surface } from "./groundDetail.ts";
+
+export type TerrainGrid = Pick<Terrain, "cellSize" | "cols" | "rows" | "minX" | "minY">;
+
+export const NODE_GROUND = 0;
+export const NODE_PARK = 1;
+export const NODE_PLAZA = 2;
+export const NODE_WATER = 3;
+
+const CLASS_OF: Record<Area["kind"], number> = {
+  plaza: NODE_PLAZA,
+  park: NODE_PARK,
+  water: NODE_WATER,
+};
+
+const NODE_COLORS = [
+  new Color("#C2BBAE"),
+  new Color("#7BD35A"),
+  new Color("#D8CDB6"),
+  new Color("#2E7FB8"),
+];
+const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "plaza", "none"];
+const BANK_COLOR = new Color("#6F6A60");
+const OUTSKIRTS_COLOR = new Color("#B8B2A6");
+const BANK_REACH = 3;
+
+export function forEachNodeInside(
+  grid: TerrainGrid,
+  polygon: readonly Vec2[],
+  visit: (index: number) => void,
+): void {
+  if (polygon.length < 3) return;
+  const xs = polygon.map((p) => p[0]);
+  const ys = polygon.map((p) => p[1]);
+  const c0 = Math.max(0, Math.ceil((Math.min(...xs) - grid.minX) / grid.cellSize));
+  const c1 = Math.min(grid.cols - 1, Math.floor((Math.max(...xs) - grid.minX) / grid.cellSize));
+  const r0 = Math.max(0, Math.ceil((Math.min(...ys) - grid.minY) / grid.cellSize));
+  const r1 = Math.min(grid.rows - 1, Math.floor((Math.max(...ys) - grid.minY) / grid.cellSize));
+  const ring = polygon as Vec2[];
+  for (let row = r0; row <= r1; row++) {
+    const y = grid.minY + row * grid.cellSize;
+    for (let col = c0; col <= c1; col++) {
+      if (pointInPolygon(grid.minX + col * grid.cellSize, y, ring)) visit(row * grid.cols + col);
+    }
+  }
+}
+
+export function classifyNodes(grid: TerrainGrid, areas: readonly Area[]): Uint8Array {
+  const classes = new Uint8Array(grid.cols * grid.rows);
+  for (const area of areas) {
+    const value = CLASS_OF[area.kind];
+    forEachNodeInside(grid, area.polygon, (index) => {
+      if (value > classes[index]!) classes[index] = value;
+    });
+  }
+  return classes;
+}
+
+export function bankDistance(grid: TerrainGrid, classes: Uint8Array): Uint8Array {
+  const distance = new Uint8Array(classes.length).fill(255);
+  let frontier: number[] = [];
+  classes.forEach((value, index) => {
+    if (value !== NODE_WATER) return;
+    distance[index] = 0;
+    frontier.push(index);
+  });
+  for (let step = 1; step <= BANK_REACH && frontier.length > 0; step++) {
+    const next: number[] = [];
+    for (const index of frontier) {
+      const col = index % grid.cols;
+      const row = (index - col) / grid.cols;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const r = row + dr;
+          const c = col + dc;
+          if (r < 0 || c < 0 || r >= grid.rows || c >= grid.cols) continue;
+          const neighbour = r * grid.cols + c;
+          if (distance[neighbour]! <= step) continue;
+          distance[neighbour] = step;
+          next.push(neighbour);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return distance;
+}
+
+export function waterSurfaceLevel(
+  grid: TerrainGrid,
+  heights: Float32Array,
+  polygon: readonly Vec2[],
+  fallback: number,
+): number {
+  let level = Infinity;
+  forEachNodeInside(grid, polygon, (index) => {
+    level = Math.min(level, heights[index]!);
+  });
+  return Number.isFinite(level) ? level : fallback;
+}
+
+function nodeColor(classes: Uint8Array, banks: Uint8Array, index: number, out: Color): Color {
+  out.copy(NODE_COLORS[classes[index]!]!);
+  const reach = banks[index]!;
+  if (classes[index] !== NODE_WATER && reach <= BANK_REACH) {
+    out.lerp(BANK_COLOR, (BANK_REACH + 1 - reach) / (BANK_REACH + 2));
+  }
+  return out;
+}
+
+export function buildTerrainGeometry(
+  grid: TerrainGrid,
+  heights: Float32Array,
+  areas: readonly Area[],
+  margin = 0,
+): BufferGeometry {
+  const classes = classifyNodes(grid, areas);
+  const banks = bankDistance(grid, classes);
+  const ring = margin > 0 ? 1 : 0;
+  const cols = grid.cols + ring * 2;
+  const rows = grid.rows + ring * 2;
+  const positions = new Float32Array(cols * rows * 3);
+  const colors = new Float32Array(cols * rows * 3);
+  const surfaces = new Uint8Array(cols * rows * 4);
+  const lastX = grid.minX + (grid.cols - 1) * grid.cellSize;
+  const lastY = grid.minY + (grid.rows - 1) * grid.cellSize;
+  const color = new Color();
+
+  for (let row = 0; row < rows; row++) {
+    const gridRow = Math.min(grid.rows - 1, Math.max(0, row - ring));
+    const y =
+      ring && row === 0
+        ? grid.minY - margin
+        : ring && row === rows - 1
+          ? lastY + margin
+          : grid.minY + gridRow * grid.cellSize;
+    for (let col = 0; col < cols; col++) {
+      const gridCol = Math.min(grid.cols - 1, Math.max(0, col - ring));
+      const x =
+        ring && col === 0
+          ? grid.minX - margin
+          : ring && col === cols - 1
+            ? lastX + margin
+            : grid.minX + gridCol * grid.cellSize;
+      const node = gridRow * grid.cols + gridCol;
+      const vertex = row * cols + col;
+      positions[vertex * 3] = x;
+      positions[vertex * 3 + 1] = heights[node]!;
+      positions[vertex * 3 + 2] = -y;
+      const edge = ring && (row === 0 || col === 0 || row === rows - 1 || col === cols - 1);
+      (edge ? color.copy(OUTSKIRTS_COLOR) : nodeColor(classes, banks, node, color)).toArray(
+        colors,
+        vertex * 3,
+      );
+      const surface = edge ? "slab" : NODE_SURFACES[classes[node]!]!;
+      surfaces.set(surfaceWeights(surface), vertex * 4);
+    }
+  }
+
+  const indices = new Uint32Array((cols - 1) * (rows - 1) * 6);
+  let cursor = 0;
+  for (let row = 0; row < rows - 1; row++) {
+    for (let col = 0; col < cols - 1; col++) {
+      const a = row * cols + col;
+      const b = a + 1;
+      const c = a + cols;
+      const d = c + 1;
+      indices.set([a, b, d, a, d, c], cursor);
+      cursor += 6;
+    }
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new BufferAttribute(colors, 3));
+  geometry.setAttribute("surface", new BufferAttribute(surfaces, 4, true));
+  geometry.setIndex(new BufferAttribute(indices, 1));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export function meshHeight(grid: TerrainGrid, heights: Float32Array, x: number, y: number): number {
+  const fx = Math.min(Math.max((x - grid.minX) / grid.cellSize, 0), grid.cols - 1);
+  const fy = Math.min(Math.max((y - grid.minY) / grid.cellSize, 0), grid.rows - 1);
+  const col = Math.min(Math.floor(fx), Math.max(grid.cols - 2, 0));
+  const row = Math.min(Math.floor(fy), Math.max(grid.rows - 2, 0));
+  const col1 = Math.min(col + 1, grid.cols - 1);
+  const row1 = Math.min(row + 1, grid.rows - 1);
+  const tx = fx - col;
+  const ty = fy - row;
+  const a = heights[row * grid.cols + col]!;
+  const b = heights[row * grid.cols + col1]!;
+  const c = heights[row1 * grid.cols + col]!;
+  const d = heights[row1 * grid.cols + col1]!;
+  return ty <= tx ? a + tx * (b - a) + ty * (d - b) : a + ty * (c - a) + tx * (d - c);
+}

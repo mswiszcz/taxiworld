@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import {
+  CalloutQueue,
+  countUp,
+  dropoffBreakdown,
+  fareQuote,
+  resultsDone,
+  resultsReveal,
+  tickToward,
+} from "./presentation.ts";
+
+describe("tickToward", () => {
+  it("climbs towards a higher amount", () => {
+    const shown = tickToward(10, 11, 0.016);
+    expect(shown).toBeGreaterThan(10);
+    expect(shown).toBeLessThan(11);
+  });
+
+  it("never passes the target", () => {
+    expect(tickToward(10, 10.2, 1)).toBe(10.2);
+  });
+
+  it("keeps a small gap moving", () => {
+    expect(tickToward(10, 10.01, 0.016)).toBeGreaterThan(10.005);
+  });
+
+  describe("when the amount drops", () => {
+    it("snaps down at once", () => {
+      expect(tickToward(50, 0, 0.016)).toBe(0);
+    });
+  });
+});
+
+describe("countUp", () => {
+  it("starts at zero", () => {
+    expect(countUp(12.4, 0, 1)).toBe(0);
+  });
+
+  it("runs ahead early (ease out)", () => {
+    expect(countUp(100, 0.5, 1)).toBeGreaterThan(50);
+  });
+
+  it("lands exactly on the target", () => {
+    expect(countUp(12.4, 1, 1)).toBe(12.4);
+  });
+
+  describe("without a duration", () => {
+    it("shows the target at once", () => {
+      expect(countUp(7, 0, 0)).toBe(7);
+    });
+  });
+});
+
+describe("fareQuote", () => {
+  it("adds the distance rate to the base", () => {
+    expect(fareQuote([0, 0], [300, 400])).toBeCloseTo(15);
+  });
+});
+
+describe("dropoffBreakdown", () => {
+  it("splits style tips out of the fare", () => {
+    const breakdown = dropoffBreakdown("speedy", 14, 5, 4);
+    expect(breakdown.rows).toEqual([
+      { label: "Fare", amount: 10, unit: "money" },
+      { label: "Style tips", amount: 4, unit: "money" },
+      { label: "Time bonus", amount: 5, unit: "seconds" },
+    ]);
+    expect(breakdown.total).toBe(14);
+  });
+
+  describe("without tips or bonus", () => {
+    it("lists only the fare", () => {
+      expect(dropoffBreakdown("slow", 9, 0, 0).rows).toHaveLength(1);
+    });
+  });
+
+  describe("with stale tips above the total", () => {
+    it("never shows a negative fare", () => {
+      const [fare] = dropoffBreakdown("normal", 6, 2, 9).rows;
+      expect(fare!.amount).toBe(0);
+    });
+  });
+});
+
+describe("CalloutQueue", () => {
+  const callout = (name: string, priority = 1, seconds = 2) => ({ name, priority, seconds });
+
+  it("shows a callout at once", () => {
+    const queue = new CalloutQueue<ReturnType<typeof callout>>();
+    queue.push(callout("pickup"), 0);
+    expect(queue.current(0.1)?.callout.name).toBe("pickup");
+  });
+
+  it("forgets a callout once it ends", () => {
+    const queue = new CalloutQueue<ReturnType<typeof callout>>();
+    queue.push(callout("pickup"), 0);
+    expect(queue.current(2.1)).toBeUndefined();
+  });
+
+  describe("with equal priority", () => {
+    it("waits for the current one to end", () => {
+      const queue = new CalloutQueue<ReturnType<typeof callout>>();
+      queue.push(callout("first"), 0);
+      queue.push(callout("second"), 0.5);
+      expect(queue.current(1)?.callout.name).toBe("first");
+      expect(queue.current(2.2)).toMatchObject({ callout: { name: "second" }, started: 2.2 });
+    });
+
+    it("drops the oldest when too many wait", () => {
+      const queue = new CalloutQueue<ReturnType<typeof callout>>();
+      for (const name of ["a", "b", "c", "d"]) queue.push(callout(name), 0);
+      expect(queue.current(2.1)?.callout.name).toBe("c");
+    });
+  });
+
+  describe("with higher priority", () => {
+    it("interrupts the current callout", () => {
+      const queue = new CalloutQueue<ReturnType<typeof callout>>();
+      queue.push(callout("pickup"), 0);
+      queue.push(callout("dropoff", 2), 0.5);
+      expect(queue.current(0.6)?.callout.name).toBe("dropoff");
+    });
+  });
+
+  it("gives each showing a new id", () => {
+    const queue = new CalloutQueue<ReturnType<typeof callout>>();
+    queue.push(callout("a"), 0);
+    const first = queue.current(0)!.id;
+    queue.push(callout("b", 3), 0.1);
+    expect(queue.current(0.1)!.id).not.toBe(first);
+  });
+});
+
+describe("resultsReveal", () => {
+  it("reveals money before the grade", () => {
+    expect(resultsReveal("money", 0.5).shown).toBe(true);
+    expect(resultsReveal("grade", 0.5).shown).toBe(false);
+  });
+
+  it("counts money up over time", () => {
+    expect(resultsReveal("money", 0.9).progress).toBeGreaterThan(0);
+    expect(resultsReveal("money", 0.9).progress).toBeLessThan(1);
+  });
+
+  it("slams the grade in one go", () => {
+    expect(resultsReveal("grade", 2)).toEqual({ shown: true, progress: 1 });
+  });
+
+  it("finishes within three seconds", () => {
+    expect(resultsDone(3)).toBe(true);
+    expect(resultsDone(1)).toBe(false);
+  });
+});

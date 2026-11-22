@@ -1,0 +1,337 @@
+import { CAR_IDS, CARS, DRIVER_IDS, DRIVERS, type CarId, type DriverId } from "@taxiworld/shared";
+import { ApiError } from "../app/api.ts";
+import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
+import { validateGuestName } from "../app/validation.ts";
+import { enterPlayMode } from "../input/touchMode.ts";
+import { carStats } from "../game/carStats.ts";
+import { GaragePreview } from "../render/garagePreview.ts";
+import { renderAuthForm } from "./authForm.ts";
+import { cityCard } from "./cityCard.ts";
+import { el } from "./dom.ts";
+import { leaderboardPanel } from "./leaderboard.ts";
+import { driverPortrait } from "./portrait.ts";
+
+export interface LandingCallbacks {
+  drive: (name: string | undefined, loadout: Loadout) => Promise<void>;
+  authenticated: (session: Session) => void;
+  logout: () => void;
+}
+
+export interface LandingOptions {
+  account: Session | undefined;
+  name: string;
+  loadout: Loadout;
+  notice?: string;
+}
+
+export interface LandingScreen {
+  element: HTMLElement;
+  focus: () => void;
+  dispose: () => void;
+}
+
+function statBar(label: string, value: number): HTMLElement {
+  const percent = Math.round(value * 100);
+  return el(
+    "div",
+    { class: "stat" },
+    el("span", { class: "stat-label" }, label),
+    el(
+      "span",
+      {
+        class: "stat-track",
+        role: "meter",
+        "aria-label": label,
+        "aria-valuemin": 0,
+        "aria-valuemax": 100,
+        "aria-valuenow": percent,
+      },
+      el("span", { class: "stat-fill", style: `width:${percent}%` }),
+    ),
+  );
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+
+function carBadge(id: CarId): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 64 40");
+  svg.setAttribute("class", "choice-art");
+  svg.setAttribute("aria-hidden", "true");
+  const body = document.createElementNS(SVG, "path");
+  body.setAttribute("d", "M4 30V22l8-2 8-10h22l10 10 8 2v8z");
+  body.setAttribute("fill", CARS[id].color);
+  const glass = document.createElementNS(SVG, "path");
+  glass.setAttribute("d", "M22 13h9v7H16zM34 13h7l7 7H34z");
+  glass.setAttribute("fill", "#9ed8ff");
+  const wheels = document.createElementNS(SVG, "path");
+  wheels.setAttribute(
+    "d",
+    "M10 30a6 6 0 1 0 12 0a6 6 0 1 0-12 0M42 30a6 6 0 1 0 12 0a6 6 0 1 0-12 0",
+  );
+  wheels.setAttribute("fill", "#1b1b1f");
+  svg.append(body, glass, wheels);
+  return svg;
+}
+
+function optionGroup<T extends string>(
+  legend: string,
+  name: string,
+  ids: readonly T[],
+  label: (id: T) => string,
+  art: (id: T) => SVGSVGElement,
+  selected: T,
+  onChange: (id: T) => void,
+): HTMLElement {
+  const options = ids.map((id) => {
+    const input = el("input", {
+      type: "radio",
+      name,
+      value: id,
+      id: `${name}-${id}`,
+      checked: id === selected,
+    });
+    input.addEventListener("change", () => onChange(id));
+    return el(
+      "label",
+      { class: "choice", for: `${name}-${id}` },
+      input,
+      el(
+        "span",
+        { class: "choice-card" },
+        art(id),
+        el("span", { class: "choice-name" }, label(id)),
+      ),
+    );
+  });
+  return el("fieldset", { class: "choices" }, el("legend", {}, legend), ...options);
+}
+
+function authDialog(callbacks: LandingCallbacks): HTMLDialogElement {
+  const close = el("button", { type: "button", class: "btn btn-link dialog-close" }, "Close");
+  const dialog = el(
+    "dialog",
+    { class: "panel auth-dialog", "aria-label": "Log in or register" },
+    renderAuthForm((session) => {
+      dialog.close();
+      callbacks.authenticated(session);
+    }),
+    el(
+      "p",
+      { class: "muted" },
+      "An account keeps your shifts on the Day, Week and All-time boards.",
+    ),
+    close,
+  );
+  close.addEventListener("click", () => dialog.close());
+  return dialog;
+}
+
+export function renderLandingScreen(
+  options: LandingOptions,
+  callbacks: LandingCallbacks,
+): LandingScreen {
+  const loadout = { ...options.loadout };
+  const account = options.account;
+  const canvas = el("canvas", {
+    class: "preview-canvas",
+    "aria-label": "Rotating preview of your car and driver",
+    role: "img",
+  });
+  const carDetails = el("div", { class: "details", "aria-live": "polite" });
+  const driverDetails = el("div", { class: "details", "aria-live": "polite" });
+  const formError = el("p", { class: "form-error", role: "alert", "aria-live": "assertive" });
+  if (options.notice) formError.textContent = options.notice;
+  let preview: GaragePreview | undefined;
+
+  const nameInput = el("input", {
+    id: "cab-name",
+    name: "name",
+    autocomplete: "nickname",
+    maxlength: 16,
+    value: options.name,
+    "aria-describedby": "cab-name-hint cab-name-error",
+    spellcheck: "false",
+  });
+  const nameError = el("p", { class: "field-error", id: "cab-name-error", role: "alert" });
+  const nameField = account
+    ? el(
+        "p",
+        { class: "signed-in" },
+        "Driving as ",
+        el("strong", {}, account.user.username),
+        " · scores are kept",
+      )
+    : el(
+        "div",
+        { class: "field name-field" },
+        el("label", { for: "cab-name" }, "Your cab name"),
+        nameInput,
+        el(
+          "p",
+          { class: "field-hint", id: "cab-name-hint" },
+          "3–16 letters, digits or underscores. Shown above your cab.",
+        ),
+        nameError,
+      );
+
+  function renderCar(id: CarId): void {
+    const spec = CARS[id];
+    const stats = carStats(spec);
+    carDetails.replaceChildren(
+      el("h3", {}, spec.name),
+      el("p", { class: "tagline" }, spec.tagline),
+      statBar("Speed", stats.speed),
+      statBar("Acceleration", stats.acceleration),
+      statBar("Handling", stats.handling),
+    );
+  }
+
+  function renderDriver(id: DriverId): void {
+    const spec = DRIVERS[id];
+    driverDetails.replaceChildren(
+      el("h3", {}, spec.name),
+      el("p", {}, spec.bio),
+      el("p", { class: "tagline" }, `“${spec.catchphrase}”`),
+    );
+  }
+
+  function update(): void {
+    renderCar(loadout.car);
+    renderDriver(loadout.driver);
+    preview?.show(loadout.car, loadout.driver);
+    saveLoadout(loadout);
+  }
+
+  const drive = el("button", { type: "submit", class: "btn btn-primary btn-drive" }, "Drive");
+  const form = el(
+    "form",
+    { class: "panel garage-picks", novalidate: true, "aria-label": "Your cab" },
+    nameField,
+    el(
+      "div",
+      { class: "picks-scroll" },
+      optionGroup(
+        "Car",
+        "car",
+        CAR_IDS,
+        (id) => CARS[id].name,
+        carBadge,
+        loadout.car,
+        (id) => {
+          loadout.car = id;
+          update();
+        },
+      ),
+      carDetails,
+      optionGroup(
+        "Driver",
+        "driver",
+        DRIVER_IDS,
+        (id) => DRIVERS[id].name,
+        (id) => driverPortrait(DRIVERS[id], "choice-art choice-portrait"),
+        loadout.driver,
+        (id) => {
+          loadout.driver = id;
+          update();
+        },
+      ),
+      driverDetails,
+    ),
+    formError,
+    drive,
+  );
+
+  nameInput.addEventListener("blur", () => {
+    if (nameInput.value === "") return;
+    nameError.textContent = validateGuestName(nameInput.value.trim()) ?? "";
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    formError.textContent = "";
+    const name = account ? undefined : nameInput.value.trim();
+    if (name !== undefined) {
+      const error = validateGuestName(name);
+      nameError.textContent = error ?? "";
+      nameInput.setAttribute("aria-invalid", String(Boolean(error)));
+      if (error) return nameInput.focus();
+    }
+    enterPlayMode();
+    drive.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    try {
+      await callbacks.drive(name, { ...loadout });
+    } catch (error) {
+      formError.textContent =
+        error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
+      drive.disabled = false;
+      form.removeAttribute("aria-busy");
+    }
+  });
+
+  const dialog = authDialog(callbacks);
+  const accountArea = account
+    ? (() => {
+        const logout = el("button", { type: "button", class: "btn btn-link" }, "Log out");
+        logout.addEventListener("click", () => callbacks.logout());
+        return el(
+          "div",
+          { class: "account" },
+          el("span", { class: "muted" }, "Signed in as ", el("strong", {}, account.user.username)),
+          logout,
+        );
+      })()
+    : (() => {
+        const open = el("button", { type: "button", class: "btn" }, "Log in / Register");
+        open.addEventListener("click", () => {
+          dialog.showModal();
+          dialog.querySelector("input")?.focus();
+        });
+        return el("div", { class: "account" }, open);
+      })();
+
+  const element = el(
+    "main",
+    { class: "screen garage-screen" },
+    el(
+      "header",
+      { class: "garage-header" },
+      el(
+        "div",
+        { class: "brand-block" },
+        el(
+          "h1",
+          { class: "logo", "aria-label": "Taxiworld" },
+          el("span", { class: "logo-taxi ink", "aria-hidden": "true" }, "Taxi"),
+          el("span", { class: "logo-world ink", "aria-hidden": "true" }, "world"),
+        ),
+        el("p", { class: "tagline-hero" }, "London's busiest rank. 100 cabs, one crown."),
+      ),
+      cityCard(),
+      accountArea,
+    ),
+    el(
+      "section",
+      { class: "garage-main", "aria-label": "Choose your ride" },
+      el("div", { class: "preview" }, canvas),
+      form,
+    ),
+    leaderboardPanel(account?.user.username),
+    dialog,
+  );
+
+  try {
+    preview = new GaragePreview(canvas);
+  } catch (error) {
+    console.error("WebGL preview unavailable", error);
+    canvas.replaceWith(el("p", { class: "muted" }, "3D preview needs WebGL."));
+  }
+  update();
+
+  return {
+    element,
+    focus: () => (account ? drive : nameInput).focus(),
+    dispose: () => preview?.dispose(),
+  };
+}

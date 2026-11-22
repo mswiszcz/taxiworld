@@ -1,0 +1,75 @@
+import {
+  BufferAttribute,
+  Color,
+  Mesh,
+  MeshStandardMaterial,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+
+export interface BakedModel {
+  solid: BufferGeometry | undefined;
+  glow: BufferGeometry | undefined;
+}
+
+const GLOW_THRESHOLD = 0.05;
+
+function glowing(material: Material): material is MeshStandardMaterial {
+  return (
+    material instanceof MeshStandardMaterial &&
+    material.emissiveIntensity *
+      Math.max(material.emissive.r, material.emissive.g, material.emissive.b) >
+      GLOW_THRESHOLD
+  );
+}
+
+export function bakeModel(root: Object3D, { local = false, glowSplit = true } = {}): BakedModel {
+  const source = local ? root.clone() : root;
+  if (local) {
+    source.position.set(0, 0, 0);
+    source.rotation.set(0, 0, 0);
+    source.scale.set(1, 1, 1);
+    source.removeFromParent();
+  }
+  source.updateMatrixWorld(true);
+  const solid: BufferGeometry[] = [];
+  const glow: BufferGeometry[] = [];
+  const color = new Color();
+  source.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const material = Array.isArray(object.material) ? object.material[0] : object.material;
+    if (!(material instanceof MeshStandardMaterial)) return;
+    const input = object.geometry as BufferGeometry;
+    const geometry = input.index ? input.toNonIndexed() : input.clone();
+    for (const name of Object.keys(geometry.attributes)) {
+      if (name !== "position" && name !== "normal") geometry.deleteAttribute(name);
+    }
+    geometry.applyMatrix4(object.matrixWorld);
+    const lit = glowSplit && glowing(material);
+    color.copy(material.color);
+    if (!glowSplit && glowing(material)) {
+      color.lerp(material.emissive, 0.5).multiplyScalar(1 + material.emissiveIntensity * 0.25);
+    }
+    const colors = new Float32Array(geometry.getAttribute("position").count * 3);
+    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    geometry.setAttribute("color", new BufferAttribute(colors, 3));
+    (lit ? glow : solid).push(geometry);
+  });
+  return { solid: merge(solid), glow: merge(glow) };
+}
+
+function merge(parts: BufferGeometry[]): BufferGeometry | undefined {
+  if (parts.length === 0) return undefined;
+  const merged = mergeGeometries(parts, false);
+  for (const part of parts) part.dispose();
+  merged?.computeBoundingSphere();
+  return merged ?? undefined;
+}
+
+export function bakeSingle(root: Object3D): BufferGeometry {
+  const { solid } = bakeModel(root, { glowSplit: false });
+  if (!solid) throw new Error("Model has no meshes");
+  return solid;
+}
