@@ -11,7 +11,7 @@ tags:
 Ambient, cosmetic city wildlife: dogs on leads and dogs chasing balls, pigeon flocks that burst into flight, ducks and swans, squirrels, doorstep cats, foxes and the mounted Household Cavalry. Client only, placed deterministically from the city data (position hashes, never `Math.random`), so every player sees the same animals in the same places. Look follows [[Art Direction]]: chunky blocky toys, flat colours.
 
 > [!info] Not gameplay
-> The server knows nothing about these animals. Pigeons that the server sends as an item effect are a separate overlay in `WorldView` ([[Client#Dynamic world (WorldView)]]); the gulls are in `ambience.ts` ([[City and Landmarks#Sky, water and distance]]).
+> The server knows nothing about these animals. Pigeons that the server sends as an item effect are a separate overlay in `WorldView` ([[Client#Dynamic world (`WorldView`)]]); the gulls are in `ambience.ts` ([[City and Landmarks#Sky, water and distance]]).
 
 ## Model
 

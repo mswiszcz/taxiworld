@@ -7,7 +7,7 @@ tags:
 
 # Art Direction
 
-Target look: the four reference images in `docs/art/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, toy-like proportions, readable silhouettes, cartoon energy. London is our first city: `london-pickup.jpg` is the closest target.
+Target look: the five reference images in `docs/gdd/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, toy-like proportions, readable silhouettes, cartoon energy. London is our first city: `docs/gdd/reference/london-pickup.png` is the closest target.
 
 > [!warning] Original work only
 > References are mood targets. No logos, brand names or real-product markings. Landmarks are stylised interpretations.
@@ -51,5 +51,5 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
 
 ## Related
 
-- [[IO Design v2]] — gameplay.
+- [[Game Design Document]] — gameplay.
 - [[Client]] — render pipeline.

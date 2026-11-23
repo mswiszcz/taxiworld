@@ -199,7 +199,7 @@ Aggregate scores: CT1 Dreamcast 90% (GameRankings), CT2 82/100, CT3 Xbox 69/100 
 | Reception   | 90% DC                                         | 69/100                                                            |
 
 > [!tip] Takeaway for Taxiworld
-> Crazy Taxi Next planned online multiplayer and day/night, and both were cut [2]. Shared-city multiplayer is the obvious unexplored space, and it addresses the "repetition" criticism with other people instead of more content. See [[Game Design Document#Multiplayer design]].
+> Crazy Taxi Next planned online multiplayer and day/night, and both were cut [2]. Shared-city multiplayer is the obvious unexplored space, and it addresses the "repetition" criticism with other people instead of more content. See [[Game Design Document#Multiplayer (.io)]].
 
 ## Sources
 

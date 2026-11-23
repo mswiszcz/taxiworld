@@ -7,7 +7,7 @@ tags:
 
 # Game Rules
 
-The exact rules the [[Server]] simulation enforces, implementing [[IO Design v2]]. Tunable constants live in `shared/src/constants.ts` and `shared/src/effects.ts` (shared with the client); server-only values are named below with their source file.
+The exact rules the [[Server]] simulation enforces, implementing [[Game Design Document]]. Tunable constants live in `shared/src/constants.ts` and `shared/src/effects.ts` (shared with the client); server-only values are named below with their source file.
 
 > [!info] Units
 > Distances in metres, times in seconds, money in pounds (rounded to pennies). The simulation runs at `TICK_RATE` = 30 Hz. "Cabs" means human players and bots alike.
@@ -180,14 +180,14 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 Tips are paid only while carrying a fare (except the Poach tip, above). They accumulate in `fare.tips`, pay out at dropoff and are lost if the fare fails or is poached.
 
-| Tip                        | Trigger                                                                                                                                                                                                                                               | Base |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| Crazy Drift (`drift`)      | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                 | 1.5  |
-| Crazy Through (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
-| Crazy Hop (`hop`)          | While airborne the cab passes over another cab or traffic car (horizontal centre distance < both radii, and its height above that car > 1 m `HOP_CLEARANCE`); paid on landing, once per hop, if airborne ≥ 0.5 s.                                     | 1    |
-| Air Time (`air`)           | A flight that began with a physics `launched` (terrain crest or ramp, never a hop) lands after ≥ 0.5 s airborne.                                                                                                                                      | 1.5  |
-| Smash (`smash`)            | The cab breaks one or more street props (stall, bin, bollard) in a tick; one tip per tick.                                                                                                                                                            | 0.5  |
-| Poach (`poach`)            | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
+| Tip                      | Trigger                                                                                                                                                                                                                                               | Base |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Drift (`drift`)          | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                 | 1.5  |
+| Close Shave (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
+| Hop Over (`hop`)         | While airborne the cab passes over another cab or traffic car (horizontal centre distance < both radii, and its height above that car > 1 m `HOP_CLEARANCE`); paid on landing, once per hop, if airborne ≥ 0.5 s.                                     | 1    |
+| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp, never a hop) lands after ≥ 0.5 s airborne.                                                                                                                                      | 1.5  |
+| Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) in a tick; one tip per tick.                                                                                                                                                            | 0.5  |
+| Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
 
 ### Combo
 
@@ -278,4 +278,4 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 - [[Server]]
 - [[Protocol]]
-- [[IO Design v2]]
+- [[Game Design Document]]

@@ -9,7 +9,7 @@ tags:
 
 # Client
 
-Browser client for Taxiworld v2 ([[IO Design v2]]): Vite + TypeScript + three.js, no UI framework. It renders a city with terrain from [[City Pipeline|CityData]], drives the player's cab with local prediction (shared physics and effects) and talks to the [[Server]] over one WebSocket ([[Protocol]]). Gameplay rules are the server's; see [[Game Rules]].
+Browser client for Taxiworld v2 ([[Game Design Document]]): Vite + TypeScript + three.js, no UI framework. It renders a city with terrain from [[City Pipeline|CityData]], drives the player's cab with local prediction (shared physics and effects) and talks to the [[Server]] over one WebSocket ([[Protocol]]). Gameplay rules are the server's; see [[Game Rules]].
 
 > [!info] Run it
 > `npm run dev` at the repo root starts the server on :3000 and Vite on :5173. Vite proxies `/api` and `/ws` to `TAXIWORLD_SERVER_URL` (default `http://localhost:3000`), so the client always uses same-origin URLs. Example: `TAXIWORLD_SERVER_URL=http://localhost:3100 npm run dev -w client`.

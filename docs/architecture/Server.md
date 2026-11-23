@@ -33,7 +33,7 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 | `src/cities/cityStore.ts`             | Loads `shared/data/<id>.json` once, caches the raw JSON (for HTTP) and the [[#City runtime]] (for worlds).                             |
 | `src/http/*`                          | HTTP routes and the `/ws` connection handler.                                                                                          |
 | `src/game/*`                          | Pure simulation, no sockets, no database: see [[#Game modules]].                                                                       |
-| `scripts/benchmark.ts`                | London load benchmark (`npm run bench -w server`), see [[#Tick cost]].                                                                 |
+| `scripts/benchmark.ts`                | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                  |
 
 > [!note] Migration runner
 > Plain ordered `.sql` files plus a ~30 line runner instead of `node-pg-migrate`: one table, no down-migrations needed yet, and no extra dependency.

@@ -11,7 +11,7 @@ aliases:
 
 # Terrain and Physics
 
-Arcade car physics in `shared/src/physics.ts`, run identically by the [[Server]] (authoritative, ~120 cars × 30 Hz) and by client prediction. Terrain data comes from the [[City Pipeline]]; the design intent is in [[IO Design v2#Terrain and stunts]].
+Arcade car physics in `shared/src/physics.ts`, run identically by the [[Server]] (authoritative, ~120 cars × 30 Hz) and by client prediction. Terrain data comes from the [[City Pipeline]]; the design intent is in [[Game Design Document]].
 
 > [!info] Heights are absolute
 > `CarState.z` is the absolute world height in metres (same datum as `terrain.heights`, `Building.base` and ramp surfaces). "On the ground" is `!car.airborne`, never `z === 0`.

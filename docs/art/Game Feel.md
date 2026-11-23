@@ -9,7 +9,7 @@ tags:
 
 # Game Feel
 
-Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and DROP-OFF COMPLETE panels of `docs/art/reference/storyboard.jpg`. Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
+Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and DROP-OFF COMPLETE panels of `docs/gdd/reference/storyboard.png`. Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
 
 > [!info] Rules of thumb
 > Nothing here touches gameplay or the server clock. Input is held back for at most 1.2 s (first shift only). Everything respects `prefers-reduced-motion` and the quality profile.
@@ -149,7 +149,7 @@ All procedural WebAudio, no files. `master → compressor → destination`, with
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Engine       | saw + square (octave) through a resonant low-pass; pitch from `Gearbox` (5 gears, hysteresis 0.04), cutoff and level from rpm and throttle; a short pop on upshifts; free-revs in the air |
 | Tyre screech | looping noise through a narrow band-pass, level from speed while drifting                                                                                                                 |
-| Whoosh       | band-pass noise sweep on Crazy Dash                                                                                                                                                       |
+| Whoosh       | band-pass noise sweep on Dash                                                                                                                                                             |
 | Thud         | falling sine + low noise on landing, scaled by air time                                                                                                                                   |
 | Horn         | two-tone square "beep-beeep" on pickup                                                                                                                                                    |
 | Ka-ching     | noise click, drawer thunk and three bell partials on drop-off                                                                                                                             |

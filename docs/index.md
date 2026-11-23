@@ -10,8 +10,8 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 ## Game design
 
-- [[Game Design Document]] — vision, rules, controls, roster, multiplayer, cities, HUD, roadmap, open questions.
-- [[IO Design v2]] — the .io iteration: guest play, 100-player worlds, poaching, items, bots.
+- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, weekly city rotation, economy and cosmetic metaprogression.
+- [[Improvement Loop]] — how an improvement loop runs, what "better" means, the ranked backlog and loop log.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.
 
 > [!note]

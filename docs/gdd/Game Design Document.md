@@ -3,267 +3,288 @@ title: Taxiworld Game Design Document
 tags:
   - gdd
   - design
-status: draft
-created: 2026-11-22
+status: living
+updated: 2026-11-23
 ---
 
 # Taxiworld — Game Design Document
 
 > [!abstract] One line
-> A multiplayer arcade taxi game in the browser. Up to 100 drivers (plus bots) share a real city built from OpenStreetMap and race each other for the same customers against a shrinking shift clock.
+> A joyful, globe-trotting taxi-driving playground where getting passengers to their destinations is only half the fun — the other half is how spectacularly you get there.
 
-Research behind this design: [[Crazy Taxi Analysis]]. Source of truth for numbers: `shared/src/constants.ts`, `shared/src/roster.ts`, `shared/src/physics.ts`, `shared/src/protocol.ts`. If this document and the code disagree, the code wins and this document must be updated.
+Taxiworld is a browser .io arcade taxi game. One real city, built from OpenStreetMap, is packed with up to 100 players plus bots. Everyone hunts the same customers against a shrinking shift clock, steals passengers by ramming, and earns tips for driving with style.
 
-> [!note] Status of the contract
-> Shared constants, roster, physics and protocol are implemented. Server game rules (fare timer length, rating thresholds, combo rules) are **not** implemented yet. Where this document describes behaviour the contract does not yet pin down, it is marked _proposed_ and repeated in [[#Open questions and proposed changes]].
+> [!info] How to read this note
+> This note holds the **stable intent**: the game the user wants and why. It changes rarely.
+>
+> - Exact numbers and rules the server enforces: [[Game Rules]], `shared/src/constants.ts`, `shared/src/roster.ts`, `shared/src/physics.ts`. If this note and the code disagree, the code wins and this note is updated.
+> - What to build next, open tuning questions and the "better" checklist: [[Improvement Loop]].
+> - Items marked **current design** are calls made while writing the design, not decisions the user stated. They stand until the user changes them.
 
-## Vision and pillars
+## Identity
 
-1. **Every fare is a sprint.** A trip lasts 10-60 seconds and has a start, a route choice and a finish. Failure is cheap; the next fare is seconds away.
-2. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge".
-3. **Crowded, not lonely.** Other players are rivals for the same customers and moving obstacles. Multiplayer is the replay value the Crazy Taxi series never had.
-4. **Show-off driving pays.** Drifts, close shaves and air time earn tips. Reckless driving is rewarded, as long as you keep the passenger on time.
+| Item       | Decision                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Genre      | Arcade taxi driving, .io multiplayer                                                                                                             |
+| Platform   | Web browser, desktop and mobile both first-class. No install.                                                                                    |
+| Session    | Drive within 5 s of landing. Shifts of 90 s, then 60 s, extended by fast deliveries.                                                             |
+| World      | One live city for everyone, rotating weekly, chosen by community vote. Central London is the first city.                                         |
+| Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects |
+| Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                     |
+| Monetising | Cosmetics only. Nothing a player buys or grinds makes them faster, tougher or richer per shift.                                                  |
 
-## Target platform
+The storyboard loop is the whole game in nine panels: pick a city, hit the streets, find a passenger, race through traffic, pull off stunts, drop off at speed, collect the style reward.
 
-| Item      | Decision                                                                           |
-| --------- | ---------------------------------------------------------------------------------- |
-| Platform  | Desktop browser (Chromium, Firefox, Safari). No install.                           |
-| Rendering | three.js, low-poly extruded buildings from OSM footprints                          |
-| Input     | Keyboard, and gamepad via the Gamepad API. Analogue throttle and steer on gamepad. |
-| Session   | 1-5 minutes per shift; drive within 5 seconds of landing (see [[IO Design v2]])    |
-| Network   | WebSocket, server-authoritative 30 Hz sim, 15 Hz snapshots, client prediction      |
-| Accounts  | Username + password, for the leaderboard only                                      |
+## Pillars
 
-Mobile and touch are out of scope for MVP.
+1. **Every fare is a sprint.** A trip lasts from about 20 seconds to a couple of minutes, scaling with distance ([[Game Rules#Fare timer]]), and has a start, a route choice and a finish. Failure is cheap; the next customer is seconds away.
+2. **Show-off driving pays.** Drifts, close shaves, hops over cars, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
+3. **Spectacle and joy.** Every action should look and sound bigger than real life: passengers leap into the cab, crowds cheer, the camera kicks, tips pop in loud type. A player who earns nothing should still grin.
+4. **Crowded, not lonely.** The city is full of rivals going for the same customers. You race them to a fare, ram them to steal it, and chase the crown. Other players are the replay value the single-player genre never had.
+5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". A new city every week keeps that skill fresh.
 
-## Core loop
+## Anti-goals
+
+- **No pay-to-win and no veteran power.** Nothing that makes a paying or long-time player measurably faster, tougher or richer per shift.
+- **No waiting.** No lobbies, matchmaking screens, loading gates between shifts or forced tutorials.
+- **No separate points system.** Style shows as louder tip popups and combos, always in £.
+- **No grind.** Challenges reward style and variety, never hours played.
+- **No griefing reward.** Ramming is a tool for stealing passengers, not for ruining someone's run: cab-vs-cab contact never resets a combo, and fresh pickups are briefly immune.
+- **No licensed or derived material** (see [[#Legal]]).
+
+## Reference images
+
+Mood targets, not specs. They show the energy, palette and framing we want; HUD details in them are not requirements. Do not reproduce the "CRAZY DROP-OFF" text or the "I ♥ NYC" billboard, or any logo, brand or the storyboard's working title.
+
+![[storyboard.png]]
+The core loop in nine panels: city select, GO!, pickup, passenger hype, traffic weaving, big jumps, style popups, high-speed drop-off, rank card.
+
+![[sf-big-air.png]]
+San Francisco's signature: hills that turn into jumps, coin trail and ring in the air, cheering crowd, air-time popup.
+
+![[ny-downtown-rush.png]]
+New York's signature: dense traffic, hoops over the avenue, combo counter. The lap/position race HUD is a "maybe later" mode, not core (**current design**).
+
+![[london-pickup.png]]
+Our first city and the closest target: Westminster, the Eye, a double-decker, a passenger leaping into the cab, drift smoke, minimap.
+
+![[sf-dropoff.png]]
+Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is an open idea: whether a nitro meter replaces or extends Dash is in the [[Improvement Loop]] backlog.
+
+Art detail: [[Art Direction]].
+
+## Session flow and core loop
 
 ```mermaid
 flowchart LR
-  J[Join world, pick car + driver] --> S[On shift: 90 s first, 60 s after]
+  L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
+  W --> S[On shift: 90 s first, 60 s after]
   S --> F[Find a customer: colour = distance]
-  F --> P[Stop inside 9 m pickup radius]
-  P --> D[Drive: arrow to landmark, fare timer, tips]
-  D --> O{Stopped inside 14 m drop-off\nbefore fare timer ends?}
-  O -- yes --> R[Paid: fare + tips\nTime bonus 5 / 2 / 0 s]
-  O -- no --> X[Fare failed, no pay]
+  F --> P[Stop at the customer]
+  P --> D[Drive to the landmark: tips, coins, rivals]
+  D --> O{Stopped at the drop-off\nbefore the fare timer ends?}
+  O -- yes --> R[Paid fare + tips\n+5 / +2 / +0 s]
+  O -- no --> X[Fare failed, tips lost]
   R --> F
   X --> F
-  S -. clock hits 0 .-> E[Shift over: score to leaderboard]
+  D -. rammed .-> Y[Passenger stolen]
+  Y --> F
+  S -. clock hits 0 .-> E[Results card: grade, money, rank]
+  E -- Enter --> S
 ```
 
-Adapts the Crazy Taxi loop one-to-one ([[Crazy Taxi Analysis#Core loop]]). The difference: the city is shared, so a customer you are heading for can be taken by someone else.
+- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, driver and a big **Drive** button. No account needed.
+- **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
+- **Shift.** The first shift of a session gets 90 s, every following shift 60 s. Speedy, Normal and Slow drop-offs add +5, +2 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
+- **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
+- **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
-## Shift and timer rules
+This is the Crazy Taxi loop with one change that drives everything else: the city is shared, so the customer you are heading for can be taken, and the passenger you carry can be stolen.
 
-| Rule                 | Value                                 | Source                                      | Adapts                         |
-| -------------------- | ------------------------------------- | ------------------------------------------- | ------------------------------ |
-| Starting shift clock | 90 s first, 60 s after                | `FIRST_SHIFT_SECONDS`, `NEXT_SHIFT_SECONDS` | CT Arcade Rules start (≈1 min) |
-| Speedy delivery      | +5 s                                  | `TIME_BONUS.speedy`                         | CT Speedy (green) +5 s         |
-| Normal delivery      | +2 s                                  | `TIME_BONUS.normal`                         | CT Normal (yellow) +2 s        |
-| Slow delivery        | +0 s                                  | `TIME_BONUS.slow`                           | CT Slow (red), no bonus        |
-| Fare timer runs out  | Customer leaves, no pay, no time      | `fareFailed` event                          | CT "Bad"                       |
-| Shift ends           | Clock hits 0, even with a fare aboard | `shiftOver` event                           | CT game over                   |
+## Fares, tips and combos
 
-- Superseded by [[IO Design v2#Session flow]]: there is no free roam. Players spawn already on shift (90 s first shift, 60 s after); `startShift` from the results card starts the next one.
-- The shift clock only counts down, and only time bonuses refill it. There are no fixed-length "Work for N minutes" modes in MVP.
-- _Proposed:_ fare timer length and rating thresholds. See [[#Open questions and proposed changes]].
+Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [[Game Rules#Fare timer]], [[Game Rules#Tips]], [[Game Rules#Combo]].
 
-## Customers and fares
+### Customers and fares
 
-### Colour tiers
+- Customers wait near roads, cluster at city **hotspots** (stations, squares, markets) and also appear near empty cabs, so nobody drives far to find work.
+- Their **colour** shows how far they want to go, red (short) to green (long). Longer fares pay more and give more time.
+- **Pickup and drop-off** need a near-stop inside a ring, on the ground. A near-stop rather than a full stop suits analogue physics and network latency. Drop-off rings are larger because landmarks have no single door.
+- Every customer is visible to everyone. The first cab to stop gets them; on a tie, the slower cab wins.
+- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more.
+- The **fare timer** scales with distance. The share of time left at drop-off decides Speedy, Normal or Slow and the time bonus.
 
-Customer colour shows the straight-line distance to their destination landmark. Five tiers, as in the CT1 manual ([[Crazy Taxi Analysis#Customers: colour coding, fare timers, stop zones]]):
+### Tips
 
-| Colour | Distance to destination | Typical fare (base only) |
-| ------ | ----------------------- | ------------------------ |
-| Red    | < 400 m                 | $5-13                    |
-| Orange | 400-700 m               | $13-19                   |
-| Yellow | 700-1000 m              | $19-25                   |
-| Lime   | 1000-1400 m             | $25-33                   |
-| Green  | ≥ 1400 m                | $33+                     |
+Tips are the style reward. They pay only while carrying (except Poach), build up on the fare, and are lost if the fare fails or is stolen.
 
-Source: `CUSTOMER_TIERS`. Fares use `FARE_BASE + FARE_PER_METER × distance` = `$5 + $0.02/m`.
+| Tip         | Earned by                                                 |
+| ----------- | --------------------------------------------------------- |
+| Drift       | Holding a drift                                           |
+| Close Shave | Passing very close to a car at speed without touching     |
+| Hop Over    | Hopping clean over another car                            |
+| Air Time    | Real air off a crest or ramp                              |
+| Smash       | Breaking a market stall, bin or bollard                   |
+| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
 
-### Rules
+- Labels come from `TIPS` in `shared/src/constants.ts`.
+- Air only pays when it comes from the world or clears a car. A hop on flat ground pays nothing, so the hop button is never a money button.
+- **Combos:** tips close together raise a combo that multiplies each tip, capped. Hitting traffic, splashing, or the fare ending resets it. Walls and other cabs do not, so rivals cannot break your combo by bumping you.
+- Style must be **visible**: every tip pops in loud type with its amount, the combo counter grows, the driver fist-pumps and crowds cheer. A bigger combo should look and sound bigger.
 
-- The waiting count scales with cabs in the world (12–120, see [[Game Rules#Customers]]). They spawn near roads and want to go to a **landmark** from the city data.
-- **Pickup:** drive within 9 m (`PICKUP_RADIUS`) and slow below 2.5 m/s (`STOPPED_SPEED`). CT requires a full stop; our threshold is a near-stop, which is friendlier with analogue physics and network latency.
-- **Drop-off:** within 14 m of the destination landmark (`DROPOFF_RADIUS`) and below 2.5 m/s. The larger radius suits landmarks such as Trafalgar Square that have no single door.
-- One passenger at a time in MVP. Group fares are on the roadmap.
-- **Payment** = base fare (fixed at pickup from distance) + tips accumulated during the trip. Following CT, taking the long way never pays more.
-- **Shared customers:** every player sees every customer. The first player to meet the pickup condition gets the fare, and the customer disappears for everyone else. This is the main multiplayer tension.
+## Multiplayer (.io)
 
-## Tips and combos
+The city is crowded with real players who are always around and compete hard, like any .io game. Rules: [[Game Rules#Worlds]], [[Game Rules#Poaching]], [[Game Rules#Parcels and items]], [[Game Rules#Coins]], [[Game Rules#Visible rank]], [[Game Rules#Bots]].
 
-| Tip       | Contract label  | Amount | Trigger                                                   | Adapts                          |
-| --------- | --------------- | ------ | --------------------------------------------------------- | ------------------------------- |
-| Drift     | `TIPS.drift`    | $1.50  | Drift sustained ≥ 0.8 s                                   | CT Crazy Drift                  |
-| Near miss | `TIPS.nearMiss` | $2.00  | Pass within 3 m of a vehicle at ≥ 15 m/s without touching | CT Crazy Through                |
-| Air time  | `TIPS.hop`      | $1.00  | Airborne ≥ 0.5 s                                          | CT Crazy Jump / CT2-3 Crazy Hop |
+| System           | Design intent                                                                                                                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worlds           | Up to 100 humans per world. New players join the fullest world with room, so worlds feel busy. Shifts are personal and asynchronous: a world never waits.                                                                          |
+| Shared customers | Racing a rival to the same green customer is the core multiplayer moment.                                                                                                                                                          |
+| Poaching         | Ram a cab carrying a passenger hard enough and the passenger jumps out for you. The victim loses tips, combo and a rank tier. A fresh pickup is briefly immune and a victim cannot be farmed.                                      |
+| Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool. |
+| Coins            | Spinning £ coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                            |
+| Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                  |
+| Crown            | The richest cab on shift wears a crown, visible on the minimap and as an edge pointer. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                       |
+| Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                |
+| Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                               |
+| Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo.                                                                                                                                 |
 
-- Tips only count while carrying a passenger.
-- A drift exists in physics when lateral speed > 4 m/s and forward speed > 8 m/s (`physics.ts`).
-- The `tip` event carries a `combo` count. As in CT, consecutive tips build a combo. _Proposed:_ the combo multiplies tip value and resets on contact with another vehicle (see [[#Open questions and proposed changes]]).
-- Tips go into the fare (`SelfState.fare.tips`) and are paid on delivery. A failed fare loses its tips.
+> [!note] Coins: design vs build
+> Design: street coins pay into the **wallet** (the persistent currency, see [[#Economy and metaprogression]]), not the shift score. The current build pays coins into shift money ([[Game Rules#Coins]]). The gap is tracked in [[Improvement Loop]].
 
-## Controls
+## Cities
 
-Inputs map directly to the `input` message in `protocol.ts`.
+### One live city, rotating weekly
 
-| Action          | Field       | Keyboard   | Gamepad (standard mapping) | Notes                                                     |
-| --------------- | ----------- | ---------- | -------------------------- | --------------------------------------------------------- |
-| Throttle        | `throttle`  | W / ↑ (+1) | Right trigger (0..1)       | Analogue on gamepad                                       |
-| Brake / reverse | `throttle`  | S / ↓ (−1) | Left trigger (−1..0)       | Brakes while moving forward, then reverses                |
-| Steer           | `steer`     | A D / ← →  | Left stick X               | −1..1                                                     |
-| Handbrake       | `handbrake` | Space      | B / Circle                 | Lowers grip to `driftGrip`, +20% turn rate: starts drifts |
-| Hop             | `hop`       | Shift      | A / Cross                  | 8 m/s upward impulse, about 0.73 s of air on flat ground  |
-| Dash            | `dash`      | E          | X / Square                 | +`dashImpulse` m/s, up to 1.25× top speed, 1.5 s cooldown |
+- Everyone plays the **same live city**. It rotates **weekly**, and the **community votes** on the next one.
+- A new city every week keeps "know the real city" fresh and gives returning players a reason to come back.
+- Candidate cities from the references: New York, San Francisco, Tokyo, Rio, Paris. London exists today; it is the only generated city.
 
-The CT shifter tricks ([[Crazy Taxi Analysis#Crazy techniques (inputs)]]) become buttons. Dash replaces Crazy Dash; handbrake replaces Crazy Drift. Crazy Back Dash and Back Drift are dropped: reversing is rarely useful and a keyboard has no shifter. The skill moves from input timing to _when_ to dash and drift.
+### Generator
 
-## Cars
+Cities are data, never hand-built geometry. `tools/mapgen` turns an OpenStreetMap area plus real terrain elevation into one `CityData` file that server and client both load: roads with bridges, building footprints and heights, parks and water, landmarks, spawn points, ramps and smashable props. A new city is a config entry in `tools/mapgen/cities.ts` and `npm run mapgen -- <city>`. Details: [[City Pipeline]].
 
-Cars carry the stats. Drivers are cosmetic, unlike CT where driver and cab were one choice ([[Crazy Taxi Analysis#Driver roster]]). Any driver can drive any car.
+Real elevation is exaggerated so even gentle cities get drivable hills; a hilly city uses less exaggeration.
 
-| Car             | Id         | Top speed         | Accel (m/s²) | Braking | Turn rate | Grip / drift grip | Mass | Radius | Dash    | Role                         |
-| --------------- | ---------- | ----------------- | ------------ | ------- | --------- | ----------------- | ---- | ------ | ------- | ---------------------------- |
-| Hackney Classic | `cabbie`   | 38 m/s (137 km/h) | 15           | 30      | 2.6       | 8 / 3.5           | 1.4  | 2.2 m  | +12 m/s | Balanced, heavy, wins bumps  |
-| Thames Roadster | `roadster` | 46 m/s (166 km/h) | 14           | 26      | 2.1       | 6 / 2.6           | 1.1  | 2.1 m  | +14 m/s | Top speed, loose, long fares |
-| Soho Hopper     | `hatch`    | 34 m/s (122 km/h) | 19           | 32      | 3.1       | 9 / 4.2           | 0.9  | 1.9 m  | +11 m/s | Acceleration, tight streets  |
+### Signature feature per city
 
-These map onto the CT1 archetypes: Hackney ≈ Gus (heavy, stable), Roadster ≈ B.D. Joe (speed, poor grip), Hopper ≈ Gena (acceleration and brakes, twitchy). All three share reverse speed of about 10 m/s.
+Each city needs one feature that changes how it drives, so a week in it feels different:
 
-## Drivers
+| City              | Signature                                                        | Status    |
+| ----------------- | ---------------------------------------------------------------- | --------- |
+| London            | The Thames and its bridges as chokepoints; the river as a hazard | Built     |
+| San Francisco     | Steep hills that launch you into big air                         | Candidate |
+| New York          | Dense traffic on a tight grid                                    | Candidate |
+| Tokyo, Rio, Paris | To be chosen when the city is added                              | Candidate |
 
-Original characters. No CT likeness, names or voice lines.
+### What is generated and what is city-specific
 
-| Driver      | Id      | Bio                                                                        | Look                   | Catchphrase                             |
-| ----------- | ------- | -------------------------------------------------------------------------- | ---------------------- | --------------------------------------- |
-| Ruby Okafor | `ruby`  | Ex-courier from Peckham who knows every rat run south of the river.        | Red jacket, beanie     | "Hold on to something!"                 |
-| Dex Mallory | `dex`   | Failed rally driver, successful show-off. Never met a kerb he didn't jump. | Blue jacket, no hat    | "Faster than the Tube, mate!"           |
-| Nana Pearl  | `pearl` | Forty years behind the wheel and still holds The Knowledge by heart.       | Green jacket, flat cap | "I've had faster fares in a fog, love." |
+| Generated for every city (from map data)         | City-specific (hand-made, optional)                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Roads, bridges, buildings, parks, water, terrain | Hero landmark models (London: Elizabeth Tower, Parliament, London Eye, Nelson's Column)                 |
+| Landmarks as destinations, spawn points          | Flavour pack: traffic and props (London: double-decker buses, phone boxes), animals (Household Cavalry) |
+| Ramps, smashable street props, coin sites        | Hotspot landmark ids (`CITY_HOTSPOTS`)                                                                  |
+| Generic street life, crowds, traffic             | Per-region elevation attribution line                                                                   |
 
-## Multiplayer design
+A city is **voteable before** its hero landmarks and flavour pack exist (**current design**). The generated city must already be fun on its own; the hand-made layer adds recognition and charm.
 
-| Item        | Decision                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| World size  | Up to 100 humans per world (`MAX_PLAYERS_PER_WORLD`), bots fill to 20; see [[IO Design v2]] |
-| World scope | One city per world; a player joins with `hello { city, car, driver }`                       |
-| Authority   | Server simulates at 30 Hz (`TICK_RATE`) and sends snapshots at 15 Hz                        |
-| Client      | Predicts own car with the same `stepCar` from `shared`, reconciles with `lastInputSeq`      |
-| World       | Shared customers, 40 shared traffic cars (`TRAFFIC_CARS`), shared physics                   |
-| Car contact | Players collide with each other and with traffic (`resolveCarPair`, mass-weighted)          |
-| Scoring     | Each player has their own shift clock and money; worlds are drop-in, drop-out               |
+## Economy and metaprogression
 
-Design intent:
+Progression is cosmetic and expressive, never power. Inside a shift everyone is equal except for skill.
 
-- **Compete for customers, not for a finish line.** Players see each other's `hasFare` flag. Racing a rival to a green customer is the moment we want.
-- **Async shifts in a shared world.** Each player starts their shift whenever they like. A world never waits for a lobby.
-- **Rivals are tip sources.** Near misses with other players count like traffic (Crazy Through against a human is the best tip there is).
-- **Bumping is allowed, griefing is not rewarded.** Mass decides who gets pushed. _Proposed:_ how player contact interacts with combos, see [[#Open questions and proposed changes]].
+### Two kinds of money
 
-## Real-world cities pipeline
+| Money       | What it is                               | Lives     |
+| ----------- | ---------------------------------------- | --------- |
+| Shift money | The score: fares plus tips, in £         | One shift |
+| Wallet      | Persistent in-game currency for the shop | Account   |
 
-```mermaid
-flowchart LR
-  O[OpenStreetMap\nOverpass API] --> M[tools/mapgen\nnpm run mapgen -- london]
-  M --> J[shared/data/london.json\nCityData]
-  J --> S[Server\nCollisionWorld, spawns, landmarks]
-  J --> C[Client\nthree.js meshes]
-```
+### Wallet sources
 
-- Cities are data, never hardcoded geometry. `CityData` holds roads (with kind, width, bridge flag), building footprints with heights, areas (park, water, plaza), landmarks and spawn points, in local metres around an `origin` lat/lon.
-- The OSM attribution string ships with the data and must be shown in the client.
-- **First city: central London.** Westminster, Trafalgar Square, Soho, South Bank and the Thames bridges.
+- **Street coins** go to the wallet, not the score.
+- **Shift placement**: rank and licence grade pay out at shift end (S best).
+- **Challenges**: daily, weekly and city-specific; some within a shift ("three Close Shaves in one fare"), some long goals ("drop off at every hotspot this week"). Challenges reward style and variety, never grind (**current design**).
 
-### London as a level
+### What the wallet buys
 
-| Element          | Role in play                                                                                                                                                               |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Landmarks        | Destinations: e.g. Trafalgar Square, Big Ben / Parliament, London Eye, Leicester Square, Covent Garden, Waterloo Station. Exact list comes from the mapgen landmark query. |
-| Thames           | Water hazard. Driving into a water area off a bridge triggers a `splash` event.                                                                                            |
-| Bridges          | Roads flagged `bridge` cancel water. Westminster, Waterloo, Blackfriars and Lambeth bridges are the chokepoints that make routes interesting.                              |
-| Parks and plazas | Open ground: St James's Park, Victoria Embankment Gardens. Shortcuts, as CT beaches and grass were.                                                                        |
-| Buildings        | Solid walls. Soho's tight blocks reward the Soho Hopper.                                                                                                                   |
-| Pedestrian roads | Drivable shortcuts (it is a Crazy Taxi homage).                                                                                                                            |
+- **Cosmetics:** paint, liveries, roof signs, trails, horns, driver outfits, emotes. Buyable with the wallet or with a premium currency.
+- **Tuning parts:** body kit, suspension, engine and similar. They are **sidegrades**: they change how the car handles within its stat envelope (for example, more grip for less top speed), never make it significantly better. Earned with the wallet only, never sold for real money (**current design**).
 
-London is flat, which [[Crazy Taxi Analysis#Map design|CT2 solved with the hop]]. The hop is our replacement for San Francisco hills.
+### Real money and guests
 
-## HUD and UX
+- Real money buys a **premium currency** that buys cosmetics only (**current design**).
+- **Guests** earn wallet currency but keep it only after registering. The results card nudges them to register (**current design**).
+- Shop prices, currency rates and challenge rewards are open. They live in the [[Improvement Loop]] backlog, not here.
 
-| Element           | Behaviour                                                                                                 |
-| ----------------- | --------------------------------------------------------------------------------------------------------- |
-| Shift clock       | Large, top centre. Flashes under 10 s. Shows "+5" / "+2" on delivery.                                     |
-| Money             | Total earned, top right. Current fare and tips below it while carrying.                                   |
-| Destination arrow | Big 3D arrow above the car pointing at the destination landmark. Direction only, no route line, as in CT. |
-| Destination card  | Landmark name and distance in metres, shown at pickup and on demand.                                      |
-| Fare timer        | Over the passenger / near the arrow; green → yellow → red to match Speedy / Normal / Slow.                |
-| Customer markers  | `$` marker over each customer in their tier colour, visible at distance.                                  |
-| Tip popups        | Short text plus amount ("Drift +$1.50") with combo count; fades in under 1 s.                             |
-| Delivery result   | "SPEEDY +5 s" / "NORMAL +2 s" / "SLOW" banner, money total ticks up.                                      |
-| Rivals            | Name tag over each player; a passenger icon when `hasFare` is true.                                       |
-| Minimap           | Not in MVP. CT has none, and the arrow plus landmarks should be enough. Revisit after playtests.          |
-| Shift over        | Money, fares completed, licence grade, leaderboard position.                                              |
+### Cars and drivers
 
-Colour must never be the only signal. Tiers also show distance on the destination card, and the fare timer shows numbers.
+Cars carry the handling; drivers are cosmetic, and any driver drives any car. Three cars cover the classic archetypes: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Three original drivers (Ruby Okafor, Dex Mallory, Nana Pearl). All are available from the start. Stats and bios: `shared/src/roster.ts`.
 
-## Progression and leaderboard
+### Persistent boards
 
-- One shift = one score: `money` and `fares` completed. The leaderboard stores `username, money, fares, car, driver, playedAt` per entry (`LeaderboardEntry`).
-- **Licence grade** at shift end, as in CT (S/A/B/C/D/E). Thresholds must be tuned to our fare scale; CT's $1,000 steps do not fit a game where a long fare pays about $35. _Proposed_ grades are in [[#Open questions and proposed changes]].
-- No unlocks or currencies in MVP. All cars and drivers are available from the start.
+Accounts appear on daily, weekly and all-time boards. Guests and bots show only on the in-world live board.
 
-## Audio direction
+## Controls and platforms
 
-- **Original music only.** No licensed tracks, no sound-alikes of specific songs. Direction: fast, loud guitar-driven punk and ska with a London flavour (think pub-rock energy, not a pastiche of any band).
-- Stems per intensity: calm on the results card, full band on shift, a drum fill under 10 s.
-- SFX: engine (per car), tyre squeal on drift, dash whoosh, hop thump, splash, cash register on delivery, a short coin sting per tip rising in pitch with combo.
-- Driver voice lines are the catchphrases in `roster.ts`, voiced originally or shown as text in MVP.
+Desktop and mobile web are both first-class (**current design**). Keyboard, gamepad and touch all work at once. Bindings: [[Client#Controls]].
 
-## Legal note
+| Action           | Role in play                                               |
+| ---------------- | ---------------------------------------------------------- |
+| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse    |
+| Steer            | Analogue on gamepad and touch                              |
+| Handbrake        | Starts drifts                                              |
+| Dash             | Short burst of speed with a cooldown                       |
+| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip |
+| Use item         | Fires the held parcel item                                 |
+| Next shift       | Enter / Start / tap                                        |
+
+- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash, drift and hop.
+- **Touch:** a floating stick on the left, DRIFT, DASH, HOP and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
+- **Navigation:** a guide arrow above the cab follows the planned road route, a chevron ribbon on the road shows it, and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
+
+## HUD and feel
+
+The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
+
+| Element             | Purpose                                                             |
+| ------------------- | ------------------------------------------------------------------- |
+| Shift clock         | Biggest number on screen; pulses red near zero; shows time bonuses  |
+| Money and rank      | Shift money, "#rank of N", fares and poaches                        |
+| Fare bar            | Time left on the current fare, coloured Speedy / Normal / Slow      |
+| Tip stack and combo | Each tip with its amount; combo counter                             |
+| Live board          | Top 5, your row highlighted, crown holder, BOT badges               |
+| Item slot           | Held item                                                           |
+| Minimap and arrow   | Where to go                                                         |
+| Results card        | Grade letter slam, money, fares, poaches, rank; one key to go again |
+
+Feel targets: the passenger leaps into the cab and out at the drop-off, crowds wave and cheer, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
+
+Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Characters]], [[City and Landmarks]].
+
+## Audio
+
+- **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. Energetic, upbeat arcade music.
+- Music sits under the action and ducks for the big moments (pickup horn, drop-off ka-ching, GO!, grade slam).
+- Every style action has a sound: engine, tyre screech on drifts, dash whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
+- Driver catchphrases are original lines. Current sound recipes: [[Game Feel#Audio]].
+
+## Legal
 
 > [!warning] Inspired by, not derived from
-> Taxiworld is inspired by the Crazy Taxi series. Game mechanics are not protected, but names, characters, art, music, logos and trade dress are. Rules:
+> Taxiworld is inspired by the Crazy Taxi series. Game mechanics are not protected; names, characters, art, music, logos and trade dress are.
 >
 > - No Sega names, characters, cab models, voice lines, music or UI art. Do not use the words "Crazy Taxi" in the product, store copy or marketing.
-> - Do not use Sega's move names as in-game labels ("Crazy Drift", "Crazy Through", "Crazy Hop", "Crazy Dash", "Crazy Box"). See proposed change 1 below.
-> - No real brands as destinations (CT was criticised for it, and it needs licences). Public landmarks only.
-> - OSM data is ODbL: show the attribution and keep derived city data under compatible terms.
-
-## MVP scope vs roadmap
-
-| Area        | MVP                                                         | Later                                                                                         |
-| ----------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Cities      | Central London                                              | More cities through the same pipeline (Paris, New York, Warsaw…)                              |
-| Mode        | Arcade shift (90/60 s + time bonuses), see [[IO Design v2]] | Fixed 3/5/10-minute shifts without bonuses; room-wide timed rounds                            |
-| Fares       | Single passenger, 5 tiers                                   | Group fares (multiple destinations, paid on last drop, larger tips)                           |
-| Tips        | Drift, near miss, air time, combo                           | Ramps and stunt spots placed by mapgen (stairs, embankments)                                  |
-| Challenges  | —                                                           | Skill challenges in the spirit of Crazy Box: drift count, jump distance, traffic run, parking |
-| Roster      | 3 cars, 3 drivers                                           | More cars and drivers, cosmetics (paint, hats), unlockable joke vehicles                      |
-| Progression | Licence grade, global leaderboard                           | Per-city and per-car leaderboards, weekly boards, personal bests                              |
-| World       | Day                                                         | Night, rain and fog (London fog as a visibility hazard), headlights                           |
-| Input       | Keyboard, gamepad                                           | Touch                                                                                         |
-
-## Open questions and proposed changes
-
-> [!question] These are proposals, not decisions
-> Each item lists the problem, the proposal, and the reasoning. Contract values are not changed by this document.
-
-1. **Rename tip labels (legal).** `TIPS.*.label` uses "Crazy Drift", "Crazy Through", "Crazy Hop", which are Sega's terms. **Proposal:** "Drift", "Close Shave", "Air Time" (or a London-flavoured set such as "Skid", "Squeeze", "Bunny Hop"). Reason: our own legal rule above; changing a label costs nothing now and is expensive after launch.
-2. **Hop tips are farmable.** `HOP_VELOCITY = 8` and `GRAVITY = 22` give about 0.73 s of air on flat ground, above `TIPS.hop.minAirSeconds = 0.5`. Hop has no cooldown in `stepCar`, so holding the hop button earns $1 every 0.73 s. **Proposal:** pay the air-time tip only when the hop clears something (passes over a traffic car, player or kerb/obstacle), or raise the threshold above a flat hop's air time once mapgen adds elevation (bridges, embankments). Add a short hop cooldown either way. Reason: CT only paid for jumps that came from the world; a free money button breaks the economy.
-3. **Define the fare timer.** The contract has no fare time limit. **Proposal:** `fareSeconds = 8 + distance / 12` (straight-line metres; 12 m/s ≈ an urban average for a good driver), so red ≈ 15-40 s and green ≈ 125 s+. Rating by remaining fraction: Speedy if > 50% left, Normal if > 20%, else Slow. Reason: CT's absolute-second thresholds (CT2: > 9 s = Speedy) suit hand-placed maps; our distances come from real geography, so fractions scale better. Needs playtesting.
-4. **Combo rules.** `tip.combo` exists but has no rule. **Proposal:** each consecutive tip increments the combo; tip paid = base × min(1 + 0.25 × (combo − 1), 3); combo resets on contact with a traffic car, on splash, and on delivery or failure. Contact with walls does not reset it (as in CT fan-documented behaviour). Reason: matches CT's "the more combos, the higher the tip".
-5. **Player contact and combos.** If player contact resets combos, ramming becomes a griefing tool. **Proposal:** player-to-player contact does **not** reset combos; near misses with players still earn tips. Reason: keeps rivalry about customers, not about sabotage.
-6. **Splash penalty.** `splash` exists, the penalty does not. **Proposal:** respawn on the nearest bridge or road point after 1.5 s, keep the fare and its timer running, reset the combo. Reason: the fare timer is already the punishment; losing the fare too would make the Thames feel unfair given the direct-arrow navigation.
-7. **Bridge-aware arrow.** A direct arrow across the Thames points into the water whenever pickup and destination are on opposite banks. **Proposal:** keep the direct arrow on the same bank; when the straight line crosses water, point at the nearest sensible bridge entry until the car is on the right bank. Reason: CT's direct arrow worked on maps without a river splitting them; ours has one, and route knowledge should still matter on each bank.
-8. **Pickup time bonus.** CT added some clock time at pickup; our contract has none. **Proposal:** keep none for MVP and evaluate after playtests; 60 s with 5/2/0 bonuses may be too harsh on a large real map where the next customer can be 300 m away. Alternative: spawn customers preferentially near players without a fare.
-9. **Customer contention.** Two players can reach the same customer in the same tick. **Proposal:** the first player whose car meets the pickup condition in server tick order wins; ties go to the slower car. Also show a short "taken" cue to the loser. Reason: deterministic and explainable.
-10. **Licence grades.** CT grades assume CT's money scale. **Proposal:** add `LICENCE_GRADES` to `constants.ts` after measuring playtest earnings; start with E < $100, D $100, C $200, B $350, A $500, S $750. Reason: grades are the only progression in MVP, so they must be reachable.
-11. **Stop-zone size by tier.** CT1 varies zone size with fare difficulty ([[Crazy Taxi Analysis#Customers: colour coding, fare timers, stop zones]]). **Proposal:** keep fixed radii (9 m / 14 m) for MVP; revisit if green fares feel too hard.
+> - Do not use Sega's move or mode names (any "Crazy …" term) as in-game labels. The tip labels in code are already our own (`TIPS` in `shared/src/constants.ts`).
+> - No real brands, logos or product markings anywhere: not as destinations, not on billboards, not on props. Public landmarks only, as stylised interpretations.
+> - The reference images are mood targets. Their text ("CRAZY DROP-OFF", "I ♥ NYC") and any brand in them must not be reproduced.
+> - OpenStreetMap data is ODbL: show the attribution in the client and keep derived city data under compatible terms.
+> - Elevation data needs credit per region. Each new city must add its regional attribution line before it ships ([[City Pipeline#Elevation]]).
 
 ## Related
 
-- [[Crazy Taxi Analysis]]
+- [[Improvement Loop]] — backlog, roadmap and the "better" checklist
+- [[Game Rules]] — what the server enforces, with numbers
+- [[Crazy Taxi Analysis]] — research behind the core loop
+- [[Art Direction]]
+- [[City Pipeline]]
 - [[index]]

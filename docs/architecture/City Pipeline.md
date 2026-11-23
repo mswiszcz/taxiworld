@@ -11,7 +11,7 @@ aliases:
 
 # City Pipeline
 
-Cities are data, never hardcoded geometry. `tools/mapgen` turns an OpenStreetMap bounding box into `shared/data/<city>.json`, a `CityData` document (see `shared/src/city.ts`) that both the server ([[Physics]] via `CollisionWorld`) and the client renderer load.
+Cities are data, never hardcoded geometry. `tools/mapgen` turns an OpenStreetMap bounding box into `shared/data/<city>.json`, a `CityData` document (see `shared/src/city.ts`) that both the server ([[Terrain and Physics]] via `CollisionWorld`) and the client renderer load.
 
 ```bash
 npm run mapgen -- london
