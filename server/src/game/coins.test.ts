@@ -1,4 +1,11 @@
-import { COINS, INTEREST_RADIUS, TICK_DT, type CoinSite, type Vec2 } from "@taxiworld/shared";
+import {
+  COINS,
+  INTEREST_RADIUS,
+  TICK_DT,
+  WALLET,
+  type CoinSite,
+  type Vec2,
+} from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { seededRandom } from "../test/fixtures.ts";
 import { join, ofKind, park, run, setup } from "../test/simulation.ts";
@@ -165,16 +172,16 @@ describe("coins in the world", () => {
     });
   }
 
-  it("pays 20p per coin into shift money", () => {
+  it("pays Cab Coins into the shift wallet", () => {
     const { sim } = setup();
     const cab = join(sim, "ann");
     const coin = trailNear(sim).site.coins[0]!;
     park(cab, [coin.x, coin.y]);
     const events = sim.step();
     expect(ofKind(events, "coin")).toEqual([
-      expect.objectContaining({ net: cab.net, amount: COINS.value }),
+      expect.objectContaining({ net: cab.net, amount: WALLET.coin }),
     ]);
-    expect(cab.money).toBe(COINS.value);
+    expect(sim.selfState(cab)).toMatchObject({ wallet: WALLET.coin, money: 0 });
   });
 
   it("pays a trail bonus for the whole trail", () => {
@@ -185,9 +192,11 @@ describe("coins in the world", () => {
     sim.step();
     const events = driveThrough(sim, cab, group);
     expect(ofKind(events, "coinTrail")).toEqual([
-      { kind: "coinTrail", net: cab.net, site: group.site.index, amount: COINS.trailBonus },
+      { kind: "coinTrail", net: cab.net, site: group.site.index, amount: WALLET.trailBonus },
     ]);
-    expect(cab.money).toBeCloseTo(group.site.coins.length * COINS.value + COINS.trailBonus);
+    expect(cab.wallet).toBe(group.site.coins.length * WALLET.coin + WALLET.trailBonus);
+    expect(cab.stats.coins).toBe(cab.wallet);
+    expect(cab.money).toBe(0);
   });
 
   it("restores collected coins after 25 s", () => {

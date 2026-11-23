@@ -1,13 +1,15 @@
 import { CAR_IDS, CARS, DRIVER_IDS, DRIVERS, type CarId, type DriverId } from "@taxiworld/shared";
-import { ApiError } from "../app/api.ts";
+import { ApiError, type AuthMode } from "../app/api.ts";
 import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
+import { cabLook, DEFAULT_LOOK } from "../game/cabLook.ts";
 import { carStats } from "../game/carStats.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { renderAuthForm } from "./authForm.ts";
 import { cityCard } from "./cityCard.ts";
 import { el } from "./dom.ts";
+import { garage } from "./garage.ts";
 import { leaderboardPanel } from "./leaderboard.ts";
 import { driverPortrait } from "./portrait.ts";
 
@@ -19,6 +21,7 @@ export interface LandingCallbacks {
 
 export interface LandingOptions {
   account: Session | undefined;
+  session: Session | undefined;
   name: string;
   loadout: Loadout;
   notice?: string;
@@ -107,24 +110,40 @@ function optionGroup<T extends string>(
   return el("fieldset", { class: "choices" }, el("legend", {}, legend), ...options);
 }
 
-function authDialog(callbacks: LandingCallbacks): HTMLDialogElement {
+interface AuthDialog {
+  dialog: HTMLDialogElement;
+  open: (mode: AuthMode) => void;
+}
+
+function authDialog(callbacks: LandingCallbacks, guestToken: string | undefined): AuthDialog {
   const close = el("button", { type: "button", class: "btn btn-link dialog-close" }, "Close");
+  const slot = el("div");
   const dialog = el(
     "dialog",
     { class: "panel auth-dialog", "aria-label": "Log in or register" },
-    renderAuthForm((session) => {
-      dialog.close();
-      callbacks.authenticated(session);
-    }),
+    slot,
     el(
       "p",
       { class: "muted" },
-      "An account keeps your shifts on the Day, Week and All-time boards.",
+      "An account keeps your shifts on the Day, Week and All-time boards, and your Cab Coins.",
     ),
     close,
   );
   close.addEventListener("click", () => dialog.close());
-  return dialog;
+  function open(mode: AuthMode): void {
+    slot.replaceChildren(
+      renderAuthForm(
+        (session) => {
+          dialog.close();
+          callbacks.authenticated(session);
+        },
+        { mode, guestToken },
+      ),
+    );
+    dialog.showModal();
+    dialog.querySelector("input")?.focus();
+  }
+  return { dialog, open };
 }
 
 export function renderLandingScreen(
@@ -270,7 +289,14 @@ export function renderLandingScreen(
     }
   });
 
-  const dialog = authDialog(callbacks);
+  const guestToken = options.session?.user.guest ? options.session.token : undefined;
+  const auth = authDialog(callbacks, guestToken);
+  const shop = garage({
+    session: options.session,
+    car: () => loadout.car,
+    register: () => auth.open("register"),
+    onShopState: (state) => preview?.setLook(account ? cabLook(state.cosmetics) : DEFAULT_LOOK),
+  });
   const accountArea = account
     ? (() => {
         const logout = el("button", { type: "button", class: "btn btn-link" }, "Log out");
@@ -278,17 +304,15 @@ export function renderLandingScreen(
         return el(
           "div",
           { class: "account" },
+          shop.entry,
           el("span", { class: "muted" }, "Signed in as ", el("strong", {}, account.user.username)),
           logout,
         );
       })()
     : (() => {
         const open = el("button", { type: "button", class: "btn" }, "Log in / Register");
-        open.addEventListener("click", () => {
-          dialog.showModal();
-          dialog.querySelector("input")?.focus();
-        });
-        return el("div", { class: "account" }, open);
+        open.addEventListener("click", () => auth.open("login"));
+        return el("div", { class: "account" }, shop.entry, open);
       })();
 
   const element = el(
@@ -318,7 +342,8 @@ export function renderLandingScreen(
       form,
     ),
     leaderboardPanel(account?.user.username),
-    dialog,
+    auth.dialog,
+    shop.dialog,
   );
 
   try {

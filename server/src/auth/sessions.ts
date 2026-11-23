@@ -24,8 +24,10 @@ export class SessionStore {
     return this.store({ guest: false, id: userId }, SESSION_TTL_SECONDS);
   }
 
-  async createGuest(name: string): Promise<{ token: string; id: string }> {
-    const id = `guest-${randomUUID()}`;
+  async createGuest(
+    name: string,
+    id = `guest-${randomUUID()}`,
+  ): Promise<{ token: string; id: string }> {
     const token = await this.store({ guest: true, id, name }, GUEST_SESSION_TTL_SECONDS);
     return { token, id };
   }

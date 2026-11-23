@@ -10,8 +10,9 @@ import {
   type LicenceGrade,
   type TipKind,
 } from "./constants.ts";
+import type { CosmeticLoadout } from "./cosmetics.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
-import { CAR_IDS, DRIVER_IDS, type CarId, type DriverId } from "./roster.ts";
+import { CAR_IDS, DRIVER_IDS, type CarId, type CarSpec, type DriverId } from "./roster.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -44,6 +45,7 @@ export interface RosterEntry {
   car: CarId;
   driver: DriverId;
   bot: boolean;
+  cosmetics: CosmeticLoadout;
 }
 
 export interface CarView {
@@ -136,6 +138,16 @@ export interface SelfState {
   rank: number;
   ranked: number;
   lastInputSeq: number;
+  nitro: number;
+  wallet: number;
+  mission: null | {
+    id: string;
+    text: string;
+    progress: number;
+    target: number;
+    reward: number;
+    done: boolean;
+  };
 }
 
 export interface Snapshot {
@@ -200,6 +212,7 @@ const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
 
 const cm = (value: number) => Math.round(value * 100) / 100;
 const mrad = (value: number) => Math.round(value * 1000) / 1000;
+const fourDecimals = (value: number) => Math.round(value * 10_000) / 10_000;
 
 export function effectBits(effects: readonly EffectKind[]): number {
   return effects.reduce((bits, kind) => bits | (1 << EFFECT_KINDS.indexOf(kind)), 0);
@@ -295,6 +308,7 @@ export function encodeSelf(self: SelfState): SelfState {
   return {
     ...self,
     timeLeft: cm(self.timeLeft),
+    nitro: fourDecimals(self.nitro),
     fare: self.fare && {
       ...self.fare,
       timeLeft: cm(self.fare.timeLeft),
@@ -365,6 +379,7 @@ export type GameEvent =
   | { kind: "itemUsed"; net: number; item: ItemId }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }
   | { kind: "coinTrail"; net: number; site: number; amount: number }
+  | { kind: "missionDone"; net: number; mission: string; reward: number }
   | { kind: "spun"; net: number; cause: SpinCause }
   | {
       kind: "shiftOver";
@@ -375,6 +390,8 @@ export type GameEvent =
       rank: number;
       ranked: number;
       grade: LicenceGrade;
+      payout: number;
+      walletEarned: number;
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }
@@ -390,6 +407,7 @@ export interface WelcomeMessage {
   resumed: boolean;
   roster: RosterEntry[];
   brokenProps: number[];
+  spec: CarSpec;
 }
 
 export type ServerMessage =

@@ -1,6 +1,7 @@
 import type { CityId } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
-import type { CityRuntime, ShiftRecorder } from "./simulation.ts";
+import type { ShiftSink } from "./progress.ts";
+import type { CityRuntime } from "./simulation.ts";
 import { World, type WorldClient, type WorldOptions } from "./world.ts";
 
 export type CityLoader = (id: CityId) => Promise<CityRuntime | null>;
@@ -11,7 +12,7 @@ export class Lobby {
 
   constructor(
     private readonly loadCity: CityLoader,
-    private readonly shifts: ShiftRecorder,
+    private readonly shifts: ShiftSink,
     private readonly worldOptions: Omit<WorldOptions, "onEmpty"> = {},
   ) {}
 

@@ -1,4 +1,5 @@
 import {
+  CARS,
   FIRST_SHIFT_SECONDS,
   INTEREST_RADIUS,
   MAX_PLAYERS_PER_WORLD,
@@ -9,10 +10,10 @@ import {
   type SnapshotMessage,
 } from "@taxiworld/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ShiftRecord } from "../db/shifts.ts";
 import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
 import { park } from "../test/simulation.ts";
 import { Lobby } from "./lobby.ts";
+import type { ShiftOutcome } from "./progress.ts";
 import { TICKS_PER_SNAPSHOT, World } from "./world.ts";
 
 const runtime = buildTestRuntime();
@@ -31,7 +32,7 @@ function steps(world: World, seconds: number): void {
   for (let i = 0; i < Math.round(seconds * TICK_RATE); i++) world.step();
 }
 
-function quietWorld(recorded: ShiftRecord[] = []) {
+function quietWorld(recorded: ShiftOutcome[] = []) {
   return new World(
     "w",
     runtime,
@@ -122,9 +123,20 @@ describe("World", () => {
       city: "london",
       tickRate: TICK_RATE,
       resumed: false,
-      roster: [{ net: 1, name: "A", car: "cabbie", driver: "ruby", bot: false }],
+      roster: [{ net: 1, name: "A", car: "cabbie", driver: "ruby", bot: false, cosmetics: {} }],
       brokenProps: [],
+      spec: CARS.cabbie,
     });
+  });
+
+  it("welcomes with the tuned spec", () => {
+    const world = quietWorld();
+    const { messages, client } = recorder();
+    const loadout = { tuning: { engine: "longGears" as const }, cosmetics: {} };
+    world.add(profileFor("a", { loadout }), client);
+    const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
+    expect(welcome.spec).toBe(world.simulation.find("a")!.spec);
+    expect(welcome.spec.maxSpeed).toBeGreaterThan(CARS.cabbie.maxSpeed);
   });
 
   describe("when a driver disconnects", () => {
@@ -166,7 +178,7 @@ describe("World", () => {
     });
 
     it("banks the shift after the grace period", () => {
-      const recorded: ShiftRecord[] = [];
+      const recorded: ShiftOutcome[] = [];
       const world = quietWorld(recorded);
       const watcher = recorder();
       world.add(profileFor("a"), recorder().client);
@@ -174,7 +186,7 @@ describe("World", () => {
       world.simulation.find("a")!.money = 42;
       world.disconnect("a");
       steps(world, RECONNECT_GRACE_SECONDS);
-      expect(recorded).toEqual([expect.objectContaining({ userId: "a", money: 42, grade: "E" })]);
+      expect(recorded).toEqual([expect.objectContaining({ ownerId: "a", money: 42, grade: "E" })]);
       expect(world.simulation.find("a")).toBeUndefined();
       const events = watcher.messages.flatMap((m) => (m.t === "events" ? m.events : []));
       expect(events).toContainEqual({ kind: "left", net: 1 });

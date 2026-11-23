@@ -6,12 +6,14 @@ import {
   type Snapshot,
   type SnapshotMessage,
 } from "@taxiworld/shared";
+import { DEFAULT_LOOK, cabLook, type CabLook } from "../game/cabLook.ts";
 
 export interface RemoteCab extends CarView {
   name: string;
   car: RosterEntry["car"];
   driver: RosterEntry["driver"];
   bot: boolean;
+  look: CabLook;
 }
 
 export interface WorldFrame {
@@ -20,7 +22,7 @@ export interface WorldFrame {
   remotes: Map<number, RemoteCab>;
 }
 
-const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name"> = {
+const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name" | "cosmetics"> = {
   car: "cabbie",
   driver: "pearl",
   bot: false,
@@ -28,19 +30,28 @@ const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name"> = {
 
 export class Roster {
   private readonly entries = new Map<number, RosterEntry>();
+  private readonly looks = new Map<number, CabLook>();
 
   reset(entries: readonly RosterEntry[]): void {
     this.entries.clear();
-    for (const entry of entries) this.entries.set(entry.net, entry);
+    this.looks.clear();
+    for (const entry of entries) this.add(entry);
   }
 
   apply(event: GameEvent): void {
-    if (event.kind === "joined") this.entries.set(event.net, event.player);
-    else if (event.kind === "left") this.entries.delete(event.net);
+    if (event.kind === "joined") this.add(event.player);
+    else if (event.kind === "left") {
+      this.entries.delete(event.net);
+      this.looks.delete(event.net);
+    }
   }
 
   get(net: number): RosterEntry | undefined {
     return this.entries.get(net);
+  }
+
+  look(net: number): CabLook {
+    return this.looks.get(net) ?? DEFAULT_LOOK;
   }
 
   name(net: number): string {
@@ -49,6 +60,11 @@ export class Roster {
 
   get size(): number {
     return this.entries.size;
+  }
+
+  private add(entry: RosterEntry): void {
+    this.entries.set(entry.net, entry);
+    this.looks.set(entry.net, cabLook(entry.cosmetics));
   }
 }
 
@@ -72,6 +88,7 @@ export function readSnapshot(
       car: entry?.car ?? UNKNOWN_CAB.car,
       driver: entry?.driver ?? UNKNOWN_CAB.driver,
       bot: entry?.bot ?? UNKNOWN_CAB.bot,
+      look: roster.look(car.net),
     });
   }
   return { snapshot, own, remotes };

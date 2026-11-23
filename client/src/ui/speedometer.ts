@@ -32,9 +32,11 @@ export class Speedometer {
   private readonly value = el("span", { class: "speedo-value" });
   private readonly needle = node("g", { class: "speedo-needle" });
   private readonly live = node("path", { class: "speedo-live", d: "" });
+  private readonly ticks = node("g", {});
+  private maxMph = 0;
   private shownMph = -1;
 
-  constructor(private readonly maxMph: number) {
+  constructor() {
     const dial = node("svg", {
       viewBox: "0 0 120 120",
       class: "speedo-dial",
@@ -57,13 +59,7 @@ export class Speedometer {
         }),
       );
     }
-    dial.append(this.live);
-    for (const mph of dialTicks(maxMph)) {
-      const angle = needleDegrees(dialFraction(mph, maxMph));
-      const [x0, y0] = polar(CENTRE, CENTRE, 40, angle);
-      const [x1, y1] = polar(CENTRE, CENTRE, 45, angle);
-      dial.append(node("line", { x1: x0, y1: y0, x2: x1, y2: y1, class: "speedo-tick" }));
-    }
+    dial.append(this.live, this.ticks);
     this.needle.append(
       node("polygon", {
         points: `${CENTRE - 8},${CENTRE - 3.5} ${CENTRE + 44},${CENTRE} ${CENTRE - 8},${CENTRE + 3.5}`,
@@ -83,6 +79,20 @@ export class Speedometer {
         this.value,
         el("span", { class: "speedo-unit" }, "mph"),
       ),
+    );
+  }
+
+  setMax(maxMph: number): void {
+    if (maxMph === this.maxMph) return;
+    this.maxMph = maxMph;
+    this.shownMph = -1;
+    this.ticks.replaceChildren(
+      ...dialTicks(maxMph).map((mph) => {
+        const angle = needleDegrees(dialFraction(mph, maxMph));
+        const [x0, y0] = polar(CENTRE, CENTRE, 40, angle);
+        const [x1, y1] = polar(CENTRE, CENTRE, 45, angle);
+        return node("line", { x1: x0, y1: y0, x2: x1, y2: y1, class: "speedo-tick" });
+      }),
     );
   }
 

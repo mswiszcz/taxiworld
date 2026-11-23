@@ -1,0 +1,110 @@
+import {
+  COSMETICS,
+  TUNING_PARTS,
+  WALLET,
+  isTuningPart,
+  shopPrice,
+  tunedSpec,
+  type CarId,
+  type CarSpec,
+  type ChallengeView,
+  type CosmeticId,
+  type ShopItemId,
+  type ShopState,
+  type StatKey,
+  type TunableStat,
+  type TuningPartId,
+} from "@taxiworld/shared";
+
+export type ItemAction = "buy" | "short" | "equip" | "unequip" | "register";
+
+export interface ItemView {
+  action: ItemAction;
+  status: string;
+  price: string;
+}
+
+const coinFormat = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
+
+export function formatCoins(amount: number): string {
+  return `${coinFormat.format(amount)} ${WALLET.currency}`;
+}
+
+function isEquipped(shop: ShopState, item: ShopItemId, car: CarId): boolean {
+  if (isTuningPart(item)) return shop.tuning[car]?.[TUNING_PARTS[item].slot] === item;
+  return shop.cosmetics[COSMETICS[item as CosmeticId].kind] === item;
+}
+
+export function itemView(shop: ShopState, item: ShopItemId, car: CarId, guest: boolean): ItemView {
+  const cost = shopPrice(item);
+  const price = formatCoins(cost);
+  if (guest) return { action: "register", status: "", price };
+  if (isEquipped(shop, item, car)) return { action: "unequip", status: "Equipped", price };
+  if (shop.owned.includes(item)) return { action: "equip", status: "Owned", price };
+  if (shop.balance >= cost) return { action: "buy", status: "", price };
+  return { action: "short", status: `Need ${coinFormat.format(cost - shop.balance)} more`, price };
+}
+
+export interface StatDelta {
+  stat: TunableStat;
+  label: string;
+  percent: number;
+  text: string;
+}
+
+const DELTA_LABELS: Partial<Record<TunableStat, string>> = {
+  maxSpeed: "Top speed",
+  acceleration: "Acceleration",
+  turnRate: "Turning",
+  grip: "Grip",
+  driftGrip: "Drift",
+  mass: "Weight",
+};
+
+function signedPercent(percent: number): string {
+  return percent > 0 ? `+${percent}%` : `−${Math.abs(percent)}%`;
+}
+
+export function partDeltas(stock: CarSpec, part: TuningPartId): StatDelta[] {
+  const tuned = tunedSpec(stock, { [TUNING_PARTS[part].slot]: part });
+  return Object.entries(DELTA_LABELS).flatMap(([key, label]) => {
+    const stat = key as TunableStat;
+    const ratio = (tuned[stat] - stock[stat]) / stock[stat];
+    const percent = Math.sign(ratio) * Math.round(Math.abs(ratio) * 100);
+    return percent === 0 ? [] : [{ stat, label, percent, text: signedPercent(percent) }];
+  });
+}
+
+export interface ChallengeRow {
+  text: string;
+  progress: string;
+  fraction: number;
+  reward: string;
+  done: boolean;
+}
+
+const POUND_STATS: ReadonlySet<StatKey> = new Set(["money", "tipMoney"]);
+
+export function challengeRow(goal: ChallengeView): ChallengeRow {
+  const current = Math.floor(Math.min(goal.progress, goal.target));
+  const unit = POUND_STATS.has(goal.stat) ? "£" : "";
+  return {
+    text: goal.text,
+    progress: `${unit}${current} / ${unit}${goal.target}`,
+    fraction: goal.target > 0 ? Math.min(1, goal.progress / goal.target) : 1,
+    reward: `+${formatCoins(goal.reward)}`,
+    done: goal.done,
+  };
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+export function endsIn(endsAt: string, now: Date): string {
+  const left = new Date(endsAt).getTime() - now.getTime();
+  if (left <= 0) return "ended";
+  if (left >= DAY_MS) return `ends in ${Math.floor(left / DAY_MS)} d`;
+  if (left >= HOUR_MS) return `ends in ${Math.floor(left / HOUR_MS)} h`;
+  return `ends in ${Math.max(1, Math.floor(left / MINUTE_MS))} min`;
+}

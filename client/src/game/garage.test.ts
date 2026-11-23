@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import { CARS, type ChallengeView, type ShopState } from "@taxiworld/shared";
+import { challengeRow, endsIn, formatCoins, itemView, partDeltas } from "./garage.ts";
+
+function shop(overrides: Partial<ShopState> = {}): ShopState {
+  return {
+    balance: 250,
+    owned: [],
+    tuning: { cabbie: {}, roadster: {}, hatch: {} },
+    cosmetics: {},
+    ...overrides,
+  };
+}
+
+describe("itemView", () => {
+  describe("with an affordable item", () => {
+    it("offers to buy", () => {
+      expect(itemView(shop(), "streetSlicks", "cabbie", false)).toEqual({
+        action: "buy",
+        status: "",
+        price: "180 Cab Coins",
+      });
+    });
+  });
+
+  describe("with an item over the balance", () => {
+    it("says how many coins are missing", () => {
+      const view = itemView(shop(), "torqueCam", "cabbie", false);
+      expect(view).toMatchObject({ action: "short", status: "Need 50 more" });
+    });
+  });
+
+  describe("with an owned part not on this car", () => {
+    it("offers to equip", () => {
+      const tuning = { ...shop().tuning, roadster: { engine: "torqueCam" as const } };
+      const state = shop({ owned: ["torqueCam"], tuning });
+      expect(itemView(state, "torqueCam", "cabbie", false)).toMatchObject({
+        action: "equip",
+        status: "Owned",
+      });
+    });
+  });
+
+  describe("with a part equipped on this car", () => {
+    it("offers to unequip", () => {
+      const tuning = { ...shop().tuning, cabbie: { engine: "torqueCam" as const } };
+      const state = shop({ owned: ["torqueCam"], tuning });
+      expect(itemView(state, "torqueCam", "cabbie", false)).toMatchObject({
+        action: "unequip",
+        status: "Equipped",
+      });
+    });
+  });
+
+  describe("with an equipped cosmetic", () => {
+    it("is equipped on every car", () => {
+      const state = shop({ owned: ["hornDuck"], cosmetics: { horn: "hornDuck" } });
+      expect(itemView(state, "hornDuck", "hatch", false).status).toBe("Equipped");
+    });
+  });
+
+  describe("with a guest", () => {
+    it("asks to register instead of buying", () => {
+      expect(itemView(shop({ balance: 9999 }), "hornDuck", "cabbie", true)).toMatchObject({
+        action: "register",
+        status: "",
+      });
+    });
+  });
+});
+
+describe("partDeltas", () => {
+  const cabbie = CARS.cabbie;
+
+  it("signs gains and losses", () => {
+    expect(partDeltas(cabbie, "torqueCam")).toEqual([
+      { stat: "maxSpeed", label: "Top speed", percent: -5, text: "−5%" },
+      { stat: "acceleration", label: "Acceleration", percent: 5, text: "+5%" },
+    ]);
+  });
+
+  it("covers handling parts", () => {
+    expect(partDeltas(cabbie, "softDampers").map((delta) => delta.text)).toEqual(["−7%", "+12%"]);
+  });
+
+  it("shows weight changes", () => {
+    expect(partDeltas(cabbie, "carbonPanels")).toEqual([
+      { stat: "acceleration", label: "Acceleration", percent: 2, text: "+2%" },
+      { stat: "mass", label: "Weight", percent: -14, text: "−14%" },
+    ]);
+  });
+});
+
+describe("challengeRow", () => {
+  const goal: ChallengeView = {
+    id: "d-fares-15",
+    text: "Deliver 15 passengers today",
+    stat: "fares",
+    target: 15,
+    reward: 30,
+    scope: "total",
+    progress: 7,
+    done: false,
+  };
+
+  it("shows progress of target", () => {
+    expect(challengeRow(goal)).toEqual({
+      text: "Deliver 15 passengers today",
+      progress: "7 / 15",
+      fraction: 7 / 15,
+      reward: "+30 Cab Coins",
+      done: false,
+    });
+  });
+
+  describe("when finished", () => {
+    it("caps progress at the target", () => {
+      expect(challengeRow({ ...goal, progress: 19, done: true })).toMatchObject({
+        progress: "15 / 15",
+        fraction: 1,
+        done: true,
+      });
+    });
+  });
+
+  describe("with a money goal", () => {
+    it("shows whole pounds", () => {
+      const money = { ...goal, stat: "money" as const, target: 60, progress: 42.7 };
+      expect(challengeRow(money).progress).toBe("£42 / £60");
+    });
+  });
+});
+
+describe("endsIn", () => {
+  const now = new Date("2026-11-23T12:00:00Z");
+  const after = (ms: number) => new Date(now.getTime() + ms).toISOString();
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+
+  it("counts minutes just under an hour", () => {
+    expect(endsIn(after(HOUR - 1), now)).toBe("ends in 59 min");
+  });
+
+  it("switches to hours at one hour", () => {
+    expect(endsIn(after(HOUR), now)).toBe("ends in 1 h");
+  });
+
+  it("counts hours just under a day", () => {
+    expect(endsIn(after(24 * HOUR - 1), now)).toBe("ends in 23 h");
+  });
+
+  it("switches to days at one day", () => {
+    expect(endsIn(after(24 * HOUR), now)).toBe("ends in 1 d");
+  });
+
+  it("never shows zero minutes", () => {
+    expect(endsIn(after(10_000), now)).toBe("ends in 1 min");
+  });
+
+  describe("when the period is over", () => {
+    it("says it ended", () => {
+      expect(endsIn(after(-1), now)).toBe("ended");
+    });
+  });
+});
+
+describe("formatCoins", () => {
+  it("groups thousands", () => {
+    expect(formatCoins(12345)).toBe("12,345 Cab Coins");
+  });
+});

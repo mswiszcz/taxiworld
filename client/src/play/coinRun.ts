@@ -1,5 +1,6 @@
 import {
   COINS,
+  WALLET,
   coinInReach,
   coinPresent,
   type CoinGroupView,
@@ -9,7 +10,7 @@ import {
 } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import { CoinPrediction, coinKey, splitCoinKey } from "../game/coinPrediction.ts";
-import { formatMoney } from "../game/format.ts";
+import { formatCoins } from "../game/format.ts";
 import { CoinView } from "../render/coinView.ts";
 import type { Particles } from "../render/particles.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
@@ -113,17 +114,17 @@ export class CoinRun {
     this.lastCoinAt = now;
     this.deps.effects()?.coinPop(coin.x, coin.z, -coin.y);
     this.deps.sound.coin(this.streak);
-    const label = `+${formatMoney(COINS.value)}`;
+    const label = `+${formatCoins(WALLET.coin)}`;
     this.deps.popups.push(label, "coin", coin.x, coin.y, coin.z + POPUP_LIFT, now);
   }
 
   private bonus(site: CoinSite, amount: number, now: number): void {
-    const value = `+${formatMoney(amount)}`;
+    const value = `+${formatCoins(amount)}`;
     this.deps.hud.tip({ key: "coinTrail", title: "TRAIL BONUS", value, combo: 0 });
     this.deps.sound.trailBonus();
     const top = Math.max(...site.coins.map((coin) => coin.z));
     this.deps.popups.push(
-      `TRAIL BONUS ${value}`,
+      `TRAIL ${value}`,
       "bonus",
       site.anchor[0],
       site.anchor[1],

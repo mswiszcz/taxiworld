@@ -22,7 +22,7 @@ export interface CabFx {
 const SKID_MIN_SPEED = 8;
 const SMOKE_BASE = 12;
 const SMOKE_PER_SPEED = 22;
-const DASH_JUMP = 0.5;
+const DASH_JUMP = 0.25;
 const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
 const STREAK_FROM = 0.72;

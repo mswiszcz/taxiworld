@@ -1,6 +1,5 @@
 import { Group, Vector3, type Object3D } from "three";
 import {
-  CARS,
   CollisionWorld,
   DRIVERS,
   IDLE_INPUT,
@@ -9,6 +8,7 @@ import {
   coinSites,
   speedOf,
   type CabTier,
+  type CarSpec,
   type CityData,
   type DriveInput,
   type GameEvent,
@@ -19,18 +19,22 @@ import {
   type Vec2,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { fetchCity } from "../app/api.ts";
+import { fetchCity, postFirstDrive } from "../app/api.ts";
 import { loadMuted, saveMuted, type Loadout, type Session } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
 import { Sound } from "../audio/sound.ts";
 import { boardRows } from "../game/board.ts";
+import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
+import { FirstDrive } from "../game/firstDrive.ts";
 import { itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
 import { Navigator, bearingTo, remainingRoute, type NavigationTarget } from "../game/navigation.ts";
+import { NitroGauge } from "../game/nitro.ts";
 import { objective } from "../game/objective.ts";
 import { PropMirror } from "../game/propMirror.ts";
 import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
+import { missionCard } from "../game/wallet.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -111,6 +115,7 @@ interface Rider {
 }
 
 let cityRequest: Promise<CityData> | undefined;
+const firstDrive = new FirstDrive();
 
 function loadCity(): Promise<CityData> {
   cityRequest ??= fetchCity("london").catch((error: unknown) => {
@@ -150,6 +155,9 @@ export class Match {
   private socket: GameSocket | undefined;
   private ownRig: CarRig | undefined;
   private ownTier: CabTier = "plain";
+  private ownLook: CabLook = DEFAULT_LOOK;
+  private spec: CarSpec | undefined;
+  private readonly nitroGauge = new NitroGauge();
   private arrow = new GuideArrow();
   private beacon = new DestinationBeacon();
   private pickupRing = new PickupRing();
@@ -225,7 +233,6 @@ export class Match {
       tags: this.tags.root,
       attribution: city.attribution,
       driver: DRIVERS[this.loadout.driver],
-      maxMph: dialMaxMph(CARS[this.loadout.car].maxSpeed * TOP_SPEED_FACTOR),
       onPrompt: () => this.startShift(),
     });
     this.show = new Presentation(this.hud, this.sound);
@@ -367,7 +374,7 @@ export class Match {
       this.ownRig.dispose();
     }
     this.ownTier = tier;
-    this.ownRig = buildCar(this.loadout.car, this.loadout.driver, tier);
+    this.ownRig = buildCar(this.loadout.car, this.loadout.driver, tier, this.ownLook);
     this.ownRig.root.visible = visible;
     this.dynamic.add(this.ownRig.root);
   }
@@ -405,6 +412,9 @@ export class Match {
   private onWelcome(message: WelcomeMessage): void {
     this.selfNet = message.net;
     this.roster.reset(message.roster);
+    this.spec = message.spec;
+    this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
+    this.dressOwnCab(this.roster.look(message.net));
     this.predictor = undefined;
     this.seq = 0;
     this.cabBuffer.clear();
@@ -416,19 +426,22 @@ export class Match {
     if (!message.resumed) this.hud?.closeModal();
   }
 
+  private dressOwnCab(look: CabLook): void {
+    this.ownLook = look;
+    this.sound.setHorn(look.horn);
+    this.effects?.setTrailColor(look.trail);
+    this.rebuildOwnRig(this.ownTier);
+  }
+
   private onSnapshot(frame: ReturnType<typeof readSnapshot>): void {
     const now = performance.now();
     const { snapshot, own } = frame;
-    if (own && this.world) {
+    if (own && this.world && this.spec) {
+      const server = { ...own, nitro: snapshot.self.nitro };
       if (this.predictor) {
-        this.predictor.reconcile(own, snapshot.self.lastInputSeq, snapshot.self.effects);
+        this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
-        this.predictor = new CarPredictor(
-          CARS[this.loadout.car],
-          this.world,
-          own,
-          snapshot.self.effects,
-        );
+        this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
         this.camera?.reset();
       }
     }
@@ -531,6 +544,11 @@ export class Match {
       case "spun":
         hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
         return;
+      case "missionDone":
+        hud.celebrateMission();
+        this.show?.mission(this.time, this.snapshot?.self.mission?.text ?? "Mission", event.reward);
+        buzz(BUZZ_LONG);
+        return;
       case "shiftOver":
         hud.showResults(
           {
@@ -540,6 +558,8 @@ export class Match {
             rank: event.rank,
             ranked: event.ranked,
             grade: event.grade,
+            payout: event.payout,
+            walletEarned: event.walletEarned,
             guest: this.session.user.guest,
           },
           { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
@@ -723,8 +743,15 @@ export class Match {
       predictor.applyInput(this.seq, input);
       this.socket?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
+      this.reportFirstDrive(input.throttle);
     }
     predictor.decayOffset(dt);
+  }
+
+  private reportFirstDrive(throttle: number): void {
+    const onShift = this.snapshot?.self.onShift ?? false;
+    const ms = firstDrive.observe(throttle, onShift, performance.now());
+    if (ms !== undefined) postFirstDrive(this.session.token, ms).catch(() => undefined);
   }
 
   private render(now: number, dt: number): void {
@@ -769,6 +796,7 @@ export class Match {
           effects: ownEffects,
           car: this.loadout.car,
           driver: this.loadout.driver,
+          look: this.ownLook,
         }
       : undefined;
     const jumping = this.animateJumpers();
@@ -788,7 +816,7 @@ export class Match {
     this.syncProps();
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
     this.coinRun?.predict(
-      ownCar && { ...ownCar, radius: CARS[this.loadout.car].radius },
+      ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
       this.time,
     );
     this.coinRun?.draw(this.time);
@@ -869,13 +897,13 @@ export class Match {
         : undefined,
     );
     this.sound.drive({
-      speedRatio: speed / CARS[this.loadout.car].maxSpeed,
+      speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
       throttle: this.predictor ? this.lastInput.throttle : 0,
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
     });
     this.sound.tick();
-    this.updateHud(hud, speed, destination, self, fogged, fx, snapshot?.customers.length ?? 0);
+    this.updateHud(hud, dt, speed, destination, self, fogged, fx, snapshot?.customers.length ?? 0);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1000,7 +1028,7 @@ export class Match {
     const fx = this.fxTracker.update(
       {
         speed,
-        topSpeed: CARS[this.loadout.car].maxSpeed,
+        topSpeed: this.spec?.maxSpeed ?? 0,
         drifting: state?.drifting ?? false,
         handbrake: this.lastInput.handbrake,
         airborne: state?.airborne ?? false,
@@ -1070,6 +1098,7 @@ export class Match {
 
   private updateHud(
     hud: Hud,
+    dt: number,
     speed: number,
     destination: Landmark | undefined,
     self: SelfState | undefined,
@@ -1079,14 +1108,20 @@ export class Match {
   ): void {
     const fare = self?.fare;
     if (!fare) this.passengerColor = undefined;
+    const nitro = this.predictor
+      ? this.nitroGauge.update(this.predictor.state.nitro, dt)
+      : undefined;
     hud.update({
       time: this.time,
       onShift: self?.onShift ?? false,
       timeLeft: self?.timeLeft ?? 0,
       money: self?.money ?? 0,
+      wallet: self?.wallet ?? 0,
       fares: self?.fares ?? 0,
       poaches: self?.poaches ?? 0,
       mph: toMph(speed),
+      nitro,
+      mission: missionCard(self?.mission),
       rank: self?.rank ?? 0,
       ranked: self?.ranked ?? 0,
       fare: fare
@@ -1122,6 +1157,7 @@ export class Match {
     );
     hud.setBanner(this.bannerText());
     this.touch?.setItem(self?.item ?? null);
+    this.touch?.setDashReady(nitro ? nitro.ready : true);
   }
 
   private bannerText(): string | undefined {

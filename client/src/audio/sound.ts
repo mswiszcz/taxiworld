@@ -1,3 +1,4 @@
+import type { HornVariant } from "../game/cabLook.ts";
 import { Gearbox } from "./gearbox.ts";
 import { Sequencer, midiToHz, type NoteEvent } from "./sequencer.ts";
 
@@ -10,6 +11,77 @@ const TEMPO = 124;
 const LOOKAHEAD = 0.25;
 const COIN_STEP = 1.06;
 const COIN_STEPS = 8;
+
+interface HornVoice {
+  wave: OscillatorType;
+  notes: readonly (readonly [frequency: number, level: number])[];
+  beats: readonly (readonly [start: number, seconds: number, pitch: number])[];
+  cutoff: number;
+  bend: number;
+}
+
+const HORNS: Record<HornVariant, HornVoice> = {
+  classic: {
+    wave: "square",
+    notes: [
+      [392, 0.09],
+      [494, 0.07],
+    ],
+    beats: [
+      [0, 0.12, 1],
+      [0.17, 0.3, 1],
+    ],
+    cutoff: 1800,
+    bend: 1,
+  },
+  bugle: {
+    wave: "sawtooth",
+    notes: [
+      [523, 0.08],
+      [1046, 0.02],
+    ],
+    beats: [
+      [0, 0.1, 1],
+      [0.12, 0.1, 1.26],
+      [0.24, 0.38, 1.5],
+    ],
+    cutoff: 2400,
+    bend: 1,
+  },
+  duck: {
+    wave: "sawtooth",
+    notes: [
+      [640, 0.08],
+      [960, 0.03],
+    ],
+    beats: [
+      [0, 0.1, 1],
+      [0.15, 0.14, 1],
+    ],
+    cutoff: 1500,
+    bend: 0.6,
+  },
+  bus: {
+    wave: "square",
+    notes: [
+      [220, 0.1],
+      [277, 0.08],
+    ],
+    beats: [[0, 0.6, 1]],
+    cutoff: 1100,
+    bend: 1,
+  },
+  foghorn: {
+    wave: "sawtooth",
+    notes: [
+      [73, 0.16],
+      [110, 0.06],
+    ],
+    beats: [[0, 1.1, 1]],
+    cutoff: 420,
+    bend: 0.94,
+  },
+};
 
 export type CrunchKind = "wood" | "glass" | "metal";
 
@@ -38,8 +110,13 @@ export class Sound {
   private readonly gearbox = new Gearbox();
   private readonly sequencer = new Sequencer(TEMPO);
   private playing = false;
+  private hornVoice = HORNS.classic;
 
   constructor(private muted: boolean) {}
+
+  setHorn(variant: HornVariant): void {
+    this.hornVoice = HORNS[variant];
+  }
 
   resume(): void {
     if (!this.context) this.start();
@@ -103,8 +180,7 @@ export class Sound {
         this.sweep(now, 0.5, 0.3, 350, 2600);
         return;
       case "horn":
-        this.horn(now);
-        this.duck(0.6);
+        this.duck(Math.max(0.6, this.horn(now)));
         return;
       case "kaching":
         this.kaching(now);
@@ -309,19 +385,27 @@ export class Sound {
     filter.frequency.exponentialRampToValueAtTime(from, at + seconds);
   }
 
-  private horn(at: number): void {
+  private horn(at: number): number {
     const context = this.context!;
+    const voice = this.hornVoice;
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
-    filter.frequency.value = 1800;
+    filter.frequency.value = voice.cutoff;
     filter.connect(this.sfx!);
-    for (const [start, seconds] of [
-      [0, 0.12],
-      [0.17, 0.3],
-    ] as const) {
-      this.tone("square", 392, at + start, seconds, 0.09, filter);
-      this.tone("square", 494, at + start, seconds, 0.07, filter);
+    let end = 0;
+    for (const [start, seconds, pitch] of voice.beats) {
+      end = Math.max(end, start + seconds);
+      for (const [frequency, level] of voice.notes) {
+        const tone = this.tone(voice.wave, frequency * pitch, at + start, seconds, level, filter);
+        if (voice.bend !== 1) {
+          tone.frequency.exponentialRampToValueAtTime(
+            frequency * pitch * voice.bend,
+            at + start + seconds,
+          );
+        }
+      }
     }
+    return end;
   }
 
   private kaching(at: number): void {

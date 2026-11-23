@@ -1,0 +1,49 @@
+import type {
+  CarId,
+  CityId,
+  CosmeticLoadout,
+  DriverId,
+  LicenceGrade,
+  ShiftStats,
+  TuningLoadout,
+} from "@taxiworld/shared";
+
+export interface ShiftMetrics {
+  carryingSeconds: number;
+  contestedPickups: number;
+  crowdAvg: number;
+}
+
+export interface ShiftOutcome {
+  ownerId: string;
+  guest: boolean;
+  city: CityId;
+  car: CarId;
+  driver: DriverId;
+  money: number;
+  fares: number;
+  poaches: number;
+  grade: LicenceGrade;
+  rank: number;
+  ranked: number;
+  durationSeconds: number;
+  sessionShift: number;
+  stats: ShiftStats;
+  walletEarned: number;
+  payout: number;
+  playedAt: Date;
+  metrics: ShiftMetrics;
+}
+
+export interface ShiftSink {
+  record(outcome: ShiftOutcome): void;
+}
+
+export interface Loadout {
+  tuning: TuningLoadout;
+  cosmetics: CosmeticLoadout;
+}
+
+export interface LoadoutSource {
+  load(ownerId: string, guest: boolean, car: CarId): Promise<Loadout>;
+}

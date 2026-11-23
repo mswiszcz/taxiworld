@@ -78,15 +78,15 @@ describe("CabFxTracker", () => {
   describe("when dashing", () => {
     it("fires once as the cooldown starts", () => {
       const tracker = new CabFxTracker();
-      expect(tracker.update({ ...cruising, dashCooldown: 1.5 }, DT).dashed).toBe(true);
-      expect(tracker.update({ ...cruising, dashCooldown: 1.48 }, DT).dashed).toBe(false);
+      expect(tracker.update({ ...cruising, dashCooldown: 0.5 }, DT).dashed).toBe(true);
+      expect(tracker.update({ ...cruising, dashCooldown: 0.48 }, DT).dashed).toBe(false);
     });
 
     it("boosts briefly then stops", () => {
       const tracker = new CabFxTracker();
-      tracker.update({ ...cruising, dashCooldown: 1.5 }, DT);
-      expect(tracker.update({ ...cruising, dashCooldown: 1.3 }, 0.2).boost).toBe(true);
-      expect(tracker.update({ ...cruising, dashCooldown: 0.8 }, 0.5).boost).toBe(false);
+      tracker.update({ ...cruising, dashCooldown: 0.5 }, DT);
+      expect(tracker.update({ ...cruising, dashCooldown: 0.3 }, 0.2).boost).toBe(true);
+      expect(tracker.update({ ...cruising, dashCooldown: 0 }, 0.5).boost).toBe(false);
     });
   });
 

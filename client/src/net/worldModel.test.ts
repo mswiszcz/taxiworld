@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeSnapshot, type CarView, type RosterEntry, type SelfState } from "@taxiworld/shared";
+import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { Roster, readSnapshot } from "./worldModel.ts";
 
 const SELF: SelfState = {
@@ -17,6 +18,9 @@ const SELF: SelfState = {
   rank: 1,
   ranked: 1,
   lastInputSeq: 0,
+  nitro: 1,
+  wallet: 0,
+  mission: null,
 };
 
 function car(net: number, overrides: Partial<CarView> = {}): CarView {
@@ -55,13 +59,17 @@ function message(cars: CarView[]) {
   });
 }
 
-function entry(net: number, name: string, bot = false): RosterEntry {
-  return { net, name, car: "hatch", driver: "dex", bot };
+function entry(net: number, name: string, bot = false, cosmetics = {}): RosterEntry {
+  return { net, name, car: "hatch", driver: "dex", bot, cosmetics };
 }
 
 describe("readSnapshot", () => {
   const roster = new Roster();
-  roster.reset([entry(1, "me"), entry(2, "Rival"), entry(3, "Robo", true)]);
+  roster.reset([
+    entry(1, "me"),
+    entry(2, "Rival", false, { paint: "paintPillarBoxRed" }),
+    entry(3, "Robo", true),
+  ]);
 
   it("splits the own cab from remotes", () => {
     const frame = readSnapshot(message([car(1), car(2)]), roster, 1);
@@ -73,6 +81,12 @@ describe("readSnapshot", () => {
     const frame = readSnapshot(message([car(3, { tier: "gold" })]), roster, 1);
     expect(frame.remotes.get(3)).toMatchObject({ name: "Robo", bot: true, car: "hatch" });
     expect(frame.remotes.get(3)?.tier).toBe("gold");
+  });
+
+  it("dresses cabs in their cosmetics", () => {
+    const frame = readSnapshot(message([car(2), car(3)]), roster, 1);
+    expect(frame.remotes.get(2)?.look.paint).toBe("#d50a0a");
+    expect(frame.remotes.get(3)?.look).toEqual(DEFAULT_LOOK);
   });
 
   it("decodes effect bits", () => {
@@ -90,6 +104,7 @@ describe("readSnapshot", () => {
     it("falls back to a generic cab", () => {
       const frame = readSnapshot(message([car(9)]), roster, 1);
       expect(frame.remotes.get(9)).toMatchObject({ name: "Cab 9", bot: false, car: "cabbie" });
+      expect(frame.remotes.get(9)?.look).toEqual(DEFAULT_LOOK);
     });
   });
 
@@ -112,6 +127,16 @@ describe("Roster", () => {
     roster.reset([entry(5, "Gone")]);
     roster.apply({ kind: "left", net: 5 });
     expect(roster.get(5)).toBeUndefined();
+  });
+
+  it("resolves a cab's look", () => {
+    const roster = new Roster();
+    roster.apply({
+      kind: "joined",
+      net: 5,
+      player: entry(5, "Flash", false, { horn: "hornFoghorn" }),
+    });
+    expect(roster.look(5).horn).toBe("foghorn");
   });
 
   it("replaces everything on reset", () => {

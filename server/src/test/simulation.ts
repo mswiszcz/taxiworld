@@ -5,17 +5,17 @@ import {
   type Prop,
   type Vec2,
 } from "@taxiworld/shared";
-import type { ShiftRecord } from "../db/shifts.ts";
 import type { Cab, CabProfile } from "../game/cab.ts";
 import type { Customer } from "../game/customers.ts";
+import type { ShiftOutcome } from "../game/progress.ts";
 import { Simulation, type SimulationOptions } from "../game/simulation.ts";
 import { buildTestRuntime, profileFor, seededRandom } from "./fixtures.ts";
 
 export function setup(options: Partial<SimulationOptions> = {}, props: Prop[] = []) {
-  const recorded: ShiftRecord[] = [];
+  const recorded: ShiftOutcome[] = [];
   const sim = new Simulation({
     city: buildTestRuntime([], props),
-    shifts: { record: (shift) => recorded.push(shift) },
+    shifts: { record: (outcome) => recorded.push(outcome) },
     random: seededRandom(),
     botTarget: 0,
     ...options,

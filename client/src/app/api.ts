@@ -1,9 +1,15 @@
 import type {
   AuthResponse,
+  CarId,
+  ChallengesResponse,
   CityData,
   CityId,
+  CosmeticKind,
   LeaderboardEntry,
   LeaderboardPeriod,
+  ShopItemId,
+  ShopState,
+  TuningSlot,
 } from "@taxiworld/shared";
 
 export class ApiError extends Error {
@@ -45,15 +51,21 @@ export function authenticate(
   mode: AuthMode,
   username: string,
   password: string,
+  guestToken?: string,
 ): Promise<AuthResponse> {
-  return request(`/api/auth/${mode}`, {
-    method: "POST",
-    body: JSON.stringify({ username, password }),
-  });
+  return request(
+    `/api/auth/${mode}`,
+    { method: "POST", body: JSON.stringify({ username, password }) },
+    mode === "register" ? guestToken : undefined,
+  );
 }
 
-export function createGuest(name: string): Promise<AuthResponse> {
-  return request("/api/auth/guest", { method: "POST", body: JSON.stringify({ name }) });
+export function createGuest(name: string, previousToken?: string): Promise<AuthResponse> {
+  return request(
+    "/api/auth/guest",
+    { method: "POST", body: JSON.stringify({ name }) },
+    previousToken,
+  );
 }
 
 export function logout(token: string): Promise<void> {
@@ -74,4 +86,36 @@ export function fetchLeaderboard(
   limit = 20,
 ): Promise<LeaderboardEntry[]> {
   return request(`/api/leaderboard?city=${city}&period=${period}&limit=${limit}`);
+}
+
+function post<T>(path: string, token: string, body?: unknown): Promise<T> {
+  return request(path, { method: "POST", body: JSON.stringify(body) }, token);
+}
+
+export function fetchShop(token: string): Promise<ShopState> {
+  return request("/api/shop", {}, token);
+}
+
+export function buyItem(token: string, item: ShopItemId): Promise<ShopState> {
+  return post("/api/shop/buy", token, { item });
+}
+
+export function equipItem(token: string, item: ShopItemId, car?: CarId): Promise<ShopState> {
+  return post("/api/shop/equip", token, { item, car });
+}
+
+export function unequipTuning(token: string, slot: TuningSlot, car: CarId): Promise<ShopState> {
+  return post("/api/shop/unequip", token, { slot, car });
+}
+
+export function unequipCosmetic(token: string, kind: CosmeticKind): Promise<ShopState> {
+  return post("/api/shop/unequip", token, { kind });
+}
+
+export function fetchChallenges(token: string): Promise<ChallengesResponse> {
+  return request("/api/challenges", {}, token);
+}
+
+export function postFirstDrive(token: string, ms: number): Promise<void> {
+  return post("/api/metrics/first-drive", token, { ms: Math.round(ms) });
 }

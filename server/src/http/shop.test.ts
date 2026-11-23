@@ -1,0 +1,243 @@
+import { shopPrice, type ShopItemId } from "@taxiworld/shared";
+import type { FastifyInstance } from "fastify";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { LoadoutRepository } from "../db/loadouts.ts";
+import { WalletRepository } from "../db/wallet.ts";
+import { buildTestApp, registerUser } from "../test/app.ts";
+import { startTestDatabase, type TestDatabase } from "../test/database.ts";
+
+let database: TestDatabase;
+let app: FastifyInstance;
+let token: string;
+let userId: string;
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+});
+afterAll(async () => database.stop());
+beforeEach(async () => {
+  await database.reset();
+  app = (await buildTestApp(database)).app;
+  ({
+    token,
+    user: { id: userId },
+  } = await registerUser(app));
+});
+afterEach(async () => app.close());
+
+let seeds = 0;
+
+async function fund(ownerId: string, coins: number): Promise<void> {
+  const ref = `seed-${++seeds}`;
+  await new WalletRepository(database.pool).credit(database.pool, ownerId, coins, "test", ref);
+}
+
+function post(url: string, payload: object, as = token) {
+  return app.inject({ method: "POST", url, payload, headers: { authorization: `Bearer ${as}` } });
+}
+
+function buy(item: string, as = token) {
+  return post("/api/shop/buy", { item }, as);
+}
+
+async function guestToken(): Promise<{ token: string; id: string }> {
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/auth/guest",
+    payload: { name: "Night_Owl" },
+  });
+  const { token: guest, user } = response.json();
+  return { token: guest, id: user.id };
+}
+
+async function own(...items: ShopItemId[]): Promise<void> {
+  await fund(
+    userId,
+    items.reduce((sum, item) => sum + shopPrice(item), 0),
+  );
+  for (const item of items) expect((await buy(item)).statusCode).toBe(200);
+}
+
+describe("GET /api/shop", () => {
+  it("requires a session", async () => {
+    expect((await app.inject("/api/shop")).statusCode).toBe(401);
+  });
+
+  it("shows an empty shop state for a new account", async () => {
+    const response = await app.inject({
+      url: "/api/shop",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.json()).toEqual({
+      balance: 0,
+      owned: [],
+      tuning: { cabbie: {}, roadster: {}, hatch: {} },
+      cosmetics: {},
+    });
+  });
+
+  describe("with a guest", () => {
+    it("shows the guest balance only", async () => {
+      const guest = await guestToken();
+      await fund(guest.id, 25);
+      const response = await app.inject({
+        url: "/api/shop",
+        headers: { authorization: `Bearer ${guest.token}` },
+      });
+      expect(response.json()).toMatchObject({ balance: 25, owned: [], cosmetics: {} });
+    });
+  });
+});
+
+describe("POST /api/shop/buy", () => {
+  it("deducts the price and adds the item", async () => {
+    await fund(userId, 1000);
+    const response = await buy("torqueCam");
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      balance: 1000 - shopPrice("torqueCam"),
+      owned: ["torqueCam"],
+    });
+  });
+
+  it("refuses without enough Cab Coins", async () => {
+    await fund(userId, shopPrice("torqueCam") - 1);
+    const response = await buy("torqueCam");
+    expect(response.statusCode).toBe(402);
+    expect(await new WalletRepository(database.pool).balance(userId)).toBe(
+      shopPrice("torqueCam") - 1,
+    );
+    expect(await new LoadoutRepository(database.pool).owned(userId)).toEqual([]);
+  });
+
+  it("refuses an item already owned", async () => {
+    await own("torqueCam");
+    await fund(userId, 1000);
+    expect((await buy("torqueCam")).statusCode).toBe(409);
+    expect(await new WalletRepository(database.pool).balance(userId)).toBe(1000);
+  });
+
+  it("refuses an unknown item", async () => {
+    await fund(userId, 1000);
+    expect((await buy("goldenCab")).statusCode).toBe(400);
+    expect((await post("/api/shop/buy", {})).statusCode).toBe(400);
+  });
+
+  it("refuses guests", async () => {
+    const guest = await guestToken();
+    await fund(guest.id, 1000);
+    const response = await buy("torqueCam", guest.token);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "Register to use the shop" });
+  });
+
+  it("never spends the same coins twice", async () => {
+    await fund(userId, shopPrice("torqueCam"));
+    const responses = await Promise.all([buy("torqueCam"), buy("longGears")]);
+    const statuses = responses.map((response) => response.statusCode).sort();
+    expect(statuses).toEqual([200, 402]);
+    expect(await new WalletRepository(database.pool).balance(userId)).toBe(0);
+  });
+});
+
+describe("POST /api/shop/equip", () => {
+  const loadout = () => new LoadoutRepository(database.pool).load(userId, false, "cabbie");
+
+  it("fits a tuning part to one car", async () => {
+    await own("torqueCam");
+    const response = await post("/api/shop/equip", { item: "torqueCam", car: "cabbie" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().tuning).toEqual({
+      cabbie: { engine: "torqueCam" },
+      roadster: {},
+      hatch: {},
+    });
+    expect(await loadout()).toEqual({ tuning: { engine: "torqueCam" }, cosmetics: {} });
+  });
+
+  it("swaps the part in the same slot", async () => {
+    await own("torqueCam", "longGears");
+    await post("/api/shop/equip", { item: "torqueCam", car: "cabbie" });
+    await post("/api/shop/equip", { item: "longGears", car: "cabbie" });
+    expect((await loadout()).tuning).toEqual({ engine: "longGears" });
+  });
+
+  it("wears cosmetics per kind", async () => {
+    await own("paintRacingGreen", "hornDuck");
+    await post("/api/shop/equip", { item: "paintRacingGreen" });
+    const response = await post("/api/shop/equip", { item: "hornDuck" });
+    expect(response.json().cosmetics).toEqual({ paint: "paintRacingGreen", horn: "hornDuck" });
+    expect((await loadout()).cosmetics).toEqual({ paint: "paintRacingGreen", horn: "hornDuck" });
+  });
+
+  it("refuses items not owned", async () => {
+    expect((await post("/api/shop/equip", { item: "hornDuck" })).statusCode).toBe(403);
+    expect(await loadout()).toEqual({ tuning: {}, cosmetics: {} });
+  });
+
+  it.each([
+    ["an unknown car", { item: "torqueCam", car: "limo" }],
+    ["a tuning part without a car", { item: "torqueCam" }],
+    ["an unknown item", { item: "goldenCab" }],
+  ])("refuses %s", async (_case, payload) => {
+    await own("torqueCam");
+    expect((await post("/api/shop/equip", payload)).statusCode).toBe(400);
+  });
+
+  it("refuses guests", async () => {
+    const guest = await guestToken();
+    expect((await post("/api/shop/equip", { item: "hornDuck" }, guest.token)).statusCode).toBe(403);
+  });
+});
+
+describe("POST /api/shop/unequip", () => {
+  beforeEach(async () => {
+    await own("torqueCam", "hornDuck");
+    await post("/api/shop/equip", { item: "torqueCam", car: "cabbie" });
+    await post("/api/shop/equip", { item: "hornDuck" });
+  });
+
+  it("removes a tuning part from a car slot", async () => {
+    const response = await post("/api/shop/unequip", { slot: "engine", car: "cabbie" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().tuning.cabbie).toEqual({});
+  });
+
+  it("removes a cosmetic kind", async () => {
+    const response = await post("/api/shop/unequip", { kind: "horn" });
+    expect(response.json().cosmetics).toEqual({});
+  });
+
+  it("refuses an unknown slot", async () => {
+    expect((await post("/api/shop/unequip", { slot: "wings", car: "cabbie" })).statusCode).toBe(
+      400,
+    );
+  });
+});
+
+describe("LoadoutRepository.load", () => {
+  const repository = () => new LoadoutRepository(database.pool);
+
+  it("gives guests an empty loadout", async () => {
+    expect(await repository().load("guest-1", true, "cabbie")).toEqual({
+      tuning: {},
+      cosmetics: {},
+    });
+  });
+
+  it("drops items that are no longer sold", async () => {
+    await database.pool.query(
+      `INSERT INTO equipped_tuning (user_id, car, slot, item) VALUES ($1, 'cabbie', 'engine', 'warpDrive'),
+         ($1, 'cabbie', 'tyres', 'torqueCam')`,
+      [userId],
+    );
+    await database.pool.query(
+      "INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, 'paint', 'hornDuck')",
+      [userId],
+    );
+    expect(await repository().load(userId, false, "cabbie")).toEqual({
+      tuning: {},
+      cosmetics: {},
+    });
+  });
+});

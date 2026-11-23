@@ -11,7 +11,7 @@ import { dropoffBreakdown, fareQuote } from "../game/presentation.ts";
 import { SpeechPicker, hailShown, type SpeechMoment } from "../game/speech.ts";
 import { CameraMoments, type MomentPose } from "../render/cameraMoments.ts";
 import { toScene } from "../render/coords.ts";
-import { Callouts, dropoffCallout, pickupCallout } from "../ui/callouts.ts";
+import { Callouts, dropoffCallout, missionCallout, pickupCallout } from "../ui/callouts.ts";
 import type { Hud } from "../ui/hud.ts";
 import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
 
@@ -100,6 +100,11 @@ export class Presentation {
     this.fareTips = 0;
     this.moments.punch(time);
     this.sound.cue("kaching");
+  }
+
+  mission(time: number, text: string, reward: number): void {
+    this.callouts.push(missionCallout(text, reward), time);
+    this.sound.trailBonus();
   }
 
   cue(cue: Cue): void {

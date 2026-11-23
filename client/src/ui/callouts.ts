@@ -1,5 +1,5 @@
 import type { CeremonyBeat } from "../game/ceremony.ts";
-import { formatMoney, ratingLabel } from "../game/format.ts";
+import { formatMoney, ratingLabel, spokenCoins } from "../game/format.ts";
 import {
   CalloutQueue,
   countUp,
@@ -10,10 +10,12 @@ import { el, setText } from "./dom.ts";
 
 export type Callout =
   | { kind: "pickup"; quote: number; destination: string; seconds: number; priority: number }
-  | { kind: "dropoff"; breakdown: DropoffBreakdown; seconds: number; priority: number };
+  | { kind: "dropoff"; breakdown: DropoffBreakdown; seconds: number; priority: number }
+  | { kind: "mission"; text: string; reward: number; seconds: number; priority: number };
 
 const PICKUP_SECONDS = 1.9;
 const DROPOFF_SECONDS = 3;
+const MISSION_SECONDS = 2.2;
 const ROW_START = 0.35;
 const ROW_STEP = 0.28;
 const ROW_COUNT = 0.45;
@@ -25,6 +27,10 @@ export function pickupCallout(quote: number, destination: string): Callout {
 
 export function dropoffCallout(breakdown: DropoffBreakdown): Callout {
   return { kind: "dropoff", breakdown, seconds: DROPOFF_SECONDS, priority: 2 };
+}
+
+export function missionCallout(text: string, reward: number): Callout {
+  return { kind: "mission", text, reward, seconds: MISSION_SECONDS, priority: 1 };
 }
 
 function rowValue(row: BreakdownRow, amount: number): string {
@@ -107,6 +113,20 @@ export class Callouts {
           { class: "callout-sub" },
           el("span", { class: "callout-quote ink" }, `+${formatMoney(callout.quote)}`),
           el("span", { class: "callout-to ink" }, `to ${callout.destination}`),
+        ),
+      );
+    }
+    if (callout.kind === "mission") {
+      this.announce(`Mission complete! ${callout.text}. Plus ${spokenCoins(callout.reward)}`);
+      return el(
+        "div",
+        { class: "callout callout-mission" },
+        el("div", { class: "callout-title ink" }, "MISSION"),
+        el(
+          "div",
+          { class: "callout-sub" },
+          el("span", { class: "callout-quote ink" }, `+${spokenCoins(callout.reward)}`),
+          el("span", { class: "callout-to ink" }, callout.text),
         ),
       );
     }

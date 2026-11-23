@@ -10,7 +10,7 @@ tags:
 The exact rules the [[Server]] simulation enforces, implementing [[Game Design Document]]. Tunable constants live in `shared/src/constants.ts` and `shared/src/effects.ts` (shared with the client); server-only values are named below with their source file.
 
 > [!info] Units
-> Distances in metres, times in seconds, money in pounds (rounded to pennies). The simulation runs at `TICK_RATE` = 30 Hz. "Cabs" means human players and bots alike.
+> Distances in metres, times in seconds, money in pounds (rounded to pennies). The wallet is in **Cab Coins** (integers), see [[#Wallet]]. The simulation runs at `TICK_RATE` = 30 Hz. "Cabs" means human players and bots alike.
 
 ## Worlds
 
@@ -21,14 +21,14 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Shifts
 
 - Joining spawns the cab at a random spawn point, facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **90 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`).
-- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **60 s** at a fresh random spawn point. Money, fares, poaches, streak, held item and effects reset.
+- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **60 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - Every shift start puts a customer within `CUSTOMERS.firstCustomerRadius` = **150 m** of the spawn: an existing waiting customer if one is that close, otherwise a new one at a stop within 150 m.
 
 ### Persistence
 
-A finished or banked shift is written to Postgres only for **accounts** (not guests, not bots) with **money > 0**: `city`, `car`, `driver`, `money`, `fares`, `poaches`, `grade`, `duration_seconds` (time on shift, rounded).
+A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; challenge progress for every human shift. Bots are never recorded.
 
 ### Licence grade
 
@@ -204,7 +204,7 @@ Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_M
 
 ## Coins
 
-Constants: `COINS` in `shared/src/constants.ts`. Placement: `coinSites()` in `shared/src/coins.ts` (shared so the client rebuilds the same list); field and pay: `CoinField` in `server/src/game/coins.ts`.
+Constants: `COINS` in `shared/src/constants.ts`; pay: `WALLET` in `shared/src/economy.ts`. Placement: `coinSites()` in `shared/src/coins.ts` (shared so the client rebuilds the same list); field and pay: `CoinField` in `server/src/game/coins.ts`.
 
 ### Sites
 
@@ -229,11 +229,13 @@ Each tick, after parcels, every cab **on shift and not parked** collects every p
 - horizontal distance from the cab centre ≤ cab `radius` + 0.8 m (`reach`), and
 - |`car.z` + 0.7 (`bodyLift`) − coin height| ≤ 1.6 m (`verticalReach`), so a cab in the air still collects coins it flies through.
 
-Each coin pays `COINS.value` = **£0.20** into `money` (not tips; nothing is lost on a failed fare) and emits `coin { net, site, coin, amount }`. A collected coin respawns `respawnSeconds` = **25 s** later.
+Each coin pays `WALLET.coin` = **1 Cab Coin** into the shift wallet, not `money` and not tips; nothing is lost on a failed fare. It emits `coin { net, site, coin, amount }` with `amount` in Cab Coins. A collected coin respawns `respawnSeconds` = **25 s** later.
 
 ### Trail bonus
 
-A group tracks one run: the cab that took its first coin while every coin was present. The run continues while the same cab takes the next coin within `trailGapSeconds` = **2 s** of the previous one; another cab taking a coin, or a longer gap, ends it. When the run's count reaches the group's coin count, that cab gets `trailBonus` = **£1** (`coinTrail { net, site, amount }`). A ring flown through in one tick pays at once.
+A group tracks one run: the cab that took its first coin while every coin was present. The run continues while the same cab takes the next coin within `trailGapSeconds` = **2 s** of the previous one; another cab taking a coin, or a longer gap, ends it. When the run's count reaches the group's coin count, that cab gets `WALLET.trailBonus` = **5 Cab Coins** (`coinTrail { net, site, amount }`). A ring flown through in one tick pays at once.
+
+The `coins` stat (used by [[#Missions]] and [[#Challenges]]) adds every Cab Coin paid this way, trail bonus included.
 
 ## Water
 
@@ -273,6 +275,93 @@ Server-only tuning in `server/src/game/bots.ts`.
 - The newest input is used every tick until the next one arrives; inputs with a lower `seq` than the last one are ignored. `lastInputSeq` is echoed in `self` and resets to 0 on resume.
 - `hop` and `dash` are edge-triggered: applied on the next tick only.
 - Hop has a **1 s cooldown** from takeoff (`HOP_COOLDOWN` in shared physics).
+
+## Wallet
+
+Cab Coins are the only in-game currency. Nothing else pays into them.
+
+| Source                 | Paid when                     | Reason in ledger |
+| ---------------------- | ----------------------------- | ---------------- |
+| Street coins, trails   | Collected during the shift    | `shift`          |
+| [[#Shift payout]]      | Shift banked                  | `shift`          |
+| [[#Missions]] reward   | Mission completed             | `shift`          |
+| [[#Challenges]] reward | Goal completed for the period | `challenge`      |
+
+- The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
+- Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
+- Every credit and spend is a row in `wallet_ledger` keyed by `(owner, reason, ref)`, so a shift or challenge reward cannot be paid twice. Ref for a shift is `<owner>:<played at ISO>`; for a challenge `<period key>:<goal id>`.
+- Guests earn under their guest id. Registering while holding a guest session moves the ledger rows (and their coins) to the new account, merges challenge progress (keeping the higher value and any completion), and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
+
+### Shift payout
+
+Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/economy.ts`.
+
+- No fares, no pay: `fares < 1` gives 0.
+- Grade pay from `WALLET.gradePayout`: S **40**, A **30**, B **20**, C **12**, D **8**, E **4** Cab Coins. The grade is the [[#Licence grade]] from the shift's money.
+- Placement: only when at least `minRankedForPlacement` = **5** cabs were ranked. Rank 1 adds **20**, ranks 2–3 add **10**, ranks 4–10 add **5**, below 10 adds nothing.
+- Placement needs a full shift: a cab that leaves mid-shift is banked with its grade pay only (passed as rank 0), so quitting while ahead never pays placement. Shifts that end on the clock keep placement.
+
+### Missions
+
+- One mission per human shift, picked at shift start from `MISSIONS` (`pickMission`, at random). Bots never get one.
+- A mission is a shift-scoped goal: its stat (`ShiftStats`) must reach the target within the shift. Progress is shown on the HUD and in `self.mission`.
+- On completion the cab gets the mission's reward into its shift wallet and the `missionDone { mission, reward }` event is sent. A mission completes at most once per shift.
+- Rewards are 8–15 Cab Coins, paid through the wallet at bank time like any other shift coins.
+
+## Challenges
+
+- Three **daily** and three **weekly** goals, the same for every player. Pools: `DAILY_CHALLENGES` and `WEEKLY_CHALLENGES` in `shared/src/challenges.ts`.
+- Period keys are UTC: `d<YYYY-MM-DD>` for a day, `w<ISO year>-W<week>` for an ISO week (`periodKey`). The day ends at 00:00 UTC, the week at the following Monday 00:00 UTC (`periodEnd`).
+- The active three are picked deterministically: the period key is hashed (FNV-1a) to seed a PRNG, and three distinct pool entries are chosen without replacement, returned in pool order (`activeChallenges`). Every server and client gets the same set for the same period.
+- Scope decides how progress accumulates (`advanceGoal`):
+  - `total`: the stat is summed across all shifts in the period;
+  - `shift`: the best single shift counts.
+- A goal pays its reward to the wallet once, when progress reaches its target. Later shifts in the same period do not pay again.
+- Progress is recorded when a shift banks, not live. `GET /api/challenges` returns both boards with each goal's `progress` and `done`.
+- City-specific challenges are not built.
+
+## Nitro
+
+The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`createCarState`). The constants are in `NITRO` in `shared/src/physics.ts`.
+
+| Rule             | Value                                     |
+| ---------------- | ----------------------------------------- |
+| Cost of one dash | `dashCost` = 1/3 (three dashes from full) |
+| Regeneration     | `regenPerSecond` = 0.05 (every tick)      |
+| Refill per tip   | `tipRefill` = 0.15, capped at 1           |
+| Dash cooldown    | 0.5 s                                     |
+
+- A dash needs `nitro ≥ dashCost` and the cooldown at 0. It spends `dashCost` and starts the cooldown. Without enough nitro the dash input is ignored.
+- Every tip paid during a fare (drift, close shave, hop, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
+- The meter is sent to the owner as `self.nitro`.
+
+## Tuning parts
+
+- Four slots, two parts each: `TUNING_SLOTS` = engine, suspension, tyres, body. Parts are in `TUNING_PARTS`; prices are in code.
+- A part multiplies some of a car's `CarSpec` stats (`TunableStat`). Each part trades one stat up and one down (a sidegrade). `tunedSpec` applies the multipliers and rounds each stat to 3 decimals.
+- A part only applies in its own slot. Parts fit any car. The loadout is per car: `TuningLoadout` maps slot to part, stored per account and car.
+- Balance: `performanceIndex` is a weighted product of the stats, mass included (exponent 0.05, so heavier is a gain and lighter a cost). Each single part's index ratio must stay within `[1 - MAX_PART_COST, 1]` with `MAX_PART_COST` = **1 %**, so a part may cost a little but never gains. Therefore no loadout of any car raises the index above stock. Tests enforce this (`shared/src/tuning.test.ts`).
+- The server is authoritative. It loads the account's loadout for the car at join and sends the tuned spec to the client in `welcome.spec`. Guests have no loadout and drive stock.
+
+## Cosmetics
+
+- Five kinds: `COSMETIC_KINDS` = paint, roof sign, trail, horn, outfit. Each kind has four items in `COSMETICS`. Emotes are not built.
+- Cosmetics are per account. One item per kind is equipped at a time and is visible to every player through `RosterEntry.cosmetics`.
+- Cosmetics change looks only; they never change physics or tips.
+
+## Shop
+
+Buying and equipping need an account. Guests can read the shop but get `403` on every write.
+
+| Route                    | Body                          | Result                                                                                      |
+| ------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /api/shop`          | –                             | `ShopState`: balance, owned items, tuning per car, equipped cosmetics. Guests get no items. |
+| `POST /api/shop/buy`     | `{ item }`                    | `200` new state. `400` unknown item, `402` not enough Cab Coins, `409` already owned.       |
+| `POST /api/shop/equip`   | `{ item, car? }`              | `200` new state. Tuning parts need `car`. `403` not owned.                                  |
+| `POST /api/shop/unequip` | `{ slot, car }` or `{ kind }` | `200` new state.                                                                            |
+
+- Every write returns `403` for guests (`Register to use the shop`). Writes are rate-limited to **30 per minute**.
+- Prices come from `shopPrice`, in Cab Coins only. There is no premium currency and no real-money checkout.
 
 ## Related
 

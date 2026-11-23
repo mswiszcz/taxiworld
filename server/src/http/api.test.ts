@@ -3,11 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyShiftStats, periodKey } from "@taxiworld/shared";
+import type { ShiftOutcome } from "../game/progress.ts";
+import { ChallengeRepository } from "../db/challenges.ts";
+import { DatabaseShiftSink } from "../db/shiftSink.ts";
 import { ShiftRepository, type ShiftRecord } from "../db/shifts.ts";
+import { WalletRepository } from "../db/wallet.ts";
 import { migrate } from "../db/migrate.ts";
 import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_RATE_LIMIT, GUEST_RATE_LIMIT } from "./auth.ts";
+import { METRICS_RATE_LIMIT } from "./metrics.ts";
 
 let database: TestDatabase;
 let testApp: TestApp;
@@ -60,7 +66,7 @@ describe("POST /api/auth/register", () => {
     const { token, user } = await registerUser(app, "Night_Owl");
     expect(user.username).toBe("Night_Owl");
     const me = await app.inject({ url: "/api/me", headers: bearer(token) });
-    expect(me.json()).toEqual({ user, best: [] });
+    expect(me.json()).toEqual({ user, best: [], wallet: 0 });
   });
 
   it("rejects a taken name in any case", async () => {
@@ -83,6 +89,126 @@ describe("POST /api/auth/register", () => {
     const response = await app.inject({ method: "POST", url: "/api/auth/register", payload });
     expect(response.statusCode).toBe(400);
     expect(response.json().error).toEqual(expect.any(String));
+  });
+
+  describe("with a guest session", () => {
+    const goal = {
+      id: "d-test",
+      text: "Test",
+      stat: "fares",
+      target: 10,
+      reward: 5,
+      scope: "total",
+    } as const;
+    const key = periodKey("day", new Date());
+
+    async function seedGuest(): Promise<{ token: string; id: string }> {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/auth/guest",
+        payload: { name: "Night_Owl" },
+      });
+      const { token, user } = response.json();
+      await new WalletRepository(database.pool).credit(database.pool, user.id, 37, "shift", "s1");
+      await new ChallengeRepository(database.pool).advance(database.pool, user.id, [goal], key, {
+        ...emptyShiftStats(),
+        fares: 4,
+      });
+      return { token, id: user.id };
+    }
+
+    function parkedGuestShift(guestId: string): ShiftOutcome {
+      return {
+        ownerId: guestId,
+        guest: true,
+        city: "london",
+        car: "cabbie",
+        driver: "pearl",
+        money: 30,
+        fares: 2,
+        poaches: 0,
+        grade: "C",
+        rank: 1,
+        ranked: 1,
+        durationSeconds: 60,
+        sessionShift: 1,
+        stats: { ...emptyShiftStats(), fares: 2, money: 30 },
+        walletEarned: 3,
+        payout: 12,
+        playedAt: new Date(),
+        metrics: { carryingSeconds: 20, contestedPickups: 0, crowdAvg: 1 },
+      };
+    }
+
+    function registerAs(token?: string) {
+      return app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        payload: { username: "night_owl", password: "correct-horse" },
+        headers: token ? bearer(token) : {},
+      });
+    }
+
+    it("moves the guest wallet and challenges", async () => {
+      const guest = await seedGuest();
+      const { token, user } = (await registerAs(guest.token)).json();
+      const me = await app.inject({ url: "/api/me", headers: bearer(token) });
+      expect(me.json().wallet).toBe(37);
+      const challenges = new ChallengeRepository(database.pool);
+      expect((await challenges.progress(user.id, key)).get(goal.id)).toEqual({
+        progress: 4,
+        done: false,
+      });
+      expect((await challenges.progress(guest.id, key)).size).toBe(0);
+      expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(0);
+    });
+
+    it("revokes the guest token", async () => {
+      const guest = await seedGuest();
+      expect((await registerAs(guest.token)).statusCode).toBe(201);
+      const me = await app.inject({ url: "/api/me", headers: bearer(guest.token) });
+      expect(me.statusCode).toBe(401);
+    });
+
+    it("credits a later guest shift to the account", async () => {
+      const guest = await seedGuest();
+      const { token, user } = (await registerAs(guest.token)).json();
+      const sink = new DatabaseShiftSink(database.pool, { error: vi.fn() });
+      sink.record(parkedGuestShift(guest.id));
+      await sink.flush();
+      const me = await app.inject({ url: "/api/me", headers: bearer(token) });
+      expect(me.json().wallet).toBe(37 + 15);
+      const progress = await new ChallengeRepository(database.pool).progress(user.id, key);
+      expect([...progress.values()].some((goal) => goal.progress > 0)).toBe(true);
+      expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(0);
+      const { rows } = await database.pool.query("SELECT owner_id, guest FROM shift_metrics");
+      expect(rows).toEqual([{ owner_id: user.id, guest: false }]);
+      expect(await new ShiftRepository(database.pool).bestByUser(user.id)).toHaveLength(1);
+    });
+
+    describe("when the handover fails", () => {
+      afterEach(() => vi.restoreAllMocks());
+
+      it("creates nothing", async () => {
+        const guest = await seedGuest();
+        vi.spyOn(ChallengeRepository.prototype, "transferOwner").mockRejectedValueOnce(
+          new Error("boom"),
+        );
+        expect((await registerAs(guest.token)).statusCode).toBe(500);
+        expect((await login("night_owl", "correct-horse")).statusCode).toBe(401);
+        expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(37);
+        const { rows } = await database.pool.query("SELECT 1 FROM owner_aliases");
+        expect(rows).toHaveLength(0);
+      });
+    });
+
+    it("leaves the guest alone without its token", async () => {
+      const guest = await seedGuest();
+      const { token } = (await registerAs()).json();
+      const me = await app.inject({ url: "/api/me", headers: bearer(token) });
+      expect(me.json().wallet).toBe(0);
+      expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(37);
+    });
   });
 
   it("stores an argon2id hash", async () => {
@@ -137,7 +263,7 @@ describe("POST /api/auth/guest", () => {
       guest: true,
     });
     const me = await app.inject({ url: "/api/me", headers: bearer(token) });
-    expect(me.json()).toEqual({ user, best: [] });
+    expect(me.json()).toEqual({ user, best: [], wallet: 0 });
   });
 
   it("allows names that are already taken", async () => {
@@ -174,6 +300,60 @@ describe("POST /api/auth/guest", () => {
     await app.inject({ method: "POST", url: "/api/auth/logout", headers: bearer(token) });
     expect((await app.inject({ url: "/api/me", headers: bearer(token) })).statusCode).toBe(401);
   });
+
+  describe("when renaming with an existing guest token", () => {
+    function renameAs(token: string, name: string) {
+      return app.inject({
+        method: "POST",
+        url: "/api/auth/guest",
+        headers: bearer(token),
+        payload: { name },
+      });
+    }
+
+    it("keeps the guest id and issues a new token", async () => {
+      const first = (await guest("Night_Owl")).json();
+      const response = await renameAs(first.token, "Dawn_Rider");
+      expect(response.statusCode).toBe(201);
+      const renamed = response.json();
+      expect(renamed.user).toEqual({ id: first.user.id, username: "Dawn_Rider", guest: true });
+      expect(renamed.token).not.toBe(first.token);
+      const me = await app.inject({ url: "/api/me", headers: bearer(renamed.token) });
+      expect(me.json().user).toEqual(renamed.user);
+    });
+
+    it("revokes the old token", async () => {
+      const first = (await guest("Night_Owl")).json();
+      await renameAs(first.token, "Dawn_Rider");
+      const me = await app.inject({ url: "/api/me", headers: bearer(first.token) });
+      expect(me.statusCode).toBe(401);
+    });
+
+    it("gives an account token a new guest id", async () => {
+      const account = await registerUser(app);
+      const response = await renameAs(account.token, "Dawn_Rider");
+      expect(response.statusCode).toBe(201);
+      expect(response.json().user.id).not.toBe(account.user.id);
+      expect(response.json().user.id).toMatch(/^guest-/);
+      const me = await app.inject({ url: "/api/me", headers: bearer(account.token) });
+      expect(me.statusCode).toBe(200);
+    });
+
+    it("gives an unknown token a new guest id", async () => {
+      const response = await renameAs("not-a-real-token", "Dawn_Rider");
+      expect(response.statusCode).toBe(201);
+      expect(response.json().user.id).toMatch(/^guest-/);
+    });
+
+    it("never takes an id from the request body", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/auth/guest",
+        payload: { name: "Dawn_Rider", id: "guest-chosen" },
+      });
+      expect(response.json().user.id).not.toBe("guest-chosen");
+    });
+  });
 });
 
 describe("POST /api/auth/logout", () => {
@@ -197,6 +377,13 @@ describe("GET /api/me", () => {
   it("rejects an unknown token", async () => {
     const response = await app.inject({ url: "/api/me", headers: bearer("not-a-session") });
     expect(response.statusCode).toBe(401);
+  });
+
+  it("shows the wallet balance", async () => {
+    const { token, user } = await registerUser(app);
+    await new WalletRepository(database.pool).credit(database.pool, user.id, 12, "shift", "s1");
+    const response = await app.inject({ url: "/api/me", headers: bearer(token) });
+    expect(response.json().wallet).toBe(12);
   });
 
   it("lists the best shift per city", async () => {
@@ -303,6 +490,49 @@ describe("GET /api/leaderboard", () => {
 
   it("rejects an oversized limit", async () => {
     expect((await app.inject("/api/leaderboard?city=london&limit=5000")).statusCode).toBe(400);
+  });
+});
+
+describe("POST /api/metrics/first-drive", () => {
+  function firstDrive(payload: object, headers = {}) {
+    return app.inject({ method: "POST", url: "/api/metrics/first-drive", payload, headers });
+  }
+
+  it("stores the time to first drive", async () => {
+    const { token, user } = await registerUser(app);
+    expect((await firstDrive({ ms: 4200 }, bearer(token))).statusCode).toBe(204);
+    const { rows } = await database.pool.query("SELECT * FROM client_metrics");
+    expect(rows).toEqual([
+      expect.objectContaining({
+        owner_id: user.id,
+        guest: false,
+        kind: "firstDrive",
+        value_ms: 4200,
+      }),
+    ]);
+  });
+
+  it.each([
+    ["a negative time", { ms: -1 }],
+    ["a fractional time", { ms: 1.5 }],
+    ["a time over ten minutes", { ms: 600_001 }],
+    ["a missing time", {}],
+  ])("rejects %s", async (_case, payload) => {
+    const { token } = await registerUser(app);
+    expect((await firstDrive(payload, bearer(token))).statusCode).toBe(400);
+  });
+
+  it("requires a session", async () => {
+    expect((await firstDrive({ ms: 100 })).statusCode).toBe(401);
+  });
+
+  it("rate limits reports", async () => {
+    const { token } = await registerUser(app);
+    const statuses: number[] = [];
+    for (let i = 0; i <= METRICS_RATE_LIMIT.max; i++) {
+      statuses.push((await firstDrive({ ms: 100 }, bearer(token))).statusCode);
+    }
+    expect(statuses.at(-1)).toBe(429);
   });
 });
 

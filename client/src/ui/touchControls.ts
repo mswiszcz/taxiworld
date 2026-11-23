@@ -26,6 +26,7 @@ export class TouchControls {
   private readonly buttons = new Map<TouchButton, HTMLElement>();
   private readonly portrait = window.matchMedia("(orientation: portrait)");
   private itemShown: ItemId | null | undefined;
+  private dashReady: boolean | undefined;
 
   constructor(private readonly pad: TouchPad) {
     this.base.append(this.knob);
@@ -74,6 +75,15 @@ export class TouchControls {
         ? [itemIcon(item, "touch-icon"), el("span", { class: "touch-label" }, itemName(item))]
         : [el("span", { class: "touch-label" }, "Item")]),
     );
+  }
+
+  setDashReady(ready: boolean): void {
+    if (ready === this.dashReady) return;
+    this.dashReady = ready;
+    const dash = this.buttons.get("dash");
+    if (!dash) return;
+    dash.classList.toggle("is-disabled", !ready);
+    dash.setAttribute("aria-disabled", String(!ready));
   }
 
   flashItem(): void {

@@ -76,8 +76,6 @@ export const PARCELS = {
 } as const;
 
 export const COINS = {
-  value: 0.2,
-  trailBonus: 1,
   base: 30,
   perCab: 0.8,
   min: 30,

@@ -29,14 +29,20 @@ function accountSession(): Session | undefined {
 async function guestSession(name: string): Promise<Session> {
   const saved = loadSession();
   if (saved?.user.guest && saved.user.username === name) return saved;
-  const session = await createGuest(name);
+  const session = await createGuest(name, saved?.user.guest ? saved.token : undefined);
   saveSession(session);
   return session;
 }
 
 function showLanding(notice?: string): void {
   const landing = renderLandingScreen(
-    { account: accountSession(), name: loadName(), loadout: loadLoadout(), notice },
+    {
+      account: accountSession(),
+      session: loadSession(),
+      name: loadName(),
+      loadout: loadLoadout(),
+      notice,
+    },
     {
       drive: async (name, loadout) => {
         if (name !== undefined) saveName(name);

@@ -26,12 +26,12 @@ Validated with `clientMessageSchema`. Max 1 KiB per message, 90 messages per sec
 
 ## Server → client
 
-| `t`        | Shape                                                                                    | When                                                       |
-| ---------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `welcome`  | `{ selfId, net, city, tickRate, resumed, roster: RosterEntry[], brokenProps: number[] }` | After a valid `hello`. `resumed` is true after reconnect.  |
-| `snapshot` | compact `SnapshotMessage`, see below                                                     | Every 2nd tick (15 Hz), filtered to the client's interest. |
-| `events`   | `{ events: GameEvent[] }`                                                                | Any tick with visible events.                              |
-| `error`    | `{ code: "unauthorized" \| "badMessage", message }`                                      | See [[Server#WebSocket flow]].                             |
+| `t`        | Shape                                                                                                   | When                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `welcome`  | `{ selfId, net, city, tickRate, resumed, roster: RosterEntry[], brokenProps: number[], spec: CarSpec }` | After a valid `hello`. `resumed` is true after reconnect. `spec` is your car with your tuning parts applied (server-authoritative). |
+| `snapshot` | compact `SnapshotMessage`, see below                                                                    | Every 2nd tick (15 Hz), filtered to the client's interest.                                                                          |
+| `events`   | `{ events: GameEvent[] }`                                                                               | Any tick with visible events.                                                                                                       |
+| `error`    | `{ code: "unauthorized" \| "badMessage", message }`                                                     | See [[Server#WebSocket flow]].                                                                                                      |
 
 ### Net ids and the roster
 
@@ -44,6 +44,7 @@ interface RosterEntry {
   car: CarId;
   driver: DriverId;
   bot: boolean;
+  cosmetics: CosmeticLoadout; // equipped paint, roof sign, trail, horn, outfit
 }
 ```
 
@@ -119,6 +120,9 @@ interface SelfState {
   rank: number; // "#rank of ranked" among cabs on shift
   ranked: number;
   lastInputSeq: number;
+  nitro: number; // dash fuel, 0–1, 4 decimals; see Game Rules#Nitro
+  wallet: number; // Cab Coins collected this shift, not yet banked
+  mission: null | { id; text; progress; target; reward; done }; // this shift's mission
 }
 ```
 
@@ -140,10 +144,11 @@ All events carry `net`, the cab they are about. Clients receive their own events
 | `poach`        | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `pigeon`)                                                         |
 | `parcel`       | `item` — collected                                                                                                           |
 | `itemUsed`     | `item`                                                                                                                       |
-| `coin`         | `site`, `coin` (index in the site), `amount` — collected                                                                     |
-| `coinTrail`    | `site`, `amount` — trail bonus for collecting the whole group                                                                |
+| `coin`         | `site`, `coin` (index in the site), `amount` (Cab Coins) — collected                                                         |
+| `coinTrail`    | `site`, `amount` (Cab Coins) — trail bonus for collecting the whole group                                                    |
+| `missionDone`  | `mission` (goal id), `reward` (Cab Coins) — added to the shift wallet                                                        |
 | `spun`         | `cause` (`slick` \| `pigeon`)                                                                                                |
-| `shiftOver`    | `money`, `fares`, `poaches`, `rank`, `ranked`, `grade`                                                                       |
+| `shiftOver`    | `money`, `fares`, `poaches`, `rank`, `ranked`, `grade`, `payout`, `walletEarned` (Cab Coins: payout and shift wallet)        |
 | `propBroken`   | `prop` (index into `city.props`), one event per prop, sent to everyone                                                       |
 | `propRestored` | `prop`, no `net`, sent to everyone                                                                                           |
 | `joined`       | `player: RosterEntry`                                                                                                        |

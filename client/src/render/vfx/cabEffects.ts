@@ -39,6 +39,7 @@ export class CabEffects {
   private readonly textures: Texture[];
   private readonly anchors = [new Vector3(), new Vector3()];
   private readonly scale: number;
+  private trailColor: string | undefined;
   private smokeDebt = 0;
   private flameDebt = 0;
   private placed = false;
@@ -137,7 +138,7 @@ export class CabEffects {
       this.anchors,
       camera.position,
       fx.streaks,
-      fx.boost ? STREAK_TURBO : STREAK_FAST,
+      this.trailColor ?? (fx.boost ? STREAK_TURBO : STREAK_FAST),
       dt,
     );
 
@@ -147,6 +148,10 @@ export class CabEffects {
     this.smoke.update(dt);
     this.coins.update(dt);
     this.confettiBits.update(dt);
+  }
+
+  setTrailColor(color: string | undefined): void {
+    this.trailColor = color;
   }
 
   teleported(): void {

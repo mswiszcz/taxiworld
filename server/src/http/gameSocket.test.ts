@@ -1,4 +1,4 @@
-import { TICK_RATE, decodeSnapshot, type ServerMessage } from "@taxiworld/shared";
+import { CARS, TICK_RATE, decodeSnapshot, type ServerMessage } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -104,6 +104,7 @@ describe("WebSocket /ws", () => {
         car: "hatch",
         driver: "pearl",
         bot: false,
+        cosmetics: {},
       });
       const message = await client.next("snapshot");
       const snapshot = decodeSnapshot(message as Extract<ServerMessage, { t: "snapshot" }>);
@@ -117,6 +118,7 @@ describe("WebSocket /ws", () => {
       client.send(hello(await guestToken()));
       const welcome = await client.next("welcome");
       expect(welcome.t === "welcome" && welcome.selfId).toMatch(/^guest-/);
+      expect(welcome).toMatchObject({ spec: CARS.hatch });
       client.send({ t: "useItem" });
       await client.next("snapshot");
       client.socket.close();

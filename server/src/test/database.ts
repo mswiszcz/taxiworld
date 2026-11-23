@@ -25,7 +25,9 @@ export async function startTestDatabase(): Promise<TestDatabase> {
   return {
     pool,
     reset: async () => {
-      await pool.query("TRUNCATE users, shifts");
+      await pool.query(
+        "TRUNCATE users, shifts, wallets, wallet_ledger, inventory, equipped_tuning, equipped_cosmetics, challenge_progress, shift_metrics, client_metrics, owner_aliases",
+      );
     },
     stop: async () => {
       await pool.end();

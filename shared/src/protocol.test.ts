@@ -58,6 +58,16 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       rank: 1,
       ranked: 12,
       lastInputSeq: 99,
+      nitro: 0.67,
+      wallet: 15,
+      mission: {
+        id: "m-fares-3",
+        text: "Deliver 3 passengers",
+        progress: 1,
+        target: 3,
+        reward: 10,
+        done: false,
+      },
     },
     ...overrides,
   };
@@ -80,6 +90,12 @@ describe("snapshot encoding", () => {
       snapshot({ traffic: [{ id: 1, x: 1.23456, y: 0, heading: 0.12345 }] }),
     );
     expect(encoded.r[0]).toEqual([1, 1.23, 0, 0.123]);
+  });
+
+  it("rounds nitro to four decimals", () => {
+    const original = snapshot();
+    const encoded = encodeSnapshot({ ...original, self: { ...original.self, nitro: 1 / 3 } });
+    expect(encoded.s.nitro).toBe(0.3333);
   });
 
   it("packs coin groups as site and mask", () => {

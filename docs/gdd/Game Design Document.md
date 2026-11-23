@@ -69,7 +69,7 @@ New York's signature: dense traffic, hoops over the avenue, combo counter. The l
 Our first city and the closest target: Westminster, the Eye, a double-decker, a passenger leaping into the cab, drift smoke, minimap.
 
 ![[sf-dropoff.png]]
-Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is an open idea: whether a nitro meter replaces or extends Dash is in the [[Improvement Loop]] backlog.
+Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is built: the nitro meter extends Dash ([[Game Rules#Nitro]]).
 
 Art detail: [[Art Direction]].
 
@@ -142,15 +142,15 @@ The city is crowded with real players who are always around and compete hard, li
 | Shared customers | Racing a rival to the same green customer is the core multiplayer moment.                                                                                                                                                          |
 | Poaching         | Ram a cab carrying a passenger hard enough and the passenger jumps out for you. The victim loses tips, combo and a rank tier. A fresh pickup is briefly immune and a victim cannot be farmed.                                      |
 | Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool. |
-| Coins            | Spinning £ coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                            |
+| Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                          |
 | Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                  |
 | Crown            | The richest cab on shift wears a crown, visible on the minimap and as an edge pointer. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                       |
 | Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                |
 | Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                               |
 | Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo.                                                                                                                                 |
 
-> [!note] Coins: design vs build
-> Design: street coins pay into the **wallet** (the persistent currency, see [[#Economy and metaprogression]]), not the shift score. The current build pays coins into shift money ([[Game Rules#Coins]]). The gap is tracked in [[Improvement Loop]].
+> [!note] Coins: built
+> Street coins pay **Cab Coins** into the **wallet** (see [[#Economy and metaprogression]]), not the shift score. Rules: [[Game Rules#Coins]], [[Game Rules#Wallet]].
 
 ## Cities
 
@@ -194,27 +194,28 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### Two kinds of money
 
-| Money       | What it is                               | Lives     |
-| ----------- | ---------------------------------------- | --------- |
-| Shift money | The score: fares plus tips, in £         | One shift |
-| Wallet      | Persistent in-game currency for the shop | Account   |
+| Money       | What it is                                               | Lives     |
+| ----------- | -------------------------------------------------------- | --------- |
+| Shift money | The score: fares plus tips, in £                         | One shift |
+| Wallet      | Persistent in-game currency, **Cab Coins**, for the shop | Account   |
 
 ### Wallet sources
 
 - **Street coins** go to the wallet, not the score.
-- **Shift placement**: rank and licence grade pay out at shift end (S best).
-- **Challenges**: daily, weekly and city-specific; some within a shift ("three Close Shaves in one fare"), some long goals ("drop off at every hotspot this week"). Challenges reward style and variety, never grind (**current design**).
+- **Shift placement**: rank and licence grade pay out at shift end (S best). See [[Game Rules#Shift payout]].
+- **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
+- **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
 
 ### What the wallet buys
 
-- **Cosmetics:** paint, liveries, roof signs, trails, horns, driver outfits, emotes. Buyable with the wallet or with a premium currency.
-- **Tuning parts:** body kit, suspension, engine and similar. They are **sidegrades**: they change how the car handles within its stat envelope (for example, more grip for less top speed), never make it significantly better. Earned with the wallet only, never sold for real money (**current design**).
+- **Cosmetics:** paint, roof signs, trails, horns and driver outfits. Emotes are not built. Bought with the wallet only.
+- **Tuning parts:** body kit, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
 ### Real money and guests
 
-- Real money buys a **premium currency** that buys cosmetics only (**current design**).
-- **Guests** earn wallet currency but keep it only after registering. The results card nudges them to register (**current design**).
-- Shop prices, currency rates and challenge rewards are open. They live in the [[Improvement Loop]] backlog, not here.
+- **Not built.** No premium currency and no real-money checkout exist yet. Both need a payment provider decision. The design intent is a **premium currency** that buys cosmetics only (**current design**).
+- **Guests** earn wallet currency under a guest id. Registering moves it to the account. Shop purchases need an account. The results card nudges them to register (**current design**).
+- Shop prices and challenge rewards are tuning values in code. Open questions live in the [[Improvement Loop]], not here.
 
 ### Cars and drivers
 
@@ -228,15 +229,15 @@ Accounts appear on daily, weekly and all-time boards. Guests and bots show only 
 
 Desktop and mobile web are both first-class (**current design**). Keyboard, gamepad and touch all work at once. Bindings: [[Client#Controls]].
 
-| Action           | Role in play                                               |
-| ---------------- | ---------------------------------------------------------- |
-| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse    |
-| Steer            | Analogue on gamepad and touch                              |
-| Handbrake        | Starts drifts                                              |
-| Dash             | Short burst of speed with a cooldown                       |
-| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip |
-| Use item         | Fires the held parcel item                                 |
-| Next shift       | Enter / Start / tap                                        |
+| Action           | Role in play                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- |
+| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                        |
+| Steer            | Analogue on gamepad and touch                                                                                  |
+| Handbrake        | Starts drifts                                                                                                  |
+| Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]). |
+| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip                                                     |
+| Use item         | Fires the held parcel item                                                                                     |
+| Next shift       | Enter / Start / tap                                                                                            |
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash, drift and hop.
 - **Touch:** a floating stick on the left, DRIFT, DASH, HOP and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.

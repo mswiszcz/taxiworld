@@ -4,6 +4,7 @@ import type { WebSocket } from "ws";
 import type { SessionStore } from "../auth/sessions.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { Lobby } from "../game/lobby.ts";
+import type { LoadoutSource } from "../game/progress.ts";
 import type { World } from "../game/world.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
@@ -25,6 +26,7 @@ export interface GameSocketDeps {
   sessions: SessionStore;
   users: UserRepository;
   lobby: Lobby;
+  loadouts: LoadoutSource;
 }
 
 type Phase = "awaitingHello" | "authenticating" | "playing" | "closed";
@@ -87,9 +89,11 @@ class GameConnection {
     this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
     this.connections.set(player.id, this);
     this.userId = player.id;
+    const loadout = await this.deps.loadouts.load(player.id, player.guest, message.car);
+    if (this.phase !== "authenticating") return;
     const world = await this.deps.lobby.join(
       message.city,
-      { ...player, car: message.car, driver: message.driver, bot: false },
+      { ...player, car: message.car, driver: message.driver, bot: false, loadout },
       { send: (outgoing) => this.send(outgoing) },
     );
     if (this.phase !== "authenticating") {

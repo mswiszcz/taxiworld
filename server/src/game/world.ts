@@ -6,12 +6,8 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
-import {
-  Simulation,
-  type CityRuntime,
-  type ShiftRecorder,
-  type SimulationOptions,
-} from "./simulation.ts";
+import type { ShiftSink } from "./progress.ts";
+import { Simulation, type CityRuntime, type SimulationOptions } from "./simulation.ts";
 import { SnapshotFrame, eventVisible } from "./snapshots.ts";
 
 export const TICKS_PER_SNAPSHOT = Math.max(1, Math.round(TICK_RATE / SNAPSHOT_RATE));
@@ -35,7 +31,7 @@ export class World {
   constructor(
     readonly id: string,
     readonly city: CityRuntime,
-    shifts: ShiftRecorder,
+    shifts: ShiftSink,
     private readonly options: WorldOptions = {},
   ) {
     this.simulation = new Simulation({ city, shifts, ...options });
@@ -66,6 +62,7 @@ export class World {
       resumed: resumed !== null,
       roster: this.simulation.roster(),
       brokenProps: [...this.simulation.world.brokenProps],
+      spec: cab.spec,
     });
   }
 

@@ -5,11 +5,15 @@ import {
   type AuthResponse,
 } from "@taxiworld/shared";
 import argon2 from "argon2";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Pool } from "pg";
 import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
-import type { UserRepository } from "../db/users.ts";
-import { authenticate, sessionOf } from "./authenticate.ts";
+import type { ChallengeRepository } from "../db/challenges.ts";
+import { inTransaction, lockOwner } from "../db/transaction.ts";
+import type { User, UserRepository } from "../db/users.ts";
+import type { WalletRepository } from "../db/wallet.ts";
+import { authenticate, bearerToken, sessionOf } from "./authenticate.ts";
 
 export const PASSWORD_MAX_LENGTH = 128;
 export const AUTH_RATE_LIMIT = { max: 10, timeWindow: "1 minute" } as const;
@@ -43,12 +47,42 @@ async function verifyAgainstDecoy(password: string): Promise<void> {
 }
 
 export interface AuthDeps {
+  pool: Pool;
   users: UserRepository;
   sessions: SessionStore;
+  wallet: WalletRepository;
+  challenges: ChallengeRepository;
 }
 
-export function registerAuthRoutes(app: FastifyInstance, { users, sessions }: AuthDeps): void {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  { pool, users, sessions, wallet, challenges }: AuthDeps,
+): void {
   const rateLimited = { config: { rateLimit: AUTH_RATE_LIMIT } };
+
+  async function guestSessionOf(
+    request: FastifyRequest,
+  ): Promise<{ token: string; id: string } | null> {
+    const token = bearerToken(request.headers.authorization);
+    const identity = token ? await sessions.resolve(token) : null;
+    return token && identity?.guest ? { token, id: identity.id } : null;
+  }
+
+  function createAccount(
+    username: string,
+    passwordHash: string,
+    guestId: string | undefined,
+  ): Promise<User | null> {
+    return inTransaction(pool, async (client) => {
+      if (guestId) await lockOwner(client, guestId);
+      const user = await users.create(username, passwordHash, client);
+      if (!user || !guestId) return user;
+      await wallet.transferOwner(client, guestId, user.id);
+      await challenges.transferOwner(client, guestId, user.id);
+      await users.alias(client, guestId, user.id);
+      return user;
+    });
+  }
 
   app.post("/api/auth/register", rateLimited, async (request, reply) => {
     const parsed = registerSchema.safeParse(request.body);
@@ -56,8 +90,10 @@ export function registerAuthRoutes(app: FastifyInstance, { users, sessions }: Au
       return reply.code(400).send({ error: parsed.error.issues[0]!.message });
     }
     const { username, password } = parsed.data;
-    const user = await users.create(username, await argon2.hash(password));
+    const guest = await guestSessionOf(request);
+    const user = await createAccount(username, await argon2.hash(password), guest?.id);
     if (!user) return reply.code(409).send({ error: "Username is already taken" });
+    if (guest) await sessions.destroy(guest.token);
     const response: AuthResponse = {
       token: await sessions.create(user.id),
       user: { ...user, guest: false },
@@ -72,7 +108,9 @@ export function registerAuthRoutes(app: FastifyInstance, { users, sessions }: Au
       const parsed = guestSchema.safeParse(request.body);
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
       const { name } = parsed.data;
-      const { token, id } = await sessions.createGuest(name);
+      const previous = await guestSessionOf(request);
+      const { token, id } = await sessions.createGuest(name, previous?.id);
+      if (previous) await sessions.destroy(previous.token);
       const response: AuthResponse = { token, user: { id, username: name, guest: true } };
       return reply.code(201).send(response);
     },

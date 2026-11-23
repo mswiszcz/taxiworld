@@ -13,6 +13,7 @@ import {
 } from "three";
 import type { CarId, DriverId } from "@taxiworld/shared";
 import { applyStudioEnvironment } from "./environment.ts";
+import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 
@@ -24,6 +25,7 @@ export class GaragePreview {
   private readonly camera = new PerspectiveCamera(35, 1, 0.1, 100);
   private rig: CarRig | undefined;
   private selection: [CarId, DriverId] | undefined;
+  private look: CabLook = DEFAULT_LOOK;
   private ready = false;
   private disposed = false;
   private frame = 0;
@@ -62,21 +64,18 @@ export class GaragePreview {
     this.frame = requestAnimationFrame(this.tick);
     void loadLibrary().then(() => {
       this.ready = true;
-      if (this.selection) this.show(...this.selection);
+      this.rebuild();
     });
   }
 
   show(car: CarId, driver: DriverId): void {
     this.selection = [car, driver];
-    if (!this.ready || this.disposed) return;
-    const heading = this.rig?.root.rotation.y ?? -0.6;
-    if (this.rig) {
-      this.scene.remove(this.rig.root);
-      this.rig.dispose();
-    }
-    this.rig = buildCar(car, driver);
-    this.rig.root.rotation.y = heading;
-    this.scene.add(this.rig.root);
+    this.rebuild();
+  }
+
+  setLook(look: CabLook): void {
+    this.look = look;
+    this.rebuild();
   }
 
   dispose(): void {
@@ -85,6 +84,19 @@ export class GaragePreview {
     this.resizeObserver.disconnect();
     this.rig?.dispose();
     this.renderer.dispose();
+  }
+
+  private rebuild(): void {
+    if (!this.selection || !this.ready || this.disposed) return;
+    const [car, driver] = this.selection;
+    const heading = this.rig?.root.rotation.y ?? -0.6;
+    if (this.rig) {
+      this.scene.remove(this.rig.root);
+      this.rig.dispose();
+    }
+    this.rig = buildCar(car, driver, "plain", this.look);
+    this.rig.root.rotation.y = heading;
+    this.scene.add(this.rig.root);
   }
 
   private resize(): void {

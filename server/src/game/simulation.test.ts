@@ -71,7 +71,14 @@ describe("Simulation", () => {
         {
           kind: "joined",
           net: cab.net,
-          player: { net: cab.net, name: "A", car: "hatch", driver: "ruby", bot: false },
+          player: {
+            net: cab.net,
+            name: "A",
+            car: "hatch",
+            driver: "ruby",
+            bot: false,
+            cosmetics: {},
+          },
         },
       ]);
     });
@@ -398,6 +405,8 @@ describe("Simulation", () => {
         rank: 1,
         ranked: 2,
         grade: "E",
+        payout: expect.any(Number),
+        walletEarned: 0,
       });
       expect(sim.selfState(cab)).toMatchObject({ onShift: false, fare: null });
     });
@@ -407,8 +416,8 @@ describe("Simulation", () => {
       const cab = join(sim, "a", { car: "roadster" });
       earnAndFinish(sim, cab);
       expect(recorded).toEqual([
-        {
-          userId: "a",
+        expect.objectContaining({
+          ownerId: "a",
           city: "london",
           car: "roadster",
           driver: "ruby",
@@ -417,21 +426,8 @@ describe("Simulation", () => {
           poaches: 0,
           grade: "E",
           durationSeconds: FIRST_SHIFT_SECONDS + TIME_BONUS.speedy,
-        },
+        }),
       ]);
-    });
-
-    it("never records a guest's shift", () => {
-      const { sim, recorded } = setup();
-      earnAndFinish(sim, join(sim, "a", { guest: true }));
-      expect(recorded).toEqual([]);
-    });
-
-    it("skips recording an empty shift", () => {
-      const { sim, recorded } = setup();
-      join(sim, "a");
-      run(sim, FIRST_SHIFT_SECONDS);
-      expect(recorded).toEqual([]);
     });
   });
 

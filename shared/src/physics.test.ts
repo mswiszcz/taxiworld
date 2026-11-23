@@ -3,6 +3,7 @@ import type { CityData, Prop, Terrain } from "./city.ts";
 import {
   CollisionWorld,
   IDLE_INPUT,
+  NITRO,
   createCarState,
   resolveCarPair,
   speedOf,
@@ -217,6 +218,56 @@ describe("stepCar", () => {
     });
     const { car } = drive(world, { throttle: 1 }, 3);
     expect(car.x).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("nitro", () => {
+  const stepDash = (car: ReturnType<typeof createCarState>, world: CollisionWorld) =>
+    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
+
+  it("starts a new car with full nitro", () => {
+    expect(createCarState([0, 0]).nitro).toBe(1);
+  });
+
+  it("pays for three dashes and refuses a fourth", () => {
+    const world = emptyCity();
+    const car = createCarState([0, 0]);
+    for (let dash = 0; dash < 3; dash++) {
+      const before = speedOf(car);
+      stepDash(car, world);
+      expect(speedOf(car)).toBeGreaterThan(before);
+      drive(world, {}, 0.6, car);
+    }
+    expect(car.nitro).toBeLessThan(NITRO.dashCost);
+
+    const before = speedOf(car);
+    stepDash(car, world);
+    expect(speedOf(car)).toBeLessThan(before);
+    expect(car.nitro).toBeLessThan(NITRO.dashCost);
+  });
+
+  it("regenerates while driving and caps at full", () => {
+    const world = emptyCity();
+    const car = createCarState([0, 0]);
+    car.nitro = 0;
+    drive(world, {}, 10, car);
+    expect(car.nitro).toBeCloseTo(0.5, 2);
+
+    car.nitro = 0.99;
+    drive(world, {}, 5, car);
+    expect(car.nitro).toBe(1);
+  });
+
+  it("does not dash or spend nitro below the dash cost", () => {
+    const world = emptyCity();
+    const car = createCarState([0, 0]);
+    car.nitro = 0.2;
+    drive(world, { throttle: 1 }, 1, car);
+    const nitroBefore = car.nitro;
+    const speedBefore = speedOf(car);
+    stepDash(car, world);
+    expect(speedOf(car)).toBeLessThan(speedBefore);
+    expect(car.nitro).toBeCloseTo(nitroBefore + NITRO.regenPerSecond * DT, 6);
   });
 });
 

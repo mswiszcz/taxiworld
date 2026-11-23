@@ -21,6 +21,7 @@ import {
   type Texture,
 } from "three";
 import { CARS, DRIVERS, type CabTier, type CarId, type DriverId } from "@taxiworld/shared";
+import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { armRaise, doorSwing, DOOR_SECONDS, PUMP_SECONDS } from "../carMotion.ts";
 import { BodyDynamics } from "../suspension.ts";
 import { buildDriver } from "./driver.ts";
@@ -33,6 +34,7 @@ const STEER_RATE = 10;
 const BRAKE_GLOW = 3;
 const BRAKE_IDLE = 0.6;
 const HEADLIGHT_GLOW = 2.4;
+const SIGN_GLOW = 0.6;
 const DEFAULT_WHEEL_RADIUS = 0.4;
 const BODY_PIVOT = 0.55;
 const BLUR_FROM = 16;
@@ -102,6 +104,7 @@ export interface CarRig {
 }
 
 const plates = new Map<CarId, MeshStandardMaterial>();
+const signs = new Map<string, MeshStandardMaterial>();
 let haloMap: Texture | undefined;
 let blurMap: Texture | undefined;
 
@@ -212,8 +215,25 @@ function trimMaterial(tier: CabTier): Material | undefined {
   return tier === "plain" ? undefined : CHROME;
 }
 
-function bodyPaint(carId: CarId, tier: CabTier): Material {
-  return tier === "gold" || tier === "royal" ? GOLD_PAINT : paint(CARS[carId].color, 0.35, 0.1);
+function bodyPaint(carId: CarId, tier: CabTier, color: string | undefined): Material {
+  if (tier === "gold" || tier === "royal") return GOLD_PAINT;
+  return paint(color ?? CARS[carId].color, 0.35, 0.1);
+}
+
+function signMaterial(color: string): MeshStandardMaterial {
+  let material = signs.get(color);
+  if (!material) {
+    material = new MeshStandardMaterial({
+      name: "sign",
+      color,
+      emissive: color,
+      emissiveIntensity: SIGN_GLOW,
+      roughness: 0.4,
+      flatShading: true,
+    });
+    signs.set(color, material);
+  }
+  return material;
 }
 
 function standIn(carId: CarId): Object3D {
@@ -286,6 +306,7 @@ export function buildCar(
   carId: CarId,
   driverId: DriverId | undefined,
   tier: CabTier = "plain",
+  look: CabLook = DEFAULT_LOOK,
 ): CarRig {
   const root = new Group();
   root.name = `car:${carId}`;
@@ -303,7 +324,8 @@ export function buildCar(
   });
   owned.push(brake);
   const swaps = (name: string): Material | undefined => {
-    if (name.startsWith("paint")) return bodyPaint(carId, tier);
+    if (name.startsWith("paint")) return bodyPaint(carId, tier, look.paint);
+    if (name.startsWith("sign_#") && look.roofSign) return signMaterial(look.roofSign);
     if (name === "trim") return trimMaterial(tier);
     if (name === "light_brake") return brake;
     if (name === "light_head") return HEADLIGHT;
@@ -321,7 +343,7 @@ export function buildCar(
   });
 
   const seat = model.getObjectByName("driver_seat");
-  if (driverId && seat) seat.add(buildDriver(DRIVERS[driverId]));
+  if (driverId && seat) seat.add(buildDriver(DRIVERS[driverId], look.outfit));
   const arm = model.getObjectByName("driver_arm");
   const door = model.getObjectByName("door_l");
   const steering = model.getObjectByName("steering_wheel");

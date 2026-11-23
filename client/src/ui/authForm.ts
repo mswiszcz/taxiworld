@@ -28,8 +28,16 @@ function field(id: string, label: string, input: HTMLInputElement, hint: string)
   return { wrapper, error };
 }
 
-export function renderAuthForm(onAuthenticated: (session: Session) => void): HTMLFormElement {
-  let mode: AuthMode = "login";
+export interface AuthFormOptions {
+  mode?: AuthMode;
+  guestToken?: string;
+}
+
+export function renderAuthForm(
+  onAuthenticated: (session: Session) => void,
+  { mode: initialMode = "login", guestToken }: AuthFormOptions = {},
+): HTMLFormElement {
+  let mode = initialMode;
   const username = el("input", {
     name: "username",
     autocomplete: "username",
@@ -111,7 +119,7 @@ export function renderAuthForm(onAuthenticated: (session: Session) => void): HTM
     submit.disabled = true;
     form.setAttribute("aria-busy", "true");
     try {
-      onAuthenticated(await authenticate(mode, username.value.trim(), password.value));
+      onAuthenticated(await authenticate(mode, username.value.trim(), password.value, guestToken));
     } catch (error) {
       formError.textContent =
         error instanceof ApiError ? error.message : "Something went wrong. Please try again.";

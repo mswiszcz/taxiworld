@@ -23,6 +23,7 @@ import {
   type Road,
   type SlickView,
 } from "@taxiworld/shared";
+import { bodyLookKey, type CabLook } from "../game/cabLook.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
 import { CrowdSpots, crowdLod } from "./crowd.ts";
@@ -63,6 +64,7 @@ export interface CabPose {
   effects: readonly EffectKind[];
   car: CarId;
   driver: DriverId;
+  look: CabLook;
 }
 
 export interface Jumper {
@@ -103,6 +105,9 @@ const TRAIL_COLORS: Record<CabTier, string[]> = {
   gold: ["#ffd86b", "#ffb42e"],
   royal: ["#c39bff", "#ffd86b", "#ff7bd5"],
 };
+const LOOK_TRAIL_RATE = 26;
+const LOOK_TRAIL_FROM = 10;
+const LOOK_TRAIL_FULL = 22;
 const EXHAUST_COLORS = ["#ffcf3f", "#ff7a1a", "#ff3d00"];
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8, width: 0.8 };
@@ -310,7 +315,7 @@ export class WorldView {
     const decker = cab.effects.includes("doubleDecker");
     this.shadows.push(cab.x, cab.y, cab.z, yaw, CAB_FOOTPRINT);
     if (!own) {
-      this.cabBatch(cab.car, cab.driver, cab.tier).pushMatrix(
+      this.cabBatch(cab.car, cab.driver, cab.tier, cab.look).pushMatrix(
         this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt),
       );
     }
@@ -369,7 +374,14 @@ export class WorldView {
 
   private emitTrail(cab: CabPose, dt: number): void {
     const turbo = cab.effects.includes("turbo");
-    const rate = TRAIL_RATE[cab.tier] + (turbo ? 70 : 0);
+    const trail = cab.look.trail;
+    const speed = Math.hypot(cab.vx, cab.vy);
+    const lookRate = trail
+      ? LOOK_TRAIL_RATE *
+        Math.min(1, Math.max(0, (speed - LOOK_TRAIL_FROM) / (LOOK_TRAIL_FULL - LOOK_TRAIL_FROM)))
+      : 0;
+    const baseRate = Math.max(TRAIL_RATE[cab.tier], lookRate);
+    const rate = baseRate + (turbo ? 70 : 0);
     if (rate === 0) return;
     const debt = (this.trailDebt.get(cab.net) ?? 0) + rate * dt;
     const count = Math.floor(debt);
@@ -377,12 +389,12 @@ export class WorldView {
     const cos = Math.cos(cab.heading);
     const sin = Math.sin(cab.heading);
     for (let i = 0; i < count; i++) {
-      const exhaust = turbo && (TRAIL_RATE[cab.tier] === 0 || i % 2 === 0);
+      const exhaust = turbo && (baseRate === 0 || i % 2 === 0);
       const back = 2.4 + Math.random() * 0.3;
       const side = (Math.random() - 0.5) * (exhaust ? 0.4 : 1.6);
       const x = cab.x - cos * back - sin * side;
       const y = cab.y - sin * back + cos * side;
-      const palette = exhaust ? EXHAUST_COLORS : TRAIL_COLORS[cab.tier];
+      const palette = exhaust ? EXHAUST_COLORS : trail ? [trail] : TRAIL_COLORS[cab.tier];
       const color = palette[i % palette.length]!;
       const push = exhaust ? 6 : 0.6;
       this.particles.emit(
@@ -398,13 +410,13 @@ export class WorldView {
     }
   }
 
-  private cabBatch(car: CarId, driver: DriverId, tier: CabTier): InstanceLayer {
-    const key = `${car}:${driver}:${tier}`;
+  private cabBatch(car: CarId, driver: DriverId, tier: CabTier, look: CabLook): InstanceLayer {
+    const key = `${car}:${driver}:${tier}:${bodyLookKey(look)}`;
     let batch = this.cabBatches.get(key);
     if (batch) return batch;
     let geometry = this.cabGeometries.get(key);
     if (!geometry) {
-      const rig = buildCar(car, driver, tier);
+      const rig = buildCar(car, driver, tier, look);
       geometry = bakeGeometry(rig.root);
       rig.dispose();
       this.cabGeometries.set(key, geometry);

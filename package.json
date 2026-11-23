@@ -15,6 +15,7 @@
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit",
     "format": "prettier --write .",
     "mapgen": "tsx tools/mapgen/index.ts",
+    "metrics": "npm run metrics -w server --",
     "art:vehicles": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/vehicles.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/characters.py -- client/public/models",
     "art:landmarks": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/landmarks.py -- client/public/models",
     "art:props": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/city_props.py -- client/public/models",

@@ -1,6 +1,7 @@
-import type { LicenceGrade } from "@taxiworld/shared";
-import { formatMoney, formatRank } from "../game/format.ts";
+import { WALLET, type LicenceGrade } from "@taxiworld/shared";
+import { formatCoins, formatMoney, formatRank, spokenCoins } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
+import { shiftPayoutLines } from "../game/wallet.ts";
 import { el, setText } from "./dom.ts";
 
 export interface ResultsCard {
@@ -10,6 +11,8 @@ export interface ResultsCard {
   rank: number;
   ranked: number;
   grade: LicenceGrade;
+  payout: number;
+  walletEarned: number;
   guest: boolean;
 }
 
@@ -55,10 +58,20 @@ export function resultsView(
     ),
     el("span", { class: "results-grade-label ink" }, "Licence"),
   );
+  const payout = shiftPayoutLines(results.walletEarned, results.payout);
+  const wallet = el(
+    "div",
+    { class: "results-wallet", "aria-hidden": "true" },
+    ...payout.lines.map((line) =>
+      el("span", { class: "results-wallet-line ink" }, `+${line.amount} ${line.label}`),
+    ),
+    el("span", { class: "results-wallet-total ink" }, `Total ${formatCoins(payout.total)}`),
+  );
+  const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
   const summary = el(
     "p",
     { class: "sr-only" },
-    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}.`,
+    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${spokenWallet}: ${spokenCoins(payout.total)} in total.`,
   );
   const card = el(
     "div",
@@ -77,6 +90,9 @@ export function resultsView(
       grade,
       el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
     ),
+    wallet,
+    results.guest &&
+      el("p", { class: "results-register ink" }, `Register to keep your ${WALLET.currency}`),
     results.guest
       ? el("p", { class: "muted" }, "Playing as a guest. Log in from the garage to keep scores.")
       : el("p", { class: "muted" }, "Saved to your London leaderboard."),
@@ -100,6 +116,7 @@ export function resultsView(
     setText(fares, String(Math.round(counting("fares", results.fares))));
     setText(poaches, String(Math.round(counting("poaches", results.poaches))));
     setText(rank, formatRank(results.rank, results.ranked));
+    wallet.classList.toggle("is-shown", reveal("rank").shown);
     const gradeShown = reveal("grade").shown;
     grade.classList.toggle("is-shown", gradeShown);
     if (gradeShown && !slammed) {

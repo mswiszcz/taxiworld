@@ -1,7 +1,6 @@
 import {
   CARS,
   CAR_IDS,
-  COINS,
   CITY_HOTSPOTS,
   CUSTOMERS,
   CollisionWorld,
@@ -13,7 +12,9 @@ import {
   IDLE_INPUT,
   INTEREST_RADIUS,
   ITEMS,
+  MISSIONS,
   NEXT_SHIFT_SECONDS,
+  NITRO,
   PICKUP_RADIUS,
   POACH,
   PROP_RESPAWN_SECONDS,
@@ -22,20 +23,27 @@ import {
   SPLASH_PENALTY_SECONDS,
   STOPPED_SPEED,
   TICK_DT,
+  TICK_RATE,
   TIME_BONUS,
   TIPS,
   TRAFFIC_CARS,
+  WALLET,
   WORLD_BOT_FILL,
   addEffect,
+  advanceGoal,
   applyEffects,
   coinSites,
   createCarState,
+  emptyShiftStats,
   hasEffect,
   isBlockade,
+  pickMission,
   resolveCarPair,
+  shiftPayout,
   speedOf,
   stepCar,
   tickEffects,
+  tunedSpec,
   type CarView,
   type CityData,
   type CityId,
@@ -46,23 +54,34 @@ import {
   type LicenceGrade,
   type RosterEntry,
   type SelfState,
+  type StatKey,
   type StepResult,
+  type TipKind,
   type Vec2,
 } from "@taxiworld/shared";
-import type { ShiftRecord } from "../db/shifts.ts";
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
 import type { Cab, CabProfile } from "./cab.ts";
 import { CoinField, coinTarget } from "./coins.ts";
 import { CustomerPool, customerTarget } from "./customers.ts";
 import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
+import type { ShiftSink } from "./progress.ts";
 import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { innerSpawnPoints } from "./spawns.ts";
-import { HOP_CLEARANCE, TipTracker } from "./tips.ts";
+import { HOP_CLEARANCE, TipTracker, type TipAward } from "./tips.ts";
 import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
+const CONTESTED_PICKUP_RADIUS = 60;
+const CROWD_RADIUS = 150;
+const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
+  drift: "drifts",
+  nearMiss: "closeShaves",
+  air: "airTimes",
+  hop: "hopOvers",
+  smash: "smashes",
+};
 
 const CLOCK_EPSILON = 1e-6;
 export const FARE_SPEED = 12;
@@ -94,10 +113,6 @@ export const BOT_NAMES = [
   "Ade",
 ];
 
-export interface ShiftRecorder {
-  record(shift: ShiftRecord): void;
-}
-
 export interface CityRuntime {
   id: CityId;
   data: CityData;
@@ -124,7 +139,7 @@ export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
 
 export interface SimulationOptions {
   city: CityRuntime;
-  shifts: ShiftRecorder;
+  shifts: ShiftSink;
   random?: () => number;
   botTarget?: number;
 }
@@ -146,6 +161,13 @@ interface Obstacle {
 
 function roundCents(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+interface BankedShift {
+  grade: LicenceGrade;
+  rank: number;
+  ranked: number;
+  payout: number;
 }
 
 export class Simulation implements ItemContext {
@@ -213,7 +235,7 @@ export class Simulation implements ItemContext {
     const cab: Cab = {
       net: this.nextNet++,
       profile,
-      spec: CARS[profile.car],
+      spec: tunedSpec(CARS[profile.car], profile.loadout.tuning),
       car: createCarState([0, 0]),
       input: { ...IDLE_INPUT },
       lastInputSeq: 0,
@@ -231,8 +253,14 @@ export class Simulation implements ItemContext {
       timeLeft: 0,
       shiftSeconds: 0,
       money: 0,
-      fares: 0,
-      poaches: 0,
+      wallet: 0,
+      stats: emptyShiftStats(),
+      mission: null,
+      sessionShift: 0,
+      carryingSeconds: 0,
+      contestedPickups: 0,
+      crowdTotal: 0,
+      crowdSamples: 0,
       streak: 0,
       fare: null,
       tips: new TipTracker(),
@@ -271,7 +299,7 @@ export class Simulation implements ItemContext {
   leave(id: string): void {
     const cab = this.byId.get(id);
     if (!cab) return;
-    if (cab.onShift) this.bank(cab);
+    if (cab.onShift) this.bank(cab, false);
     this.byId.delete(id);
     this.byNet.delete(cab.net);
     this.pilots.delete(cab.net);
@@ -319,6 +347,7 @@ export class Simulation implements ItemContext {
     const slowestFirst = [...this.byNet.values()].sort((a, b) => speedOf(a.car) - speedOf(b.car));
     for (const cab of slowestFirst) this.handleFares(cab);
     for (const cab of [...this.byNet.values()]) this.runClocks(cab);
+    if (this.tick % TICK_RATE === 0) this.sampleCrowds();
     this.standings.update(this.byNet.values());
     this.refill();
     const events = this.events;
@@ -366,8 +395,8 @@ export class Simulation implements ItemContext {
       net: cab.net,
       timeLeft: cab.timeLeft,
       money: cab.money,
-      fares: cab.fares,
-      poaches: cab.poaches,
+      fares: cab.stats.fares,
+      poaches: cab.stats.poaches,
       onShift: cab.onShift,
       fare: cab.fare && {
         customerId: cab.fare.customerId,
@@ -383,12 +412,22 @@ export class Simulation implements ItemContext {
       rank: this.standings.positionOf(cab),
       ranked: this.standings.ranked,
       lastInputSeq: cab.lastInputSeq,
+      nitro: cab.car.nitro,
+      wallet: cab.wallet,
+      mission: cab.mission && {
+        id: cab.mission.goal.id,
+        text: cab.mission.goal.text,
+        progress: Math.min(cab.mission.goal.target, advanceGoal(cab.mission.goal, 0, cab.stats)),
+        target: cab.mission.goal.target,
+        reward: cab.mission.goal.reward,
+        done: cab.mission.done,
+      },
     };
   }
 
   private rosterEntry(cab: Cab): RosterEntry {
-    const { name, car, driver, bot } = cab.profile;
-    return { net: cab.net, name, car, driver, bot };
+    const { name, car, driver, bot, loadout } = cab.profile;
+    return { net: cab.net, name, car, driver, bot, cosmetics: loadout.cosmetics };
   }
 
   private beginShift(cab: Cab, seconds: number): void {
@@ -401,8 +440,16 @@ export class Simulation implements ItemContext {
       timeLeft: seconds,
       shiftSeconds: 0,
       money: 0,
-      fares: 0,
-      poaches: 0,
+      wallet: 0,
+      stats: emptyShiftStats(),
+      mission: cab.profile.bot
+        ? null
+        : { goal: pickMission(this.random() * MISSIONS.length), done: false },
+      sessionShift: cab.sessionShift + 1,
+      carryingSeconds: 0,
+      contestedPickups: 0,
+      crowdTotal: 0,
+      crowdSamples: 0,
       streak: 0,
       fare: null,
       item: null,
@@ -429,6 +476,7 @@ export class Simulation implements ItemContext {
       driver: pick(DRIVER_IDS),
       guest: false,
       bot: true,
+      loadout: { tuning: {}, cosmetics: {} },
     });
   }
 
@@ -482,6 +530,7 @@ export class Simulation implements ItemContext {
     const award = cab.tips.pay("smash", this.now);
     cab.fare.tips = roundCents(cab.fare.tips + award.amount);
     this.events.push({ kind: "tip", net: cab.net, ...award });
+    this.rewardTip(cab, award);
   }
 
   private restoreProps(): void {
@@ -564,8 +613,8 @@ export class Simulation implements ItemContext {
     victim.streak = dropOneTier(victim.streak);
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
-    attacker.poaches++;
-    const tip = attacker.tips.pay("poach", this.now).amount;
+    const award = attacker.tips.pay("poach", this.now);
+    const tip = award.amount;
     const bounty = this.standings.crown === victim ? POACH.crownBounty : 0;
     attacker.money = roundCents(attacker.money + tip + bounty);
     this.events.push({
@@ -577,6 +626,8 @@ export class Simulation implements ItemContext {
       bounty,
       cause,
     });
+    attacker.stats.poaches++;
+    this.rewardTip(attacker, award);
   }
 
   private obstaclesAround(cab: Cab): Obstacle[] {
@@ -624,7 +675,37 @@ export class Simulation implements ItemContext {
     for (const award of awards) {
       cab.fare!.tips = roundCents(cab.fare!.tips + award.amount);
       this.events.push({ kind: "tip", net: cab.net, ...award });
+      this.rewardTip(cab, award);
     }
+  }
+
+  private rewardTip(cab: Cab, award: TipAward): void {
+    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.tipRefill);
+    cab.stats.tips++;
+    cab.stats.tipMoney = roundCents(cab.stats.tipMoney + award.amount);
+    const stat = TIP_STATS[award.tip];
+    if (stat) cab.stats[stat]++;
+    this.checkMission(cab);
+  }
+
+  private earnCoins(cab: Cab, amount: number): void {
+    cab.wallet += amount;
+    cab.stats.coins += amount;
+    this.checkMission(cab);
+  }
+
+  private checkMission(cab: Cab): void {
+    const mission = cab.mission;
+    if (!mission || mission.done) return;
+    if (advanceGoal(mission.goal, 0, cab.stats) < mission.goal.target) return;
+    mission.done = true;
+    cab.wallet += mission.goal.reward;
+    this.events.push({
+      kind: "missionDone",
+      net: cab.net,
+      mission: mission.goal.id,
+      reward: mission.goal.reward,
+    });
   }
 
   private collectParcels(): void {
@@ -643,22 +724,22 @@ export class Simulation implements ItemContext {
       if (!cab.onShift || cab.parked) continue;
       const collector = { net: cab.net, car: cab.car, radius: cab.spec.radius };
       for (const pickup of this.coins.collect(collector, this.now)) {
-        cab.money = roundCents(cab.money + COINS.value);
         this.events.push({
           kind: "coin",
           net: cab.net,
           site: pickup.site,
           coin: pickup.coin,
-          amount: COINS.value,
+          amount: WALLET.coin,
         });
+        this.earnCoins(cab, WALLET.coin);
         if (!pickup.bonus) continue;
-        cab.money = roundCents(cab.money + COINS.trailBonus);
         this.events.push({
           kind: "coinTrail",
           net: cab.net,
           site: pickup.site,
-          amount: COINS.trailBonus,
+          amount: WALLET.trailBonus,
         });
+        this.earnCoins(cab, WALLET.trailBonus);
       }
     }
   }
@@ -675,6 +756,7 @@ export class Simulation implements ItemContext {
       : PICKUP_RADIUS;
     const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
     if (!customer) return;
+    if (this.contested(cab, customer.position)) cab.contestedPickups++;
     const timeLimit = customer.carried?.timeLimit ?? fareTimeLimit(customer.distance);
     cab.fare = {
       customerId: customer.id,
@@ -697,11 +779,34 @@ export class Simulation implements ItemContext {
     const earned = roundCents(FARE_BASE + fare.distance * FARE_PER_METER + fare.tips);
     const timeBonus = TIME_BONUS[rating];
     cab.money = roundCents(cab.money + earned);
-    cab.fares++;
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     this.endFare(cab);
     this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus });
+    cab.stats.fares++;
+    if (rating === "speedy") cab.stats.speedy++;
+    this.checkMission(cab);
+  }
+
+  private contested(cab: Cab, [x, y]: Vec2): boolean {
+    for (const other of this.byNet.values()) {
+      if (other === cab || !other.onShift || other.fare) continue;
+      if (Math.hypot(other.car.x - x, other.car.y - y) <= CONTESTED_PICKUP_RADIUS) return true;
+    }
+    return false;
+  }
+
+  private sampleCrowds(): void {
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.profile.bot) continue;
+      let crowd = 0;
+      for (const other of this.byNet.values()) {
+        if (other === cab) continue;
+        if (Math.hypot(other.car.x - cab.car.x, other.car.y - cab.car.y) <= CROWD_RADIUS) crowd++;
+      }
+      cab.crowdTotal += crowd;
+      cab.crowdSamples++;
+    }
   }
 
   private runClocks(cab: Cab): void {
@@ -717,6 +822,7 @@ export class Simulation implements ItemContext {
     cab.shiftSeconds += TICK_DT;
     cab.timeLeft = Math.max(0, cab.timeLeft - TICK_DT);
     if (cab.fare) {
+      cab.carryingSeconds += TICK_DT;
       cab.fare.aboardSeconds += TICK_DT;
       cab.fare.timeLeft -= TICK_DT;
       if (cab.fare.timeLeft <= CLOCK_EPSILON) {
@@ -734,39 +840,56 @@ export class Simulation implements ItemContext {
   }
 
   private endShift(cab: Cab): void {
-    const rank = this.standings.positionOf(cab);
-    const ranked = Math.max(this.standings.ranked, rank);
-    const grade = this.bank(cab);
+    const { grade, rank, ranked, payout } = this.bank(cab, true);
     this.events.push({
       kind: "shiftOver",
       net: cab.net,
       money: cab.money,
-      fares: cab.fares,
-      poaches: cab.poaches,
+      fares: cab.stats.fares,
+      poaches: cab.stats.poaches,
       rank,
       ranked,
       grade,
+      payout,
+      walletEarned: cab.wallet,
     });
   }
 
-  private bank(cab: Cab): LicenceGrade {
-    const { profile } = cab;
+  private bank(cab: Cab, fullShift: boolean): BankedShift {
+    const { profile, stats } = cab;
+    const rank = this.standings.positionOf(cab);
+    const ranked = Math.max(this.standings.ranked, rank);
     const grade = licenceGrade(cab.money);
+    const payout = shiftPayout(grade, fullShift ? rank : 0, ranked, stats.fares);
     cab.onShift = false;
     this.endFare(cab);
-    if (profile.guest || profile.bot || cab.money <= 0) return grade;
+    stats.money = cab.money;
+    if (profile.bot) return { grade, rank, ranked, payout };
     this.options.shifts.record({
-      userId: profile.id,
+      ownerId: profile.id,
+      guest: profile.guest,
       city: this.options.city.id,
       car: profile.car,
       driver: profile.driver,
       money: cab.money,
-      fares: cab.fares,
-      poaches: cab.poaches,
+      fares: stats.fares,
+      poaches: stats.poaches,
       grade,
+      rank,
+      ranked,
       durationSeconds: Math.round(cab.shiftSeconds),
+      sessionShift: cab.sessionShift,
+      stats: { ...stats },
+      walletEarned: cab.wallet,
+      payout,
+      playedAt: new Date(),
+      metrics: {
+        carryingSeconds: roundCents(cab.carryingSeconds),
+        contestedPickups: cab.contestedPickups,
+        crowdAvg: cab.crowdSamples > 0 ? roundCents(cab.crowdTotal / cab.crowdSamples) : 0,
+      },
     });
-    return grade;
+    return { grade, rank, ranked, payout };
   }
 
   private refill(): void {

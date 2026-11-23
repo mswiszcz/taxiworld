@@ -5,10 +5,13 @@ import type {
   CarState,
   DriveInput,
   DriverId,
+  Goal,
   ItemId,
   Landmark,
+  ShiftStats,
   StepResult,
 } from "@taxiworld/shared";
+import type { Loadout } from "./progress.ts";
 import type { TipTracker } from "./tips.ts";
 
 export interface CabProfile {
@@ -18,6 +21,7 @@ export interface CabProfile {
   driver: DriverId;
   guest: boolean;
   bot: boolean;
+  loadout: Loadout;
 }
 
 export interface Fare {
@@ -29,6 +33,11 @@ export interface Fare {
   timeLeft: number;
   tips: number;
   aboardSeconds: number;
+}
+
+export interface Mission {
+  goal: Goal;
+  done: boolean;
 }
 
 export interface Cab {
@@ -45,8 +54,14 @@ export interface Cab {
   timeLeft: number;
   shiftSeconds: number;
   money: number;
-  fares: number;
-  poaches: number;
+  wallet: number;
+  stats: ShiftStats;
+  mission: Mission | null;
+  sessionShift: number;
+  carryingSeconds: number;
+  contestedPickups: number;
+  crowdTotal: number;
+  crowdSamples: number;
   streak: number;
   fare: Fare | null;
   tips: TipTracker;

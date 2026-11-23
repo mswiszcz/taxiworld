@@ -7,6 +7,7 @@ import type {
   LicenceGrade,
 } from "@taxiworld/shared";
 import type { Pool } from "pg";
+import type { Queryable } from "./transaction.ts";
 
 export interface ShiftRecord {
   userId: string;
@@ -51,8 +52,8 @@ function toScore(row: ShiftRow): Omit<LeaderboardEntry, "username"> {
 export class ShiftRepository {
   constructor(private readonly pool: Pool) {}
 
-  async record(shift: ShiftRecord): Promise<void> {
-    await this.pool.query(
+  async record(shift: ShiftRecord, client: Queryable = this.pool): Promise<void> {
+    await client.query(
       `INSERT INTO shifts (user_id, city, car, driver, money, fares, poaches, grade, duration_seconds)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [

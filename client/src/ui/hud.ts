@@ -2,15 +2,18 @@ import type { DriverSpec, ItemId } from "@taxiworld/shared";
 import type { BoardRow } from "../game/board.ts";
 import {
   formatClock,
+  formatCoins,
   formatMoney,
   formatRank,
   itemName,
   shortAttribution,
 } from "../game/format.ts";
+import { NITRO_SEGMENTS, type NitroView } from "../game/nitro.ts";
 import type { Objective } from "../game/objective.ts";
 import { tickToward } from "../game/presentation.ts";
 import type { EdgePointer } from "../game/screenSpace.ts";
 import { ComboMeter, TipStack, type TipEntry, type TipPanel } from "../game/tipStack.ts";
+import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el, setText } from "./dom.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
@@ -30,9 +33,12 @@ export interface HudFrame {
   onShift: boolean;
   timeLeft: number;
   money: number;
+  wallet: number;
   fares: number;
   poaches: number;
   mph: number;
+  nitro: NitroView | undefined;
+  mission: MissionCard | undefined;
   rank: number;
   ranked: number;
   fare: { timeLeft: number; timeLimit: number; rating: string } | undefined;
@@ -55,12 +61,17 @@ export interface HudOptions {
   tags: HTMLElement;
   attribution: string;
   driver: DriverSpec;
-  maxMph: number;
   onPrompt: () => void;
 }
 
 function outlined(className: string, text = ""): HTMLElement {
   return el("span", { class: `${className} ink` }, text);
+}
+
+function restart(node: HTMLElement, className: string): void {
+  node.classList.remove(className);
+  void node.offsetWidth;
+  node.classList.add(className);
 }
 
 export class Hud {
@@ -73,6 +84,18 @@ export class Hud {
     this.timer,
   );
   private readonly money = outlined("hud-panel-value");
+  private readonly coins = outlined("hud-panel-value");
+  private readonly nitro = el("div", { class: "hud-nitro", hidden: true });
+  private readonly nitroFills: HTMLElement[] = [];
+  private readonly nitroText = el("span", { class: "sr-only" });
+  private nitroCharges = -1;
+  private readonly mission = el("div", { class: "hud-mission", hidden: true });
+  private readonly missionText = el("span", { class: "hud-mission-text ink" });
+  private readonly missionCount = el("span", { class: "hud-mission-count ink" });
+  private readonly missionReward = el("span", { class: "hud-mission-reward ink" });
+  private readonly missionFill = el("span", { class: "hud-mission-fill" });
+  private readonly missionSpoken = el("span", { class: "sr-only", "aria-live": "polite" });
+  private missionProgress = -1;
   private readonly stats = el("div", { class: "hud-stats" });
   private readonly fareMeter = el("div", { class: "hud-fare", hidden: true });
   private readonly fareFill = el("span", { class: "hud-fare-fill" });
@@ -119,10 +142,23 @@ export class Hud {
   private closeView: (() => void) | undefined;
   private now = 0;
   private shownMoney = 0;
+  private shownCoins = 0;
 
   constructor(options: HudOptions) {
     this.attribution = options.attribution;
-    this.speedometer = new Speedometer(options.maxMph);
+    this.speedometer = new Speedometer();
+    this.buildNitro();
+    this.mission.append(
+      el(
+        "div",
+        { class: "hud-mission-card", "aria-hidden": "true" },
+        el("span", { class: "hud-mission-kicker ink" }, "Mission"),
+        el("span", { class: "hud-mission-row" }, this.missionText, this.missionCount),
+        el("span", { class: "hud-mission-track" }, this.missionFill),
+        this.missionReward,
+      ),
+      this.missionSpoken,
+    );
     this.prompt.addEventListener("click", options.onPrompt);
     this.setBoardOpen(!isTouchMode());
     this.boardToggle.addEventListener("click", () => this.setBoardOpen(!this.boardOpen));
@@ -179,16 +215,24 @@ export class Hud {
           el("span", { class: "hud-panel-label ink" }, "Fare"),
           this.money,
         ),
+        el(
+          "div",
+          { class: "hud-panel hud-coins", "aria-label": "Cab Coins earned this shift" },
+          el("span", { class: "hud-panel-label ink" }, "Cab Coins"),
+          this.coins,
+        ),
         this.stats,
       ),
       el(
         "div",
         { class: "hud-right" },
         this.objectiveChip,
+        this.mission,
         this.combo,
         el("div", { class: "hud-board-wrap" }, this.boardToggle, this.board),
       ),
       this.speedometer.root,
+      this.nitro,
       this.item,
       this.prompt,
       this.bursts,
@@ -209,11 +253,16 @@ export class Hud {
     this.shownMoney = tickToward(this.shownMoney, frame.money, dt);
     setText(this.money, formatMoney(this.shownMoney));
     this.money.classList.toggle("is-ticking", this.shownMoney < frame.money);
+    this.shownCoins = tickToward(this.shownCoins, frame.wallet, dt);
+    setText(this.coins, formatCoins(Math.floor(this.shownCoins)));
+    this.coins.classList.toggle("is-ticking", this.shownCoins < frame.wallet);
     setText(
       this.stats,
       `${frame.onShift ? formatRank(frame.rank, frame.ranked) : "Off shift"} · ${frame.fares} fare${frame.fares === 1 ? "" : "s"} · ${frame.poaches} poach${frame.poaches === 1 ? "" : "es"}`,
     );
     this.speedometer.update(frame.mph, frame.boost);
+    this.renderNitro(frame.nitro);
+    this.renderMission(frame.onShift ? frame.mission : undefined);
     this.renderFare(frame.fare);
     this.renderObjective(frame.objective, frame.passengerColor);
     this.renderItem(frame.item);
@@ -224,6 +273,14 @@ export class Hud {
     this.minimap.hidden = frame.fogged;
     this.speedLines.style.setProperty("--lines", frame.speedLines.toFixed(2));
     this.speedLines.classList.toggle("is-boost", frame.boost);
+  }
+
+  setMaxMph(maxMph: number): void {
+    this.speedometer.setMax(maxMph);
+  }
+
+  celebrateMission(): void {
+    restart(this.mission, "is-celebrate");
   }
 
   layer(...nodes: HTMLElement[]): void {
@@ -243,9 +300,7 @@ export class Hud {
   }
 
   flashItem(): void {
-    this.item.classList.remove("is-flash");
-    void this.item.offsetWidth;
-    this.item.classList.add("is-flash");
+    restart(this.item, "is-flash");
   }
 
   setPrompt(text: string | undefined): void {
@@ -355,6 +410,50 @@ export class Hud {
     this.boardOpen = open;
     this.board.hidden = !open;
     this.boardToggle.setAttribute("aria-expanded", String(open));
+  }
+
+  private buildNitro(): void {
+    const segments = Array.from({ length: NITRO_SEGMENTS }, () => {
+      const fill = el("span", { class: "hud-nitro-fill" });
+      this.nitroFills.push(fill);
+      return el("span", { class: "hud-nitro-seg" }, fill);
+    });
+    this.nitro.append(
+      el("span", { class: "hud-nitro-label ink", "aria-hidden": "true" }, "Nitro"),
+      el("span", { class: "hud-nitro-track", "aria-hidden": "true" }, ...segments),
+      this.nitroText,
+    );
+  }
+
+  private renderNitro(nitro: NitroView | undefined): void {
+    this.nitro.hidden = !nitro;
+    if (!nitro) return;
+    nitro.fills.forEach((fill, index) => {
+      this.nitroFills[index]?.style.setProperty("transform", `scaleX(${fill.toFixed(3)})`);
+    });
+    this.nitro.classList.toggle("is-low", !nitro.ready);
+    if (nitro.refilled) restart(this.nitro, "is-refill");
+    if (nitro.charges === this.nitroCharges) return;
+    this.nitroCharges = nitro.charges;
+    setText(this.nitroText, `Nitro: ${nitro.charges} of ${NITRO_SEGMENTS} dash charges`);
+  }
+
+  private renderMission(mission: MissionCard | undefined): void {
+    this.mission.hidden = !mission;
+    if (!mission) {
+      this.missionProgress = -1;
+      return;
+    }
+    setText(this.missionText, mission.text);
+    setText(this.missionCount, mission.count);
+    setText(this.missionReward, mission.reward);
+    setText(this.missionSpoken, mission.spoken);
+    this.missionFill.style.transform = `scaleX(${mission.fraction.toFixed(3)})`;
+    this.mission.classList.toggle("is-done", mission.done);
+    if (this.missionProgress >= 0 && mission.progress > this.missionProgress) {
+      restart(this.mission, "is-bump");
+    }
+    this.missionProgress = mission.progress;
   }
 
   private renderFare(fare: HudFrame["fare"]): void {

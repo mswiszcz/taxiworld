@@ -35,7 +35,7 @@ describe("poaching", () => {
         cause: "ram",
       });
       expect(victim.fare).toBeNull();
-      expect(attacker.poaches).toBe(1);
+      expect(attacker.stats.poaches).toBe(1);
     });
 
     it("drops them 4 m from the carrier", () => {

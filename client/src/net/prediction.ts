@@ -34,7 +34,8 @@ export interface CorrectionOffset {
 export type ServerCarState = Pick<
   CarView,
   "x" | "y" | "z" | "heading" | "vx" | "vy" | "drifting" | "airborne"
->;
+> &
+  Pick<CarState, "nitro">;
 
 export class CarPredictor {
   private car: CarState;
@@ -126,6 +127,7 @@ export class CarPredictor {
       airborne,
       airTime: airborne ? hidden.airTime : 0,
       drifting: server.drifting,
+      nitro: server.nitro,
     };
   }
 

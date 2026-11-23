@@ -1,4 +1,4 @@
-import { ITEMS, TIPS, type FareRating, type ItemId, type TipKind } from "@taxiworld/shared";
+import { ITEMS, TIPS, WALLET, type FareRating, type ItemId, type TipKind } from "@taxiworld/shared";
 import type { TipPanel } from "./tipStack.ts";
 
 const moneyFormat = new Intl.NumberFormat("en-GB", {
@@ -17,6 +17,16 @@ export function formatClock(seconds: number): string {
 
 export function formatMoney(amount: number): string {
   return moneyFormat.format(Math.round(amount * 100) / 100);
+}
+
+export const COIN_GLYPH = "◉";
+
+export function formatCoins(amount: number): string {
+  return `${Math.round(amount)} ${COIN_GLYPH}`;
+}
+
+export function spokenCoins(amount: number): string {
+  return `${Math.round(amount)} ${WALLET.currency}`;
 }
 
 const AIR_TIPS: ReadonlySet<TipKind> = new Set(["air", "hop"]);

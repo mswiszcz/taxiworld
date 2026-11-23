@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CARS,
   CollisionWorld,
+  NITRO,
   TICK_DT,
   applyEffects,
   createCarState,
@@ -38,8 +39,8 @@ function input(overrides: Partial<DriveInput> = {}): DriveInput {
 }
 
 function snapshotOf(car: CarState): ServerCarState {
-  const { x, y, z, heading, vx, vy, drifting, airborne } = car;
-  return { x, y, z, heading, vx, vy, drifting, airborne };
+  const { x, y, z, heading, vx, vy, drifting, airborne, nitro } = car;
+  return { x, y, z, heading, vx, vy, drifting, airborne, nitro };
 }
 
 class ServerCab {
@@ -62,6 +63,8 @@ class ServerCab {
 }
 
 const start = createCarState([0, 0], 0, world);
+const dash = input({ steer: 0, dash: true });
+const cruise = input({ steer: 0 });
 const origin = snapshotOf(start);
 
 describe("CarPredictor", () => {
@@ -178,6 +181,37 @@ describe("CarPredictor", () => {
       predictor.reconcile(origin, 0, []);
       expect(predictor.pendingCount).toBe(6);
       expect(predictor.state.x).toBeCloseTo(new ServerCab(start).run(inputs).car.x, 6);
+    });
+  });
+
+  describe("with nitro", () => {
+    it("takes the server's nitro, then replays", () => {
+      const predictor = new CarPredictor(spec, world, origin);
+      const inputs = [cruise, dash, ...Array.from({ length: 40 }, () => cruise), dash, cruise];
+      inputs.forEach((step, i) => predictor.applyInput(i + 1, step));
+      const server = new ServerCab(start).run(inputs.slice(0, 10));
+      server.car.nitro = 0.5;
+      predictor.reconcile(snapshotOf(server.car), 10, []);
+      const expected = server.run(inputs.slice(10)).car;
+      expect(predictor.state.nitro).toBeCloseTo(expected.nitro, 9);
+      expect(predictor.state.nitro).toBeLessThan(0.5 - NITRO.dashCost + 0.1);
+    });
+
+    it("refuses a dash below one charge", () => {
+      const low = { ...origin, nitro: NITRO.dashCost / 2 };
+      const predictor = new CarPredictor(spec, world, low);
+      predictor.applyInput(1, dash);
+      expect(predictor.state.dashCooldown).toBe(0);
+      expect(predictor.state.nitro).toBeCloseTo(
+        NITRO.dashCost / 2 + NITRO.regenPerSecond * TICK_DT,
+        9,
+      );
+    });
+
+    it("spends a charge on a dash", () => {
+      const predictor = new CarPredictor(spec, world, origin);
+      predictor.applyInput(1, dash);
+      expect(predictor.state.nitro).toBeCloseTo(1 - NITRO.dashCost, 2);
     });
   });
 });

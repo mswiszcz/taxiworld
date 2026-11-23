@@ -22,35 +22,49 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 
 ## Modules
 
-| Path                                  | Responsibility                                                                                                                         |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`                         | Reads env, connects Postgres + Redis, runs migrations, listens, graceful shutdown on SIGINT/SIGTERM.                                   |
-| `src/config.ts`                       | Zod-validated env (`DATABASE_URL`, `REDIS_URL`, `PORT`, `NODE_ENV`). Fails fast listing invalid keys, never values.                    |
-| `src/app.ts`                          | `buildApp()` wires repositories, sessions, city store, lobby and routes. Transport-free deps are injected so tests build the same app. |
-| `src/db/migrate.ts`                   | Applies `server/migrations/*.sql` in name order, each in a transaction, tracked in `schema_migrations`.                                |
-| `src/db/users.ts`, `src/db/shifts.ts` | Repositories: users, shift rows, leaderboard and personal bests.                                                                       |
-| `src/auth/sessions.ts`                | Opaque session tokens in Redis for accounts and guests.                                                                                |
-| `src/cities/cityStore.ts`             | Loads `shared/data/<id>.json` once, caches the raw JSON (for HTTP) and the [[#City runtime]] (for worlds).                             |
-| `src/http/*`                          | HTTP routes and the `/ws` connection handler.                                                                                          |
-| `src/game/*`                          | Pure simulation, no sockets, no database: see [[#Game modules]].                                                                       |
-| `scripts/benchmark.ts`                | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                  |
+| Path                                                                | Responsibility                                                                                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`                                                       | Reads env, connects Postgres + Redis, runs migrations, listens, graceful shutdown on SIGINT/SIGTERM.                                   |
+| `src/config.ts`                                                     | Zod-validated env (`DATABASE_URL`, `REDIS_URL`, `PORT`, `NODE_ENV`). Fails fast listing invalid keys, never values.                    |
+| `src/app.ts`                                                        | `buildApp()` wires repositories, sessions, city store, lobby and routes. Transport-free deps are injected so tests build the same app. |
+| `src/db/migrate.ts`                                                 | Applies `server/migrations/*.sql` in name order, each in a transaction, tracked in `schema_migrations`.                                |
+| `src/db/users.ts`, `src/db/shifts.ts`                               | Repositories: users and guest aliases, shift rows, leaderboard and personal bests.                                                     |
+| `src/db/wallet.ts`                                                  | `WalletRepository`: balance, idempotent credit, spend, guest → account transfer. See [[Game Rules#Wallet]].                            |
+| `src/db/loadouts.ts`                                                | `LoadoutRepository`: inventory, purchases, equipped tuning per car and cosmetics, `ShopState`. Also the `LoadoutSource` for joins.     |
+| `src/db/challenges.ts`                                              | `ChallengeRepository`: progress per owner, period and goal; completion; guest → account transfer.                                      |
+| `src/db/metrics.ts`                                                 | `MetricsRepository`: `shift_metrics` and `client_metrics` rows.                                                                        |
+| `src/db/shiftSink.ts`                                               | `DatabaseShiftSink`: one transaction per banked shift, see [[#Shift sink]].                                                            |
+| `src/http/shop.ts`, `src/http/challenges.ts`, `src/http/metrics.ts` | Shop, challenge and first-drive metric routes.                                                                                         |
+| `src/metrics/report.ts`                                             | Turns the metrics rows into the signals in [[Improvement Loop#What "better" means]].                                                   |
+| `scripts/metrics.ts`                                                | `npm run metrics -- --days N` (run from the repo root; `N` 1–365, default 7), needs `DATABASE_URL`.                                    |
+| `src/auth/sessions.ts`                                              | Opaque session tokens in Redis for accounts and guests.                                                                                |
+| `src/cities/cityStore.ts`                                           | Loads `shared/data/<id>.json` once, caches the raw JSON (for HTTP) and the [[#City runtime]] (for worlds).                             |
+| `src/http/*`                                                        | HTTP routes and the `/ws` connection handler.                                                                                          |
+| `src/game/*`                                                        | Pure simulation, no sockets, no database: see [[#Game modules]].                                                                       |
+| `scripts/benchmark.ts`                                              | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                  |
 
 > [!note] Migration runner
 > Plain ordered `.sql` files plus a ~30 line runner instead of `node-pg-migrate`: one table, no down-migrations needed yet, and no extra dependency.
 
 ## HTTP API
 
-| Method | Path                                               | Auth   | Result                                                                                                                                                                                                                                                  |
-| ------ | -------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/health`                                          | –      | `200 { ok: true }` when Postgres and Redis answer, else `503 { ok: false }`.                                                                                                                                                                            |
-| `POST` | `/api/auth/register`                               | –      | `{ username, password }` → `201 AuthResponse`. `400` invalid input, `409` name taken (case-insensitive). Rate-limited.                                                                                                                                  |
-| `POST` | `/api/auth/login`                                  | –      | `{ username, password }` → `200 AuthResponse`. Any failure → `401 "Invalid username or password"`. Rate-limited.                                                                                                                                        |
-| `POST` | `/api/auth/guest`                                  | –      | `{ name }` → `201 AuthResponse` with `user.guest = true`. Name 3–16 letters, digits or underscores; need not be unique. 5 per minute per IP.                                                                                                            |
-| `POST` | `/api/auth/logout`                                 | Bearer | Deletes the session (account or guest) → `204`.                                                                                                                                                                                                         |
-| `GET`  | `/api/me`                                          | Bearer | `{ user: { id, username, guest }, best: [{ city, money, fares, grade, car, driver, playedAt }] }` — best shift per city; guests get `best: []`.                                                                                                         |
-| `GET`  | `/api/cities/:id`                                  | –      | City JSON (gzip/brotli when accepted). `404` unknown id, `503` when the data file has not been generated yet.                                                                                                                                           |
-| `GET`  | `/api/leaderboard?city=london&period=day&limit=20` | –      | `LeaderboardEntry[]` (`username, money, fares, grade, car, driver, playedAt`), one best shift per account, highest money first (ties: earliest). `period` = `day` (since 00:00 UTC), `week` (since Monday 00:00 UTC) or `all` (default). `limit` 1–100. |
-| `GET`  | `/ws`                                              | hello  | Gameplay WebSocket, see [[#WebSocket flow]].                                                                                                                                                                                                            |
+| Method | Path                                               | Auth              | Result                                                                                                                                                                                                                                                  |
+| ------ | -------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/health`                                          | –                 | `200 { ok: true }` when Postgres and Redis answer, else `503 { ok: false }`.                                                                                                                                                                            |
+| `POST` | `/api/auth/register`                               | Bearer (optional) | `{ username, password }` → `201 AuthResponse`. `400` invalid input, `409` name taken (case-insensitive). Rate-limited. A guest bearer token is handed over to the new account ([[#Guest handover]]).                                                    |
+| `POST` | `/api/auth/login`                                  | –                 | `{ username, password }` → `200 AuthResponse`. Any failure → `401 "Invalid username or password"`. Rate-limited.                                                                                                                                        |
+| `POST` | `/api/auth/guest`                                  | –                 | `{ name }` → `201 AuthResponse` with `user.guest = true`. Name 3–16 letters, digits or underscores; need not be unique. 5 per minute per IP.                                                                                                            |
+| `POST` | `/api/auth/logout`                                 | Bearer            | Deletes the session (account or guest) → `204`.                                                                                                                                                                                                         |
+| `GET`  | `/api/me`                                          | Bearer            | `{ user: { id, username, guest }, best: [{ city, money, fares, grade, car, driver, playedAt }], wallet }` — best shift per city; guests get `best: []`. `wallet` is the Cab Coin balance (guests included).                                             |
+| `GET`  | `/api/shop`                                        | Bearer            | `ShopState { balance, owned, tuning, cosmetics }`. Guests get an empty inventory.                                                                                                                                                                       |
+| `POST` | `/api/shop/buy`                                    | Account           | `{ item }` → `200 ShopState`. `400` unknown item, `402` not enough Cab Coins, `409` already owned. Guests `403`.                                                                                                                                        |
+| `POST` | `/api/shop/equip`                                  | Account           | `{ item, car? }` → `200 ShopState`. Tuning parts need `car`. `403` not owned or guest. Rules: [[Game Rules#Shop]].                                                                                                                                      |
+| `POST` | `/api/shop/unequip`                                | Account           | `{ slot, car }` or `{ kind }` → `200 ShopState`. Guests `403`.                                                                                                                                                                                          |
+| `GET`  | `/api/challenges`                                  | Bearer            | `{ daily, weekly }` boards: `period`, `key`, `endsAt`, and `goals` with `progress` and `done`. See [[Game Rules#Challenges]].                                                                                                                           |
+| `POST` | `/api/metrics/first-drive`                         | Bearer            | `{ ms }` (0–600000) from the client, time from page load to first drive. `204`. Rate-limited.                                                                                                                                                           |
+| `GET`  | `/api/cities/:id`                                  | –                 | City JSON (gzip/brotli when accepted). `404` unknown id, `503` when the data file has not been generated yet.                                                                                                                                           |
+| `GET`  | `/api/leaderboard?city=london&period=day&limit=20` | –                 | `LeaderboardEntry[]` (`username, money, fares, grade, car, driver, playedAt`), one best shift per account, highest money first (ties: earliest). `period` = `day` (since 00:00 UTC), `week` (since Monday 00:00 UTC) or `all` (default). `limit` 1–100. |
+| `GET`  | `/ws`                                              | hello             | Gameplay WebSocket, see [[#WebSocket flow]].                                                                                                                                                                                                            |
 
 Errors are `{ error: string }`. Request bodies are capped at 16 KiB.
 
@@ -83,6 +97,45 @@ INDEX shifts_city_played_at_idx ON shifts (city, played_at)
 ```
 
 `poaches`, `grade` and the `played_at` index come from `002_v2_shifts.sql`. The leaderboard filters by period start, then uses `DISTINCT ON (user_id)` to keep one best row per user and sorts by money. Only accounts' shifts with money > 0 are stored (see [[Game Rules#Persistence]]).
+
+Migration `003_economy.sql` adds:
+
+- `wallets (owner_id PK, coins ≥ 0)`: balance per owner (account id or guest id).
+- `wallet_ledger (owner_id, delta, reason, ref)`: every credit and spend; unique `(owner_id, reason, ref)` makes credits idempotent.
+- `inventory (user_id, item)`: owned shop items per account.
+- `equipped_tuning (user_id, car, slot)`: one part per slot per car.
+- `equipped_cosmetics (user_id, kind)`: one item per cosmetic kind.
+- `challenge_progress (owner_id, period_key, goal_id)`: progress and `completed_at`.
+- `shift_metrics`: one row per human shift (guests included): city, duration, money, fares, poaches, tips, carrying seconds, contested pickups, average crowd. Unique `(owner_id, played_at, session_shift)` guards the [[#Shift sink]] against recording a shift twice.
+- `owner_aliases (guest_id PK, user_id)`: a guest id that was handed over to an account ([[#Guest handover]]). Cascades on account delete.
+- `client_metrics`: client-posted values, currently `firstDrive` in milliseconds.
+
+`wallets`, `wallet_ledger` and `challenge_progress` key on `owner_id` (text) so guests can hold them. `inventory` and the equipped tables key on `users.id` and cascade on account delete.
+
+### Shift sink
+
+`DatabaseShiftSink` (`db/shiftSink.ts`) is the `ShiftSink` the app wires in. `record(outcome)` runs one transaction per banked shift and never blocks the tick; failures are logged. Inside it, in order:
+
+1. Resolve the owner: take a per-owner advisory lock (`pg_advisory_xact_lock(hashtext(owner))`), then, for a guest id with a row in `owner_aliases`, switch to the account id (locked too) and treat the shift as an account shift. The lock serializes challenge progress and handover for one owner.
+2. Insert the `shift_metrics` row with `ON CONFLICT DO NOTHING` on the unique `(owner_id, played_at, session_shift)`. If nothing was inserted the shift was already recorded and the sink stops: no `shifts` row, no credit, no progress.
+3. Insert a `shifts` row only for accounts with money > 0.
+4. Credit the wallet `walletEarned + payout` under reason `shift`, ref `<owner>:<played at>`, if above 0.
+5. For the `day` and `week` periods, advance each active goal with the shift's stats and credit each newly completed goal's reward under reason `challenge`.
+
+`flush()` waits for pending transactions. Rules behind the numbers: [[Game Rules#Wallet]], [[Game Rules#Challenges]].
+
+### Guest handover
+
+On `POST /api/auth/register` with a guest bearer token, one transaction takes the guest's owner lock, creates the user, moves the guest's wallet and challenge progress to it, and records an `owner_aliases` row. Any failure rolls all of it back. After commit the guest session token is destroyed, so it answers `401`.
+
+- Wallet: guest ledger rows move to the account. Rows the account already has under the same reason and ref are dropped instead of moved, and their coins are not added. The account is credited the sum of the rows that actually moved; the guest's wallet and leftover rows are deleted.
+- Challenges: progress keeps the higher value and any completion.
+- Later shifts: a guest cab still in a match (parked or mid-shift) banks under the guest id. The [[#Shift sink]] resolves it through `owner_aliases`, so the coins, progress and leaderboard row go to the account.
+
+### Metrics
+
+- `POST /api/metrics/first-drive` stores the client's time to first drive.
+- `npm run metrics -- --days 7` (from the repo root) reads the last N days and prints the [[Improvement Loop#What "better" means]] signals: first-drive median and p90, contested per shift, tips per carrying minute, next-shift rate, crowd density. Target for first drive is 5 s.
 
 ## WebSocket flow
 
@@ -132,7 +185,7 @@ Player id is the account's user id or the guest id; inside a world every cab is 
   7. Pickups/dropoffs slowest car first; then effect timers, parked timers, fare and shift clocks.
   8. Live board and crown; customers and parcels refilled to their scaled counts.
 - `World` sends each client only the tick's events it can see, and every `TICK_RATE / SNAPSHOT_RATE` ticks builds one `SnapshotFrame` (every entity encoded once) and filters it per client to 250 m. See [[Protocol]].
-- Finished shifts go through the `ShiftRecorder` interface; the app adapter writes them with `ShiftRepository` and logs failures, so the simulation never awaits the database.
+- Banked shifts go through the `ShiftSink` interface (`game/progress.ts`); `DatabaseShiftSink` writes them, see [[#Shift sink]]. Failures are logged, so the simulation never awaits the database.
 
 ### Game modules
 
@@ -151,6 +204,7 @@ Player id is the account's user id or the guest id; inside a world every cab is 
 | `game/roadNetwork.ts` | Traffic lanes joined at endpoints.                                                             |
 | `game/traffic.ts`     | Kinematic traffic.                                                                             |
 | `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                      |
+| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                 |
 
 > [!info] Tick cost
 > `npm run bench -w server` on the generated London data (1,995 roads, 1,479 spawn points): building the city runtime (collision world, traffic lanes, bot road graph with clearance checks) takes ~50–130 ms once per city. With **100 humans driving random inputs + 20 bots + 40 traffic** (84 customers, 68 parcels), a tick including snapshot encoding for all clients takes **≈ 1.3 ms mean, ≈ 1.7 ms p95, < 4 ms worst** on terrain London (budget 33 ms, target < 8 ms). A snapshot averages ≈ 0.9–1.1 KB, ≈ 1.9 KB at most; events add ≈ 90 bytes per client per second (prop break/restore events go to everyone).

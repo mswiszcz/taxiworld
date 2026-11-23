@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../.env src/main.ts",
-    "bench": "node --import tsx scripts/benchmark.ts"
+    "bench": "node --import tsx scripts/benchmark.ts",
+    "metrics": "node --env-file-if-exists=../.env --import tsx scripts/metrics.ts"
   },
   "dependencies": {
     "@fastify/compress": "9.3.0",
