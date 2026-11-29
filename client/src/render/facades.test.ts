@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Building, Vec2 } from "@taxiworld/shared";
-import { ATLAS_ROWS, TALL_GLASS_HEIGHT, facadeStyle } from "./facades.ts";
+import {
+  ATLAS_ROWS,
+  NO_ATLAS,
+  SIGN_COLORS,
+  TALL_GLASS_HEIGHT,
+  facadeStyle,
+  flatRoof,
+  groundRow,
+} from "./facades.ts";
 
 function block(x: number, y: number, size: number, height: number): Building {
   const footprint: Vec2[] = [
@@ -45,9 +53,61 @@ describe("facadeStyle", () => {
   });
 
   describe("with large mid-rise footprints", () => {
-    it("prefers civic stone", () => {
-      const civic = sample(50, 20).filter((style) => style.kind === "civic");
-      expect(civic.length).toBeGreaterThan(20);
+    it("mixes civic stone with brick", () => {
+      const kinds = new Set(sample(50, 20).map((style) => style.kind));
+      expect(kinds).toContain("civic");
+      expect(kinds).toContain("brick");
+    });
+
+    it("never pitches their roofs", () => {
+      expect(sample(50, 20).some((style) => style.roofShape === "pitched")).toBe(false);
+    });
+  });
+
+  describe("with ordinary street buildings", () => {
+    it("gives most of them shopfronts", () => {
+      const shops = sample(12, 12).filter((style) => style.shops);
+      expect(shops.length).toBeGreaterThan(40);
+    });
+
+    it("mixes roof shapes on townhouses", () => {
+      const houses = sample(12, 12).filter((style) => style.kind !== "stucco");
+      const shapes = new Set(houses.map((style) => style.roofShape));
+      expect([...shapes].sort()).toEqual(["flat", "mansard", "pitched"]);
+    });
+  });
+
+  describe("with civic, glass and office", () => {
+    it("keeps flat roofs", () => {
+      const big = [...sample(50, 20), ...sample(30, 60)].filter(
+        (style) => style.kind !== "brick" && style.kind !== "stucco",
+      );
+      expect(big.every((style) => style.roofShape === "flat")).toBe(true);
+    });
+  });
+
+  describe("with flat roofs", () => {
+    it("varies their tone", () => {
+      const flat = sample(30, 20).filter((style) => style.roofShape === "flat");
+      expect(new Set(flat.map((style) => style.roof)).size).toBeGreaterThan(3);
+    });
+
+    it("greens only big roofs", () => {
+      const units = Array.from({ length: 50 }, (_, i) => i / 50);
+      const green = flatRoof(5000, 0);
+      expect(units.some((unit) => flatRoof(5000, unit) !== green)).toBe(true);
+      expect(units.map((unit) => flatRoof(200, unit))).not.toContain(green);
+    });
+
+    it("keeps slate off big mansards", () => {
+      const mansards = sample(40, 20).filter((style) => style.roofShape === "mansard");
+      expect(mansards.length).toBeGreaterThan(0);
+      expect(mansards.map((style) => style.roof)).not.toContain(flatRoof(200, 0));
+    });
+
+    it("keeps slate off big roofs", () => {
+      const units = Array.from({ length: 50 }, (_, i) => i / 50);
+      expect(units.map((unit) => flatRoof(5000, unit))).not.toContain(flatRoof(200, 0));
     });
   });
 
@@ -56,6 +116,23 @@ describe("facadeStyle", () => {
       const style = facadeStyle(block(0, 0, 40, 25), "gothic");
       expect(style.windows).toBe(ATLAS_ROWS.gothic);
       expect(style.shops).toBe(false);
+    });
+  });
+});
+
+describe("groundRow", () => {
+  const shop = facadeStyle(block(5, 5, 10, 12));
+
+  it("encodes the shopfront row and sign", () => {
+    const style = { ...shop, shops: true, sign: 3 };
+    const row = groundRow(style);
+    expect(Math.floor(row)).toBe(ATLAS_ROWS.shopfront);
+    expect(Math.floor((row % 1) * SIGN_COLORS.length)).toBe(3);
+  });
+
+  describe("without shops", () => {
+    it("leaves the ground floor plain", () => {
+      expect(groundRow({ ...shop, shops: false })).toBe(NO_ATLAS);
     });
   });
 });

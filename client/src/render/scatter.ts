@@ -95,45 +95,13 @@ interface RoadSideRule {
   pick: (unit: number) => ScatterKind;
   salt: number;
   dense: boolean;
+  uniform?: number;
 }
 
 const treeKind = (unit: number): ScatterKind =>
   unit < 0.45 ? "tree_round" : unit < 0.8 ? "tree_small" : "tree_tall";
 
 const ROAD_RULES: readonly RoadSideRule[] = [
-  {
-    kinds: ["major", "minor"],
-    spacing: 28,
-    start: 10,
-    offset: 0.9,
-    keep: 1,
-    sides: "alternate",
-    pick: () => "lamp_post",
-    salt: 1,
-    dense: false,
-  },
-  {
-    kinds: ["major"],
-    spacing: 17,
-    start: 5,
-    offset: 2.6,
-    keep: 0.65,
-    sides: "both",
-    pick: treeKind,
-    salt: 2,
-    dense: true,
-  },
-  {
-    kinds: ["minor"],
-    spacing: 24,
-    start: 14,
-    offset: 2.2,
-    keep: 0.4,
-    sides: "both",
-    pick: treeKind,
-    salt: 3,
-    dense: true,
-  },
   {
     kinds: ["major"],
     spacing: 190,
@@ -168,6 +136,41 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     dense: false,
   },
   {
+    kinds: ["major", "minor"],
+    spacing: 15,
+    start: 10,
+    offset: 0.9,
+    keep: 1,
+    sides: "alternate",
+    pick: () => "lamp_post",
+    salt: 1,
+    dense: false,
+  },
+  {
+    kinds: ["major"],
+    spacing: 12,
+    start: 5,
+    offset: 2.6,
+    keep: 0.85,
+    sides: "both",
+    pick: treeKind,
+    salt: 2,
+    dense: true,
+    uniform: 0.75,
+  },
+  {
+    kinds: ["minor"],
+    spacing: 15,
+    start: 9,
+    offset: 2.2,
+    keep: 0.7,
+    sides: "both",
+    pick: treeKind,
+    salt: 3,
+    dense: true,
+    uniform: 0.75,
+  },
+  {
     kinds: ["pedestrian"],
     spacing: 16,
     start: 6,
@@ -199,6 +202,23 @@ const PLAZA_EDGE: readonly EdgeRule[] = [
   { spacing: 28, inset: 4, keep: 0.5, pick: () => "bench", facing: true, salt: 22 },
   { spacing: 30, inset: 4.5, keep: 0.4, pick: treeKind, facing: false, salt: 23 },
 ];
+
+const PLAZA_GRID = 13;
+const PLAZA_GRID_KEEP = 0.4;
+
+const FRONTAGE_ROADS: readonly Road["kind"][] = ["major", "minor"];
+const FRONTAGE_STEP = 8;
+const FRONTAGE_REACH = 24;
+const FRONTAGE_PROBE = 1;
+const SHOPFRONT_MIN = 5;
+const SHOPFRONT_GAP = 1.3;
+const SHOPFRONT_KEEP = 0.55;
+const MID_ROW_MIN = 11;
+const OPEN_ROW = 8;
+const MID_ROW_KEEP = 0.6;
+
+const shopfrontKind = (unit: number): ScatterKind =>
+  unit < 0.5 ? "planter" : unit < 0.85 ? "bench" : "post_box";
 
 const PARK_GRID = 16;
 const PARK_GRID_KEEP = 0.5;
@@ -252,6 +272,13 @@ class Placer {
 
   get placed(): ScatterItem[] {
     return this.items;
+  }
+
+  buildingAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined {
+    for (let d = FRONTAGE_PROBE; d <= reach; d += FRONTAGE_PROBE) {
+      if (this.footprints.containing(x + nx * d, y + ny * d).length > 0) return d;
+    }
+    return undefined;
   }
 
   place(kind: ScatterKind, position: Vec2, heading: number): boolean {
@@ -318,9 +345,12 @@ export function scatterStreetLife(
       placeAlongRoad(placer, road, rule, density);
     }
   }
+  for (const road of city.roads) {
+    if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
+  }
   for (const area of city.areas) {
     if (area.kind === "park") placeInPark(placer, area, density);
-    if (area.kind === "plaza") placeAlongEdges(placer, area, PLAZA_EDGE, density);
+    if (area.kind === "plaza") placeInPlaza(placer, area, density);
   }
   return placer.placed;
 }
@@ -335,6 +365,7 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
   const lengths = cumulativeLengths(line);
   const total = lengths.at(-1)!;
   const keep = keepRate(rule.keep, rule.dense, density);
+  const species = hash2(line[0]![0], line[0]![1], rule.salt + 200);
   let step = 0;
   for (let s = rule.start; s < total - 2; s += rule.spacing, step++) {
     const [px, py] = pointAlong(line, lengths, s);
@@ -351,7 +382,69 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
       const y = py + tx * side * offset;
       if (hash2(x, y, rule.salt) >= keep) continue;
       const heading = Math.atan2(-tx * side, ty * side);
-      placer.place(rule.pick(hash2(x, y, rule.salt + 100)), [x, y], heading);
+      const unit =
+        hash2(x, y, rule.salt + 150) < (rule.uniform ?? 0) ? species : hash2(x, y, rule.salt + 100);
+      placer.place(rule.pick(unit), [x, y], heading);
+    }
+  }
+}
+
+function placeFrontage(placer: Placer, road: Road, density: number): void {
+  const line = dedupe(road.points);
+  if (line.length < 2) return;
+  const lengths = cumulativeLengths(line);
+  const total = lengths.at(-1)!;
+  const edge = road.width / 2;
+  const species = hash2(line[0]![0], line[0]![1], 202);
+  let step = 0;
+  for (let s = FRONTAGE_STEP / 2; s < total - 2; s += FRONTAGE_STEP, step++) {
+    const [px, py] = pointAlong(line, lengths, s);
+    const [tx, ty] = tangentAt(line, lengths, s);
+    for (const side of [1, -1]) {
+      const nx = -ty * side;
+      const ny = tx * side;
+      const toRoad = Math.atan2(-tx * side, ty * side);
+      const front = placer.buildingAlong(px, py, nx, ny, edge + FRONTAGE_REACH);
+      const pavement = front === undefined ? undefined : front - edge;
+      if (front !== undefined && pavement! >= SHOPFRONT_MIN) {
+        const d = front - SHOPFRONT_GAP;
+        const x = px + nx * d;
+        const y = py + ny * d;
+        if (hash2(x, y, 41) < SHOPFRONT_KEEP * density) {
+          placer.place(shopfrontKind(hash2(x, y, 42)), [x, y], toRoad);
+        }
+      }
+      if (pavement !== undefined && pavement < MID_ROW_MIN) continue;
+      const d = edge + (pavement === undefined ? OPEN_ROW : pavement / 2);
+      const x = px + nx * d;
+      const y = py + ny * d;
+      if (hash2(x, y, 43) >= MID_ROW_KEEP * density) continue;
+      const kind = step % 2 === 0 ? treeKind(species) : "bench";
+      placer.place(kind, [x, y], toRoad);
+    }
+  }
+}
+
+function placeInPlaza(placer: Placer, plaza: Area, density: number): void {
+  placeAlongEdges(placer, plaza, PLAZA_EDGE, density);
+  const ring = plaza.polygon;
+  const keep = PLAZA_GRID_KEEP * density;
+  for (const [gx, gy] of gridNodes(ring, PLAZA_GRID)) {
+    if (hash2(gx, gy, 51) >= keep || !pointInPolygon(gx, gy, ring)) continue;
+    const unit = hash2(gx, gy, 52);
+    const kind = unit < 0.5 ? treeKind(hash2(gx, gy, 53)) : unit < 0.8 ? "bench" : "planter";
+    placer.place(kind, [gx, gy], Math.floor(hash2(gx, gy, 54) * 4) * (Math.PI / 2));
+  }
+}
+
+function* gridNodes(ring: readonly Vec2[], spacing: number): Generator<Vec2> {
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+  for (let gx = Math.ceil(Math.min(...xs) / spacing) * spacing; gx < maxX; gx += spacing) {
+    for (let gy = Math.ceil(Math.min(...ys) / spacing) * spacing; gy < maxY; gy += spacing) {
+      yield [gx, gy];
     }
   }
 }
@@ -391,24 +484,12 @@ function placeAlongEdges(
 function placeInPark(placer: Placer, park: Area, density: number): void {
   placeAlongEdges(placer, park, PARK_EDGE, density);
   const ring = park.polygon;
-  const xs = ring.map((p) => p[0]);
-  const ys = ring.map((p) => p[1]);
   const keep = PARK_GRID_KEEP * density;
-  for (
-    let gx = Math.ceil(Math.min(...xs) / PARK_GRID) * PARK_GRID;
-    gx < Math.max(...xs);
-    gx += PARK_GRID
-  ) {
-    for (
-      let gy = Math.ceil(Math.min(...ys) / PARK_GRID) * PARK_GRID;
-      gy < Math.max(...ys);
-      gy += PARK_GRID
-    ) {
-      const x = gx + (hash2(gx, gy, 31) - 0.5) * PARK_GRID * 0.7;
-      const y = gy + (hash2(gx, gy, 32) - 0.5) * PARK_GRID * 0.7;
-      if (hash2(x, y, 33) >= keep || !pointInPolygon(x, y, ring)) continue;
-      placer.place(treeKind(hash2(x, y, 34)), [x, y], hash2(x, y, 35) * Math.PI * 2);
-    }
+  for (const [gx, gy] of gridNodes(ring, PARK_GRID)) {
+    const x = gx + (hash2(gx, gy, 31) - 0.5) * PARK_GRID * 0.7;
+    const y = gy + (hash2(gx, gy, 32) - 0.5) * PARK_GRID * 0.7;
+    if (hash2(x, y, 33) >= keep || !pointInPolygon(x, y, ring)) continue;
+    placer.place(treeKind(hash2(x, y, 34)), [x, y], hash2(x, y, 35) * Math.PI * 2);
   }
   if (Math.abs(signedArea(ring)) >= FLOWER_BED_AREA) {
     const centre = ringCentroid(ring);

@@ -16,6 +16,8 @@ export const ATLAS_ROWS = {
 export const ATLAS_ROW_COUNT = 8;
 export const NO_ATLAS = -1;
 
+export type RoofShape = "flat" | "pitched" | "mansard";
+
 export interface FacadeStyle {
   kind: FacadeKind;
   wall: string;
@@ -23,23 +25,68 @@ export interface FacadeStyle {
   roof: string;
   windows: number;
   shops: boolean;
+  sign: number;
   awning: string;
   cornice: boolean;
+  roofShape: RoofShape;
   roofDetail: "chimneys" | "plant" | "none";
 }
 
 export const TALL_GLASS_HEIGHT = 40;
 const CIVIC_AREA = 1400;
 const TOWNHOUSE_AREA = 320;
+const PITCHED_AREA = 600;
 
-const PASTELS = ["#F29BB4", "#9FE0C2", "#B9A7F2", "#FFC79A", "#9CCFF5", "#FFE08A"];
-const BRICKS = ["#C8553D", "#B5543F", "#A84B3A", "#C96A4A"];
-const STUCCO = ["#F1DDB0", "#F4E8CF", "#EADBB8", "#F6F0E2"];
+const PASTELS = [
+  "#F29BB4",
+  "#9FE0C2",
+  "#B9A7F2",
+  "#FFC79A",
+  "#9CCFF5",
+  "#FFE08A",
+  "#F5A38E",
+  "#8FD6D0",
+];
+const BRICKS = ["#C8553D", "#B5543F", "#A84B3A", "#C96A4A", "#9E4232", "#D0784F", "#8F5440"];
+const STUCCO = ["#F7C6D3", "#C9EBDB", "#D8CEF6", "#FFD9B8", "#C8E3F7", "#FFEDA8", "#F4CDBE"];
 const STONE = ["#ECE6D6", "#F1DDB0", "#D9B77E", "#E4D3AE"];
 const GLASS = ["#BFD8E6", "#C9DDE8", "#AFC9DA"];
 const OFFICE = ["#E8E2D4", "#D9D2C3", "#CFD6DA", "#E9DCC4"];
-const AWNINGS = ["#E2231A", "#2E9E45", "#1D7FD8", "#FF8A00", "#5B2BC2", "#F29BB4", "#1B1B1F"];
+export const SIGN_COLORS = [
+  "#E2231A",
+  "#2E9E45",
+  "#1D7FD8",
+  "#FF8A00",
+  "#5B2BC2",
+  "#1B1B1F",
+  "#0F7B6C",
+  "#C2185B",
+] as const;
 const ROOFS = ["#5A6272", "#4F5868", "#6B5E57", "#596273"];
+const TILE_ROOFS = ["#5A6272", "#4F5868", "#9A4A3A", "#6B5E57"];
+const FLAT_ROOFS = [
+  "#5A6272",
+  "#4F5868",
+  "#6B5E57",
+  "#7C7770",
+  "#8E8A82",
+  "#3F4552",
+  "#9C958A",
+  "#6E6A66",
+];
+const WARM_FLAT_ROOFS = [
+  "#7C7770",
+  "#8E8A82",
+  "#6B5E57",
+  "#9C958A",
+  "#7D6B58",
+  "#6E6A66",
+  "#7E8468",
+  "#8A7A66",
+];
+const GREEN_ROOF = "#6E9A4E";
+const GREEN_ROOF_AREA = 900;
+const GREEN_ROOF_CHANCE = 0.22;
 
 export function footprintArea(building: Pick<Building, "footprint">): number {
   return Math.abs(signedArea(building.footprint));
@@ -48,13 +95,37 @@ export function footprintArea(building: Pick<Building, "footprint">): number {
 export function facadeStyle(building: Building, override?: FacadeKind): FacadeStyle {
   const [cx, cy] = ringCentroid(building.footprint);
   const roll = (salt: number) => hash2(cx, cy, salt);
-  const kind = override ?? facadeKind(building, roll(1));
+  const style = kindStyle(building, override ?? facadeKind(building, roll(1)), roll);
+  if (style.roofShape === "pitched") return { ...style, roof: pick(TILE_ROOFS, roll(3)) };
+  const area = footprintArea(building);
+  if (style.roofShape === "flat" && style.kind !== "gothic")
+    return { ...style, roof: flatRoof(area, roll(9)) };
+  if (style.roofShape === "mansard" && area >= GREEN_ROOF_AREA)
+    return { ...style, roof: pick(WARM_FLAT_ROOFS, roll(9)) };
+  return style;
+}
+
+export function flatRoof(area: number, unit: number): string {
+  if (area < GREEN_ROOF_AREA) return pick(FLAT_ROOFS, unit);
+  if (unit < GREEN_ROOF_CHANCE) return GREEN_ROOF;
+  return pick(WARM_FLAT_ROOFS, (unit - GREEN_ROOF_CHANCE) / (1 - GREEN_ROOF_CHANCE));
+}
+
+function kindStyle(
+  building: Building,
+  kind: FacadeKind,
+  roll: (salt: number) => number,
+): FacadeStyle {
+  const pitched = footprintArea(building) <= PITCHED_AREA ? 1 : 0;
   const shops = kindAllowsShops(kind) && roll(2) < shopChance(kind);
+  const sign = Math.min(SIGN_COLORS.length - 1, Math.floor(roll(4) * SIGN_COLORS.length));
   const base = {
     kind,
     roof: pick(ROOFS, roll(3)),
-    awning: pick(AWNINGS, roll(4)),
+    sign,
+    awning: SIGN_COLORS[sign]!,
     shops,
+    roofShape: "flat" as RoofShape,
   };
   switch (kind) {
     case "townhouse":
@@ -64,15 +135,17 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
         trim: "#FFFFFF",
         windows: roll(6) < 0.7 ? ATLAS_ROWS.sash : ATLAS_ROWS.arched,
         cornice: true,
+        roofShape: roofShape(roll(8), pitched * 0.45, 0.8),
         roofDetail: "chimneys",
       };
     case "brick":
       return {
         ...base,
         wall: pick(BRICKS, roll(5)),
-        trim: "#F1DDB0",
-        windows: ATLAS_ROWS.sash,
+        trim: "#F6EBD2",
+        windows: roll(6) < 0.8 ? ATLAS_ROWS.sash : ATLAS_ROWS.arched,
         cornice: true,
+        roofShape: roofShape(roll(8), pitched * 0.5, 0.75),
         roofDetail: "chimneys",
       };
     case "stucco":
@@ -82,6 +155,7 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
         trim: "#FFFFFF",
         windows: roll(6) < 0.5 ? ATLAS_ROWS.classical : ATLAS_ROWS.sash,
         cornice: true,
+        roofShape: roofShape(roll(8), 0, 0.45),
         roofDetail: roll(7) < 0.5 ? "chimneys" : "plant",
       };
     case "civic":
@@ -96,8 +170,8 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
     case "gothic":
       return {
         ...base,
-        wall: building.height > 20 ? "#D9B77E" : "#E4D3AE",
-        trim: "#F1DDB0",
+        wall: building.height > 20 ? "#CFA766" : "#DCC08A",
+        trim: "#E9CE94",
         roof: "#3E4A5C",
         windows: ATLAS_ROWS.gothic,
         shops: false,
@@ -126,16 +200,24 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
   }
 }
 
+function roofShape(unit: number, pitched: number, mansard: number): RoofShape {
+  return unit < pitched ? "pitched" : unit < mansard ? "mansard" : "flat";
+}
+
 function facadeKind(building: Building, unit: number): FacadeKind {
   if (building.height >= TALL_GLASS_HEIGHT) return unit < 0.6 ? "glass" : "office";
   const area = footprintArea(building);
   if (area >= CIVIC_AREA && building.height >= 14) {
-    return unit < 0.55 ? "civic" : unit < 0.8 ? "office" : "stucco";
+    return unit < 0.3 ? "civic" : unit < 0.6 ? "brick" : unit < 0.8 ? "office" : "stucco";
   }
   if (area <= TOWNHOUSE_AREA && building.height < 22) {
-    return unit < 0.5 ? "townhouse" : unit < 0.8 ? "brick" : "stucco";
+    return unit < 0.45 ? "townhouse" : unit < 0.85 ? "brick" : "stucco";
   }
-  return unit < 0.3 ? "stucco" : unit < 0.55 ? "brick" : unit < 0.75 ? "townhouse" : "civic";
+  return unit < 0.4 ? "brick" : unit < 0.65 ? "townhouse" : unit < 0.9 ? "stucco" : "civic";
+}
+
+export function groundRow(style: FacadeStyle): number {
+  return style.shops ? ATLAS_ROWS.shopfront + (style.sign + 0.5) / SIGN_COLORS.length : NO_ATLAS;
 }
 
 function kindAllowsShops(kind: FacadeKind): boolean {
@@ -143,5 +225,5 @@ function kindAllowsShops(kind: FacadeKind): boolean {
 }
 
 function shopChance(kind: FacadeKind): number {
-  return kind === "civic" ? 0.25 : kind === "office" ? 0.4 : 0.7;
+  return kind === "civic" ? 0.2 : kind === "office" ? 0.5 : 0.85;
 }

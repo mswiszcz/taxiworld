@@ -82,7 +82,7 @@ All six GLBs together are about 344 KB (budget 1.5 MB). The export prints each r
 
 ## Crowds and customers
 
-`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 4 m along both sides of major, minor and pedestrian roads, 1.8 m beyond the road edge, skipping bridges, spots blocked by buildings (`CollisionWorld.isBlocked`) or water, and spots on another road. A per-segment "busy" factor clusters people. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
+`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads: 1.6 m beyond the road edge plus a random band up to 3.5 m deep, shifted up to ±1.8 m along the road. Each spot holds a group of one (45 %), two (35 %) or three (20 %) people on a 0.65 m ring, all facing inwards; a lone person faces the road (30 %), or walks along it or against it (35 % each). It skips bridges, spots blocked by buildings (`CollisionWorld.isBlocked`) or water, and spots on another road. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
 
 Each frame the 160 nearest spots within 100 m are drawn: within 45 m (`crowdLod` → `near`) as body + two posed arms, further as one still figure. Moods (`render/crowdMood.ts`):
 

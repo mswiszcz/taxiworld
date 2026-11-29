@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
+import { CrowdSpots, crowdLod, NEAR_DISTANCE, type CrowdSpot } from "./crowd.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
@@ -24,14 +24,15 @@ describe("CrowdSpots", () => {
     const spots = crowd.near(100, 0, 60, 500);
 
     it("puts people on both pavements", () => {
-      const ys = new Set(spots.map((spot) => Math.round(spot.y)));
-      expect([...ys].sort((a, b) => a - b)).toEqual([-7, 7]);
+      expect(spots.some((spot) => spot.y > 0)).toBe(true);
+      expect(spots.some((spot) => spot.y < 0)).toBe(true);
     });
 
-    it("faces people towards the road", () => {
-      for (const spot of spots) {
-        expect(Math.sign(Math.sin(spot.yaw))).toBe(-Math.sign(spot.y));
-      }
+    it("spreads people across the pavement", () => {
+      const depths = spots.map((spot) => Math.abs(spot.y));
+      expect(Math.min(...depths)).toBeGreaterThan(5.8);
+      expect(Math.max(...depths)).toBeLessThan(10.8);
+      expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(2);
     });
 
     it("samples the ground height", () => {
@@ -44,6 +45,52 @@ describe("CrowdSpots", () => {
 
     it("keeps only spots inside the radius", () => {
       expect(spots.every((spot) => Math.hypot(spot.x - 100, spot.y) <= 60)).toBe(true);
+    });
+  });
+
+  describe("with small groups", () => {
+    const spots = new CrowdSpots(
+      [
+        road([
+          [0, 0],
+          [200, 0],
+        ]),
+      ],
+      open,
+      everyone,
+    ).near(100, 0, 100, 500);
+    const groups = new Map<number, CrowdSpot[]>();
+    for (const spot of spots) {
+      const key = Math.floor(spot.id / 4);
+      groups.set(key, [...(groups.get(key) ?? []), spot]);
+    }
+
+    it("forms groups of up to three", () => {
+      const sizes = new Set([...groups.values()].map((members) => members.length));
+      expect([...sizes].sort()).toEqual([1, 2, 3]);
+    });
+
+    it("faces group members to each other", () => {
+      for (const members of groups.values()) {
+        if (members.length < 2) continue;
+        const cx = members.reduce((sum, spot) => sum + spot.x, 0) / members.length;
+        const cy = members.reduce((sum, spot) => sum + spot.y, 0) / members.length;
+        for (const spot of members) {
+          const towards = Math.atan2(cy - spot.y, cx - spot.x);
+          expect(Math.cos(towards - spot.yaw)).toBeGreaterThan(0.99);
+        }
+      }
+    });
+
+    it("turns loners along or to the road", () => {
+      const loners = [...groups.values()].filter((members) => members.length === 1).flat();
+      const along = loners.filter((spot) => Math.abs(Math.cos(spot.yaw)) > 0.99);
+      const toRoad = loners.filter(
+        (spot) => Math.sin(spot.yaw) * spot.y < -0.99 * Math.abs(spot.y),
+      );
+      expect(along.length).toBeGreaterThan(0);
+      expect(toRoad.length).toBeGreaterThan(0);
+      expect(along.length + toRoad.length).toBe(loners.length);
     });
   });
 

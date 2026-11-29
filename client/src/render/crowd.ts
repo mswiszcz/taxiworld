@@ -20,6 +20,7 @@ export interface CrowdOptions {
   spacing: number;
   cell: number;
   kerb: number;
+  depth: number;
   density: number;
   variants: number;
 }
@@ -28,10 +29,20 @@ export type CrowdLod = "near" | "far";
 
 export const NEAR_DISTANCE = 45;
 
-const DEFAULTS: CrowdOptions = { spacing: 4, cell: 64, kerb: 1.8, density: 0.45, variants: 6 };
+const DEFAULTS: CrowdOptions = {
+  spacing: 6,
+  cell: 64,
+  kerb: 1.6,
+  depth: 3.5,
+  density: 0.7,
+  variants: 6,
+};
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 const ROAD_CLEARANCE = 0.8;
 const SAMPLES_PER_SEGMENT = 50_000;
+const SLOTS_PER_GROUP = 4;
+const GROUP_RADIUS = 0.65;
+const FACING_ROAD = 0.3;
 
 interface Segment {
   ax: number;
@@ -127,7 +138,7 @@ export class CrowdSpots {
   }
 
   private sample(cx: number, cy: number, nearby: readonly number[]): CrowdSpot[] {
-    const { cell, spacing, kerb, density, variants } = this.options;
+    const { cell, spacing, kerb, depth, density } = this.options;
     const spots: CrowdSpot[] = [];
     for (const index of nearby) {
       const segment = this.segments[index]!;
@@ -137,33 +148,51 @@ export class CrowdSpots {
       const length = Math.hypot(dx, dy);
       const count = Math.floor(length / spacing);
       if (count === 0) continue;
-      const nx = -dy / length;
-      const ny = dx / length;
-      const offset = segment.half + kerb;
+      const tx = dx / length;
+      const ty = dy / length;
       const busy = 0.3 + 1.4 * hash01(index);
       for (let k = 0; k < count; k++) {
         const t = (k + 0.5) / count;
         for (const side of [1, -1]) {
-          const id = index * SAMPLES_PER_SEGMENT + k * 2 + (side > 0 ? 1 : 0);
-          if (hash01(id) >= density * busy) continue;
-          const x = segment.ax + dx * t + nx * offset * side;
-          const y = segment.ay + dy * t + ny * offset * side;
-          if (Math.floor(x / cell) !== cx || Math.floor(y / cell) !== cy) continue;
-          if (this.onRoad(x, y, nearby) || !this.site.isFree(x, y)) continue;
-          spots.push({
-            id,
-            x,
-            y,
-            z: this.site.heightAt(x, y),
-            yaw: Math.atan2(-ny * side, -nx * side),
-            variant: Math.floor(hash01(id * 7 + 1) * variants),
-            look: Math.floor(hash01(id * 13 + 2) * 1024),
-            phase: hash01(id * 3 + 5) * Math.PI * 2,
-          });
+          const group =
+            (index * SAMPLES_PER_SEGMENT + k * 2 + (side > 0 ? 1 : 0)) * SLOTS_PER_GROUP;
+          if (hash01(group) >= density * busy) continue;
+          const nx = -ty * side;
+          const ny = tx * side;
+          const along = (hash01(group + 1) - 0.5) * spacing * 0.6;
+          const out = segment.half + kerb + hash01(group + 2) * depth;
+          const gx = segment.ax + dx * t + tx * along + nx * out;
+          const gy = segment.ay + dy * t + ty * along + ny * out;
+          const size = groupSize(hash01(group + 3));
+          const turn = hash01(group + 4) * Math.PI * 2;
+          for (let member = 0; member < size; member++) {
+            const id = group + member;
+            const angle = turn + (member / size) * Math.PI * 2;
+            const x = size > 1 ? gx + Math.cos(angle) * GROUP_RADIUS : gx;
+            const y = size > 1 ? gy + Math.sin(angle) * GROUP_RADIUS : gy;
+            if (Math.floor(x / cell) !== cx || Math.floor(y / cell) !== cy) continue;
+            if (this.onRoad(x, y, nearby) || !this.site.isFree(x, y)) continue;
+            spots.push(
+              this.spot(id, x, y, size > 1 ? angle + Math.PI : soloYaw(id, tx, ty, nx, ny)),
+            );
+          }
         }
       }
     }
     return spots;
+  }
+
+  private spot(id: number, x: number, y: number, yaw: number): CrowdSpot {
+    return {
+      id,
+      x,
+      y,
+      z: this.site.heightAt(x, y),
+      yaw,
+      variant: Math.floor(hash01(id * 7 + 1) * this.options.variants),
+      look: Math.floor(hash01(id * 13 + 2) * 1024),
+      phase: hash01(id * 3 + 5) * Math.PI * 2,
+    };
   }
 
   private onRoad(x: number, y: number, nearby: readonly number[]): boolean {
@@ -172,4 +201,14 @@ export class CrowdSpots {
       return distanceToSegment(x, y, segment) < segment.half + ROAD_CLEARANCE;
     });
   }
+}
+
+function groupSize(unit: number): number {
+  return unit < 0.45 ? 1 : unit < 0.8 ? 2 : 3;
+}
+
+function soloYaw(id: number, tx: number, ty: number, nx: number, ny: number): number {
+  const unit = hash01(id * 11 + 7);
+  if (unit < FACING_ROAD) return Math.atan2(-ny, -nx);
+  return unit < (1 + FACING_ROAD) / 2 ? Math.atan2(ty, tx) : Math.atan2(-ty, -tx);
 }

@@ -25,18 +25,18 @@ Target look: the five reference images in `docs/gdd/reference/` — **bright, sa
 | Role              | Colours                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------- |
 | Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                 |
-| Sky               | top `#2E8BFF` → horizon `#9ED8FF`; clouds white `#FFFFFF`, shade `#DCE9F7`                         |
+| Sky               | top `#1F78F2` → horizon `#86C9FA`; clouds white `#FFFFFF`, shade `#DCE9F7`                         |
 | London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                           |
 | Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`   |
-| Street            | asphalt `#4A4E5A`, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#CFC8BC`, kerb `#9A9488` |
+| Street            | asphalt `#4A4E5A`, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#BCAF98`, kerb `#9A9488` |
 | Nature            | grass `#7BD35A`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                           |
 | Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`               |
 
 ## Lighting & rendering (three.js)
 
 - `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.35 + environment map for a toy-glossy look.
-- Hemisphere light (sky blue / warm ground) + one warm directional sun (`#FFF1D6`) with soft shadows; ACES filmic tone mapping, exposure ~1.1, sRGB output.
-- Post (desktop/phone-high only): subtle bloom on emissive/bright, mild saturation boost, light vignette; speed lines and FOV kick at high speed. Phones on the `low` quality profile skip post.
+- Hemisphere light (sky blue / light cool ground, so shaded walls stay clean) + one warm directional sun (`#FFE4B8`) with soft shadows; ACES filmic tone mapping, exposure 1.0, sRGB output.
+- Post: desktop runs bloom on emissive/bright and the grade (saturation 1.3, contrast 1.08, vignette 0.2); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
 - Distance: light-blue exponential fog matching the horizon colour.
 
 ## Characters

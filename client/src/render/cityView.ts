@@ -266,7 +266,14 @@ export class CityView {
       );
     }
 
-    this.landmarks = new LandmarkView(city, plan, models, this.surface, shadows);
+    this.landmarks = new LandmarkView(
+      city,
+      plan,
+      models,
+      this.surface,
+      shadows,
+      settings.detail.roofDetail,
+    );
     this.root.add(this.landmarks.root);
 
     const keepouts = [

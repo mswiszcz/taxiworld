@@ -49,4 +49,39 @@ describe("groundDetailPixels", () => {
       expect(max - min).toBeGreaterThan(40);
     });
   });
+
+  describe("with the slabs channel", () => {
+    it("darkens the joints between slabs", () => {
+      const rowMean = (y: number) => {
+        let sum = 0;
+        for (let x = 0; x < SIZE; x++) sum += at(x, y, 1);
+        return sum / SIZE;
+      };
+      const joint = SIZE / 6;
+      expect(rowMean(Math.round(joint))).toBeLessThan(rowMean(Math.round(joint * 1.5)) - 20);
+    });
+  });
+
+  describe("with the plaza channel", () => {
+    it("frames the flags with a darker band", () => {
+      const band = SIZE / 16;
+      let edge = 0;
+      let inner = 0;
+      let edges = 0;
+      let inners = 0;
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const border = Math.min(x, SIZE - 1 - x, y, SIZE - 1 - y) < band;
+          if (border) {
+            edge += at(x, y, 2);
+            edges++;
+          } else {
+            inner += at(x, y, 2);
+            inners++;
+          }
+        }
+      }
+      expect(edge / edges).toBeLessThan(inner / inners - 10);
+    });
+  });
 });

@@ -117,6 +117,51 @@ describe("planLandmarks", () => {
     });
   });
 
+  describe("with a capped restyle", () => {
+    const capped = (height: number): LandmarkSpec => ({
+      landmark: "tower",
+      at: at(100),
+      restyle: { facade: "gothic", height, cap: true },
+    });
+
+    it("lowers a taller building", () => {
+      const plan = planLandmarks(city([tower]), [capped(20)], flat);
+      expect(plan.restyled.get(0)?.height).toBe(23);
+    });
+
+    it("keeps a minimum height", () => {
+      const plan = planLandmarks(city([tower]), [capped(-10)], flat);
+      expect(plan.restyled.get(0)?.height).toBe(6);
+    });
+  });
+
+  describe("with an estate", () => {
+    const estate: LandmarkSpec = {
+      landmark: "tower",
+      at: at(100),
+      restyle: { facade: "gothic", height: 20 },
+      estate: [
+        at(80),
+        { ...at(80), lon: origin.lon + 0.001 },
+        { ...at(130), lon: origin.lon + 0.001 },
+        at(130),
+      ],
+    };
+    const wing: Building = { height: 12, base: 2, footprint: square(30, 110, 5) };
+    const shed: Building = { height: 4, base: 2, footprint: square(30, 90, 3) };
+    const outside: Building = { height: 12, base: 2, footprint: square(30, 200, 5) };
+    const plan = planLandmarks(city([tower, wing, shed, outside]), [estate], flat);
+
+    it("restyles buildings inside it", () => {
+      expect(plan.restyled.get(1)?.facade).toBe("gothic");
+    });
+
+    it("skips low and outside buildings", () => {
+      expect(plan.restyled.has(2)).toBe(false);
+      expect(plan.restyled.has(3)).toBe(false);
+    });
+  });
+
   describe("with overlapping footprints", () => {
     it("hides every footprint at the anchor", () => {
       const pier: Building = { height: 10, base: 0, footprint: square(0, 100, 20) };

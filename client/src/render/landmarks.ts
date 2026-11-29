@@ -23,7 +23,8 @@ export interface LandmarkSpec {
   hide?: boolean;
   centre?: boolean;
   onRoof?: boolean;
-  restyle?: { facade: FacadeKind; height: number; pinnacles?: boolean };
+  restyle?: { facade: FacadeKind; height: number; pinnacles?: boolean; cap?: boolean };
+  estate?: LatLon[];
   body?: { length: number; width: number; height: number; facade: FacadeKind };
 }
 
@@ -80,13 +81,19 @@ export function planLandmarks(
   for (const spec of active) {
     const [anchor] = anchorsOf(spec);
     if (anchor === undefined || !spec.restyle) continue;
-    const building = city.buildings[anchor]!;
     const street = groundAt(...projectLatLon(city.origin, spec.anchor ?? spec.at));
-    plan.restyled.set(anchor, {
-      facade: spec.restyle.facade,
-      height: Math.max(building.height, street + spec.restyle.height - building.base),
-      pinnacles: spec.restyle.pinnacles ?? false,
-    });
+    const { facade, height, pinnacles = false, cap = false } = spec.restyle;
+    const restyle = (index: number) => {
+      const building = city.buildings[index]!;
+      const level = street + height - building.base;
+      plan.restyled.set(index, {
+        facade,
+        height: cap ? Math.max(ESTATE_MIN_HEIGHT, level) : Math.max(building.height, level),
+        pinnacles,
+      });
+    };
+    restyle(anchor);
+    for (const member of estateMembers(city, spec.estate)) restyle(member);
   }
 
   for (const spec of active) {
@@ -111,6 +118,18 @@ export function planLandmarks(
     if (spec.body) plan.extras.push(bodyBehind(position, heading, ground, spec.body));
   }
   return plan;
+}
+
+const ESTATE_MIN_HEIGHT = 6;
+
+function estateMembers(city: PlanCity, estate: readonly LatLon[] | undefined): number[] {
+  if (!estate) return [];
+  const polygon = estate.map((corner) => projectLatLon(city.origin, corner));
+  return city.buildings.flatMap((building, index) => {
+    if (building.height < ESTATE_MIN_HEIGHT) return [];
+    const [x, y] = bboxCentre(building.footprint);
+    return pointInPolygon(x, y, polygon) ? [index] : [];
+  });
 }
 
 function headingOf(spec: LandmarkSpec, building: Building | undefined): number {
@@ -173,7 +192,13 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
   {
     landmark: "palace-of-westminster",
     at: { lat: 51.4999, lon: -0.1247 },
-    restyle: { facade: "gothic", height: 24, pinnacles: true },
+    restyle: { facade: "gothic", height: 18, pinnacles: true, cap: true },
+    estate: [
+      { lat: 51.50094, lon: -0.12604 },
+      { lat: 51.50094, lon: -0.1234 },
+      { lat: 51.49782, lon: -0.12354 },
+      { lat: 51.49782, lon: -0.12604 },
+    ],
   },
   {
     landmark: "palace-of-westminster",

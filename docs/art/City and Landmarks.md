@@ -34,17 +34,40 @@ Append `--turntables <dir>` after the output folder to also render Eevee preview
 
 Footprints stay the physics truth; only the look changes.
 
-- **Style** (`render/facades.ts`, deterministic from the footprint centroid): `townhouse` (pastels), `brick`, `stucco` (cream), `civic` (Portland/sandstone), `office`, `glass` (blue curtain wall), `gothic` (landmark restyles). Small low footprints become townhouses/brick/stucco, big mid-rise ones civic, 40 m+ glass or office.
-- **Facade atlas** (`render/facadeAtlas.ts`): one 128 × 1024 canvas with 8 rows — sash, classical, curtain glass, gothic, shopfront, awning stripes, office bands, arched. A `facade` vertex attribute picks the upper-floor row and the ground-floor row; the shader repeats a 4 m × 3.5 m bay (4.2 m ground floor) with `textureGrad`. Texture alpha 1 paints the atlas colour, alpha 0 shows the vertex wall colour.
-- **Parapet**: an outward 0.35 m cornice band from 0.6 m below to 0.45 m above the roof, in the trim colour. Never on **party walls** (`Building.party`, see [[City Pipeline#Overlaps and party walls]]): those walls get no band, and the neighbouring open walls' bands end flush with the party wall plane (`parapetRing` offsets each wall by its own distance), so cornices never stick into the building next door.
-- **Shop awnings**: on shop buildings, walls ≥ 4.5 m that are not party walls and whose outside (4 m out) is within 4 m of a road edge get 1–3 striped awnings at 3.1–3.7 m.
+- **Style** (`render/facades.ts`, deterministic from the footprint centroid): `townhouse` (pastels), `brick`, `stucco` (pastel stucco), `civic` (Portland/sandstone), `office`, `glass` (blue curtain wall), `gothic` (landmark restyles). Odds by height and footprint area:
+
+  | Footprint and height    | Odds                                                |
+  | ----------------------- | --------------------------------------------------- |
+  | 40 m and taller         | glass 60 %, office 40 %                             |
+  | ≥ 1400 m² and ≥ 14 m    | civic 30 %, brick 30 %, office 20 %, stucco 20 %    |
+  | ≤ 320 m² and under 22 m | townhouse 45 %, brick 40 %, stucco 15 %             |
+  | everything else         | brick 40 %, townhouse 25 %, stucco 25 %, civic 10 % |
+
+- **Facade atlas** (`render/facadeAtlas.ts`): one 128 × 1024 canvas with 8 rows — sash, classical, curtain glass, gothic, shopfront, awning stripes, office bands, arched. A `facade` vertex attribute picks the upper-floor row and the ground-floor row; the shader repeats a 4 m × 3.5 m bay (4.2 m ground floor) with `textureGrad`. Texture alpha 1 paints the atlas colour, alpha 0 shows the vertex wall colour. The shopfront row is redrawn with a dark frame, a glare stripe, a door and a top band. The gothic row repeats a 5.25 m storey with two tall pointed lancets per bay, a full-height buttress strip and a string course.
+- **Shopfronts**: shop chance is 85 % for townhouse, brick and stucco, 50 % for office, 20 % for civic. A shop's ground floor shows a sign band in one of 8 colours (`SIGN_COLORS`, one per building, encoded in the fraction of the `facade` row value) with cream letter strokes.
+- **Parapet**: an outward 0.35 m cornice band from 0.6 m below to 0.45 m above the roof, in the trim colour. Desktop adds a shadow soffit under the band (trim × 0.62). Never on **party walls** (`Building.party`, see [[City Pipeline#Overlaps and party walls]]): those walls get no band, and the neighbouring open walls' bands end flush with the party wall plane (`parapetRing` offsets each wall by its own distance), so cornices never stick into the building next door.
+- **Shop awnings**: on shop buildings, walls ≥ 4.5 m that are not party walls and whose outside (4 m out) is within 4 m of a road edge get 1–3 striped awnings (one per 5 m of wall, keep rate 60 %). The slope runs from 3.3 m down to 2.7 m, with a 0.35 m valance, in the building's sign colour.
 - Footprints come from mapgen already free of overlaps and 0.2 m apart where terraces meet, so no two walls or roofs are coplanar.
-- **Roof detail**: two brick chimneys on townhouses/brick, one plant box on bigger flat roofs.
+- **Roof shapes** (desktop only, where `roofDetail` is on; phone and low keep flat roofs). The shape roll is cumulative:
+
+  | Style     | Pitched                         | Mansard    |
+  | --------- | ------------------------------- | ---------- |
+  | townhouse | below 0.45, footprints ≤ 600 m² | below 0.8  |
+  | brick     | below 0.5, footprints ≤ 600 m²  | below 0.75 |
+  | stucco    | never                           | below 0.45 |
+  | others    | never                           | never      |
+
+  A pitched roof is inset up to 5 m from the eaves and rises 0.75 m per metre of inset, in one of four tile colours (one is red-brown `#9A4A3A`). A mansard rises 2.4 m with a 1.3 m inset. Roofs over 12 corners stay flat. **Party walls** keep their gable ends in the wall colour.
+
+- **Roof detail**: two chimneys on townhouses and brick, which rise through pitched and mansard roofs (roof rise + 1.5 m). Stucco takes chimneys or a plant box at even odds; civic, glass and office take a plant box; gothic takes none. A plant box needs a flat roof over 8 m tall.
+- **Flat roof variety** (desktop, `roofDetail`): each flat roof picks one of 8 slate, warm-grey and light-grey tones per footprint; roofs of 900 m² or more have an 18 % chance of a green roof (`#6E9A4E`). Flat roofs without a cornice (glass, some offices) get a 0.5 m edge trim in the trim colour. Flat roofs of 600 m² or more split into 2–4 alternating light/dark tone bands along the long axis (`roofPatches`), with low ridge strips between bands. Big flat roofs (≥ 900 m²) and big mansards pick only warm greys, browns, olive or green (22 %), never blue slate. Flat roofs and mansard top decks of 300 m² or more carry `roofFurniture()`: ridge strips first, then a lift housing, skylight strips and plant boxes, the count scaling with area, laid out deterministically from the centroid inside the footprint without overlaps.
 - Floors of the extrusions are dropped. Everything merges into the 256 m chunks.
 
 ## Streets
 
 - Asphalt `#4A4E5A` ribbons with a 0.45 m bevelled kerb each side: a 6 cm face up from the road edge, then a slope down to the pavement. The terrain itself is pavement-coloured, parks grass, plazas paving, river banks embankment stone, and is sunk 0.1 m below every carriageway so it never shows through the asphalt.
+- Terrain colours (`render/terrainGeometry.ts`): pavement slabs `#BCAF98`, plazas `#CDB58C`, outskirts `#B3A893`.
+- **Ground detail** (`render/groundDetail.ts`): asphalt adds a 4 m wear noise (two octaves, 0.7 amplitude) with fewer specks; plazas are a 4 × 4 flagstone grid inside a 16-sett border strip (1/16 of the tile); slab and plaza tiles get a warm/cool tint of 12 % (red up, blue down) on top of the fine detail (strength 0.28).
 - Road layers paint in a fixed order without depth writes: kerbs, then pedestrian, service, minor and major asphalt, then markings. At a junction the bigger road wins and the side road's kerbs are painted over, so junctions read as one clean surface.
 - **Markings** (`render/streetMarkings.ts`): minor roads a white dashed centre line (3 m dash, 6 m period); major roads a double yellow centre and, from 10 m wide, white dashed lane lines at ± width/4. Lines stop `clearance + 5 m` before every junction (a node shared by two or more major/minor/service roads).
 - **Zebra crossings**: at junctions with three or more arms, 65 % by position hash, one per arm, `clearance + 2 m` out from the node: 0.55 m stripes, 3 m long, 1.1 m pitch. Skipped when the crossing would land on another road at that junction.
@@ -55,15 +78,20 @@ Footprints stay the physics truth; only the look changes.
 
 `render/scatter.ts` places static props deterministically (position hashes, never `Math.random`):
 
-| Rule                 | Where                                                       |
-| -------------------- | ----------------------------------------------------------- |
-| Lamp posts           | major/minor roads, every 28 m, alternate sides, 0.9 m out   |
-| Trees                | major every 17 m both sides (65 %), minor every 24 m (40 %) |
-| Bus stops            | major roads every 190 m, facing the road                    |
-| Phone / post boxes   | major every 130 m / major and minor every 150 m (40 %)      |
-| Benches, planters    | pedestrian streets; park and plaza edges facing inwards     |
-| Park trees           | edge ring every 11 m plus a jittered 16 m grid (50 %)       |
-| Flower bed (planter) | centre of parks ≥ 1500 m²                                   |
+| Rule                 | Where                                                                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lamp posts           | major/minor roads, every 15 m, alternate sides, 0.9 m out                                                                                                                                   |
+| Trees                | major every 12 m both sides (85 %), minor every 15 m (70 %); 75 % of a street's trees share one species                                                                                     |
+| Shopfronts           | major/minor, every 8 m per side, where a wall stands 5 m or more past the road edge: 1.3 m off the wall; planter 50 %, bench 35 %, post box 15 % (55 %)                                     |
+| Mid-pavement row     | major/minor, every 8 m per side: trees on even steps, benches on odd. Middle of the pavement when the wall is 11 m or more out; 8 m out when no wall is within 24 m; none in between (60 %) |
+| Bus stops            | major roads every 190 m, facing the road                                                                                                                                                    |
+| Phone / post boxes   | major every 130 m / major and minor every 150 m (40 %)                                                                                                                                      |
+| Benches, planters    | pedestrian streets; park and plaza edges facing inwards                                                                                                                                     |
+| Park trees           | edge ring every 11 m plus a jittered 16 m grid (50 %)                                                                                                                                       |
+| Plaza grid           | 13 m grid inside the plaza: 50 % trees, 30 % benches, 20 % planters, turned in 90° steps (40 %)                                                                                             |
+| Flower bed (planter) | centre of parks ≥ 1500 m²                                                                                                                                                                   |
+
+The percentages in brackets are keep rates before density. Trees, shopfronts, the mid-pavement row and the plaza grid scale their rate by density. Lamp posts and bus/phone/post boxes scale by min(1, 1.6 × density), so lamps keep every spot on desktop and 56 % on low.
 
 A spot is rejected when it is on any road (half width + clearance), inside a footprint, blocked by a wall or in water (`CollisionWorld`), within 7 m of a junction, 9 m of a landmark, 16 m of a landmark model, 3 m of a spawn point, 1.5 m of a smashable, in a ramp's 40 m run-up / 20 m landing lane, or overlapping another prop. Density scales the keep rates per quality profile.
 
@@ -88,19 +116,19 @@ Panels and barriers are sheared to the terrain slope across their length (`slope
 
 - **hide** every footprint containing its anchor point (the model replaces it; physics still uses the footprint),
 - **centre** the model on the smallest such footprint and align it to the footprint's longest edge,
-- **restyle** a footprint (facade kind and a height measured from the street, never lower than the original) with optional gothic pinnacles every 9 m along the roofline,
+- **restyle** a footprint (facade kind and a height measured from the street, never lower than the original unless the spec sets `cap`, which fixes the height, at least 6 m) with optional gothic pinnacles along the roofline: thin (0.5 × 1.15 × 0.5) every 4 m where roof detail is on (desktop), every 9 m on phone and low; an optional `estate` polygon restyles every building of 6 m or more inside it the same way, and hidden footprints never get pinnacles,
 - sit **on the roof** of the restyled anchor, or add a stone **body** block behind the model.
 
-| Landmark id               | Treatment                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `big-ben`                 | `elizabeth_tower` replaces its 15 m footprint; lit clock faces                                                          |
-| `palace-of-westminster`   | gothic restyle 24 m above the street with pinnacles, `palace_spire` on the roof, `victoria_tower` just south of the map |
-| `london-eye`              | `london_eye` replaces the wheel slab and pier; wheel turns once per 240 s, 32 upright pods                              |
-| `trafalgar-square`        | `nelsons_column` replaces the plinth footprint; fountains in its pools                                                  |
-| `westminster-abbey`       | gothic restyle + `abbey_west_front` at the west door                                                                    |
-| `national-gallery`        | civic restyle + `gallery_portico` facing the square                                                                     |
-| `st-martin-in-the-fields` | `st_martin_steeple` + a civic body replacing the church footprint                                                       |
-| `cleopatra-s-needle`      | `cleopatras_needle` replaces its footprint                                                                              |
+| Landmark id               | Treatment                                                                                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `big-ben`                 | `elizabeth_tower` replaces its 15 m footprint; lit clock faces                                                                                                                                                                                                                  |
+| `palace-of-westminster`   | gothic restyle capped at 18 m above the street (a long, low river front under Elizabeth Tower) with pinnacles across the whole **estate** (every building ≥ 6 m inside the spec's `estate` lat/lon polygon), `palace_spire` on the roof, `victoria_tower` just south of the map |
+| `london-eye`              | `london_eye` replaces the wheel slab and pier; wheel turns once per 240 s, 32 upright pods                                                                                                                                                                                      |
+| `trafalgar-square`        | `nelsons_column` replaces the plinth footprint; fountains in its pools                                                                                                                                                                                                          |
+| `westminster-abbey`       | gothic restyle + `abbey_west_front` at the west door                                                                                                                                                                                                                            |
+| `national-gallery`        | civic restyle + `gallery_portico` facing the square                                                                                                                                                                                                                             |
+| `st-martin-in-the-fields` | `st_martin_steeple` + a civic body replacing the church footprint                                                                                                                                                                                                               |
+| `cleopatra-s-needle`      | `cleopatras_needle` replaces its footprint                                                                                                                                                                                                                                      |
 
 Small water areas (< 1500 m²) whose centre lies in a plaza get a `fountain` scaled to the pool. Static landmark geometry merges into one mesh; emissive parts (clock faces, fountain spray) into one unlit mesh; the Eye wheel and pods are separate.
 
@@ -109,8 +137,8 @@ Small water areas (< 1500 m²) whose centre lies in a plaza get a `fountain` sca
 - **Water**: bright blue gradient texture with white sparkle dashes, scrolling; the river continues past the map edge as flat strips where it leaves the bounds (`waterExits`).
 - **Boats**: tour boats and launches follow a centreline found by a shore-distance-weighted Dijkstra between the two river exits (`riverPath`), in lanes at ± 30–45 % of the local half width, both directions.
 - **Gulls**: flocks of 7 circling the river, Trafalgar, Parliament, Leicester Square and Covent Garden; wings flap by flipping the instance's vertical scale.
-- **Clouds**: low-poly clouds drifting with the wind at 170–260 m, wrapped around the camera.
-- **Outskirts** (`render/skyline.ts`): beyond the bounds, a band of 38 m blocks (27 m buildings + streets) with the same facade material, 13 % parks, 3.5 % towers, leaving river exits open.
+- **Clouds** (`cloudPlacement` in `render/ambience.ts`): a ring around the camera at 0.30–0.55 × the fog distance, 0.10–0.34 rad above the horizon so they show just over the rooftops, each 0.045–0.105 rad wide and flattened to 0.7, drifting slowly round. They are tinted clean white per instance and skip fog, so they never grey out.
+- **Outskirts** (`render/skyline.ts`): beyond the bounds, a band of 38 m blocks (27 m buildings + streets) with the same facade material and each block's shop-sign ground row, 13 % parks, 3.5 % towers, leaving river exits open.
 - **Horizon**: a ring of haze-coloured silhouettes at the fog distance (fog-free, follows the camera, colour = scene fog × 0.86 every frame, so `Stage.setAtmosphere` changes carry over) plus St Paul's dome, the Shard and the BT Tower placed on their real bearings.
 - The sky dome colours, lights and fog belong to `stage.ts` (see [[Client]]).
 
@@ -118,11 +146,11 @@ Small water areas (< 1500 m²) whose centre lies in a plaza get a `fountain` sca
 
 | Profile   | Facade detail                  | Scatter density / radius | Outskirts band | Clouds / boats / flocks |
 | --------- | ------------------------------ | ------------------------ | -------------- | ----------------------- |
-| `desktop` | parapets, awnings, roof detail | 1 / 300 m                | 650 m          | 26 / 6 / 5              |
+| `desktop` | parapets, awnings, roof shapes | 1 / 300 m                | 650 m          | 26 / 6 / 5              |
 | `phone`   | parapets, awnings              | 0.6 / 240 m              | 450 m          | 16 / 4 / 3              |
 | `low`     | plain walls with windows       | 0.35 / 170 m             | 300 m          | 10 / 3 / 2              |
 
-Measured on London (desktop profile, headless Chrome): 5085 scatter props, building chunks ≈ 229k triangles, roads + kerbs ≈ 313k, markings ≈ 61k; a busy street or Trafalgar view draws **90–145 calls** (shadow pass included) and ≈ 0.8M triangles.
+Measured on London (desktop profile, headless Chrome) before the visual-quality change: 5085 scatter props, building chunks ≈ 229k triangles, roads + kerbs ≈ 313k, markings ≈ 61k; a busy street or Trafalgar view draws **90–145 calls** (shadow pass included) and ≈ 0.8M triangles. The buildings worker measured the visual-quality change at building chunks 209k → 258k triangles on desktop, ≈ 152k on phone and ≈ 66k on low. The other figures above have not been re-measured.
 
 ## Related
 

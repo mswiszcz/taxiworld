@@ -1,17 +1,19 @@
 import {
   CanvasTexture,
+  Color,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   SRGBColorSpace,
   type Texture,
 } from "three";
 import { WALL_OCCLUSION } from "./occlusion.ts";
-import { ATLAS_ROW_COUNT, ATLAS_ROWS } from "./facades.ts";
+import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS } from "./facades.ts";
 
 const TILE = 128;
 export const BAY_METRES = 4;
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
+const GOTHIC_STOREY_METRES = 5.25;
 
 type Draw = (context: CanvasRenderingContext2D) => void;
 
@@ -19,6 +21,9 @@ const FRAME = "#F7F5EE";
 const GLASS = "#2E4A6E";
 const GLASS_LIGHT = "#7FA8CF";
 const SHADE = "rgba(40,30,20,0.28)";
+const SHOP_FRAME = "#1F2A44";
+const SHOP_GLASS = "#8FC3E6";
+const SHOP_GLARE = "#D6EEFB";
 
 function glass(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
   c.fillStyle = GLASS;
@@ -102,52 +107,67 @@ function curtainWall(c: CanvasRenderingContext2D): void {
 }
 
 function gothicWindows(c: CanvasRenderingContext2D): void {
+  c.fillStyle = "rgba(70,44,14,0.42)";
+  c.fillRect(0, 0, 12, TILE);
+  c.fillStyle = "rgba(255,240,205,0.5)";
+  c.fillRect(12, 0, 6, TILE);
+  c.fillStyle = "rgba(70,44,14,0.3)";
+  c.fillRect(18, 0, 2, TILE);
+  c.fillStyle = "#F2E2B8";
+  c.fillRect(0, TILE - 7, TILE, 4);
   c.fillStyle = SHADE;
-  c.fillRect(0, 0, 8, TILE);
-  c.fillRect(0, 10, TILE, 5);
-  for (const x of [30, 74]) {
-    const w = 24;
-    c.fillStyle = "#F4E6C2";
-    c.fillRect(x - 4, 36, w + 8, 82);
+  c.fillRect(0, TILE - 3, TILE, 3);
+  for (const x of [36, 80]) {
+    const w = 18;
+    c.fillStyle = "#F2E2B8";
+    c.fillRect(x - 4, 26, w + 8, TILE - 34);
     c.beginPath();
-    c.moveTo(x - 4, 38);
-    c.lineTo(x + w / 2, 14);
-    c.lineTo(x + w + 4, 38);
+    c.moveTo(x - 4, 28);
+    c.lineTo(x + w / 2, 2);
+    c.lineTo(x + w + 4, 28);
     c.closePath();
     c.fill();
-    c.fillStyle = "#33445E";
-    c.fillRect(x, 40, w, 74);
+    c.fillStyle = "rgba(80,52,18,0.55)";
+    c.fillRect(x - 1, 28, w + 2, TILE - 38);
+    c.fillStyle = "#2A3A52";
+    c.fillRect(x, 30, w, TILE - 41);
     c.beginPath();
-    c.moveTo(x, 42);
-    c.lineTo(x + w / 2, 22);
-    c.lineTo(x + w, 42);
+    c.moveTo(x, 32);
+    c.lineTo(x + w / 2, 10);
+    c.lineTo(x + w, 32);
     c.closePath();
     c.fill();
-    c.fillStyle = "#F4E6C2";
-    c.fillRect(x + w / 2 - 1.5, 30, 3, 84);
-    c.fillRect(x, 74, w, 3);
+    c.fillStyle = "#F2E2B8";
+    c.fillRect(x + w / 2 - 1, 18, 2, TILE - 30);
+    c.fillRect(x, 66, w, 2);
   }
 }
 
 function shopfront(c: CanvasRenderingContext2D): void {
-  c.fillStyle = "#2A2F3A";
-  c.fillRect(8, 24, TILE - 16, 104);
-  c.fillStyle = "#BFE6FF";
-  c.fillRect(14, 32, 64, 90);
-  c.fillStyle = "#EAF7FF";
+  c.fillStyle = FRAME;
+  c.fillRect(0, 0, TILE, 5);
+  c.fillStyle = SHADE;
+  c.fillRect(0, 22, TILE, 6);
+  c.fillStyle = SHOP_FRAME;
+  c.fillRect(6, 28, TILE - 12, 100);
+  c.fillStyle = SHOP_GLASS;
+  c.fillRect(11, 33, 72, 82);
+  c.fillStyle = SHOP_GLARE;
   c.beginPath();
-  c.moveTo(20, 122);
-  c.lineTo(50, 32);
-  c.lineTo(64, 32);
-  c.lineTo(34, 122);
+  c.moveTo(18, 115);
+  c.lineTo(48, 33);
+  c.lineTo(62, 33);
+  c.lineTo(32, 115);
   c.closePath();
   c.fill();
+  c.fillStyle = SHOP_FRAME;
+  c.fillRect(45, 33, 3, 82);
   c.fillStyle = "#6B4426";
-  c.fillRect(86, 40, 30, 88);
+  c.fillRect(89, 36, 30, 92);
+  c.fillStyle = SHOP_GLASS;
+  c.fillRect(94, 41, 20, 26);
   c.fillStyle = "#E8B84A";
-  c.fillRect(108, 84, 4, 6);
-  c.fillStyle = SHADE;
-  c.fillRect(0, 0, TILE, 20);
+  c.fillRect(111, 84, 4, 8);
 }
 
 function awningStripes(c: CanvasRenderingContext2D): void {
@@ -176,6 +196,15 @@ const ROWS: Record<number, Draw> = {
   [ATLAS_ROWS.awning]: awningStripes,
   [ATLAS_ROWS.office]: officeBands,
 };
+
+const SIGN_BAND = [0.81, 0.955] as const;
+
+function signPalette(): string {
+  return SIGN_COLORS.map((hex) => {
+    const { r, g, b } = new Color(hex);
+    return `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
+  }).join(", ");
+}
 
 export function wallSpan(length: number): number {
   return Math.max(1, Math.round(length / BAY_METRES)) * BAY_METRES;
@@ -226,6 +255,7 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
         "#include <common>",
         `#include <common>
         uniform sampler2D facadeAtlas;
+        const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
         varying vec2 vFacade;
         varying vec2 vWall;
         float glassMask = 0.0;`,
@@ -236,11 +266,12 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
         if (vFacade.x >= 0.0) {
           bool shop = vFacade.y >= 0.0;
           bool ground = shop && vWall.y < ${GROUND_FLOOR_METRES.toFixed(2)};
-          float row = ground ? vFacade.y : vFacade.x;
+          float row = floor((ground ? vFacade.y : vFacade.x) + 0.01);
           float lift = shop ? ${GROUND_FLOOR_METRES.toFixed(2)} : 0.0;
+          float storey = abs(row - ${ATLAS_ROWS.gothic.toFixed(1)}) < 0.5 ? ${GOTHIC_STOREY_METRES.toFixed(2)} : ${FLOOR_METRES.toFixed(2)};
           vec2 cell = ground
             ? vec2(vWall.x / ${BAY_METRES.toFixed(2)}, vWall.y / ${GROUND_FLOOR_METRES.toFixed(2)})
-            : vec2(vWall.x / ${BAY_METRES.toFixed(2)}, (vWall.y - lift) / ${FLOOR_METRES.toFixed(2)});
+            : vec2(vWall.x / ${BAY_METRES.toFixed(2)}, (vWall.y - lift) / storey);
           vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
           vec2 atlasUv = vec2(fract(cell.x), (row + fract(cell.y)) * scale.y);
           vec4 texel = textureGrad(facadeAtlas, atlasUv, dFdx(cell) * scale, dFdy(cell) * scale);
@@ -256,6 +287,12 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
           tinted = mix(tinted, curtain, drape * 0.8);
           tinted = mix(tinted, vec3(0.92, 0.88, 0.78), blind * 0.85);
           texel.rgb = mix(texel.rgb, tinted, glassMask);
+          if (ground && pane.y > ${SIGN_BAND[0].toFixed(3)} && pane.y < ${SIGN_BAND[1].toFixed(3)}) {
+            vec3 board = signColors[int(fract(vFacade.y + 0.01) * ${SIGN_COLORS.length.toFixed(1)})];
+            float letters = step(0.3, roll) * step(0.22, pane.x) * step(pane.x, 0.78)
+              * step(0.855, pane.y) * step(pane.y, 0.905);
+            texel = vec4(mix(board, vec3(0.93, 0.9, 0.82), letters * 0.85), 1.0);
+          }
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
         }
         bool body = vFacade.x >= 0.0 && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;

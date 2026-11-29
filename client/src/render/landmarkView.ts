@@ -23,8 +23,10 @@ const EYE_CAPSULES = 32;
 const EYE_POD_RADIUS = 64;
 const EYE_POD_DROP = 1.75;
 const EYE_TURN_SECONDS = 240;
-const PINNACLE_SPACING = 9;
+const PINNACLE_SPACING = { dense: 4, sparse: 9 };
+const PINNACLE_SHAPE = new Vector3(0.5, 1.15, 0.5);
 const UP = new Vector3(0, 1, 0);
+const UNIT = new Vector3(1, 1, 1);
 
 type Models = ReadonlyMap<string, Object3D>;
 
@@ -34,14 +36,14 @@ function placed(
   base: number,
   y: number,
   heading: number,
-  scale = 1,
+  scale = UNIT,
 ) {
   const result = geometry.clone();
   result.applyMatrix4(
     new Matrix4().compose(
       new Vector3(x, base, -y),
       new Quaternion().setFromAxisAngle(UP, heading),
-      new Vector3(scale, scale, scale),
+      scale,
     ),
   );
   return result;
@@ -62,6 +64,7 @@ export class LandmarkView {
     models: Models,
     surface: CitySurface,
     shadows: boolean,
+    densePinnacles: boolean,
   ) {
     const solid: BufferGeometry[] = [];
     const glow: BufferGeometry[] = [];
@@ -72,7 +75,7 @@ export class LandmarkView {
       base: number,
       y: number,
       heading: number,
-      scale = 1,
+      scale = UNIT,
     ) => {
       const model = models.get(name);
       if (!model) return;
@@ -93,17 +96,21 @@ export class LandmarkView {
     }
 
     for (const [index, restyle] of plan.restyled) {
-      if (!restyle.pinnacles) continue;
+      if (!restyle.pinnacles || plan.hidden.has(index)) continue;
       const building = city.buildings[index]!;
       const top = building.base + restyle.height + PARAPET_RISE;
-      for (const [x, y] of roofline(building.footprint, PINNACLE_SPACING)) {
-        collect("palace_pinnacle", x, top, y, 0);
+      for (const [x, y] of roofline(
+        building.footprint,
+        densePinnacles ? PINNACLE_SPACING.dense : PINNACLE_SPACING.sparse,
+      )) {
+        collect("palace_pinnacle", x, top, y, 0, PINNACLE_SHAPE);
       }
     }
 
     for (const spot of fountainSpots(city.areas)) {
       const level = surface.waterLevel(spot.water.polygon);
-      collect("fountain", spot.position[0], level, spot.position[1], 0, spot.scale);
+      const scale = new Vector3().setScalar(spot.scale);
+      collect("fountain", spot.position[0], level, spot.position[1], 0, scale);
     }
 
     for (const baked of cache.values()) {

@@ -11,8 +11,11 @@ export const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
 const SLAB_COLUMNS = 4;
 const SLAB_ROWS = 6;
-const SETT_COUNT = 8;
-const STRENGTH = { asphalt: 0.28, slab: 0.36, plaza: 0.3, grass: 0.42, patch: 0.22 };
+const SETT_COUNT = 16;
+const FLAG_COUNT = 4;
+const PLAZA_BORDER = 1 / 16;
+const STRENGTH = { asphalt: 0.32, slab: 0.4, plaza: 0.36, grass: 0.42, patch: 0.3, paving: 0.28 };
+const PAVING_WARMTH = 0.12;
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
 
@@ -64,9 +67,10 @@ function fbm(u: number, v: number, base: number, octaves: number, salt: number):
 
 function asphalt(u: number, v: number, size: number): number {
   const grain = fbm(u, v, 32, 3, 11);
+  const wear = fbm(u, v, 4, 2, 13);
   const speck = hash(Math.floor(u * size), Math.floor(v * size), 5);
-  const dot = speck > 0.985 ? 0.35 : speck < 0.02 ? -0.3 : 0;
-  return 0.5 + (grain - 0.5) * 0.9 + dot;
+  const dot = speck > 0.97 ? 0.3 : speck < 0.03 ? -0.25 : 0;
+  return 0.5 + (grain - 0.5) * 0.8 + (wear - 0.5) * 0.7 + dot;
 }
 
 function joint(position: number, count: number, width: number): number {
@@ -79,20 +83,22 @@ function slab(u: number, v: number): number {
   const row = Math.floor(v * SLAB_ROWS);
   const shifted = u + (row % 2) * (0.5 / SLAB_COLUMNS);
   const column = Math.floor(shifted * SLAB_COLUMNS);
-  const tone = (hash(column % SLAB_COLUMNS, row, 21) - 0.5) * 0.22;
-  const lines = Math.max(joint(shifted, SLAB_COLUMNS, 0.004), joint(v, SLAB_ROWS, 0.004));
+  const tone = (hash(column % SLAB_COLUMNS, row, 21) - 0.5) * 0.26;
+  const lines = Math.max(joint(shifted, SLAB_COLUMNS, 0.007), joint(v, SLAB_ROWS, 0.007));
   const grain = (fbm(u, v, 16, 2, 23) - 0.5) * 0.3;
-  return 0.56 + tone + grain - lines * 0.5;
+  return 0.6 + tone + grain - lines * 0.75;
 }
 
 function plaza(u: number, v: number): number {
-  const column = Math.floor(u * SETT_COUNT);
-  const row = Math.floor(v * SETT_COUNT);
-  const checker = (column + row) % 2 === 0 ? 0.06 : -0.06;
-  const tone = (hash(column, row, 31) - 0.5) * 0.16;
-  const lines = Math.max(joint(u, SETT_COUNT, 0.003), joint(v, SETT_COUNT, 0.003));
+  const border = Math.min(u, 1 - u, v, 1 - v) < PLAZA_BORDER;
+  const count = border ? SETT_COUNT : FLAG_COUNT;
+  const column = Math.floor(u * count);
+  const row = Math.floor(v * count);
+  const tone = (hash(column, row, border ? 35 : 31) - 0.5) * 0.2 - (border ? 0.12 : 0);
+  const width = border ? 0.003 : 0.006;
+  const lines = Math.max(joint(u, count, width), joint(v, count, width));
   const grain = (fbm(u, v, 16, 2, 33) - 0.5) * 0.25;
-  return 0.54 + checker + tone + grain - lines * 0.45;
+  return 0.6 + tone + grain - lines * 0.6;
 }
 
 function grass(u: number, v: number): number {
@@ -152,8 +158,10 @@ export function applyGroundDetail(material: MeshStandardMaterial, detail: Textur
         vec4 fine = texture2D(groundDetail, vGround / ${GROUND_TILE_METRES.toFixed(1)}) - 0.5;
         float broad = texture2D(groundDetail, vGround / ${PATCH_METRES.toFixed(1)}).a - 0.5;
         vec4 strength = vec4(${STRENGTH.asphalt}, ${STRENGTH.slab}, ${STRENGTH.plaza}, ${STRENGTH.grass});
-        float detail = dot(fine * strength, vSurface) + broad * ${STRENGTH.patch} * vSurface.x;
-        diffuseColor.rgb *= 1.0 + detail;`,
+        float paving = (vSurface.y + vSurface.z) * broad;
+        float detail = dot(fine * strength, vSurface) + broad * ${STRENGTH.patch} * vSurface.x + paving * ${STRENGTH.paving};
+        vec3 warmth = vec3(1.0 + paving * ${PAVING_WARMTH}, 1.0, 1.0 - paving * ${PAVING_WARMTH});
+        diffuseColor.rgb *= (1.0 + detail) * warmth;`,
       );
   };
 }

@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color } from "three";
 import type { Building, CityData, Vec2 } from "@taxiworld/shared";
 import { hash2 } from "./cityMath.ts";
-import { NO_ATLAS, facadeStyle } from "./facades.ts";
+import { NO_ATLAS, facadeStyle, groundRow } from "./facades.ts";
 import type { EdgeInterval } from "./river.ts";
 
 type Bounds = CityData["bounds"];
@@ -164,7 +164,9 @@ export function blocksGeometry(
     const style = facadeStyle(building);
     const wall = block.park ? PARK_COLOR : new Color(style.wall);
     const roof = block.park ? PARK_COLOR : new Color(style.roof);
-    const facade: [number, number] = block.park ? [NO_ATLAS, NO_ATLAS] : [style.windows, NO_ATLAS];
+    const facade: [number, number] = block.park
+      ? [NO_ATLAS, NO_ATLAS]
+      : [style.windows, groundRow(style)];
     for (let i = 0; i < 4; i++) {
       const [ax, ay] = footprint[i]!;
       const [bx, by] = footprint[(i + 1) % 4]!;

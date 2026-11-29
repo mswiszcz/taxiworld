@@ -16,14 +16,14 @@ const CLASS_OF: Record<Area["kind"], number> = {
 };
 
 const NODE_COLORS = [
-  new Color("#C2BBAE"),
+  new Color("#BCAF98"),
   new Color("#7BD35A"),
-  new Color("#D8CDB6"),
+  new Color("#CDB58C"),
   new Color("#2E7FB8"),
 ];
 const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "plaza", "none"];
 const BANK_COLOR = new Color("#6F6A60");
-const OUTSKIRTS_COLOR = new Color("#B8B2A6");
+const OUTSKIRTS_COLOR = new Color("#B3A893");
 const BANK_REACH = 3;
 
 export function forEachNodeInside(

@@ -61,6 +61,66 @@ describe("scatterStreetLife", () => {
     });
   });
 
+  describe("with one street", () => {
+    it("mostly plants a single species", () => {
+      const trees = scatterStreetLife({ ...empty, roads: [avenue] }, open).filter((item) =>
+        item.kind.startsWith("tree"),
+      );
+      const counts = new Map<string, number>();
+      for (const { kind } of trees) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      expect(Math.max(...counts.values()) / trees.length).toBeGreaterThan(0.6);
+    });
+  });
+
+  describe("with shopfronts along the road", () => {
+    const shopSide = (front: number) =>
+      scatterStreetLife(
+        {
+          ...empty,
+          roads: [avenue],
+          buildings: [{ height: 10, base: 0, footprint: square(0, front, 600) }],
+        },
+        open,
+      ).filter((item) => item.position[1] > 0 && ["planter", "bench"].includes(item.kind));
+
+    it("lines wide pavements with props", () => {
+      const props = shopSide(15);
+      expect(props.length).toBeGreaterThan(10);
+      for (const { position } of props) expect(position[1]).toBeCloseTo(13.7, 1);
+    });
+
+    it("leaves narrow pavements clear", () => {
+      expect(shopSide(9)).toEqual([]);
+    });
+
+    it("adds a middle row on very wide ones", () => {
+      const middle = shopSide(22).filter((item) => Math.abs(item.position[1] - 14) < 0.1);
+      expect(middle.length).toBeGreaterThan(5);
+    });
+  });
+
+  describe("without buildings beside the road", () => {
+    it("fills the open pavement with a row", () => {
+      const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+      expect(
+        items.filter((item) => Math.abs(Math.abs(item.position[1]) - 14) < 0.1).length,
+      ).toBeGreaterThan(10);
+    });
+  });
+
+  describe("with a plaza", () => {
+    it("fills its interior", () => {
+      const plaza = square(0, 0, 100);
+      const items = scatterStreetLife(
+        { ...empty, areas: [{ kind: "plaza", polygon: plaza }] },
+        open,
+      );
+      const inner = items.filter(({ position: [x, y] }) => x > 10 && x < 90 && y > 10 && y < 90);
+      expect(inner.length).toBeGreaterThan(5);
+      expect(new Set(inner.map((item) => item.kind)).has("bench")).toBe(true);
+    });
+  });
+
   describe("with lower density", () => {
     it("places fewer trees", () => {
       const trees = (density: number) =>
