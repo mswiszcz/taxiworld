@@ -1,9 +1,10 @@
 import { z } from "zod";
 import {
   CAB_TIERS,
-  CITIES,
   CUSTOMER_COLORS,
+  PUBLIC_CITIES,
   type CabTier,
+  type CityId,
   type CustomerColor,
   type FareRating,
   type ItemId,
@@ -12,6 +13,16 @@ import {
 } from "./constants.ts";
 import type { CosmeticLoadout } from "./cosmetics.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
+import {
+  PARTY,
+  PARTY_BOT_LEVELS,
+  PARTY_MAP_CHOICES,
+  parsePartyCode,
+  type PartyErrorCode,
+  type PartyPhase,
+  type PartySettings,
+  type RoundEndReason,
+} from "./party.ts";
 import { CAR_IDS, DRIVER_IDS, type CarId, type CarSpec, type DriverId } from "./roster.ts";
 
 export const inputSchema = z.object({
@@ -25,19 +36,70 @@ export const inputSchema = z.object({
 });
 export type InputMessage = z.infer<typeof inputSchema>;
 
-export const clientMessageSchema = z.discriminatedUnion("t", [
-  z.object({
-    t: z.literal("hello"),
-    token: z.string().min(1).max(200),
-    city: z.enum(CITIES),
-    car: z.enum(CAR_IDS),
-    driver: z.enum(DRIVER_IDS),
-  }),
+export const partyCodeSchema = z
+  .string()
+  .max(16)
+  .transform((raw, context) => {
+    const code = parsePartyCode(raw);
+    if (code) return code;
+    context.addIssue({ code: "custom", message: "Not a party code" });
+    return z.NEVER;
+  });
+
+export const partySettingsSchema = z
+  .object({
+    rounds: z.number().int().min(PARTY.minRounds).max(PARTY.maxRounds),
+    maps: z.array(z.enum(PARTY_MAP_CHOICES)).min(PARTY.minRounds).max(PARTY.maxRounds),
+    bots: z.enum(PARTY_BOT_LEVELS),
+    locked: z.boolean(),
+  })
+  .refine((settings) => settings.maps.length === settings.rounds, {
+    message: "Pick one map per round",
+    path: ["maps"],
+  }) satisfies z.ZodType<PartySettings>;
+
+const helloFields = {
+  t: z.literal("hello"),
+  token: z.string().min(1).max(200),
+  car: z.enum(CAR_IDS),
+  driver: z.enum(DRIVER_IDS),
+};
+
+export const helloSchema = z.union([
+  z.object({ ...helloFields, city: z.enum(PUBLIC_CITIES), party: z.undefined().optional() }),
+  z.object({ ...helloFields, party: partyCodeSchema, city: z.undefined().optional() }),
+]);
+export type HelloMessage = z.infer<typeof helloSchema>;
+
+export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startShift") }),
   z.object({ t: z.literal("useItem") }),
   inputSchema,
 ]);
+export type GameplayMessage = z.infer<typeof gameplayMessageSchema>;
+
+export const partyMessageSchema = z.discriminatedUnion("t", [
+  z.object({ t: z.literal("partySettings"), settings: partySettingsSchema }),
+  z.object({ t: z.literal("startParty") }),
+  z.object({ t: z.literal("kick"), id: z.string().min(1).max(200) }),
+  z.object({ t: z.literal("backToRoom") }),
+]);
+export type PartyClientMessage = z.infer<typeof partyMessageSchema>;
+
+export const clientMessageSchema = z.union([
+  gameplayMessageSchema,
+  helloSchema,
+  partyMessageSchema,
+]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+const PARTY_MESSAGE_TYPES: ReadonlySet<ClientMessage["t"]> = new Set(
+  partyMessageSchema.options.map((option) => option.shape.t.value),
+);
+
+export function isPartyMessage(message: ClientMessage): message is PartyClientMessage {
+  return PARTY_MESSAGE_TYPES.has(message.t);
+}
 
 export interface RosterEntry {
   net: number;
@@ -410,11 +472,89 @@ export interface WelcomeMessage {
   spec: CarSpec;
 }
 
+export interface PartyMemberView {
+  id: string;
+  name: string;
+  car: CarId;
+  driver: DriverId;
+  connected: boolean;
+  isHost: boolean;
+  inRound: boolean;
+  driving: boolean;
+  roundMoney: number | null;
+  rounds: (number | null)[];
+  total: number;
+}
+
+export interface PartyStateMessage {
+  t: "partyState";
+  code: string;
+  hostId: string;
+  phase: PartyPhase;
+  settings: PartySettings;
+  members: PartyMemberView[];
+  round: number | null;
+  map: CityId | null;
+  nextMap: CityId | null;
+  endsInMs: number | null;
+}
+
+export interface RoundStartMessage {
+  t: "roundStart";
+  round: number;
+  map: CityId;
+  startTick: number;
+  roundSeconds: number;
+}
+
+export interface RoundStandingView {
+  id: string;
+  name: string;
+  money: number;
+  fares: number;
+  grade: LicenceGrade;
+  total: number;
+}
+
+export interface RoundEndMessage {
+  t: "roundEnd";
+  round: number;
+  map: CityId;
+  reason: RoundEndReason;
+  standings: RoundStandingView[];
+}
+
+export interface PartyResultEntry {
+  id: string;
+  name: string;
+  car: CarId;
+  driver: DriverId;
+  place: number;
+  total: number;
+  rounds: (number | null)[];
+}
+
+export interface PartyResultsMessage {
+  t: "partyResults";
+  standings: PartyResultEntry[];
+}
+
+export interface PartyErrorMessage {
+  t: "partyError";
+  code: PartyErrorCode;
+  message: string;
+}
+
 export type ServerMessage =
   | WelcomeMessage
   | SnapshotMessage
   | { t: "events"; events: GameEvent[] }
-  | { t: "error"; code: "unauthorized" | "badMessage"; message: string };
+  | { t: "error"; code: "unauthorized" | "badMessage"; message: string }
+  | PartyStateMessage
+  | RoundStartMessage
+  | RoundEndMessage
+  | PartyResultsMessage
+  | PartyErrorMessage;
 
 export interface AuthUser {
   id: string;

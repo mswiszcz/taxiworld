@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { reconnectDelay } from "./socket.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLOSE_PARTY_REJECTED, CLOSE_REPLACED, GameSocket, reconnectDelay } from "./socket.ts";
 
 describe("reconnectDelay", () => {
   it("doubles each attempt", () => {
@@ -9,6 +9,78 @@ describe("reconnectDelay", () => {
   describe("after many attempts", () => {
     it("caps the delay", () => {
       expect(reconnectDelay(20)).toBe(8000);
+    });
+  });
+});
+
+class FakeSocket extends EventTarget {
+  static readonly OPEN = 1;
+  static opened: FakeSocket[] = [];
+  readyState = 0;
+
+  constructor(readonly url: string) {
+    super();
+    FakeSocket.opened.push(this);
+  }
+
+  send(): void {}
+
+  close(): void {}
+
+  drop(code: number): void {
+    this.dispatchEvent(Object.assign(new Event("close"), { code }));
+  }
+}
+
+describe("GameSocket", () => {
+  beforeEach(() => {
+    FakeSocket.opened = [];
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", FakeSocket);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function connect() {
+    const ended = vi.fn();
+    const status = vi.fn();
+    new GameSocket("ws://test/ws", {
+      hello: () => ({ t: "startShift" }),
+      message: vi.fn(),
+      status,
+      ended,
+    });
+    return { ended, status };
+  }
+
+  it("reconnects after a dropped line", () => {
+    connect();
+    FakeSocket.opened[0]!.drop(1006);
+    vi.advanceTimersByTime(reconnectDelay(0));
+    expect(FakeSocket.opened).toHaveLength(2);
+  });
+
+  describe("when another tab takes over", () => {
+    it("stops and reports the code", () => {
+      const { ended, status } = connect();
+      FakeSocket.opened[0]!.drop(CLOSE_REPLACED);
+      vi.advanceTimersByTime(60_000);
+      expect(FakeSocket.opened).toHaveLength(1);
+      expect(ended).toHaveBeenCalledWith(CLOSE_REPLACED);
+      expect(status).toHaveBeenLastCalledWith({ kind: "closed" });
+    });
+  });
+
+  describe("when the party rejects us", () => {
+    it("stops reconnecting", () => {
+      const { ended } = connect();
+      FakeSocket.opened[0]!.drop(CLOSE_PARTY_REJECTED);
+      vi.advanceTimersByTime(60_000);
+      expect(FakeSocket.opened).toHaveLength(1);
+      expect(ended).toHaveBeenCalledWith(CLOSE_PARTY_REJECTED);
     });
   });
 });

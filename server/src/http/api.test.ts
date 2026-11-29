@@ -135,6 +135,7 @@ describe("POST /api/auth/register", () => {
         stats: { ...emptyShiftStats(), fares: 2, money: 30 },
         walletEarned: 3,
         payout: 12,
+        party: false,
         playedAt: new Date(),
         metrics: { carryingSeconds: 20, contestedPickups: 0, crowdAvg: 1 },
       };
@@ -409,6 +410,7 @@ function shift(userId: string, money: number): ShiftRecord {
     poaches: 1,
     grade: "E",
     durationSeconds: 75,
+    party: false,
   };
 }
 

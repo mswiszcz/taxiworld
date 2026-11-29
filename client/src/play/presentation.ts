@@ -4,6 +4,7 @@ import type { Cue, Sound } from "../audio/sound.ts";
 import {
   ceremonyFrame,
   ceremonyPlan,
+  type CeremonyBeat,
   type CeremonyKind,
   type CeremonyPlan,
 } from "../game/ceremony.ts";
@@ -21,6 +22,7 @@ const HAIL_RANGE = 90;
 const BUBBLE_HEIGHT = 3;
 const CAB_BUBBLE_HEIGHT = 1.9;
 const CAB_BUBBLE_SIDE = 1.3;
+const COUNTDOWN_KEY = -1;
 
 interface Ceremony {
   plan: CeremonyPlan;
@@ -60,10 +62,12 @@ export class Presentation {
   private wasOnShift = false;
   private shifts = 0;
   private fareTips = 0;
+  private countdownBeat = -1;
 
   constructor(
     hud: Hud,
     private readonly sound: Sound,
+    private readonly synced = false,
   ) {
     hud.layer(this.bubbles.root, this.callouts.root, this.callouts.live);
   }
@@ -74,9 +78,16 @@ export class Presentation {
 
   shift(onShift: boolean, tips: number | undefined, time: number): void {
     if (tips !== undefined) this.fareTips = tips;
-    if (onShift && !this.wasOnShift) this.begin(this.shifts === 0 ? "first" : "next", time);
+    if (onShift && !this.wasOnShift && !this.synced)
+      this.begin(this.shifts === 0 ? "first" : "next", time);
     if (!onShift && this.wasOnShift) this.end();
     this.wasOnShift = onShift;
+  }
+
+  countdown(beat: CeremonyBeat | undefined): void {
+    this.callouts.beat(beat, COUNTDOWN_KEY);
+    if (beat && beat.index !== this.countdownBeat) this.sound.cue(beat.go ? "go" : "beep");
+    this.countdownBeat = beat?.index ?? -1;
   }
 
   inputLocked(time: number): boolean {

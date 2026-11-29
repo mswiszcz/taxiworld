@@ -37,10 +37,15 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 | `src/http/shop.ts`, `src/http/challenges.ts`, `src/http/metrics.ts` | Shop, challenge and first-drive metric routes.                                                                                         |
 | `src/metrics/report.ts`                                             | Turns the metrics rows into the signals in [[Improvement Loop#What "better" means]].                                                   |
 | `scripts/metrics.ts`                                                | `npm run metrics -- --days N` (run from the repo root; `N` 1–365, default 7), needs `DATABASE_URL`.                                    |
+| `src/game/party.ts`                                                 | `Party`: one live party's state machine, members, kicks, lock and host handover. See [[#Parties]].                                     |
+| `src/game/partyRegistry.ts`                                         | `PartyRegistry`: the live parties on this node, code allocation, lookup and adoption from Redis.                                       |
+| `src/game/partyStore.ts`                                            | `PartyStore`: the `party:{code}` record in Redis, with TTL.                                                                            |
+| `src/game/rounds.ts`                                                | `PartyRound`: one party round's standings and end reason.                                                                              |
+| `src/http/parties.ts`                                               | `POST /api/parties` and `GET /api/parties/:code`.                                                                                      |
 | `src/auth/sessions.ts`                                              | Opaque session tokens in Redis for accounts and guests.                                                                                |
 | `src/cities/cityStore.ts`                                           | Loads `shared/data/<id>.json` once, caches the raw JSON (for HTTP) and the [[#City runtime]] (for worlds).                             |
 | `src/http/*`                                                        | HTTP routes and the `/ws` connection handler.                                                                                          |
-| `src/game/*`                                                        | Pure simulation, no sockets, no database: see [[#Game modules]].                                                                       |
+| `src/game/*`                                                        | Simulation with no sockets or database: see [[#Game modules]]. The party modules are the exception, see [[#Parties]].                  |
 | `scripts/benchmark.ts`                                              | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                  |
 
 > [!note] Migration runner
@@ -48,23 +53,25 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 
 ## HTTP API
 
-| Method | Path                                               | Auth              | Result                                                                                                                                                                                                                                                  |
-| ------ | -------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/health`                                          | –                 | `200 { ok: true }` when Postgres and Redis answer, else `503 { ok: false }`.                                                                                                                                                                            |
-| `POST` | `/api/auth/register`                               | Bearer (optional) | `{ username, password }` → `201 AuthResponse`. `400` invalid input, `409` name taken (case-insensitive). Rate-limited. A guest bearer token is handed over to the new account ([[#Guest handover]]).                                                    |
-| `POST` | `/api/auth/login`                                  | –                 | `{ username, password }` → `200 AuthResponse`. Any failure → `401 "Invalid username or password"`. Rate-limited.                                                                                                                                        |
-| `POST` | `/api/auth/guest`                                  | –                 | `{ name }` → `201 AuthResponse` with `user.guest = true`. Name 3–16 letters, digits or underscores; need not be unique. 5 per minute per IP.                                                                                                            |
-| `POST` | `/api/auth/logout`                                 | Bearer            | Deletes the session (account or guest) → `204`.                                                                                                                                                                                                         |
-| `GET`  | `/api/me`                                          | Bearer            | `{ user: { id, username, guest }, best: [{ city, money, fares, grade, car, driver, playedAt }], wallet }` — best shift per city; guests get `best: []`. `wallet` is the Cab Coin balance (guests included).                                             |
-| `GET`  | `/api/shop`                                        | Bearer            | `ShopState { balance, owned, tuning, cosmetics }`. Guests get an empty inventory.                                                                                                                                                                       |
-| `POST` | `/api/shop/buy`                                    | Account           | `{ item }` → `200 ShopState`. `400` unknown item, `402` not enough Cab Coins, `409` already owned. Guests `403`.                                                                                                                                        |
-| `POST` | `/api/shop/equip`                                  | Account           | `{ item, car? }` → `200 ShopState`. Tuning parts need `car`. `403` not owned or guest. Rules: [[Game Rules#Shop]].                                                                                                                                      |
-| `POST` | `/api/shop/unequip`                                | Account           | `{ slot, car }` or `{ kind }` → `200 ShopState`. Guests `403`.                                                                                                                                                                                          |
-| `GET`  | `/api/challenges`                                  | Bearer            | `{ daily, weekly }` boards: `period`, `key`, `endsAt`, and `goals` with `progress` and `done`. See [[Game Rules#Challenges]].                                                                                                                           |
-| `POST` | `/api/metrics/first-drive`                         | Bearer            | `{ ms }` (0–600000) from the client, time from page load to first drive. `204`. Rate-limited.                                                                                                                                                           |
-| `GET`  | `/api/cities/:id`                                  | –                 | City JSON (gzip/brotli when accepted). `404` unknown id, `503` when the data file has not been generated yet.                                                                                                                                           |
-| `GET`  | `/api/leaderboard?city=london&period=day&limit=20` | –                 | `LeaderboardEntry[]` (`username, money, fares, grade, car, driver, playedAt`), one best shift per account, highest money first (ties: earliest). `period` = `day` (since 00:00 UTC), `week` (since Monday 00:00 UTC) or `all` (default). `limit` 1–100. |
-| `GET`  | `/ws`                                              | hello             | Gameplay WebSocket, see [[#WebSocket flow]].                                                                                                                                                                                                            |
+| Method | Path                                               | Auth                      | Result                                                                                                                                                                                                                                                                                                                     |
+| ------ | -------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/health`                                          | –                         | `200 { ok: true }` when Postgres and Redis answer, else `503 { ok: false }`.                                                                                                                                                                                                                                               |
+| `POST` | `/api/auth/register`                               | Bearer (optional)         | `{ username, password }` → `201 AuthResponse`. `400` invalid input, `409` name taken (case-insensitive). Rate-limited. A guest bearer token is handed over to the new account ([[#Guest handover]]).                                                                                                                       |
+| `POST` | `/api/auth/login`                                  | –                         | `{ username, password }` → `200 AuthResponse`. Any failure → `401 "Invalid username or password"`. Rate-limited.                                                                                                                                                                                                           |
+| `POST` | `/api/auth/guest`                                  | –                         | `{ name }` → `201 AuthResponse` with `user.guest = true`. Name 3–16 letters, digits or underscores; need not be unique. 5 per minute per IP.                                                                                                                                                                               |
+| `POST` | `/api/auth/logout`                                 | Bearer                    | Deletes the session (account or guest) → `204`.                                                                                                                                                                                                                                                                            |
+| `GET`  | `/api/me`                                          | Bearer                    | `{ user: { id, username, guest }, best: [{ city, money, fares, grade, car, driver, playedAt }], wallet }` — best shift per city; guests get `best: []`. `wallet` is the Cab Coin balance (guests included).                                                                                                                |
+| `GET`  | `/api/shop`                                        | Bearer                    | `ShopState { balance, owned, tuning, cosmetics }`. Guests get an empty inventory.                                                                                                                                                                                                                                          |
+| `POST` | `/api/shop/buy`                                    | Account                   | `{ item }` → `200 ShopState`. `400` unknown item, `402` not enough Cab Coins, `409` already owned. Guests `403`.                                                                                                                                                                                                           |
+| `POST` | `/api/shop/equip`                                  | Account                   | `{ item, car? }` → `200 ShopState`. Tuning parts need `car`. `403` not owned or guest. Rules: [[Game Rules#Shop]].                                                                                                                                                                                                         |
+| `POST` | `/api/shop/unequip`                                | Account                   | `{ slot, car }` or `{ kind }` → `200 ShopState`. Guests `403`.                                                                                                                                                                                                                                                             |
+| `GET`  | `/api/challenges`                                  | Bearer                    | `{ daily, weekly }` boards: `period`, `key`, `endsAt`, and `goals` with `progress` and `done`. See [[Game Rules#Challenges]].                                                                                                                                                                                              |
+| `POST` | `/api/metrics/first-drive`                         | Bearer                    | `{ ms }` (0–600000) from the client, time from page load to first drive. `204`. Rate-limited.                                                                                                                                                                                                                              |
+| `GET`  | `/api/cities/:id`                                  | –                         | City JSON (gzip/brotli when accepted) for any id in `CITIES`: parent cities and districts. `404` unknown id, `503` when the data file has not been generated yet.                                                                                                                                                          |
+| `GET`  | `/api/leaderboard?city=london&period=day&limit=20` | –                         | `city` takes public cities only (`PUBLIC_CITIES`, today `london`). `LeaderboardEntry[]` (`username, money, fares, grade, car, driver, playedAt`), one best shift per account, highest money first (ties: earliest). `period` = `day` (since 00:00 UTC), `week` (since Monday 00:00 UTC) or `all` (default). `limit` 1–100. |
+| `POST` | `/api/parties`                                     | Bearer (guest or account) | `201 { code, ws }`. The caller becomes host. Rate-limited to 5 per minute per IP. Messages: [[Protocol#Parties]].                                                                                                                                                                                                          |
+| `GET`  | `/api/parties/:code`                               | –                         | `200 { code, phase, humans, locked, hostName, ws }`, or `404` for a malformed code, an unknown code or a party owned by another node. Rate-limited to 30 per minute per IP.                                                                                                                                                |
+| `GET`  | `/ws`                                              | hello                     | Gameplay WebSocket, see [[#WebSocket flow]].                                                                                                                                                                                                                                                                               |
 
 Errors are `{ error: string }`. Request bodies are capped at 16 KiB.
 
@@ -124,6 +131,8 @@ Migration `003_economy.sql` adds:
 
 `flush()` waits for pending transactions. Rules behind the numbers: [[Game Rules#Wallet]], [[Game Rules#Challenges]].
 
+Migration `004_party_shifts.sql` adds `party boolean NOT NULL DEFAULT false` to `shifts` and `shift_metrics`. Party shifts are written like any other shift with `party = true`. `leaderboard` and `bestByUser` filter `party = false`, and `npm run metrics` counts party shifts apart. Rules: [[Game Rules#Parties]].
+
 ### Guest handover
 
 On `POST /api/auth/register` with a guest bearer token, one transaction takes the guest's owner lock, creates the user, moves the guest's wallet and challenge progress to it, and records an `owner_aliases` row. Any failure rolls all of it back. After commit the guest session token is destroyed, so it answers `401`.
@@ -144,7 +153,7 @@ sequenceDiagram
   participant C as Client
   participant S as Server
   C->>S: connect /ws
-  C->>S: hello { token, city, car, driver }  (within 20 s)
+  C->>S: hello { token, city or party, car, driver }  (within 20 s)
   S-->>C: welcome { selfId, net, city, tickRate, resumed, roster }
   loop every tick (30 Hz)
     S-->>C: events { events[] }  (only visible ones, only when non-empty)
@@ -166,9 +175,37 @@ sequenceDiagram
 | Message fails `clientMessageSchema` / bad JSON / second `hello` | `error badMessage`                            | stays open; closes `1008` after 10 bad messages |
 | More than 90 messages in one second                             | –                                             | `1008`                                          |
 | Message larger than 1 KiB                                       | –                                             | `1009` (ws)                                     |
+| Fatal party error (`full`, `locked`, `notFound`, `kicked`)      | `partyError`, then close                      | `4404` (reason is the error code)               |
 | City data missing                                               | `error badMessage`                            | `1013`                                          |
 
 Player id is the account's user id or the guest id; inside a world every cab is addressed by its numeric net id. Snapshots are skipped (events are not) for a socket with more than 256 KiB unsent, so slow clients cannot grow server memory.
+
+## Parties
+
+A party is owned by one node. Its state lives in that node's memory while it runs, and a Redis record lets any node find it. Rules: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
+
+```mermaid
+stateDiagram-v2
+  [*] --> Room: POST /api/parties
+  Room --> Countdown: startParty, 2 connected
+  Countdown --> Round: GO after 3 s
+  Round --> Interlude: clock or hardCap, rounds left
+  Round --> Results: clock or hardCap, last round
+  Round --> Results: abandoned
+  Interlude --> Countdown: 10 s
+  Countdown --> Results: under 2 connected, after a round
+  Countdown --> Room: under 2 connected, or world failed to open
+  Results --> Room: backToRoom from the podium
+  Room --> [*]: nobody online for 600 s
+```
+
+- **Registry.** `PartyRegistry` holds the live `Party` objects by code. `create` takes a free code with Redis `SET … NX` (up to 10 tries) and adopts the party with its host not yet arrived. `lookup` serves `GET /api/parties/:code` from the live party or from Redis. `open` adopts a record from Redis when a `hello` names a party that is not live.
+- **Node rule.** A record whose `node` is another host is not found, for both `lookup` and `open`. There is no routing between nodes yet: `ws` is always `/ws`, so a second instance cannot take over a party it does not own.
+- **Record.** `PartyStore` writes `party:{code}` as JSON: `code`, `hostId`, `node`, `phase`, `settings`, `round`, `members` (`id`, `name`, `car`, `driver`, `connected`, `rounds`, `total`), `kicked` and `createdAt`. It is the only Redis key a party uses. Creation sets `EX 600` with `NX`. A save sets `EX 600`.
+- **Writes.** Phase and member changes persist the record. The one-second standings refresh does not. Writes are coalesced: while one save is in flight, later changes replace the pending record, and the newest state is written next.
+- **TTL.** While anyone is connected, the TTL is refreshed every 60 s (`PARTY_TTL_REFRESH_SECONDS`). With nobody connected, the party closes 600 s after its last save, and its key then expires.
+- **Load.** A record loaded from Redis always starts in `room`, whatever its saved phase was. Its settings, members and totals are kept, and each member starts disconnected with a 10 s reconnect grace.
+- **Rounds.** Each round is a new `World` in party mode, made by `createWorld` in `app.ts` with id `party-<code>-<n>`. `Lobby` never sees party worlds. `PartyRound` records each listed human's money, fares and grade, and fixes the end reason.
 
 ## Worlds and the tick loop
 

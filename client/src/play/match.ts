@@ -3,6 +3,8 @@ import {
   CollisionWorld,
   DRIVERS,
   IDLE_INPUT,
+  PARTY,
+  PARTY_MAPS,
   RoadGraph,
   TICK_DT,
   coinSites,
@@ -10,6 +12,7 @@ import {
   type CabTier,
   type CarSpec,
   type CityData,
+  type CityId,
   type DriveInput,
   type GameEvent,
   type Landmark,
@@ -19,11 +22,11 @@ import {
   type Vec2,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { fetchCity, postFirstDrive } from "../app/api.ts";
+import { postFirstDrive } from "../app/api.ts";
 import { loadMuted, saveMuted, type Loadout, type Session } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
 import { Sound } from "../audio/sound.ts";
-import { boardRows } from "../game/board.ts";
+import { boardRows, type BoardRow } from "../game/board.ts";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
@@ -32,6 +35,9 @@ import { itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts"
 import { Navigator, bearingTo, remainingRoute, type NavigationTarget } from "../game/navigation.ts";
 import { NitroGauge } from "../game/nitro.ts";
 import { objective } from "../game/objective.ts";
+import { partyRank } from "../game/partyBoard.ts";
+import { hudMode, type HudMode } from "../game/partyHud.ts";
+import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
 import { PropMirror } from "../game/propMirror.ts";
 import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
@@ -41,7 +47,7 @@ import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
 import { CarPredictor } from "../net/prediction.ts";
-import { GameSocket, gameSocketUrl, type ConnectionStatus } from "../net/socket.ts";
+import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { ChaseCamera } from "../render/chaseCamera.ts";
 import { CityView, loadCityModels } from "../render/cityView.ts";
@@ -64,7 +70,9 @@ import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
 import { TouchControls } from "../ui/touchControls.ts";
+import { cities } from "./cityCache.ts";
 import { CoinRun } from "./coinRun.ts";
+import type { MatchConnector, MatchLink } from "./partyRounds.ts";
 import { Presentation } from "./presentation.ts";
 import { StreetSmash, smashersFrom } from "./streetSmash.ts";
 
@@ -98,6 +106,12 @@ export interface MatchCallbacks {
   unauthorized: () => void;
 }
 
+export interface MatchSetup {
+  city: CityId;
+  connect: MatchConnector;
+  party?: { startTick: number | null; board: () => BoardRow[]; covered: () => boolean };
+}
+
 interface Jumper {
   customerId: number;
   from: Vec2;
@@ -114,16 +128,8 @@ interface Rider {
   tint: string;
 }
 
-let cityRequest: Promise<CityData> | undefined;
 const firstDrive = new FirstDrive();
-
-function loadCity(): Promise<CityData> {
-  cityRequest ??= fetchCity("london").catch((error: unknown) => {
-    cityRequest = undefined;
-    throw error;
-  });
-  return cityRequest;
-}
+const PUBLIC_PLACE = "London";
 
 export class Match {
   private readonly touchPad = new TouchPad();
@@ -152,7 +158,7 @@ export class Match {
   private touch: TouchControls | undefined;
   private minimap: Minimap | undefined;
   private camera: ChaseCamera | undefined;
-  private socket: GameSocket | undefined;
+  private link: MatchLink | undefined;
   private ownRig: CarRig | undefined;
   private ownTier: CabTier = "plain";
   private ownLook: CabLook = DEFAULT_LOOK;
@@ -176,6 +182,9 @@ export class Match {
   private jumpers: Jumper[] = [];
   private readonly riders = new Map<number, Rider>();
   private seq = 0;
+  private tickRate = 0;
+  private snapshotAt = 0;
+  private countdownDone = false;
   private lastInput: DriveInput = IDLE_INPUT;
   private accumulator = 0;
   private lastFrame = 0;
@@ -190,10 +199,17 @@ export class Match {
     private readonly session: Session,
     private readonly loadout: Loadout,
     private readonly callbacks: MatchCallbacks,
+    private readonly setup: MatchSetup,
   ) {}
 
+  private get place(): string {
+    return this.setup.party ? PARTY_MAPS[this.setup.city].name : PUBLIC_PLACE;
+  }
+
   async start(): Promise<void> {
-    const loading = new LoadingScreen();
+    const loading = new LoadingScreen(
+      this.setup.party ? { kicker: "Party map", name: this.place } : undefined,
+    );
     this.loading = loading;
     this.container.replaceChildren(loading.root);
     this.sound.resume();
@@ -206,10 +222,10 @@ export class Match {
         loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / 3), status);
         return value;
       });
-    loading.progress(LOAD_START, "Fetching the map of London…");
+    loading.progress(LOAD_START, `Fetching the map of ${this.place}…`);
     try {
       [city, cityModels] = await Promise.all([
-        track(loadCity(), "Map of London unfolded"),
+        track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
         track(loadCityModels(), "Landmarks polished"),
         track(loadLibrary(), "Cabs washed and waxed"),
       ]);
@@ -235,7 +251,7 @@ export class Match {
       driver: DRIVERS[this.loadout.driver],
       onPrompt: () => this.startShift(),
     });
-    this.show = new Presentation(this.hud, this.sound);
+    this.show = new Presentation(this.hud, this.sound, Boolean(this.setup.party));
     this.touch = new TouchControls(this.touchPad);
     this.container.replaceChildren(
       el(
@@ -312,14 +328,7 @@ export class Match {
     window.addEventListener("keydown", this.onFirstGesture);
     window.addEventListener("pointerdown", this.onFirstGesture);
     this.container.addEventListener("click", this.onClick);
-    this.socket = new GameSocket(gameSocketUrl(window.location), {
-      hello: () => ({
-        t: "hello",
-        token: this.session.token,
-        city: "london",
-        car: this.loadout.car,
-        driver: this.loadout.driver,
-      }),
+    this.link = this.setup.connect({
       message: (message) => this.onMessage(message),
       status: (status) => (this.status = status),
     });
@@ -343,7 +352,7 @@ export class Match {
     window.removeEventListener("pointerdown", this.onFirstGesture);
     this.container.removeEventListener("click", this.onClick);
     this.loading?.dispose();
-    this.socket?.close();
+    this.link?.close();
     this.controls.dispose();
     this.touch?.dispose();
     this.sound.dispose();
@@ -353,6 +362,7 @@ export class Match {
     this.smash?.dispose();
     this.routeRibbon?.dispose();
     this.beacon.dispose();
+    this.arrow.dispose();
     this.pickupRing.dispose();
     this.worldView?.dispose();
     this.fauna?.dispose();
@@ -411,6 +421,7 @@ export class Match {
 
   private onWelcome(message: WelcomeMessage): void {
     this.selfNet = message.net;
+    this.tickRate = message.tickRate;
     this.roster.reset(message.roster);
     this.spec = message.spec;
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
@@ -436,6 +447,10 @@ export class Match {
   private onSnapshot(frame: ReturnType<typeof readSnapshot>): void {
     const now = performance.now();
     const { snapshot, own } = frame;
+    this.snapshotAt = now;
+    if (this.setup.party && this.pastGo(now, snapshot.tick)) {
+      for (const [net, cab] of frame.remotes) if (isBenched(cab)) frame.remotes.delete(net);
+    }
     if (own && this.world && this.spec) {
       const server = { ...own, nitro: snapshot.self.nitro };
       if (this.predictor) {
@@ -550,6 +565,7 @@ export class Match {
         buzz(BUZZ_LONG);
         return;
       case "shiftOver":
+        if (this.setup.party) return;
         hud.showResults(
           {
             money: event.money,
@@ -694,7 +710,8 @@ export class Match {
 
   private startShift(): void {
     this.hud?.closeModal();
-    if (!this.snapshot?.self.onShift) this.socket?.send({ t: "startShift" });
+    if (this.setup.party) return;
+    if (!this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
   }
 
   private runCommand(command: Action): void {
@@ -710,7 +727,7 @@ export class Match {
     } else if (command === "startShift") {
       if (!this.snapshot?.self.onShift) this.startShift();
     } else if (command === "useItem") {
-      if (this.snapshot?.self.item && !hud.modalOpen) this.socket?.send({ t: "useItem" });
+      if (this.snapshot?.self.item && !hud.modalOpen) this.link?.send({ t: "useItem" });
     }
   }
 
@@ -722,11 +739,38 @@ export class Match {
 
     this.sampler.update(this.controls.poll());
     for (const command of this.controls.takeCommands()) this.runCommand(command);
-    this.stepPrediction(dt);
+    this.runCountdown(now);
+    this.stepPrediction(dt, this.countingDown(now));
     this.render(now, dt);
   };
 
-  private stepPrediction(dt: number): void {
+  private secondsToGo(now: number, tick = this.snapshot?.tick): number | undefined {
+    const startTick = this.setup.party?.startTick;
+    if (startTick === undefined || startTick === null || tick === undefined || !this.tickRate) {
+      return undefined;
+    }
+    return secondsToGo(startTick, tick, now - this.snapshotAt, this.tickRate);
+  }
+
+  private pastGo(now: number, tick?: number): boolean {
+    const seconds = this.secondsToGo(now, tick);
+    return seconds === undefined || seconds <= 0;
+  }
+
+  private countingDown(now: number): boolean {
+    return !this.pastGo(now);
+  }
+
+  private runCountdown(now: number): void {
+    if (this.countdownDone) return;
+    const seconds = this.secondsToGo(now);
+    if (seconds === undefined) return;
+    const beat = countdownBeat(seconds, PARTY.countdownSeconds);
+    this.show?.countdown(beat);
+    if (!beat) this.countdownDone = true;
+  }
+
+  private stepPrediction(dt: number, locked: boolean): void {
     const predictor = this.predictor;
     if (!predictor || this.status.kind !== "open") {
       this.accumulator = 0;
@@ -735,15 +779,15 @@ export class Match {
     this.accumulator = Math.min(this.accumulator + dt, TICK_DT * MAX_STEPS_PER_FRAME);
     while (this.accumulator >= TICK_DT) {
       this.accumulator -= TICK_DT;
-      const held = this.hud?.modalOpen || this.show?.inputLocked(this.time);
+      const held = locked || this.hud?.modalOpen || this.show?.inputLocked(this.time);
       const input = held
         ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
         : this.sampler.sample();
       this.seq += 1;
       predictor.applyInput(this.seq, input);
-      this.socket?.send({ t: "input", seq: this.seq, ...input });
+      this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
-      this.reportFirstDrive(input.throttle);
+      if (!this.setup.party) this.reportFirstDrive(input.throttle);
     }
     predictor.decayOffset(dt);
   }
@@ -840,8 +884,9 @@ export class Match {
       self &&
       this.navigator.update(this.time, position, self, snapshot?.customers ?? [], city.landmarks);
     const target = guidance?.target;
+    const mode = this.hudMode(self);
     this.arrow.setCarrying(Boolean(self?.fare));
-    const aim = guidance && this.predictor && !fogged ? guidance.aim : undefined;
+    const aim = guidance && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
     this.showRoute(
       guidance?.route && aim ? guidance.along : undefined,
       pose.z,
@@ -881,7 +926,7 @@ export class Match {
       width: stage.canvas.clientWidth,
       height: stage.canvas.clientHeight,
     });
-    this.pointCrown(stage, hud, pose);
+    this.pointCrown(stage, hud, pose, mode.guides);
     this.anchorBursts(stage, hud, pose);
     this.show?.overlay(
       this.time,
@@ -995,9 +1040,9 @@ export class Match {
     return states;
   }
 
-  private pointCrown(stage: Stage, hud: Hud, pose: Pose): void {
+  private pointCrown(stage: Stage, hud: Hud, pose: Pose, shown: boolean): void {
     const crown = this.snapshot?.crown;
-    if (!crown || crown.net === this.selfNet || !this.world) {
+    if (!shown || !crown || crown.net === this.selfNet || !this.world) {
       hud.pointCrown(undefined, 0, 0, 0);
       return;
     }
@@ -1111,9 +1156,13 @@ export class Match {
     const nitro = this.predictor
       ? this.nitroGauge.update(this.predictor.state.nitro, dt)
       : undefined;
+    const party = this.setup.party;
+    const partyRows = party?.board();
+    const standing = partyRows && partyRank(partyRows);
+    const mode = this.hudMode(self);
     hud.update({
       time: this.time,
-      onShift: self?.onShift ?? false,
+      onShift: mode.onShift,
       timeLeft: self?.timeLeft ?? 0,
       money: self?.money ?? 0,
       wallet: self?.wallet ?? 0,
@@ -1122,8 +1171,8 @@ export class Match {
       mph: toMph(speed),
       nitro,
       mission: missionCard(self?.mission),
-      rank: self?.rank ?? 0,
-      ranked: self?.ranked ?? 0,
+      rank: standing?.rank ?? self?.rank ?? 0,
+      ranked: standing?.ranked ?? self?.ranked ?? 0,
       fare: fare
         ? {
             timeLeft: fare.timeLeft,
@@ -1131,25 +1180,25 @@ export class Match {
             rating: ratingLabel(ratingWindow(fare.timeLeft, fare.timeLimit)),
           }
         : undefined,
-      objective: objective({
-        onShift: self?.onShift ?? false,
-        destination: fare ? (destination?.name ?? "the destination") : undefined,
-        waiting,
-      }),
+      objective:
+        mode.objective ??
+        objective({
+          onShift: mode.onShift,
+          destination: fare ? (destination?.name ?? "the destination") : undefined,
+          waiting,
+        }),
       passengerColor: this.passengerColor,
       item: self?.item ?? null,
-      board: boardRows(
-        this.snapshot?.board ?? [],
-        this.roster,
-        this.selfNet,
-        this.snapshot?.crown?.net,
-      ),
+      board:
+        partyRows ??
+        boardRows(this.snapshot?.board ?? [], this.roster, this.selfNet, this.snapshot?.crown?.net),
+      boardShown: mode.guides,
       fogged,
       boost: fx.boost,
       speedLines: fx.speedLines,
     });
     hud.setPrompt(
-      this.predictor && self && !self.onShift && !hud.modalOpen
+      !this.setup.party && this.predictor && self && !self.onShift && !hud.modalOpen
         ? isTouchMode()
           ? "Tap to start your next shift"
           : "Press Enter to start your next shift"
@@ -1160,6 +1209,15 @@ export class Match {
     this.touch?.setDashReady(nitro ? nitro.ready : true);
   }
 
+  private hudMode(self: SelfState | undefined): HudMode {
+    return hudMode({
+      party: this.setup.party !== undefined,
+      covered: this.setup.party?.covered() ?? false,
+      onShift: self?.onShift ?? false,
+      pastGo: this.pastGo(performance.now()),
+    });
+  }
+
   private bannerText(): string | undefined {
     switch (this.status.kind) {
       case "reconnecting": {
@@ -1167,7 +1225,7 @@ export class Match {
         return `Connection lost. Reconnecting in ${seconds}s…`;
       }
       case "connecting":
-        return "Connecting to London…";
+        return `Connecting to ${this.place}…`;
       case "open":
         return this.predictor ? undefined : "Waiting for the dispatcher…";
       case "closed":

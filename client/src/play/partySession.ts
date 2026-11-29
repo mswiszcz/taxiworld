@@ -1,0 +1,264 @@
+import {
+  PARTY_ERRORS,
+  PARTY_MAPS,
+  type CityId,
+  type ClientMessage,
+  type HelloMessage,
+  type PartyClientMessage,
+  type ServerMessage,
+} from "@taxiworld/shared";
+import type { Loadout, Session } from "../app/storage.ts";
+import type { BoardRow } from "../game/board.ts";
+import { partyBoard } from "../game/partyBoard.ts";
+import { PartyFlow, type PartyEffect, type PartyScreen } from "../game/partyFlow.ts";
+import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import {
+  renderInterlude,
+  renderPartyResults,
+  renderWaitingForOthers,
+  type CardView,
+  type WaitingView,
+} from "../ui/partyCards.ts";
+import { renderPartyRoom, type PartyRoomView } from "../ui/partyRoom.ts";
+import { PartyRounds, type RoundFactory } from "./partyRounds.ts";
+
+export interface PartySocket {
+  send: (message: ClientMessage) => void;
+  close: () => void;
+}
+
+export interface PartyHost {
+  show: (content: HTMLElement | "stage" | "connecting") => void;
+  overlay: (content: HTMLElement | undefined) => void;
+}
+
+export interface PartyCallbacks {
+  leave: () => void;
+  fatal: (message: string) => void;
+  unauthorized: () => void;
+}
+
+export interface PartySessionOptions {
+  code: string;
+  link: string;
+  session: Session;
+  loadout: Loadout;
+  host: PartyHost;
+  connect: (handlers: GameSocketHandlers) => PartySocket;
+  rounds: RoundFactory;
+  prefetch: (map: CityId) => void;
+  copy: (text: string) => Promise<void>;
+  now: () => number;
+  callbacks: PartyCallbacks;
+}
+
+type Card =
+  | { kind: "waiting"; key: object; view: WaitingView }
+  | { kind: "interlude" | "results"; key: object; view: CardView };
+
+export class PartySession {
+  private readonly flow: PartyFlow;
+  private readonly rounds: PartyRounds;
+  private readonly socket: PartySocket;
+  private room: PartyRoomView | undefined;
+  private card: Card | undefined;
+  private shown: PartyScreen["kind"] | undefined;
+  private closed = false;
+
+  constructor(private readonly options: PartySessionOptions) {
+    this.flow = new PartyFlow(options.session.user.id);
+    this.rounds = new PartyRounds(options.rounds, (message) => this.socket.send(message));
+    this.socket = options.connect({
+      hello: () => this.hello(),
+      message: (message) => this.receive(message),
+      status: (status) => this.rounds.setStatus(status),
+      ended: (code) => this.ended(code),
+    });
+    this.render();
+  }
+
+  board(): BoardRow[] {
+    return partyBoard(this.flow.members, this.options.session.user.id);
+  }
+
+  covered(): boolean {
+    return this.card !== undefined;
+  }
+
+  leave(): void {
+    this.dispose();
+    this.options.callbacks.leave();
+  }
+
+  dispose(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.socket.close();
+    this.rounds.unmount();
+    this.room?.dispose();
+    this.room = undefined;
+    this.setCard(undefined);
+  }
+
+  private ended(code: number): void {
+    if (this.closed) return;
+    this.dispose();
+    this.options.callbacks.fatal(
+      code === CLOSE_REPLACED ? ANOTHER_TAB_NOTICE : PARTY_ERRORS.notFound.message,
+    );
+  }
+
+  private hello(): HelloMessage {
+    const { session, code, loadout } = this.options;
+    return {
+      t: "hello",
+      token: session.token,
+      party: code,
+      car: loadout.car,
+      driver: loadout.driver,
+    };
+  }
+
+  private receive(message: ServerMessage): void {
+    if (this.closed) return;
+    if (message.t === "error") {
+      if (message.code !== "unauthorized") {
+        console.warn("Server rejected a message:", message.message);
+        return;
+      }
+      this.dispose();
+      this.options.callbacks.unauthorized();
+      return;
+    }
+    this.run(this.flow.receive(message, this.options.now()));
+    if (this.closed) return;
+    if (message.t === "welcome" || message.t === "snapshot" || message.t === "events") {
+      this.rounds.deliver(message);
+    }
+    this.render();
+  }
+
+  private run(effects: PartyEffect[]): void {
+    for (const effect of effects) {
+      switch (effect.kind) {
+        case "mount":
+          this.rounds.mount(effect.round);
+          break;
+        case "unmount":
+          this.rounds.unmount();
+          break;
+        case "prefetch":
+          this.options.prefetch(effect.map);
+          break;
+        case "send":
+          this.socket.send(effect.message);
+          break;
+        case "fatal":
+          this.dispose();
+          this.options.callbacks.fatal(effect.message);
+          return;
+      }
+    }
+  }
+
+  private backToRoom(): void {
+    if (this.closed) return;
+    this.run(this.flow.backToRoom());
+    this.render();
+  }
+
+  private send(message: PartyClientMessage): void {
+    this.socket.send(message);
+  }
+
+  private render(): void {
+    const screen = this.flow.screen();
+    if (screen.kind === "room") this.showRoom(screen);
+    else this.closeRoom();
+    if (screen.kind === "connecting") this.show("connecting", "connecting");
+    if (screen.kind === "round" || screen.kind === "interlude" || screen.kind === "results") {
+      this.show("stage", screen.kind);
+    }
+    this.showCard(screen);
+  }
+
+  private show(content: "stage" | "connecting", kind: PartyScreen["kind"]): void {
+    if (this.shown === kind) return;
+    this.shown = kind;
+    this.options.host.show(content);
+  }
+
+  private showRoom(screen: Extract<PartyScreen, { kind: "room" }>): void {
+    const props = {
+      state: screen.state,
+      selfId: this.options.session.user.id,
+      link: this.options.link,
+      notice: screen.notice,
+    };
+    if (this.room) {
+      this.room.update(props);
+      return;
+    }
+    this.room = renderPartyRoom(props, {
+      settings: (settings) => this.send({ t: "partySettings", settings }),
+      start: () => this.send({ t: "startParty" }),
+      kick: (id) => this.send({ t: "kick", id }),
+      copyLink: () => this.options.copy(this.options.link),
+      leave: () => this.leave(),
+    });
+    this.shown = "room";
+    this.options.host.show(this.room.element);
+  }
+
+  private closeRoom(): void {
+    this.room?.dispose();
+    this.room = undefined;
+  }
+
+  private showCard(screen: PartyScreen): void {
+    const selfId = this.options.session.user.id;
+    const waiting = screen.kind === "round" ? screen.waiting : undefined;
+    if (waiting) {
+      if (this.card?.kind !== "waiting") {
+        const view = renderWaitingForOthers(waiting, selfId);
+        this.setCard({ kind: "waiting", key: waiting, view });
+      } else if (this.card.key !== waiting) {
+        this.card.key = waiting;
+        this.card.view.update(waiting);
+      }
+      return;
+    }
+    if (screen.kind === "interlude") {
+      if (this.card?.kind === "interlude" && this.card.key === screen.roundEnd) return;
+      const nextMap = screen.nextMap && PARTY_MAPS[screen.nextMap].name;
+      this.setCard({
+        kind: "interlude",
+        key: screen.roundEnd,
+        view: renderInterlude(screen.roundEnd, nextMap, screen.endsAt, selfId),
+      });
+      return;
+    }
+    if (screen.kind === "results") {
+      if (this.card?.kind === "results" && this.card.key === screen.results) return;
+      this.setCard({
+        kind: "results",
+        key: screen.results,
+        view: renderPartyResults(
+          screen.results,
+          selfId,
+          { backToRoom: () => this.backToRoom() },
+          screen.notice,
+        ),
+      });
+      return;
+    }
+    this.setCard(undefined);
+  }
+
+  private setCard(card: Card | undefined): void {
+    if (this.card === card) return;
+    this.card?.view.dispose();
+    this.card = card;
+    this.options.host.overlay(card?.view.element);
+  }
+}

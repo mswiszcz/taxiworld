@@ -5,8 +5,10 @@ import type {
   CityData,
   CityId,
   CosmeticKind,
+  CreatePartyResponse,
   LeaderboardEntry,
   LeaderboardPeriod,
+  PartyLookupResponse,
   ShopItemId,
   ShopState,
   TuningSlot,
@@ -90,6 +92,14 @@ export function fetchLeaderboard(
 
 function post<T>(path: string, token: string, body?: unknown): Promise<T> {
   return request(path, { method: "POST", body: JSON.stringify(body) }, token);
+}
+
+export function createParty(token: string): Promise<CreatePartyResponse> {
+  return post("/api/parties", token);
+}
+
+export function lookupParty(code: string): Promise<PartyLookupResponse> {
+  return request(`/api/parties/${encodeURIComponent(code)}`);
 }
 
 export function fetchShop(token: string): Promise<ShopState> {

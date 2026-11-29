@@ -31,18 +31,25 @@ const LONDON_ART = `
   <path d="M0 108h160" stroke="#9ed8ff" stroke-width="2" stroke-dasharray="10 8"/>
 </svg>`;
 
-export function cityCard(): HTMLElement {
+export interface CityLabel {
+  kicker: string;
+  name: string;
+}
+
+const PUBLIC_WORLD: CityLabel = { kicker: "World", name: "London" };
+
+export function cityCard(label: CityLabel = PUBLIC_WORLD): HTMLElement {
   const art = el("div", { class: "city-card-art" });
   art.innerHTML = LONDON_ART;
   return el(
     "section",
-    { class: "city-card", "aria-label": "City: London" },
+    { class: "city-card", "aria-label": `${label.kicker}: ${label.name}` },
     art,
     el(
       "div",
       { class: "city-card-text" },
-      el("span", { class: "city-card-kicker" }, "World"),
-      el("span", { class: "city-card-name ink" }, "London"),
+      el("span", { class: "city-card-kicker" }, label.kicker),
+      el("span", { class: "city-card-name ink" }, label.name),
     ),
   );
 }

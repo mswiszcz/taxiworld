@@ -205,10 +205,32 @@ It always prints counts of roads, buildings, areas, landmarks, spawn points, the
 
 ## Adding a city
 
-1. Add an entry to `CITIES` in `tools/mapgen/cities.ts`: `id` (file name), `name`, a bbox of roughly 2 × 1.7 km (`south`, `west`, `north`, `east` in degrees), `expectWater` if a river or lake must be present, `verticalScale` (relief exaggeration; 3 for a gently sloping centre, lower for a hilly city), and `featuredLandmarks` — names exactly as tagged in OSM.
+1. Add an entry to `CITIES` in `tools/mapgen/cities.ts`: `id` (file name), `name`, a bbox of roughly 2 × 1.7 km (`south`, `west`, `north`, `east` in degrees), `expectWater` if a river or lake must be present, `verticalScale` (relief exaggeration; 3 for a gently sloping centre, lower for a hilly city), and `featuredLandmarks` — names exactly as tagged in OSM. A district is listed in `PARTY_MAPS` (`shared/src/party.ts`) with its parent city (see [[#Districts]]).
 2. Check that `ELEVATION_ATTRIBUTION` covers the city's region (see [[#Elevation]]).
 3. Run `npm run mapgen -- <id>` and read the warnings: missing featured names usually mean a different OSM spelling.
 4. Check the counts, relief and size, then commit `shared/data/<id>.json`.
+
+## Districts
+
+A district is a city of its own, with its own file, generated the same way as London. Districts exist for private parties ([[Game Design Document#Districts]], [[Game Rules#Parties]]). Each one is a `CityConfig` entry in `tools/mapgen/cities.ts`, mapped to its parent in `PARTY_MAPS` (`shared/src/party.ts`), and it is built from its own OpenStreetMap download. Its edges can therefore differ slightly from the same streets in full London.
+
+```bash
+npm run mapgen -- london-soho
+```
+
+The command writes `shared/data/london-soho.json`.
+
+| id                     | bounds (W × H) | ramps | smashables | blockades | file    |
+| ---------------------- | -------------- | ----- | ---------- | --------- | ------- |
+| `london-westminster`   | 969 × 945 m    | 24    | 125        | 34        | 0.20 MB |
+| `london-covent-garden` | 969 × 890 m    | 10    | 400        | 42        | 0.28 MB |
+| `london-soho`          | 969 × 890 m    | 15    | 400        | 53        | 0.38 MB |
+
+> [!warning] Known mapgen bugs
+> Not fixed. Found while generating the districts.
+>
+> - `polygon-clipping` throws `Unable to complete output ring` when building footprints overlap (`tools/mapgen/footprints.ts`).
+> - A road vertex exactly on the perimeter line fails validation, because the blockade heading is rounded to 3 decimals (`tools/mapgen/perimeter.ts`, `Math.round(heading * 1000) / 1000`).
 
 ## Current cities
 

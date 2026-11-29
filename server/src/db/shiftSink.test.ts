@@ -50,6 +50,7 @@ function outcome(overrides: Partial<ShiftOutcome> = {}): ShiftOutcome {
     stats: { ...emptyShiftStats(), fares: 3, tips: 2, tipMoney: 4.5 },
     walletEarned: 9,
     payout: 22,
+    party: false,
     playedAt: PLAYED_AT,
     metrics: { carryingSeconds: 95.5, contestedPickups: 1, crowdAvg: 3.2 },
     ...overrides,
@@ -124,6 +125,16 @@ describe("DatabaseShiftSink", () => {
       expect(await count("shifts")).toBe(0);
       expect(await count("shift_metrics")).toBe(1);
       expect(await wallet.balance("guest-1")).toBe(31);
+    });
+  });
+
+  describe("with a party shift", () => {
+    it("flags the shift and its metrics as party", async () => {
+      await record(outcome({ party: true }));
+      const { rows: shifts } = await database.pool.query("SELECT party FROM shifts");
+      const { rows: metrics } = await database.pool.query("SELECT party FROM shift_metrics");
+      expect(shifts).toEqual([{ party: true }]);
+      expect(metrics).toEqual([{ party: true }]);
     });
   });
 

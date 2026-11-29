@@ -104,6 +104,7 @@ export class GuideArrow {
     metalness: 0.05,
   });
   private readonly rim = new MeshStandardMaterial({ color: "#1b1b1f", roughness: 0.6 });
+  private readonly body: ExtrudeGeometry;
 
   constructor() {
     const outline = new Shape();
@@ -115,17 +116,17 @@ export class GuideArrow {
     outline.lineTo(0, -0.48);
     outline.lineTo(0, -1.15);
     outline.closePath();
-    const body = new ExtrudeGeometry(outline, {
+    this.body = new ExtrudeGeometry(outline, {
       depth: 0.3,
       bevelEnabled: true,
       bevelSize: 0.12,
       bevelThickness: 0.12,
       bevelSegments: 2,
     });
-    body.translate(0, 0, -0.15);
-    body.rotateX(-Math.PI / 2);
-    const arrow = new Mesh(body, this.material);
-    const back = new Mesh(body, this.rim);
+    this.body.translate(0, 0, -0.15);
+    this.body.rotateX(-Math.PI / 2);
+    const arrow = new Mesh(this.body, this.material);
+    const back = new Mesh(this.body, this.rim);
     back.scale.set(1.08, 0.6, 1.1);
     back.position.set(-0.04, -0.1, 0);
     const group = new Group();
@@ -133,6 +134,12 @@ export class GuideArrow {
     group.scale.setScalar(ARROW_SCALE);
     this.root.add(group);
     this.root.visible = false;
+  }
+
+  dispose(): void {
+    this.body.dispose();
+    this.material.dispose();
+    this.rim.dispose();
   }
 
   private yaw: number | undefined;

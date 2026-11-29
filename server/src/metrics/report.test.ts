@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { formatReport, summarize, type ShiftMetricRow } from "./report.ts";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startTestDatabase, type TestDatabase } from "../test/database.ts";
+import { formatReport, loadMetrics, summarize, type ShiftMetricRow } from "./report.ts";
 
 function shift(overrides: Partial<ShiftMetricRow> = {}): ShiftMetricRow {
   return {
@@ -20,6 +21,7 @@ describe("summarize", () => {
     expect(summarize([], [])).toEqual({
       shifts: 0,
       sessions: 0,
+      partyShifts: 0,
       firstDriveMedianMs: null,
       firstDriveP90Ms: null,
       contestedPerShift: null,
@@ -113,8 +115,62 @@ describe("formatReport", () => {
     expect(formatReport(summarize([], []), 7)).toContain("≤ 5000 ms");
   });
 
+  it("counts party shifts apart", () => {
+    const output = formatReport(summarize([shift()], [], 4), 7);
+    expect(output).toContain(
+      "Metrics, last 7 day(s): 1 shifts, 1 sessions, 4 party shifts (excluded)",
+    );
+  });
+
   it("rounds values to two decimals", () => {
     const output = formatReport(summarize([shift({ sessionShift: 2 }), shift(), shift()], []), 7);
     expect(output).toContain("0.33");
+  });
+});
+
+describe("loadMetrics", () => {
+  let database: TestDatabase;
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+  });
+  afterAll(async () => database.stop());
+  beforeEach(async () => {
+    await database.reset();
+  });
+
+  async function insertShift(sessionShift: number, party: boolean): Promise<void> {
+    await database.pool.query(
+      `INSERT INTO shift_metrics (owner_id, guest, city, session_shift, duration_seconds, money, fares,
+         poaches, tips, tip_money, carrying_seconds, contested_pickups, crowd_avg, party)
+       VALUES ('owner', false, 'london', $1, 180, 10, 1, 0, 0, 0, 0, 0, 0, $2)`,
+      [sessionShift, party],
+    );
+  }
+
+  describe("when party shifts are recorded", () => {
+    beforeEach(async () => {
+      await insertShift(1, false);
+      await insertShift(2, true);
+      await insertShift(3, true);
+    });
+
+    it("excludes them from shifts", async () => {
+      const { shifts } = await loadMetrics(database.pool, 7);
+      expect(shifts).toHaveLength(1);
+    });
+
+    it("counts them as party shifts", async () => {
+      const { partyShifts } = await loadMetrics(database.pool, 7);
+      expect(partyShifts).toBe(2);
+    });
+  });
+
+  describe("without party shifts", () => {
+    it("counts none", async () => {
+      await insertShift(1, false);
+      const { partyShifts } = await loadMetrics(database.pool, 7);
+      expect(partyShifts).toBe(0);
+    });
   });
 });

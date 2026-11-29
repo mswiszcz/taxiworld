@@ -458,7 +458,18 @@ h3 {
   flex-direction: column;
   gap: 14px;
   min-height: 0;
+  mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
   overflow: auto;
+  padding-bottom: 36px;
+  scrollbar-color: var(--taxi) transparent;
+  scrollbar-gutter: stable;
+}
+
+.garage-screen.is-party {
+  grid-template-areas:
+    "header"
+    "main";
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .btn-drive {
@@ -531,6 +542,8 @@ h3 {
 
   .btn-drive {
     bottom: max(12px, env(safe-area-inset-bottom));
+    font-size: clamp(22px, 7vw, 30px);
+    white-space: nowrap;
     box-shadow:
       0 4px 0 var(--outline),
       0 10px 28px rgba(0, 0, 0, 0.6);

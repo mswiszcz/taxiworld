@@ -3,6 +3,11 @@ import type { ClientMessage, ServerMessage } from "@taxiworld/shared";
 const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 8000;
 
+export const CLOSE_REPLACED = 4409;
+export const CLOSE_PARTY_REJECTED = 4404;
+const TERMINAL_CLOSES: ReadonlySet<number> = new Set([CLOSE_REPLACED, CLOSE_PARTY_REJECTED]);
+export const ANOTHER_TAB_NOTICE = "You're playing in another tab.";
+
 export function reconnectDelay(attempt: number): number {
   return Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** attempt);
 }
@@ -17,6 +22,7 @@ export interface GameSocketHandlers {
   hello: () => ClientMessage;
   message: (message: ServerMessage) => void;
   status: (status: ConnectionStatus) => void;
+  ended?: (code: number) => void;
 }
 
 export class GameSocket {
@@ -63,11 +69,17 @@ export class GameSocket {
       }
       this.handlers.message(message);
     });
-    socket.addEventListener("close", () => this.scheduleReconnect());
+    socket.addEventListener("close", (event) => this.closed(event.code));
   }
 
-  private scheduleReconnect(): void {
+  private closed(code: number): void {
     if (this.stopped) return;
+    if (TERMINAL_CLOSES.has(code)) {
+      this.stopped = true;
+      this.handlers.status({ kind: "closed" });
+      this.handlers.ended?.(code);
+      return;
+    }
     const delay = reconnectDelay(this.attempt++);
     this.handlers.status({ kind: "reconnecting", retryAt: performance.now() + delay });
     this.retryTimer = setTimeout(() => this.connect(), delay);

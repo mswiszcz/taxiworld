@@ -15,6 +15,7 @@ import {
   MISSIONS,
   NEXT_SHIFT_SECONDS,
   NITRO,
+  PARTY,
   PICKUP_RADIUS,
   POACH,
   PROP_RESPAWN_SECONDS,
@@ -53,6 +54,7 @@ import {
   type InputMessage,
   type LicenceGrade,
   type RosterEntry,
+  type RoundEndReason,
   type SelfState,
   type StatKey,
   type StepResult,
@@ -68,7 +70,8 @@ import type { ShiftSink } from "./progress.ts";
 import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
-import { innerSpawnPoints } from "./spawns.ts";
+import { PartyRound } from "./rounds.ts";
+import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
 import { HOP_CLEARANCE, TipTracker, type TipAward } from "./tips.ts";
 import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
@@ -137,11 +140,44 @@ export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
   };
 }
 
+// contract — party mode
+// Present only on a party round's World; public worlds never set it, and every rule below is
+// off without it. One Simulation runs exactly one party round.
+// - join() does not begin a shift. Each cab, human or bot, waits on its own spread-out spawn
+//   point, held still with inputs ignored, until the GO tick set by startRound().
+// - At the GO tick every waiting cab begins a shift of roundSeconds on that same tick.
+// - startShift messages are ignored: a human's shift never restarts. Bots restart as in public.
+// - A human whose clock runs out is banked as usual (shiftOver event), then benched: parked
+//   still and off the road, out of every collision, pickup, parcel, coin, item and poach. Its
+//   CarView reads onShift false, parked true. A benched human still counts as in the world.
+// - Placement payout is never paid (shiftPayout gets rank 0). Grade payout, street coins and
+//   mission rewards pay as in public. Every ShiftOutcome from this Simulation has party true.
+// - botTarget comes from partyBotTarget(settings.bots, map) and is the total cab count, as in
+//   public.
+export interface PartyMode {
+  roundSeconds: number;
+  hardCapSeconds: number;
+  countdownSeconds: number;
+}
+
 export interface SimulationOptions {
   city: CityRuntime;
   shifts: ShiftSink;
   random?: () => number;
   botTarget?: number;
+  party?: PartyMode;
+}
+
+export interface RoundStanding {
+  id: string;
+  money: number;
+  fares: number;
+  grade: LicenceGrade;
+}
+
+export interface RoundResult {
+  reason: RoundEndReason;
+  standings: RoundStanding[];
 }
 
 export function fareTimeLimit(distance: number): number {
@@ -187,6 +223,9 @@ export class Simulation implements ItemContext {
   private readonly random: () => number;
   private readonly shiftSpawns: Vec2[];
   private readonly botTarget: number;
+  private readonly benched = new Set<Cab>();
+  private readonly benchedAway = new Set<Cab>();
+  private round: PartyRound | null = null;
   private nextNet = 1;
   private planSlots = 0;
   private events: GameEvent[] = [];
@@ -273,7 +312,8 @@ export class Simulation implements ItemContext {
     this.byId.set(profile.id, cab);
     this.byNet.set(cab.net, cab);
     if (profile.bot) this.pilots.set(cab.net, new BotPilot(this.random));
-    this.beginShift(cab, FIRST_SHIFT_SECONDS);
+    if (this.options.party) this.placeApart(cab);
+    else this.beginShift(cab, FIRST_SHIFT_SECONDS);
     this.events.push({ kind: "joined", net: cab.net, player: this.rosterEntry(cab) });
     if (!profile.bot) this.balanceBots();
     return cab;
@@ -282,6 +322,7 @@ export class Simulation implements ItemContext {
   park(id: string): void {
     const cab = this.byId.get(id);
     if (!cab) return;
+    if (this.benched.has(cab)) this.benchedAway.add(cab);
     cab.parked = true;
     cab.parkedSeconds = 0;
     cab.input = { ...IDLE_INPUT, handbrake: true };
@@ -290,8 +331,12 @@ export class Simulation implements ItemContext {
   resume(id: string): Cab | null {
     const cab = this.byId.get(id);
     if (!cab || !cab.parked) return null;
-    cab.parked = false;
-    cab.input = { ...IDLE_INPUT };
+    if (this.benched.has(cab)) {
+      this.benchedAway.delete(cab);
+    } else {
+      cab.parked = false;
+      cab.input = { ...IDLE_INPUT };
+    }
     cab.lastInputSeq = 0;
     return cab;
   }
@@ -299,17 +344,22 @@ export class Simulation implements ItemContext {
   leave(id: string): void {
     const cab = this.byId.get(id);
     if (!cab) return;
+    const finished = this.benched.has(cab);
     if (cab.onShift) this.bank(cab, false);
     this.byId.delete(id);
     this.byNet.delete(cab.net);
     this.pilots.delete(cab.net);
+    this.benched.delete(cab);
+    this.benchedAway.delete(cab);
     this.events.push({ kind: "left", net: cab.net });
-    if (!cab.profile.bot) this.balanceBots();
+    if (cab.profile.bot) return;
+    this.balanceBots();
+    if (!finished) this.abandonIfDeserted();
   }
 
   applyInput(id: string, message: InputMessage): void {
     const cab = this.byId.get(id);
-    if (!cab || cab.parked || message.seq < cab.lastInputSeq) return;
+    if (!cab || cab.parked || this.held || message.seq < cab.lastInputSeq) return;
     cab.lastInputSeq = message.seq;
     cab.input = {
       throttle: message.throttle,
@@ -326,17 +376,62 @@ export class Simulation implements ItemContext {
   }
 
   startShift(id: string): void {
+    if (this.options.party) return;
     const cab = this.byId.get(id);
     if (cab && !cab.onShift) this.beginShift(cab, NEXT_SHIFT_SECONDS);
+  }
+
+  // contract — startRound
+  // Party mode only; throws without it, and throws on a second call. The caller adds every
+  // human with World.add() first, then calls this once in the same call stack. Returns the GO
+  // tick: the current tick + countdownSeconds * TICK_RATE. Only ids already in the world take
+  // part; the caller never adds late joiners to a running round.
+  // The round ends once, on the first of:
+  // - "clock": every listed human is benched or has left;
+  // - "hardCap": the tick reaches GO + hardCapSeconds * TICK_RATE. Humans still on shift are
+  //   banked on that tick with their own shiftOver events;
+  // - "abandoned": a human who has not finished (still on shift, or waiting for GO) leaves and
+  //   fewer than PARTY.minHumans listed humans remain, on shift or benched. A benched human
+  //   leaving never abandons. Humans still on shift are banked on that tick.
+  // Disconnects: World.disconnect() parks the cab, its clock keeps running, and World.add()
+  // within RECONNECT_GRACE_SECONDS resumes it. When the grace runs out the cab leaves, banked
+  // with the money it had, and it keeps its row in the standings.
+  startRound(humans: readonly string[]): number {
+    if (!this.options.party) throw new Error("party mode: off");
+    if (this.round) throw new Error("party mode: round already started");
+    const { countdownSeconds, hardCapSeconds } = this.options.party;
+    const go = this.tick + Math.round(countdownSeconds * TICK_RATE);
+    const listed = [...new Set(humans)].filter((id) => {
+      const cab = this.byId.get(id);
+      return cab !== undefined && !cab.profile.bot;
+    });
+    this.round = new PartyRound(go, go + Math.round(hardCapSeconds * TICK_RATE), listed);
+    const humansFirst = [
+      ...listed.map((id) => this.byId.get(id)!),
+      ...[...this.byNet.values()].filter((cab) => cab.profile.bot),
+    ];
+    const taken: Vec2[] = [];
+    for (const cab of humansFirst) taken.push(this.placeAt(cab, taken));
+    return go;
+  }
+
+  // contract — takeRoundEnd
+  // Returns the RoundResult once, on the first call after the round ended, then null. Always
+  // null outside party mode. Standings list every listed human that joined the world, bots
+  // never, sorted by money desc, then fares desc, then id. World.step() calls it after it has
+  // sent that tick's events and snapshots, and passes the result to WorldOptions.onRoundEnd.
+  takeRoundEnd(): RoundResult | null {
+    return this.round?.take() ?? null;
   }
 
   step(): GameEvent[] {
     this.tick++;
     this.now += TICK_DT;
     this.planSlots = BOT_PLANS_PER_TICK;
+    this.startDueRound();
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
-    for (const cab of this.byNet.values()) this.drive(cab);
+    for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
     this.traffic.step(TICK_DT);
     this.restoreProps();
     const collisions = this.collide();
@@ -347,6 +442,7 @@ export class Simulation implements ItemContext {
     const slowestFirst = [...this.byNet.values()].sort((a, b) => speedOf(a.car) - speedOf(b.car));
     for (const cab of slowestFirst) this.handleFares(cab);
     for (const cab of [...this.byNet.values()]) this.runClocks(cab);
+    this.endDueRound();
     if (this.tick % TICK_RATE === 0) this.sampleCrowds();
     this.standings.update(this.byNet.values());
     this.refill();
@@ -360,6 +456,7 @@ export class Simulation implements ItemContext {
   }
 
   spin(cab: Cab, cause: "slick" | "pigeon", seconds: number): void {
+    if (this.benched.has(cab)) return;
     addEffect(cab.effects, "spin", seconds);
     this.events.push({ kind: "spun", net: cab.net, cause });
   }
@@ -430,10 +527,74 @@ export class Simulation implements ItemContext {
     return { net: cab.net, name, car, driver, bot, cosmetics: loadout.cosmetics };
   }
 
-  private beginShift(cab: Cab, seconds: number): void {
-    const position = this.shiftSpawns[Math.floor(this.random() * this.shiftSpawns.length)] ?? [
-      0, 0,
-    ];
+  private get held(): boolean {
+    return this.options.party !== undefined && !this.round?.started;
+  }
+
+  private solid(cab: Cab): boolean {
+    return !this.held && !this.benched.has(cab);
+  }
+
+  private placeApart(cab: Cab): void {
+    const others = [...this.byNet.values()].filter((other) => other !== cab);
+    this.placeAt(
+      cab,
+      others.map((other) => [other.car.x, other.car.y]),
+    );
+  }
+
+  private placeAt(cab: Cab, taken: readonly Vec2[]): Vec2 {
+    const position = farthestPoint(this.shiftSpawns, taken, this.random) ?? [0, 0];
+    cab.car = createCarState(position, this.roadHeading(position), this.world);
+    return position;
+  }
+
+  private startDueRound(): void {
+    const round = this.round;
+    if (!round || round.started || this.tick < round.go) return;
+    round.started = true;
+    const seconds = this.options.party!.roundSeconds;
+    for (const cab of this.byNet.values()) {
+      if (cab.profile.bot || round.isListed(cab.profile.id)) {
+        this.beginShift(cab, seconds, [cab.car.x, cab.car.y]);
+      }
+    }
+  }
+
+  private endDueRound(): void {
+    const round = this.round;
+    if (!round || !round.started || round.over) return;
+    const present = this.listedCabs(round);
+    if (present.every((cab) => this.benched.has(cab))) round.finish("clock");
+    else if (this.tick >= round.end) this.closeRound(round, "hardCap");
+  }
+
+  private abandonIfDeserted(): void {
+    const round = this.round;
+    if (!round || round.over) return;
+    if (this.listedCabs(round).length < PARTY.minHumans) this.closeRound(round, "abandoned");
+  }
+
+  private closeRound(round: PartyRound, reason: RoundEndReason): void {
+    for (const cab of this.listedCabs(round)) if (cab.onShift) this.endShift(cab);
+    round.finish(reason);
+  }
+
+  private listedCabs(round: PartyRound): Cab[] {
+    return round.listed.flatMap((id) => this.byId.get(id) ?? []);
+  }
+
+  private bench(cab: Cab): void {
+    if (cab.parked) this.benchedAway.add(cab);
+    this.benched.add(cab);
+    cab.parked = true;
+    cab.input = { ...IDLE_INPUT, handbrake: true };
+    cab.effects = [];
+    const position: Vec2 = [cab.car.x, cab.car.y];
+    cab.car = createCarState(position, cab.car.heading, this.world);
+  }
+
+  private beginShift(cab: Cab, seconds: number, position = this.randomShiftSpawn()): void {
     Object.assign(cab, {
       car: createCarState(position, this.roadHeading(position), this.world),
       onShift: true,
@@ -457,6 +618,10 @@ export class Simulation implements ItemContext {
     });
     cab.tips.resetCombo();
     this.customers.ensureNear(position, CUSTOMERS.firstCustomerRadius, cab.net, this.now);
+  }
+
+  private randomShiftSpawn(): Vec2 {
+    return this.shiftSpawns[Math.floor(this.random() * this.shiftSpawns.length)] ?? [0, 0];
   }
 
   private balanceBots(): void {
@@ -491,7 +656,7 @@ export class Simulation implements ItemContext {
   }
 
   private pilotBots(): void {
-    if (this.pilots.size === 0) return;
+    if (this.pilots.size === 0 || this.held) return;
     const world = this.botWorld();
     for (const [net, pilot] of this.pilots) {
       const cab = this.byNet.get(net)!;
@@ -560,8 +725,10 @@ export class Simulation implements ItemContext {
     );
     for (let i = 0; i < cabs.length; i++) {
       const a = cabs[i]!;
+      if (!this.solid(a)) continue;
       for (let j = i + 1; j < cabs.length; j++) {
         const b = cabs[j]!;
+        if (!this.solid(b)) continue;
         const reach = a.spec.radius + b.spec.radius;
         if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) continue;
         const closing = closingSpeed(a.car, b.car);
@@ -636,7 +803,7 @@ export class Simulation implements ItemContext {
     const near = (x: number, y: number) =>
       Math.abs(x - cab.car.x) <= reach && Math.abs(y - cab.car.y) <= reach;
     for (const other of this.byNet.values()) {
-      if (other === cab || !near(other.car.x, other.car.y)) continue;
+      if (other === cab || this.benched.has(other) || !near(other.car.x, other.car.y)) continue;
       obstacles.push({ key: `cab:${other.net}`, car: other.car, radius: other.spec.radius });
     }
     for (const { id, state } of this.traffic.cars) {
@@ -810,8 +977,8 @@ export class Simulation implements ItemContext {
   }
 
   private runClocks(cab: Cab): void {
-    cab.effects = tickEffects(cab.effects, TICK_DT);
-    if (cab.parked) {
+    cab.effects = this.benched.has(cab) ? [] : tickEffects(cab.effects, TICK_DT);
+    if (this.benched.has(cab) ? this.benchedAway.has(cab) : cab.parked) {
       cab.parkedSeconds += TICK_DT;
       if (cab.parkedSeconds >= RECONNECT_GRACE_SECONDS - CLOCK_EPSILON) {
         this.leave(cab.profile.id);
@@ -853,6 +1020,7 @@ export class Simulation implements ItemContext {
       payout,
       walletEarned: cab.wallet,
     });
+    if (this.options.party && !cab.profile.bot) this.bench(cab);
   }
 
   private bank(cab: Cab, fullShift: boolean): BankedShift {
@@ -860,11 +1028,13 @@ export class Simulation implements ItemContext {
     const rank = this.standings.positionOf(cab);
     const ranked = Math.max(this.standings.ranked, rank);
     const grade = licenceGrade(cab.money);
-    const payout = shiftPayout(grade, fullShift ? rank : 0, ranked, stats.fares);
+    const party = this.options.party !== undefined;
+    const payout = shiftPayout(grade, fullShift && !party ? rank : 0, ranked, stats.fares);
     cab.onShift = false;
     this.endFare(cab);
     stats.money = cab.money;
     if (profile.bot) return { grade, rank, ranked, payout };
+    this.round?.record(profile.id, cab.money, stats.fares, grade);
     this.options.shifts.record({
       ownerId: profile.id,
       guest: profile.guest,
@@ -882,6 +1052,7 @@ export class Simulation implements ItemContext {
       stats: { ...stats },
       walletEarned: cab.wallet,
       payout,
+      party,
       playedAt: new Date(),
       metrics: {
         carryingSeconds: roundCents(cab.carryingSeconds),

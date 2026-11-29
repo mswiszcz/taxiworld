@@ -1,4 +1,4 @@
-import { cityCard } from "./cityCard.ts";
+import { cityCard, type CityLabel } from "./cityCard.ts";
 import { el, setText } from "./dom.ts";
 
 const TIPS = [
@@ -34,7 +34,7 @@ export class LoadingScreen {
   private tipIndex = Math.floor(Math.random() * TIPS.length);
   private readonly timer: ReturnType<typeof setInterval>;
 
-  constructor() {
+  constructor(place?: CityLabel) {
     this.root = el(
       "div",
       { class: "screen loading" },
@@ -47,7 +47,7 @@ export class LoadingScreen {
           el("span", { class: "logo-taxi ink", "aria-hidden": "true" }, "Taxi"),
           el("span", { class: "logo-world ink", "aria-hidden": "true" }, "world"),
         ),
-        cityCard(),
+        cityCard(place),
         this.status,
         this.bar,
         el(

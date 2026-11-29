@@ -1,0 +1,346 @@
+.party-room {
+  box-sizing: border-box;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0 auto;
+  max-width: 640px;
+  padding: 16px;
+  width: 100%;
+}
+
+.party-room {
+  font: 400 16px/1.35 var(--body);
+}
+
+.party-room input[type="checkbox"] {
+  font: inherit;
+}
+
+.party-room button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.party-room-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.party-room-title-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.party-room-title {
+  color: var(--taxi);
+  flex: 1 1 auto;
+  font-family: var(--display);
+  font-size: clamp(28px, 6vw, 40px);
+  margin: 0;
+}
+
+.party-room-link {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.party-room-notice {
+  background: rgba(255, 138, 0, 0.2);
+  border: 2px solid var(--orange);
+  border-radius: 10px;
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.party-room-section {
+  background: linear-gradient(180deg, rgba(91, 43, 194, 0.35), rgba(27, 27, 31, 0.6));
+  border: 3px solid var(--outline);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.party-room-heading {
+  color: var(--taxi);
+  font-family: var(--display);
+  font-size: 22px;
+  margin: 0;
+}
+
+.party-room-members {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.party-room-member {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  display: flex;
+  gap: 6px 12px;
+  min-height: 56px;
+  padding: 4px 6px 4px 12px;
+}
+
+.party-room-member .party-room-secondary {
+  margin-left: auto;
+}
+
+.party-room-member--away {
+  opacity: 0.5;
+}
+
+.party-room-member-who {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.party-room-member-name {
+  font: 400 18px/1.1 var(--display);
+  letter-spacing: 0.02em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.party-room-member-car {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.party-room-member-car,
+.party-room-status,
+.party-room-hint,
+.party-room-waiting {
+  font-size: 14px;
+  margin: 0;
+}
+
+.party-room-status {
+  font-style: italic;
+}
+
+.party-room-badge {
+  background: var(--taxi);
+  border-radius: 999px;
+  color: var(--outline);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+}
+
+.party-room-setting {
+  align-items: center;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 0;
+}
+
+.party-room-label {
+  font: 400 16px var(--display);
+  letter-spacing: 0.04em;
+  min-width: 96px;
+  text-transform: uppercase;
+}
+
+.party-room-value {
+  font: 400 20px var(--display);
+}
+
+.party-room-stepper {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.party-room-maps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.party-room-map {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.party-room-select {
+  appearance: none;
+  background: #0d0828
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23ffc21a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 14px center / 14px 10px;
+  border: 3px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+  cursor: pointer;
+  font: 400 17px var(--display);
+  letter-spacing: 0.02em;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 8px 40px 8px 12px;
+  width: 100%;
+}
+
+.party-room-select:hover {
+  border-color: var(--purple-hi);
+}
+
+.party-room-select option {
+  background: var(--night);
+  color: var(--ink);
+}
+
+.party-room-hint {
+  color: var(--muted);
+}
+
+.party-room-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.party-room-check {
+  align-items: center;
+  display: inline-flex;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.party-room-check input {
+  accent-color: var(--taxi);
+  height: 22px;
+  width: 22px;
+}
+
+.party-room-footer {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.party-room-primary,
+.party-room-secondary,
+.party-room-step,
+.party-room-choice {
+  background: linear-gradient(180deg, #4b33b8, #2f1d82);
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  box-shadow:
+    0 4px 0 var(--outline),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  color: var(--ink);
+  cursor: pointer;
+  font: 400 17px var(--display);
+  letter-spacing: 0.03em;
+  padding: 8px 16px;
+  text-transform: uppercase;
+  transition: transform 0.08s ease-out;
+}
+
+.party-room-secondary:hover,
+.party-room-step:hover,
+.party-room-choice:hover {
+  background: linear-gradient(180deg, #5a40d2, #3a2496);
+}
+
+.party-room-primary:active:not(:disabled),
+.party-room-secondary:active,
+.party-room-step:active,
+.party-room-choice:active {
+  box-shadow:
+    0 1px 0 var(--outline),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  transform: translateY(3px);
+}
+
+.party-room-choice[aria-pressed="true"] {
+  background: linear-gradient(180deg, #ffe066, var(--taxi) 50%, var(--taxi-shade));
+  box-shadow:
+    0 4px 0 var(--outline),
+    0 0 16px rgba(255, 194, 26, 0.6);
+  color: var(--outline);
+}
+
+.party-room-choice[aria-pressed="true"]::before {
+  content: "✓ ";
+}
+
+.party-room-primary {
+  --stroke: 0.12em;
+  background: linear-gradient(180deg, #ffe066, var(--taxi) 45%, var(--taxi-shade));
+  color: var(--outline);
+  flex: 1 1 100%;
+  font-size: 30px;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  padding: 10px;
+  white-space: nowrap;
+}
+
+.party-room-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff09a, #ffd23f 45%, #f0a800);
+}
+
+.party-room-primary:disabled {
+  background: #3a3550;
+  box-shadow: 0 4px 0 var(--outline);
+  color: #d6d3e6;
+  cursor: not-allowed;
+}
+
+.party-room-standings {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.party-room-standings th,
+.party-room-standings td {
+  padding: 6px 8px;
+  text-align: right;
+}
+
+.party-room-standings th:first-child {
+  text-align: left;
+}
+
+.party-room-standings thead th {
+  color: var(--muted);
+  font: 400 13px var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.party-room-standings tbody th {
+  font: 400 17px var(--display);
+}
+
+.party-room-standings tbody tr:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.party-room-footer .party-room-hint {
+  flex: 1 1 200px;
+}

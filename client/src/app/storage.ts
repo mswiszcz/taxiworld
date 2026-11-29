@@ -10,6 +10,7 @@ const SESSION_KEY = "taxiworld.session";
 const LOADOUT_KEY = "taxiworld.loadout";
 const NAME_KEY = "taxiworld.name";
 const MUTED_KEY = "taxiworld.muted";
+const PARTY_KEY = "taxiworld.party";
 
 export type Session = AuthResponse;
 
@@ -76,6 +77,15 @@ export function loadName(): string {
 
 export function saveName(name: string): void {
   write(NAME_KEY, name);
+}
+
+export function loadPartyCode(): string | undefined {
+  const value = read(PARTY_KEY);
+  return typeof value === "string" ? value : undefined;
+}
+
+export function savePartyCode(code: string | undefined): void {
+  write(PARTY_KEY, code);
 }
 
 export function loadMuted(fallback: boolean): boolean {

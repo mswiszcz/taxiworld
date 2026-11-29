@@ -84,6 +84,7 @@ export class GaragePreview {
     this.resizeObserver.disconnect();
     this.rig?.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 
   private rebuild(): void {

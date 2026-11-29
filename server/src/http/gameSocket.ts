@@ -1,11 +1,22 @@
-import { clientMessageSchema, type ClientMessage, type ServerMessage } from "@taxiworld/shared";
+import {
+  PARTY_ERRORS,
+  clientMessageSchema,
+  isPartyMessage,
+  type ClientMessage,
+  type HelloMessage,
+  type PublicCityId,
+  type ServerMessage,
+} from "@taxiworld/shared";
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
-import type { SessionStore } from "../auth/sessions.ts";
+import type { Identity, SessionStore } from "../auth/sessions.ts";
 import type { UserRepository } from "../db/users.ts";
+import type { CabProfile } from "../game/cab.ts";
 import type { Lobby } from "../game/lobby.ts";
+import { partyError, type Party } from "../game/party.ts";
+import type { PartyRegistry } from "../game/partyRegistry.ts";
 import type { LoadoutSource } from "../game/progress.ts";
-import type { World } from "../game/world.ts";
+import type { World, WorldClient } from "../game/world.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
 export const MAX_MESSAGE_BYTES = 1024;
@@ -20,6 +31,7 @@ export const CLOSE_CODES = {
   unauthorized: 4401,
   helloTimeout: 4408,
   replaced: 4409,
+  partyRejected: 4404,
 } as const;
 
 export interface GameSocketDeps {
@@ -27,6 +39,19 @@ export interface GameSocketDeps {
   users: UserRepository;
   lobby: Lobby;
   loadouts: LoadoutSource;
+  parties: PartyRegistry;
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  guest: boolean;
+}
+
+export async function playerFor(identity: Identity, users: UserRepository): Promise<Player | null> {
+  if (identity.guest) return { id: identity.id, name: identity.name, guest: true };
+  const user = await users.findById(identity.id);
+  return user && { id: user.id, name: user.username, guest: false };
 }
 
 type Phase = "awaitingHello" | "authenticating" | "playing" | "closed";
@@ -34,6 +59,8 @@ type Phase = "awaitingHello" | "authenticating" | "playing" | "closed";
 class GameConnection {
   private phase: Phase = "awaitingHello";
   private world: World | null = null;
+  private party: Party | null = null;
+  private readonly client: WorldClient = { send: (message) => this.send(message) };
   private userId: string | null = null;
   private badMessages = 0;
   private windowStart = Date.now();
@@ -72,12 +99,15 @@ class GameConnection {
       else this.hello(message).catch((error: unknown) => this.fail(error));
       return;
     }
-    if (this.phase !== "playing" || !this.world || !this.userId) return;
+    if (this.phase !== "playing" || !this.userId) return;
     if (message.t === "hello") this.badMessage("Already joined");
+    else if (this.party) this.party.handle(this.userId, message);
+    else if (!this.world) return;
+    else if (isPartyMessage(message)) this.badMessage("Not in a party");
     else this.world.handle(this.userId, message);
   }
 
-  private async hello(message: Extract<ClientMessage, { t: "hello" }>): Promise<void> {
+  private async hello(message: HelloMessage): Promise<void> {
     this.phase = "authenticating";
     clearTimeout(this.helloTimer);
     const player = await this.identify(message.token);
@@ -91,13 +121,27 @@ class GameConnection {
     this.userId = player.id;
     const loadout = await this.deps.loadouts.load(player.id, player.guest, message.car);
     if (this.phase !== "authenticating") return;
-    const world = await this.deps.lobby.join(
-      message.city,
-      { ...player, car: message.car, driver: message.driver, bot: false, loadout },
-      { send: (outgoing) => this.send(outgoing) },
-    );
+    const profile = { ...player, car: message.car, driver: message.driver, bot: false, loadout };
+    if (message.party !== undefined) await this.joinParty(message.party, profile);
+    else await this.joinCity(message.city, profile);
+  }
+
+  private async joinParty(code: string, profile: CabProfile): Promise<void> {
+    const party = await this.deps.parties.open(code);
+    if (this.phase !== "authenticating") return;
+    const error = party ? party.join(profile, this.client) : "notFound";
+    if (error) {
+      this.send(partyError(error));
+      return;
+    }
+    this.party = party;
+    this.phase = "playing";
+  }
+
+  private async joinCity(city: PublicCityId, profile: CabProfile): Promise<void> {
+    const world = await this.deps.lobby.join(city, profile, this.client);
     if (this.phase !== "authenticating") {
-      world?.disconnect(player.id);
+      world?.disconnect(profile.id);
       return;
     }
     if (!world) {
@@ -109,14 +153,9 @@ class GameConnection {
     this.phase = "playing";
   }
 
-  private async identify(
-    token: string,
-  ): Promise<{ id: string; name: string; guest: boolean } | null> {
+  private async identify(token: string): Promise<Player | null> {
     const identity = await this.deps.sessions.resolve(token);
-    if (!identity) return null;
-    if (identity.guest) return { id: identity.id, name: identity.name, guest: true };
-    const user = await this.deps.users.findById(identity.id);
-    return user && { id: user.id, name: user.username, guest: false };
+    return identity && playerFor(identity, this.deps.users);
   }
 
   private fail(error: unknown): void {
@@ -128,6 +167,9 @@ class GameConnection {
     if (this.socket.readyState !== this.socket.OPEN) return;
     if (message.t === "snapshot" && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
     this.socket.send(JSON.stringify(message));
+    if (message.t === "partyError" && PARTY_ERRORS[message.code].fatal) {
+      this.close(CLOSE_CODES.partyRejected, message.code);
+    }
   }
 
   private badMessage(text: string): void {
@@ -162,6 +204,8 @@ class GameConnection {
     clearTimeout(this.helloTimer);
     this.world?.disconnect(this.userId!);
     this.world = null;
+    this.party?.disconnect(this.userId!, this.client);
+    this.party = null;
     if (this.userId && this.connections.get(this.userId) === this) {
       this.connections.delete(this.userId);
     }

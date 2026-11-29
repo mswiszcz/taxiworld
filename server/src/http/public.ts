@@ -1,4 +1,4 @@
-import { CITIES, LEADERBOARD_PERIODS } from "@taxiworld/shared";
+import { CITIES, LEADERBOARD_PERIODS, PUBLIC_CITIES } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
@@ -9,7 +9,7 @@ import type { ShiftRepository } from "../db/shifts.ts";
 export const LEADERBOARD_MAX_LIMIT = 100;
 
 const leaderboardQuery = z.object({
-  city: z.enum(CITIES),
+  city: z.enum(PUBLIC_CITIES),
   period: z.enum(LEADERBOARD_PERIODS).default("all"),
   limit: z.coerce.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).default(20),
 });

@@ -10,8 +10,8 @@ export class MetricsRepository {
   async recordShift(client: Queryable, outcome: ShiftOutcome): Promise<boolean> {
     const { rowCount } = await client.query(
       `INSERT INTO shift_metrics (owner_id, guest, city, session_shift, duration_seconds, money, fares,
-         poaches, tips, tip_money, carrying_seconds, contested_pickups, crowd_avg, played_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         poaches, tips, tip_money, carrying_seconds, contested_pickups, crowd_avg, played_at, party)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        ON CONFLICT (owner_id, played_at, session_shift) DO NOTHING`,
       [
         outcome.ownerId,
@@ -28,6 +28,7 @@ export class MetricsRepository {
         outcome.metrics.contestedPickups,
         outcome.metrics.crowdAvg,
         outcome.playedAt,
+        outcome.party,
       ],
     );
     return rowCount === 1;

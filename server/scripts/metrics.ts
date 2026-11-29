@@ -29,8 +29,8 @@ if (!connectionString) fail("DATABASE_URL is not set");
 
 const pool = new pg.Pool({ connectionString });
 try {
-  const { shifts, firstDriveMs } = await loadMetrics(pool, days);
-  console.log(formatReport(summarize(shifts, firstDriveMs), days));
+  const { shifts, firstDriveMs, partyShifts } = await loadMetrics(pool, days);
+  console.log(formatReport(summarize(shifts, firstDriveMs, partyShifts), days));
 } finally {
   await pool.end();
 }

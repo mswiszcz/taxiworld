@@ -5,6 +5,7 @@ import {
   effectBits,
   effectsFromBits,
   encodeSnapshot,
+  isPartyMessage,
   type Snapshot,
 } from "./protocol.ts";
 
@@ -132,5 +133,73 @@ describe("clientMessageSchema", () => {
 
   it("rejects unknown message types", () => {
     expect(clientMessageSchema.safeParse({ t: "teleport" }).success).toBe(false);
+  });
+});
+
+describe("hello", () => {
+  const hello = { t: "hello", token: "abc", car: "cabbie", driver: "pearl" };
+
+  it("joins a public city", () => {
+    expect(clientMessageSchema.parse({ ...hello, city: "london" })).toEqual({
+      ...hello,
+      city: "london",
+    });
+  });
+
+  it("joins a party by normalised code", () => {
+    expect(clientMessageSchema.parse({ ...hello, party: " k7qx" })).toEqual({
+      ...hello,
+      party: "K7QX",
+    });
+  });
+
+  it("rejects a city and a party together", () => {
+    const both = { ...hello, city: "london", party: "K7QX" };
+    expect(clientMessageSchema.safeParse(both).success).toBe(false);
+  });
+
+  it("rejects neither a city nor a party", () => {
+    expect(clientMessageSchema.safeParse(hello).success).toBe(false);
+  });
+
+  it("rejects a district as a public city", () => {
+    const district = { ...hello, city: "london-soho" };
+    expect(clientMessageSchema.safeParse(district).success).toBe(false);
+  });
+
+  it("rejects a malformed party code", () => {
+    expect(clientMessageSchema.safeParse({ ...hello, party: "K0QX" }).success).toBe(false);
+  });
+});
+
+describe("partySettings", () => {
+  const settings = { rounds: 2, maps: ["london-soho", "random"], bots: "few", locked: false };
+  const parse = (overrides: object) =>
+    clientMessageSchema.safeParse({ t: "partySettings", settings: { ...settings, ...overrides } });
+
+  it("accepts one map per round", () => {
+    expect(parse({}).success).toBe(true);
+  });
+
+  it("rejects maps that miss a round", () => {
+    expect(parse({ maps: ["random"] }).success).toBe(false);
+  });
+
+  it("rejects more maps than rounds", () => {
+    expect(parse({ maps: ["random", "random", "london"] }).success).toBe(false);
+  });
+});
+
+describe("isPartyMessage", () => {
+  it.each(["startParty", "backToRoom"])("flags %s", (t) => {
+    expect(isPartyMessage(clientMessageSchema.parse({ t }))).toBe(true);
+  });
+
+  it("flags kick", () => {
+    expect(isPartyMessage(clientMessageSchema.parse({ t: "kick", id: "guest-1" }))).toBe(true);
+  });
+
+  it.each(["useItem", "startShift"])("leaves %s alone", (t) => {
+    expect(isPartyMessage(clientMessageSchema.parse({ t }))).toBe(false);
   });
 });

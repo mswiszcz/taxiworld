@@ -2,6 +2,7 @@ import fastifyCompress from "@fastify/compress";
 import fastifyRateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
+import { hostname } from "node:os";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
@@ -15,17 +16,21 @@ import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
 import { Lobby } from "./game/lobby.ts";
+import { PartyRegistry } from "./game/partyRegistry.ts";
+import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
+import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { MAX_MESSAGE_BYTES, registerGameSocket } from "./http/gameSocket.ts";
 import { registerMetricsRoutes } from "./http/metrics.ts";
+import { registerPartyRoutes } from "./http/parties.ts";
 import { registerPublicRoutes } from "./http/public.ts";
 import { registerShopRoutes } from "./http/shop.ts";
 
 export interface AppOptions {
   pool: Pool;
-  redis: Pick<Redis, "ping" | "get" | "set" | "del">;
+  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis;
   cityDirectory: string;
   clientDirectory?: string;
   logger?: FastifyServerOptions["logger"];
@@ -45,7 +50,24 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const cities = new CityStore(options.cityDirectory, app.log);
   const shiftSink = new DatabaseShiftSink(options.pool, app.log);
   const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink);
+  const parties = new PartyRegistry(new PartyStore(options.redis), {
+    node: hostname(),
+    random: Math.random,
+    log: app.log,
+    createWorld: async (id, map, { botTarget, party, onRoundEnd }) => {
+      const city = await cities.load(map);
+      return (
+        city &&
+        new World(id, city.runtime, shiftSink, {
+          botTarget,
+          party,
+          onRoundEnd: (_world, result) => onRoundEnd(result),
+        })
+      );
+    },
+  });
   app.addHook("onClose", async () => lobby.close());
+  app.addHook("onClose", async () => parties.close());
   app.addHook("onClose", async () => shiftSink.flush());
 
   await app.register(fastifyCompress);
@@ -58,7 +80,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerShopRoutes(app, { sessions, loadouts });
   registerChallengeRoutes(app, { sessions, challenges });
   registerMetricsRoutes(app, { sessions, metrics });
-  registerGameSocket(app, { sessions, users, lobby, loadouts });
+  registerPartyRoutes(app, { sessions, users, parties });
+  registerGameSocket(app, { sessions, users, lobby, loadouts, parties });
 
   if (options.clientDirectory) {
     await app.register(fastifyStatic, { root: options.clientDirectory });

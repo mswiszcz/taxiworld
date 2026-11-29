@@ -31,6 +31,7 @@ export interface ShiftOutcome {
   stats: ShiftStats;
   walletEarned: number;
   payout: number;
+  party: boolean;
   playedAt: Date;
   metrics: ShiftMetrics;
 }

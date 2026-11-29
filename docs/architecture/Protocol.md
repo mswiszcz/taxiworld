@@ -19,7 +19,7 @@ Validated with `clientMessageSchema`. Max 1 KiB per message, 90 messages per sec
 
 | `t`          | Fields                                                 | Effect                                                                        |
 | ------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `hello`      | `token`, `city`, `car`, `driver`                       | First message. Token from `/api/auth/register`, `/login` or `/guest`.         |
+| `hello`      | `token`, `city` or `party`, `car`, `driver`            | First message. Token from `/api/auth/register`, `/login` or `/guest`.         |
 | `input`      | `seq`, `throttle`, `steer`, `handbrake`, `hop`, `dash` | Newest input wins; `seq` restarts at 0 on each connection, including resumes. |
 | `startShift` | –                                                      | Starts the next shift from the results card (ignored while on shift).         |
 | `useItem`    | –                                                      | Uses the held item on the next tick (ignored without one).                    |
@@ -153,6 +153,66 @@ All events carry `net`, the cab they are about. Clients receive their own events
 | `propRestored` | `prop`, no `net`, sent to everyone                                                                                           |
 | `joined`       | `player: RosterEntry`                                                                                                        |
 | `left`         | –                                                                                                                            |
+
+## Parties
+
+Party messages share the socket with gameplay. `hello` carries either `city` (a public world, `london` only) or `party` (a party code, trimmed and uppercased by `parsePartyCode`). A `hello` with both or neither is rejected as `badMessage`. The server routes party messages to the party and gameplay messages to the round's world; `startShift` is ignored in a party round. Rules: [[Game Rules#Parties]]. Ownership and storage: [[Server#Parties]].
+
+### HTTP
+
+| Method | Path                 | Auth                      | Result                                                                                                                                                                                                                                                                     |
+| ------ | -------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/parties`       | Bearer (guest or account) | `201 { code, ws }`. The caller becomes host. `401` without a valid session. `503 { error: "No party code available, try again" }` when 10 codes in a row are taken. Rate limit 5 per minute per IP.                                                                        |
+| `GET`  | `/api/parties/:code` | –                         | `200 { code, phase, humans, locked, hostName, ws }`. `humans` counts every member, connected or not. `404 { error: "No party with that code. Check the link?" }` for a malformed code, an unknown code, or a party owned by another node. Rate limit 30 per minute per IP. |
+
+`ws` is the WebSocket path of the node that owns the party. Today it is always `"/ws"`; the client resolves it against the page URL.
+
+### Client → server
+
+| `t`             | Fields                                     | Effect                                                                                                                                                                                       |
+| --------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`         | `token`, `party`, `car`, `driver`          | Joins the party. Errors come back as `partyError`.                                                                                                                                           |
+| `partySettings` | `settings: { rounds, maps, bots, locked }` | Host only, in the room. Replaces the whole settings. `maps` has one entry per round: a district id or `random`. A non-host gets `onlyHost`; the host outside the room gets `alreadyStarted`. |
+| `startParty`    | –                                          | Host only, in the room, with at least 2 connected members (`needPlayers` otherwise).                                                                                                         |
+| `kick`          | `id`                                       | Host only, in the room. The kicked id can't rejoin this party.                                                                                                                               |
+| `backToRoom`    | –                                          | Only accepted in `results`. Ignored in other phases. Who may send it: [[Game Rules#Disconnects and host]].                                                                                   |
+
+### Server → client
+
+| `t`            | Fields                                                                                                                  | When                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `partyState`   | `code`, `hostId`, `phase`, `settings`, `members: PartyMemberView[]`, `round`, `map`, `nextMap`, `endsInMs`              | On every change, and every second during a round. `endsInMs` is the time until the phase ends, `null` in room and results. |
+| `roundStart`   | `round`, `map`, `startTick`, `roundSeconds`                                                                             | At the start of the countdown, before the round's `welcome`. `startTick` is the world tick of GO.                          |
+| `roundEnd`     | `round`, `map`, `reason` (`clock` \| `hardCap` \| `abandoned`), `standings: { id, name, money, fares, grade, total }[]` | When the round ends. A `partyState` follows.                                                                               |
+| `partyResults` | `standings: { id, name, car, driver, place, total, rounds }[]`, sorted by total                                         | When the phase becomes `results`. Tied totals share a place (1, 1, 3).                                                     |
+| `partyError`   | `code`, `message`                                                                                                       | Fatal codes also close the socket with `4404`.                                                                             |
+
+`PartyMemberView` has `id`, `name`, `car`, `driver`, `connected`, `isHost`, `inRound`, `driving`, `roundMoney`, `rounds` and `total`. `rounds` holds the money of each round of this game so far, `null` where the member did not play; `total` is their sum.
+
+### Errors and notices
+
+The server sends `message` verbatim from `PARTY_ERRORS`. Clients quote it and never write their own copy.
+
+| `code`           | `message`                                | Fatal |
+| ---------------- | ---------------------------------------- | ----- |
+| `full`           | This party is full (8 players max).      | yes   |
+| `locked`         | The host has locked this party.          | yes   |
+| `notFound`       | No party with that code. Check the link? | yes   |
+| `kicked`         | The host removed you from this party.    | yes   |
+| `onlyHost`       | Only the host can do that.               | no    |
+| `needPlayers`    | You need at least 2 players to start.    | no    |
+| `alreadyStarted` | The game has already started.            | no    |
+
+`PARTY_NOTICES.endedEarly` is `Game ended early: not enough players left.` The client shows it on results after an `abandoned` round. The server never sends it.
+
+### Close codes
+
+| Code   | Meaning                                                              | Client                                                         |
+| ------ | -------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `4404` | Sent after a fatal `partyError`. The close reason is the error code. | Shows the error and stops reconnecting.                        |
+| `4409` | The same identity connected again, so this socket was replaced.      | Shows "You're playing in another tab." and stops reconnecting. |
+
+Any other close reconnects with a delay that starts at 0.5 s, doubles, and caps at 8 s.
 
 ## Related
 

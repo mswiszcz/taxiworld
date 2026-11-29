@@ -161,5 +161,7 @@ export class Stage {
     this.sky.geometry.dispose();
     this.sky.material.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.canvas.remove();
   }
 }

@@ -4,7 +4,7 @@ tags:
   - gdd
   - design
 status: living
-updated: 2026-11-23
+updated: 2026-11-27
 ---
 
 # Taxiworld — Game Design Document
@@ -46,7 +46,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 ## Anti-goals
 
 - **No pay-to-win and no veteran power.** Nothing that makes a paying or long-time player measurably faster, tougher or richer per shift.
-- **No waiting.** No lobbies, matchmaking screens, loading gates between shifts or forced tutorials.
+- **No waiting in public play.** No lobbies, matchmaking screens, loading gates between shifts or forced tutorials in the public worlds. Private parties are the one opt-in exception: a group that chooses to play together waits in a party room ([[#Private parties]]).
 - **No separate points system.** Style shows as louder tip popups and combos, always in £.
 - **No grind.** Challenges reward style and variety, never hours played.
 - **No griefing reward.** Ramming is a tool for stealing passengers, not for ruining someone's run: cab-vs-cab contact never resets a combo, and fresh pickups are briefly immune.
@@ -152,13 +152,37 @@ The city is crowded with real players who are always around and compete hard, li
 > [!note] Coins: built
 > Street coins pay **Cab Coins** into the **wallet** (see [[#Economy and metaprogression]]), not the shift score. Rules: [[Game Rules#Coins]], [[Game Rules#Wallet]].
 
+## Private parties
+
+A group of friends on a call, or in the same room, can play a private game together. One person creates a party and shares its code or link. Everyone gathers in a waiting room and plays the same rounds at the same time. Rules and numbers: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
+
+- **Who it's for.** Small groups who want to play together. Joining needs no account.
+- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and driver step. The host sets the rounds, a district or Random for each round, and the bots, then starts.
+- **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
+- **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
+- **Two players minimum.** A party needs at least two humans to start. A solo party would be a way to farm Cab Coins, so a round that drops below two humans ends the game early.
+- **Economy.** Party shifts pay the grade payout and street coins, as in public. They pay no placement bonus and stay off the public boards and personal bests.
+
 ## Cities
 
 ### One live city, rotating weekly
 
 - Everyone plays the **same live city**. It rotates **weekly**, and the **community votes** on the next one.
 - A new city every week keeps "know the real city" fresh and gives returning players a reason to come back.
-- Candidate cities from the references: New York, San Francisco, Tokyo, Rio, Paris. London exists today; it is the only generated city.
+- Candidate cities from the references: New York, San Francisco, Tokyo, Rio, Paris. London exists today; it is the only city the public worlds play. Its districts exist for private parties ([[#Districts]]).
+
+### Districts
+
+Districts are compact parts of London for private parties ([[#Private parties]]). A small group keeps running into each other on a map this size. Each district is a city of its own, generated from its own area, and it has a `parent`: London.
+
+| District                   | Id                     | Size (approx.) |
+| -------------------------- | ---------------------- | -------------- |
+| Westminster & the Eye      | `london-westminster`   | 969 × 945 m    |
+| Covent Garden & the Strand | `london-covent-garden` | 969 × 890 m    |
+| Soho & Piccadilly          | `london-soho`          | 969 × 890 m    |
+| All of Central London      | `london`               | 2215 × 1668 m  |
+
+Districts are never in the public rotation. Details: [[City Pipeline#Districts]].
 
 ### Generator
 

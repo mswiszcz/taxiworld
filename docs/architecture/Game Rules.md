@@ -363,6 +363,78 @@ Buying and equipping need an account. Guests can read the shop but get `403` on 
 - Every write returns `403` for guests (`Register to use the shop`). Writes are rate-limited to **30 per minute**.
 - Prices come from `shopPrice`, in Cab Coins only. There is no premium currency and no real-money checkout.
 
+## Parties
+
+Private party rules, from the design in [[Game Design Document#Private parties]]. Party rounds are their own worlds: they are never in the public pool, so the fullest-world rule in [[#Worlds]] does not apply. Numbers are from `shared/src/party.ts` unless named otherwise.
+
+> [!info] Units
+> Times in seconds. A "human" is a connected or disconnected party member, a "bot" is a computer cab.
+
+### Party size and codes
+
+- A party holds `maxHumans` = **8** members. Members count whether connected or not; a join at 8 gets `full`.
+- Start needs `minHumans` = **2** connected members. Bots don't count.
+- A code is `codeLength` = **4** characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0, 1, I, L or O). `parsePartyCode` trims and uppercases input. A new code is taken with a Redis `SET … NX`; creation tries up to 10 codes.
+
+### Settings
+
+- Rounds: `minRounds` 1 to `maxRounds` 5, default `defaultRounds` = **3**. Each round has one map: a district id or `random`.
+- `random` picks uniformly from every id in `CITIES`, London included, repeats allowed (`resolveRoundMap`). Round 1 is picked at Start; each later round is picked when the interlude before it begins.
+- Bots: `off` adds none; `few` (the default) fills to `fewBotsCabs` = **6** cabs in total; `busy` fills to the top of the map's suggested range. `partyBotTarget` is the total cab count, and bots are `max(0, target − humans)`. With 6 or more humans, `few` adds no bots.
+- Suggested cabs (`PARTY_MAPS`): districts **2–8**, All of Central London **4–12**. So `busy` is 8 cabs on a district and 12 on London.
+- Every cab, human or bot, waits held still at its own spread-out spawn until GO. Humans get the farthest-apart points first.
+
+### Timing
+
+| Setting                                     | Value | Constant                    |
+| ------------------------------------------- | ----- | --------------------------- |
+| Countdown before GO                         | 3 s   | `countdownSeconds`          |
+| Shift clock per human, from GO              | 90 s  | `roundSeconds`              |
+| Hard cap, from GO                           | 180 s | `hardCapSeconds`            |
+| Interlude between rounds                    | 10 s  | `interludeSeconds`          |
+| Live standings refresh during a round       | 1 s   | `standingsRefreshSeconds`   |
+| Reconnect grace                             | 10 s  | `RECONNECT_GRACE_SECONDS`   |
+| Host or member that never arrives           | 600 s | `expirySeconds`             |
+| Party record lifetime without anyone online | 600 s | `expirySeconds`             |
+| Record TTL refresh while anyone is online   | 60 s  | `PARTY_TTL_REFRESH_SECONDS` |
+
+The shift clock uses the normal rules, so drop-off time bonuses still add to a human's clock.
+
+### Rounds and round end
+
+- A round ends once, with one reason:
+  - `clock`: every listed human has run out of time or left.
+  - `hardCap`: the hard cap is reached. Humans still on shift are banked on that tick.
+  - `abandoned`: a listed human who had not finished leaves (their reconnect grace ran out) and fewer than `minHumans` listed humans remain, on shift or benched. A human who has finished their clock and then leaves never abandons.
+- When a human's clock runs out, the shift is banked and the cab is **benched**: parked off the road, with no collisions, pickups, parcels, coins, items or poaching. Benched cabs still count as in the round.
+- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (60 s), as in public. Bots never appear in standings.
+- Each listed human's round money is recorded at round end. An abandoned round counts too.
+- After `clock` or `hardCap`: the interlude, then the next countdown. After the last round: results.
+- After `abandoned`: results at once. The game ends early, and the client shows `PARTY_NOTICES.endedEarly`.
+- A player who is disconnected at GO, or joins mid-round, sits the round out (`inRound: false`).
+
+### Disconnects and host
+
+- A dropped human's cab stays parked for 10 s with the clock running. A return inside that window resumes the cab. After 10 s the cab leaves and its shift is banked ([[#Reconnect grace]]).
+- **Host handover.** When the host has been disconnected for 10 s, the earliest-joined connected member becomes host. In the room the old host is removed. A host who never connects is removed after 600 s and the same handover runs.
+- **Kick.** Host only, in the room only. The kicked id goes into the party's `kicked` list and can't rejoin it. The kicked socket receives `kicked` and closes with `4404`.
+- **Lock.** Host only. New joins get `locked`, except from anyone who has been a member of this party before. Back to room clears the lock. Other paths back to the room leave it as it is.
+- **Back to room.** Only in `results`. Accepted from a member on the podium, or from any joined member when no connected podium member is left. Accepted, it moves the party to the room, clears the lock and removes disconnected members other than the host. Other phases ignore it.
+
+### Economy and boards
+
+Party shifts are banked like public shifts, with `party = true` ([[Server#Postgres schema]]).
+
+| Item                             | Party shift                                                               |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| Grade payout ([[#Shift payout]]) | Paid, when the shift has fares.                                           |
+| Placement bonus                  | Never paid: the payout gets rank 0.                                       |
+| Street coins, mission rewards    | Paid ([[#Wallet]]).                                                       |
+| Challenge progress               | Counted ([[#Challenges]]).                                                |
+| Leaderboard, personal bests      | Excluded (`party = false` filters in `server/src/db/shifts.ts`).          |
+| Metrics (`npm run metrics`)      | Reported as a separate party count, excluded from the public signals.     |
+| Party total and place            | Sum of round money. Results sort by total, and tied totals share a place. |
+
 ## Related
 
 - [[Server]]

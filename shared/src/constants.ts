@@ -156,7 +156,15 @@ export const LICENCE_GRADES = [
 ] as const;
 export type LicenceGrade = (typeof LICENCE_GRADES)[number]["grade"];
 
-export const CITIES = ["london"] as const;
+export const PUBLIC_CITIES = ["london"] as const;
+export type PublicCityId = (typeof PUBLIC_CITIES)[number];
+
+export const CITIES = [
+  ...PUBLIC_CITIES,
+  "london-westminster",
+  "london-covent-garden",
+  "london-soho",
+] as const;
 export type CityId = (typeof CITIES)[number];
 
 export const CITY_HOTSPOTS: Record<CityId, readonly string[]> = {
@@ -167,6 +175,14 @@ export const CITY_HOTSPOTS: Record<CityId, readonly string[]> = {
     "leicester-square",
     "covent-garden-market",
   ],
+  "london-westminster": ["parliament-square", "big-ben", "westminster-abbey", "london-eye"],
+  "london-covent-garden": [
+    "covent-garden-market",
+    "charing-cross",
+    "somerset-house",
+    "royal-opera-house",
+  ],
+  "london-soho": ["piccadilly-circus", "leicester-square", "trafalgar-square", "chinatown"],
 };
 
 export const LEADERBOARD_PERIODS = ["day", "week", "all"] as const;

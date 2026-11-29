@@ -2,12 +2,17 @@ import {
   MAX_PLAYERS_PER_WORLD,
   SNAPSHOT_RATE,
   TICK_RATE,
-  type ClientMessage,
+  type GameplayMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
 import type { ShiftSink } from "./progress.ts";
-import { Simulation, type CityRuntime, type SimulationOptions } from "./simulation.ts";
+import {
+  Simulation,
+  type CityRuntime,
+  type RoundResult,
+  type SimulationOptions,
+} from "./simulation.ts";
 import { SnapshotFrame, eventVisible } from "./snapshots.ts";
 
 export const TICKS_PER_SNAPSHOT = Math.max(1, Math.round(TICK_RATE / SNAPSHOT_RATE));
@@ -17,10 +22,13 @@ export interface WorldClient {
   send(message: ServerMessage): void;
 }
 
-export type GameplayMessage = Exclude<ClientMessage, { t: "hello" }>;
-
-export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget"> & {
+// contract — onRoundEnd
+// Fires once per party round, from inside step(), after that tick's events (and its snapshot,
+// on a snapshot tick) are sent. The listener may stop the world there; step() does nothing
+// after the call. onEmpty is skipped on that tick and fires on any later tick with no humans.
+export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget" | "party"> & {
   onEmpty?: (world: World) => void;
+  onRoundEnd?: (world: World, result: RoundResult) => void;
 };
 
 export class World {
@@ -88,7 +96,9 @@ export class World {
       }
     }
     if (this.simulation.tick % TICKS_PER_SNAPSHOT === 0) this.sendSnapshots();
-    if (this.humans === 0) this.options.onEmpty?.(this);
+    const ended = this.simulation.takeRoundEnd();
+    if (ended) this.options.onRoundEnd?.(this, ended);
+    else if (this.humans === 0) this.options.onEmpty?.(this);
   }
 
   start(): void {
@@ -97,7 +107,7 @@ export class World {
     let due = performance.now();
     this.timer = setInterval(() => {
       const now = performance.now();
-      for (let ticks = 0; due <= now && ticks < MAX_CATCH_UP_TICKS; ticks++) {
+      for (let ticks = 0; this.timer && due <= now && ticks < MAX_CATCH_UP_TICKS; ticks++) {
         this.step();
         due += tickMs;
       }

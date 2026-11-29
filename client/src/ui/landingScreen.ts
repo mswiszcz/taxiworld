@@ -13,8 +13,11 @@ import { garage } from "./garage.ts";
 import { leaderboardPanel } from "./leaderboard.ts";
 import { driverPortrait } from "./portrait.ts";
 
+export type LandingAction = (name: string | undefined, loadout: Loadout) => Promise<void>;
+
 export interface LandingCallbacks {
-  drive: (name: string | undefined, loadout: Loadout) => Promise<void>;
+  drive: LandingAction;
+  friends?: LandingAction;
   authenticated: (session: Session) => void;
   logout: () => void;
 }
@@ -25,6 +28,7 @@ export interface LandingOptions {
   name: string;
   loadout: Loadout;
   notice?: string;
+  party?: { code: string; hostName: string };
 }
 
 export interface LandingScreen {
@@ -222,7 +226,16 @@ export function renderLandingScreen(
     saveLoadout(loadout);
   }
 
-  const drive = el("button", { type: "submit", class: "btn btn-primary btn-drive" }, "Drive");
+  const drive = el(
+    "button",
+    { type: "submit", class: "btn btn-primary btn-drive" },
+    options.party ? "Join party" : "Drive",
+  );
+  const friends =
+    callbacks.friends && !options.party
+      ? el("button", { type: "submit", class: "btn btn-friends" }, "Play with friends")
+      : undefined;
+  const actions = friends ? [drive, friends] : [drive];
   const form = el(
     "form",
     { class: "panel garage-picks", novalidate: true, "aria-label": "Your cab" },
@@ -242,7 +255,6 @@ export function renderLandingScreen(
           update();
         },
       ),
-      carDetails,
       optionGroup(
         "Driver",
         "driver",
@@ -255,10 +267,11 @@ export function renderLandingScreen(
           update();
         },
       ),
+      carDetails,
       driverDetails,
     ),
     formError,
-    drive,
+    ...actions,
   );
 
   nameInput.addEventListener("blur", () => {
@@ -276,15 +289,19 @@ export function renderLandingScreen(
       nameInput.setAttribute("aria-invalid", String(Boolean(error)));
       if (error) return nameInput.focus();
     }
+    const action =
+      friends && event.submitter === friends && callbacks.friends
+        ? callbacks.friends
+        : callbacks.drive;
     enterPlayMode();
-    drive.disabled = true;
+    for (const button of actions) button.disabled = true;
     form.setAttribute("aria-busy", "true");
     try {
-      await callbacks.drive(name, { ...loadout });
+      await action(name, { ...loadout });
     } catch (error) {
       formError.textContent =
         error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
-      drive.disabled = false;
+      for (const button of actions) button.disabled = false;
       form.removeAttribute("aria-busy");
     }
   });
@@ -317,7 +334,7 @@ export function renderLandingScreen(
 
   const element = el(
     "main",
-    { class: "screen garage-screen" },
+    { class: options.party ? "screen garage-screen is-party" : "screen garage-screen" },
     el(
       "header",
       { class: "garage-header" },
@@ -332,7 +349,11 @@ export function renderLandingScreen(
         ),
         el("p", { class: "tagline-hero" }, "London's busiest rank. 100 cabs, one crown."),
       ),
-      cityCard(),
+      cityCard(
+        options.party
+          ? { kicker: `Party ${options.party.code} · hosted by`, name: options.party.hostName }
+          : undefined,
+      ),
       accountArea,
     ),
     el(
@@ -341,7 +362,7 @@ export function renderLandingScreen(
       el("div", { class: "preview" }, canvas),
       form,
     ),
-    leaderboardPanel(account?.user.username),
+    !options.party && leaderboardPanel(account?.user.username),
     auth.dialog,
     shop.dialog,
   );

@@ -1,4 +1,4 @@
-import type { CityId } from "@taxiworld/shared";
+import type { CityId, PublicCityId } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
 import type { ShiftSink } from "./progress.ts";
 import type { CityRuntime } from "./simulation.ts";
@@ -16,7 +16,11 @@ export class Lobby {
     private readonly worldOptions: Omit<WorldOptions, "onEmpty"> = {},
   ) {}
 
-  async join(cityId: CityId, profile: CabProfile, client: WorldClient): Promise<World | null> {
+  async join(
+    cityId: PublicCityId,
+    profile: CabProfile,
+    client: WorldClient,
+  ): Promise<World | null> {
     const city = await this.loadCity(cityId);
     if (!city) return null;
     const worlds = this.worldsFor(cityId);

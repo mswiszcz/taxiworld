@@ -10,7 +10,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 ## Game design
 
-- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, weekly city rotation, economy and cosmetic metaprogression.
+- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, private parties, weekly city rotation, districts, economy and cosmetic metaprogression.
 - [[Improvement Loop]] — how an improvement loop runs, what "better" means, the ranked backlog and loop log.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.
 
@@ -19,10 +19,10 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 ## Architecture
 
-- [[City Pipeline]] — OpenStreetMap → `shared/data/<city>.json`, how to add a city, ODbL attribution.
-- [[Server]] — Fastify API, guest and account sessions, Postgres schema, worlds, tick loop, benchmark.
-- [[Game Rules]] — exact numeric rules: shifts, customers, poaching, items, tiers, bots, tips, combos.
-- [[Protocol]] — WebSocket messages, compact snapshot format, interest management, events.
-- [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, procedural models.
+- [[City Pipeline]] — OpenStreetMap → `shared/data/<city>.json`, how to add a city or district, ODbL attribution.
+- [[Server]] — Fastify API, guest and account sessions, Postgres schema, worlds, party state, tick loop, benchmark.
+- [[Game Rules]] — exact numeric rules: shifts, customers, poaching, items, tiers, bots, tips, combos, parties.
+- [[Protocol]] — WebSocket messages, party messages and HTTP, compact snapshot format, interest management, events.
+- [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
 - [[Local Setup]] — running the stack locally.

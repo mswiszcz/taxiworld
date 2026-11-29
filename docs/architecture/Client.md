@@ -63,6 +63,13 @@ Pure modules (no DOM, no WebGL) carry the logic and have unit tests. Glue module
 |           | `popups.ts`                                                                                                                       | glue      | World-anchored "+£0.20", "TRAIL BONUS" and "SMASH!" popups.                                                                                                                                                                 |
 |           | `touchControls.ts`                                                                                                                | glue      | Touch overlay: stick zone, DRIFT/HOP/DASH/ITEM, pause, rotate overlay; Pointer Events → `TouchPad`. DASH is disabled without a nitro charge.                                                                                |
 |           | `garage.ts`, `garage.css`                                                                                                         | glue      | Garage dialog: Tuning / Style / Challenges tabs, shop calls, guest register CTA ([[#Garage]]).                                                                                                                              |
+| `game/`   | `partyRoute.ts`, `partyFlow.ts`                                                                                                   | pure      | `parseRoute` for `/p/:code`, `rejoinSession`, and `PartyFlow`: turns server messages into screens and effects (mount, unmount, prefetch, send, fatal).                                                                      |
+|           | `partyRoomModel.ts`, `partyCardsModel.ts`, `partyBoard.ts`, `partyCountdown.ts`                                                   | pure      | Room settings edits and the start rule, card rows and podium, the party board rows, countdown beats and benched cabs.                                                                                                       |
+| `play/`   | `partySession.ts`                                                                                                                 | glue      | `PartySession`: owns the party socket, `PartyFlow`, the round matches, the room, the cards and the stage. `dispose` tears them all down.                                                                                    |
+|           | `partyRounds.ts`                                                                                                                  | glue      | `PartyRounds`: one `Match` per round, mounted and unmounted as the flow says. Gameplay messages wait (up to 20 000) until the round's handlers attach.                                                                      |
+|           | `partyHost.ts`                                                                                                                    | glue      | `PartyStage`: the party's DOM host, with the match stage, the connecting screen and an overlay layer.                                                                                                                       |
+|           | `cityCache.ts`                                                                                                                    | glue      | `CityCache`: city JSON by id, keeps the two most recently used cities.                                                                                                                                                      |
+| `ui/`     | `partyRoom.ts`, `partyCards.ts`                                                                                                   | glue      | The waiting room (code, link, players, settings, Start), the "waiting for others" card, the interlude card and the results podium.                                                                                          |
 
 ## Screens
 
@@ -80,6 +87,21 @@ flowchart LR
 - **Landing** = instant play: the TAXIWORLD logo and the London world card, cab name (prefilled from last time, validated with `GUEST_NAME_PATTERN`), car and driver pickers with the rotating 3D preview, big **Drive**. A guest token is reused while the name is unchanged (the server rate-limits guest creation to 5 per minute), otherwise `POST /api/auth/guest` creates one. **Log in / Register** opens a `<dialog>` with the account form; signed-in players drive under their username and their shifts reach the persistent boards.
 - **Leaderboard panel**: Day / Week / All-time tabs (`?period=day|week|all`, ARIA tabs with arrow-key navigation), showing money, fares and the licence grade badge.
 - **Match**: loading screen (logo, London card, progress bar, rotating tips) while the city downloads and builds, then the game view with HUD. Drivers are on shift immediately; each shift opens with the start ceremony (camera swoop, 3 · 2 · 1 · GO! on the first shift, GO! afterwards). See [[Game Feel]].
+
+### Party
+
+- **Routes.** `/p/:code` is the party route. `parseRoute` reads the code with `parsePartyCode`, and a malformed code shows the `notFound` message. **Play with friends** on the landing screen calls `POST /api/parties`, navigates to `/p/<code>` and joins at once, without the lookup.
+- **Join.** Opening `/p/:code` calls `GET /api/parties/:code`. A failure shows the `notFound` message for a 404 and the API error otherwise. After a successful lookup:
+  - if a session is stored, the stored party code (`taxiworld.party`) equals this code, and no notice is pending, the client joins at once. That is the rejoin on reload;
+  - otherwise the landing screen shows the party invite (host name, a notice if the party is locked) with the usual name, car and driver step. **Drive** then joins.
+
+  `joinParty` stores the code. Leaving the party, or a fatal error, clears it.
+
+- **Socket.** The party socket sends `hello { party, token, car, driver }` to `new URL(ws, gameSocketUrl(location))`. Close codes `4404` and `4409` stop reconnecting ([[Protocol#Close codes]]).
+- **Flow.** `PartyFlow` turns server messages into screens (connecting, room, round, interlude, results) and effects. `roundStart` mounts the round. `welcome` mounts it if nothing is mounted yet, which covers a rejoin. A `partyState` in the room unmounts the round.
+- **Maps.** Each round is one `Match` built for `round.map`. The match loads the city through `cities.load`. Mounting a round unmounts the previous one first, which disposes its city view. During an interlude, `nextMap` is prefetched with `cities.load`.
+- **Room and cards.** `partyRoom.ts` is the waiting room: code, copy link, players with kick (host), rounds, one map per round, bots, lock and Start, which needs two connected members. `partyCards.ts` draws the "waiting for others" card for a driver whose clock has run out, the interlude card and the results podium. The podium stays up until the player presses **Back to room**.
+- **Benched cabs.** Remote cabs that are parked and off shift are removed from the frame (`isBenched` in `play/match.ts`).
 
 ## Garage
 
@@ -187,7 +209,7 @@ Snapshots are stamped with their arrival time and buffered (32 frames); renderin
 
 ### Connection
 
-`GameSocket` resends `hello` on every open and retries after 0.5 s, 1 s, 2 s … capped at 8 s; the HUD shows a red banner with the countdown. `error unauthorized` returns to the landing screen with a notice (an expired guest pass just needs Drive again).
+`GameSocket` resends `hello` on every open and retries after 0.5 s, 1 s, 2 s … capped at 8 s; the HUD shows a red banner with the countdown. `error unauthorized` returns to the landing screen with a notice (an expired guest pass just needs Drive again). In a party, close codes `4404` and `4409` end the connection instead, see [[Protocol#Close codes]].
 
 ## HUD
 

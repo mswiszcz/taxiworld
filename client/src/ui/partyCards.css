@@ -1,0 +1,154 @@
+.party-card {
+  text-align: center;
+}
+
+.party-card-title {
+  --stroke: 0.14em;
+  color: var(--taxi);
+  font: 400 34px/1.1 var(--display);
+  margin: 0;
+  transform: rotate(-3deg);
+}
+
+.party-card-list,
+.party-card-podium {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.party-card-podium {
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+}
+
+.party-card-row {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  display: flex;
+  gap: 10px;
+  padding: 6px 10px;
+}
+
+.party-card-podium .party-card-row {
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 6px;
+}
+
+.party-card-self {
+  background: rgba(255, 194, 26, 0.22);
+  box-shadow: inset 0 0 0 2px var(--taxi);
+  color: var(--taxi);
+}
+
+.party-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.party-card-podium .party-card-name {
+  text-align: center;
+}
+
+.party-card-money {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.party-card-place {
+  font: 400 22px/1 var(--display);
+}
+
+.party-card-badge {
+  background: var(--go);
+  border: 2px solid var(--outline);
+  border-radius: 6px;
+  color: var(--outline);
+  font: 400 12px var(--display);
+  padding: 1px 6px;
+  text-transform: uppercase;
+  transform: skewX(var(--slant));
+}
+
+.party-card-scroll {
+  overflow-x: auto;
+  width: 100%;
+}
+
+.party-card-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+}
+
+.party-card-table th,
+.party-card-table td {
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.party-card-table th {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.party-card-table tr.party-card-self td {
+  color: var(--taxi);
+}
+
+.party-card-table td.party-card-money,
+.party-card-table th:nth-child(n + 3) {
+  text-align: right;
+}
+
+.party-card-next {
+  color: var(--taxi);
+  font-weight: 700;
+  margin: 0;
+}
+
+.party-card-back {
+  width: 100%;
+}
+
+.party-card-notice {
+  background: rgba(255, 77, 94, 0.18);
+  border: 2px solid var(--stop);
+  border-radius: 10px;
+  font-weight: 700;
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.party-card-podium .party-card-winner {
+  background: linear-gradient(180deg, #ffe066, var(--taxi) 50%, var(--taxi-shade));
+  border: 3px solid var(--outline);
+  box-shadow:
+    0 4px 0 var(--outline),
+    0 0 18px rgba(255, 194, 26, 0.6);
+  color: var(--outline);
+  grid-column: 1 / -1;
+  padding: 12px 10px 14px;
+}
+
+.party-card-podium .party-card-winner .party-card-place,
+.party-card-podium .party-card-winner .party-card-name {
+  font: 400 26px/1.1 var(--display);
+}
+
+.party-card-podium .party-card-winner .party-card-money {
+  font: 400 22px var(--display);
+}
+
+.party-card-crown {
+  height: 36px;
+  width: 36px;
+}

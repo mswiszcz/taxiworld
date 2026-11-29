@@ -14,6 +14,7 @@ export interface ShiftMetricRow {
 export interface MetricsReport {
   shifts: number;
   sessions: number;
+  partyShifts: number;
   firstDriveMedianMs: number | null;
   firstDriveP90Ms: number | null;
   contestedPerShift: number | null;
@@ -39,6 +40,7 @@ function nearestRank(sorted: readonly number[], percentile: number): number | nu
 export function summarize(
   shifts: readonly ShiftMetricRow[],
   firstDriveMs: readonly number[],
+  partyShifts = 0,
 ): MetricsReport {
   const shiftCount = shifts.length;
   const sessions = shifts.filter((shift) => shift.sessionShift === 1).length;
@@ -48,6 +50,7 @@ export function summarize(
   return {
     shifts: shiftCount,
     sessions,
+    partyShifts,
     firstDriveMedianMs: nearestRank(sortedFirstDrive, 0.5),
     firstDriveP90Ms: nearestRank(sortedFirstDrive, 0.9),
     contestedPerShift: ratio(
@@ -97,14 +100,14 @@ export function formatReport(report: MetricsReport, days: number): string {
     ["Next-shift rate", show(report.nextShiftRate), "share of shifts followed by another"],
     ["Crowd density", show(report.crowdAvg), "average cabs within 150 m"],
   ];
-  const header = `Metrics, last ${days} day(s): ${report.shifts} shifts, ${report.sessions} sessions`;
+  const header = `Metrics, last ${days} day(s): ${report.shifts} shifts, ${report.sessions} sessions, ${report.partyShifts} party shifts (excluded)`;
   return `${header}\n\n${renderTable(rows)}`;
 }
 
 export async function loadMetrics(
   pool: Pick<Pool, "query">,
   days: number,
-): Promise<{ shifts: ShiftMetricRow[]; firstDriveMs: number[] }> {
+): Promise<{ shifts: ShiftMetricRow[]; firstDriveMs: number[]; partyShifts: number }> {
   const since = `now() - ($1::int * interval '1 day')`;
   const shifts = await pool.query<ShiftMetricRow>(
     `SELECT session_shift AS "sessionShift",
@@ -114,7 +117,12 @@ export async function loadMetrics(
             contested_pickups AS "contestedPickups",
             crowd_avg AS "crowdAvg"
        FROM shift_metrics
-      WHERE played_at >= ${since}`,
+      WHERE party = false AND played_at >= ${since}`,
+    [days],
+  );
+  const partyShifts = await pool.query<{ count: string }>(
+    `SELECT count(*) AS count FROM shift_metrics
+      WHERE party = true AND played_at >= ${since}`,
     [days],
   );
   const firstDrives = await pool.query<{ value_ms: number }>(
@@ -125,5 +133,6 @@ export async function loadMetrics(
   return {
     shifts: shifts.rows,
     firstDriveMs: firstDrives.rows.map((row) => row.value_ms),
+    partyShifts: Number(partyShifts.rows[0]!.count),
   };
 }

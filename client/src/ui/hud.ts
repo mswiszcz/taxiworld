@@ -46,6 +46,7 @@ export interface HudFrame {
   passengerColor: string | undefined;
   item: ItemId | null;
   board: readonly BoardRow[];
+  boardShown: boolean;
   fogged: boolean;
   boost: boolean;
   speedLines: number;
@@ -118,6 +119,7 @@ export class Hud {
   );
   private readonly boardKey = { value: "" };
   private boardOpen = true;
+  private readonly boardWrap = el("div", { class: "hud-board-wrap" }, this.boardToggle, this.board);
   private readonly speedometer: Speedometer;
   private readonly item = el("div", { class: "hud-item is-empty", "aria-live": "polite" });
   private itemShown: ItemId | null | undefined;
@@ -229,7 +231,7 @@ export class Hud {
         this.objectiveChip,
         this.mission,
         this.combo,
-        el("div", { class: "hud-board-wrap" }, this.boardToggle, this.board),
+        this.boardWrap,
       ),
       this.speedometer.root,
       this.nitro,
@@ -266,6 +268,7 @@ export class Hud {
     this.renderFare(frame.fare);
     this.renderObjective(frame.objective, frame.passengerColor);
     this.renderItem(frame.item);
+    this.boardWrap.hidden = !frame.boardShown;
     this.renderBoard(frame.board);
     this.renderTips();
     this.renderCombo();
