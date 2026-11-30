@@ -8,8 +8,8 @@ export const RECONNECT_GRACE_SECONDS = 10;
 export const INTEREST_RADIUS = 250;
 export const LIVE_BOARD_SIZE = 5;
 
-export const FIRST_SHIFT_SECONDS = 90;
-export const NEXT_SHIFT_SECONDS = 60;
+export const FIRST_SHIFT_SECONDS = 135;
+export const NEXT_SHIFT_SECONDS = 90;
 export const SPLASH_PENALTY_SECONDS = 3;
 export const TRAFFIC_CARS = 40;
 
@@ -20,7 +20,7 @@ export const STOPPED_SPEED = 2.5;
 export const FARE_BASE = 5;
 export const FARE_PER_METER = 0.02;
 
-export const TIME_BONUS = { speedy: 5, normal: 2, slow: 0 } as const;
+export const TIME_BONUS = { speedy: 7.5, normal: 3, slow: 0 } as const;
 export type FareRating = keyof typeof TIME_BONUS;
 
 export const CUSTOMER_TIERS = [

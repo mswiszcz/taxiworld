@@ -47,6 +47,14 @@ export interface Release {
   reservedUntil: number;
 }
 
+export const CAB_CLEARANCE = 30;
+
+export function reservedForOther(customer: Customer, net: number, now: number): boolean {
+  return (
+    customer.reservedFor !== null && customer.reservedFor !== net && now < customer.reservedUntil
+  );
+}
+
 export function tierColor(distance: number): CustomerColor {
   return CUSTOMER_TIERS.find((tier) => distance <= tier.maxDistance)!.color;
 }
@@ -56,8 +64,16 @@ export function customerTarget(cabs: number): number {
   return Math.min(CUSTOMERS.max, Math.max(CUSTOMERS.min, wanted));
 }
 
-function within(stops: readonly Stop[], [x, y]: Vec2, radius: number): Stop[] {
-  return stops.filter((stop) => Math.hypot(stop.position[0] - x, stop.position[1] - y) <= radius);
+function distance(a: Vec2, [x, y]: Vec2): number {
+  return Math.hypot(a[0] - x, a[1] - y);
+}
+
+function within(stops: readonly Stop[], center: Vec2, radius: number): Stop[] {
+  return stops.filter((stop) => distance(stop.position, center) <= radius);
+}
+
+function clearOf(cabs: readonly Vec2[]) {
+  return (stop: Stop) => cabs.every((cab) => distance(stop.position, cab) >= CAB_CLEARANCE);
 }
 
 export class CustomerPool {
@@ -106,29 +122,51 @@ export class CustomerPool {
     return this.hotspotStops.length;
   }
 
-  replenish(target: number, emptyCabs: readonly Vec2[]): void {
+  replenish(target: number, emptyCabs: readonly Vec2[], cabs: readonly Vec2[]): void {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const stop = this.chooseStop(emptyCabs, occupied);
+      const stop = this.chooseStop(emptyCabs, cabs, occupied);
       occupied.add(stop);
       this.spawnAt(stop);
     }
   }
 
-  ensureNear(position: Vec2, radius: number, net: number, now: number): Customer | null {
-    const waiting = this.nearestAvailable(position[0], position[1], radius, net, now);
-    if (waiting) return waiting;
-    const nearby = within(this.stops, position, radius);
+  ensureNear(
+    position: Vec2,
+    radius: number,
+    net: number,
+    now: number,
+    others: readonly Vec2[],
+  ): Customer | null {
+    const reusable = this.waiting.filter((customer) => {
+      const gap = distance(customer.position, position);
+      return (
+        !reservedForOther(customer, net, now) &&
+        gap >= CAB_CLEARANCE &&
+        gap <= radius &&
+        others.every((other) => distance(customer.position, other) >= gap)
+      );
+    });
+    const [nearest] = reusable.sort(
+      (a, b) => distance(a.position, position) - distance(b.position, position),
+    );
+    if (nearest) return nearest;
+    const nearby = within(this.stops, position, radius).filter(clearOf([position, ...others]));
     return nearby.length > 0 ? this.spawnAt(this.pick(nearby)) : null;
   }
 
-  trim(target: number, watchers: readonly Vec2[], unseenBeyond: number): void {
+  waitingWithin(position: Vec2, radius: number): boolean {
+    return this.waiting.some((customer) => distance(customer.position, position) < radius);
+  }
+
+  trim(target: number, watchers: readonly Vec2[], unseenBeyond: number, now: number): void {
     for (let i = 0; i < this.waiting.length && this.waiting.length > target;) {
       const customer = this.waiting[i]!;
       const [x, y] = customer.position;
       const seen = watchers.some(([wx, wy]) => Math.hypot(wx - x, wy - y) <= unseenBeyond);
-      if (customer.carried || customer.reservedFor !== null || seen) i++;
+      const held = customer.reservedFor !== null && now < customer.reservedUntil;
+      if (customer.carried || held || seen) i++;
       else this.waiting.splice(i, 1);
     }
   }
@@ -181,11 +219,7 @@ export class CustomerPool {
     let nearest = -1;
     let best = radius;
     this.waiting.forEach((customer, index) => {
-      const reservedForOther =
-        customer.reservedFor !== null &&
-        customer.reservedFor !== net &&
-        now < customer.reservedUntil;
-      if (reservedForOther) return;
+      if (reservedForOther(customer, net, now)) return;
       const distance = Math.hypot(customer.position[0] - x, customer.position[1] - y);
       if (distance <= best) {
         best = distance;
@@ -195,7 +229,11 @@ export class CustomerPool {
     return nearest;
   }
 
-  private chooseStop(emptyCabs: readonly Vec2[], occupied: ReadonlySet<Stop | null>): Stop {
+  private chooseStop(
+    emptyCabs: readonly Vec2[],
+    cabs: readonly Vec2[],
+    occupied: ReadonlySet<Stop | null>,
+  ): Stop {
     const roll = this.random();
     let candidates: Stop[] = [];
     if (roll < CUSTOMERS.hotspotShare) {
@@ -206,6 +244,8 @@ export class CustomerPool {
     ) {
       candidates = within(this.stops, this.pick(emptyCabs), CUSTOMERS.nearEmptyCabRadius);
     }
+    candidates = candidates.filter(clearOf(cabs));
+    if (candidates.length === 0) candidates = this.stops.filter(clearOf(cabs));
     if (candidates.length === 0) candidates = this.stops;
     const free = candidates.filter((stop) => !occupied.has(stop));
     return this.pick(free.length > 0 ? free : candidates);

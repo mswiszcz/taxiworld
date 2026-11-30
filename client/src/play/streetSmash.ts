@@ -7,22 +7,18 @@ import { PropGrid, type Smasher } from "../render/propHits.ts";
 import { BREAK_RECIPES, ShatterClock, shatterChunks } from "../render/shatter.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
-import type { WorldPopups } from "../ui/popups.ts";
+import { propHitKind, type BumpBody, type ComicWords } from "../render/vfx/comicWords.ts";
 
 const HEARD_WITHIN = 60;
 const DISTANT_LEVEL = 0.35;
-const POPUP_HEIGHT = 2.6;
 const SMASH_SHAKE = 0.3;
 const TRAFFIC_RADIUS = 2.2;
 const TRAFFIC_SPEED = 11;
 
-export interface SmashingCab extends Smasher {
-  vx: number;
-  vy: number;
-  own: boolean;
-}
+export interface SmashingCab extends Smasher, BumpBody {}
 
 export interface MovingCab {
+  net: number;
   x: number;
   y: number;
   z: number;
@@ -39,13 +35,16 @@ export function smashersFrom(
 ): SmashingCab[] {
   const cab = (moving: MovingCab, isOwn: boolean): SmashingCab => ({
     ...moving,
+    source: moving.net,
     radius: CARS[moving.car].radius,
     own: isOwn,
+    traffic: false,
   });
   const smashers = [...remotes].map((remote) => cab(remote, false));
   if (own) smashers.push(cab(own, true));
-  for (const pose of traffic.values()) {
+  for (const [id, pose] of traffic) {
     smashers.push({
+      source: -(id + 1),
       x: pose.x,
       y: pose.y,
       z: groundAt(pose.x, pose.y),
@@ -53,6 +52,7 @@ export function smashersFrom(
       vy: Math.sin(pose.heading) * TRAFFIC_SPEED,
       radius: TRAFFIC_RADIUS,
       own: false,
+      traffic: true,
     });
   }
   return smashers;
@@ -62,7 +62,7 @@ export interface StreetSmashDeps {
   streetLife: StreetLife;
   groundAt: (x: number, y: number) => number;
   sound: Sound;
-  popups: WorldPopups;
+  words: ComicWords;
   effects: () => CabEffects | undefined;
   shake: (amount: number) => void;
   vfx: number;
@@ -107,7 +107,7 @@ export class StreetSmash {
   }
 
   private shatter(index: number, cab: SmashingCab, time: number, listener: Vector3): void {
-    const { streetLife, sound, popups } = this.deps;
+    const { streetLife, sound, words } = this.deps;
     const item = streetLife.items[index]!;
     const [x, y] = item.position;
     const base = this.bases[index]!;
@@ -116,14 +116,33 @@ export class StreetSmash {
     this.chunks.emit(shatterChunks(item.kind, impact, this.deps.vfx, Math.random), base);
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y);
     const recipe = BREAK_RECIPES[item.kind];
+    const kind = propHitKind(item.kind);
+    words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
     if (cab.own) {
       sound.crunch(recipe.sound, 1);
       this.deps.shake(SMASH_SHAKE);
-      popups.push("SMASH!", "smash", x, y, base + POPUP_HEIGHT, time);
       return;
     }
     if (Math.hypot(listener.x - x, listener.z + y) < HEARD_WITHIN) {
       sound.crunch(recipe.sound, DISTANT_LEVEL);
     }
   }
+}
+
+export function nearestSmasher(
+  cabs: readonly SmashingCab[],
+  x: number,
+  y: number,
+  within: number,
+): SmashingCab | undefined {
+  let best: SmashingCab | undefined;
+  let bestDistance = within;
+  for (const cab of cabs) {
+    const distance = Math.hypot(cab.x - x, cab.y - y);
+    if (distance < bestDistance) {
+      best = cab;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }

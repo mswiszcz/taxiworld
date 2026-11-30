@@ -11,7 +11,8 @@ export type Action =
   | "startShift"
   | "useItem"
   | "menu"
-  | "mute";
+  | "mute"
+  | "camera";
 
 const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyW: "throttle",
@@ -33,6 +34,7 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyQ: "useItem",
   Escape: "menu",
   KeyM: "mute",
+  KeyC: "camera",
 };
 
 export const GAMEPAD_BUTTONS = {
@@ -42,6 +44,7 @@ export const GAMEPAD_BUTTONS = {
   y: 3,
   leftTrigger: 6,
   rightTrigger: 7,
+  view: 8,
   start: 9,
 } as const;
 
@@ -56,6 +59,7 @@ export interface ControlState {
   dashHeld: boolean;
   startHeld: boolean;
   itemHeld: boolean;
+  cameraHeld: boolean;
 }
 
 export interface ControlSource {
@@ -76,6 +80,7 @@ export const NEUTRAL_CONTROLS: ControlState = {
   dashHeld: false,
   startHeld: false,
   itemHeld: false,
+  cameraHeld: false,
 };
 
 export function actionForKey(code: string): Action | undefined {
@@ -93,6 +98,7 @@ export function keyboardControls(held: ReadonlySet<Action>): ControlState {
     dashHeld: held.has("dash"),
     startHeld: held.has("startShift"),
     itemHeld: held.has("useItem"),
+    cameraHeld: held.has("camera"),
   };
 }
 
@@ -115,6 +121,7 @@ export function gamepadControls(pad: GamepadReading): ControlState {
     dashHeld: pressed(GAMEPAD_BUTTONS.x),
     startHeld: pressed(GAMEPAD_BUTTONS.start),
     itemHeld: pressed(GAMEPAD_BUTTONS.y),
+    cameraHeld: pressed(GAMEPAD_BUTTONS.view),
   };
 }
 
@@ -128,6 +135,7 @@ export function mergeControls(a: ControlState, b: ControlState): ControlState {
     dashHeld: a.dashHeld || b.dashHeld,
     startHeld: a.startHeld || b.startHeld,
     itemHeld: a.itemHeld || b.itemHeld,
+    cameraHeld: a.cameraHeld || b.cameraHeld,
   };
 }
 

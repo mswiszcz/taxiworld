@@ -118,18 +118,36 @@ All per-cab effects are for **your** cab only and live in `render/vfx/`. `CabFxT
 | Landing dust   | landing after ≥ 0.35 s in the air, size by air time                     | ring of dust puffs + camera kick                                                                             |
 | Pickup sparkle | `pickup` event                                                          | additive sparkle burst + green puff ring                                                                     |
 | Dropoff coins  | `dropoff` event                                                         | `SoftPoints` with a "£" coin texture under gravity + flame sparks + confetti (`SoftPoints`, scaled by `vfx`) |
-| Smash          | a prop breaks                                                           | brighter debris colours + dust puff + light shake                                                            |
+| Smash          | a prop breaks                                                           | brighter debris colours + dust puff + light shake + hit word ([[#Hit words]])                                |
 | Coin pop       | own cab collects a coin (predicted)                                     | coin sprite flips up + gold sparks + "+£0.20" popup ([[Game Feel#Coins]])                                    |
 | Prop shatter   | any cab drives into a tree, lamp, phone box…                            | tumbling low-poly chunks in the prop's colours + dust puff ([[Game Feel#Shattering street props]])           |
+| Hit words      | smashes, bumps, poaches, wall clangs, big landings, spin-outs           | camera-facing comic sprites over the hit ([[#Hit words]])                                                    |
 
 > [!note] Reduced motion
 > With `prefers-reduced-motion: reduce` the camera never shakes, CSS animations stop and the speed-line overlay is hidden.
+
+## Hit words
+
+`ComicWords` (`render/vfx/comicWords.ts`) draws a comic word over a hit: a camera-facing sprite 2.4 m above the hit point. It pops in with an overshoot, wobbles, rises 1.6 m and fades over its 0.8 s life. With reduced motion the life is 0.5 s and the pop, wobble and rotation are dropped. Each word is picked from its kind's set by a hash of the hit's seed.
+
+| Kind      | Words                       | Raised when                                                                                       |
+| --------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `smash`   | BAM!, CRASH!, SMASH!, KRAK! | a street or server prop breaks (anything but planter, small tree and stall)                       |
+| `soft`    | POOF!, FWUMP!               | a planter, small tree or stall breaks                                                             |
+| `bump`    | BONK!, WHAM!, THUD!         | two cabs, or a cab and traffic, touch at 3 m/s closing speed or more (never traffic with traffic) |
+| `poach`   | POW!                        | a cab is poached (word at the victim)                                                             |
+| `wall`    | CLANG!                      | the own cab hits a wall at 7 m/s or more                                                          |
+| `landing` | THUMP!                      | the own cab lands after at least 0.8 s in the air                                                 |
+| `slick`   | SKRRT!                      | a cab spins out on an oil slick                                                                   |
+| `pigeon`  | SPLAT!                      | a cab spins out from a pigeon strike                                                              |
+
+Limits (`WORD_LIMITS`): four words alive at once; one word per source every 0.25 s; words for other cabs only within 40 m of the own cab. A poach replaces a word still showing from the same source. Word size is 15 % of the screen height up to 12 m from the camera, easing to 8 % by 52 m. These words replace the old orange "SMASH!" popup.
 
 ## Camera
 
 `CameraBoom` keeps the chase camera out of buildings: a ray from a pivot 1.5 m above the cab to the wanted camera spot is tested against every building wall (`CameraObstacles`, 2D segments with base and roof heights, 16 m grid). The camera stops 1.1 m short of the first hit, snaps in at once, eases back out at rate 2.5/s, rises up to 2.2 m while pulled in, is pushed 1.1 m clear of nearby walls and keeps 1.8 m over the terrain sampled along the ray.
 
-`ChaseCamera.kick(fov, shake)` adds a decaying FOV kick (up to +9°) and positional shake. `CameraMoments` runs after it for the shift-start swoop and the pickup/drop-off punch-in ([[Game Feel]]). While airborne the camera lowers from 3.2 m to 2.1 m and looks 1.4 m higher, blended at rate 3/s. Base FOV opens from 50° to 56° with speed.
+`CameraDirector` picks the view (see [[Client#Chase camera]]). In chase views `ChaseCamera.kick(fov, shake)` adds a decaying FOV kick (up to +9°) and positional shake; mounted views ignore kicks. `CameraMoments` runs after the director for the shift-start swoop and the pickup/drop-off punch-in ([[Game Feel]]). While airborne the close chase camera lowers from 3.2 m to 2.1 m and looks 1.4 m higher, blended at rate 3/s; the other chase framings use their own air heights. Particles fade by their distance to the camera (`nearFade`): invisible within 1 m and fully visible from 3 m, so smoke and debris do not cover a mounted view. Particles update once per frame after the camera is placed, so they read the final eye position.
 
 ## Markers
 

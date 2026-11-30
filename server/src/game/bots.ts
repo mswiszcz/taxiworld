@@ -9,7 +9,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
-import type { Customer } from "./customers.ts";
+import { reservedForOther, type Customer } from "./customers.ts";
 import { canBePoached } from "./poaching.ts";
 
 export const BOT_SPEED_FACTOR = 0.85;
@@ -117,10 +117,7 @@ export class BotPilot {
     let nearest: Customer | null = null;
     let best = Infinity;
     for (const customer of world.customers) {
-      const reserved =
-        customer.reservedFor !== null &&
-        customer.reservedFor !== cab.net &&
-        world.now < customer.reservedUntil;
+      const reserved = reservedForOther(customer, cab.net, world.now);
       const distance = gap(customer.position, x, y);
       const avoided = (this.unreachable.get(customer.id) ?? -Infinity) > world.now;
       if (!reserved && !avoided && distance < best) {

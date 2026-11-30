@@ -926,11 +926,6 @@ h3 {
   font-size: 30px;
 }
 
-.world-popup.tone-smash span {
-  color: var(--orange);
-  font-size: 26px;
-}
-
 @keyframes popup-in {
   from {
     transform: translate(-50%, -100%) rotate(-4deg) scale(0.3);

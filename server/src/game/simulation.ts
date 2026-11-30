@@ -64,7 +64,7 @@ import {
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
 import type { Cab, CabProfile } from "./cab.ts";
 import { CoinField, coinTarget } from "./coins.ts";
-import { CustomerPool, customerTarget } from "./customers.ts";
+import { CAB_CLEARANCE, CustomerPool, customerTarget } from "./customers.ts";
 import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
 import type { ShiftSink } from "./progress.ts";
 import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
@@ -77,6 +77,7 @@ import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
 const CONTESTED_PICKUP_RADIUS = 60;
+export const GUIDED_CUSTOMER_SECONDS = 30;
 const CROWD_RADIUS = 150;
 const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
   drift: "drifts",
@@ -87,8 +88,8 @@ const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
 };
 
 const CLOCK_EPSILON = 1e-6;
-export const FARE_SPEED = 12;
-export const FARE_GRACE_SECONDS = 8;
+export const FARE_SPEED = 8;
+export const FARE_GRACE_SECONDS = 12;
 export const RATING_LIMITS: readonly { rating: FareRating; minTimeLeft: number }[] = [
   { rating: "speedy", minTimeLeft: 0.5 },
   { rating: "normal", minTimeLeft: 0.2 },
@@ -544,7 +545,7 @@ export class Simulation implements ItemContext {
   }
 
   private placeAt(cab: Cab, taken: readonly Vec2[]): Vec2 {
-    const position = farthestPoint(this.shiftSpawns, taken, this.random) ?? [0, 0];
+    const position = farthestPoint(this.clearSpawns(), taken, this.random) ?? [0, 0];
     cab.car = createCarState(position, this.roadHeading(position), this.world);
     return position;
   }
@@ -617,11 +618,34 @@ export class Simulation implements ItemContext {
       effects: [],
     });
     cab.tips.resetCombo();
-    this.customers.ensureNear(position, CUSTOMERS.firstCustomerRadius, cab.net, this.now);
+    this.guideCustomer(cab, position);
+  }
+
+  private guideCustomer(cab: Cab, position: Vec2): void {
+    const radius = CUSTOMERS.firstCustomerRadius;
+    const others = this.emptyCabPositions(cab);
+    const customer = this.customers.ensureNear(position, radius, cab.net, this.now, others);
+    if (!customer || cab.profile.bot) return;
+    customer.reservedFor = cab.net;
+    customer.reservedUntil = this.now + GUIDED_CUSTOMER_SECONDS;
+  }
+
+  private emptyCabPositions(except: Cab): Vec2[] {
+    return [...this.byNet.values()]
+      .filter((cab) => cab !== except && cab.onShift && !cab.fare)
+      .map((cab): Vec2 => [cab.car.x, cab.car.y]);
   }
 
   private randomShiftSpawn(): Vec2 {
-    return this.shiftSpawns[Math.floor(this.random() * this.shiftSpawns.length)] ?? [0, 0];
+    const spawns = this.clearSpawns();
+    return spawns[Math.floor(this.random() * spawns.length)] ?? [0, 0];
+  }
+
+  private clearSpawns(): Vec2[] {
+    const clear = this.shiftSpawns.filter(
+      (point) => !this.customers.waitingWithin(point, CAB_CLEARANCE),
+    );
+    return clear.length > 0 ? clear : this.shiftSpawns;
   }
 
   private balanceBots(): void {
@@ -949,6 +973,7 @@ export class Simulation implements ItemContext {
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     this.endFare(cab);
+    if (!cab.profile.bot) this.guideCustomer(cab, [cab.car.x, cab.car.y]);
     this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus });
     cab.stats.fares++;
     if (rating === "speedy") cab.stats.speedy++;
@@ -1071,8 +1096,8 @@ export class Simulation implements ItemContext {
       if (cab.onShift && !cab.fare) empty.push([cab.car.x, cab.car.y]);
     }
     const target = customerTarget(everyone.length);
-    this.customers.replenish(target, empty);
-    this.customers.trim(target, everyone, INTEREST_RADIUS);
+    this.customers.replenish(target, empty, everyone);
+    this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
     this.parcels.resize(parcelTarget(everyone.length));
     this.coins.resize(coinTarget(everyone.length), everyone);
   }

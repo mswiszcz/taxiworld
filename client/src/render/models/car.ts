@@ -23,6 +23,13 @@ import {
 import { CARS, DRIVERS, type CabTier, type CarId, type DriverId } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { armRaise, doorSwing, DOOR_SECONDS, PUMP_SECONDS } from "../carMotion.ts";
+import {
+  LEVEL_GROUND,
+  TiltFollower,
+  axlesFrom,
+  type Axles,
+  type WheelGround,
+} from "../groundTilt.ts";
 import { BodyDynamics } from "../suspension.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
@@ -82,6 +89,7 @@ export interface CarFrame {
   reversing: boolean;
   airborne: boolean;
   drifting: boolean;
+  ground: WheelGround;
 }
 
 export const PARKED: CarFrame = {
@@ -93,10 +101,12 @@ export const PARKED: CarFrame = {
   reversing: false,
   airborne: false,
   drifting: false,
+  ground: LEVEL_GROUND,
 };
 
 export interface CarRig {
   root: Group;
+  axles: Axles;
   update(dt: number, frame: CarFrame): void;
   celebrate(): void;
   swingDoor(): void;
@@ -353,8 +363,12 @@ export function buildCar(
   }));
   root.updateMatrixWorld(true);
   const radius = wheelRadius(wheels[0]?.spin);
+  const axles = axlesFrom(
+    wheels.flatMap(({ spin }) => (spin ? [spin.getWorldPosition(new Vector3())] : [])),
+  );
   const chassis = onChassis(model);
   const body = new BodyDynamics();
+  const tilt = new TiltFollower();
   const lamps = typeof document === "undefined" ? undefined : buildLamps();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
   let pumpTime = PUMP_SECONDS;
@@ -428,6 +442,7 @@ export function buildCar(
 
   return {
     root,
+    axles,
     update(dt, frame) {
       steerShown += (frame.steer - steerShown) * (1 - Math.exp(-STEER_RATE * dt));
       const spin = frame.forward / radius;
@@ -443,6 +458,9 @@ export function buildCar(
       }
       if (steering) steering.rotation.x = -steerShown * STEERING_TURN;
 
+      const ground = tilt.step(frame.ground, frame.airborne, dt);
+      model.position.y = ground.lift;
+      model.rotation.set(ground.roll, 0, ground.pitch);
       const pose = body.update(frame, dt);
       chassis.rotation.set(pose.roll, 0, pose.pitch);
       chassis.position.y = BODY_PIVOT + pose.heave;

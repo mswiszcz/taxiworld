@@ -8,6 +8,7 @@ import {
   PointsMaterial,
   type ColorRepresentation,
 } from "three";
+import { nearFade, type Eye } from "./nearFade.ts";
 import { radialTexture } from "./textures.ts";
 
 const GRAVITY = 14;
@@ -105,7 +106,7 @@ export class Particles {
     }
   }
 
-  update(dt: number): void {
+  update(dt: number, eye?: Eye): void {
     let alive = 0;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i]! <= 0) continue;
@@ -121,7 +122,9 @@ export class Particles {
       this.positions[k]! += this.velocities[k]! * dt;
       this.positions[k + 1]! += this.velocities[k + 1]! * dt;
       this.positions[k + 2]! += this.velocities[k + 2]! * dt;
-      const fade = remaining / this.maxLife[i]!;
+      const fade =
+        (remaining / this.maxLife[i]!) *
+        nearFade(eye, this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
       this.colors[k] = this.base[k]! * fade;
       this.colors[k + 1] = this.base[k + 1]! * fade;
       this.colors[k + 2] = this.base[k + 2]! * fade;

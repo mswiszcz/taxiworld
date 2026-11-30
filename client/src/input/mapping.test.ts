@@ -50,6 +50,10 @@ describe("keyboardControls", () => {
   it("maps Q to the item", () => {
     expect(keyboardControls(keys("KeyQ")).itemHeld).toBe(true);
   });
+
+  it("maps C to the camera", () => {
+    expect(actionForKey("KeyC")).toBe("camera");
+  });
 });
 
 describe("gamepadControls", () => {
@@ -85,6 +89,10 @@ describe("gamepadControls", () => {
 
   it("maps Y to the item", () => {
     expect(gamepadControls(pad([0], { [GAMEPAD_BUTTONS.y]: 1 })).itemHeld).toBe(true);
+  });
+
+  it("maps View to the camera", () => {
+    expect(gamepadControls(pad([0], { [GAMEPAD_BUTTONS.view]: 1 })).cameraHeld).toBe(true);
   });
 
   describe("without axes or buttons", () => {

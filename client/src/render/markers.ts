@@ -6,6 +6,7 @@ import {
   DoubleSide,
   ExtrudeGeometry,
   Group,
+  MathUtils,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -25,6 +26,10 @@ import { approachAngle } from "../game/angles.ts";
 import { toScene } from "./coords.ts";
 
 const ARROW_HEIGHT = 3.1;
+const MOUNT_AHEAD = 7;
+const MOUNT_DROP = 0.9;
+const ARROW_CLEAR = 2;
+const ARROW_FULL = 4;
 const ARROW_SCALE = 0.62;
 const NOSE_DIP = 0.3;
 const TURN_RATE = 9;
@@ -102,8 +107,13 @@ export class GuideArrow {
     emissiveIntensity: 0.45,
     roughness: 0.25,
     metalness: 0.05,
+    transparent: true,
   });
-  private readonly rim = new MeshStandardMaterial({ color: "#1b1b1f", roughness: 0.6 });
+  private readonly rim = new MeshStandardMaterial({
+    color: "#1b1b1f",
+    roughness: 0.6,
+    transparent: true,
+  });
   private readonly body: ExtrudeGeometry;
 
   constructor() {
@@ -156,6 +166,7 @@ export class GuideArrow {
     time: number,
     dt: number,
     viewer: Vector3,
+    mountHeading?: number,
   ): void {
     this.root.visible = target !== undefined;
     if (target === undefined) {
@@ -164,7 +175,16 @@ export class GuideArrow {
     }
     const yaw = (this.yaw =
       this.yaw === undefined ? target : approachAngle(this.yaw, target, TURN_RATE, dt));
-    toScene(x, y, z + ARROW_HEIGHT + Math.sin(time * 3) * 0.15, this.root.position);
+    const bob = Math.sin(time * 3) * 0.15;
+    if (mountHeading === undefined) {
+      toScene(x, y, z + ARROW_HEIGHT + bob, this.root.position);
+    } else {
+      this.root.position.set(
+        viewer.x + Math.cos(mountHeading) * MOUNT_AHEAD,
+        viewer.y - MOUNT_DROP + bob,
+        viewer.z - Math.sin(mountHeading) * MOUNT_AHEAD,
+      );
+    }
     const dip = Math.cos(NOSE_DIP);
     this.forward.set(Math.cos(yaw) * dip, -Math.sin(NOSE_DIP), -Math.sin(yaw) * dip);
     this.facing.subVectors(viewer, this.root.position).normalize();
@@ -177,6 +197,14 @@ export class GuideArrow {
     );
     const pulse = 1 + Math.sin(time * 6) * 0.04;
     this.root.scale.setScalar(pulse);
+    const fade = MathUtils.smoothstep(
+      viewer.distanceTo(this.root.position),
+      ARROW_CLEAR,
+      ARROW_FULL,
+    );
+    this.material.opacity = fade;
+    this.rim.opacity = fade;
+    this.root.visible = fade > 0;
   }
 
   setCarrying(carrying: boolean): void {

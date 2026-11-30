@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CHEER_RADIUS, Reactions, SCATTER_SECONDS, WAVE_RADIUS, moodFor } from "./crowdMood.ts";
+import {
+  CHEER_RADIUS,
+  Reactions,
+  SCATTER_SECONDS,
+  WAVE_RADIUS,
+  figurePose,
+  moodFor,
+} from "./crowdMood.ts";
 
 const parked = { x: 0, y: 0, vx: 0, vy: 0 };
 const speeding = { x: 0, y: 0, vx: 20, vy: 0 };
@@ -72,6 +79,23 @@ describe("Reactions", () => {
     it("stands still", () => {
       const reaction = new Reactions().react(1, 10, 1, parked, 0, false);
       expect([reaction.dx, reaction.dy]).toEqual([0, 0]);
+    });
+  });
+});
+
+describe("figurePose", () => {
+  describe("when waving", () => {
+    it("keeps both arms below the shoulder", () => {
+      for (let time = 0; time < 2; time += 0.05) {
+        const pose = figurePose("wave", time, 0);
+        expect(Math.max(pose.armLeft, pose.armRight)).toBeLessThan(Math.PI / 2);
+      }
+    });
+  });
+
+  describe("when hailing", () => {
+    it("raises an arm overhead", () => {
+      expect(figurePose("hail", 0, 0).armRight).toBeGreaterThan(Math.PI / 2);
     });
   });
 });

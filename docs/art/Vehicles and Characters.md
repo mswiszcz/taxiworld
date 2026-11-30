@@ -86,16 +86,26 @@ All six GLBs together are about 344 KB (budget 1.5 MB). The export prints each r
 
 Each frame the 160 nearest spots within 100 m are drawn: within 45 m (`crowdLod` → `near`) as body + two posed arms, further as one still figure. Moods (`render/crowdMood.ts`):
 
-| Mood      | When                                                                 | Pose                                   |
-| --------- | -------------------------------------------------------------------- | -------------------------------------- |
-| `idle`    | default                                                              | arms down, slight sway                 |
-| `wave`    | own cab within 22 m                                                  | right arm waving, turns to the cab     |
-| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff                 | both arms pumping, hopping             |
-| `scatter` | own cab at ≥ 7 m/s heading at them (within 1.3 s, 3.2 m of its path) | jumps and dodges 2.4 m sideways, 1.4 s |
-| `hail`    | waiting customer                                                     | waving and hopping every 1.6 s         |
-| `leap`    | customer boarding, alighting or poached                              | arms up while arcing                   |
+| Mood      | When                                                                 | Pose                                                 |
+| --------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
+| `idle`    | default                                                              | arms down, slight sway                               |
+| `wave`    | own cab within 22 m                                                  | right arm waves low; the figure keeps its own facing |
+| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff                 | both arms pumping, hopping                           |
+| `scatter` | own cab at ≥ 7 m/s heading at them (within 1.3 s, 3.2 m of its path) | jumps and dodges 2.4 m sideways, 1.4 s               |
+| `hail`    | waiting customer                                                     | waving and hopping every 1.6 s                       |
+| `leap`    | customer boarding, alighting or poached                              | arms up while arcing                                 |
 
-Customers wear their fare colour on the shirt. On `pickup` the customer leaps from the kerb into the cab over 0.55 s (the target follows the moving cab); on `dropoff` they hop out 3 m to the left of the cab and cheer for 1.5 s; the own cab's `door_l` swings open on both.
+Only `cheer` turns a figure to face the cab (`facesCab`).
+
+Customers wear their fare colour
+
+## Ground levelling
+
+`render/groundTilt.ts` (pure) levels every cab on the terrain. Five height probes give the slope: the centre, the front and rear axle ends, and the left and right of the centre. Each axis takes the smaller-magnitude of its forward and backward differences (minmod), so a crest or dip flattens that axis. Pitch is capped at atan(0.3) ≈ 16.7° and roll at atan(0.025) ≈ 1.4°.
+
+Lift is the highest contact among the wheels that sit within 8 cm of the fitted plane (the step rule), capped at 1.2 m. A wheel standing on a step more than 8 cm off the plane is left out of the lift, so one step does not raise the whole cab. Each cab's wheel heights and probes are written into one buffer that the per-frame path reuses. The body eases toward that tilt at 12/s and toward the lift at 10/s, and never sinks more than 3 cm below the contact lift. While airborne the target is level and the tilt eases at 2.5/s.
+
+Axles come from the wheel nodes of the car model (`axlesFrom`), falling back to ±1.4 m along the car and a 0.8 m half track. The own cab takes its probes from the predicted position each frame (`Match` → `buildCar`). Remote cabs take theirs from the snapshot, and count as airborne when more than 0.3 m above the ground (`WorldView`).
 
 ## Related
 

@@ -28,11 +28,18 @@ import { bark } from "../audio/bark.ts";
 import { Sound } from "../audio/sound.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
+import { loadView, nextView, saveView, VIEW_LABELS } from "../game/cameraView.ts";
 import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import { itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
-import { Navigator, bearingTo, remainingRoute, type NavigationTarget } from "../game/navigation.ts";
+import {
+  Navigator,
+  bearingTo,
+  pickableCustomers,
+  remainingRoute,
+  type NavigationTarget,
+} from "../game/navigation.ts";
 import { NitroGauge } from "../game/nitro.ts";
 import { objective } from "../game/objective.ts";
 import { partyRank } from "../game/partyBoard.ts";
@@ -49,10 +56,11 @@ import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/i
 import { CarPredictor } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
-import { ChaseCamera } from "../render/chaseCamera.ts";
+import { CameraDirector } from "../render/cameraDirector.ts";
 import { CityView, loadCityModels } from "../render/cityView.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
+import { emptyGround, wheelGround, type HeightAt } from "../render/groundTilt.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { buildCar, type CarRig } from "../render/models/car.ts";
 import { loadLibrary } from "../render/models/library.ts";
@@ -62,6 +70,14 @@ import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFx } from "../render/vfx/cabFx.ts";
+import {
+  BumpWatch,
+  ComicWords,
+  WallWatch,
+  propHitKind,
+  type Bump,
+  type HitKind,
+} from "../render/vfx/comicWords.ts";
 import { WorldView, type CabPose, type Jumper as JumperPose } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
@@ -74,7 +90,7 @@ import { cities } from "./cityCache.ts";
 import { CoinRun } from "./coinRun.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
 import { Presentation } from "./presentation.ts";
-import { StreetSmash, smashersFrom } from "./streetSmash.ts";
+import { StreetSmash, nearestSmasher, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const MAX_STEPS_PER_FRAME = 5;
 const TAG_HEIGHT = 3.4;
@@ -96,6 +112,9 @@ const TOP_SPEED_FACTOR = 1.25;
 const TELEPORT_METRES = 12;
 const DASH_KICK: [number, number] = [1, 0.35];
 const SMASH_SHAKE = 0.25;
+const PROP_CULPRIT_RANGE = 8;
+const WALL_WORD_AHEAD = 2;
+const BIG_LANDING = 0.8;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
 const LOAD_START = 0.06;
@@ -145,6 +164,10 @@ export class Match {
   private readonly popups = new WorldPopups();
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
+  private words: ComicWords | undefined;
+  private readonly bumps = new BumpWatch();
+  private readonly bumpHits: Bump[] = [];
+  private readonly wall = new WallWatch();
   private stage: Stage | undefined;
   private cityView: CityView | undefined;
   private fauna: Fauna | undefined;
@@ -157,7 +180,7 @@ export class Match {
   private loading: LoadingScreen | undefined;
   private touch: TouchControls | undefined;
   private minimap: Minimap | undefined;
-  private camera: ChaseCamera | undefined;
+  private camera: CameraDirector | undefined;
   private link: MatchLink | undefined;
   private ownRig: CarRig | undefined;
   private ownTier: CabTier = "plain";
@@ -168,6 +191,10 @@ export class Match {
   private beacon = new DestinationBeacon();
   private pickupRing = new PickupRing();
   private readonly fxTracker = new CabFxTracker();
+  private readonly ownGround = emptyGround();
+  private ownGroundAbove = 0;
+  private readonly groundBelowOwn: HeightAt = (x, y) =>
+    this.world?.groundHeight(x, y, this.ownGroundAbove) ?? 0;
   private effects: CabEffects | undefined;
   private lastPose: Pose | undefined;
   private lastAirTime = 0;
@@ -275,8 +302,9 @@ export class Match {
       quality: quality.name,
       bark: (volume) => this.sound.play((context, out) => bark(context, out, volume)),
     });
-    this.camera = new ChaseCamera(
+    this.camera = new CameraDirector(
       this.stage.camera,
+      loadView(),
       this.cityView.surface.surfaceHeight,
       this.cityView.cameraObstacles,
     );
@@ -291,11 +319,13 @@ export class Match {
       particles: this.worldView.particles,
       effects: () => this.effects,
     });
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.words = new ComicWords(reducedMotion);
     this.smash = new StreetSmash({
       streetLife: this.cityView.streetLife,
       groundAt: this.cityView.surface.surfaceHeight,
       sound: this.sound,
-      popups: this.popups,
+      words: this.words,
       effects: () => this.effects,
       shake: (amount) => this.camera?.kick(0, amount),
       vfx: quality.vfx,
@@ -304,7 +334,7 @@ export class Match {
     this.routeRibbon = new RouteRibbon(
       quality.name,
       (x, y, fromZ) => world.groundHeight(x, y, fromZ),
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      reducedMotion,
     );
     this.stage.scene.add(
       this.cityView.root,
@@ -318,6 +348,7 @@ export class Match {
       this.effects.root,
       this.coinRun.view.root,
       this.smash.chunks.mesh,
+      this.words.root,
     );
     this.rebuildOwnRig("plain");
     exposeStats(this.stage, this.worldView);
@@ -356,10 +387,12 @@ export class Match {
     this.controls.dispose();
     this.touch?.dispose();
     this.sound.dispose();
+    this.camera?.dispose();
     this.ownRig?.dispose();
     this.effects?.dispose();
     this.coinRun?.dispose();
     this.smash?.dispose();
+    this.words?.dispose();
     this.routeRibbon?.dispose();
     this.beacon.dispose();
     this.arrow.dispose();
@@ -379,6 +412,7 @@ export class Match {
 
   private rebuildOwnRig(tier: CabTier): void {
     const visible = this.ownRig?.root.visible ?? false;
+    this.camera?.dispose();
     if (this.ownRig) {
       this.dynamic.remove(this.ownRig.root);
       this.ownRig.dispose();
@@ -492,6 +526,12 @@ export class Match {
         return;
       case "poach":
         this.onPoach(event);
+        this.wordAtCab(event.victim, "poach", event.net);
+        return;
+      case "spun":
+        this.wordAtCab(event.net, event.cause, event.net);
+        if (mine)
+          hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
         return;
       case "coin":
       case "coinTrail":
@@ -555,9 +595,6 @@ export class Match {
           combo: 0,
         });
         this.sound.blip(0.6);
-        return;
-      case "spun":
-        hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
         return;
       case "missionDone":
         hud.celebrateMission();
@@ -721,6 +758,8 @@ export class Match {
       const muted = this.sound.toggleMute();
       saveMuted(muted);
       hud.toast(muted ? "Sound off" : "Sound on");
+    } else if (command === "camera") {
+      this.cycleCamera(hud);
     } else if (command === "menu") {
       if (hud.modalOpen) hud.closeModal();
       else hud.showMenu({ resume: () => hud.closeModal(), exit: () => this.callbacks.exit() });
@@ -729,6 +768,14 @@ export class Match {
     } else if (command === "useItem") {
       if (this.snapshot?.self.item && !hud.modalOpen) this.link?.send({ t: "useItem" });
     }
+  }
+
+  private cycleCamera(hud: Hud): void {
+    if (!this.camera) return;
+    const view = nextView(this.camera.view);
+    this.camera.view = view;
+    saveView(view);
+    hud.flashNotice(`Camera: ${VIEW_LABELS[view]}`);
   }
 
   private readonly tick = (now: number): void => {
@@ -784,7 +831,9 @@ export class Match {
         ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
         : this.sampler.sample();
       this.seq += 1;
-      predictor.applyInput(this.seq, input);
+      const before = speedOf(predictor.state);
+      const step = predictor.applyInput(this.seq, input);
+      if (this.wall.update(step.hitWall, before)) this.clang(predictor.state);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
@@ -819,6 +868,7 @@ export class Match {
     ownRig.root.rotation.y = pose.heading + worldView.spinAngle(ownEffects, this.time);
     ownRig.root.scale.setScalar(ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1);
     const state = this.predictor?.state;
+    this.ownGroundAbove = pose.z;
     ownRig.update(dt, {
       forward,
       heading: pose.heading,
@@ -828,6 +878,15 @@ export class Match {
       reversing: this.lastInput.throttle < 0 && forward < -0.5,
       airborne: state?.airborne ?? false,
       drifting: state?.drifting ?? false,
+      ground: wheelGround(
+        this.groundBelowOwn,
+        pose.x,
+        pose.y,
+        pose.z,
+        ownRig.root.rotation.y,
+        ownRig.axles,
+        this.ownGround,
+      ),
     });
 
     const own: CabPose | undefined = this.predictor
@@ -857,32 +916,30 @@ export class Match {
       slicks: snapshot?.slicks ?? [],
       pigeons: snapshot?.pigeons ?? [],
     });
-    this.syncProps();
+    const smashers = smashersFrom(
+      own && { ...own, z: this.predictor?.state.z ?? pose.z },
+      remotes.values(),
+      traffic,
+      world.groundHeight.bind(world),
+    );
+    this.words?.focus(pose.x, pose.y);
+    this.syncProps(smashers);
+    this.wordBumps(smashers);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
     this.coinRun?.predict(
       ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
       this.time,
     );
     this.coinRun?.draw(this.time);
-    this.smash?.update(
-      this.time,
-      dt,
-      smashersFrom(
-        own && { ...own, z: this.predictor?.state.z ?? pose.z },
-        remotes.values(),
-        traffic,
-        world.groundHeight.bind(world),
-      ),
-      stage.camera.position,
-    );
+    this.smash?.update(this.time, dt, smashers, stage.camera.position);
 
     const speed = this.predictor ? speedOf(this.predictor.state) : 0;
     const position: Vec2 = [pose.x, pose.y];
     const fogged = ownEffects.includes("fog");
     const turbo = ownEffects.includes("turbo");
+    const pickable = pickableCustomers(snapshot?.customers ?? [], this.selfNet);
     const guidance =
-      self &&
-      this.navigator.update(this.time, position, self, snapshot?.customers ?? [], city.landmarks);
+      self && this.navigator.update(this.time, position, self, pickable, city.landmarks);
     const target = guidance?.target;
     const mode = this.hudMode(self);
     this.arrow.setCarrying(Boolean(self?.fare));
@@ -893,8 +950,10 @@ export class Match {
       Boolean(self?.fare),
     );
     const fx = this.cabFx(pose, speed, dt, turbo);
-    camera.update(pose, speed, dt, this.predictor?.state.airborne ?? false);
+    camera.update(ownRig.root, pose, speed, dt, this.predictor?.state.airborne ?? false);
     if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
+    camera.settle();
+    worldView.particles.update(dt, stage.camera.position);
     this.arrow.update(
       pose.x,
       pose.y,
@@ -903,6 +962,7 @@ export class Match {
       this.time,
       dt,
       stage.camera.position,
+      camera.seated ? pose.heading : undefined,
     );
     const destination = target?.kind === "destination" ? target.landmark : undefined;
     if (destination) {
@@ -916,6 +976,7 @@ export class Match {
     this.cityView?.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position);
     this.effects?.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    this.words?.update(this.time, stage.camera);
 
     stage.focus(ownRig.root.position);
     stage.render();
@@ -948,7 +1009,7 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.sound.tick();
-    this.updateHud(hud, dt, speed, destination, self, fogged, fx, snapshot?.customers.length ?? 0);
+    this.updateHud(hud, dt, speed, destination, self, fogged, fx, pickable.length);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -964,7 +1025,7 @@ export class Match {
     });
   }
 
-  private syncProps(): void {
+  private syncProps(smashers: readonly SmashingCab[]): void {
     const { props, cityView, worldView } = this;
     if (!props || !cityView || !worldView) return;
     const { hidden, shown } = props.changes();
@@ -976,9 +1037,56 @@ export class Match {
         worldView.particles.burst(at.x, at.y + 0.6, at.z, 26, DEBRIS, 7, 1.1);
         this.effects?.debrisPuff(at.x, at.y + 0.3, at.z);
         this.camera?.kick(0, SMASH_SHAKE);
+        this.wordAtProp(index, at.x, -at.z, at.y, smashers);
       }
     }
     this.quietProps = false;
+  }
+
+  private wordAtProp(
+    index: number,
+    x: number,
+    y: number,
+    z: number,
+    smashers: readonly SmashingCab[],
+  ): void {
+    const culprit = nearestSmasher(smashers, x, y, PROP_CULPRIT_RANGE);
+    const kind = this.city?.props[index]?.kind;
+    if (!culprit || !kind) return;
+    this.words?.hit(
+      { kind: propHitKind(kind), seed: index, source: culprit.source, own: culprit.own, x, y, z },
+      this.time,
+    );
+  }
+
+  private wordBumps(smashers: readonly SmashingCab[]): void {
+    for (const bump of this.bumps.update(smashers, this.bumpHits)) {
+      this.words?.hit({ ...bump, kind: "bump" }, this.time);
+    }
+  }
+
+  private wordAtCab(net: number, kind: HitKind, source: number): void {
+    const cab = net === this.selfNet ? this.predictor?.state : this.remotes.get(net);
+    if (!cab) return;
+    this.words?.hit(
+      { kind, seed: net, source, own: net === this.selfNet, x: cab.x, y: cab.y, z: cab.z },
+      this.time,
+    );
+  }
+
+  private clang(car: { x: number; y: number; z: number; heading: number }): void {
+    this.words?.hit(
+      {
+        kind: "wall",
+        seed: Math.floor(car.x) * 7919 + Math.floor(car.y),
+        source: this.selfNet,
+        own: true,
+        x: car.x + Math.cos(car.heading) * WALL_WORD_AHEAD,
+        y: car.y + Math.sin(car.heading) * WALL_WORD_AHEAD,
+        z: car.z,
+      },
+      this.time,
+    );
   }
 
   private animateJumpers(): { figures: JumperPose[]; hidden: Set<number> } {
@@ -1085,6 +1193,12 @@ export class Match {
     );
     if (fx.landedAfter > 0) {
       this.lastAirTime = fx.landedAfter;
+      if (fx.landedAfter >= BIG_LANDING) {
+        this.words?.hit(
+          { kind: "landing", seed: 0, source: this.selfNet, own: true, ...pose },
+          this.time,
+        );
+      }
       this.sound.thud(fx.landedAfter / 1.5);
       this.camera?.kick(Math.min(0.6, fx.landedAfter * 0.3), Math.min(1, fx.landedAfter * 0.6));
     }

@@ -55,12 +55,15 @@ export function send(sim: Simulation, id: string, input: Partial<InputMessage>):
   });
 }
 
-export function waitingCustomer(sim: Simulation): Customer {
-  return sim.customers.all.find((customer) => !customer.carried)!;
+export function waitingCustomer(sim: Simulation, net: number | null = null): Customer {
+  return sim.customers.all.find(
+    (customer) =>
+      !customer.carried && (customer.reservedFor === null || customer.reservedFor === net),
+  )!;
 }
 
 export function pickUp(sim: Simulation, cab: Cab): NonNullable<Cab["fare"]> {
-  const customer = waitingCustomer(sim);
+  const customer = waitingCustomer(sim, cab.net);
   park(cab, [customer.position[0] + 3, customer.position[1]]);
   sim.step();
   return cab.fare!;

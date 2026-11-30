@@ -16,21 +16,21 @@ Presentation layer that makes a shift feel like an arcade run: the cab body on s
 
 ## Modules
 
-| Module                    | Kind | Role                                                                                                   |
-| ------------------------- | ---- | ------------------------------------------------------------------------------------------------------ |
-| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash    |
-| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                            |
-| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                    |
-| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm   |
-| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                               |
-| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                           |
-| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `ChaseCamera.update` (the chase camera itself is untouched) |
-| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`     |
-| `ui/callouts.ts`          | glue | Countdown beats, PICK UP / DROP-OFF COMPLETE callouts, `aria-live` announcer                           |
-| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                      |
-| `ui/resultsCard.ts`       | glue | Staged results card                                                                                    |
-| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                         |
-| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                          |
+| Module                    | Kind | Role                                                                                                      |
+| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------- |
+| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash       |
+| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                               |
+| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                       |
+| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm      |
+| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                  |
+| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                              |
+| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched) |
+| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`        |
+| `ui/callouts.ts`          | glue | Countdown beats, PICK UP / DROP-OFF COMPLETE callouts, `aria-live` announcer                              |
+| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                         |
+| `ui/resultsCard.ts`       | glue | Staged results card                                                                                       |
+| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                            |
+| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                             |
 
 ## Cab body dynamics
 
@@ -128,7 +128,7 @@ Trees, lamp posts, phone boxes, post boxes, benches, bus stops and planters (the
 | Hide    | the `BatchedMesh` instance is hidden (`StreetLife.setBroken`), combined with the distance cull                                                                                                                                                                                                                    |
 | Chunks  | `shatterChunks`: 12–28 low-poly chunks per prop × quality `vfx`, at least 4, coloured and placed by part (leaves high and green, trunk low and brown; lamp glass glow + black iron + gold; phone box red panels + glass), thrown up 3–8 m/s, outwards 2–6 m/s and along the cab's velocity (45 % of up to 25 m/s) |
 | Physics | `ChunkPool`: one `InstancedMesh` of dodecahedra, gravity 20 m/s², bounce 0.35 on the prop's ground height, friction 0.7, tumbling spin; 1.6–2.4 s life, shrinking over the last 0.4 s; capacity 480 × `vfx` (oldest recycled)                                                                                     |
-| Feel    | dust puff (`CabEffects.debrisPuff`); own cab: crunch (wood thunk, glass tinkle or metal clank), camera shake 0.3 and an orange "SMASH!" popup; others within 60 m: the crunch at 35 %                                                                                                                             |
+| Feel    | dust puff (`CabEffects.debrisPuff`); own cab: crunch (wood thunk, glass tinkle or metal clank), camera shake 0.3 and a comic hit word ([[UI and VFX#Hit words]]); others within 60 m: the crunch at 35 %                                                                                                          |
 | Regrow  | after **45 s** the prop scales back in over 0.6 s with an ease-out-back overshoot (`ShatterClock`, `growScale`)                                                                                                                                                                                                   |
 
 Hits are tested once per rendered frame for every cab in the interest radius; a cab moving 30 m/s at 60 fps advances 0.5 m per frame, well inside the smallest reach. Chunk bursts use `Math.random`, so two clients see the same prop break but not the same debris.

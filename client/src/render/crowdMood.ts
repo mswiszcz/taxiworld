@@ -86,11 +86,15 @@ function hop(cycle: number, height: number): number {
   return cycle < HOP_SECONDS ? Math.sin((Math.PI * cycle) / HOP_SECONDS) * height : 0;
 }
 
+export function facesCab(mood: Mood): boolean {
+  return mood === "cheer";
+}
+
 export function figurePose(mood: Mood, time: number, phase: number, age = 0): FigurePose {
   const t = time + phase;
   switch (mood) {
     case "wave":
-      return { lift: 0, armLeft: 0.1, armRight: 2.6 + 0.35 * Math.sin(t * 9) };
+      return { lift: 0, armLeft: 0.1, armRight: 1.1 + 0.25 * Math.sin(t * 9) };
     case "cheer":
       return {
         lift: Math.abs(Math.sin(t * 6)) * 0.3,

@@ -10,6 +10,7 @@ import {
   type ColorRepresentation,
   type Texture,
 } from "three";
+import { nearFade, type Eye } from "../nearFade.ts";
 
 export interface SoftPointsOptions {
   map: Texture;
@@ -140,7 +141,7 @@ export class SoftPoints {
     this.alphas[i] = this.peak[i]!;
   }
 
-  update(dt: number): void {
+  update(dt: number, eye?: Eye): void {
     let alive = 0;
     const damping = Math.exp(-this.drag * dt);
     for (let i = 0; i < this.capacity; i++) {
@@ -161,7 +162,11 @@ export class SoftPoints {
       this.positions[k + 2]! += this.velocities[k + 2]! * dt;
       const age = 1 - remaining / this.maxLife[i]!;
       this.sizes[i] = this.startSize[i]! + this.growth[i]! * age;
-      this.alphas[i] = this.peak[i]! * Math.min(1, age * 8) * (1 - age);
+      this.alphas[i] =
+        this.peak[i]! *
+        Math.min(1, age * 8) *
+        (1 - age) *
+        nearFade(eye, this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
     }
     this.alive = alive;
     for (const name of ["position", "size", "alpha", "color"]) {

@@ -145,9 +145,9 @@ export class CabEffects {
     this.smoke.setViewport(height, camera.fov);
     this.coins.setViewport(height, camera.fov);
     this.confettiBits.setViewport(height, camera.fov);
-    this.smoke.update(dt);
-    this.coins.update(dt);
-    this.confettiBits.update(dt);
+    this.smoke.update(dt, camera.position);
+    this.coins.update(dt, camera.position);
+    this.confettiBits.update(dt, camera.position);
   }
 
   setTrailColor(color: string | undefined): void {

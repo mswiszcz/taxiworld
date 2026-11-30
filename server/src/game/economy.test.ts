@@ -277,7 +277,7 @@ describe("shift economy", () => {
       const { sim, recorded } = setup();
       const cab = join(sim, "a");
       const rival = join(sim, "b");
-      const [x, y] = waitingCustomer(sim).position;
+      const [x, y] = waitingCustomer(sim, cab.net).position;
       park(rival, [x, y + 40]);
       pickUp(sim, cab);
       finish(sim, cab);

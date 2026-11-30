@@ -19,9 +19,11 @@ import { el, setText } from "./dom.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
 import { driverPortrait, passengerAvatar } from "./portrait.ts";
 import { resultsView, type ResultsCard, type ResultsCues } from "./resultsCard.ts";
+import { TimedNotice } from "./notice.ts";
 import { Speedometer } from "./speedometer.ts";
 
 const TOAST_MS = 2600;
+const NOTICE_SECONDS = 1.5;
 const BURST_MS = 1600;
 const LOW_TIME = 10;
 const NO_FARE_COLOR = "#9aa0ab";
@@ -125,6 +127,7 @@ export class Hud {
   private itemShown: ItemId | null | undefined;
   private readonly prompt = el("button", { type: "button", class: "hud-prompt", hidden: true });
   private readonly toasts = el("div", { class: "hud-toasts", "aria-live": "polite" });
+  private readonly notice = new TimedNotice(NOTICE_SECONDS);
   private readonly tipList = el("div", { class: "hud-tips", "aria-live": "polite" });
   private readonly tipNodes = new Map<number, HTMLElement>();
   private readonly tips = new TipStack();
@@ -249,6 +252,7 @@ export class Hud {
   update(frame: HudFrame): void {
     const dt = Math.max(0, frame.time - this.now);
     this.now = frame.time;
+    this.notice.tick(this.now);
     this.timerPanel.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
     this.timerPanel.classList.toggle("is-low", frame.onShift && frame.timeLeft <= LOW_TIME);
@@ -317,9 +321,18 @@ export class Hud {
   }
 
   toast(text: string, tone: ToastTone = "info"): void {
+    const toast = this.pop(text, tone);
+    setTimeout(() => toast.remove(), TOAST_MS);
+  }
+
+  flashNotice(text: string): void {
+    this.notice.show(this.pop(text, "info"), this.now);
+  }
+
+  private pop(text: string, tone: ToastTone): HTMLElement {
     const toast = el("div", { class: `hud-toast tone-${tone}` }, el("span", {}, text));
     this.toasts.append(toast);
-    setTimeout(() => toast.remove(), TOAST_MS);
+    return toast;
   }
 
   tip(panel: TipPanel): void {
@@ -578,6 +591,7 @@ const CONTROLS: [string, string][] = [
   ["Use item", "Q · Y"],
   ["Next shift", "Enter · Start"],
   ["Menu", "Esc"],
+  ["Camera view", "C · View"],
   ["Mute", "M"],
 ];
 

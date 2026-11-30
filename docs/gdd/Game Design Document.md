@@ -27,7 +27,7 @@ Taxiworld is a browser .io arcade taxi game. One real city, built from OpenStree
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Genre      | Arcade taxi driving, .io multiplayer                                                                                                             |
 | Platform   | Web browser, desktop and mobile both first-class. No install.                                                                                    |
-| Session    | Drive within 5 s of landing. Shifts of 90 s, then 60 s, extended by fast deliveries.                                                             |
+| Session    | Drive within 5 s of landing. Shifts of 135 s, then 90 s, extended by fast deliveries.                                                            |
 | World      | One live city for everyone, rotating weekly, chosen by community vote. Central London is the first city.                                         |
 | Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects |
 | Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                     |
@@ -78,12 +78,12 @@ Art detail: [[Art Direction]].
 ```mermaid
 flowchart LR
   L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
-  W --> S[On shift: 90 s first, 60 s after]
+  W --> S[On shift: 135 s first, 90 s after]
   S --> F[Find a customer: colour = distance]
   F --> P[Stop at the customer]
   P --> D[Drive to the landmark: tips, coins, rivals]
   D --> O{Stopped at the drop-off\nbefore the fare timer ends?}
-  O -- yes --> R[Paid fare + tips\n+5 / +2 / +0 s]
+  O -- yes --> R[Paid fare + tips\n+7.5 / +3 / +0 s]
   O -- no --> X[Fare failed, tips lost]
   R --> F
   X --> F
@@ -95,7 +95,7 @@ flowchart LR
 
 - **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, driver and a big **Drive** button. No account needed.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
-- **Shift.** The first shift of a session gets 90 s, every following shift 60 s. Speedy, Normal and Slow drop-offs add +5, +2 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
+- **Shift.** The first shift of a session gets 135 s, every following shift 90 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
 - **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
@@ -253,15 +253,16 @@ Accounts appear on daily, weekly and all-time boards. Guests and bots show only 
 
 Desktop and mobile web are both first-class (**current design**). Keyboard, gamepad and touch all work at once. Bindings: [[Client#Controls]].
 
-| Action           | Role in play                                                                                                   |
-| ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                        |
-| Steer            | Analogue on gamepad and touch                                                                                  |
-| Handbrake        | Starts drifts                                                                                                  |
-| Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]). |
-| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip                                                     |
-| Use item         | Fires the held parcel item                                                                                     |
-| Next shift       | Enter / Start / tap                                                                                            |
+| Action           | Role in play                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                                             |
+| Steer            | Analogue on gamepad and touch                                                                                                       |
+| Handbrake        | Starts drifts                                                                                                                       |
+| Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]).                      |
+| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip                                                                          |
+| Use item         | Fires the held parcel item                                                                                                          |
+| Next shift       | Enter / Start / tap                                                                                                                 |
+| Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]). |
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash, drift and hop.
 - **Touch:** a floating stick on the left, DRIFT, DASH, HOP and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.

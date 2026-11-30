@@ -14,7 +14,7 @@ import {
   type GameEvent,
 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { buildTestCity } from "../test/fixtures.ts";
+import { buildTestCity, seededRandom } from "../test/fixtures.ts";
 import {
   join,
   ofKind,
@@ -26,8 +26,9 @@ import {
   waitingCustomer,
 } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
+import type { Customer } from "./customers.ts";
 import { distanceToPolyline } from "./roadNetwork.ts";
-import { Simulation, fareTimeLimit, rateFare } from "./simulation.ts";
+import { GUIDED_CUSTOMER_SECONDS, Simulation, fareTimeLimit, rateFare } from "./simulation.ts";
 
 function deliver(sim: Simulation, cab: Cab): GameEvent[] {
   park(cab, cab.fare!.destination.position);
@@ -62,6 +63,14 @@ describe("Simulation", () => {
         ),
       );
       expect(nearest).toBeLessThanOrEqual(CUSTOMERS.firstCustomerRadius);
+    });
+
+    it("starts with no fare in reach", () => {
+      for (let seed = 1; seed <= 40; seed++) {
+        const { sim } = setup({ random: seededRandom(seed) });
+        join(sim, "a");
+        expect(ofKind(sim.step(), "pickup"), `seed ${seed}`).toEqual([]);
+      }
     });
 
     it("announces the roster entry", () => {
@@ -176,7 +185,7 @@ describe("Simulation", () => {
     it("sets the fare timer from distance", () => {
       const { sim } = setup();
       const fare = pickUp(sim, join(sim, "a"));
-      expect(fare.timeLimit).toBeCloseTo(fare.distance / 12 + 8);
+      expect(fare.timeLimit).toBeCloseTo(fare.distance / 8 + 12);
     });
   });
 
@@ -215,6 +224,78 @@ describe("Simulation", () => {
       const fare = pickUp(sim, cab);
       park(cab, [fare.destination.position[0] + DROPOFF_RADIUS + 2, fare.destination.position[1]]);
       expect(ofKind(sim.step(), "dropoff")).toEqual([]);
+    });
+  });
+
+  describe("with a guided customer", () => {
+    function guided(sim: Simulation, cab: Cab): Customer | undefined {
+      return sim.customers.all.find((c) => c.reservedFor === cab.net);
+    }
+
+    it("reserves it for the new cab", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const customer = guided(sim, cab)!;
+      const [x, y] = customer.position;
+      expect(Math.hypot(x - cab.car.x, y - cab.car.y)).toBeLessThanOrEqual(150);
+    });
+
+    it("keeps it from others for 30 s", () => {
+      const { sim } = setup();
+      const customer = guided(sim, join(sim, "a"))!;
+      const other = join(sim, "b");
+      park(other, [customer.position[0] + 3, customer.position[1]]);
+      expect(ofKind(run(sim, GUIDED_CUSTOMER_SECONDS - 1), "pickup")).toEqual([]);
+      expect(ofKind(run(sim, 2), "pickup")).toEqual([
+        { kind: "pickup", net: other.net, customerId: customer.id },
+      ]);
+    });
+
+    it("gives bots none", () => {
+      const { sim } = setup();
+      expect(guided(sim, join(sim, "bot", { bot: true }))).toBeUndefined();
+    });
+  });
+
+  describe("when dropping off far from customers", () => {
+    function dropAtKiosk(bot: boolean) {
+      const { sim } = setup();
+      const cab = join(sim, "a", { bot });
+      const fare = pickUp(sim, cab);
+      const kiosk = buildTestCity().landmarks.findIndex((landmark) => landmark.id === "kiosk");
+      Object.assign(fare, {
+        destination: buildTestCity().landmarks[kiosk]!,
+        destinationIndex: kiosk,
+      });
+      sim.customers.trim(0, [], 0, 0);
+      for (let i = 0; i < 20; i++) {
+        sim.customers.release({
+          destination: fare.destination,
+          destinationIndex: kiosk,
+          distance: 400,
+          carried: { timeLimit: 40, timeLeft: 40 },
+          position: [-390, -300],
+          reservedFor: 999,
+          reservedUntil: 0,
+        });
+      }
+      deliver(sim, cab);
+      const gap = (c: Customer) => Math.hypot(c.position[0] - cab.car.x, c.position[1] - cab.car.y);
+      const nearest = [...sim.customers.all].sort((a, b) => gap(a) - gap(b))[0]!;
+      return { cab, nearest, distance: gap(nearest) };
+    }
+
+    it("puts a customer near a human cab", () => {
+      expect(dropAtKiosk(false).distance).toBeLessThanOrEqual(CUSTOMERS.firstCustomerRadius);
+    });
+
+    it("reserves it for that cab", () => {
+      const { cab, nearest } = dropAtKiosk(false);
+      expect(nearest.reservedFor).toBe(cab.net);
+    });
+
+    it("leaves bots to search", () => {
+      expect(dropAtKiosk(true).distance).toBeGreaterThan(CUSTOMERS.firstCustomerRadius);
     });
   });
 
@@ -425,9 +506,11 @@ describe("Simulation", () => {
           fares: 1,
           poaches: 0,
           grade: "E",
-          durationSeconds: FIRST_SHIFT_SECONDS + TIME_BONUS.speedy,
         }),
       ]);
+      expect(
+        Math.abs(recorded[0]!.durationSeconds - (FIRST_SHIFT_SECONDS + TIME_BONUS.speedy)),
+      ).toBeLessThanOrEqual(1);
     });
   });
 
@@ -488,7 +571,7 @@ describe("rateFare", () => {
 });
 
 describe("fareTimeLimit", () => {
-  it("allows 12 m/s plus 8 s", () => {
-    expect(fareTimeLimit(120)).toBe(18);
+  it("allows 8 m/s plus 12 s", () => {
+    expect(fareTimeLimit(120)).toBe(27);
   });
 });

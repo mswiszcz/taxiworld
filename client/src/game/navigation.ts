@@ -39,6 +39,12 @@ function distanceBetween(a: Vec2, b: Vec2): number {
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
+export function pickableCustomers(customers: readonly CustomerView[], net: number): CustomerView[] {
+  return customers.filter(
+    (customer) => customer.reservedFor === null || customer.reservedFor === net,
+  );
+}
+
 export function nearestCustomers(
   position: Vec2,
   customers: readonly CustomerView[],

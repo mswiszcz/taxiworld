@@ -10,6 +10,7 @@ import {
   aimPoint,
   bearingTo,
   navigationTarget,
+  pickableCustomers,
   planRoute,
   progressOn,
   remainingRoute,
@@ -239,5 +240,15 @@ describe("Navigator", () => {
         expect(guidance.route?.points.at(-1)).toEqual([200, 200]);
       });
     });
+  });
+});
+
+describe("pickableCustomers", () => {
+  const free = customer(1, 0, 0);
+  const mine = { ...customer(2, 0, 0), reservedFor: 7 };
+  const theirs = { ...customer(3, 0, 0), reservedFor: 8 };
+
+  it("skips customers held for another cab", () => {
+    expect(pickableCustomers([free, mine, theirs], 7)).toEqual([free, mine]);
   });
 });

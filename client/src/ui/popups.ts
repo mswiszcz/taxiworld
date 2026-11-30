@@ -2,7 +2,7 @@ import { Vector3, type PerspectiveCamera } from "three";
 import { toScene } from "../render/coords.ts";
 import { el } from "./dom.ts";
 
-export type PopupTone = "coin" | "bonus" | "smash";
+export type PopupTone = "coin" | "bonus";
 
 export interface PopupView {
   camera: PerspectiveCamera;

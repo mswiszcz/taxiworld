@@ -10,7 +10,7 @@ import {
   type ControlState,
 } from "./mapping.ts";
 
-const COMMANDS: ReadonlySet<Action> = new Set(["startShift", "useItem", "menu", "mute"]);
+const COMMANDS: ReadonlySet<Action> = new Set(["startShift", "useItem", "menu", "mute", "camera"]);
 
 export class Controls {
   private readonly held = new Set<Action>();
@@ -18,6 +18,7 @@ export class Controls {
   private readonly commands: Action[] = [];
   private readonly padStart = new EdgeTrigger();
   private readonly padItem = new EdgeTrigger();
+  private readonly padCamera = new EdgeTrigger();
 
   constructor(
     private readonly sources: readonly ControlSource[] = [],
@@ -36,6 +37,8 @@ export class Controls {
     if (this.padStart.consume()) this.commands.push("startShift");
     this.padItem.update(pad.itemHeld);
     if (this.padItem.consume()) this.commands.push("useItem");
+    this.padCamera.update(pad.cameraHeld);
+    if (this.padCamera.consume()) this.commands.push("camera");
     return this.sources.reduce(
       (merged, source) => mergeControls(merged, source.poll()),
       mergeControls(keyboard, pad),

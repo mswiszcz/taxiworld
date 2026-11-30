@@ -27,7 +27,7 @@ import { bodyLookKey, type CabLook } from "../game/cabLook.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
 import { CrowdSpots, crowdLod } from "./crowd.ts";
-import { Reactions, figurePose, type Mood } from "./crowdMood.ts";
+import { Reactions, facesCab, figurePose, type Mood } from "./crowdMood.ts";
 import { Figures } from "./figures.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { buildCar } from "./models/car.ts";
@@ -49,6 +49,14 @@ import {
   type TrafficVariant,
 } from "./models/traffic.ts";
 import { Particles } from "./particles.ts";
+import {
+  DEFAULT_AXLES,
+  TiltFollower,
+  applyTilt,
+  wheelGround,
+  type Axles,
+  type HeightAt,
+} from "./groundTilt.ts";
 import { BodyDynamics } from "./suspension.ts";
 import { parcelTexture, radialTexture } from "./textures.ts";
 
@@ -115,6 +123,7 @@ const CROWD_RADIUS = 100;
 const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
+const AIR_GAP = 0.3;
 const SHIRTS = [
   "#ff8a00",
   "#3ba3ff",
@@ -158,6 +167,11 @@ export class WorldView {
   private readonly pigeonPositions = new Map<number, [number, number]>();
   private readonly trailDebt = new Map<number, number>();
   private readonly bodies = new Map<number, BodyDynamics>();
+  private readonly tilts = new Map<number, TiltFollower>();
+  private sampleAbove = 0;
+  private readonly groundBelow: HeightAt = (x, y) =>
+    this.world.groundHeight(x, y, this.sampleAbove);
+  private readonly cabAxles = new Map<CarId, Axles>();
   private readonly cabMatrix = new Matrix4();
   private readonly step = new Matrix4();
 
@@ -278,7 +292,6 @@ export class WorldView {
     for (const batch of this.cabBatches.values()) batch.end();
     this.figures.end();
     this.shadows.end();
-    this.particles.update(frame.dt);
   }
 
   cheer(time: number): void {
@@ -333,24 +346,39 @@ export class WorldView {
 
   private leaning(cab: CabPose, yaw: number, scale: number, dt: number): Matrix4 {
     let body = this.bodies.get(cab.net);
-    if (!body) {
+    let tilt = this.tilts.get(cab.net);
+    if (!body || !tilt) {
       body = new BodyDynamics();
+      tilt = new TiltFollower();
       this.bodies.set(cab.net, body);
+      this.tilts.set(cab.net, tilt);
     }
+    this.sampleAbove = cab.z;
+    const airborne = cab.z - this.groundBelow(cab.x, cab.y) > AIR_GAP;
     const pose = body.update(
       {
         forward: cab.vx * Math.cos(cab.heading) + cab.vy * Math.sin(cab.heading),
         heading: cab.heading,
         z: cab.z,
-        airborne: false,
+        airborne,
         drifting: false,
       },
       dt,
+    );
+    const ground = wheelGround(
+      this.groundBelow,
+      cab.x,
+      cab.y,
+      cab.z,
+      yaw,
+      this.cabAxles.get(cab.car) ?? DEFAULT_AXLES,
+      tilt.ground,
     );
     const pivot = BODY_PIVOT * scale;
     const { cabMatrix: matrix, step } = this;
     matrix.makeTranslation(cab.x, cab.z, -cab.y);
     matrix.multiply(step.makeRotationY(yaw));
+    applyTilt(matrix, tilt.step(ground, airborne, dt), step);
     matrix.multiply(step.makeTranslation(0, pivot + pose.heave, 0));
     matrix.multiply(step.makeRotationX(pose.roll));
     matrix.multiply(step.makeRotationZ(pose.pitch));
@@ -368,7 +396,9 @@ export class WorldView {
     if (this.bodies.size <= remotes.length) return;
     const live = new Set(remotes.map((cab) => cab.net));
     for (const net of this.bodies.keys()) {
-      if (!live.has(net)) this.bodies.delete(net);
+      if (live.has(net)) continue;
+      this.bodies.delete(net);
+      this.tilts.delete(net);
     }
   }
 
@@ -418,6 +448,7 @@ export class WorldView {
     if (!geometry) {
       const rig = buildCar(car, driver, tier, look);
       geometry = bakeGeometry(rig.root);
+      this.cabAxles.set(car, rig.axles);
       rig.dispose();
       this.cabGeometries.set(key, geometry);
     }
@@ -493,7 +524,7 @@ export class WorldView {
       }
       const reaction = this.reactions.react(spot.id, spot.x, spot.y, cab, frame.time, cheering);
       this.shadows.push(spot.x + reaction.dx, spot.y + reaction.dy, spot.z, 0, PERSON_FOOTPRINT);
-      const facing = reaction.mood === "wave" || reaction.mood === "cheer";
+      const facing = facesCab(reaction.mood);
       this.figures.push({
         variant: spot.variant,
         x: spot.x + reaction.dx,

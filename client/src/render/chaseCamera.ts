@@ -4,13 +4,7 @@ import { CameraBoom, type GroundAt } from "./cameraBoom.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 import { toScene } from "./coords.ts";
 
-const DISTANCE = 9;
-const MAX_LAG = 1;
-const HEIGHT = 3.2;
-const AIR_HEIGHT = 2.1;
 const AIR_LOOK_LIFT = 1.4;
-const LOOK_AHEAD = 10;
-const LOOK_HEIGHT = 1;
 const BASE_FOV = 50;
 const MAX_FOV = 56;
 const KICK_FOV = 9;
@@ -22,6 +16,21 @@ const SMOOTH_RATE = 6;
 const AIR_RATE = 3;
 const YAW_RATE = 4;
 const PIVOT_HEIGHT = 1.5;
+
+export interface ChaseFraming {
+  distance: number;
+  lag: number;
+  height: number;
+  airHeight: number;
+  lookAhead: number;
+  lookHeight: number;
+}
+
+export const CHASE_FRAMINGS = {
+  close: { distance: 9, lag: 1, height: 3.2, airHeight: 2.1, lookAhead: 10, lookHeight: 1 },
+  far: { distance: 14, lag: 1.5, height: 5, airHeight: 3.6, lookAhead: 14, lookHeight: 1 },
+  further: { distance: 22, lag: 2, height: 10.5, airHeight: 8, lookAhead: 18, lookHeight: 0 },
+} as const satisfies Record<string, ChaseFraming>;
 
 export interface ChasePose {
   x: number;
@@ -42,6 +51,7 @@ export class ChaseCamera {
   private readonly placed: Point3 = { x: 0, y: 0, z: 0 };
   private readonly boom: CameraBoom;
   private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private framing: ChaseFraming = CHASE_FRAMINGS.close;
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -49,6 +59,11 @@ export class ChaseCamera {
     obstacles?: CameraObstacles,
   ) {
     this.boom = new CameraBoom(obstacles, ground);
+  }
+
+  frame(framing: ChaseFraming): void {
+    this.framing = framing;
+    this.reset();
   }
 
   kick(fov: number, shake: number): void {
@@ -69,21 +84,22 @@ export class ChaseCamera {
     this.fovKick *= Math.exp(-KICK_DECAY * dt);
     this.shake *= Math.exp(-SHAKE_DECAY * dt);
 
-    const back = DISTANCE + MAX_LAG * this.speedRatio;
+    const { distance, lag, height, airHeight, lookAhead, lookHeight } = this.framing;
+    const back = distance + lag * this.speedRatio;
     const cos = Math.cos(this.yaw);
     const sin = Math.sin(this.yaw);
     Object.assign(this.pivot, { x: pose.x, y: pose.y, z: pose.z + PIVOT_HEIGHT });
     Object.assign(this.desired, {
       x: pose.x - cos * back,
       y: pose.y - sin * back,
-      z: pose.z + MathUtils.lerp(HEIGHT, AIR_HEIGHT, this.air),
+      z: pose.z + MathUtils.lerp(height, airHeight, this.air),
     });
     const { x, y, z } = this.boom.place(this.pivot, this.desired, dt, this.placed);
     toScene(x, y, z, this.camera.position);
     toScene(
-      pose.x + cos * LOOK_AHEAD,
-      pose.y + sin * LOOK_AHEAD,
-      pose.z + LOOK_HEIGHT + AIR_LOOK_LIFT * this.air,
+      pose.x + cos * lookAhead,
+      pose.y + sin * lookAhead,
+      pose.z + lookHeight + AIR_LOOK_LIFT * this.air,
       this.target,
     );
     if (this.shake > 0.01) {

@@ -20,11 +20,11 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ## Shifts
 
-- Joining spawns the cab at a random spawn point, facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **90 s**.
+- Joining spawns the cab at a random spawn point, facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **135 s**.
 - When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
-- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **60 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
+- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
-- Every shift start puts a customer within `CUSTOMERS.firstCustomerRadius` = **150 m** of the spawn: an existing waiting customer if one is that close, otherwise a new one at a stop within 150 m.
+- Every shift start guides a customer to the human cab (bots get none). The guide takes a waiting customer that is not held for another cab, within `CUSTOMERS.firstCustomerRadius` = **150 m** of the spawn, and no other on-shift empty cab is nearer to it than the guided cab is; otherwise it spawns one within the same radius at least `CAB_CLEARANCE` = **30 m** from every on-shift empty cab, the guided cab included. That customer is held for the cab for `GUIDED_CUSTOMER_SECONDS` = **30 s**. Shift spawn points with a waiting customer within 30 m are skipped (all spawns if none are clear).
 
 ### Persistence
 
@@ -53,12 +53,13 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 ## Customers
 
 - Live count target = clamp(round(12 + 0.6 × cabs), 12, 120) (`CUSTOMERS`, `customerTarget()` in `server/src/game/customers.ts`). Refilled at the end of every tick.
-- When the world shrinks, surplus waiting customers are retired oldest first, but only those no cab can see (farther than 250 m from every cab) and never poached or reserved ones.
+- When the world shrinks, surplus waiting customers are retired oldest first, but only those no cab can see (farther than 250 m from every cab) and never poached or ones still held for a cab; a hold that has expired no longer protects a customer.
 - Each new customer picks a stop (a city spawn point with at least one landmark ≥ **150 m** away):
   - **50 %** at a hotspot: a stop within **80 m** of a hotspot landmark (`CITY_HOTSPOTS`; London: `trafalgar-square`, `charing-cross`, `london-waterloo`, `leicester-square`, `covent-garden-market`);
   - **25 %** within **250 m** of a random empty cab (on shift, no fare);
   - **25 %** anywhere.
   - A category with no candidate falls back to anywhere; stops without a waiting customer are preferred.
+- A new customer never spawns within `CAB_CLEARANCE` = **30 m** of a cab. Stops inside that distance are dropped from each category; if none is clear, any clear stop is used, and only when no stop is clear at all may one closer than 30 m be used.
 - Destination: a random landmark ≥ 150 m (`CUSTOMERS.minFareDistance`) away in a straight line.
 - Colour = first `CUSTOMER_TIERS` entry whose `maxDistance` ≥ that distance: red ≤ 400, orange ≤ 700, yellow ≤ 1000, lime ≤ 1400, green beyond.
 
@@ -70,18 +71,18 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 - speed < `STOPPED_SPEED` (**2.5 m/s**);
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]).
 
-Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (see [[#Poaching]]) is not available until the reservation ends.
+Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) or held for another human cab by the shift guide is not available until the reservation ends.
 
 ## Fare timer
 
 ```
-fareTime = 8 + distance / 12        (FARE_GRACE_SECONDS = 8, FARE_SPEED = 12 m/s)
+fareTime = 12 + distance / 8        (FARE_GRACE_SECONDS = 12, FARE_SPEED = 8 m/s)
 ```
 
 `distance` is the straight-line distance from the customer's stop to the destination. The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait.
 
 > [!example]
-> A 600 m fare gives 8 + 600 / 12 = **58 s**.
+> A 600 m fare gives 12 + 600 / 8 = **87 s**.
 
 ## Dropoff
 
@@ -89,13 +90,15 @@ Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destina
 
 | Rating   | Fare time left | Time bonus |
 | -------- | -------------- | ---------- |
-| `speedy` | > 50 %         | +5 s       |
-| `normal` | > 20 %         | +2 s       |
+| `speedy` | > 50 %         | +7.5 s     |
+| `normal` | > 20 %         | +3 s       |
 | `slow`   | ≤ 20 %         | +0 s       |
 
 ```
 earned = FARE_BASE + distance × FARE_PER_METER + tips     (5 + d × 0.02 + tips)
 ```
+
+After a human drop-off the cab is guided to its next customer from the drop-off point, with the same rules as the shift start. Bots get no guide.
 
 ## Visible rank
 
@@ -257,6 +260,7 @@ Smashable props are per world: each world owns its own `CollisionWorld`. A prop 
 Server-only tuning in `server/src/game/bots.ts`.
 
 - Real cars: same `stepCar` physics, effects and rules as humans; only their input comes from a pilot. Marked `bot: true` in the roster, never persisted.
+- Bots never receive a guide hold, and skip customers held for another cab like any other cab.
 - Spawning and splash respawns place cars on the ground (`createCarState(position, heading, world)`).
 - Route: A* over the road graph (`server/src/game/roadGraph.ts`): major, minor and service roads, nodes merged at shared points (0.5 m), edges whose line passes within 1.5 m of a building wall or over water dropped, largest connected component kept. Routes are cached (LRU, 1024 entries) and at most **4** route searches run per tick across all bots.
 - Goal, re-evaluated every second: carrying → the destination; otherwise, if allowed to poach (30 s since the last poach) and a poachable carrier is within 60 m with a clear line → chase it directly; otherwise the nearest available customer; otherwise a random road node.
@@ -389,8 +393,8 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 | Setting                                     | Value | Constant                    |
 | ------------------------------------------- | ----- | --------------------------- |
 | Countdown before GO                         | 3 s   | `countdownSeconds`          |
-| Shift clock per human, from GO              | 90 s  | `roundSeconds`              |
-| Hard cap, from GO                           | 180 s | `hardCapSeconds`            |
+| Shift clock per human, from GO              | 135 s | `roundSeconds`              |
+| Hard cap, from GO                           | 270 s | `hardCapSeconds`            |
 | Interlude between rounds                    | 10 s  | `interludeSeconds`          |
 | Live standings refresh during a round       | 1 s   | `standingsRefreshSeconds`   |
 | Reconnect grace                             | 10 s  | `RECONNECT_GRACE_SECONDS`   |
@@ -407,7 +411,7 @@ The shift clock uses the normal rules, so drop-off time bonuses still add to a h
   - `hardCap`: the hard cap is reached. Humans still on shift are banked on that tick.
   - `abandoned`: a listed human who had not finished leaves (their reconnect grace ran out) and fewer than `minHumans` listed humans remain, on shift or benched. A human who has finished their clock and then leaves never abandons.
 - When a human's clock runs out, the shift is banked and the cab is **benched**: parked off the road, with no collisions, pickups, parcels, coins, items or poaching. Benched cabs still count as in the round.
-- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (60 s), as in public. Bots never appear in standings.
+- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (90 s), as in public. Bots never appear in standings.
 - Each listed human's round money is recorded at round end. An abandoned round counts too.
 - After `clock` or `hardCap`: the interlude, then the next countdown. After the last round: results.
 - After `abandoned`: results at once. The game ends early, and the client shows `PARTY_NOTICES.endedEarly`.

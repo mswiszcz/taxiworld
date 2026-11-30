@@ -100,7 +100,7 @@ Positions and velocities are rounded to centimetres, headings to milliradians.
 - `color`: index in `CUSTOMER_COLORS` (red, orange, yellow, lime, green).
 - `destination`: index into the city's `landmarks` array.
 - `site`: index into `coinSites(city, world)` from `shared/src/coins.ts`; both sides build the same list from the city data, so coin positions never travel. `mask` bit `i` set = coin `i` of that site is present. Groups with every coin collected are left out. See [[Game Rules#Coins]].
-- `reservedFor`: net id that has [[Game Rules#Poaching|poach priority]] on this customer, `0` for none.
+- `reservedFor`: net id that has [[Game Rules#Poaching|poach priority]] or a shift-guide hold on this customer, `0` for none.
 
 ### Self
 
