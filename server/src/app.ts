@@ -22,6 +22,7 @@ import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
+import { adCreativeRoutes } from "./http/adCreatives.ts";
 import { MAX_MESSAGE_BYTES, registerGameSocket } from "./http/gameSocket.ts";
 import { registerMetricsRoutes } from "./http/metrics.ts";
 import { registerPartyRoutes } from "./http/parties.ts";
@@ -32,6 +33,7 @@ export interface AppOptions {
   pool: Pool;
   redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis;
   cityDirectory: string;
+  adDirectory: string;
   clientDirectory?: string;
   logger?: FastifyServerOptions["logger"];
 }
@@ -82,6 +84,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
   registerGameSocket(app, { sessions, users, lobby, loadouts, parties });
+  await adCreativeRoutes(app, { directory: options.adDirectory });
 
   if (options.clientDirectory) {
     await app.register(fastifyStatic, { root: options.clientDirectory });
