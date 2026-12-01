@@ -8,7 +8,7 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import { HOUSE_CREATIVES } from "../ads/houseAds.ts";
-import { assignAds, changedAds } from "../ads/rotation.ts";
+import { changedAds, selectAds } from "../ads/rotation.ts";
 import type { CabProfile } from "./cab.ts";
 import type { ShiftSink } from "./progress.ts";
 import {
@@ -54,7 +54,13 @@ export class World {
     this.clock = clock;
     this.simulation = new Simulation({ city, shifts, ...simulationOptions });
     this.adRound = this.currentAdRound();
-    this.ads = assignAds(city.data.adSlots, HOUSE_CREATIVES, this.adRound);
+    this.ads = selectAds(
+      this.city.data.adSlots,
+      [],
+      HOUSE_CREATIVES,
+      this.city.id,
+      this.adRound,
+    ).ads;
   }
 
   get humans(): number {
@@ -142,7 +148,7 @@ export class World {
   private rotateAds(): void {
     const round = this.currentAdRound();
     if (round === this.adRound) return;
-    const next = assignAds(this.city.data.adSlots, HOUSE_CREATIVES, round);
+    const next = selectAds(this.city.data.adSlots, [], HOUSE_CREATIVES, this.city.id, round).ads;
     const changed = changedAds(this.ads, next);
     this.adRound = round;
     this.ads = next;

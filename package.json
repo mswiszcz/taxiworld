@@ -5,14 +5,15 @@
   "workspaces": [
     "shared",
     "server",
-    "client"
+    "client",
+    "portal"
   ],
   "scripts": {
-    "dev": "concurrently -k -n server,client \"npm run dev -w server\" \"npm run dev -w client\"",
-    "build": "npm run build -w client",
+    "dev": "concurrently -k -n server,client,portal \"npm run dev -w server\" \"npm run dev -w client\" \"npm run dev -w portal\"",
+    "build": "npm run build -w client && npm run build -w portal",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
-    "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit",
+    "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit && tsc -p portal --noEmit",
     "format": "prettier --write .",
     "mapgen": "tsx tools/mapgen/index.ts",
     "metrics": "npm run metrics -w server --",
