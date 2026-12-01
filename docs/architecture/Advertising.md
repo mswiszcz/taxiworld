@@ -155,6 +155,7 @@ Without both Stripe keys (and `PUBLIC_URL`), `POST /api/ads/billing/checkout`, t
 - A crash between taking a Redis counter and committing its flush loses those impressions; they are never charged.
 - Impressions are charged at the campaign's CPM at flush time, so a CPM change applies to up to one minute of earlier impressions.
 - `adsLoaded` comes from the client. A scripted guest client can claim it loaded creatives; dedupe (one per player, slot and 5 minutes) and the guest-account rate limit bound the damage, nothing more.
+- A refund reservation that Stripe keeps refusing (for example a disputed payment) cannot be cancelled from the portal: the balance stays debited and the request stays in Unfinished refunds until someone fixes it in the database.
 - Advertiser account deletion, invoices, VAT and email are out of scope.
 
 ## API

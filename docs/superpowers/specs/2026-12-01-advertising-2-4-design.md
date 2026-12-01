@@ -18,7 +18,7 @@ Contracts: `server/migrations/005_advertising.sql`, `shared/src/adsApi.ts`, `sha
 - **Money** is stored as integer **micros** (1 GBP = 1,000,000 micros, 1p = `MICROS_PER_PENNY` = 10,000). Prices on the wire to Stripe are pence. Currency GBP. One impression at CPM `c` pence costs `c × 10` micros.
 - Limits: floor CPM £2, max CPM £100, top-up £20–£5,000, campaign budget ≥ £10, one advertiser at most 30 % of the slots of each kind on one map.
 - **Advertiser accounts** are separate from player accounts: own table, own Redis sessions (`adsession:<sha256(token)>`, 7 days, Bearer token), argon2 like players. A player token never authorises portal routes and vice versa. No email verification in v1: nothing goes live without admin approval and a paid balance.
-- **Admins** are advertiser accounts whose email is listed in `AD_ADMIN_EMAILS` (comma-separated, lowercased). Checked on every request from the current email in the database.
+- **Admins** are advertiser accounts whose id is listed in `AD_ADMIN_IDS` (comma-separated UUIDs). Changed from emails after review: emails are unverified, so an email list let the first sign-up claim admin.
 - Sign-up requires accepting the advertiser terms (`acceptTerms: true`, stored as `terms_accepted_at`). The portal has a terms page with the content policy.
 - **Creatives** are PNG only, uploaded as a raw `image/png` body (no multipart dependency), max 3 MB, exactly `AD_FACES[kind].pixels`. Stored as `bytea` in Postgres so every node can serve them. Id `ad-` + 24 hex chars (matches `AD_CREATIVE_ID`, never collides with `house-*`).
 - The public creative route serves house files from `server/ads/` and **approved** DB creatives only. Owners and admins preview any of theirs through an authenticated route.
