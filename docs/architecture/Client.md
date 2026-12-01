@@ -193,6 +193,7 @@ The decorative street life is separate: `StreetSmash` breaks it locally for any 
 - **Faces**: every slot has one face per side (billboard: one, post: two back to back, wall: one, set 0.06 m off the facade with a polygon offset). Faces with the same kind and creative share one instanced mesh and one material. Unassigned slots show a flat placeholder colour.
 - **Creatives**: `apply(ads)` records each `[slotId, creativeId]` and rebuilds the face meshes. Unknown slot ids and ids that fail `AD_CREATIVE_ID` are skipped. A creative loads once per id through `TextureLoader` from `adCreativeUrl(id)`, is cached for the view's life, and is disposed with the view. A failed load logs a warning and leaves the placeholder.
 - **Where it is applied**: `welcome.ads` on join and `ads` messages during play (`match.ts`).
+- **Reporting shown ads**: `onShown` fires after a 500 ms debounce. It lists each `[slotId, creativeId]` whose creative texture has loaded and has not been reported for that slot yet. `match.ts` (`sendAdsLoaded`) sends them as `adsLoaded`, in chunks of `AD_LOADED_MAX` (1,000). `welcome` clears the reports, so a reconnect reports again.
 
 ### Coins
 
