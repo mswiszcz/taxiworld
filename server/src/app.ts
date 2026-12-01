@@ -10,6 +10,8 @@ import { AdCampaignRepository } from "./ads/campaigns.ts";
 import { AdvertiserRepository } from "./ads/advertisers.ts";
 import { AdvertiserSessionStore } from "./ads/advertiserSessions.ts";
 import { AdCreativeRepository } from "./ads/creatives.ts";
+import { AdLedger } from "./ads/ledger.ts";
+import type { Payments } from "./ads/types.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
@@ -26,6 +28,7 @@ import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
 import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
+import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
@@ -41,6 +44,7 @@ export interface AppOptions {
   cityDirectory: string;
   adDirectory: string;
   adAdmins?: readonly string[];
+  payments?: Payments | null;
   clientDirectory?: string;
   logger?: FastifyServerOptions["logger"];
 }
@@ -109,6 +113,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     admins: adAdmins,
   });
   registerAdCampaignRoutes(app, { campaigns, guards });
+  await registerAdBillingRoutes(app, {
+    pool: options.pool,
+    payments: options.payments ?? null,
+    ledger: new AdLedger(options.pool),
+    advertisers,
+    guards,
+  });
 
   if (options.clientDirectory) {
     await app.register(fastifyStatic, { root: options.clientDirectory });

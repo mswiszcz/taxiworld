@@ -161,7 +161,7 @@ describe("AdLedger#reserveRefund", () => {
       const requestId = randomUUID();
       await reserve(4_000, requestId);
       expect(await refundedPence()).toEqual({ cs_old: 1_000, cs_new: 3_000 });
-      const parts = await ledger.refundParts(database.pool, requestId);
+      const parts = await ledger.refundParts(database.pool, advertiserId, requestId);
       expect(parts).toEqual([
         { checkoutSession: "cs_new", paymentIntent: "pi_cs_new", amountPence: 3_000, sent: false },
         { checkoutSession: "cs_old", paymentIntent: "pi_cs_old", amountPence: 1_000, sent: false },
@@ -235,6 +235,14 @@ describe("AdLedger#reserveRefund", () => {
 });
 
 describe("AdLedger#markRefundPartSent", () => {
+  it("keeps parts per advertiser", async () => {
+    await createTopup("cs_new", 1_000, { paidAt: "2026-11-10T00:00:00Z" });
+    await setBalance(20_000_000);
+    const requestId = randomUUID();
+    await reserve(1_000, requestId);
+    expect(await ledger.refundParts(database.pool, randomUUID(), requestId)).toEqual([]);
+  });
+
   it("marks only that part", async () => {
     await createTopup("cs_old", 1_000, { paidAt: "2026-11-01T00:00:00Z" });
     await createTopup("cs_new", 1_000, { paidAt: "2026-11-10T00:00:00Z" });
@@ -242,7 +250,7 @@ describe("AdLedger#markRefundPartSent", () => {
     const requestId = randomUUID();
     await reserve(2_000, requestId);
     await ledger.markRefundPartSent(database.pool, requestId, "cs_new");
-    const parts = await ledger.refundParts(database.pool, requestId);
+    const parts = await ledger.refundParts(database.pool, advertiserId, requestId);
     expect(parts.map((part) => [part.checkoutSession, part.sent])).toEqual([
       ["cs_new", true],
       ["cs_old", false],

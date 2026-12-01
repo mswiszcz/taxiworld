@@ -122,7 +122,11 @@ export class AdLedger {
     return "reserved";
   }
 
-  async refundParts(client: Queryable, requestId: string): Promise<RefundPart[]> {
+  async refundParts(
+    client: Queryable,
+    advertiserId: string,
+    requestId: string,
+  ): Promise<RefundPart[]> {
     const { rows } = await client.query<{
       checkout_session: string;
       payment_intent: string;
@@ -131,9 +135,9 @@ export class AdLedger {
     }>(
       `SELECT p.checkout_session, t.payment_intent, p.amount_pence, p.sent_at IS NOT NULL AS sent
        FROM ad_refund_parts p JOIN ad_topups t ON t.checkout_session = p.checkout_session
-       WHERE p.request_id = $1
+       WHERE p.request_id = $1 AND p.advertiser_id = $2
        ORDER BY t.paid_at DESC NULLS LAST, p.checkout_session DESC`,
-      [requestId],
+      [requestId, advertiserId],
     );
     return rows.map((row) => ({
       checkoutSession: row.checkout_session,
