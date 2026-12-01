@@ -144,10 +144,16 @@ export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
 //   mission rewards pay as in public. Every ShiftOutcome from this Simulation has party true.
 // - botTarget comes from partyBotTarget(settings.bots, map) and is the total cab count, as in
 //   public.
+// - sharedClock: every listed human's clock reads roundSeconds minus the time since GO, plus
+//   PARTY.overtimeSeconds while carrying a fare, so it jumps on every pickup and drops back when
+//   the fare is delivered, fails or is poached. Drop-offs add no time and splashes cost none. A
+//   drop-off after roundSeconds is overtime: PARTY.overtimeFareCut of the fare is taken off and
+//   reported as overtimeCut. Bots keep personal clocks.
 export interface PartyMode {
   roundSeconds: number;
   hardCapSeconds: number;
   countdownSeconds: number;
+  sharedClock: boolean;
 }
 
 export interface SimulationOptions {
@@ -974,13 +980,17 @@ export class Simulation implements ItemContext {
     const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
-    const earned = roundCents(FARE_BASE + fare.distance * FARE_PER_METER + fare.tips);
-    const timeBonus = TIME_BONUS[rating];
+    const shared = this.sharesClock(cab);
+    const fareMoney = roundCents(FARE_BASE + fare.distance * FARE_PER_METER + fare.tips);
+    const overtimeCut =
+      shared && this.inOvertime(cab) ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
+    const earned = roundCents(fareMoney - overtimeCut);
+    const timeBonus = shared ? 0 : TIME_BONUS[rating];
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     this.endFare(cab);
-    this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus });
+    this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus, overtimeCut });
     cab.stats.fares++;
     if (rating === "speedy") cab.stats.speedy++;
     this.checkMission(cab);
@@ -1018,7 +1028,6 @@ export class Simulation implements ItemContext {
     }
     if (!cab.onShift) return;
     cab.shiftSeconds += TICK_DT;
-    cab.timeLeft = Math.max(0, cab.timeLeft - TICK_DT);
     if (cab.fare) {
       cab.carryingSeconds += TICK_DT;
       cab.fare.aboardSeconds += TICK_DT;
@@ -1029,7 +1038,24 @@ export class Simulation implements ItemContext {
         this.events.push({ kind: "fareFailed", net: cab.net });
       }
     }
+    cab.timeLeft = this.sharesClock(cab)
+      ? Math.max(0, this.sharedClockEnd(cab) - cab.shiftSeconds)
+      : Math.max(0, cab.timeLeft - TICK_DT);
     if (cab.timeLeft <= CLOCK_EPSILON) this.endShift(cab);
+  }
+
+  private sharesClock(cab: Cab): boolean {
+    return (
+      this.options.party?.sharedClock === true && this.round?.isListed(cab.profile.id) === true
+    );
+  }
+
+  private sharedClockEnd(cab: Cab): number {
+    return this.options.party!.roundSeconds + (cab.fare ? PARTY.overtimeSeconds : 0);
+  }
+
+  private inOvertime(cab: Cab): boolean {
+    return cab.shiftSeconds >= this.options.party!.roundSeconds - CLOCK_EPSILON;
   }
 
   private endFare(cab: Cab): void {

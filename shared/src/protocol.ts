@@ -18,6 +18,7 @@ import {
   PARTY,
   PARTY_BOT_LEVELS,
   PARTY_MAP_CHOICES,
+  SHARED_CLOCK_CHOICES,
   parsePartyCode,
   type PartyErrorCode,
   type PartyPhase,
@@ -52,6 +53,7 @@ export const partySettingsSchema = z
     rounds: z.number().int().min(PARTY.minRounds).max(PARTY.maxRounds),
     maps: z.array(z.enum(PARTY_MAP_CHOICES)).min(PARTY.minRounds).max(PARTY.maxRounds),
     bots: z.enum(PARTY_BOT_LEVELS),
+    sharedClock: z.literal(SHARED_CLOCK_CHOICES).nullable(),
     locked: z.boolean(),
   })
   .refine((settings) => settings.maps.length === settings.rounds, {
@@ -439,7 +441,14 @@ export type SpinCause = "slick" | "pigeon";
 
 export type GameEvent =
   | { kind: "pickup"; net: number; customerId: number }
-  | { kind: "dropoff"; net: number; rating: FareRating; earned: number; timeBonus: number }
+  | {
+      kind: "dropoff";
+      net: number;
+      rating: FareRating;
+      earned: number;
+      timeBonus: number;
+      overtimeCut: number;
+    }
   | { kind: "fareFailed"; net: number }
   | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number }
   | { kind: "splash"; net: number }

@@ -7,8 +7,9 @@ import {
   type PartyMapChoice,
   type PartySettings,
   type PartyStateMessage,
+  type SharedClockSeconds,
 } from "@taxiworld/shared";
-import { formatMoney } from "./format.ts";
+import { formatClock, formatMoney } from "./format.ts";
 
 export interface MemberRow {
   id: string;
@@ -46,6 +47,23 @@ export function withMap(
 
 export function withBots(settings: PartySettings, bots: PartyBotLevel): PartySettings {
   return { ...settings, bots };
+}
+
+export function withSharedClock(
+  settings: PartySettings,
+  sharedClock: SharedClockSeconds | null,
+): PartySettings {
+  return { ...settings, sharedClock };
+}
+
+export function timerName(sharedClock: SharedClockSeconds | null): string {
+  return sharedClock === null ? "Personal clocks" : `Shared ${formatClock(sharedClock)}`;
+}
+
+export function timerHint(sharedClock: SharedClockSeconds | null): string {
+  if (sharedClock === null) return "Each driver earns extra time with every drop-off.";
+  const cut = Math.round(PARTY.overtimeFareCut * 100);
+  return `Everyone stops together. Carrying a passenger? You get ${PARTY.overtimeSeconds} s of overtime to drop them off, at ${cut}% less fare.`;
 }
 
 export function withLocked(settings: PartySettings, locked: boolean): PartySettings {

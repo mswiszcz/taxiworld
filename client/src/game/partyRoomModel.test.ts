@@ -15,10 +15,12 @@ import {
   isHost,
   mapHint,
   memberRows,
+  timerName,
   withBots,
   withLocked,
   withMap,
   withRounds,
+  withSharedClock,
 } from "./partyRoomModel.ts";
 
 const HOST_ID = "host";
@@ -46,6 +48,7 @@ function settings(overrides: Partial<PartySettings> = {}): PartySettings {
     rounds: 3,
     maps: [RANDOM_MAP, RANDOM_MAP, RANDOM_MAP],
     bots: "few",
+    sharedClock: null,
     locked: false,
     ...overrides,
   };
@@ -147,6 +150,20 @@ describe("when changing bots or lock", () => {
 
   it("changes only the lock", () => {
     expect(withLocked(settings(), true)).toEqual(settings({ locked: true }));
+  });
+});
+
+describe("when choosing the timer", () => {
+  it("changes only the shared clock", () => {
+    expect(withSharedClock(settings(), 180)).toEqual(settings({ sharedClock: 180 }));
+  });
+
+  it("names personal clocks", () => {
+    expect(timerName(null)).toBe("Personal clocks");
+  });
+
+  it("names a shared clock by its length", () => {
+    expect(timerName(90)).toBe("Shared 1:30");
   });
 });
 

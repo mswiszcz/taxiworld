@@ -15,7 +15,12 @@ export const PARTY = {
   fewBotsCabs: 6,
   codeLength: 4,
   codeAlphabet: "23456789ABCDEFGHJKMNPQRSTUVWXYZ",
+  overtimeSeconds: 15,
+  overtimeFareCut: 0.25,
 } as const;
+
+export const SHARED_CLOCK_CHOICES = [60, 90, 120, 180, 240, 300] as const;
+export type SharedClockSeconds = (typeof SHARED_CLOCK_CHOICES)[number];
 
 export type PartyPhase = "room" | "countdown" | "round" | "interlude" | "results";
 
@@ -87,6 +92,7 @@ export interface PartySettings {
   rounds: number;
   maps: PartyMapChoice[];
   bots: PartyBotLevel;
+  sharedClock: SharedClockSeconds | null;
   locked: boolean;
 }
 
@@ -94,6 +100,7 @@ export const DEFAULT_PARTY_SETTINGS: PartySettings = {
   rounds: PARTY.defaultRounds,
   maps: Array.from({ length: PARTY.defaultRounds }, () => RANDOM_MAP),
   bots: "few",
+  sharedClock: null,
   locked: false,
 };
 

@@ -192,7 +192,13 @@ describe("hello", () => {
 });
 
 describe("partySettings", () => {
-  const settings = { rounds: 2, maps: ["london-soho", "random"], bots: "few", locked: false };
+  const settings = {
+    rounds: 2,
+    maps: ["london-soho", "random"],
+    bots: "few",
+    sharedClock: null,
+    locked: false,
+  };
   const parse = (overrides: object) =>
     clientMessageSchema.safeParse({ t: "partySettings", settings: { ...settings, ...overrides } });
 

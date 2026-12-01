@@ -59,7 +59,10 @@ describe("fareQuote", () => {
 
 describe("dropoffBreakdown", () => {
   it("splits style tips out of the fare", () => {
-    const breakdown = dropoffBreakdown("speedy", 14, 5, 4);
+    const breakdown = dropoffBreakdown(
+      { rating: "speedy", earned: 14, timeBonus: 5, overtimeCut: 0 },
+      4,
+    );
     expect(breakdown.rows).toEqual([
       { label: "Fare", amount: 10, unit: "money" },
       { label: "Style tips", amount: 4, unit: "money" },
@@ -70,13 +73,33 @@ describe("dropoffBreakdown", () => {
 
   describe("without tips or bonus", () => {
     it("lists only the fare", () => {
-      expect(dropoffBreakdown("slow", 9, 0, 0).rows).toHaveLength(1);
+      expect(
+        dropoffBreakdown({ rating: "slow", earned: 9, timeBonus: 0, overtimeCut: 0 }, 0).rows,
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("with an overtime cut", () => {
+    it("shows the fare before the cut", () => {
+      const breakdown = dropoffBreakdown(
+        { rating: "normal", earned: 9, timeBonus: 0, overtimeCut: 3 },
+        2,
+      );
+      expect(breakdown.rows).toEqual([
+        { label: "Fare", amount: 10, unit: "money" },
+        { label: "Style tips", amount: 2, unit: "money" },
+        { label: "Overtime", amount: -3, unit: "money" },
+      ]);
+      expect(breakdown.total).toBe(9);
     });
   });
 
   describe("with stale tips above the total", () => {
     it("never shows a negative fare", () => {
-      const [fare] = dropoffBreakdown("normal", 6, 2, 9).rows;
+      const [fare] = dropoffBreakdown(
+        { rating: "normal", earned: 6, timeBonus: 2, overtimeCut: 0 },
+        9,
+      ).rows;
       expect(fare!.amount).toBe(0);
     });
   });

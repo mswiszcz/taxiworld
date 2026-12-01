@@ -608,7 +608,7 @@ export class Match {
         buzz(BUZZ_SHORT);
         return;
       case "dropoff":
-        this.show?.dropoff(this.time, event.rating, event.earned, event.timeBonus);
+        this.show?.dropoff(this.time, event);
         hud.resetCombo();
         this.effectAtCab((x, y, z) => {
           this.effects?.dropoffBurst(x, y, z);
