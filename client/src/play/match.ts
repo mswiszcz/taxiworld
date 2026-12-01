@@ -1,5 +1,6 @@
 import { Group, Vector3, type Object3D } from "three";
 import {
+  AD_LOADED_MAX,
   CollisionWorld,
   DRIVERS,
   IDLE_INPUT,
@@ -15,6 +16,7 @@ import {
   type CabTier,
   type CarSpec,
   type CityData,
+  type AdAssignment,
   type CityId,
   type CustomerView,
   type DriveInput,
@@ -309,6 +311,7 @@ export class Match {
     const quality = selectQuality(deviceTraits());
     this.stage = new Stage(canvas, quality);
     this.cityView = new CityView(city, world, cityModels, quality);
+    this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
     this.fauna = new Fauna({
       city,
       world,
@@ -494,11 +497,18 @@ export class Match {
     this.cabBuffer.clear();
     this.trafficBuffer.clear();
     this.props?.reset(message.brokenProps);
+    this.cityView?.ads.resetReports();
     this.cityView?.ads.apply(message.ads);
     this.coinRun?.reset();
     this.quietProps = true;
     this.show?.welcome(message.resumed);
     if (!message.resumed) this.hud?.closeModal();
+  }
+
+  private sendAdsLoaded(ads: AdAssignment[]): void {
+    for (let start = 0; start < ads.length; start += AD_LOADED_MAX) {
+      this.link?.send({ t: "adsLoaded", ads: ads.slice(start, start + AD_LOADED_MAX) });
+    }
   }
 
   private dressOwnCab(look: CabLook): void {
