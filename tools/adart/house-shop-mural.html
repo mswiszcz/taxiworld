@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fresh paint mural</title>
+    <style>
+      @font-face {
+        font-family: "Lilita One";
+        src: url("../../client/public/fonts/lilita-one-latin.woff2") format("woff2");
+      }
+      :root {
+        --outline: #1b1b1f;
+        --taxi: #ffc21a;
+        --taxi-shade: #e39a00;
+        --orange: #ff8a00;
+        --purple: #5b2bc2;
+        --purple-hi: #7d4cf2;
+        --night: #120b33;
+        --go: #3be37a;
+        --stop: #ff4d5e;
+        --cyan: #2fd0ff;
+        --pink: #f29bb4;
+        --sky: #86c9fa;
+      }
+      html,
+      body {
+        height: 1024px;
+        margin: 0;
+        overflow: hidden;
+        width: 768px;
+      }
+      body {
+        font-family: "Lilita One", Impact, sans-serif;
+        position: relative;
+      }
+      .h {
+        -webkit-text-stroke: 0.14em var(--outline);
+        color: var(--taxi);
+        font-style: italic;
+        line-height: 0.92;
+        paint-order: stroke fill;
+        text-shadow: 0 0.08em 0 var(--outline);
+        text-transform: uppercase;
+      }
+      .tag {
+        background: var(--outline);
+        border-radius: 10px;
+        color: #fff;
+        display: inline-block;
+        font-style: italic;
+        transform: skewX(-10deg);
+      }
+      .tag > span {
+        display: inline-block;
+        transform: skewX(10deg);
+      }
+      .abs {
+        position: absolute;
+      }
+      .paint {
+        fill: var(--paint, var(--taxi));
+      }
+      .shade {
+        fill: var(--shade, var(--taxi-shade));
+      }
+
+      body {
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='48'%3E%3Crect width='96' height='48' fill='%23b84c36'/%3E%3Crect x='3' y='3' width='42' height='18' fill='%23c8553d'/%3E%3Crect x='51' y='27' width='42' height='18' fill='%23a94530'/%3E%3Cpath d='M0 0h96M0 24h96M48 0v24M0 24v24M96 24v24' stroke='%23d9c7b0' stroke-width='5'/%3E%3C/svg%3E");
+      }
+      .mural {
+        clip-path: polygon(
+          3% 2%,
+          30% 1%,
+          62% 2.5%,
+          97% 1.5%,
+          98.5% 30%,
+          97.5% 70%,
+          98.5% 98%,
+          70% 98.5%,
+          35% 97.5%,
+          2% 98.5%,
+          1.5% 60%,
+          2.5% 25%
+        );
+        inset: 24px;
+        overflow: hidden;
+        position: absolute;
+      }
+      .mortar {
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='48'%3E%3Cpath d='M0 0h96M0 24h96M48 0v24M0 24v24M96 24v24' stroke='%23000' stroke-opacity='0.18' stroke-width='5'/%3E%3C/svg%3E");
+        background-position: -24px -24px;
+        inset: 0;
+        mix-blend-mode: multiply;
+        pointer-events: none;
+        position: absolute;
+      }
+      .mural {
+        background: repeating-conic-gradient(
+          from 0deg at 50% 62%,
+          #ff8a00 0 10deg,
+          #ffa53a 10deg 20deg
+        );
+      }
+      .h {
+        font-size: 150px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        top: 40px;
+        color: #fff;
+      }
+      .h b {
+        color: var(--taxi);
+        font-weight: 400;
+      }
+      .tag {
+        bottom: 50px;
+        font-size: 40px;
+        left: 50%;
+        padding: 12px 28px;
+        position: absolute;
+        transform: translateX(-50%) skewX(-10deg);
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" class="abs" aria-hidden="true">
+      <defs>
+        <pattern id="chk" width="20" height="20" patternUnits="userSpaceOnUse">
+          <rect width="20" height="20" fill="#fff" />
+          <rect width="10" height="10" fill="#1b1b1f" />
+          <rect x="10" y="10" width="10" height="10" fill="#1b1b1f" />
+        </pattern>
+      </defs>
+    </svg>
+    <div class="mural">
+      <div class="h abs">Fresh<br /><b>paint!</b></div>
+      <svg class="abs" style="left: 60px; top: 380px; width: 250px" viewBox="0 0 200 230">
+        <g stroke="#1b1b1f" stroke-width="8" stroke-linejoin="round">
+          <path d="M40 70 Q100 -10 160 70" fill="none" />
+          <rect x="30" y="70" width="140" height="150" rx="12" fill="#e9e9f0" />
+          <rect x="30" y="120" width="140" height="60" fill="#5b2bc2" />
+          <ellipse cx="100" cy="70" rx="70" ry="16" fill="#f2479a" />
+          <path
+            d="M40 74 Q44 110 52 112 Q60 110 60 80 Q70 130 82 128 Q92 124 92 82 L120 82 Q122 104 132 104 Q142 102 146 78 Z"
+            fill="#f2479a"
+          />
+        </g>
+        <text
+          x="100"
+          y="166"
+          font-family="Lilita One"
+          font-size="36"
+          text-anchor="middle"
+          fill="#ffc21a"
+          font-style="italic"
+        >
+          PAINT
+        </text>
+      </svg>
+      <svg
+        class="abs"
+        style="left: 230px; top: 520px; width: 480px; --paint: #f2479a; --shade: #c42a74"
+        viewBox="0 -14 420 220"
+      >
+        <g stroke="#1b1b1f" stroke-width="9" stroke-linejoin="round">
+          <rect x="190" y="-6" width="72" height="30" rx="7" fill="#fff" />
+          <path
+            class="paint"
+            d="M28 150 L32 100 Q36 84 54 82 L112 78 L150 30 Q156 22 168 22 L282 22 Q296 22 304 32 L340 80 L384 88 Q402 92 403 110 L404 150 Z"
+          />
+          <path fill="#9ccff5" d="M130 78 L160 38 L220 38 L220 78 Z" />
+          <path fill="#9ccff5" d="M238 78 L238 38 L282 38 Q290 38 294 44 L320 78 Z" />
+          <rect x="34" y="104" width="366" height="22" fill="url(#chk)" />
+          <rect class="shade" x="28" y="136" width="376" height="16" />
+          <rect x="384" y="94" width="18" height="16" fill="#fff4b0" />
+          <rect x="28" y="92" width="14" height="18" fill="#ff4d5e" />
+          <circle cx="110" cy="156" r="36" fill="#2a2a33" />
+          <circle cx="110" cy="156" r="14" fill="#d9d9e0" />
+          <circle cx="320" cy="156" r="36" fill="#2a2a33" />
+          <circle cx="320" cy="156" r="14" fill="#d9d9e0" />
+        </g>
+        <text
+          x="226"
+          y="17"
+          font-family="Lilita One"
+          font-size="22"
+          text-anchor="middle"
+          fill="#1b1b1f"
+        >
+          TAXI
+        </text>
+      </svg>
+      <svg class="abs" style="left: 480px; top: 380px; width: 120px" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="44" fill="#ffc21a" stroke="#1b1b1f" stroke-width="7" />
+        <circle cx="50" cy="50" r="31" fill="none" stroke="#e39a00" stroke-width="6" />
+        <text
+          x="50"
+          y="68"
+          font-family="Lilita One"
+          font-size="50"
+          text-anchor="middle"
+          fill="#1b1b1f"
+        >
+          C
+        </text>
+      </svg>
+      <svg class="abs" style="left: 590px; top: 320px; width: 90px" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="44" fill="#ffc21a" stroke="#1b1b1f" stroke-width="7" />
+        <circle cx="50" cy="50" r="31" fill="none" stroke="#e39a00" stroke-width="6" />
+        <text
+          x="50"
+          y="68"
+          font-family="Lilita One"
+          font-size="50"
+          text-anchor="middle"
+          fill="#1b1b1f"
+        >
+          C
+        </text>
+      </svg>
+      <svg class="abs" style="left: 40px; top: 320px; width: 80px" viewBox="0 0 100 100">
+        <path
+          d="M50 2 L60 40 L98 50 L60 60 L50 98 L40 60 L2 50 L40 40 Z"
+          fill="#fff"
+          stroke="#1b1b1f"
+          stroke-width="6"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div class="tag"><span>Spend Cab Coins on paint &amp; parts</span></div>
+      <div class="mortar"></div>
+    </div>
+  </body>
+</html>
