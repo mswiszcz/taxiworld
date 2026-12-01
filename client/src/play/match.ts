@@ -446,6 +446,9 @@ export class Match {
       case "events":
         for (const event of message.events) this.onEvent(event);
         return;
+      case "ads":
+        this.cityView?.ads.apply(message.ads);
+        return;
       case "error":
         if (message.code === "unauthorized") this.callbacks.unauthorized();
         else console.warn("Server rejected a message:", message.message);
@@ -465,6 +468,7 @@ export class Match {
     this.cabBuffer.clear();
     this.trafficBuffer.clear();
     this.props?.reset(message.brokenProps);
+    this.cityView?.ads.apply(message.ads);
     this.coinRun?.reset();
     this.quietProps = true;
     this.show?.welcome(message.resumed);

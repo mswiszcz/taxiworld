@@ -132,7 +132,12 @@ export class PartySession {
     }
     this.run(this.flow.receive(message, this.options.now()));
     if (this.closed) return;
-    if (message.t === "welcome" || message.t === "snapshot" || message.t === "events") {
+    if (
+      message.t === "welcome" ||
+      message.t === "snapshot" ||
+      message.t === "events" ||
+      message.t === "ads"
+    ) {
       this.rounds.deliver(message);
     }
     this.render();
