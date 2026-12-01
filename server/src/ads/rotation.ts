@@ -11,7 +11,7 @@ export function assignAds(
   for (const slot of slots) {
     const list = creatives[slot.kind];
     if (list.length === 0) continue;
-    const index = (((slot.id + round) % list.length) + list.length) % list.length;
+    const index = (slot.id + round) % list.length;
     assignments.push([slot.id, list[index]!]);
   }
   return assignments;

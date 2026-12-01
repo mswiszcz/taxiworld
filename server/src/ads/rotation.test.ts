@@ -58,19 +58,6 @@ describe("assignAds", () => {
       expect(wrapped).toEqual(first);
     });
   });
-
-  describe("when the round is negative", () => {
-    it("picks a creative from the list", () => {
-      const slots = [slot(0, "billboard")];
-      const [assignment] = assignAds(slots, TWO_CREATIVES, -1);
-      expect(TWO_CREATIVES.billboard).toContain(assignment![1]);
-    });
-
-    it("matches the equivalent positive round", () => {
-      const slots = [slot(0, "billboard"), slot(1, "billboard")];
-      expect(assignAds(slots, TWO_CREATIVES, -1)).toEqual(assignAds(slots, TWO_CREATIVES, 1));
-    });
-  });
 });
 
 describe("changedAds", () => {

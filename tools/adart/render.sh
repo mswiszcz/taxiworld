@@ -5,6 +5,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 out="$(cd "$here/../../server/ads" && pwd)"
 session="${ADART_SESSION:-taxiworld-adart}"
 
+trap 'agent-browser --session "$session" close' EXIT
+
 size() {
   case "$1" in
     *-wide) echo "2048 512" ;;

@@ -42,10 +42,9 @@ export function registerPublicRoutes(
     if (!params.success) return reply.code(404).send({ error: "Unknown city" });
     const city = await cities.load(params.data.id);
     if (!city) return reply.code(503).send({ error: "City data is not available yet" });
-    return reply
-      .type("application/json")
-      .header("cache-control", "public, max-age=3600")
-      .send(city.json);
+    reply.header("cache-control", "no-cache").header("etag", city.etag);
+    if (request.headers["if-none-match"] === city.etag) return reply.code(304).send();
+    return reply.type("application/json").send(city.json);
   });
 
   app.get("/api/leaderboard", async (request, reply) => {

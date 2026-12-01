@@ -23,6 +23,8 @@ beforeEach(async () => {
   adDirectory = join(root, "ads");
   await mkdir(adDirectory);
   await writeFile(join(adDirectory, "house-parties-wide.png"), CREATIVE_BYTES);
+  await writeFile(join(adDirectory, ".gitkeep"), "");
+  await writeFile(join(adDirectory, "house-parties-wide"), CREATIVE_BYTES);
   await writeFile(join(root, "secret.png"), "outside-the-ad-directory");
   testApp = await buildTestApp(database, { adDirectory });
   app = testApp.app;
@@ -42,6 +44,16 @@ describe("GET /api/ads/creatives/:file", () => {
       expect(response.headers["content-type"]).toBe("image/png");
       expect(response.headers["cache-control"]).toBe("public, max-age=86400");
     });
+
+    it("replies not modified when the etag matches", async () => {
+      const first = await app.inject("/api/ads/creatives/house-parties-wide.png");
+      const response = await app.inject({
+        url: "/api/ads/creatives/house-parties-wide.png",
+        headers: { "if-none-match": first.headers.etag as string },
+      });
+      expect(response.statusCode).toBe(304);
+      expect(response.rawPayload).toHaveLength(0);
+    });
   });
 
   describe("when the creative is missing", () => {
@@ -53,13 +65,17 @@ describe("GET /api/ads/creatives/:file", () => {
   });
 
   describe("when the file name is not a creative id", () => {
-    it.each(["..%2Fsecret.png", "House.png", "house.jpg", "house.png.png"])(
-      "replies not found for %s",
-      async (file) => {
-        const response = await app.inject(`/api/ads/creatives/${file}`);
-        expect(response.statusCode).toBe(404);
-        expect(response.json()).toEqual({ error: "notFound" });
-      },
-    );
+    it.each([
+      "..%2Fsecret.png",
+      "House.png",
+      "house.jpg",
+      "house.png.png",
+      ".gitkeep",
+      "house-parties-wide",
+    ])("replies not found for %s", async (file) => {
+      const response = await app.inject(`/api/ads/creatives/${file}`);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "notFound" });
+    });
   });
 });
