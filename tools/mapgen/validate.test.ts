@@ -283,4 +283,40 @@ describe("validateCity ad slots", () => {
       ]);
     });
   });
+
+  describe("with a wall slot on a building", () => {
+    const wallOn = (building: CityData["buildings"][number], position: Vec2): string[] =>
+      validateCity(
+        buildCity({
+          buildings: [building],
+          adSlots: [{ id: 0, kind: "wall", position, heading: -1.571 }],
+        }),
+        false,
+      );
+
+    describe("when the building is low", () => {
+      it("reports it", () => {
+        expect(wallOn({ height: 13, base: 0, footprint: ring(0, 0, 50) }, [0, -50])).toEqual([
+          "Ad slot 0 (wall) at 0,-50 is on a building lower than 14 m",
+        ]);
+      });
+    });
+
+    describe("when the edge is narrower than the face", () => {
+      it("reports it", () => {
+        expect(wallOn({ height: 20, base: 0, footprint: ring(0, 0, 2.5) }, [0, -2.5])).toEqual([
+          "Ad slot 0 (wall) at 0,-2.5 is on a wall shorter than 6 m",
+        ]);
+      });
+    });
+
+    describe("when the edge is a party wall", () => {
+      it("reports it", () => {
+        const building = { height: 20, base: 0, footprint: ring(0, 0, 50), party: [0] };
+        expect(wallOn(building, [0, -50])).toEqual([
+          "Ad slot 0 (wall) at 0,-50 is on a party wall",
+        ]);
+      });
+    });
+  });
 });

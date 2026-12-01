@@ -201,6 +201,7 @@ Candidates are then placed in this order, and each one is kept only when it pass
 | post      | 12 m along each arm of a junction with at least 3 major or minor arms, 2 m beyond the carriageway edge on a hash-chosen side.                      | 120 | 60 m                 |
 | wall      | One per building at least 14 m tall: its longest edge that is at least 8 m long, is not a party wall, and faces a major or minor road within 25 m. | 150 | 100 m                |
 
+- Every billboard, OSM or procedural, is turned 35° from facing straight across the road towards the traffic approaching on its side. London drives on the left, so that lane has the billboard on its left and the turn is always clockwise (`heading = normal − 35°`). The face centre stays put; if the turned face now reaches the road, the centre moves back from the road in 1 m steps, up to 4 m, and the billboard is dropped if it still reaches it.
 - Billboards and posts must stay at least 10 m from a slot of the other kind.
 - Ranking uses `hashUnit`, so the same map always gets the same slots.
 - Ids are assigned after sorting: kind in the order billboard, post, wall, then by position. Ids are therefore unique and run `0..n-1` within one file. Nothing persistent keys on them.
@@ -208,7 +209,7 @@ Candidates are then placed in this order, and each one is kept only when it pass
 The shared checks come from `createAdSlotCheck` in `tools/mapgen/validate.ts`:
 
 - A billboard or post face must not stand on a road (1.5 m road margin), must be clear of buildings, water and props within 1 m of each face sample, must not be in a ramp run-up, and must keep 16 m from landmarks, 8.5 m from spawn points and `prop reach + 3 m` from props.
-- A wall slot's point 2 m in front of its face must be clear (0.5 m radius), and the slot must sit within 0.5 m of a building edge.
+- A wall slot's point 2 m in front of its face must be clear (0.5 m radius), and the slot must sit within 0.5 m of a building edge that is at least 6 m long (the face width) and not a party wall, on a building at least 14 m tall. Generation is stricter (8 m edges), so validation only catches slots no generator should produce.
 
 ### Validation
 

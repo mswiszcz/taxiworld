@@ -8,6 +8,7 @@ import {
   nearBlockade,
   pointInPolygon,
   type AdSlot,
+  type Building,
   type CityData,
   type Landmark,
   type Prop,
@@ -33,6 +34,8 @@ const AD_FACE_RADIUS = 1;
 const WALL_FRONT = 2;
 const WALL_FRONT_RADIUS = 0.5;
 const WALL_EDGE_TOLERANCE = 0.5;
+export const WALL_MIN_HEIGHT = AD_FACES.wall.elevation + AD_FACES.wall.height + 2;
+export const AD_ON_ROAD = "stands on a road";
 const MIN_SPAWN_SHARE = 0.95;
 const MIN_WATER_BODY_AREA = 10_000;
 const RAMP_SAMPLE_STEP = 1.5;
@@ -150,7 +153,7 @@ export function propReach(prop: Prop): number {
 
 const distance = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-export interface Segment {
+interface RoadSegment {
   a: Vec2;
   b: Vec2;
   road: Road;
@@ -159,8 +162,8 @@ export interface Segment {
 export function createSegmentGrid(
   roads: Road[],
   reach: (road: Road) => number,
-): (point: Vec2) => Segment[] {
-  const buckets = new Map<string, Segment[]>();
+): (point: Vec2) => RoadSegment[] {
+  const buckets = new Map<string, RoadSegment[]>();
   for (const road of roads) {
     const pad = reach(road);
     for (let i = 1; i < road.points.length; i++) {
@@ -183,7 +186,7 @@ export function createSegmentGrid(
     buckets.get(`${Math.floor(x / BUCKET_SIZE)},${Math.floor(y / BUCKET_SIZE)}`) ?? [];
 }
 
-export function adFaceSamples(slot: Pick<AdSlot, "kind" | "position" | "heading">): Vec2[] {
+function adFaceSamples(slot: Pick<AdSlot, "kind" | "position" | "heading">): Vec2[] {
   if (slot.kind !== "billboard") return [slot.position];
   const cos = Math.cos(slot.heading);
   const sin = Math.sin(slot.heading);
@@ -237,7 +240,7 @@ export function createAdSlotCheck(site: AdCheckSite): AdSlotCheck {
       return site.isClear(front, WALL_FRONT_RADIUS) ? null : "faces a blocked spot";
     }
     const samples = adFaceSamples(slot);
-    if (samples.some(onRoad)) return "stands on a road";
+    if (samples.some(onRoad)) return AD_ON_ROAD;
     if (!samples.every((p) => site.isClear(p, AD_FACE_RADIUS))) return "is blocked";
     if (samples.some((p) => ramps.some((ramp) => inRunUp(ramp, p)))) return "blocks a ramp run-up";
     if (site.landmarks.some((l) => distance(l.position, slot.position) < AD_LANDMARK_GAP)) {
@@ -253,14 +256,31 @@ export function createAdSlotCheck(site: AdCheckSite): AdSlotCheck {
   };
 }
 
-function onBuildingEdge(point: Vec2, footprints: Vec2[][]): boolean {
-  return footprints.some((ring) =>
-    ring.some(
-      (a, i) =>
-        distance(point, closestPointOnSegment(point, a, ring[(i + 1) % ring.length]!)) <=
-        WALL_EDGE_TOLERANCE,
-    ),
+interface WallEdge {
+  building: Building;
+  index: number;
+  length: number;
+}
+
+function wallEdgesAt(point: Vec2, buildings: Building[]): WallEdge[] {
+  return buildings.flatMap((building) =>
+    building.footprint.flatMap((a, index, ring) => {
+      const b = ring[(index + 1) % ring.length]!;
+      return distance(point, closestPointOnSegment(point, a, b)) <= WALL_EDGE_TOLERANCE
+        ? [{ building, index, length: distance(a, b) }]
+        : [];
+    }),
   );
+}
+
+function wallProblem(edges: WallEdge[]): string | null {
+  if (edges.length === 0) return "is not on a building wall";
+  const tall = edges.filter((e) => e.building.height >= WALL_MIN_HEIGHT);
+  if (tall.length === 0) return `is on a building lower than ${WALL_MIN_HEIGHT} m`;
+  const wide = tall.filter((e) => e.length >= AD_FACES.wall.width);
+  if (wide.length === 0) return `is on a wall shorter than ${AD_FACES.wall.width} m`;
+  if (wide.every((e) => e.building.party?.includes(e.index))) return "is on a party wall";
+  return null;
 }
 
 function adSlotErrors(city: CityData, isClear: SiteChecks["isClear"]): string[] {
@@ -268,14 +288,13 @@ function adSlotErrors(city: CityData, isClear: SiteChecks["isClear"]): string[] 
   const ids = city.adSlots.map((slot) => slot.id).sort((a, b) => a - b);
   if (ids.some((id, i) => id !== i)) errors.push("Ad slot ids are not exactly 0..n-1");
   const check = createAdSlotCheck({ ...city, isClear });
-  const footprints = city.buildings.map((b) => b.footprint);
   for (const slot of city.adSlots) {
     const label = `Ad slot ${slot.id} (${slot.kind}) at ${slot.position}`;
     const problem = check(slot);
     if (problem) errors.push(`${label} ${problem}`);
-    if (slot.kind === "wall" && !onBuildingEdge(slot.position, footprints)) {
-      errors.push(`${label} is not on a building wall`);
-    }
+    const wall =
+      slot.kind === "wall" ? wallProblem(wallEdgesAt(slot.position, city.buildings)) : null;
+    if (wall) errors.push(`${label} ${wall}`);
   }
   return errors;
 }
