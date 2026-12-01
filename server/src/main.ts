@@ -23,7 +23,7 @@ async function main(): Promise<void> {
   const redis = new Redis(config.REDIS_URL, { lazyConnect: true });
   const clientDirectory = productionDirectory(config, CLIENT_DIRECTORY);
   const payments =
-    config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET
+    config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && config.PUBLIC_URL
       ? createStripePayments({
           secretKey: config.STRIPE_SECRET_KEY,
           webhookSecret: config.STRIPE_WEBHOOK_SECRET,
@@ -35,7 +35,7 @@ async function main(): Promise<void> {
     redis,
     cityDirectory: CITY_DIRECTORY,
     adDirectory: AD_DIRECTORY,
-    adAdmins: config.AD_ADMIN_EMAILS,
+    adAdmins: config.AD_ADMIN_IDS,
     payments,
     clientDirectory,
     portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),

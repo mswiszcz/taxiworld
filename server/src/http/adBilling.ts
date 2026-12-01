@@ -145,6 +145,10 @@ export async function registerAdBillingRoutes(
     }));
   });
 
+  app.get("/api/ads/admin/refunds/unsent", { preHandler: guards.admin }, async () =>
+    ledger.unsentRefunds(),
+  );
+
   app.post<{ Params: { id: string } }>(
     "/api/ads/admin/advertisers/:id/refund",
     { preHandler: guards.admin },

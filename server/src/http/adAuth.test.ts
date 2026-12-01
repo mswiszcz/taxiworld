@@ -1,19 +1,16 @@
-import { AD_ERRORS, type AdvertiserView } from "@taxiworld/shared";
+import { AD_ERRORS, type AdvertiserAuthResponse, type AdvertiserView } from "@taxiworld/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AdvertiserRepository } from "../ads/advertisers.ts";
 import { AdvertiserSessionStore } from "../ads/advertiserSessions.ts";
 import { buildTestApp, registerUser } from "../test/app.ts";
-import {
-  TEST_ADMIN_EMAIL,
-  TEST_ADVERTISER_PASSWORD,
-  signUpAdvertiser,
-} from "../test/advertisers.ts";
+import { TEST_ADVERTISER_PASSWORD, signUpAdmin, signUpAdvertiser } from "../test/advertisers.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { adGuards, advertiserOf } from "./adAuth.ts";
 
 let database: TestDatabase;
 let app: FastifyInstance;
+let adminIds: string[];
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -21,7 +18,8 @@ beforeAll(async () => {
 afterAll(async () => database.stop());
 beforeEach(async () => {
   await database.reset();
-  app = (await buildTestApp(database, { adAdmins: [TEST_ADMIN_EMAIL] })).app;
+  adminIds = [];
+  app = (await buildTestApp(database, { adAdmins: adminIds })).app;
 });
 afterEach(async () => app.close());
 
@@ -107,10 +105,13 @@ describe("POST /api/ads/auth/signup", () => {
     });
   });
 
-  describe("when the email is listed as admin", () => {
-    it("marks the advertiser admin", async () => {
-      const response = await signup({ email: TEST_ADMIN_EMAIL });
-      expect(response.json().advertiser.admin).toBe(true);
+  describe("with any email", () => {
+    it.each(["admin@example.com", "root@taxiworld.test"])("never makes %s admin", async (email) => {
+      adminIds.push(email);
+      const response = await signup({ email });
+      const { token, advertiser } = response.json<AdvertiserAuthResponse>();
+      expect(advertiser.admin).toBe(false);
+      expect((await me(token)).json().admin).toBe(false);
     });
   });
 });
@@ -203,9 +204,9 @@ describe("GET /api/ads/me", () => {
     });
   });
 
-  describe("when the email is listed as admin", () => {
+  describe("when the id is listed as admin", () => {
     it("reports admin", async () => {
-      const { token } = await signUpAdvertiser(app, { email: TEST_ADMIN_EMAIL });
+      const { token } = await signUpAdmin(app, adminIds);
       expect((await me(token)).json().admin).toBe(true);
     });
   });
@@ -215,12 +216,12 @@ describe("admin guard", () => {
   let guarded: FastifyInstance;
 
   beforeEach(async () => {
-    const testApp = await buildTestApp(database, { adAdmins: [TEST_ADMIN_EMAIL] });
+    const testApp = await buildTestApp(database, { adAdmins: adminIds });
     guarded = testApp.app;
     const guards = adGuards({
       sessions: new AdvertiserSessionStore(testApp.redis),
       advertisers: new AdvertiserRepository(database.pool),
-      admins: [TEST_ADMIN_EMAIL],
+      adminIds,
     });
     guarded.get("/test/admin", { preHandler: guards.admin }, async (request) => ({
       email: advertiserOf(request).email,
@@ -233,10 +234,10 @@ describe("admin guard", () => {
   }
 
   it("lets an admin through", async () => {
-    const { token } = await signUpAdvertiser(guarded, { email: TEST_ADMIN_EMAIL });
+    const { token, email } = await signUpAdmin(guarded, adminIds);
     const response = await adminRoute(token);
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ email: TEST_ADMIN_EMAIL });
+    expect(response.json()).toEqual({ email });
   });
 
   describe("with a normal advertiser", () => {

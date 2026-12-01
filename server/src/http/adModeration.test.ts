@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CampaignCatalog } from "../ads/catalog.ts";
 import { buildTestApp, type TestApp } from "../test/app.ts";
-import { signUpAdvertiser, TEST_ADMIN_EMAIL } from "../test/advertisers.ts";
+import { signUpAdmin, signUpAdvertiser } from "../test/advertisers.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 
 let database: TestDatabase;
@@ -20,9 +20,10 @@ afterAll(async () => database.stop());
 
 beforeEach(async () => {
   await database.reset();
-  testApp = await buildTestApp(database, { adAdmins: [TEST_ADMIN_EMAIL] });
+  const adminIds: string[] = [];
+  testApp = await buildTestApp(database, { adAdmins: adminIds });
   app = testApp.app;
-  adminToken = (await signUpAdvertiser(app, { email: TEST_ADMIN_EMAIL })).token;
+  adminToken = (await signUpAdmin(app, adminIds)).token;
   const advertiser = await signUpAdvertiser(app, { email: "owner@example.com", company: "Owner" });
   advertiserToken = advertiser.token;
   advertiserId = advertiser.id;

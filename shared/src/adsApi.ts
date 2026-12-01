@@ -191,3 +191,11 @@ export interface RefundResponse {
   refundedPence: number;
   balanceMicros: number;
 }
+
+export interface UnsentRefundView {
+  requestId: string;
+  advertiserId: string;
+  company: string;
+  amountPence: number;
+  unsentPence: number;
+}

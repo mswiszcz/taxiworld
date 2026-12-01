@@ -6,13 +6,14 @@ import type { FastifyInstance } from "fastify";
 import { PNG } from "pngjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildTestApp, type TestApp } from "../test/app.ts";
-import { signUpAdvertiser, TEST_ADMIN_EMAIL } from "../test/advertisers.ts";
+import { signUpAdmin, signUpAdvertiser } from "../test/advertisers.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 
 let database: TestDatabase;
 let testApp: TestApp;
 let app: FastifyInstance;
 let adDirectory: string;
+let adminIds: string[];
 
 const CREATIVE_BYTES = Buffer.from("fake-png-bytes");
 
@@ -29,10 +30,16 @@ beforeEach(async () => {
   await writeFile(join(adDirectory, ".gitkeep"), "");
   await writeFile(join(adDirectory, "house-parties-wide"), CREATIVE_BYTES);
   await writeFile(join(root, "secret.png"), "outside-the-ad-directory");
-  testApp = await buildTestApp(database, { adDirectory, adAdmins: [TEST_ADMIN_EMAIL] });
+  adminIds = [];
+  testApp = await buildTestApp(database, { adDirectory, adAdmins: adminIds });
   app = testApp.app;
 });
 afterEach(async () => app.close());
+
+const LOCKED_DOWN = {
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; sandbox",
+};
 
 function pngBytes(width: number, height: number): Buffer {
   return PNG.sync.write(new PNG({ width, height }));
@@ -73,6 +80,11 @@ describe("GET /api/ads/creatives/:file", () => {
       const response = await app.inject("/api/ads/creatives/house-parties-wide.png");
       expect(response.headers["content-type"]).toBe("image/png");
       expect(response.headers["cache-control"]).toBe("public, max-age=86400");
+    });
+
+    it("forbids sniffing and scripting", async () => {
+      const response = await app.inject("/api/ads/creatives/house-parties-wide.png");
+      expect(response.headers).toMatchObject(LOCKED_DOWN);
     });
 
     it("replies not modified when the etag matches", async () => {
@@ -128,13 +140,14 @@ describe("GET /api/ads/creatives/:file", () => {
   });
 
   describe("when the database creative is approved", () => {
-    it("serves the png with public caching", async () => {
+    it("serves the png with short caching", async () => {
       const token = (await signUpAdvertiser(app)).token;
       const id = await uploadApproved(token);
       const response = await app.inject(`/api/ads/creatives/${id}.png`);
       expect(response.statusCode).toBe(200);
       expect(response.headers["content-type"]).toBe("image/png");
-      expect(response.headers["cache-control"]).toBe("public, max-age=86400");
+      expect(response.headers["cache-control"]).toBe("public, max-age=300");
+      expect(response.headers).toMatchObject(LOCKED_DOWN);
       expect(response.rawPayload).toEqual(pngBytes(2048, 512));
     });
   });
@@ -268,6 +281,7 @@ describe("GET /api/ads/creatives/:id/preview", () => {
       expect(response.statusCode).toBe(200);
       expect(response.headers["content-type"]).toBe("image/png");
       expect(response.headers["cache-control"]).toBe("private, no-store");
+      expect(response.headers).toMatchObject(LOCKED_DOWN);
       expect(response.rawPayload).toEqual(pngBytes(2048, 512));
     });
   });
@@ -289,7 +303,7 @@ describe("GET /api/ads/creatives/:id/preview", () => {
   describe("when an admin asks", () => {
     it("serves another advertiser's creative", async () => {
       const owner = await signUpAdvertiser(app);
-      const admin = await signUpAdvertiser(app, { email: TEST_ADMIN_EMAIL });
+      const admin = await signUpAdmin(app, adminIds);
       const { id } = (await uploadCreative(owner.token)).json<{ id: string }>();
       const response = await app.inject({
         url: `/api/ads/creatives/${id}/preview`,

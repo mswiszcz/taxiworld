@@ -15,6 +15,7 @@ import type {
   RefundResponse,
   ReportRow,
   SignupRequest,
+  UnsentRefundView,
 } from "@taxiworld/shared";
 
 const API_BASE = "/api/ads";
@@ -78,6 +79,7 @@ export interface Api {
   pullCreative(id: string, note: string): Promise<CreativeView>;
   adminAdvertisers(): Promise<AdminAdvertiserView[]>;
   refund(id: string, amountPence: number, requestId: string): Promise<RefundResponse>;
+  unsentRefunds(): Promise<UnsentRefundView[]>;
 }
 
 interface CallOptions {
@@ -177,5 +179,6 @@ export function createApi(fetchFn: typeof fetch, tokens: TokenStore): Api {
         `/admin/advertisers/${encodeURIComponent(id)}/refund`,
         jsonBody({ amountPence, requestId }),
       ),
+    unsentRefunds: () => data("GET", "/admin/refunds/unsent"),
   };
 }

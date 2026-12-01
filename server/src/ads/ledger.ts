@@ -1,4 +1,9 @@
-import { MICROS_PER_PENNY, type LedgerEntryView, type LedgerReason } from "@taxiworld/shared";
+import {
+  MICROS_PER_PENNY,
+  type LedgerEntryView,
+  type LedgerReason,
+  type UnsentRefundView,
+} from "@taxiworld/shared";
 import type { Pool } from "pg";
 import type { Queryable } from "../db/transaction.ts";
 
@@ -144,6 +149,34 @@ export class AdLedger {
       paymentIntent: row.payment_intent,
       amountPence: row.amount_pence,
       sent: row.sent,
+    }));
+  }
+
+  async unsentRefunds(): Promise<UnsentRefundView[]> {
+    const { rows } = await this.pool.query<{
+      request_id: string;
+      advertiser_id: string;
+      company: string;
+      amount_pence: number;
+      unsent_pence: number;
+    }>(
+      `SELECT p.request_id, p.advertiser_id, a.company,
+              SUM(p.amount_pence)::int AS amount_pence,
+              (SUM(p.amount_pence) FILTER (WHERE p.sent_at IS NULL))::int AS unsent_pence
+       FROM ad_refund_parts p
+       JOIN advertisers a ON a.id = p.advertiser_id
+       JOIN advertiser_ledger l
+         ON l.advertiser_id = p.advertiser_id AND l.reason = 'refund' AND l.ref = p.request_id::text
+       GROUP BY p.request_id, p.advertiser_id, a.company, l.at, l.id
+       HAVING bool_or(p.sent_at IS NULL)
+       ORDER BY l.at, l.id`,
+    );
+    return rows.map((row) => ({
+      requestId: row.request_id,
+      advertiserId: row.advertiser_id,
+      company: row.company,
+      amountPence: row.amount_pence,
+      unsentPence: row.unsent_pence,
     }));
   }
 

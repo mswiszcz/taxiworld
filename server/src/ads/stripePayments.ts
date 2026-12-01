@@ -21,8 +21,13 @@ function paidEvent(session: Stripe.Checkout.Session): PaymentEvent | null {
   };
 }
 
-export function createStripePayments(config: StripePaymentsConfig): Payments {
-  const stripe = new Stripe(config.secretKey);
+export const REFUND_METADATA_KEY = "taxiworld_refund";
+const REFUND_LOOKUP_LIMIT = 100;
+
+export function createStripePayments(
+  config: StripePaymentsConfig,
+  stripe: Stripe = new Stripe(config.secretKey),
+): Payments {
   const billingUrl = `${config.publicUrl.replace(/\/+$/, "")}/advertise/#/billing`;
 
   return {
@@ -64,8 +69,26 @@ export function createStripePayments(config: StripePaymentsConfig): Payments {
     },
 
     async refund({ paymentIntent, amountPence, idempotencyKey }) {
+      const existing = await stripe.refunds.list({
+        payment_intent: paymentIntent,
+        limit: REFUND_LOOKUP_LIMIT,
+      });
+      if (
+        existing.data.some(
+          (refund) =>
+            refund.metadata?.[REFUND_METADATA_KEY] === idempotencyKey &&
+            refund.status !== "failed" &&
+            refund.status !== "canceled",
+        )
+      ) {
+        return;
+      }
       await stripe.refunds.create(
-        { payment_intent: paymentIntent, amount: amountPence },
+        {
+          payment_intent: paymentIntent,
+          amount: amountPence,
+          metadata: { [REFUND_METADATA_KEY]: idempotencyKey },
+        },
         { idempotencyKey },
       );
     },
