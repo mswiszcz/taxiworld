@@ -91,3 +91,72 @@ describe("RoadNetwork", () => {
     });
   });
 });
+
+describe("with a road ending mid-way along another", () => {
+  it("joins them at the junction", () => {
+    const network = new RoadNetwork([
+      road([
+        [0, 0],
+        [50, 0],
+        [100, 0],
+      ]),
+      road([
+        [50, 0],
+        [50, 50],
+      ]),
+    ]);
+    const side = network.lanes.findIndex((lane) => lane.points[1]![1] === 50);
+    expect(network.exitsFrom(side, "start")).toHaveLength(2);
+  });
+});
+
+describe("with a small island off the network", () => {
+  it("leaves it out", () => {
+    const network = new RoadNetwork([
+      road([
+        [0, 0],
+        [200, 0],
+      ]),
+      road([
+        [500, 500],
+        [501, 500],
+      ]),
+    ]);
+    expect(network.lanes.map((lane) => lane.points[0])).toEqual([[0, 0]]);
+  });
+});
+
+describe("with a one-way road into a dead-end pocket", () => {
+  const network = new RoadNetwork([
+    road([
+      [0, 0],
+      [300, 0],
+      [300, 300],
+      [0, 300],
+      [0, 0],
+    ]),
+    road(
+      [
+        [300, 0],
+        [340, 0],
+      ],
+      true,
+    ),
+    road([
+      [340, 0],
+      [350, 0],
+    ]),
+    road([
+      [340, 0],
+      [340, 10],
+    ]),
+  ]);
+
+  it("leaves the pocket out", () => {
+    expect(network.lanes.every((lane) => lane.points.every(([x]) => x <= 340))).toBe(true);
+  });
+
+  it("keeps the one-way road in", () => {
+    expect(network.lanes.some((lane) => lane.oneway)).toBe(true);
+  });
+});
