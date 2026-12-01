@@ -13,6 +13,17 @@ export const AD_FACES: Readonly<Record<AdSlotKind, AdFace>> = {
   wall: { width: 6, height: 8, elevation: 4, pixels: [768, 1024] },
 };
 
+export interface AdFrame {
+  legs: readonly number[];
+  legRadius: number;
+  setback: number;
+}
+
+export const AD_FRAMES: Readonly<Record<"billboard" | "post", AdFrame>> = {
+  billboard: { legs: [-4.5, 4.5], legRadius: 0.25, setback: 0.4 },
+  post: { legs: [0], legRadius: 0.08, setback: 0 },
+};
+
 export type AdAssignment = [slotId: number, creativeId: string];
 
 export const AD_ROTATION_MS = 3 * 60_000;

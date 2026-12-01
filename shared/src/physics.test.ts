@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AD_FRAMES } from "./ads.ts";
 import type { CityData, Prop, Terrain } from "./city.ts";
 import {
   CollisionWorld,
@@ -191,7 +192,7 @@ describe("stepCar", () => {
     it("stops a car driven into the left leg", () => {
       const start = createCarState([0, 4.5]);
       const { car, results } = drive(world, { throttle: 1 }, 4, start);
-      expect(car.x).toBeCloseTo(29.6 - 0.3 - spec.radius, 1);
+      expect(car.x).toBeCloseTo(29.6 - AD_FRAMES.billboard.legRadius - spec.radius, 1);
       expect(results.some((r) => r.hitWall)).toBe(true);
     });
   });

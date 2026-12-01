@@ -105,6 +105,16 @@ describe("PartyRounds", () => {
       expect(matches[0]!.received).toEqual([welcome, events, joined, resumed, later, events]);
     });
 
+    it("replays ads buffered before attach after the welcome", () => {
+      const { rounds, matches } = harness();
+      rounds.mount(round("london-soho"));
+      const ads: Extract<ServerMessage, { t: "ads" }> = { t: "ads", ads: [[1, "neon"]] };
+      rounds.deliver(ads);
+      rounds.deliver(welcome);
+      matches[0]!.open();
+      expect(matches[0]!.received).toEqual([ads, welcome]);
+    });
+
     it("keeps every event of a slow load", () => {
       const { rounds, matches } = harness();
       rounds.mount(round("london-soho"));
