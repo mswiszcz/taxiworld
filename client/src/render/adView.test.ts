@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { InstancedMesh, Texture } from "three";
+import { InstancedMesh, Matrix4, Quaternion, Texture, Vector3 } from "three";
 import type { AdSlot } from "@taxiworld/shared";
-import { AdView, type TextureLoad } from "./adView.ts";
+import { AdView, type GroundHeight, type TextureLoad } from "./adView.ts";
 
 const slots: AdSlot[] = [
   { id: 1, kind: "billboard", position: [0, 0], heading: 0 },
@@ -91,6 +91,29 @@ describe("AdView", () => {
       expect(() => view.apply([[1, "neon"]])).not.toThrow();
       await flush();
       expect(countOf(view, "billboard:neon")).toBe(1);
+    });
+  });
+
+  describe("with a sloped street under a billboard", () => {
+    it("sizes each leg to its own ground and the face bottom", () => {
+      const slope: GroundHeight = (_x, y) => y * 0.1;
+      const view = new AdView([slots[0]!], slope, okLoad);
+      const legs = view.group.getObjectByName("legs");
+      expect(legs).toBeInstanceOf(InstancedMesh);
+      const matrix = new Matrix4();
+      const position = new Vector3();
+      const rotation = new Quaternion();
+      const scale = new Vector3();
+      const spans: { bottom: number; top: number }[] = [];
+      for (let i = 0; i < (legs as InstancedMesh).count; i++) {
+        (legs as InstancedMesh).getMatrixAt(i, matrix);
+        matrix.decompose(position, rotation, scale);
+        spans.push({ bottom: position.y - scale.y / 2, top: position.y + scale.y / 2 });
+      }
+      const bottoms = spans.map((span) => span.bottom).sort((a, b) => a - b);
+      expect(bottoms[0]).toBeCloseTo(-0.45);
+      expect(bottoms[1]).toBeCloseTo(0.45);
+      for (const span of spans) expect(span.top).toBeCloseTo(5);
     });
   });
 

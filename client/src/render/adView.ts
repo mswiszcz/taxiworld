@@ -16,6 +16,7 @@ import {
 import {
   AD_CREATIVE_ID,
   AD_FACES,
+  AD_FRAMES,
   adCreativeUrl,
   type AdAssignment,
   type AdFace,
@@ -82,12 +83,21 @@ function billboardPlan(
   ground: number,
   face: AdFace,
   frames: Frames,
+  groundAt: GroundHeight,
 ): Matrix4[] {
-  const top = face.elevation + face.height;
-  const legSize = new Vector3(0.25, top, 0.25);
-  for (const along of [-4.5, 4.5]) {
+  const frame = AD_FRAMES.billboard;
+  const faceBottom = ground + face.elevation;
+  for (const along of frame.legs) {
+    const [x, y] = offset(position, heading, -frame.setback, along);
+    const legGround = groundAt(x, y);
+    const legHeight = Math.max(0, faceBottom - legGround);
     frames.legs.push(
-      place(offset(position, heading, -0.4, along), ground + top / 2, heading, legSize),
+      place(
+        [x, y],
+        legGround + legHeight / 2,
+        heading,
+        new Vector3(frame.legRadius, legHeight, frame.legRadius),
+      ),
     );
   }
   const panelY = ground + face.elevation + face.height / 2;
@@ -109,9 +119,15 @@ function postPlan(
   face: AdFace,
   frames: Frames,
 ): Matrix4[] {
+  const frame = AD_FRAMES.post;
   const poleHeight = face.elevation + face.height + 0.2;
   frames.poles.push(
-    place(position, ground + poleHeight / 2, heading, new Vector3(0.08, poleHeight, 0.08)),
+    place(
+      position,
+      ground + poleHeight / 2,
+      heading,
+      new Vector3(frame.legRadius, poleHeight, frame.legRadius),
+    ),
   );
   const panelY = ground + face.elevation + face.height / 2;
   frames.panels.push(
@@ -163,7 +179,7 @@ export class AdView {
       const face = AD_FACES[slot.kind];
       const faces =
         slot.kind === "billboard"
-          ? billboardPlan(slot.position, slot.heading, ground, face, frames)
+          ? billboardPlan(slot.position, slot.heading, ground, face, frames, groundHeight)
           : slot.kind === "post"
             ? postPlan(slot.position, slot.heading, ground, face, frames)
             : wallPlan(slot.position, slot.heading, ground, face);

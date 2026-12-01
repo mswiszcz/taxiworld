@@ -1,3 +1,4 @@
+import { AD_FRAMES } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { blockadeCorners } from "./perimeter.ts";
 import type { CarSpec } from "./roster.ts";
@@ -343,19 +344,16 @@ export class CollisionWorld {
   };
 
   private addAdSlot(slot: AdSlot): void {
-    const [x, y] = slot.position;
+    if (slot.kind === "wall") return;
+    const frame = AD_FRAMES[slot.kind];
     const nx = Math.cos(slot.heading);
     const ny = Math.sin(slot.heading);
-    const leg = (lx: number, ly: number, radius: number): void => {
-      this.walls.addSegment({ ax: lx, ay: ly, bx: lx, by: ly, halfWidth: radius });
-    };
-    if (slot.kind === "billboard") {
-      const cx = x - nx * 0.4;
-      const cy = y - ny * 0.4;
-      leg(cx - ny * 4.5, cy + nx * 4.5, 0.3);
-      leg(cx + ny * 4.5, cy - nx * 4.5, 0.3);
-    } else if (slot.kind === "post") {
-      leg(x, y, 0.12);
+    const cx = slot.position[0] - nx * frame.setback;
+    const cy = slot.position[1] - ny * frame.setback;
+    for (const along of frame.legs) {
+      const lx = cx - ny * along;
+      const ly = cy + nx * along;
+      this.walls.addSegment({ ax: lx, ay: ly, bx: lx, by: ly, halfWidth: frame.legRadius });
     }
   }
 
