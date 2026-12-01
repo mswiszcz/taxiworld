@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Redis } from "ioredis";
 import pg from "pg";
+import { createStripePayments } from "./ads/stripePayments.ts";
 import { buildApp } from "./app.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { migrate } from "./db/migrate.ts";
@@ -20,17 +21,27 @@ async function main(): Promise<void> {
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
   const redis = new Redis(config.REDIS_URL, { lazyConnect: true });
   const clientDirectory = clientDirectoryFor(config);
+  const payments =
+    config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET
+      ? createStripePayments({
+          secretKey: config.STRIPE_SECRET_KEY,
+          webhookSecret: config.STRIPE_WEBHOOK_SECRET,
+          publicUrl: config.PUBLIC_URL,
+        })
+      : null;
   const app = await buildApp({
     pool,
     redis,
     cityDirectory: CITY_DIRECTORY,
     adDirectory: AD_DIRECTORY,
     adAdmins: config.AD_ADMIN_EMAILS,
+    payments,
     clientDirectory,
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
   redis.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));
+  if (!payments) app.log.info("Stripe not configured; ad payments disabled");
   if (config.NODE_ENV === "production" && !clientDirectory) {
     app.log.warn({ path: CLIENT_DIRECTORY }, "client build not found; serving API only");
   }

@@ -8,6 +8,8 @@ import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { AdvertiserRepository } from "./ads/advertisers.ts";
 import { AdvertiserSessionStore } from "./ads/advertiserSessions.ts";
+import { AdLedger } from "./ads/ledger.ts";
+import type { Payments } from "./ads/types.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
@@ -23,6 +25,7 @@ import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
 import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
+import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
@@ -38,6 +41,7 @@ export interface AppOptions {
   cityDirectory: string;
   adDirectory: string;
   adAdmins?: readonly string[];
+  payments?: Payments | null;
   clientDirectory?: string;
   logger?: FastifyServerOptions["logger"];
 }
@@ -99,6 +103,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     sessions: advertiserSessions,
     guards,
     admins: adAdmins,
+  });
+  await registerAdBillingRoutes(app, {
+    pool: options.pool,
+    payments: options.payments ?? null,
+    ledger: new AdLedger(options.pool),
+    advertisers,
+    guards,
   });
 
   if (options.clientDirectory) {
