@@ -5,6 +5,7 @@ Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-p1`, branch `ads
 Read for style: `client/package.json`, `client/vite.config.ts`, `client/tsconfig.json`, `client/vitest.config.ts`, root `package.json`, root `vitest.config.ts`, `client/src/styles.css` (tokens at the top), `eslint.config.js`.
 
 ## Build
+
 1. Workspace `portal/`:
    - `package.json`: name `@taxiworld/portal`, private, `"type": "module"`, scripts `dev: vite`, `build: vite build`, `preview: vite preview`; dependency `@taxiworld/shared: "*"`; devDependency `vite` at the exact version the client uses.
    - `vite.config.ts`: `base: "/advertise/"`, `server: { port: 5174, strictPort: true, proxy: { "/api": "http://localhost:3000" } }`.
@@ -23,17 +24,25 @@ Read for style: `client/package.json`, `client/vite.config.ts`, `client/tsconfig
 5. `portal/src/dom.ts`: `h(tag, attrs?, ...children: (Node | string | null)[])` creating elements with `textContent` for strings. Never use `innerHTML` with any server data (company, names, review notes are user input).
 6. `portal/src/main.ts` + `portal/src/styles.css`: shell with a top bar ("Taxiworld Ads", nav: Creatives, Campaigns, Billing, Admin only when `me.admin`, balance, Log out), page outlet, `hashchange` routing; logged-out users are sent to `#/login` except public pages; logged-in users visiting login/signup go to `#/creatives`. Page contract (other tasks implement pages against it):
    ```ts
-   export interface PageContext { api: Api; me: AdvertiserView | null; navigate(hash: string): void; refreshMe(): Promise<void> }
+   export interface PageContext {
+     api: Api;
+     me: AdvertiserView | null;
+     navigate(hash: string): void;
+     refreshMe(): Promise<void>;
+   }
    export type Page = (root: HTMLElement, ctx: PageContext, route: Route) => void | Promise<void>;
    ```
    in `portal/src/page.ts`. Pages: `pages/login.ts`, `pages/signup.ts` (email, company, password, terms checkbox linking `#/terms`, shows server error text), `pages/terms.ts` (advertiser terms: ads are reviewed before going live; banned categories exactly: gambling, alcohol, tobacco and vaping, adult content, political content, weapons, anything aimed at children; prepaid CPM, balance refundable on request; impressions counted by the server per the published methodology). Stubs `pages/creatives.ts`, `pages/campaigns.ts`, `pages/campaign.ts`, `pages/billing.ts`, `pages/admin.ts`, each exporting a `Page` that renders only an `h1` (later tasks replace them).
    Styling: reuse the client tokens (`--night`, `--panel`, `--taxi`, `--ink`, `--muted`, `--line`, `--stop`, `--go`) and Lilita One for headings only; body text system-ui; readable forms (labels above inputs, 44 px min touch targets, visible focus ring); mobile ≥ 360 px wide without horizontal scroll; errors in `role="alert"`.
 
 ## Tests (`portal/src/*.test.ts`, node environment, fake `fetch`)
+
 api: bearer header sent; signup stores token; 401 clears token; error body text surfaces in `ApiError`; upload sends query + content type; logout clears token on network failure; 204 handled. router: every route incl. `#/campaigns/<uuid>` and query string. money: formatting and parsing edge cases.
 
 ## Fence
+
 `portal/**`, root `package.json`, `package-lock.json`, root `vitest.config.ts`.
 
 ## Done check
+
 `timeout 600 npx vitest run --project portal`, `npm_config_cache=$TMPDIR/npm-cache timeout 600 npm run typecheck`, `timeout 600 npx eslint portal`, `timeout 600 npx prettier --check portal package.json`, `npm_config_cache=$TMPDIR/npm-cache timeout 600 npm run build -w portal` — exit 0.

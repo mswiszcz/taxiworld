@@ -5,6 +5,7 @@ Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t11`, branch `ad
 Read: `client/src/render/adView.ts`, `client/src/render/adView.test.ts`, `client/src/play/match.ts` (lines ~460–500 `ads`/`welcome` handling, and how `this.link?.send` is used).
 
 ## Build
+
 1. `AdView` (`client/src/render/adView.ts`):
    - public `onShown: ((ads: AdAssignment[]) => void) | null = null`.
    - Track `loaded: Set<string>` of creative ids whose texture resolved to a real texture (not `undefined`), and `reported: Map<number, string>` (slot → creative last reported).
@@ -15,10 +16,13 @@ Read: `client/src/render/adView.ts`, `client/src/render/adView.test.ts`, `client
 2. `client/src/play/match.ts`: when the city view exists, set `cityView.ads.onShown` to send `{ t: "adsLoaded", ads }` over the link in chunks of at most `AD_LOADED_MAX` pairs. In `onWelcome`, call `this.cityView?.ads.resetReports()` before `apply(message.ads)`. Nothing else changes.
 
 ## Tests (`adView.test.ts`, use `vi.useFakeTimers()` and the existing fake `load`)
+
 Reports after the texture resolves and 500 ms pass; not before; a failed load is never reported; a slot reassigned to a new loaded creative is reported again; same assignment re-applied → not reported twice; two applies within 500 ms → one report; `resetReports()` re-reports everything loaded; no call after `dispose()`; no call when `onShown` is null (no throw). One test in match is not required.
 
 ## Fence
+
 `client/src/render/adView.ts`, `client/src/render/adView.test.ts`, `client/src/play/match.ts`.
 
 ## Done check
+
 `timeout 600 npx vitest run --project client client/src/render/adView.test.ts client/src/play`, `timeout 600 npx tsc -p client --noEmit`, `timeout 600 npx eslint client/src/render client/src/play` — exit 0.
