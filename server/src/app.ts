@@ -8,6 +8,8 @@ import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { AdvertiserRepository } from "./ads/advertisers.ts";
 import { AdvertiserSessionStore } from "./ads/advertiserSessions.ts";
+import { CampaignCatalog } from "./ads/catalog.ts";
+import { ImpressionStore, type ImpressionRedis } from "./ads/impressions.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
@@ -34,11 +36,12 @@ import { registerShopRoutes } from "./http/shop.ts";
 
 export interface AppOptions {
   pool: Pool;
-  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis;
+  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis & ImpressionRedis;
   cityDirectory: string;
   adDirectory: string;
   adAdmins?: readonly string[];
   clientDirectory?: string;
+  portalDirectory?: string;
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -60,7 +63,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const guards = adGuards({ sessions: advertiserSessions, advertisers, admins: adAdmins });
   const cities = new CityStore(options.cityDirectory, app.log);
   const shiftSink = new DatabaseShiftSink(options.pool, app.log);
-  const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink);
+  const catalog = new CampaignCatalog(options.pool, app.log);
+  const impressions = new ImpressionStore({
+    redis: options.redis,
+    pool: options.pool,
+    log: app.log,
+  });
+  const adServing = { catalog, impressions };
+  const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink, {
+    ads: adServing,
+    log: app.log,
+  });
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),
     random: Math.random,
@@ -73,13 +86,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           botTarget,
           party,
           onRoundEnd: (_world, result) => onRoundEnd(result),
+          ads: adServing,
+          log: app.log,
         })
       );
     },
   });
+  app.addHook("onReady", async () => {
+    catalog.start();
+    impressions.start();
+  });
   app.addHook("onClose", async () => lobby.close());
   app.addHook("onClose", async () => parties.close());
   app.addHook("onClose", async () => shiftSink.flush());
+  app.addHook("onClose", async () => {
+    catalog.stop();
+    await impressions.stop();
+  });
 
   await app.register(fastifyCompress);
   await app.register(fastifyRateLimit, { global: false });
@@ -101,10 +124,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     admins: adAdmins,
   });
 
+  if (options.portalDirectory) {
+    await app.register(fastifyStatic, {
+      root: options.portalDirectory,
+      prefix: "/advertise",
+      decorateReply: false,
+      redirect: true,
+    });
+  }
+
   if (options.clientDirectory) {
     await app.register(fastifyStatic, { root: options.clientDirectory });
     app.setNotFoundHandler((request, reply) => {
-      if (request.method !== "GET" || request.url.startsWith("/api/")) {
+      if (
+        request.method !== "GET" ||
+        request.url.startsWith("/api/") ||
+        request.url.startsWith("/advertise/")
+      ) {
         return reply.code(404).send({ error: "Not found" });
       }
       return reply.sendFile("index.html");

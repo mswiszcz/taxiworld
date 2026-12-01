@@ -1,14 +1,19 @@
 import {
   AD_ROTATION_MS,
+  AD_SAMPLE_MS,
   MAX_PLAYERS_PER_WORLD,
   SNAPSHOT_RATE,
   TICK_RATE,
   type AdAssignment,
+  type AdSlot,
   type GameplayMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
+import type { FastifyBaseLogger } from "fastify";
 import { HOUSE_CREATIVES } from "../ads/houseAds.ts";
-import { changedAds, selectAds } from "../ads/rotation.ts";
+import { changedAds, selectAds, type AdSelection } from "../ads/rotation.ts";
+import type { AdServing } from "../ads/types.ts";
+import { adVisible, type SightCheck } from "../ads/visibility.ts";
 import type { CabProfile } from "./cab.ts";
 import type { ShiftSink } from "./progress.ts";
 import {
@@ -21,6 +26,7 @@ import { SnapshotFrame, eventVisible } from "./snapshots.ts";
 
 export const TICKS_PER_SNAPSHOT = Math.max(1, Math.round(TICK_RATE / SNAPSHOT_RATE));
 const MAX_CATCH_UP_TICKS = 5;
+export const AD_SAMPLE_TICKS = Math.max(1, Math.round((TICK_RATE * AD_SAMPLE_MS) / 1000));
 
 export interface WorldClient {
   send(message: ServerMessage): void;
@@ -34,14 +40,24 @@ export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget" | "par
   onEmpty?: (world: World) => void;
   onRoundEnd?: (world: World, result: RoundResult) => void;
   clock?: () => number;
+  ads?: AdServing;
+  log?: Pick<FastifyBaseLogger, "error">;
 };
 
 export class World {
   readonly simulation: Simulation;
   private readonly clients = new Map<string, WorldClient>();
   private readonly clock: () => number;
+  private readonly slots: Map<number, AdSlot>;
+  private readonly loaded = new Map<string, Map<number, string>>();
+  private readonly sightBlocked: SightCheck = (ax, ay, bx, by) =>
+    this.simulation.world.sightBlocked(ax, ay, bx, by);
   private adRound: number;
-  private ads: AdAssignment[];
+  private adVersion: number;
+  private ads: AdAssignment[] = [];
+  private creativeBySlot = new Map<number, string>();
+  private campaignBySlot = new Map<number, string>();
+  private dwell = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -53,14 +69,10 @@ export class World {
     const { clock = Date.now, ...simulationOptions } = options;
     this.clock = clock;
     this.simulation = new Simulation({ city, shifts, ...simulationOptions });
+    this.slots = new Map(city.data.adSlots.map((slot) => [slot.id, slot]));
     this.adRound = this.currentAdRound();
-    this.ads = selectAds(
-      this.city.data.adSlots,
-      [],
-      HOUSE_CREATIVES,
-      this.city.id,
-      this.adRound,
-    ).ads;
+    this.adVersion = this.catalogVersion();
+    this.applySelection(this.selectAds());
   }
 
   get humans(): number {
@@ -79,6 +91,7 @@ export class World {
     const resumed = this.simulation.resume(profile.id);
     const cab = resumed ?? this.simulation.join(profile);
     this.clients.set(profile.id, client);
+    this.loaded.delete(profile.id);
     client.send({
       t: "welcome",
       selfId: profile.id,
@@ -101,7 +114,7 @@ export class World {
   handle(id: string, message: GameplayMessage): void {
     if (message.t === "startShift") this.simulation.startShift(id);
     else if (message.t === "useItem") this.simulation.requestItem(id);
-    else if (message.t === "adsLoaded") return;
+    else if (message.t === "adsLoaded") this.markLoaded(id, message.ads);
     else this.simulation.applyInput(id, message);
   }
 
@@ -116,6 +129,7 @@ export class World {
       }
     }
     this.rotateAds();
+    this.sampleAds();
     if (this.simulation.tick % TICKS_PER_SNAPSHOT === 0) this.sendSnapshots();
     const ended = this.simulation.takeRoundEnd();
     if (ended) this.options.onRoundEnd?.(this, ended);
@@ -145,15 +159,79 @@ export class World {
     return Math.floor(this.clock() / AD_ROTATION_MS);
   }
 
+  private catalogVersion(): number {
+    return this.options.ads?.catalog.version ?? 0;
+  }
+
+  private selectAds(): AdSelection {
+    return selectAds(
+      this.city.data.adSlots,
+      this.options.ads?.catalog.campaigns() ?? [],
+      HOUSE_CREATIVES,
+      this.city.id,
+      this.adRound,
+    );
+  }
+
+  private applySelection(selection: AdSelection): void {
+    this.ads = selection.ads;
+    this.creativeBySlot = new Map(selection.ads);
+    this.campaignBySlot = selection.campaignBySlot;
+  }
+
   private rotateAds(): void {
     const round = this.currentAdRound();
-    if (round === this.adRound) return;
-    const next = selectAds(this.city.data.adSlots, [], HOUSE_CREATIVES, this.city.id, round).ads;
-    const changed = changedAds(this.ads, next);
+    const version = this.catalogVersion();
+    if (round === this.adRound && version === this.adVersion) return;
     this.adRound = round;
-    this.ads = next;
+    this.adVersion = version;
+    const previous = this.ads;
+    this.applySelection(this.selectAds());
+    const changed = changedAds(previous, this.ads);
     if (changed.length === 0) return;
     for (const client of this.clients.values()) client.send({ t: "ads", ads: changed });
+  }
+
+  private markLoaded(id: string, ads: readonly AdAssignment[]): void {
+    if (!this.options.ads) return;
+    let reported = this.loaded.get(id);
+    if (!reported) {
+      reported = new Map();
+      this.loaded.set(id, reported);
+    }
+    for (const [slotId, creativeId] of ads) {
+      if (this.slots.has(slotId)) reported.set(slotId, creativeId);
+    }
+  }
+
+  private sampleAds(): void {
+    const ads = this.options.ads;
+    if (!ads || this.simulation.tick % AD_SAMPLE_TICKS !== 0) return;
+    const next = new Set<string>();
+    for (const [player, reported] of this.loaded) {
+      const cab = this.simulation.find(player);
+      if (!cab) {
+        this.loaded.delete(player);
+        continue;
+      }
+      if (cab.profile.bot || !cab.onShift || cab.parked) continue;
+      for (const [slotId, campaignId] of this.campaignBySlot) {
+        const slot = this.slots.get(slotId);
+        if (!slot || reported.get(slotId) !== this.creativeBySlot.get(slotId)) continue;
+        if (!adVisible(slot, cab.car, this.sightBlocked)) continue;
+        const key = `${player}:${slotId}`;
+        if (!this.dwell.has(key)) {
+          next.add(key);
+          continue;
+        }
+        void ads.impressions
+          .record(player, this.city.id, slotId, campaignId)
+          .catch((err: unknown) =>
+            this.options.log?.error({ err, slotId, campaignId }, "ad impression not recorded"),
+          );
+      }
+    }
+    this.dwell = next;
   }
 
   private sendSnapshots(): void {
