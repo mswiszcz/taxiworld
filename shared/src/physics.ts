@@ -409,6 +409,29 @@ export class CollisionWorld {
     return this.footprintAt(x, y) !== undefined;
   }
 
+  sightBlocked(ax: number, ay: number, bx: number, by: number): boolean {
+    const minX = Math.min(ax, bx);
+    const maxX = Math.max(ax, bx);
+    const minY = Math.min(ay, by);
+    const maxY = Math.max(ay, by);
+    const seen = new Set<Footprint>();
+    let blocked = false;
+    const visit = (footprint: Footprint): void => {
+      if (blocked || seen.has(footprint)) return;
+      seen.add(footprint);
+      if (footprint.maxX < minX || footprint.minX > maxX) return;
+      if (footprint.maxY < minY || footprint.minY > maxY) return;
+      blocked = footprint.edges.some((edge) => properlyCrosses(ax, ay, bx, by, edge));
+    };
+    this.footprintIndex().forEachNear(
+      (ax + bx) / 2,
+      (ay + by) / 2,
+      Math.hypot(bx - ax, by - ay) / 2,
+      visit,
+    );
+    return blocked;
+  }
+
   keepOutside(x: number, y: number, radius: number, out: { x: number; y: number }): boolean {
     out.x = x;
     out.y = y;
@@ -1341,6 +1364,18 @@ function makeFootprint(polygon: Vec2[]): Footprint {
     maxX: Math.max(...xs),
     maxY: Math.max(...ys),
   };
+}
+
+function properlyCrosses(ax: number, ay: number, bx: number, by: number, edge: Segment): boolean {
+  const ex = bx - ax;
+  const ey = by - ay;
+  const fx = edge.bx - edge.ax;
+  const fy = edge.by - edge.ay;
+  const o1 = ex * (edge.ay - ay) - ey * (edge.ax - ax);
+  const o2 = ex * (edge.by - ay) - ey * (edge.bx - ax);
+  const o3 = fx * (ay - edge.ay) - fy * (ax - edge.ax);
+  const o4 = fx * (by - edge.ay) - fy * (bx - edge.ax);
+  return o1 * o2 < 0 && o3 * o4 < 0;
 }
 
 function isShared(grid: SpatialGrid<Footprint>, own: Footprint, edge: Segment): boolean {

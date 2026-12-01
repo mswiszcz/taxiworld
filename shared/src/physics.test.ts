@@ -962,3 +962,53 @@ describe("keepOutside between neighbouring buildings", () => {
     });
   });
 });
+
+describe("sightBlocked", () => {
+  const square = (cx: number, cy: number, half: number): Vec2[] => [
+    [cx - half, cy - half],
+    [cx + half, cy - half],
+    [cx + half, cy + half],
+    [cx - half, cy + half],
+  ];
+  const world = emptyCity({
+    buildings: [{ height: 20, base: 0, footprint: square(0, 0, 5) }],
+  });
+
+  describe("when a building stands on the segment", () => {
+    it("is blocked across its facade", () => {
+      expect(world.sightBlocked(-20, 0, 20, 0)).toBe(true);
+    });
+
+    it("is not blocked when the segment passes beside it", () => {
+      expect(world.sightBlocked(-20, 7, 20, 7)).toBe(false);
+    });
+
+    it("is not blocked when the segment ends on the facade", () => {
+      expect(world.sightBlocked(-20, 0, -5, 0)).toBe(false);
+    });
+
+    it("is not blocked when the segment runs along an edge", () => {
+      expect(world.sightBlocked(-20, 5, 20, 5)).toBe(false);
+    });
+  });
+
+  describe("when the segment is long and the building lies in a far cell", () => {
+    const far = emptyCity({
+      buildings: [{ height: 20, base: 0, footprint: square(100, 0, 5) }],
+    });
+
+    it("is blocked by the building", () => {
+      expect(far.sightBlocked(-10, 0, 120, 0)).toBe(true);
+    });
+  });
+
+  describe("when a billboard leg lies between the points", () => {
+    const withBillboard = emptyCity({
+      adSlots: [{ id: 1, kind: "billboard", position: [30, 0], heading: 0 }],
+    });
+
+    it("is not blocked by the leg", () => {
+      expect(withBillboard.sightBlocked(20, 4.5, 40, 4.5)).toBe(false);
+    });
+  });
+});
