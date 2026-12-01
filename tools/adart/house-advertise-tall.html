@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Your brand here</title>
+    <style>
+      @font-face {
+        font-family: "Lilita One";
+        src: url("../../client/public/fonts/lilita-one-latin.woff2") format("woff2");
+      }
+      :root {
+        --outline: #1b1b1f;
+        --taxi: #ffc21a;
+        --taxi-shade: #e39a00;
+        --orange: #ff8a00;
+        --purple: #5b2bc2;
+        --purple-hi: #7d4cf2;
+        --night: #120b33;
+        --go: #3be37a;
+        --stop: #ff4d5e;
+        --cyan: #2fd0ff;
+        --pink: #f29bb4;
+        --sky: #86c9fa;
+      }
+      html,
+      body {
+        height: 768px;
+        margin: 0;
+        overflow: hidden;
+        width: 512px;
+      }
+      body {
+        font-family: "Lilita One", Impact, sans-serif;
+        position: relative;
+      }
+      .h {
+        -webkit-text-stroke: 0.14em var(--outline);
+        color: var(--taxi);
+        font-style: italic;
+        line-height: 0.92;
+        paint-order: stroke fill;
+        text-shadow: 0 0.08em 0 var(--outline);
+        text-transform: uppercase;
+      }
+      .tag {
+        background: var(--outline);
+        border-radius: 10px;
+        color: #fff;
+        display: inline-block;
+        font-style: italic;
+        transform: skewX(-10deg);
+      }
+      .tag > span {
+        display: inline-block;
+        transform: skewX(10deg);
+      }
+      .abs {
+        position: absolute;
+      }
+      .paint {
+        fill: var(--paint, var(--taxi));
+      }
+      .shade {
+        fill: var(--shade, var(--taxi-shade));
+      }
+      body {
+        background: var(--taxi);
+      }
+      .chk {
+        background: repeating-conic-gradient(#1b1b1f 0 25%, #fff 0 50%) 0 0 / 48px 48px;
+        border-block: 8px solid var(--outline);
+        height: 48px;
+        left: 0;
+        position: absolute;
+        right: 0;
+      }
+      .panel {
+        background: linear-gradient(170deg, var(--purple-hi), var(--purple));
+        border: 10px solid var(--outline);
+        border-radius: 22px;
+        box-shadow: 0 14px 0 var(--outline);
+        height: 470px;
+        left: 40px;
+        position: absolute;
+        right: 40px;
+        top: 110px;
+        transform: skewY(-4deg);
+      }
+      .h {
+        font-size: 132px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        top: 150px;
+        color: #fff;
+      }
+      .h b {
+        color: var(--taxi);
+        font-weight: 400;
+      }
+      .tag {
+        bottom: 84px;
+        font-size: 28px;
+        left: 50%;
+        padding: 10px 20px;
+        position: absolute;
+        transform: translateX(-50%) skewX(-10deg);
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" class="abs" aria-hidden="true">
+      <defs>
+        <pattern id="chk" width="20" height="20" patternUnits="userSpaceOnUse">
+          <rect width="20" height="20" fill="#fff" />
+          <rect width="10" height="10" fill="#1b1b1f" />
+          <rect x="10" y="10" width="10" height="10" fill="#1b1b1f" />
+        </pattern>
+      </defs>
+    </svg>
+    <div class="chk" style="top: -8px"></div>
+    <div class="chk" style="bottom: -8px"></div>
+    <div class="panel"></div>
+    <div class="h abs">Your<br /><b>brand</b><br />here</div>
+    <div class="tag"><span>Advertising is coming to Taxiworld</span></div>
+  </body>
+</html>
