@@ -1,6 +1,7 @@
 import { AD_FRAMES } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { blockadeCorners } from "./perimeter.ts";
+import { DEEP_WATER_M2 } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
 
@@ -52,10 +53,81 @@ interface Segment {
   halfWidth: number;
 }
 
+interface Footprint {
+  polygon: Vec2[];
+  edges: Segment[];
+  exits: Segment[];
+  outward: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface Probe {
+  x: number;
+  y: number;
+  radius: number;
+  own: Footprint | undefined;
+  blocked: boolean;
+  after: number;
+  best: number;
+  edge: Segment | undefined;
+  cx: number;
+  cy: number;
+}
+
+const EXIT_TRIES = 8;
+const EXIT_EPSILON = 1e-6;
+const SHARE_TOLERANCE = 0.05;
+const SHARE_SAMPLES = [0.25, 0.5, 0.75];
+
 interface Deck extends Segment {
   ha: number;
   hb: number;
 }
+
+export type HeightAt = (x: number, y: number) => number;
+
+export interface BridgeStation {
+  left: Vec2;
+  right: Vec2;
+  height: number;
+}
+
+export interface BridgeRail {
+  points: Vec2[];
+  heights: number[];
+}
+
+export interface BridgePiece {
+  road: Road;
+  source: Road;
+}
+
+export interface BridgeSpan {
+  roads: readonly Road[];
+  pieces: readonly BridgePiece[];
+  axis: Vec2;
+  stations: BridgeStation[];
+  abutments: [BridgeStation, BridgeStation][];
+  rails: BridgeRail[];
+}
+
+export const BRIDGE = {
+  abutment: 16,
+  flare: 2.5,
+  footway: 1.5,
+  station: 4,
+  riseRatio: 1 / 80,
+  maxRise: 3,
+  parallel: 0.9,
+  pairGap: 6,
+  railBelow: 1,
+  railAbove: 2.5,
+  railDrop: 2,
+  clearance: 12,
+} as const;
 
 interface Ramp {
   cx: number;
@@ -82,7 +154,7 @@ const DASH_COOLDOWN = 0.5;
 export const NITRO = { dashCost: 1 / 3, regenPerSecond: 0.05, tipRefill: 0.15 } as const;
 export const HOP_COOLDOWN = 1;
 const WALL_RESTITUTION = 0.3;
-const WALL_FRICTION = 0.85;
+const WALL_FRICTION = 0.2;
 const DRIFT_LATERAL_SPEED = 4;
 const DRIFT_MIN_SPEED = 8;
 const DRIFT_SPEED_RETENTION = 0.5;
@@ -93,10 +165,10 @@ const MAX_OVERSPEED = 1.25;
 const OVERSPEED_DECAY = 1.2;
 const LAUNCH_GAP = 0.08;
 export const DECK_STEP = 1;
-const ABUTMENT_LENGTH = 16;
 const SMASH_SLOWDOWN = 0.85;
 const SMASH_CLEARANCE = 1.5;
 const MAX_CAR_RADIUS = 2.5;
+const SHALLOW_WATER_DRAG = 0.8;
 
 export const SMASHABLE_RADIUS: Record<SmashableKind, number> = {
   stall: 1.6,
@@ -134,13 +206,21 @@ export function speedOf(car: CarState): number {
   return Math.hypot(car.vx, car.vy);
 }
 
+const CELL_OFFSET = 1 << 20;
+const CELL_STRIDE = 1 << 21;
+const NO_ITEMS: readonly never[] = [];
+
+function cellKey(cx: number, cy: number): number {
+  return (cx + CELL_OFFSET) * CELL_STRIDE + (cy + CELL_OFFSET);
+}
+
 class SpatialGrid<T> {
-  private cells = new Map<string, T[]>();
+  private cells = new Map<number, T[]>();
 
   add(item: T, minX: number, minY: number, maxX: number, maxY: number): void {
     for (let cx = Math.floor(minX / CELL_SIZE); cx <= Math.floor(maxX / CELL_SIZE); cx++) {
       for (let cy = Math.floor(minY / CELL_SIZE); cy <= Math.floor(maxY / CELL_SIZE); cy++) {
-        const key = `${cx},${cy}`;
+        const key = cellKey(cx, cy);
         const list = this.cells.get(key);
         if (list) list.push(item);
         else this.cells.set(key, [item]);
@@ -160,26 +240,33 @@ class SpatialGrid<T> {
   }
 
   at(x: number, y: number): readonly T[] {
-    return this.cells.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(y / CELL_SIZE)}`) ?? [];
+    return (
+      this.cells.get(cellKey(Math.floor(x / CELL_SIZE), Math.floor(y / CELL_SIZE))) ?? NO_ITEMS
+    );
   }
 
   near(x: number, y: number, radius: number): Set<T> {
     const found = new Set<T>();
+    this.forEachNear(x, y, radius, (item) => found.add(item));
+    return found;
+  }
+
+  forEachNear(x: number, y: number, radius: number, visit: (item: T) => unknown): void {
     const minCx = Math.floor((x - radius) / CELL_SIZE);
     const maxCx = Math.floor((x + radius) / CELL_SIZE);
     const minCy = Math.floor((y - radius) / CELL_SIZE);
     const maxCy = Math.floor((y + radius) / CELL_SIZE);
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
-        for (const item of this.cells.get(`${cx},${cy}`) ?? []) found.add(item);
+        for (const item of this.cells.get(cellKey(cx, cy)) ?? NO_ITEMS) visit(item);
       }
     }
-    return found;
   }
 }
 
 interface WaterBody {
   polygon: Vec2[];
+  deep: boolean;
   minX: number;
   minY: number;
   maxX: number;
@@ -190,7 +277,10 @@ export class CollisionWorld {
   readonly bounds: CityData["bounds"];
   readonly terrain: TerrainSampler;
   private walls = new SpatialGrid<Segment>();
+  private buildingPolygons: Vec2[][] = [];
+  private footprintGrid: SpatialGrid<Footprint> | undefined;
   private decks = new SpatialGrid<Deck>();
+  private rails = new SpatialGrid<Deck>();
   private ramps = new SpatialGrid<Ramp>();
   private smashables = new SpatialGrid<Smashable>();
   private water: WaterBody[] = [];
@@ -200,21 +290,27 @@ export class CollisionWorld {
   constructor(city: WorldSource) {
     this.bounds = city.bounds;
     this.terrain = city.terrain ? TerrainSampler.fromCity(city.terrain) : TerrainSampler.flat();
-    for (const building of city.buildings) forEachEdge(building.footprint, this.addWall);
+    for (const building of city.buildings) {
+      this.buildingPolygons.push(building.footprint);
+      forEachEdge(building.footprint, this.addWall);
+    }
     for (const line of city.perimeter ?? []) {
       for (let i = 1; i < line.length; i++) this.addWall(line[i - 1]!, line[i]!);
     }
-    for (const deck of buildDecks(
+    const terrain = this.terrain;
+    for (const span of bridgeSpans(
       city.roads.filter((r) => r.bridge),
-      this.terrain,
+      (x, y) => terrain.heightAt(x, y),
     )) {
-      this.decks.addSegment(deck);
+      for (const deck of decksOf(span)) this.decks.addSegment(deck);
+      for (const rail of railsOf(span)) this.rails.addSegment(rail);
     }
     for (const area of city.areas.filter((a) => a.kind === "water")) {
       const xs = area.polygon.map((p) => p[0]);
       const ys = area.polygon.map((p) => p[1]);
       this.water.push({
         polygon: area.polygon,
+        deep: Math.abs(polygonArea(area.polygon)) >= DEEP_WATER_M2,
         minX: Math.min(...xs),
         minY: Math.min(...ys),
         maxX: Math.max(...xs),
@@ -264,14 +360,17 @@ export class CollisionWorld {
       out.gy += ramp.sin * ramp.slope;
       break;
     }
+    let nearest = Infinity;
+    const floor = out.height;
     for (const deck of this.decks.at(x, y)) {
       const { distance, t } = distanceToSegment(x, y, deck);
-      if (distance > deck.halfWidth) continue;
+      if (distance > deck.halfWidth || distance >= nearest) continue;
       const height = deck.ha + (deck.hb - deck.ha) * t;
-      if (height > fromZ + DECK_STEP || height < out.height) continue;
+      if (height > fromZ + DECK_STEP || height < floor) continue;
       const dx = deck.bx - deck.ax;
       const dy = deck.by - deck.ay;
       const grade = (deck.hb - deck.ha) / (dx * dx + dy * dy || 1);
+      nearest = distance;
       out.height = height;
       out.gx = dx * grade;
       out.gy = dy * grade;
@@ -281,7 +380,7 @@ export class CollisionWorld {
   }
 
   isInWater(x: number, y: number): boolean {
-    if (!this.inWaterArea(x, y)) return false;
+    if (!this.waterAt(x, y)) return false;
     for (const deck of this.decks.at(x, y)) {
       if (distanceToSegment(x, y, deck).distance <= deck.halfWidth) return false;
     }
@@ -289,42 +388,181 @@ export class CollisionWorld {
   }
 
   isSubmerged(x: number, y: number, z: number): boolean {
-    return this.inWaterArea(x, y) && !this.groundAt(x, y, z, this.scratch).onDeck;
+    return this.waterAt(x, y)?.deep === true && !this.groundAt(x, y, z, this.scratch).onDeck;
+  }
+
+  isWading(x: number, y: number, z: number): boolean {
+    return this.waterAt(x, y)?.deep === false && !this.groundAt(x, y, z, this.scratch).onDeck;
   }
 
   isBlocked(x: number, y: number, radius: number): boolean {
-    for (const wall of this.walls.near(x, y, radius)) {
-      if (distanceToSegment(x, y, wall).distance - wall.halfWidth < radius) return true;
-    }
-    return false;
+    const probe = this.probe;
+    probe.x = x;
+    probe.y = y;
+    probe.radius = radius;
+    probe.blocked = false;
+    this.walls.forEachNear(x, y, radius, this.testWall);
+    return probe.blocked;
   }
+
+  insideBuilding(x: number, y: number): boolean {
+    return this.footprintAt(x, y) !== undefined;
+  }
+
+  keepOutside(x: number, y: number, radius: number, out: { x: number; y: number }): boolean {
+    out.x = x;
+    out.y = y;
+    const footprint = this.footprintAt(x, y);
+    return this.leave(x, y, radius, footprint, out);
+  }
+
+  private leave(
+    x: number,
+    y: number,
+    radius: number,
+    footprint: Footprint | undefined,
+    out: { x: number; y: number },
+  ): boolean {
+    const exits = footprint && (footprint.exits.length > 0 ? footprint.exits : footprint.edges);
+    const side = footprint ? footprint.outward : -1;
+    const sign = footprint ? 1 : -1;
+    let first: { x: number; y: number } | undefined;
+    let clear: { x: number; y: number } | undefined;
+    let after = -Infinity;
+    for (let attempt = 0; attempt < EXIT_TRIES; attempt++) {
+      const edge = exits
+        ? this.nearestOf(x, y, exits, after)
+        : this.nearestWall(x, y, radius, after);
+      if (!edge) break;
+      const { cx, cy, best: distance } = this.probe;
+      let ux = (sign * (cx - x)) / (distance || 1);
+      let uy = (sign * (cy - y)) / (distance || 1);
+      if (distance === 0) {
+        const ex = edge.bx - edge.ax;
+        const ey = edge.by - edge.ay;
+        const length = Math.hypot(ex, ey);
+        ux = (side * ey) / length;
+        uy = (-side * ex) / length;
+      }
+      const exit = { x: cx + ux * radius, y: cy + uy * radius };
+      first ??= exit;
+      if (this.footprintAt(exit.x, exit.y) === undefined) {
+        clear ??= exit;
+        if (this.isOpen(exit.x, exit.y, radius, footprint)) {
+          out.x = exit.x;
+          out.y = exit.y;
+          return true;
+        }
+      }
+      after = distance;
+    }
+    const chosen = clear ?? (footprint ? first : undefined);
+    if (!chosen) return false;
+    out.x = chosen.x;
+    out.y = chosen.y;
+    return true;
+  }
+
+  private nearestWall(x: number, y: number, radius: number, after: number): Segment | undefined {
+    const probe = this.probe;
+    probe.x = x;
+    probe.y = y;
+    probe.after = after;
+    probe.best = radius;
+    probe.edge = undefined;
+    this.walls.forEachNear(x, y, radius, this.seekWall);
+    return probe.edge;
+  }
+
+  private nearestOf(
+    x: number,
+    y: number,
+    edges: readonly Segment[],
+    after: number,
+  ): Segment | undefined {
+    const probe = this.probe;
+    probe.x = x;
+    probe.y = y;
+    probe.after = after;
+    probe.best = Infinity;
+    probe.edge = undefined;
+    for (const edge of edges) {
+      const hit = distanceToSegment(x, y, edge);
+      if (hit.distance > after && hit.distance < probe.best) {
+        probe.best = hit.distance;
+        probe.edge = edge;
+        probe.cx = hit.cx;
+        probe.cy = hit.cy;
+      }
+    }
+    return probe.edge;
+  }
+
+  private isOpen(x: number, y: number, radius: number, own: Footprint | undefined): boolean {
+    if (this.footprintAt(x, y) !== undefined) return false;
+    const probe = this.probe;
+    probe.x = x;
+    probe.y = y;
+    probe.radius = radius;
+    probe.own = own;
+    probe.blocked = false;
+    this.footprintIndex().forEachNear(x, y, radius, this.testFootprint);
+    return !probe.blocked;
+  }
+
+  private readonly probe: Probe = {
+    x: 0,
+    y: 0,
+    radius: 0,
+    own: undefined,
+    blocked: false,
+    after: 0,
+    best: 0,
+    edge: undefined,
+    cx: 0,
+    cy: 0,
+  };
+
+  private readonly testWall = (wall: Segment): void => {
+    const probe = this.probe;
+    if (probe.blocked) return;
+    if (distanceToSegment(probe.x, probe.y, wall).distance - wall.halfWidth < probe.radius) {
+      probe.blocked = true;
+    }
+  };
+
+  private readonly seekWall = (wall: Segment): void => {
+    const probe = this.probe;
+    const hit = distanceToSegment(probe.x, probe.y, wall);
+    if (hit.distance > probe.after && hit.distance < probe.best) {
+      probe.best = hit.distance;
+      probe.edge = wall;
+      probe.cx = hit.cx;
+      probe.cy = hit.cy;
+    }
+  };
+
+  private readonly testFootprint = (footprint: Footprint): void => {
+    const probe = this.probe;
+    if (footprint === probe.own || probe.blocked) return;
+    for (const edge of footprint.edges) {
+      if (distanceToSegment(probe.x, probe.y, edge).distance < probe.radius - EXIT_EPSILON) {
+        probe.blocked = true;
+        return;
+      }
+    }
+  };
 
   resolveWalls(car: CarState, radius: number): boolean {
     let hit = false;
     for (const wall of this.walls.near(car.x, car.y, radius)) {
-      const { distance, cx, cy } = distanceToSegment(car.x, car.y, wall);
-      const gap = distance - wall.halfWidth;
-      if (gap >= radius) continue;
-      hit = true;
-      let nx: number;
-      let ny: number;
-      if (distance > 1e-6) {
-        nx = (car.x - cx) / distance;
-        ny = (car.y - cy) / distance;
-      } else {
-        const len = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1;
-        nx = -(wall.by - wall.ay) / len;
-        ny = (wall.bx - wall.ax) / len;
-      }
-      car.x += nx * (radius - gap);
-      car.y += ny * (radius - gap);
-      const vn = car.vx * nx + car.vy * ny;
-      if (vn < 0) {
-        car.vx -= (1 + WALL_RESTITUTION) * vn * nx;
-        car.vy -= (1 + WALL_RESTITUTION) * vn * ny;
-        car.vx *= WALL_FRICTION;
-        car.vy *= WALL_FRICTION;
-      }
+      hit = pushOff(car, wall, radius) || hit;
+    }
+    for (const rail of this.rails.near(car.x, car.y, radius)) {
+      const { t } = distanceToSegment(car.x, car.y, rail);
+      const height = rail.ha + (rail.hb - rail.ha) * t;
+      if (car.z < height - BRIDGE.railBelow || car.z > height + BRIDGE.railAbove) continue;
+      hit = pushOff(car, rail, radius) || hit;
     }
     return hit;
   }
@@ -357,11 +595,39 @@ export class CollisionWorld {
     }
   }
 
-  private inWaterArea(x: number, y: number): boolean {
-    return this.water.some(
-      (w) =>
-        x >= w.minX && x <= w.maxX && y >= w.minY && y <= w.maxY && pointInPolygon(x, y, w.polygon),
-    );
+  private footprintIndex(): SpatialGrid<Footprint> {
+    if (this.footprintGrid) return this.footprintGrid;
+    const grid = new SpatialGrid<Footprint>();
+    const footprints = this.buildingPolygons.map(makeFootprint);
+    for (const footprint of footprints) {
+      grid.add(footprint, footprint.minX, footprint.minY, footprint.maxX, footprint.maxY);
+    }
+    for (const footprint of footprints) {
+      footprint.exits = footprint.edges.filter((edge) => !isShared(grid, footprint, edge));
+    }
+    this.footprintGrid = grid;
+    return grid;
+  }
+
+  private footprintAt(x: number, y: number): Footprint | undefined {
+    for (const footprint of this.footprintIndex().at(x, y)) {
+      if (x < footprint.minX || x > footprint.maxX || y < footprint.minY || y > footprint.maxY) {
+        continue;
+      }
+      if (pointInPolygon(x, y, footprint.polygon)) return footprint;
+    }
+    return undefined;
+  }
+
+  private waterAt(x: number, y: number): WaterBody | undefined {
+    let found: WaterBody | undefined;
+    for (const w of this.water) {
+      if (x < w.minX || x > w.maxX || y < w.minY || y > w.maxY) continue;
+      if (!pointInPolygon(x, y, w.polygon)) continue;
+      if (w.deep) return w;
+      found ??= w;
+    }
+    return found;
   }
 
   private addProp(prop: Prop, index: number): void {
@@ -508,6 +774,11 @@ export function stepCar(
     }
   }
 
+  if (!car.airborne && world.isWading(car.x, car.y, car.z)) {
+    const drag = Math.exp(-SHALLOW_WATER_DRAG * dt);
+    car.vx *= drag;
+    car.vy *= drag;
+  }
   const splashed = !car.airborne && world.isSubmerged(car.x, car.y, car.z);
   return { hitWall, splashed, launched, landed, airTime, smashed };
 }
@@ -579,142 +850,432 @@ export function resolveCarPair(
   return true;
 }
 
-function buildDecks(bridges: Road[], terrain: TerrainSampler): Deck[] {
-  const key = (p: Vec2): string => `${p[0]},${p[1]}`;
-  const ends = new Map<string, number[]>();
-  bridges.forEach((road, i) => {
-    for (const p of [road.points[0]!, road.points[road.points.length - 1]!]) {
-      const list = ends.get(key(p));
-      if (list) list.push(i);
-      else ends.set(key(p), [i]);
-    }
+export function bridgeSpans(bridges: readonly Road[], heightAt: HeightAt): BridgeSpan[] {
+  const joints = new Map<string, number>();
+  const pieces = bridges.flatMap((road) => straightPieces(road, heightAt, joints));
+  const pieceOf = new Map(pieces.map((piece) => [piece.road, piece]));
+  const split = new Set(
+    bridges.filter((road) => pieces.filter((piece) => piece.source === road).length > 1),
+  );
+  const spans = crossings(pieces.map(({ road }) => road)).flatMap((group) => {
+    const span = spanOf(group, heightAt, joints);
+    if (!span) return [];
+    const spanPieces = group.map((road) => pieceOf.get(road)!);
+    const roads = [...new Set(spanPieces.map(({ source }) => source))];
+    return [{ ...span, pieces: spanPieces, roads }];
   });
-
-  const decks: Deck[] = [];
-  const visited = new Set<number>();
-  bridges.forEach((_, start) => {
-    if (visited.has(start)) return;
-    const component: number[] = [];
-    const queue = [start];
-    visited.add(start);
-    while (queue.length > 0) {
-      const i = queue.pop()!;
-      component.push(i);
-      const road = bridges[i]!;
-      for (const p of [road.points[0]!, road.points[road.points.length - 1]!]) {
-        for (const j of ends.get(key(p)) ?? []) {
-          if (!visited.has(j)) {
-            visited.add(j);
-            queue.push(j);
-          }
-        }
-      }
-    }
-    const chain = chainPoints(component.map((i) => bridges[i]!.points));
-    if (chain) {
-      const halfWidth = Math.max(...component.map((i) => bridges[i]!.width)) / 2 + 1;
-      const head = abutment(chain[0]!, chain[1]!, halfWidth, terrain);
-      const tail = abutment(chain[chain.length - 1]!, chain[chain.length - 2]!, halfWidth, terrain);
-      decks.push(head, tail, ...deckSegments(chain, halfWidth, [head.ha, tail.ha]));
-      return;
-    }
-    const abutments = new Map<string, Deck>();
-    for (const i of component) {
-      const { points, width } = bridges[i]!;
-      const outer: [Vec2, Vec2][] = [
-        [points[0]!, points[1]!],
-        [points[points.length - 1]!, points[points.length - 2]!],
-      ];
-      for (const [end, inner] of outer) {
-        if (ends.get(key(end))!.length > 1) continue;
-        const deck = abutment(end, inner, width / 2 + 1, terrain);
-        abutments.set(key(end), deck);
-        decks.push(deck);
-      }
-    }
-    const heights = [...abutments.values()].map((deck) => deck.ha);
-    const fallback = heights.reduce((sum, h) => sum + h, 0) / Math.max(heights.length, 1);
-    for (const i of component) {
-      const { points, width } = bridges[i]!;
-      const height = (p: Vec2): number => abutments.get(key(p))?.ha ?? fallback;
-      decks.push(
-        ...deckSegments(points, width / 2 + 1, [
-          height(points[0]!),
-          height(points[points.length - 1]!),
-        ]),
-      );
-    }
+  return spans.map((span, i) => {
+    const bent = span.roads.filter((road) => split.has(road));
+    const quads = spans
+      .filter((other, j) => j !== i && bent.some((road) => other.roads.includes(road)))
+      .flatMap(deckQuads);
+    if (quads.length === 0) return span;
+    return { ...span, rails: span.rails.flatMap((rail) => outside(rail, quads)) };
   });
-  return decks;
 }
 
-function abutment(end: Vec2, inner: Vec2, halfWidth: number, terrain: TerrainSampler): Deck {
-  const length = Math.hypot(end[0] - inner[0], end[1] - inner[1]) || 1;
-  const ux = (end[0] - inner[0]) / length;
-  const uy = (end[1] - inner[1]) / length;
-  let height = -Infinity;
-  for (let d = 0; d <= ABUTMENT_LENGTH; d += ABUTMENT_LENGTH / 4) {
-    height = Math.max(height, terrain.heightAt(end[0] + ux * d, end[1] + uy * d));
+function straightPieces(
+  road: Road,
+  heightAt: HeightAt,
+  joints: Map<string, number>,
+): BridgePiece[] {
+  const { points } = road;
+  const breaks = [0];
+  for (let k = 2; k < points.length; k++) {
+    const from = breaks.at(-1)!;
+    const start = points[from]!;
+    const [ux, uy] = unit(start, points[k]!);
+    const offsets = points
+      .slice(from, k + 1)
+      .map((p) => (p[1] - start[1]) * ux - (p[0] - start[0]) * uy);
+    if (Math.max(...offsets) - Math.min(...offsets) > road.width && k - 1 > from) {
+      breaks.push(k - 1);
+    }
   }
-  return {
-    ax: end[0],
-    ay: end[1],
-    bx: end[0] + ux * ABUTMENT_LENGTH,
-    by: end[1] + uy * ABUTMENT_LENGTH,
-    halfWidth,
-    ha: height,
-    hb: height,
+  breaks.push(points.length - 1);
+  if (breaks.length === 2) return [{ road, source: road }];
+
+  const along = [0];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    along.push(along[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const bankAt = (end: Vec2, inner: Vec2): number => {
+    const [ox, oy] = unit(inner, end);
+    let top = -Infinity;
+    for (let d = 0; d <= BRIDGE.abutment; d += BRIDGE.station / 2) {
+      top = Math.max(top, heightAt(end[0] + ox * d, end[1] + oy * d));
+    }
+    return top;
   };
+  const first = bankAt(points[0]!, points[1]!);
+  const last = bankAt(points.at(-1)!, points.at(-2)!);
+  const half = road.width / 2 + BRIDGE.footway;
+  return breaks.slice(1).map((to, n): BridgePiece => {
+    const from = breaks[n]!;
+    const line = points.slice(from, to + 1);
+    const [ux, uy] = unit(line[0]!, line.at(-1)!);
+    const joint = (k: number, index: number, sign: number): void => {
+      const p: Vec2 = [line[k]![0] + ux * half * sign, line[k]![1] + uy * half * sign];
+      joints.set(`${p[0]},${p[1]}`, first + ((last - first) * along[index]!) / along.at(-1)!);
+      line[k] = p;
+    };
+    if (from > 0) joint(0, from, -1);
+    if (to < points.length - 1) joint(line.length - 1, to, 1);
+    return { road: { ...road, points: line }, source: road };
+  });
 }
 
-function chainPoints(lines: Vec2[][]): Vec2[] | null {
-  const remaining = [...lines];
-  let chain = [...remaining.shift()!];
-  const same = (a: Vec2, b: Vec2): boolean => a[0] === b[0] && a[1] === b[1];
-  while (remaining.length > 0) {
-    const head = chain[0]!;
-    const tail = chain[chain.length - 1]!;
-    const index = remaining.findIndex((line) =>
-      [line[0]!, line[line.length - 1]!].some((p) => same(p, head) || same(p, tail)),
-    );
-    if (index === -1) return null;
-    const line = remaining.splice(index, 1)[0]!;
-    const first = line[0]!;
-    const last = line[line.length - 1]!;
-    if (same(first, tail)) chain = [...chain, ...line.slice(1)];
-    else if (same(last, tail)) chain = [...chain, ...[...line].reverse().slice(1)];
-    else if (same(last, head)) chain = [...line, ...chain.slice(1)];
-    else chain = [...[...line].reverse(), ...chain.slice(1)];
+function crossings(bridges: readonly Road[]): Road[][] {
+  const parent = bridges.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
+  for (let i = 0; i < bridges.length; i++) {
+    for (let j = i + 1; j < bridges.length; j++) {
+      if (sameCrossing(bridges[i]!, bridges[j]!)) parent[root(i)] = root(j);
+    }
   }
-  const head = chain[0]!;
-  const tail = chain[chain.length - 1]!;
-  return same(head, tail) && chain.length > 2 ? null : chain;
+  const groups = new Map<number, Road[]>();
+  bridges.forEach((road, i) => {
+    const list = groups.get(root(i));
+    if (list) list.push(road);
+    else groups.set(root(i), [road]);
+  });
+  return [...groups.values()];
 }
 
-function deckSegments(points: Vec2[], halfWidth: number, [start, end]: [number, number]): Deck[] {
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    lengths.push(lengths[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
-  }
-  const total = lengths[lengths.length - 1]! || 1;
-  const heightAt = (i: number): number => start + (end - start) * (lengths[i]! / total);
-  const decks: Deck[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    decks.push({
-      ax: a[0],
-      ay: a[1],
-      bx: b[0],
-      by: b[1],
-      halfWidth,
-      ha: heightAt(i - 1),
-      hb: heightAt(i),
+function sameCrossing(a: Road, b: Road): boolean {
+  const ends = (road: Road): Vec2[] => [road.points[0]!, road.points.at(-1)!];
+  if (ends(a).some((p) => ends(b).some((q) => p[0] === q[0] && p[1] === q[1]))) return true;
+  const [ua, ub] = [a, b].map((road) => unit(road.points[0]!, road.points.at(-1)!));
+  if (Math.abs(ua![0] * ub![0] + ua![1] * ub![1]) < BRIDGE.parallel) return false;
+  const reach = (a.width + b.width) / 2 + BRIDGE.pairGap;
+  return (
+    a.points.some((p) => distanceToLine(p, b.points) < reach) ||
+    b.points.some((p) => distanceToLine(p, a.points) < reach)
+  );
+}
+
+function spanOf(
+  group: readonly Road[],
+  heightAt: HeightAt,
+  joints: ReadonlyMap<string, number>,
+): Omit<BridgeSpan, "roads" | "pieces"> | null {
+  const [ux, uy] = axisOf(group);
+  if (ux === 0 && uy === 0) return null;
+  const from = group[0]!.points[0]!;
+  const along = (p: Vec2): number => (p[0] - from[0]) * ux + (p[1] - from[1]) * uy;
+  const across = (p: Vec2): number => (p[1] - from[1]) * ux - (p[0] - from[0]) * uy;
+  const point = (s: number, offset: number): Vec2 => [
+    from[0] + ux * s - uy * offset,
+    from[1] + uy * s + ux * offset,
+  ];
+  const all = group.flatMap((road) => road.points);
+  const start = Math.min(...all.map(along));
+  const length = Math.max(...all.map(along)) - start;
+  const count = Math.max(1, Math.ceil(length / BRIDGE.station));
+  const extentAt = (s: number): [number, number] => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const road of group) {
+      const half = road.width / 2 + BRIDGE.footway;
+      const offset = offsetAlong(road.points, s, along, across);
+      lo = Math.min(lo, offset - half);
+      hi = Math.max(hi, offset + half);
+    }
+    return [lo, hi];
+  };
+  const extents: [number, number][] = [];
+  for (let k = 0; k <= count; k++) extents.push(extentAt(start + (length * k) / count));
+
+  const groupEnds = outerEnds(group);
+  const outer = groupEnds.filter(({ end }) => !joints.has(`${end[0]},${end[1]}`));
+  const bankOf = (side: number): number => {
+    let top = -Infinity;
+    for (const { end } of groupEnds) {
+      const joint = joints.get(`${end[0]},${end[1]}`);
+      if (joint === undefined || Math.sign(along(end) - start - length / 2) !== side) continue;
+      top = Math.max(top, joint);
+    }
+    for (const { end, outward } of outer) {
+      if (Math.sign(along(end) - start - length / 2) !== side) continue;
+      for (let d = 0; d <= BRIDGE.abutment; d += BRIDGE.station / 2) {
+        top = Math.max(top, heightAt(end[0] + outward[0] * d, end[1] + outward[1] * d));
+      }
+    }
+    return top;
+  };
+  const bankA = bankOf(-1);
+  const bankB = bankOf(1);
+  if (!Number.isFinite(bankA) || !Number.isFinite(bankB)) return null;
+  const rise = Math.min(BRIDGE.maxRise, length * BRIDGE.riseRatio);
+  const heightAlong = (s: number): number => {
+    const t = Math.min(1, Math.max(0, (s - start) / length));
+    return bankA + (bankB - bankA) * t + rise * 4 * t * (1 - t);
+  };
+
+  const stations = extents.map(([lo, hi], k): BridgeStation => {
+    const s = start + (length * k) / count;
+    return { left: point(s, hi), right: point(s, lo), height: heightAlong(s) };
+  });
+  const sideOf = (p: Vec2): number => Math.sign(along(p) - start - length / 2);
+  const ends = [
+    { side: -1, bank: stations[0]! },
+    { side: 1, bank: stations.at(-1)! },
+  ];
+  const abutments = ends
+    .filter(({ side }) => outer.some(({ end }) => sideOf(end) === side))
+    .map(({ side, bank: { left, right, height } }): [BridgeStation, BridgeStation] => {
+      const [ox, oy] = unit(right, left);
+      const reach = (p: Vec2, splay: number): Vec2 => [
+        p[0] + ux * side * BRIDGE.abutment + ox * splay,
+        p[1] + uy * side * BRIDGE.abutment + oy * splay,
+      ];
+      const tipLeft = reach(left, BRIDGE.flare);
+      const tipRight = reach(right, -BRIDGE.flare);
+      return [
+        { left, right, height },
+        { left: tipLeft, right: tipRight, height: heightAt(...midpointOf(tipLeft, tipRight)) },
+      ];
     });
+  const lines: BridgeStation[][] = [stations, ...abutments];
+  const endEdges = ends
+    .filter(({ side }) => !outer.some(({ end }) => sideOf(end) === side))
+    .map(({ bank }) => ({ points: [bank.left, bank.right], heights: [bank.height, bank.height] }));
+  const rails = [
+    ...lines.flatMap((line) =>
+      (["left", "right"] as const).map((key) => ({
+        points: line.map((station) => station[key]),
+        heights: line.map((station) => station.height),
+      })),
+    ),
+    ...endEdges,
+  ].flatMap((rail) => guarded(rail, heightAt));
+  return { axis: [ux, uy], stations, abutments, rails };
+}
+
+function offsetAlong(
+  points: readonly Vec2[],
+  s: number,
+  along: (p: Vec2) => number,
+  across: (p: Vec2) => number,
+): number {
+  for (let i = 1; i < points.length; i++) {
+    const [sa, sb] = [along(points[i - 1]!), along(points[i]!)];
+    if (sa === sb || (s - sa) * (s - sb) > 0) continue;
+    return (
+      across(points[i - 1]!) +
+      ((across(points[i]!) - across(points[i - 1]!)) * (s - sa)) / (sb - sa)
+    );
   }
-  return decks;
+  const nearest = points.reduce((best, p) =>
+    Math.abs(along(p) - s) < Math.abs(along(best) - s) ? p : best,
+  );
+  return across(nearest);
+}
+
+function axisOf(group: readonly Road[]): Vec2 {
+  const [rx, ry] = unit(group[0]!.points[0]!, group[0]!.points.at(-1)!);
+  let sx = 0;
+  let sy = 0;
+  for (const road of group) {
+    for (let i = 1; i < road.points.length; i++) {
+      const dx = road.points[i]![0] - road.points[i - 1]![0];
+      const dy = road.points[i]![1] - road.points[i - 1]![1];
+      const sign = dx * rx + dy * ry < 0 ? -1 : 1;
+      sx += dx * sign;
+      sy += dy * sign;
+    }
+  }
+  const length = Math.hypot(sx, sy);
+  return length > 0 ? [sx / length, sy / length] : [0, 0];
+}
+
+function outerEnds(group: readonly Road[]): { end: Vec2; outward: Vec2 }[] {
+  const key = (p: Vec2): string => `${p[0]},${p[1]}`;
+  const uses = new Map<string, number>();
+  for (const road of group) {
+    for (const p of [road.points[0]!, road.points.at(-1)!])
+      uses.set(key(p), (uses.get(key(p)) ?? 0) + 1);
+  }
+  return group.flatMap((road) => {
+    const pairs: [Vec2, Vec2][] = [
+      [road.points[0]!, road.points[1]!],
+      [road.points.at(-1)!, road.points.at(-2)!],
+    ];
+    return pairs
+      .filter(([end, inner]) => inner && uses.get(key(end)) === 1)
+      .map(([end, inner]) => ({
+        end,
+        outward: unit(inner, end),
+      }));
+  });
+}
+
+function guarded(rail: BridgeRail, heightAt: HeightAt): BridgeRail[] {
+  const high = rail.points.map((p, i) => rail.heights[i]! - heightAt(...p) > BRIDGE.railDrop);
+  const runs: BridgeRail[] = [];
+  let current: BridgeRail | null = null;
+  for (let i = 0; i < rail.points.length; i++) {
+    const keep = high[i] || high[i - 1] || high[i + 1];
+    if (!keep) {
+      current = null;
+      continue;
+    }
+    if (!current) runs.push((current = { points: [], heights: [] }));
+    current.points.push(rail.points[i]!);
+    current.heights.push(rail.heights[i]!);
+  }
+  return runs.filter((run) => run.points.length > 1);
+}
+
+function deckQuads(span: BridgeSpan): Vec2[][] {
+  const lines = [span.stations, ...span.abutments];
+  return lines.flatMap((line) =>
+    line.slice(1).map((b, k) => [line[k]!.left, line[k]!.right, b.right, b.left]),
+  );
+}
+
+const CLIP_MARGIN = 1e-3;
+
+function insideInterval(a: Vec2, b: Vec2, quad: readonly Vec2[]): [number, number] | null {
+  let area = 0;
+  quad.forEach((p, i) => {
+    const q = quad[(i + 1) % quad.length]!;
+    area += p[0] * q[1] - q[0] * p[1];
+  });
+  if (Math.abs(area) < CLIP_MARGIN) return null;
+  const turn = Math.sign(area);
+  let enter = 0;
+  let leave = 1;
+  for (let i = 0; i < quad.length; i++) {
+    const p = quad[i]!;
+    const q = quad[(i + 1) % quad.length]!;
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (length === 0) continue;
+    const nx = (-(q[1] - p[1]) * turn) / length;
+    const ny = ((q[0] - p[0]) * turn) / length;
+    const depth = nx * (a[0] - p[0]) + ny * (a[1] - p[1]) - CLIP_MARGIN;
+    const rate = nx * (b[0] - a[0]) + ny * (b[1] - a[1]);
+    if (rate === 0) {
+      if (depth <= 0) return null;
+    } else if (rate > 0) enter = Math.max(enter, -depth / rate);
+    else leave = Math.min(leave, -depth / rate);
+  }
+  return enter < leave ? [enter, leave] : null;
+}
+
+function outside(rail: BridgeRail, quads: readonly Vec2[][]): BridgeRail[] {
+  const runs: BridgeRail[] = [];
+  let current: BridgeRail | null = null;
+  for (let k = 0; k + 1 < rail.points.length; k++) {
+    const a = rail.points[k]!;
+    const b = rail.points[k + 1]!;
+    const cuts = quads
+      .map((quad) => insideInterval(a, b, quad))
+      .filter((cut): cut is [number, number] => cut !== null)
+      .sort((x, y) => x[0] - y[0]);
+    const kept: [number, number][] = [];
+    let cursor = 0;
+    for (const [enter, leave] of cuts) {
+      if (enter > cursor) kept.push([cursor, enter]);
+      cursor = Math.max(cursor, leave);
+    }
+    if (cursor < 1) kept.push([cursor, 1]);
+    if (kept[0]?.[0] !== 0) current = null;
+    for (const [from, to] of kept) {
+      if (!current) runs.push((current = { points: [], heights: [] }));
+      for (const t of current.points.length > 0 ? [to] : [from, to]) {
+        current.points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        current.heights.push(rail.heights[k]! + (rail.heights[k + 1]! - rail.heights[k]!) * t);
+      }
+      if (to < 1) current = null;
+    }
+  }
+  return runs.filter((run) => run.points.length > 1);
+}
+
+function decksOf(span: BridgeSpan): Deck[] {
+  const lines = [span.stations, ...span.abutments];
+  return lines.flatMap((line) =>
+    line.slice(1).map((b, k): Deck => {
+      const a = line[k]!;
+      return {
+        ax: (a.left[0] + a.right[0]) / 2,
+        ay: (a.left[1] + a.right[1]) / 2,
+        bx: (b.left[0] + b.right[0]) / 2,
+        by: (b.left[1] + b.right[1]) / 2,
+        halfWidth: Math.max(halfWidthOf(a), halfWidthOf(b)),
+        ha: a.height,
+        hb: b.height,
+      };
+    }),
+  );
+}
+
+function railsOf(span: BridgeSpan): Deck[] {
+  return span.rails.flatMap((rail) =>
+    rail.points.slice(1).map((b, k): Deck => {
+      const a = rail.points[k]!;
+      return {
+        ax: a[0],
+        ay: a[1],
+        bx: b[0],
+        by: b[1],
+        halfWidth: 0,
+        ha: rail.heights[k]!,
+        hb: rail.heights[k + 1]!,
+      };
+    }),
+  );
+}
+
+function midpointOf(a: Vec2, b: Vec2): Vec2 {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+function halfWidthOf(station: BridgeStation): number {
+  return Math.hypot(station.right[0] - station.left[0], station.right[1] - station.left[1]) / 2;
+}
+
+function unit(a: Vec2, b: Vec2): Vec2 {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  return [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+}
+
+function distanceToLine(p: Vec2, line: readonly Vec2[]): number {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1]!;
+    const [bx, by] = line[i]!;
+    best = Math.min(best, distanceToSegment(p[0], p[1], { ax, ay, bx, by, halfWidth: 0 }).distance);
+  }
+  return best;
+}
+
+function pushOff(car: CarState, wall: Segment, radius: number): boolean {
+  const { distance, cx, cy } = distanceToSegment(car.x, car.y, wall);
+  const gap = distance - wall.halfWidth;
+  if (gap >= radius) return false;
+  let nx: number;
+  let ny: number;
+  if (distance > 1e-6) {
+    nx = (car.x - cx) / distance;
+    ny = (car.y - cy) / distance;
+  } else {
+    const len = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1;
+    nx = -(wall.by - wall.ay) / len;
+    ny = (wall.bx - wall.ax) / len;
+  }
+  car.x += nx * (radius - gap);
+  car.y += ny * (radius - gap);
+  const vn = car.vx * nx + car.vy * ny;
+  if (vn < 0) {
+    const vt = car.vy * nx - car.vx * ny;
+    const scraped = Math.sign(vt) * Math.max(0, Math.abs(vt) + WALL_FRICTION * vn);
+    car.vx = -WALL_RESTITUTION * vn * nx - scraped * ny;
+    car.vy = -WALL_RESTITUTION * vn * ny + scraped * nx;
+  }
+  return true;
 }
 
 function clampToBounds(car: CarState, bounds: CityData["bounds"], radius: number): void {
@@ -745,6 +1306,14 @@ function forEachEdge(polygon: Vec2[], visit: (a: Vec2, b: Vec2) => void): void {
   }
 }
 
+function polygonArea(polygon: Vec2[]): number {
+  let twice = 0;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    twice += polygon[j]![0] * polygon[i]![1] - polygon[i]![0] * polygon[j]![1];
+  }
+  return twice / 2;
+}
+
 export function pointInPolygon(x: number, y: number, polygon: Vec2[]): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -753,6 +1322,42 @@ export function pointInPolygon(x: number, y: number, polygon: Vec2[]): boolean {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
+}
+
+function makeFootprint(polygon: Vec2[]): Footprint {
+  const edges: Segment[] = [];
+  forEachEdge(polygon, (a, b) => {
+    edges.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1], halfWidth: 0 });
+  });
+  const xs = polygon.map((p) => p[0]);
+  const ys = polygon.map((p) => p[1]);
+  return {
+    polygon,
+    edges,
+    exits: edges,
+    outward: Math.sign(polygonArea(polygon)),
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+}
+
+function isShared(grid: SpatialGrid<Footprint>, own: Footprint, edge: Segment): boolean {
+  return SHARE_SAMPLES.some((t) => {
+    const x = edge.ax + (edge.bx - edge.ax) * t;
+    const y = edge.ay + (edge.by - edge.ay) * t;
+    let shared = false;
+    grid.forEachNear(x, y, SHARE_TOLERANCE, (other) => {
+      if (other === own || shared) return;
+      if (x < other.minX - SHARE_TOLERANCE || x > other.maxX + SHARE_TOLERANCE) return;
+      if (y < other.minY - SHARE_TOLERANCE || y > other.maxY + SHARE_TOLERANCE) return;
+      shared =
+        pointInPolygon(x, y, other.polygon) ||
+        other.edges.some((e) => distanceToSegment(x, y, e).distance <= SHARE_TOLERANCE);
+    });
+    return shared;
+  });
 }
 
 function distanceToSegment(

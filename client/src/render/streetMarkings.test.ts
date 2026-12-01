@@ -14,6 +14,23 @@ function road(kind: Road["kind"], points: Vec2[], width = kind === "major" ? 12 
   return { kind, width, bridge: false, points };
 }
 
+function oneway(kind: Road["kind"], width: number): Road {
+  return {
+    ...road(
+      kind,
+      [
+        [0, 0],
+        [80, 0],
+      ],
+      width,
+    ),
+    oneway: true,
+  };
+}
+
+const offsets = (strips: { points: Vec2[] }[]) =>
+  [...new Set(strips.map((strip) => strip.points[0]![1]))].sort((a, b) => a - b);
+
 const length = (points: Vec2[]) =>
   points
     .slice(1)
@@ -118,6 +135,34 @@ describe("roadMarkings", () => {
     });
   });
 
+  describe("with a one-way major road", () => {
+    const strips = roadMarkings([oneway("major", 7)]);
+
+    it("draws no yellow", () => {
+      expect(strips.filter((strip) => strip.color === "yellow")).toEqual([]);
+    });
+
+    it("dashes the line between its lanes", () => {
+      expect(offsets(strips)).toEqual([0]);
+    });
+  });
+
+  describe("with a wide one-way road", () => {
+    it("dashes between each pair of lanes", () => {
+      const lines = offsets(roadMarkings([oneway("major", 10.5)]));
+      expect(lines).toHaveLength(2);
+      const [right, left] = lines;
+      expect(right).toBeCloseTo(-1.75);
+      expect(left).toBeCloseTo(1.75);
+    });
+  });
+
+  describe("with a single-lane one-way road", () => {
+    it("leaves it unmarked", () => {
+      expect(roadMarkings([oneway("minor", 4.5)])).toEqual([]);
+    });
+  });
+
   describe("when roads meet", () => {
     const crossing = (x: number) => [
       road("minor", [
@@ -163,6 +208,53 @@ describe("roadMarkings", () => {
         ];
         const stripes = roadMarkings(roads).filter((strip) => strip.width > 0.5);
         expect(stripes.some((stripe) => stripe.points[0]![0] > zebraAt + 4)).toBe(false);
+      });
+    });
+
+    describe("with an unjoined road beside an arm", () => {
+      it("skips stripes that would land on it", () => {
+        const roads = [
+          ...crossing(zebraAt),
+          road("minor", [
+            [zebraAt - 100, 12],
+            [zebraAt + 100, 12],
+          ]),
+        ];
+        const stripes = roadMarkings(roads).filter((strip) => strip.width > 0.5);
+        expect(stripes.some((stripe) => stripe.points[0]![1] > 4)).toBe(false);
+      });
+    });
+
+    describe("with two junctions close together", () => {
+      const gap = 12;
+      const pairAt = Array.from({ length: 200 }, (_, k) => k * 10).find(
+        (x) =>
+          hasZebra(findJunctions(crossing(x)).get(`${x},0`)!) &&
+          hasZebra(findJunctions(crossing(x + gap)).get(`${x + gap},0`)!),
+      )!;
+      const roads = [
+        road("minor", [
+          [pairAt - 100, 0],
+          [pairAt, 0],
+          [pairAt + gap, 0],
+          [pairAt + 100, 0],
+        ]),
+        road("minor", [
+          [pairAt, 0],
+          [pairAt, 100],
+        ]),
+        road("minor", [
+          [pairAt + gap, 0],
+          [pairAt + gap, -100],
+        ]),
+      ];
+
+      it("skips crossings crowding another", () => {
+        const middles = roadMarkings(roads)
+          .filter((strip) => strip.width > 0.5)
+          .map(({ points: [a, b] }) => [(a![0] + b![0]) / 2, (a![1] + b![1]) / 2]);
+        expect(middles.length).toBeGreaterThan(0);
+        expect(middles.every(([, y]) => y! > -5)).toBe(true);
       });
     });
 

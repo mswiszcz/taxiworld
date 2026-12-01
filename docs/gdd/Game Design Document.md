@@ -37,7 +37,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 
 ## Pillars
 
-1. **Every fare is a sprint.** A trip lasts from about 20 seconds to a couple of minutes, scaling with distance ([[Game Rules#Fare timer]]), and has a start, a route choice and a finish. Failure is cheap; the next customer is seconds away.
+1. **Every fare is a sprint.** A trip lasts from about 20 seconds to a couple of minutes, scaling with the driving route ([[Game Rules#Fare timer]]), and has a start, a route choice and a finish. Failure is cheap; the next customer is seconds away.
 2. **Show-off driving pays.** Drifts, close shaves, hops over cars, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
 3. **Spectacle and joy.** Every action should look and sound bigger than real life: passengers leap into the cab, crowds cheer, the camera kicks, tips pop in loud type. A player who earns nothing should still grin.
 4. **Crowded, not lonely.** The city is full of rivals going for the same customers. You race them to a fare, ram them to steal it, and chase the crown. Other players are the replay value the single-player genre never had.
@@ -112,7 +112,7 @@ Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [
 - **Pickup and drop-off** need a near-stop inside a ring, on the ground. A near-stop rather than a full stop suits analogue physics and network latency. Drop-off rings are larger because landmarks have no single door.
 - Every customer is visible to everyone. The first cab to stop gets them; on a tie, the slower cab wins.
 - **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more.
-- The **fare timer** scales with distance. The share of time left at drop-off decides Speedy, Normal or Slow and the time bonus.
+- The **fare timer** scales with the driving route to the destination, with 10 % to spare. The share of time left at drop-off decides Speedy, Normal or Slow and the time bonus.
 
 ### Tips
 
@@ -136,18 +136,18 @@ Tips are the style reward. They pay only while carrying (except Poach), build up
 
 The city is crowded with real players who are always around and compete hard, like any .io game. Rules: [[Game Rules#Worlds]], [[Game Rules#Poaching]], [[Game Rules#Parcels and items]], [[Game Rules#Coins]], [[Game Rules#Visible rank]], [[Game Rules#Bots]].
 
-| System           | Design intent                                                                                                                                                                                                                      |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Worlds           | Up to 100 humans per world. New players join the fullest world with room, so worlds feel busy. Shifts are personal and asynchronous: a world never waits.                                                                          |
-| Shared customers | Racing a rival to the same green customer is the core multiplayer moment.                                                                                                                                                          |
-| Poaching         | Ram a cab carrying a passenger hard enough and the passenger jumps out for you. The victim loses tips, combo and a rank tier. A fresh pickup is briefly immune and a victim cannot be farmed.                                      |
-| Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool. |
-| Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                          |
-| Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                  |
-| Crown            | The richest cab on shift wears a crown, visible on the minimap and as an edge pointer. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                       |
-| Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                |
-| Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                               |
-| Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo.                                                                                                                                 |
+| System           | Design intent                                                                                                                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Worlds           | Up to 100 humans per world. New players join the fullest world with room, so worlds feel busy. Shifts are personal and asynchronous: a world never waits.                                                                                                    |
+| Shared customers | Racing a rival to the same green customer is the core multiplayer moment.                                                                                                                                                                                    |
+| Poaching         | Ram a cab carrying a passenger hard enough and the passenger jumps out for you. The victim loses tips, combo and a rank tier. A fresh pickup is briefly immune and a victim cannot be farmed.                                                                |
+| Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool.                           |
+| Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                                                    |
+| Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                                            |
+| Crown            | The richest cab on shift wears a crown, visible on the minimap and as an edge pointer. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                                 |
+| Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                                          |
+| Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                                                         |
+| Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo. It scales with the city's road length, keeps to one-way streets, queues behind slower cars, slows on climbs, crests and corners, and tilts with the road. |
 
 > [!note] Coins: built
 > Street coins pay **Cab Coins** into the **wallet** (see [[#Economy and metaprogression]]), not the shift score. Rules: [[Game Rules#Coins]], [[Game Rules#Wallet]].
@@ -278,7 +278,7 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash, drift and hop.
 - **Touch:** a floating stick on the left, DRIFT, DASH, HOP and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
-- **Navigation:** a guide arrow above the cab follows the planned road route, a chevron ribbon on the road shows it, and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
+- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
 
 ## HUD and feel
 
@@ -292,10 +292,11 @@ The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, pun
 | Tip stack and combo | Each tip with its amount; combo counter                             |
 | Live board          | Top 5, your row highlighted, crown holder, BOT badges               |
 | Item slot           | Held item                                                           |
-| Minimap and arrow   | Where to go                                                         |
+| Minimap and route   | Where to go (guide arrow optional)                                  |
 | Results card        | Grade letter slam, money, fares, poaches, rank; one key to go again |
+| Pause menu (Esc)    | How to play, controls, settings (camera, guide arrow, sound)        |
 
-Feel targets: the passenger leaps into the cab and out at the drop-off, crowds wave and cheer, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
+Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 
 Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Characters]], [[City and Landmarks]].
 

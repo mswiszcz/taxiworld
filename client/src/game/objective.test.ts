@@ -24,7 +24,7 @@ describe("objective", () => {
       expect(objective({ onShift: true, destination: undefined, waiting: 3 })).toEqual({
         kind: "find",
         title: "Find a fare",
-        detail: "3 waiting nearby · follow the arrow",
+        detail: "3 waiting nearby · see the minimap",
       });
     });
 

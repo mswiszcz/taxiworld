@@ -4,6 +4,7 @@ import {
   CollisionWorld,
   NITRO,
   TICK_DT,
+  TICK_RATE,
   applyEffects,
   createCarState,
   encodeHeights,
@@ -12,8 +13,17 @@ import {
   type ActiveEffect,
   type CarState,
   type DriveInput,
+  type TrafficView,
 } from "@taxiworld/shared";
-import { CarPredictor, SNAP_DISTANCE, type ServerCarState } from "./prediction.ts";
+import { TELEPORT_DISTANCE } from "./interpolation.ts";
+import {
+  CarPredictor,
+  SNAP_DISTANCE,
+  TRAFFIC_CONTACT,
+  TrafficTrack,
+  type ServerCarState,
+  type TrafficBody,
+} from "./prediction.ts";
 
 const spec = CARS.cabbie;
 const COLS = 81;
@@ -212,6 +222,198 @@ describe("CarPredictor", () => {
       const predictor = new CarPredictor(spec, world, origin);
       predictor.applyInput(1, dash);
       expect(predictor.state.nitro).toBeCloseTo(1 - NITRO.dashCost, 2);
+    });
+  });
+});
+
+describe("CarPredictor with traffic", () => {
+  const flat = new CollisionWorld({
+    bounds: { minX: -2000, minY: -2000, maxX: 2000, maxY: 2000 },
+    buildings: [],
+    areas: [],
+    roads: [],
+    terrain: {
+      cellSize: 50,
+      cols: COLS,
+      rows: COLS,
+      minX: -2000,
+      minY: -2000,
+      waterLevel: -1,
+      heights: encodeHeights(Array.from({ length: COLS * COLS }, () => 0)),
+    },
+  });
+  const level = createCarState([0, 0], 0, flat);
+  const parked = (x: number, overrides: Partial<TrafficBody> = {}): TrafficBody => ({
+    id: 1,
+    x,
+    y: 0,
+    z: level.z,
+    vx: 0,
+    vy: 0,
+    lift: 0,
+    knocked: false,
+    ...overrides,
+  });
+
+  function drive(traffic: TrafficBody[], speed: number, inputs: DriveInput[]): CarPredictor {
+    const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: speed });
+    predictor.setTraffic(traffic);
+    inputs.forEach((step, i) => predictor.applyInput(i + 1, step));
+    return predictor;
+  }
+
+  const coast = Array.from({ length: 30 }, () => input({ throttle: 0, steer: 0 }));
+  const free = drive([], 15, coast).state.vx;
+
+  describe("when creeping into a parked car", () => {
+    it("stops at its bumper", () => {
+      const predictor = new CarPredictor(spec, flat, snapshotOf(level));
+      predictor.setTraffic([parked(4.7)]);
+      const gaps = Array.from({ length: 60 }, (_, i) => {
+        predictor.applyInput(i + 1, input({ throttle: 0.1, steer: 0 }));
+        return 4.7 - predictor.state.x;
+      });
+      expect(Math.min(...gaps)).toBeGreaterThan(4.39);
+    });
+  });
+
+  describe("when ramming a car at speed", () => {
+    it("loses some speed once", () => {
+      const { vx } = drive([parked(6)], 15, coast).state;
+      expect(vx).toBeGreaterThan(free * 0.3);
+      expect(vx).toBeLessThan(free * 0.8);
+    });
+  });
+
+  describe("when the server acks before the hit", () => {
+    it("replays the hit without a correction", () => {
+      const predictor = drive([parked(6)], 15, coast);
+      const early = drive([parked(6)], 15, coast.slice(0, 2)).state;
+      predictor.reconcile(snapshotOf(early), 2, []);
+      expect(Math.hypot(predictor.offset.x, predictor.offset.y)).toBeLessThan(1e-6);
+    });
+  });
+
+  describe("with a car in the air", () => {
+    it("drives under it", () => {
+      const lift = TRAFFIC_CONTACT.airborne + 0.1;
+      expect(drive([parked(6, { lift })], 15, coast).state.vx).toBeCloseTo(free);
+    });
+  });
+
+  describe("with a car just off the ground", () => {
+    it("still hits it", () => {
+      const lift = TRAFFIC_CONTACT.airborne - 0.1;
+      expect(drive([parked(6, { lift })], 15, coast).state.vx).toBeLessThan(free * 0.8);
+    });
+  });
+
+  describe("with a knocked car", () => {
+    it("shares the push like the server", () => {
+      const backed = (knocked: boolean) => {
+        const predictor = new CarPredictor(spec, flat, snapshotOf(level));
+        predictor.setTraffic([parked(3.4, { knocked })]);
+        predictor.applyInput(1, input({ throttle: 0, steer: 0 }));
+        return -predictor.state.x;
+      };
+      expect(backed(true)).toBeLessThan(backed(false) * 0.7);
+    });
+  });
+
+  describe("when the server reports a car it knocked", () => {
+    it("forgets the local knock", () => {
+      const speedAfter = (traffic: TrafficBody[]) => {
+        const predictor = drive([parked(6)], 15, coast.slice(0, 15));
+        predictor.setTraffic(traffic.map((car) => ({ ...car, x: predictor.state.x + car.x })));
+        predictor.reconcile(snapshotOf(predictor.state), 15, []);
+        for (let i = 16; i <= 30; i++) predictor.applyInput(i, coast[0]!);
+        return predictor.state.vx;
+      };
+      expect(speedAfter([parked(4.5)])).toBeLessThan(speedAfter([]) - 0.5);
+    });
+  });
+
+  describe("with a car on another level", () => {
+    it("passes it by", () => {
+      expect(drive([parked(6, { z: level.z + 5 })], 15, coast).state.vx).toBeCloseTo(free);
+    });
+  });
+
+  describe("with a car pulling away", () => {
+    it("keeps the gap at its future pose", () => {
+      const ahead = parked(5, { vx: 15 });
+      expect(drive([ahead], 15, coast.slice(0, 12)).state.x).toBeCloseTo(
+        drive([], 15, coast.slice(0, 12)).state.x,
+      );
+    });
+  });
+});
+
+describe("TrafficTrack", () => {
+  const car = (x: number): TrafficView => ({
+    id: 3,
+    x,
+    y: 0,
+    heading: 0,
+    lift: 0,
+    knocked: false,
+    deck: false,
+  });
+  const bridged = new CollisionWorld({
+    bounds: { minX: -250, minY: -250, maxX: 250, maxY: 250 },
+    buildings: [],
+    areas: [],
+    roads: [
+      {
+        kind: "major",
+        width: 10,
+        bridge: true,
+        points: [
+          [-100, 0],
+          [100, 0],
+        ],
+      },
+    ],
+    terrain: {
+      cellSize: 50,
+      cols: 11,
+      rows: 11,
+      minX: -250,
+      minY: -250,
+      waterLevel: -1,
+      heights: encodeHeights(Array.from({ length: 121 }, () => 0)),
+    },
+  });
+
+  it("derives velocity from server ticks", () => {
+    const track = new TrafficTrack(world);
+    track.observe(10, [car(-100)]);
+    expect(track.observe(12, [car(-98)])[0]!.vx).toBeCloseTo(TICK_RATE);
+  });
+
+  describe("with a teleported car", () => {
+    it("holds it still", () => {
+      const track = new TrafficTrack(world);
+      track.observe(10, [car(-100)]);
+      expect(track.observe(12, [car(-100 + TELEPORT_DISTANCE + 1)])[0]!.vx).toBe(0);
+    });
+  });
+
+  describe("with a new car", () => {
+    it("holds it still", () => {
+      expect(new TrafficTrack(world).observe(10, [car(-100)])[0]!.vx).toBe(0);
+    });
+
+    it("puts it on the ground, not a deck", () => {
+      expect(bridged.groundHeight(0, 0)).toBeGreaterThan(2);
+      expect(new TrafficTrack(bridged).observe(10, [car(0)])[0]!.z).toBe(0);
+    });
+
+    it("puts it on the deck it drives on", () => {
+      const onDeck = { ...car(0), deck: true };
+      expect(new TrafficTrack(bridged).observe(10, [onDeck])[0]!.z).toBe(
+        bridged.groundHeight(0, 0),
+      );
     });
   });
 });

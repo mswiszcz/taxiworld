@@ -5,6 +5,7 @@ import {
   Sprite,
   SpriteMaterial,
   type PerspectiveCamera,
+  type Texture,
 } from "three";
 import { toScene } from "../coords.ts";
 
@@ -50,6 +51,16 @@ function hash(seed: number): number {
 export function comicWord(kind: HitKind, seed: number): ComicWord {
   const { texts, fill, burst } = WORDS[kind];
   return { text: texts[hash(seed) % texts.length]!, fill, burst };
+}
+
+export function everyWord(): ComicWord[] {
+  return Object.values(WORDS).flatMap(({ texts, fill, burst }) =>
+    texts.map((text) => ({ text, fill, burst })),
+  );
+}
+
+function wordKey(word: ComicWord): string {
+  return `${word.text}|${word.fill}|${word.burst}`;
 }
 
 export const WORD_LIMITS = {
@@ -270,7 +281,9 @@ export class WallWatch {
 const TEXTURE_WIDTH = 256;
 const TEXTURE_HEIGHT = 128;
 const SPIKES = 13;
+const FONT_SIZE = 56;
 const FONT = "'Lilita One', 'Arial Black', system-ui, sans-serif";
+const FONT_WAIT_MS = 2000;
 
 function drawWord(word: ComicWord): CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -297,7 +310,7 @@ function drawWord(word: ComicWord): CanvasTexture {
   context.stroke();
   context.translate(cx, cy + 2);
   context.rotate(-0.08);
-  let size = 56;
+  let size = FONT_SIZE;
   context.font = `${size}px ${FONT}`;
   const width = context.measureText(word.text).width;
   if (width > 190) {
@@ -336,6 +349,7 @@ export class ComicWords {
   private readonly frame: WordFrame = { alive: false, scale: 1, lift: 0, opacity: 0, rotation: 0 };
   private focusX = 0;
   private focusY = 0;
+  private disposed = false;
 
   constructor(reducedMotion: boolean) {
     this.pool = new WordPool(reducedMotion);
@@ -356,6 +370,23 @@ export class ComicWords {
       this.root.add(sprite);
       return sprite;
     });
+  }
+
+  async prepare(): Promise<Texture[]> {
+    const fontReady = document.fonts.load(`${FONT_SIZE}px ${FONT}`).then(
+      () => true,
+      () => false,
+    );
+    const fontTimedOut = new Promise<false>((resolve) => setTimeout(resolve, FONT_WAIT_MS, false));
+    const loaded = await Promise.race([fontReady, fontTimedOut]);
+    if (this.disposed) return [];
+    this.redrawWords();
+    if (!loaded) {
+      void fontReady.then((arrived) => {
+        if (arrived && !this.disposed) this.redrawWords();
+      });
+    }
+    return [...this.textures.values()];
   }
 
   focus(x: number, y: number): void {
@@ -389,14 +420,26 @@ export class ComicWords {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const sprite of this.sprites) sprite.material.dispose();
     for (const texture of this.textures.values()) texture.dispose();
     this.textures.clear();
     this.root.clear();
   }
 
+  private redrawWords(): void {
+    for (const word of everyWord()) {
+      const key = wordKey(word);
+      this.textures.get(key)?.dispose();
+      this.textures.set(key, drawWord(word));
+    }
+    this.sprites.forEach((sprite, i) => {
+      sprite.material.map = this.texture(this.pool.slots[i]!.word);
+    });
+  }
+
   private texture(word: ComicWord): CanvasTexture {
-    const key = `${word.text}|${word.fill}|${word.burst}`;
+    const key = wordKey(word);
     let texture = this.textures.get(key);
     if (!texture) {
       texture = drawWord(word);

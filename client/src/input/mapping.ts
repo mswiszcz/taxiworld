@@ -12,7 +12,8 @@ export type Action =
   | "useItem"
   | "menu"
   | "mute"
-  | "camera";
+  | "camera"
+  | "guideArrow";
 
 const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyW: "throttle",
@@ -35,6 +36,7 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   Escape: "menu",
   KeyM: "mute",
   KeyC: "camera",
+  KeyG: "guideArrow",
 };
 
 export const GAMEPAD_BUTTONS = {

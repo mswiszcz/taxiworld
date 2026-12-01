@@ -11,6 +11,7 @@ import type {
   ShiftStats,
   StepResult,
 } from "@taxiworld/shared";
+import type { InputQueue } from "./inputQueue.ts";
 import type { Loadout } from "./progress.ts";
 import type { TipTracker } from "./tips.ts";
 
@@ -46,6 +47,7 @@ export interface Cab {
   spec: CarSpec;
   car: CarState;
   input: DriveInput;
+  inputs: InputQueue;
   lastInputSeq: number;
   lastStep: StepResult;
   parked: boolean;

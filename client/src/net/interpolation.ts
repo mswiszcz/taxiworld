@@ -1,3 +1,4 @@
+import { TICK_DT } from "@taxiworld/shared";
 import { wrapAngle } from "../game/angles.ts";
 
 export interface Pose {
@@ -9,12 +10,15 @@ export interface Pose {
 
 interface Frame<K, T> {
   time: number;
+  tick: number;
   entities: ReadonlyMap<K, T>;
 }
 
 export const INTERPOLATION_DELAY_MS = 100;
 const MAX_FRAMES = 32;
 export const TELEPORT_DISTANCE = 30;
+export const EXTRAPOLATION_MS = 100;
+export const MAX_EXTRAPOLATED_SPEED = 70;
 
 function lerpPose(a: Pose, b: Pose, t: number): Pose {
   return {
@@ -28,10 +32,10 @@ function lerpPose(a: Pose, b: Pose, t: number): Pose {
 export class InterpolationBuffer<K, T extends Pose> {
   private frames: Frame<K, T>[] = [];
 
-  push(time: number, entities: Iterable<[K, T]>): void {
-    const frame = { time, entities: new Map(entities) };
+  push(time: number, tick: number, entities: Iterable<[K, T]>): void {
+    const frame = { time, tick, entities: new Map(entities) };
     const last = this.frames.at(-1);
-    if (last && time < last.time) return;
+    if (last && (time < last.time || tick <= last.tick)) return;
     this.frames.push(frame);
     if (this.frames.length > MAX_FRAMES) this.frames.shift();
   }
@@ -45,7 +49,7 @@ export class InterpolationBuffer<K, T extends Pose> {
     const last = this.frames.at(-1);
     if (!first || !last) return new Map();
     if (renderTime <= first.time) return new Map(first.entities);
-    if (renderTime >= last.time) return new Map(last.entities);
+    if (renderTime >= last.time) return this.extrapolate(renderTime - last.time);
 
     let index = 1;
     while (this.frames[index]!.time < renderTime) index++;
@@ -60,6 +64,29 @@ export class InterpolationBuffer<K, T extends Pose> {
       const teleported =
         !origin || Math.hypot(target.x - origin.x, target.y - origin.y) > TELEPORT_DISTANCE;
       result.set(id, teleported ? target : { ...target, ...lerpPose(origin, target, t) });
+    }
+    return result;
+  }
+
+  private extrapolate(ahead: number): Map<K, T> {
+    const last = this.frames.at(-1)!;
+    const before = this.frames.at(-2);
+    const result = new Map(last.entities);
+    if (!before || ahead <= 0) return result;
+    const seconds = (last.tick - before.tick) * TICK_DT;
+    const leadSeconds = Math.min(ahead, EXTRAPOLATION_MS) / 1000;
+    for (const [id, target] of last.entities) {
+      const origin = before.entities.get(id);
+      if (!origin) continue;
+      const moved = Math.hypot(target.x - origin.x, target.y - origin.y);
+      if (moved > TELEPORT_DISTANCE) continue;
+      const lead = leadSeconds / Math.max(seconds, moved / MAX_EXTRAPOLATED_SPEED);
+      result.set(id, {
+        ...target,
+        x: target.x + (target.x - origin.x) * lead,
+        y: target.y + (target.y - origin.y) * lead,
+        heading: target.heading + wrapAngle(target.heading - origin.heading) * lead,
+      });
     }
     return result;
   }

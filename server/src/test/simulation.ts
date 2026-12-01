@@ -11,6 +11,17 @@ import type { ShiftOutcome } from "../game/progress.ts";
 import { Simulation, type SimulationOptions } from "../game/simulation.ts";
 import { buildTestRuntime, profileFor, seededRandom } from "./fixtures.ts";
 
+const testDropoffs = buildTestRuntime().dropoffs;
+
+export function dropoffOf(cab: Cab, dropoffs = testDropoffs): Vec2 {
+  return dropoffs[cab.fare!.destinationIndex]!;
+}
+
+export function deliver(sim: Simulation, cab: Cab): GameEvent[] {
+  park(cab, dropoffOf(cab));
+  return sim.step();
+}
+
 export function setup(options: Partial<SimulationOptions> = {}, props: Prop[] = []) {
   const recorded: ShiftOutcome[] = [];
   const sim = new Simulation({

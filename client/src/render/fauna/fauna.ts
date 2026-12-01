@@ -15,8 +15,16 @@ import type { CityData, CollisionWorld, Vec2 } from "@taxiworld/shared";
 import { loadModel } from "../assets.ts";
 import { WATER_LIFT } from "../cityGeometry.ts";
 import { ContactShadows, type Footprint } from "../contactShadows.ts";
-import { CrowdSpots, crowdLod, hash01 } from "../crowd.ts";
-import { Reactions, type Mood, type Mover } from "../crowdMood.ts";
+import { CrowdSpots, crowdLod, hash01, leashed } from "../crowd.ts";
+import {
+  PUSH_RADIUS,
+  Reactions,
+  carsNear,
+  escapeCars,
+  type Mood,
+  type Mover,
+  type Point,
+} from "../crowdMood.ts";
 import type { QualityProfile } from "../quality.ts";
 import { AnimalLayer, STILL, animalMaterial, bakeAnimal, type Motion } from "./animalLayer.ts";
 import {
@@ -87,6 +95,9 @@ const BREEDS = [
 const CAT_COATS = ["#2B2B30", "#E8913A", "#9A9AA2", "#F4F1EA", "#6B5442"];
 const CROWD_RADIUS = 100;
 const CROWD_LIMIT = 160;
+const DOG_WALL_RADIUS = 0.4;
+const EXCITE_RADIUS = 12;
+const EXCITE_SPEED = 3;
 const HAND = { forward: 0.12, left: 0.42, height: 0.8 };
 const COLLAR = { forward: 0.3, height: 0.56 };
 const BARK_RADIUS = 22;
@@ -114,7 +125,9 @@ export class Fauna {
   private readonly world: CollisionWorld;
   private readonly bark: ((volume: number) => void) | undefined;
   private readonly crowd: CrowdSpots;
-  private readonly reactions = new Reactions();
+  private readonly reactions = new Reactions((x, y) => this.isFree(x, y));
+  private readonly nearCars: Mover[] = [];
+  private readonly escaped: Point = { x: 0, y: 0 };
   private readonly startles = new Startles();
   private readonly flocks: FlockSpec[];
   private readonly flockMemory = new Map<number, FlockMemory>();
@@ -185,7 +198,11 @@ export class Fauna {
     );
   }
 
-  update(time: number, cab: Mover | undefined, camera: Vector3): void {
+  private isFree(x: number, y: number): boolean {
+    return !this.world.isBlocked(x, y, DOG_WALL_RADIUS) && !this.world.insideBuilding(x, y);
+  }
+
+  update(time: number, cab: Mover | undefined, camera: Vector3, threats: readonly Mover[]): void {
     const layers = this.layers;
     if (!layers) return;
     const focus: Vec2 = cab ? [cab.x, cab.y] : [camera.x, -camera.z];
@@ -193,7 +210,7 @@ export class Fauna {
     this.shadows.begin();
     this.leadCount = 0;
     this.startles.prune(time);
-    this.drawLeashDogs(time, cab);
+    this.drawLeashDogs(time, cab, threats);
     this.drawBallGames(time, focus);
     this.drawCats(time, cab, focus);
     this.drawFoxes(time, cab, focus);
@@ -303,32 +320,45 @@ export class Fauna {
     }
   }
 
-  private drawLeashDogs(time: number, cab: Mover | undefined): void {
+  private drawLeashDogs(time: number, cab: Mover | undefined, threats: readonly Mover[]): void {
     if (!cab) return;
     this.reactions.prune(time);
     const radius = Math.min(CROWD_RADIUS, this.budget.radius);
+    const nearby = carsNear(cab.x, cab.y, CROWD_RADIUS + PUSH_RADIUS, threats, this.nearCars);
+    const idling = Math.hypot(cab.vx, cab.vy) < EXCITE_SPEED;
     for (const spot of this.crowd.near(cab.x, cab.y, CROWD_RADIUS, CROWD_LIMIT)) {
-      if (hash01(spot.id * 31 + 17) >= this.budget.leashRate) continue;
+      if (!leashed(spot.id, this.budget.leashRate)) continue;
+      const phase = spot.members[0]!.phase;
       const distance = Math.hypot(spot.x - cab.x, spot.y - cab.y);
       if (distance > radius || this.layer("dog").full) continue;
       let mood: Mood = "idle";
       let dx = 0;
       let dy = 0;
       if (crowdLod(distance) === "near") {
-        const reaction = this.reactions.react(spot.id, spot.x, spot.y, cab, time, false);
+        const reaction = this.reactions.react(spot.id, spot.x, spot.y, cab, threats, time, false);
         mood = reaction.mood;
         dx = reaction.dx;
         dy = reaction.dy;
       }
-      const excited = mood === "wave" || mood === "cheer";
-      const facing = excited ? Math.atan2(cab.y - spot.y, cab.x - spot.x) : spot.yaw;
+      const excited = mood === "idle" && idling && distance < EXCITE_RADIUS;
+      const road = this.crowd.segment(spot.segment);
+      const facing = excited
+        ? Math.atan2(cab.y - spot.y, cab.x - spot.x)
+        : Math.atan2(road.ty, road.tx);
       const fx = Math.cos(facing);
       const fy = Math.sin(facing);
       const ownerX = spot.x + dx;
       const ownerY = spot.y + dy;
-      const leash = leashPose(mood, spot.phase / (Math.PI * 2), time);
-      const x = ownerX + fx * leash.forward - fy * leash.left;
-      const y = ownerY + fy * leash.forward + fx * leash.left;
+      const leash = leashPose(mood, phase / (Math.PI * 2), time);
+      const clear = escapeCars(
+        ownerX + fx * leash.forward - fy * leash.left,
+        ownerY + fy * leash.forward + fx * leash.left,
+        nearby,
+        this.escaped,
+      );
+      this.world.keepOutside(clear.x, clear.y, DOG_WALL_RADIUS, clear);
+      const x = clear.x;
+      const y = clear.y;
       const breed = BREEDS[Math.floor(hash01(spot.id * 7 + 3) * 3)]!;
       const heading = excited ? Math.atan2(cab.y - y, cab.x - x) : facing + leash.turn;
       const pose: CritterPose = {
@@ -345,8 +375,8 @@ export class Fauna {
         spot.z,
         {
           ...STILL,
-          ...this.stride("dog", leash.gait, time, spot.phase),
-          tailPhase: time * (excited ? 20 : 11) + spot.phase,
+          ...this.stride("dog", leash.gait, time, phase),
+          tailPhase: time * (excited ? 20 : 11) + phase,
           tailSwing: 0.6 * leash.wag,
           head: leash.sniff * -0.7 + (excited ? 0.25 : 0),
           sit: leash.sit,

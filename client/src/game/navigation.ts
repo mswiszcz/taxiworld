@@ -1,16 +1,16 @@
 import type { CustomerView, Landmark, RoadGraph, SelfState, Vec2 } from "@taxiworld/shared";
 import { cumulativeLengths, dedupe, pointAlong, sliceLine } from "../render/cityMath.ts";
 
-export const CANDIDATES = 3;
 export const OFF_ROUTE = 25;
 export const REPLAN_SECONDS = 1.5;
 export const RETRY_SECONDS = 0.5;
 export const LOOK_AHEAD = 32;
 export const CLOSE_RANGE = 40;
 
-export type NavigationTarget =
-  | { kind: "destination"; position: Vec2; landmark: Landmark }
-  | { kind: "customer"; position: Vec2; customer: CustomerView };
+export interface NavigationTarget {
+  position: Vec2;
+  landmark: Landmark;
+}
 
 export interface Route {
   target: NavigationTarget;
@@ -39,67 +39,51 @@ function distanceBetween(a: Vec2, b: Vec2): number {
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
-export function pickableCustomers(customers: readonly CustomerView[], net: number): CustomerView[] {
-  return customers.filter(
-    (customer) => customer.reservedFor === null || customer.reservedFor === net,
-  );
-}
-
-export function nearestCustomers(
+export function nearestCustomer(
   position: Vec2,
   customers: readonly CustomerView[],
-  count: number,
-): CustomerView[] {
-  return customers
-    .map((customer) => ({
-      customer,
-      distance: distanceBetween(position, [customer.x, customer.y]),
-    }))
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, count)
-    .map(({ customer }) => customer);
+): CustomerView | undefined {
+  let nearest: CustomerView | undefined;
+  let best = Infinity;
+  for (const customer of customers) {
+    const gap = distanceBetween(position, [customer.x, customer.y]);
+    if (gap < best) {
+      best = gap;
+      nearest = customer;
+    }
+  }
+  return nearest;
 }
 
-function customerTarget(customer: CustomerView): NavigationTarget {
-  return { kind: "customer", position: [customer.x, customer.y], customer };
+export function unheldCustomers(
+  customers: readonly CustomerView[],
+  holdsUntil: ReadonlyMap<number, number>,
+  now: number,
+): CustomerView[] {
+  return customers.filter((customer) => (holdsUntil.get(customer.id) ?? 0) <= now);
 }
 
 export function navigationTarget(
-  position: Vec2,
   self: Pick<SelfState, "fare">,
-  customers: readonly CustomerView[],
   landmarks: readonly Landmark[],
+  dropoffs: readonly Vec2[],
 ): NavigationTarget | undefined {
-  if (self.fare) {
-    const landmark = landmarks[self.fare.destination];
-    return landmark && { kind: "destination", position: landmark.position, landmark };
-  }
-  const [customer] = nearestCustomers(position, customers, 1);
-  return customer && customerTarget(customer);
-}
-
-export function sameTarget(a: NavigationTarget, b: NavigationTarget): boolean {
-  if (a.kind === "customer" && b.kind === "customer") return a.customer.id === b.customer.id;
-  if (a.kind === "destination" && b.kind === "destination") return a.landmark.id === b.landmark.id;
-  return false;
+  if (!self.fare) return undefined;
+  const landmark = landmarks[self.fare.destination];
+  const position = dropoffs[self.fare.destination];
+  return landmark && position && { position, landmark };
 }
 
 export function planRoute(
   graph: Pick<RoadGraph, "path">,
   position: Vec2,
-  candidates: readonly NavigationTarget[],
+  target: NavigationTarget,
   time: number,
 ): Route | undefined {
-  let best: Route | undefined;
-  for (const target of candidates) {
-    const path = graph.path(position, target.position);
-    if (!path) continue;
-    const points = dedupe([...path, target.position]);
-    const lengths = cumulativeLengths(points);
-    if (best && lengths.at(-1)! >= best.lengths.at(-1)!) continue;
-    best = { target, points, lengths, plannedAt: time };
-  }
-  return best;
+  const path = graph.path(position, target.position);
+  if (!path) return undefined;
+  const points = dedupe([...path, target.position]);
+  return { target, points, lengths: cumulativeLengths(points), plannedAt: time };
 }
 
 export function progressOn(
@@ -167,48 +151,30 @@ export class Navigator {
     time: number,
     position: Vec2,
     self: Pick<SelfState, "fare">,
-    customers: readonly CustomerView[],
     landmarks: readonly Landmark[],
+    dropoffs: readonly Vec2[],
   ): Guidance | undefined {
-    const fallback = navigationTarget(position, self, customers, landmarks);
-    if (!fallback || !this.graph) {
+    const target = navigationTarget(self, landmarks, dropoffs);
+    if (!target || !this.graph) {
       this.setRoute(undefined);
-      return fallback && { target: fallback, route: undefined, aim: fallback.position, along: 0 };
+      return target && { target, route: undefined, aim: target.position, along: 0 };
     }
-    const kept = this.keptTarget(self, fallback, customers);
+    const kept = this.current?.target.landmark.id === target.landmark.id;
     let progress = this.current && progressOn(this.current, position);
     if (!kept || !this.current || !progress || replanDue(this.current, progress, time)) {
-      const candidates = self.fare
-        ? [fallback]
-        : nearestCustomers(position, customers, CANDIDATES).map(customerTarget);
-      this.setRoute(planRoute(this.graph, position, candidates, time));
+      this.setRoute(planRoute(this.graph, position, target, time));
       progress = this.current && progressOn(this.current, position);
-    } else {
-      this.current.target = kept;
     }
     const route = this.current;
     if (!route || !progress) {
-      return { target: fallback, route: undefined, aim: fallback.position, along: 0 };
+      return { target, route: undefined, aim: target.position, along: 0 };
     }
     return {
-      target: route.target,
+      target,
       route,
-      aim: aimPoint(route, progress, position, route.target.position),
+      aim: aimPoint(route, progress, position, target.position),
       along: progress.along,
     };
-  }
-
-  private keptTarget(
-    self: Pick<SelfState, "fare">,
-    fallback: NavigationTarget,
-    customers: readonly CustomerView[],
-  ): NavigationTarget | undefined {
-    const planned = this.current?.target;
-    if (!planned) return undefined;
-    if (self.fare) return sameTarget(planned, fallback) ? fallback : undefined;
-    if (planned.kind !== "customer") return undefined;
-    const customer = customers.find((candidate) => candidate.id === planned.customer.id);
-    return customer && customerTarget(customer);
   }
 
   private setRoute(route: Route | undefined): void {

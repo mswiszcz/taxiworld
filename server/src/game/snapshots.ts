@@ -57,11 +57,10 @@ export class SnapshotFrame {
   private readonly crown: CrownTuple | null;
 
   constructor(private readonly simulation: Simulation) {
-    const now = simulation.now;
     this.cars = [...simulation.cabs()].map((cab) => encodeCar(simulation.carView(cab)));
     this.traffic = simulation.traffic.snapshot().map(encodeTraffic);
     this.customers = simulation.customers.all.map((customer) =>
-      encodeCustomer(simulation.customers.view(customer, now)),
+      encodeCustomer(simulation.customers.view(customer)),
     );
     this.parcels = simulation.parcels.views().map(encodeParcel);
     this.slicks = simulation.items.slickViews().map(encodeSlick);

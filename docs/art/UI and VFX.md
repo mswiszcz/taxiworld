@@ -44,19 +44,25 @@ flowchart TB
   end
 ```
 
-| Element        | Behaviour                                                                                                                                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Driver badge   | SVG portrait drawn from the driver's roster colours (skin, hair, jacket, hat) in `ui/portrait.ts`; no WebGL context needed. Under it the fare bar: share of `timeLeft / timeLimit`, coloured by rating                                     |
-| TIME / FARE    | shift clock (red pulse under 10 s) and money                                                                                                                                                                                               |
-| Objective chip | `objective()` in `game/objective.ts`: "Find a fare · N waiting nearby", "Take your fare to <landmark>" with a passenger avatar in the fare colour, "Off shift"                                                                             |
-| Tip stack      | `TipStack` (`game/tipStack.ts`): up to 4 panels, 2.4 s each, a repeat of the newest tip updates it in place (bump animation). Air and hop tips add the measured air time ("AIR TIME 1.6 s")                                                |
-| COMBO ×N       | `ComboMeter`: shown while the last tip's combo > 1 and less than 3 s old ([[Game Rules#Combo]]); cleared on dropoff, fare failure, splash and being poached                                                                                |
-| Bursts         | big text anchored above your cab (projected each frame): parcel and poach shouts                                                                                                                                                           |
-| Callouts       | storyboard-style "PICK UP!" and "DROP-OFF COMPLETE!" with a counting breakdown, plus the shift-start countdown ([[Game Feel]])                                                                                                             |
-| Speedometer    | SVG dial (`ui/speedometer.ts`): 270° sweep, scale = car top speed × 1.25 rounded up to 20 mph (`game/dial.ts`), blue/yellow/red bands, live arc, needle, flame while boosting                                                              |
-| Minimap        | round, north-up, 600 m: route line (yellow on black) through the bridge waypoint to the destination, checkered flag (pinned to the rim when off the map, `game/minimapRoute.ts`), customers as outlined fare-colour dots, red player arrow |
-| Speed lines    | conic overlay whose opacity follows `speedLines` (top speed, dash, Turbo Tea); orange during boost                                                                                                                                         |
-| Results card   | "Shift complete!", staged count-up of money, fares and poaches, licence grade slam with ray burst and flash, rank ([[Game Feel#Results card]])                                                                                             |
+| Element        | Behaviour                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Driver badge   | SVG portrait drawn from the driver's roster colours (skin, hair, jacket, hat) in `ui/portrait.ts`; no WebGL context needed. Under it the fare bar: share of `timeLeft / timeLimit`, coloured by rating                                                                                                                    |
+| TIME / FARE    | shift clock (red pulse under 10 s) and money                                                                                                                                                                                                                                                                              |
+| Objective chip | `objective()` in `game/objective.ts`: "Find a fare · N waiting nearby · see the minimap", "Take your fare to <landmark>" with a passenger avatar in the fare colour and the passenger's name above the title (`nameFromSeed(customerId)` in `shared/src/names.ts`, derived on the client, no protocol field), "Off shift" |
+| Tip stack      | `TipStack` (`game/tipStack.ts`): up to 4 panels, 2.4 s each, a repeat of the newest tip updates it in place (bump animation). Air and hop tips add the measured air time ("AIR TIME 1.6 s")                                                                                                                               |
+| COMBO ×N       | `ComboMeter`: shown while the last tip's combo > 1 and less than 3 s old ([[Game Rules#Combo]]); cleared on dropoff, fare failure, splash and being poached                                                                                                                                                               |
+| Bursts         | big text anchored above your cab (projected each frame): parcel and poach shouts                                                                                                                                                                                                                                          |
+| Callouts       | storyboard-style "PICK UP!" and "DROP-OFF COMPLETE!" with a counting breakdown, plus the shift-start countdown ([[Game Feel]])                                                                                                                                                                                            |
+| Speedometer    | SVG dial (`ui/speedometer.ts`): 270° sweep, scale = car top speed × 1.25 rounded up to 20 mph (`game/dial.ts`), blue/yellow/red bands, live arc, needle, flame while boosting                                                                                                                                             |
+| Minimap        | round, north-up, 600 m: route line (yellow on black) through the bridge waypoint to the drop-off point, checkered flag (pinned to the rim when off the map, `game/minimapRoute.ts`), customers as outlined fare-colour dots, red player arrow                                                                             |
+| Speed lines    | conic overlay whose opacity follows `speedLines` (top speed, dash, Turbo Tea); orange during boost                                                                                                                                                                                                                        |
+| Results card   | "Shift complete!", staged count-up of money, fares and poaches, licence grade slam with ray burst and flash, rank ([[Game Feel#Results card]])                                                                                                                                                                            |
+
+The landing screen's "Your cab name" field starts with a random `randomCabName()` (adjective + first name, 3–16 letters, digits or underscores) unless a name was saved; the 🎲 button (aria-label "Random name") re-rolls it, and the player can still type their own.
+
+### Pause menu
+
+One `.panel.modal-card.menu-card` (max 600 px wide, 90 % of the screen tall) over the dimmed game: "PAUSED" in the display face, the muted subtitle, the tab pills (`.tab`, yellow when selected), a scrolling inset panel (`.menu-panel`, fixed 360 px basis so switching tabs does not resize the card), then Resume (yellow primary) and Back to garage side by side (stacked when narrow), then the credits. How to play uses yellow display-face section heads over short bullet lists; Settings uses pill radio groups (`.menu-option`, yellow when checked, white focus ring). The modal sits above every HUD layer (`z-index: 3`).
 
 ### Touch layout
 
@@ -87,11 +93,11 @@ The bloom threshold sits above lit white (pavement, zebras, white stucco reach a
 
 ### Baked depth cues (every profile)
 
-| Cue                      | How                                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wall foot                | facade shader darkens building walls over the bottom 2.4 m (depth 0.42, smoothstep, `WALL_OCCLUSION`)                                         |
-| Ground at building bases | one merged transparent skirt mesh around every footprint, 1.6 m wide, alpha from `contactOcclusion` (`groundOcclusion.ts`), under roads       |
-| Contact shadows          | `ContactShadows`: one instanced radial blob under every cab, traffic car and pedestrian, tilted to the ground slope, shrinking while airborne |
+| Cue                      | How                                                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wall foot                | facade shader darkens building walls and plinths over the bottom 2.4 m above the ground at each vertex (per-vertex `pavement` attribute; depth 0.42, smoothstep, `WALL_OCCLUSION`) |
+| Ground at building bases | one merged transparent skirt mesh around every footprint, 1.6 m wide, alpha from `contactOcclusion` (`groundOcclusion.ts`), under roads                                            |
+| Contact shadows          | `ContactShadows`: one instanced radial blob under every cab, traffic car and pedestrian, tilted to the ground slope, shrinking while airborne                                      |
 
 ### Surface detail
 
@@ -128,7 +134,7 @@ All per-cab effects are for **your** cab only and live in `render/vfx/`. `CabFxT
 
 ## Hit words
 
-`ComicWords` (`render/vfx/comicWords.ts`) draws a comic word over a hit: a camera-facing sprite 2.4 m above the hit point. It pops in with an overshoot, wobbles, rises 1.6 m and fades over its 0.8 s life. With reduced motion the life is 0.5 s and the pop, wobble and rotation are dropped. Each word is picked from its kind's set by a hash of the hit's seed.
+`ComicWords` (`render/vfx/comicWords.ts`) draws a comic word over a hit: a camera-facing sprite 2.4 m above the hit point. It pops in with an overshoot, wobbles, rises 1.6 m and fades over its 0.8 s life. With reduced motion the life is 0.5 s and the pop, wobble and rotation are dropped. Each word is picked from its kind's set by a hash of the hit's seed. Every word texture is drawn once during loading, after the font loads, and uploaded before the first frame ([[Client#Effects warm-up]]).
 
 | Kind      | Words                       | Raised when                                                                                       |
 | --------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -151,11 +157,11 @@ Limits (`WORD_LIMITS`): four words alive at once; one word per source every 0.25
 
 ## Markers
 
-| Marker      | Look                                                                                                                          |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Guide arrow | bevelled glossy extrusion with a dark backing, yellow `#FFC21A` toward customers, green `#3BE37A` when carrying, slight pulse |
-| Pickup ring | lime ring + additive halo on the customer the arrow points at                                                                 |
-| Destination | pulsing double ring, glowing column, checkered flag on a pole, "DROP-OFF <NAME>" slanted label in the display font            |
+| Marker      | Look                                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guide arrow | off by default (G or Settings shows it); only while carrying, toward the drop-off; bevelled glossy extrusion with a dark backing, green `#3BE37A`, slight pulse |
+| Pickup ring | lime ring + additive halo on the stop of the nearest waiting customer within 40 m while empty (the real pickup zone)                                            |
+| Destination | at the fare's drop-off point: pulsing double ring, glowing column, checkered flag on a pole, "DROP-OFF <NAME>" slanted label in the display font                |
 
 ## Related
 

@@ -27,6 +27,7 @@ export class Particles {
   private readonly material: PointsMaterial;
   private cursor = 0;
   private alive = 0;
+  private pending = false;
 
   constructor(private readonly capacity = 4096) {
     this.positions = new Float32Array(capacity * 3);
@@ -70,12 +71,18 @@ export class Particles {
   ): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
-    this.positions.set([x, y, z], i * 3);
-    this.velocities.set([vx, vy, vz], i * 3);
+    const k = i * 3;
+    this.positions[k] = x;
+    this.positions[k + 1] = y;
+    this.positions[k + 2] = z;
+    this.velocities[k] = vx;
+    this.velocities[k + 1] = vy;
+    this.velocities[k + 2] = vz;
     scratch.set(color).toArray(this.base, i * 3);
     this.life[i] = life;
     this.maxLife[i] = life;
     this.weight[i] = weight;
+    this.pending = true;
   }
 
   burst(
@@ -107,6 +114,8 @@ export class Particles {
   }
 
   update(dt: number, eye?: Eye): void {
+    if (this.alive === 0 && !this.pending) return;
+    this.pending = false;
     let alive = 0;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i]! <= 0) continue;

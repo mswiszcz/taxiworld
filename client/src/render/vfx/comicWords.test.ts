@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BumpWatch,
+  ComicWords,
   WallWatch,
   WordPool,
   comicWord,
+  everyWord,
   propHitKind,
   wordFrame,
   wordShare,
@@ -235,5 +237,76 @@ describe("wordShare", () => {
   it("shrinks far words on screen", () => {
     expect(wordShare(50)).toBeLessThan(wordShare(8));
     expect(wordShare(8)).toBe(wordShare(2));
+  });
+});
+
+describe("everyWord", () => {
+  const key = ({ text, fill, burst }: { text: string; fill: string; burst: string }) =>
+    `${text}|${fill}|${burst}`;
+  const kinds = ["smash", "soft", "bump", "poach", "wall", "landing", "slick", "pigeon"] as const;
+
+  it("covers every word a hit can show", () => {
+    const prepared = new Set(everyWord().map(key));
+    for (const kind of kinds) {
+      for (let seed = 0; seed < 200; seed++) {
+        expect(prepared).toContain(key(comicWord(kind, seed)));
+      }
+    }
+  });
+});
+
+describe("ComicWords prepare", () => {
+  const fakeContext = () => ({
+    measureText: () => ({ width: 10 }),
+    beginPath() {},
+    lineTo() {},
+    closePath() {},
+    fill() {},
+    stroke() {},
+    translate() {},
+    rotate() {},
+    fillText() {},
+    strokeText() {},
+  });
+  const stubDocument = (load: () => Promise<unknown>) => {
+    const createElement = vi.fn(() => ({ getContext: fakeContext }));
+    vi.stubGlobal("document", { createElement, fonts: { load } });
+    return createElement;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  describe("when the font rejects", () => {
+    it("still resolves with the words", async () => {
+      stubDocument(() => Promise.reject(new Error("font blocked")));
+      const textures = await new ComicWords(false).prepare();
+      expect(textures.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when the font never arrives", () => {
+    it("resolves after the wait", async () => {
+      vi.useFakeTimers();
+      stubDocument(() => new Promise(() => {}));
+      const pending = new ComicWords(false).prepare();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect((await pending).length).toBeGreaterThan(0);
+    });
+
+    it("redraws once the late font lands", async () => {
+      vi.useFakeTimers();
+      let land: () => void = () => {};
+      const createElement = stubDocument(() => new Promise<void>((resolve) => (land = resolve)));
+      const pending = new ComicWords(false).prepare();
+      await vi.advanceTimersByTimeAsync(2000);
+      await pending;
+      const drawn = createElement.mock.calls.length;
+      land();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(createElement.mock.calls.length).toBeGreaterThan(drawn);
+    });
   });
 });

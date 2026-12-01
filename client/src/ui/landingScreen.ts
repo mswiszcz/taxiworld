@@ -1,4 +1,12 @@
-import { CAR_IDS, CARS, DRIVER_IDS, DRIVERS, type CarId, type DriverId } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  CARS,
+  DRIVER_IDS,
+  DRIVERS,
+  randomCabName,
+  type CarId,
+  type DriverId,
+} from "@taxiworld/shared";
 import { ApiError, type AuthMode } from "../app/api.ts";
 import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
@@ -172,11 +180,20 @@ export function renderLandingScreen(
     name: "name",
     autocomplete: "nickname",
     maxlength: 16,
-    value: options.name,
+    value: options.name || randomCabName(),
     "aria-describedby": "cab-name-hint cab-name-error",
     spellcheck: "false",
   });
   const nameError = el("p", { class: "field-error", id: "cab-name-error", role: "alert" });
+  const diceButton = el(
+    "button",
+    { type: "button", class: "name-dice", "aria-label": "Random name" },
+    "🎲",
+  );
+  diceButton.addEventListener("click", () => {
+    nameInput.value = randomCabName();
+    nameError.textContent = "";
+  });
   const nameField = account
     ? el(
         "p",
@@ -189,7 +206,7 @@ export function renderLandingScreen(
         "div",
         { class: "field name-field" },
         el("label", { for: "cab-name" }, "Your cab name"),
-        nameInput,
+        el("div", { class: "name-row" }, nameInput, diceButton),
         el(
           "p",
           { class: "field-hint", id: "cab-name-hint" },

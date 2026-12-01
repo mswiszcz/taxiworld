@@ -37,7 +37,6 @@ import {
 import { signedArea } from "./cityMath.ts";
 import {
   FULL_DETAIL,
-  MIN_BUILDING_HEIGHT,
   WATER_LIFT,
   buildCityGeometry,
   type CityDetail,
@@ -114,6 +113,12 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
   },
 };
 
+export function setInstanceMatrix(mesh: InstancedMesh, slot: number, matrix: Matrix4): void {
+  mesh.setMatrixAt(slot, matrix);
+  mesh.instanceMatrix.addUpdateRange(slot * 16, 16);
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
 interface PropSlot {
   mesh: InstancedMesh;
   slot: number;
@@ -146,10 +151,10 @@ export class CityView {
     const grid = city.terrain;
     this.surface = {
       surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
+      terrainHeight: (x, y) => world.terrainHeight(x, y),
       deckHeight: (x, y) => world.groundHeight(x, y),
       waterLevel: (polygon) => waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
     };
-    this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, MIN_BUILDING_HEIGHT));
     const plan = planLandmarks(city, LONDON_LANDMARKS, this.surface.surfaceHeight);
     const geometry = buildCityGeometry(city, this.surface, {
       hidden: plan.hidden,
@@ -157,6 +162,7 @@ export class CityView {
       extras: plan.extras,
       detail: settings.detail,
     });
+    this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
     const detail = groundDetailTexture(quality.groundTexture, quality.anisotropy);
     this.water = waterTexture();
@@ -325,8 +331,7 @@ export class CityView {
   setPropBroken(index: number, broken: boolean): void {
     const prop = this.props.get(index);
     if (!prop) return;
-    prop.mesh.setMatrixAt(prop.slot, broken ? HIDDEN : prop.matrix);
-    prop.mesh.instanceMatrix.needsUpdate = true;
+    setInstanceMatrix(prop.mesh, prop.slot, broken ? HIDDEN : prop.matrix);
   }
 
   animate(time: number, camera: Vector3): void {

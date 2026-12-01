@@ -53,8 +53,10 @@ export class SoftPoints {
   private readonly material: ShaderMaterial;
   private readonly gravity: number;
   private readonly drag: number;
+  private readonly attributes: BufferAttribute[];
   private cursor = 0;
   private alive = 0;
+  private pending = false;
 
   constructor(options: SoftPointsOptions) {
     const capacity = options.capacity;
@@ -73,10 +75,14 @@ export class SoftPoints {
     this.peak = new Float32Array(capacity);
     const attribute = (array: Float32Array, size: number) =>
       new BufferAttribute(array, size).setUsage(DynamicDrawUsage);
-    this.geometry.setAttribute("position", attribute(this.positions, 3));
-    this.geometry.setAttribute("color", attribute(this.colors, 3));
-    this.geometry.setAttribute("size", attribute(this.sizes, 1));
-    this.geometry.setAttribute("alpha", attribute(this.alphas, 1));
+    const named = {
+      position: attribute(this.positions, 3),
+      color: attribute(this.colors, 3),
+      size: attribute(this.sizes, 1),
+      alpha: attribute(this.alphas, 1),
+    };
+    for (const [name, value] of Object.entries(named)) this.geometry.setAttribute(name, value);
+    this.attributes = Object.values(named);
     this.material = new ShaderMaterial({
       uniforms: { map: { value: options.map }, scale: { value: 400 } },
       vertexShader: `
@@ -139,13 +145,20 @@ export class SoftPoints {
     this.peak[i] = point.opacity ?? 1;
     this.sizes[i] = point.size;
     this.alphas[i] = this.peak[i]!;
+    this.pending = true;
   }
 
   update(dt: number, eye?: Eye): void {
+    if (this.alive === 0 && !this.pending) return;
+    this.pending = false;
     let alive = 0;
+    let first = this.capacity;
+    let last = -1;
     const damping = Math.exp(-this.drag * dt);
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i]! <= 0) continue;
+      first = Math.min(first, i);
+      last = i;
       const remaining = this.life[i]! - dt;
       this.life[i] = remaining;
       if (remaining <= 0) {
@@ -169,8 +182,12 @@ export class SoftPoints {
         nearFade(eye, this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
     }
     this.alive = alive;
-    for (const name of ["position", "size", "alpha", "color"]) {
-      this.geometry.getAttribute(name).needsUpdate = true;
+    if (last < 0) return;
+    for (const attribute of this.attributes) {
+      const size = attribute.itemSize;
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(first * size, (last - first + 1) * size);
+      attribute.needsUpdate = true;
     }
   }
 

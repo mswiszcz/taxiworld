@@ -45,6 +45,7 @@ function roadHeightAt(geometry: BufferGeometry, x: number, y: number): number {
 describe("sinkRoadBed", () => {
   const surface: CitySurface = {
     surfaceHeight: (x, y) => meshHeight(grid, ridge, x, y),
+    terrainHeight: (x, y) => meshHeight(grid, ridge, x, y),
     deckHeight: (x, y) => meshHeight(grid, ridge, x, y),
     waterLevel: () => 0,
   };

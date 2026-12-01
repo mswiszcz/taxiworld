@@ -54,6 +54,10 @@ describe("keyboardControls", () => {
   it("maps C to the camera", () => {
     expect(actionForKey("KeyC")).toBe("camera");
   });
+
+  it("maps G to the guide arrow", () => {
+    expect(actionForKey("KeyG")).toBe("guideArrow");
+  });
 });
 
 describe("gamepadControls", () => {

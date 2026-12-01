@@ -1,6 +1,7 @@
 import {
   Color,
   DodecahedronGeometry,
+  type InstancedBufferAttribute,
   DynamicDrawUsage,
   Euler,
   InstancedMesh,
@@ -46,6 +47,7 @@ export class ChunkPool {
   private readonly rotation = new Quaternion();
   private readonly euler = new Euler();
   private readonly scale = new Vector3();
+  private readonly uploads: InstancedBufferAttribute[];
 
   constructor(vfx: number, shadows: boolean) {
     this.capacity = Math.ceil(BASE_CAPACITY * vfx);
@@ -54,9 +56,11 @@ export class ChunkPool {
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.castShadow = shadows;
     this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
+    this.mesh.setMatrixAt(0, this.matrix.makeScale(0, 0, 0));
+    this.mesh.count = 1;
     for (let i = 0; i < this.capacity; i++) this.colors.push(new Color());
     this.mesh.setColorAt(0, this.colors[0]!);
+    this.uploads = [this.mesh.instanceMatrix, this.mesh.instanceColor!.setUsage(DynamicDrawUsage)];
   }
 
   get count(): number {
@@ -86,6 +90,7 @@ export class ChunkPool {
   }
 
   update(dt: number): void {
+    if (this.alive === 0 && this.mesh.count === 0) return;
     const s = this.state;
     let i = 0;
     while (i < this.alive) {
@@ -119,9 +124,12 @@ export class ChunkPool {
       i++;
     }
     this.mesh.count = this.alive;
-    this.mesh.visible = this.alive > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (this.alive === 0) return;
+    for (const attribute of this.uploads) {
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, this.alive * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
   }
 
   dispose(): void {

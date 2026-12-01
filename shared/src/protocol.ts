@@ -133,6 +133,9 @@ export interface TrafficView {
   x: number;
   y: number;
   heading: number;
+  lift: number;
+  knocked: boolean;
+  deck: boolean;
 }
 
 export interface CustomerView {
@@ -141,7 +144,6 @@ export interface CustomerView {
   y: number;
   color: CustomerColor;
   destination: number;
-  reservedFor: number | null;
 }
 
 export interface ParcelView {
@@ -239,15 +241,13 @@ export type CarTuple = [
   effects: number,
   tier: number,
 ];
-export type TrafficTuple = [id: number, x: number, y: number, heading: number];
-export type CustomerTuple = [
-  id: number,
-  x: number,
-  y: number,
-  color: number,
-  destination: number,
-  reservedFor: number,
-];
+export type TrafficTuple =
+  | [id: number, x: number, y: number, heading: number]
+  | [id: number, x: number, y: number, heading: number, lift: number, flags: number];
+
+const TRAFFIC_KNOCKED = 1;
+const TRAFFIC_DECK = 2;
+export type CustomerTuple = [id: number, x: number, y: number, color: number, destination: number];
 export type ParcelTuple = [id: number, x: number, y: number];
 export type SlickTuple = [id: number, x: number, y: number, remaining: number];
 export type PigeonTuple = [id: number, x: number, y: number, target: number];
@@ -337,7 +337,9 @@ export function decodeCar([
 }
 
 export function encodeTraffic(car: TrafficView): TrafficTuple {
-  return [car.id, cm(car.x), cm(car.y), mrad(car.heading)];
+  const tuple = [car.id, cm(car.x), cm(car.y), mrad(car.heading)] as const;
+  const flags = (car.knocked ? TRAFFIC_KNOCKED : 0) | (car.deck ? TRAFFIC_DECK : 0);
+  return flags > 0 ? [...tuple, cm(car.lift), flags] : [...tuple];
 }
 
 export function encodeCustomer(customer: CustomerView): CustomerTuple {
@@ -347,7 +349,6 @@ export function encodeCustomer(customer: CustomerView): CustomerTuple {
     cm(customer.y),
     CUSTOMER_COLORS.indexOf(customer.color),
     customer.destination,
-    customer.reservedFor ?? 0,
   ];
 }
 
@@ -402,14 +403,21 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
   return {
     tick: message.k,
     cars: message.c.map(decodeCar),
-    traffic: message.r.map(([id, x, y, heading]) => ({ id, x, y, heading })),
-    customers: message.u.map(([id, x, y, color, destination, reservedFor]) => ({
+    traffic: message.r.map(([id, x, y, heading, lift = 0, flags = 0]) => ({
+      id,
+      x,
+      y,
+      heading,
+      lift,
+      knocked: (flags & TRAFFIC_KNOCKED) !== 0,
+      deck: (flags & TRAFFIC_DECK) !== 0,
+    })),
+    customers: message.u.map(([id, x, y, color, destination]) => ({
       id,
       x,
       y,
       color: CUSTOMER_COLORS[color] ?? "red",
       destination,
-      reservedFor: reservedFor === 0 ? null : reservedFor,
     })),
     parcels: message.p.map(([id, x, y]) => ({ id, x, y })),
     slicks: message.o.map(([id, x, y, remaining]) => ({ id, x, y, remaining })),

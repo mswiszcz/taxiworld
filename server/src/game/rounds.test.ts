@@ -7,7 +7,7 @@ import {
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
-import { carrying, join, ofKind, park, run, send, setup } from "../test/simulation.ts";
+import { carrying, dropoffOf, join, ofKind, park, run, send, setup } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { ShiftOutcome } from "./progress.ts";
 import type { RoundResult, Simulation, SimulationOptions } from "./simulation.ts";
@@ -155,7 +155,7 @@ describe("Simulation party mode", () => {
       const { sim, cabs } = started(["a", "b"]);
       const [a, b] = cabs;
       carrying(sim, a!);
-      park(a!, a!.fare!.destination.position);
+      park(a!, dropoffOf(a!));
       const dropoff = ofKind(sim.step(), "dropoff")[0]!;
       expect(dropoff.timeBonus).toBe(TIME_BONUS[dropoff.rating]);
       expect(a!.timeLeft - b!.timeLeft).toBeCloseTo(dropoff.timeBonus);
@@ -179,6 +179,27 @@ describe("Simulation party mode", () => {
     it("shows the cab benched", () => {
       const { sim, cab } = benched();
       expect(sim.carView(cab)).toMatchObject({ onShift: false, parked: true });
+    });
+
+    it("does not brake traffic for a benched cab", () => {
+      const { sim, cabs } = started(["a", "b", "c"]);
+      const [cab] = cabs;
+      const car = sim.traffic.cars[0]!;
+      const { x, y, heading } = car.state;
+      Object.assign(cab!.car, {
+        x: x + 20 * Math.cos(heading),
+        y: y + 20 * Math.sin(heading),
+        heading,
+      });
+      car.speed = car.cruise;
+      clockOut(sim, cab!);
+      const start = car.speed;
+      let slowest = start;
+      for (let i = 0; i < 2 * TICK_RATE; i++) {
+        sim.step();
+        slowest = Math.min(slowest, car.speed);
+      }
+      expect(slowest).toBeGreaterThan(start * 0.95);
     });
 
     it("lands it on the ground", () => {

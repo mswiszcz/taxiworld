@@ -11,6 +11,7 @@ const LOADOUT_KEY = "taxiworld.loadout";
 const NAME_KEY = "taxiworld.name";
 const MUTED_KEY = "taxiworld.muted";
 const PARTY_KEY = "taxiworld.party";
+const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
 
 export type Session = AuthResponse;
 
@@ -95,4 +96,12 @@ export function loadMuted(fallback: boolean): boolean {
 
 export function saveMuted(muted: boolean): void {
   write(MUTED_KEY, muted);
+}
+
+export function loadGuideArrow(): boolean {
+  return read(GUIDE_ARROW_KEY) === true;
+}
+
+export function saveGuideArrow(shown: boolean): void {
+  write(GUIDE_ARROW_KEY, shown);
 }

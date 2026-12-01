@@ -1,4 +1,4 @@
-import { Texture } from "three";
+import { Texture, type BufferAttribute } from "three";
 import { describe, expect, it } from "vitest";
 import { SoftPoints } from "./softPoints.ts";
 
@@ -21,6 +21,66 @@ describe("SoftPoints near the camera", () => {
   describe("when the camera is a few metres away", () => {
     it("keeps the puff", () => {
       expect(puffAlphaAfterStep({ ...at, z: at.z - 4 })).toBeCloseTo(puffAlphaAfterStep());
+    });
+  });
+});
+
+describe("SoftPoints uploads", () => {
+  const STEP = 1 / 60;
+  const puff = { ...at, vx: 0, vy: 0, vz: 0, color: "#ffffff", life: 1, size: 1, grow: 0 };
+  const attribute = (puffs: SoftPoints, name: string) =>
+    puffs.points.geometry.getAttribute(name) as BufferAttribute;
+  const versions = (puffs: SoftPoints): number[] =>
+    ["position", "color", "size", "alpha"].map((name) => attribute(puffs, name).version);
+
+  describe("when nothing is alive", () => {
+    it("uploads nothing", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 8 });
+      puffs.update(STEP);
+      expect(versions(puffs)).toEqual([0, 0, 0, 0]);
+    });
+  });
+
+  describe("with live puffs", () => {
+    it("uploads only the live range", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 8 });
+      puffs.emit(puff);
+      puffs.emit(puff);
+      puffs.update(STEP);
+      expect(versions(puffs)).toEqual([1, 1, 1, 1]);
+      expect(attribute(puffs, "position").updateRanges).toEqual([{ start: 0, count: 6 }]);
+      expect(attribute(puffs, "alpha").updateRanges).toEqual([{ start: 0, count: 2 }]);
+    });
+  });
+
+  describe("when the last puff dies", () => {
+    it("clears it once, then idles", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 8 });
+      puffs.emit({ ...puff, life: STEP / 2 });
+      puffs.update(STEP);
+      puffs.update(STEP);
+      expect(attribute(puffs, "alpha").getX(0)).toBe(0);
+      expect(versions(puffs)).toEqual([1, 1, 1, 1]);
+    });
+  });
+
+  describe("when a puff is emitted with no life", () => {
+    it("uploads no negative range", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 8 });
+      puffs.emit({ ...puff, life: 0 });
+      puffs.update(STEP);
+      expect(versions(puffs)).toEqual([0, 0, 0, 0]);
+      expect(attribute(puffs, "position").updateRanges).toEqual([]);
+    });
+  });
+
+  describe("when updates run before a render", () => {
+    it("keeps one range per upload", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 8 });
+      puffs.emit(puff);
+      puffs.update(STEP);
+      puffs.update(STEP);
+      expect(attribute(puffs, "position").updateRanges).toEqual([{ start: 0, count: 3 }]);
     });
   });
 });

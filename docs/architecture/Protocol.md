@@ -17,12 +17,12 @@ WebSocket messages between the client and the [[Server]]. Everything is JSON tex
 
 Validated with `clientMessageSchema`. Max 1 KiB per message, 90 messages per second.
 
-| `t`          | Fields                                                 | Effect                                                                        |
-| ------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `hello`      | `token`, `city` or `party`, `car`, `driver`            | First message. Token from `/api/auth/register`, `/login` or `/guest`.         |
-| `input`      | `seq`, `throttle`, `steer`, `handbrake`, `hop`, `dash` | Newest input wins; `seq` restarts at 0 on each connection, including resumes. |
-| `startShift` | –                                                      | Starts the next shift from the results card (ignored while on shift).         |
-| `useItem`    | –                                                      | Uses the held item on the next tick (ignored without one).                    |
+| `t`          | Fields                                                 | Effect                                                                                                                                                                                                                     |
+| ------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`      | `token`, `city` or `party`, `car`, `driver`            | First message. Token from `/api/auth/register`, `/login` or `/guest`.                                                                                                                                                      |
+| `input`      | `seq`, `throttle`, `steer`, `handbrake`, `hop`, `dash` | One input per client tick. Queued and simulated in `seq` order, one step each ([[Server#Input queue]]); a `seq` at or below the newest one received is dropped. `seq` restarts at 0 on each connection, including resumes. |
+| `startShift` | –                                                      | Starts the next shift from the results card (ignored while on shift).                                                                                                                                                      |
+| `useItem`    | –                                                      | Uses the held item on the next tick (ignored without one).                                                                                                                                                                 |
 
 ## Server → client
 
@@ -85,25 +85,24 @@ Entities whose centre is within `INTEREST_RADIUS` (**250 m**) of the receiving c
 
 Positions and velocities are rounded to centimetres, headings to milliradians.
 
-| Tuple           | Layout                                                  |
-| --------------- | ------------------------------------------------------- |
-| `CarTuple`      | `[net, x, y, z, heading, vx, vy, flags, effects, tier]` |
-| `TrafficTuple`  | `[id, x, y, heading]`                                   |
-| `CustomerTuple` | `[id, x, y, color, destination, reservedFor]`           |
-| `ParcelTuple`   | `[id, x, y]`                                            |
-| `SlickTuple`    | `[id, x, y, remainingSeconds]`                          |
-| `PigeonTuple`   | `[id, x, y, targetNet]`                                 |
-| `CoinTuple`     | `[site, mask]`                                          |
-| `BoardTuple`    | `[net, money]`                                          |
-| `CrownTuple`    | `[net, x, y]`                                           |
+| Tuple           | Layout                                                                                                                                                                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CarTuple`      | `[net, x, y, z, heading, vx, vy, flags, effects, tier]`                                                                                                                                                                                                                                           |
+| `TrafficTuple`  | `[id, x, y, heading]`, or `[id, x, y, heading, lift, flags]` when a flag is set: bit 1 knocked (sliding, in the air or recovering), bit 2 on a bridge lane (the server keeps it on the deck). Lift is metres above the ground in centimetres, 0 on the ground. A missing lift or flags reads as 0 |
+| `CustomerTuple` | `[id, x, y, color, destination]`                                                                                                                                                                                                                                                                  |
+| `ParcelTuple`   | `[id, x, y]`                                                                                                                                                                                                                                                                                      |
+| `SlickTuple`    | `[id, x, y, remainingSeconds]`                                                                                                                                                                                                                                                                    |
+| `PigeonTuple`   | `[id, x, y, targetNet]`                                                                                                                                                                                                                                                                           |
+| `CoinTuple`     | `[site, mask]`                                                                                                                                                                                                                                                                                    |
+| `BoardTuple`    | `[net, money]`                                                                                                                                                                                                                                                                                    |
+| `CrownTuple`    | `[net, x, y]`                                                                                                                                                                                                                                                                                     |
 
 - `flags` bits: `1` drifting, `2` has a fare, `4` on shift, `8` parked (driver disconnected, reconnect grace), `16` airborne. `z` is absolute height.
 - `effects` bits, by index in `EFFECT_KINDS`: `1` turbo, `2` spin, `4` slick, `8` shield, `16` horn, `32` fog, `64` doubleDecker. Use `effectsFromBits`.
 - `tier`: index in `CAB_TIERS` — 0 plain, 1 chrome, 2 gold, 3 royal.
 - `color`: index in `CUSTOMER_COLORS` (red, orange, yellow, lime, green).
-- `destination`: index into the city's `landmarks` array.
+- `destination`: index into the city's `landmarks` array. Holds on a customer ([[Game Rules#Poaching|poach priority]]) stay on the server and never travel.
 - `site`: index into `coinSites(city, world)` from `shared/src/coins.ts`; both sides build the same list from the city data, so coin positions never travel. `mask` bit `i` set = coin `i` of that site is present. Groups with every coin collected are left out. See [[Game Rules#Coins]].
-- `reservedFor`: net id that has [[Game Rules#Poaching|poach priority]] or a shift-guide hold on this customer, `0` for none.
 
 ### Self
 
@@ -122,7 +121,7 @@ interface SelfState {
   tier: CabTier;
   rank: number; // "#rank of ranked" among cabs on shift
   ranked: number;
-  lastInputSeq: number;
+  lastInputSeq: number; // seq of the last input the server simulated
   nitro: number; // dash fuel, 0–1, 4 decimals; see Game Rules#Nitro
   wallet: number; // Cab Coins collected this shift, not yet banked
   mission: null | { id; text; progress; target; reward; done }; // this shift's mission

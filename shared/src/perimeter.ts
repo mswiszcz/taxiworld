@@ -67,7 +67,7 @@ export function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   return d1 * d2 < 0 && d3 * d4 < 0;
 }
 
-function distanceToSegment(x: number, y: number, a: Vec2, b: Vec2): number {
+export function distanceToSegment(x: number, y: number, a: Vec2, b: Vec2): number {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const lengthSq = dx * dx + dy * dy;

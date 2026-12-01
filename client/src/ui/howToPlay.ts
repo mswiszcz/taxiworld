@@ -1,0 +1,103 @@
+import {
+  CAB_TIERS,
+  CUSTOMER_COLORS,
+  DEEP_WATER_M2,
+  FARE_BASE,
+  FARE_PER_METER,
+  FIRST_SHIFT_SECONDS,
+  ITEMS,
+  LICENCE_GRADES,
+  NEXT_SHIFT_SECONDS,
+  NITRO,
+  PICKUP_RADIUS,
+  POACH,
+  SPLASH_PENALTY_SECONDS,
+  TIME_BONUS,
+  TIPS,
+  WALLET,
+} from "@taxiworld/shared";
+import { NORMAL_FRACTION, SPEEDY_FRACTION } from "../game/fare.ts";
+import { formatMoney } from "../game/format.ts";
+import { isTouchMode } from "../input/touchMode.ts";
+import { el } from "./dom.ts";
+
+function section(title: string, ...lines: string[]): HTMLElement {
+  return el(
+    "section",
+    { class: "howto-section" },
+    el("h3", { class: "howto-title ink" }, title),
+    el("ul", {}, ...lines.map((line) => el("li", {}, line))),
+  );
+}
+
+function percent(fraction: number): string {
+  return `${Math.round(fraction * 100)} %`;
+}
+
+export function howToPlay(): HTMLElement {
+  const touch = isTouchMode();
+  const key = (desktop: string, tap: string) => (touch ? tap : desktop);
+  const stuntTips = Object.entries(TIPS)
+    .filter(([kind]) => kind !== "poach")
+    .map(([, tip]) => tip.label)
+    .join(", ");
+  const items = Object.values(ITEMS)
+    .map((item) => item.name)
+    .join(", ");
+  const looks = CAB_TIERS.slice(1)
+    .map((tier) => tier.tier)
+    .join(", ");
+  return el(
+    "div",
+    { class: "howto" },
+    section(
+      "The goal",
+      `Earn the most fare money before your shift clock runs out. The first shift lasts ${FIRST_SHIFT_SECONDS} s, every next one ${NEXT_SHIFT_SECONDS} s.`,
+      `Your money sets your licence grade, from ${LICENCE_GRADES.at(-1)!.grade} up to ${LICENCE_GRADES[0].grade}.`,
+    ),
+    section(
+      "Find a fare",
+      `Customers wait at the kerb. Their colour shows the ride: ${CUSTOMER_COLORS[0]} is short, ${CUSTOMER_COLORS.at(-1)!} is long and pays more.`,
+      "Chevrons on the road and the minimap lead you to the nearest one.",
+      key(
+        "Want an arrow above your cab too? Press G or switch it on in Settings.",
+        "Want an arrow above your cab too? Switch it on in Settings.",
+      ),
+    ),
+    section(
+      "Pick up",
+      `Come to a stop within ${PICKUP_RADIUS} m of the customer, wheels on the ground, and they hop in.`,
+    ),
+    section(
+      "Deliver",
+      "Follow the route to the green beacon and stop inside its rings.",
+      "The fare timer by your driver counts down. If it runs out, the passenger leaves.",
+      `Arrive with over ${percent(SPEEDY_FRACTION)} of the fare time left for Speedy: +${TIME_BONUS.speedy} s on your shift clock. Over ${percent(NORMAL_FRACTION)} is Normal: +${TIME_BONUS.normal} s. Slow adds nothing.`,
+      `A fare pays ${formatMoney(FARE_BASE)} plus ${formatMoney(FARE_PER_METER * 1000)} per km, plus tips.`,
+      `Good drop-offs in a row dress up your cab: ${looks}.`,
+    ),
+    section(
+      "Tips and stunts",
+      `With a passenger aboard, stunts earn tips: ${stuntTips}. Tips close together build a combo.`,
+      "Tips are paid at drop-off and lost if the fare fails or is poached.",
+      `Crazy Hop (${key("E", "HOP")}) jumps. Crazy Dash (${key("Shift", "DASH")}) bursts forward on one of ${Math.round(1 / NITRO.dashCost)} nitro charges; nitro refills over time and with every tip.`,
+      `Hitting a traffic car ends your combo. Driving into the river or a lake (water over ${DEEP_WATER_M2} m²) puts you back on a road, ends your combo and costs ${SPLASH_PENALTY_SECONDS} s. Fountains and ponds only slow you down.`,
+    ),
+    section(
+      "Poaching",
+      "Ram a cab carrying a passenger hard enough and the passenger jumps out: grab them.",
+      `You earn a Poach tip, plus ${formatMoney(POACH.crownBounty)} if that cab wore the crown (the richest cab on shift).`,
+    ),
+    section(
+      "Items",
+      `Drive through a parcel to get an item. You hold one at a time; use it with ${key("Q", "ITEM")}. Cabs lower on the board are more likely to get rare ones.`,
+      `Items: ${items}.`,
+    ),
+    section(
+      "Cab Coins and missions",
+      `Coins float along streets and in rings over ramps and bridges: ${WALLET.coin} Cab Coin each, +${WALLET.trailBonus} for a whole trail in one run.`,
+      "Each shift has a mission that pays bonus coins.",
+      "When the shift ends, your grade and place pay more coins. Spend them in the garage shop.",
+    ),
+  );
+}

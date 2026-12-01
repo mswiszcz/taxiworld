@@ -8,6 +8,7 @@ import type {
   RoadKind,
   Vec2,
 } from "@taxiworld/shared";
+import polygonClipping, { type Polygon } from "polygon-clipping";
 import type { CityConfig } from "./cities.ts";
 import {
   assembleRings,
@@ -22,7 +23,6 @@ import {
   roundPoints,
   samplePolyline,
   signedArea,
-  simplify,
   simplifyRing,
   type LatLon,
   type Rect,
@@ -34,14 +34,23 @@ import {
   overlappingPairs,
   partyWalls,
   resolveOverlaps,
+  withoutHoles,
   type Footprint,
 } from "./footprints.ts";
 import { advertisingNodes, generateAdSlots } from "./adSlots.ts";
 import { hashUnit } from "./hash.ts";
 import { buildPerimeter } from "./perimeter.ts";
+import {
+  cutAtFootprints,
+  dropStubs,
+  mergeContinuations,
+  sharedNodes,
+  simplifyKeeping,
+  snapDanglingEnds,
+} from "./roads.ts";
 import { generateProps, type Sourced } from "./props.ts";
-import { CELL_SIZE, buildTerrain, buildingBase } from "./terrain.ts";
-import { createSiteChecks } from "./validate.ts";
+import { buildTerrain } from "./terrain.ts";
+import { createSiteChecks, insidePolygons } from "./validate.ts";
 
 export const OSM_ATTRIBUTION = "© OpenStreetMap contributors, ODbL";
 export const ATTRIBUTION = `${OSM_ATTRIBUTION}; ${ELEVATION_ATTRIBUTION}`;
@@ -49,6 +58,11 @@ const SIMPLIFY_TOLERANCE = 0.4;
 const MIN_BUILDING_AREA = 12;
 const LEVEL_HEIGHT = 3.2;
 const SPAWN_SPACING = 35;
+const PASSAGE_MIN_RUN = 6;
+const STUB_MAX_LENGTH = 100;
+const CARVE_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
+const CARVE_MARGIN = 0.1;
+const CARVE_MIN_OVERLAP = 0.1;
 const MAX_LANDMARKS = 50;
 const LANDMARK_SPACING = 70;
 
@@ -71,6 +85,15 @@ const ROAD_KINDS: Record<string, RoadKind> = {
 };
 
 const DEFAULT_WIDTH: Record<RoadKind, number> = { major: 12, minor: 8, service: 5, pedestrian: 6 };
+const ONEWAY_WIDTH: Record<RoadKind, number> = {
+  major: 7,
+  minor: 4.5,
+  service: 3.5,
+  pedestrian: 6,
+};
+const ONEWAY_VALUES = new Set(["yes", "1", "true", "-1"]);
+const ONEWAY_JUNCTIONS = new Set(["roundabout", "circular"]);
+const ONEWAY_HIGHWAYS = new Set(["motorway", "motorway_link"]);
 
 const isYes = (value: string | undefined): boolean => value !== undefined && value !== "no";
 
@@ -80,13 +103,20 @@ function parseMetres(value: string | undefined): number | null {
   return metres > 0 ? metres : null;
 }
 
+function isOneway(tags: Tags): boolean {
+  if (tags.oneway !== undefined) return ONEWAY_VALUES.has(tags.oneway);
+  return ONEWAY_JUNCTIONS.has(tags.junction ?? "") || ONEWAY_HIGHWAYS.has(tags.highway ?? "");
+}
+
 export function classifyRoad(tags: Tags): Omit<Road, "points"> | null {
   const kind = ROAD_KINDS[tags.highway ?? ""];
   if (!kind || tags.area === "yes" || isYes(tags.tunnel)) return null;
+  const oneway = isOneway(tags);
   return {
     kind,
-    width: parseMetres(tags.width) ?? DEFAULT_WIDTH[kind],
+    width: parseMetres(tags.width) ?? (oneway ? ONEWAY_WIDTH : DEFAULT_WIDTH)[kind],
     bridge: isYes(tags.bridge),
+    ...(oneway ? { oneway: true as const } : {}),
     ...(tags.name ? { name: tags.name } : {}),
   };
 }
@@ -166,9 +196,14 @@ export function toPolygon(ring: Vec2[], rect: Rect, minArea: number): Vec2[] | n
   return counterClockwise(polygon);
 }
 
-export function toRoads(road: Omit<Road, "points">, line: Vec2[], rect: Rect): Road[] {
+export function toRoads(
+  road: Omit<Road, "points">,
+  line: Vec2[],
+  rect: Rect,
+  junctions: ReadonlySet<string> = new Set(),
+): Road[] {
   return clipPolyline(line, rect)
-    .map((piece) => roundPoints(simplify(piece, SIMPLIFY_TOLERANCE)))
+    .map((piece) => roundPoints(simplifyKeeping(piece, SIMPLIFY_TOLERANCE, junctions)))
     .filter((points) => points.length >= 2)
     .map((points) => ({ ...road, points }));
 }
@@ -265,12 +300,22 @@ export function selectLandmarks(
   return landmarks;
 }
 
-export function sampleSpawnPoints(roads: Road[], isFree: (p: Vec2) => boolean): Vec2[] {
+export function sampleSpawnPoints(roads: Road[], isSpawnSite: (p: Vec2) => boolean): Vec2[] {
   return roads
     .filter((r) => r.kind === "major" || r.kind === "minor")
     .flatMap((r) => samplePolyline(r.points, SPAWN_SPACING))
     .map(([x, y]): Vec2 => [round1(x), round1(y)])
-    .filter(isFree);
+    .filter(isSpawnSite);
+}
+
+export function throughBuildings<T extends { item: Road }>(
+  roads: readonly T[],
+  footprints: readonly Vec2[][],
+): T[] {
+  return dropStubs(
+    cutAtFootprints(roads, insidePolygons(footprints), PASSAGE_MIN_RUN),
+    STUB_MAX_LENGTH,
+  );
 }
 
 export interface ConversionResult {
@@ -278,6 +323,103 @@ export interface ConversionResult {
   warnings: string[];
   elevation: { rawMin: number; rawMax: number };
   overlaps: { pairs: number; area: number };
+}
+
+interface Corridor {
+  a: Vec2;
+  b: Vec2;
+  half: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function corridorRing({ a, b }: Corridor, half: number): Polygon {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = ((b[0] - a[0]) / length) * half;
+  const uy = ((b[1] - a[1]) / length) * half;
+  const ring: Vec2[] = [
+    [a[0] - ux + uy, a[1] - uy - ux],
+    [b[0] + ux + uy, b[1] + uy - ux],
+    [b[0] + ux - uy, b[1] + uy + ux],
+    [a[0] - ux - uy, a[1] - uy + ux],
+  ];
+  return [[...ring, ring[0]!]];
+}
+
+function carriageways(roads: readonly Road[]): Corridor[] {
+  return roads
+    .filter((road) => !road.bridge && CARVE_KINDS.has(road.kind))
+    .flatMap((road) =>
+      road.points.slice(1).flatMap((b, i) => {
+        const a = road.points[i]!;
+        if (a[0] === b[0] && a[1] === b[1]) return [];
+        const half = road.width / 2;
+        return [
+          {
+            a,
+            b,
+            half,
+            minX: Math.min(a[0], b[0]) - half,
+            minY: Math.min(a[1], b[1]) - half,
+            maxX: Math.max(a[0], b[0]) + half,
+            maxY: Math.max(a[1], b[1]) + half,
+          },
+        ];
+      }),
+    );
+}
+
+const polygonsArea = (polygons: Polygon[]): number =>
+  polygons.reduce(
+    (sum, polygon) =>
+      sum +
+      polygon.reduce(
+        (total, ring, k) => total + (k === 0 ? 1 : -1) * Math.abs(signedArea(ring as Vec2[])),
+        0,
+      ),
+    0,
+  );
+
+export function carveRoads(
+  footprints: readonly Footprint[],
+  roads: readonly Road[],
+  bounds: Rect,
+): Footprint[] {
+  const corridors = carriageways(roads);
+  return footprints.flatMap((item) => {
+    const xs = item.footprint.map((p) => p[0]);
+    const ys = item.footprint.map((p) => p[1]);
+    const [minX, maxX, minY, maxY] = [
+      Math.min(...xs),
+      Math.max(...xs),
+      Math.min(...ys),
+      Math.max(...ys),
+    ];
+    const near = corridors.filter(
+      (c) => c.minX <= maxX && c.maxX >= minX && c.minY <= maxY && c.maxY >= minY,
+    );
+    const subject: Polygon = [[...item.footprint, item.footprint[0]!]];
+    const inner = near
+      .filter((c) => c.half > CARVE_MARGIN)
+      .map((c) => corridorRing(c, c.half - CARVE_MARGIN));
+    if (
+      inner.length === 0 ||
+      polygonsArea(
+        polygonClipping.intersection(subject, polygonClipping.union(inner[0]!, ...inner.slice(1))),
+      ) <= CARVE_MIN_OVERLAP
+    ) {
+      return [item];
+    }
+    return polygonClipping
+      .difference(subject, ...near.map((c) => corridorRing(c, c.half)))
+      .flatMap((polygon) => withoutHoles(polygon))
+      .flatMap(({ ring }) => {
+        const footprint = toPolygon(openRing(ring as Vec2[]), bounds, MIN_BUILDING_AREA);
+        return footprint ? [{ ...item, footprint }] : [];
+      });
+  });
 }
 
 export function resolveFootprints(
@@ -316,7 +458,6 @@ export function convertCity(
     maxY: round1(maxY),
   };
 
-  const roads: Sourced<Road>[] = [];
   const footprints: Footprint[] = [];
   const areas: Sourced<Area>[] = [];
   const candidates: LandmarkCandidate[] = [];
@@ -329,17 +470,23 @@ export function convertCity(
     ),
   );
 
+  const roadWays = elements.flatMap((element) => {
+    if (element.type !== "way") return [];
+    const tags = element.tags ?? {};
+    const road = classifyRoad(tags);
+    if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
+    const line = projectLine(element.geometry, project);
+    if (tags.oneway === "-1") line.reverse();
+    return [{ road, line, osmId: element.id }];
+  });
+  const junctions = sharedNodes(roadWays.map((way) => way.line));
+  const ways: Sourced<Road>[] = roadWays.flatMap(({ road, line, osmId }) =>
+    toRoads(road, line, bounds, junctions).map((item) => ({ item, osmId })),
+  );
+  const snapped = snapDanglingEnds(mergeContinuations(ways));
+
   for (const element of elements) {
     const tags = element.tags ?? {};
-
-    if (element.type === "way") {
-      const road = classifyRoad(tags);
-      if (road && !(road.bridge && road.name && tunnelledNames.has(road.name))) {
-        for (const item of toRoads(road, projectLine(element.geometry, project), bounds)) {
-          roads.push({ item, osmId: element.id });
-        }
-      }
-    }
 
     const kind = areaKind(tags, element.type === "relation");
     if (isBuilding(tags) || kind) {
@@ -380,22 +527,30 @@ export function convertCity(
 
   const cityAreas = areas.map((a) => a.item);
   const water = cityAreas.filter((a) => a.kind === "water").map((a) => a.polygon);
+  const rawOverlaps = overlappingPairs(footprints.map((f) => f.footprint));
+  const resolved = resolveFootprints(
+    carveRoads(
+      footprints,
+      snapped.map((road) => road.item),
+      bounds,
+    ),
+    (message) => warnings.push(message),
+  );
+  const roads = throughBuildings(
+    snapped,
+    resolved.map((building) => building.footprint),
+  );
   const perimeter = buildPerimeter(bounds, roads, water);
   const cityRoads = perimeter.roads.map((r) => r.item);
-  const { terrain, sampler, rawMin, rawMax } = buildTerrain(
+  const { terrain, bases, rawMin, rawMax } = buildTerrain(
     bounds,
     (point) => elevation(unproject(point)),
     water,
     config.verticalScale,
+    resolved.map((building) => building.footprint),
   );
-  const rawOverlaps = overlappingPairs(footprints.map((f) => f.footprint));
-  const buildings: Building[] = resolveFootprints(footprints, (message) =>
-    warnings.push(message),
-  ).map((building) => ({
-    ...building,
-    base: buildingBase(building.footprint, sampler, CELL_SIZE),
-  }));
-  const { isFree, isClear } = createSiteChecks({
+  const buildings: Building[] = resolved.map((building, k) => ({ ...building, base: bases[k]! }));
+  const { isFree, isClear, isSpawnSite } = createSiteChecks({
     bounds,
     buildings,
     areas: cityAreas,
@@ -411,7 +566,7 @@ export function convertCity(
     isFree,
     (message) => warnings.push(message),
   );
-  const spawnPoints = sampleSpawnPoints(cityRoads, isFree);
+  const spawnPoints = sampleSpawnPoints(cityRoads, isSpawnSite);
   const props = [
     ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
     ...perimeter.blockades,

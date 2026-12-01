@@ -75,7 +75,7 @@ export function findCabMounts(root: Object3D): CabMounts | undefined {
     cockpit,
     trim: [...glass, ...drivers],
     glare: lights ? [lights] : [],
-    shell: shellOf(chassis, drivers),
+    shell: shellOf(chassis, [...drivers, ...passengers(chassis)]),
     wheel: rimFor(chassis.getObjectByName("steering_wheel")),
   };
 }
@@ -98,6 +98,11 @@ export function releaseCab(mounts: CabMounts): void {
   }
 }
 
+function passengers(chassis: Object3D): Object3D[] {
+  const seat = chassis.getObjectByName("passenger_seat");
+  return seat ? [seat] : [];
+}
+
 function rimFor(steering: Object3D | undefined): Mesh | undefined {
   if (!steering) return undefined;
   const rim = new Mesh(
@@ -111,8 +116,8 @@ function rimFor(steering: Object3D | undefined): Mesh | undefined {
   return rim;
 }
 
-function shellOf(chassis: Object3D, drivers: Object3D[]): ShellPanel[] {
-  const skip = new Set<Object3D>(drivers);
+function shellOf(chassis: Object3D, riders: Object3D[]): ShellPanel[] {
+  const skip = new Set<Object3D>(riders);
   const insides = new Map<Material, Material>();
   const panels: ShellPanel[] = [];
   const visit = (object: Object3D) => {

@@ -10,7 +10,14 @@ import {
   type ControlState,
 } from "./mapping.ts";
 
-const COMMANDS: ReadonlySet<Action> = new Set(["startShift", "useItem", "menu", "mute", "camera"]);
+const COMMANDS: ReadonlySet<Action> = new Set([
+  "startShift",
+  "useItem",
+  "menu",
+  "mute",
+  "camera",
+  "guideArrow",
+]);
 
 export class Controls {
   private readonly held = new Set<Action>();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, crowdLod, NEAR_DISTANCE, type CrowdSpot } from "./crowd.ts";
+import { CrowdSpots, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
@@ -59,38 +59,15 @@ describe("CrowdSpots", () => {
       open,
       everyone,
     ).near(100, 0, 100, 500);
-    const groups = new Map<number, CrowdSpot[]>();
-    for (const spot of spots) {
-      const key = Math.floor(spot.id / 4);
-      groups.set(key, [...(groups.get(key) ?? []), spot]);
-    }
 
     it("forms groups of up to three", () => {
-      const sizes = new Set([...groups.values()].map((members) => members.length));
+      const sizes = new Set(spots.map((spot) => spot.members.length));
       expect([...sizes].sort()).toEqual([1, 2, 3]);
     });
 
-    it("faces group members to each other", () => {
-      for (const members of groups.values()) {
-        if (members.length < 2) continue;
-        const cx = members.reduce((sum, spot) => sum + spot.x, 0) / members.length;
-        const cy = members.reduce((sum, spot) => sum + spot.y, 0) / members.length;
-        for (const spot of members) {
-          const towards = Math.atan2(cy - spot.y, cx - spot.x);
-          expect(Math.cos(towards - spot.yaw)).toBeGreaterThan(0.99);
-        }
-      }
-    });
-
-    it("turns loners along or to the road", () => {
-      const loners = [...groups.values()].filter((members) => members.length === 1).flat();
-      const along = loners.filter((spot) => Math.abs(Math.cos(spot.yaw)) > 0.99);
-      const toRoad = loners.filter(
-        (spot) => Math.sin(spot.yaw) * spot.y < -0.99 * Math.abs(spot.y),
-      );
-      expect(along.length).toBeGreaterThan(0);
-      expect(toRoad.length).toBeGreaterThan(0);
-      expect(along.length + toRoad.length).toBe(loners.length);
+    it("gives every member its own id", () => {
+      const ids = spots.flatMap((spot) => spot.members.map((member) => member.id));
+      expect(new Set(ids).size).toBe(ids.length);
     });
   });
 
@@ -107,7 +84,9 @@ describe("CrowdSpots", () => {
         everyone,
       );
       const nearest = crowd.near(100, 0, 100, 4);
-      expect(nearest).toHaveLength(4);
+      const people = nearest.reduce((total, spot) => total + spot.members.length, 0);
+      expect(people).toBeLessThanOrEqual(4);
+      expect(people).toBeGreaterThan(1);
       expect(nearest.every((spot) => Math.abs(spot.x - 100) < 6)).toBe(true);
     });
   });

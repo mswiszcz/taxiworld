@@ -47,7 +47,7 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `hatch.glb`       | `hatch`                                                             | as `cabbie`                                                                                                                                          |
 | `driver.glb`      | `driver`                                                            | `driver_body`, `driver_arm` (pivot at the right shoulder, raise with negative x rotation), `hat_flatcap`, `hat_beanie`, `hair_spiky`                 |
 | `traffic.glb`     | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name (baked whole, never animated)                                                                                   |
-| `pedestrians.glb` | `ped0` … `ped5`                                                     | `pedN_body`, `pedN_arm_l`, `pedN_arm_r` (pivots at the shoulders)                                                                                    |
+| `pedestrians.glb` | `ped0` … `ped5`                                                     | `pedN_body`, `pedN_arm_l`, `pedN_arm_r` (pivots at the shoulders); legs are split from `pedN_body` in code (see [[#Drawing]])                        |
 
 Material names are part of the contract:
 
@@ -76,28 +76,89 @@ All six GLBs together are about 344 KB (budget 1.5 MB). The export prints each r
 ## Client side
 
 - `render/models/library.ts`: `loadLibrary()` loads every GLB once (the loader chunk is imported lazily). It never rejects: a file that fails is logged once and its models fall back to plain stand-in boxes. The garage preview waits for it before showing a car; `Match.start` waits for it together with the city.
-- `buildCar(car, driver, tier)` clones the taxi, swaps tier materials, seats `buildDriver(spec)` at `driver_seat`, and returns a rig with `update`, `celebrate()` (driver fist-pump, `armRaise`) and `swingDoor()` (`doorSwing`). Remote cabs are still baked to one geometry per car × driver × tier.
+- `buildCar(car, driver, tier)` clones the taxi, swaps tier materials, seats `buildDriver(spec)` at `driver_seat`, furnishes the cabin (`models/cabin.ts`, see [[#Cabin interior]]), and returns a rig with `update`, `seat(passenger)`, `celebrate()` (driver fist-pump, `armRaise`) and `swingDoor()` (`doorSwing`). Remote cabs are still baked to one geometry per car × driver × tier.
+
+## Cabin interior
+
+Glass: every pane uses `CAB_GLASS`, a dark tint (`#0d1820`) at 16 % opacity with a weak reflection (`envMapIntensity` 0.2) and no depth write, so the cabin and the passenger read through the windows in daylight. The GLB's own glass (55 % opacity, glossy) turned milky under the studio environment. For rival cabs `takeGlass` lifts the panes out before baking, and `WorldView` draws them as one transparent instanced batch per car model (one extra draw call per model).
+
+The GLBs carry an open cabin, not a solid body up to the belt line. `vehicles.py` lowers the cabin floor to `max(wheel-arch top + 4 cm, belt − 30 cm)`, so the floor sits just above the arch tops. Door-sill walls (6 cm thick, paint outside, cabin-coloured inside) run from the floor to the belt along the cabin, and the dashboard, front seat backs and traffic dummy seat all stand on that floor. Vans with a cargo box keep the cargo area closed. `cabinLayout(model)` reads the cabin from the nodes in every model, so no GLB edit is needed:
+
+| Value       | Taken from                                                            |
+| ----------- | --------------------------------------------------------------------- |
+| `seat`      | the `driver_seat` node                                                |
+| `belt`      | lowest `glass` vertex                                                 |
+| `roof`      | highest `glass` vertex                                                |
+| `rear`      | rear window top edge (glass within 6 cm of the roof, behind the seat) |
+| `front`     | windscreen top edge (same band, ahead of the seat)                    |
+| `halfWidth` | widest `interior` vertex                                              |
+| `backTop`   | top of the front seat backs (highest `interior` vertex)               |
+
+Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9a9488` light grey-beige plastic, double-sided like the GLB) in `buildCar` for player cabs and in `trafficGeometry` for traffic, so the cabin reads light rather than black. The outside `trim` is not touched on plain tiers. `furnishCabin` adds, in tan leather: a headrest on each front seat back (`#6e4a33`), a front seat cushion on each side and the rear bench (`#8a5a3c`). Each front cushion's top sits at the `driver_seat` node's height, and the rear bench cushion shares that top. The rear bench backrest rises from that same height to 4 cm under the passenger's shoulders. A cream headliner (`#cfc7b6`, faintly emissive so it stays light from inside) sits 6 cm under the roof, so the cockpit view no longer looks at the dark underside of the roof panel. A model without glass, interior or `driver_seat` (the stand-in box) gets no furniture and no passenger seat.
+
+### Passenger
+
+While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's pedestrian variant (`customerId % 6`) in their tint, scaled to 0.8 so head and shoulders show above the bench back through the windows. Its legs are folded up to the hip (every vertex below 0.78 m raised to it), so nothing pokes through the wheel arches.
+
+- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `tintMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
+- Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per pedestrian variant), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
+- When: `Riders` (`render/passengers.ts`) keeps the rider per cab. The passenger shows when the cab has a fare (`self.fare` / `hasFare`), a rider is booked to it, and that customer is not mid-jump: it appears when the boarding jump lands, goes at once on drop-off (the exit jump starts) or when the fare bails, and on a poach it moves to the poacher's cab once the jump out lands.
+
 - `buildDriver(spec: DriverSpec): Group` keeps the headwear for `spec.hat` (`none` → spiky hair) and works for the HUD portrait as long as `loadLibrary()` has resolved.
 - Traffic and pedestrians are baked by `bakeTinted` into vertex colours plus a `tint` attribute; `tintMaterial` multiplies the instance colour only where `tint = 1`, so a shirt or a car body changes colour while skin, glass and tyres keep theirs.
 
 ## Crowds and customers
 
-`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads: 1.6 m beyond the road edge plus a random band up to 3.5 m deep, shifted up to ±1.8 m along the road. Each spot holds a group of one (45 %), two (35 %) or three (20 %) people on a 0.65 m ring, all facing inwards; a lone person faces the road (30 %), or walks along it or against it (35 % each). It skips bridges, spots blocked by buildings (`CollisionWorld.isBlocked`) or water, and spots on another road. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
+`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads, shifted up to ±1.8 m along the road. Each spot is a group of one (45 %), two (35 %) or three (20 %) people standing 0.7 m apart in a row along the pavement. Its band (0–7) puts it 1.6 m beyond the road edge plus 0.5 m per band. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people. Bridges get none. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
 
-Each frame the 160 nearest spots within 100 m are drawn: within 45 m (`crowdLod` → `near`) as body + two posed arms, further as one still figure. Moods (`render/crowdMood.ts`):
+### Pavement lanes
 
-| Mood      | When                                                                 | Pose                                                 |
-| --------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
-| `idle`    | default                                                              | arms down, slight sway                               |
-| `wave`    | own cab within 22 m                                                  | right arm waves low; the figure keeps its own facing |
-| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff                 | both arms pumping, hopping                           |
-| `scatter` | own cab at ≥ 7 m/s heading at them (within 1.3 s, 3.2 m of its path) | jumps and dodges 2.4 m sideways, 1.4 s               |
-| `hail`    | waiting customer                                                     | waving and hopping every 1.6 s                       |
-| `leap`    | customer boarding, alighting or poached                              | arms up while arcing                                 |
+Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m) and water, and with no wall between the road edge and the lane (so no run hides inside a building). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.7 m at both ends so a whole group fits. A spot whose position is not on a run is skipped.
 
-Only `cheer` turns a figure to face the cab (`facesCab`).
+A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road.
 
-Customers wear their fare colour
+### Walkers
+
+`Walkers` (pure, `render/walkers.ts`) moves the groups. Every 8 m of cab travel it takes the groups within 100 m, nearest first, up to 160 people, keeping the state of groups it already had. Each step is a small state machine, and every choice is a hash of the group id and its leg count, so the same inputs replay the same paths:
+
+| Phase   | What happens                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `walk`  | along the lane at 1.1–1.6 m/s toward a target 4–20 m ahead (25 % turn back first), clamped to the run                                                                                                  |
+| `pause` | 1–4 s; members of a group turn to face each other                                                                                                                                                      |
+| `wait`  | at the kerb end of a crossing, facing the road, while any car is within 14 m of the crossing centre (own cab, remote cabs, traffic); gives up and turns back after 12 s                                |
+| `cross` | straight across, perpendicular to the road, at 2.4 m/s, or 4.8 m/s while a car is due (impact under 2 s, re-checked every 0.25 s on the road); the group walks abreast, then continues on the far lane |
+
+After each leg: 30 % pause, 15 % head for a crossing (only on lanes that have one), the rest walk. One crossing in 20 (`JAYWALK_SHARE`) is a jaywalk at a random point mid-block, at least 6 m from a zebra; the rest use the nearest crossing, spread over its 3 m width. A jaywalk that would touch another road falls back to the zebra.
+
+Groups with a leashed dog (`leashed`, at the active quality tier's `leashRate`: 14 % desktop, 10 % phone, 7 % low; `Walkers` takes the same rate as the fauna) stay where they spawn so the dog keeps its owner (see [[Animals]]).
+
+### Drawing
+
+Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still figure. The per-frame path reuses one figure, placement and reaction object.
+
+**Legs**: the `.glb` has no leg nodes, so `pedestrianParts` (`models/people.ts`) splits them out of the baked body. A triangle whose three corners lie below 0.86 m and between 0.005 m and 0.195 m to one side of the centre line is a leg; skirts and shorts that cross the centre line stay on the body. The left leg becomes one geometry with its origin at the hip (top of the leg, middle of its width); both legs draw from it, the right one mirrored to the other hip. `Figures` adds one `legs` layer per variant (two instances per person, casting shadows), so a busy street costs one draw call and one shadow draw more per variant on screen (the old body mesh carried the legs).
+
+**Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). `strideAngle(distance, gait)` swings the legs ±0.45 rad over a 1.4 m cycle, so the legs keep pace with the ground speed (faster when hurrying across) and stop when the group stops; each member is offset by its own phase. Arms counter-swing at 0.8 of the leg angle. People who stand (`pause`, `wait`) keep their legs together.
+
+Moods (`render/crowdMood.ts`):
+
+| Mood      | When                                                      | Pose                                                       |
+| --------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| `idle`    | default when standing alone                               | arms down, slight sway                                     |
+| `chat`    | a paused group of two or three (members face each other)  | one arm gestures now and then                              |
+| `walk`    | while walking or crossing, and walking back after a dodge | legs stride with the ground, arms counter-swing, small bob |
+| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff      | both arms pumping, hopping                                 |
+| `scatter` | a car about to hit them (see below)                       | leap with arms up and legs split, then arms out, startled  |
+| `hail`    | waiting customer while the own cab has no fare            | waving and hopping every 1.6 s                             |
+| `leap`    | customer boarding, alighting or poached                   | arms up, legs split while arcing                           |
+
+Nobody waves at a passing cab: only customers hail. Only `cheer` turns a figure to face the cab (`facesCab`).
+
+**Diving out of the way** (`Reactions`): every car is a threat: the own cab, remote cabs and traffic (traffic velocity is the change in its drawn pose per frame, heading is its drawn heading). A car moving at ≥ 0.5 m/s whose path passes within its danger half-width of the person, ahead of it, makes them leap. The half-width is 1.0 m + 2.2 m × |sin(slip)| + 0.5 m, where slip is the angle between its velocity and its heading, so a sliding car reaches further sideways. Its nose (2.2 m ahead of its centre) must reach them within the lookahead, max(1.2 s, (3 + 0.15 × speed) / speed) (`impactSeconds`, `lookaheadSeconds`). A person already leaping or recovering starts a new leap when a second car would reach them sooner than the one they are dodging (`Reactions.react`). Every pedestrian and customer, near or far, is then pushed to the nearest point outside each car footprint (4.4 m × 2.0 m, grown by 0.4 m), so nobody stays inside a body (`escapeCars`). They jump sideways away from the path (the side they already stand on; dead ahead, by id parity), far enough to end 3.4 m from it, clamped to 2–4 m: 0.5 s in the air, 1.1 m high at the peak, covering most of the distance early (ease-out). They stand for 0.6 s, then walk back to their spot at 1.6 m/s with a normal stride. While a member dodges, the group's walker is held so the path does not slide on. A new car closing in while they walk back starts a new leap from where they are. Leashed dogs use the same `Reactions` against the same threat list (`Fauna.update`), so they flee traffic too. Customers dodge the same way (their own `Reactions`) and return to their kerb point. Crowd dodges run within 45 m of the own cab (the near figures), so a cab at the fastest car's top speed with nitro (57.5 m/s) still triggers the leap 0.74 s before contact; a test drives that case frame by frame and checks the person is never under the cab.
+
+### Customers
+
+Customers are placed by the server and never walk. Server stops lie on road centrelines, so the client draws each waiting customer at a kerbside point instead (`render/kerbside.ts`: 1.2 m past the road edge, never more than `width/2 + 1.2` m from the stop, so pickup still works); the point is cached per customer id (`WorldView.kerbPoint`). The boarding jump starts from it and the lime pickup ring is drawn at it. They wear their fare colour. `customerCue` decides how they show: with no fare on board they hail, face the cab and carry a ground ring and a floating marker. While the own cab carries a fare (`WorldViewFrame.carrying`) they stand `idle` with their own facing, without ring or marker, like any pedestrian. The minimap drops their dots and the objective drops the "waiting nearby" count in the same state (`Match`). Remote cabs see their own state.
 
 ## Ground levelling
 

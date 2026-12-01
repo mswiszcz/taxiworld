@@ -1,8 +1,21 @@
+import type { Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { BotPilot } from "./bots.ts";
 import type { Customer } from "./customers.ts";
+import { createCityRuntime } from "./simulation.ts";
 import { buildTestCity, buildTestRuntime, seededRandom } from "../test/fixtures.ts";
 import { join, ofKind, park, run, setup } from "../test/simulation.ts";
+
+const walledBlock = {
+  height: 20,
+  base: 0,
+  footprint: [
+    [20, -120],
+    [60, -120],
+    [60, -80],
+    [20, -80],
+  ] satisfies Vec2[],
+};
 
 describe("bots", () => {
   it("fills the world up to the target", () => {
@@ -33,6 +46,18 @@ describe("bots", () => {
     expect(ofKind(events, "pickup").some((event) => event.net === bot!.net)).toBe(true);
     expect(ofKind(events, "dropoff").some((event) => event.net === bot!.net)).toBe(true);
     expect(recorded).toEqual([]);
+  });
+
+  describe("with a landmark inside a building", () => {
+    it("delivers the fare at the kerb", () => {
+      const city = buildTestCity();
+      city.buildings = [walledBlock];
+      city.landmarks = [{ id: "hall", name: "Hall", position: [40, -100] }];
+      const { sim } = setup({ botTarget: 1, city: createCityRuntime("london", city) });
+      const [bot] = [...sim.cabs()];
+      const events = run(sim, 120);
+      expect(ofKind(events, "dropoff").some((event) => event.net === bot!.net)).toBe(true);
+    });
   });
 
   it("leaves a customer reserved for another", () => {
@@ -71,9 +96,11 @@ describe("bots", () => {
         reservedFor,
         reservedUntil: 1000,
       } satisfies Customer;
+      const { graph, dropoffs } = buildTestRuntime();
       const world = {
         now: 0,
-        graph: buildTestRuntime().graph,
+        graph,
+        dropoffs,
         customers: [customer],
         cabs: () => [bot!],
         takePlanSlot: () => true,

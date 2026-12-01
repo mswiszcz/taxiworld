@@ -11,7 +11,15 @@ export const LIVE_BOARD_SIZE = 5;
 export const FIRST_SHIFT_SECONDS = 135;
 export const NEXT_SHIFT_SECONDS = 90;
 export const SPLASH_PENALTY_SECONDS = 3;
-export const TRAFFIC_CARS = 40;
+export const DEEP_WATER_M2 = 2000;
+export const TRAFFIC_MAX_CARS = 300;
+export const TRAFFIC_METRES_PER_CAR = 150;
+export const TRAFFIC_CONTACT_BODY = {
+  heavy: { radius: 2.2, mass: 1000 },
+  knocked: { radius: 2.2, mass: 0.8 },
+  minKick: 1.5,
+  airborne: 1.2,
+} as const;
 
 export const PICKUP_RADIUS = 9;
 export const DROPOFF_RADIUS = 14;
@@ -39,11 +47,14 @@ export const CUSTOMERS = {
   min: 12,
   max: 120,
   minFareDistance: 150,
-  firstCustomerRadius: 150,
   hotspotShare: 0.5,
-  nearEmptyCabShare: 0.25,
   hotspotRadius: 80,
-  nearEmptyCabRadius: 250,
+  aroundEmptyCab: 4,
+  aroundMin: 40,
+  aroundMax: 200,
+  lifetimeMin: 20,
+  lifetimeMax: 40,
+  viewHalfAngle: Math.PI / 3,
 } as const;
 
 export const TIPS = {

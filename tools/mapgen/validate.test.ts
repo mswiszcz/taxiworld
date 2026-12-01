@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdSlotKind, CityData, Vec2 } from "@taxiworld/shared";
-import { createSpotCheck, validateCity } from "./validate.ts";
+import { createSiteChecks, createSpotCheck, validateCity } from "./validate.ts";
 import { flatTerrain, square } from "./testing/factories.ts";
 
 const ring = (cx: number, cy: number, half: number): Vec2[] => square(cx, cy, half).slice(0, 4);
@@ -14,7 +14,17 @@ function buildCity(overrides: Partial<CityData> = {}): CityData {
     attribution: "© OpenStreetMap contributors, ODbL",
     origin: { lat: 0, lon: 0 },
     bounds: BOUNDS,
-    roads: [],
+    roads: [
+      {
+        kind: "minor",
+        width: 8,
+        bridge: false,
+        points: [
+          [-200, -300],
+          [-200, 300],
+        ],
+      },
+    ],
     buildings: [{ height: 20, base: 0, footprint: ring(0, 0, 50) }],
     areas: [{ kind: "water", polygon: ring(300, 300, 100) }],
     landmarks: [{ id: "square", name: "Square", position: [-200, 0] }],
@@ -66,24 +76,70 @@ describe("createSpotCheck", () => {
   });
 
   describe("with a bridge over water", () => {
-    it("treats the deck as free", () => {
-      const bridged = createSpotCheck(
-        buildCity({
-          roads: [
-            {
-              kind: "major",
-              width: 12,
-              bridge: true,
-              points: [
-                [150, 300],
-                [450, 300],
-              ],
-            },
-          ],
-        }),
-      );
-      expect(bridged([300, 300])).toBe(true);
+    const bridged = createSpotCheck(
+      buildCity({
+        roads: [
+          {
+            kind: "major",
+            width: 12,
+            bridge: true,
+            points: [
+              [150, 300],
+              [450, 300],
+            ],
+          },
+        ],
+      }),
+    );
+
+    it("keeps spots off the raised deck", () => {
+      expect(bridged([300, 300])).toBe(false);
     });
+
+    it("frees the abutment at street level", () => {
+      expect(bridged([140, 300])).toBe(true);
+    });
+  });
+});
+
+describe("isSpawnSite", () => {
+  const minor = (points: Vec2[]) => ({ kind: "minor" as const, width: 8, bridge: false, points });
+  const base = buildCity();
+  const { isSpawnSite } = createSiteChecks(
+    buildCity({
+      roads: [
+        minor([
+          [-200, -300],
+          [-200, -210],
+          [-200, -190],
+          [-200, 100],
+          [-200, 300],
+        ]),
+        minor([
+          [-200, 100],
+          [-150, 100],
+        ]),
+        minor([
+          [100, -300],
+          [100, -150],
+        ]),
+      ],
+      buildings: [...base.buildings, { height: 10, base: 0, footprint: ring(-200, -200, 6) }],
+      areas: [...base.areas, { kind: "plaza", polygon: ring(-200, 200, 20) }],
+    }),
+  );
+
+  it("accepts an open street", () => {
+    expect(isSpawnSite([-200, 0])).toBe(true);
+  });
+
+  it.each([
+    ["inside a footprint", [-200, -200]],
+    ["in a dead-end court", [-170, 100]],
+    ["off the main network", [100, -225]],
+    ["on a plaza", [-200, 200]],
+  ] as [string, Vec2][])("rejects a point %s", (_, point) => {
+    expect(isSpawnSite(point)).toBe(false);
   });
 });
 
@@ -189,7 +245,7 @@ describe("validateCity props", () => {
             width: 8,
             bridge: false,
             points: [
-              [-200, -100],
+              [-200, 100],
               [-200, -500],
             ],
           },
@@ -198,6 +254,120 @@ describe("validateCity props", () => {
       expect(validateCity(city, false)).toEqual([
         "Road crosses the perimeter at -200,-495 without a blockade",
       ]);
+    });
+  });
+
+  describe("with a bridge over the water", () => {
+    const bridge = {
+      kind: "minor" as const,
+      width: 8,
+      bridge: true,
+      points: [
+        [180, 300],
+        [420, 300],
+      ] as Vec2[],
+    };
+
+    it("accepts a high deck", () => {
+      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
+      const roads = [...buildCity().roads, bridge];
+      expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([]);
+    });
+
+    describe("when the deck skims the water", () => {
+      it("reports it", () => {
+        const roads = [...buildCity().roads, bridge];
+        expect(validateCity(buildCity({ roads }), true)).toEqual([
+          "Bridge deck at 200,306 is under 12 m above the water",
+        ]);
+      });
+    });
+  });
+
+  describe("with a bridge stub", () => {
+    it("reports the bridges without a deck", () => {
+      const bridge = (points: Vec2[]) => ({
+        kind: "minor" as const,
+        width: 8,
+        bridge: true,
+        points,
+      });
+      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
+      const roads = [
+        ...buildCity().roads,
+        bridge([
+          [180, 300],
+          [300, 300],
+        ]),
+        bridge([
+          [300, 300],
+          [230, 320],
+        ]),
+      ];
+      expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([
+        "Bridge road 1 has no deck (no outer end on one side of its crossing)",
+        "Bridge road 2 has no deck (no outer end on one side of its crossing)",
+      ]);
+    });
+  });
+
+  describe("with splayed bridge carriageways", () => {
+    it("reports the roads off the axis", () => {
+      const bridge = (name: string, points: Vec2[]) => ({
+        kind: "minor" as const,
+        width: 8,
+        bridge: true,
+        name,
+        points,
+      });
+      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
+      const street = {
+        kind: "minor" as const,
+        width: 8,
+        bridge: false,
+        points: [-300, -100, 100, 300].map((y): Vec2 => [-200, y]),
+      };
+      const roads = [
+        street,
+        bridge("North", [
+          [180, 300],
+          [380, 300],
+        ]),
+        bridge("South", [
+          [180, 312],
+          [380, 385],
+        ]),
+      ];
+      expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([
+        'Bridge road 1 "North" strays from its span axis by more than its width',
+        'Bridge road 2 "South" strays from its span axis by more than its width',
+      ]);
+    });
+  });
+
+  describe("with viaducts crossing level", () => {
+    it("reports rails across the roads", () => {
+      const bridge = (points: Vec2[]) => ({
+        kind: "minor" as const,
+        width: 8,
+        bridge: true,
+        points,
+      });
+      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
+      const roads = [
+        ...buildCity().roads,
+        bridge([
+          [180, 300],
+          [420, 300],
+        ]),
+        bridge([
+          [300, 180],
+          [300, 420],
+        ]),
+      ];
+      const errors = validateCity(buildCity({ roads, terrain }), true);
+      expect(errors.some((error) => error.endsWith("crosses road 1"))).toBe(true);
+      expect(errors.some((error) => error.endsWith("crosses road 2"))).toBe(true);
     });
   });
 
@@ -224,7 +394,7 @@ describe("validateCity ad slots", () => {
 
   it("accepts slots clear of the road", () => {
     const city = buildCity({
-      roads: [street],
+      roads: [...buildCity().roads, street],
       adSlots: [
         { id: 0, kind: "billboard", position: [-100, -140], heading: -1.571 },
         { id: 1, kind: "wall", position: [0, -50], heading: -1.571 },
@@ -236,7 +406,7 @@ describe("validateCity ad slots", () => {
   describe("when a billboard stands on the road", () => {
     it("reports it", () => {
       const city = buildCity({
-        roads: [street],
+        roads: [...buildCity().roads, street],
         adSlots: [{ id: 0, kind: "billboard", position: [-100, -146], heading: -1.571 }],
       });
       expect(validateCity(city, false)).toEqual([
@@ -247,8 +417,8 @@ describe("validateCity ad slots", () => {
 
   it.each([
     ["post", "is blocked", [-50.5, 0], 0],
-    ["post", "crowds a landmark", [-200, -12], 0],
-    ["post", "sits on a spawn point", [-195, 25], 0],
+    ["post", "crowds a landmark", [-190, -10], 0],
+    ["post", "sits on a spawn point", [-194, 22], 0],
     ["post", "crowds a prop", [-250, -247], 0],
     ["post", "blocks a ramp run-up", [-330, -300], 0],
     ["wall", "faces a blocked spot", [0, -50], 1.571],

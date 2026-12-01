@@ -38,7 +38,7 @@ export class CityStore {
       if (!Array.isArray(data.adSlots)) throw new Error(`${id} has no adSlots array`);
       return {
         json,
-        etag: `"${createHash("sha1").update(json).digest("hex")}"`,
+        etag: `"${createHash("sha256").update(json).digest("base64url").slice(0, 22)}"`,
         runtime: createCityRuntime(id, data),
       };
     } catch (error) {

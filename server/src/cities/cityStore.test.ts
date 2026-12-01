@@ -25,12 +25,12 @@ function silentLogger() {
 
 describe("CityStore", () => {
   describe("when the city file has ad slots", () => {
-    it("loads the city with a strong etag", async () => {
+    it("loads the city with an etag", async () => {
       const { log } = silentLogger();
       const city = await new CityStore(await directoryWithCity(buildTestCity()), log).load(
         "london",
       );
-      expect(city?.etag).toMatch(/^"[0-9a-f]{40}"$/);
+      expect(city?.etag).toMatch(/^"[\w-]{22}"$/);
     });
   });
 

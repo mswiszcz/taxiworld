@@ -29,6 +29,7 @@ const UNREACHABLE_SECONDS = 30;
 export interface BotWorld {
   readonly now: number;
   readonly graph: RoadGraph;
+  readonly dropoffs: readonly (Vec2 | null)[];
   readonly customers: readonly Customer[];
   cabs(): Iterable<Cab>;
   takePlanSlot(): boolean;
@@ -102,7 +103,7 @@ export class BotPilot {
   }
 
   private chooseGoal(cab: Cab, world: BotWorld): Goal {
-    if (cab.fare) return { kind: "dropoff", position: cab.fare.destination.position };
+    if (cab.fare) return { kind: "dropoff", position: world.dropoffs[cab.fare.destinationIndex]! };
     const { x, y } = cab.car;
     if (world.now - cab.lastPoachAt >= POACH.botCooldownSeconds) {
       for (const other of world.cabs()) {

@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from "three";
-import type { FareRating, Vec2 } from "@taxiworld/shared";
+import { nameFromSeed, type FareRating, type Vec2 } from "@taxiworld/shared";
 import type { Cue, Sound } from "../audio/sound.ts";
 import {
   ceremonyFrame,
@@ -99,7 +99,7 @@ export class Presentation {
     this.fareTips = 0;
     const callout = pickupCallout(fareQuote(from, to), destination);
     this.callouts.push(callout, time);
-    this.say("board", customerId, time + callout.seconds * CALLOUT_FADE);
+    this.say("board", customerId, time + callout.seconds * CALLOUT_FADE, nameFromSeed(customerId));
     this.moments.punch(time);
     this.sound.cue("horn");
   }
@@ -178,8 +178,13 @@ export class Presentation {
     }
   }
 
-  private say(moment: SpeechMoment, speaker: number, from: number): void {
-    this.rider = { text: this.speech.line(moment, speaker), from, until: from + RIDER_SECONDS };
+  private say(moment: SpeechMoment, speaker: number, from: number, name?: string): void {
+    const line = this.speech.line(moment, speaker);
+    this.rider = {
+      text: name ? `${name}: ${line}` : line,
+      from,
+      until: from + RIDER_SECONDS,
+    };
   }
 
   private hailLine(id: number): string {

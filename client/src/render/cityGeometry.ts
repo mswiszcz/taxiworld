@@ -4,16 +4,21 @@ import {
   BufferGeometry,
   Color,
   ExtrudeGeometry,
+  Matrix4,
   Shape,
   ShapeGeometry,
   ShapeUtils,
   Vector2,
+  Vector3,
   type ExtrudeGeometryOptions,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
+  BRIDGE,
+  bridgeSpans,
   pointInPolygon,
   type Area,
+  type BridgeStation,
   type Building,
   type CityData,
   type RampProp,
@@ -34,9 +39,15 @@ import {
   signedArea,
 } from "./cityMath.ts";
 import { ATLAS_ROWS, NO_ATLAS, facadeStyle, groundRow, type FacadeStyle } from "./facades.ts";
-import { wallSpan } from "./facadeAtlas.ts";
+import {
+  FLOOR_METRES,
+  GOTHIC_STOREY_METRES,
+  GROUND_FLOOR_METRES,
+  wallSpan,
+} from "./facadeAtlas.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import type { ExtraBuilding, Restyle } from "./landmarks.ts";
+import { junctionPatches } from "./junctionPatches.ts";
 import { roadMarkings, type MarkingColor } from "./streetMarkings.ts";
 
 export const CHUNK_SIZE = 256;
@@ -52,13 +63,51 @@ export const MARKING_LIFT = 0.03;
 export const PARAPET_DROP = 0.6;
 export const PARAPET_RISE = 0.45;
 export const PARAPET_OVERHANG = 0.35;
-const ABUTMENT_LENGTH = 16;
-const PARAPET_HEIGHT = 1;
-const PARAPET_THICKNESS = 0.4;
-const PIER_SPACING = 36;
-const PIER_SIZE = 2.2;
-const AWNING_TOP = 3.3;
+export const PLINTH_SINK = 0.3;
+export const GROUND_STEP = 1;
+export const PLINTH_MIN = 0.15;
+export const BASEMENT_SILL = 0.6;
+const SHOP_PLINTH = 1.2;
+const STEEP_DROP = 1.5;
+const SLICE_DROP = 1;
+const MAX_SLICES = 8;
+const MIN_SLICE_WIDTH = 4;
+const SPLIT_DEPTH = 2;
+const COPING_OVERHANG = 0.12;
+const COPING_DEPTH = 0.18;
+const COPING_TONE = 1.15;
+const CUT = -1;
+const PLINTH_STONE = new Color("#8E8577");
+const PARAPET_HEIGHT = 1.1;
+const PARAPET_THICKNESS = 0.5;
+const DECK_DEPTH = 1.8;
+const PIER_STATIONS = 10;
+const PIER_THICKNESS = 3;
+const PIER_INSET = 1.2;
+const PIER_MIN_DROP = 1.5;
+const CAP_OVERHANG = 0.5;
+const CAP_DEPTH = 0.8;
+const TIP_SINK = 0.8;
+const TIP_RUN = 4;
+const SUPERSTRUCTURE_SPAN = 150;
+const SUPERSTRUCTURE_CLEARANCE = 5.5;
+const SUPERSTRUCTURE_MIN_DROP = 4;
+const TRUSS_HEIGHT = 7.5;
+const TRUSS_PANEL = 5;
+const ARCH_RISE = 0.24;
+const ARCH_MIN = 8;
+const ARCH_MAX = 14;
+const ARCH_SEGMENTS = 14;
+const HANGER_STEP = 4;
+const CHORD = 0.6;
+const MEMBER = 0.35;
+const BRACE_EVERY = 2;
+const STEEL_COLORS = ["#4E7A62", "#5E7C8C", "#9C4A35"] as const;
+export const AWNING_TOP = 3.3;
 const AWNING_DEPTH = 1.4;
+const AWNING_MIN_DEPTH = 0.6;
+const AWNING_DEPTH_STEP = 0.1;
+const AWNING_KERB_GAP = 0.2;
 const AWNING_DROP = 0.6;
 const AWNING_VALANCE = 0.35;
 const AWNING_MIN_WALL = 4.5;
@@ -80,6 +129,7 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
   minor: 0.12,
   major: 0.13,
 };
+const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
   major: "#4A4E5A",
@@ -89,7 +139,10 @@ const ROAD_COLORS: Record<RoadKind, string> = {
 };
 const KERB_COLOR = "#9A9488";
 const MARKING_COLORS: Record<MarkingColor, string> = { white: "#F5F5F5", yellow: "#FFD23F" };
-const STONE_COLOR = "#D9CFB8";
+const FOOTWAY = "#CFC6B4";
+const FASCIA = "#B8AC94";
+const PARAPET = "#D9CFB8";
+const PARAPET_TOP = "#EDE6D6";
 const CHIMNEY_COLOR = "#B5543F";
 const PLANT_COLOR = "#A9AFB7";
 const LIFT_COLOR = "#CFC8BB";
@@ -128,6 +181,7 @@ const RIDGE_TONE = 1.55;
 
 export interface CitySurface {
   surfaceHeight(x: number, y: number): number;
+  terrainHeight(x: number, y: number): number;
   deckHeight(x: number, y: number): number;
   waterLevel(polygon: readonly Vec2[]): number;
 }
@@ -155,6 +209,7 @@ export interface BuildingDecor {
 
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
+  drawnTops: ReadonlyMap<number, number>;
   roads: BufferGeometry | undefined;
   markings: BufferGeometry | undefined;
   bridges: BufferGeometry | undefined;
@@ -168,18 +223,17 @@ export function buildCityGeometry(
   decor: BuildingDecor = {},
 ): CityGeometry {
   const ramps = (city.props ?? []).filter((prop): prop is RampProp => prop.kind === "ramp");
+  const buildings = buildBuildingChunks(city.buildings, city.roads, surface, decor);
   return {
-    buildingChunks: buildBuildingChunks(city.buildings, city.roads, surface, decor),
+    buildingChunks: buildings.chunks,
+    drawnTops: buildings.drawnTops,
     roads: buildRoads(
       city.roads.filter((road) => !road.bridge),
       surface,
       (decor.detail ?? FULL_DETAIL).roadSpan,
     ),
     markings: buildMarkings(city.roads, surface),
-    bridges: buildBridges(
-      city.roads.filter((road) => road.bridge),
-      surface,
-    ),
+    bridges: buildBridges(city.roads, surface),
     water: buildWater(
       city.areas.filter((area) => area.kind === "water"),
       surface,
@@ -219,7 +273,7 @@ function shapeOf(ring: readonly Vec2[]): Shape {
   return new Shape(ring.map(([x, y]) => new Vector2(x, y)));
 }
 
-const wallUv: ExtrudeGeometryOptions["UVGenerator"] = {
+const wallUv = (lift: number): ExtrudeGeometryOptions["UVGenerator"] => ({
   generateTopUV: () => [new Vector2(), new Vector2(), new Vector2()],
   generateSideWallUV: (_geometry, vertices, indexA, indexB, indexC, indexD) => {
     const length = wallSpan(
@@ -229,13 +283,13 @@ const wallUv: ExtrudeGeometryOptions["UVGenerator"] = {
       ),
     );
     return [
-      new Vector2(0, vertices[indexA * 3 + 2]!),
-      new Vector2(length, vertices[indexB * 3 + 2]!),
-      new Vector2(length, vertices[indexC * 3 + 2]!),
-      new Vector2(0, vertices[indexD * 3 + 2]!),
+      new Vector2(0, vertices[indexA * 3 + 2]! + lift),
+      new Vector2(length, vertices[indexB * 3 + 2]! + lift),
+      new Vector2(length, vertices[indexC * 3 + 2]! + lift),
+      new Vector2(0, vertices[indexD * 3 + 2]! + lift),
     ];
   },
-};
+});
 
 function setFacade(geometry: BufferGeometry, wall: [number, number], roof: [number, number]): void {
   const normals = geometry.getAttribute("normal");
@@ -246,10 +300,10 @@ function setFacade(geometry: BufferGeometry, wall: [number, number], roof: [numb
 
 const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
-function dropFloor(geometry: BufferGeometry): void {
+function dropFaces(geometry: BufferGeometry, keepFace: (normalY: number) => boolean): void {
   const normal = geometry.getAttribute("normal");
   const keep: number[] = [];
-  for (let i = 0; i < normal.count; i += 3) if (normal.getY(i) > -0.5) keep.push(i);
+  for (let i = 0; i < normal.count; i += 3) if (keepFace(normal.getY(i))) keep.push(i);
   for (const name of Object.keys(geometry.attributes)) {
     const attribute = geometry.getAttribute(name);
     const size = attribute.itemSize;
@@ -298,35 +352,136 @@ interface BuildingContext {
   detail: CityDetail;
 }
 
+export interface TerraceSlice {
+  ring: Vec2[];
+  edges: number[];
+}
+
+interface Wall {
+  low: number;
+  high: number;
+  street: boolean;
+  cut: boolean;
+}
+
+interface SliceFrame {
+  style: FacadeStyle;
+  context: BuildingContext;
+  party: ReadonlySet<number>;
+  street: readonly boolean[];
+  base: number;
+  start: number;
+  top: number;
+}
+
+interface DrawnBuilding {
+  parts: BufferGeometry[];
+  top?: number;
+}
+
 function buildingParts(
   building: Building,
   style: FacadeStyle,
   context: BuildingContext,
-): BufferGeometry[] {
+  landmark = false,
+): DrawnBuilding {
   let ring = cleanRing(building.footprint);
-  if (ring.length < 3 || ringArea(ring) < 1) return [];
+  if (ring.length < 3 || ringArea(ring) < 1) return { parts: [] };
   const reversed = signedArea(ring) < 0;
   if (reversed) ring = ring.reverse();
   const n = ring.length;
   const party = new Set((building.party ?? []).map((i) => (reversed ? (2 * n - 2 - i) % n : i)));
-  const height = Math.max(MIN_BUILDING_HEIGHT, building.height);
-  const top = building.base + height;
-  const body = new ExtrudeGeometry(shapeOf(ring), {
-    depth: height,
-    bevelEnabled: false,
-    UVGenerator: wallUv,
-  });
-  body.rotateX(-Math.PI / 2);
-  body.translate(0, building.base, 0);
-  dropFloor(body);
+  const heightAt = context.surface.surfaceHeight;
+  const isStreet = (x: number, y: number) => context.roads.near(x, y, STREET_REACH);
+  const street = ring.map((a, i) => !party.has(i) && facesStreet(a, ring[(i + 1) % n]!, isStreet));
+  const slices =
+    landmark || monumental(style)
+      ? [{ ring, edges: ring.map((_, i) => i) }]
+      : terraceSlices(ring, street, heightAt);
+  const fronts = slices.map((slice) => facadeStart(slice, street, heightAt));
+  const roof = building.base + Math.max(MIN_BUILDING_HEIGHT, building.height);
+  const body = bodyHeight(roof - Math.min(...fronts), style, landmark ? Math.floor : Math.round);
+  const starts = landmark ? fronts.map((front) => Math.max(front, roof - body)) : fronts;
+  const top = Math.max(...starts) + body;
+  const parts = slices.flatMap((slice, k) =>
+    sliceParts(slice, {
+      style,
+      context,
+      party,
+      street,
+      base: building.base,
+      start: starts[k]!,
+      top: starts[k]! + body,
+    }),
+  );
+  for (const part of parts) {
+    if (!part.getAttribute("pavement"))
+      part.setAttribute(
+        "pavement",
+        new BufferAttribute(new Float32Array(part.getAttribute("position").count), 1),
+      );
+  }
+  return { parts, top };
+}
+
+function monumental(style: FacadeStyle): boolean {
+  return style.kind === "civic" || style.kind === "gothic";
+}
+
+function storeyHeight(style: FacadeStyle): number {
+  return style.windows === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES;
+}
+
+function groundBand(style: FacadeStyle): number {
+  return style.shops ? style.windows : NO_ATLAS;
+}
+
+function bodyHeight(span: number, style: FacadeStyle, snap: (storeys: number) => number): number {
+  const ground = style.shops ? GROUND_FLOOR_METRES : 0;
+  const storey = storeyHeight(style);
+  const storeys = Math.max(style.shops ? 0 : 1, snap((span - ground - PARAPET_DROP) / storey));
+  return ground + storeys * storey + PARAPET_DROP;
+}
+
+function sliceParts(slice: TerraceSlice, frame: SliceFrame): BufferGeometry[] {
+  const { style, context, start, top } = frame;
+  const { ring, edges } = slice;
+  const heightAt = context.surface.surfaceHeight;
+  const party = new Set(
+    edges.flatMap((edge, i) => (edge === CUT || frame.party.has(edge) ? [i] : [])),
+  );
+  const walls: Wall[] = ring.map((a, i) => ({
+    ...wallGround(a, ring[(i + 1) % ring.length]!, heightAt),
+    street: edges[i] !== CUT && frame.street[edges[i]!]!,
+    cut: edges[i] === CUT,
+  }));
+  const shopfront = walls.map((wall) => style.shops && start - wall.low <= SHOP_PLINTH);
+  const body = extrude(ring, start, top, 0);
+  dropFaces(body, (y) => y > -0.5);
   paint(body, new Color(style.wall), new Color(style.roof));
-  setFacade(body, [style.windows, groundRow(style)], PLAIN);
-  const parts: BufferGeometry[] = [body];
+  setWallFacades(body, ring, (i) =>
+    walls[i]!.cut ? PLAIN : [style.windows, shopfront[i] ? groundRow(style) : groundBand(style)],
+  );
+  setPavement(body, heightAt);
+  const bottom = Math.min(...walls.map((wall) => wall.low), frame.base) - PLINTH_SINK;
+  const parts = [
+    body,
+    plinth(ring, walls, bottom, start, style, heightAt),
+    context.detail.cornices
+      ? coping(
+          ring,
+          new Set(walls.flatMap((wall, i) => (wall.street && !party.has(i) ? [] : [i]))),
+          start,
+          style,
+        )
+      : undefined,
+  ].filter((part) => part !== undefined);
   const { detail } = context;
   const corniced = detail.cornices && style.cornice;
   if (corniced) parts.push(...parapet(ring, top, style, party, detail.roofDetail));
-  if (detail.awnings && style.shops && height >= 6) {
-    const awnings = shopAwnings(ring, style, context, party);
+  if (detail.awnings && style.shops && top - start >= 6) {
+    const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
+    const awnings = shopAwnings(ring, style, context, bare, start);
     if (awnings) parts.push(awnings);
   }
   if (!detail.roofDetail) return parts;
@@ -334,8 +489,287 @@ function buildingParts(
   const roof = roofGeometry(ring, party, eaves, style);
   if (roof) parts.push(roof.geometry);
   else if (!corniced) parts.push(...roofEdge(ring, top, style, party));
-  parts.push(...roofDetail(ring, eaves, style, height, roof));
+  parts.push(...roofDetail(ring, eaves, style, top - start, roof));
   return parts;
+}
+
+function wallSamples(a: Vec2, b: Vec2): Vec2[] {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / GROUND_STEP));
+  return Array.from({ length: steps + 1 }, (_, s) => [
+    a[0] + ((b[0] - a[0]) * s) / steps,
+    a[1] + ((b[1] - a[1]) * s) / steps,
+  ]);
+}
+
+function wallGround(
+  a: Vec2,
+  b: Vec2,
+  heightAt: (x: number, y: number) => number,
+): { low: number; high: number } {
+  const heights = wallSamples(a, b).map(([x, y]) => heightAt(x, y));
+  return { low: Math.min(...heights), high: Math.max(...heights) };
+}
+
+function facadeStart(
+  { ring, edges }: TerraceSlice,
+  street: readonly boolean[],
+  heightAt: (x: number, y: number) => number,
+): number {
+  const fronts = ring.flatMap((a, i) =>
+    edges[i] !== CUT && street[edges[i]!] ? [[a, ring[(i + 1) % ring.length]!] as const] : [],
+  );
+  const walls =
+    fronts.length > 0 ? fronts : ring.map((a, i) => [a, ring[(i + 1) % ring.length]!] as const);
+  return Math.max(...walls.map(([a, b]) => wallGround(a, b, heightAt).high)) + PLINTH_MIN;
+}
+
+export function terraceSlices(
+  ring: readonly Vec2[],
+  street: readonly boolean[],
+  heightAt: (x: number, y: number) => number,
+): TerraceSlice[] {
+  return splitTerrace({ ring: [...ring], edges: ring.map((_, i) => i) }, street, heightAt, 0);
+}
+
+function splitTerrace(
+  slice: TerraceSlice,
+  street: readonly boolean[],
+  heightAt: (x: number, y: number) => number,
+  depth: number,
+): TerraceSlice[] {
+  const { ring, edges } = slice;
+  const fronts = ring.flatMap((a, i) =>
+    edges[i] !== CUT && street[edges[i]!] ? [[a, ring[(i + 1) % ring.length]!] as const] : [],
+  );
+  if (fronts.length === 0 || depth >= SPLIT_DEPTH) return [slice];
+  const heights = fronts.flatMap(([a, b]) => wallSamples(a, b).map(([x, y]) => heightAt(x, y)));
+  const drop = Math.max(...heights) - Math.min(...heights);
+  if (drop <= STEEP_DROP) return [slice];
+  const fall = ([a, b]: readonly [Vec2, Vec2]) => heightAt(...b) - heightAt(...a);
+  const steepest = fronts.reduce((best, front) =>
+    Math.abs(fall(front)) > Math.abs(fall(best)) ? front : best,
+  );
+  const [ux, uy] = direction(...steepest);
+  const sign = Math.sign(fall(steepest)) || 1;
+  const [dx, dy] = [ux * sign, uy * sign];
+  const along = ring.map(([x, y]) => x * dx + y * dy);
+  const from = Math.min(...along);
+  const extent = Math.max(...along) - from;
+  const count = Math.min(
+    MAX_SLICES,
+    Math.ceil(drop / SLICE_DROP),
+    Math.floor(extent / MIN_SLICE_WIDTH),
+  );
+  if (count < 2) return [slice];
+  const slices: TerraceSlice[] = [];
+  for (let k = 0; k < count; k++) {
+    let pieces = [slice];
+    if (k > 0)
+      pieces = pieces.flatMap((piece) => clipSlice(piece, [dx, dy], from + (extent * k) / count));
+    if (k < count - 1)
+      pieces = pieces.flatMap((piece) =>
+        clipSlice(piece, [-dx, -dy], -(from + (extent * (k + 1)) / count)),
+      );
+    for (const piece of pieces) {
+      if (piece.ring.length >= 3 && ringArea(piece.ring) >= 1)
+        slices.push(...splitTerrace(piece, street, heightAt, depth + 1));
+    }
+  }
+  return slices;
+}
+
+interface CutNode {
+  point: Vec2;
+  edge: number;
+  crossing: "enter" | "exit" | undefined;
+}
+
+function clipSlice(slice: TerraceSlice, [dx, dy]: Vec2, limit: number): TerraceSlice[] {
+  const { ring, edges } = slice;
+  const n = ring.length;
+  const side = ring.map(([x, y]) => x * dx + y * dy - limit);
+  if (side.every((value) => value >= 0)) return [slice];
+  if (side.every((value) => value < 0)) return [];
+  const nodes: CutNode[] = [];
+  ring.forEach((a, i) => {
+    const j = (i + 1) % n;
+    const b = ring[j]!;
+    if (side[i]! >= 0) nodes.push({ point: a, edge: edges[i]!, crossing: undefined });
+    if (side[i]! >= 0 === side[j]! >= 0) return;
+    const t = side[i]! / (side[i]! - side[j]!);
+    const point: Vec2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    nodes.push(
+      side[i]! >= 0
+        ? { point, edge: CUT, crossing: "exit" }
+        : { point, edge: edges[i]!, crossing: "enter" },
+    );
+  });
+  const crossings = nodes
+    .filter((node) => node.crossing)
+    .sort((p, q) => p.point[1] * dx - p.point[0] * dy - (q.point[1] * dx - q.point[0] * dy));
+  const partner = new Map<CutNode, CutNode>();
+  for (let k = 0; k + 1 < crossings.length; k += 2) {
+    const [p, q] = [crossings[k]!, crossings[k + 1]!];
+    if (p.crossing === q.crossing) return [slice];
+    partner.set(p.crossing === "exit" ? p : q, p.crossing === "exit" ? q : p);
+  }
+  const visited = new Set<CutNode>();
+  const pieces: TerraceSlice[] = [];
+  for (const first of nodes) {
+    if (first.crossing !== "enter" || visited.has(first)) continue;
+    const piece: TerraceSlice = { ring: [], edges: [] };
+    let k = nodes.indexOf(first);
+    for (let guard = 0; guard <= nodes.length && !visited.has(nodes[k]!); guard++) {
+      const node = nodes[k]!;
+      visited.add(node);
+      piece.ring.push(node.point);
+      piece.edges.push(node.edge);
+      const next = node.crossing === "exit" ? partner.get(node) : undefined;
+      k = next ? nodes.indexOf(next) : (k + 1) % nodes.length;
+    }
+    pieces.push(piece);
+  }
+  return pieces;
+}
+
+function facesStreet(a: Vec2, b: Vec2, isStreet: (x: number, y: number) => boolean): boolean {
+  const [dx, dy] = direction(a, b);
+  return isStreet((a[0] + b[0]) / 2 + dy * STREET_REACH, (a[1] + b[1]) / 2 - dx * STREET_REACH);
+}
+
+function extrude(ring: Vec2[], from: number, to: number, lift: number): BufferGeometry {
+  const geometry = new ExtrudeGeometry(shapeOf(ring), {
+    depth: to - from,
+    bevelEnabled: false,
+    UVGenerator: wallUv(lift),
+  });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, from, 0);
+  return geometry;
+}
+
+function setWallFacades(
+  geometry: BufferGeometry,
+  ring: readonly Vec2[],
+  wallFacade: (wall: number) => [number, number],
+): void {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const facade = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i += 3) {
+    let value = PLAIN;
+    if (Math.abs(normal.getY(i)) < 0.5) {
+      const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3;
+      const y = -(position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3;
+      value = wallFacade(nearestWall(ring, x, y));
+    }
+    for (let k = 0; k < 3; k++) facade.set(value, (i + k) * 2);
+  }
+  geometry.setAttribute("facade", new BufferAttribute(facade, 2));
+}
+
+function nearestWall(ring: readonly Vec2[], x: number, y: number): number {
+  let best = 0;
+  let distance = Infinity;
+  ring.forEach((a, i) => {
+    const d = distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!);
+    if (d < distance) [best, distance] = [i, d];
+  });
+  return best;
+}
+
+function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  const pavement = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(normal.getY(i)) >= 0.5) continue;
+    const ground = heightAt(position.getX(i), -position.getZ(i));
+    pavement[i] = position.getY(i) - ground - uv.getY(i);
+  }
+  geometry.setAttribute("pavement", new BufferAttribute(pavement, 1));
+}
+
+function plinth(
+  ring: Vec2[],
+  walls: readonly Wall[],
+  bottom: number,
+  start: number,
+  style: FacadeStyle,
+  heightAt: (x: number, y: number) => number,
+): BufferGeometry | undefined {
+  const stone = plinthStone(style);
+  const wallColor = new Color(style.wall);
+  const storey = storeyHeight(style);
+  const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
+  const quads: Quad[] = [];
+  walls.forEach((wall, i) => {
+    if (wall.cut) return;
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const span = wallSpan(Math.hypot(b[0] - a[0], b[1] - a[1]));
+    const storeys = Math.max(0, Math.floor((start - wall.high - BASEMENT_SILL) / storey));
+    const sill = start - storeys * storey;
+    const face = (from: number, to: number, lift: number, color: Color, facade: [number, number]) =>
+      quads.push({
+        corners: [at(a, from), at(b, from), at(b, to), at(a, to)],
+        uv: [
+          [0, from + lift],
+          [span, from + lift],
+          [span, to + lift],
+          [0, to + lift],
+        ],
+        color,
+        facade,
+      });
+    face(bottom, sill, -start, stone, PLAIN);
+    if (storeys > 0)
+      face(sill, start, storeys * storey - start, wallColor, [style.windows, NO_ATLAS]);
+  });
+  const geometry = quadGeometry(quads);
+  if (geometry) setPavement(geometry, heightAt);
+  return geometry;
+}
+
+function plinthStone(style: FacadeStyle): Color {
+  return new Color(style.wall).lerp(PLINTH_STONE, 0.75).multiplyScalar(0.85);
+}
+
+function coping(
+  ring: Vec2[],
+  bare: ReadonlySet<number>,
+  start: number,
+  style: FacadeStyle,
+): BufferGeometry | undefined {
+  const outer = offsetEdges(
+    ring,
+    ring.map((_, i) => (bare.has(i) ? 0 : COPING_OVERHANG)),
+  );
+  const color = plinthStone(style).multiplyScalar(COPING_TONE);
+  const low = start - COPING_DEPTH;
+  const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
+  const quads: Quad[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    if (bare.has(i)) continue;
+    const j = (i + 1) % ring.length;
+    const [oa, ob, ra, rb] = [outer[i]!, outer[j]!, ring[i]!, ring[j]!];
+    quads.push(
+      {
+        corners: [at(oa, low), at(ob, low), at(ob, start), at(oa, start)],
+        uv: FLAT_UV,
+        color,
+        facade: PLAIN,
+      },
+      {
+        corners: [at(oa, start), at(ob, start), at(rb, start), at(ra, start)],
+        uv: FLAT_UV,
+        color,
+        facade: PLAIN,
+      },
+    );
+  }
+  return quadGeometry(quads);
 }
 
 export interface PitchedRoof {
@@ -571,11 +1005,7 @@ export function streetFacingEdges(
     const a = ring[i]!;
     const b = ring[(i + 1) % ring.length]!;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (length < AWNING_MIN_WALL) continue;
-    const [dx, dy] = direction(a, b);
-    const mx = (a[0] + b[0]) / 2 + dy * STREET_REACH;
-    const my = (a[1] + b[1]) / 2 - dx * STREET_REACH;
-    if (isStreet(mx, my)) edges.push([a, b]);
+    if (length >= AWNING_MIN_WALL && facesStreet(a, b, isStreet)) edges.push([a, b]);
   }
   return edges;
 }
@@ -583,8 +1013,9 @@ export function streetFacingEdges(
 function shopAwnings(
   ring: Vec2[],
   style: FacadeStyle,
-  { roads, surface }: BuildingContext,
+  { roads }: BuildingContext,
   party: ReadonlySet<number>,
+  ground: number,
 ): BufferGeometry | undefined {
   const color = new Color(style.awning);
   const under = color.clone().multiplyScalar(0.55);
@@ -600,7 +1031,6 @@ function shopAwnings(
       const cx = a[0] + dx * s;
       const cy = a[1] + dy * s;
       if (hash2(cx, cy, 17) > AWNING_KEEP) continue;
-      const ground = surface.surfaceHeight(cx + dy * 0.5, cy - dx * 0.5);
       const at = (along: number, out: number, height: number): [number, number, number] => [
         cx + dx * along + dy * out,
         ground + height,
@@ -608,18 +1038,25 @@ function shopAwnings(
       ];
       const h0 = -width / 2;
       const h1 = width / 2;
-      const low = AWNING_TOP - AWNING_DROP;
+      const overRoad = (out: number) =>
+        [h0, 0, h1].some((along) =>
+          roads.near(cx + dx * along + dy * out, cy + dy * along - dx * out, AWNING_KERB_GAP),
+        );
+      let depth = AWNING_DEPTH;
+      while (depth >= AWNING_MIN_DEPTH && overRoad(depth)) depth -= AWNING_DEPTH_STEP;
+      if (depth < AWNING_MIN_DEPTH) continue;
+      const low = AWNING_TOP - (AWNING_DROP * depth) / AWNING_DEPTH;
       const slope = [
         at(h0, 0.05, AWNING_TOP),
-        at(h0, AWNING_DEPTH, low),
-        at(h1, AWNING_DEPTH, low),
+        at(h0, depth, low),
+        at(h1, depth, low),
         at(h1, 0.05, AWNING_TOP),
       ];
       const valance = [
-        at(h0, AWNING_DEPTH, low),
-        at(h0, AWNING_DEPTH, low - AWNING_VALANCE),
-        at(h1, AWNING_DEPTH, low - AWNING_VALANCE),
-        at(h1, AWNING_DEPTH, low),
+        at(h0, depth, low),
+        at(h0, depth, low - AWNING_VALANCE),
+        at(h1, depth, low - AWNING_VALANCE),
+        at(h1, depth, low),
       ];
       const stripeUv: [number, number][] = [
         [0, 0.2],
@@ -880,7 +1317,7 @@ function roofBox(
   color: string,
 ): BufferGeometry {
   const geometry = new BoxGeometry(...size).toNonIndexed();
-  dropFloor(geometry);
+  dropFaces(geometry, (y) => y > -0.5);
   geometry.rotateY(angle);
   geometry.translate(at[0], base + size[1] / 2, -at[1]);
   const tint = new Color(color);
@@ -910,15 +1347,17 @@ function buildBuildingChunks(
   roads: readonly Road[],
   surface: CitySurface,
   decor: BuildingDecor,
-): BufferGeometry[] {
+): { chunks: BufferGeometry[]; drawnTops: Map<number, number> } {
   const context: BuildingContext = {
     roads: new RoadIndex(roads),
     surface,
     detail: decor.detail ?? FULL_DETAIL,
   };
   const chunks = new Map<string, BufferGeometry[]>();
-  const add = (building: Building, style: FacadeStyle) => {
-    const parts = buildingParts(building, style, context);
+  const drawnTops = new Map<number, number>();
+  const add = (building: Building, style: FacadeStyle, landmark = false, index?: number) => {
+    const { parts, top } = buildingParts(building, style, context, landmark);
+    if (index !== undefined && top !== undefined) drawnTops.set(index, top);
     if (parts.length === 0) return;
     const key = chunkKey(building.footprint);
     const list = chunks.get(key);
@@ -928,13 +1367,16 @@ function buildBuildingChunks(
   buildings.forEach((building, index) => {
     if (decor.hidden?.has(index)) return;
     const restyle = decor.restyled?.get(index);
-    if (!restyle) return add(building, facadeStyle(building));
+    if (!restyle) return add(building, facadeStyle(building), false, index);
     const shaped = { ...building, height: restyle.height };
-    add(shaped, facadeStyle(shaped, restyle.facade));
+    add(shaped, facadeStyle(shaped, restyle.facade), true, index);
   });
   for (const extra of decor.extras ?? [])
     add(extra.building, facadeStyle(extra.building, extra.facade));
-  return [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []);
+  return {
+    chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
+    drawnTops,
+  };
 }
 
 function mergeAndDispose(parts: BufferGeometry[]): BufferGeometry | undefined {
@@ -1017,6 +1459,26 @@ class RibbonBuilder {
     }
   }
 
+  fan(
+    centre: Vec2,
+    ring: readonly Vec2[],
+    lift: number,
+    heightAt: HeightAt,
+    color: Color,
+    surface: Surface,
+  ): void {
+    const base = this.positions.length / 3;
+    const weights = surfaceWeights(surface);
+    for (const [x, y] of [centre, ...ring]) {
+      this.positions.push(x, heightAt(x, y) + lift, -y);
+      this.colors.push(color.r, color.g, color.b);
+      if (this.textured) this.surfaces.push(...weights);
+    }
+    for (let i = 0; i < ring.length; i++) {
+      this.indices.push(base, base + 1 + i, base + 1 + ((i + 1) % ring.length));
+    }
+  }
+
   build(): BufferGeometry | undefined {
     if (this.indices.length === 0) return undefined;
     const geometry = new BufferGeometry();
@@ -1046,15 +1508,28 @@ function buildRoads(
       builder.add(line, profile, surface.surfaceHeight, kerb, "slab");
     }
   }
+  const patches = junctionPatches(roads);
   for (const kind of ROAD_DRAW_ORDER) {
+    const color = new Color(ROAD_COLORS[kind]);
     for (const road of roads) {
       if (road.kind !== kind) continue;
       builder.add(
         drapeLine(road.points),
         carriageway(road.width, ROAD_LIFT[kind], span),
         surface.surfaceHeight,
-        new Color(ROAD_COLORS[kind]),
+        color,
         kind === "pedestrian" ? "plaza" : "asphalt",
+      );
+    }
+    for (const patch of patches) {
+      if (patch.kind !== kind) continue;
+      builder.fan(
+        patch.centre,
+        patch.ring,
+        ROAD_LIFT[kind],
+        surface.surfaceHeight,
+        color,
+        "asphalt",
       );
     }
   }
@@ -1081,129 +1556,350 @@ function buildMarkings(roads: readonly Road[], surface: CitySurface): BufferGeom
   return builder.build();
 }
 
-function endKey(point: Vec2): string {
-  return `${point[0]},${point[1]}`;
+interface Slice {
+  left: Vec2;
+  right: Vec2;
+  top: number;
+  bottom: number;
 }
 
-function outerEnds(bridges: readonly Road[]): { end: Vec2; inner: Vec2; road: Road }[] {
-  const counts = new Map<string, number>();
-  for (const road of bridges) {
-    for (const end of [road.points[0]!, road.points.at(-1)!]) {
-      counts.set(endKey(end), (counts.get(endKey(end)) ?? 0) + 1);
+function buildBridges(roads: readonly Road[], surface: CitySurface): BufferGeometry | undefined {
+  const bridges = roads.filter((road) => road.bridge);
+  if (bridges.length === 0) return undefined;
+  const spans = bridgeSpans(bridges, surface.terrainHeight);
+  const streets = roads.filter((road) => !road.bridge && road.kind !== "pedestrian");
+  const solids: BufferGeometry[] = [];
+  for (const span of spans) {
+    const lines = [span.stations, ...span.abutments];
+    const centres = lines.flat().map((station) => midpoint(station.left, station.right));
+    const deckOf = (p: Vec2): number => {
+      let best = centres[0]!;
+      for (const c of centres) {
+        if (Math.hypot(c[0] - p[0], c[1] - p[1]) < Math.hypot(best[0] - p[0], best[1] - p[1])) {
+          best = c;
+        }
+      }
+      return surface.deckHeight(...best);
+    };
+    const level = (station: Pick<BridgeStation, "left" | "right">): number =>
+      surface.deckHeight(...midpoint(station.left, station.right));
+    const surfaceColor = ROAD_COLORS[span.roads[0]!.kind];
+    solids.push(
+      ...deckSlab(
+        span.stations.map((station) => ({
+          left: station.left,
+          right: station.right,
+          top: level(station) + DECK_LIFT,
+          bottom: level(station) - DECK_DEPTH,
+        })),
+        surfaceColor,
+      ),
+    );
+    for (const [bank, tip] of span.abutments) {
+      const ground = Math.min(
+        ...[bank, tip].flatMap((s) => [s.left, s.right].map((p) => surface.surfaceHeight(...p))),
+      );
+      const t = 1 - TIP_RUN / BRIDGE.abutment;
+      const lerp = (a: Vec2, b: Vec2): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const run = { left: lerp(bank.left, tip.left), right: lerp(bank.right, tip.right) };
+      solids.push(
+        ...deckSlab(
+          [
+            { ...bank, top: level(bank) + DECK_LIFT, bottom: ground - 1 },
+            { ...run, top: level(run) + DECK_LIFT, bottom: ground - 1 },
+            { ...tip, top: level(tip) - TIP_SINK, bottom: ground - 1 },
+          ],
+          surfaceColor,
+        ),
+      );
     }
+    for (const rail of span.rails) {
+      solids.push(
+        prism(
+          wallSlices(rail.points, PARAPET_THICKNESS).map(([left, right], i) => {
+            const height = deckOf(rail.points[i]!);
+            return {
+              left,
+              right,
+              top: height + PARAPET_HEIGHT,
+              bottom: height - DECK_DEPTH / 2,
+            };
+          }),
+          PARAPET_TOP,
+          PARAPET,
+        ),
+      );
+    }
+    for (const station of pierStations(span.stations)) {
+      const centre = midpoint(station.left, station.right);
+      const ground = surface.surfaceHeight(...centre);
+      const top = level(station) - DECK_DEPTH;
+      if (top - ground < PIER_MIN_DROP || onStreet(centre, streets)) continue;
+      solids.push(pier(station, ground - 1, top));
+    }
+    solids.push(...superstructure(span.stations, level, surface.surfaceHeight));
   }
-  return bridges.flatMap((road) => {
-    const points = dedupe(road.points);
-    if (points.length < 2) return [];
-    const pairs: [Vec2, Vec2][] = [
-      [points[0]!, points[1]!],
-      [points.at(-1)!, points.at(-2)!],
+  for (const part of solids) part.deleteAttribute("uv");
+  return mergeAndDispose(solids);
+}
+
+function deckSlab(sections: readonly Slice[], surfaceColor: string): BufferGeometry[] {
+  const inset = (slice: Slice): [Vec2, Vec2] => {
+    const [dx, dy] = direction(slice.left, slice.right);
+    return [
+      [slice.left[0] + dx * BRIDGE.footway, slice.left[1] + dy * BRIDGE.footway],
+      [slice.right[0] - dx * BRIDGE.footway, slice.right[1] - dy * BRIDGE.footway],
     ];
-    return pairs
-      .filter(([end]) => counts.get(endKey(end)) === 1)
-      .map(([end, inner]) => ({ end, inner, road }));
+  };
+  const inner = sections.map(inset);
+  const kerbed = (slice: Slice): Slice => ({ ...slice, top: slice.top + KERB_RISE });
+  return [
+    prism(
+      sections.map((slice, i) => ({ ...slice, left: inner[i]![0], right: inner[i]![1] })),
+      surfaceColor,
+      FASCIA,
+    ),
+    prism(
+      sections.map((slice, i) => kerbed({ ...slice, right: inner[i]![0] })),
+      FOOTWAY,
+      FASCIA,
+    ),
+    prism(
+      sections.map((slice, i) => kerbed({ ...slice, left: inner[i]![1] })),
+      FOOTWAY,
+      FASCIA,
+    ),
+  ];
+}
+
+type Point3 = readonly [x: number, y: number, height: number];
+
+function superstructure(
+  stations: readonly BridgeStation[],
+  level: (station: BridgeStation) => number,
+  groundAt: HeightAt,
+): BufferGeometry[] {
+  const first = stations[0]!;
+  const last = stations.at(-1)!;
+  const length = Math.hypot(
+    ...([0, 1] as const).map(
+      (k) => midpoint(last.left, last.right)[k] - midpoint(first.left, first.right)[k],
+    ),
+  );
+  if (length < SUPERSTRUCTURE_SPAN) return [];
+  const seed = Math.abs(Math.round(first.left[0]) * 7 + Math.round(first.left[1]) * 13);
+  const color = new Color(STEEL_COLORS[seed % STEEL_COLORS.length]!);
+  const build = seed % 2 === 0 ? trussBay : archBay;
+  const bounds = bayBounds(stations.length);
+  return bounds.slice(1).flatMap((to, n) => {
+    const bay = stations.slice(bounds[n]!, to + 1);
+    const mid = bay[Math.floor(bay.length / 2)]!;
+    if (level(mid) - groundAt(...midpoint(mid.left, mid.right)) < SUPERSTRUCTURE_MIN_DROP) {
+      return [];
+    }
+    const edge = (key: "left" | "right", f: number, lift: number): Point3 => {
+      const at = f * (bay.length - 1);
+      const k = Math.min(bay.length - 2, Math.floor(at));
+      const t = at - k;
+      const [a, b] = [bay[k]!, bay[k + 1]!];
+      return [
+        a[key][0] + (b[key][0] - a[key][0]) * t,
+        a[key][1] + (b[key][1] - a[key][1]) * t,
+        level(a) + (level(b) - level(a)) * t + lift,
+      ];
+    };
+    const bayLength = Math.hypot(
+      bay.at(-1)!.left[0] - bay[0]!.left[0],
+      bay.at(-1)!.left[1] - bay[0]!.left[1],
+    );
+    return build(edge, bayLength, color);
   });
 }
 
-function buildBridges(bridges: readonly Road[], surface: CitySurface): BufferGeometry | undefined {
-  if (bridges.length === 0) return undefined;
-  const deck = new RibbonBuilder();
-  const solids: BufferGeometry[] = [];
-  const stone = new Color(STONE_COLOR);
-  const deckAt: HeightAt = (x, y) => surface.deckHeight(x, y) + ROAD_LIFT.major;
+type EdgeAt = (key: "left" | "right", f: number, lift: number) => Point3;
 
-  for (const road of bridges) {
-    const line = drapeLine(road.points);
-    const color = new Color(ROAD_COLORS[road.kind]);
-    deck.add(line, carriageway(road.width + 1, 0, Infinity), deckAt, color, "none", false);
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1]!;
-      const b = line[i]!;
-      for (const side of [1, -1]) {
-        solids.push(
-          parapetSegment(a, b, side * (road.width / 2 + 0.5), deckAt(...a), deckAt(...b), stone),
-        );
+function trussBay(edge: EdgeAt, bayLength: number, color: Color): BufferGeometry[] {
+  const panels = Math.max(4, Math.round(bayLength / TRUSS_PANEL));
+  const parts: BufferGeometry[] = [];
+  for (const key of ["left", "right"] as const) {
+    const low = (k: number): Point3 => edge(key, k / panels, PARAPET_HEIGHT);
+    const high = (k: number): Point3 => edge(key, k / panels, TRUSS_HEIGHT);
+    parts.push(beam(low(0), low(panels), CHORD, color));
+    parts.push(beam(low(0), high(1), CHORD, color));
+    parts.push(beam(high(1), high(panels - 1), CHORD, color));
+    parts.push(beam(high(panels - 1), low(panels), CHORD, color));
+    for (let k = 1; k < panels; k++) {
+      parts.push(beam(low(k), high(k), MEMBER, color));
+      if (k < panels - 1) {
+        const [from, to] = k < panels / 2 ? [high(k), low(k + 1)] : [low(k), high(k + 1)];
+        parts.push(beam(from, to, MEMBER, color));
       }
     }
-    let travelled = PIER_SPACING / 2;
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1]!;
-      const b = line[i]!;
-      travelled += Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (travelled < PIER_SPACING) continue;
-      travelled = 0;
-      solids.push(pillar(b, PIER_SIZE, surface.surfaceHeight(...b) - 1, deckAt(...b) - 0.4, stone));
+  }
+  for (let k = 1; k < panels; k += BRACE_EVERY) {
+    parts.push(
+      beam(
+        edge("left", k / panels, TRUSS_HEIGHT),
+        edge("right", k / panels, TRUSS_HEIGHT),
+        MEMBER,
+        color,
+      ),
+    );
+  }
+  return parts;
+}
+
+function archBay(edge: EdgeAt, bayLength: number, color: Color): BufferGeometry[] {
+  const crown = Math.min(ARCH_MAX, Math.max(ARCH_MIN, bayLength * ARCH_RISE));
+  const rise = (f: number): number => PARAPET_HEIGHT + (crown - PARAPET_HEIGHT) * 4 * f * (1 - f);
+  const parts: BufferGeometry[] = [];
+  for (const key of ["left", "right"] as const) {
+    for (let k = 0; k < ARCH_SEGMENTS; k++) {
+      const [f, g] = [k / ARCH_SEGMENTS, (k + 1) / ARCH_SEGMENTS];
+      parts.push(beam(edge(key, f, rise(f)), edge(key, g, rise(g)), CHORD, color));
+    }
+    const hangers = Math.max(2, Math.round(bayLength / HANGER_STEP));
+    for (let k = 1; k < hangers; k++) {
+      const f = k / hangers;
+      if (rise(f) - PARAPET_HEIGHT < 1) continue;
+      parts.push(beam(edge(key, f, PARAPET_HEIGHT), edge(key, f, rise(f)), MEMBER / 2, color));
     }
   }
-
-  for (const { end, inner, road } of outerEnds(bridges)) {
-    const [ux, uy] = direction(inner, end);
-    const tip: Vec2 = [end[0] + ux * ABUTMENT_LENGTH, end[1] + uy * ABUTMENT_LENGTH];
-    const level = deckAt(...end);
-    const flat: HeightAt = () => level;
-    deck.add(
-      [end, tip],
-      carriageway(road.width + 1, 0, Infinity),
-      flat,
-      new Color(ROAD_COLORS[road.kind]),
-      "none",
-      false,
-    );
-    const ground = Math.min(surface.surfaceHeight(...end), surface.surfaceHeight(...tip));
-    solids.push(abutmentBlock(end, tip, road.width + 1, ground - 1, level - 0.05, stone));
+  const braces = Math.round(bayLength / (HANGER_STEP * BRACE_EVERY));
+  for (let k = 1; k < braces; k++) {
+    const f = k / braces;
+    if (rise(f) < SUPERSTRUCTURE_CLEARANCE + 1) continue;
+    parts.push(beam(edge("left", f, rise(f)), edge("right", f, rise(f)), MEMBER, color));
   }
-
-  const deckGeometry = deck.build();
-  const parts = deckGeometry ? [deckGeometry.toNonIndexed(), ...solids] : solids;
-  deckGeometry?.dispose();
-  for (const part of parts) part.deleteAttribute("uv");
-  return mergeAndDispose(parts);
+  return parts;
 }
 
-function parapetSegment(
-  a: Vec2,
-  b: Vec2,
-  offset: number,
-  heightA: number,
-  heightB: number,
-  color: Color,
-): BufferGeometry {
-  const [dx, dy] = direction(a, b);
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const run = Math.hypot(length, heightB - heightA);
-  const geometry = new BoxGeometry(run, PARAPET_HEIGHT, PARAPET_THICKNESS).toNonIndexed();
-  geometry.rotateZ(Math.atan2(heightB - heightA, length));
-  geometry.rotateY(Math.atan2(dy, dx));
-  const mx = (a[0] + b[0]) / 2 - dy * offset;
-  const my = (a[1] + b[1]) / 2 + dx * offset;
-  geometry.translate(mx, (heightA + heightB) / 2 + PARAPET_HEIGHT / 2, -my);
-  paint(geometry, color, color);
+function beam(a: Point3, b: Point3, size: number, color: Color): BufferGeometry {
+  const from = new Vector3(a[0], a[2], -a[1]);
+  const to = new Vector3(b[0], b[2], -b[1]);
+  const length = from.distanceTo(to);
+  const geometry = new BoxGeometry(size, size, length + size).toNonIndexed();
+  const axis = to.clone().sub(from).normalize();
+  const up = Math.abs(axis.y) > 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+  geometry.applyMatrix4(
+    new Matrix4().lookAt(from, to, up).setPosition(from.clone().add(to).multiplyScalar(0.5)),
+  );
+  paint(geometry, color, color.clone().multiplyScalar(1.15));
   return geometry;
 }
 
-function pillar(at: Vec2, size: number, bottom: number, top: number, color: Color): BufferGeometry {
-  const height = Math.max(0.1, top - bottom);
-  const geometry = new BoxGeometry(size, height, size).toNonIndexed();
-  geometry.translate(at[0], bottom + height / 2, -at[1]);
-  paint(geometry, color, color);
-  return geometry;
+function bayBounds(count: number): number[] {
+  const bays = Math.max(1, Math.round((count - 1) / PIER_STATIONS));
+  return Array.from({ length: bays + 1 }, (_, i) => Math.round((i * (count - 1)) / bays));
 }
 
-function abutmentBlock(
-  a: Vec2,
-  b: Vec2,
-  width: number,
-  bottom: number,
-  top: number,
-  color: Color,
-): BufferGeometry {
-  const [dx, dy] = direction(a, b);
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const height = Math.max(0.1, top - bottom);
-  const geometry = new BoxGeometry(length, height, width).toNonIndexed();
-  geometry.rotateY(Math.atan2(dy, dx));
-  geometry.translate((a[0] + b[0]) / 2, bottom + height / 2, -(a[1] + b[1]) / 2);
-  paint(geometry, color, color);
+function midpoint(a: Vec2, b: Vec2): Vec2 {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+function pierStations(stations: readonly BridgeStation[]): BridgeStation[] {
+  return bayBounds(stations.length)
+    .slice(1, -1)
+    .map((index) => stations[index]!);
+}
+
+function onStreet(point: Vec2, streets: readonly Road[]): boolean {
+  return streets.some((road) =>
+    road.points.slice(1).some((b, i) => {
+      const a = road.points[i]!;
+      return distanceToSegment(point[0], point[1], a, b) < road.width / 2 + PIER_THICKNESS;
+    }),
+  );
+}
+
+function pier(station: BridgeStation, bottom: number, top: number): BufferGeometry {
+  const [ax, ay] = direction(station.right, station.left);
+  const along: Vec2 = [ay, -ax];
+  const inset = (p: Vec2, by: number, shift: number): Vec2 => [
+    p[0] + ax * by + along[0] * shift,
+    p[1] + ay * by + along[1] * shift,
+  ];
+  const section = (shift: number, by: number, low: number, high: number): Slice => ({
+    left: inset(station.left, -by, shift),
+    right: inset(station.right, by, shift),
+    top: high,
+    bottom: low,
+  });
+  const half = PIER_THICKNESS / 2;
+  const shaft = prism(
+    [section(-half, PIER_INSET, bottom, top), section(half, PIER_INSET, bottom, top)],
+    FASCIA,
+    FASCIA,
+  );
+  const cap = prism(
+    [
+      section(-half - CAP_OVERHANG, PIER_INSET - CAP_OVERHANG, top - CAP_DEPTH, top),
+      section(half + CAP_OVERHANG, PIER_INSET - CAP_OVERHANG, top - CAP_DEPTH, top),
+    ],
+    FOOTWAY,
+    FOOTWAY,
+  );
+  return mergeAndDispose([shaft, cap])!;
+}
+
+function wallSlices(points: readonly Vec2[], thickness: number): [Vec2, Vec2][] {
+  return points.map((p, i) => {
+    const a = points[Math.max(0, i - 1)]!;
+    const b = points[Math.min(points.length - 1, i + 1)]!;
+    const [dx, dy] = direction(a, b);
+    const half = thickness / 2;
+    return [
+      [p[0] - dy * half, p[1] + dx * half],
+      [p[0] + dy * half, p[1] - dx * half],
+    ];
+  });
+}
+
+function prism(sections: readonly Slice[], topColor: string, sideColor: string): BufferGeometry {
+  const positions: number[] = [];
+  const at = (p: Vec2, h: number): Vector3 => new Vector3(p[0], h, -p[1]);
+  const quad = (corners: Vector3[], outward: Vector3): void => {
+    const [a, b, c, d] = corners as [Vector3, Vector3, Vector3, Vector3];
+    const normal = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a));
+    const ordered = normal.dot(outward) >= 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
+    for (const v of ordered) positions.push(v.x, v.y, v.z);
+  };
+  const up = new Vector3(0, 1, 0);
+  const down = new Vector3(0, -1, 0);
+  for (let k = 1; k < sections.length; k++) {
+    const p = sections[k - 1]!;
+    const q = sections[k]!;
+    const across = at(p.left, 0).sub(at(p.right, 0));
+    const back = across.clone().negate();
+    quad([at(p.left, p.top), at(p.right, p.top), at(q.right, q.top), at(q.left, q.top)], up);
+    quad(
+      [at(p.left, p.bottom), at(p.right, p.bottom), at(q.right, q.bottom), at(q.left, q.bottom)],
+      down,
+    );
+    quad(
+      [at(p.left, p.bottom), at(p.left, p.top), at(q.left, q.top), at(q.left, q.bottom)],
+      across,
+    );
+    quad(
+      [at(p.right, p.bottom), at(p.right, p.top), at(q.right, q.top), at(q.right, q.bottom)],
+      back,
+    );
+  }
+  const first = sections[0]!;
+  const second = sections[1]!;
+  const last = sections.at(-1)!;
+  const beforeLast = sections.at(-2)!;
+  const cap = (s: Slice, outward: Vector3): void =>
+    quad(
+      [at(s.left, s.bottom), at(s.left, s.top), at(s.right, s.top), at(s.right, s.bottom)],
+      outward,
+    );
+  cap(first, at(first.left, 0).sub(at(second.left, 0)));
+  cap(last, at(last.left, 0).sub(at(beforeLast.left, 0)));
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.computeVertexNormals();
+  paint(geometry, new Color(sideColor), new Color(topColor));
   return geometry;
 }
 
