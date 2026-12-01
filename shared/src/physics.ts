@@ -1,4 +1,4 @@
-import type { CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
+import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { blockadeCorners } from "./perimeter.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
@@ -41,7 +41,7 @@ export interface Ground extends SurfacePoint {
 }
 
 export type WorldSource = Pick<CityData, "bounds" | "buildings" | "areas" | "roads"> &
-  Partial<Pick<CityData, "terrain" | "props" | "perimeter">>;
+  Partial<Pick<CityData, "terrain" | "props" | "perimeter" | "adSlots">>;
 
 interface Segment {
   ax: number;
@@ -221,6 +221,7 @@ export class CollisionWorld {
       });
     }
     (city.props ?? []).forEach((prop, index) => this.addProp(prop, index));
+    for (const slot of city.adSlots ?? []) this.addAdSlot(slot);
   }
 
   get brokenProps(): ReadonlySet<number> {
@@ -292,7 +293,7 @@ export class CollisionWorld {
 
   isBlocked(x: number, y: number, radius: number): boolean {
     for (const wall of this.walls.near(x, y, radius)) {
-      if (distanceToSegment(x, y, wall).distance < radius) return true;
+      if (distanceToSegment(x, y, wall).distance - wall.halfWidth < radius) return true;
     }
     return false;
   }
@@ -301,7 +302,8 @@ export class CollisionWorld {
     let hit = false;
     for (const wall of this.walls.near(car.x, car.y, radius)) {
       const { distance, cx, cy } = distanceToSegment(car.x, car.y, wall);
-      if (distance >= radius) continue;
+      const gap = distance - wall.halfWidth;
+      if (gap >= radius) continue;
       hit = true;
       let nx: number;
       let ny: number;
@@ -313,8 +315,8 @@ export class CollisionWorld {
         nx = -(wall.by - wall.ay) / len;
         ny = (wall.bx - wall.ax) / len;
       }
-      car.x += nx * (radius - distance);
-      car.y += ny * (radius - distance);
+      car.x += nx * (radius - gap);
+      car.y += ny * (radius - gap);
       const vn = car.vx * nx + car.vy * ny;
       if (vn < 0) {
         car.vx -= (1 + WALL_RESTITUTION) * vn * nx;
@@ -339,6 +341,23 @@ export class CollisionWorld {
   private addWall = (a: Vec2, b: Vec2): void => {
     this.walls.addSegment({ ax: a[0], ay: a[1], bx: b[0], by: b[1], halfWidth: 0 });
   };
+
+  private addAdSlot(slot: AdSlot): void {
+    const [x, y] = slot.position;
+    const nx = Math.cos(slot.heading);
+    const ny = Math.sin(slot.heading);
+    const leg = (lx: number, ly: number, radius: number): void => {
+      this.walls.addSegment({ ax: lx, ay: ly, bx: lx, by: ly, halfWidth: radius });
+    };
+    if (slot.kind === "billboard") {
+      const cx = x - nx * 0.4;
+      const cy = y - ny * 0.4;
+      leg(cx - ny * 4.5, cy + nx * 4.5, 0.3);
+      leg(cx + ny * 4.5, cy - nx * 4.5, 0.3);
+    } else if (slot.kind === "post") {
+      leg(x, y, 0.12);
+    }
+  }
 
   private inWaterArea(x: number, y: number): boolean {
     return this.water.some(

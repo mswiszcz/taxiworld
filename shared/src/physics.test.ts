@@ -170,6 +170,52 @@ describe("stepCar", () => {
     });
   });
 
+  describe("with a billboard ad slot", () => {
+    const world = emptyCity({
+      adSlots: [{ id: 1, kind: "billboard", position: [30, 0], heading: 0 }],
+    });
+
+    it("blocks at each leg", () => {
+      expect(world.isBlocked(29.6, 4.5, 0.5)).toBe(true);
+      expect(world.isBlocked(29.6, -4.5, 0.5)).toBe(true);
+    });
+
+    it("blocks within the leg's thickness", () => {
+      expect(world.isBlocked(29.6 + 0.6, 4.5, 0.5)).toBe(true);
+    });
+
+    it("leaves the face centre open", () => {
+      expect(world.isBlocked(30, 0, 0.5)).toBe(false);
+    });
+
+    it("stops a car driven into the left leg", () => {
+      const start = createCarState([0, 4.5]);
+      const { car, results } = drive(world, { throttle: 1 }, 4, start);
+      expect(car.x).toBeCloseTo(29.6 - 0.3 - spec.radius, 1);
+      expect(results.some((r) => r.hitWall)).toBe(true);
+    });
+  });
+
+  describe("with a post ad slot", () => {
+    const world = emptyCity({
+      adSlots: [{ id: 2, kind: "post", position: [30, 0], heading: 0 }],
+    });
+
+    it("blocks at the post", () => {
+      expect(world.isBlocked(30, 0, 0.5)).toBe(true);
+    });
+  });
+
+  describe("with a wall ad slot alone", () => {
+    const world = emptyCity({
+      adSlots: [{ id: 3, kind: "wall", position: [30, 0], heading: 0 }],
+    });
+
+    it("does not block at its position", () => {
+      expect(world.isBlocked(30, 0, 0.5)).toBe(false);
+    });
+  });
+
   describe("with water and a bridge", () => {
     const world = emptyCity({
       areas: [
