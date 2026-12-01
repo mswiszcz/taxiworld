@@ -8,6 +8,7 @@ import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { AdvertiserRepository } from "./ads/advertisers.ts";
 import { AdvertiserSessionStore } from "./ads/advertiserSessions.ts";
+import { AdCreativeRepository } from "./ads/creatives.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
@@ -93,7 +94,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
   registerGameSocket(app, { sessions, users, lobby, loadouts, parties });
-  await registerAdCreativeRoutes(app, { directory: options.adDirectory });
+  await registerAdCreativeRoutes(app, {
+    directory: options.adDirectory,
+    creatives: new AdCreativeRepository(options.pool),
+    guards,
+  });
   registerAdAuthRoutes(app, {
     advertisers,
     sessions: advertiserSessions,
