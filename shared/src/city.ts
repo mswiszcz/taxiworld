@@ -65,6 +65,15 @@ export interface BlockadeProp {
 
 export type Prop = RampProp | SmashableProp | BlockadeProp;
 
+export type AdSlotKind = "billboard" | "post" | "wall";
+
+export interface AdSlot {
+  id: number;
+  kind: AdSlotKind;
+  position: Vec2;
+  heading: number;
+}
+
 export interface CityData {
   id: string;
   name: string;
@@ -79,4 +88,5 @@ export interface CityData {
   terrain: Terrain;
   props: Prop[];
   perimeter: Vec2[][];
+  adSlots: AdSlot[];
 }

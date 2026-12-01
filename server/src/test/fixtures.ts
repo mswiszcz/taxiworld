@@ -87,6 +87,7 @@ export function buildTestCity(props: Prop[] = []): CityData {
     },
     props,
     perimeter: [],
+    adSlots: [],
   };
 }
 

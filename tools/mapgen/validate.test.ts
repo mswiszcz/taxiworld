@@ -28,6 +28,7 @@ function buildCity(overrides: Partial<CityData> = {}): CityData {
       { kind: "bin", position: [-250, -250], heading: 0 },
     ],
     perimeter: [],
+    adSlots: [],
     ...overrides,
   };
 }

@@ -15,3 +15,4 @@ export * from "./challenges.ts";
 export * from "./shopApi.ts";
 export * from "./party.ts";
 export * from "./partyApi.ts";
+export * from "./ads.ts";

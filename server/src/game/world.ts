@@ -71,6 +71,7 @@ export class World {
       roster: this.simulation.roster(),
       brokenProps: [...this.simulation.world.brokenProps],
       spec: cab.spec,
+      ads: [],
     });
   }
 

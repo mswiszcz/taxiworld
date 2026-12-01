@@ -81,6 +81,7 @@ class FakeWorld implements RoundWorld {
       roster: [],
       brokenProps: [],
       spec: CARS[profile.car],
+      ads: [],
     });
   }
 

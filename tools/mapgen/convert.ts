@@ -429,6 +429,7 @@ export function convertCity(
         ...perimeter.blockades,
       ],
       perimeter: perimeter.lines,
+      adSlots: [],
     },
     warnings,
     elevation: { rawMin, rawMax },

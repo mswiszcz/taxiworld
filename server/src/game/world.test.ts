@@ -126,6 +126,7 @@ describe("World", () => {
       roster: [{ net: 1, name: "A", car: "cabbie", driver: "ruby", bot: false, cosmetics: {} }],
       brokenProps: [],
       spec: CARS.cabbie,
+      ads: [],
     });
   });
 

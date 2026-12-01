@@ -11,6 +11,7 @@ import {
   type LicenceGrade,
   type TipKind,
 } from "./constants.ts";
+import type { AdAssignment } from "./ads.ts";
 import type { CosmeticLoadout } from "./cosmetics.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import {
@@ -470,6 +471,7 @@ export interface WelcomeMessage {
   roster: RosterEntry[];
   brokenProps: number[];
   spec: CarSpec;
+  ads: AdAssignment[];
 }
 
 export interface PartyMemberView {
@@ -549,6 +551,7 @@ export type ServerMessage =
   | WelcomeMessage
   | SnapshotMessage
   | { t: "events"; events: GameEvent[] }
+  | { t: "ads"; ads: AdAssignment[] }
   | { t: "error"; code: "unauthorized" | "badMessage"; message: string }
   | PartyStateMessage
   | RoundStartMessage
