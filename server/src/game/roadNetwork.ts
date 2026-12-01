@@ -10,6 +10,7 @@ import {
 export const TRAFFIC_ROAD_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 export const JOIN_DISTANCE = 2;
 const MIN_CUT_LANE = 25;
+const MIN_NETWORK_SHARE = 0.1;
 
 export interface Lane {
   points: Vec2[];
@@ -93,13 +94,79 @@ export function headingAlongNearestRoad(roads: Road[], position: Vec2): number {
   return heading;
 }
 
+function pointKey(p: Vec2): string {
+  return `${Math.round(p[0] / JOIN_DISTANCE)},${Math.round(p[1] / JOIN_DISTANCE)}`;
+}
+
+function splitAtJunctions(lanes: Lane[]): Lane[] {
+  const sharing = new Map<string, Set<number>>();
+  lanes.forEach((lane, index) => {
+    for (const point of lane.points) {
+      const key = pointKey(point);
+      sharing.set(key, (sharing.get(key) ?? new Set()).add(index));
+    }
+  });
+  return lanes.flatMap((lane) => {
+    const pieces: Lane[] = [];
+    let start = 0;
+    for (let i = 1; i < lane.points.length - 1; i++) {
+      if (sharing.get(pointKey(lane.points[i]!))!.size < 2) continue;
+      pieces.push({ ...lane, points: lane.points.slice(start, i + 1) });
+      start = i;
+    }
+    pieces.push({ ...lane, points: lane.points.slice(start) });
+    return pieces;
+  });
+}
+
+function stateOf({ lane, forward }: LaneEntry): number {
+  return lane * 2 + (forward ? 1 : 0);
+}
+
+function stronglyConnected(moves: number[][]): number[] {
+  const order: number[] = [];
+  const seen = new Array<boolean>(moves.length).fill(false);
+  for (let root = 0; root < moves.length; root++) {
+    if (seen[root]) continue;
+    seen[root] = true;
+    const stack: [number, number][] = [[root, 0]];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!;
+      const next = moves[top[0]]![top[1]++];
+      if (next === undefined) {
+        order.push(top[0]);
+        stack.pop();
+      } else if (!seen[next]) {
+        seen[next] = true;
+        stack.push([next, 0]);
+      }
+    }
+  }
+  const reverse: number[][] = moves.map(() => []);
+  moves.forEach((targets, state) => targets.forEach((target) => reverse[target]!.push(state)));
+  const group = new Array<number>(moves.length).fill(-1);
+  for (const root of order.reverse()) {
+    if (group[root] !== -1) continue;
+    group[root] = root;
+    const stack = [root];
+    while (stack.length > 0) {
+      for (const previous of reverse[stack.pop()!]!) {
+        if (group[previous] !== -1) continue;
+        group[previous] = root;
+        stack.push(previous);
+      }
+    }
+  }
+  return group;
+}
+
 export class RoadNetwork {
   readonly lanes: Lane[];
   private readonly exits = new Map<string, LaneEntry[]>();
 
   constructor(roads: Road[], blockades: readonly BlockadeProp[] = []) {
     const spans = blockades.map(blockadeSpan);
-    this.lanes = roads
+    const lanes = roads
       .filter((road) => TRAFFIC_ROAD_KINDS.has(road.kind))
       .flatMap((road) =>
         cutAtBlockades(withoutRepeatedPoints(road.points), spans).map((points) => ({
@@ -110,11 +177,47 @@ export class RoadNetwork {
         })),
       )
       .filter((lane) => lane.points.length >= 2);
+    this.lanes = splitAtJunctions(lanes);
+    this.connectEndpoints();
+    const drivable = this.drivableLanes();
+    if (drivable.length === this.lanes.length) return;
+    this.lanes = drivable;
+    this.exits.clear();
     this.connectEndpoints();
   }
 
   exitsFrom(lane: number, end: LaneEnd): LaneEntry[] {
     return this.exits.get(`${lane}:${end}`) ?? [];
+  }
+
+  private drivableLanes(): Lane[] {
+    const moves = this.lanes.flatMap((lane, index) =>
+      [false, true].map((forward) => {
+        if (lane.oneway && !forward) return [];
+        const onward = this.exitsFrom(index, forward ? "end" : "start")
+          .filter((exit) => exit.lane !== index || exit.forward === forward)
+          .map((exit) => stateOf(exit));
+        if (onward.length > 0 || lane.oneway) return onward;
+        return [stateOf({ lane: index, forward: !forward })];
+      }),
+    );
+    const group = stronglyConnected(moves);
+    const length = new Map<number, number>();
+    const cyclic = new Set<number>();
+    moves.forEach((targets, state) => {
+      const id = group[state]!;
+      const lane = this.lanes[state >> 1]!;
+      length.set(id, (length.get(id) ?? 0) + polylineLength(lane.points));
+      if (targets.some((target) => group[target] === id)) cyclic.add(id);
+    });
+    const biggest = Math.max(...length.values());
+    const trapped = (state: number) => {
+      const id = group[state]!;
+      return cyclic.has(id) && length.get(id)! < biggest * MIN_NETWORK_SHARE;
+    };
+    return this.lanes.filter(
+      (lane, index) => !(trapped(index * 2 + 1) && (lane.oneway || trapped(index * 2))),
+    );
   }
 
   private connectEndpoints(): void {

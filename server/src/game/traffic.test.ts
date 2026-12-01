@@ -530,3 +530,131 @@ describe("Traffic snapshot", () => {
     expect(traffic(loop(true), 1).snapshot()[0]!.deck).toBe(false);
   });
 });
+
+describe("Traffic at junctions", () => {
+  function lanesTaken(roads: Road[], from: number, seconds: number, seed = 7): number[] {
+    const city = traffic(roads, 200, () => 0, seed);
+    const taken: number[] = [];
+    for (let i = 0; i < seconds / DT; i++) {
+      const before = city.cars.map((car) => [car.lane, car.forward] as const);
+      city.step(DT);
+      city.cars.forEach((car, index) => {
+        const [lane, forward] = before[index]!;
+        if (lane === from && forward && car.lane !== from) taken.push(car.lane);
+      });
+    }
+    return taken;
+  }
+
+  describe("when turning a corner", () => {
+    it("swings round instead of snapping", () => {
+      const city = traffic(loop(true), 1);
+      const car = city.cars[0]!;
+      park(car, 0, SIDE - 40, 12);
+      city.step(DT);
+      let sharpest = 0;
+      for (let i = 0; i < 300; i++) {
+        const heading = car.state.heading;
+        city.step(DT);
+        const turn = Math.abs(
+          Math.atan2(Math.sin(car.state.heading - heading), Math.cos(car.state.heading - heading)),
+        );
+        sharpest = Math.max(sharpest, turn);
+      }
+      expect(car.lane).toBe(1);
+      expect(sharpest).toBeLessThan(0.15);
+    });
+  });
+
+  describe("at a crossroads", () => {
+    it("mostly goes straight on", () => {
+      const arms: Vec2[] = [
+        [-80, 0],
+        [80, 0],
+        [0, 80],
+        [0, -80],
+      ];
+      const network = new RoadNetwork(
+        arms.map((end, i) => road(i === 0 ? [end, [0, 0]] : [[0, 0], end])),
+      );
+      const taken = Array.from({ length: 200 }, (_, seed) =>
+        new Traffic(
+          network,
+          20,
+          seeded(seed + 1),
+          ground(() => 0),
+        ).cars
+          .filter((car) => car.lane === 0 && car.forward)
+          .map((car) => car.next!.lane),
+      ).flat();
+      const straight = taken.filter((lane) => lane === 1).length;
+      expect(straight).toBeGreaterThan((taken.length - straight) * 1.2);
+    });
+  });
+
+  describe("with a roundabout", () => {
+    it("leaves instead of circling", () => {
+      const roads = [
+        road([
+          [-300, 0],
+          [0, 0],
+        ]),
+        road([
+          [0, 0],
+          [15, 15],
+          [30, 0],
+        ]),
+        road([
+          [30, 0],
+          [15, -15],
+          [0, 0],
+        ]),
+        road([
+          [30, 0],
+          [330, 0],
+        ]),
+      ];
+      const city = traffic(roads, 200, () => 0, 11);
+      const ring = city.cars.map(() => new Set<number>());
+      let laps = 0;
+      for (let i = 0; i < 120 / DT; i++) {
+        const before = city.cars.map((car) => car.lane);
+        city.step(DT);
+        city.cars.forEach((car, index) => {
+          if (car.lane === before[index]) return;
+          const seen = ring[index]!;
+          if (car.lane === 0 || car.lane === 3) seen.clear();
+          else if (seen.has(car.lane)) laps++;
+          else seen.add(car.lane);
+        });
+      }
+      expect(laps).toBe(0);
+    });
+  });
+
+  describe("with a dead-end stub", () => {
+    it("drives past it", () => {
+      const roads = [
+        road([
+          [-300, 0],
+          [0, 0],
+        ]),
+        road([
+          [0, 0],
+          [300, 0],
+        ]),
+        road([
+          [0, 0],
+          [0, 10],
+        ]),
+        road([
+          [300, 0],
+          [300, 300],
+          [-300, 300],
+          [-300, 0],
+        ]),
+      ];
+      expect(lanesTaken(roads, 0, 120)).not.toContain(2);
+    });
+  });
+});

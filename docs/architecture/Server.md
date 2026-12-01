@@ -251,23 +251,23 @@ The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.
 
 ### Game modules
 
-| Path                  | Responsibility                                                                                                   |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `game/lobby.ts`       | Worlds per city, fullest-with-space placement, resume lookup.                                                    |
-| `game/world.ts`       | Clients, welcome, disconnect/park, event filtering, snapshot sending, tick timer.                                |
-| `game/simulation.ts`  | Cabs, shifts, fares, collisions, poaching, banking, bot balance. Builds the `CityRuntime`.                       |
-| `game/inputQueue.ts`  | Per-cab input queue: ordering, cap, waits and catch-up ([[#Input queue]]).                                       |
-| `game/cab.ts`         | `Cab` model, `isAirborne`, `heightAbove` (the only places that read `z`).                                        |
-| `game/snapshots.ts`   | `SnapshotFrame` (encode once, filter per client) and event visibility.                                           |
-| `game/customers.ts`   | `CustomerPool`: scaled count, out-of-sight spawns, people around empty cabs, re-rolls, poach releases, trimming. |
-| `game/items.ts`       | Parcels, rank-weighted rolls, item activation, slicks, pigeons, Hail Horn.                                       |
-| `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                                        |
-| `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                                        |
-| `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                                   |
-| `game/roadNetwork.ts` | Traffic lanes joined at endpoints; one-way lanes are entered only at their start.                                |
-| `game/traffic.ts`     | Kinematic traffic: count per lane length, one-way, spacing, slowing (see [[#Traffic]]).                          |
-| `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                                        |
-| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                                   |
+| Path                  | Responsibility                                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `game/lobby.ts`       | Worlds per city, fullest-with-space placement, resume lookup.                                                        |
+| `game/world.ts`       | Clients, welcome, disconnect/park, event filtering, snapshot sending, tick timer.                                    |
+| `game/simulation.ts`  | Cabs, shifts, fares, collisions, poaching, banking, bot balance. Builds the `CityRuntime`.                           |
+| `game/inputQueue.ts`  | Per-cab input queue: ordering, cap, waits and catch-up ([[#Input queue]]).                                           |
+| `game/cab.ts`         | `Cab` model, `isAirborne`, `heightAbove` (the only places that read `z`).                                            |
+| `game/snapshots.ts`   | `SnapshotFrame` (encode once, filter per client) and event visibility.                                               |
+| `game/customers.ts`   | `CustomerPool`: scaled count, out-of-sight spawns, people around empty cabs, re-rolls, poach releases, trimming.     |
+| `game/items.ts`       | Parcels, rank-weighted rolls, item activation, slicks, pigeons, Hail Horn.                                           |
+| `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                                            |
+| `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                                            |
+| `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                                       |
+| `game/roadNetwork.ts` | Traffic lanes split at shared points, joined at endpoints; one-way lanes entered only at their start; traps dropped. |
+| `game/traffic.ts`     | Kinematic traffic: count per lane length, one-way, spacing, slowing (see [[#Traffic]]).                              |
+| `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                                            |
+| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                                       |
 
 > [!info] Tick cost
 > `npm run bench -w server` on the generated London data (1,995 roads, 1,479 spawn points): building the city runtime (collision world, traffic lanes, bot road graph with clearance checks) takes ~50–130 ms once per city. With **100 humans driving random inputs + 20 bots + 300 traffic** (121 customers, 68 parcels), a tick including snapshot encoding for all clients takes **≈ 5.4 ms mean, ≈ 9.9 ms p95** on terrain London (budget 33 ms; with 40 traffic it was ≈ 2.8 ms mean, ≈ 4.4 ms p95). `Traffic.step` alone is ≈ 0.15 ms for 300 cars; the rest is cab↔traffic collision and near-miss checks. A snapshot averages ≈ 1.9 KB, ≈ 3.4 KB at most (≈ 1.5 KB / 2.2 KB with 40 traffic); events add ≈ 90 bytes per client per second (prop break/restore events go to everyone).
@@ -279,7 +279,7 @@ The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.
 
 ### City runtime
 
-Built once per city and shared by all of its worlds: the parsed `CityData`, a `RoadNetwork` for traffic (major and minor roads whose endpoints within 2 m are linked, lanes cut at blockades, see [[Navigation#Road graph (`shared/src/roadGraph.ts`)|Navigation]]), a `RoadGraph` for bots (from `shared/src/roadGraph.ts`, the same graph the client uses for [[Navigation]]), and the city's hotspot landmark ids (`CITY_HOTSPOTS`).
+Built once per city and shared by all of its worlds: the parsed `CityData`, a `RoadNetwork` for traffic (major and minor roads split where another lane shares a point, endpoints within 2 m linked, lanes cut at blockades, and trap pockets dropped: a strongly connected set of lane directions — a U-turn at a two-way dead end counts as a move — that loops on itself, is not the main network and is under 10 % of its length, such as an island or a one-way road into a dead-end pocket; see [[Navigation#Road graph (`shared/src/roadGraph.ts`)|Navigation]]), a `RoadGraph` for bots (from `shared/src/roadGraph.ts`, the same graph the client uses for [[Navigation]]), and the city's hotspot landmark ids (`CITY_HOTSPOTS`).
 
 ### Traffic
 
@@ -288,6 +288,8 @@ Built once per city and shared by all of its worlds: the parsed `CityData`, a `R
 - **Count**: one car per `TRAFFIC_METRES_PER_CAR` (150 m) of connected lane, capped at `TRAFFIC_MAX_CARS` (300). Generated cities: London 300 (54.5 km of lanes), Westminster 58, Covent Garden 85, Soho 115. Lanes with no link at either end get no cars.
 - **Spawning**: a random point weighted by lane length, retried (20 tries) until no other car is within 18 m. Cars start at rest and accelerate.
 - **One-way**: a car on a `oneway` road drives only in its point order (mapgen reverses `oneway=-1`). A two-way dead end is a U-turn; a one-way dead end respawns the car elsewhere.
+- **Steering**: the lane logic (`along`, spacing, speed) runs on the lane's driving line, but the car's pose steers after the driving-line point 5 m ahead: it turns at most 1.5 rad/s, slows with the heading error (speed × cos(error), at least 15 %) and speeds up or eases off by 0.8 m/s per metre the target is farther or nearer than 5 m, so the pose stays level with `along`. Corners and dead-end U-turns are driven as arcs instead of heading snaps; cars cut corners by up to ≈ 3.5 m, ≈ 0.05 % of the time. A pose more than 15 m off its lane spot (a respawn) snaps onto it.
+- **Junctions**: the next lane is weighted by the turn into it, `(1 + cos turn)² + 0.25`, so straight on is about three times as likely as a turn. Preference order: lanes leading to a junction the car has not reached in its last 4 lanes and not a dead-end stub under 30 m; then any non-stub; then unvisited; then anything. This keeps cars off roundabout laps and block loops.
 - **Speed**: each car has a cruise speed (8–14 m/s). Its target is cruise × climb × crest × turn: climbs steeper than 3 % slow it (down to 55 %), a crest ahead (grade dropping over the next 16 m) down to 65 %, and a bend within 18 m down to 45 % for a U-turn. Heights come from `terrainHeight` (`groundHeight` on bridges). Cars accelerate at 2.5 m/s² and brake at 7 m/s².
 - **Spacing**: a car follows the nearest car or cab ahead in its lane and direction, or at the start of the lane it will enter next, at that car's speed plus (gap − 8 m) × 0.6 m/s, and stops within 8 m. A cab counts when its centre is within 60 m of the car in both x and y, and its projection onto the lane falls strictly inside the lane (not clamped to either end) with its centre within 1.8 m of the car's driving line; on the car's own lane it must also be ahead of the car; its speed is its velocity projected on the car's heading (min 0). A car stopped for 4 s stops looking into the next lane (breaks roundabout gridlock); stopped for 12 s, it respawns elsewhere.
 - Respawns (one-way dead end, stuck, knocked for more than 12 s) land at least 150 m from every cab (humans and bots); after 40 tries the candidate farthest from the nearest cab wins. Initial spawns happen before any cab joins.

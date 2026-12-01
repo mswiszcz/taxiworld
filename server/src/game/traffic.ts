@@ -10,7 +10,7 @@ import {
   type CollisionWorld,
   type TrafficView,
 } from "@taxiworld/shared";
-import { type LaneEntry, type RoadNetwork } from "./roadNetwork.ts";
+import { polylineLength, type LaneEntry, type RoadNetwork } from "./roadNetwork.ts";
 
 export const TRAFFIC_MIN_SPEED = 8;
 export const TRAFFIC_MAX_SPEED = 14;
@@ -67,6 +67,14 @@ const ACCELERATION = 2.5;
 const BRAKING = 7;
 const SPAWN_TRIES = 40;
 const MAX_LANE_HOPS = 64;
+const LOOKAHEAD = 5;
+const YAW_RATE = 1.5;
+const CRAWL = 0.15;
+const CATCH_UP = 0.8;
+const RESYNC = 15;
+const TURN_WEIGHT = 0.25;
+const JUNCTION_MEMORY = 4;
+const STUB_LENGTH = 30;
 
 export function trafficCount(laneLength: number, maxCars: number): number {
   return Math.min(maxCars, Math.ceil(laneLength / TRAFFIC_METRES_PER_CAR));
@@ -101,6 +109,7 @@ export interface TrafficCar {
   speed: number;
   waited: number;
   next: LaneEntry | null;
+  recent: string[];
   knock: Knock | null;
   state: CarState;
 }
@@ -194,7 +203,7 @@ export class Traffic {
         }
         this.enter(car, car.next);
       }
-      this.place(car);
+      if (!car.knock) this.steer(car, dt);
     }
     this.jostle();
   }
@@ -373,6 +382,7 @@ export class Traffic {
       speed: cruise,
       waited: 0,
       next: null,
+      recent: [],
       knock: null,
       state: createCarState([0, 0]),
     };
@@ -401,6 +411,7 @@ export class Traffic {
   }
 
   private settle(car: TrafficCar): void {
+    car.recent = [];
     car.next = this.pickExit(car);
     car.speed = 0;
     car.waited = 0;
@@ -444,19 +455,50 @@ export class Traffic {
   }
 
   private enter(car: TrafficCar, entry: LaneEntry): void {
+    car.recent = [this.destination(entry), ...car.recent].slice(0, JUNCTION_MEMORY);
     car.lane = entry.lane;
     car.forward = entry.forward;
     car.next = this.pickExit(car);
   }
 
   private pickExit(car: TrafficCar): LaneEntry | null {
-    const exits = this.network
-      .exitsFrom(car.lane, car.forward ? "end" : "start")
-      .filter((exit) => exit.lane !== car.lane || exit.forward === car.forward);
-    const exit = exits[Math.floor(this.random() * exits.length)];
-    if (exit) return exit;
-    if (this.network.lanes[car.lane]!.oneway) return null;
-    return { lane: car.lane, forward: !car.forward };
+    const open = this.onwardExits(car.lane, car.forward);
+    const fresh = open.filter((exit) => !car.recent.includes(this.destination(exit)));
+    const roomy = (exits: LaneEntry[]) => exits.filter((exit) => !this.isStub(exit));
+    const choices =
+      [roomy(fresh), roomy(open), fresh, open].find((exits) => exits.length > 0) ?? [];
+    if (choices.length === 0) {
+      return this.network.lanes[car.lane]!.oneway
+        ? null
+        : { lane: car.lane, forward: !car.forward };
+    }
+    const arrival = this.spotOn(car.lane, car.forward, this.paths[car.lane]!.length).heading;
+    const weighted = choices.map((exit) => {
+      const turn = angleTo(arrival, this.spotOn(exit.lane, exit.forward, 0).heading);
+      return { exit, weight: (1 + Math.cos(turn)) ** 2 + TURN_WEIGHT };
+    });
+    let pick = this.random() * weighted.reduce((sum, { weight }) => sum + weight, 0);
+    for (const { exit, weight } of weighted) {
+      pick -= weight;
+      if (pick <= 0) return exit;
+    }
+    return weighted[weighted.length - 1]!.exit;
+  }
+
+  private onwardExits(lane: number, forward: boolean): LaneEntry[] {
+    return this.network
+      .exitsFrom(lane, forward ? "end" : "start")
+      .filter((exit) => exit.lane !== lane || exit.forward === forward);
+  }
+
+  private isStub({ lane, forward }: LaneEntry): boolean {
+    const { points } = this.network.lanes[lane]!;
+    return polylineLength(points) < STUB_LENGTH && this.onwardExits(lane, forward).length === 0;
+  }
+
+  private destination({ lane, forward }: LaneEntry): string {
+    const { points } = this.network.lanes[lane]!;
+    return String(forward ? points[points.length - 1] : points[0]);
   }
 
   private groupByLane(): Map<number, TrafficCar[]> {
@@ -570,6 +612,27 @@ export class Traffic {
     const y = a[1] + (b[1] - a[1]) * t + dx * offset;
     const z = lane.bridge ? this.world.groundHeight(x, y) : this.world.terrainHeight(x, y);
     return { x, y, z, heading: Math.atan2(dy, dx) };
+  }
+
+  private steer(car: TrafficCar, dt: number): void {
+    const { state } = car;
+    const here = this.ahead(car, 0);
+    if (Math.hypot(here.x - state.x, here.y - state.y) > RESYNC) return this.place(car);
+    const target = this.ahead(car, LOOKAHEAD);
+    const gap = Math.hypot(target.x - state.x, target.y - state.y);
+    const error = angleTo(state.heading, Math.atan2(target.y - state.y, target.x - state.x));
+    const step = YAW_RATE * dt;
+    state.heading = angleTo(0, state.heading + clamp(error, -step, step));
+    const pace = Math.max(0, car.speed + (gap - LOOKAHEAD) * CATCH_UP);
+    const speed = pace * Math.max(CRAWL, Math.cos(error));
+    state.vx = Math.cos(state.heading) * speed;
+    state.vy = Math.sin(state.heading) * speed;
+    state.x += state.vx * dt;
+    state.y += state.vy * dt;
+    const lane = this.network.lanes[car.lane]!;
+    state.z = lane.bridge
+      ? this.world.groundHeight(state.x, state.y)
+      : this.world.terrainHeight(state.x, state.y);
   }
 
   private place(car: TrafficCar): void {
