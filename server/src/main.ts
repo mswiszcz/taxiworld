@@ -25,6 +25,7 @@ async function main(): Promise<void> {
     redis,
     cityDirectory: CITY_DIRECTORY,
     adDirectory: AD_DIRECTORY,
+    adAdmins: config.AD_ADMIN_EMAILS,
     clientDirectory,
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
   });

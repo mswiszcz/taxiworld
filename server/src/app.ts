@@ -6,6 +6,8 @@ import { hostname } from "node:os";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
+import { AdvertiserRepository } from "./ads/advertisers.ts";
+import { AdvertiserSessionStore } from "./ads/advertiserSessions.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
@@ -20,6 +22,7 @@ import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
 import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
+import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
@@ -34,6 +37,7 @@ export interface AppOptions {
   redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis;
   cityDirectory: string;
   adDirectory: string;
+  adAdmins?: readonly string[];
   clientDirectory?: string;
   logger?: FastifyServerOptions["logger"];
 }
@@ -41,6 +45,7 @@ export interface AppOptions {
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16 * 1024 });
   app.decorateRequest("session", null);
+  app.decorateRequest("advertiser", null);
 
   const users = new UserRepository(options.pool);
   const shifts = new ShiftRepository(options.pool);
@@ -49,6 +54,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const loadouts = new LoadoutRepository(options.pool);
   const challenges = new ChallengeRepository(options.pool);
   const metrics = new MetricsRepository(options.pool);
+  const adAdmins = options.adAdmins ?? [];
+  const advertisers = new AdvertiserRepository(options.pool);
+  const advertiserSessions = new AdvertiserSessionStore(options.redis);
+  const guards = adGuards({ sessions: advertiserSessions, advertisers, admins: adAdmins });
   const cities = new CityStore(options.cityDirectory, app.log);
   const shiftSink = new DatabaseShiftSink(options.pool, app.log);
   const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink);
@@ -85,6 +94,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerPartyRoutes(app, { sessions, users, parties });
   registerGameSocket(app, { sessions, users, lobby, loadouts, parties });
   await registerAdCreativeRoutes(app, { directory: options.adDirectory });
+  registerAdAuthRoutes(app, {
+    advertisers,
+    sessions: advertiserSessions,
+    guards,
+    admins: adAdmins,
+  });
 
   if (options.clientDirectory) {
     await app.register(fastifyStatic, { root: options.clientDirectory });
