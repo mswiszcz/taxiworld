@@ -6,6 +6,7 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 - User: "just use /power-rangers to implement it e2e" — no brainstorm; all design points are Claude's calls, listed in the spec.
 
 ## Pitfalls
+- P6 After a merge that adds a dependency, run `npm install` in the integration worktree (cloned node_modules lack it).
 - P1 Never pipe a test command into rg/tail before deciding success; check the real exit code.
 - P2 New tables must be in `reset()` in `server/src/test/database.ts` (done in contracts).
 - P3 `bigint` columns come back from pg as strings: convert with `Number()` at the repository edge.
@@ -25,9 +26,9 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 | P1 portal scaffold + auth pages | haiku | C | merged | ads-p1 | 0beffe2 | – |
 | T6 creative routes | haiku | T1,T2 | merged | ads-t6 | merged | – |
 | T7 campaign routes + report | haiku | T1 | merged | ads-t7 | merged | – |
-| T8 Stripe + billing + refunds | opus | T1,T5 | dispatched | ads-t8 | | verify |
-| T9 admin moderation | haiku | T1,T3 | waiting | | | |
-| T10 world integration + wiring | opus | T3,T4,T5 | dispatched | ads-t10 | | verify |
+| T8 Stripe + billing + refunds | opus | T1,T5 | merged | ads-t8 | merged | – |
+| T9 admin moderation | haiku | T6,T10 | dispatched | ads-t9 | | verify |
+| T10 world integration + wiring | opus | T3,T4,T5 | merged | ads-t10 | merged | – |
 | P2 creatives + campaigns pages | haiku | P1 | merged | ads-p2 | merged | – |
 | P3 billing + admin pages | haiku | P1 | merged | ads-p3 | merged | – |
 | DOC docs | haiku | all code | waiting | | | |
@@ -47,3 +48,5 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 | 9 | haiku | impl | T7 campaigns + report | ~13 min | clean | reported one unreproduced test failure; lead reran 3× green |
 | 10 | haiku | impl | T6 creative routes | ~14 min | clean | onRequest guard (better than brief) |
 | 11 | haiku | impl | P2 creatives + campaigns pages | ~13 min | fixed (lead touch-up) | 'see the methodology' had no target — brief gap (my wording) |
+| 12 | opus | impl | T8 Stripe + billing + refunds | ~18 min | fixed (lead touch-up) | refundParts not scoped by advertiser (flagged by worker; T5 brief gap) |
+| 13 | opus | impl | T10 world integration | ~20 min | clean | prefix '/advertise/' in brief broke static redirect — worker fixed (brief gap) |

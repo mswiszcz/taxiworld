@@ -11,12 +11,14 @@ import {
   type ServerMessage,
   type SnapshotMessage,
 } from "@taxiworld/shared";
-import { afterEach, describe, expect, it } from "vitest";
-import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AdServing, ServableCampaign } from "../ads/types.ts";
+import { buildTestCity, buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
 import { park } from "../test/simulation.ts";
 import { Lobby } from "./lobby.ts";
 import type { ShiftOutcome } from "./progress.ts";
-import { TICKS_PER_SNAPSHOT, World } from "./world.ts";
+import { createCityRuntime } from "./simulation.ts";
+import { AD_SAMPLE_TICKS, TICKS_PER_SNAPSHOT, World } from "./world.ts";
 
 const runtime = buildTestRuntime();
 const noShifts = { record: () => undefined };
@@ -314,5 +316,233 @@ describe("World house ads", () => {
     clock.ms = AD_ROTATION_MS;
     steps(world, 1);
     expect(adMessages(messages)).toEqual([]);
+  });
+});
+
+describe("World paid ads", () => {
+  const billboard: AdSlot = { id: 0, kind: "billboard", position: [0, 0], heading: 0 };
+  const post: AdSlot = { id: 1, kind: "post", position: [25, 2], heading: 0 };
+  const inView: [number, number] = [30, 0];
+  const outOfView: [number, number] = [-300, 0];
+
+  function campaign(creative: string): ServableCampaign {
+    return {
+      id: "campaign-1",
+      advertiserId: "advertiser-1",
+      cpmPence: 500,
+      markets: [],
+      creatives: { billboard: [creative], post: [], wall: [] },
+    };
+  }
+
+  function serving() {
+    const recorded: [string, string, number, string][] = [];
+    const catalog = { version: 1, list: [campaign("ad-first")], campaigns: () => catalog.list };
+    const ads: AdServing = {
+      catalog,
+      impressions: {
+        record: async (player, map, slot, campaignId) => {
+          recorded.push([player, map, slot, campaignId]);
+        },
+      },
+    };
+    return { ads, catalog, recorded };
+  }
+
+  function paidWorld(
+    ads: AdServing,
+    options: { buildings?: boolean; log?: { error: () => void } } = {},
+  ) {
+    const city = buildTestCity([], [billboard, post]);
+    if (options.buildings) {
+      city.buildings = [
+        {
+          height: 10,
+          base: 0,
+          footprint: [
+            [10, -5],
+            [20, -5],
+            [20, 5],
+            [10, 5],
+          ],
+        },
+      ];
+    }
+    return new World("w", { ...createCityRuntime("london", city), hotspots: [] }, noShifts, {
+      botTarget: 0,
+      random: seededRandom(),
+      clock: () => 0,
+      ads,
+      log: options.log,
+    });
+  }
+
+  function join(world: World, id = "a", bot = false) {
+    const { messages, client } = recorder();
+    world.add(profileFor(id, { bot }), client);
+    return { messages, cab: world.simulation.find(id)! };
+  }
+
+  function reportLoaded(world: World, id = "a", creative = "ad-first") {
+    world.handle(id, { t: "adsLoaded", ads: [[0, creative]] });
+  }
+
+  function sampleAt(world: World, id: string, [x, y]: [number, number]) {
+    while ((world.simulation.tick + 1) % AD_SAMPLE_TICKS !== 0) world.step();
+    const cab = world.simulation.find(id)!;
+    Object.assign(cab.car, { x, y, heading: Math.PI, vx: 0, vy: 0 });
+    world.step();
+  }
+
+  function adMessages(messages: ServerMessage[]): ServerMessage[] {
+    return messages.filter((message) => message.t === "ads");
+  }
+
+  it("welcomes with the paid creative", () => {
+    const { ads } = serving();
+    const world = paidWorld(ads);
+    const { messages } = join(world);
+    const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
+    expect(welcome.ads).toContainEqual([0, "ad-first"]);
+  });
+
+  it("re-sends only slots a new catalog changed", () => {
+    const { ads, catalog } = serving();
+    const world = paidWorld(ads);
+    const { messages } = join(world);
+    catalog.list = [campaign("ad-second")];
+    catalog.version = 2;
+    world.step();
+    expect(adMessages(messages)).toEqual([{ t: "ads", ads: [[0, "ad-second"]] }]);
+  });
+
+  it("sends nothing on an unchanged version", () => {
+    const { ads, catalog } = serving();
+    const world = paidWorld(ads);
+    const { messages } = join(world);
+    catalog.list = [campaign("ad-second")];
+    steps(world, 1);
+    expect(adMessages(messages)).toEqual([]);
+  });
+
+  it("records after two visible samples", () => {
+    const { ads, recorded } = serving();
+    const world = paidWorld(ads);
+    join(world);
+    reportLoaded(world);
+    sampleAt(world, "a", inView);
+    expect(recorded).toEqual([]);
+    sampleAt(world, "a", inView);
+    expect(recorded).toEqual([["a", "london", 0, "campaign-1"]]);
+  });
+
+  it("restarts the dwell after an impression", () => {
+    const { ads, recorded } = serving();
+    const world = paidWorld(ads);
+    join(world);
+    reportLoaded(world);
+    for (let i = 0; i < 3; i++) sampleAt(world, "a", inView);
+    expect(recorded).toHaveLength(1);
+    sampleAt(world, "a", inView);
+    expect(recorded).toHaveLength(2);
+  });
+
+  it("resets the dwell on a hidden sample", () => {
+    const { ads, recorded } = serving();
+    const world = paidWorld(ads);
+    join(world);
+    reportLoaded(world);
+    sampleAt(world, "a", inView);
+    sampleAt(world, "a", outOfView);
+    sampleAt(world, "a", inView);
+    expect(recorded).toEqual([]);
+  });
+
+  it("logs a failed record", async () => {
+    const { ads } = serving();
+    const failure = new Error("redis down");
+    ads.impressions.record = () => Promise.reject(failure);
+    const log = { error: vi.fn() };
+    const world = paidWorld(ads, { log });
+    join(world);
+    reportLoaded(world);
+    sampleAt(world, "a", inView);
+    sampleAt(world, "a", inView);
+    await vi.waitFor(() => expect(log.error).toHaveBeenCalled());
+    expect(log.error.mock.calls[0]![0]).toMatchObject({ err: failure, slotId: 0 });
+  });
+
+  describe("when nothing is recorded", () => {
+    function twoSamples(world: World, id = "a") {
+      sampleAt(world, id, inView);
+      sampleAt(world, id, inView);
+    }
+
+    it("without adsLoaded", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      join(world);
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
+
+    it("with a stale loaded creative", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      join(world);
+      reportLoaded(world, "a", "ad-other");
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
+
+    it("with a bot cab", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      join(world, "bot", true);
+      reportLoaded(world, "bot");
+      twoSamples(world, "bot");
+      expect(recorded).toEqual([]);
+    });
+
+    it("with a cab off shift", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      const { cab } = join(world);
+      reportLoaded(world);
+      cab.onShift = false;
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
+
+    it("with a building in the way", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads, { buildings: true });
+      join(world);
+      reportLoaded(world);
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
+
+    it("with a house ad on the slot", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      const { messages } = join(world);
+      const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
+      const housePost = welcome.ads.filter(([slotId]) => slotId === post.id);
+      world.handle("a", { t: "adsLoaded", ads: housePost });
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
+
+    it("with a fresh welcome", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      join(world);
+      reportLoaded(world);
+      world.disconnect("a");
+      world.add(profileFor("a"), recorder().client);
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
   });
 });

@@ -10,17 +10,18 @@ import { migrate } from "./db/migrate.ts";
 const CITY_DIRECTORY = fileURLToPath(new URL("../../shared/data", import.meta.url));
 const AD_DIRECTORY = fileURLToPath(new URL("../ads", import.meta.url));
 const CLIENT_DIRECTORY = fileURLToPath(new URL("../../client/dist", import.meta.url));
+const PORTAL_DIRECTORY = fileURLToPath(new URL("../../portal/dist", import.meta.url));
 
-function clientDirectoryFor(config: Config): string | undefined {
+function productionDirectory(config: Config, directory: string): string | undefined {
   if (config.NODE_ENV !== "production") return undefined;
-  return existsSync(CLIENT_DIRECTORY) ? CLIENT_DIRECTORY : undefined;
+  return existsSync(directory) ? directory : undefined;
 }
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
   const redis = new Redis(config.REDIS_URL, { lazyConnect: true });
-  const clientDirectory = clientDirectoryFor(config);
+  const clientDirectory = productionDirectory(config, CLIENT_DIRECTORY);
   const payments =
     config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET
       ? createStripePayments({
@@ -37,6 +38,7 @@ async function main(): Promise<void> {
     adAdmins: config.AD_ADMIN_EMAILS,
     payments,
     clientDirectory,
+    portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
