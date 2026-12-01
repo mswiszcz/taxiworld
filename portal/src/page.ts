@@ -6,7 +6,7 @@ export interface PageContext {
   api: Api;
   me: AdvertiserView | null;
   navigate(hash: string): void;
-  refreshMe(): Promise<void>;
+  refreshMe(): Promise<AdvertiserView | null>;
 }
 
 export type Page = (root: HTMLElement, ctx: PageContext, route: Route) => void | Promise<void>;

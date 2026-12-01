@@ -40,13 +40,16 @@ const api = createApi(
 );
 let me: AdvertiserView | null = null;
 let renderId = 0;
+let balanceLabel: HTMLElement | null = null;
 
 function navigate(hash: string): void {
   location.hash = hash;
 }
 
-async function refreshMe(): Promise<void> {
+async function refreshMe(): Promise<AdvertiserView | null> {
   me = await api.me().catch(() => null);
+  if (me && balanceLabel) balanceLabel.textContent = formatMicros(me.balanceMicros);
+  return me;
 }
 
 function logOut(): void {
@@ -63,6 +66,7 @@ function navItem(item: (typeof NAV_ITEMS)[number], route: Route): HTMLAnchorElem
 
 function topbar(route: Route): HTMLElement {
   const brand = h("a", { href: "#/creatives", class: "brand" }, "Taxiworld Ads");
+  balanceLabel = null;
   if (me === null) return h("header", { class: "topbar" }, brand);
 
   const logout = h("button", { type: "button", class: "button ghost" }, "Log out");
@@ -78,7 +82,7 @@ function topbar(route: Route): HTMLElement {
       { class: "nav", "aria-label": "Main" },
       ...navItems.map((item) => navItem(item, route)),
     ),
-    h("span", { class: "balance" }, formatMicros(me.balanceMicros)),
+    (balanceLabel = h("span", { class: "balance" }, formatMicros(me.balanceMicros))),
     logout,
   );
 }
