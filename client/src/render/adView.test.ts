@@ -95,7 +95,7 @@ describe("AdView", () => {
   });
 
   describe("with a sloped street under a billboard", () => {
-    it("sizes each leg to its own ground and the face bottom", () => {
+    it("runs each leg from its ground to the top", () => {
       const slope: GroundHeight = (_x, y) => y * 0.1;
       const view = new AdView([slots[0]!], slope, okLoad);
       const legs = view.group.getObjectByName("legs");
@@ -113,7 +113,7 @@ describe("AdView", () => {
       const bottoms = spans.map((span) => span.bottom).sort((a, b) => a - b);
       expect(bottoms[0]).toBeCloseTo(-0.45);
       expect(bottoms[1]).toBeCloseTo(0.45);
-      for (const span of spans) expect(span.top).toBeCloseTo(5);
+      for (const span of spans) expect(span.top).toBeCloseTo(8);
     });
   });
 
