@@ -1,10 +1,14 @@
 import {
+  AD_ROTATION_MS,
   MAX_PLAYERS_PER_WORLD,
   SNAPSHOT_RATE,
   TICK_RATE,
+  type AdAssignment,
   type GameplayMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
+import { HOUSE_CREATIVES } from "../ads/houseAds.ts";
+import { assignAds, changedAds } from "../ads/rotation.ts";
 import type { CabProfile } from "./cab.ts";
 import type { ShiftSink } from "./progress.ts";
 import {
@@ -29,11 +33,15 @@ export interface WorldClient {
 export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget" | "party"> & {
   onEmpty?: (world: World) => void;
   onRoundEnd?: (world: World, result: RoundResult) => void;
+  clock?: () => number;
 };
 
 export class World {
   readonly simulation: Simulation;
   private readonly clients = new Map<string, WorldClient>();
+  private readonly clock: () => number;
+  private adRound: number;
+  private ads: AdAssignment[];
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -42,7 +50,11 @@ export class World {
     shifts: ShiftSink,
     private readonly options: WorldOptions = {},
   ) {
-    this.simulation = new Simulation({ city, shifts, ...options });
+    const { clock = Date.now, ...simulationOptions } = options;
+    this.clock = clock;
+    this.simulation = new Simulation({ city, shifts, ...simulationOptions });
+    this.adRound = this.currentAdRound();
+    this.ads = assignAds(city.data.adSlots, HOUSE_CREATIVES, this.adRound);
   }
 
   get humans(): number {
@@ -71,7 +83,7 @@ export class World {
       roster: this.simulation.roster(),
       brokenProps: [...this.simulation.world.brokenProps],
       spec: cab.spec,
-      ads: [],
+      ads: this.ads,
     });
   }
 
@@ -96,6 +108,7 @@ export class World {
         if (visible.length > 0) client.send({ t: "events", events: visible });
       }
     }
+    this.rotateAds();
     if (this.simulation.tick % TICKS_PER_SNAPSHOT === 0) this.sendSnapshots();
     const ended = this.simulation.takeRoundEnd();
     if (ended) this.options.onRoundEnd?.(this, ended);
@@ -119,6 +132,21 @@ export class World {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  private currentAdRound(): number {
+    return Math.floor(this.clock() / AD_ROTATION_MS);
+  }
+
+  private rotateAds(): void {
+    const round = this.currentAdRound();
+    if (round === this.adRound) return;
+    const next = assignAds(this.city.data.adSlots, HOUSE_CREATIVES, round);
+    const changed = changedAds(this.ads, next);
+    this.adRound = round;
+    this.ads = next;
+    if (changed.length === 0) return;
+    for (const client of this.clients.values()) client.send({ t: "ads", ads: changed });
   }
 
   private sendSnapshots(): void {
