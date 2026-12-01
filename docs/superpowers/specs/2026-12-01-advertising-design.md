@@ -44,7 +44,7 @@ Success: an advertiser can go from sign-up to a live ad in a London street witho
 
 ## Constraints
 
-- GDD [[Game Design Document#Legal]] currently bans real brands on billboards. It must be reworded with this work: *no unlicensed brands; paid ads only from advertisers who accepted our advertiser terms, shown after review.* Sega and reference-image rules stay as they are.
+- GDD [[Game Design Document#Legal]] currently bans real brands on billboards. It must be reworded with this work: _no unlicensed brands; paid ads only from advertisers who accepted our advertiser terms, shown after review._ Sega and reference-image rules stay as they are.
 - Cities are data (`shared/data/<city>.json`), never hardcoded geometry. Slots follow the same rule.
 - The server is authoritative; client messages are zod-validated in `shared/src/protocol.ts`.
 - Persistent data in Postgres, ephemeral in Redis. Money moves in the same Postgres transaction as the impression counts it pays for.
@@ -76,10 +76,10 @@ New top-level list `adSlots: AdSlot[]` in `CityData` (not a `Prop`: props are ga
 ```ts
 type AdSlotKind = "billboard" | "post" | "wall";
 interface AdSlot {
-  id: number;          // unique within one city file; nothing persistent keys on it
+  id: number; // unique within one city file; nothing persistent keys on it
   kind: AdSlotKind;
-  position: Vec2;      // centre of the ad face, at ground
-  heading: number;     // direction the face looks at
+  position: Vec2; // centre of the ad face, at ground
+  heading: number; // direction the face looks at
 }
 ```
 
@@ -87,11 +87,11 @@ Face size and height above ground come from `AD_FACES[kind]` in `shared/src/ads.
 
 Fixed face formats, one aspect ratio per kind so creatives fit without cropping _call_:
 
-| Kind | Face (m) | Aspect | Creative px |
-|---|---|---|---|
-| billboard | 12 × 3 (on a ~6 m pole/frame) | 4:1 | 2048 × 512 |
-| post | 1.2 × 1.8 (double-sided) | 2:3 | 512 × 768 |
-| wall | 6 × 8 (painted mural) | 3:4 | 768 × 1024 |
+| Kind      | Face (m)                      | Aspect | Creative px |
+| --------- | ----------------------------- | ------ | ----------- |
+| billboard | 12 × 3 (on a ~6 m pole/frame) | 4:1    | 2048 × 512  |
+| post      | 1.2 × 1.8 (double-sided)      | 2:3    | 512 × 768   |
+| wall      | 6 × 8 (painted mural)         | 3:4    | 768 × 1024  |
 
 Slot ids are only unique per city file and may change when a city is regenerated. Reports are per campaign, city and day, never per slot, and impression dedupe lives in Redis with a TTL, so no stored data breaks on regeneration. _call_
 
@@ -115,7 +115,7 @@ Every city file, including the party district maps (`PARTY_MAPS` in `shared/src/
 
 - On `welcome`, the server sends `ads: [slotId, creativeId][]` for the city plus a creative URL table. When assignments change it broadcasts `adsChanged` with only the changed slots.
 - Creatives are served over HTTP from the server (`/ads/creatives/:id`) with long cache headers; the client never fetches from advertiser URLs. _call_
-- **Assignments are per city map, not per world** _call_. All worlds of one map, on any node, show the same ad in the same slot. The current assignment lives in Redis (`ads:<cityId>`). One reassignment job per map, guarded by a Redis lock, rewrites it and publishes a change. Every world of that map subscribes and broadcasts `adsChanged`. This is the base Project 2's share cap and pacing sit on.
+- **Assignments are per city map, not per world** _call_. In project 1 every world derives the house-ad assignment from the clock: round = `floor(now / AD_ROTATION_MS)`, creative = `list[(slot.id + round) mod n]`. All worlds of a map, on any node, agree without coordination. Project 2 replaces this with a stored, per-map campaign assignment (Redis) when paid campaigns need it.
 - In project 1, slots get house ads from a small set in the repo (Taxiworld promos: parties, shop, drivers, "Advertise here"). They **rotate every few minutes**, so the `adsChanged` path and the client texture swap are exercised from day one. _call_
 - House-ad art is made in this project as finished images in the game's comic style (Lilita One, the existing palette), at the creative sizes above, and judged from the cab against the reference art. Canvas-drawn placeholders don't count as done. _call_
 

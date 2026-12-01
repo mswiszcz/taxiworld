@@ -282,7 +282,7 @@ function adSlotErrors(city: CityData, isClear: SiteChecks["isClear"]): string[] 
 
 export function validateCity(city: CityData, expectWater: boolean): string[] {
   const errors: string[] = [];
-  const { isFree, isClear } = createSiteChecks(city);
+  const { isFree, isClear } = createSiteChecks({ ...city, adSlots: [] });
 
   for (const landmark of city.landmarks) {
     if (!isFree(landmark.position)) {
