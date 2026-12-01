@@ -113,30 +113,32 @@ Owners and admins preview their own creatives through an authenticated route wit
 - Advertiser accounts are separate from player accounts: their own table, their own Redis sessions (`adsession:<sha256(token)>`, 7 days, Bearer token), argon2 password hashes. A player token never opens portal routes, and an advertiser token never plays.
 - Sign-up requires `acceptTerms: true`, stored as `terms_accepted_at`. The portal's terms page carries the content policy.
 - There is no email verification in v1. Nothing goes live without admin approval and a paid balance.
-- **Admins** are advertisers whose email is listed in `AD_ADMIN_EMAILS`. The list is read once at startup (`server/src/main.ts`), and the email is checked against the database record on every request (`server/src/http/adAuth.ts`).
+- **Admins** are advertisers whose account id is listed in `AD_ADMIN_IDS`. Ids, not emails: emails are not verified, so whoever signed up first with a listed email could otherwise claim admin. The list is read once at startup (`server/src/config.ts`), and every request checks the session's advertiser id against it (`server/src/http/adAuth.ts`).
 
 To make someone an admin:
 
-1. Have them sign up in the portal, so an advertiser account exists with their email.
-2. Add their email to `AD_ADMIN_EMAILS` in the server environment, comma-separated, case does not matter.
-3. Restart the server, because the list is read at startup.
+1. Have them sign up in the portal.
+2. Look up their advertiser id (`SELECT id FROM advertisers WHERE email = '…'`, or `GET /api/ads/me` with their token).
+3. Add the id to `AD_ADMIN_IDS` in the server environment, comma-separated. A value that is not a UUID stops the server at startup.
+4. Restart the server, because the list is read at startup.
 
 ## Environment
 
-| Key                     | Meaning                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_URL`            | Origin of the portal. Stripe return URLs are `<PUBLIC_URL>/advertise/#/billing`. Default `http://localhost:5174`, the Vite dev server. |
-| `AD_ADMIN_EMAILS`       | Comma-separated admin emails. Default empty, so no admins.                                                                             |
-| `STRIPE_SECRET_KEY`     | Stripe secret key for Checkout Sessions and refunds.                                                                                   |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret for the webhook. The payment adapter starts only when both Stripe keys are set.                                         |
+| Key                     | Meaning                                                                                                                                                                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`            | Origin of the portal, e.g. `http://localhost:5174` in development. Stripe return URLs are `<PUBLIC_URL>/advertise/#/billing`. No default: required when both Stripe keys are set, and the server refuses to start without it. |
+| `AD_ADMIN_IDS`          | Comma-separated advertiser ids (UUIDs) of admins. Default empty, so no admins.                                                                                                                                                |
+| `STRIPE_SECRET_KEY`     | Stripe secret key for Checkout Sessions and refunds.                                                                                                                                                                          |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for the webhook. The payment adapter starts only when both Stripe keys are set.                                                                                                                                |
 
-Without both Stripe keys, `POST /api/ads/billing/checkout`, the webhook and refunds answer 503 `Payments are not configured`. Everything else in advertising still works, so campaigns can be built and reviewed without payments.
+Without both Stripe keys (and `PUBLIC_URL`), `POST /api/ads/billing/checkout`, the webhook and refunds answer 503 `Payments are not configured`. Everything else in advertising still works, so campaigns can be built and reviewed without payments.
 
 ## Payments
 
 - **Top-up.** `POST /api/ads/billing/checkout` creates a Stripe Checkout Session in payment mode, stores an `ad_topups` row as `open`, and returns the session URL. `client_reference_id` and metadata carry the advertiser id.
 - **Credit.** Only the webhook credits a balance. It handles `checkout.session.completed` with `payment_status = paid`, `checkout.session.async_payment_succeeded` and `checkout.session.expired`. A paid event credits the balance once, keyed by the session id, so a replay does nothing. A session whose amount or currency does not match the top-up is logged as an error and not credited.
-- **Refund.** `POST /api/ads/admin/advertisers/:id/refund` is admin-only. It debits the balance and allocates the amount across the advertiser's paid top-ups, newest first. Then it refunds each allocation through Stripe with idempotency key `<requestId>:<session>`. A Stripe failure answers 502. Retrying the same `requestId` finishes the unsent parts and never refunds twice.
+- **Refund.** `POST /api/ads/admin/advertisers/:id/refund` is admin-only. It debits the balance and allocates the amount across the advertiser's paid top-ups, newest first. Then it refunds each allocation through Stripe with idempotency key `<requestId>:<session>`. A Stripe failure answers 502. Retrying the same `requestId` finishes the unsent parts of the original request, whatever amount the retry carries. Each Stripe refund carries `metadata.taxiworld_refund = <requestId>:<session>`, and before creating one the server lists that payment's refunds and skips it when a non-failed refund with that key exists, so a retry after Stripe's 24-hour idempotency window still never refunds twice.
+- **Unfinished refunds.** `GET /api/ads/admin/refunds/unsent` lists requests that still have parts Stripe has not confirmed. The portal's Advertisers tab shows them with a Retry button, and the refund form keeps its pending `requestId` in `sessionStorage` until it succeeds, so a reload does not start a second request.
 
 ### Testing payments locally
 
@@ -150,35 +152,41 @@ Without both Stripe keys, `POST /api/ads/billing/checkout`, the webhook and refu
 - A pull or approval refreshes the catalog only on the node that handled it. Other nodes pick it up within their 30 s refresh.
 - Impressions lost in a failed flush are not charged (see [[#Impression methodology]]).
 - No email verification. Anyone can create an advertiser account, and admin approval is the only gate on creatives.
+- A crash between taking a Redis counter and committing its flush loses those impressions; they are never charged.
+- Impressions are charged at the campaign's CPM at flush time, so a CPM change applies to up to one minute of earlier impressions.
+- `adsLoaded` comes from the client. A scripted guest client can claim it loaded creatives; dedupe (one per player, slot and 5 minutes) and the guest-account rate limit bound the damage, nothing more.
 - Advertiser account deletion, invoices, VAT and email are out of scope.
 
 ## API
 
 All under `/api/ads`, JSON unless noted. Errors are `{ error: string }` with the texts in `AD_ERRORS` (`shared/src/adsApi.ts`), or the first zod issue message for 400s. `A` means an advertiser Bearer token, `Admin` means an admin token.
 
-| Method | Path                            | Auth               | Body / query                                      | 2xx response                                                                | Errors                                                       |
-| ------ | ------------------------------- | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| POST   | `/auth/signup`                  | –                  | `signupSchema`                                    | 201 `AdvertiserAuthResponse`                                                | 400, 409 `emailTaken`                                        |
-| POST   | `/auth/login`                   | –                  | `loginSchema`                                     | 200 `AdvertiserAuthResponse`                                                | 400, 401 `invalidCredentials`                                |
-| POST   | `/auth/logout`                  | A                  | –                                                 | 204                                                                         | 401                                                          |
-| GET    | `/me`                           | A                  | –                                                 | `AdvertiserView`                                                            | 401                                                          |
-| POST   | `/creatives?kind=&name=`        | A                  | raw `image/png` body                              | 201 `CreativeView`                                                          | 400 `notPng`/`wrongSize`/query, 413 `tooLarge`, 415 `notPng` |
-| GET    | `/creatives`                    | A                  | –                                                 | `CreativeView[]` newest first                                               | 401                                                          |
-| GET    | `/creatives/:id/preview`        | A (owner) or Admin | –                                                 | `image/png`, `cache-control: private, no-store`                             | 404 `notFound`                                               |
-| GET    | `/creatives/:file` (`<id>.png`) | –                  | –                                                 | `image/png`, approved or house only, `cache-control: public, max-age=86400` | 404 `{error:"notFound"}`                                     |
-| POST   | `/campaigns`                    | A                  | `campaignInputSchema`                             | 201 `CampaignView`                                                          | 400, 400 `creativeNotOwned`                                  |
-| GET    | `/campaigns`                    | A                  | –                                                 | `CampaignView[]` newest first                                               | 401                                                          |
-| PATCH  | `/campaigns/:id`                | A (owner)          | `campaignPatchSchema`                             | `CampaignView`                                                              | 400, 404, 400 `budgetBelowSpent`                             |
-| GET    | `/campaigns/:id/report`         | A (owner)          | –                                                 | `ReportRow[]` day desc, market asc                                          | 404                                                          |
-| POST   | `/billing/checkout`             | A                  | `checkoutSchema`                                  | `CheckoutResponse`                                                          | 400, 503 `paymentsOff`, 502 `paymentFailed`                  |
-| GET    | `/billing/ledger`               | A                  | –                                                 | `LedgerEntryView[]` newest first, max 200                                   | 401                                                          |
-| POST   | `/stripe/webhook`               | Stripe signature   | raw JSON                                          | 200 `{received:true}`                                                       | 400 bad signature, 503 `paymentsOff`                         |
-| GET    | `/admin/creatives?status=`      | Admin              | `status` ∈ `CREATIVE_STATUSES`, default `pending` | `AdminCreativeView[]` oldest first                                          | 403 `adminOnly`                                              |
-| POST   | `/admin/creatives/:id/approve`  | Admin              | –                                                 | `CreativeView`                                                              | 404, 409 `notState`                                          |
-| POST   | `/admin/creatives/:id/reject`   | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                              | 400, 404, 409                                                |
-| POST   | `/admin/creatives/:id/pull`     | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                              | 400, 404, 409                                                |
-| GET    | `/admin/advertisers`            | Admin              | –                                                 | `AdminAdvertiserView[]` newest first                                        | 403                                                          |
-| POST   | `/admin/advertisers/:id/refund` | Admin              | `refundSchema`                                    | `RefundResponse`                                                            | 400 `refundTooLarge`/`refundUnbacked`, 404, 502              |
+| Method | Path                            | Auth               | Body / query                                      | 2xx response                                                                                     | Errors                                                       |
+| ------ | ------------------------------- | ------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| POST   | `/auth/signup`                  | –                  | `signupSchema`                                    | 201 `AdvertiserAuthResponse`                                                                     | 400, 409 `emailTaken`                                        |
+| POST   | `/auth/login`                   | –                  | `loginSchema`                                     | 200 `AdvertiserAuthResponse`                                                                     | 400, 401 `invalidCredentials`                                |
+| POST   | `/auth/logout`                  | A                  | –                                                 | 204                                                                                              | 401                                                          |
+| GET    | `/me`                           | A                  | –                                                 | `AdvertiserView`                                                                                 | 401                                                          |
+| POST   | `/creatives?kind=&name=`        | A                  | raw `image/png` body                              | 201 `CreativeView`                                                                               | 400 `notPng`/`wrongSize`/query, 413 `tooLarge`, 415 `notPng` |
+| GET    | `/creatives`                    | A                  | –                                                 | `CreativeView[]` newest first                                                                    | 401                                                          |
+| GET    | `/creatives/:id/preview`        | A (owner) or Admin | –                                                 | `image/png`, `cache-control: private, no-store`                                                  | 404 `notFound`                                               |
+| GET    | `/creatives/:file` (`<id>.png`) | –                  | –                                                 | `image/png`, approved or house only, `cache-control: public, max-age=300` (house files: one day) | 404 `{error:"notFound"}`                                     |
+| POST   | `/campaigns`                    | A                  | `campaignInputSchema`                             | 201 `CampaignView`                                                                               | 400, 400 `creativeNotOwned`                                  |
+| GET    | `/campaigns`                    | A                  | –                                                 | `CampaignView[]` newest first                                                                    | 401                                                          |
+| PATCH  | `/campaigns/:id`                | A (owner)          | `campaignPatchSchema`                             | `CampaignView`                                                                                   | 400, 404, 400 `budgetBelowSpent`                             |
+| GET    | `/campaigns/:id/report`         | A (owner)          | –                                                 | `ReportRow[]` day desc, market asc                                                               | 404                                                          |
+| POST   | `/billing/checkout`             | A                  | `checkoutSchema`                                  | `CheckoutResponse`                                                                               | 400, 503 `paymentsOff`, 502 `paymentFailed`                  |
+| GET    | `/billing/ledger`               | A                  | –                                                 | `LedgerEntryView[]` newest first, max 200                                                        | 401                                                          |
+| POST   | `/stripe/webhook`               | Stripe signature   | raw JSON                                          | 200 `{received:true}`                                                                            | 400 bad signature, 503 `paymentsOff`                         |
+| GET    | `/admin/creatives?status=`      | Admin              | `status` ∈ `CREATIVE_STATUSES`, default `pending` | `AdminCreativeView[]` oldest first                                                               | 403 `adminOnly`                                              |
+| POST   | `/admin/creatives/:id/approve`  | Admin              | –                                                 | `CreativeView`                                                                                   | 404, 409 `notState`                                          |
+| POST   | `/admin/creatives/:id/reject`   | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                                                   | 400, 404, 409                                                |
+| POST   | `/admin/creatives/:id/pull`     | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                                                   | 400, 404, 409                                                |
+| GET    | `/admin/advertisers`            | Admin              | –                                                 | `AdminAdvertiserView[]` newest first                                                             | 403                                                          |
+| GET    | `/admin/refunds/unsent`         | Admin              | –                                                 | `UnsentRefundView[]` oldest first                                                                | 403                                                          |
+| POST   | `/admin/advertisers/:id/refund` | Admin              | `refundSchema`                                    | `RefundResponse`                                                                                 | 400 `refundTooLarge`/`refundUnbacked`, 404, 502              |
+
+Every creative image response sends `x-content-type-options: nosniff` and `content-security-policy: default-src 'none'; sandbox`.
 
 Ids that are not UUIDs (campaigns, advertisers) or not `AD_CREATIVE_ID` (creatives) answer 404 `notFound`. A resource of another advertiser also answers 404, not 403.
 
