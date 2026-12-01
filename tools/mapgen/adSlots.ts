@@ -1,5 +1,4 @@
 import {
-  AD_FACES,
   type AdSlot,
   type AdSlotKind,
   type Building,
@@ -11,6 +10,8 @@ import { hashUnit } from "./hash.ts";
 import type { OsmElement } from "./osm.ts";
 import { JUNCTION_CLEARANCE, alongRoad } from "./props.ts";
 import {
+  AD_ON_ROAD,
+  WALL_MIN_HEIGHT,
   createAdSlotCheck,
   createSegmentGrid,
   type AdCheckSite,
@@ -42,11 +43,12 @@ const SPACING: Record<AdSlotKind, number> = { billboard: 80, post: 60, wall: 100
 const POST_BILLBOARD_GAP = 10;
 const BILLBOARD_STEP = 120;
 const BILLBOARD_SETBACK = 4;
+const BILLBOARD_TURN = (35 * Math.PI) / 180;
+const BILLBOARD_MAX_PUSH = 4;
 const POST_ALONG = 12;
 const POST_SETBACK = 2;
 const JUNCTION_ARMS = 3;
 const WALL_MIN_LENGTH = 8;
-const WALL_MIN_HEIGHT = AD_FACES.wall.elevation + AD_FACES.wall.height + 2;
 const WALL_ROAD_REACH = 25;
 const WALL_ROAD_AHEAD = 5;
 
@@ -96,7 +98,17 @@ function nearestRoad(point: Vec2, roads: Road[]): { point: Vec2; road: Road; alo
   return best;
 }
 
-function osmCandidates(site: AdSite): Candidate[] {
+function billboard(face: Vec2, normal: number, check: AdSlotCheck): Candidate | null {
+  const heading = normal - BILLBOARD_TURN;
+  for (let back = 0; back <= BILLBOARD_MAX_PUSH; back++) {
+    const position: Vec2 = [face[0] - back * Math.cos(normal), face[1] - back * Math.sin(normal)];
+    const slot = candidate("billboard", position, heading);
+    if (check(slot) !== AD_ON_ROAD) return slot;
+  }
+  return null;
+}
+
+function osmCandidates(site: AdSite, check: AdSlotCheck): Candidate[] {
   return site.advertising.flatMap(({ kind, position }) => {
     const road = nearestRoad(position, site.roads);
     if (!road) return [];
@@ -111,7 +123,7 @@ function osmCandidates(site: AdSite): Candidate[] {
       road.point[0] - setback * Math.cos(heading),
       road.point[1] - setback * Math.sin(heading),
     ];
-    return [candidate(kind, face, heading)];
+    return billboard(face, heading, check) ?? [];
   });
 }
 
@@ -172,7 +184,7 @@ function sideOffset(point: Vec2, angle: number, left: number): Vec2 {
   return [point[0] - left * Math.sin(angle), point[1] + left * Math.cos(angle)];
 }
 
-function billboardCandidates(site: AdSite): Ranked[] {
+function billboardCandidates(site: AdSite, check: AdSlotCheck): Ranked[] {
   const counts = endCounts(site.roads);
   const ends = [...counts].flatMap(([key, count]) =>
     count === 2 ? [] : [key.split(",").map(Number) as Vec2],
@@ -187,11 +199,9 @@ function billboardCandidates(site: AdSite): Ranked[] {
         [preferred, 0],
         [-preferred, 1],
       ] as const) {
-        const position = sideOffset(point, angle, side * (road.width / 2 + BILLBOARD_SETBACK));
-        candidates.push({
-          slot: candidate("billboard", position, angle - (side * Math.PI) / 2),
-          rank: rank + fallback,
-        });
+        const face = sideOffset(point, angle, side * (road.width / 2 + BILLBOARD_SETBACK));
+        const slot = billboard(face, angle - (side * Math.PI) / 2, check);
+        if (slot) candidates.push({ slot, rank: rank + fallback });
       }
     });
   }
@@ -321,8 +331,8 @@ export function generateAdSlots(site: AdSite): AdSlot[] {
     return check(slot) === null;
   };
   const ordered = [
-    ...osmCandidates(site).sort(byPosition),
-    ...ranked(billboardCandidates(site)),
+    ...osmCandidates(site, check).sort(byPosition),
+    ...ranked(billboardCandidates(site, check)),
     ...ranked(postCandidates(site)),
     ...ranked(wallCandidates(site, check)),
   ];

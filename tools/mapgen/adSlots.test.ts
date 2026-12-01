@@ -1,4 +1,4 @@
-import type { AdSlot, Building, Road, Vec2 } from "@taxiworld/shared";
+import { AD_FACES, type AdSlot, type Building, type Road, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { advertisingNodes, generateAdSlots, type AdvertisingNode } from "./adSlots.ts";
 import { buildNode, flatTerrain, toLatLon } from "./testing/factories.ts";
@@ -58,6 +58,12 @@ function slots({ roads = [], buildings = [], advertising = [] }: Input): AdSlot[
 const ofKind = (list: AdSlot[], kind: AdSlot["kind"]): AdSlot[] =>
   list.filter((s) => s.kind === kind);
 const gap = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const degrees = (d: number): number => (d * Math.PI) / 180;
+const faceEnds = ({ position, heading }: AdSlot): Vec2[] =>
+  [-1, 1].map((k): Vec2 => {
+    const half = (k * AD_FACES.billboard.width) / 2;
+    return [position[0] - half * Math.sin(heading), position[1] + half * Math.cos(heading)];
+  });
 
 describe("generateAdSlots", () => {
   describe("with a major road", () => {
@@ -67,11 +73,32 @@ describe("generateAdSlots", () => {
       expect(billboards.length).toBeGreaterThanOrEqual(4);
     });
 
-    it("sets them beside the road, facing it", () => {
-      for (const { position, heading } of billboards) {
-        expect(Math.abs(position[1])).toBeCloseTo(10);
-        expect(Math.sign(Math.sin(heading))).toBe(-Math.sign(position[1]));
-        expect(Math.abs(Math.cos(heading))).toBeLessThan(1e-3);
+    it("uses both sides of the road", () => {
+      expect(new Set(billboards.map((b) => Math.sign(b.position[1])))).toEqual(new Set([1, -1]));
+    });
+
+    describe("with a billboard on the north side", () => {
+      it("turns it 35° towards westerly traffic", () => {
+        for (const b of billboards.filter((b) => b.position[1] > 0)) {
+          expect(b.heading).toBeCloseTo(degrees(-125), 2);
+        }
+      });
+    });
+
+    describe("with a billboard on the south side", () => {
+      it("turns it 35° towards easterly traffic", () => {
+        for (const b of billboards.filter((b) => b.position[1] < 0)) {
+          expect(b.heading).toBeCloseTo(degrees(55), 2);
+        }
+      });
+    });
+
+    it("keeps the whole face off the road", () => {
+      for (const b of billboards) {
+        for (const [, y] of faceEnds(b)) {
+          expect(Math.abs(y)).toBeGreaterThan(6 + 1.5);
+          expect(Math.sign(y)).toBe(Math.sign(b.position[1]));
+        }
       }
     });
 
@@ -159,14 +186,14 @@ describe("generateAdSlots", () => {
   });
 
   describe("with OSM advertising nodes", () => {
-    it("sets a billboard back from its road", () => {
+    it("sets a billboard back, turned to traffic", () => {
       const advertising: AdvertisingNode[] = [{ kind: "billboard", position: [0, 15] }];
       const placed = ofKind(slots({ roads: [eastWest()], advertising }), "billboard");
       expect(placed).toContainEqual({
         id: expect.any(Number),
         kind: "billboard",
-        position: [0, 10],
-        heading: -1.571,
+        position: [0, 11],
+        heading: Math.round(degrees(-125) * 1000) / 1000,
       });
     });
 
