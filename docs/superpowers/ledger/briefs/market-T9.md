@@ -1,6 +1,6 @@
 # T9 — admin moderation routes (haiku)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t9`, branch `ads-t9`, base `{BASE}`. Read `market-common.md` first, then spec "Calls" (creative states, pull), "API" (admin creative rows).
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t9`, branch `ads-t9`, base `67dd0ac606254d290e8e3e366e47abbf7cd2278a`. Read `market-common.md` first, then spec "Calls" (creative states, pull), "API" (admin creative rows).
 
 Read: `server/src/ads/creatives.ts` (`listByStatus`, `setStatus`), `server/src/ads/catalog.ts` (`refresh`), `server/src/http/adAuth.ts`, `server/src/app.ts` (where the catalog is built), `server/src/test/advertisers.ts`.
 
