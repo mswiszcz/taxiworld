@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CityData, Vec2 } from "@taxiworld/shared";
+import type { AdSlotKind, CityData, Vec2 } from "@taxiworld/shared";
 import { createSpotCheck, validateCity } from "./validate.ts";
 import { flatTerrain, square } from "./testing/factories.ts";
 
@@ -207,6 +207,80 @@ describe("validateCity props", () => {
       expect(validateCity(buildCity({ terrain }), false)).toContain(
         "Terrain grid does not cover the city bounds",
       );
+    });
+  });
+});
+
+describe("validateCity ad slots", () => {
+  const street = {
+    kind: "major" as const,
+    width: 12,
+    bridge: false,
+    points: [
+      [-400, -150],
+      [400, -150],
+    ] as Vec2[],
+  };
+
+  it("accepts slots clear of the road", () => {
+    const city = buildCity({
+      roads: [street],
+      adSlots: [
+        { id: 0, kind: "billboard", position: [-100, -140], heading: -1.571 },
+        { id: 1, kind: "wall", position: [0, -50], heading: -1.571 },
+      ],
+    });
+    expect(validateCity(city, false)).toEqual([]);
+  });
+
+  describe("when a billboard stands on the road", () => {
+    it("reports it", () => {
+      const city = buildCity({
+        roads: [street],
+        adSlots: [{ id: 0, kind: "billboard", position: [-100, -146], heading: -1.571 }],
+      });
+      expect(validateCity(city, false)).toEqual([
+        "Ad slot 0 (billboard) at -100,-146 stands on a road",
+      ]);
+    });
+  });
+
+  it.each([
+    ["post", "is blocked", [-50.5, 0], 0],
+    ["post", "crowds a landmark", [-200, -12], 0],
+    ["post", "sits on a spawn point", [-195, 25], 0],
+    ["post", "crowds a prop", [-250, -247], 0],
+    ["post", "blocks a ramp run-up", [-330, -300], 0],
+    ["wall", "faces a blocked spot", [0, -50], 1.571],
+  ] as [AdSlotKind, string, Vec2, number][])(
+    "rejects a %s that %s",
+    (kind, problem, position, heading) => {
+      const city = buildCity({ adSlots: [{ id: 0, kind, position, heading }] });
+      expect(validateCity(city, false)).toEqual([`Ad slot 0 (${kind}) at ${position} ${problem}`]);
+    },
+  );
+
+  describe("when ids repeat", () => {
+    it("reports them", () => {
+      const post = { kind: "post" as const, heading: 0 };
+      const city = buildCity({
+        adSlots: [
+          { ...post, id: 0, position: [-100, -100] },
+          { ...post, id: 0, position: [-100, 100] },
+        ],
+      });
+      expect(validateCity(city, false)).toEqual(["Ad slot ids are not exactly 0..n-1"]);
+    });
+  });
+
+  describe("when a wall slot is off any wall", () => {
+    it("reports it", () => {
+      const city = buildCity({
+        adSlots: [{ id: 0, kind: "wall", position: [-100, -60], heading: 0 }],
+      });
+      expect(validateCity(city, false)).toEqual([
+        "Ad slot 0 (wall) at -100,-60 is not on a building wall",
+      ]);
     });
   });
 });

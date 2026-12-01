@@ -23,9 +23,15 @@ const SELECTORS = [
   'nwr["historic"]',
 ];
 
-export function buildQuery({ south, west, north, east }: BBox): string {
-  const box = `(${south},${west},${north},${east})`;
+const boxOf = ({ south, west, north, east }: BBox): string => `(${south},${west},${north},${east})`;
+
+export function buildQuery(bbox: BBox): string {
+  const box = boxOf(bbox);
   return `[out:json][timeout:180];(${SELECTORS.map((s) => `${s}${box};`).join("")});out body geom;`;
+}
+
+export function buildAdvertisingQuery(bbox: BBox): string {
+  return `[out:json][timeout:180];(node["advertising"]${boxOf(bbox)};);out body;`;
 }
 
 interface OverpassResponse {

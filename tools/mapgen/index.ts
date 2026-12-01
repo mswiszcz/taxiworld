@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CITIES } from "./cities.ts";
 import { convertCity } from "./convert.ts";
 import { loadElevation } from "./elevation.ts";
-import { buildQuery, fetchOverpass } from "./overpass.ts";
+import { buildAdvertisingQuery, buildQuery, fetchOverpass } from "./overpass.ts";
 import { MAX_FILE_BYTES, validateCity } from "./validate.ts";
 
 const cityId = process.argv[2];
@@ -15,8 +15,14 @@ if (!config) {
 
 const cacheDir = process.env.MAPGEN_CACHE_DIR ?? join(import.meta.dirname, ".cache");
 const elements = await fetchOverpass(buildQuery(config.bbox), cacheDir);
+const advertising = await fetchOverpass(buildAdvertisingQuery(config.bbox), cacheDir);
 const elevationSource = await loadElevation(config.bbox, cacheDir);
-const { city, warnings, elevation, overlaps } = convertCity(elements, config, elevationSource);
+const { city, warnings, elevation, overlaps } = convertCity(
+  elements,
+  config,
+  elevationSource,
+  advertising,
+);
 const json = JSON.stringify(city);
 const bytes = Buffer.byteLength(json);
 
@@ -32,6 +38,7 @@ console.log(
     `building overlaps resolved: ${overlaps.pairs} pairs, ${overlaps.area.toFixed(0)} m²; party walls on ${city.buildings.filter((b) => b.party).length} buildings`,
     `perimeter: ${city.perimeter.length} hoarding lines, ${city.perimeter.reduce((sum, line) => sum + line.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - line[i]![0], p[1] - line[i]![1]), 0), 0).toFixed(0)} m`,
     `props: ${(["ramp", "stall", "bin", "bollard", "blockade"] as const).map((kind) => `${kind} ${city.props.filter((p) => p.kind === kind).length}`).join(", ")}`,
+    `ad slots: ${(["billboard", "post", "wall"] as const).map((kind) => `${kind} ${city.adSlots.filter((s) => s.kind === kind).length}`).join(", ")} (${advertising.length} OSM advertising nodes)`,
     `size: ${(bytes / 1024 / 1024).toFixed(2)} MB`,
   ].join("\n"),
 );
