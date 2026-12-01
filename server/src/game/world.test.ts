@@ -1,4 +1,5 @@
 import {
+  AD_ROTATION_MS,
   CARS,
   FIRST_SHIFT_SECONDS,
   INTEREST_RADIUS,
@@ -6,6 +7,7 @@ import {
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
   decodeSnapshot,
+  type AdSlot,
   type ServerMessage,
   type SnapshotMessage,
 } from "@taxiworld/shared";
@@ -244,5 +246,73 @@ describe("World", () => {
         expect(Math.hypot(customer.x + 390, customer.y + 390)).toBeLessThanOrEqual(INTEREST_RADIUS);
       }
     });
+  });
+});
+
+describe("World house ads", () => {
+  const billboard: AdSlot = { id: 0, kind: "billboard", position: [0, 0], heading: 0 };
+  const post: AdSlot = { id: 1, kind: "post", position: [40, 0], heading: 0 };
+
+  function adWorld(clock: { ms: number }, adSlots: AdSlot[]) {
+    return new World("w", buildTestRuntime([], [], adSlots), noShifts, {
+      botTarget: 0,
+      random: seededRandom(),
+      clock: () => clock.ms,
+    });
+  }
+
+  function adMessages(messages: ServerMessage[]): ServerMessage[] {
+    return messages.filter((message) => message.t === "ads");
+  }
+
+  it("welcomes with the current round's creatives", () => {
+    const world = adWorld({ ms: 0 }, [billboard, post]);
+    const { messages, client } = recorder();
+    world.add(profileFor("a"), client);
+    const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
+    expect(welcome.ads).toEqual([
+      [0, "house-parties-wide"],
+      [1, "house-drivers-tall"],
+    ]);
+  });
+
+  it("sends the new creatives to every client on a new round", () => {
+    const clock = { ms: 0 };
+    const world = adWorld(clock, [billboard, post]);
+    const first = recorder();
+    const second = recorder();
+    world.add(profileFor("a"), first.client);
+    world.add(profileFor("b"), second.client);
+    clock.ms = AD_ROTATION_MS;
+    steps(world, 1);
+    const expected = {
+      t: "ads",
+      ads: [
+        [0, "house-shop-wide"],
+        [1, "house-advertise-tall"],
+      ],
+    };
+    expect(adMessages(first.messages)).toEqual([expected]);
+    expect(adMessages(second.messages)).toEqual([expected]);
+  });
+
+  it("sends no ads while the round is unchanged", () => {
+    const clock = { ms: 0 };
+    const world = adWorld(clock, [billboard, post]);
+    const { messages, client } = recorder();
+    world.add(profileFor("a"), client);
+    clock.ms = AD_ROTATION_MS - 1;
+    steps(world, 1);
+    expect(adMessages(messages)).toEqual([]);
+  });
+
+  it("sends no ads without slots", () => {
+    const clock = { ms: 0 };
+    const world = adWorld(clock, []);
+    const { messages, client } = recorder();
+    world.add(profileFor("a"), client);
+    clock.ms = AD_ROTATION_MS;
+    steps(world, 1);
+    expect(adMessages(messages)).toEqual([]);
   });
 });

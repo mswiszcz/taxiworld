@@ -1,4 +1,11 @@
-import { encodeHeights, type CityData, type Prop, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  encodeHeights,
+  type AdSlot,
+  type CityData,
+  type Prop,
+  type Road,
+  type Vec2,
+} from "@taxiworld/shared";
 import type { CabProfile } from "../game/cab.ts";
 import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
 
@@ -11,7 +18,7 @@ function road(kind: Road["kind"], points: Vec2[]): Road {
 export const STOP_SPACING = 30;
 export const STOP_ROAD_Y = -300;
 
-export function buildTestCity(props: Prop[] = []): CityData {
+export function buildTestCity(props: Prop[] = [], adSlots: AdSlot[] = []): CityData {
   const stops: Vec2[] = [];
   for (let x = -390; x <= 390; x += STOP_SPACING) stops.push([x, STOP_ROAD_Y]);
   return {
@@ -87,15 +94,16 @@ export function buildTestCity(props: Prop[] = []): CityData {
     },
     props,
     perimeter: [],
-    adSlots: [],
+    adSlots,
   };
 }
 
 export function buildTestRuntime(
   hotspots: readonly string[] = [],
   props: Prop[] = [],
+  adSlots: AdSlot[] = [],
 ): CityRuntime {
-  return { ...createCityRuntime("london", buildTestCity(props)), hotspots };
+  return { ...createCityRuntime("london", buildTestCity(props, adSlots)), hotspots };
 }
 
 export function profileFor(id: string, overrides: Partial<CabProfile> = {}): CabProfile {
