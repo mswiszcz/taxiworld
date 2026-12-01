@@ -83,7 +83,7 @@ A campaign is served by the catalog only when all of these hold. Dates are UTC.
 - Status `active`, today inside `starts_on` to `ends_on` (no end date means open-ended).
 - Total spend below the total budget, and the advertiser's balance above zero.
 - Every creative attached to it is `approved`.
-- With a daily budget: today's spend is below `daily × min(1, (seconds since UTC midnight + 3600) / 86400)`. The one-hour head start lets the budget open before midnight.
+- With a daily budget: today's spend is below `daily × min(1, (seconds since UTC midnight + 3600) / 86400)`. The one-hour head start lets a campaign spend from just after midnight instead of waiting for the pace to build up.
 
 ## Selection
 
