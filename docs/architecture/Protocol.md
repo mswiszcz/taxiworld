@@ -26,12 +26,15 @@ Validated with `clientMessageSchema`. Max 1 KiB per message, 90 messages per sec
 
 ## Server → client
 
-| `t`        | Shape                                                                                                   | When                                                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `welcome`  | `{ selfId, net, city, tickRate, resumed, roster: RosterEntry[], brokenProps: number[], spec: CarSpec }` | After a valid `hello`. `resumed` is true after reconnect. `spec` is your car with your tuning parts applied (server-authoritative). |
-| `snapshot` | compact `SnapshotMessage`, see below                                                                    | Every 2nd tick (15 Hz), filtered to the client's interest.                                                                          |
-| `events`   | `{ events: GameEvent[] }`                                                                               | Any tick with visible events.                                                                                                       |
-| `error`    | `{ code: "unauthorized" \| "badMessage", message }`                                                     | See [[Server#WebSocket flow]].                                                                                                      |
+| `t`        | Shape                                                                                                                        | When                                                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `welcome`  | `{ selfId, net, city, tickRate, resumed, roster: RosterEntry[], brokenProps: number[], spec: CarSpec, ads: AdAssignment[] }` | After a valid `hello`. `resumed` is true after reconnect. `spec` is your car with your tuning parts applied (server-authoritative). `ads` is the full ad assignment for the city. |
+| `snapshot` | compact `SnapshotMessage`, see below                                                                                         | Every 2nd tick (15 Hz), filtered to the client's interest.                                                                                                                        |
+| `events`   | `{ events: GameEvent[] }`                                                                                                    | Any tick with visible events.                                                                                                                                                     |
+| `ads`      | `{ ads: AdAssignment[] }`                                                                                                    | When a house-ad rotation changes some slots. Only the changed slots go out, to every client in the world, not filtered by distance.                                               |
+| `error`    | `{ code: "unauthorized" \| "badMessage", message }`                                                                          | See [[Server#WebSocket flow]].                                                                                                                                                    |
+
+`AdAssignment` is a tuple `[slotId, creativeId]`, where `creativeId` matches `AD_CREATIVE_ID` (`shared/src/ads.ts`). Creative images are fetched over HTTP from `adCreativeUrl(creativeId)`, see [[Server#HTTP API]]. The rotation itself is described in [[Advertising]].
 
 ### Net ids and the roster
 

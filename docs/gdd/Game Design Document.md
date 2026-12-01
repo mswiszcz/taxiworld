@@ -249,6 +249,18 @@ Cars carry the handling; drivers are cosmetic, and any driver drives any car. Th
 
 Accounts appear on daily, weekly and all-time boards. Guests and bots show only on the in-world live board.
 
+## Advertising
+
+Cities carry ad surfaces that show in the world, never in menus or the HUD. See [[Advertising]] for the data and code.
+
+- **Billboards** beside major roads, on a frame over the pavement.
+- **Posts**: freestanding double-sided signs at road junctions and on pavements.
+- **Wall murals**: painted faces on building walls that look onto a road.
+
+Until paid campaigns exist, every surface shows a **house ad**: a Taxiworld promo (parties, shop, drivers, "Advertise here"). House ads rotate every 3 minutes, and all worlds of a city show the same creative at the same time.
+
+Content policy for paid ads (not yet enforced in code): no gambling, alcohol, tobacco or vaping, adult content, political content, weapons, or anything aimed at children. Players may be minors. Paid campaigns, the advertiser portal and payments come in later projects; see [[2026-12-01-advertising-design|the advertising design spec]].
+
 ## Controls and platforms
 
 Desktop and mobile web are both first-class (**current design**). Keyboard, gamepad and touch all work at once. Bindings: [[Client#Controls]].
@@ -301,7 +313,7 @@ Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Charact
 >
 > - No Sega names, characters, cab models, voice lines, music or UI art. Do not use the words "Crazy Taxi" in the product, store copy or marketing.
 > - Do not use Sega's move or mode names (any "Crazy …" term) as in-game labels. The tip labels in code are already our own (`TIPS` in `shared/src/constants.ts`).
-> - No real brands, logos or product markings anywhere: not as destinations, not on billboards, not on props. Public landmarks only, as stylised interpretations.
+> - No unlicensed brands, logos or product markings as destinations or on props. Paid ads appear only on ad slots, only from advertisers who accepted our advertiser terms, and only after review. Public landmarks only, as stylised interpretations.
 > - The reference images are mood targets. Their text ("CRAZY DROP-OFF", "I ♥ NYC") and any brand in them must not be reproduced.
 > - OpenStreetMap data is ODbL: show the attribution in the client and keep derived city data under compatible terms.
 > - Elevation data needs credit per region. Each new city must add its regional attribution line before it ships ([[City Pipeline#Elevation]]).

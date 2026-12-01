@@ -87,11 +87,11 @@ Face size and height above ground come from `AD_FACES[kind]` in `shared/src/ads.
 
 Fixed face formats, one aspect ratio per kind so creatives fit without cropping _call_:
 
-| Kind      | Face (m)                      | Aspect | Creative px |
-| --------- | ----------------------------- | ------ | ----------- |
-| billboard | 12 × 3 (on a ~6 m pole/frame) | 4:1    | 2048 × 512  |
-| post      | 1.2 × 1.8 (double-sided)      | 2:3    | 512 × 768   |
-| wall      | 6 × 8 (painted mural)         | 3:4    | 768 × 1024  |
+| Kind      | Face (m)                              | Aspect | Creative px |
+| --------- | ------------------------------------- | ------ | ----------- |
+| billboard | 12 × 3 (face bottom 5 m up, two legs) | 4:1    | 2048 × 512  |
+| post      | 1.2 × 1.8 (double-sided)              | 2:3    | 512 × 768   |
+| wall      | 6 × 8 (painted mural)                 | 3:4    | 768 × 1024  |
 
 Slot ids are only unique per city file and may change when a city is regenerated. Reports are per campaign, city and day, never per slot, and impression dedupe lives in Redis with a TTL, so no stored data breaks on regeneration. _call_
 
@@ -101,22 +101,22 @@ Every city file, including the party district maps (`PARTY_MAPS` in `shared/src/
 
 ### Placement (mapgen)
 
-- **OSM first:** `nwr["advertising"]` nodes with `billboard` → billboard, `column` / `poster_box` → post, placed where the real ones are when the spot passes clearance checks. _call_
-- **Procedural fill** to a density target per kind, deterministic via `hashUnit`, using the existing clearance helpers in `tools/mapgen/validate.ts` and `props.ts` (no blocking roads, ramp run-ups, landmarks, spawn points). Billboards along primary/secondary roads facing oncoming traffic; posts near junctions on pavements; walls on building faces that face a road within ~25 m and are tall and wide enough, preferring blank side walls. Exact densities are left to the builder, tuned by driving ([[verify-from-cab]] style). _call_
+- **OSM first:** `node["advertising"]` nodes (separate Overpass query, own cache key) with `billboard` → billboard, `column` / `poster_box` → post, placed where the real ones are when the spot passes clearance checks. _call_
+- **Procedural fill** to a density target per kind, deterministic via `hashUnit`, using the existing clearance helpers in `tools/mapgen/validate.ts` and `props.ts` (no blocking roads, ramp run-ups, landmarks, spawn points). Billboards along `major` road chains, parallel to the road and facing it; posts near junctions on pavements; walls on building faces that face a road within ~25 m and are tall and wide enough, preferring blank side walls. Exact densities are left to the builder, tuned by driving ([[verify-from-cab]] style). _call_
 - `validate.ts` gains checks for slot clearance and face formats.
 
 ### Client
 
 - Billboards and posts are instanced models (frame + face). Wall ads are a decal quad flush with the facade, slightly offset to avoid z-fighting.
-- Faces start with a neutral "Your ad here" house texture, then load the assigned creative by URL. Textures are cached and loaded lazily by distance (chunks already exist in `client/src/render/chunks.ts`).
+- Faces show a flat placeholder colour until the assigned creative loads. Textures are cached per creative id and loaded when first assigned; with a handful of creatives there is no distance-based streaming.
 - Slots are solid and not breakable in this version: cabs collide with billboard and post frames like other static obstacles. _call_
 
 ### Server
 
-- On `welcome`, the server sends `ads: [slotId, creativeId][]` for the city plus a creative URL table. When assignments change it broadcasts `adsChanged` with only the changed slots.
-- Creatives are served over HTTP from the server (`/ads/creatives/:id`) with long cache headers; the client never fetches from advertiser URLs. _call_
+- `welcome` carries `ads: [slotId, creativeId][]`; the client derives each URL with `adCreativeUrl(id)`. When the rotation round changes, the world sends `{ t: "ads", ads }` with only the changed slots to all its clients.
+- Creatives are served over HTTP from the server (`/api/ads/creatives/<id>.png`, files in `server/ads/`) with long cache headers; the client never fetches from advertiser URLs. _call_
 - **Assignments are per city map, not per world** _call_. In project 1 every world derives the house-ad assignment from the clock: round = `floor(now / AD_ROTATION_MS)`, creative = `list[(slot.id + round) mod n]`. All worlds of a map, on any node, agree without coordination. Project 2 replaces this with a stored, per-map campaign assignment (Redis) when paid campaigns need it.
-- In project 1, slots get house ads from a small set in the repo (Taxiworld promos: parties, shop, drivers, "Advertise here"). They **rotate every few minutes**, so the `adsChanged` path and the client texture swap are exercised from day one. _call_
+- In project 1, slots get house ads from a small set in the repo (Taxiworld promos: parties, shop, drivers, "Advertise here"). They **rotate every few minutes**, so the `ads` message path and the client texture swap are exercised from day one. _call_
 - House-ad art is made in this project as finished images in the game's comic style (Lilita One, the existing palette), at the creative sizes above, and judged from the cab against the reference art. Canvas-drawn placeholders don't count as done. _call_
 
 ## Shared decisions for projects 2–4
@@ -166,6 +166,6 @@ Every city file, including the party district maps (`PARTY_MAPS` in `shared/src/
 - [[Game Design Document#Legal]] — reword the brand rule.
 - New [[Game Design Document]] section **Advertising** — what players see, content policy.
 - [[City Pipeline]] — `adSlots` generation.
-- [[Protocol]] — `ads`, `adsChanged`, `adsLoaded`.
+- [[Protocol]] — `welcome.ads` and `ads` (project 1); `adsLoaded` (project 2).
 - [[Server]] — impression counting and campaign selection (projects 2+).
 - New `docs/architecture/Advertising.md` — impression methodology, ledger, moderation.

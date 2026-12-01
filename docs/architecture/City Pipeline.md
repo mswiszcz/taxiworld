@@ -187,6 +187,29 @@ Every ramp needs a clear **40 m run-up** behind it and **20 m landing** after it
 
 Ramps and smashables must be inside the perimeter (`isClear` checks it with the prop's radius). All props keep `10 m + reach` from landmarks and `2.5 m + reach` from spawn points (reach = smashable radius, or half the ramp diagonal).
 
+### Advertising slots
+
+Ad slots are the `adSlots` list in `CityData`: `billboard`, `post` and `wall` (`AdSlot` in `shared/src/city.ts`). They are not props, so they never break and carry no gameplay rules. `tools/mapgen/adSlots.ts` generates them after props, from a second Overpass request.
+
+The advertising query (`buildAdvertisingQuery` in `tools/mapgen/overpass.ts`) asks only for `node["advertising"]` in the bounding box. It is cached like the main query. OSM nodes tagged `billboard` become billboard candidates, `column` and `poster_box` become post candidates, and other values are ignored. OSM candidates are tried first, so they win over procedural ones when they fit.
+
+Candidates are then placed in this order, and each one is kept only when it passes the checks below:
+
+| Kind      | Where                                                                                                                                              | Max | Min gap to same kind |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --- | -------------------- |
+| billboard | Every 120 m along non-bridge major-road chains, 4 m beyond the carriageway edge on a hash-chosen side. Not near a chain end.                       | 80  | 80 m                 |
+| post      | 12 m along each arm of a junction with at least 3 major or minor arms, 2 m beyond the carriageway edge on a hash-chosen side.                      | 120 | 60 m                 |
+| wall      | One per building at least 14 m tall: its longest edge that is at least 8 m long, is not a party wall, and faces a major or minor road within 25 m. | 150 | 100 m                |
+
+- Billboards and posts must stay at least 10 m from a slot of the other kind.
+- Ranking uses `hashUnit`, so the same map always gets the same slots.
+- Ids are assigned after sorting: kind in the order billboard, post, wall, then by position. Ids are therefore unique and run `0..n-1` within one file. Nothing persistent keys on them.
+
+The shared checks come from `createAdSlotCheck` in `tools/mapgen/validate.ts`:
+
+- A billboard or post face must not stand on a road (1.5 m road margin), must be clear of buildings, water and props within 1 m of each face sample, must not be in a ramp run-up, and must keep 16 m from landmarks, 8.5 m from spawn points and `prop reach + 3 m` from props.
+- A wall slot's point 2 m in front of its face must be clear (0.5 m radius), and the slot must sit within 0.5 m of a building edge.
+
 ### Validation
 
 The CLI fails loudly and writes nothing when:
@@ -197,6 +220,7 @@ The CLI fails loudly and writes nothing when:
 - the terrain grid does not cover the bounds;
 - a ramp footprint overlaps a building, water or a bridge deck;
 - a prop is within 10 m (+ reach) of a landmark or sits on a spawn point;
+- an ad slot fails the checks above, ad slot ids are not exactly `0..n-1`, or a wall slot is not on a building edge;
 - two building footprints overlap by more than 0.5 m²;
 - a road crosses the perimeter without a blockade spanning it;
 - the minified JSON exceeds 5 MB.
@@ -231,6 +255,9 @@ The command writes `shared/data/london-soho.json`.
 >
 > - `polygon-clipping` throws `Unable to complete output ring` when building footprints overlap (`tools/mapgen/footprints.ts`).
 > - A road vertex exactly on the perimeter line fails validation, because the blockade heading is rounded to 3 decimals (`tools/mapgen/perimeter.ts`, `Math.round(heading * 1000) / 1000`).
+
+> [!warning] Stale district downloads
+> `london-covent-garden` and `london-soho` were built from an older OSM download than the cache now holds. Re-running `npm run mapgen -- london-covent-garden` or `london-soho` reads the newer cached download (`fetchOverpass` keys its cache by query), so their streets change, and their ad slots change with them.
 
 ## Current cities
 

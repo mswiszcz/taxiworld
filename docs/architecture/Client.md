@@ -170,6 +170,15 @@ Your own cab keeps the full rig (spinning wheels with a motion-blur disc at spee
 
 The decorative street life is separate: `StreetSmash` breaks it locally for any cab that drives into it and regrows it after 45 s, without the server ([[Game Feel#Shattering street props]]).
 
+### Ads (`AdView`)
+
+`AdView` (`render/adView.ts`) draws `CityData.adSlots` and is owned by `CityView`, built from the same city and ground heights.
+
+- **Frames**: one instanced mesh each for legs, panels and poles, built once per city. A billboard has two legs at 4.5 m either side and a 12 × 3 m panel on the frame; a post has a pole and a panel; a wall has no frame. Sizes come from `AD_FACES`.
+- **Faces**: every slot has one face per side (billboard: one, post: two back to back, wall: one, set 0.06 m off the facade with a polygon offset). Faces with the same kind and creative share one instanced mesh and one material. Unassigned slots show a flat placeholder colour.
+- **Creatives**: `apply(ads)` records each `[slotId, creativeId]` and rebuilds the face meshes. Unknown slot ids and ids that fail `AD_CREATIVE_ID` are skipped. A creative loads once per id through `TextureLoader` from `adCreativeUrl(id)`, is cached for the view's life, and is disposed with the view. A failed load logs a warning and leaves the placeholder.
+- **Where it is applied**: `welcome.ads` on join and `ads` messages during play (`match.ts`).
+
 ### Coins
 
 `CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (two instanced layers: coins and ring hoops). Own-cab collection is predicted; see [[Game Feel#Coins]].
