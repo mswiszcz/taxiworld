@@ -1,6 +1,6 @@
 # T6 — creative upload, listing, serving (haiku)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t6`, branch `ads-t6`, base `{BASE}`. Read `market-common.md` first, then spec "Calls" (creatives), "API" (creative rows), "Creative and campaign rules".
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t6`, branch `ads-t6`, base `b44fee60fbd348644e062e2adf80883eafbf3777`. Read `market-common.md` first, then spec "Calls" (creatives), "API" (creative rows), "Creative and campaign rules".
 
 Read: `server/src/http/adCreatives.ts` (+ test), `server/src/http/adAuth.ts` (`adGuards`, `advertiserOf`), `server/src/ads/png.ts` (`pngDimensions`), `server/src/app.ts`, `server/src/test/advertisers.ts` (`signUpAdvertiser`, `TEST_ADMIN_EMAIL`), `server/src/db/wallet.ts` (style).
 

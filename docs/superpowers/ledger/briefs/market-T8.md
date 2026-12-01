@@ -1,6 +1,6 @@
 # T8 — Stripe top-ups, billing, admin refunds (opus)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t8`, branch `ads-t8`, base `{BASE}`. Read `market-common.md` first, then spec "Calls" (Stripe, refunds), "API" (billing, webhook, admin advertisers, refund rows), "Payments".
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t8`, branch `ads-t8`, base `3acfdb6b44ec531ecb42f29c1ccb0ccc167973d0`. Read `market-common.md` first, then spec "Calls" (Stripe, refunds), "API" (billing, webhook, admin advertisers, refund rows), "Payments".
 
 Read: `server/src/ads/types.ts` (`Payments`, `PaymentEvent`), `server/src/ads/ledger.ts` (`AdLedger`: `creditTopup`, `reserveRefund`, `refundParts`, `markRefundPartSent`, `entries`), `server/src/ads/advertisers.ts` (`list`), `server/src/http/adAuth.ts`, `server/src/app.ts`, `server/src/main.ts`, `server/src/config.ts` (`STRIPE_*`, `PUBLIC_URL`), Stripe docs for Checkout Sessions, webhook signature verification (`stripe.webhooks.constructEvent`, `generateTestHeaderString`) and refunds with idempotency keys.
 

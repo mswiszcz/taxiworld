@@ -1,6 +1,6 @@
 # T10 — world serving, impression sampling, app wiring (opus)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t10`, branch `ads-t10`, base `{BASE}`. Read `market-common.md` first, then spec "Calls" (selection, impressions), "Selection" (last paragraph) and "Impression pipeline".
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t10`, branch `ads-t10`, base `3acfdb6b44ec531ecb42f29c1ccb0ccc167973d0`. Read `market-common.md` first, then spec "Calls" (selection, impressions), "Selection" (last paragraph) and "Impression pipeline".
 
 Read: `server/src/game/world.ts`, `world.test.ts` (ads tests near line 250), `server/src/game/simulation.ts` (`cabs()`, `find()`, `world`, `tick`, `remove`/leave paths), `server/src/game/cab.ts` (`profile.bot`, `onShift`, `car.x/y/heading`), `server/src/game/lobby.ts`, `server/src/app.ts`, `server/src/main.ts`, `server/src/ads/rotation.ts` (`selectAds`), `server/src/ads/catalog.ts`, `server/src/ads/impressions.ts`, `server/src/ads/visibility.ts` (`adVisible`), `server/src/ads/types.ts` (`AdServing`), `shared/src/physics.ts` (`sightBlocked`).
 

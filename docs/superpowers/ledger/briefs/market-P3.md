@@ -1,6 +1,6 @@
 # P3 — portal: billing + admin pages (haiku)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-p3`, branch `ads-p3`, base `{BASE}`. Read `market-common.md` first, then spec "API" (billing, admin rows), "Payments", "Portal pages".
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-p3`, branch `ads-p3`, base `0beffe22049bb85d97c44d998594ff0c8b401bec`. Read `market-common.md` first, then spec "API" (billing, admin rows), "Payments", "Portal pages".
 
 Read: `portal/src/page.ts`, `portal/src/api.ts`, `portal/src/dom.ts`, `portal/src/money.ts`, `portal/src/router.ts`, `portal/src/main.ts`, `portal/src/styles.css`, `portal/src/pages/login.ts`.
 

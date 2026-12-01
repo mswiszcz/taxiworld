@@ -1,6 +1,6 @@
 # P2 — portal: creatives + campaigns pages (haiku)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-p2`, branch `ads-p2`, base `{BASE}`. Read `market-common.md` first, then spec "API", "Creative and campaign rules", "Portal pages".
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-p2`, branch `ads-p2`, base `0beffe22049bb85d97c44d998594ff0c8b401bec`. Read `market-common.md` first, then spec "API", "Creative and campaign rules", "Portal pages".
 
 Read: `portal/src/page.ts`, `portal/src/api.ts`, `portal/src/dom.ts`, `portal/src/money.ts`, `portal/src/router.ts`, `portal/src/main.ts`, `portal/src/styles.css`, `portal/src/pages/login.ts` (style reference).
 

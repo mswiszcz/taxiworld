@@ -1,6 +1,6 @@
 # T7 — campaigns + report routes (haiku)
 
-Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t7`, branch `ads-t7`, base `{BASE}`. Read `market-common.md` first, then spec "API" (campaign rows) and "Creative and campaign rules".
+Workspace `/Users/mswiszcz/Labs/Taxiworld/.claude/worktrees/ads-t7`, branch `ads-t7`, base `b44fee60fbd348644e062e2adf80883eafbf3777`. Read `market-common.md` first, then spec "API" (campaign rows) and "Creative and campaign rules".
 
 Read: `server/src/http/adAuth.ts` (`adGuards`, `advertiserOf`), `server/src/app.ts`, `server/src/test/advertisers.ts`, `server/migrations/005_advertising.sql` (`ad_campaigns`, `ad_campaign_creatives`, `ad_impressions_daily`).
 
