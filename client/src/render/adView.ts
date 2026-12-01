@@ -86,11 +86,11 @@ function billboardPlan(
   groundAt: GroundHeight,
 ): Matrix4[] {
   const frame = AD_FRAMES.billboard;
-  const faceBottom = ground + face.elevation;
+  const legTop = ground + face.elevation + face.height;
   for (const along of frame.legs) {
     const [x, y] = offset(position, heading, -frame.setback, along);
     const legGround = groundAt(x, y);
-    const legHeight = Math.max(0, faceBottom - legGround);
+    const legHeight = Math.max(0, legTop - legGround);
     frames.legs.push(
       place(
         [x, y],
