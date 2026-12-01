@@ -17,8 +17,8 @@ import {
   type SquirrelSpec,
 } from "./behaviour.ts";
 
-const parked = { x: 0, y: 0, vx: 0, vy: 0 };
-const speeding = { x: 0, y: 0, vx: 15, vy: 0 };
+const parked = { x: 0, y: 0, vx: 0, vy: 0, heading: 0 };
+const speeding = { x: 0, y: 0, vx: 15, vy: 0, heading: 0 };
 
 describe("startles", () => {
   it("startles at a fast cab close by", () => {
@@ -192,8 +192,8 @@ describe("leashPose", () => {
     expect(leashPose("idle", 0, 5)).toMatchObject({ sit: 0, sniff: 1, gait: "walk" });
   });
 
-  it("stands and wags when the owner waves", () => {
-    expect(leashPose("wave", 0, 1)).toMatchObject({ sit: 0, wag: 1 });
+  it("stands and wags when the owner cheers", () => {
+    expect(leashPose("cheer", 0, 1)).toMatchObject({ sit: 0, wag: 1 });
   });
 
   it("runs along when the owner dodges", () => {

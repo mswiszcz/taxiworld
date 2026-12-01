@@ -15,6 +15,7 @@ export interface Lane {
   points: Vec2[];
   width: number;
   bridge: boolean;
+  oneway: boolean;
 }
 
 export interface LaneEntry {
@@ -66,7 +67,7 @@ function cutAtBlockades(points: Vec2[], spans: [Vec2, Vec2][]): Vec2[][] {
   return pieces.filter((cut) => polylineLength(cut) >= MIN_CUT_LANE);
 }
 
-function polylineLength(points: Vec2[]): number {
+export function polylineLength(points: Vec2[]): number {
   let length = 0;
   for (let i = 1; i < points.length; i++) {
     length += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
@@ -105,6 +106,7 @@ export class RoadNetwork {
           points,
           width: road.width,
           bridge: road.bridge,
+          oneway: road.oneway ?? false,
         })),
       )
       .filter((lane) => lane.points.length >= 2);
@@ -137,6 +139,7 @@ export class RoadNetwork {
         for (let dy = -1; dy <= 1; dy++) {
           for (const to of grid.get(`${cx! + dx},${cy! + dy}`) ?? []) {
             if (to.lane === from.lane && to.end === from.end) continue;
+            if (to.end === "end" && this.lanes[to.lane]!.oneway) continue;
             const gap = Math.hypot(to.point[0] - from.point[0], to.point[1] - from.point[1]);
             if (gap <= JOIN_DISTANCE) entries.push({ lane: to.lane, forward: to.end === "start" });
           }

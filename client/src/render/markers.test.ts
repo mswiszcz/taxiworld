@@ -5,14 +5,31 @@ import { GuideArrow } from "./markers.ts";
 const HEADING = 0.7;
 const cab = { x: 10, y: 20, z: 2 };
 const eye = new Vector3(11, 3.6, -20.5);
+const chase = new Vector3(cab.x - 9, cab.z + 3.2, -cab.y);
 
 function placed(mountHeading?: number): Vector3 {
-  const arrow = new GuideArrow();
+  const arrow = new GuideArrow(true);
   arrow.update(cab.x, cab.y, cab.z, HEADING + 0.5, 0, 0, eye, mountHeading);
   return arrow.root.position.clone();
 }
 
 describe("GuideArrow", () => {
+  describe("when the player hides it", () => {
+    it("stays hidden with a target", () => {
+      const arrow = new GuideArrow();
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
+      expect(arrow.root.visible).toBe(false);
+    });
+
+    it("hides once switched off", () => {
+      const arrow = new GuideArrow(true);
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
+      arrow.shown = false;
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0.1, 0.1, chase);
+      expect(arrow.root.visible).toBe(false);
+    });
+  });
+
   describe("with a chase view", () => {
     it("floats above the cab", () => {
       const at = placed();
@@ -40,7 +57,7 @@ describe("GuideArrow", () => {
 
   describe("when the camera is close", () => {
     it("fades the arrow out", () => {
-      const arrow = new GuideArrow();
+      const arrow = new GuideArrow(true);
       const near = new Vector3(cab.x, cab.z + 3.5, -cab.y + 1);
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, near);
       expect(arrow.root.visible).toBe(false);
@@ -49,8 +66,7 @@ describe("GuideArrow", () => {
 
   describe("when the camera is far", () => {
     it("shows the arrow fully", () => {
-      const arrow = new GuideArrow();
-      const chase = new Vector3(cab.x - 9, cab.z + 3.2, -cab.y);
+      const arrow = new GuideArrow(true);
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
       expect(arrow.root.visible).toBe(true);
     });
@@ -58,7 +74,7 @@ describe("GuideArrow", () => {
 
   describe("when the camera is part way in", () => {
     it("shows it see-through", () => {
-      const arrow = new GuideArrow();
+      const arrow = new GuideArrow(true);
       const mid = new Vector3(cab.x, cab.z + 3.1, -cab.y + 3);
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, mid);
       const body = arrow.root.children[0]!.children[1] as Mesh<

@@ -1,5 +1,7 @@
 import {
+  DEEP_WATER_M2,
   TerrainSampler,
+  decodeHeights,
   encodeHeights,
   pointInPolygon,
   type Terrain,
@@ -8,7 +10,11 @@ import {
 import { round1, signedArea, type Rect } from "./geometry.ts";
 
 export const CELL_SIZE = 8;
-const BLUR_SIGMA_CELLS = 1;
+export const MAX_SLOPE = 0.11;
+const BLUR_SIGMA_CELLS = 4;
+const SETTLE_ROUNDS = 8;
+const EDGE_INSET = 0.05;
+const SLOPE_EPSILON = 1e-3;
 
 export interface Grid {
   cols: number;
@@ -21,7 +27,7 @@ export interface Grid {
 
 export interface TerrainBuild {
   terrain: Terrain;
-  sampler: TerrainSampler;
+  bases: number[];
   rawMin: number;
   rawMax: number;
 }
@@ -73,36 +79,138 @@ export function blur(grid: Grid, sigmaCells: number, classes: Int32Array): Grid 
   return { ...grid, values: pass(pass(grid.values, true), false) };
 }
 
-export function waterClasses(grid: Grid, water: Vec2[][]): Int32Array {
+export function waterClasses(grid: Grid, water: Vec2[][], bounds: Rect): Int32Array {
   const { cols, rows, minX, minY, cellSize } = grid;
   const classes = new Int32Array(cols * rows).fill(-1);
+  const inside = (value: number, from: number, to: number) =>
+    Math.min(Math.max(value, from + EDGE_INSET), to - EDGE_INSET);
   water.forEach((polygon, index) => {
     const xs = polygon.map((p) => p[0]);
     const ys = polygon.map((p) => p[1]);
-    const colFrom = Math.max(0, Math.ceil((Math.min(...xs) - minX) / cellSize));
-    const colTo = Math.min(cols - 1, Math.floor((Math.max(...xs) - minX) / cellSize));
-    const rowFrom = Math.max(0, Math.ceil((Math.min(...ys) - minY) / cellSize));
-    const rowTo = Math.min(rows - 1, Math.floor((Math.max(...ys) - minY) / cellSize));
+    const colFrom = Math.max(0, Math.floor((Math.min(...xs) - minX) / cellSize));
+    const colTo = Math.min(cols - 1, Math.ceil((Math.max(...xs) - minX) / cellSize));
+    const rowFrom = Math.max(0, Math.floor((Math.min(...ys) - minY) / cellSize));
+    const rowTo = Math.min(rows - 1, Math.ceil((Math.max(...ys) - minY) / cellSize));
     for (let row = rowFrom; row <= rowTo; row++) {
+      const y = inside(minY + row * cellSize, bounds.minY, bounds.maxY);
       for (let col = colFrom; col <= colTo; col++) {
-        if (pointInPolygon(minX + col * cellSize, minY + row * cellSize, polygon)) {
-          classes[row * cols + col] = index;
-        }
+        const x = inside(minX + col * cellSize, bounds.minX, bounds.maxX);
+        if (pointInPolygon(x, y, polygon)) classes[row * cols + col] = index;
       }
     }
   });
   return classes;
 }
 
-export function flattenWater(grid: Grid, classes: Int32Array, bodies: number): number[] {
-  const levels = new Array<number>(bodies).fill(Infinity);
+const SIDES = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+] as const;
+const AROUND = [...SIDES, [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
+
+export function flattenWater(
+  grid: Grid,
+  classes: Int32Array,
+  shallow: readonly boolean[],
+): number[] {
+  const { cols, rows, values } = grid;
+  const lowest = new Array<number>(shallow.length).fill(Infinity);
+  const rim = new Array<number>(shallow.length).fill(Infinity);
   classes.forEach((body, i) => {
-    if (body >= 0) levels[body] = Math.min(levels[body]!, grid.values[i]!);
+    if (body < 0) return;
+    lowest[body] = Math.min(lowest[body]!, values[i]!);
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    for (const [dc, dr] of shallow[body] ? AROUND : SIDES) {
+      const c = col + dc;
+      const r = row + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows || classes[r * cols + c]! >= 0) continue;
+      rim[body] = Math.min(rim[body]!, values[r * cols + c]!);
+    }
   });
+  const levels = shallow.map((small, body) =>
+    small && Number.isFinite(rim[body]) ? rim[body]! : Math.min(lowest[body]!, rim[body]!),
+  );
   classes.forEach((body, i) => {
-    if (body >= 0) grid.values[i] = levels[body]!;
+    if (body >= 0) values[i] = levels[body]!;
   });
   return levels;
+}
+
+export function limitSlope(
+  grid: Grid,
+  classes: Int32Array,
+  maxSlope: number,
+  shallow: readonly boolean[],
+): boolean {
+  const { cols, rows, cellSize, values } = grid;
+  const straight = maxSlope * cellSize;
+  const diagonal = straight * Math.SQRT2;
+  const behind = [
+    [-1, 0, straight],
+    [-1, -1, diagonal],
+    [0, -1, straight],
+    [1, -1, diagonal],
+  ] as const;
+  const relax = (row: number, col: number, sign: number): boolean => {
+    const i = row * cols + col;
+    if (classes[i]! >= 0) return false;
+    let limit = values[i]!;
+    for (const [dc, dr, rise] of behind) {
+      const c = col + dc * sign;
+      const r = row + dr * sign;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      const body = classes[r * cols + c]!;
+      if (body >= 0 && !shallow[body]) continue;
+      limit = Math.min(limit, values[r * cols + c]! + rise);
+    }
+    if (limit >= values[i]! - SLOPE_EPSILON) return false;
+    values[i] = limit;
+    return true;
+  };
+  let lowered = false;
+  for (let sweep = 0; sweep < cols + rows; sweep++) {
+    let changed = false;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) changed = relax(row, col, 1) || changed;
+    }
+    for (let row = rows - 1; row >= 0; row--) {
+      for (let col = cols - 1; col >= 0; col--) changed = relax(row, col, -1) || changed;
+    }
+    if (!changed) return lowered;
+    lowered = true;
+  }
+  return lowered;
+}
+
+function footprintNodes(grid: Grid, footprint: Vec2[]): number[] {
+  const { cols, rows, minX, minY, cellSize } = grid;
+  const xs = footprint.map((p) => p[0]);
+  const ys = footprint.map((p) => p[1]);
+  const colFrom = Math.max(0, Math.ceil((Math.min(...xs) - minX) / cellSize));
+  const colTo = Math.min(cols - 1, Math.floor((Math.max(...xs) - minX) / cellSize));
+  const rowFrom = Math.max(0, Math.ceil((Math.min(...ys) - minY) / cellSize));
+  const rowTo = Math.min(rows - 1, Math.floor((Math.max(...ys) - minY) / cellSize));
+  const nodes: number[] = [];
+  for (let row = rowFrom; row <= rowTo; row++) {
+    for (let col = colFrom; col <= colTo; col++) {
+      if (pointInPolygon(minX + col * cellSize, minY + row * cellSize, footprint)) {
+        nodes.push(row * cols + col);
+      }
+    }
+  }
+  return nodes;
+}
+
+export function buildingBase(footprint: Vec2[], grid: Grid): number {
+  const sampler = new TerrainSampler(grid, grid.values);
+  const corners = footprint.map(([x, y]) => sampler.heightAt(x, y));
+  const inside = footprintNodes(grid, footprint).map((i) => grid.values[i]!);
+  let lowest = Infinity;
+  for (const height of [...corners, ...inside]) lowest = Math.min(lowest, height);
+  return round1(lowest);
 }
 
 export function buildTerrain(
@@ -110,10 +218,13 @@ export function buildTerrain(
   elevation: (point: Vec2) => number,
   water: Vec2[][],
   verticalScale: number,
+  footprints: Vec2[][],
 ): TerrainBuild {
   const raw = sampleGrid(bounds, CELL_SIZE, elevation);
-  const classes = waterClasses(raw, water);
-  const grid = blur(raw, BLUR_SIGMA_CELLS, classes);
+  const classes = waterClasses(raw, water, bounds);
+  const areas = water.map((polygon) => Math.abs(signedArea(polygon)));
+  const shallow = areas.map((area) => area < DEEP_WATER_M2);
+  let grid = blur(raw, BLUR_SIGMA_CELLS, classes);
   let rawMin = Infinity;
   let rawMax = -Infinity;
   for (const value of grid.values) {
@@ -123,8 +234,14 @@ export function buildTerrain(
   for (let i = 0; i < grid.values.length; i++) {
     grid.values[i] = (grid.values[i]! - rawMin) * verticalScale;
   }
-  const levels = flattenWater(grid, classes, water.length);
-  const areas = water.map((polygon) => Math.abs(signedArea(polygon)));
+  flattenWater(grid, classes, shallow);
+  limitSlope(grid, classes, MAX_SLOPE, shallow);
+  grid = blur(grid, BLUR_SIGMA_CELLS, classes);
+  let levels = flattenWater(grid, classes, shallow);
+  let round = 0;
+  while (round++ < SETTLE_ROUNDS && limitSlope(grid, classes, MAX_SLOPE, shallow)) {
+    levels = flattenWater(grid, classes, shallow);
+  }
   const largest = areas.indexOf(Math.max(...areas));
   const terrain: Terrain = {
     cellSize: grid.cellSize,
@@ -135,25 +252,11 @@ export function buildTerrain(
     waterLevel: round1(Number.isFinite(levels[largest]) ? levels[largest]! : 0),
     heights: encodeHeights(grid.values),
   };
-  return { terrain, sampler: TerrainSampler.fromCity(terrain), rawMin, rawMax };
-}
-
-export function buildingBase(footprint: Vec2[], sampler: TerrainSampler, cellSize: number): number {
-  const xs = footprint.map((p) => p[0]);
-  const ys = footprint.map((p) => p[1]);
-  let base = Math.min(...footprint.map(([x, y]) => sampler.heightAt(x, y)));
-  for (
-    let x = Math.ceil(Math.min(...xs) / cellSize) * cellSize;
-    x <= Math.max(...xs);
-    x += cellSize
-  ) {
-    for (
-      let y = Math.ceil(Math.min(...ys) / cellSize) * cellSize;
-      y <= Math.max(...ys);
-      y += cellSize
-    ) {
-      if (pointInPolygon(x, y, footprint)) base = Math.min(base, sampler.heightAt(x, y));
-    }
-  }
-  return round1(base);
+  const encoded = { ...grid, values: decodeHeights(terrain.heights) };
+  return {
+    terrain,
+    bases: footprints.map((footprint) => buildingBase(footprint, encoded)),
+    rawMin,
+    rawMax,
+  };
 }

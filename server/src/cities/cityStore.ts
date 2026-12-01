@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CityData, CityId } from "@taxiworld/shared";
@@ -6,6 +7,7 @@ import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
 
 export interface LoadedCity {
   json: string;
+  etag: string;
   runtime: CityRuntime;
 }
 
@@ -32,7 +34,11 @@ export class CityStore {
     const path = join(this.directory, `${id}.json`);
     try {
       const json = await readFile(path, "utf8");
-      return { json, runtime: createCityRuntime(id, JSON.parse(json) as CityData) };
+      return {
+        json,
+        etag: `"${createHash("sha256").update(json).digest("base64url").slice(0, 22)}"`,
+        runtime: createCityRuntime(id, JSON.parse(json) as CityData),
+      };
     } catch (error) {
       this.log.warn({ err: error, path }, "city data unavailable");
       return null;

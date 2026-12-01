@@ -3,11 +3,14 @@ import {
   Box3,
   BoxGeometry,
   BufferAttribute,
+  BufferGeometry,
   CanvasTexture,
   CircleGeometry,
   Color,
   DoubleSide,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -15,11 +18,11 @@ import {
   Sprite,
   SpriteMaterial,
   Vector3,
-  type BufferGeometry,
   type Material,
   type Object3D,
   type Texture,
 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CARS, DRIVERS, type CabTier, type CarId, type DriverId } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { armRaise, doorSwing, DOOR_SECONDS, PUMP_SECONDS } from "../carMotion.ts";
@@ -30,7 +33,9 @@ import {
   type Axles,
   type WheelGround,
 } from "../groundTilt.ts";
+import { passengerFigure, type Passenger } from "../passengers.ts";
 import { BodyDynamics } from "../suspension.ts";
+import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
 import { box, paint } from "./parts.ts";
@@ -71,6 +76,17 @@ const ROYAL_TRIM = new MeshStandardMaterial({
   metalness: 0.6,
   flatShading: true,
 });
+export const CAB_GLASS = new MeshStandardMaterial({
+  name: "glass",
+  color: "#0d1820",
+  transparent: true,
+  opacity: 0.16,
+  roughness: 0.05,
+  metalness: 0,
+  envMapIntensity: 0.2,
+  depthWrite: false,
+  side: DoubleSide,
+});
 const HEADLIGHT = new MeshStandardMaterial({
   name: "light_head",
   color: "#fff6d8",
@@ -107,7 +123,9 @@ export const PARKED: CarFrame = {
 export interface CarRig {
   root: Group;
   axles: Axles;
+  passengerSeat: Matrix4 | undefined;
   update(dt: number, frame: CarFrame): void;
+  seat(passenger: Passenger | undefined): void;
   celebrate(): void;
   swingDoor(): void;
   dispose(): void;
@@ -312,6 +330,26 @@ function pairAcross(bounds: Box3, x: number, inset: number, lift = 0): Vector3[]
   return [new Vector3(x, y, bounds.min.z + inset), new Vector3(x, y, bounds.max.z - inset)];
 }
 
+export function takeGlass(root: Object3D): BufferGeometry | undefined {
+  root.updateMatrixWorld(true);
+  const panes: Mesh[] = [];
+  root.traverse((object) => {
+    if (object instanceof Mesh && object.material === CAB_GLASS) panes.push(object);
+  });
+  const parts = panes.map((pane) => {
+    const source = pane.geometry as BufferGeometry;
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", source.getAttribute("position").clone());
+    geometry.setIndex(source.getIndex());
+    pane.removeFromParent();
+    return geometry.applyMatrix4(pane.matrixWorld).toNonIndexed();
+  });
+  const merged = parts.length > 0 ? mergeGeometries(parts) : null;
+  for (const part of parts) part.dispose();
+  merged?.computeVertexNormals();
+  return merged ?? undefined;
+}
+
 export function buildCar(
   carId: CarId,
   driverId: DriverId | undefined,
@@ -339,6 +377,8 @@ export function buildCar(
     if (name === "trim") return trimMaterial(tier);
     if (name === "light_brake") return brake;
     if (name === "light_head") return HEADLIGHT;
+    if (name === "glass") return CAB_GLASS;
+    if (name === "interior") return CAB_INTERIOR;
     if (name === "plate" && typeof document !== "undefined") return plateMaterial(carId);
     return undefined;
   };
@@ -354,6 +394,8 @@ export function buildCar(
 
   const seat = model.getObjectByName("driver_seat");
   if (driverId && seat) seat.add(buildDriver(DRIVERS[driverId], look.outfit));
+  const cabin = cabinLayout(model);
+  const passengerSeat = cabin && furnishCabin(model, cabin);
   const arm = model.getObjectByName("driver_arm");
   const door = model.getObjectByName("door_l");
   const steering = model.getObjectByName("steering_wheel");
@@ -367,6 +409,10 @@ export function buildCar(
     wheels.flatMap(({ spin }) => (spin ? [spin.getWorldPosition(new Vector3())] : [])),
   );
   const chassis = onChassis(model);
+  root.updateMatrixWorld(true);
+  const seatMatrix = passengerSeat?.matrixWorld.clone();
+  let rider: Passenger | undefined;
+  let figure: InstancedMesh | undefined;
   const body = new BodyDynamics();
   const tilt = new TiltFollower();
   const lamps = typeof document === "undefined" ? undefined : buildLamps();
@@ -443,6 +489,15 @@ export function buildCar(
   return {
     root,
     axles,
+    passengerSeat: seatMatrix,
+    seat(passenger) {
+      if (passenger?.customerId === rider?.customerId && passenger?.tint === rider?.tint) return;
+      rider = passenger;
+      figure?.removeFromParent();
+      figure?.dispose();
+      figure = passenger && passengerSeat ? passengerFigure(passenger) : undefined;
+      if (figure) passengerSeat?.add(figure);
+    },
     update(dt, frame) {
       steerShown += (frame.steer - steerShown) * (1 - Math.exp(-STEER_RATE * dt));
       const spin = frame.forward / radius;
@@ -487,6 +542,7 @@ export function buildCar(
       doorTime = 0;
     },
     dispose() {
+      figure?.dispose();
       for (const resource of owned) resource.dispose();
     },
   };

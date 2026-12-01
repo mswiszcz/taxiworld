@@ -19,14 +19,10 @@ import {
   send,
   setup,
   waitingCustomer,
+  deliver,
 } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Simulation } from "./simulation.ts";
-
-function deliver(sim: Simulation, cab: Cab): GameEvent[] {
-  park(cab, cab.fare!.destination.position);
-  return sim.step();
-}
 
 function finish(sim: Simulation, cab: Cab): GameEvent[] {
   cab.timeLeft = TICK_DT / 2;

@@ -1,0 +1,532 @@
+import { describe, expect, it } from "vitest";
+import {
+  CollisionWorld,
+  createCarState,
+  resolveCarPair,
+  speedOf,
+  TRAFFIC_CONTACT_BODY,
+  TRAFFIC_METRES_PER_CAR,
+  type Building,
+  type CarState,
+  type Road,
+  type Vec2,
+} from "@taxiworld/shared";
+import { RoadNetwork } from "./roadNetwork.ts";
+import {
+  TRAFFIC_BODY,
+  TRAFFIC_SPACING,
+  Traffic,
+  trafficCount,
+  type Kinematic,
+  type TrafficCar,
+} from "./traffic.ts";
+
+const SIDE = 250;
+const DT = 1 / 30;
+
+type HeightAt = (x: number, y: number) => number;
+
+function road(points: Vec2[], oneway = false): Road {
+  return { kind: "major", width: 8, bridge: false, points, ...(oneway ? { oneway: true } : {}) };
+}
+
+function loop(oneway: boolean): Road[] {
+  const corners: Vec2[] = [
+    [0, 0],
+    [SIDE, 0],
+    [SIDE, SIDE],
+    [0, SIDE],
+  ];
+  return corners.map((corner, i) => road([corner, corners[(i + 1) % 4]!], oneway));
+}
+
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state / 2_147_483_648;
+  };
+}
+
+function ground(heightAt: HeightAt) {
+  return { groundHeight: heightAt, terrainHeight: heightAt, resolveWalls: () => false };
+}
+
+function traffic(roads: Road[], cars: number, heightAt: HeightAt = () => 0, seed = 3): Traffic {
+  return new Traffic(new RoadNetwork(roads), cars, seeded(seed), ground(heightAt));
+}
+
+function park(car: TrafficCar, lane: number, along: number, cruise: number): void {
+  const next = { lane: (lane + 1) % 4, forward: true };
+  Object.assign(car, { lane, forward: true, along, cruise, speed: cruise, waited: 0, next });
+}
+
+function run(target: Traffic, seconds: number): void {
+  for (let i = 0; i < seconds / DT; i++) target.step(DT);
+}
+
+describe("trafficCount", () => {
+  it("scales with lane length", () => {
+    expect(trafficCount(TRAFFIC_METRES_PER_CAR * 10, 100)).toBe(10);
+    expect(trafficCount(TRAFFIC_METRES_PER_CAR * 20, 100)).toBe(20);
+  });
+
+  it("caps at the maximum", () => {
+    expect(trafficCount(TRAFFIC_METRES_PER_CAR * 500, 100)).toBe(100);
+  });
+});
+
+describe("Traffic", () => {
+  it("spawns one car per stretch of lane", () => {
+    expect(traffic(loop(true), 100).cars).toHaveLength(
+      Math.ceil((SIDE * 4) / TRAFFIC_METRES_PER_CAR),
+    );
+  });
+
+  it("spawns cars apart from each other", () => {
+    const { cars } = traffic(loop(false), 6);
+    for (const a of cars) {
+      for (const b of cars) {
+        if (a === b) continue;
+        const distance = Math.hypot(a.state.x - b.state.x, a.state.y - b.state.y);
+        expect(distance).toBeGreaterThanOrEqual(TRAFFIC_SPACING.spawn);
+      }
+    }
+  });
+
+  describe("with one-way roads", () => {
+    const roads = [
+      ...loop(true),
+      road(
+        [
+          [SIDE, SIDE],
+          [SIDE + 200, SIDE],
+        ],
+        true,
+      ),
+    ];
+
+    it("respawns out of sight of cabs", () => {
+      const cab = { x: SIDE, y: SIDE, vx: 0, vy: 0 };
+      const city = traffic(roads, 10, () => 0, 7);
+      const landings: number[] = [];
+      for (let i = 0; i < 3600; i++) {
+        const before = city.cars.map((car) => ({ x: car.state.x, y: car.state.y }));
+        city.step(DT, [cab]);
+        city.cars.forEach((car, index) => {
+          const jump = Math.hypot(car.state.x - before[index]!.x, car.state.y - before[index]!.y);
+          if (jump > 20) landings.push(Math.hypot(car.state.x - cab.x, car.state.y - cab.y));
+        });
+      }
+      expect(landings.length).toBeGreaterThan(0);
+      for (const distance of landings) {
+        expect(distance).toBeGreaterThanOrEqual(TRAFFIC_SPACING.outOfSight);
+      }
+    });
+
+    it("never drives a one-way lane backwards", () => {
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const city = traffic(roads, 10, () => 0, seed);
+        for (let i = 0; i < 1800; i++) {
+          city.step(DT);
+          for (const car of city.cars) expect(car.forward).toBe(true);
+        }
+      }
+    });
+
+    it("moves along the point order", () => {
+      const city = traffic(loop(true), 1);
+      const car = city.cars[0]!;
+      park(car, 0, 20, 10);
+      run(city, 1);
+      expect(car.state.x).toBeGreaterThan(20);
+      expect(car.state.y).toBeCloseTo(2, 0);
+    });
+  });
+
+  describe("when a slow car is ahead", () => {
+    it("keeps a gap behind it", () => {
+      const city = traffic(loop(true), 2);
+      const [leader, follower] = city.cars as [TrafficCar, TrafficCar];
+      park(leader, 0, 60, 3);
+      park(follower, 0, 30, 14);
+      for (let i = 0; i < 300; i++) {
+        city.step(DT);
+        expect(leader.along - follower.along).toBeGreaterThanOrEqual(TRAFFIC_SPACING.stop - 0.5);
+      }
+    });
+  });
+
+  describe("when climbing a hill", () => {
+    function speedAfter(heightAt: HeightAt): number {
+      const city = traffic(loop(true), 1, heightAt);
+      const car = city.cars[0]!;
+      park(car, 0, 10, 12);
+      run(city, 3);
+      return car.speed;
+    }
+
+    it("drives slower than on the flat", () => {
+      const flat = speedAfter(() => 0);
+      expect(speedAfter((x) => x * 0.15)).toBeLessThan(flat * 0.85);
+    });
+
+    it("keeps speed downhill", () => {
+      expect(speedAfter((x) => -x * 0.15)).toBeCloseTo(
+        speedAfter(() => 0),
+        5,
+      );
+    });
+  });
+
+  describe("when a sharp turn is ahead", () => {
+    it("slows before the corner", () => {
+      const city = traffic(loop(true), 1);
+      const car = city.cars[0]!;
+      park(car, 0, SIDE - 40, 12);
+      let slowest = car.speed;
+      for (let i = 0; i < 90 && car.lane === 0; i++) {
+        city.step(DT);
+        slowest = Math.min(slowest, car.speed);
+      }
+      expect(slowest).toBeLessThan(12 * 0.75);
+    });
+  });
+
+  describe("when a cab hits a car", () => {
+    const CAB = { radius: 2.2, mass: 1.1 };
+    const LANE_Y = 2;
+
+    function struck(buildings: Building[] = []): { city: Traffic; car: TrafficCar } {
+      const world = new CollisionWorld({
+        bounds: { minX: -50, minY: -50, maxX: SIDE + 50, maxY: SIDE + 50 },
+        buildings,
+        areas: [],
+        roads: loop(true),
+      });
+      const city = new Traffic(new RoadNetwork(loop(true)), 1, seeded(3), world);
+      const car = city.cars[0]!;
+      park(car, 0, 100, 0);
+      city.step(DT);
+      return { city, car };
+    }
+
+    function cab(x: number, y: number, vx: number, vy: number): CarState {
+      return { ...createCarState([x, y]), vx, vy };
+    }
+
+    function hitAt(speed: number): { city: Traffic; car: TrafficCar } {
+      const { city, car } = struck();
+      city.hit(car, cab(96, LANE_Y, speed, 0), CAB);
+      return { city, car };
+    }
+
+    function displacementAfterOneSecond(speed: number): number {
+      const { city, car } = hitAt(speed);
+      run(city, 1);
+      return Math.hypot(car.state.x - 100, car.state.y - LANE_Y);
+    }
+
+    function peakLift(speed: number): number {
+      const { city } = hitAt(speed);
+      let peak = 0;
+      for (let i = 0; i < 2 / DT; i++) {
+        city.step(DT);
+        peak = Math.max(peak, city.snapshot()[0]!.lift);
+      }
+      return peak;
+    }
+
+    function spinFrom(angle: number): number {
+      const { city, car } = struck();
+      const reach = 4.2;
+      const from = cab(
+        100 - Math.cos(angle) * reach,
+        LANE_Y - Math.sin(angle) * reach,
+        Math.cos(angle) * 15,
+        Math.sin(angle) * 15,
+      );
+      city.hit(car, from, CAB);
+      return car.knock!.spin;
+    }
+
+    it("knocks it away along the hit", () => {
+      const { city, car } = struck();
+      expect(city.hit(car, cab(96, LANE_Y, 15, 0), CAB)).toBe(true);
+      run(city, 0.5);
+      expect(car.state.x).toBeGreaterThan(104);
+      expect(Math.abs(car.state.y - LANE_Y)).toBeLessThan(0.5);
+    });
+
+    it("hops off the ground", () => {
+      const { city, car } = struck();
+      city.hit(car, cab(96, LANE_Y, 15, 0), CAB);
+      city.step(DT);
+      expect(city.snapshot()[0]!.lift).toBeGreaterThan(0);
+    });
+
+    it("reports it knocked", () => {
+      const { city, car } = struck();
+      expect(city.snapshot()[0]!.knocked).toBe(false);
+      city.hit(car, cab(96, LANE_Y, 15, 0), CAB);
+      expect(city.snapshot()[0]!.knocked).toBe(true);
+    });
+
+    describe("when it flies overhead", () => {
+      it("lets a cab drive under it", () => {
+        const { city, car } = hitAt(20);
+        for (let i = 0; i < 60 && car.knock!.lift <= TRAFFIC_CONTACT_BODY.airborne; i++) {
+          city.step(DT);
+        }
+        const under = cab(car.state.x, car.state.y, 15, 0);
+        expect(city.hit(car, under, CAB)).toBe(false);
+      });
+    });
+
+    it("travels farther on a harder hit", () => {
+      expect(displacementAfterOneSecond(20)).toBeGreaterThan(displacementAfterOneSecond(8));
+    });
+
+    it("flings harder hits disproportionately", () => {
+      expect(displacementAfterOneSecond(20)).toBeGreaterThan(4.3 * displacementAfterOneSecond(8));
+    });
+
+    it("lifts higher on a harder hit", () => {
+      expect(peakLift(20)).toBeGreaterThan(peakLift(8));
+    });
+
+    it("lifts a 20 m/s hit above 1.5 m", () => {
+      expect(peakLift(20)).toBeGreaterThan(1.5);
+    });
+
+    it("does not spin on a centred hit", () => {
+      expect(Math.abs(spinFrom(0))).toBeLessThan(1e-9);
+      expect(Math.abs(spinFrom(Math.PI / 2))).toBeLessThan(1e-9);
+    });
+
+    it("spins more the more off-centre", () => {
+      const slight = Math.abs(spinFrom(0.2));
+      const corner = Math.abs(spinFrom(Math.PI / 4));
+      expect(slight).toBeGreaterThan(0.1);
+      expect(corner).toBeGreaterThan(slight);
+    });
+
+    it("recovers to its lane within 6 s", () => {
+      const { city, car } = struck();
+      city.hit(car, cab(97, LANE_Y - 3, 12, 10), CAB);
+      run(city, 6);
+      expect(car.knock).toBeNull();
+      expect(car.state.y).toBeCloseTo(LANE_Y, 0);
+      expect(Math.abs(car.state.heading)).toBeLessThan(0.3);
+    });
+
+    it("drives on after recovering", () => {
+      const { city, car } = struck();
+      car.cruise = 10;
+      city.hit(car, cab(96, LANE_Y, 15, 0), CAB);
+      run(city, 4);
+      const along = car.along;
+      run(city, 1);
+      expect(car.along).toBeGreaterThan(along + 3);
+    });
+
+    it("is stopped by walls", () => {
+      const wall: Building = {
+        height: 10,
+        base: 0,
+        footprint: [
+          [60, 6],
+          [140, 6],
+          [140, 30],
+          [60, 30],
+        ],
+      };
+      const { city, car } = struck([wall]);
+      city.hit(car, cab(100, LANE_Y - 4.2, 0, 25), CAB);
+      for (let i = 0; i < 30; i++) {
+        city.step(DT);
+        expect(car.state.y).toBeLessThanOrEqual(6 - TRAFFIC_BODY.radius + 0.05);
+      }
+    });
+
+    it("is stopped by a thin wall at top speed", () => {
+      const wall: Building = {
+        height: 10,
+        base: 0,
+        footprint: [
+          [60, 6],
+          [140, 6],
+          [140, 7],
+          [60, 7],
+        ],
+      };
+      const { city, car } = struck([wall]);
+      city.hit(car, cab(100, LANE_Y - 4.2, 0, 60), CAB);
+      for (let i = 0; i < 30; i++) {
+        city.step(DT);
+        expect(car.state.y).toBeLessThanOrEqual(6 - TRAFFIC_BODY.radius + 0.05);
+      }
+    });
+
+    it("costs a glancing cab less speed", () => {
+      const { city, car } = struck();
+      const today = cab(97, LANE_Y - 3, 20, 6);
+      const glancing = { ...today };
+      resolveCarPair(today, CAB, { ...car.state }, TRAFFIC_BODY);
+      city.hit(car, glancing, CAB);
+      expect(speedOf(glancing)).toBeGreaterThan(speedOf(today) + 1);
+    });
+
+    it("still stops a head-on cab hard", () => {
+      const { city, car } = struck();
+      const headOn = cab(96, LANE_Y, 25, 0);
+      city.hit(car, headOn, CAB);
+      expect(speedOf(headOn)).toBeLessThan(12.5);
+    });
+
+    it("ignores a gentle touch", () => {
+      const { city, car } = struck();
+      city.hit(car, cab(96, LANE_Y, 0.5, 0), CAB);
+      expect(car.knock).toBeNull();
+    });
+
+    it("lets a recovering car rejoin its lane under a gentle touch", () => {
+      const { city, car } = struck();
+      city.hit(car, cab(97, LANE_Y - 3, 12, 10), CAB);
+      for (let i = 0; i < 6 / DT; i++) {
+        city.hit(car, cab(car.state.x - 4.2, car.state.y, 0.5, 0), CAB);
+        city.step(DT);
+      }
+      expect(car.knock).toBeNull();
+    });
+
+    it("knocks the car it slides into", () => {
+      const { city, car } = struck();
+      const [other] = new Traffic(
+        new RoadNetwork(loop(true)),
+        1,
+        seeded(3),
+        ground(() => 0),
+      ).cars as [TrafficCar];
+      expect(other).toBeDefined();
+      city.cars.push({ ...other, id: 1 });
+      const next = city.cars[1]!;
+      park(next, 0, 108, 0);
+      city.step(DT);
+      city.hit(car, cab(96, LANE_Y, 20, 0), CAB);
+      run(city, 0.5);
+      expect(next.knock).not.toBeNull();
+    });
+  });
+
+  describe("when a cab is behind or beside a lane end", () => {
+    const straight = [
+      road(
+        [
+          [0, 0],
+          [200, 0],
+        ],
+        true,
+      ),
+      road(
+        [
+          [200, 0],
+          [400, 0],
+        ],
+        true,
+      ),
+    ];
+
+    function onFirstLane(city: Traffic): TrafficCar {
+      const car = city.cars[0]!;
+      Object.assign(car, {
+        lane: 0,
+        forward: true,
+        along: 150,
+        cruise: 12,
+        speed: 12,
+        waited: 0,
+        next: { lane: 1, forward: true },
+      });
+      return car;
+    }
+
+    function slowestNearEnd(city: Traffic, car: TrafficCar, cab: (car: TrafficCar) => Kinematic) {
+      let slowest = Infinity;
+      for (let i = 0; i < 5 / DT; i++) {
+        city.step(DT, [cab(car)]);
+        if (car.along > 180) slowest = Math.min(slowest, car.speed);
+      }
+      return slowest;
+    }
+
+    it("ignores a cab following behind", () => {
+      const city = traffic(straight, 1);
+      const car = onFirstLane(city);
+      const slowest = slowestNearEnd(city, car, (lead) => ({
+        x: lead.state.x - 25,
+        y: lead.state.y,
+        vx: 12,
+        vy: 0,
+      }));
+      expect(slowest).toBeCloseTo(12, 0);
+    });
+
+    it("ignores a cab beside the lane end", () => {
+      const city = traffic(straight, 1);
+      const car = onFirstLane(city);
+      const slowest = slowestNearEnd(city, car, () => ({ x: 200, y: 1, vx: 0, vy: 0 }));
+      expect(slowest).toBeCloseTo(12, 0);
+    });
+  });
+
+  describe("when a cab is ahead in its lane", () => {
+    const CAB_AT = (x: number, y: number) => ({ x, y, vx: 0, vy: 0 });
+
+    function follower(parked: { x: number; y: number; vx: number; vy: number }): TrafficCar {
+      const city = traffic(loop(true), 1);
+      const car = city.cars[0]!;
+      park(car, 0, 60, 12);
+      for (let i = 0; i < 10 / DT; i++) city.step(DT, [parked]);
+      return car;
+    }
+
+    it("stops behind a parked cab in its lane", () => {
+      const car = follower(CAB_AT(100, 2));
+      expect(car.state.x).toBeLessThan(100 - TRAFFIC_SPACING.stop + 0.5);
+      expect(car.speed).toBeLessThan(0.1);
+    });
+
+    it("does not brake for a cab in the next lane", () => {
+      const car = follower(CAB_AT(100, 8));
+      expect(car.speed).toBeCloseTo(12, 0);
+    });
+
+    it("closes to a slower cab at its speed", () => {
+      const city = traffic(loop(true), 1);
+      const car = city.cars[0]!;
+      park(car, 0, 60, 12);
+      let cabX = 100;
+      for (let i = 0; i < 20 / DT; i++) {
+        cabX += 5 * DT;
+        city.step(DT, [{ x: cabX, y: 2, vx: 5, vy: 0 }]);
+      }
+      expect(car.speed).toBeCloseTo(5, 0);
+      expect(cabX - car.state.x).toBeLessThan(TRAFFIC_SPACING.stop + 2);
+    });
+  });
+});
+
+describe("Traffic snapshot", () => {
+  it("flags cars on a bridge lane", () => {
+    const bridged = traffic(
+      loop(true).map((lane) => ({ ...lane, bridge: true })),
+      1,
+    );
+    expect(bridged.snapshot()[0]!.deck).toBe(true);
+  });
+
+  it("leaves street cars unflagged", () => {
+    expect(traffic(loop(true), 1).snapshot()[0]!.deck).toBe(false);
+  });
+});

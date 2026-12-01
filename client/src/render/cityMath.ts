@@ -63,13 +63,18 @@ export function bboxCentre(ring: readonly Vec2[]): Vec2 {
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 }
 
-export function distanceToSegment(px: number, py: number, a: Vec2, b: Vec2): number {
+export function closestPointOnSegment(px: number, py: number, a: Vec2, b: Vec2): Vec2 {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const length2 = dx * dx + dy * dy;
   const t =
     length2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / length2)) : 0;
-  return Math.hypot(px - (a[0] + dx * t), py - (a[1] + dy * t));
+  return [a[0] + dx * t, a[1] + dy * t];
+}
+
+export function distanceToSegment(px: number, py: number, a: Vec2, b: Vec2): number {
+  const [cx, cy] = closestPointOnSegment(px, py, a, b);
+  return Math.hypot(px - cx, py - cy);
 }
 
 export class SpatialGrid<T> {

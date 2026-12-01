@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { CityData, Prop, Terrain } from "./city.ts";
+import type { CityData, Prop, Terrain, Vec2 } from "./city.ts";
 import {
+  BRIDGE,
   CollisionWorld,
   IDLE_INPUT,
+  bridgeSpans,
+  type BridgeSpan,
+  type BridgeStation,
   NITRO,
   createCarState,
   resolveCarPair,
@@ -11,6 +15,7 @@ import {
   type DriveInput,
 } from "./physics.ts";
 import { CARS } from "./roster.ts";
+import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
 
 const DT = 1 / 30;
@@ -135,6 +140,38 @@ describe("stepCar", () => {
     });
   });
 
+  describe("with a stepped shopfront beside the lane", () => {
+    const fronts: [number, number, number][] = [
+      [-3, 1.73, 1.6],
+      [3.2, 1.59, 1.44],
+      [9, 1.42, 1.27],
+      [15.4, 1.28, 1.1],
+      [21.6, 1.09, 1.02],
+      [27.4, 1.02, 1.02],
+      [33.9, 2.09, 2.09],
+    ];
+    const world = emptyCity({
+      buildings: fronts.map(([x, a, b]) => ({
+        height: 12,
+        base: 0,
+        footprint: [
+          [x, a],
+          [x + 6, b],
+          [x + 6, 14],
+          [x, 14],
+        ],
+      })),
+    });
+    const cruise = () => ({ ...createCarState([0, 0]), vx: 20 });
+
+    it("keeps the car's speed", () => {
+      const open = drive(emptyCity(), { throttle: 1 }, 1.5, cruise()).car;
+      const { car, results } = drive(world, { throttle: 1 }, 1.5, cruise());
+      expect(results.some((r) => r.hitWall)).toBe(true);
+      expect(speedOf(car)).toBeGreaterThan(speedOf(open) * 0.9);
+    });
+  });
+
   describe("with a blockade across the road", () => {
     const world = emptyCity({
       props: [{ kind: "blockade", position: [25, 0], heading: Math.PI, width: 15 }],
@@ -167,6 +204,50 @@ describe("stepCar", () => {
       const { car, results } = drive(world, { throttle: 1 }, 4);
       expect(car.x).toBeLessThan(25);
       expect(results.some((r) => r.hitWall)).toBe(true);
+    });
+  });
+
+  describe("with a fountain on the way", () => {
+    const fountain: Vec2[] = [
+      [30, -10],
+      [50, -10],
+      [50, 10],
+      [30, 10],
+    ];
+    const world = emptyCity({ areas: [{ kind: "water", polygon: fountain }] });
+
+    it("drives through without a splash", () => {
+      const { car, results } = drive(world, { throttle: 1 }, 4);
+      expect(results.some((r) => r.splashed)).toBe(false);
+      expect(car.x).toBeGreaterThan(60);
+    });
+
+    it("slows the car in the water", () => {
+      const wet = { ...createCarState([40, 0]), vx: 20 };
+      const dry = { ...createCarState([0, 0]), vx: 20 };
+      stepCar(wet, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT);
+      stepCar(dry, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT);
+      expect(speedOf(wet)).toBeLessThan(speedOf(dry));
+    });
+
+    describe("when it lies inside the river", () => {
+      const river: Vec2[] = [
+        [0, -100],
+        [100, -100],
+        [100, 100],
+        [0, 100],
+      ];
+      const inside = emptyCity({
+        areas: [
+          { kind: "water", polygon: fountain },
+          { kind: "water", polygon: river },
+        ],
+      });
+
+      it("still splashes", () => {
+        const car = createCarState([40, 0]);
+        expect(stepCar(car, IDLE_INPUT, spec, inside, DT).splashed).toBe(true);
+      });
     });
   });
 
@@ -392,50 +473,64 @@ describe("stepCar on terrain", () => {
   });
 
   describe("with a bridge over a river", () => {
-    const bank = (x: number) => (x < 10 || x > 60 ? 10 : 0);
+    const bank = (x: number) => (x < 10 || x > 190 ? 10 : 0);
+    const river = {
+      kind: "water" as const,
+      polygon: [
+        [10, -100],
+        [190, -100],
+        [190, 100],
+        [10, 100],
+      ] as Vec2[],
+    };
+    const deck = (points: Vec2[], width = 10) => ({
+      kind: "major" as const,
+      width,
+      bridge: true,
+      points,
+    });
     const world = emptyCity({
       terrain: terrainOf(bank),
-      areas: [
-        {
-          kind: "water",
-          polygon: [
-            [10, -100],
-            [60, -100],
-            [60, 100],
-            [10, 100],
-          ],
-        },
-      ],
+      areas: [river],
       roads: [
-        {
-          kind: "major",
-          width: 10,
-          bridge: true,
-          points: [
-            [0, 0],
-            [40, 0],
-          ],
-        },
-        {
-          kind: "major",
-          width: 10,
-          bridge: true,
-          points: [
-            [80, 0],
-            [40, 0],
-          ],
-        },
+        deck([
+          [0, 0],
+          [100, 0],
+        ]),
+        deck([
+          [200, 0],
+          [100, 0],
+        ]),
       ],
     });
+    const profile = (target: CollisionWorld, y = 0) =>
+      Array.from({ length: 101 }, (_, i) => target.groundHeight(i * 2, y));
 
-    it("keeps the deck level and dry", () => {
-      const car = createCarState([0, 0], 0, world);
-      for (let t = 0; t < 6 && car.x < 80; t += DT) {
+    it("rises gently and evenly", () => {
+      const heights = profile(world);
+      const crest = heights.indexOf(Math.max(...heights));
+      for (let i = 1; i < heights.length - 1; i++) {
+        expect(Math.abs(heights[i + 1]! - 2 * heights[i]! + heights[i - 1]!)).toBeLessThan(0.01);
+      }
+      for (let i = 1; i <= crest; i++) expect(heights[i]).toBeGreaterThanOrEqual(heights[i - 1]!);
+      for (let i = crest + 1; i < heights.length; i++) {
+        expect(heights[i]).toBeLessThanOrEqual(heights[i - 1]!);
+      }
+    });
+
+    it("stays above the banks over water", () => {
+      for (const height of profile(world).slice(6, 95)) expect(height).toBeGreaterThan(10);
+    });
+
+    it("crosses without dipping or a splash", () => {
+      const car = createCarState([-10, 0], 0, world);
+      for (let t = 0; t < 8 && car.x < 210; t += DT) {
         const result = stepCar(car, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT);
         expect(result.splashed).toBe(false);
-        expect(car.z).toBeCloseTo(10, 1);
+        expect(car.z).toBeGreaterThanOrEqual(world.groundHeight(car.x, car.y) - 1e-6);
+        expect(car.z).toBeGreaterThan(9.9);
       }
-      expect(car.x).toBeGreaterThan(70);
+      expect(car.x).toBeGreaterThan(200);
     });
 
     it("splashes beside the bridge", () => {
@@ -444,36 +539,247 @@ describe("stepCar on terrain", () => {
       expect(results.some((r) => r.splashed)).toBe(true);
     });
 
+    it("keeps the river level under the deck", () => {
+      expect(world.groundHeight(100, 0, 0)).toBeCloseTo(0);
+      expect(world.groundHeight(100, 0)).toBeGreaterThan(10);
+      expect(world.isSubmerged(100, 0, 0)).toBe(true);
+    });
+
+    describe("when the cab steers at the parapet", () => {
+      it("stays on the deck", () => {
+        const car = createCarState([100, 0], Math.PI / 2, world);
+        const { results } = drive(world, { throttle: 1 }, 3, car);
+        expect(results.some((r) => r.hitWall)).toBe(true);
+        expect(Math.abs(car.y)).toBeLessThan(7);
+        expect(world.groundAt(car.x, car.y, car.z).onDeck).toBe(true);
+      });
+    });
+
+    describe("when the cab sails under the bridge", () => {
+      it("passes the parapet line", () => {
+        const car = createCarState([100, -40], Math.PI / 2, world);
+        const { results } = drive(world, { throttle: 1 }, 3, car);
+        expect(results.some((r) => r.hitWall)).toBe(false);
+        expect(car.y).toBeGreaterThan(10);
+      });
+    });
+
+    describe("with a dual carriageway", () => {
+      const dual = emptyCity({
+        terrain: terrainOf(bank),
+        areas: [river],
+        roads: [
+          deck(
+            [
+              [0, -5],
+              [200, -5],
+            ],
+            7,
+          ),
+          deck(
+            [
+              [200, 6],
+              [0, 6],
+            ],
+            7,
+          ),
+        ],
+      });
+
+      it("shares one deck height", () => {
+        const left = profile(dual, -5);
+        profile(dual, 6).forEach((height, i) => expect(height).toBeCloseTo(left[i]!, 5));
+      });
+
+      it("covers the gap between them", () => {
+        expect(dual.groundAt(100, 0.5).onDeck).toBe(true);
+      });
+    });
+
+    describe("with staggered carriageways", () => {
+      const steep = (x: number) => (x < 2 || x > 198 ? 10 : 0);
+      const roads = [
+        deck(
+          [
+            [0, -5],
+            [200, -5],
+          ],
+          7,
+        ),
+        deck(
+          [
+            [199, 6],
+            [1, 6],
+          ],
+          7,
+        ),
+      ];
+      const [span] = bridgeSpans(roads, steep);
+      const crosses = (a: Vec2, b: Vec2, c: Vec2, d: Vec2) => {
+        const side = (p: Vec2, q: Vec2, r: Vec2) =>
+          Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+        return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+      };
+
+      it("builds one span for both", () => {
+        expect(bridgeSpans(roads, steep)).toHaveLength(1);
+      });
+
+      it("keeps rails off both carriageways", () => {
+        for (const rail of span!.rails) {
+          rail.points.slice(1).forEach((b, k) => {
+            for (const road of roads) {
+              expect(crosses(rail.points[k]!, b, road.points[0]!, road.points[1]!)).toBe(false);
+            }
+          });
+        }
+      });
+
+      it("rails only the outer edges", () => {
+        const half = 3.5 + BRIDGE.footway;
+        for (const [, y] of span!.rails.flatMap((rail) => rail.points)) {
+          expect(y < -5 - half + 1e-6 || y > 6 + half - 1e-6).toBe(true);
+        }
+      });
+
+      it("ends in one abutment per bank", () => {
+        expect(span!.abutments).toHaveLength(2);
+        for (const line of span!.abutments) {
+          const [bank] = line;
+          const ys = [bank!.left[1], bank!.right[1]].sort((a, b) => a - b);
+          expect(ys[0]).toBeLessThan(-5 - 3.5);
+          expect(ys[1]).toBeGreaterThan(6 + 3.5);
+        }
+      });
+    });
+
+    describe("when the street climbs away", () => {
+      const hill = (x: number) => (x < 10 ? 10 - x * 0.08 : x > 190 ? 10 : 0);
+      const [span] = bridgeSpans(
+        [
+          deck([
+            [0, 0],
+            [200, 0],
+          ]),
+        ],
+        hill,
+      );
+      const line = span!.abutments.find((l) => l[0]!.left[0] < 100)!;
+
+      it("meets the street at its tip", () => {
+        const tip = line.at(-1)!;
+        expect(tip.height).toBeCloseTo(hill((tip.left[0] + tip.right[0]) / 2), 5);
+      });
+    });
+
     describe("when the deck ends at the waterline", () => {
       const short = emptyCity({
         terrain: terrainOf(bank),
         roads: [
-          {
-            kind: "major",
-            width: 10,
-            bridge: true,
-            points: [
-              [10, 0],
-              [60, 0],
-            ],
-          },
+          deck([
+            [10, 0],
+            [190, 0],
+          ]),
         ],
       });
 
       it("carries the deck to bank height", () => {
         const car = createCarState([-20, 0], 0, short);
-        for (let t = 0; t < 6 && car.x < 90; t += DT) {
+        for (let t = 0; t < 8 && car.x < 220; t += DT) {
           stepCar(car, { ...IDLE_INPUT, throttle: 1 }, spec, short, DT);
           expect(car.z).toBeGreaterThan(9.9);
         }
-        expect(car.x).toBeGreaterThan(80);
+        expect(car.x).toBeGreaterThan(210);
+      });
+    });
+  });
+
+  describe("with a bent bridge", () => {
+    const bank = (x: number, y: number) => (x < 10 ? 10 : y > 90 ? 20 : 0);
+    const road = {
+      kind: "major" as const,
+      width: 8,
+      bridge: true,
+      points: [
+        [0, 0],
+        [100, 0],
+        [100, 100],
+      ] as Vec2[],
+    };
+    const spans = bridgeSpans([road], bank);
+    const world = emptyCity({ terrain: terrainOf(bank), roads: [road] });
+    const half = road.width / 2 + BRIDGE.footway;
+    const width = (station: BridgeStation) =>
+      Math.hypot(station.left[0] - station.right[0], station.left[1] - station.right[1]);
+
+    it("splits it into two spans", () => {
+      expect(spans).toHaveLength(2);
+    });
+
+    it("keeps each deck square to its arm", () => {
+      const arms: [Vec2, Vec2][] = [
+        [
+          [0, 0],
+          [100, 0],
+        ],
+        [
+          [100, 0],
+          [100, 100],
+        ],
+      ];
+      spans.forEach((span, i) => {
+        const [from, to] = arms[i]!;
+        const across = from[1] === to[1] ? 0 : 1;
+        for (const station of span.stations) {
+          const [x, y] = [0, 1].map((k) => (station.left[k]! + station.right[k]!) / 2);
+          expect(width(station)).toBeCloseTo(2 * half);
+          expect(station.left[across]).toBeCloseTo(station.right[across]!);
+          expect(distanceToSegment(x!, y!, from, to)).toBeLessThanOrEqual(half + 1e-6);
+        }
       });
     });
 
-    it("keeps the river level under the deck", () => {
-      expect(world.groundHeight(35, 0, 0)).toBeCloseTo(0);
-      expect(world.groundHeight(35, 0)).toBeCloseTo(10);
-      expect(world.isSubmerged(35, 0, 0)).toBe(true);
+    it("meets between the banks at the bend", () => {
+      const [a, b] = spans;
+      const height = a!.stations.at(-1)!.height;
+      expect(b!.stations[0]!.height).toBeCloseTo(height);
+      expect(height).toBeGreaterThan(10);
+      expect(height).toBeLessThan(20);
+    });
+
+    it("covers the outside of the bend", () => {
+      expect(world.groundHeight(100 + half - 0.5, -half + 0.5)).toBeGreaterThan(9);
+    });
+
+    it("leaves the inside of the bend open", () => {
+      expect(world.groundHeight(100 - half - 5, half + 5)).toBe(0);
+    });
+
+    it("keeps rails off the other deck", () => {
+      const inside = ([x, y]: Vec2, [a, b]: [Vec2, Vec2]) =>
+        x > Math.min(a[0], b[0]) + 0.01 &&
+        x < Math.max(a[0], b[0]) - 0.01 &&
+        y > Math.min(a[1], b[1]) + 0.01 &&
+        y < Math.max(a[1], b[1]) - 0.01;
+      const box = (span: BridgeSpan): [Vec2, Vec2] => [
+        span.stations[0]!.left,
+        span.stations.at(-1)!.right,
+      ];
+      const [a, b] = spans;
+      for (const point of a!.rails.flatMap((rail) => rail.points)) {
+        expect(inside(point, box(b!))).toBe(false);
+      }
+      for (const point of b!.rails.flatMap((rail) => rail.points)) {
+        expect(inside(point, box(a!))).toBe(false);
+      }
+    });
+
+    it("rails the inner corner", () => {
+      const corner: Vec2 = [100 - half, half];
+      const points = spans.flatMap((span) => span.rails.flatMap((rail) => rail.points));
+      expect(
+        Math.min(...points.map((p) => Math.hypot(p[0] - corner[0], p[1] - corner[1]))),
+      ).toBeLessThan(0.01);
     });
   });
 
@@ -503,6 +809,109 @@ describe("stepCar on terrain", () => {
       world.breakProp(0);
       const { results } = drive(world, { throttle: 1 }, 2);
       expect(results.every((r) => r.smashed.length === 0)).toBe(true);
+    });
+  });
+});
+
+describe("keepOutside", () => {
+  const RADIUS = 0.35;
+  const block: Vec2[] = [
+    [20, -20],
+    [40, -20],
+    [40, 20],
+    [20, 20],
+  ];
+  const L_SHAPE: Vec2[] = [
+    [0, 0],
+    [10, 0],
+    [10, 4],
+    [4, 4],
+    [4, 10],
+    [0, 10],
+  ];
+
+  describe("when a point lies deep inside a footprint", () => {
+    const world = emptyCity({ buildings: [{ height: 20, base: 0, footprint: block }] });
+
+    it("moves it past the nearest edge", () => {
+      const out = { x: 0, y: 0 };
+      expect(world.keepOutside(25, 0, RADIUS, out)).toBe(true);
+      expect(out.x).toBeCloseTo(20 - RADIUS, 6);
+      expect(out.y).toBeCloseTo(0, 6);
+      expect(world.insideBuilding(out.x, out.y)).toBe(false);
+    });
+  });
+
+  describe("when a point stands just outside a wall", () => {
+    const world = emptyCity({ buildings: [{ height: 20, base: 0, footprint: block }] });
+
+    it("moves it to exactly the radius off the edge", () => {
+      const out = { x: 0, y: 0 };
+      expect(world.keepOutside(19.9, 0, RADIUS, out)).toBe(true);
+      expect(out.x).toBeCloseTo(20 - RADIUS, 6);
+      expect(out.y).toBeCloseTo(0, 6);
+    });
+  });
+
+  describe("when a point is in the open", () => {
+    const world = emptyCity({ buildings: [{ height: 20, base: 0, footprint: block }] });
+
+    it("leaves it where it is", () => {
+      const out = { x: 0, y: 0 };
+      expect(world.keepOutside(-5, 3, RADIUS, out)).toBe(false);
+      expect([out.x, out.y]).toEqual([-5, 3]);
+    });
+  });
+
+  describe("when a point sits in the notch of an L-shaped footprint", () => {
+    const world = emptyCity({ buildings: [{ height: 20, base: 0, footprint: L_SHAPE }] });
+
+    it("moves it out of the notch", () => {
+      const out = { x: 0, y: 0 };
+      expect(world.keepOutside(3, 3, RADIUS, out)).toBe(true);
+      expect(world.insideBuilding(out.x, out.y)).toBe(false);
+      expect(out.x).toBeGreaterThan(4);
+      expect(out.y).toBeGreaterThan(4);
+    });
+  });
+});
+
+describe("keepOutside between neighbouring buildings", () => {
+  const RADIUS = 0.35;
+  const terrace = (x0: number, x1: number): Vec2[] => [
+    [x0, -10],
+    [x1, -10],
+    [x1, 10],
+    [x0, 10],
+  ];
+
+  describe("when a point sits by a shared party wall", () => {
+    const world = emptyCity({
+      buildings: [
+        { height: 20, base: 0, footprint: terrace(0, 20) },
+        { height: 20, base: 0, footprint: terrace(20, 40) },
+      ],
+    });
+
+    it("leaves through the free side of the block", () => {
+      const out = { x: 0, y: 0 };
+      expect(world.keepOutside(19.9, 0, RADIUS, out)).toBe(true);
+      expect(world.insideBuilding(out.x, out.y)).toBe(false);
+    });
+  });
+
+  describe("when a point stands in a gap too narrow to clear", () => {
+    const world = emptyCity({
+      buildings: [
+        { height: 20, base: 0, footprint: terrace(0, 10) },
+        { height: 20, base: 0, footprint: terrace(10.2, 20) },
+      ],
+    });
+
+    it("leaves it where it is", () => {
+      const out = { x: 0, y: 0 };
+      expect(world.keepOutside(10.1, 0, RADIUS, out)).toBe(false);
+      expect([out.x, out.y]).toEqual([10.1, 0]);
     });
   });
 });

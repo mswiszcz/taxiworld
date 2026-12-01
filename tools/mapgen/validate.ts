@@ -1,23 +1,31 @@
 import {
+  BRIDGE,
   CollisionWorld,
+  bridgeSpans,
   DECK_STEP,
   SMASHABLE_RADIUS,
   insidePerimeter,
   isBlockade,
   nearBlockade,
   pointInPolygon,
+  RoadGraph,
+  type BridgeSpan,
   type CityData,
   type Prop,
   type RampProp,
+  type Road,
   type Vec2,
   type WorldSource,
 } from "@taxiworld/shared";
 import { overlappingPairs } from "./footprints.ts";
 import { signedArea } from "./geometry.ts";
 import { uncoveredCrossings } from "./perimeter.ts";
+import { createRunCheck } from "./roads.ts";
 
 export const CLEARANCE = 2.5;
 export const LANDMARK_PROP_DISTANCE = 10;
+export const SPAWN_RUN = 40;
+const ON_ROAD = 1;
 const MIN_SPAWN_SHARE = 0.95;
 const MIN_WATER_BODY_AREA = 10_000;
 const RAMP_SAMPLE_STEP = 1.5;
@@ -45,7 +53,8 @@ function boxed(polygon: Vec2[]): Box {
 
 const BUCKET_SIZE = 64;
 
-function insideAny(boxes: Box[]): (point: Vec2) => boolean {
+export function insidePolygons(polygons: readonly Vec2[][]): (point: Vec2) => boolean {
+  const boxes = polygons.map(boxed);
   const buckets = new Map<string, Box[]>();
   for (const box of boxes) {
     for (
@@ -76,26 +85,40 @@ export interface SiteChecks {
   world: CollisionWorld;
   isFree: (point: Vec2) => boolean;
   isClear: (point: Vec2, radius: number) => boolean;
+  isSpawnSite: (point: Vec2) => boolean;
 }
 
 export function createSiteChecks(city: WorldSource): SiteChecks {
   const world = new CollisionWorld(city);
-  const insideBuilding = insideAny(city.buildings.map((b) => boxed(b.footprint)));
-  const insideWater = insideAny(
-    city.areas.filter((a) => a.kind === "water").map((a) => boxed(a.polygon)),
+  const insideBuilding = insidePolygons(city.buildings.map((b) => b.footprint));
+  const insideWater = insidePolygons(
+    city.areas.filter((a) => a.kind === "water").map((a) => a.polygon),
   );
   const underDeck = ([x, y]: Vec2): boolean =>
     world.groundHeight(x, y) > world.terrainHeight(x, y) + DECK_STEP;
   const blockades = (city.props ?? []).filter(isBlockade);
+  const isFree = (point: Vec2): boolean =>
+    insidePerimeter(city.bounds, point[0], point[1], CLEARANCE) &&
+    !nearBlockade(blockades, point[0], point[1]) &&
+    !world.isBlocked(point[0], point[1], CLEARANCE) &&
+    !world.isInWater(point[0], point[1]) &&
+    !insideBuilding(point) &&
+    !underDeck(point);
+  const insidePlaza = insidePolygons(
+    city.areas.filter((a) => a.kind === "plaza").map((a) => a.polygon),
+  );
+  const graph = new RoadGraph(
+    city.roads,
+    (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+  );
+  const hasOpenRun = createRunCheck(city.roads, (a, b) => graph.isClear(a, b), SPAWN_RUN);
+  const onMainNetwork = ([x, y]: Vec2): boolean =>
+    (graph.snap(x, y)?.distance ?? Infinity) <= ON_ROAD;
   return {
     world,
-    isFree: (point) =>
-      insidePerimeter(city.bounds, point[0], point[1], CLEARANCE) &&
-      !nearBlockade(blockades, point[0], point[1]) &&
-      !world.isBlocked(point[0], point[1], CLEARANCE) &&
-      !world.isInWater(point[0], point[1]) &&
-      !insideBuilding(point) &&
-      !underDeck(point),
+    isFree,
+    isSpawnSite: (point) =>
+      isFree(point) && !insidePlaza(point) && onMainNetwork(point) && hasOpenRun(point),
     isClear: (point, radius) =>
       insidePerimeter(city.bounds, point[0], point[1], radius) &&
       !world.isBlocked(point[0], point[1], radius) &&
@@ -135,9 +158,96 @@ export function propReach(prop: Prop): number {
 
 const distance = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+function bridgeLabel(city: CityData, road: Road): string {
+  const id = city.roads.indexOf(road);
+  return road.name ? `Bridge road ${id} "${road.name}"` : `Bridge road ${id}`;
+}
+
+function bentRoads(span: BridgeSpan): Road[] {
+  const [ux, uy] = span.axis;
+  return span.pieces
+    .filter(({ road }) => {
+      const [ox, oy] = road.points[0]!;
+      const offsets = road.points.map(([x, y]) => (y - oy) * ux - (x - ox) * uy);
+      return Math.max(...offsets) - Math.min(...offsets) > road.width;
+    })
+    .map(({ source }) => source);
+}
+
+function bridgeErrors(city: CityData, world: CollisionWorld): string[] {
+  const inWater = insidePolygons(
+    city.areas.filter((a) => a.kind === "water").map((a) => a.polygon),
+  );
+  const floor = city.terrain.waterLevel + BRIDGE.clearance;
+  const bridges = city.roads.filter((road) => road.bridge);
+  const spans = bridgeSpans(bridges, (x, y) => world.terrainHeight(x, y));
+  const spanned = new Set(spans.flatMap((span) => span.roads));
+  const unspanned = bridges
+    .filter((road) => !spanned.has(road))
+    .map(
+      (road) => `${bridgeLabel(city, road)} has no deck (no outer end on one side of its crossing)`,
+    );
+  const bent = [...new Set(spans.flatMap(bentRoads))].map(
+    (road) => `${bridgeLabel(city, road)} strays from its span axis by more than its width`,
+  );
+  const low = spans.flatMap((span) => {
+    const station = span.stations.find((station) => {
+      const centre: Vec2 = [
+        (station.left[0] + station.right[0]) / 2,
+        (station.left[1] + station.right[1]) / 2,
+      ];
+      return inWater(centre) && station.height < floor;
+    });
+    if (!station) return [];
+    const at = station.left.map((v) => Math.round(v)).join(",");
+    return [`Bridge deck at ${at} is under ${BRIDGE.clearance} m above the water`];
+  });
+  return [...unspanned, ...bent, ...low, ...railCrossings(city, spans, world)];
+}
+
+function railCrossings(
+  city: CityData,
+  spans: readonly BridgeSpan[],
+  world: CollisionWorld,
+): string[] {
+  const roads = city.roads.filter((road) => road.kind !== "pedestrian");
+  return spans.flatMap((span) =>
+    span.rails.flatMap((rail) =>
+      rail.points.slice(1).flatMap((b, k) => {
+        const a = rail.points[k]!;
+        const crossed = roads.find((road) =>
+          road.points.slice(1).some((d, i) => {
+            const hit = segmentHit(a, b, road.points[i]!, d);
+            if (hit === null) return false;
+            const height = rail.heights[k]! + (rail.heights[k + 1]! - rail.heights[k]!) * hit;
+            const [x, y] = [a[0] + (b[0] - a[0]) * hit, a[1] + (b[1] - a[1]) * hit];
+            const surface = road.bridge
+              ? world.groundHeight(x, y, height)
+              : world.terrainHeight(x, y);
+            return surface >= height - BRIDGE.railBelow && surface <= height + BRIDGE.railAbove;
+          }),
+        );
+        if (!crossed) return [];
+        const at = a.map((v) => Math.round(v)).join(",");
+        return [`Bridge rail at ${at} crosses road ${city.roads.indexOf(crossed)}`];
+      }),
+    ),
+  );
+}
+
+function segmentHit(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number | null {
+  const [rx, ry] = [b[0] - a[0], b[1] - a[1]];
+  const [sx, sy] = [d[0] - c[0], d[1] - c[1]];
+  const denominator = rx * sy - ry * sx;
+  if (denominator === 0) return null;
+  const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / denominator;
+  const u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / denominator;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+}
+
 export function validateCity(city: CityData, expectWater: boolean): string[] {
   const errors: string[] = [];
-  const { isFree, isClear } = createSiteChecks(city);
+  const { world, isFree, isClear, isSpawnSite } = createSiteChecks(city);
 
   for (const landmark of city.landmarks) {
     if (!isFree(landmark.position)) {
@@ -145,7 +255,7 @@ export function validateCity(city: CityData, expectWater: boolean): string[] {
     }
   }
 
-  const freeSpawns = city.spawnPoints.filter(isFree).length;
+  const freeSpawns = city.spawnPoints.filter(isSpawnSite).length;
   const share = city.spawnPoints.length === 0 ? 0 : freeSpawns / city.spawnPoints.length;
   if (share < MIN_SPAWN_SHARE) {
     errors.push(`Only ${(share * 100).toFixed(1)}% of spawn points are free (need 95%)`);
@@ -175,6 +285,8 @@ export function validateCity(city: CityData, expectWater: boolean): string[] {
   for (const point of uncoveredCrossings(city)) {
     errors.push(`Road crosses the perimeter at ${point} without a blockade`);
   }
+
+  errors.push(...bridgeErrors(city, world));
 
   city.props.forEach((prop, i) => {
     if (prop.kind === "blockade") return;

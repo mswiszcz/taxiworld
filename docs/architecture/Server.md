@@ -67,7 +67,7 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 | `POST` | `/api/shop/unequip`                                | Account                   | `{ slot, car }` or `{ kind }` → `200 ShopState`. Guests `403`.                                                                                                                                                                                                                                                             |
 | `GET`  | `/api/challenges`                                  | Bearer                    | `{ daily, weekly }` boards: `period`, `key`, `endsAt`, and `goals` with `progress` and `done`. See [[Game Rules#Challenges]].                                                                                                                                                                                              |
 | `POST` | `/api/metrics/first-drive`                         | Bearer                    | `{ ms }` (0–600000) from the client, time from page load to first drive. `204`. Rate-limited.                                                                                                                                                                                                                              |
-| `GET`  | `/api/cities/:id`                                  | –                         | City JSON (gzip/brotli when accepted) for any id in `CITIES`: parent cities and districts. `404` unknown id, `503` when the data file has not been generated yet.                                                                                                                                                          |
+| `GET`  | `/api/cities/:id`                                  | –                         | City JSON (gzip/brotli when accepted) for any id in `CITIES`: parent cities and districts. Sent with `cache-control: no-cache` and an `etag` (hash of the file), so a browser revalidates and gets `304` until the data is regenerated. `404` unknown id, `503` when the data file has not been generated yet.             |
 | `GET`  | `/api/leaderboard?city=london&period=day&limit=20` | –                         | `city` takes public cities only (`PUBLIC_CITIES`, today `london`). `LeaderboardEntry[]` (`username, money, fares, grade, car, driver, playedAt`), one best shift per account, highest money first (ties: earliest). `period` = `day` (since 00:00 UTC), `week` (since Monday 00:00 UTC) or `all` (default). `limit` 1–100. |
 | `POST` | `/api/parties`                                     | Bearer (guest or account) | `201 { code, ws }`. The caller becomes host. Rate-limited to 5 per minute per IP. Messages: [[Protocol#Parties]].                                                                                                                                                                                                          |
 | `GET`  | `/api/parties/:code`                               | –                         | `200 { code, phase, humans, locked, hostName, ws }`, or `404` for a malformed code, an unknown code or a party owned by another node. Rate-limited to 30 per minute per IP.                                                                                                                                                |
@@ -89,7 +89,7 @@ In production (`NODE_ENV=production`) the server also serves `client/dist` when 
 - Redis key `session:<sha256(token) hex>` → JSON identity:
   - account: `{ "guest": false, "id": <user id> }`, TTL 7 days;
   - guest: `{ "guest": true, "id": "guest-<uuid>", "name": <display name> }`, TTL 24 h. Guests have no Postgres row.
-- HTTP uses `Authorization: Bearer <token>`; the WebSocket sends it in `hello`. A logged-in player's display name is their username; a guest's is the name they chose.
+- HTTP uses `Authorization: Bearer <token>`; the WebSocket sends it in `hello`. A logged-in player's display name is their username; a guest's is the name they chose. Bots get a random `First Surname` from `randomName()` (`shared/src/names.ts`), redrawn up to 10 times to avoid a name already used by another bot in the match.
 
 ## Postgres schema
 
@@ -215,36 +215,57 @@ stateDiagram-v2
 - Per tick, `Simulation.step()`:
   1. Bot pilots choose inputs (and items); bots off shift start the next one.
   2. Queued `useItem` requests fire.
-  3. Every cab drives with `stepCar` after `applyEffects` (shared physics and effects, one `CollisionWorld` per city). Hop/dash are consumed by that tick. `handleStepResult` handles landing and splashes.
+  3. Every cab drives with `stepCar` after `applyEffects` (shared physics and effects, one `CollisionWorld` per city). A human cab takes its steps from its input queue ([[#Input queue]]): zero, one or up to four steps. Hop/dash are consumed by the step that carries them. Each step ticks the cab's effect timers and handles smashed props and splashes; the tick keeps the merged step result (any launch, landing, wall hit; longest air time) for tips.
   4. Traffic moves.
   5. Cab↔cab collisions (with [[Game Rules#Poaching|poach]] checks) and cab↔traffic collisions.
   6. Tips; parcels; slicks, pigeons and Hail Horn walking.
-  7. Pickups/dropoffs slowest car first; then effect timers, parked timers, fare and shift clocks.
-  8. Live board and crown; customers and parcels refilled to their scaled counts.
+  7. Pickups/dropoffs slowest car first; then benched cabs lose their effects, parked timers, fare and shift clocks.
+  8. Live board and crown; once a second customers re-roll and top up around empty cabs; customers and parcels refilled to their scaled counts.
 - `World` sends each client only the tick's events it can see, and every `TICK_RATE / SNAPSHOT_RATE` ticks builds one `SnapshotFrame` (every entity encoded once) and filters it per client to 250 m. See [[Protocol]].
 - Banked shifts go through the `ShiftSink` interface (`game/progress.ts`); `DatabaseShiftSink` writes them, see [[#Shift sink]]. Failures are logged, so the simulation never awaits the database.
 
+### Input queue
+
+The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.ts`, `INPUT_QUEUE`) makes the server simulate the same inputs in the same order, so a client on a steady connection sees no corrections.
+
+- **Receive.** `Simulation.applyInput` drops inputs while the cab is parked or the round is held, and any `seq` at or below the newest one queued. The queue holds at most 6 inputs; past that the oldest is dropped and its `hop` and `dash` carry over to the next one.
+- **One step per input.** Each tick takes the oldest input and steps the cab with it. `lastInputSeq` (the snapshot ack) is the `seq` of the last input stepped, so the client replays exactly the inputs the server has not run yet.
+- **Late input.** With the queue empty, the cab waits: it does not step that tick, for up to 4 ticks in a row. Each waited tick is owed; when inputs arrive, a tick steps up to 2 owed inputs on top of its own.
+- **Standing backlog.** When the queue holds more than 1 input (`target`) at 15 ticks in a row (`standingTicks`), each tick steps one more input until it is back at 1. That extra step is paid from a wall-clock credit: every `take` adds the `performance.now()` time since the last one, in ticks, and every step (input or held) spends one; the credit is clamped to ±6 ticks, and the extra step runs only if at least 1 tick of credit is left after it. So a backlog drains only when the server ran fewer ticks than the wall clock (ticks dropped past `MAX_CATCH_UP_TICKS`, or a stall), never because the client sent faster: a cab never takes more steps than wall-clock ticks have passed, so sending faster than `TICK_RATE` cannot speed it up; the surplus just fills the queue and is dropped at the cap.
+- **Hold.** After 4 waited ticks, and from join or resume until the first input arrives, the cab steps every tick with its last input (hop and dash cleared).
+- **Shed after a hold.** The inputs a client sent for held ticks arrive later, for ticks the server already simulated. The first tick that finds inputs after a hold discards as many queued inputs as there were held ticks (only ones already present, always keeping the newest), starting after the inputs still owed for waited ticks; their `hop` and `dash` carry over to the next input. The ack then passes the discarded `seq`s, so the client stops replaying them and takes one correction instead of a standing backlog. Shedding never adds a step, so the speed bound above still holds.
+- **Reset.** Parking and resuming empty the queue and reset the newest `seq`; resuming also sets `lastInputSeq` to 0.
+- Bot cabs skip the queue and step once per tick with their pilot's input.
+- Effect timers tick once per cab step (`stepCab`, after `stepCar`), as the client predictor does: a waited tick does not advance them, a catch-up tick advances them once per input. Benched cabs lose their effects in step 7.
+
+> Probe (30 s, 120 ms RTT, 0–30 ms jitter, client upstream stalled 300 ms every 3 s): mean queue left after a tick 1.01 → 0.28 inputs; corrections over 1 cm 30 → 48 (about one extra 1.5 m correction per stall: the shed steps the cab back by the held steps it already ran); jitter, server stalls and a fast client unchanged.
+>
+> A probe of the real `Simulation` and `CarPredictor` (30 s at full throttle with a slow slalom, 120 ms RTT, 0–30 ms jitter, wall clock driven by the probe) measured snapshots corrected by more than 1 cm. Server stalls of 200 ms every 1.5 s: 42 → 43 corrections, total 51.6 m → 37.8 m, max 4.8 m → 3.2 m, mean queue left after a tick 1.01 → 0.68. A steady connection, a single stall and a client 2 % slow are unchanged (24 corrections, max 0.04 m for jitter alone). A client running 2 % fast keeps a full queue (mean 3.9 inputs, 74 corrections) by design.
+>
+> An earlier probe of the real `Simulation` and `CarPredictor` (20 s at full throttle, 120 ms RTT, 0–30 ms jitter per message, 5 seeds) measured corrections after the first 2 s: before the queue, 627 of 1,351 snapshots corrected, mean 0.59 m, max 1.27 m driving straight (slalom: mean 0.70 m, max 1.59 m); with the queue, none. With one message in a hundred delayed by 150 ms, 4 snapshots corrected (max 1.8 m).
+
 ### Game modules
 
-| Path                  | Responsibility                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------- |
-| `game/lobby.ts`       | Worlds per city, fullest-with-space placement, resume lookup.                                  |
-| `game/world.ts`       | Clients, welcome, disconnect/park, event filtering, snapshot sending, tick timer.              |
-| `game/simulation.ts`  | Cabs, shifts, fares, collisions, poaching, banking, bot balance. Builds the `CityRuntime`.     |
-| `game/cab.ts`         | `Cab` model, `isAirborne`, `heightAbove` (the only places that read `z`).                      |
-| `game/snapshots.ts`   | `SnapshotFrame` (encode once, filter per client) and event visibility.                         |
-| `game/customers.ts`   | `CustomerPool`: scaled count, hotspot/near-cab spawns, reservations, poach releases, trimming. |
-| `game/items.ts`       | Parcels, rank-weighted rolls, item activation, slicks, pigeons, Hail Horn.                     |
-| `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                      |
-| `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                      |
-| `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                 |
-| `game/roadNetwork.ts` | Traffic lanes joined at endpoints.                                                             |
-| `game/traffic.ts`     | Kinematic traffic.                                                                             |
-| `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                      |
-| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                 |
+| Path                  | Responsibility                                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `game/lobby.ts`       | Worlds per city, fullest-with-space placement, resume lookup.                                                    |
+| `game/world.ts`       | Clients, welcome, disconnect/park, event filtering, snapshot sending, tick timer.                                |
+| `game/simulation.ts`  | Cabs, shifts, fares, collisions, poaching, banking, bot balance. Builds the `CityRuntime`.                       |
+| `game/inputQueue.ts`  | Per-cab input queue: ordering, cap, waits and catch-up ([[#Input queue]]).                                       |
+| `game/cab.ts`         | `Cab` model, `isAirborne`, `heightAbove` (the only places that read `z`).                                        |
+| `game/snapshots.ts`   | `SnapshotFrame` (encode once, filter per client) and event visibility.                                           |
+| `game/customers.ts`   | `CustomerPool`: scaled count, out-of-sight spawns, people around empty cabs, re-rolls, poach releases, trimming. |
+| `game/items.ts`       | Parcels, rank-weighted rolls, item activation, slicks, pigeons, Hail Horn.                                       |
+| `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                                        |
+| `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                                        |
+| `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                                   |
+| `game/roadNetwork.ts` | Traffic lanes joined at endpoints; one-way lanes are entered only at their start.                                |
+| `game/traffic.ts`     | Kinematic traffic: count per lane length, one-way, spacing, slowing (see [[#Traffic]]).                          |
+| `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                                        |
+| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                                   |
 
 > [!info] Tick cost
-> `npm run bench -w server` on the generated London data (1,995 roads, 1,479 spawn points): building the city runtime (collision world, traffic lanes, bot road graph with clearance checks) takes ~50–130 ms once per city. With **100 humans driving random inputs + 20 bots + 40 traffic** (84 customers, 68 parcels), a tick including snapshot encoding for all clients takes **≈ 1.3 ms mean, ≈ 1.7 ms p95, < 4 ms worst** on terrain London (budget 33 ms, target < 8 ms). A snapshot averages ≈ 0.9–1.1 KB, ≈ 1.9 KB at most; events add ≈ 90 bytes per client per second (prop break/restore events go to everyone).
+> `npm run bench -w server` on the generated London data (1,995 roads, 1,479 spawn points): building the city runtime (collision world, traffic lanes, bot road graph with clearance checks) takes ~50–130 ms once per city. With **100 humans driving random inputs + 20 bots + 300 traffic** (121 customers, 68 parcels), a tick including snapshot encoding for all clients takes **≈ 5.4 ms mean, ≈ 9.9 ms p95** on terrain London (budget 33 ms; with 40 traffic it was ≈ 2.8 ms mean, ≈ 4.4 ms p95). `Traffic.step` alone is ≈ 0.15 ms for 300 cars; the rest is cab↔traffic collision and near-miss checks. A snapshot averages ≈ 1.9 KB, ≈ 3.4 KB at most (≈ 1.5 KB / 2.2 KB with 40 traffic); events add ≈ 90 bytes per client per second (prop break/restore events go to everyone).
 
 > [!note] Terrain
 > `z` is absolute height ([[Terrain and Physics]]). Grounded-ness is `car.airborne`; hop clearance compares the two cars' `z`. `Simulation.handleStepResult` handles every step result: Air Time and Smash tips, prop breaks (restored after 30 s) and splashes. Each `Simulation` builds its own `CollisionWorld`, so broken props are per world.
@@ -254,6 +275,30 @@ stateDiagram-v2
 ### City runtime
 
 Built once per city and shared by all of its worlds: the parsed `CityData`, a `RoadNetwork` for traffic (major and minor roads whose endpoints within 2 m are linked, lanes cut at blockades, see [[Navigation#Road graph (`shared/src/roadGraph.ts`)|Navigation]]), a `RoadGraph` for bots (from `shared/src/roadGraph.ts`, the same graph the client uses for [[Navigation]]), and the city's hotspot landmark ids (`CITY_HOTSPOTS`).
+
+### Traffic
+
+`Traffic` (`game/traffic.ts`) moves kinematic cars along `RoadNetwork` lanes; snapshots carry id, x, y, heading, `lift` (height of a knocked car's hop), `knocked` (the car has a `knock`: sliding, hopping or recovering) and `deck` (its lane is a bridge lane, so its height is the top surface), the last three sent only when a flag is set; the client tilts cars to the ground, see [[Client#Interpolation (remote cabs, traffic)|Client]].
+
+- **Count**: one car per `TRAFFIC_METRES_PER_CAR` (150 m) of connected lane, capped at `TRAFFIC_MAX_CARS` (300). Generated cities: London 300 (54.5 km of lanes), Westminster 58, Covent Garden 85, Soho 115. Lanes with no link at either end get no cars.
+- **Spawning**: a random point weighted by lane length, retried (20 tries) until no other car is within 18 m. Cars start at rest and accelerate.
+- **One-way**: a car on a `oneway` road drives only in its point order (mapgen reverses `oneway=-1`). A two-way dead end is a U-turn; a one-way dead end respawns the car elsewhere.
+- **Speed**: each car has a cruise speed (8–14 m/s). Its target is cruise × climb × crest × turn: climbs steeper than 3 % slow it (down to 55 %), a crest ahead (grade dropping over the next 16 m) down to 65 %, and a bend within 18 m down to 45 % for a U-turn. Heights come from `terrainHeight` (`groundHeight` on bridges). Cars accelerate at 2.5 m/s² and brake at 7 m/s².
+- **Spacing**: a car follows the nearest car or cab ahead in its lane and direction, or at the start of the lane it will enter next, at that car's speed plus (gap − 8 m) × 0.6 m/s, and stops within 8 m. A cab counts when its centre is within 60 m of the car in both x and y, and its projection onto the lane falls strictly inside the lane (not clamped to either end) with its centre within 1.8 m of the car's driving line; on the car's own lane it must also be ahead of the car; its speed is its velocity projected on the car's heading (min 0). A car stopped for 4 s stops looking into the next lane (breaks roundabout gridlock); stopped for 12 s, it respawns elsewhere.
+- Respawns (one-way dead end, stuck, knocked for more than 12 s) land at least 150 m from every cab (humans and bots); after 40 tries the candidate farthest from the nearest cab wins. Initial spawns happen before any cab joins.
+
+### Knocks
+
+`Simulation.collide` calls `Traffic.hit(car, cab, cabBody)` for every cab and traffic car. Values live in `TRAFFIC_KNOCK`.
+
+- **Airborne**: a knocked car whose `lift` is above 1.2 m (`TRAFFIC_CONTACT_BODY.airborne`) is not hit at all, so a cab drives under it. The client predictor uses the same rule.
+
+- **Hit**: `resolveCarPair` against a trial copy with the traffic car as mass 0.8. If the traffic car's velocity would change by less than 1.5 m/s (and it is not already knocked), the old kinematic push (mass 1000) runs instead. Otherwise the cab keeps the trial result and the car is knocked. With `kick` the raw velocity change in m/s, the velocity change is multiplied by `1.3 + 0.06 × kick` (speed capped at 45 m/s), spin is `−(n·forward)(n·left) × applied × 1.4` rad/s (capped at 14) with `applied` that scaled velocity change and `n` the direction from the hitter to the car, so a hit straight on the nose, tail or side does not spin it and a corner hit spins it most, and the hop starts at `min(12, 0.5 × kick + 0.012 × kick²)` m/s.
+- **Hop**: `lift` rises against 22 m/s² gravity; landing faster than 1.5 m/s bounces back at 35 %.
+- **Slide**: the car moves on its velocity and turns at its spin. On the ground speed decays by `exp(−1.2·dt)` and 6 m/s² of grip, spin by `exp(−2·dt)`. The slide ends once the car is grounded, settled and under 1.5 m/s, or after 1.2 s.
+- **Recover**: the car steers (2.5 rad/s) towards the point 5 m ahead of its nearest spot on its lane, accelerating at 5 m/s² up to 8 m/s, and rejoins the lane (lane following, gap and gridlock rules again) once within 0.8 m of it and 0.3 rad of its heading.
+- Every knocked tick: `resolveWalls`, height from `groundHeight(x, y, z + DECK_STEP)`, and collision with other traffic (a lane car hit hard enough is knocked in turn). A car still knocked 12 s after its last hit respawns like a stuck car.
+- Lane cars behind a knocked car still see it at its old place on the lane until it rejoins.
 
 ## Tests
 

@@ -35,20 +35,20 @@ flowchart LR
   E -->|fail| G[exit 1, nothing written]
 ```
 
-| Module          | Role                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------- |
-| `cities.ts`     | City configs: id, name, bbox, `expectWater`, `verticalScale`, featured landmark names |
-| `overpass.ts`   | Builds the Overpass QL query, POSTs it, caches the raw response                       |
-| `elevation.ts`  | Terrarium tile fetch/cache/decode, bilinear elevation source, attribution text        |
-| `terrain.ts`    | Height grid sampling, water-masked blur, exaggeration, water flattening, `base`       |
-| `geometry.ts`   | Projection (and inverse), clipping, ring assembly, simplification, sampling           |
-| `convert.ts`    | OSM tags → roads, buildings, areas, landmarks, spawn points; wires terrain and props  |
-| `footprints.ts` | Overlap resolution, party-wall inset, party-wall flags (uses `polygon-clipping`)      |
-| `perimeter.ts`  | Boundary crossings, blockades, road stops, hoarding lines, coverage check             |
-| `props.ts`      | Ramps and smashable street furniture                                                  |
-| `hash.ts`       | `hashUnit(id, salt)` — deterministic 0–1 value per OSM id                             |
-| `validate.ts`   | Free-spot and clearance checks, post-generation assertions                            |
-| `index.ts`      | CLI wiring, stats output, file write                                                  |
+| Module          | Role                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `cities.ts`     | City configs: id, name, bbox, `expectWater`, `verticalScale`, featured landmark names                        |
+| `overpass.ts`   | Builds the Overpass QL query, POSTs it, caches the raw response                                              |
+| `elevation.ts`  | Terrarium tile fetch/cache/decode, bilinear elevation source, attribution text                               |
+| `terrain.ts`    | Height grid sampling, water-masked blur, exaggeration, water flattening, slope limit, building sites, `base` |
+| `geometry.ts`   | Projection (and inverse), clipping, ring assembly, simplification, sampling                                  |
+| `convert.ts`    | OSM tags → roads, buildings, areas, landmarks, spawn points; wires terrain and props                         |
+| `footprints.ts` | Overlap resolution, party-wall inset, party-wall flags (uses `polygon-clipping`)                             |
+| `perimeter.ts`  | Boundary crossings, blockades, road stops, hoarding lines, coverage check                                    |
+| `props.ts`      | Ramps and smashable street furniture                                                                         |
+| `hash.ts`       | `hashUnit(id, salt)` — deterministic 0–1 value per OSM id                                                    |
+| `validate.ts`   | Free-spot and clearance checks, post-generation assertions                                                   |
+| `index.ts`      | CLI wiring, stats output, file write                                                                         |
 
 ### Fetch
 
@@ -73,11 +73,27 @@ flowchart LR
 ### Terrain grid
 
 1. Grid nodes every **8 m** (`CELL_SIZE`) from `(bounds.minX, bounds.minY)`, `cols × rows` = `ceil(extent / 8) + 1` each way. Each node is unprojected to lat/lon and sampled.
-2. Nodes inside a water polygon get that body's class; all others are land.
-3. Gaussian blur, σ = 1 cell, **masked by class**: land averages only land, each water body only itself. This removes LiDAR noise without dragging river banks down.
+2. Nodes inside a water polygon get that body's class; all others are land. Water polygons are clipped to `bounds`, so a node is tested at its position clamped to 5 cm inside `bounds` (`EDGE_INSET`): the last column and row, which lie up to one cell past the bounds edge, take the class of the water they continue instead of becoming a strip of "land" at river-bed height.
+3. Gaussian blur, σ = 4 cells (32 m, `BLUR_SIGMA_CELLS`), **masked by class**: land averages only land, each water body only itself. This removes LiDAR-scale bumps (single structures, kerbs, source noise) so that only broad hills are left, without dragging river banks down.
 4. Exaggeration: `h' = (h − rawMin) × verticalScale`, where `rawMin` is the lowest blurred sample (London: `verticalScale = 3`).
-5. Each water body is flattened to its own lowest exaggerated node. `terrain.waterLevel` is the level of the largest body (the river).
-6. Encoded as `heights` = base64 of little-endian Int16 **decimetres**, row-major from `(minX, minY)` (`encodeHeights` / `decodeHeights` in `shared/src/terrain.ts`).
+5. Each water body is flattened (`flattenWater`). Bodies are split by polygon area with the same rule as the physics (`DEEP_WATER_M2`, 2000 m², see [[Terrain and Physics#Ground]]):
+   - **Deep water** (river, lakes) goes to the lowest of its own exaggerated nodes and the land nodes next to it (4-neighbours), so a pond never stands above its bank. `terrain.waterLevel` is the level of the largest body (the river).
+   - **Small water** (fountains, ornamental pools, which cabs wade through) goes to the lowest land node around it (its **rim**, 8-neighbours), so it sits level with the square around it: a shallow pool, not a pit.
+6. **Slope limit** (`limitSlope`): no two land nodes in an 8-neighbourhood differ by more than `MAX_SLOPE` (0.11) × their distance (8 m, or 8√2 m diagonally). The result is the highest surface at or below the data that meets the limit: forward and backward raster sweeps apply `h = min(h, h_neighbour + MAX_SLOPE × d)` until nothing changes (at most `cols + rows` sweep pairs). A hill steeper than the limit becomes one even climb at the limit from its foot; nothing is raised. Pairs with a deep water node are skipped, so the river and the river wall stay as they are. Small water nodes are fixed anchors: they are never moved, but land next to them is graded down to them.
+7. **Second blur**, the same masked σ = 4 cells. The slope limit leaves a kink where a cut hill meets the ground it was not allowed to touch (the foot and the top of the climb); the blur rounds it into a gradual change of grade. A weighted average of land nodes that meet the limit meets it too, except next to the masked water, where the kernel is one-sided.
+8. **Settle water**: flatten every body again (step 5), then run the slope limit (step 6); repeat while the limit still lowers something (at most `SETTLE_ROUNDS`, 8). This levels every pool with its rim after the blur and cuts the few node pairs next to water that the one-sided blur left above the limit.
+9. Encoded as `heights` = base64 of little-endian Int16 **decimetres**, row-major from `(minX, minY)` (`encodeHeights` / `decodeHeights` in `shared/src/terrain.ts`).
+
+Buildings do not change the terrain. Each one sits at `base`, the lowest ground under its footprint (see [[#Buildings]]), and its walls reach down to it.
+
+> [!note] Why smooth first and limit second
+> The previous pipeline blurred at σ = 1 cell, limited slopes to 0.2 by min-clamping only, and lowered the ground within 8 m of every footprint by up to 4 m. Exaggerated ×3, the 8 m LiDAR texture read as hills on hills, the min-clamping turned slopes into flats and ramps, and the site lowering dipped every street lined with buildings. Road curvature in London (|second difference| / 16 of heights sampled every 4 m along each road centreline, bridges excluded) had a 95th percentile of 0.027 and a 99th of 0.042. With the wide blur, the lower limit and the second blur it is 0.003 and 0.007.
+
+> [!note] Why 0.11
+> With the wide blur and a limit of 0.2, the 95th percentile of road grade in the Covent Garden district was 15 %. 0.11 keeps the 95th percentile of road grade at about 10–11 % in all four cities, so each district still has a clear hill up from the river, but the cab never meets a wall. The limit only lowers hilltops: London still rises from the Thames (0 m) to ~85 m.
+
+> [!note] Why small water levels to its rim
+> Flattened like deep water and left out of the slope limit, fountain basins on a slope became pits: steps of up to 5.5 m per 8 m cell from the square into the water, so a wading cab dropped into a hole. Levelled to the rim, with the land graded down to it by the slope limit and settled again after the second blur (step 8), a pool is entered over ground that meets the limit.
 
 > [!note] No flattened bank margin
 > A bank margin flattened to river level would also flatten roads running along the river wall (Victoria Embankment) and the bridge abutments. The masked blur keeps banks sharp instead; the river wall is the one-cell slope between the last land node and the first water node.
@@ -100,17 +116,41 @@ Physics, bridge decks and ramp surfaces built on this grid are described in [[Te
 | pedestrian                                                  | pedestrian | 6 m           |
 
 - `width` tag wins when it is a plain metre value (`"10"`, `"10 m"`).
-- `bridge` other than `no` → `bridge: true`; the [[Terrain and Physics|physics]] turns bridges into level decks between their bank heights.
+- **One-way** (`oneway: true`, omitted on two-way roads): `oneway=yes|1|true|-1`, or, without a `oneway` tag, `junction=roundabout|circular` and `highway=motorway(_link)`. `oneway=no` keeps any road two-way. `oneway=-1` ways are reversed, so `points` always run in the driving direction.
+- A one-way road without a `width` tag gets a one-way default: major 7 m, minor 4.5 m, service 3.5 m (pedestrian keeps 6 m). In London most one-way major ways are tagged `lanes=2` (225 of 536; 138 one lane, 50 three), so 2 × 3.5 m; tagged one-way residential widths cluster around 4.5–5 m.
+- OSM maps dual carriageways (Whitehall, the Strand, Northumberland Avenue …) as two parallel one-way ways. With the two-way 12 m default each half overlapped its twin and both drew a double yellow line. With one-way widths, London has 61 major segments whose asphalt still overlaps a side-by-side major road (was 284 of 321 side-by-side segments). They are halves meeting at forks and merges or touching without a median; the asphalt is one colour drawn without depth writes and the lane lines stop short of the junction node, so nothing z-fights or doubles.
+- Roads stay drivable both ways: the server's traffic and bots ignore `oneway` (traffic cars run both directions on a one-way half).
+- `bridge` other than `no` → `bridge: true`; the [[Terrain and Physics#Bridge decks|physics]] turns each crossing into one straight deck between its bank heights with a gentle crest.
 - Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings); `area=yes` pedestrian ways (they become plazas).
 - Bridge pieces of a road that also has tunnel pieces (same `name`) are dropped: with the tunnel skipped they would float as orphaned decks (e.g. the Strand Underpass).
-- Polylines are simplified with Douglas–Peucker at 0.4 m.
+- Polylines are simplified with Douglas–Peucker at 0.4 m, except at **junction nodes** (a point shared by two or more kept road ways): the line is simplified piece by piece between them, so a side street meeting a straight road keeps its shared node. Before this, 219 London side streets ended on a road that had lost the node, so the client found no junction there and drew centre lines and no crossings through it.
+- Road cleanup (`roads.ts`), after clipping, before the perimeter:
+  1. **Way splits are merged** (`mergeContinuations`): where exactly two road ends meet and nothing else touches the node, ways with the same kind, width, bridge, one-way flag and name become one polyline (reversed as needed; one-way ways only head to tail). OSM splits a street wherever a tag changes (speed limit, lanes, surface); each split used to stop the markings for ~20 m and leave a notch in the asphalt. London: 1994 → 1342 roads.
+  2. **Dangling ends are joined** (`snapDanglingEnds`): a road end that no other road uses and that lies inside another road's asphalt (closer than its half width, same bridge level) moves onto that road's centreline; the nearest vertex is reused when within 0.5 m, otherwise a vertex is inserted. These are OSM ways that stop next to a road without sharing a node (London 33, Westminster 5, Covent Garden 12, Soho 15 after step 1; 0 after).
+  3. **Passages are cut at the wall** (`cutAtFootprints`, run on the resolved building footprints): a non-bridge minor or service road whose centreline runs at least `PASSAGE_MIN_RUN` (6 m) inside a footprint is split there, so it ends at the wall instead of vanishing into it. Shorter runs are corner clips and stay. Major roads are never cut, and by now major and minor carriageways are already clear of buildings ([[#Carriageways under buildings]]), so in practice this step cuts service roads. OSM tags these ways `covered=yes`, `access=private|destination`, `service=driveway` or nothing at all, so the rule is geometric, not tag-based (`tunnel=building_passage` is already skipped as a tunnel).
+  4. **Cut-off stubs are dropped** (`dropStubs`): drivable roads are grouped by shared vertices; a group that is not the largest, is shorter than `STUB_MAX_LENGTH` (100 m) and holds only non-bridge minor/service roads is removed. These are the courtyards behind archways and the driveways left over from step 3. Groups with a major road or a bridge are mapping gaps, not courts, and stay.
+
+Roads crossing a building footprint for 6 m or more (before steps 3–4 and the carriageway carve → after): London 49 → 1, Westminster 24 → 1, Covent Garden 7 → 0, Soho 2 → 0; each leftover is a service road right at the 6 m threshold. Road count: London 1342 → 1272, Westminster 274 → 248, Covent Garden 345 → 325, Soho 480 → 461.
 
 ### Buildings
 
 - `building` ways and multipolygon relations (outer rings only); `building=no` and `building=roof` (canopies cars drive under) are skipped.
 - Height: `height` tag → `building:levels` × 3.2 m → deterministic pseudo-random 12–24 m seeded by the OSM id, so regenerating never reshuffles the skyline.
 - Rings are clipped, simplified (0.4 m), stripped of the repeated closing point, made counter-clockwise; footprints under 12 m² are dropped.
-- `base`: the lowest terrain height under the footprint (vertices plus interior 8 m grid points), so the renderer can sit the building on the slope. Height is measured from `base`.
+- `base` (`buildingBase`): the lowest terrain height under the footprint (bilinear height at each vertex plus every grid node inside it), taken from the final terrain (see [[#Terrain grid]]) and from the decimetre-encoded heights, so the renderer can sit the building on the slope. Height is measured from `base`. The renderer does not trust `base` alone: it extends each building down to the lowest drawn ground along its walls, starts the facade at the highest ground along its street-facing walls, snaps the body to whole storeys and steps long terraces down the hill (see [[City and Landmarks#Buildings]]).
+
+#### Carriageways under buildings
+
+OSM draws some streets under buildings (Westminster Bridge Road under the buildings by Waterloo, the Savoy courts, Adelphi Terrace) and many narrow streets narrower than the default road width, so the footprint walls stand in the carriageway and stop the cab. `carveRoads` runs on the raw footprints, before overlap resolution, against the merged and snapped roads:
+
+- The carriageway of every non-bridge major and minor road segment is a rectangle `width/2` either side of the centreline, extended by `width/2` past each end so bends leave no gaps.
+- A building is carved when it reaches more than `CARVE_MARGIN` (0.1 m) into the carriageway, i.e. its overlap with the corridor narrowed by 0.1 m per side is over `CARVE_MIN_OVERLAP` (0.1 m², a guard against rounding slivers). Walls standing at the kerb stay as they are. Until 2026-12-01 the margin was 1 m and the minimum overlap 2 m², which left terrace facades up to 1 m inside the road; cabs scraped along them (see [[Terrain and Physics]]).
+- A carved building loses the full carriageway (`polygon-clipping` `difference`, holes split as in [[#Overlaps and party walls]] step 3). Each remaining piece goes through the normal ring cleanup and is kept when it is at least 12 m²; a building with no such piece is dropped.
+- Service roads and bridges never carve: service roads through archways are cut at the wall instead ([[#Roads]] step 3), and bridge decks pass over buildings.
+
+Before → after: buildings reaching over 1 m into a major/minor carriageway London 79 → 0, Westminster 7 → 0, Covent Garden 9 → 0, Soho 28 → 0; metres of major-road centreline under a footprint London 96 (Westminster Bridge Road 91, Waterloo Road 5) → 0, other cities 0. Building count London 2942 → 2949, Covent Garden 759 → 761 (carved buildings split in two), Westminster and Soho unchanged.
+
+Tightening the margin to 0.1 m (2026-12-01): walls within 8 m of a major/minor road edge that reach more than 0.1 m into the carriageway London 3.8 % → 0.1 %, Westminster 2.1 % → 0 %, Covent Garden 2.6 % → 0 %, Soho 3.7 % → 0.1 %. Footprint area lost London 1129 m² (0.08 %), Westminster 32 m², Covent Garden 196 m², Soho 485 m²; one 11 m² building dropped in London and in Soho (its piece fell under 12 m²), no other building removed. Road smoothness (`bumps.mjs`) and mapgen warnings unchanged.
 
 #### Overlaps and party walls
 
@@ -149,7 +189,13 @@ London: 276 overlapping pairs (8934 m²) before, none after; 2050 exactly shared
 
 ### Spawn points
 
-Sampled every 35 m along major and minor roads (first sample at 17.5 m), keeping only free spots.
+Sampled every 35 m along major and minor roads (first sample at 17.5 m), keeping only **spawn sites** (`isSpawnSite`): a free spot (below) that
+
+- is not inside a plaza area (a road drawn through a square is paved over),
+- lies within 1 m of the main road network: the largest connected part of the `RoadGraph` built with the server's blocked test (walls and water), so a court behind a wall or archway never counts,
+- has an open run (`createRunCheck`) of at least `SPAWN_RUN` (40 m) of clear drivable road in **both** directions along the road network (a run may turn at junctions). Dead-end courts and stubs that end at a wall fail.
+
+Before → after (spawn points; off the main network / under 40 m open run / on a road crossing a footprint / in water, plaza or building): London 1434 (73 / 132 / 23 / 1) → 1329 (0 / 0 / 0 / 0); Westminster 234 (22 / 25 / 3 / 1) → 203 (0 / 0 / 0 / 0); Covent Garden 322 (20 / 42 / 9 / 1) → 283 (0 / 0 / 0 / 0); Soho 509 (36 / 59 / 6 / 0) → 461 (0 / 0 / 0 / 0).
 
 A spot is free when it lies inside the perimeter (2.5 m margin), is at least `BLOCKADE_KEEPOUT` (15 m) from every blockade, `CollisionWorld.isBlocked(x, y, 2.5)` is false, `isInWater` is false, the point is not inside any building footprint (wall checks alone miss the interior of large buildings that a road passes under), and no bridge deck rises more than `DECK_STEP` (1 m) above the terrain there. The last rule drops spots under a viaduct (Victoria Embankment under Waterloo Bridge) and on decks high over the river, so `createCarState(position, heading, world)` — which puts the car on the highest surface — is never ambiguous.
 
@@ -192,10 +238,14 @@ Ramps and smashables must be inside the perimeter (`isClear` checks it with the 
 The CLI fails loudly and writes nothing when:
 
 - any landmark is not a free spot;
-- fewer than 95% of spawn points are free;
+- fewer than 95% of spawn points are spawn sites (free, off plazas, on the main network, 40 m open both ways);
 - `expectWater` is set and no water area is at least 1 ha (fountains do not count);
 - the terrain grid does not cover the bounds;
 - a ramp footprint overlaps a building, water or a bridge deck;
+- a bridge deck station over water is less than `BRIDGE.clearance` (12 m) above the city's `waterLevel` (London's decks stand 20–29 m above the Thames);
+- a bridge road belongs to no span from `bridgeSpans` (its crossing has no outer end or bend joint on one side of its middle, e.g. a stub hanging back off the deck), so physics would give it no deck; the error names the road's index and name;
+- a straight bridge piece strays from its span's axis by more than its road width (the spread of its points' offsets across the axis), because the span would become one slab skewed across the roads; with bends already split ([[Terrain and Physics#Bridge decks]]) this catches carriageways splayed apart within one crossing;
+- a bridge rail crosses the centreline of a non-pedestrian road whose surface there (the deck for a bridge road, the terrain for a street) is within the band the rail blocks (1 m below to 2.5 m above the rail), so the rail would wall off a drivable carriageway; streets passing under a deck are lower than that and pass;
 - a prop is within 10 m (+ reach) of a landmark or sits on a spawn point;
 - two building footprints overlap by more than 0.5 m²;
 - a road crosses the perimeter without a blockade spanning it;
@@ -236,6 +286,6 @@ The command writes `shared/data/london-soho.json`.
 
 | id     | bbox (S, W, N, E)                  | size          | raw elevation | relief (×3) | ramps | smashables | file    |
 | ------ | ---------------------------------- | ------------- | ------------- | ----------- | ----- | ---------- | ------- |
-| london | 51.4985, −0.1420, 51.5135, −0.1100 | 2215 × 1668 m | −2.6–27.8 m   | 0–91.4 m    | 40    | 400        | 1.04 MB |
+| london | 51.4985, −0.1420, 51.5135, −0.1100 | 2215 × 1668 m | −2.6–26.2 m   | 0–85.1 m    | 40    | 400        | 1.04 MB |
 
-London's hills: the Thames is the floor (0 m); the Embankment sits at ~20 m, Whitehall 20–29 m, Trafalgar Square ~40 m, Strand 32–53 m, and the ground keeps climbing north-west to Piccadilly Circus (~69 m), Covent Garden (~71 m), Soho/Chinatown (~77 m) and Charing Cross Road (up to 78 m). Haymarket and Regent Street St James's climb ~27 m from Pall Mall to Piccadilly; Villiers Street and Savoy Street are short, steep climbs off the Embankment. Road slopes: median 3 %, 90th percentile 10 %, 99th 25 %.
+London's hills: the Thames is the floor (0 m); the Embankment sits at ~21 m (20–27 m along Victoria Embankment), Whitehall 19–29 m, Trafalgar Square ~39 m, Strand 31–48 m, and the ground keeps climbing north-west to Covent Garden Market (~60 m), Piccadilly Circus (~66 m), Chinatown (~77 m) and Charing Cross Road (up to 78 m). Haymarket climbs ~27 m from Pall Mall to Piccadilly; Villiers Street and Savoy Street climb ~14 m off the Embankment. Road grades (4 m steps, bridges excluded): median 2 %, 90th percentile 8 %, 99th 12 %.

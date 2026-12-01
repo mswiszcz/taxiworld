@@ -41,7 +41,7 @@ Target look: the five reference images in `docs/gdd/reference/` — **bright, sa
 
 ## Characters
 
-Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box limbs), sunglasses and caps common, bright clothes. Drivers lean an arm out of the window and fist-pump on tips. Pedestrians wave and cheer near the cab; the customer runs and leaps into the cab on pickup.
+Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box limbs), sunglasses and caps common, bright clothes. Drivers lean an arm out of the window and fist-pump on tips. Pedestrians cheer near the cab after a tip or dropoff and leap clear of cars; only customers hail the cab, and the customer runs and leaps into the cab on pickup.
 
 ## Assets pipeline
 

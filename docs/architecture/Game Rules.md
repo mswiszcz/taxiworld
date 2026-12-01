@@ -20,11 +20,11 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ## Shifts
 
-- Joining spawns the cab at a random spawn point, facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **135 s**.
+- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **135 s**.
 - When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
 - `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
-- Every shift start guides a customer to the human cab (bots get none). The guide takes a waiting customer that is not held for another cab, within `CUSTOMERS.firstCustomerRadius` = **150 m** of the spawn, and no other on-shift empty cab is nearer to it than the guided cab is; otherwise it spawns one within the same radius at least `CAB_CLEARANCE` = **30 m** from every on-shift empty cab, the guided cab included. That customer is held for the cab for `GUIDED_CUSTOMER_SECONDS` = **30 s**. Shift spawn points with a waiting customer within 30 m are skipped (all spawns if none are clear).
+- A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
 
 ### Persistence
 
@@ -52,15 +52,25 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 
 ## Customers
 
-- Live count target = clamp(round(12 + 0.6 × cabs), 12, 120) (`CUSTOMERS`, `customerTarget()` in `server/src/game/customers.ts`). Refilled at the end of every tick.
+- Live count target = clamp(round(12 + 0.6 × cabs), 12, 120) (`CUSTOMERS`, `customerTarget()` in `server/src/game/customers.ts`). Refilled at the end of every tick. The people added around empty cabs (below) may lift the pool above the target, never above `CUSTOMERS.max` = **120**.
 - When the world shrinks, surplus waiting customers are retired oldest first, but only those no cab can see (farther than 250 m from every cab) and never poached or ones still held for a cab; a hold that has expired no longer protects a customer.
-- Each new customer picks a stop (a city spawn point with at least one landmark ≥ **150 m** away):
+- Each new customer picks a stop (a city spawn point with at least one destination ≥ **150 m** away):
   - **50 %** at a hotspot: a stop within **80 m** of a hotspot landmark (`CITY_HOTSPOTS`; London: `trafalgar-square`, `charing-cross`, `london-waterloo`, `leicester-square`, `covent-garden-market`);
-  - **25 %** within **250 m** of a random empty cab (on shift, no fare);
-  - **25 %** anywhere.
+  - **50 %** anywhere.
   - A category with no candidate falls back to anywhere; stops without a waiting customer are preferred.
-- A new customer never spawns within `CAB_CLEARANCE` = **30 m** of a cab. Stops inside that distance are dropped from each category; if none is clear, any clear stop is used, and only when no stop is clear at all may one closer than 30 m be used.
-- Destination: a random landmark ≥ 150 m (`CUSTOMERS.minFareDistance`) away in a straight line.
+- A new customer from the pool never appears **in sight** of a cab when avoidable (the view top-up below is the exception). A point is in sight of a cab when it is within `CUSTOMERS.aroundMin` = **40 m** of it, or within 250 m and at most `viewHalfAngle` = **60°** off the cab's heading (the chase camera's view; `inSight()`). Stops in sight of any cab are dropped from each category; if none is left, any stop at least `CAB_CLEARANCE` = **30 m** from every cab is used, and only when none is that clear may a closer one be used.
+
+### Interested people around empty cabs
+
+Once a second (`CustomerPool.refresh`), in this order:
+
+1. **Re-roll.** Every customer spawned on a stop lives a random `lifetimeMin`–`lifetimeMax` = **20–40 s**. When that time is up it walks off (is removed) the first second it is out of sight of every cab (see above). Dropped passengers of a poach and customers still held for a cab never expire this way.
+2. **View.** Every on-shift cab with no fare, bots included, wants at least `VIEW.target` = **2** interested, unheld waiting customers in its view: 25–110 m from it and within `VIEW.halfAngle` = **45°** of its heading. Missing ones spawn at the stop nearest the heading line that is at least `VIEW.spacing` = **15 m** from every waiting customer and at least `CAB_CLEARANCE` = **30 m** from every other cab; the cab's own road is allowed. When no such stop exists, nothing spawns. View spawns keep the normal lifetime and stay while in sight (`expire()`).
+3. **Top up.** Every on-shift cab with no fare, bots included, wants `CUSTOMERS.aroundEmptyCab` = **4** waiting customers between `aroundMin` = **40 m** and `aroundMax` = **200 m** of it (view spawns count). Missing ones spawn on free stops in that band that are out of sight of every cab. The band is cut into six 60° sectors around the cab's heading; each new person goes to a random stop in a sector with the fewest people already, so they spread in different directions and the cab's own road holds at most one or two of them. When no such stop exists, or the pool is at `CUSTOMERS.max`, fewer appear.
+
+Nobody is reserved for a cab. Ignored people disappear behind or beside the cab and new ones appear elsewhere along the roads around it, so the set keeps changing while the cab drives empty.
+
+- Destination: a random landmark that has a drop-off point (see [[#Drop-off point]]) whose drop-off point is ≥ 150 m (`CUSTOMERS.minFareDistance`) from the stop in a straight line. That straight-line `distance`, stop to drop-off point, sets the colour and the pay. Landmarks without a drop-off point are never destinations.
 - Colour = first `CUSTOMER_TIERS` entry whose `maxDistance` ≥ that distance: red ≤ 400, orange ≤ 700, yellow ≤ 1000, lime ≤ 1400, green beyond.
 
 ## Pickup
@@ -71,22 +81,28 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 - speed < `STOPPED_SPEED` (**2.5 m/s**);
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]).
 
-Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) or held for another human cab by the shift guide is not available until the reservation ends.
+Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
 
 ## Fare timer
 
 ```
-fareTime = 12 + distance / 8        (FARE_GRACE_SECONDS = 12, FARE_SPEED = 8 m/s)
+fareTime = 1.10 × (route / 8.8 + 11)        (FARE_TIME in server/src/game/fareTime.ts)
 ```
 
-`distance` is the straight-line distance from the customer's stop to the destination. The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait.
+`route` is the driving length in metres from the customer's position to the destination's **drop-off point** along the bot road graph (major, minor and service roads), plus the straight gaps from the customer to the road and from the road to the drop-off point. `route / 8.8 + 11` is the expected drive time for a human-paced driver in the slowest cab (`cruiseSpeed` **8.8 m/s**, `overheadSeconds` **11 s**); the timer gives **10 %** on top (`extra`). If the graph has no route, `route` = straight line × **1.4** (`detourFactor`, the median route/straight ratio over the four London maps). Fare times are computed at pickup and cached per city in `FareTimes`, a `Float64Array` indexed by stop index × landmark count + destination index (about 0.1 ms per first lookup on `london`; 1390 stops × 50 landmarks ≈ 0.56 MB). A customer walked off its stop by a Hail Horn is timed from where it stands, uncached.
+
+Calibration (2026-11-30): a bot in the Soho Hopper drove 386 seeded fares across the four London maps. In the 376 clean runs (no stuck time) the route/straight ratio was 1.15 / 1.41 / 2.16 (p10 / p50 / p90) and drive time was 15 / 32 / 62 s. `route / 8.8 + 11` covers 375 of them (99.7 %). Bots follow the route perfectly at 0.85 × top speed, so the extra slack is for human drivers who have to find their way.
+
+No fare gets less time than the old straight-line timer `12 + distance / 8`: a route is never shorter than the straight line, and 1.10 / 8.8 = 1 / 8 and 1.10 × 11 ≥ 12. Over the sample, new/old is 1.005 / 1.12 / 1.32 / 1.85 / 3.77 (p0 / p10 / p50 / p90 / max).
+
+The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait. Pay and the customer colour use the straight-line `distance` from the stop to the drop-off point (see [[#Customers]] and [[#Dropoff]]).
 
 > [!example]
-> A 600 m fare gives 12 + 600 / 8 = **87 s**.
+> A stop 600 m from its destination as the crow flies, 850 m by road, gives 1.10 × (850 / 8.8 + 11) = **118 s** (the old timer gave 87 s).
 
 ## Dropoff
 
-Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destination landmark. The rating comes from the fraction of fare time left:
+Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destination's **drop-off point**, not the landmark anchor itself. The rating comes from the fraction of fare time left:
 
 | Rating   | Fare time left | Time bonus |
 | -------- | -------------- | ---------- |
@@ -98,7 +114,36 @@ Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destina
 earned = FARE_BASE + distance × FARE_PER_METER + tips     (5 + d × 0.02 + tips)
 ```
 
-After a human drop-off the cab is guided to its next customer from the drop-off point, with the same rules as the shift start. Bots get no guide.
+### Drop-off point
+
+`dropoffPoints(city, world, graph)` (`shared/src/dropoff.ts`) gives one point or `null` per landmark (same index), computed once per city from city data and the city's own `CollisionWorld` and bot `RoadGraph`, so server and client agree without any protocol change. The server computes it in `createCityRuntime` with the world and graph it already builds; the client computes it right after building the navigator's graph, after the first rendered frame. `Landmark.position` never moves: the renderer still finds the landmark's building by it.
+
+- A spot **fits** a landmark when it is at most `MAX_DROPOFF_MOVE` (**60 m**) from the landmark, at least `BLOCKADE_KEEPOUT` (**15 m**) inside the perimeter hoarding and from every blockade, at least `DROPOFF_CLEARANCE` (**3 m** = largest cab radius 2.2 m + margin) from every wall (building footprints, hoarding, blockades) and not in water.
+- A spot is **routed** when the nearest edge of the bots' `RoadGraph` (largest connected component of major/minor/service roads) is within reach and the straight line to it passes the graph's own clearance test.
+- A spot is **walkable** when the straight line from the landmark to it, sampled every 2 m, never enters deep water (`CollisionWorld.isSubmerged`; bridge decks count as dry).
+- If the landmark itself fits, is routed within 30 m (an open plaza or a road) and is walkable, the drop-off is the landmark.
+- Otherwise it is the spot closest to the landmark on a drivable road's carriageway that fits, is walkable and is routed within the road's half width (+0.5 m). Candidates are sampled every 1 m along each road segment at the centreline and up to the kerb (half width − 2.5 m) on either side, so the near kerb wins when it qualifies.
+- If no spot qualifies, the landmark has **no drop-off** (`null`) and is never a fare destination.
+
+The server's drop-off check and the bots' target use the drop-off point; the client's beacon, objective arrow, route and minimap point at it too, while the landmark name and label stay.
+
+| City (landmarks)   | Landmark is drop-off | Moved > 14 m | Max move | No drop-off |
+| ------------------ | -------------------- | ------------ | -------- | ----------- |
+| London (50)        | 40                   | 5            | 58 m     | 5           |
+| Covent Garden (50) | 40                   | 3            | 55 m     | 7           |
+| Soho (50)          | 38                   | 6            | 51 m     | 3           |
+| Westminster (49)   | 37                   | 6            | 58 m     | 6           |
+
+Measured on the November 2026 city files. Landmarks without a drop-off:
+
+- London: Somerset House, Royal Opera House, Royal Festival Hall, Caxton Hall, White Cube Gallery.
+- Covent Garden: Somerset House, Royal Opera House, Royal Festival Hall, Christine Schwarzman Square, Hayward Gallery, The Courtauld Gallery, Queen Elizabeth Hall.
+- Soho: White Cube Gallery, Mall Galleries, National Police Memorial.
+- Westminster: Royal Festival Hall, Mall Galleries, Old Admiralty Building, Mary Seacole, National Covid Memorial Wall, Skateboard Graveyard.
+
+They sit on courtyard roads cut off from the road graph, beside a blockade or the hoarding, or on the South Bank, whose roads are not in the graph's largest component. Every city keeps at least 43 destinations.
+
+After a drop-off nobody is reserved for the cab and nothing guides it: it is empty again, so it gets interested people around it (see [[#Interested people around empty cabs]]).
 
 ## Visible rank
 
@@ -201,7 +246,7 @@ multiplier = min(3, 1 + 0.25 × (combo − 1))
 amount     = base × multiplier   (rounded to pennies)
 ```
 
-The combo resets when the cab touches a **traffic** car, splashes into water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
+The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
 
 Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS`, `HOP_CLEARANCE` in `server/src/game/tips.ts`.
 
@@ -242,7 +287,9 @@ The `coins` stat (used by [[#Missions]] and [[#Challenges]]) adds every Cab Coin
 
 ## Water
 
-Ending a tick on water (not a bridge) triggers `splash`: the cab respawns at the nearest spawn point, at rest, facing along the nearest road. On shift it costs `SPLASH_PENALTY_SECONDS` = **3 s** (never below 0). The fare continues; the combo resets.
+Ending a tick on **deep** water (not a bridge) triggers `splash`: the cab respawns at the nearest spawn point, at rest, facing along the nearest road. On shift it costs `SPLASH_PENALTY_SECONDS` = **3 s** (never below 0). The fare continues; the combo resets. Deep water is any water area of at least `DEEP_WATER_M2` = **2000 m²**: the Thames and St James's Park lake.
+
+**Shallow** water (fountains and ornamental pools, such as the two in Trafalgar Square) never resets the cab and costs no time: the cab drives through and only slows down (see [[Terrain and Physics]]). No event is sent.
 
 ## Street props
 
@@ -250,17 +297,20 @@ Smashable props are per world: each world owns its own `CollisionWorld`. A prop 
 
 ## Traffic
 
-- `TRAFFIC_CARS` (40) AI cars per world on major and minor roads, fixed speed uniform in 8–14 m/s, offset `min(width / 4, 2)` m left of the centre line.
+- One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
 - Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
-- At a road end they continue onto a random road whose endpoint is within 2 m, never straight back; at a dead end they U-turn.
-- Kinematic: they push cabs away (`resolveCarPair` with mass 1000) and are never displaced.
+- At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
+- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, hops and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
+- The cab takes the other share: a glancing hit costs it far less speed than the old immovable traffic did, a head-on at speed still stops it hard.
+- A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
+- A knocked car that slides into another traffic car knocks that one too; walls stop it.
 
 ## Bots
 
 Server-only tuning in `server/src/game/bots.ts`.
 
 - Real cars: same `stepCar` physics, effects and rules as humans; only their input comes from a pilot. Marked `bot: true` in the roster, never persisted.
-- Bots never receive a guide hold, and skip customers held for another cab like any other cab.
+- Bots skip customers held for another cab (poach priority) like any other cab, and get interested people around them while empty like humans.
 - Spawning and splash respawns place cars on the ground (`createCarState(position, heading, world)`).
 - Route: A* over the road graph (`server/src/game/roadGraph.ts`): major, minor and service roads, nodes merged at shared points (0.5 m), edges whose line passes within 1.5 m of a building wall or over water dropped, largest connected component kept. Routes are cached (LRU, 1024 entries) and at most **4** route searches run per tick across all bots.
 - Goal, re-evaluated every second: carrying → the destination; otherwise, if allowed to poach (30 s since the last poach) and a poachable carrier is within 60 m with a clear line → chase it directly; otherwise the nearest available customer; otherwise a random road node.

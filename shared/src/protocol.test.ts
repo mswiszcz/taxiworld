@@ -30,10 +30,16 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         effects: ["turbo", "shield"],
       },
     ],
-    traffic: [{ id: 7, x: 1.5, y: 2.25, heading: -0.5 }],
+    traffic: [
+      { id: 7, x: 1.5, y: 2.25, heading: -0.5, lift: 0, knocked: false, deck: false },
+      { id: 8, x: 3, y: 4, heading: 1, lift: 0.75, knocked: true, deck: false },
+      { id: 9, x: 5, y: 6, heading: 2, lift: 0, knocked: true, deck: false },
+      { id: 10, x: 7, y: 8, heading: 0, lift: 0, knocked: false, deck: true },
+      { id: 11, x: 9, y: 1, heading: 0, lift: 0.5, knocked: true, deck: true },
+    ],
     customers: [
-      { id: 9, x: 100, y: 200, color: "lime", destination: 4, reservedFor: null },
-      { id: 10, x: 1, y: 2, color: "red", destination: 0, reservedFor: 3 },
+      { id: 9, x: 100, y: 200, color: "lime", destination: 4 },
+      { id: 10, x: 1, y: 2, color: "red", destination: 0 },
     ],
     parcels: [{ id: 2, x: -4, y: 8.5 }],
     slicks: [{ id: 1, x: 3, y: 4, remaining: 12.5 }],
@@ -88,9 +94,22 @@ describe("snapshot encoding", () => {
 
   it("rounds positions to centimetres", () => {
     const encoded = encodeSnapshot(
-      snapshot({ traffic: [{ id: 1, x: 1.23456, y: 0, heading: 0.12345 }] }),
+      snapshot({
+        traffic: [
+          { id: 1, x: 1.23456, y: 0, heading: 0.12345, lift: 0, knocked: false, deck: false },
+        ],
+      }),
     );
     expect(encoded.r[0]).toEqual([1, 1.23, 0, 0.123]);
+  });
+
+  it("sends lift only for knocked traffic", () => {
+    const encoded = encodeSnapshot(
+      snapshot({
+        traffic: [{ id: 1, x: 0, y: 0, heading: 0, lift: 0.4567, knocked: true, deck: false }],
+      }),
+    );
+    expect(encoded.r[0]).toEqual([1, 0, 0, 0, 0.46, 1]);
   });
 
   it("rounds nitro to four decimals", () => {

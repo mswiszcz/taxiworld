@@ -39,11 +39,14 @@ class CollisionWorld {
   groundHeight(x, y, fromZ = Infinity): number
   groundAt(x, y, fromZ = Infinity, out?: Ground): Ground   // { height, gx, gy, onDeck }
   isInWater(x, y): boolean                                 // 2D: in a water area and not under a deck
-  isSubmerged(x, y, z): boolean                            // in a water area and not on a deck at z
+  isSubmerged(x, y, z): boolean                            // in deep water and not on a deck at z
+  isWading(x, y, z): boolean                               // in shallow water and not on a deck at z
   breakProp(index): void
   restoreProp(index): void
   smashAt(x, y, radius, out: number[]): number[]
   isBlocked(x, y, radius): boolean
+  insideBuilding(x, y): boolean                            // inside a building footprint (polygon test in the footprint grid)
+  keepOutside(x, y, radius, out): boolean                  // moves a figure out of a footprint or to `radius` off a wall; false if untouched
   resolveWalls(car, radius): boolean
 }
 createCarState(position: Vec2, heading = 0, world?: CollisionWorld): CarState  // z = groundHeight
@@ -58,7 +61,7 @@ stepCar(car, input, spec, world, dt): StepResult
 | `landed`   | Touched down this tick (after a hop or a launch)                                    |
 | `airTime`  | On the landing tick: seconds the flight lasted; otherwise 0                         |
 | `smashed`  | Indices into `city.props` broken this tick (each reported once until `restoreProp`) |
-| `splashed` | Grounded inside a water area and not on a bridge deck                               |
+| `splashed` | Grounded inside deep water and not on a bridge deck                                 |
 
 ## Ground
 
@@ -66,13 +69,31 @@ stepCar(car, input, spec, world, dt): StepResult
 
 1. **Terrain** — bilinear sample of the 8 m grid, with its gradient.
 2. **Ramp** — inside a ramp footprint the terrain is raised by `(u + length/2) × height/length` (`u` along the ramp heading); the gradient gains `height/length` along the heading.
-3. **Bridge deck** — within `width/2 + 1` m of a bridge segment, if the deck is at most `DECK_STEP` (1 m) above `fromZ`. Cars on the Victoria Embankment under Waterloo Bridge therefore stay on the road, and a car driving onto a deck from its abutment climbs onto it.
+3. **Bridge deck** — on a bridge span or abutment (see [[#Bridge decks]]), if the deck is at least the terrain height and at most `DECK_STEP` (1 m) above `fromZ`. Where several deck segments cover the point, the one whose centreline is nearest wins, so a sloping deck reads as one smooth surface rather than the highest of overlapping pieces. Cars on the Victoria Embankment under Waterloo Bridge therefore stay on the road, and a car driving onto a deck from its abutment climbs onto it.
 
 `groundHeight(x, y)` with the default `fromZ = Infinity` is the topmost surface — what spawning and rendering a deck want. `terrainHeight` ignores decks and ramps.
 
 ### Bridge decks
 
-Connected bridge ways (shared end points) are chained. Each outer end gets an **abutment**: a level 16 m deck extension continuing the bridge direction, at the highest terrain along it. The deck interpolates linearly by arc length between its two abutment heights, so it is level across the river and never sags to water level even when OSM ends the bridge way at the river wall. Branching components (dual carriageways that rejoin) use the abutment heights at their outer ends and the mean of those for inner junction nodes.
+`bridgeSpans(bridges, heightAt)` (exported, also used by the client renderer and the mapgen validator) turns bridge roads into **crossings**, one deck each. Each span also carries its source `roads`, its straight `pieces` and its `axis`, which the [[City Pipeline#Validation|validator]] uses to report bridges left without a deck and pieces off the axis. Every caller passes the physics terrain sampler (`TerrainSampler.heightAt`; on the client `CitySurface.terrainHeight`), so the drawn parapets are exactly the blocking rails. Constants live in `BRIDGE`.
+
+- **Bends**: a bridge road is first split into straight pieces. A piece grows vertex by vertex until the spread of its points across the chord from its first point exceeds the road width; it then breaks at the previous vertex. Each piece is extended `width/2 + 1.5` m past every bend joint so the two decks overlap and cover the outside of the bend. A joint gets no abutment; its height is the road's two bank heights (highest terrain along a 16 m abutment from each end) interpolated by distance along the road, so both pieces meet at the same height. Rails of one piece are clipped where they run inside the other piece's deck, so the inside corner is railed and the way onto the next piece is open. London's unnamed service ramp (road 301 in `london`, road 33 in `london-westminster`: a 60 m run with a 20 m hook) becomes two spans instead of one skewed slab.
+- **One crossing**: bridge ways that share an end point, or that run parallel (`|cos| ≥ 0.9`) within `(widthA + widthB)/2 + 6` m of each other, are one crossing. Waterloo Bridge's two one-way carriageways (5–11 m apart) share one deck with no gap between them.
+- **Span**: the crossing's axis is the length-weighted direction of its segments. Every 4 m along the axis a **station** spans the outermost carriageway edges plus a 1.5 m footway each side. A way that ends before a station counts with the offset of its nearest end, so the deck keeps the full width of every carriageway to both ends even when OSM ends the ways a few metres apart. The span is the slab between consecutive stations.
+- **Abutments**: each end of the span that has at least one outer end (a way end no other way of the crossing uses) gets **one** 16 m ramp along the axis, as wide as the end station and flaring 2.5 m wider each side at its tip, so diverging approach streets stay on it. It ramps straight from the span height at the end to the terrain at the middle of its tip, so the street meets the deck flush. An end with only bend joints gets no abutment; its end station is railed instead.
+- **Profile**: the bank height of each side is the highest terrain along that side's abutments (sampled every 2 m). The deck runs linearly between the two bank heights plus one gentle crest, `rise × 4t(1 − t)` with `rise = min(3 m, length / 80)`: Westminster Bridge rises 3 m over 248 m. It never sags toward the water, even when OSM ends the way at the river wall.
+- **Parapets**: both span edges, both abutment edges and the end station of an end without an abutment are **rails**, so rails run only along the outer edges of a crossing and never between or across its carriageways, kept only where the deck stands more than 2 m above the terrain (and one point either side). A rail blocks a car like a wall, but only while the car is between 1 m below and 2.5 m above the deck there, so cabs on the embankment underneath drive through its line. Driving or hopping off the side of a high deck is impossible.
+
+Deck profile, tip to tip along each bridge way at 2 m steps (car following the deck; dip = deepest point below the lower of the highest points before and after it; London maps, 2026-12-01, merged abutments):
+
+| Bridge (map)                               | Max grade | Max 2nd difference | Max dip |
+| ------------------------------------------ | --------- | ------------------ | ------- |
+| Westminster (london)                       | 8.4 %     | 0.17 m             | 0.06 m  |
+| Westminster (london-westminster)           | 7.0 %     | 0.24 m             | 0.14 m  |
+| Waterloo, both ways (london)               | 5.1 %     | 0.12 m             | 0.10 m  |
+| Waterloo, both ways (london-covent-garden) | 4.2 %     | 0.10 m             | 0.08 m  |
+
+The steepest grade is the crest and the abutment ramps, around the 8 % of an ordinary London street at the 90th percentile.
 
 ## Stepping a car
 
@@ -87,19 +108,28 @@ stateDiagram-v2
 - **Slopes (grounded)**: `slope = gradient · forward`. The throttle cap is `maxSpeed × clamp(1 − 1.5 × slope, 0.5, 1.25)` — 10 % uphill tops out at 85 %, 10 % downhill at 115 % — and gravity adds `−22 × 0.7 × slope` m/s² along the car. Speed above the cap (downhill, dash) decays toward it at rate 1.2/s instead of being clipped, up to `1.25 × maxSpeed`.
 - **Launch**: each grounded tick the car's ballistic position `z + vz·dt − ½g·dt²` is compared with the ground at its new position. More than `LAUNCH_GAP` (0.08 m) above → airborne with the slope-derived `vz` it had. Leaving the top edge of a ramp or a sharp crest at speed launches; crawling over the same crest, or the 8 m grid kinks of gentle London hills, does not.
 - **Airborne**: ballistic (`GRAVITY` 22 m/s²), steering at 25 %, no throttle; lands when `z ≤ groundAt(x, y, z).height`.
-- **Walls**: buildings block at every height (no rooftop driving). So do **blockades** (their `width × BLOCKADE_DEPTH` (1.2 m) rectangle, from `blockadeCorners`) and the **perimeter hoarding** polylines: cars bounce off them exactly like a building wall. `clampToBounds` remains the final safety net at the bounds (only reachable through the river gaps).
+- **Walls**: buildings block at every height (no rooftop driving). Bridge parapet rails block only near deck height ([[#Bridge decks]]). So do **blockades** (their `width × BLOCKADE_DEPTH` (1.2 m) rectangle, from `blockadeCorners`) and the **perimeter hoarding** polylines: cars bounce off them exactly like a building wall. `clampToBounds` remains the final safety net at the bounds (only reachable through the river gaps).
+- **People** (`keepOutside`): a pedestrian or customer (0.35 m) or dog (0.4 m) is the last thing moved before drawing. Inside a footprint it leaves by the nearest edge that does not touch another footprint, trying up to 8 edges. It takes the first exit that is open (outside every building and at least the radius from every other building's edge), otherwise the first exit outside every building, otherwise the first exit tried, even if that lands inside a neighbouring building. Outside any building, within the radius of a wall edge (building edges, blockades, perimeter hoarding), it tries up to 8 nearest wall edges the same way, taking the first open exit, otherwise the first exit outside every building, even if that exit still touches a wall. Outside a building it stays put only when every exit lands inside a building, so a figure in a gap too narrow to clear moves to the first exit outside every building. It runs once per figure per frame, after the car push.
+- **Wall contact** (`resolveWalls`): the car circle is pushed out of the wall, the speed into the wall bounces back at 30 % (`WALL_RESTITUTION`), and the speed along the wall drops by 20 % of the speed into it (`WALL_FRICTION`, Coulomb-style). A head-on hit stops the car; a car scraping along a facade at a shallow angle keeps almost all of its speed. Before 2026-12-01 every contact cost 15 % of the whole speed, so a cab rubbing a stepped shopfront terrace (facades that sit up to 1 m inside the carriageway, see [[City Pipeline]]) re-hit it every tick and crawled at ~3 m/s.
 - **Smashables**: when the car is less than 1.5 m above the ground and within `radius + prop radius` (stall 1.6 m, bin 0.5 m, bollard 0.3 m), the prop breaks, its index is added to `brokenProps` and `smashed`, and the car keeps 85 % of its speed.
 - **Ramps** are surfaces, not walls: hitting one from the side or the high end lifts the car onto it.
-- **Splash**: `!airborne && isSubmerged(x, y, z)`, independent of each water body's level (St James's Park lake sits higher than the Thames).
+- **Deep and shallow water**: each water area's polygon area is computed once when the `CollisionWorld` is built. At least `DEEP_WATER_M2` (**2000 m²**) is deep, anything smaller is shallow. Where a deep and a shallow area overlap, deep wins.
+- **Splash**: `!airborne && isSubmerged(x, y, z)` (deep water only), independent of each water body's level (St James's Park lake sits higher than the Thames).
+- **Wading**: grounded in shallow water (fountains, ornamental pools) the car keeps driving, its horizontal speed decays by `exp(−0.8·dt)` per tick. Full throttle still crosses a fountain; no splash, no event.
+
+> [!note] Why 2000 m²
+> Measured on the four London files (2026-11-30): every fountain and pool is 3–686 m² (Trafalgar Square fountains ~490 m², Victoria Memorial pools ~460 m²). The Thames is 176 000–467 000 m², St James's Park lake 53 000 m² (5 989 m² where `london-westminster` clips it). 2000 m² sits between the two groups with margin on both sides.
+
 - `resolveCarPair` ignores pairs more than 1.2 m apart in `z`.
+- Knocked traffic cars (see [[Server#Knocks]]) use the same `resolveWalls` (radius 2.2 m) and follow `groundHeight(x, y, z + DECK_STEP)`, so they stay on a bridge deck they were on and never sink into terrain. Their hop is a separate `lift` above that ground, not `z`, so the 1.2 m pair check keeps using ground height.
 
 > [!tip] Broken props are world state
 > The server breaks props through `stepCar`, restores them after its respawn delay with `restoreProp(index)` and must broadcast both. The client mirrors with `breakProp` / `restoreProp`; prediction re-running inputs will not report a prop the world already marks broken.
 
 ## Performance
 
-Spatial grids (32 m cells) index walls, decks, ramps and smashables; ground queries read one cell without allocating. London: world build ≈ 12 ms; 120 cars × 900 ticks ≈ 270 ms on a laptop (≈ 0.3 ms per server tick).
+Spatial grids (32 m cells) index walls, decks, ramps and smashables; ground queries read one cell without allocating. Building footprints get their own grid on the first `insideBuilding` or `keepOutside` call, so a server world that never calls them skips it; the client builds it behind the loading screen (`Match.start`). London: world build ≈ 10 ms, footprint grid ≈ 85 ms once per world; 120 cars × 900 ticks ≈ 270 ms on a laptop (≈ 0.3 ms per server tick).
 
 ## Tests
 
-`shared/src/physics.test.ts` (slopes, crests, ramps, decks, smashing) and `shared/src/terrain.test.ts` (codec, bilinear sampling, edge clamp).
+`shared/src/physics.test.ts` (slopes, crests, ramps, decks and their profile, dual carriageways, parapets, smashing) and `shared/src/terrain.test.ts` (codec, bilinear sampling, edge clamp).

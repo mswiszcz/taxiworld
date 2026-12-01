@@ -553,6 +553,34 @@ describe("GET /api/cities/:id", () => {
     expect(response.headers["content-encoding"]).toBe("gzip");
   });
 
+  it("asks browsers to revalidate", async () => {
+    const response = await app.inject("/api/cities/london");
+    expect(response.headers["cache-control"]).toBe("no-cache");
+    expect(response.headers.etag).toMatch(/^".+"$/);
+  });
+
+  describe("with the current etag", () => {
+    it("answers 304 without a body", async () => {
+      const { etag } = (await app.inject("/api/cities/london")).headers;
+      const response = await app.inject({
+        url: "/api/cities/london",
+        headers: { "if-none-match": String(etag) },
+      });
+      expect(response.statusCode).toBe(304);
+      expect(response.body).toBe("");
+    });
+  });
+
+  describe("with a stale etag", () => {
+    it("sends the data again", async () => {
+      const response = await app.inject({
+        url: "/api/cities/london",
+        headers: { "if-none-match": '"old"' },
+      });
+      expect(response.statusCode).toBe(200);
+    });
+  });
+
   it("returns 404 for an unknown city", async () => {
     expect((await app.inject("/api/cities/atlantis")).statusCode).toBe(404);
   });

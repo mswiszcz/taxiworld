@@ -1,6 +1,7 @@
 import {
   CUSTOMERS,
   CUSTOMER_TIERS,
+  INTEREST_RADIUS,
   type CityData,
   type CustomerColor,
   type CustomerView,
@@ -23,7 +24,14 @@ export interface Customer {
   color: CustomerColor;
   reservedFor: number | null;
   reservedUntil: number;
+  expiresAt: number;
   carried: CarriedFare | null;
+}
+
+export interface Watcher {
+  net: number;
+  position: Vec2;
+  heading: number;
 }
 
 interface Destination {
@@ -33,6 +41,7 @@ interface Destination {
 }
 
 interface Stop {
+  index: number;
   position: Vec2;
   destinations: Destination[];
 }
@@ -48,6 +57,8 @@ export interface Release {
 }
 
 export const CAB_CLEARANCE = 30;
+const SECTORS = 6;
+const VIEW = { min: 25, max: 110, halfAngle: Math.PI / 4, target: 2, spacing: 15 } as const;
 
 export function reservedForOther(customer: Customer, net: number, now: number): boolean {
   return (
@@ -68,12 +79,49 @@ function distance(a: Vec2, [x, y]: Vec2): number {
   return Math.hypot(a[0] - x, a[1] - y);
 }
 
-function within(stops: readonly Stop[], center: Vec2, radius: number): Stop[] {
-  return stops.filter((stop) => distance(stop.position, center) <= radius);
+function bearing([wx, wy]: Vec2, [x, y]: Vec2): number {
+  return Math.atan2(y - wy, x - wx);
 }
 
-function clearOf(cabs: readonly Vec2[]) {
-  return (stop: Stop) => cabs.every((cab) => distance(stop.position, cab) >= CAB_CLEARANCE);
+function turn(from: number, to: number): number {
+  const full = Math.PI * 2;
+  return (((to - from) % full) + full) % full;
+}
+
+export function inSight(point: Vec2, watcher: Watcher): boolean {
+  const gap = distance(point, watcher.position);
+  if (gap < CUSTOMERS.aroundMin) return true;
+  if (gap > INTEREST_RADIUS) return false;
+  return headingOffset(watcher, point) <= CUSTOMERS.viewHalfAngle;
+}
+
+function unseen(watchers: readonly Watcher[]) {
+  return (stop: Stop) => watchers.every((watcher) => !inSight(stop.position, watcher));
+}
+
+function clearOf(watchers: readonly Watcher[]) {
+  return (stop: Stop) =>
+    watchers.every((watcher) => distance(stop.position, watcher.position) >= CAB_CLEARANCE);
+}
+
+function headingOffset(seeker: Watcher, point: Vec2): number {
+  const angle = turn(seeker.heading, bearing(seeker.position, point));
+  return Math.min(angle, Math.PI * 2 - angle);
+}
+
+function inView(point: Vec2, seeker: Watcher): boolean {
+  const gap = distance(point, seeker.position);
+  return gap >= VIEW.min && gap <= VIEW.max && headingOffset(seeker, point) <= VIEW.halfAngle;
+}
+
+function inBand(point: Vec2, center: Vec2): boolean {
+  const gap = distance(point, center);
+  return gap >= CUSTOMERS.aroundMin && gap <= CUSTOMERS.aroundMax;
+}
+
+function sector(point: Vec2, seeker: Watcher): number {
+  const angle = turn(seeker.heading, bearing(seeker.position, point));
+  return Math.floor((angle / (Math.PI * 2)) * SECTORS) % SECTORS;
 }
 
 export class CustomerPool {
@@ -84,22 +132,20 @@ export class CustomerPool {
 
   constructor(
     city: Pick<CityData, "spawnPoints" | "landmarks">,
+    dropoffs: readonly (Vec2 | null)[],
     hotspotIds: readonly string[],
     private readonly random: () => number,
   ) {
     this.stops = city.spawnPoints
-      .map((position) => ({
+      .map((position, stopIndex) => ({
+        index: stopIndex,
         position,
-        destinations: city.landmarks
-          .map((landmark, index) => ({
-            landmark,
-            index,
-            distance: Math.hypot(
-              landmark.position[0] - position[0],
-              landmark.position[1] - position[1],
-            ),
-          }))
-          .filter((destination) => destination.distance >= CUSTOMERS.minFareDistance),
+        destinations: city.landmarks.flatMap((landmark, index) => {
+          const dropoff = dropoffs[index];
+          if (!dropoff) return [];
+          const distance = Math.hypot(dropoff[0] - position[0], dropoff[1] - position[1]);
+          return distance >= CUSTOMERS.minFareDistance ? [{ landmark, index, distance }] : [];
+        }),
       }))
       .filter((stop) => stop.destinations.length > 0);
     const hotspots = city.landmarks.filter((landmark) => hotspotIds.includes(landmark.id));
@@ -122,38 +168,19 @@ export class CustomerPool {
     return this.hotspotStops.length;
   }
 
-  replenish(target: number, emptyCabs: readonly Vec2[], cabs: readonly Vec2[]): void {
+  replenish(target: number, watchers: readonly Watcher[], now: number): void {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const stop = this.chooseStop(emptyCabs, cabs, occupied);
+      const stop = this.chooseStop(watchers, occupied);
       occupied.add(stop);
-      this.spawnAt(stop);
+      this.spawnAt(stop, now);
     }
   }
 
-  ensureNear(
-    position: Vec2,
-    radius: number,
-    net: number,
-    now: number,
-    others: readonly Vec2[],
-  ): Customer | null {
-    const reusable = this.waiting.filter((customer) => {
-      const gap = distance(customer.position, position);
-      return (
-        !reservedForOther(customer, net, now) &&
-        gap >= CAB_CLEARANCE &&
-        gap <= radius &&
-        others.every((other) => distance(customer.position, other) >= gap)
-      );
-    });
-    const [nearest] = reusable.sort(
-      (a, b) => distance(a.position, position) - distance(b.position, position),
-    );
-    if (nearest) return nearest;
-    const nearby = within(this.stops, position, radius).filter(clearOf([position, ...others]));
-    return nearby.length > 0 ? this.spawnAt(this.pick(nearby)) : null;
+  refresh(watchers: readonly Watcher[], seekers: readonly Watcher[], now: number): void {
+    this.expire(watchers, now);
+    for (const seeker of seekers) this.surround(seeker, watchers, now);
   }
 
   waitingWithin(position: Vec2, radius: number): boolean {
@@ -197,21 +224,20 @@ export class CustomerPool {
       color: tierColor(release.distance),
       reservedFor: release.reservedFor,
       reservedUntil: release.reservedUntil,
+      expiresAt: Infinity,
       carried: release.carried,
     };
     this.waiting.push(customer);
     return customer;
   }
 
-  view(customer: Customer, now: number): CustomerView {
-    const reserved = customer.reservedFor !== null && now < customer.reservedUntil;
+  view(customer: Customer): CustomerView {
     return {
       id: customer.id,
       x: customer.position[0],
       y: customer.position[1],
       color: customer.color,
       destination: customer.destinationIndex,
-      reservedFor: reserved ? customer.reservedFor : null,
     };
   }
 
@@ -229,30 +255,94 @@ export class CustomerPool {
     return nearest;
   }
 
-  private chooseStop(
-    emptyCabs: readonly Vec2[],
-    cabs: readonly Vec2[],
-    occupied: ReadonlySet<Stop | null>,
-  ): Stop {
-    const roll = this.random();
-    let candidates: Stop[] = [];
-    if (roll < CUSTOMERS.hotspotShare) {
-      candidates = this.hotspotStops;
-    } else if (
-      roll < CUSTOMERS.hotspotShare + CUSTOMERS.nearEmptyCabShare &&
-      emptyCabs.length > 0
-    ) {
-      candidates = within(this.stops, this.pick(emptyCabs), CUSTOMERS.nearEmptyCabRadius);
+  private expire(watchers: readonly Watcher[], now: number): void {
+    for (let i = this.waiting.length - 1; i >= 0; i--) {
+      const customer = this.waiting[i]!;
+      if (customer.carried || now < customer.expiresAt || now < customer.reservedUntil) continue;
+      if (watchers.some((watcher) => inSight(customer.position, watcher))) continue;
+      this.waiting.splice(i, 1);
     }
-    candidates = candidates.filter(clearOf(cabs));
-    if (candidates.length === 0) candidates = this.stops.filter(clearOf(cabs));
+  }
+
+  private surround(seeker: Watcher, watchers: readonly Watcher[], now: number): void {
+    this.surroundInView(seeker, watchers, now);
+    const around = this.waiting.filter((customer) => inBand(customer.position, seeker.position));
+    const counts = new Array<number>(SECTORS).fill(0);
+    for (const customer of around) counts[sector(customer.position, seeker)]!++;
+    const occupied = new Set(this.waiting.map((customer) => customer.stop));
+    const bySector: Stop[][] = Array.from({ length: SECTORS }, () => []);
+    for (const stop of this.stops) {
+      if (occupied.has(stop) || !inBand(stop.position, seeker.position)) continue;
+      if (unseen(watchers)(stop)) bySector[sector(stop.position, seeker)]!.push(stop);
+    }
+    let missing = CUSTOMERS.aroundEmptyCab - around.length;
+    while (missing > 0 && this.waiting.length < CUSTOMERS.max) {
+      const open = bySector.flatMap((stops, index) => (stops.length > 0 ? [index] : []));
+      if (open.length === 0) return;
+      const fewest = Math.min(...open.map((index) => counts[index]!));
+      const index = this.pick(open.filter((candidate) => counts[candidate] === fewest));
+      const stops = bySector[index]!;
+      const stop = stops.splice(Math.floor(this.random() * stops.length), 1)[0]!;
+      this.spawnAt(stop, now);
+      counts[index]!++;
+      missing--;
+    }
+  }
+
+  private surroundInView(seeker: Watcher, watchers: readonly Watcher[], now: number): void {
+    while (
+      this.waiting.length < CUSTOMERS.max &&
+      this.interestedInView(seeker, now) < VIEW.target
+    ) {
+      const stop = this.nearestToHeading(seeker, watchers);
+      if (!stop) return;
+      this.spawnAt(stop, now);
+    }
+  }
+
+  private interestedInView(seeker: Watcher, now: number): number {
+    return this.waiting.filter(
+      (customer) =>
+        !customer.carried &&
+        !reservedForOther(customer, seeker.net, now) &&
+        inView(customer.position, seeker),
+    ).length;
+  }
+
+  private nearestToHeading(seeker: Watcher, watchers: readonly Watcher[]): Stop | undefined {
+    return this.stops
+      .filter(
+        (stop) =>
+          inView(stop.position, seeker) &&
+          watchers.every(
+            (watcher) =>
+              watcher === seeker || distance(stop.position, watcher.position) >= CAB_CLEARANCE,
+          ) &&
+          this.waiting.every(
+            (customer) => distance(customer.position, stop.position) >= VIEW.spacing,
+          ),
+      )
+      .sort(
+        (a, b) =>
+          headingOffset(seeker, a.position) - headingOffset(seeker, b.position) ||
+          distance(a.position, seeker.position) - distance(b.position, seeker.position),
+      )[0];
+  }
+
+  private chooseStop(watchers: readonly Watcher[], occupied: ReadonlySet<Stop | null>): Stop {
+    let candidates = this.random() < CUSTOMERS.hotspotShare ? this.hotspotStops : [];
+    candidates = candidates.filter(unseen(watchers));
+    if (candidates.length === 0) candidates = this.stops.filter(unseen(watchers));
+    if (candidates.length === 0) candidates = this.stops.filter(clearOf(watchers));
     if (candidates.length === 0) candidates = this.stops;
     const free = candidates.filter((stop) => !occupied.has(stop));
     return this.pick(free.length > 0 ? free : candidates);
   }
 
-  private spawnAt(stop: Stop): Customer {
+  private spawnAt(stop: Stop, now: number): void {
     const { landmark, index, distance } = this.pick(stop.destinations);
+    const lifetime =
+      CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
     const customer: Customer = {
       id: this.nextId++,
       position: [stop.position[0], stop.position[1]],
@@ -263,10 +353,10 @@ export class CustomerPool {
       color: tierColor(distance),
       reservedFor: null,
       reservedUntil: 0,
+      expiresAt: now + lifetime,
       carried: null,
     };
     this.waiting.push(customer);
-    return customer;
   }
 
   private pick<T>(items: readonly T[]): T {

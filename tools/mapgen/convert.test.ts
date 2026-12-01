@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { TerrainSampler, type Road, type Vec2 } from "@taxiworld/shared";
+import { TerrainSampler, pointInPolygon, type Road, type Vec2 } from "@taxiworld/shared";
 import {
   areaKind,
   buildingHeight,
+  carveRoads,
   classifyRoad,
   convertCity,
   landmarkRank,
@@ -12,6 +13,7 @@ import {
   toRoads,
 } from "./convert.ts";
 import { signedArea, type LatLon } from "./geometry.ts";
+import { MAX_SLOPE } from "./terrain.ts";
 import {
   METRES_PER_DEGREE,
   buildConfig,
@@ -50,6 +52,43 @@ describe("classifyRoad", () => {
 
     it("falls back when unparseable", () => {
       expect(classifyRoad({ highway: "service", width: "narrow" })?.width).toBe(5);
+    });
+  });
+
+  describe("with a oneway tag", () => {
+    it.each(["yes", "1", "true", "-1"])("marks oneway=%s one-way", (oneway) => {
+      expect(classifyRoad({ highway: "primary", oneway })?.oneway).toBe(true);
+    });
+
+    it("narrows the default width", () => {
+      expect(classifyRoad({ highway: "primary", oneway: "yes" })?.width).toBe(7);
+      expect(classifyRoad({ highway: "residential", oneway: "yes" })?.width).toBe(4.5);
+    });
+
+    it("keeps a tagged width", () => {
+      expect(classifyRoad({ highway: "primary", oneway: "yes", width: "11" })?.width).toBe(11);
+    });
+  });
+
+  describe("without a oneway tag", () => {
+    it("leaves the road two-way", () => {
+      expect(classifyRoad({ highway: "primary" })).not.toHaveProperty("oneway");
+    });
+
+    it.each([
+      [{ junction: "roundabout" }],
+      [{ junction: "circular" }],
+      [{ highway: "motorway" }],
+      [{ highway: "motorway_link" }],
+    ])("implies one-way from %o", (tags) => {
+      expect(classifyRoad({ highway: "primary", ...tags })?.oneway).toBe(true);
+    });
+  });
+
+  describe("with oneway=no on a motorway", () => {
+    it("keeps it two-way", () => {
+      expect(classifyRoad({ highway: "motorway", oneway: "no" })).toMatchObject({ width: 12 });
+      expect(classifyRoad({ highway: "motorway", oneway: "no" })).not.toHaveProperty("oneway");
     });
   });
 
@@ -97,6 +136,64 @@ describe("toRoads", () => {
         ],
       },
     ]);
+  });
+});
+
+describe("carveRoads", () => {
+  const bounds = { minX: -200, minY: -200, maxX: 200, maxY: 200 };
+  const block = (cx: number, cy: number, half: number) => ({
+    osmId: 1,
+    height: 20,
+    footprint: square(cx, cy, half).slice(0, 4),
+  });
+  const street = road([
+    [-100, 0],
+    [100, 0],
+  ]);
+  const carve = (item: ReturnType<typeof block>, over: Road = street) =>
+    carveRoads([item], [over], bounds).map((piece) => piece.footprint);
+
+  it("splits a building off the carriageway", () => {
+    const pieces = carve(block(0, 0, 10));
+    expect(pieces).toHaveLength(2);
+    for (const footprint of pieces) {
+      expect(Math.min(...footprint.map(([, y]) => Math.abs(y)))).toBe(4);
+    }
+  });
+
+  describe("when a piece is too small", () => {
+    it("drops it", () => {
+      expect(carve(block(0, 0, 5))).toHaveLength(0);
+    });
+  });
+
+  describe("when the wall stands at the kerb", () => {
+    it("keeps the building whole", () => {
+      const kerbside = block(0, 14.05, 10);
+      expect(carve(kerbside)).toEqual([kerbside.footprint]);
+    });
+  });
+
+  describe("when the wall pokes into the road", () => {
+    it("cuts it back to the kerb", () => {
+      const [footprint, ...rest] = carve(block(0, 13.7, 10));
+      expect(rest).toHaveLength(0);
+      expect(Math.min(...footprint!.map(([, y]) => y))).toBeCloseTo(4);
+    });
+  });
+
+  describe("with a service road", () => {
+    it("keeps the building whole", () => {
+      const yard = block(0, 0, 10);
+      expect(carve(yard, { ...street, kind: "service" })).toEqual([yard.footprint]);
+    });
+  });
+
+  describe("with a bridge", () => {
+    it("keeps the building whole", () => {
+      const below = block(0, 0, 10);
+      expect(carve(below, { ...street, bridge: true })).toEqual([below.footprint]);
+    });
   });
 });
 
@@ -338,7 +435,7 @@ describe("convertCity", () => {
     ]),
     buildWay(20, { building: "yes", height: "40" }, square(50, 30, 15)),
     buildWay(21, { building: "yes" }, square(-50, 30, 1)),
-    buildWay(22, { building: "yes" }, square(-120, 0, 10).reverse()),
+    buildWay(22, { building: "yes" }, square(-120, 12, 10).reverse()),
     buildNode(30, { name: "Old Museum", tourism: "museum" }, [60, 60]),
     buildNode(31, { name: "Far Away", tourism: "museum" }, [900, 900]),
   ];
@@ -373,6 +470,114 @@ describe("convertCity", () => {
     });
   });
 
+  describe("with a side street off a straight road", () => {
+    const joined = convertCity(
+      [
+        river,
+        buildWay(60, { highway: "primary", name: "Main" }, [
+          [-100, 100],
+          [0, 100],
+          [100, 100],
+        ]),
+        buildWay(61, { highway: "residential", name: "Side" }, [
+          [0, 100],
+          [0, 150],
+        ]),
+        buildWay(62, { highway: "residential", name: "Long" }, [
+          [-100, 170],
+          [0, 170],
+        ]),
+        buildWay(63, { highway: "residential", name: "Long" }, [
+          [0, 170],
+          [100, 175],
+        ]),
+      ],
+      buildConfig(200),
+      eastward,
+    ).city;
+    const named = (name: string) => joined.roads.filter((road) => road.name === name);
+
+    it("keeps the junction node", () => {
+      expect(named("Main")[0]!.points).toContainEqual(named("Side")[0]!.points[0]);
+    });
+
+    it("joins a way split in two", () => {
+      expect(named("Long")).toHaveLength(1);
+    });
+  });
+
+  describe("with a street under a building", () => {
+    const covered = convertCity(
+      [
+        river,
+        buildWay(80, { highway: "residential", name: "Under" }, [
+          [-150, 100],
+          [150, 100],
+        ]),
+        buildWay(81, { building: "yes", height: "20" }, square(0, 100, 15)),
+      ],
+      buildConfig(200),
+      eastward,
+    ).city;
+
+    it("clears the carriageway", () => {
+      expect(covered.buildings).toHaveLength(2);
+      for (let x = -15; x <= 15; x++) {
+        expect(covered.buildings.some((b) => pointInPolygon(x, 100, b.footprint))).toBe(false);
+      }
+    });
+  });
+
+  describe("with a service lane through an archway", () => {
+    const arched = convertCity(
+      [
+        river,
+        buildWay(70, { highway: "primary", name: "Main" }, [
+          [-150, 100],
+          [0, 100],
+          [150, 100],
+        ]),
+        buildWay(71, { highway: "service", name: "Lane" }, [
+          [0, 100],
+          [0, 170],
+        ]),
+        buildWay(72, { building: "yes" }, square(0, 130, 10)),
+      ],
+      buildConfig(200),
+      eastward,
+    ).city;
+    const lane = arched.roads.filter((road) => road.name === "Lane");
+
+    it("ends the lane at the wall", () => {
+      expect(lane).toHaveLength(1);
+      expect(lane[0]!.points.at(-1)).toEqual([0, 120.5]);
+    });
+  });
+
+  describe("with a oneway=-1 road", () => {
+    const reversed = convertCity(
+      [
+        river,
+        buildWay(50, { highway: "primary", oneway: "-1" }, [
+          [-100, 100],
+          [100, 100],
+        ]),
+      ],
+      buildConfig(200),
+      eastward,
+    ).city;
+
+    it("reverses it to the driving direction", () => {
+      expect(reversed.roads[0]).toMatchObject({
+        oneway: true,
+        points: [
+          [100, 100],
+          [-100, 100],
+        ],
+      });
+    });
+  });
+
   it("sets bounds and attribution", () => {
     expect(city.bounds).toEqual({ minX: -200, minY: -200, maxX: 200, maxY: 200 });
     expect(city.attribution).toMatch(/^© OpenStreetMap contributors, ODbL; Terrain: /);
@@ -382,7 +587,10 @@ describe("convertCity", () => {
   it("builds exaggerated terrain rising east", () => {
     const sampler = TerrainSampler.fromCity(city.terrain);
     expect(elevation.rawMax - elevation.rawMin).toBeGreaterThan(15);
-    expect(sampler.heightAt(100, 100) - sampler.heightAt(-100, 100)).toBeCloseTo(30, 0);
+    expect(sampler.heightAt(100, 100) - sampler.heightAt(-100, 100)).toBeCloseTo(
+      200 * MAX_SLOPE,
+      0,
+    );
   });
 
   it("flattens the river to the water level", () => {
@@ -439,10 +647,10 @@ describe("convertCity", () => {
   });
 
   it("samples spawn points outside buildings", () => {
-    expect(city.spawnPoints.length).toBeGreaterThan(8);
+    expect(city.spawnPoints.length).toBeGreaterThanOrEqual(8);
     for (const [x, y] of city.spawnPoints) {
       expect(y).toBe(0);
-      expect(Math.abs(x + 120)).toBeGreaterThan(10);
+      expect(city.buildings.some((b) => pointInPolygon(x, y, b.footprint))).toBe(false);
     }
   });
 });

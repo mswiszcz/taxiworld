@@ -1,9 +1,11 @@
 import {
   ACESFilmicToneMapping,
   BackSide,
+  Camera,
   Color,
   DirectionalLight,
   Fog,
+  HalfFloatType,
   HemisphereLight,
   Mesh,
   PCFShadowMap,
@@ -14,7 +16,9 @@ import {
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
+  WebGLRenderTarget,
   type ColorRepresentation,
+  type Texture,
 } from "three";
 import { applyStudioEnvironment } from "./environment.ts";
 import { PostChain } from "./post/postChain.ts";
@@ -36,6 +40,7 @@ const FAR_BEYOND_FOG = 150;
 const SKY_INSIDE_FAR = 50;
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
+const WARM_TIMEOUT_MS = 5000;
 const DEFAULT_ATMOSPHERE = { skyTop: "#1F78F2", horizon: "#86C9FA", fogNear: 220 } as const;
 
 function skyDome(top: Color, horizon: Color): Mesh<SphereGeometry, ShaderMaterial> {
@@ -65,6 +70,22 @@ function skyDome(top: Color, horizon: Color): Mesh<SphereGeometry, ShaderMateria
   dome.frustumCulled = false;
   dome.renderOrder = -1;
   return dome;
+}
+
+export async function warmRenderer(
+  renderer: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  textures: readonly Texture[],
+  target: WebGLRenderTarget | undefined,
+): Promise<void> {
+  if (renderer.getContext().isContextLost()) return;
+  renderer.setRenderTarget(target ?? null);
+  const compiled = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  for (const texture of textures) renderer.initTexture(texture);
+  const compileTimedOut = new Promise<void>((resolve) => setTimeout(resolve, WARM_TIMEOUT_MS));
+  await Promise.race([compiled, compileTimedOut]);
 }
 
 export class Stage {
@@ -148,6 +169,15 @@ export class Stage {
     this.sun.target.position.copy(this.focusPoint);
     this.sun.position.copy(this.focusPoint).addScaledVector(SUN_DIRECTION, SUN_DISTANCE);
     this.sky.position.copy(this.camera.position);
+  }
+
+  async warm(textures: readonly Texture[]): Promise<void> {
+    const target = this.post && new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    try {
+      await warmRenderer(this.renderer, this.scene, this.camera, textures, target);
+    } finally {
+      target?.dispose();
+    }
   }
 
   render(): void {

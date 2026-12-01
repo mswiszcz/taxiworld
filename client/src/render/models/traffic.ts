@@ -1,4 +1,7 @@
 import { Group, type BufferGeometry } from "three";
+import type { Footprint } from "../contactShadows.ts";
+import { DEFAULT_AXLES, type Axles } from "../groundTilt.ts";
+import { CAB_INTERIOR } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { bakeTinted } from "./tint.ts";
 
@@ -18,6 +21,8 @@ const PALETTE = ["#e2231a", "#2f6fe0", "#f2f2f2", "#19b5a5", "#8a4fd8", "#ff8a00
 const BLACK_CAB = "#1b1b1f";
 const BUS_EVERY = 9;
 const BLACK_CAB_EVERY = 7;
+const AXLE_SPREAD = 0.32;
+const TRACK_SPREAD = 0.4;
 
 export interface TrafficLook {
   variant: TrafficVariant;
@@ -34,5 +39,13 @@ export function trafficLook(id: number): TrafficLook {
 }
 
 export function trafficGeometry(variant: TrafficVariant): BufferGeometry {
-  return bakeTinted(modelNode("traffic", variant) ?? new Group());
+  return bakeTinted(modelNode("traffic", variant) ?? new Group(), (name) =>
+    name === "interior" ? CAB_INTERIOR : undefined,
+  );
+}
+
+export function trafficAxles({ length, width }: Footprint): Axles {
+  if (length <= 0 || width <= 0) return DEFAULT_AXLES;
+  const axle = length * AXLE_SPREAD;
+  return { front: axle, rear: -axle, halfTrack: width * TRACK_SPREAD };
 }

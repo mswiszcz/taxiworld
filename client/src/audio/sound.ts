@@ -123,12 +123,15 @@ export class Sound {
     void this.context?.resume();
   }
 
-  toggleMute(): boolean {
-    this.muted = !this.muted;
-    if (this.master && this.context) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER, this.context.currentTime, 0.05);
-    }
+  get isMuted(): boolean {
     return this.muted;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.master && this.context) {
+      this.master.gain.setTargetAtTime(muted ? 0 : MASTER, this.context.currentTime, 0.05);
+    }
   }
 
   drive(state: EngineState): void {

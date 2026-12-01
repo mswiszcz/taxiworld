@@ -1,7 +1,7 @@
 import type { FareRating } from "@taxiworld/shared";
 
-const SPEEDY_FRACTION = 0.5;
-const NORMAL_FRACTION = 0.2;
+export const SPEEDY_FRACTION = 0.5;
+export const NORMAL_FRACTION = 0.2;
 
 export function ratingWindow(timeLeft: number, timeLimit: number): FareRating {
   if (timeLimit <= 0) return "slow";

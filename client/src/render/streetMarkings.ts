@@ -32,11 +32,13 @@ export const ZEBRA_LENGTH = 3;
 export const ZEBRA_STRIPE = 0.55;
 export const ZEBRA_PITCH = 1.1;
 export const JUNCTION_MARGIN = 2;
+export const ZEBRA_SPACING = 20;
 const ZEBRA_CHANCE = 0.65;
 const LANE_LINE_MIN_WIDTH = 10;
 const CENTRE_WIDTH = 0.22;
 const DOUBLE_GAP = 0.2;
 const DOUBLE_WIDTH = 0.15;
+const LANE_WIDTH = 3.5;
 const MARKED: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 const JOINING: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
 
@@ -68,17 +70,23 @@ export function hasZebra(junction: Junction): boolean {
   return junction.arms >= 3 && hash2(junction.point[0], junction.point[1], 41) < ZEBRA_CHANCE;
 }
 
-function crossesOtherRoad(junction: Junction, road: Road, point: Vec2): boolean {
-  for (const other of junction.roads) {
-    if (other === road) continue;
+function landsOnOtherRoad(roads: readonly Road[], road: Road, point: Vec2): boolean {
+  for (const other of roads) {
+    if (other === road || !JOINING.has(other.kind) || other.bridge !== road.bridge) continue;
+    const reach = other.width / 2 + ZEBRA_LENGTH;
     const line = dedupe(other.points);
     for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1]!;
+      const b = line[i]!;
       if (
-        distanceToSegment(point[0], point[1], line[i - 1]!, line[i]!) <
-        other.width / 2 + ZEBRA_LENGTH
+        point[0] < Math.min(a[0], b[0]) - reach ||
+        point[0] > Math.max(a[0], b[0]) + reach ||
+        point[1] < Math.min(a[1], b[1]) - reach ||
+        point[1] > Math.max(a[1], b[1]) + reach
       ) {
-        return true;
+        continue;
       }
+      if (distanceToSegment(point[0], point[1], a, b) < reach) return true;
     }
   }
   return false;
@@ -87,6 +95,7 @@ function crossesOtherRoad(junction: Junction, road: Road, point: Vec2): boolean 
 export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
   const junctions = findJunctions(roads);
   const strips: MarkingStrip[] = [];
+  const crossings: { point: Vec2; junction: Junction }[] = [];
   for (const road of roads) {
     if (!MARKED.has(road.kind)) continue;
     const line = dedupe(road.points);
@@ -110,7 +119,14 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       for (const side of [-1, 1]) {
         const centre = s + side * (junction.clearance + JUNCTION_MARGIN + ZEBRA_LENGTH / 2);
         if (centre - ZEBRA_LENGTH / 2 < 0 || centre + ZEBRA_LENGTH / 2 > total) continue;
-        if (crossesOtherRoad(junction, road, pointAlong(line, lengths, centre))) continue;
+        const point = pointAlong(line, lengths, centre);
+        const crowded = crossings.some(
+          (other) =>
+            other.junction !== junction &&
+            Math.hypot(other.point[0] - point[0], other.point[1] - point[1]) < ZEBRA_SPACING,
+        );
+        if (crowded || landsOnOtherRoad(roads, road, point)) continue;
+        crossings.push({ point, junction });
         strips.push(...zebra(road, line, lengths, centre));
       }
     }
@@ -140,6 +156,12 @@ function lineMarkings(
   from: number,
   to: number,
 ): MarkingStrip[] {
+  if (road.oneway) {
+    const lanes = Math.max(1, Math.round(road.width / LANE_WIDTH));
+    return Array.from({ length: lanes - 1 }, (_, k) =>
+      dashes(road, offsetLine(line, road.width * ((k + 1) / lanes - 0.5)), lengths, from, to),
+    ).flat();
+  }
   if (road.kind === "major") {
     const strips: MarkingStrip[] = [-1, 1].map((side) => ({
       points: sliceLine(offsetLine(line, side * DOUBLE_GAP), lengths, from, to),

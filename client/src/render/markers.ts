@@ -38,8 +38,6 @@ const POLE_HEIGHT = 9;
 const FLAG_SIZE: [number, number] = [4.2, 2.8];
 const PICKUP_RADIUS = 2.4;
 const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
-const EMPTY = { color: "#ffc21a", emissive: "#ff8a00" };
-const CARRYING = { color: "#3be37a", emissive: "#13a64a" };
 
 function canvasTexture(
   width: number,
@@ -102,8 +100,10 @@ function arcadeLabel(text: string): Sprite {
 
 export class GuideArrow {
   readonly root = new Group();
+  shown: boolean;
   private readonly material = new MeshStandardMaterial({
-    ...EMPTY,
+    color: "#3be37a",
+    emissive: "#13a64a",
     emissiveIntensity: 0.45,
     roughness: 0.25,
     metalness: 0.05,
@@ -116,7 +116,8 @@ export class GuideArrow {
   });
   private readonly body: ExtrudeGeometry;
 
-  constructor() {
+  constructor(shown = false) {
+    this.shown = shown;
     const outline = new Shape();
     outline.moveTo(1.6, 0);
     outline.lineTo(0, 1.15);
@@ -168,8 +169,8 @@ export class GuideArrow {
     viewer: Vector3,
     mountHeading?: number,
   ): void {
-    this.root.visible = target !== undefined;
-    if (target === undefined) {
+    if (!this.shown || target === undefined) {
+      this.root.visible = false;
       this.yaw = undefined;
       return;
     }
@@ -205,12 +206,6 @@ export class GuideArrow {
     this.material.opacity = fade;
     this.rim.opacity = fade;
     this.root.visible = fade > 0;
-  }
-
-  setCarrying(carrying: boolean): void {
-    const look = carrying ? CARRYING : EMPTY;
-    this.material.color.set(look.color);
-    this.material.emissive.set(look.emissive);
   }
 }
 

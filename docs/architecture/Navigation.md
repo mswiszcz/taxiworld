@@ -10,7 +10,7 @@ aliases:
 
 # Navigation
 
-The cab is guided along real roads: a route is planned on the road graph, the guide arrow looks ahead along it, and the route is drawn on the road and on the minimap.
+While carrying a fare, the cab is guided along real roads to the drop-off point: a route is planned on the road graph and drawn on the road and on the minimap. The guide arrow, off by default, looks ahead along it. While empty there is no target, no route and no arrow: the player finds fares by spotting interested people along the roads (see [[Game Rules#Interested people around empty cabs]]).
 
 ## Road graph (`shared/src/roadGraph.ts`)
 
@@ -18,7 +18,7 @@ The cab is guided along real roads: a route is planned on the road graph, the gu
 
 - Nodes are road points of major, minor and service roads, snapped to 0.5 m so junctions join. An edge links consecutive points unless a 1.5 m probe every 2 m hits a wall or water (`CollisionWorld.isBlocked || isInWater`). Bridges are ordinary edges, so routes cross the river where a bridge is.
 - Only the largest connected component is kept.
-- **Blockades are dead ends**: a blockade is a wall, so the edge crossing it fails the probe. Mapgen inserts a road vertex 6 m before every blockade, so the dead end sits right in front of the barrier, and the stub behind it falls out with the smaller components. Bots route only to customers and landmarks, which are never within 15 m of a blockade, so they turn round before it and the route ribbon never leads into one.
+- **Blockades are dead ends**: a blockade is a wall, so the edge crossing it fails the probe. Mapgen inserts a road vertex 6 m before every blockade, so the dead end sits right in front of the barrier, and the stub behind it falls out with the smaller components. Customers and drop-off points are never within 15 m of a blockade, so bots and the route ribbon heading for them turn round before it.
 - Server traffic (`RoadNetwork`) cuts each lane at segments crossing a blockade span and drops cut pieces shorter than 25 m (the stubs behind the barrier); traffic U-turns at the cut, 6 m before the barrier.
 - `route(from, to)`: bots. Nearest node to nearest node, A* with a binary heap, cached per node pair.
 - `snap(x, y)`: the nearest point on any edge (edges are bucketed in a 50 m grid).
@@ -28,23 +28,24 @@ The cab is guided along real roads: a route is planned on the road graph, the gu
 
 `Navigator` runs every frame and is given the graph once it is built.
 
-| Rule                  | Value                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| Graph build           | once, right after the first rendered frame (≈ 115 ms on London, 2367 nodes)                 |
-| Target while empty    | of the 3 nearest waiting customers in a straight line, the one with the shortest road route |
-| Target while carrying | the fare's destination landmark                                                             |
-| Replan at once        | target gone (picked up by someone else), fare starts or ends                                |
-| Replan off route      | cab more than 25 m from the route, at most every 0.5 s                                      |
-| Refresh               | every 1.5 s                                                                                 |
-| Cost of a replan      | ≈ 0.1–0.2 ms per candidate path                                                             |
+| Rule                  | Value                                                                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Graph build           | once, right after the first rendered frame (≈ 115 ms on London, 2367 nodes); drop-off points are computed from it right after (≈ 35 ms) |
+| Target while empty    | none (`navigationTarget` returns nothing, the route is dropped)                                                                         |
+| Target while carrying | the fare's drop-off point (`dropoffPoints(city)[destination]`), not the landmark itself                                                 |
+| Replan at once        | fare starts, ends or changes destination                                                                                                |
+| Replan off route      | cab more than 25 m from the route, at most every 0.5 s                                                                                  |
+| Refresh               | every 1.5 s                                                                                                                             |
+| Cost of a replan      | ≈ 0.1–0.2 ms (one path)                                                                                                                 |
 
-The route is `[snapped start, …graph nodes, snapped goal, target]`. Before the graph exists, or when no path is found, guidance falls back to the straight line to the nearest target.
+The route is `[snapped start, …graph nodes, snapped goal, target]`. Before the graph exists, or when no path is found, guidance falls back to the straight line to the drop-off point.
 
 ## Guide arrow
 
+- Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`). The route ribbon and minimap route do not depend on it.
 - Aim: the point 32 m further along the route than the cab's projection on it; within 40 m of the target, the target itself.
 - Yaw: `atan2(dy, dx)` in world space (0 = east, counter-clockwise), mapped to three.js as `(cos, -sin)` on `x/z`; the shown yaw eases toward it at rate 9/s (`approachAngle`) so replans never snap it.
-- Hidden while fogged; yellow hunting, green carrying.
+- Hidden while fogged and while the cab is empty; green while carrying.
 
 ## Route ribbon (`client/src/render/routeRibbon.ts`)
 

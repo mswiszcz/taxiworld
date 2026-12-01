@@ -7,6 +7,7 @@ export interface Road {
   kind: RoadKind;
   width: number;
   bridge: boolean;
+  oneway?: true;
   name?: string;
   points: Vec2[];
 }

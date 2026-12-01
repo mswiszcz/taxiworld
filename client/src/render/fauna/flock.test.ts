@@ -22,9 +22,9 @@ const flock: FlockSpec = {
   orbit: 8,
   height: 9,
 };
-const speeding = { x: 5, y: 0, vx: 12, vy: 0 };
-const crawling = { x: 5, y: 0, vx: 1, vy: 0 };
-const far = { x: 200, y: 0, vx: 12, vy: 0 };
+const speeding = { x: 5, y: 0, vx: 12, vy: 0, heading: 0 };
+const crawling = { x: 5, y: 0, vx: 1, vy: 0, heading: 0 };
+const far = { x: 200, y: 0, vx: 12, vy: 0, heading: 0 };
 
 describe("threatened", () => {
   it("panics at a fast cab nearby", () => {

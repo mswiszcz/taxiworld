@@ -20,11 +20,12 @@ const CELL = 16;
 const PUSH_ROUNDS = 2;
 
 export function buildingWalls(
-  buildings: readonly Pick<Building, "footprint" | "base" | "height">[],
-  minHeight: number,
+  buildings: readonly Pick<Building, "footprint" | "base">[],
+  drawnTops: ReadonlyMap<number, number>,
 ): Wall[] {
-  return buildings.flatMap(({ footprint, base, height }) => {
-    const top = base + Math.max(minHeight, height);
+  return buildings.flatMap(({ footprint, base }, index) => {
+    const top = drawnTops.get(index);
+    if (top === undefined) return [];
     return footprint.map((a, i) => {
       const b = footprint[(i + 1) % footprint.length]!;
       return { ax: a[0], ay: a[1], bx: b[0], by: b[1], bottom: base, top };

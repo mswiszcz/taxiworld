@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import {
   CUSTOMERS,
   CUSTOMER_TIERS,
@@ -10,11 +11,16 @@ import {
   TICK_DT,
   TIME_BONUS,
   TIPS,
+  TICK_RATE,
+  CARS,
+  CAR_IDS,
   type CarId,
   type GameEvent,
+  type InputMessage,
+  type Prop,
 } from "@taxiworld/shared";
-import { describe, expect, it } from "vitest";
-import { buildTestCity, seededRandom } from "../test/fixtures.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildTestCity, profileFor, seededRandom } from "../test/fixtures.ts";
 import {
   join,
   ofKind,
@@ -24,16 +30,15 @@ import {
   send,
   setup,
   waitingCustomer,
+  deliver,
+  dropoffOf,
 } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Customer } from "./customers.ts";
+import { INPUT_QUEUE } from "./inputQueue.ts";
 import { distanceToPolyline } from "./roadNetwork.ts";
-import { GUIDED_CUSTOMER_SECONDS, Simulation, fareTimeLimit, rateFare } from "./simulation.ts";
-
-function deliver(sim: Simulation, cab: Cab): GameEvent[] {
-  park(cab, cab.fare!.destination.position);
-  return sim.step();
-}
+import { fareTimeLimit } from "./fareTime.ts";
+import { Simulation, createCityRuntime, rateFare } from "./simulation.ts";
 
 describe("Simulation", () => {
   describe("when a player joins", () => {
@@ -54,15 +59,11 @@ describe("Simulation", () => {
       expect(join(sim, "a").car.heading).toBe(0);
     });
 
-    it("puts a customer within 150 m", () => {
+    it("reserves no customer for it", () => {
       const { sim } = setup();
-      const cab = join(sim, "a");
-      const nearest = Math.min(
-        ...sim.customers.all.map((c) =>
-          Math.hypot(c.position[0] - cab.car.x, c.position[1] - cab.car.y),
-        ),
-      );
-      expect(nearest).toBeLessThanOrEqual(CUSTOMERS.firstCustomerRadius);
+      join(sim, "a");
+      run(sim, 1);
+      expect(sim.customers.all.filter((c) => c.reservedFor !== null)).toEqual([]);
     });
 
     it("starts with no fare in reach", () => {
@@ -94,15 +95,259 @@ describe("Simulation", () => {
   });
 
   describe("with inputs", () => {
-    it("ignores out-of-order inputs", () => {
+    const pose = (cab: Cab) => [cab.car.x, cab.car.y, cab.car.heading];
+    const acked = (sim: Simulation, cab: Cab) => sim.selfState(cab).lastInputSeq;
+
+    function rolling() {
       const { sim } = setup();
       const cab = join(sim, "a");
-      send(sim, "a", { throttle: 1 });
-      const latest = cab.lastInputSeq;
-      sim.applyInput("a", { ...cab.input, t: "input", seq: latest - 1, throttle: 0 });
+      for (let seq = 1; seq <= 10; seq++) {
+        send(sim, "a", { seq, throttle: 1 });
+        sim.step();
+      }
+      return { sim, cab };
+    }
+
+    function queue(sim: Simulation, from: number, count: number, input: Partial<InputMessage>) {
+      for (let seq = from; seq < from + count; seq++) send(sim, "a", { ...input, seq });
+    }
+
+    it("acks the last simulated input", () => {
+      const { sim, cab } = rolling();
+      send(sim, "a", { seq: 11, throttle: 1 });
+      expect(acked(sim, cab)).toBe(10);
       sim.step();
-      expect(sim.selfState(cab).lastInputSeq).toBe(latest);
-      expect(Math.hypot(cab.car.vx, cab.car.vy)).toBeGreaterThan(0);
+      expect(acked(sim, cab)).toBe(11);
+    });
+
+    it("ignores out-of-order inputs", () => {
+      const { sim, cab } = rolling();
+      send(sim, "a", { seq: 12, throttle: 1 });
+      send(sim, "a", { seq: 11, throttle: -1 });
+      send(sim, "a", { seq: 12, throttle: -1 });
+      const acks = [1, 2, 3].map(() => (sim.step(), acked(sim, cab)));
+      expect(acks).toEqual([12, 12, 12]);
+    });
+
+    it("ignores a repeated seq", () => {
+      const { sim, cab } = rolling();
+      send(sim, "a", { seq: 11, throttle: 1 });
+      send(sim, "a", { seq: 11, throttle: 1 });
+      sim.step();
+      const once = pose(cab);
+      sim.step();
+      expect(pose(cab)).toEqual(once);
+    });
+
+    it("simulates two inputs from one tick", () => {
+      const ticked = rolling();
+      send(ticked.sim, "a", { seq: 11, steer: 1 });
+      ticked.sim.step();
+      send(ticked.sim, "a", { seq: 12, throttle: -1 });
+      ticked.sim.step();
+      const bunched = rolling();
+      send(bunched.sim, "a", { seq: 11, steer: 1 });
+      send(bunched.sim, "a", { seq: 12, throttle: -1 });
+      run(bunched.sim, 2 * TICK_DT);
+      expect(pose(bunched.cab)).toEqual(pose(ticked.cab));
+      expect(acked(bunched.sim, bunched.cab)).toBe(12);
+    });
+
+    it("never steps ahead of the clock", () => {
+      const { sim, cab } = rolling();
+      queue(sim, 11, 3, { throttle: 1 });
+      sim.step();
+      expect(acked(sim, cab)).toBe(11);
+    });
+
+    describe("when inputs arrive late", () => {
+      it("freezes the cab while it waits", () => {
+        const { sim, cab } = rolling();
+        const before = pose(cab);
+        run(sim, INPUT_QUEUE.graceTicks * TICK_DT);
+        expect(pose(cab)).toEqual(before);
+      });
+
+      it("holds the last input after grace", () => {
+        const { sim, cab } = rolling();
+        run(sim, INPUT_QUEUE.graceTicks * TICK_DT);
+        const before = pose(cab);
+        sim.step();
+        expect(pose(cab)[0]).not.toBe(before[0]);
+      });
+
+      it("catches up to the on-time path", () => {
+        const ticked = rolling();
+        send(ticked.sim, "a", { seq: 11, steer: 1 });
+        ticked.sim.step();
+        send(ticked.sim, "a", { seq: 12, throttle: -1 });
+        ticked.sim.step();
+        const late = rolling();
+        late.sim.step();
+        send(late.sim, "a", { seq: 11, steer: 1 });
+        send(late.sim, "a", { seq: 12, throttle: -1 });
+        late.sim.step();
+        expect(pose(late.cab)).toEqual(pose(ticked.cab));
+        expect(acked(late.sim, late.cab)).toBe(12);
+      });
+
+      it("pauses effect timers while waiting", () => {
+        const { sim, cab } = rolling();
+        cab.effects = [{ kind: "turbo", remaining: 1 }];
+        run(sim, INPUT_QUEUE.graceTicks * TICK_DT);
+        expect(cab.effects).toEqual([{ kind: "turbo", remaining: 1 }]);
+      });
+
+      it("caps catch-up steps per tick", () => {
+        const { sim, cab } = rolling();
+        run(sim, INPUT_QUEUE.graceTicks * TICK_DT);
+        queue(sim, 11, INPUT_QUEUE.graceTicks, { throttle: 1 });
+        sim.step();
+        expect(acked(sim, cab)).toBe(11 + INPUT_QUEUE.maxExtraSteps);
+      });
+    });
+
+    describe("with a wall clock", () => {
+      let clock = 0;
+      afterEach(() => vi.restoreAllMocks());
+
+      function tick(sim: Simulation, inputs: number, from: number): number {
+        queue(sim, from, inputs, { throttle: 1 });
+        clock += TICK_DT * 1000;
+        sim.step();
+        return from + inputs;
+      }
+
+      function clocked() {
+        clock = 0;
+        vi.spyOn(performance, "now").mockImplementation(() => clock);
+        const { sim } = setup();
+        const cab = join(sim, "a");
+        for (let seq = 1; seq <= 10; seq++) tick(sim, 1, seq);
+        return { sim, cab };
+      }
+
+      describe("when the server drops ticks", () => {
+        it("drains the standing backlog", () => {
+          const { sim, cab } = clocked();
+          clock += 4 * TICK_DT * 1000;
+          let next = tick(sim, 4, 11);
+          for (let i = 0; i < 40; i++) next = tick(sim, 1, next);
+          expect(next - 1 - acked(sim, cab)).toBeLessThanOrEqual(INPUT_QUEUE.target);
+        });
+      });
+
+      describe("when the client stalls past grace", () => {
+        const held = 2;
+        const stalled = INPUT_QUEUE.graceTicks + held;
+
+        function stall(sims: Simulation[], hopSeq = 0): void {
+          for (let i = 0; i < stalled; i++) {
+            clock += TICK_DT * 1000;
+            for (const sim of sims) sim.step();
+          }
+          for (let seq = 11; seq <= 11 + stalled; seq++) {
+            send(sims[0]!, "a", { throttle: 1, hop: seq === hopSeq, seq });
+          }
+        }
+
+        it("sheds a backlog left by a stall", () => {
+          const { sim, cab } = clocked();
+          stall([sim]);
+          let next = 12 + stalled;
+          clock += TICK_DT * 1000;
+          sim.step();
+          for (let i = 0; i < 3; i++) next = tick(sim, 1, next);
+          expect(next - 1 - acked(sim, cab)).toBe(0);
+        });
+
+        it("keeps a hop from shed inputs", () => {
+          const { sim, cab } = clocked();
+          stall([sim], 10 + stalled);
+          clock += TICK_DT * 1000;
+          sim.step();
+          tick(sim, 1, 12 + stalled);
+          expect(cab.car.z).toBeGreaterThan(0);
+        });
+      });
+
+      describe("with a client sending too fast", () => {
+        it("never outruns an on-time client", () => {
+          clock = 0;
+          vi.spyOn(performance, "now").mockImplementation(() => clock);
+          const fast = setup().sim;
+          const steady = setup().sim;
+          const cabs = [join(fast, "a"), join(steady, "a")];
+          const start = cabs.map((cab) => [cab.car.x, cab.car.y]);
+          for (let i = 0, quick = 1, slow = 1; i < 120; i++) {
+            const burst = i > 10 && i % 2 === 0 ? 2 : 1;
+            queue(fast, quick, burst, { throttle: 1 });
+            queue(steady, slow, 1, { throttle: 1 });
+            quick += burst;
+            slow += 1;
+            clock += TICK_DT * 1000;
+            fast.step();
+            steady.step();
+          }
+          const [quick, slow] = cabs.map((cab, k) =>
+            Math.hypot(cab.car.x - start[k]![0]!, cab.car.y - start[k]![1]!),
+          );
+          expect(quick).toBeLessThanOrEqual(slow! + 1e-9);
+        });
+      });
+    });
+
+    describe("with a full queue", () => {
+      it("drops the oldest input", () => {
+        const { sim, cab } = rolling();
+        queue(sim, 11, INPUT_QUEUE.cap + 1, { throttle: 1 });
+        sim.step();
+        expect(acked(sim, cab)).toBe(12);
+      });
+
+      it("keeps a hop from a dropped input", () => {
+        const { sim, cab } = rolling();
+        send(sim, "a", { seq: 11, hop: true });
+        queue(sim, 12, INPUT_QUEUE.cap, { throttle: 1 });
+        sim.step();
+        expect(cab.car.z).toBeGreaterThan(0);
+      });
+    });
+
+    it("pays Air Time from bunched inputs", () => {
+      const ramp: Prop = {
+        kind: "ramp",
+        position: [-250, 200],
+        heading: 0,
+        length: 10,
+        width: 7,
+        height: 2.4,
+      };
+      for (const startX of [-300, -301, -302]) {
+        const { sim } = setup({}, [ramp]);
+        const cab = join(sim, "a");
+        pickUp(sim, cab);
+        park(cab, [startX, 200]);
+        cab.car.vx = 30;
+        send(sim, "a", { seq: 1, throttle: 1 });
+        const events = sim.step();
+        for (let seq = 2; seq <= 90; seq += 3) {
+          events.push(...sim.step(), ...sim.step());
+          queue(sim, seq, 3, { throttle: 1 });
+          events.push(...sim.step());
+        }
+        const tips = ofKind(events, "tip").map((tip) => tip.tip);
+        expect(tips, `from x ${startX}`).toContain("air");
+      }
+    });
+
+    it("forgets queued inputs when parked", () => {
+      const { sim, cab } = rolling();
+      queue(sim, 11, 3, { throttle: 1 });
+      sim.park("a");
+      run(sim, 0.2);
+      expect(acked(sim, cab)).toBe(10);
+      expect(cab.input.handbrake).toBe(true);
     });
 
     it("applies a hop only once per input", () => {
@@ -181,12 +426,6 @@ describe("Simulation", () => {
       const pickups = ofKind(sim.step(), "pickup");
       expect(pickups).toEqual([{ kind: "pickup", net: b.net, customerId: customer.id }]);
     });
-
-    it("sets the fare timer from distance", () => {
-      const { sim } = setup();
-      const fare = pickUp(sim, join(sim, "a"));
-      expect(fare.timeLimit).toBeCloseTo(fare.distance / 8 + 12);
-    });
   });
 
   describe("when dropping off", () => {
@@ -195,7 +434,8 @@ describe("Simulation", () => {
       const cab = join(sim, "a");
       const fare = pickUp(sim, cab);
       const timeBefore = cab.timeLeft;
-      park(cab, [fare.destination.position[0] + DROPOFF_RADIUS - 1, fare.destination.position[1]]);
+      const [x, y] = dropoffOf(cab);
+      park(cab, [x + DROPOFF_RADIUS - 1, y]);
       const [dropoff] = ofKind(sim.step(), "dropoff");
       const earned = Math.round((FARE_BASE + fare.distance * FARE_PER_METER) * 100) / 100;
       expect(dropoff).toEqual({
@@ -221,46 +461,59 @@ describe("Simulation", () => {
     it("does not drop off away from the destination", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      const fare = pickUp(sim, cab);
-      park(cab, [fare.destination.position[0] + DROPOFF_RADIUS + 2, fare.destination.position[1]]);
+      pickUp(sim, cab);
+      const [x, y] = dropoffOf(cab);
+      park(cab, [x + DROPOFF_RADIUS + 2, y]);
       expect(ofKind(sim.step(), "dropoff")).toEqual([]);
     });
   });
 
-  describe("with a guided customer", () => {
-    function guided(sim: Simulation, cab: Cab): Customer | undefined {
-      return sim.customers.all.find((c) => c.reservedFor === cab.net);
+  describe("with a landmark inside a building", () => {
+    function hallFare() {
+      const city = buildTestCity();
+      city.buildings = [
+        {
+          height: 20,
+          base: 0,
+          footprint: [
+            [20, -120],
+            [60, -120],
+            [60, -80],
+            [20, -80],
+          ],
+        },
+      ];
+      city.landmarks = [{ id: "hall", name: "Hall", position: [40, -100] }];
+      const runtime = createCityRuntime("london", city);
+      const { sim } = setup({ city: runtime });
+      const cab = join(sim, "a");
+      const stop = waitingCustomer(sim, cab.net).position;
+      const fare = pickUp(sim, cab);
+      return { sim, cab, fare, stop, graph: runtime.graph, kerb: runtime.dropoffs[0]! };
     }
 
-    it("reserves it for the new cab", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const customer = guided(sim, cab)!;
-      const [x, y] = customer.position;
-      expect(Math.hypot(x - cab.car.x, y - cab.car.y)).toBeLessThanOrEqual(150);
+    it("times the fare to the kerb point", () => {
+      const { fare, stop, graph, kerb } = hallFare();
+      expect(fare.timeLimit).toBeCloseTo(fareTimeLimit(graph, stop, kerb));
     });
 
-    it("keeps it from others for 30 s", () => {
-      const { sim } = setup();
-      const customer = guided(sim, join(sim, "a"))!;
-      const other = join(sim, "b");
-      park(other, [customer.position[0] + 3, customer.position[1]]);
-      expect(ofKind(run(sim, GUIDED_CUSTOMER_SECONDS - 1), "pickup")).toEqual([]);
-      expect(ofKind(run(sim, 2), "pickup")).toEqual([
-        { kind: "pickup", net: other.net, customerId: customer.id },
-      ]);
+    it("drops off at the kerb point", () => {
+      const { sim, cab, kerb } = hallFare();
+      park(cab, kerb);
+      expect(ofKind(sim.step(), "dropoff")).toHaveLength(1);
     });
 
-    it("gives bots none", () => {
-      const { sim } = setup();
-      expect(guided(sim, join(sim, "bot", { bot: true }))).toBeUndefined();
+    it("ignores the in-building position", () => {
+      const { sim, cab } = hallFare();
+      park(cab, [40, -100]);
+      expect(ofKind(sim.step(), "dropoff")).toEqual([]);
     });
   });
 
-  describe("when dropping off far from customers", () => {
-    function dropAtKiosk(bot: boolean) {
+  describe("when a fare is dropped off", () => {
+    function dropAtKiosk() {
       const { sim } = setup();
-      const cab = join(sim, "a", { bot });
+      const cab = join(sim, "a");
       const fare = pickUp(sim, cab);
       const kiosk = buildTestCity().landmarks.findIndex((landmark) => landmark.id === "kiosk");
       Object.assign(fare, {
@@ -268,34 +521,41 @@ describe("Simulation", () => {
         destinationIndex: kiosk,
       });
       sim.customers.trim(0, [], 0, 0);
-      for (let i = 0; i < 20; i++) {
-        sim.customers.release({
-          destination: fare.destination,
-          destinationIndex: kiosk,
-          distance: 400,
-          carried: { timeLimit: 40, timeLeft: 40 },
-          position: [-390, -300],
-          reservedFor: 999,
-          reservedUntil: 0,
-        });
-      }
       deliver(sim, cab);
-      const gap = (c: Customer) => Math.hypot(c.position[0] - cab.car.x, c.position[1] - cab.car.y);
-      const nearest = [...sim.customers.all].sort((a, b) => gap(a) - gap(b))[0]!;
-      return { cab, nearest, distance: gap(nearest) };
+      cab.car.heading = Math.PI / 2;
+      return { sim, cab };
     }
 
-    it("puts a customer near a human cab", () => {
-      expect(dropAtKiosk(false).distance).toBeLessThanOrEqual(CUSTOMERS.firstCustomerRadius);
+    function interested(sim: Simulation, cab: Cab): Customer[] {
+      return sim.customers.all.filter((c) => {
+        const gap = Math.hypot(c.position[0] - cab.car.x, c.position[1] - cab.car.y);
+        return gap >= CUSTOMERS.aroundMin && gap <= CUSTOMERS.aroundMax;
+      });
+    }
+
+    it("reserves no customer", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      pickUp(sim, cab);
+      deliver(sim, cab);
+      run(sim, 1);
+      expect(sim.customers.all.filter((c) => c.reservedFor !== null)).toEqual([]);
     });
 
-    it("reserves it for that cab", () => {
-      const { cab, nearest } = dropAtKiosk(false);
-      expect(nearest.reservedFor).toBe(cab.net);
+    it("surrounds the cab with interest", () => {
+      const { sim, cab } = dropAtKiosk();
+      run(sim, 1);
+      expect(interested(sim, cab).length).toBeGreaterThanOrEqual(CUSTOMERS.aroundEmptyCab);
     });
 
-    it("leaves bots to search", () => {
-      expect(dropAtKiosk(true).distance).toBeGreaterThan(CUSTOMERS.firstCustomerRadius);
+    it("re-rolls the ignored ones", () => {
+      const { sim, cab } = dropAtKiosk();
+      run(sim, 1);
+      const first = interested(sim, cab).map((c) => c.id);
+      run(sim, CUSTOMERS.lifetimeMax + 1);
+      const later = interested(sim, cab).map((c) => c.id);
+      expect(later.filter((id) => first.includes(id))).toEqual([]);
+      expect(later.length).toBeGreaterThanOrEqual(CUSTOMERS.aroundEmptyCab);
     });
   });
 
@@ -465,6 +725,34 @@ describe("Simulation", () => {
     });
   });
 
+  describe("when a car drives through a fountain", () => {
+    function fountainSim(): Simulation {
+      const city = buildTestCity();
+      city.areas.push({
+        kind: "water",
+        polygon: [
+          [200, -110],
+          [220, -110],
+          [220, -90],
+          [200, -90],
+        ],
+      });
+      return setup({ city: { ...createCityRuntime("london", city), hotspots: [] } }).sim;
+    }
+
+    it("keeps its course and its time", () => {
+      const sim = fountainSim();
+      const cab = join(sim, "a");
+      park(cab, [190, -100]);
+      send(sim, "a", { throttle: 1 });
+      const events = run(sim, 3);
+      expect(ofKind(events, "splash")).toEqual([]);
+      expect(cab.car.x).toBeGreaterThan(220);
+      expect(cab.car.y).toBeCloseTo(-100);
+      expect(cab.timeLeft).toBeCloseTo(FIRST_SHIFT_SECONDS - 3);
+    });
+  });
+
   describe("when the shift clock runs out", () => {
     function earnAndFinish(sim: Simulation, cab: Cab): GameEvent[] {
       pickUp(sim, cab);
@@ -555,6 +843,16 @@ describe("Simulation", () => {
   });
 });
 
+describe("bot names", () => {
+  it("when a match fills with bots gives each one a different name", () => {
+    const { sim } = setup({ botTarget: 120 });
+    sim.step();
+    const names = [...sim.cabs()].map((cab) => cab.profile.name);
+    expect(names).toHaveLength(120);
+    expect(new Set(names).size).toBe(120);
+  });
+});
+
 describe("rateFare", () => {
   it("is speedy above 50% time left", () => {
     expect(rateFare(5.1, 10)).toBe("speedy");
@@ -570,8 +868,35 @@ describe("rateFare", () => {
   });
 });
 
-describe("fareTimeLimit", () => {
-  it("allows 8 m/s plus 12 s", () => {
-    expect(fareTimeLimit(120)).toBe(27);
+describe("fare timer", () => {
+  describe("with a bot in the slowest cab", () => {
+    it("delivers most fares speedy", async () => {
+      const url = new URL("../../../shared/data/london-westminster.json", import.meta.url);
+      const city = createCityRuntime("london-westminster", JSON.parse(await readFile(url, "utf8")));
+      const slowest = CAR_IDS.reduce((a, b) => (CARS[a].maxSpeed <= CARS[b].maxSpeed ? a : b));
+      const sim = new Simulation({
+        city,
+        shifts: { record: () => {} },
+        random: seededRandom(),
+        botTarget: 0,
+      });
+      const bot = sim.join(profileFor("bot", { bot: true, car: slowest }));
+      const ratings: string[] = [];
+      for (let fare = 0; fare < 10; fare++) {
+        const customer = sim.customers.all.find((c) => !c.carried)!;
+        park(bot, [customer.position[0] + 2, customer.position[1]]);
+        sim.step();
+        let outcome: GameEvent | undefined;
+        for (let tick = 0; !outcome && tick < 600 * TICK_RATE; tick++) {
+          outcome = sim.step().find((e) => e.kind === "dropoff" || e.kind === "fareFailed");
+          bot.timeLeft = FIRST_SHIFT_SECONDS;
+        }
+        ratings.push(outcome?.kind === "dropoff" ? outcome.rating : "failed");
+      }
+      expect(
+        ratings.filter((rating) => rating === "speedy").length,
+        ratings.join(),
+      ).toBeGreaterThanOrEqual(7);
+    });
   });
 });

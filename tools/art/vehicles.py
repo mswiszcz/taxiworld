@@ -55,6 +55,20 @@ class Shape:
     sign_color: str = "#FFD23F"
     extras: list = field(default_factory=list)
 
+    @property
+    def arch_top(self):
+        return 2 * self.wheel_radius + 0.07
+
+    @property
+    def floor(self):
+        return max(self.arch_top + 0.04, self.belt - 0.3)
+
+    @property
+    def cabin_back(self):
+        if self.cargo_until is not None:
+            return self.cargo_until
+        return max(self.cabin_rear - 0.1, -self.length / 2 + 0.03)
+
 
 def materials(shape):
     return {
@@ -121,7 +135,7 @@ def lettering(text, origin, right, up, height, builder, mat):
 
 def side_profile(s):
     r, b = s.wheel_radius, s.bottom
-    arch_top = 2 * r + 0.07
+    arch_top = s.arch_top
     arch = r + 0.1
     points = [(-s.length / 2, b + 0.05)]
     for axle in (s.rear_axle, s.front_axle):
@@ -135,9 +149,13 @@ def side_profile(s):
         (s.length / 2, b + 0.05),
         (s.length / 2, s.hood),
         (s.cabin_front + 0.15, s.belt),
-        (max(s.cabin_rear - 0.1, -s.length / 2 + 0.03), s.belt),
-        (-s.length / 2, s.deck),
+        (s.cabin_front + 0.15, s.floor),
+        (s.cabin_back, s.floor),
+        (s.cabin_back, s.belt),
     ]
+    if s.cargo_until is not None:
+        points += [(max(s.cabin_rear - 0.1, -s.length / 2 + 0.03), s.belt)]
+    points += [(-s.length / 2, s.deck)]
     return points, arch_top
 
 
@@ -193,13 +211,33 @@ def cabin(s, builder, mats):
         box((roof_length, hw * 2 + 0.1, 0.12), ((front_top + rear_top) / 2, 0, roof + 0.05), bevel=0.04),
         mats["paint"],
     )
+    floor = s.floor
     builder.add(
-        box((s.cabin_front - s.cabin_rear, hw * 2, 0.03), ((s.cabin_front + s.cabin_rear) / 2, 0, belt + 0.01)),
+        box((s.cabin_front - s.cabin_rear, hw * 2, 0.03), ((s.cabin_front + s.cabin_rear) / 2, 0, floor + 0.01)),
         mats["interior"],
     )
-    builder.add(box((0.3, hw * 2, 0.16), (s.cabin_front - 0.2, 0, belt + 0.09), bevel=0.03), mats["interior"])
+    dash_top = belt + 0.17
+    builder.add(
+        box((0.3, hw * 2, dash_top - floor), (s.cabin_front - 0.2, 0, (dash_top + floor) / 2), bevel=0.03),
+        mats["interior"],
+    )
+    back_top = belt + 0.29
     for y in (s.half_width - 0.5, -(s.half_width - 0.5)):
-        builder.add(box((0.14, 0.42, 0.34), (s.seat_x - 0.25, y, belt + 0.12), bevel=0.03), mats["interior"])
+        builder.add(
+            box((0.14, 0.42, back_top - floor), (s.seat_x - 0.25, y, (back_top + floor) / 2), bevel=0.03),
+            mats["interior"],
+        )
+    sill_length = s.cabin_front + 0.15 - s.cabin_back
+    sill_x = (s.cabin_front + 0.15 + s.cabin_back) / 2
+    for side in (1, -1):
+        builder.add(
+            box((sill_length, 0.02, belt - floor), (sill_x, side * (s.half_width - 0.01), (belt + floor) / 2)),
+            mats["paint"],
+        )
+        builder.add(
+            box((sill_length, 0.04, belt - floor), (sill_x, side * (s.half_width - 0.04), (belt + floor) / 2)),
+            mats["interior"],
+        )
 
 
 def lights(s, builder, mats):
@@ -290,7 +328,11 @@ def door(s, root, mats):
 
 def dummy_driver(s, builder, mats):
     seat_y = -(s.half_width - 0.55)
-    builder.add(box((0.26, 0.36, 0.36), (s.seat_x, seat_y, s.belt + 0.08), bevel=0.04), mats["interior"])
+    seat_top = s.belt + 0.26
+    builder.add(
+        box((0.26, 0.36, seat_top - s.floor), (s.seat_x, seat_y, (seat_top + s.floor) / 2), bevel=0.04),
+        mats["interior"],
+    )
     builder.add(box((0.3, 0.3, 0.3), (s.seat_x + 0.02, seat_y, s.belt + 0.42), bevel=0.04), mats["skin"])
     builder.add(box((0.3, 0.32, 0.1), (s.seat_x - 0.01, seat_y, s.belt + 0.59), bevel=0.03), mats["hair"])
 

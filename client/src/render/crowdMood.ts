@@ -1,10 +1,18 @@
-export type Mood = "idle" | "wave" | "cheer" | "scatter" | "hail" | "leap";
+import { TELEPORT_DISTANCE } from "../net/interpolation.ts";
+
+export type Mood = "idle" | "chat" | "walk" | "cheer" | "scatter" | "hail" | "leap";
 
 export interface Mover {
   x: number;
   y: number;
   vx: number;
   vy: number;
+  heading: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
 }
 
 export interface Reaction {
@@ -12,74 +20,343 @@ export interface Reaction {
   age: number;
   dx: number;
   dy: number;
+  lift: number;
+  stride: number;
+  remaining: number;
+  facing: number | undefined;
 }
 
 export interface FigurePose {
   lift: number;
   armLeft: number;
   armRight: number;
+  stride: number;
 }
 
-export const WAVE_RADIUS = 22;
-export const CHEER_RADIUS = 35;
-export const SCATTER_SECONDS = 1.4;
+export interface CustomerCue {
+  mood: Extract<Mood, "hail" | "idle">;
+  facesCab: boolean;
+  ring: boolean;
+  marker: boolean;
+}
 
-const SCATTER_SPEED = 7;
-const SCATTER_LOOKAHEAD = 1.3;
-const SCATTER_WIDTH = 3.2;
-const DODGE = 2.4;
+export const CHEER_RADIUS = 35;
+export const MOVING_SPEED = 0.5;
+export const DODGE_LOOKAHEAD = 1.2;
+export const LEAP_SECONDS = 0.5;
+export const RECOVER_SECONDS = 0.6;
+export const LEAP_MIN = 2;
+export const LEAP_MAX = 4;
+export const PERSON_WALL_RADIUS = 0.35;
+export const STRIDE_CYCLE = 1.4;
+export const LEG_SWING = 0.45;
+
+export const CAR_HALF_LENGTH = 2.2;
+export const CAR_HALF_WIDTH = 1;
+const SLIP_WIDTH = 2.2;
+const DANGER_MARGIN = 0.5;
+const PUSH_MARGIN = 0.4;
+const PUSH_HALF_LENGTH = CAR_HALF_LENGTH + PUSH_MARGIN;
+const PUSH_HALF_WIDTH = CAR_HALF_WIDTH + PUSH_MARGIN;
+export const PUSH_RADIUS = Math.hypot(PUSH_HALF_LENGTH, PUSH_HALF_WIDTH);
+const PUSH_EXIT = 0.05;
+const CLEAR_LATERAL = 3.4;
+const SHORT_LEAPS = [4, 3, 2, 1];
+const LEAP_HEIGHT = 1.1;
+const LEAP_SPLIT = 0.6;
+const RETURN_SPEED = 1.6;
 const HOP_SECONDS = 0.5;
 const HAIL_CYCLE = 1.6;
+const WALK_BOB = 0.05;
+const HAILING: CustomerCue = { mood: "hail", facesCab: true, ring: true, marker: true };
+const STANDING: CustomerCue = { mood: "idle", facesCab: false, ring: false, marker: false };
 
-export function moodFor(x: number, y: number, cab: Mover, cheering: boolean): Mood {
-  const dx = x - cab.x;
-  const dy = y - cab.y;
-  const speed = Math.hypot(cab.vx, cab.vy);
-  if (speed >= SCATTER_SPEED) {
-    const ahead = (dx * cab.vx + dy * cab.vy) / speed;
-    const lateral = Math.abs(dx * cab.vy - dy * cab.vx) / speed;
-    if (ahead > 0 && ahead < speed * SCATTER_LOOKAHEAD && lateral < SCATTER_WIDTH) return "scatter";
-  }
-  const distance = Math.hypot(dx, dy);
-  if (cheering && distance < CHEER_RADIUS) return "cheer";
-  return distance < WAVE_RADIUS ? "wave" : "idle";
+export function customerCue(carrying: boolean): CustomerCue {
+  return carrying ? STANDING : HAILING;
 }
 
-interface Dodge {
-  started: number;
+export function moodFor(x: number, y: number, cab: Mover, cheering: boolean): Mood {
+  return cheering && Math.hypot(x - cab.x, y - cab.y) < CHEER_RADIUS ? "cheer" : "idle";
+}
+
+export function strideAngle(distance: number, gait: number): number {
+  return LEG_SWING * gait * Math.sin((distance / STRIDE_CYCLE) * Math.PI * 2);
+}
+
+export function lookaheadSeconds(speed: number): number {
+  return Math.max(DODGE_LOOKAHEAD, (3 + 0.15 * speed) / speed);
+}
+
+export function dangerHalfWidth(car: Mover): number {
+  const slip = Math.atan2(car.vy, car.vx) - car.heading;
+  return CAR_HALF_WIDTH + Math.abs(Math.sin(slip)) * SLIP_WIDTH + DANGER_MARGIN;
+}
+
+export function impactSeconds(x: number, y: number, car: Mover): number {
+  const speed = Math.hypot(car.vx, car.vy);
+  if (speed < MOVING_SPEED) return Infinity;
+  const dx = x - car.x;
+  const dy = y - car.y;
+  const ahead = (dx * car.vx + dy * car.vy) / speed;
+  const lateral = Math.abs(dx * car.vy - dy * car.vx) / speed;
+  if (ahead <= 0 || lateral >= dangerHalfWidth(car)) return Infinity;
+  return Math.max(0, ahead - CAR_HALF_LENGTH) / speed;
+}
+
+export function carsNear(
+  x: number,
+  y: number,
+  radius: number,
+  cars: readonly Mover[],
+  out: Mover[],
+): Mover[] {
+  out.length = 0;
+  for (const car of cars) {
+    const dx = car.x - x;
+    const dy = car.y - y;
+    if (dx * dx + dy * dy <= radius * radius) out.push(car);
+  }
+  return out;
+}
+
+export function escapeCars(x: number, y: number, cars: readonly Mover[], out: Point): Point {
+  out.x = x;
+  out.y = y;
+  for (const car of cars) {
+    const dx = out.x - car.x;
+    const dy = out.y - car.y;
+    if (dx * dx + dy * dy > PUSH_RADIUS * PUSH_RADIUS) continue;
+    const cos = Math.cos(car.heading);
+    const sin = Math.sin(car.heading);
+    const along = dx * cos + dy * sin;
+    const across = -dx * sin + dy * cos;
+    if (Math.abs(along) >= PUSH_HALF_LENGTH || Math.abs(across) >= PUSH_HALF_WIDTH) continue;
+    const alongSign = along < 0 ? -1 : 1;
+    const acrossSign = across < 0 ? -1 : 1;
+    const exitAlong = PUSH_HALF_LENGTH - Math.abs(along);
+    const exitAcross = PUSH_HALF_WIDTH - Math.abs(across);
+    let u = along;
+    let v = across;
+    if (exitAlong <= exitAcross) u = alongSign * (PUSH_HALF_LENGTH + PUSH_EXIT);
+    else v = acrossSign * (PUSH_HALF_WIDTH + PUSH_EXIT);
+    out.x = car.x + u * cos - v * sin;
+    out.y = car.y + u * sin + v * cos;
+  }
+  return out;
+}
+
+export function trackMover(mover: Mover, x: number, y: number, dt: number): void {
+  const dx = x - mover.x;
+  const dy = y - mover.y;
+  const teleported = Math.hypot(dx, dy) > TELEPORT_DISTANCE;
+  if (dt > 0) {
+    mover.vx = teleported ? 0 : dx / dt;
+    mover.vy = teleported ? 0 : dy / dt;
+  }
+  mover.x = x;
+  mover.y = y;
+}
+
+interface Leap {
   dirX: number;
   dirY: number;
+  distance: number;
+}
+
+interface Dodge extends Leap {
+  started: number;
+  impact: number;
+  fromX: number;
+  fromY: number;
+  back: number;
+}
+
+interface Threat {
+  car: Mover;
+  seconds: number;
+}
+
+function easeOut(t: number): number {
+  return 1 - (1 - t) ** 3;
+}
+
+function dodgeSeconds(dodge: Dodge): number {
+  return LEAP_SECONDS + RECOVER_SECONDS + dodge.back / RETURN_SPEED;
 }
 
 export class Reactions {
   private readonly dodges = new Map<number, Dodge>();
 
-  react(id: number, x: number, y: number, cab: Mover, time: number, cheering: boolean): Reaction {
+  constructor(private readonly isFree: (x: number, y: number) => boolean = () => true) {}
+
+  react(
+    id: number,
+    x: number,
+    y: number,
+    cab: Mover,
+    threats: readonly Mover[],
+    time: number,
+    cheering: boolean,
+    out: Reaction = idleReaction(),
+  ): Reaction {
     let dodge = this.dodges.get(id);
-    if (dodge && time - dodge.started >= SCATTER_SECONDS) {
+    if (dodge && time - dodge.started >= dodgeSeconds(dodge)) {
       this.dodges.delete(id);
       dodge = undefined;
     }
-    const mood = moodFor(x, y, cab, cheering);
-    if (!dodge && mood === "scatter") {
-      const speed = Math.hypot(cab.vx, cab.vy) || 1;
-      const side = Math.sign((x - cab.x) * cab.vy - (y - cab.y) * cab.vx) || 1;
-      dodge = { started: time, dirX: (cab.vy / speed) * side, dirY: (-cab.vx / speed) * side };
-      this.dodges.set(id, dodge);
+    if (dodge) this.pose(dodge, time - dodge.started, out);
+    else rest(out, moodFor(x, y, cab, cheering));
+    const threat = nearestThreat(x + out.dx, y + out.dy, threats);
+    if (!threat) return out;
+    if (dodge && out.mood !== "walk" && threat.seconds >= dodge.impact - (time - dodge.started)) {
+      return out;
     }
-    if (dodge) {
-      const age = time - dodge.started;
-      const push = DODGE * Math.sin(Math.PI * Math.min(1, age / SCATTER_SECONDS));
-      return { mood: "scatter", age, dx: dodge.dirX * push, dy: dodge.dirY * push };
-    }
-    return { mood, age: 0, dx: 0, dy: 0 };
+    const next = this.dodge(id, x + out.dx, y + out.dy, out.dx, out.dy, threat, time);
+    if (next) this.pose(next, 0, out);
+    return out;
   }
 
   prune(time: number): void {
     for (const [id, dodge] of this.dodges) {
-      if (time - dodge.started >= SCATTER_SECONDS) this.dodges.delete(id);
+      if (time - dodge.started >= dodgeSeconds(dodge)) this.dodges.delete(id);
     }
   }
+
+  private dodge(
+    id: number,
+    x: number,
+    y: number,
+    fromX: number,
+    fromY: number,
+    threat: Threat,
+    time: number,
+  ): Dodge | undefined {
+    const { car } = threat;
+    const speed = Math.hypot(car.vx, car.vy);
+    const across = ((x - car.x) * car.vy - (y - car.y) * car.vx) / speed;
+    const side = Math.sign(across) || (id % 2 === 0 ? 1 : -1);
+    const wanted = Math.min(LEAP_MAX, Math.max(LEAP_MIN, CLEAR_LATERAL - Math.abs(across)));
+    const leap = this.clearLeap(car, speed, side, across, x, y, wanted);
+    if (!leap) return undefined;
+    const { dirX, dirY, distance } = leap;
+    const dodge: Dodge = {
+      started: time,
+      impact: threat.seconds,
+      fromX,
+      fromY,
+      dirX,
+      dirY,
+      distance,
+      back: Math.hypot(fromX + dirX * distance, fromY + dirY * distance),
+    };
+    this.dodges.set(id, dodge);
+    return dodge;
+  }
+
+  private clearLeap(
+    car: Mover,
+    speed: number,
+    side: number,
+    across: number,
+    x: number,
+    y: number,
+    wanted: number,
+  ): Leap | undefined {
+    const lateralX = car.vy / speed;
+    const lateralY = -car.vx / speed;
+    const awayDistances = [wanted, ...SHORT_LEAPS.filter((distance) => distance < wanted)];
+    for (const distance of awayDistances) {
+      const leap = this.clearOf(x, y, lateralX * side, lateralY * side, distance);
+      if (leap) return leap;
+    }
+    if (LEAP_MAX - Math.abs(across) < PUSH_HALF_WIDTH) return undefined;
+    return this.clearOf(x, y, -lateralX * side, -lateralY * side, LEAP_MAX);
+  }
+
+  private clearOf(
+    x: number,
+    y: number,
+    dirX: number,
+    dirY: number,
+    distance: number,
+  ): Leap | undefined {
+    const midX = x + (dirX * distance) / 2;
+    const midY = y + (dirY * distance) / 2;
+    const landX = x + dirX * distance;
+    const landY = y + dirY * distance;
+    if (!this.isFree(midX, midY) || !this.isFree(landX, landY)) return undefined;
+    return { dirX, dirY, distance };
+  }
+
+  private pose(dodge: Dodge, age: number, out: Reaction): void {
+    const landX = dodge.fromX + dodge.dirX * dodge.distance;
+    const landY = dodge.fromY + dodge.dirY * dodge.distance;
+    out.age = age;
+    out.remaining = dodgeSeconds(dodge) - age;
+    if (age < LEAP_SECONDS) {
+      const t = age / LEAP_SECONDS;
+      const reach = dodge.distance * easeOut(t);
+      out.mood = "scatter";
+      out.dx = dodge.fromX + dodge.dirX * reach;
+      out.dy = dodge.fromY + dodge.dirY * reach;
+      out.lift = LEAP_HEIGHT * Math.sin(Math.PI * t);
+      out.stride = LEAP_SPLIT;
+      out.facing = Math.atan2(dodge.dirY, dodge.dirX);
+      return;
+    }
+    out.lift = 0;
+    if (age < LEAP_SECONDS + RECOVER_SECONDS) {
+      out.mood = "scatter";
+      out.dx = landX;
+      out.dy = landY;
+      out.stride = 0;
+      out.facing = Math.atan2(dodge.dirY, dodge.dirX);
+      return;
+    }
+    const walked = (age - LEAP_SECONDS - RECOVER_SECONDS) * RETURN_SPEED;
+    const left = dodge.back > 0 ? Math.max(0, 1 - walked / dodge.back) : 0;
+    out.mood = "walk";
+    out.dx = landX * left;
+    out.dy = landY * left;
+    out.stride = strideAngle(walked, 1);
+    out.facing = Math.atan2(-landY, -landX);
+  }
+}
+
+function nearestThreat(x: number, y: number, threats: readonly Mover[]): Threat | undefined {
+  let nearest: Threat | undefined;
+  for (const car of threats) {
+    const seconds = impactSeconds(x, y, car);
+    const speed = Math.hypot(car.vx, car.vy);
+    if (seconds < (nearest?.seconds ?? Infinity) && seconds <= lookaheadSeconds(speed)) {
+      nearest = { car, seconds };
+    }
+  }
+  return nearest;
+}
+
+export function idleReaction(): Reaction {
+  return {
+    mood: "idle",
+    age: 0,
+    dx: 0,
+    dy: 0,
+    lift: 0,
+    stride: 0,
+    remaining: 0,
+    facing: undefined,
+  };
+}
+
+function rest(out: Reaction, mood: Mood): void {
+  out.mood = mood;
+  out.age = 0;
+  out.dx = 0;
+  out.dy = 0;
+  out.lift = 0;
+  out.stride = 0;
+  out.remaining = 0;
+  out.facing = undefined;
 }
 
 function hop(cycle: number, height: number): number {
@@ -90,32 +367,57 @@ export function facesCab(mood: Mood): boolean {
   return mood === "cheer";
 }
 
-export function figurePose(mood: Mood, time: number, phase: number, age = 0): FigurePose {
+export function figurePose(
+  mood: Mood,
+  time: number,
+  phase: number,
+  age = 0,
+  out: FigurePose = { lift: 0, armLeft: 0, armRight: 0, stride: 0 },
+  stride = 0,
+): FigurePose {
   const t = time + phase;
   switch (mood) {
-    case "wave":
-      return { lift: 0, armLeft: 0.1, armRight: 1.1 + 0.25 * Math.sin(t * 9) };
     case "cheer":
-      return {
-        lift: Math.abs(Math.sin(t * 6)) * 0.3,
-        armLeft: 2.7 + 0.25 * Math.sin(t * 12),
-        armRight: 2.7 + 0.25 * Math.sin(t * 12 + 1),
-      };
+      return pose(
+        out,
+        Math.abs(Math.sin(t * 6)) * 0.3,
+        2.7 + 0.25 * Math.sin(t * 12),
+        2.7 + 0.25 * Math.sin(t * 12 + 1),
+        0,
+      );
     case "hail":
-      return {
-        lift: hop(t % HAIL_CYCLE, 0.45),
-        armLeft: 0.15,
-        armRight: 2.7 + 0.4 * Math.sin(t * 10),
-      };
+      return pose(out, hop(t % HAIL_CYCLE, 0.45), 0.15, 2.7 + 0.4 * Math.sin(t * 10), 0);
     case "scatter":
-      return {
-        lift: hop(age, 0.8),
-        armLeft: 2.2 + 0.6 * Math.sin(t * 20),
-        armRight: 2.2 + 0.6 * Math.sin(t * 20 + 2),
-      };
+      return age < LEAP_SECONDS
+        ? pose(out, 0, 2.5, 2.5, LEAP_SPLIT)
+        : pose(out, 0, 0.7 + 0.15 * Math.sin(t * 14), 0.7 + 0.15 * Math.sin(t * 14 + 2), 0);
     case "leap":
-      return { lift: 0, armLeft: 2.4, armRight: 2.4 };
+      return pose(out, 0, 2.4, 2.4, LEAP_SPLIT);
+    case "walk":
+      return pose(out, (WALK_BOB * Math.abs(stride)) / LEG_SWING, 0.1, 0.1, stride);
+    case "chat":
+      return pose(
+        out,
+        0,
+        0.1 + 0.04 * Math.sin(t * 1.1),
+        0.12 + 0.55 * Math.max(0, Math.sin(t * 2.3)) * Math.max(0, Math.sin(t * 0.6)),
+        0,
+      );
     case "idle":
-      return { lift: 0, armLeft: 0.08 + 0.05 * Math.sin(t * 1.3), armRight: 0.08 };
+      return pose(out, 0, 0.08 + 0.05 * Math.sin(t * 1.3), 0.08, 0);
   }
+}
+
+function pose(
+  out: FigurePose,
+  lift: number,
+  armLeft: number,
+  armRight: number,
+  stride: number,
+): FigurePose {
+  out.lift = lift;
+  out.armLeft = armLeft;
+  out.armRight = armRight;
+  out.stride = stride;
+  return out;
 }

@@ -32,7 +32,10 @@ function tinted(name: string): boolean {
   return name === "shirt" || name.startsWith("paint");
 }
 
-export function bakeTinted(root: Object3D): BufferGeometry {
+export function bakeTinted(
+  root: Object3D,
+  swap: (name: string) => MeshStandardMaterial | undefined = () => undefined,
+): BufferGeometry {
   root.updateWorldMatrix(true, true);
   const toRoot = root.matrixWorld.clone().invert();
   const matrix = new Matrix4();
@@ -40,7 +43,7 @@ export function bakeTinted(root: Object3D): BufferGeometry {
   const color = new Color();
   root.traverse((object) => {
     if (!(object instanceof Mesh) || !(object.material instanceof MeshStandardMaterial)) return;
-    const material = object.material;
+    const material = swap(object.material.name) ?? object.material;
     const geometry = (object.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(matrix.multiplyMatrices(toRoot, object.matrixWorld));
     for (const name of Object.keys(geometry.attributes)) {

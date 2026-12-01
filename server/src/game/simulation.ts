@@ -2,7 +2,6 @@ import {
   CARS,
   CAR_IDS,
   CITY_HOTSPOTS,
-  CUSTOMERS,
   CollisionWorld,
   DRIVER_IDS,
   DROPOFF_RADIUS,
@@ -27,7 +26,7 @@ import {
   TICK_RATE,
   TIME_BONUS,
   TIPS,
-  TRAFFIC_CARS,
+  TRAFFIC_MAX_CARS,
   WALLET,
   WORLD_BOT_FILL,
   addEffect,
@@ -35,10 +34,12 @@ import {
   applyEffects,
   coinSites,
   createCarState,
+  dropoffPoints,
   emptyShiftStats,
   hasEffect,
   isBlockade,
   pickMission,
+  randomName,
   resolveCarPair,
   shiftPayout,
   speedOf,
@@ -64,7 +65,15 @@ import {
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
 import type { Cab, CabProfile } from "./cab.ts";
 import { CoinField, coinTarget } from "./coins.ts";
-import { CAB_CLEARANCE, CustomerPool, customerTarget } from "./customers.ts";
+import { InputQueue } from "./inputQueue.ts";
+import {
+  CAB_CLEARANCE,
+  CustomerPool,
+  customerTarget,
+  type Customer,
+  type Watcher,
+} from "./customers.ts";
+import { FareTimes, fareTimeLimit } from "./fareTime.ts";
 import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
 import type { ShiftSink } from "./progress.ts";
 import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
@@ -77,7 +86,6 @@ import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
 const CONTESTED_PICKUP_RADIUS = 60;
-export const GUIDED_CUSTOMER_SECONDS = 30;
 const CROWD_RADIUS = 150;
 const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
   drift: "drifts",
@@ -88,54 +96,35 @@ const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
 };
 
 const CLOCK_EPSILON = 1e-6;
-export const FARE_SPEED = 8;
-export const FARE_GRACE_SECONDS = 12;
 export const RATING_LIMITS: readonly { rating: FareRating; minTimeLeft: number }[] = [
   { rating: "speedy", minTimeLeft: 0.5 },
   { rating: "normal", minTimeLeft: 0.2 },
 ];
-export const BOT_NAMES = [
-  "Kev",
-  "Sharon",
-  "Del",
-  "Bev",
-  "Trev",
-  "Mo",
-  "Dot",
-  "Gaz",
-  "Shaz",
-  "Reg",
-  "Babs",
-  "Clive",
-  "Tel",
-  "Jas",
-  "Nell",
-  "Wes",
-  "Fliss",
-  "Baz",
-  "Lol",
-  "Ade",
-];
-
 export interface CityRuntime {
   id: CityId;
   data: CityData;
   network: RoadNetwork;
   graph: RoadGraph;
+  dropoffs: readonly (Vec2 | null)[];
+  fareTimes: FareTimes;
   hotspots: readonly string[];
   coinSites: readonly CoinSite[];
 }
 
 export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
   const world = new CollisionWorld(data);
+  const graph = new RoadGraph(
+    data.roads,
+    (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+  );
+  const dropoffs = dropoffPoints(data, world, graph);
   return {
     id,
     data,
     network: new RoadNetwork(data.roads, data.props.filter(isBlockade)),
-    graph: new RoadGraph(
-      data.roads,
-      (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
-    ),
+    graph,
+    dropoffs,
+    fareTimes: new FareTimes(graph, data.spawnPoints, dropoffs),
     hotspots: CITY_HOTSPOTS[id],
     coinSites: coinSites(data, world),
   };
@@ -181,10 +170,6 @@ export interface RoundResult {
   standings: RoundStanding[];
 }
 
-export function fareTimeLimit(distance: number): number {
-  return distance / FARE_SPEED + FARE_GRACE_SECONDS;
-}
-
 export function rateFare(timeLeft: number, timeLimit: number): FareRating {
   const left = timeLeft / timeLimit;
   return RATING_LIMITS.find((limit) => left > limit.minTimeLeft)?.rating ?? "slow";
@@ -194,6 +179,26 @@ interface Obstacle {
   key: string;
   car: { x: number; y: number; z: number };
   radius: number;
+}
+
+const STILL_STEP: StepResult = {
+  hitWall: false,
+  splashed: false,
+  launched: false,
+  landed: false,
+  airTime: 0,
+  smashed: [],
+};
+
+function mergeSteps(first: StepResult, second: StepResult): StepResult {
+  return {
+    hitWall: first.hitWall || second.hitWall,
+    splashed: first.splashed || second.splashed,
+    launched: first.launched || second.launched,
+    landed: first.landed || second.landed,
+    airTime: Math.max(first.airTime, second.airTime),
+    smashed: [...first.smashed, ...second.smashed],
+  };
 }
 
 function roundCents(value: number): number {
@@ -235,7 +240,7 @@ export class Simulation implements ItemContext {
     this.random = options.random ?? Math.random;
     this.botTarget = options.botTarget ?? WORLD_BOT_FILL;
     const { data, hotspots } = options.city;
-    this.customers = new CustomerPool(data, hotspots, this.random);
+    this.customers = new CustomerPool(data, options.city.dropoffs, hotspots, this.random);
     this.parcels = new ParcelField(data.spawnPoints, this.random);
     const hotspotSpots = data.landmarks
       .filter((landmark) => hotspots.includes(landmark.id))
@@ -244,7 +249,7 @@ export class Simulation implements ItemContext {
     this.shiftSpawns = innerSpawnPoints(data.spawnPoints, data.bounds, SHIFT_SPAWN_EDGE_MARGIN);
     this.items = new ItemSystem(this);
     this.world = new CollisionWorld(data);
-    this.traffic = new Traffic(options.city.network, TRAFFIC_CARS, this.random, this.world);
+    this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
     this.balanceBots();
     this.refill();
   }
@@ -278,15 +283,9 @@ export class Simulation implements ItemContext {
       spec: tunedSpec(CARS[profile.car], profile.loadout.tuning),
       car: createCarState([0, 0]),
       input: { ...IDLE_INPUT },
+      inputs: new InputQueue(),
       lastInputSeq: 0,
-      lastStep: {
-        hitWall: false,
-        splashed: false,
-        launched: false,
-        landed: false,
-        airTime: 0,
-        smashed: [],
-      },
+      lastStep: STILL_STEP,
       parked: false,
       parkedSeconds: 0,
       onShift: false,
@@ -327,6 +326,7 @@ export class Simulation implements ItemContext {
     cab.parked = true;
     cab.parkedSeconds = 0;
     cab.input = { ...IDLE_INPUT, handbrake: true };
+    cab.inputs.clear();
   }
 
   resume(id: string): Cab | null {
@@ -338,6 +338,7 @@ export class Simulation implements ItemContext {
       cab.parked = false;
       cab.input = { ...IDLE_INPUT };
     }
+    cab.inputs.clear();
     cab.lastInputSeq = 0;
     return cab;
   }
@@ -360,15 +361,8 @@ export class Simulation implements ItemContext {
 
   applyInput(id: string, message: InputMessage): void {
     const cab = this.byId.get(id);
-    if (!cab || cab.parked || this.held || message.seq < cab.lastInputSeq) return;
-    cab.lastInputSeq = message.seq;
-    cab.input = {
-      throttle: message.throttle,
-      steer: message.steer,
-      handbrake: message.handbrake,
-      hop: cab.input.hop || message.hop,
-      dash: cab.input.dash || message.dash,
-    };
+    if (!cab || cab.parked || this.held) return;
+    cab.inputs.push(message);
   }
 
   requestItem(id: string): void {
@@ -433,7 +427,10 @@ export class Simulation implements ItemContext {
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
     for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
-    this.traffic.step(TICK_DT);
+    this.traffic.step(
+      TICK_DT,
+      [...this.byNet.values()].filter((cab) => this.solid(cab)).map((cab) => cab.car),
+    );
     this.restoreProps();
     const collisions = this.collide();
     for (const cab of this.byNet.values()) this.observeTips(cab, collisions.get(cab.net)!);
@@ -618,22 +615,6 @@ export class Simulation implements ItemContext {
       effects: [],
     });
     cab.tips.resetCombo();
-    this.guideCustomer(cab, position);
-  }
-
-  private guideCustomer(cab: Cab, position: Vec2): void {
-    const radius = CUSTOMERS.firstCustomerRadius;
-    const others = this.emptyCabPositions(cab);
-    const customer = this.customers.ensureNear(position, radius, cab.net, this.now, others);
-    if (!customer || cab.profile.bot) return;
-    customer.reservedFor = cab.net;
-    customer.reservedUntil = this.now + GUIDED_CUSTOMER_SECONDS;
-  }
-
-  private emptyCabPositions(except: Cab): Vec2[] {
-    return [...this.byNet.values()]
-      .filter((cab) => cab !== except && cab.onShift && !cab.fare)
-      .map((cab): Vec2 => [cab.car.x, cab.car.y]);
   }
 
   private randomShiftSpawn(): Vec2 {
@@ -655,12 +636,21 @@ export class Simulation implements ItemContext {
     for (const bot of bots.slice(wanted).reverse()) this.leave(bot.profile.id);
   }
 
+  private botName(): string {
+    const taken = new Set(
+      [...this.byNet.values()].filter((cab) => cab.profile.bot).map((cab) => cab.profile.name),
+    );
+    let name = randomName(this.random);
+    for (let retry = 0; retry < 10 && taken.has(name); retry++) name = randomName(this.random);
+    return name;
+  }
+
   private addBot(): void {
     const net = this.nextNet;
     const pick = <T>(items: readonly T[]) => items[Math.floor(this.random() * items.length)]!;
     this.join({
       id: `bot-${net}`,
-      name: BOT_NAMES[net % BOT_NAMES.length]!,
+      name: this.botName(),
       car: pick(CAR_IDS),
       driver: pick(DRIVER_IDS),
       guest: false,
@@ -673,6 +663,7 @@ export class Simulation implements ItemContext {
     return {
       now: this.now,
       graph: this.options.city.graph,
+      dropoffs: this.options.city.dropoffs,
       customers: this.customers.all,
       cabs: () => this.byNet.values(),
       takePlanSlot: () => this.planSlots-- > 0,
@@ -698,16 +689,27 @@ export class Simulation implements ItemContext {
   }
 
   private drive(cab: Cab): void {
-    const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
-    const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
-    cab.input = { ...cab.input, hop: false, dash: false };
-    this.handleStepResult(cab, result);
+    const due = this.pilots.has(cab.net) ? null : cab.inputs.take();
+    if (!due) {
+      cab.lastStep = this.stepCab(cab);
+      return;
+    }
+    cab.lastStep = STILL_STEP;
+    for (const { seq, input } of due) {
+      cab.input = input;
+      cab.lastInputSeq = seq;
+      cab.lastStep = mergeSteps(cab.lastStep, this.stepCab(cab));
+    }
   }
 
-  private handleStepResult(cab: Cab, result: StepResult): void {
-    cab.lastStep = result;
+  private stepCab(cab: Cab): StepResult {
+    const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
+    const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
+    cab.effects = tickEffects(cab.effects, TICK_DT);
+    cab.input = { ...cab.input, hop: false, dash: false };
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
     if (result.splashed) this.splash(cab);
+    return result;
   }
 
   private smash(cab: Cab, props: number[]): void {
@@ -763,8 +765,7 @@ export class Simulation implements ItemContext {
         if (ramPoaches(attacker, victim, closing, this.now)) this.poach(attacker, victim, "ram");
       }
       for (const trafficCar of this.traffic.cars) {
-        const kinematic = { ...trafficCar.state };
-        if (resolveCarPair(a.car, masses.get(a.net)!, kinematic, TRAFFIC_BODY)) {
+        if (this.traffic.hit(trafficCar, a.car, masses.get(a.net)!)) {
           collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
         }
       }
@@ -948,7 +949,7 @@ export class Simulation implements ItemContext {
     const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
     if (!customer) return;
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
-    const timeLimit = customer.carried?.timeLimit ?? fareTimeLimit(customer.distance);
+    const timeLimit = customer.carried?.timeLimit ?? this.fareTimeFor(customer);
     cab.fare = {
       customerId: customer.id,
       destination: customer.destination,
@@ -962,9 +963,15 @@ export class Simulation implements ItemContext {
     this.events.push({ kind: "pickup", net: cab.net, customerId: customer.id });
   }
 
+  private fareTimeFor(customer: Customer): number {
+    const { graph, dropoffs, fareTimes } = this.options.city;
+    if (customer.stop) return fareTimes.limit(customer.stop.index, customer.destinationIndex);
+    return fareTimeLimit(graph, customer.position, dropoffs[customer.destinationIndex]!);
+  }
+
   private tryDropoff(cab: Cab): void {
     const fare = cab.fare!;
-    const [dx, dy] = fare.destination.position;
+    const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
     const earned = roundCents(FARE_BASE + fare.distance * FARE_PER_METER + fare.tips);
@@ -973,7 +980,6 @@ export class Simulation implements ItemContext {
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     this.endFare(cab);
-    if (!cab.profile.bot) this.guideCustomer(cab, [cab.car.x, cab.car.y]);
     this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus });
     cab.stats.fares++;
     if (rating === "speedy") cab.stats.speedy++;
@@ -1002,7 +1008,7 @@ export class Simulation implements ItemContext {
   }
 
   private runClocks(cab: Cab): void {
-    cab.effects = this.benched.has(cab) ? [] : tickEffects(cab.effects, TICK_DT);
+    if (this.benched.has(cab)) cab.effects = [];
     if (this.benched.has(cab) ? this.benchedAway.has(cab) : cab.parked) {
       cab.parkedSeconds += TICK_DT;
       if (cab.parkedSeconds >= RECONNECT_GRACE_SECONDS - CLOCK_EPSILON) {
@@ -1090,13 +1096,21 @@ export class Simulation implements ItemContext {
 
   private refill(): void {
     const everyone: Vec2[] = [];
-    const empty: Vec2[] = [];
+    const watchers: Watcher[] = [];
+    const seekers: Watcher[] = [];
     for (const cab of this.byNet.values()) {
-      everyone.push([cab.car.x, cab.car.y]);
-      if (cab.onShift && !cab.fare) empty.push([cab.car.x, cab.car.y]);
+      const watcher: Watcher = {
+        net: cab.net,
+        position: [cab.car.x, cab.car.y],
+        heading: cab.car.heading,
+      };
+      everyone.push(watcher.position);
+      watchers.push(watcher);
+      if (cab.onShift && !cab.fare) seekers.push(watcher);
     }
     const target = customerTarget(everyone.length);
-    this.customers.replenish(target, empty, everyone);
+    if (this.tick % TICK_RATE === 0) this.customers.refresh(watchers, seekers, this.now);
+    this.customers.replenish(target, watchers, this.now);
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
     this.parcels.resize(parcelTarget(everyone.length));
     this.coins.resize(coinTarget(everyone.length), everyone);

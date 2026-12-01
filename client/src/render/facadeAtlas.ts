@@ -13,7 +13,7 @@ const TILE = 128;
 export const BAY_METRES = 4;
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
-const GOTHIC_STOREY_METRES = 5.25;
+export const GOTHIC_STOREY_METRES = 5.25;
 
 type Draw = (context: CanvasRenderingContext2D) => void;
 
@@ -244,11 +244,11 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nvarying vec2 vFacade;\nvarying vec2 vWall;",
+        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;",
+        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -258,6 +258,7 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
         const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
         varying vec2 vFacade;
         varying vec2 vWall;
+        varying float vPavement;
         float glassMask = 0.0;`,
       )
       .replace(
@@ -287,7 +288,8 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
           tinted = mix(tinted, curtain, drape * 0.8);
           tinted = mix(tinted, vec3(0.92, 0.88, 0.78), blind * 0.85);
           texel.rgb = mix(texel.rgb, tinted, glassMask);
-          if (ground && pane.y > ${SIGN_BAND[0].toFixed(3)} && pane.y < ${SIGN_BAND[1].toFixed(3)}) {
+          bool sign = ground && abs(row - ${ATLAS_ROWS.shopfront.toFixed(1)}) < 0.5;
+          if (sign && pane.y > ${SIGN_BAND[0].toFixed(3)} && pane.y < ${SIGN_BAND[1].toFixed(3)}) {
             vec3 board = signColors[int(fract(vFacade.y + 0.01) * ${SIGN_COLORS.length.toFixed(1)})];
             float letters = step(0.3, roll) * step(0.22, pane.x) * step(pane.x, 0.78)
               * step(0.855, pane.y) * step(pane.y, 0.905);
@@ -295,9 +297,9 @@ export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
         }
-        bool body = vFacade.x >= 0.0 && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
+        bool body = (vFacade.x >= 0.0 || vPavement != 0.0) && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
         if (body) {
-          float rise = clamp(vWall.y / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
+          float rise = clamp((vWall.y + vPavement) / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
           diffuseColor.rgb *= 1.0 - ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
         }`,
       )

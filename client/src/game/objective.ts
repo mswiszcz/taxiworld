@@ -18,6 +18,6 @@ export function objective(facts: ObjectiveFacts): Objective {
   const detail =
     facts.waiting === 0
       ? "Nobody waiting nearby"
-      : `${facts.waiting} waiting nearby · follow the arrow`;
+      : `${facts.waiting} waiting nearby · see the minimap`;
   return { kind: "find", title: "Find a fare", detail };
 }
