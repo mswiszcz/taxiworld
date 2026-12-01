@@ -23,6 +23,7 @@ import {
   type SmashableProp,
   type Vec2,
 } from "@taxiworld/shared";
+import { AdView } from "./adView.ts";
 import { loadModel } from "./assets.ts";
 import { Ambience, type AmbienceOptions } from "./ambience.ts";
 import { CameraObstacles, buildingWalls } from "./cameraObstacles.ts";
@@ -125,6 +126,7 @@ export class CityView {
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions = new Map<number, Vector3>();
   readonly trees: Vec2[];
+  readonly ads: AdView;
   private readonly water: Texture;
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
   private readonly props = new Map<number, PropSlot>();
@@ -316,6 +318,8 @@ export class CityView {
 
     this.addSmashables(city.props, world, models, shadows);
     this.addClosures(city, world, models, shadows);
+    this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y));
+    this.root.add(this.ads.group);
   }
 
   setPropBroken(index: number, broken: boolean): void {
@@ -337,6 +341,7 @@ export class CityView {
     this.landmarks.dispose();
     this.streetLife.dispose();
     this.ambience.dispose();
+    this.ads.dispose();
     this.root.clear();
   }
 

@@ -1,0 +1,287 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  CylinderGeometry,
+  Group,
+  InstancedMesh,
+  Material,
+  Matrix4,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  SRGBColorSpace,
+  Texture,
+  TextureLoader,
+  Vector3,
+} from "three";
+import {
+  AD_CREATIVE_ID,
+  AD_FACES,
+  adCreativeUrl,
+  type AdAssignment,
+  type AdFace,
+  type AdSlot,
+  type AdSlotKind,
+  type Vec2,
+} from "@taxiworld/shared";
+
+export type TextureLoad = (url: string) => Promise<Texture>;
+export type GroundHeight = (x: number, y: number) => number;
+
+const UP = new Vector3(0, 1, 0);
+const UNIT = new Vector3(1, 1, 1);
+const FRAME_COLOR = 0x2b2f3a;
+const PLACEHOLDER_COLOR = 0xf2e8cf;
+const WHITE = 0xffffff;
+const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+
+interface SlotPlan {
+  kind: AdSlotKind;
+  faces: Matrix4[];
+}
+
+interface Frames {
+  legs: Matrix4[];
+  panels: Matrix4[];
+  poles: Matrix4[];
+}
+
+interface FaceGroup {
+  kind: AdSlotKind;
+  creativeId: string;
+  matrices: Matrix4[];
+}
+
+const loadCreative: TextureLoad = async (url) => {
+  const texture = await new TextureLoader().loadAsync(url);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+};
+
+function offset(position: Vec2, heading: number, across: number, along: number): Vec2 {
+  const [x, y] = position;
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  return [x + cos * across - sin * along, y + sin * across + cos * along];
+}
+
+function place(point: Vec2, y: number, heading: number, size: Vector3): Matrix4 {
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  const along = new Vector3(-sin, 0, -cos);
+  const normal = new Vector3(cos, 0, -sin);
+  return new Matrix4()
+    .makeBasis(along, UP, normal)
+    .scale(size)
+    .setPosition(new Vector3(point[0], y, -point[1]));
+}
+
+function billboardPlan(
+  position: Vec2,
+  heading: number,
+  ground: number,
+  face: AdFace,
+  frames: Frames,
+): Matrix4[] {
+  const top = face.elevation + face.height;
+  const legSize = new Vector3(0.25, top, 0.25);
+  for (const along of [-4.5, 4.5]) {
+    frames.legs.push(
+      place(offset(position, heading, -0.4, along), ground + top / 2, heading, legSize),
+    );
+  }
+  const panelY = ground + face.elevation + face.height / 2;
+  frames.panels.push(
+    place(
+      offset(position, heading, -0.2, 0),
+      panelY,
+      heading,
+      new Vector3(face.width + 0.4, face.height + 0.4, 0.3),
+    ),
+  );
+  return [place(offset(position, heading, 0.01, 0), panelY, heading, UNIT)];
+}
+
+function postPlan(
+  position: Vec2,
+  heading: number,
+  ground: number,
+  face: AdFace,
+  frames: Frames,
+): Matrix4[] {
+  const poleHeight = face.elevation + face.height + 0.2;
+  frames.poles.push(
+    place(position, ground + poleHeight / 2, heading, new Vector3(0.08, poleHeight, 0.08)),
+  );
+  const panelY = ground + face.elevation + face.height / 2;
+  frames.panels.push(
+    place(position, panelY, heading, new Vector3(face.width + 0.1, face.height + 0.1, 0.15)),
+  );
+  return [
+    place(offset(position, heading, 0.08, 0), panelY, heading, UNIT),
+    place(offset(position, heading, -0.08, 0), panelY, heading + Math.PI, UNIT),
+  ];
+}
+
+function wallPlan(position: Vec2, heading: number, ground: number, face: AdFace): Matrix4[] {
+  const y = ground + face.elevation + face.height / 2;
+  return [place(offset(position, heading, 0.06, 0), y, heading, UNIT)];
+}
+
+function instancedMesh(
+  geometry: BufferGeometry,
+  material: Material,
+  matrices: readonly Matrix4[],
+  name: string,
+): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, matrices.length);
+  matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+  mesh.name = name;
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+export class AdView {
+  readonly group = new Group();
+  private readonly plans = new Map<number, SlotPlan>();
+  private readonly assigned = new Map<number, string>();
+  private readonly faceGeometries: Readonly<Record<AdSlotKind, BufferGeometry>>;
+  private readonly materials = new Map<string, MeshStandardMaterial>();
+  private readonly textures = new Map<string, Promise<Texture | undefined>>();
+  private readonly owned: (BufferGeometry | Material | Texture)[] = [];
+  private faceMeshes: InstancedMesh[] = [];
+  private disposed = false;
+
+  constructor(
+    slots: readonly AdSlot[],
+    groundHeight: GroundHeight,
+    private readonly load: TextureLoad = loadCreative,
+  ) {
+    const frames: Frames = { legs: [], panels: [], poles: [] };
+    for (const slot of slots) {
+      const ground = groundHeight(slot.position[0], slot.position[1]);
+      const face = AD_FACES[slot.kind];
+      const faces =
+        slot.kind === "billboard"
+          ? billboardPlan(slot.position, slot.heading, ground, face, frames)
+          : slot.kind === "post"
+            ? postPlan(slot.position, slot.heading, ground, face, frames)
+            : wallPlan(slot.position, slot.heading, ground, face);
+      this.plans.set(slot.id, { kind: slot.kind, faces });
+    }
+    this.faceGeometries = {
+      billboard: this.own(new PlaneGeometry(AD_FACES.billboard.width, AD_FACES.billboard.height)),
+      post: this.own(new PlaneGeometry(AD_FACES.post.width, AD_FACES.post.height)),
+      wall: this.own(new PlaneGeometry(AD_FACES.wall.width, AD_FACES.wall.height)),
+    };
+    this.addFrames(frames);
+    this.rebuildFaces();
+  }
+
+  apply(ads: readonly AdAssignment[]): void {
+    for (const [slotId, creativeId] of ads) {
+      if (!this.plans.has(slotId) || !AD_CREATIVE_ID.test(creativeId)) continue;
+      this.assigned.set(slotId, creativeId);
+    }
+    this.rebuildFaces();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const mesh of this.group.children) {
+      if (mesh instanceof InstancedMesh) mesh.dispose();
+    }
+    this.group.clear();
+    for (const resource of this.owned) resource.dispose();
+    this.owned.length = 0;
+  }
+
+  private addFrames(frames: Frames): void {
+    const material = this.own(
+      new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.8, flatShading: true }),
+    );
+    const cylinder = this.own(new CylinderGeometry(1, 1, 1, 10));
+    const box = this.own(new BoxGeometry(1, 1, 1));
+    for (const [geometry, matrices, name] of [
+      [cylinder, frames.legs, "legs"],
+      [box, frames.panels, "panels"],
+      [cylinder, frames.poles, "poles"],
+    ] as const) {
+      const mesh = instancedMesh(geometry, material, matrices, name);
+      mesh.castShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
+  private rebuildFaces(): void {
+    for (const mesh of this.faceMeshes) {
+      this.group.remove(mesh);
+      mesh.dispose();
+    }
+    const groups = new Map<string, FaceGroup>();
+    for (const [slotId, plan] of this.plans) {
+      const creativeId = this.assigned.get(slotId) ?? "";
+      const key = `${plan.kind}:${creativeId}`;
+      const group = groups.get(key) ?? { kind: plan.kind, creativeId, matrices: [] };
+      group.matrices.push(...plan.faces);
+      groups.set(key, group);
+    }
+    this.faceMeshes = [...groups].map(([key, { kind, creativeId, matrices }]) =>
+      instancedMesh(this.faceGeometries[kind], this.material(kind, creativeId), matrices, key),
+    );
+    this.group.add(...this.faceMeshes);
+  }
+
+  private material(kind: AdSlotKind, creativeId: string): MeshStandardMaterial {
+    const key = `${kind}:${creativeId}`;
+    const cached = this.materials.get(key);
+    if (cached) return cached;
+    const material = this.own(
+      new MeshStandardMaterial({
+        color: PLACEHOLDER_COLOR,
+        roughness: 0.6,
+        ...(kind === "wall" ? WALL_OFFSET : {}),
+      }),
+    );
+    this.materials.set(key, material);
+    if (creativeId) this.showCreative(creativeId, material);
+    return material;
+  }
+
+  private showCreative(creativeId: string, material: MeshStandardMaterial): void {
+    void this.creativeTexture(creativeId).then((texture) => {
+      if (!texture) return;
+      material.map = texture;
+      material.color.setHex(WHITE);
+      material.needsUpdate = true;
+    });
+  }
+
+  private creativeTexture(creativeId: string): Promise<Texture | undefined> {
+    const cached = this.textures.get(creativeId);
+    if (cached) return cached;
+    const pending = this.load(adCreativeUrl(creativeId)).then(
+      (texture) => this.keep(texture),
+      () => {
+        console.warn(`Ad creative "${creativeId}" failed to load`);
+        return undefined;
+      },
+    );
+    this.textures.set(creativeId, pending);
+    return pending;
+  }
+
+  private keep(texture: Texture): Texture | undefined {
+    if (this.disposed) {
+      texture.dispose();
+      return undefined;
+    }
+    this.owned.push(texture);
+    return texture;
+  }
+
+  private own<T extends BufferGeometry | Material>(resource: T): T {
+    this.owned.push(resource);
+    return resource;
+  }
+}

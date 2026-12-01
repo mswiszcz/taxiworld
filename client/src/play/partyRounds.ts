@@ -23,7 +23,7 @@ export type RoundFactory = (round: PartyRound, connect: MatchConnector) => Round
 
 const MAX_PENDING = 20_000;
 
-type GameplayMessage = Extract<ServerMessage, { t: "welcome" | "snapshot" | "events" }>;
+type GameplayMessage = Extract<ServerMessage, { t: "welcome" | "snapshot" | "events" | "ads" }>;
 
 export class PartyRounds {
   private match: RoundMatch | undefined;
