@@ -6,6 +6,7 @@ import { hostname } from "node:os";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
+import { AdCampaignRepository } from "./ads/campaigns.ts";
 import { AdvertiserRepository } from "./ads/advertisers.ts";
 import { AdvertiserSessionStore } from "./ads/advertiserSessions.ts";
 import { SessionStore } from "./auth/sessions.ts";
@@ -23,6 +24,7 @@ import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
 import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
+import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
@@ -56,6 +58,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const metrics = new MetricsRepository(options.pool);
   const adAdmins = options.adAdmins ?? [];
   const advertisers = new AdvertiserRepository(options.pool);
+  const campaigns = new AdCampaignRepository(options.pool);
   const advertiserSessions = new AdvertiserSessionStore(options.redis);
   const guards = adGuards({ sessions: advertiserSessions, advertisers, admins: adAdmins });
   const cities = new CityStore(options.cityDirectory, app.log);
@@ -100,6 +103,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     guards,
     admins: adAdmins,
   });
+  registerAdCampaignRoutes(app, { campaigns, guards });
 
   if (options.clientDirectory) {
     await app.register(fastifyStatic, { root: options.clientDirectory });
