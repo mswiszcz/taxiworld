@@ -28,7 +28,7 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 | T8 Stripe + billing + refunds | opus | T1,T5 | dispatched | ads-t8 | | verify |
 | T9 admin moderation | haiku | T1,T3 | waiting | | | |
 | T10 world integration + wiring | opus | T3,T4,T5 | dispatched | ads-t10 | | verify |
-| P2 creatives + campaigns pages | haiku | P1 | dispatched | ads-p2 | | verify |
+| P2 creatives + campaigns pages | haiku | P1 | merged | ads-p2 | merged | – |
 | P3 billing + admin pages | haiku | P1 | merged | ads-p3 | merged | – |
 | DOC docs | haiku | all code | waiting | | | |
 | R review | opus | DOC | waiting | | | |
@@ -46,3 +46,4 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 | 8 | haiku | impl | P3 billing + admin pages | ~10 min | fixed (lead touch-up) | refreshMe returned void, causing double /me + stale topbar — brief gap in P1 page contract |
 | 9 | haiku | impl | T7 campaigns + report | ~13 min | clean | reported one unreproduced test failure; lead reran 3× green |
 | 10 | haiku | impl | T6 creative routes | ~14 min | clean | onRequest guard (better than brief) |
+| 11 | haiku | impl | P2 creatives + campaigns pages | ~13 min | fixed (lead touch-up) | 'see the methodology' had no target — brief gap (my wording) |

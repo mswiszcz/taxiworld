@@ -35,7 +35,7 @@ export const termsPage: Page = (root) => {
       h(
         "p",
         {},
-        "The server counts impressions according to the published methodology. Its counts are the figures we bill on.",
+        "An impression is counted by the server when a player on a shift sees the ad for at least one second: within view distance, in front of the ad, heading towards it, with no building in between. Each player counts once per ad every 5 minutes, and bots never count. The server's counts are the figures we bill on.",
       ),
       h(
         "p",

@@ -355,3 +355,168 @@ input[type="checkbox"] {
     padding: 8px 4px;
   }
 }
+
+.pc-heading {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.pc-form input[type="date"],
+.pc-select {
+  background: var(--night);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  min-height: 44px;
+  padding: 8px 12px;
+  width: 100%;
+}
+
+.pc-hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.pc-status {
+  color: var(--go);
+  font-weight: 700;
+  margin: 0;
+  min-height: 1.5em;
+}
+
+.pc-groups {
+  display: grid;
+  gap: 12px;
+}
+
+.pc-group {
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  padding: 12px;
+}
+
+.pc-group legend {
+  color: var(--muted);
+  font-weight: 700;
+  padding: 0 6px;
+}
+
+.pc-check {
+  align-items: center;
+  min-height: 44px;
+}
+
+.pc-cards,
+.pc-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pc-card {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
+  padding: 12px;
+}
+
+.pc-card-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pc-card h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pc-card-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pc-thumb {
+  background: var(--night);
+  border-radius: 8px;
+  height: auto;
+  max-height: 120px;
+  object-fit: contain;
+  width: 100%;
+}
+
+.pc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.pc-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.pc-facts dt,
+.pc-facts dd {
+  margin: 0;
+}
+
+.pc-badge {
+  background: var(--panel-hi);
+  border-radius: 999px;
+  font-weight: 700;
+  padding: 2px 10px;
+}
+
+.pc-badge-approved {
+  color: var(--go);
+}
+
+.pc-badge-pending {
+  color: var(--taxi);
+}
+
+.pc-badge-rejected,
+.pc-badge-pulled {
+  color: var(--stop);
+}
+
+.pc-note {
+  color: var(--muted);
+  margin: 0;
+}
+
+.pc-report {
+  margin-top: 24px;
+}
+
+.pc-table-wrap {
+  overflow-x: auto;
+}
+
+.pc-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.pc-table th,
+.pc-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+  text-align: left;
+}
