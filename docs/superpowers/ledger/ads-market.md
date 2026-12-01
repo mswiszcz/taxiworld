@@ -39,18 +39,27 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 
 ## Worker runs
 
-| #   | Tier  | Kind | Task                           | Wall time | Outcome               | Notes                                                                                                |
-| --- | ----- | ---- | ------------------------------ | --------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
-| 1   | haiku | impl | T2 PNG check                   | ~10 min   | clean                 | didn't read ledger pitfalls (n/a here)                                                               |
-| 2   | haiku | impl | T11 client adsLoaded           | ~10 min   | fixed (lead touch-up) | report() marked slots reported with no listener — brief gap (said 'no throw', not 'no state change') |
-| 3   | haiku | impl | T4 visibility + sightBlocked   | ~11 min   | clean                 | red-first only on 2 of 7 rules                                                                       |
-| 4   | opus  | impl | T1 accounts + guards           | ~13 min   | clean                 | done check named non-existent auth.test.ts (brief gap, harmless)                                     |
-| 5   | haiku | impl | T3 selection + catalog         | ~14 min   | clean                 | added a 3-campaign weight test itself (brief's 2-campaign test couldn't catch walk bug — brief gap)  |
-| 6   | haiku | impl | P1 portal scaffold             | ~14 min   | clean                 |                                                                                                      |
-| 7   | opus  | impl | T5 ledger + impressions        | ~15 min   | clean                 |                                                                                                      |
-| 8   | haiku | impl | P3 billing + admin pages       | ~10 min   | fixed (lead touch-up) | refreshMe returned void, causing double /me + stale topbar — brief gap in P1 page contract           |
-| 9   | haiku | impl | T7 campaigns + report          | ~13 min   | clean                 | reported one unreproduced test failure; lead reran 3× green                                          |
-| 10  | haiku | impl | T6 creative routes             | ~14 min   | clean                 | onRequest guard (better than brief)                                                                  |
-| 11  | haiku | impl | P2 creatives + campaigns pages | ~13 min   | fixed (lead touch-up) | 'see the methodology' had no target — brief gap (my wording)                                         |
-| 12  | opus  | impl | T8 Stripe + billing + refunds  | ~18 min   | fixed (lead touch-up) | refundParts not scoped by advertiser (flagged by worker; T5 brief gap)                               |
-| 13  | opus  | impl | T10 world integration          | ~20 min   | clean                 | prefix '/advertise/' in brief broke static redirect — worker fixed (brief gap)                       |
+| #   | Tier   | Kind   | Task                           | Wall time | Outcome               | Notes                                                                                                |
+| --- | ------ | ------ | ------------------------------ | --------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1   | haiku  | impl   | T2 PNG check                   | ~10 min   | clean                 | didn't read ledger pitfalls (n/a here)                                                               |
+| 2   | haiku  | impl   | T11 client adsLoaded           | ~10 min   | fixed (lead touch-up) | report() marked slots reported with no listener — brief gap (said 'no throw', not 'no state change') |
+| 3   | haiku  | impl   | T4 visibility + sightBlocked   | ~11 min   | clean                 | red-first only on 2 of 7 rules                                                                       |
+| 4   | opus   | impl   | T1 accounts + guards           | ~13 min   | clean                 | done check named non-existent auth.test.ts (brief gap, harmless)                                     |
+| 5   | haiku  | impl   | T3 selection + catalog         | ~14 min   | clean                 | added a 3-campaign weight test itself (brief's 2-campaign test couldn't catch walk bug — brief gap)  |
+| 6   | haiku  | impl   | P1 portal scaffold             | ~14 min   | clean                 |                                                                                                      |
+| 7   | opus   | impl   | T5 ledger + impressions        | ~15 min   | clean                 |                                                                                                      |
+| 8   | haiku  | impl   | P3 billing + admin pages       | ~10 min   | fixed (lead touch-up) | refreshMe returned void, causing double /me + stale topbar — brief gap in P1 page contract           |
+| 9   | haiku  | impl   | T7 campaigns + report          | ~13 min   | clean                 | reported one unreproduced test failure; lead reran 3× green                                          |
+| 10  | haiku  | impl   | T6 creative routes             | ~14 min   | clean                 | onRequest guard (better than brief)                                                                  |
+| 11  | haiku  | impl   | P2 creatives + campaigns pages | ~13 min   | fixed (lead touch-up) | 'see the methodology' had no target — brief gap (my wording)                                         |
+| 12  | opus   | impl   | T8 Stripe + billing + refunds  | ~18 min   | fixed (lead touch-up) | refundParts not scoped by advertiser (flagged by worker; T5 brief gap)                               |
+| 13  | opus   | impl   | T10 world integration          | ~20 min   | clean                 | prefix '/advertise/' in brief broke static redirect — worker fixed (brief gap)                       |
+| 14  | haiku  | impl   | T9 moderation                  | ~7 min    | clean                 |                                                                                                      |
+| 15  | haiku  | docs   | DOC                            | ~9 min    | clean                 | flagged PUBLIC_URL default (also in review), SREM/GETDEL crash window                                |
+| 16  | opus   | review | R range 9cdcabb..67dd0ac       | ~12 min   | –                     | S1 0, S2 2 (refund stranding, admin-by-email takeover), S3 6                                         |
+| 17  | opus   | impl   | FIX1 review fixes              | ~8 min    | fixed (lead touch-up) | duplicate-refund check counted failed refunds                                                        |
+| 18  | sonnet | verify | FIX1                           | ~3 min    | –                     | 4 fixed, S2-1 partial (no cancel) → known limit                                                      |
+
+## Gate
+
+96bd929 (code final; later commits docs only): typecheck 0, lint 0, vitest 167 files / 2644 tests green.
