@@ -436,6 +436,7 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 - `random` picks uniformly from every id in `CITIES`, London included, repeats allowed (`resolveRoundMap`). Round 1 is picked at Start; each later round is picked when the interlude before it begins.
 - Bots: `off` adds none; `few` (the default) fills to `fewBotsCabs` = **6** cabs in total; `busy` fills to the top of the map's suggested range. `partyBotTarget` is the total cab count, and bots are `max(0, target − humans)`. With 6 or more humans, `few` adds no bots.
 - Suggested cabs (`PARTY_MAPS`): districts **2–8**, All of Central London **4–12**. So `busy` is 8 cabs on a district and 12 on London.
+- Timer (`sharedClock`): `null` (the default) gives every human a **personal clock**. A number from `SHARED_CLOCK_CHOICES` (60, 90, 120, 180, 240 or 300 s) gives everyone one **shared clock** of that length, see [[#Shared clock]].
 - Every cab, human or bot, waits held still at its own spread-out spawn until GO. Humans get the farthest-apart points first.
 
 ### Timing
@@ -452,7 +453,17 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 | Party record lifetime without anyone online | 600 s | `expirySeconds`             |
 | Record TTL refresh while anyone is online   | 60 s  | `PARTY_TTL_REFRESH_SECONDS` |
 
-The shift clock uses the normal rules, so drop-off time bonuses still add to a human's clock.
+With personal clocks, the shift clock uses the normal rules, so drop-off time bonuses still add to a human's clock. With a shared clock, `roundSeconds` is the chosen length and the hard cap is that length + `overtimeSeconds`.
+
+### Shared clock
+
+When the host picks a shared clock length (`partyRoundMode` in `server/src/game/party.ts`):
+
+- Every listed human's clock reads the shared length minus the time since GO. Everyone without a passenger clocks out on the same tick.
+- Carrying a passenger adds `overtimeSeconds` = **15 s** to that player's clock. The clock jumps up on every pickup and drops back when the passenger is delivered, runs out of fare time or is poached.
+- So a player carrying a passenger when the shared clock ends keeps driving for up to 15 s of **overtime**. A drop-off in overtime loses `overtimeFareCut` = **25 %** of the fare (tips included), sent as `overtimeCut` on the `dropoff` event. Once the passenger is gone, the player clocks out.
+- Drop-offs add no time, and splashes cost none.
+- Bots keep personal clocks and restart their shifts as usual.
 
 ### Rounds and round end
 

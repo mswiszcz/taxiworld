@@ -157,9 +157,10 @@ The city is crowded with real players who are always around and compete hard, li
 A group of friends on a call, or in the same room, can play a private game together. One person creates a party and shares its code or link. Everyone gathers in a waiting room and plays the same rounds at the same time. Rules and numbers: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
 
 - **Who it's for.** Small groups who want to play together. Joining needs no account.
-- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and driver step. The host sets the rounds, a district or Random for each round, and the bots, then starts.
+- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and driver step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
+- **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
 - **Two players minimum.** A party needs at least two humans to start. A solo party would be a way to farm Cab Coins, so a round that drops below two humans ends the game early.
 - **Economy.** Party shifts pay the grade payout and street coins, as in public. They pay no placement bonus and stay off the public boards and personal bests.
 

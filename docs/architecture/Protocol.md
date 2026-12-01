@@ -139,7 +139,7 @@ All events carry `net`, the cab they are about. Clients receive their own events
 | `kind`         | Extra fields                                                                                                                 |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `pickup`       | `customerId`                                                                                                                 |
-| `dropoff`      | `rating`, `earned`, `timeBonus`                                                                                              |
+| `dropoff`      | `rating`, `earned`, `timeBonus`, `overtimeCut`                                                                               |
 | `fareFailed`   | –                                                                                                                            |
 | `tip`          | `tip` (`drift` \| `nearMiss` \| `hop` \| `air` \| `smash`), `amount`, `combo` — the Poach tip arrives in `poach.tip` instead |
 | `splash`       | –                                                                                                                            |
@@ -171,13 +171,13 @@ Party messages share the socket with gameplay. `hello` carries either `city` (a 
 
 ### Client → server
 
-| `t`             | Fields                                     | Effect                                                                                                                                                                                       |
-| --------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`         | `token`, `party`, `car`, `driver`          | Joins the party. Errors come back as `partyError`.                                                                                                                                           |
-| `partySettings` | `settings: { rounds, maps, bots, locked }` | Host only, in the room. Replaces the whole settings. `maps` has one entry per round: a district id or `random`. A non-host gets `onlyHost`; the host outside the room gets `alreadyStarted`. |
-| `startParty`    | –                                          | Host only, in the room, with at least 2 connected members (`needPlayers` otherwise).                                                                                                         |
-| `kick`          | `id`                                       | Host only, in the room. The kicked id can't rejoin this party.                                                                                                                               |
-| `backToRoom`    | –                                          | Only accepted in `results`. Ignored in other phases. Who may send it: [[Game Rules#Disconnects and host]].                                                                                   |
+| `t`             | Fields                                                  | Effect                                                                                                                                                                                                                                                                           |
+| --------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`         | `token`, `party`, `car`, `driver`                       | Joins the party. Errors come back as `partyError`.                                                                                                                                                                                                                               |
+| `partySettings` | `settings: { rounds, maps, bots, sharedClock, locked }` | Host only, in the room. Replaces the whole settings. `maps` has one entry per round: a district id or `random`. `sharedClock` is `null` (personal clocks) or one of `SHARED_CLOCK_CHOICES` seconds. A non-host gets `onlyHost`; the host outside the room gets `alreadyStarted`. |
+| `startParty`    | –                                                       | Host only, in the room, with at least 2 connected members (`needPlayers` otherwise).                                                                                                                                                                                             |
+| `kick`          | `id`                                                    | Host only, in the room. The kicked id can't rejoin this party.                                                                                                                                                                                                                   |
+| `backToRoom`    | –                                                       | Only accepted in `results`. Ignored in other phases. Who may send it: [[Game Rules#Disconnects and host]].                                                                                                                                                                       |
 
 ### Server → client
 

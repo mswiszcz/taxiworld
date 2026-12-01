@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from "three";
-import { nameFromSeed, type FareRating, type Vec2 } from "@taxiworld/shared";
+import { nameFromSeed, type Vec2 } from "@taxiworld/shared";
 import type { Cue, Sound } from "../audio/sound.ts";
 import {
   ceremonyFrame,
@@ -8,7 +8,7 @@ import {
   type CeremonyKind,
   type CeremonyPlan,
 } from "../game/ceremony.ts";
-import { dropoffBreakdown, fareQuote } from "../game/presentation.ts";
+import { dropoffBreakdown, fareQuote, type DropoffResult } from "../game/presentation.ts";
 import { SpeechPicker, hailShown, type SpeechMoment } from "../game/speech.ts";
 import { CameraMoments, type MomentPose } from "../render/cameraMoments.ts";
 import { toScene } from "../render/coords.ts";
@@ -104,10 +104,10 @@ export class Presentation {
     this.sound.cue("horn");
   }
 
-  dropoff(time: number, rating: FareRating, earned: number, timeBonus: number): void {
-    const callout = dropoffCallout(dropoffBreakdown(rating, earned, timeBonus, this.fareTips));
+  dropoff(time: number, result: DropoffResult): void {
+    const callout = dropoffCallout(dropoffBreakdown(result, this.fareTips));
     this.callouts.push(callout, time);
-    this.say("thanks", Math.round(earned * 100), time + callout.seconds * CALLOUT_FADE);
+    this.say("thanks", Math.round(result.earned * 100), time + callout.seconds * CALLOUT_FADE);
     this.fareTips = 0;
     this.moments.punch(time);
     this.sound.cue("kaching");

@@ -1,4 +1,10 @@
-import { FARE_BASE, FARE_PER_METER, type FareRating, type Vec2 } from "@taxiworld/shared";
+import {
+  FARE_BASE,
+  FARE_PER_METER,
+  type FareRating,
+  type GameEvent,
+  type Vec2,
+} from "@taxiworld/shared";
 
 export function easeOut(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
@@ -36,15 +42,17 @@ export interface DropoffBreakdown {
   total: number;
 }
 
+export type DropoffResult = Omit<Extract<GameEvent, { kind: "dropoff" }>, "kind" | "net">;
+
 export function dropoffBreakdown(
-  rating: FareRating,
-  earned: number,
-  timeBonus: number,
+  { rating, earned, timeBonus, overtimeCut }: DropoffResult,
   tips: number,
 ): DropoffBreakdown {
-  const tipped = Math.min(Math.max(0, tips), earned);
-  const rows: BreakdownRow[] = [{ label: "Fare", amount: earned - tipped, unit: "money" }];
+  const gross = earned + overtimeCut;
+  const tipped = Math.min(Math.max(0, tips), gross);
+  const rows: BreakdownRow[] = [{ label: "Fare", amount: gross - tipped, unit: "money" }];
   if (tipped > 0) rows.push({ label: "Style tips", amount: tipped, unit: "money" });
+  if (overtimeCut > 0) rows.push({ label: "Overtime", amount: -overtimeCut, unit: "money" });
   if (timeBonus > 0) rows.push({ label: "Time bonus", amount: timeBonus, unit: "seconds" });
   return { rating, rows, total: earned };
 }

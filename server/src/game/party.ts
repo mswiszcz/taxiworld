@@ -30,11 +30,23 @@ import type { WorldClient } from "./world.ts";
 
 const GRACE_MS = RECONNECT_GRACE_SECONDS * 1000;
 
-export const PARTY_ROUND_MODE: PartyMode = {
-  roundSeconds: PARTY.roundSeconds,
-  hardCapSeconds: PARTY.hardCapSeconds,
-  countdownSeconds: PARTY.countdownSeconds,
-};
+export function partyRoundMode({ sharedClock }: PartySettings): PartyMode {
+  const countdownSeconds = PARTY.countdownSeconds;
+  if (sharedClock === null) {
+    return {
+      roundSeconds: PARTY.roundSeconds,
+      hardCapSeconds: PARTY.hardCapSeconds,
+      countdownSeconds,
+      sharedClock: false,
+    };
+  }
+  return {
+    roundSeconds: sharedClock,
+    hardCapSeconds: sharedClock + PARTY.overtimeSeconds,
+    countdownSeconds,
+    sharedClock: true,
+  };
+}
 
 export interface RoundCab {
   money: number;
@@ -114,6 +126,7 @@ export class Party {
   private world: RoundWorld | null = null;
   private participants = new Set<string>();
   private roundStart: RoundStartMessage | null = null;
+  private roundMode: PartyMode | null = null;
   private phaseTimer: NodeJS.Timeout | null = null;
   private refreshTimer: NodeJS.Timeout | null = null;
   private readonly ttlTimer: NodeJS.Timeout;
@@ -300,9 +313,10 @@ export class Party {
   private async openRound(): Promise<void> {
     const round = this.round!;
     const map = this.map!;
+    const mode = partyRoundMode(this.settings);
     const world = await this.deps.createWorld(`party-${this.code}-${round + 1}`, map, {
       botTarget: partyBotTarget(this.settings.bots, map),
-      party: PARTY_ROUND_MODE,
+      party: mode,
       onRoundEnd: (result) => this.roundEnded(world, result),
     });
     if (this.closed) {
@@ -323,13 +337,14 @@ export class Party {
     });
     const startTick = world.simulation.startRound(players.map((member) => member.id));
     this.world = world;
+    this.roundMode = mode;
     this.participants = new Set(players.map((member) => member.id));
     this.roundStart = {
       t: "roundStart",
       round,
       map,
       startTick,
-      roundSeconds: PARTY.roundSeconds,
+      roundSeconds: mode.roundSeconds,
     };
     world.start();
     for (const [index, member] of players.entries()) {
@@ -344,7 +359,7 @@ export class Party {
   private beginRound(): void {
     this.phaseTimer = null;
     this.phase = "round";
-    this.phaseEndsAt = Date.now() + PARTY.hardCapSeconds * 1000;
+    this.phaseEndsAt = Date.now() + this.roundMode!.hardCapSeconds * 1000;
     this.refreshTimer = setInterval(() => this.broadcast(), PARTY.standingsRefreshSeconds * 1000);
     this.changed();
   }
@@ -450,6 +465,7 @@ export class Party {
   private stopRound(): void {
     this.world?.stop();
     this.world = null;
+    this.roundMode = null;
     this.participants = new Set();
     this.roundStart = null;
     if (this.refreshTimer) clearInterval(this.refreshTimer);

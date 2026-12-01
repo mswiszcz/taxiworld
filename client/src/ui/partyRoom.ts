@@ -3,6 +3,7 @@ import {
   PARTY_ERRORS,
   PARTY_MAPS,
   RANDOM_MAP,
+  SHARED_CLOCK_CHOICES,
   type PartyBotLevel,
   type PartyMapChoice,
   type PartySettings,
@@ -15,10 +16,13 @@ import {
   mapHint,
   mapName,
   memberRows,
+  timerHint,
+  timerName,
   withBots,
   withLocked,
   withMap,
   withRounds,
+  withSharedClock,
   type GameProgress,
   type MemberRow,
 } from "../game/partyRoomModel.ts";
@@ -214,6 +218,47 @@ function botsRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement 
   );
 }
 
+const PERSONAL_TIMER = "personal";
+
+function timerRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
+  const { settings } = props.state;
+  const hint = el("p", { class: "party-room-hint" }, timerHint(settings.sharedClock));
+  if (!isHost(props.state, props.selfId)) {
+    return el(
+      "div",
+      { class: "party-room-map" },
+      readOnlyRow("Timer", timerName(settings.sharedClock)),
+      hint,
+    );
+  }
+  const id = "party-room-timer";
+  const select = el(
+    "select",
+    { id, class: "party-room-select", "data-focus": id },
+    ...[null, ...SHARED_CLOCK_CHOICES].map((choice) =>
+      el(
+        "option",
+        {
+          value: choice === null ? PERSONAL_TIMER : String(choice),
+          selected: choice === settings.sharedClock,
+        },
+        timerName(choice),
+      ),
+    ),
+  );
+  select.addEventListener("change", () => {
+    const choice = SHARED_CLOCK_CHOICES.find((seconds) => String(seconds) === select.value);
+    actions.settings(withSharedClock(settings, choice ?? null));
+  });
+  return el(
+    "div",
+    { class: "party-room-map" },
+    el("label", { for: id, class: "party-room-label" }, "Timer"),
+    select,
+    hint,
+  );
+}
+
 function lockRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
   const { settings } = props.state;
   if (!isHost(props.state, props.selfId)) {
@@ -247,6 +292,7 @@ function settingsSection(props: PartyRoomProps, actions: PartyRoomActions): HTML
       ...settings.maps.map((choice, index) => mapRow(settings, choice, index, host, actions)),
     ),
     botsRow(props, actions),
+    timerRow(props, actions),
     lockRow(props, actions),
   );
 }

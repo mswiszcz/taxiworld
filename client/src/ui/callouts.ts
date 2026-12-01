@@ -34,7 +34,9 @@ export function missionCallout(text: string, reward: number): Callout {
 }
 
 function rowValue(row: BreakdownRow, amount: number): string {
-  return row.unit === "money" ? `+${formatMoney(amount)}` : `+${Math.round(amount)} s`;
+  const sign = amount < 0 ? "−" : "+";
+  const size = Math.abs(amount);
+  return row.unit === "money" ? `${sign}${formatMoney(size)}` : `${sign}${Math.round(size)} s`;
 }
 
 interface Counter {

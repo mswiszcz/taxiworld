@@ -444,6 +444,7 @@ describe("Simulation", () => {
         rating: "speedy",
         earned,
         timeBonus: TIME_BONUS.speedy,
+        overtimeCut: 0,
       });
       expect(cab.timeLeft).toBeCloseTo(timeBefore + TIME_BONUS.speedy - TICK_DT);
       expect(sim.selfState(cab)).toMatchObject({ money: earned, fares: 1, fare: null });

@@ -171,14 +171,24 @@ function seat(party: Party, id: string, profile: Partial<CabProfile> = {}): Seat
 }
 
 function settings(overrides: Partial<PartySettings> = {}): PartySettings {
-  return { rounds: 2, maps: ["london-soho", "london"], bots: "off", locked: false, ...overrides };
+  return {
+    rounds: 2,
+    maps: ["london-soho", "london"],
+    bots: "off",
+    sharedClock: null,
+    locked: false,
+    ...overrides,
+  };
 }
 
-async function startedParty(rounds = 2) {
+async function startedParty(rounds = 2, overrides: Partial<PartySettings> = {}) {
   const { party, host } = await hostParty();
   const guest = seat(party, "guest");
   const maps = (["london-soho", "london", "london-westminster"] as const).slice(0, rounds);
-  party.handle("host", { t: "partySettings", settings: settings({ rounds, maps: [...maps] }) });
+  party.handle("host", {
+    t: "partySettings",
+    settings: settings({ rounds, maps: [...maps], ...overrides }),
+  });
   party.handle("host", { t: "startParty" });
   await settle();
   return { party, host, guest, world: worlds.at(-1)! };
@@ -445,6 +455,7 @@ describe("Party countdown", () => {
         roundSeconds: PARTY.roundSeconds,
         hardCapSeconds: PARTY.hardCapSeconds,
         countdownSeconds: PARTY.countdownSeconds,
+        sharedClock: false,
       },
     });
     expect(world.startedWith).toEqual(["host", "guest"]);
@@ -492,6 +503,23 @@ describe("Party countdown", () => {
     expect(host.inbox.last("partyState")).toMatchObject({
       phase: "round",
       endsInMs: PARTY.hardCapSeconds * 1000,
+    });
+  });
+
+  describe("with a shared clock", () => {
+    it("runs the round on the shared clock", async () => {
+      const { world, host } = await startedParty(2, { sharedClock: 90 });
+      expect(world.options.party).toEqual({
+        roundSeconds: 90,
+        hardCapSeconds: 90 + PARTY.overtimeSeconds,
+        countdownSeconds: PARTY.countdownSeconds,
+        sharedClock: true,
+      });
+      expect(host.inbox.last("roundStart")).toMatchObject({ roundSeconds: 90 });
+      await settle(PARTY.countdownSeconds * 1000);
+      expect(host.inbox.last("partyState")).toMatchObject({
+        endsInMs: (90 + PARTY.overtimeSeconds) * 1000,
+      });
     });
   });
 

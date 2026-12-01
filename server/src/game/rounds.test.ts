@@ -1,4 +1,5 @@
 import {
+  PARTY,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
   TIME_BONUS,
@@ -7,13 +8,23 @@ import {
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
-import { carrying, dropoffOf, join, ofKind, park, run, send, setup } from "../test/simulation.ts";
+import {
+  carrying,
+  deliver,
+  dropoffOf,
+  join,
+  ofKind,
+  park,
+  run,
+  send,
+  setup,
+} from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { ShiftOutcome } from "./progress.ts";
 import type { RoundResult, Simulation, SimulationOptions } from "./simulation.ts";
 import { World } from "./world.ts";
 
-const MODE = { roundSeconds: 5, hardCapSeconds: 15, countdownSeconds: 1 };
+const MODE = { roundSeconds: 5, hardCapSeconds: 15, countdownSeconds: 1, sharedClock: false };
 const COUNTDOWN_TICKS = MODE.countdownSeconds * TICK_RATE;
 const ROUND_TICKS = MODE.roundSeconds * TICK_RATE;
 const HARD_CAP_TICKS = MODE.hardCapSeconds * TICK_RATE;
@@ -159,6 +170,111 @@ describe("Simulation party mode", () => {
       const dropoff = ofKind(sim.step(), "dropoff")[0]!;
       expect(dropoff.timeBonus).toBe(TIME_BONUS[dropoff.rating]);
       expect(a!.timeLeft - b!.timeLeft).toBeCloseTo(dropoff.timeBonus);
+    });
+  });
+
+  describe("with a shared clock", () => {
+    const SHARED = {
+      ...MODE,
+      hardCapSeconds: MODE.roundSeconds + PARTY.overtimeSeconds,
+      sharedClock: true,
+    };
+
+    function shared(ids: string[], options: Partial<SimulationOptions> = {}) {
+      return started(ids, { party: SHARED, ...options });
+    }
+
+    function toClockEnd(sim: Simulation, cab: Cab) {
+      return ticks(sim, Math.round((MODE.roundSeconds - cab.shiftSeconds) * TICK_RATE));
+    }
+
+    it("adds overtime on pickup", () => {
+      const { sim, cabs } = shared(["a", "b"]);
+      const [a, b] = cabs;
+      carrying(sim, a!);
+      sim.step();
+      expect(a!.timeLeft - b!.timeLeft).toBeCloseTo(PARTY.overtimeSeconds);
+    });
+
+    it("gives no time bonus on drop-off", () => {
+      const { sim, cabs } = shared(["a", "b"]);
+      const [a, b] = cabs;
+      carrying(sim, a!);
+      const dropoff = ofKind(deliver(sim, a!), "dropoff")[0]!;
+      expect(dropoff).toMatchObject({ timeBonus: 0, overtimeCut: 0 });
+      expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
+    });
+
+    it("takes overtime back when the fare fails", () => {
+      const { sim, cabs } = shared(["a", "b"]);
+      const [a, b] = cabs;
+      carrying(sim, a!).timeLeft = 0.001;
+      expect(ofKind(sim.step(), "fareFailed")).toHaveLength(1);
+      expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
+    });
+
+    it("takes overtime back when poached", () => {
+      const { sim, cabs } = shared(["a", "b"]);
+      const [a, b] = cabs;
+      carrying(sim, a!);
+      sim.pigeonStrike(b!, a!);
+      sim.step();
+      expect(a!.fare).toBeNull();
+      expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
+    });
+
+    it("clocks everyone out together", () => {
+      const { sim, cabs } = shared(["a", "b"]);
+      const events = toClockEnd(sim, cabs[0]!);
+      expect(ofKind(events, "shiftOver")).toHaveLength(2);
+      expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
+    });
+
+    describe("when carrying at the clock end", () => {
+      function overtime() {
+        const setup = shared(["a", "b"]);
+        const [a, b] = setup.cabs;
+        carrying(setup.sim, a!).timeLeft = 60;
+        const events = toClockEnd(setup.sim, a!);
+        return { ...setup, a: a!, b: b!, events };
+      }
+
+      it("keeps the carrier driving", () => {
+        const { a, b, events } = overtime();
+        expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([b.net]);
+        expect(a.onShift).toBe(true);
+        expect(a.timeLeft).toBeCloseTo(PARTY.overtimeSeconds, 0);
+      });
+
+      it("cuts the overtime fare", () => {
+        const { sim, a } = overtime();
+        const dropoff = ofKind(deliver(sim, a), "dropoff")[0]!;
+        const gross = dropoff.earned + dropoff.overtimeCut;
+        expect(dropoff.overtimeCut).toBeCloseTo(gross * PARTY.overtimeFareCut, 2);
+        expect(a.money).toBe(dropoff.earned);
+      });
+
+      it("clocks out after the drop-off", () => {
+        const { sim, a } = overtime();
+        const events = deliver(sim, a);
+        expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([a.net]);
+        expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
+      });
+
+      it("clocks out when overtime runs out", () => {
+        const { sim, a } = overtime();
+        const events = ticks(sim, PARTY.overtimeSeconds * TICK_RATE);
+        expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([a.net]);
+        expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
+      });
+    });
+
+    it("keeps bots on their own clocks", () => {
+      const { sim } = shared(["a", "b"], { botTarget: 4 });
+      const bot = [...sim.cabs()].find((cab) => cab.profile.bot)!;
+      bot.timeLeft = 100;
+      sim.step();
+      expect(bot.timeLeft).toBeCloseTo(100 - 1 / TICK_RATE);
     });
   });
 
