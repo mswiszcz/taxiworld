@@ -75,3 +75,12 @@ CREATE TABLE ad_topups (
   paid_at timestamptz,
   CHECK (refunded_pence <= amount_pence)
 );
+
+CREATE TABLE ad_refund_parts (
+  request_id uuid NOT NULL,
+  checkout_session text NOT NULL REFERENCES ad_topups (checkout_session) ON DELETE RESTRICT,
+  advertiser_id uuid NOT NULL REFERENCES advertisers (id) ON DELETE RESTRICT,
+  amount_pence integer NOT NULL CHECK (amount_pence > 0),
+  sent_at timestamptz,
+  PRIMARY KEY (request_id, checkout_session)
+);
