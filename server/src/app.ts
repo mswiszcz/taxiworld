@@ -34,6 +34,7 @@ import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
+import { registerAdModerationRoutes } from "./http/adModeration.ts";
 import { MAX_MESSAGE_BYTES, registerGameSocket } from "./http/gameSocket.ts";
 import { registerMetricsRoutes } from "./http/metrics.ts";
 import { registerPartyRoutes } from "./http/parties.ts";
@@ -67,6 +68,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const adAdmins = options.adAdmins ?? [];
   const advertisers = new AdvertiserRepository(options.pool);
   const campaigns = new AdCampaignRepository(options.pool);
+  const creatives = new AdCreativeRepository(options.pool);
   const advertiserSessions = new AdvertiserSessionStore(options.redis);
   const guards = adGuards({ sessions: advertiserSessions, advertisers, admins: adAdmins });
   const cities = new CityStore(options.cityDirectory, app.log);
@@ -124,11 +126,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
   registerGameSocket(app, { sessions, users, lobby, loadouts, parties });
-  await registerAdCreativeRoutes(app, {
-    directory: options.adDirectory,
-    creatives: new AdCreativeRepository(options.pool),
-    guards,
-  });
+  await registerAdCreativeRoutes(app, { directory: options.adDirectory, creatives, guards });
   registerAdAuthRoutes(app, {
     advertisers,
     sessions: advertiserSessions,
@@ -136,6 +134,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     admins: adAdmins,
   });
   registerAdCampaignRoutes(app, { campaigns, guards });
+  registerAdModerationRoutes(app, { creatives, catalog, guards });
   await registerAdBillingRoutes(app, {
     pool: options.pool,
     payments: options.payments ?? null,
