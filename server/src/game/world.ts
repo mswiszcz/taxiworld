@@ -95,6 +95,7 @@ export class World {
   handle(id: string, message: GameplayMessage): void {
     if (message.t === "startShift") this.simulation.startShift(id);
     else if (message.t === "useItem") this.simulation.requestItem(id);
+    else if (message.t === "adsLoaded") return;
     else this.simulation.applyInput(id, message);
   }
 

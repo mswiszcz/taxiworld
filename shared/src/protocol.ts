@@ -11,7 +11,7 @@ import {
   type LicenceGrade,
   type TipKind,
 } from "./constants.ts";
-import type { AdAssignment } from "./ads.ts";
+import { AD_CREATIVE_ID, AD_LOADED_MAX, type AdAssignment } from "./ads.ts";
 import type { CosmeticLoadout } from "./cosmetics.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import {
@@ -75,6 +75,12 @@ export type HelloMessage = z.infer<typeof helloSchema>;
 export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startShift") }),
   z.object({ t: z.literal("useItem") }),
+  z.object({
+    t: z.literal("adsLoaded"),
+    ads: z
+      .array(z.tuple([z.number().int().nonnegative(), z.string().regex(AD_CREATIVE_ID)]))
+      .max(AD_LOADED_MAX),
+  }),
   inputSchema,
 ]);
 export type GameplayMessage = z.infer<typeof gameplayMessageSchema>;

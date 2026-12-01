@@ -1,3 +1,5 @@
+import type { CityId, PublicCityId } from "./constants.ts";
+import { PARTY_MAPS } from "./party.ts";
 import type { AdSlotKind } from "./city.ts";
 
 export interface AdFace {
@@ -32,4 +34,20 @@ export const AD_CREATIVE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export function adCreativeUrl(creativeId: string): string {
   return `/api/ads/creatives/${creativeId}.png`;
+}
+
+export const AD_VIEW_DISTANCE: Readonly<Record<AdSlotKind, number>> = {
+  billboard: 120,
+  post: 30,
+  wall: 80,
+};
+export const AD_FACE_ANGLE = (70 * Math.PI) / 180;
+export const AD_HEADING_ANGLE = (60 * Math.PI) / 180;
+export const AD_DWELL_MS = 1000;
+export const AD_SAMPLE_MS = 1000;
+export const AD_DEDUPE_SECONDS = 5 * 60;
+export const AD_LOADED_MAX = 1000;
+
+export function marketOf(map: CityId): PublicCityId {
+  return PARTY_MAPS[map].parent ?? (map as PublicCityId);
 }
