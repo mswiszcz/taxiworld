@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InstancedMesh, Matrix4, Quaternion, Texture, Vector3 } from "three";
 import type { AdSlot } from "@taxiworld/shared";
 import { AdView, type GroundHeight, type TextureLoad } from "./adView.ts";
@@ -123,6 +123,114 @@ describe("AdView", () => {
       view.apply([[1, "neon"]]);
       view.dispose();
       expect(view.group.children).toHaveLength(0);
+    });
+  });
+
+  describe("when reporting loaded creatives", () => {
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reports a loaded creative after 500 ms", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await settle();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(onShown).toHaveBeenCalledExactlyOnceWith([[1, "neon"]]);
+    });
+
+    it("does not report before 500 ms", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await settle();
+      await vi.advanceTimersByTimeAsync(499);
+      expect(onShown).not.toHaveBeenCalled();
+    });
+
+    it("never reports a failed creative", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const onShown = vi.fn();
+      const failing: TextureLoad = () => Promise.reject(new Error("offline"));
+      const view = new AdView(slots, flat, failing);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).not.toHaveBeenCalled();
+    });
+
+    it("reports a reassigned slot again", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      view.apply([[1, "sun"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).toHaveBeenNthCalledWith(2, [[1, "sun"]]);
+    });
+
+    it("skips an assignment already reported", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).toHaveBeenCalledOnce();
+    });
+
+    it("reports once per coalesced window", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(200);
+      view.apply([[2, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).toHaveBeenCalledExactlyOnceWith([
+        [1, "neon"],
+        [2, "neon"],
+      ]);
+    });
+
+    it("resetReports re-reports loaded slots", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      view.resetReports();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(onShown).toHaveBeenNthCalledWith(2, [[1, "neon"]]);
+    });
+
+    it("stays silent after dispose", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad);
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
+      await settle();
+      view.dispose();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).not.toHaveBeenCalled();
+    });
+
+    it("tolerates a missing onShown listener", async () => {
+      const view = new AdView(slots, flat, okLoad);
+      view.apply([[1, "neon"]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(countOf(view, "billboard:neon")).toBe(1);
     });
   });
 });

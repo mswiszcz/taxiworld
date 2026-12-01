@@ -34,6 +34,7 @@ const FRAME_COLOR = 0x2b2f3a;
 const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+const REPORT_DELAY_MS = 500;
 
 interface SlotPlan {
   kind: AdSlotKind;
@@ -159,13 +160,17 @@ function instancedMesh(
 
 export class AdView {
   readonly group = new Group();
+  onShown: ((ads: AdAssignment[]) => void) | null = null;
   private readonly plans = new Map<number, SlotPlan>();
   private readonly assigned = new Map<number, string>();
+  private readonly loaded = new Set<string>();
+  private readonly reported = new Map<number, string>();
   private readonly faceGeometries: Readonly<Record<AdSlotKind, BufferGeometry>>;
   private readonly materials = new Map<string, MeshStandardMaterial>();
   private readonly textures = new Map<string, Promise<Texture | undefined>>();
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
   private faceMeshes: InstancedMesh[] = [];
+  private reportTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
 
   constructor(
@@ -200,10 +205,18 @@ export class AdView {
       this.assigned.set(slotId, creativeId);
     }
     this.rebuildFaces();
+    this.scheduleReport();
+  }
+
+  resetReports(): void {
+    this.reported.clear();
+    this.scheduleReport();
   }
 
   dispose(): void {
     this.disposed = true;
+    clearTimeout(this.reportTimer);
+    this.reportTimer = undefined;
     for (const mesh of this.group.children) {
       if (mesh instanceof InstancedMesh) mesh.dispose();
     }
@@ -270,7 +283,28 @@ export class AdView {
       material.map = texture;
       material.color.setHex(WHITE);
       material.needsUpdate = true;
+      this.loaded.add(creativeId);
+      this.scheduleReport();
     });
+  }
+
+  private scheduleReport(): void {
+    if (this.disposed || this.reportTimer !== undefined) return;
+    this.reportTimer = setTimeout(() => {
+      this.reportTimer = undefined;
+      this.report();
+    }, REPORT_DELAY_MS);
+  }
+
+  private report(): void {
+    if (!this.onShown) return;
+    const shown: AdAssignment[] = [];
+    for (const [slotId, creativeId] of this.assigned) {
+      if (!this.loaded.has(creativeId) || this.reported.get(slotId) === creativeId) continue;
+      shown.push([slotId, creativeId]);
+      this.reported.set(slotId, creativeId);
+    }
+    if (shown.length > 0) this.onShown(shown);
   }
 
   private creativeTexture(creativeId: string): Promise<Texture | undefined> {
