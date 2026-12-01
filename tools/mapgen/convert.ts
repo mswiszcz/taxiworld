@@ -36,6 +36,7 @@ import {
   resolveOverlaps,
   type Footprint,
 } from "./footprints.ts";
+import { advertisingNodes, generateAdSlots } from "./adSlots.ts";
 import { hashUnit } from "./hash.ts";
 import { buildPerimeter } from "./perimeter.ts";
 import { generateProps, type Sourced } from "./props.ts";
@@ -299,6 +300,7 @@ export function convertCity(
   elements: OsmElement[],
   config: CityConfig,
   elevation: ElevationSource,
+  advertising: OsmElement[] = [],
 ): ConversionResult {
   const warnings: string[] = [];
   const { south, west, north, east } = config.bbox;
@@ -410,6 +412,19 @@ export function convertCity(
     (message) => warnings.push(message),
   );
   const spawnPoints = sampleSpawnPoints(cityRoads, isFree);
+  const props = [
+    ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
+    ...perimeter.blockades,
+  ];
+  const adSlots = generateAdSlots({
+    roads: cityRoads,
+    buildings,
+    landmarks,
+    spawnPoints,
+    props,
+    isClear,
+    advertising: advertisingNodes(advertising, project),
+  });
 
   return {
     city: {
@@ -424,12 +439,9 @@ export function convertCity(
       landmarks,
       spawnPoints,
       terrain,
-      props: [
-        ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
-        ...perimeter.blockades,
-      ],
+      props,
       perimeter: perimeter.lines,
-      adSlots: [],
+      adSlots,
     },
     warnings,
     elevation: { rawMin, rawMax },

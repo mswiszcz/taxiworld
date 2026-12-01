@@ -12,7 +12,14 @@ import {
 } from "@taxiworld/shared";
 import { round1, signedArea } from "./geometry.ts";
 import { hashUnit } from "./hash.ts";
-import { CLEARANCE, LANDMARK_PROP_DISTANCE, propReach, rampSamples } from "./validate.ts";
+import {
+  CLEARANCE,
+  LANDING,
+  LANDMARK_PROP_DISTANCE,
+  RUN_UP,
+  propReach,
+  rampSamples,
+} from "./validate.ts";
 
 export interface Sourced<T> {
   item: T;
@@ -27,8 +34,6 @@ export interface PropSite {
   isClear: (point: Vec2, radius: number) => boolean;
 }
 
-const RUN_UP = 40;
-const LANDING = 20;
 const MAX_AREA_RAMPS = 26;
 const MAX_KICKERS = 14;
 const RAMP_SPACING = 40;
@@ -36,7 +41,7 @@ const KICKER_SPACING = 150;
 const MIN_RAMP_AREA = 1500;
 const LARGE_AREA = 20_000;
 const MIN_KICKER_SEGMENT = 80;
-const JUNCTION_CLEARANCE = 30;
+export const JUNCTION_CLEARANCE = 30;
 const MIN_STALL_PLAZA = 600;
 const STALL_SPACING = 9;
 const STALL_SHARE = 0.35;
@@ -214,7 +219,7 @@ function selectRamps(site: PropSite): RampProp[] {
   return chosen;
 }
 
-function alongRoad(
+export function alongRoad(
   points: Vec2[],
   spacing: number,
   visit: (point: Vec2, angle: number, index: number) => void,

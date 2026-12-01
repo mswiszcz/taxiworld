@@ -1,4 +1,5 @@
 import {
+  AD_FACES,
   CollisionWorld,
   DECK_STEP,
   SMASHABLE_RADIUS,
@@ -6,18 +7,32 @@ import {
   isBlockade,
   nearBlockade,
   pointInPolygon,
+  type AdSlot,
   type CityData,
+  type Landmark,
   type Prop,
   type RampProp,
+  type Road,
   type Vec2,
   type WorldSource,
 } from "@taxiworld/shared";
 import { overlappingPairs } from "./footprints.ts";
-import { signedArea } from "./geometry.ts";
+import { closestPointOnSegment, signedArea } from "./geometry.ts";
 import { uncoveredCrossings } from "./perimeter.ts";
 
 export const CLEARANCE = 2.5;
 export const LANDMARK_PROP_DISTANCE = 10;
+export const RUN_UP = 40;
+export const LANDING = 20;
+const AD_ROAD_GAP = 1.5;
+const AD_LANDMARK_GAP = LANDMARK_PROP_DISTANCE + 6;
+const AD_SPAWN_GAP = CLEARANCE + 6;
+const AD_PROP_GAP = 3;
+const AD_RAMP_LANE_GAP = 1;
+const AD_FACE_RADIUS = 1;
+const WALL_FRONT = 2;
+const WALL_FRONT_RADIUS = 0.5;
+const WALL_EDGE_TOLERANCE = 0.5;
 const MIN_SPAWN_SHARE = 0.95;
 const MIN_WATER_BODY_AREA = 10_000;
 const RAMP_SAMPLE_STEP = 1.5;
@@ -135,6 +150,136 @@ export function propReach(prop: Prop): number {
 
 const distance = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+export interface Segment {
+  a: Vec2;
+  b: Vec2;
+  road: Road;
+}
+
+export function createSegmentGrid(
+  roads: Road[],
+  reach: (road: Road) => number,
+): (point: Vec2) => Segment[] {
+  const buckets = new Map<string, Segment[]>();
+  for (const road of roads) {
+    const pad = reach(road);
+    for (let i = 1; i < road.points.length; i++) {
+      const segment = { a: road.points[i - 1]!, b: road.points[i]!, road };
+      const minX = Math.floor((Math.min(segment.a[0], segment.b[0]) - pad) / BUCKET_SIZE);
+      const maxX = Math.floor((Math.max(segment.a[0], segment.b[0]) + pad) / BUCKET_SIZE);
+      const minY = Math.floor((Math.min(segment.a[1], segment.b[1]) - pad) / BUCKET_SIZE);
+      const maxY = Math.floor((Math.max(segment.a[1], segment.b[1]) + pad) / BUCKET_SIZE);
+      for (let bx = minX; bx <= maxX; bx++) {
+        for (let by = minY; by <= maxY; by++) {
+          const key = `${bx},${by}`;
+          const list = buckets.get(key);
+          if (list) list.push(segment);
+          else buckets.set(key, [segment]);
+        }
+      }
+    }
+  }
+  return ([x, y]) =>
+    buckets.get(`${Math.floor(x / BUCKET_SIZE)},${Math.floor(y / BUCKET_SIZE)}`) ?? [];
+}
+
+export function adFaceSamples(slot: Pick<AdSlot, "kind" | "position" | "heading">): Vec2[] {
+  if (slot.kind !== "billboard") return [slot.position];
+  const cos = Math.cos(slot.heading);
+  const sin = Math.sin(slot.heading);
+  const half = AD_FACES.billboard.width / 2;
+  return [0, -1].flatMap((depth) =>
+    [-1, -0.5, 0, 0.5, 1].map((k): Vec2 => {
+      const along = k * half;
+      return [
+        slot.position[0] + depth * cos - along * sin,
+        slot.position[1] + depth * sin + along * cos,
+      ];
+    }),
+  );
+}
+
+export interface AdCheckSite {
+  roads: Road[];
+  landmarks: Landmark[];
+  spawnPoints: Vec2[];
+  props: Prop[];
+  isClear: (point: Vec2, radius: number) => boolean;
+}
+
+function inRunUp(ramp: RampProp, [x, y]: Vec2): boolean {
+  const dx = x - ramp.position[0];
+  const dy = y - ramp.position[1];
+  const u = dx * Math.cos(ramp.heading) + dy * Math.sin(ramp.heading);
+  const v = -dx * Math.sin(ramp.heading) + dy * Math.cos(ramp.heading);
+  const half = ramp.length / 2;
+  return (
+    u >= -half - RUN_UP && u <= half + LANDING && Math.abs(v) <= ramp.width / 2 + AD_RAMP_LANE_GAP
+  );
+}
+
+export type AdSlotCheck = (slot: Omit<AdSlot, "id">) => string | null;
+
+export function createAdSlotCheck(site: AdCheckSite): AdSlotCheck {
+  const segmentsNear = createSegmentGrid(site.roads, (road) => road.width / 2 + AD_ROAD_GAP);
+  const onRoad = (point: Vec2): boolean =>
+    segmentsNear(point).some(
+      ({ a, b, road }) =>
+        distance(point, closestPointOnSegment(point, a, b)) <= road.width / 2 + AD_ROAD_GAP,
+    );
+  const ramps = site.props.filter((p): p is RampProp => p.kind === "ramp");
+  return (slot) => {
+    if (slot.kind === "wall") {
+      const front: Vec2 = [
+        slot.position[0] + WALL_FRONT * Math.cos(slot.heading),
+        slot.position[1] + WALL_FRONT * Math.sin(slot.heading),
+      ];
+      return site.isClear(front, WALL_FRONT_RADIUS) ? null : "faces a blocked spot";
+    }
+    const samples = adFaceSamples(slot);
+    if (samples.some(onRoad)) return "stands on a road";
+    if (!samples.every((p) => site.isClear(p, AD_FACE_RADIUS))) return "is blocked";
+    if (samples.some((p) => ramps.some((ramp) => inRunUp(ramp, p)))) return "blocks a ramp run-up";
+    if (site.landmarks.some((l) => distance(l.position, slot.position) < AD_LANDMARK_GAP)) {
+      return "crowds a landmark";
+    }
+    if (site.spawnPoints.some((s) => distance(s, slot.position) < AD_SPAWN_GAP)) {
+      return "sits on a spawn point";
+    }
+    if (site.props.some((p) => distance(p.position, slot.position) < propReach(p) + AD_PROP_GAP)) {
+      return "crowds a prop";
+    }
+    return null;
+  };
+}
+
+function onBuildingEdge(point: Vec2, footprints: Vec2[][]): boolean {
+  return footprints.some((ring) =>
+    ring.some(
+      (a, i) =>
+        distance(point, closestPointOnSegment(point, a, ring[(i + 1) % ring.length]!)) <=
+        WALL_EDGE_TOLERANCE,
+    ),
+  );
+}
+
+function adSlotErrors(city: CityData, isClear: SiteChecks["isClear"]): string[] {
+  const errors: string[] = [];
+  const ids = city.adSlots.map((slot) => slot.id).sort((a, b) => a - b);
+  if (ids.some((id, i) => id !== i)) errors.push("Ad slot ids are not exactly 0..n-1");
+  const check = createAdSlotCheck({ ...city, isClear });
+  const footprints = city.buildings.map((b) => b.footprint);
+  for (const slot of city.adSlots) {
+    const label = `Ad slot ${slot.id} (${slot.kind}) at ${slot.position}`;
+    const problem = check(slot);
+    if (problem) errors.push(`${label} ${problem}`);
+    if (slot.kind === "wall" && !onBuildingEdge(slot.position, footprints)) {
+      errors.push(`${label} is not on a building wall`);
+    }
+  }
+  return errors;
+}
+
 export function validateCity(city: CityData, expectWater: boolean): string[] {
   const errors: string[] = [];
   const { isFree, isClear } = createSiteChecks(city);
@@ -194,6 +339,8 @@ export function validateCity(city: CityData, expectWater: boolean): string[] {
       errors.push(`${label} sits on a spawn point`);
     }
   });
+
+  errors.push(...adSlotErrors(city, isClear));
 
   return errors;
 }
