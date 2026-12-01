@@ -38,7 +38,7 @@ export interface AdGuards {
 interface AdGuardDeps {
   sessions: AdvertiserSessionStore;
   advertisers: AdvertiserRepository;
-  admins: readonly string[];
+  adminIds: readonly string[];
 }
 
 let decoyHash: Promise<string> | null = null;
@@ -48,7 +48,7 @@ async function verifyAgainstDecoy(password: string): Promise<void> {
   await argon2.verify(await decoyHash, password);
 }
 
-export function adGuards({ sessions, advertisers, admins }: AdGuardDeps): AdGuards {
+export function adGuards({ sessions, advertisers, adminIds }: AdGuardDeps): AdGuards {
   async function identify(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
     const token = bearerToken(request.headers.authorization);
     const advertiserId = token && (await sessions.resolve(token));
@@ -60,7 +60,7 @@ export function adGuards({ sessions, advertisers, admins }: AdGuardDeps): AdGuar
     request.advertiser = {
       advertiserId: record.id,
       email: record.email,
-      admin: admins.includes(record.email),
+      admin: adminIds.includes(record.id),
       token,
     };
     return true;
@@ -84,14 +84,14 @@ export function advertiserOf(request: FastifyRequest): AdvertiserSession {
 
 export function advertiserView(
   record: AdvertiserRecord,
-  admins: readonly string[],
+  adminIds: readonly string[],
 ): AdvertiserView {
   return {
     id: record.id,
     email: record.email,
     company: record.company,
     balanceMicros: record.balanceMicros,
-    admin: admins.includes(record.email),
+    admin: adminIds.includes(record.id),
   };
 }
 
@@ -99,17 +99,20 @@ export interface AdAuthDeps {
   advertisers: AdvertiserRepository;
   sessions: AdvertiserSessionStore;
   guards: AdGuards;
-  admins: readonly string[];
+  adminIds: readonly string[];
 }
 
 export function registerAdAuthRoutes(
   app: FastifyInstance,
-  { advertisers, sessions, guards, admins }: AdAuthDeps,
+  { advertisers, sessions, guards, adminIds }: AdAuthDeps,
 ): void {
   const rateLimited = { config: { rateLimit: AUTH_RATE_LIMIT } };
 
   async function authResponse(record: AdvertiserRecord): Promise<AdvertiserAuthResponse> {
-    return { token: await sessions.create(record.id), advertiser: advertiserView(record, admins) };
+    return {
+      token: await sessions.create(record.id),
+      advertiser: advertiserView(record, adminIds),
+    };
   }
 
   app.post("/api/ads/auth/signup", rateLimited, async (request, reply) => {
@@ -148,6 +151,6 @@ export function registerAdAuthRoutes(
   app.get("/api/ads/me", { preHandler: guards.advertiser }, async (request, reply) => {
     const record = await advertisers.findById(advertiserOf(request).advertiserId);
     if (!record) return reply.code(401).send({ error: AD_ERRORS.authRequired });
-    return advertiserView(record, admins);
+    return advertiserView(record, adminIds);
   });
 }

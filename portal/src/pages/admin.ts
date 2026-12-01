@@ -1,6 +1,11 @@
-import type { AdminAdvertiserView, AdminCreativeView, CreativeStatus } from "@taxiworld/shared";
+import type {
+  AdminAdvertiserView,
+  AdminCreativeView,
+  CreativeStatus,
+  UnsentRefundView,
+} from "@taxiworld/shared";
 import { errorText, type Api } from "../api.ts";
-import { refundRequestState, type RefundRequest } from "../adminActions.ts";
+import { pendingRefunds, refundRequestState } from "../adminActions.ts";
 import { field, h } from "../dom.ts";
 import { formatMicros, formatPence, poundsToPence } from "../money.ts";
 import type { Page, PageContext } from "../page.ts";
@@ -13,6 +18,8 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 const DEFAULT_TAB: TabId = "review";
+
+const pending = pendingRefunds(() => window.sessionStorage);
 
 function errorLine(message: string): HTMLElement {
   return h("p", { role: "alert", class: "form-error" }, message);
@@ -141,8 +148,6 @@ function creativeQueue(ctx: PageContext, status: CreativeStatus, live: boolean):
 }
 
 function refundForm(ctx: PageContext, advertiser: AdminAdvertiserView): HTMLElement {
-  let request: RefundRequest | null = null;
-
   const balance = h("span", { class: "pa-balance-value" }, formatMicros(advertiser.balanceMicros));
   const pounds = h("input", {
     type: "text",
@@ -178,11 +183,14 @@ function refundForm(ctx: PageContext, advertiser: AdminAdvertiserView): HTMLElem
     )
       return;
 
-    request = refundRequestState(request, pence, () => crypto.randomUUID());
+    const request = refundRequestState(pending.get(advertiser.id), pence, () =>
+      crypto.randomUUID(),
+    );
+    pending.set(advertiser.id, request);
     const { requestId } = request;
     await runAction([submit], alert, async () => {
       const response = await ctx.api.refund(advertiser.id, pence, requestId);
-      request = null;
+      pending.finish(advertiser.id, requestId);
       balance.textContent = formatMicros(response.balanceMicros);
       result.textContent = `Refunded ${formatPence(response.refundedPence)}.`;
     });
@@ -202,6 +210,62 @@ function refundForm(ctx: PageContext, advertiser: AdminAdvertiserView): HTMLElem
   );
 }
 
+function unsentRefundRow(
+  ctx: PageContext,
+  refund: UnsentRefundView,
+  onFinished: () => void,
+): HTMLElement {
+  const alert = h("p", { role: "alert", class: "form-error" });
+  const retry = h("button", { type: "button", class: "button" }, "Retry");
+  const row = h(
+    "li",
+    { class: "pa-card" },
+    h("h3", {}, refund.company),
+    h(
+      "p",
+      { class: "pa-meta" },
+      `${formatPence(refund.amountPence)} refund, ${formatPence(refund.unsentPence)} not yet sent · request ${refund.requestId}`,
+    ),
+    alert,
+    retry,
+  );
+
+  retry.addEventListener("click", () => {
+    if (
+      !confirm(
+        `Retry the ${formatPence(refund.amountPence)} refund to ${refund.company}? Only the parts not yet sent go through Stripe.`,
+      )
+    )
+      return;
+    void runAction([retry], alert, async () => {
+      await ctx.api.refund(refund.advertiserId, refund.amountPence, refund.requestId);
+      pending.finish(refund.advertiserId, refund.requestId);
+      row.remove();
+      onFinished();
+    });
+  });
+
+  return row;
+}
+
+function unsentRefundList(ctx: PageContext): HTMLElement {
+  const list = h("ul", { class: "pa-list pa-plain" });
+  const empty = emptyLine("No unfinished refunds.");
+  const onFinished = (): void => {
+    if (list.children.length === 0) list.replaceWith(empty);
+  };
+
+  void ctx.api
+    .unsentRefunds()
+    .then((refunds) => {
+      if (refunds.length === 0) list.replaceWith(empty);
+      else list.append(...refunds.map((refund) => unsentRefundRow(ctx, refund, onFinished)));
+    })
+    .catch((failure: unknown) => list.replaceWith(errorLine(errorText(failure))));
+
+  return h("section", { class: "pa-section" }, h("h2", {}, "Unfinished refunds"), list);
+}
+
 function advertiserList(ctx: PageContext): HTMLElement {
   const list = h("ul", { class: "pa-list pa-plain" });
   void ctx.api
@@ -217,7 +281,7 @@ function advertiserList(ctx: PageContext): HTMLElement {
 function tabPanel(ctx: PageContext, tab: TabId): HTMLElement {
   if (tab === "review") return creativeQueue(ctx, "pending", false);
   if (tab === "live") return creativeQueue(ctx, "approved", true);
-  return advertiserList(ctx);
+  return h("div", {}, unsentRefundList(ctx), advertiserList(ctx));
 }
 
 export const adminPage: Page = (root, ctx) => {

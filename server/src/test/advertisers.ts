@@ -1,6 +1,5 @@
 import type { FastifyInstance } from "fastify";
 
-export const TEST_ADMIN_EMAIL = "admin@example.com";
 export const TEST_ADVERTISER_PASSWORD = "correct-horse-1";
 
 let counter = 0;
@@ -26,4 +25,14 @@ export async function signUpAdvertiser(
     advertiser: { id: string; email: string };
   }>();
   return { token, id: advertiser.id, email: advertiser.email };
+}
+
+export async function signUpAdmin(
+  app: FastifyInstance,
+  adminIdsGivenToTheApp: string[],
+  overrides: { email?: string; company?: string } = {},
+): Promise<{ token: string; id: string; email: string }> {
+  const advertiser = await signUpAdvertiser(app, overrides);
+  adminIdsGivenToTheApp.push(advertiser.id);
+  return advertiser;
 }

@@ -15,7 +15,11 @@ import { advertiserOf, type AdGuards } from "./adAuth.ts";
 const PNG_EXTENSION = ".png";
 const PNG_MIME = "image/png";
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-const ONE_DAY_SECONDS = ONE_DAY_MS / 1000;
+const PUBLIC_CREATIVE_MAX_AGE_SECONDS = 300;
+const CREATIVE_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; sandbox",
+} as const;
 const UPLOAD_RATE_LIMIT = { max: 30, timeWindow: "1 hour" };
 
 interface CreativeParams {
@@ -69,6 +73,7 @@ export async function registerAdCreativeRoutes(
         maxAge: ONE_DAY_MS,
         immutable: false,
         allowedPath: isCreativeFile,
+        setHeaders: (reply) => reply.headers(CREATIVE_HEADERS),
       });
       scope.setNotFoundHandler((_request, reply) => notFound(reply));
 
@@ -79,7 +84,8 @@ export async function registerAdCreativeRoutes(
           : null;
         if (!image) return notFound(reply);
         return reply
-          .header("cache-control", `public, max-age=${ONE_DAY_SECONDS}`)
+          .headers(CREATIVE_HEADERS)
+          .header("cache-control", `public, max-age=${PUBLIC_CREATIVE_MAX_AGE_SECONDS}`)
           .type(PNG_MIME)
           .send(image);
       });
@@ -96,6 +102,7 @@ export async function registerAdCreativeRoutes(
             return reply.code(404).send({ error: AD_ERRORS.notFound });
           }
           return reply
+            .headers(CREATIVE_HEADERS)
             .header("cache-control", "private, no-store")
             .type(PNG_MIME)
             .send(found.image);

@@ -3,17 +3,14 @@ import {
   MICROS_PER_PENNY,
   type AdminAdvertiserView,
   type LedgerEntryView,
+  type UnsentRefundView,
 } from "@taxiworld/shared";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PaymentEvent, Payments } from "../ads/types.ts";
 import { buildTestApp } from "../test/app.ts";
-import {
-  TEST_ADMIN_EMAIL,
-  TEST_ADVERTISER_PASSWORD,
-  signUpAdvertiser,
-} from "../test/advertisers.ts";
+import { signUpAdmin, signUpAdvertiser } from "../test/advertisers.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 
 const SIGNATURE = "t=1,v1=valid";
@@ -51,6 +48,7 @@ class FakePayments implements Payments {
 let database: TestDatabase;
 let app: FastifyInstance;
 let payments: FakePayments;
+let adminIds: string[];
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -59,7 +57,8 @@ afterAll(async () => database.stop());
 beforeEach(async () => {
   await database.reset();
   payments = new FakePayments();
-  app = (await buildTestApp(database, { adAdmins: [TEST_ADMIN_EMAIL], payments })).app;
+  adminIds = [];
+  app = (await buildTestApp(database, { adAdmins: adminIds, payments })).app;
 });
 afterEach(async () => app.close());
 
@@ -111,6 +110,21 @@ async function balanceOf(token: string): Promise<number> {
 async function ledgerOf(token: string): Promise<LedgerEntryView[]> {
   const response = await app.inject({ url: "/api/ads/billing/ledger", headers: bearer(token) });
   return response.json<LedgerEntryView[]>();
+}
+
+let adminToken: string;
+
+function refund(advertiserId: string, payload: Record<string, unknown>, token = adminToken) {
+  return app.inject({
+    method: "POST",
+    url: `/api/ads/admin/advertisers/${advertiserId}/refund`,
+    headers: bearer(token),
+    payload,
+  });
+}
+
+function unsentRefunds(token = adminToken) {
+  return app.inject({ url: "/api/ads/admin/refunds/unsent", headers: bearer(token) });
 }
 
 async function topupRow(sessionId: string) {
@@ -301,7 +315,7 @@ describe("GET /api/ads/billing/ledger", () => {
 
 describe("GET /api/ads/admin/advertisers", () => {
   it("lists advertisers newest first", async () => {
-    const admin = await signUpAdvertiser(app, { email: TEST_ADMIN_EMAIL });
+    const admin = await signUpAdmin(app, adminIds);
     const shop = await signUpAdvertiser(app, { company: "Corner Shop" });
     await topUp(shop.token, 2000);
     const response = await app.inject({
@@ -332,20 +346,9 @@ describe("GET /api/ads/admin/advertisers", () => {
 });
 
 describe("POST /api/ads/admin/advertisers/:id/refund", () => {
-  let adminToken: string;
-
   beforeEach(async () => {
-    adminToken = (await signUpAdvertiser(app, { email: TEST_ADMIN_EMAIL })).token;
+    adminToken = (await signUpAdmin(app, adminIds)).token;
   });
-
-  function refund(advertiserId: string, payload: Record<string, unknown>, token = adminToken) {
-    return app.inject({
-      method: "POST",
-      url: `/api/ads/admin/advertisers/${advertiserId}/refund`,
-      headers: bearer(token),
-      payload,
-    });
-  }
 
   it("refunds through the newest top-up", async () => {
     const shop = await signUpAdvertiser(app);
@@ -431,6 +434,31 @@ describe("POST /api/ads/admin/advertisers/:id/refund", () => {
     });
   });
 
+  describe("when retried with another amount after a 502", () => {
+    it("finishes the original amount", async () => {
+      const shop = await signUpAdvertiser(app);
+      const session = await topUp(shop.token, 5000);
+      const requestId = randomUUID();
+      payments.refundFailsAfter = 0;
+      expect((await refund(shop.id, { amountPence: 2000, requestId })).statusCode).toBe(502);
+
+      payments.refundFailsAfter = Infinity;
+      const retried = await refund(shop.id, { amountPence: 4000, requestId });
+      expect(retried.json()).toEqual({
+        refundedPence: 2000,
+        balanceMicros: 3000 * MICROS_PER_PENNY,
+      });
+      expect(payments.refunds).toEqual([
+        {
+          paymentIntent: `pi_${session}`,
+          amountPence: 2000,
+          idempotencyKey: `${requestId}:${session}`,
+        },
+      ]);
+      expect((await unsentRefunds()).json()).toEqual([]);
+    });
+  });
+
   describe("with a replayed request id", () => {
     it("refunds nothing more", async () => {
       const shop = await signUpAdvertiser(app);
@@ -486,19 +514,71 @@ describe("POST /api/ads/admin/advertisers/:id/refund", () => {
   describe("without payments configured", () => {
     it("answers 503", async () => {
       await app.close();
-      app = (await buildTestApp(database, { adAdmins: [TEST_ADMIN_EMAIL] })).app;
-      const admin = await app.inject({
-        method: "POST",
-        url: "/api/ads/auth/login",
-        payload: { email: TEST_ADMIN_EMAIL, password: TEST_ADVERTISER_PASSWORD },
-      });
+      app = (await buildTestApp(database, { adAdmins: adminIds })).app;
+      const admin = await signUpAdmin(app, adminIds);
       const shop = await signUpAdvertiser(app);
       const response = await refund(
         shop.id,
         { amountPence: 1000, requestId: randomUUID() },
-        admin.json<{ token: string }>().token,
+        admin.token,
       );
       expect(response.statusCode).toBe(503);
+    });
+  });
+});
+
+describe("GET /api/ads/admin/refunds/unsent", () => {
+  beforeEach(async () => {
+    adminToken = (await signUpAdmin(app, adminIds)).token;
+  });
+
+  it("lists stranded refunds oldest first", async () => {
+    const shop = await signUpAdvertiser(app, { company: "Corner Shop" });
+    const cafe = await signUpAdvertiser(app, { company: "Cafe" });
+    await topUp(shop.token, 2000);
+    await topUp(shop.token, 3000);
+    await topUp(cafe.token, 2000);
+    const first = randomUUID();
+    const second = randomUUID();
+    payments.refundFailsAfter = 1;
+    await refund(shop.id, { amountPence: 4000, requestId: first });
+    await refund(cafe.id, { amountPence: 500, requestId: second });
+
+    const response = await unsentRefunds();
+    expect(response.statusCode).toBe(200);
+    expect(response.json<UnsentRefundView[]>()).toEqual([
+      {
+        requestId: first,
+        advertiserId: shop.id,
+        company: "Corner Shop",
+        amountPence: 4000,
+        unsentPence: 1000,
+      },
+      {
+        requestId: second,
+        advertiserId: cafe.id,
+        company: "Cafe",
+        amountPence: 500,
+        unsentPence: 500,
+      },
+    ]);
+  });
+
+  describe("when every part was sent", () => {
+    it("lists nothing", async () => {
+      const shop = await signUpAdvertiser(app);
+      await topUp(shop.token, 2000);
+      await refund(shop.id, { amountPence: 1000, requestId: randomUUID() });
+      expect((await unsentRefunds()).json()).toEqual([]);
+    });
+  });
+
+  describe("without admin rights", () => {
+    it("answers 403", async () => {
+      const { token } = await signUpAdvertiser(app);
+      const response = await unsentRefunds(token);
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toEqual({ error: AD_ERRORS.adminOnly });
     });
   });
 });

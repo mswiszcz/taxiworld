@@ -70,7 +70,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const campaigns = new AdCampaignRepository(options.pool);
   const creatives = new AdCreativeRepository(options.pool);
   const advertiserSessions = new AdvertiserSessionStore(options.redis);
-  const guards = adGuards({ sessions: advertiserSessions, advertisers, admins: adAdmins });
+  const guards = adGuards({ sessions: advertiserSessions, advertisers, adminIds: adAdmins });
   const cities = new CityStore(options.cityDirectory, app.log);
   const shiftSink = new DatabaseShiftSink(options.pool, app.log);
   const catalog = new CampaignCatalog(options.pool, app.log);
@@ -131,7 +131,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     advertisers,
     sessions: advertiserSessions,
     guards,
-    admins: adAdmins,
+    adminIds: adAdmins,
   });
   registerAdCampaignRoutes(app, { campaigns, guards });
   registerAdModerationRoutes(app, { creatives, catalog, guards });

@@ -1,13 +1,14 @@
 import Stripe from "stripe";
 import { describe, expect, it } from "vitest";
-import { createStripePayments } from "./stripePayments.ts";
+import { createStripePayments, REFUND_METADATA_KEY } from "./stripePayments.ts";
 
 const WEBHOOK_SECRET = "whsec_test_secret";
-const payments = createStripePayments({
+const CONFIG = {
   secretKey: "sk_test_unused",
   webhookSecret: WEBHOOK_SECRET,
   publicUrl: "http://localhost:5174",
-});
+};
+const payments = createStripePayments(CONFIG);
 
 function session(overrides: Record<string, unknown> = {}) {
   return {
@@ -91,6 +92,90 @@ describe("parseWebhook", () => {
         secret: "whsec_other",
       });
       expect(() => payments.parseWebhook(Buffer.from(payload), signature)).toThrow();
+    });
+  });
+});
+
+class FakeRefunds {
+  created: { params: Stripe.RefundCreateParams; options: Stripe.RequestOptions | undefined }[] = [];
+  listed: Stripe.RefundListParams[] = [];
+
+  constructor(
+    private readonly existing: (Pick<Stripe.Refund, "metadata"> &
+      Partial<Pick<Stripe.Refund, "status">>)[] = [],
+  ) {}
+
+  async list(params: Stripe.RefundListParams) {
+    this.listed.push(params);
+    return { data: this.existing };
+  }
+
+  async create(params: Stripe.RefundCreateParams, options?: Stripe.RequestOptions) {
+    this.created.push({ params, options });
+    return {};
+  }
+}
+
+function paymentsWith(refunds: FakeRefunds) {
+  return createStripePayments(CONFIG, { refunds } as unknown as Stripe);
+}
+
+const REFUND = { paymentIntent: "pi_test_1", amountPence: 1500, idempotencyKey: "req-1:cs_test_1" };
+
+describe("refund", () => {
+  it("tags the refund with its key", async () => {
+    const refunds = new FakeRefunds();
+    await paymentsWith(refunds).refund(REFUND);
+    expect(refunds.listed).toEqual([{ payment_intent: "pi_test_1", limit: 100 }]);
+    expect(refunds.created).toEqual([
+      {
+        params: {
+          payment_intent: "pi_test_1",
+          amount: 1500,
+          metadata: { [REFUND_METADATA_KEY]: "req-1:cs_test_1" },
+        },
+        options: { idempotencyKey: "req-1:cs_test_1" },
+      },
+    ]);
+  });
+
+  describe("when a refund with that key exists", () => {
+    it("creates nothing", async () => {
+      const refunds = new FakeRefunds([{ metadata: { [REFUND_METADATA_KEY]: "req-1:cs_test_1" } }]);
+      await paymentsWith(refunds).refund(REFUND);
+      expect(refunds.created).toEqual([]);
+    });
+  });
+
+  describe("when the refund with that key failed", () => {
+    it("creates a new one", async () => {
+      const refunds = new FakeRefunds([
+        { status: "failed", metadata: { [REFUND_METADATA_KEY]: "req-1:cs_test_1" } },
+      ]);
+      await paymentsWith(refunds).refund(REFUND);
+      expect(refunds.created).toHaveLength(1);
+    });
+  });
+
+  describe("with refunds under other keys", () => {
+    it("still creates the refund", async () => {
+      const refunds = new FakeRefunds([
+        { metadata: { [REFUND_METADATA_KEY]: "req-2:cs_test_1" } },
+        { metadata: {} },
+      ]);
+      await paymentsWith(refunds).refund(REFUND);
+      expect(refunds.created).toHaveLength(1);
+    });
+  });
+
+  describe("when listing refunds fails", () => {
+    it("rejects without creating", async () => {
+      const refunds = new FakeRefunds();
+      refunds.list = async () => {
+        throw new Error("stripe down");
+      };
+      await expect(paymentsWith(refunds).refund(REFUND)).rejects.toThrow("stripe down");
+      expect(refunds.created).toEqual([]);
     });
   });
 });
