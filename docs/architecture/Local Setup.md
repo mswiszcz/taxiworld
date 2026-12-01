@@ -8,7 +8,9 @@ tags:
 
 1. `npm install` at the repo root.
 2. Create `.env` from `.env.example`. `DATABASE_URL` and `REDIS_URL` are required; `decima env` writes the Postgres line for this project.
-3. `npm run dev` — server on `:3000` (loads the root `.env`, runs migrations at startup), client on `:5173` proxying `/api` and `/ws` to the server.
+3. `npm run dev` — server on `:3000` (loads the root `.env`, runs migrations at startup), client on `:5173` proxying `/api` and `/ws` to the server, and the advertiser portal on `:5174` proxying `/api` to the server.
+   - Portal: `http://localhost:5174/advertise/`. Sign up there to create an advertiser account. See [[Portal]].
+   - Stripe keys are optional. Without `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` the server starts, and top-ups and refunds answer 503. See [[Advertising#Environment]].
 4. Open `http://localhost:5173`, create an account, pick a car and driver, press **Drive**, then **Enter** to start a shift.
 
 > [!warning] Redis on Decima

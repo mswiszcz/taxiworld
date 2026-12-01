@@ -5,6 +5,7 @@ tags:
   - mapgen
   - server
   - client
+  - portal
 aliases:
   - Ads
   - In-world advertising
@@ -12,22 +13,183 @@ aliases:
 
 # Advertising
 
-In-world ad surfaces: billboards, posts and wall murals in every city. Project 1 of the [[2026-12-01-advertising-design|advertising design]] is built: slots come from mapgen, and the server fills them with **house ads**, Taxiworld's own promos, which rotate every 3 minutes. Paid campaigns are later projects.
+In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only.
 
 ## Pieces
 
-| Stage           | Where                                                                                  | What it does                                                                                              |
-| --------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Slot generation | `tools/mapgen/adSlots.ts`, [[City Pipeline#Advertising slots]]                         | Writes `adSlots` into `shared/data/<city>.json`.                                                          |
-| Slot checks     | `tools/mapgen/validate.ts`                                                             | Rejects slots that block roads, ramps, landmarks or spawn points, and checks ids.                         |
-| Contract        | `shared/src/ads.ts`, `AdSlot` in `shared/src/city.ts`                                  | Slot kinds, face sizes, `AdAssignment`, rotation period, creative id pattern and URL.                     |
-| Collision       | `shared/src/physics.ts` `addAdSlot`                                                    | Billboard legs and post poles are solid. Panels and walls are not.                                        |
-| Assignment      | `server/src/ads/rotation.ts`, `server/src/ads/houseAds.ts`, `server/src/game/world.ts` | Picks a creative per slot from the clock and broadcasts changes. See [[Server#Worlds and the tick loop]]. |
-| Creative files  | `server/src/http/adCreatives.ts`, `server/ads/*.png`                                   | Serves the PNGs. See [[Server#HTTP API]].                                                                 |
-| Rendering       | `client/src/render/adView.ts`                                                          | Builds frames and faces, and swaps textures when `ads` arrives. See [[Client]].                           |
-| House art       | `tools/adart/*.html`, `tools/adart/render.sh`                                          | Source HTML for the house creatives, rendered to PNG.                                                     |
+| Stage             | Where                                                                                                   | What it does                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slot generation   | `tools/mapgen/adSlots.ts`, [[City Pipeline#Advertising slots]]                                          | Writes `adSlots` into `shared/data/<city>.json`.                                                                                                      |
+| Slot checks       | `tools/mapgen/validate.ts`                                                                              | Rejects slots that block roads, ramps, landmarks or spawn points, and checks ids.                                                                     |
+| Contract          | `shared/src/ads.ts`, `shared/src/adsApi.ts`, `AdSlot` in `shared/src/city.ts`                           | Slot kinds, face sizes, `AdAssignment`, rotation period, creative id pattern and URL, impression constants, money units, API schemas and error texts. |
+| Collision         | `shared/src/physics.ts` `addAdSlot`                                                                     | Billboard legs and post poles are solid. Panels and walls are not.                                                                                    |
+| Accounts          | `server/src/ads/advertisers.ts`, `advertiserSessions.ts`, `server/src/http/adAuth.ts`                   | Advertiser sign-up and login, Redis sessions, admin check.                                                                                            |
+| Creatives         | `server/src/ads/creatives.ts`, `png.ts`, `server/src/http/adCreatives.ts`, `adModeration.ts`            | PNG upload and size check, `bytea` storage, moderation states.                                                                                        |
+| Campaigns         | `server/src/ads/campaigns.ts`, `server/src/http/adCampaigns.ts`                                         | Budgets, CPM, markets, dates, creative sets, per-day report.                                                                                          |
+| Catalog           | `server/src/ads/catalog.ts`                                                                             | Every 30 s, loads the servable campaigns from Postgres, applies pacing, bumps `version` on change.                                                    |
+| Selection         | `server/src/ads/rotation.ts`, `server/src/ads/houseAds.ts`, `server/src/game/world.ts`                  | Picks a creative per slot from the clock and the catalog, and broadcasts changes. See [[Server#Worlds and the tick loop]].                            |
+| Impressions       | `server/src/ads/visibility.ts`, `server/src/ads/impressions.ts`, `server/src/game/world.ts` `sampleAds` | Samples cabs, counts impressions in Redis, flushes them to Postgres.                                                                                  |
+| Ledger and money  | `server/src/ads/ledger.ts`, `server/src/http/adBilling.ts`, `server/src/ads/stripePayments.ts`          | Balance, top-ups through Stripe Checkout, refunds.                                                                                                    |
+| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.png`                                                    | Serves approved and house PNGs. See [[Server#HTTP API]].                                                                                              |
+| Rendering         | `client/src/render/adView.ts`                                                                           | Builds frames and faces, swaps textures when `ads` arrives, reports shown creatives. See [[Client#Render pipeline]].                                  |
+| Advertiser portal | `portal/src/**`                                                                                         | The web app advertisers use. See [[Portal]].                                                                                                          |
+| House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                           | Source HTML for the house creatives, rendered to PNG.                                                                                                 |
 
-Messages: `welcome.ads` gives the full assignment on join, and `ads` carries changed slots during play. See [[Protocol]].
+Messages: `welcome.ads` gives the full assignment on join, and `ads` carries changed slots during play. The client answers with `adsLoaded`. See [[Protocol]].
+
+## Money
+
+- Stored as integer **micros**: 1 GBP = 1,000,000 micros, 1 penny = `MICROS_PER_PENNY` = 10,000 micros (`shared/src/adsApi.ts`).
+- Money on the wire to Stripe is in pence, currency `gbp` (`AD_CURRENCY`).
+- One impression at CPM `c` pence costs `c × 10` micros, which is `c / 1000` pence. CPM is the price per 1,000 impressions.
+
+| Limit                                        | Value                    | Where                                      |
+| -------------------------------------------- | ------------------------ | ------------------------------------------ |
+| Floor CPM                                    | £2                       | `AD_FLOOR_CPM_PENCE`                       |
+| Max CPM                                      | £100                     | `AD_MAX_CPM_PENCE`                         |
+| Top-up                                       | £20 to £5,000            | `AD_MIN_TOPUP_PENCE`, `AD_MAX_TOPUP_PENCE` |
+| Campaign budget                              | at least £10             | `AD_MIN_BUDGET_PENCE`                      |
+| Creatives per campaign                       | 30                       | `campaignFields` in `adsApi.ts`            |
+| One advertiser, share of one kind on one map | 30 % (at least one slot) | `AD_MAX_ADVERTISER_SHARE`                  |
+
+## Impression methodology
+
+What counts as an impression, in the order the server checks it. The world samples once a second (`AD_SAMPLE_MS`).
+
+1. **Human cabs only.** Bots, cabs off shift and parked cabs are never sampled.
+2. **The creative was loaded.** The player's client reported the exact `[slot, creative]` pair through `adsLoaded`, and it matches the current assignment. A slot the client has not drawn does not count.
+3. **The campaign is paid.** Only slots with a paid creative in the current selection count. House ads are never charged.
+4. **The slot is visible from the cab.** All of these must hold (`server/src/ads/visibility.ts`):
+   - The distance from the viewer to the face is above 0 and at most 120 m for billboards, 30 m for posts and 80 m for walls.
+   - The viewer sees the face front-on: the angle between the face normal and the line to the viewer is under 70°. Posts are double-sided, so either side counts.
+   - The cab points at the face: the angle between the cab heading and the line back to the face is under 60°.
+   - No building footprint edge crosses the sight line. Billboard legs, posts and props never block.
+5. **Two samples in a row.** The first positive sample starts a dwell. The second consecutive positive sample, one second later, makes one impression and resets the dwell. A negative sample resets the dwell.
+6. **Once per player per slot per 5 minutes.** A Redis key `adseen:<player>:<map>:<slot>` is set with `NX` and a 300 s expiry. The key does not include the campaign, so a second campaign on the same slot in that window earns nothing from that player.
+
+Counts go to Redis (`adimp:<campaign>:<market>:<day>`) and are flushed to Postgres every 60 s and on shutdown. Each key is charged in one transaction:
+
+- `charged = min(count × cpm × 10, budget − spent, balance)`, never negative.
+- An impression that cannot be charged is counted in `ad_impressions_daily` with cost 0 when the budget or balance is gone.
+- A ledger row `impressions` is written only when `charged > 0`.
+- If the flush transaction fails after Redis has released the counts, those impressions are lost and logged as `ad impressions lost`. We under-charge rather than double-charge.
+
+`market` is the public parent city of the map (`marketOf`), so districts and parents report together.
+
+## Pacing and eligibility
+
+A campaign is served by the catalog only when all of these hold. Dates are UTC.
+
+- Status `active`, today inside `starts_on` to `ends_on` (no end date means open-ended).
+- Total spend below the total budget, and the advertiser's balance above zero.
+- Every creative attached to it is `approved`.
+- With a daily budget: today's spend is below `daily × min(1, (seconds since UTC midnight + 3600) / 86400)`. The one-hour head start lets the budget open before midnight.
+
+## Selection
+
+`selectAds(slots, campaigns, house, map, round)` in `server/src/ads/rotation.ts`:
+
+1. Eligible campaigns are those with no markets or with the map's market, sorted by id.
+2. Per kind, slots are sorted by id. The cap per advertiser is `max(1, floor(slots × 0.3))`.
+3. Each slot takes the eligible campaigns that have a creative of its kind and are under the cap. None means a house ad: `house[kind][(slot.id + round) mod n]`, or no ad when the house list is empty.
+4. Otherwise a campaign is picked with weight `cpmPence`, using a hash of `map:round:slot`. The creative is `campaign.creatives[kind][(slot.id + round) mod n]`.
+
+Every world of a city computes the same result from the same catalog, so no assignment is stored in Redis. Worlds re-select when the round changes or the catalog `version` changes, and broadcast only the slots that changed.
+
+## Creatives
+
+- PNG only, sent as a raw `image/png` body (no multipart). Maximum 3 MB.
+- The pixel size must match `AD_FACES[kind].pixels` exactly: billboard 2048 × 512, post 512 × 768, wall 768 × 1024.
+- Stored as `bytea` in Postgres, so every node serves the same file.
+- Id is `ad-` plus 24 hex characters. It never collides with `house-*`.
+- Upload is rate-limited to 30 per hour per advertiser.
+
+States: `pending → approved | rejected`, `approved → pulled`. Admins may approve from `pending`, `rejected` or `pulled`, reject from `pending`, and pull from `approved`. Approve and pull refresh the catalog on the node that handled the request. Other nodes pick the change up within their 30 s refresh.
+
+Owners and admins preview their own creatives through an authenticated route with `cache-control: private, no-store`. Anyone can fetch `approved` creatives and house PNGs from `/api/ads/creatives/<id>.png`.
+
+## Accounts and admins
+
+- Advertiser accounts are separate from player accounts: their own table, their own Redis sessions (`adsession:<sha256(token)>`, 7 days, Bearer token), argon2 password hashes. A player token never opens portal routes, and an advertiser token never plays.
+- Sign-up requires `acceptTerms: true`, stored as `terms_accepted_at`. The portal's terms page carries the content policy.
+- There is no email verification in v1. Nothing goes live without admin approval and a paid balance.
+- **Admins** are advertisers whose email is listed in `AD_ADMIN_EMAILS`. The list is read once at startup (`server/src/main.ts`), and the email is checked against the database record on every request (`server/src/http/adAuth.ts`).
+
+To make someone an admin:
+
+1. Have them sign up in the portal, so an advertiser account exists with their email.
+2. Add their email to `AD_ADMIN_EMAILS` in the server environment, comma-separated, case does not matter.
+3. Restart the server, because the list is read at startup.
+
+## Environment
+
+| Key                     | Meaning                                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`            | Origin of the portal. Stripe return URLs are `<PUBLIC_URL>/advertise/#/billing`. Default `http://localhost:5174`, the Vite dev server. |
+| `AD_ADMIN_EMAILS`       | Comma-separated admin emails. Default empty, so no admins.                                                                             |
+| `STRIPE_SECRET_KEY`     | Stripe secret key for Checkout Sessions and refunds.                                                                                   |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for the webhook. The payment adapter starts only when both Stripe keys are set.                                         |
+
+Without both Stripe keys, `POST /api/ads/billing/checkout`, the webhook and refunds answer 503 `Payments are not configured`. Everything else in advertising still works, so campaigns can be built and reviewed without payments.
+
+## Payments
+
+- **Top-up.** `POST /api/ads/billing/checkout` creates a Stripe Checkout Session in payment mode, stores an `ad_topups` row as `open`, and returns the session URL. `client_reference_id` and metadata carry the advertiser id.
+- **Credit.** Only the webhook credits a balance. It handles `checkout.session.completed` with `payment_status = paid`, `checkout.session.async_payment_succeeded` and `checkout.session.expired`. A paid event credits the balance once, keyed by the session id, so a replay does nothing. A session whose amount or currency does not match the top-up is logged as an error and not credited.
+- **Refund.** `POST /api/ads/admin/advertisers/:id/refund` is admin-only. It debits the balance and allocates the amount across the advertiser's paid top-ups, newest first. Then it refunds each allocation through Stripe with idempotency key `<requestId>:<session>`. A Stripe failure answers 502. Retrying the same `requestId` finishes the unsent parts and never refunds twice.
+
+### Testing payments locally
+
+1. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in the server environment, then run `npm run dev`.
+2. Forward Stripe webhooks to the server (unverified: the command comes from the Stripe CLI docs, not this repo): `stripe listen --forward-to localhost:3000/api/ads/stripe/webhook`.
+3. Use the `STRIPE_WEBHOOK_SECRET` the CLI prints. It replaces the one in your dashboard for local runs.
+4. Top up from the portal's billing page and pay with a Stripe test card.
+
+## Known limits
+
+- A pull or approval refreshes the catalog only on the node that handled it. Other nodes pick it up within their 30 s refresh.
+- Impressions lost in a failed flush are not charged (see [[#Impression methodology]]).
+- No email verification. Anyone can create an advertiser account, and admin approval is the only gate on creatives.
+- Advertiser account deletion, invoices, VAT and email are out of scope.
+
+## API
+
+All under `/api/ads`, JSON unless noted. Errors are `{ error: string }` with the texts in `AD_ERRORS` (`shared/src/adsApi.ts`), or the first zod issue message for 400s. `A` means an advertiser Bearer token, `Admin` means an admin token.
+
+| Method | Path                            | Auth               | Body / query                                      | 2xx response                                                                | Errors                                                       |
+| ------ | ------------------------------- | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| POST   | `/auth/signup`                  | –                  | `signupSchema`                                    | 201 `AdvertiserAuthResponse`                                                | 400, 409 `emailTaken`                                        |
+| POST   | `/auth/login`                   | –                  | `loginSchema`                                     | 200 `AdvertiserAuthResponse`                                                | 400, 401 `invalidCredentials`                                |
+| POST   | `/auth/logout`                  | A                  | –                                                 | 204                                                                         | 401                                                          |
+| GET    | `/me`                           | A                  | –                                                 | `AdvertiserView`                                                            | 401                                                          |
+| POST   | `/creatives?kind=&name=`        | A                  | raw `image/png` body                              | 201 `CreativeView`                                                          | 400 `notPng`/`wrongSize`/query, 413 `tooLarge`, 415 `notPng` |
+| GET    | `/creatives`                    | A                  | –                                                 | `CreativeView[]` newest first                                               | 401                                                          |
+| GET    | `/creatives/:id/preview`        | A (owner) or Admin | –                                                 | `image/png`, `cache-control: private, no-store`                             | 404 `notFound`                                               |
+| GET    | `/creatives/:file` (`<id>.png`) | –                  | –                                                 | `image/png`, approved or house only, `cache-control: public, max-age=86400` | 404 `{error:"notFound"}`                                     |
+| POST   | `/campaigns`                    | A                  | `campaignInputSchema`                             | 201 `CampaignView`                                                          | 400, 400 `creativeNotOwned`                                  |
+| GET    | `/campaigns`                    | A                  | –                                                 | `CampaignView[]` newest first                                               | 401                                                          |
+| PATCH  | `/campaigns/:id`                | A (owner)          | `campaignPatchSchema`                             | `CampaignView`                                                              | 400, 404, 400 `budgetBelowSpent`                             |
+| GET    | `/campaigns/:id/report`         | A (owner)          | –                                                 | `ReportRow[]` day desc, market asc                                          | 404                                                          |
+| POST   | `/billing/checkout`             | A                  | `checkoutSchema`                                  | `CheckoutResponse`                                                          | 400, 503 `paymentsOff`, 502 `paymentFailed`                  |
+| GET    | `/billing/ledger`               | A                  | –                                                 | `LedgerEntryView[]` newest first, max 200                                   | 401                                                          |
+| POST   | `/stripe/webhook`               | Stripe signature   | raw JSON                                          | 200 `{received:true}`                                                       | 400 bad signature, 503 `paymentsOff`                         |
+| GET    | `/admin/creatives?status=`      | Admin              | `status` ∈ `CREATIVE_STATUSES`, default `pending` | `AdminCreativeView[]` oldest first                                          | 403 `adminOnly`                                              |
+| POST   | `/admin/creatives/:id/approve`  | Admin              | –                                                 | `CreativeView`                                                              | 404, 409 `notState`                                          |
+| POST   | `/admin/creatives/:id/reject`   | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                              | 400, 404, 409                                                |
+| POST   | `/admin/creatives/:id/pull`     | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                              | 400, 404, 409                                                |
+| GET    | `/admin/advertisers`            | Admin              | –                                                 | `AdminAdvertiserView[]` newest first                                        | 403                                                          |
+| POST   | `/admin/advertisers/:id/refund` | Admin              | `refundSchema`                                    | `RefundResponse`                                                            | 400 `refundTooLarge`/`refundUnbacked`, 404, 502              |
+
+Ids that are not UUIDs (campaigns, advertisers) or not `AD_CREATIVE_ID` (creatives) answer 404 `notFound`. A resource of another advertiser also answers 404, not 403.
+
+Rate limits: signup and login 10 per minute per IP, creative upload 30 per hour, checkout 10 per minute.
+
+## Campaign rules
+
+- `creativeIds` must all belong to the advertiser. Otherwise the answer is 400 `creativeNotOwned` with the first bad id. Any status can be attached. Only `approved` creatives are served.
+- `budgetPence` and `dailyBudgetPence` convert to micros by multiplying by `MICROS_PER_PENNY`.
+- A PATCH that sets the budget below `spent_micros` answers 400 `budgetBelowSpent`. A PATCH with `creativeIds` replaces the whole set.
+- `markets: []` means every market.
 
 ## Slot formats
 
@@ -41,7 +203,8 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 
 ## House ads
 
-- The server assigns creative `list[(slot.id + round) mod n]`, where `round = floor(clock / AD_ROTATION_MS)` and `AD_ROTATION_MS` is 3 minutes. Each kind's list is `HOUSE_CREATIVES` in `server/src/ads/houseAds.ts`.
+- The house list is the fallback for slots with no eligible paid creative. Each kind's list is `HOUSE_CREATIVES` in `server/src/ads/houseAds.ts`.
+- The server assigns `list[(slot.id + round) mod n]`, where `round = floor(clock / AD_ROTATION_MS)` and `AD_ROTATION_MS` is 3 minutes.
 - Every world of a city computes the same assignment, so no coordination is needed.
 - A change sends only the changed slots to all clients in the world.
 - Creative ids must match `^[a-z0-9][a-z0-9-]{0,63}$`. The server rejects anything else with a 404.
@@ -54,12 +217,3 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 4. Run `tools/adart/render.sh`. It renders every HTML file in `tools/adart/` to `server/ads/<file name>.png`, so one run re-renders them all.
 5. Add the id (`house-<name>-<kind>`) to `HOUSE_CREATIVES` in `server/src/ads/houseAds.ts`. A PNG that is not listed is served but never shown.
 6. Look at it from the cab against the reference art. The spec asks for this, and the render script does not check it.
-
-## Later projects
-
-Not built yet, per [[2026-12-01-advertising-design]]:
-
-- Campaigns in Postgres, with weighted selection and pacing.
-- Server-side impression counting, sampled from cab positions.
-- Advertiser portal under `portal/`.
-- Stripe top-ups, a balance ledger and an admin review queue.

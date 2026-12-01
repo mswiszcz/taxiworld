@@ -257,9 +257,9 @@ Cities carry ad surfaces that show in the world, never in menus or the HUD. See 
 - **Posts**: freestanding double-sided signs at road junctions and on pavements.
 - **Wall murals**: painted faces on building walls that look onto a road.
 
-Until paid campaigns exist, every surface shows a **house ad**: a Taxiworld promo (parties, shop, drivers, "Advertise here"). House ads rotate every 3 minutes, and all worlds of a city show the same creative at the same time.
+Paid ads are live. Advertisers sign up in the advertiser portal, upload PNG creatives, run campaigns and top up through Stripe, and an admin approves each creative. Every surface without an eligible paid creative shows a **house ad**: a Taxiworld promo (parties, shop, drivers, "Advertise here"). House ads rotate every 3 minutes, and all worlds of a city show the same creative at the same time.
 
-Content policy for paid ads (not yet enforced in code): no gambling, alcohol, tobacco or vaping, adult content, political content, weapons, or anything aimed at children. Players may be minors. Paid campaigns, the advertiser portal and payments come in later projects; see [[2026-12-01-advertising-design|the advertising design spec]].
+Content policy for paid ads (not yet enforced in code): no gambling, alcohol, tobacco or vaping, adult content, political content, weapons, or anything aimed at children. Players may be minors. The portal and payments are described in [[Portal]] and [[Advertising]]; see also [[2026-12-01-advertising-design|the advertising design spec]].
 
 ## Controls and platforms
 
