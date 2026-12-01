@@ -8,6 +8,7 @@ import type { TestDatabase } from "./database.ts";
 import { buildTestCity } from "./fixtures.ts";
 
 let fixtureDirectory: Promise<string> | null = null;
+let emptyAdDirectory: Promise<string> | null = null;
 
 async function writeFixtureDirectory(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "taxiworld-cities-"));
@@ -18,6 +19,11 @@ async function writeFixtureDirectory(): Promise<string> {
 export function cityDirectoryWithFixture(): Promise<string> {
   fixtureDirectory ??= writeFixtureDirectory();
   return fixtureDirectory;
+}
+
+export function adDirectoryForTests(): Promise<string> {
+  emptyAdDirectory ??= mkdtemp(join(tmpdir(), "taxiworld-ads-"));
+  return emptyAdDirectory;
 }
 
 export interface TestApp {
@@ -35,6 +41,7 @@ export async function buildTestApp(
     pool: database.pool,
     redis,
     cityDirectory: await cityDirectoryWithFixture(),
+    adDirectory: await adDirectoryForTests(),
     ...overrides,
   });
   app.addHook("onClose", async () => redis.disconnect());

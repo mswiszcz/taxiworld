@@ -7,6 +7,7 @@ import { loadConfig, type Config } from "./config.ts";
 import { migrate } from "./db/migrate.ts";
 
 const CITY_DIRECTORY = fileURLToPath(new URL("../../shared/data", import.meta.url));
+const AD_DIRECTORY = fileURLToPath(new URL("../ads", import.meta.url));
 const CLIENT_DIRECTORY = fileURLToPath(new URL("../../client/dist", import.meta.url));
 
 function clientDirectoryFor(config: Config): string | undefined {
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
     pool,
     redis,
     cityDirectory: CITY_DIRECTORY,
+    adDirectory: AD_DIRECTORY,
     clientDirectory,
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
   });
