@@ -1,0 +1,163 @@
+import { CollisionWorld, type CityData, type CityId } from "@taxiworld/shared";
+import { Vector3 } from "three";
+import { CityView, loadCityAssets } from "../render/cityView.ts";
+import { loadFacadeTiles } from "../render/facadeAtlas.ts";
+import { releaseKtx2 } from "../render/ktx2.ts";
+import { selectQuality, type DeviceTraits, type QualityProfile } from "../render/quality.ts";
+import { Stage } from "../render/stage.ts";
+import {
+  cameraSearch,
+  fly,
+  parseCameraParams,
+  steer,
+  type CameraParams,
+  type ProfileName,
+} from "./cameraParams.ts";
+
+const CITY_FILES = import.meta.glob<CityData>("../../../shared/data/*.json", { import: "default" });
+const DEVICES: Record<ProfileName, DeviceTraits> = {
+  desktop: { coarsePointer: false, memoryGb: undefined, cores: undefined },
+  phone: { coarsePointer: true, memoryGb: 8, cores: 8 },
+  low: { coarsePointer: true, memoryGb: 2, cores: 2 },
+};
+const FLY_SPEED = 30;
+const BOOST = 4;
+const DRAG_DEGREES_PER_PIXEL = 0.2;
+const SHADOW_FOCUS_AHEAD = 40;
+const SETTLE_FRAMES = 3;
+
+interface CameraState {
+  ready: boolean;
+  error?: string;
+  params?: CameraParams;
+}
+
+declare global {
+  interface Window {
+    __camera: CameraState;
+  }
+}
+
+window.__camera = { ready: false };
+
+function loadCity(city: CityId): Promise<CityData> {
+  const load = CITY_FILES[`../../../shared/data/${city}.json`];
+  if (!load) throw new Error(`No city file for "${city}"`);
+  return load();
+}
+
+function lookDirection(params: CameraParams, out: Vector3): Vector3 {
+  const yaw = (params.yaw * Math.PI) / 180;
+  const pitch = (params.pitch * Math.PI) / 180;
+  return out.set(
+    Math.cos(pitch) * Math.cos(yaw),
+    Math.sin(pitch),
+    -Math.cos(pitch) * Math.sin(yaw),
+  );
+}
+
+function keyboard(): Set<string> {
+  const held = new Set<string>();
+  window.addEventListener("keydown", (event) => held.add(event.code));
+  window.addEventListener("keyup", (event) => held.delete(event.code));
+  window.addEventListener("blur", () => held.clear());
+  return held;
+}
+
+function axis(held: Set<string>, positive: string, negative: string): number {
+  return (held.has(positive) ? 1 : 0) - (held.has(negative) ? 1 : 0);
+}
+
+async function start(): Promise<void> {
+  let params = parseCameraParams(window.location.search);
+  window.__camera.params = params;
+  const quality: QualityProfile = selectQuality(DEVICES[params.profile]);
+  let city: CityData;
+  let assets: Awaited<ReturnType<typeof loadCityAssets>>;
+  try {
+    [city, assets] = await Promise.all([
+      loadCity(params.city),
+      loadCityAssets(quality),
+      loadFacadeTiles(quality.facadeTile),
+    ]);
+  } finally {
+    releaseKtx2();
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "camera-canvas";
+  document.body.replaceChildren(canvas);
+  const world = new CollisionWorld(city);
+  const stage = new Stage(canvas, quality);
+  stage.setSky(assets.sky);
+  const cityView = new CityView(city, world, assets, quality);
+  stage.scene.add(cityView.root);
+
+  const direction = new Vector3();
+  const focus = new Vector3();
+  const place = (): void => {
+    const ground = cityView.surface.surfaceHeight(params.x, params.y);
+    stage.camera.fov = params.fov;
+    stage.camera.updateProjectionMatrix();
+    stage.camera.position.set(params.x, ground + params.h, -params.y);
+    stage.camera.lookAt(focus.copy(stage.camera.position).add(lookDirection(params, direction)));
+    focus.set(
+      params.x + Math.cos((params.yaw * Math.PI) / 180) * SHADOW_FOCUS_AHEAD,
+      ground,
+      -(params.y + Math.sin((params.yaw * Math.PI) / 180) * SHADOW_FOCUS_AHEAD),
+    );
+    stage.focus(focus);
+  };
+
+  const held = keyboard();
+  let dragging = false;
+  canvas.addEventListener("pointerdown", (event) => {
+    dragging = true;
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointerup", () => (dragging = false));
+  canvas.addEventListener("pointermove", (event) => {
+    if (!dragging) return;
+    params = steer(
+      params,
+      -event.movementX * DRAG_DEGREES_PER_PIXEL,
+      -event.movementY * DRAG_DEGREES_PER_PIXEL,
+    );
+  });
+  window.addEventListener("resize", () => stage.resize());
+
+  place();
+  await stage.warm([]);
+  let frames = 0;
+  let last = performance.now();
+  let shown = cameraSearch(params);
+  const frame = (now: number): void => {
+    const step = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    const speed = FLY_SPEED * step * (held.has("ShiftLeft") ? BOOST : 1);
+    const forward = axis(held, "KeyW", "KeyS");
+    const right = axis(held, "KeyD", "KeyA");
+    const up = axis(held, "KeyE", "KeyQ");
+    if (forward || right || up) params = fly(params, forward * speed, right * speed, up * speed);
+    place();
+    cityView.animate(now / 1000, stage.camera.position);
+    stage.render();
+    const search = cameraSearch(params);
+    if (search !== shown) {
+      shown = search;
+      history.replaceState(null, "", `?${search}`);
+      window.__camera.params = params;
+    }
+    frames += 1;
+    if (frames === SETTLE_FRAMES) window.__camera.ready = true;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+start().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  window.__camera.error = message;
+  document.body.textContent = message;
+  console.error(error);
+});

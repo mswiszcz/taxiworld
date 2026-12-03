@@ -25,6 +25,10 @@ tags:
 > [!note] Claude Code sandbox
 > `tsx` cannot open its IPC pipe inside the sandbox and `~/.npm` is read-only there — see `CLAUDE.md`. Run the dev server outside the sandbox.
 
+## Dev camera
+
+To look at a city without the server: `npm run dev -w client`, then open `http://localhost:5173/dev/camera.html?city=london&x=0&y=0&h=40&yaw=0&pitch=-20`. It needs no `.env`, Postgres or Redis. Fly with WASD, Q/E and mouse drag; the URL follows the camera. Parameters and the agent workflow: [[Client#Dev camera]].
+
 ## The CrazyGames build locally
 
 1. Start the server with `CORS_ORIGINS=http://localhost:8080` and a `CRAZYGAMES_GAME_ID`.
