@@ -1,9 +1,17 @@
+import { BufferAttribute, BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
+import type { Vec2 } from "@taxiworld/shared";
+import { pieceDefects } from "./cityCheck.ts";
+import type { RecordedPiece, RooflineDetail } from "./cityGeometry.ts";
+import { WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
 import {
   EDGE_MARGIN,
+  blocksGeometry,
   exitRects,
   horizonSilhouettes,
   outskirtBlocks,
+  setHaze,
+  type Block,
   type Rect,
 } from "./skyline.ts";
 
@@ -62,5 +70,142 @@ describe("horizonSilhouettes", () => {
     const ring = horizonSilhouettes(40);
     expect(ring).toHaveLength(40);
     expect(Math.max(...ring.map((s) => s.angle))).toBeGreaterThan(Math.PI * 1.9);
+  });
+});
+
+const DESKTOP: RooflineDetail = { cornices: true, roofShapes: true, roofDetail: true };
+const PHONE: RooflineDetail = { cornices: true, roofShapes: true, roofDetail: false };
+const LOW: RooflineDetail = { cornices: true, roofShapes: false, roofDetail: false };
+const flat = () => 0;
+const ring = ({ minX, minY, maxX, maxY }: Rect): Vec2[] => [
+  [minX, minY],
+  [maxX, minY],
+  [maxX, maxY],
+  [minX, maxY],
+];
+const styleOf = (block: Block) =>
+  facadeStyle({ height: block.height, base: 0, footprint: ring(block.rect) });
+const buildings = outskirtBlocks(bounds, 300, []).filter((block) => !block.park);
+const shaped = (shape: RoofShape) =>
+  buildings.find((block) => styleOf(block).roofShape === shape && block.height < 30)!;
+
+interface Face {
+  normalY: number;
+  height: number;
+  surface: number;
+}
+
+function faces(geometry: BufferGeometry): Face[] {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const surface = geometry.getAttribute("wallSurface");
+  return Array.from({ length: position.count / 3 }, (_, k) => ({
+    normalY: normal.getY(k * 3),
+    height: Math.max(position.getY(k * 3), position.getY(k * 3 + 1), position.getY(k * 3 + 2)),
+    surface: surface?.getX(k * 3) ?? -1,
+  }));
+}
+
+const slopes = (geometry: BufferGeometry) =>
+  faces(geometry).filter(({ normalY }) => normalY > 0.1 && normalY < 0.99);
+
+function drawn(blocks: readonly Block[], detail: RooflineDetail) {
+  const pieces: RecordedPiece[] = [];
+  const geometry = blocksGeometry(blocks, flat, { detail, reach: Infinity }, (_, piece) =>
+    pieces.push(piece),
+  )!;
+  return { geometry, pieces };
+}
+
+describe("blocksGeometry roofs", () => {
+  for (const shape of ["pitched", "mansard"] as const) {
+    describe(`with a ${shape} style`, () => {
+      it("tiles its slopes to match the style", () => {
+        const block = shaped(shape);
+        const surfaces = slopes(drawn([block], PHONE).geometry).map((face) => face.surface);
+        expect(surfaces.length).toBeGreaterThan(0);
+        expect(new Set(surfaces)).toEqual(new Set([roofSurface(styleOf(block).roof)]));
+      });
+    });
+  }
+
+  describe("with a flat style", () => {
+    it("lays a felt deck", () => {
+      const block = shaped("flat");
+      const deck = faces(drawn([block], PHONE).geometry).filter(
+        ({ normalY, height }) => normalY > 0.99 && Math.abs(height - block.height) < 1e-3,
+      );
+      expect(deck.length).toBeGreaterThan(0);
+      expect(deck.every((face) => face.surface === WALL_SURFACE.felt)).toBe(true);
+    });
+  });
+
+  describe("with phone detail", () => {
+    it("draws no chimneys", () => {
+      const chimneys = (detail: RooflineDetail) =>
+        drawn(buildings, detail).pieces.filter((piece) => piece.kind === "chimney");
+      expect(chimneys(DESKTOP).length).toBeGreaterThan(0);
+      expect(chimneys(PHONE)).toEqual([]);
+    });
+  });
+
+  describe("with low detail", () => {
+    const block = shaped("pitched");
+    const { geometry } = drawn([block], LOW);
+
+    it("draws a parapet, no roof shapes", () => {
+      expect(faces(geometry).some(({ height }) => height > block.height + 0.1)).toBe(true);
+      expect(slopes(geometry)).toEqual([]);
+    });
+  });
+
+  describe("beyond the reach", () => {
+    it("draws a bare deck", () => {
+      const block = shaped("pitched");
+      const geometry = blocksGeometry([block], flat, { detail: PHONE, reach: block.outside - 1 })!;
+      expect(slopes(geometry)).toEqual([]);
+      expect(Math.max(...faces(geometry).map((face) => face.height))).toBeCloseTo(block.height);
+    });
+  });
+
+  for (const [name, detail] of [
+    ["desktop", DESKTOP],
+    ["phone", PHONE],
+  ] as const) {
+    describe(`with ${name} detail on a slope`, () => {
+      it("finds nothing loose on the roofs", () => {
+        const slope = (x: number, y: number) => x * 0.04 - y * 0.03;
+        const defects = pieceDefects(
+          buildings.map((block) => ring(block.rect)),
+          (record) => blocksGeometry(buildings, slope, { detail, reach: Infinity }, record),
+        );
+        expect(defects).toEqual({});
+      }, 20_000);
+    });
+  }
+});
+
+describe("setHaze", () => {
+  const at = (x: number, y: number) => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array([x, 0, -y]), 3));
+    setHaze(geometry, bounds, 300);
+    return geometry.getAttribute("haze").getX(0);
+  };
+
+  it("leaves the edge clear", () => {
+    expect(at(bounds.maxX + 10, 0)).toBe(0);
+  });
+
+  it("thickens with distance", () => {
+    expect(at(0, bounds.maxY + 150)).toBeGreaterThan(at(0, bounds.maxY + 80));
+  });
+
+  it("nearly hides the far ring", () => {
+    expect(at(bounds.minX - 300, 0)).toBeGreaterThan(0.85);
+  });
+
+  it("measures corners diagonally", () => {
+    expect(at(bounds.maxX + 100, bounds.maxY + 100)).toBeGreaterThan(at(bounds.maxX + 100, 0));
   });
 });

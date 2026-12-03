@@ -4,6 +4,7 @@ import {
   buildCityGeometry,
   type BuildingDecor,
   type CitySurface,
+  type GeometryRecorder,
   type RecordedPiece,
 } from "./cityGeometry.ts";
 import { SpatialGrid, distanceToSegment } from "./cityMath.ts";
@@ -27,17 +28,24 @@ export function cityDefects(
   surface: CitySurface,
   decor: BuildingDecor,
 ): Record<string, Defect[]> {
+  return pieceDefects(
+    city.buildings.map(({ footprint }) => footprint),
+    (record) => buildCityGeometry(city, surface, { ...decor, record }),
+  );
+}
+
+export function pieceDefects(
+  footprints: readonly Vec2[][],
+  draw: (record: GeometryRecorder) => void,
+): Record<string, Defect[]> {
   const roofs = new Map<number, Triangle[]>();
   const furniture: [number, "chimney" | "roofBox", BufferGeometry][] = [];
   const slabs: [number, Slab][] = [];
-  buildCityGeometry(city, surface, {
-    ...decor,
-    record: (building, piece) => {
-      if (piece.kind === "slab") slabs.push([building, piece]);
-      else if (piece.kind === "roof")
-        roofs.set(building, [...(roofs.get(building) ?? []), ...planTriangles(piece.geometry)]);
-      else furniture.push([building, piece.kind, piece.geometry]);
-    },
+  draw((building, piece) => {
+    if (piece.kind === "slab") slabs.push([building, piece]);
+    else if (piece.kind === "roof")
+      roofs.set(building, [...(roofs.get(building) ?? []), ...planTriangles(piece.geometry)]);
+    else furniture.push([building, piece.kind, piece.geometry]);
   });
   const defects: Record<string, Defect[]> = {};
   const note = (name: string, building: number, at: Point3) =>
@@ -46,7 +54,7 @@ export function cityDefects(
     heightOn(roofs.get(building) ?? [], x, y);
 
   for (const [building, kind, geometry] of furniture) {
-    const footprint = city.buildings[building]!.footprint;
+    const footprint = footprints[building]!;
     const { corners, feet, crest, capCorners } = boxShape(geometry);
     const [cx, cy] = centreOf(corners);
     corners.forEach(([x, y], k) => {
@@ -62,15 +70,15 @@ export function cityDefects(
       note("chimney.capMisaligned", building, [cx, cy, crest]);
   }
 
-  const footprints = new SpatialGrid<number>(32);
-  city.buildings.forEach(({ footprint }, index) => {
+  const grid = new SpatialGrid<number>(32);
+  footprints.forEach((footprint, index) => {
     if (footprint.length === 0) return;
     const xs = footprint.map(([x]) => x);
     const ys = footprint.map(([, y]) => y);
-    footprints.insertBox(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), index);
+    grid.insertBox(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), index);
   });
   for (const [building, { ring, outer, spans, overhang, low }] of slabs) {
-    const footprint = city.buildings[building]!.footprint;
+    const footprint = footprints[building]!;
     const reach = overhang * Math.SQRT2 + SLAB_SLACK;
     spans.forEach((open, i) => {
       const j = (i + 1) % ring.length;
@@ -86,9 +94,8 @@ export function cityDefects(
         }
         for (const sample of SAMPLES) {
           const [x, y] = strip(lerp(from, to, sample));
-          for (const other of footprints.near(x, y, 0)) {
-            if (other === building || !pointInPolygon(x, y, city.buildings[other]!.footprint))
-              continue;
+          for (const other of grid.near(x, y, 0)) {
+            if (other === building || !pointInPolygon(x, y, footprints[other]!)) continue;
             const roof = roofAt(other, x, y);
             if (roof !== undefined && roof < low - FOOT_TOLERANCE)
               note("slab.overNeighbourRoof", building, [x, y, low]);

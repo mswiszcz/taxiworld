@@ -114,42 +114,30 @@ export function buildTerrainGeometry(
   grid: TerrainGrid,
   heights: Float32Array,
   areas: readonly Area[],
-  margin = 0,
+  skirt: readonly number[] = [],
 ): BufferGeometry {
   const classes = classifyNodes(grid, areas);
   const banks = bankDistance(grid, classes);
-  const ring = margin > 0 ? 1 : 0;
-  const cols = grid.cols + ring * 2;
-  const rows = grid.rows + ring * 2;
+  const xs = skirtedAxis(grid.minX, grid.cols, grid.cellSize, skirt);
+  const ys = skirtedAxis(grid.minY, grid.rows, grid.cellSize, skirt);
+  const ring = skirt.length;
+  const cols = xs.length;
+  const rows = ys.length;
   const positions = new Float32Array(cols * rows * 3);
   const colors = new Float32Array(cols * rows * 3);
   const surfaces = new Uint8Array(cols * rows * 4);
-  const lastX = grid.minX + (grid.cols - 1) * grid.cellSize;
-  const lastY = grid.minY + (grid.rows - 1) * grid.cellSize;
   const color = new Color();
 
   for (let row = 0; row < rows; row++) {
     const gridRow = Math.min(grid.rows - 1, Math.max(0, row - ring));
-    const y =
-      ring && row === 0
-        ? grid.minY - margin
-        : ring && row === rows - 1
-          ? lastY + margin
-          : grid.minY + gridRow * grid.cellSize;
     for (let col = 0; col < cols; col++) {
       const gridCol = Math.min(grid.cols - 1, Math.max(0, col - ring));
-      const x =
-        ring && col === 0
-          ? grid.minX - margin
-          : ring && col === cols - 1
-            ? lastX + margin
-            : grid.minX + gridCol * grid.cellSize;
       const node = gridRow * grid.cols + gridCol;
       const vertex = row * cols + col;
-      positions[vertex * 3] = x;
+      positions[vertex * 3] = xs[col]!;
       positions[vertex * 3 + 1] = heights[node]!;
-      positions[vertex * 3 + 2] = -y;
-      const edge = ring && (row === 0 || col === 0 || row === rows - 1 || col === cols - 1);
+      positions[vertex * 3 + 2] = -ys[row]!;
+      const edge = gridRow !== row - ring || gridCol !== col - ring;
       (edge ? color.copy(OUTSKIRTS_COLOR) : nodeColor(classes, banks, node, color)).toArray(
         colors,
         vertex * 3,
@@ -180,6 +168,20 @@ export function buildTerrainGeometry(
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+function skirtedAxis(
+  min: number,
+  count: number,
+  cellSize: number,
+  skirt: readonly number[],
+): number[] {
+  const last = min + (count - 1) * cellSize;
+  return [
+    ...skirt.toReversed().map((offset) => min - offset),
+    ...Array.from({ length: count }, (_, k) => min + k * cellSize),
+    ...skirt.map((offset) => last + offset),
+  ];
 }
 
 export function meshHeight(grid: TerrainGrid, heights: Float32Array, x: number, y: number): number {

@@ -56,7 +56,16 @@ import { riverPath, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { loadSky } from "./sky.ts";
 import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
-import { blocksGeometry, exitRects, outskirtBlocks, rectsGeometry } from "./skyline.ts";
+import {
+  blocksGeometry,
+  exitRects,
+  hazeRings,
+  hazed,
+  outskirtBlocks,
+  rectsGeometry,
+  setHaze,
+  type OutskirtRoofs,
+} from "./skyline.ts";
 import { StreetLife } from "./streetLife.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -115,8 +124,11 @@ interface CityQuality {
   density: number;
   scatterRadius: number;
   outskirts: number;
+  outskirtRoofs: OutskirtRoofs;
   ambience: Omit<AmbienceOptions, "horizon">;
 }
+
+const SHAPED_ROOFS = { cornices: true, roofShapes: true, roofDetail: false };
 
 const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
   desktop: {
@@ -124,6 +136,7 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 1,
     scatterRadius: 300,
     outskirts: 650,
+    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 250 },
     ambience: { boats: 6, flocks: 5 },
   },
   phone: {
@@ -131,6 +144,7 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 0.6,
     scatterRadius: 240,
     outskirts: 450,
+    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
     ambience: { boats: 4, flocks: 3 },
   },
   low: {
@@ -144,6 +158,10 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 0.35,
     scatterRadius: 170,
     outskirts: 300,
+    outskirtRoofs: {
+      detail: { cornices: true, roofShapes: false, roofDetail: false },
+      reach: 120,
+    },
     ambience: { boats: 3, flocks: 2 },
   },
 };
@@ -212,16 +230,12 @@ export class CityView {
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     applyGroundDetail(terrainMaterial, groundSurfaces);
-    this.add(
-      buildTerrainGeometry(
-        grid,
-        sinkRoadBed(grid, heights, city.roads),
-        city.areas,
-        TERRAIN_MARGIN,
-      ),
-      terrainMaterial,
-      { cast: false, receive: true },
-    );
+    const terrain = buildTerrainGeometry(grid, sinkRoadBed(grid, heights, city.roads), city.areas, [
+      ...hazeRings(settings.outskirts),
+      TERRAIN_MARGIN,
+    ]);
+    setHaze(terrain, city.bounds, settings.outskirts);
+    this.add(terrain, hazed(terrainMaterial), { cast: false, receive: true });
     const occlusion = groundOcclusionGeometry(
       city.buildings.filter((_, index) => !plan.hidden.has(index)),
       this.surface.surfaceHeight,
@@ -300,8 +314,13 @@ export class CityView {
     const outskirts = blocksGeometry(
       outskirtBlocks(city.bounds, settings.outskirts, exits),
       this.surface.surfaceHeight,
+      settings.outskirtRoofs,
     );
-    if (outskirts) this.add(outskirts, buildingMaterial, { cast: false, receive: false });
+    if (outskirts) {
+      setHaze(outskirts, city.bounds, settings.outskirts);
+      const hazeMaterial = hazed(facadeMaterial(atlas, facadeMaps, wallSurfaces, roofSurfaces));
+      this.add(outskirts, hazeMaterial, { cast: false, receive: false });
+    }
 
     if (geometry.ramps) {
       const hazard = hazardTexture();
