@@ -23,6 +23,7 @@ import { DatabaseShiftSink } from "./db/shiftSink.ts";
 import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
+import { AdBonusStore, type AdBonusRedis } from "./game/adBonusStore.ts";
 import { Lobby } from "./game/lobby.ts";
 import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
@@ -40,14 +41,16 @@ import { registerMetricsRoutes } from "./http/metrics.ts";
 import { registerPartyRoutes } from "./http/parties.ts";
 import { registerPublicRoutes } from "./http/public.ts";
 import { registerShopRoutes } from "./http/shop.ts";
+import { registerWalletRoutes } from "./http/wallet.ts";
 
 export interface AppOptions {
   pool: Pool;
-  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis & ImpressionRedis;
+  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis & ImpressionRedis & AdBonusRedis;
   cityDirectory: string;
   adDirectory: string;
   adAdmins?: readonly string[];
   payments?: Payments | null;
+  adBonus?: boolean;
   clientDirectory?: string;
   portalDirectory?: string;
   logger?: FastifyServerOptions["logger"];
@@ -80,9 +83,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     log: app.log,
   });
   const adServing = { catalog, impressions };
+  const adBonus = new AdBonusStore(options.redis, app.log);
   const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink, {
     ads: adServing,
     log: app.log,
+    ...(options.adBonus && { adBonus }),
   });
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),
@@ -122,6 +127,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges });
   registerAccountRoutes(app, { users, shifts, sessions, wallet });
   registerShopRoutes(app, { sessions, loadouts });
+  registerWalletRoutes(app, { pool: options.pool, sessions, users, wallet, adBonus });
   registerChallengeRoutes(app, { sessions, challenges });
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });

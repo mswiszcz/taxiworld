@@ -4,12 +4,10 @@ import {
   marketOf,
   type AdAssignment,
   type AdSlot,
-  type AdSlotKind,
   type CityId,
+  type CreativeCatalog,
 } from "@taxiworld/shared";
 import type { ServableCampaign } from "./types.ts";
-
-export type CreativeCatalog = Readonly<Record<AdSlotKind, readonly string[]>>;
 
 export interface AdSelection {
   ads: AdAssignment[];

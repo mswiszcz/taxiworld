@@ -28,6 +28,25 @@ export const AD_FRAMES: Readonly<Record<"billboard" | "post", AdFrame>> = {
 
 export type AdAssignment = [slotId: number, creativeId: string];
 
+export type CreativeCatalog = Readonly<Record<AdSlotKind, readonly string[]>>;
+
+export const HOUSE_CREATIVES: CreativeCatalog = {
+  billboard: ["house-parties-wide", "house-shop-wide", "house-advertise-wide"],
+  post: ["house-parties-tall", "house-drivers-tall", "house-advertise-tall"],
+  wall: ["house-shop-mural", "house-drivers-mural", "house-advertise-mural"],
+};
+
+const SELL_YOUR_AD_PREFIX = "house-advertise-";
+
+export function houseCreativeFor(
+  kind: AdSlotKind,
+  slotId: number,
+  catalog: CreativeCatalog = HOUSE_CREATIVES,
+): string | undefined {
+  const creatives = catalog[kind].filter((id) => !id.startsWith(SELL_YOUR_AD_PREFIX));
+  return creatives[slotId % creatives.length];
+}
+
 export const AD_ROTATION_MS = 3 * 60_000;
 
 export const AD_CREATIVE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;

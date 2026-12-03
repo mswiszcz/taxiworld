@@ -1,6 +1,7 @@
 import {
   AD_ROTATION_MS,
   AD_SAMPLE_MS,
+  HOUSE_CREATIVES,
   MAX_PLAYERS_PER_WORLD,
   SNAPSHOT_RATE,
   TICK_RATE,
@@ -10,7 +11,6 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
-import { HOUSE_CREATIVES } from "../ads/houseAds.ts";
 import { changedAds, selectAds, type AdSelection } from "../ads/rotation.ts";
 import type { AdServing } from "../ads/types.ts";
 import { adVisible, type SightCheck } from "../ads/visibility.ts";
@@ -36,7 +36,7 @@ export interface WorldClient {
 // Fires once per party round, from inside step(), after that tick's events (and its snapshot,
 // on a snapshot tick) are sent. The listener may stop the world there; step() does nothing
 // after the call. onEmpty is skipped on that tick and fires on any later tick with no humans.
-export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget" | "party"> & {
+export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget" | "party" | "adBonus"> & {
   onEmpty?: (world: World) => void;
   onRoundEnd?: (world: World, result: RoundResult) => void;
   clock?: () => number;

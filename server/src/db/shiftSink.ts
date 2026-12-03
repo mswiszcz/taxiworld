@@ -1,6 +1,6 @@
 import { activeChallenges, periodKey, type ChallengePeriod } from "@taxiworld/shared";
 import type { Pool } from "pg";
-import type { ShiftOutcome, ShiftSink } from "../game/progress.ts";
+import { shiftWalletRef, type ShiftOutcome, type ShiftSink } from "../game/progress.ts";
 import { ChallengeRepository } from "./challenges.ts";
 import { MetricsRepository } from "./metrics.ts";
 import { ShiftRepository } from "./shifts.ts";
@@ -63,8 +63,7 @@ export class DatabaseShiftSink implements ShiftSink {
     }
     const earned = outcome.walletEarned + outcome.payout;
     if (earned > 0) {
-      const ref = `${outcome.ownerId}:${outcome.playedAt.toISOString()}`;
-      await this.wallet.credit(client, outcome.ownerId, earned, "shift", ref);
+      await this.wallet.credit(client, outcome.ownerId, earned, "shift", shiftWalletRef(outcome));
     }
     for (const period of PERIODS) {
       const key = periodKey(period, outcome.playedAt);

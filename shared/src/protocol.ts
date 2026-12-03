@@ -61,11 +61,15 @@ export const partySettingsSchema = z
     path: ["maps"],
   }) satisfies z.ZodType<PartySettings>;
 
+export const PLATFORMS = ["web", "crazygames"] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
 const helloFields = {
   t: z.literal("hello"),
   token: z.string().min(1).max(200),
   car: z.enum(CAR_IDS),
   driver: z.enum(DRIVER_IDS),
+  platform: z.enum(PLATFORMS).optional(),
 };
 
 export const helloSchema = z.union([
@@ -478,6 +482,7 @@ export type GameEvent =
       grade: LicenceGrade;
       payout: number;
       walletEarned: number;
+      bonus?: string;
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }
