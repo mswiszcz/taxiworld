@@ -20,7 +20,7 @@
     "art:vehicles": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/vehicles.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/characters.py -- client/public/models",
     "art:landmarks": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/landmarks.py -- client/public/models",
     "art:props": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/city_props.py -- client/public/models",
-    "art:facades": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/facade_kit.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/facade_bake.py -- client/public/models/facade_kit.glb client/public/textures/facade",
+    "art:facades": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/facade_kit.py -- tools/art/source && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/facade_bake.py -- tools/art/source/facade_kit.glb client/public/textures/facade",
     "art:animals": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/animals.py -- client/public/models",
     "art:city": "npm run art:landmarks && npm run art:props && npm run art:facades"
   },

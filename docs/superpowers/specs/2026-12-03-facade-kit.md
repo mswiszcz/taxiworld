@@ -15,7 +15,7 @@ The first plan placed the kit as runtime geometry near the camera. It was droppe
 
 ## Source: `tools/art/facade_kit.py`
 
-`client/public/models/facade_kit.glb`, roots `kit_window`, `kit_window_arched`, `kit_door`, `kit_shopfront`, `kit_sign`. Each is one bay (4 m wide; 3.5 m storey or 4.2 m shop row), origin at the bottom centre on the wall plane, X out of the wall. The GLB is a bake source only: the client never loads it.
+`tools/art/source/facade_kit.glb`, roots `kit_window`, `kit_window_arched`, `kit_door`, `kit_shopfront`, `kit_sign`. Each is one bay (4 m wide; 3.5 m storey or 4.2 m shop row), origin at the bottom centre on the wall plane, X out of the wall. The GLB is a bake source only, kept out of `client/public` so it never ships.
 
 ## Bake: `tools/art/facade_bake.py`
 
