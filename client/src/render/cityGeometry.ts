@@ -87,6 +87,7 @@ const SPLIT_DEPTH = 2;
 const COPING_OVERHANG = 0.12;
 const COPING_DEPTH = 0.18;
 const COPING_TONE = 1.15;
+const ABUT_PROBES = [COPING_OVERHANG / PARAPET_OVERHANG / 2, 0.5];
 const CUT = -1;
 const PLINTH_STONE = new Color("#8E8577");
 const FELT = new Color("#566078");
@@ -137,7 +138,7 @@ const ROOF_TRIES = 3;
 const CHIMNEY_STACK = 1.5;
 const CHIMNEY_SIZE: [number, number, number] = [0.9, CHIMNEY_STACK, 0.6];
 const GABLE_PROBE = 0.5;
-const ABUT_PROBE = 0.2;
+const ABUT_MIN_SPAN = 0.5;
 const ZINC = new Color("#8E949A");
 const GABLE_EXPOSURE = 1;
 const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
@@ -225,7 +226,23 @@ export interface BuildingDecor {
   hidden?: ReadonlySet<number>;
   restyled?: ReadonlyMap<number, Restyle>;
   detail?: CityDetail;
+  record?: GeometryRecorder;
 }
+
+export type Span = readonly [from: number, to: number];
+
+export type RecordedPiece =
+  | { kind: "roof" | "chimney" | "roofBox"; geometry: BufferGeometry }
+  | {
+      kind: "slab";
+      ring: readonly Vec2[];
+      outer: readonly Vec2[];
+      spans: readonly Span[][];
+      overhang: number;
+      low: number;
+    };
+
+export type GeometryRecorder = (building: number, piece: RecordedPiece) => void;
 
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
@@ -375,6 +392,7 @@ interface BuildingContext {
   surface: CitySurface;
   detail: CityDetail;
   footprints: SpatialGrid<Vec2[]>;
+  record?: (piece: RecordedPiece) => void;
 }
 
 export interface TerraceSlice {
@@ -393,7 +411,7 @@ interface SliceFrame {
   style: FacadeStyle;
   context: BuildingContext;
   party: ReadonlySet<number>;
-  abutting: ReadonlySet<number>;
+  own: Vec2[];
   street: readonly boolean[];
   base: number;
   start: number;
@@ -422,7 +440,6 @@ function buildingParts(
   const heightAt = context.surface.surfaceHeight;
   const isStreet = (x: number, y: number) => context.roads.near(x, y, STREET_REACH);
   const street = ring.map((a, i) => !party.has(i) && facesStreet(a, ring[(i + 1) % n]!, isStreet));
-  const abutting = abuttingEdges(ring, party, building.footprint, context.footprints);
   const slices =
     landmark || monumental(style)
       ? [{ ring, edges: ring.map((_, i) => i) }]
@@ -437,7 +454,7 @@ function buildingParts(
       style,
       context,
       party,
-      abutting,
+      own: building.footprint,
       street,
       base: building.base,
       start: starts[k]!,
@@ -456,24 +473,86 @@ function buildingParts(
   };
 }
 
-function abuttingEdges(
+function slabSpans(
   ring: readonly Vec2[],
   party: ReadonlySet<number>,
-  own: readonly Vec2[],
+  own: Vec2[],
   footprints: SpatialGrid<Vec2[]>,
-): Set<number> {
-  const abutting = new Set<number>();
-  ring.forEach((a, i) => {
-    if (party.has(i)) return;
-    const b = ring[(i + 1) % ring.length]!;
-    const [dx, dy] = direction(a, b);
-    const x = (a[0] + b[0]) / 2 + dy * ABUT_PROBE;
-    const y = (a[1] + b[1]) / 2 - dx * ABUT_PROBE;
-    for (const other of footprints.near(x, y, 0)) {
-      if (other !== own && pointInPolygon(x, y, other)) abutting.add(i);
-    }
+): Span[][] {
+  const open: Span[][] = ring.map((_, i) => (party.has(i) ? [] : [[0, 1]]));
+  const xs = ring.map(([x]) => x);
+  const ys = ring.map(([, y]) => y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const margin = PARAPET_OVERHANG * Math.SQRT2;
+  const reachable = Math.hypot(x1 - x0, y1 - y0) / 2 + margin;
+  const overlaps = (other: Vec2[]) =>
+    other.some(([x]) => x >= x0 - margin) &&
+    other.some(([x]) => x <= x1 + margin) &&
+    other.some(([, y]) => y >= y0 - margin) &&
+    other.some(([, y]) => y <= y1 + margin);
+  const neighbours = [...footprints.near((x0 + x1) / 2, (y0 + y1) / 2, reachable)].filter(
+    (other) => other !== own && overlaps(other),
+  );
+  if (neighbours.length === 0) return open;
+  const reach = parapetRing(ring, party);
+  return open.map((spans, i) => {
+    if (spans.length === 0) return [];
+    const j = (i + 1) % ring.length;
+    return openSpans([ring[i]!, ring[j]!], [reach[i]!, reach[j]!], neighbours);
   });
-  return abutting;
+}
+
+function clipSpans(current: readonly Span[], allowed: readonly Span[]): Span[] {
+  return current.flatMap(([from, to]) =>
+    allowed.flatMap(([low, high]): Span[] => {
+      const [start, end] = [Math.max(from, low), Math.min(to, high)];
+      return end - start > 1e-6 ? [[start, end]] : [];
+    }),
+  );
+}
+
+function openSpans(
+  [a, b]: [Vec2, Vec2],
+  [oa, ob]: [Vec2, Vec2],
+  neighbours: readonly Vec2[][],
+): Span[] {
+  const covered = ABUT_PROBES.flatMap((depth) => {
+    const from: Vec2 = [lerp(a[0], oa[0], depth), lerp(a[1], oa[1], depth)];
+    const to: Vec2 = [lerp(b[0], ob[0], depth), lerp(b[1], ob[1], depth)];
+    return neighbours.flatMap((other) => insideStretches(from, to, other));
+  });
+  if (covered.length === 0) return [[0, 1]];
+  const shortest = ABUT_MIN_SPAN / Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return covered
+    .reduce<Span[]>(
+      (open, [low, high]) =>
+        clipSpans(open, [
+          [0, low],
+          [high, 1],
+        ]),
+      [[0, 1]],
+    )
+    .filter(([from, to]) => to - from >= shortest);
+}
+
+function insideStretches(from: Vec2, to: Vec2, polygon: Vec2[]): Span[] {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const cuts = [0, 1];
+  polygon.forEach((p, k) => {
+    const q = polygon[(k + 1) % polygon.length]!;
+    const [ex, ey] = [q[0] - p[0], q[1] - p[1]];
+    const denominator = dx * ey - dy * ex;
+    if (Math.abs(denominator) < 1e-12) return;
+    const t = ((p[0] - from[0]) * ey - (p[1] - from[1]) * ex) / denominator;
+    const u = ((p[0] - from[0]) * dy - (p[1] - from[1]) * dx) / denominator;
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
+  });
+  cuts.sort((m, n) => m - n);
+  return cuts.slice(1).flatMap((t, k): Span[] => {
+    const middle = (cuts[k]! + t) / 2;
+    const inside = pointInPolygon(from[0] + dx * middle, from[1] + dy * middle, polygon);
+    return inside && t - cuts[k]! > 1e-6 ? [[cuts[k]!, t]] : [];
+  });
 }
 
 function fillBlankAttributes(part: BufferGeometry): void {
@@ -523,10 +602,7 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const party = new Set(
     edges.flatMap((edge, i) => (edge === CUT || frame.party.has(edge) ? [i] : [])),
   );
-  const sheltered = new Set([
-    ...party,
-    ...edges.flatMap((edge, i) => (frame.abutting.has(edge) ? [i] : [])),
-  ]);
+  const spans = slabSpans(ring, party, frame.own, context.footprints);
   const walls: Wall[] = ring.map((a, i) => ({
     ...wallGround(a, ring[(i + 1) % ring.length]!, heightAt),
     street: edges[i] !== CUT && frame.street[edges[i]!]!,
@@ -542,17 +618,13 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   setPavement(body, heightAt);
   setWallSurface(body, KIND_SURFACE[style.kind]);
   const bottom = Math.min(...walls.map((wall) => wall.low), frame.base) - PLINTH_SINK;
+  const copingSpans = walls.map((wall, i) => (wall.street ? spans[i]! : []));
+  const record = context.record;
+  record?.({ kind: "roof", geometry: body });
   const parts = [
     body,
     plinth(ring, walls, bottom, start, style, heightAt),
-    context.detail.cornices
-      ? coping(
-          ring,
-          new Set(walls.flatMap((wall, i) => (wall.street && !sheltered.has(i) ? [] : [i]))),
-          start,
-          style,
-        )
-      : undefined,
+    context.detail.cornices ? coping(ring, copingSpans, start, style) : undefined,
   ].filter((part) => part !== undefined);
   const { detail } = context;
   const corniced = detail.cornices && style.cornice;
@@ -560,9 +632,17 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const roof = detail.roofShapes
     ? roofGeometry(ring, party, { foot: top, eaves, start }, style)
     : undefined;
+  if (context.detail.cornices && record) {
+    const outer = slabRing(ring, copingSpans, COPING_OVERHANG);
+    const low = start - COPING_DEPTH;
+    record({ kind: "slab", ring, outer, spans: copingSpans, overhang: COPING_OVERHANG, low });
+  }
   if (corniced) {
     const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
-    parts.push(...parapet(ring, top, style, sheltered, detail.roofDetail, band));
+    parts.push(...parapet(ring, top, style, spans, detail.roofDetail, band));
+    const outer = slabRing(ring, spans, PARAPET_OVERHANG);
+    const low = top - PARAPET_DROP;
+    record?.({ kind: "slab", ring, outer, spans, overhang: PARAPET_OVERHANG, low });
   }
   if (detail.awnings && style.shops && top - start >= 6) {
     const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
@@ -571,13 +651,19 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   }
   const outline = { ring, crest: eaves + (roof?.rise ?? 0) };
   const gables = roof?.gables ?? [];
-  if (roof) parts.push(roof.geometry);
+  if (roof) {
+    parts.push(roof.geometry);
+    record?.({ kind: "roof", geometry: roof.geometry });
+  }
   if (!detail.roofDetail) return { parts, gables, outline };
   if (!roof && !corniced) parts.push(...roofEdge(ring, top, style, party));
   const deck: RoofDeck = roof
     ? { height: eaves + roof.rise, heightAt: roof.heightAt }
     : { height: top, heightAt: (x, y) => (pointInPolygon(x, y, ring) ? top : undefined) };
-  parts.push(...roofDetail(ring, deck, style, start, top - start, roof));
+  const { chimneys, boxes } = roofDetail(ring, deck, style, start, top - start, roof);
+  parts.push(...chimneys, ...boxes);
+  for (const geometry of chimneys) record?.({ kind: "chimney", geometry });
+  for (const geometry of boxes) record?.({ kind: "roofBox", geometry });
   return { parts, gables, outline };
 }
 
@@ -836,22 +922,16 @@ function plinthStone(style: FacadeStyle): Color {
 
 function coping(
   ring: Vec2[],
-  bare: ReadonlySet<number>,
+  spans: readonly Span[][],
   start: number,
   style: FacadeStyle,
 ): BufferGeometry | undefined {
-  const outer = overhangRing(
-    ring,
-    ring.map((_, i) => (bare.has(i) ? 0 : COPING_OVERHANG)),
-  );
+  const outer = slabRing(ring, spans, COPING_OVERHANG);
   const color = plinthStone(style).multiplyScalar(COPING_TONE);
   const low = start - COPING_DEPTH;
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const quads: Quad[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    if (bare.has(i)) continue;
-    const j = (i + 1) % ring.length;
-    const [oa, ob, ra, rb] = [outer[i]!, outer[j]!, ring[i]!, ring[j]!];
+  for (const [oa, ob, ra, rb] of slabPieces(ring, outer, spans)) {
     quads.push(
       {
         corners: [at(oa, low), at(ob, low), at(ob, start), at(oa, start)],
@@ -1116,6 +1196,35 @@ export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): 
   );
 }
 
+function lerp(from: number, to: number, t: number): number {
+  return from + (to - from) * t;
+}
+
+function slabRing(ring: readonly Vec2[], spans: readonly Span[][], overhang: number): Vec2[] {
+  return overhangRing(
+    ring,
+    spans.map((open) => (open.length === 0 ? 0 : overhang)),
+  );
+}
+
+function slabPieces(
+  ring: readonly Vec2[],
+  outer: readonly Vec2[],
+  spans: readonly Span[][],
+): [Vec2, Vec2, Vec2, Vec2][] {
+  const between = (p: Vec2, q: Vec2, t: number): Vec2 => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+  return spans.flatMap((open, i) => {
+    const j = (i + 1) % ring.length;
+    const [oa, ob, ra, rb] = [outer[i]!, outer[j]!, ring[i]!, ring[j]!];
+    return open.map(([from, to]): [Vec2, Vec2, Vec2, Vec2] => [
+      between(oa, ob, from),
+      between(oa, ob, to),
+      between(ra, rb, from),
+      between(ra, rb, to),
+    ]);
+  });
+}
+
 function overhangRing(ring: readonly Vec2[], overhangs: readonly number[]): Vec2[] {
   const n = ring.length;
   return offsetEdges(ring, overhangs).map((corner, i) => {
@@ -1131,11 +1240,11 @@ function parapet(
   ring: Vec2[],
   top: number,
   style: FacadeStyle,
-  party: ReadonlySet<number>,
+  spans: readonly Span[][],
   soffit: boolean,
   band?: { surface: WallSurface; start: number },
 ): BufferGeometry[] {
-  const outer = parapetRing(ring, party);
+  const outer = slabRing(ring, spans, PARAPET_OVERHANG);
   if (signedArea(outer) <= signedArea(ring)) return [];
   const trim = new Color(style.trim);
   const shadow = trim.clone().multiplyScalar(0.62);
@@ -1144,10 +1253,7 @@ function parapet(
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const flat = FLAT_UV;
   const quads: Quad[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    if (party.has(i)) continue;
-    const j = (i + 1) % ring.length;
-    const [oa, ob, ra, rb] = [outer[i]!, outer[j]!, ring[i]!, ring[j]!];
+  for (const [oa, ob, ra, rb] of slabPieces(ring, outer, spans)) {
     const span = wallSpan(Math.hypot(ob[0] - oa[0], ob[1] - oa[1]));
     quads.push(
       {
@@ -1315,8 +1421,9 @@ function roofDetail(
   start: number,
   height: number,
   roof: { rise: number; top: Vec2[] } | undefined,
-): BufferGeometry[] {
-  const parts: BufferGeometry[] = [];
+): { chimneys: BufferGeometry[]; boxes: BufferGeometry[] } {
+  const chimneys: BufferGeometry[] = [];
+  const boxes: BufferGeometry[] = [];
   const rise = roof?.rise ?? 0;
   if (style.roofDetail === "chimneys") {
     const angle = longestEdgeAngle(ring);
@@ -1337,15 +1444,15 @@ function roofDetail(
       const x = px + (centre[0] - px) * 0.35;
       const y = py + (centre[1] - py) * 0.35;
       const stack = chimney(boxRing([x, y], angle, CHIMNEY_SIZE), deck, start);
-      if (stack) parts.push(stack);
+      if (stack) chimneys.push(stack);
     }
   }
   const flatTop = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
-  if (style.roofDetail === "none" || !flatTop || height <= 8) return parts;
+  if (style.roofDetail === "none" || !flatTop || height <= 8) return { chimneys, boxes };
   const deckColor = rise === 0 ? `#${feltColor(style.roof).getHexString()}` : style.roof;
   const furniture = roofFurniture(flatTop, deckColor);
   for (const box of [...roofPatches(flatTop, deckColor), ...furniture])
-    parts.push(roofBox(box, deck.height, start));
+    boxes.push(roofBox(box, deck.height, start));
   if (furniture.length === 0 && style.roofDetail === "plant") {
     const frame = roofFrame(flatTop);
     const size: [number, number, number] = [3, 1.4, 2.2];
@@ -1357,10 +1464,10 @@ function roofDetail(
         color: PLANT_COLOR,
         surface: WALL_SURFACE.stucco,
       };
-      parts.push(roofBox(plant, deck.height, start));
+      boxes.push(roofBox(plant, deck.height, start));
     }
   }
-  return parts;
+  return { chimneys, boxes };
 }
 
 export interface RoofBox {
@@ -1683,7 +1790,13 @@ function buildBuildingChunks(
   const outlines = new SpatialGrid<RoofLine>(32);
   const gables: [Gable, RoofLine, BufferGeometry[]][] = [];
   const add = (building: Building, style: FacadeStyle, landmark: boolean, index: number) => {
-    const drawn = buildingParts(building, style, context, landmark);
+    const { record } = decor;
+    const drawn = buildingParts(
+      building,
+      style,
+      record ? { ...context, record: (piece) => record(index, piece) } : context,
+      landmark,
+    );
     if (drawn.top !== undefined) drawnTops.set(index, drawn.top);
     if (drawn.parts.length === 0) return;
     const key = chunkKey(building.footprint);

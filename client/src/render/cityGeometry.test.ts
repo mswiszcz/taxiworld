@@ -1816,6 +1816,35 @@ describe("cornice beside an unmarked neighbour", () => {
     const over = vertices(chunk).filter(([x, y]) => y > 10 && x > x0 + 10.01);
     expect(over).toEqual([]);
   });
+
+  describe("with a neighbour along part of the wall", () => {
+    const shed: Vec2[] = [
+      [x0 + 10, y0],
+      [x0 + 14, y0],
+      [x0 + 14, y0 + 4],
+      [x0 + 10, y0 + 4],
+    ];
+    const partly = faces(
+      buildCityGeometry(
+        cityOf({ height: 20, base: 0, footprint: tall }, { height: 6, base: 0, footprint: shed }),
+        flat,
+      ).buildingChunks[0]!,
+    ).filter(({ points }) => points.every((p) => p.y > 10 && p.x > x0 + 10.01));
+    const overShed = ({ points }: Face) =>
+      pointInPolygon(
+        points.reduce((sum, p) => sum + p.x, 0) / 3,
+        points.reduce((sum, p) => sum - p.z, 0) / 3,
+        shed,
+      );
+
+    it("drops the parapet over its roof", () => {
+      expect(partly.filter(overShed)).toEqual([]);
+    });
+
+    it("keeps it along the open stretch", () => {
+      expect(partly.length).toBeGreaterThan(0);
+    });
+  });
 });
 
 describe("roofPatches", () => {
