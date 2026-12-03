@@ -51,7 +51,7 @@ Both builds need `VITE_SERVER_URL` set to the public game server.
   - `CORS_ORIGINS=https://*.crazygames.com,https://*.poki-gdn.com,https://*.gdn.poki.com`
   - `TRUST_PROXY` if it runs behind a proxy
   - Postgres and Redis configured
-- [ ] Add `CORS_ORIGINS=`, `CRAZYGAMES_GAME_ID=` and `TRUST_PROXY=` to `.env.example` (the agent sandbox cannot edit that file).
+- [ ] Add `CORS_ORIGINS=`, `CRAZYGAMES_GAME_ID=`, `TRUST_PROXY=`, `AD_ADMIN_IDS=`, `PUBLIC_URL=`, `STRIPE_SECRET_KEY=` and `STRIPE_WEBHOOK_SECRET=` to `.env.example`, and set them in `.env`. The agent sandbox cannot edit either file.
 - [ ] **Privacy policy:**
   - Legal review of the in-game notice (`client/src/ui/privacy.ts`).
   - Add a data controller contact and a retention period.
@@ -77,6 +77,13 @@ Both builds need `VITE_SERVER_URL` set to the public game server.
   - Build with `npm run build:crazygames` and submit to Basic Launch.
   - Take the 2-month exclusivity at Full Launch.
   - Then follow the [[Distribution Platforms#Recommended order|portal order]].
+
+### In-house ads (advertiser portal)
+
+Open since the ads projects 2–4 were merged. See [[Advertising]] and [[Portal]].
+
+- [ ] Sign up on the advertiser portal, then put your advertiser id in `AD_ADMIN_IDS`.
+- [ ] Check the advertiser portal in a browser at `http://localhost:5174/advertise/` (`npm run dev`). It has not been looked at yet.
 
 ### Business
 
