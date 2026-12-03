@@ -31,19 +31,21 @@ import {
   dedupe,
   direction,
   distanceToSegment,
-  hash2,
-  longestEdgeAngle,
+  lerp,
   miterNormal,
-  offsetEdges,
-  ringCentroid,
+  ringArea,
+  STREET_REACH,
+  facesStreet,
   signedArea,
 } from "./cityMath.ts";
 import {
   ATLAS_ROWS,
   KIND_SURFACE,
   NO_ATLAS,
+  PLINTH_STONE,
   WALL_SURFACE,
   encodeBlankLine,
+  feltColor,
   facadeStyle,
   groundRow,
   roofSurface,
@@ -60,6 +62,29 @@ import {
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import type { Restyle } from "./landmarks.ts";
 import { junctionPatches } from "./junctionPatches.ts";
+import { shopAwnings } from "./buildings/decor/awnings.ts";
+import { roofDetail } from "./buildings/decor/roofDetail.ts";
+import {
+  type RoofDeck,
+  insetRing,
+  roofOutline,
+  sameShape,
+  surfaceUnder,
+  type HeightOnRoof,
+} from "./buildings/roofShape.ts";
+import { CUT, terraceSlices, wallSamples, type TerraceSlice } from "./buildings/terrace.ts";
+import {
+  FLAT_UV,
+  PLAIN,
+  faceUv,
+  overhangRing,
+  planUv,
+  quadGeometry,
+  slabPieces,
+  slabRing,
+  type Quad,
+  type Span,
+} from "./buildings/quads.ts";
 import { roadMarkings, type MarkingColor } from "./streetMarkings.ts";
 
 export const CHUNK_SIZE = 256;
@@ -77,23 +102,13 @@ export const PARAPET_DROP = 0.6;
 export const PARAPET_RISE = 0.45;
 export const PARAPET_OVERHANG = 0.35;
 export const PLINTH_SINK = 0.3;
-export const GROUND_STEP = 1;
 export const PLINTH_MIN = 0.15;
 export const BASEMENT_SILL = 0.6;
 const SHOP_PLINTH = 1.2;
-const STEEP_DROP = 1.5;
-const SLICE_DROP = 1;
-const MAX_SLICES = 8;
-const MIN_SLICE_WIDTH = 4;
-const SPLIT_DEPTH = 2;
 const COPING_OVERHANG = 0.12;
 const COPING_DEPTH = 0.18;
 const COPING_TONE = 1.15;
 const ABUT_PROBES = [COPING_OVERHANG / PARAPET_OVERHANG / 2, 0.5];
-const CUT = -1;
-const PLINTH_STONE = new Color("#8E8577");
-const FELT = new Color("#566078");
-const FELT_ROOF_SHARE = 0.3;
 const PARAPET_HEIGHT = 1.1;
 const PARAPET_THICKNESS = 0.5;
 const PARAPET_TAPER_END = 0.55;
@@ -132,26 +147,6 @@ const CHORD = 0.6;
 const MEMBER = 0.35;
 const BRACE_EVERY = 2;
 const STEEL_COLORS = ["#4E7A62", "#5E7C8C", "#9C4A35"] as const;
-export const AWNING_TOP = 3.3;
-const AWNING_DEPTH = 1.4;
-const AWNING_MIN_DEPTH = 0.6;
-const AWNING_DEPTH_STEP = 0.1;
-const AWNING_KERB_GAP = 0.2;
-const AWNING_DROP = 0.6;
-const AWNING_VALANCE = 0.35;
-const AWNING_MIN_WALL = 4.5;
-const AWNING_UNIT = 5;
-const STREET_REACH = 4;
-const AWNING_KEEP = 0.6;
-export const PITCH_SLOPE = 0.75;
-const PITCH_MAX_INSET = 5;
-const PITCH_RIDGE = 0.3;
-export const MANSARD_RISE = 2.4;
-const MANSARD_INSET = 1.3;
-const ROOF_MAX_CORNERS = 12;
-const ROOF_TRIES = 3;
-const CHIMNEY_STACK = 1.5;
-const CHIMNEY_SIZE: [number, number, number] = [0.9, CHIMNEY_STACK, 0.6];
 const GABLE_PROBE = 0.5;
 const ABUT_MIN_SPAN = 0.5;
 const ZINC = new Color("#8E949A");
@@ -189,13 +184,6 @@ const CORNICE_COLOR = "#DFD7C6";
 const PIER_COLOR = "#B8B0A0";
 const PARAPET = "#D9CFB8";
 const PARAPET_TOP = "#EDE6D6";
-const CHIMNEY_COLOR = new Color("#B5543F");
-const PLANT_COLOR = "#A9AFB7";
-const LIFT_COLOR = "#CFC8BB";
-const SKYLIGHT_COLOR = "#9FC0D6";
-const BIG_ROOF_AREA = 300;
-const CROWDED_ROOF_AREA = 1200;
-const ROOF_MARGIN = 1;
 const ROOF_EDGE_RISE = 0.5;
 const ROOF_EDGE_INSET = 0.35;
 const FLUSH_OVERHANG = 0.06;
@@ -204,33 +192,6 @@ const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
 const CORNER_CONTACT = 1;
-const LIFT_SIZE: [number, number, number] = [4, 2.8, 3.6];
-const PLANT_SIZE: [number, number, number] = [2.4, 1.3, 1.8];
-const SKYLIGHT_SIZE: [number, number] = [0.45, 1.6];
-const SKYLIGHT_MAX = 16;
-const SKYLIGHT_SLOTS: Vec2[] = [
-  [0.5, 0.5],
-  [0.5, 0.3],
-  [0.5, 0.7],
-  [0.25, 0.15],
-  [0.75, 0.85],
-  [0.25, 0.85],
-  [0.75, 0.15],
-];
-const SKYLIGHT_AREA = 1500;
-const MAX_SKYLIGHTS = 5;
-const PLANT_AREA = 700;
-const MAX_PLANTS = 10;
-const BANDED_ROOF_AREA = 600;
-const BAND_AREA = 2500;
-const MAX_BANDS = 4;
-const BAND_GAP = 0.6;
-const BAND_SPANS = [0.85, 0.65, 0.45];
-const BAND_TONES = [1.35, 1.0, 1.27, 1.08];
-const PATCH_RISE = 0.06;
-const RIDGE_SIZE: [number, number] = [0.4, 0.45];
-const RIDGE_TONE = 1.55;
-
 export interface CitySurface {
   surfaceHeight(x: number, y: number): number;
   terrainHeight(x: number, y: number): number;
@@ -260,8 +221,6 @@ export interface BuildingDecor {
   detail?: CityDetail;
   record?: GeometryRecorder;
 }
-
-export type Span = readonly [from: number, to: number];
 
 export type PieceKind =
   | "body"
@@ -350,10 +309,6 @@ export function cleanRing(points: readonly Vec2[]): Vec2[] {
   return ring;
 }
 
-function ringArea(ring: readonly Vec2[]): number {
-  return Math.abs(ShapeUtils.area(ring.map(([x, y]) => new Vector2(x, y))));
-}
-
 function shapeOf(ring: readonly Vec2[]): Shape {
   return new Shape(ring.map(([x, y]) => new Vector2(x, y)));
 }
@@ -378,8 +333,6 @@ const wallUv = (lift: number): ExtrudeGeometryOptions["UVGenerator"] => ({
     ];
   },
 });
-
-const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
 function setWallSurface(geometry: BufferGeometry, wall: WallSurface): void {
   const normals = geometry.getAttribute("normal");
@@ -435,17 +388,12 @@ class RoadIndex {
   }
 }
 
-interface BuildingContext {
+export interface BuildingContext {
   roads: RoadIndex;
   surface: CitySurface;
   detail: CityDetail;
   footprints: SpatialGrid<Vec2[]>;
   record?: (piece: RecordedPiece) => void;
-}
-
-export interface TerraceSlice {
-  ring: Vec2[];
-  edges: number[];
 }
 
 interface Wall {
@@ -1107,14 +1055,6 @@ export function roofline(
   return { ...line, edges, ...roofDetail(ring, deck, style, start, top - start, roof) };
 }
 
-function wallSamples(a: Vec2, b: Vec2): Vec2[] {
-  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / GROUND_STEP));
-  return Array.from({ length: steps + 1 }, (_, s) => [
-    a[0] + ((b[0] - a[0]) * s) / steps,
-    a[1] + ((b[1] - a[1]) * s) / steps,
-  ]);
-}
-
 function wallGround(
   a: Vec2,
   b: Vec2,
@@ -1135,120 +1075,6 @@ function facadeStart(
   const walls =
     fronts.length > 0 ? fronts : ring.map((a, i) => [a, ring[(i + 1) % ring.length]!] as const);
   return Math.max(...walls.map(([a, b]) => wallGround(a, b, heightAt).high)) + PLINTH_MIN;
-}
-
-export function terraceSlices(
-  ring: readonly Vec2[],
-  street: readonly boolean[],
-  heightAt: (x: number, y: number) => number,
-): TerraceSlice[] {
-  return splitTerrace({ ring: [...ring], edges: ring.map((_, i) => i) }, street, heightAt, 0);
-}
-
-function splitTerrace(
-  slice: TerraceSlice,
-  street: readonly boolean[],
-  heightAt: (x: number, y: number) => number,
-  depth: number,
-): TerraceSlice[] {
-  const { ring, edges } = slice;
-  const fronts = ring.flatMap((a, i) =>
-    edges[i] !== CUT && street[edges[i]!] ? [[a, ring[(i + 1) % ring.length]!] as const] : [],
-  );
-  if (fronts.length === 0 || depth >= SPLIT_DEPTH) return [slice];
-  const heights = fronts.flatMap(([a, b]) => wallSamples(a, b).map(([x, y]) => heightAt(x, y)));
-  const drop = Math.max(...heights) - Math.min(...heights);
-  if (drop <= STEEP_DROP) return [slice];
-  const fall = ([a, b]: readonly [Vec2, Vec2]) => heightAt(...b) - heightAt(...a);
-  const steepest = fronts.reduce((best, front) =>
-    Math.abs(fall(front)) > Math.abs(fall(best)) ? front : best,
-  );
-  const [ux, uy] = direction(...steepest);
-  const sign = Math.sign(fall(steepest)) || 1;
-  const [dx, dy] = [ux * sign, uy * sign];
-  const along = ring.map(([x, y]) => x * dx + y * dy);
-  const from = Math.min(...along);
-  const extent = Math.max(...along) - from;
-  const count = Math.min(
-    MAX_SLICES,
-    Math.ceil(drop / SLICE_DROP),
-    Math.floor(extent / MIN_SLICE_WIDTH),
-  );
-  if (count < 2) return [slice];
-  const slices: TerraceSlice[] = [];
-  for (let k = 0; k < count; k++) {
-    let pieces = [slice];
-    if (k > 0)
-      pieces = pieces.flatMap((piece) => clipSlice(piece, [dx, dy], from + (extent * k) / count));
-    if (k < count - 1)
-      pieces = pieces.flatMap((piece) =>
-        clipSlice(piece, [-dx, -dy], -(from + (extent * (k + 1)) / count)),
-      );
-    for (const piece of pieces) {
-      if (piece.ring.length >= 3 && ringArea(piece.ring) >= 1)
-        slices.push(...splitTerrace(piece, street, heightAt, depth + 1));
-    }
-  }
-  return slices;
-}
-
-interface CutNode {
-  point: Vec2;
-  edge: number;
-  crossing: "enter" | "exit" | undefined;
-}
-
-function clipSlice(slice: TerraceSlice, [dx, dy]: Vec2, limit: number): TerraceSlice[] {
-  const { ring, edges } = slice;
-  const n = ring.length;
-  const side = ring.map(([x, y]) => x * dx + y * dy - limit);
-  if (side.every((value) => value >= 0)) return [slice];
-  if (side.every((value) => value < 0)) return [];
-  const nodes: CutNode[] = [];
-  ring.forEach((a, i) => {
-    const j = (i + 1) % n;
-    const b = ring[j]!;
-    if (side[i]! >= 0) nodes.push({ point: a, edge: edges[i]!, crossing: undefined });
-    if (side[i]! >= 0 === side[j]! >= 0) return;
-    const t = side[i]! / (side[i]! - side[j]!);
-    const point: Vec2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    nodes.push(
-      side[i]! >= 0
-        ? { point, edge: CUT, crossing: "exit" }
-        : { point, edge: edges[i]!, crossing: "enter" },
-    );
-  });
-  const crossings = nodes
-    .filter((node) => node.crossing)
-    .sort((p, q) => p.point[1] * dx - p.point[0] * dy - (q.point[1] * dx - q.point[0] * dy));
-  const partner = new Map<CutNode, CutNode>();
-  for (let k = 0; k + 1 < crossings.length; k += 2) {
-    const [p, q] = [crossings[k]!, crossings[k + 1]!];
-    if (p.crossing === q.crossing) return [slice];
-    partner.set(p.crossing === "exit" ? p : q, p.crossing === "exit" ? q : p);
-  }
-  const visited = new Set<CutNode>();
-  const pieces: TerraceSlice[] = [];
-  for (const first of nodes) {
-    if (first.crossing !== "enter" || visited.has(first)) continue;
-    const piece: TerraceSlice = { ring: [], edges: [] };
-    let k = nodes.indexOf(first);
-    for (let guard = 0; guard <= nodes.length && !visited.has(nodes[k]!); guard++) {
-      const node = nodes[k]!;
-      visited.add(node);
-      piece.ring.push(node.point);
-      piece.edges.push(node.edge);
-      const next = node.crossing === "exit" ? partner.get(node) : undefined;
-      k = next ? nodes.indexOf(next) : (k + 1) % nodes.length;
-    }
-    pieces.push(piece);
-  }
-  return pieces;
-}
-
-function facesStreet(a: Vec2, b: Vec2, isStreet: (x: number, y: number) => boolean): boolean {
-  const [dx, dy] = direction(a, b);
-  return isStreet((a[0] + b[0]) / 2 + dy * STREET_REACH, (a[1] + b[1]) / 2 - dx * STREET_REACH);
 }
 
 function extrude(ring: Vec2[], from: number, to: number, lift: number): BufferGeometry {
@@ -1390,100 +1216,6 @@ function coping(
   return quadGeometry(quads);
 }
 
-export interface PitchedRoof {
-  ring: Vec2[];
-  rise: number;
-}
-
-export function roofOutline(
-  ring: readonly Vec2[],
-  party: ReadonlySet<number>,
-  shape: FacadeStyle["roofShape"],
-): PitchedRoof | undefined {
-  if (shape === "flat" || ring.length > ROOF_MAX_CORNERS) return undefined;
-  const half = minimumWidth(ring, party) / 2;
-  if (!Number.isFinite(half)) return undefined;
-  let inset =
-    shape === "pitched"
-      ? Math.min(PITCH_MAX_INSET, half - PITCH_RIDGE)
-      : Math.min(MANSARD_INSET, half * 0.5);
-  for (let attempt = 0; attempt < ROOF_TRIES && inset > 0.4; attempt++, inset *= 0.6) {
-    const inner = insetRing(
-      ring,
-      ring.map((_, i) => (party.has(i) ? 0 : inset)),
-    );
-    if (!inner || !sameShape(ring, inner)) continue;
-    return { ring: inner, rise: shape === "pitched" ? inset * PITCH_SLOPE : MANSARD_RISE };
-  }
-  return undefined;
-}
-
-function minimumWidth(ring: readonly Vec2[], party: ReadonlySet<number>): number {
-  let width = Infinity;
-  for (let i = 0; i < ring.length; i++) {
-    if (party.has(i)) continue;
-    const a = ring[i]!;
-    const [dx, dy] = direction(a, ring[(i + 1) % ring.length]!);
-    const reach = ring.reduce(
-      (max, p) => Math.max(max, (p[0] - a[0]) * -dy + (p[1] - a[1]) * dx),
-      0,
-    );
-    if (reach > 1e-3) width = Math.min(width, reach);
-  }
-  return width;
-}
-
-function insetRing(ring: readonly Vec2[], distances: readonly number[]): Vec2[] | undefined {
-  const n = ring.length;
-  const units = ring.map((a, i) => direction(a, ring[(i + 1) % n]!));
-  const result: Vec2[] = [];
-  for (let i = 0; i < n; i++) {
-    const j = (i - 1 + n) % n;
-    const [ux, uy] = units[j]!;
-    const [vx, vy] = units[i]!;
-    const ax = ring[i]![0] - uy * distances[j]!;
-    const ay = ring[i]![1] + ux * distances[j]!;
-    const bx = ring[i]![0] - vy * distances[i]!;
-    const by = ring[i]![1] + vx * distances[i]!;
-    const cross = ux * vy - uy * vx;
-    if (Math.abs(cross) < 1e-6) {
-      if (Math.abs(distances[i]! - distances[j]!) > 1e-6) return undefined;
-      result.push([bx, by]);
-      continue;
-    }
-    const s = ((bx - ax) * vy - (by - ay) * vx) / cross;
-    result.push([ax + ux * s, ay + uy * s]);
-  }
-  return result;
-}
-
-function sameShape(ring: readonly Vec2[], inner: readonly Vec2[]): boolean {
-  if (selfCrossing(inner)) return false;
-  return ring.every((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const p = inner[i]!;
-    const q = inner[(i + 1) % inner.length]!;
-    return (q[0] - p[0]) * (b[0] - a[0]) + (q[1] - p[1]) * (b[1] - a[1]) > -1e-6;
-  });
-}
-
-function selfCrossing(ring: readonly Vec2[]): boolean {
-  const n = ring.length;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      if (segmentsCross(ring[i]!, ring[(i + 1) % n]!, ring[j]!, ring[(j + 1) % n]!)) return true;
-    }
-  }
-  return false;
-}
-
-function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
-  const side = (p: Vec2, q: Vec2, r: Vec2) =>
-    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
-}
-
 interface Gable {
   crest: number;
   rake: [Vec2, number][];
@@ -1497,13 +1229,6 @@ interface Roof {
   rise: number;
   top: Vec2[];
   gables: Gable[];
-  heightAt: HeightOnRoof;
-}
-
-type HeightOnRoof = (x: number, y: number) => number | undefined;
-
-interface RoofDeck {
-  height: number;
   heightAt: HeightOnRoof;
 }
 
@@ -1604,46 +1329,10 @@ function roofGeometry(
   return { geometry, rise, top: inner, gables, heightAt };
 }
 
-function surfaceUnder(quads: readonly Quad[]): HeightOnRoof {
-  const triangles = quads.flatMap(({ corners }) =>
-    (corners.length === 3 ? [0] : [0, 1]).map(
-      (k) => [corners[0]!, corners[k + 1]!, corners[k + 2]!] as const,
-    ),
-  );
-  return (x, y) => {
-    let best: number | undefined;
-    for (const [[ax, ah, az], [bx, bh, bz], [cx, ch, cz]] of triangles) {
-      const [ay, by, cy] = [-az, -bz, -cz];
-      const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-      if (Math.abs(area) < 1e-9) continue;
-      const u = ((cx - bx) * (y - by) - (cy - by) * (x - bx)) / area;
-      const v = ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) / area;
-      const w = 1 - u - v;
-      if (Math.min(u, v, w) < -1e-6) continue;
-      const height = u * ah + v * bh + w * ch;
-      best = best === undefined ? height : Math.max(best, height);
-    }
-    return best;
-  };
-}
-
-export const planUv = ([x, y]: Vec2): [number, number] => [x, -y];
-
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
   return overhangRing(
     ring,
     ring.map((_, i) => (party.has(i) ? 0 : PARAPET_OVERHANG)),
-  );
-}
-
-function lerp(from: number, to: number, t: number): number {
-  return from + (to - from) * t;
-}
-
-function slabRing(ring: readonly Vec2[], spans: readonly Span[][], overhang: number): Vec2[] {
-  return overhangRing(
-    ring,
-    spans.map((open) => (open.length === 0 ? 0 : overhang)),
   );
 }
 
@@ -1656,35 +1345,6 @@ function unfolded(ring: readonly Vec2[], spans: readonly Span[][], overhang: num
       (outer[j]![1] - outer[i]![1]) * (ring[j]![1] - ring[i]![1]);
     const length = (ring[j]![0] - ring[i]![0]) ** 2 + (ring[j]![1] - ring[i]![1]) ** 2;
     return along >= length / 2 ? open : [];
-  });
-}
-
-function slabPieces(
-  ring: readonly Vec2[],
-  outer: readonly Vec2[],
-  spans: readonly Span[][],
-): [Vec2, Vec2, Vec2, Vec2][] {
-  const between = (p: Vec2, q: Vec2, t: number): Vec2 => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
-  return spans.flatMap((open, i) => {
-    const j = (i + 1) % ring.length;
-    const [oa, ob, ra, rb] = [outer[i]!, outer[j]!, ring[i]!, ring[j]!];
-    return open.map(([from, to]): [Vec2, Vec2, Vec2, Vec2] => [
-      between(oa, ob, from),
-      between(oa, ob, to),
-      between(ra, rb, from),
-      between(ra, rb, to),
-    ]);
-  });
-}
-
-function overhangRing(ring: readonly Vec2[], overhangs: readonly number[]): Vec2[] {
-  const n = ring.length;
-  return offsetEdges(ring, overhangs).map((corner, i) => {
-    const [x, y] = ring[i]!;
-    const limit = Math.SQRT2 * Math.max(overhangs[i]!, overhangs[(i - 1 + n) % n]!);
-    const reach = Math.hypot(corner[0] - x, corner[1] - y);
-    if (reach <= limit) return corner;
-    return [x + ((corner[0] - x) * limit) / reach, y + ((corner[1] - y) * limit) / reach];
   });
 }
 
@@ -1738,349 +1398,6 @@ function parapet(
   return geometry ? [geometry] : [];
 }
 
-const faceUv = (span: number, from: number, to: number): [number, number][] => [
-  [0, from],
-  [span, from],
-  [span, to],
-  [0, to],
-];
-
-const FLAT_UV: [number, number][] = [
-  [0, 0],
-  [0, 0],
-  [0, 0],
-  [0, 0],
-];
-
-export interface Quad {
-  corners: [number, number, number][];
-  uv: [number, number][];
-  color: Color;
-  facade: [number, number];
-  surface?: WallSurface;
-}
-
-export function quadGeometry(quads: readonly Quad[]): BufferGeometry | undefined {
-  if (quads.length === 0) return undefined;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const colors: number[] = [];
-  const facades: number[] = [];
-  const surfaces: number[] = [];
-  for (const quad of quads) {
-    for (const k of quad.corners.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]) {
-      positions.push(...quad.corners[k]!);
-      uvs.push(...quad.uv[k]!);
-      colors.push(quad.color.r, quad.color.g, quad.color.b);
-      facades.push(...quad.facade);
-      surfaces.push(quad.surface ?? WALL_SURFACE.plain);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
-  geometry.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
-  geometry.setAttribute("facade", new BufferAttribute(new Float32Array(facades), 2));
-  geometry.setAttribute("wallSurface", new BufferAttribute(new Float32Array(surfaces), 1));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-export function streetFacingEdges(
-  ring: readonly Vec2[],
-  isStreet: (x: number, y: number) => boolean,
-  party: ReadonlySet<number> = new Set(),
-): [Vec2, Vec2][] {
-  const edges: [Vec2, Vec2][] = [];
-  for (let i = 0; i < ring.length; i++) {
-    if (party.has(i)) continue;
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (length >= AWNING_MIN_WALL && facesStreet(a, b, isStreet)) edges.push([a, b]);
-  }
-  return edges;
-}
-
-function shopAwnings(
-  ring: Vec2[],
-  style: FacadeStyle,
-  { roads }: BuildingContext,
-  party: ReadonlySet<number>,
-  ground: number,
-): BufferGeometry | undefined {
-  const color = new Color(style.awning);
-  const under = color.clone().multiplyScalar(0.55);
-  const quads: Quad[] = [];
-  for (const [a, b] of streetFacingEdges(ring, (x, y) => roads.near(x, y, STREET_REACH), party)) {
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [dx, dy] = direction(a, b);
-    const units = Math.min(3, Math.max(1, Math.floor(length / AWNING_UNIT)));
-    const pitch = length / units;
-    const width = Math.min(4.4, pitch - 0.7);
-    for (let unit = 0; unit < units; unit++) {
-      const s = (unit + 0.5) * pitch;
-      const cx = a[0] + dx * s;
-      const cy = a[1] + dy * s;
-      if (hash2(cx, cy, 17) > AWNING_KEEP) continue;
-      const at = (along: number, out: number, height: number): [number, number, number] => [
-        cx + dx * along + dy * out,
-        ground + height,
-        -(cy + dy * along - dx * out),
-      ];
-      const h0 = -width / 2;
-      const h1 = width / 2;
-      const overRoad = (out: number) =>
-        [h0, 0, h1].some((along) =>
-          roads.near(cx + dx * along + dy * out, cy + dy * along - dx * out, AWNING_KERB_GAP),
-        );
-      let depth = AWNING_DEPTH;
-      while (depth >= AWNING_MIN_DEPTH && overRoad(depth)) depth -= AWNING_DEPTH_STEP;
-      if (depth < AWNING_MIN_DEPTH) continue;
-      const low = AWNING_TOP - (AWNING_DROP * depth) / AWNING_DEPTH;
-      const slope = [
-        at(h0, 0.05, AWNING_TOP),
-        at(h0, depth, low),
-        at(h1, depth, low),
-        at(h1, 0.05, AWNING_TOP),
-      ];
-      const valance = [
-        at(h0, depth, low),
-        at(h0, depth, low - AWNING_VALANCE),
-        at(h1, depth, low - AWNING_VALANCE),
-        at(h1, depth, low),
-      ];
-      const stripeUv: [number, number][] = [
-        [0, 0.2],
-        [0, 0.2],
-        [width, 0.2],
-        [width, 0.2],
-      ];
-      quads.push({ corners: slope, uv: stripeUv, color, facade: [ATLAS_ROWS.awning, NO_ATLAS] });
-      quads.push({ corners: valance, uv: stripeUv, color, facade: [ATLAS_ROWS.awning, NO_ATLAS] });
-      quads.push({
-        corners: [slope[0]!, slope[3]!, slope[2]!, slope[1]!],
-        uv: stripeUv,
-        color: under,
-        facade: PLAIN,
-      });
-    }
-  }
-  return quadGeometry(quads);
-}
-
-function roofDetail(
-  ring: Vec2[],
-  deck: RoofDeck,
-  style: FacadeStyle,
-  start: number,
-  height: number,
-  roof: { rise: number; top: Vec2[] } | undefined,
-): { chimneys: BufferGeometry[]; boxes: BufferGeometry[] } {
-  const chimneys: BufferGeometry[] = [];
-  const boxes: BufferGeometry[] = [];
-  const rise = roof?.rise ?? 0;
-  if (style.roofDetail === "chimneys") {
-    const angle = longestEdgeAngle(ring);
-    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-    const back = ring.reduce((best, point) => {
-      const along = point[0] * dx + point[1] * dy;
-      return along < best[0] * dx + best[1] * dy ? point : best;
-    }, ring[0]!);
-    const centre = ringCentroid(ring);
-    const span = ring.reduce(
-      (max, p) => Math.max(max, (p[0] - back[0]) * dx + (p[1] - back[1]) * dy),
-      0,
-    );
-    for (const t of [0.2, 0.8]) {
-      const along = span * t;
-      const px = back[0] + dx * along;
-      const py = back[1] + dy * along;
-      const x = px + (centre[0] - px) * 0.35;
-      const y = py + (centre[1] - py) * 0.35;
-      const stack = chimney(boxRing([x, y], angle, CHIMNEY_SIZE), deck, start);
-      if (stack) chimneys.push(stack);
-    }
-  }
-  const flatTop = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
-  if (style.roofDetail === "none" || !flatTop || height <= 8) return { chimneys, boxes };
-  const deckColor = rise === 0 ? `#${feltColor(style.roof).getHexString()}` : style.roof;
-  const furniture = roofFurniture(flatTop, deckColor);
-  for (const box of [...roofPatches(flatTop, deckColor), ...furniture])
-    boxes.push(roofBox(box, deck.height, start));
-  if (furniture.length === 0 && style.roofDetail === "plant") {
-    const frame = roofFrame(flatTop);
-    const size: [number, number, number] = [3, 1.4, 2.2];
-    if (frame.inside(0, 0, size[0] / 2, size[2] / 2) && frame.area > 150) {
-      const plant: RoofBox = {
-        at: frame.world(0, 0),
-        angle: frame.angle,
-        size,
-        color: PLANT_COLOR,
-        surface: WALL_SURFACE.stucco,
-      };
-      boxes.push(roofBox(plant, deck.height, start));
-    }
-  }
-  return { chimneys, boxes };
-}
-
-export interface RoofBox {
-  at: Vec2;
-  angle: number;
-  size: [number, number, number];
-  color: string;
-  surface: WallSurface;
-}
-
-interface Placed {
-  u: number;
-  v: number;
-  halfU: number;
-  halfV: number;
-}
-
-interface RoofFrame {
-  area: number;
-  angle: number;
-  uMin: number;
-  uMax: number;
-  vMin: number;
-  vMax: number;
-  roll: (salt: number) => number;
-  world: (u: number, v: number) => Vec2;
-  inside: (u: number, v: number, halfU: number, halfV: number) => boolean;
-}
-
-function roofFrame(ring: Vec2[]): RoofFrame {
-  const angle = longestEdgeAngle(ring);
-  const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
-  const [cx, cy] = ringCentroid(ring);
-  const local = ring.map(([x, y]) => [
-    (x - cx) * ux + (y - cy) * uy,
-    -(x - cx) * uy + (y - cy) * ux,
-  ]);
-  const world = (u: number, v: number): Vec2 => [cx + u * ux - v * uy, cy + u * uy + v * ux];
-  return {
-    area: ringArea(ring),
-    angle,
-    uMin: Math.min(...local.map((p) => p[0]!)),
-    uMax: Math.max(...local.map((p) => p[0]!)),
-    vMin: Math.min(...local.map((p) => p[1]!)),
-    vMax: Math.max(...local.map((p) => p[1]!)),
-    roll: (salt) => hash2(cx, cy, salt),
-    world,
-    inside: (u, v, halfU, halfV) =>
-      local.every(([pu, pv]) => Math.abs(pu! - u) >= halfU || Math.abs(pv! - v) >= halfV) &&
-      [
-        [u, v],
-        [u - halfU, v - halfV],
-        [u + halfU, v - halfV],
-        [u + halfU, v + halfV],
-        [u - halfU, v + halfV],
-        [u, v - halfV],
-        [u, v + halfV],
-      ].every(([pu, pv]) => pointInPolygon(...world(pu!, pv!), ring)),
-  };
-}
-
-function bandCount(frame: RoofFrame): number {
-  if (frame.area < BANDED_ROOF_AREA) return 0;
-  return Math.min(MAX_BANDS, 2 + Math.floor(frame.area / BAND_AREA));
-}
-
-function tone(color: string, factor: number): string {
-  return `#${new Color(color).multiplyScalar(factor).getHexString()}`;
-}
-
-export function roofPatches(ring: Vec2[], roof: string): RoofBox[] {
-  const frame = roofFrame(ring);
-  const bands = bandCount(frame);
-  const width = (frame.uMax - frame.uMin) / bands;
-  const across = frame.vMax - frame.vMin;
-  const v = (frame.vMin + frame.vMax) / 2;
-  const shift = Math.floor(frame.roll(25) * BAND_TONES.length);
-  const patches: RoofBox[] = [];
-  for (let k = 0; k < bands; k++) {
-    const u = frame.uMin + width * (k + 0.5);
-    const halfU = width / 2 - BAND_GAP;
-    const span = BAND_SPANS.find((t) => frame.inside(u, v, halfU, (across * t) / 2));
-    if (halfU <= 0 || span === undefined) continue;
-    patches.push({
-      at: frame.world(u, v),
-      angle: frame.angle,
-      size: [halfU * 2, PATCH_RISE, across * span],
-      color: tone(roof, BAND_TONES[(k + shift) % BAND_TONES.length]!),
-      surface: WALL_SURFACE.plain,
-    });
-  }
-  return patches;
-}
-
-export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
-  const frame = roofFrame(ring);
-  const { area, angle, uMin, uMax, vMin, vMax, roll, world } = frame;
-  if (area < BIG_ROOF_AREA) return [];
-  const placed: Placed[] = [];
-  const boxes: RoofBox[] = [];
-  const tryPlace = (
-    u: number,
-    v: number,
-    size: [number, number, number],
-    color: string,
-    surface: WallSurface = WALL_SURFACE.plain,
-  ) => {
-    const halfU = size[0] / 2 + ROOF_MARGIN;
-    const halfV = size[2] / 2 + ROOF_MARGIN;
-    const clear = placed.every(
-      (other) =>
-        Math.abs(other.u - u) > other.halfU + halfU - ROOF_MARGIN ||
-        Math.abs(other.v - v) > other.halfV + halfV - ROOF_MARGIN,
-    );
-    if (!clear || !frame.inside(u, v, halfU, halfV)) return false;
-    placed.push({ u, v, halfU, halfV });
-    boxes.push({ at: world(u, v), angle, size, color, surface });
-    return true;
-  };
-  const along = (t: number) => uMin + (uMax - uMin) * t;
-  const across = (t: number) => vMin + (vMax - vMin) * t;
-
-  const bands = bandCount(frame);
-  const ridge = tone(roof, RIDGE_TONE);
-  for (let k = 1; k < bands; k++) {
-    const u = along(k / bands);
-    BAND_SPANS.some((t) =>
-      tryPlace(u, across(0.5), [RIDGE_SIZE[0], RIDGE_SIZE[1], (vMax - vMin) * t - 2], ridge),
-    );
-  }
-  const lift = (u: number, v: number) => tryPlace(u, v, LIFT_SIZE, LIFT_COLOR, WALL_SURFACE.stucco);
-  if (!lift(along(0.2 + 0.6 * roll(21)), across(0.3 + 0.4 * roll(22)))) lift(0, 0);
-  const strips =
-    area < CROWDED_ROOF_AREA
-      ? Number(roll(23) < 0.6)
-      : Math.min(MAX_SKYLIGHTS, 1 + Math.floor((area / SKYLIGHT_AREA) * (0.5 + roll(23))));
-  const length = Math.min(SKYLIGHT_MAX, (uMax - uMin) * 0.45);
-  const strip: [number, number, number] = [length, SKYLIGHT_SIZE[0], SKYLIGHT_SIZE[1]];
-  for (let k = 0, count = 0; length > 3 && k < SKYLIGHT_SLOTS.length && count < strips; k++) {
-    if (
-      tryPlace(along(SKYLIGHT_SLOTS[k]![0]), across(SKYLIGHT_SLOTS[k]![1]), strip, SKYLIGHT_COLOR)
-    )
-      count++;
-  }
-  const plants = Math.min(MAX_PLANTS, 1 + Math.floor((area / PLANT_AREA) * (0.5 + roll(24))));
-  for (let k = 0, count = 0; k < plants * 2 && count < plants; k++) {
-    const plant = tryPlace(
-      along(roll(30 + k)),
-      across(roll(50 + k)),
-      PLANT_SIZE,
-      PLANT_COLOR,
-      WALL_SURFACE.stucco,
-    );
-    if (plant) count++;
-  }
-  return boxes;
-}
-
 function roofEdge(
   ring: Vec2[],
   top: number,
@@ -2125,78 +1442,6 @@ function roofEdge(
   }
   const geometry = quadGeometry(quads);
   return geometry ? [geometry] : [];
-}
-
-function boxRing(
-  [x, y]: Vec2,
-  angle: number,
-  [width, , depth]: readonly [number, number, number],
-): Vec2[] {
-  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-  const corner = (u: number, v: number): Vec2 => [
-    x + (dx * u * width - dy * v * depth) / 2,
-    y + (dy * u * width + dx * v * depth) / 2,
-  ];
-  return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
-}
-
-function boxQuads(
-  ring: readonly Vec2[],
-  feet: readonly number[],
-  high: number,
-  start: number,
-  color: Color,
-  surface: WallSurface,
-): { sides: Quad[]; top: Quad } {
-  const at = ([px, py]: Vec2, h: number): [number, number, number] => [px, h, -py];
-  const sides = ring.map((a, i): Quad => {
-    const j = (i + 1) % ring.length;
-    const b = ring[j]!;
-    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    return {
-      corners: [at(a, feet[i]!), at(b, feet[j]!), at(b, high), at(a, high)],
-      uv: [
-        [0, feet[i]! - start],
-        [span, feet[j]! - start],
-        [span, high - start],
-        [0, high - start],
-      ],
-      color,
-      facade: PLAIN,
-      surface,
-    };
-  });
-  const top: Quad = {
-    corners: ring.map((p) => at(p, high)),
-    uv: ring.map(planUv),
-    color: color.clone().multiplyScalar(0.85),
-    facade: PLAIN,
-    surface,
-  };
-  return { sides, top };
-}
-
-function roofBox(
-  { at, angle, size, color, surface }: RoofBox,
-  base: number,
-  start: number,
-): BufferGeometry {
-  const ring = boxRing(at, angle, size);
-  const feet = ring.map(() => base);
-  const { sides, top } = boxQuads(ring, feet, base + size[1], start, new Color(color), surface);
-  return quadGeometry([...sides, top])!;
-}
-
-function chimney(ring: Vec2[], deck: RoofDeck, start: number): BufferGeometry | undefined {
-  const feet = ring.map(([x, y]) => deck.heightAt(x, y));
-  if (!feet.every((foot) => foot !== undefined)) return undefined;
-  const high = deck.height + CHIMNEY_STACK;
-  const { sides, top } = boxQuads(ring, feet, high, start, CHIMNEY_COLOR, WALL_SURFACE.brick);
-  return quadGeometry([...sides, { ...top, color: PLINTH_STONE, surface: WALL_SURFACE.stone }]);
-}
-
-export function feltColor(roof: string): Color {
-  return FELT.clone().lerp(new Color(roof), FELT_ROOF_SHARE);
 }
 
 function paint(geometry: BufferGeometry, wall: Color, roof: Color): void {

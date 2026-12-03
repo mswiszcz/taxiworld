@@ -22,6 +22,8 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
+import { PITCH_SLOPE } from "./buildings/roofShape.ts";
+import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { cityDefects } from "./cityCheck.ts";
 import {
   CHUNK_SIZE,
@@ -32,7 +34,6 @@ import {
   KERB_RISE,
   KERB_STEP,
   MARKING_LIFT,
-  AWNING_TOP,
   MIN_BUILDING_HEIGHT,
   BASEMENT_SILL,
   PLINTH_MIN,
@@ -41,18 +42,12 @@ import {
   PARAPET_RISE,
   ROAD_LIFT,
   PARAPET_OVERHANG,
-  PITCH_SLOPE,
   ROAD_SPAN,
   WATER_LIFT,
   buildCityGeometry,
   drapeLine,
   kerbProfiles,
   parapetRing,
-  roofFurniture,
-  roofPatches,
-  roofOutline,
-  streetFacingEdges,
-  terraceSlices,
   type BuildingDecor,
   type CitySurface,
 } from "./cityGeometry.ts";
@@ -1615,73 +1610,6 @@ describe("buildCityGeometry", () => {
   });
 });
 
-describe("streetFacingEdges", () => {
-  it("picks walls whose outside is a street", () => {
-    const edges = streetFacingEdges(square(0, 0, 10), (_x, y) => y < 0);
-    expect(edges).toEqual([
-      [
-        [0, 0],
-        [10, 0],
-      ],
-    ]);
-  });
-
-  describe("with short walls", () => {
-    it("skips them", () => {
-      expect(streetFacingEdges(square(0, 0, 3), () => true)).toEqual([]);
-    });
-  });
-
-  describe("with a party wall", () => {
-    it("skips it", () => {
-      expect(streetFacingEdges(square(0, 0, 10), (_x, y) => y < 0, new Set([0]))).toEqual([]);
-    });
-  });
-});
-
-describe("terraceSlices", () => {
-  const along = new Set([0]);
-  const street = (ring: readonly Vec2[]) => ring.map((_, i) => along.has(i));
-  const area = (ring: readonly Vec2[]) =>
-    ring.reduce((sum, [x, y], i) => {
-      const [nx, ny] = ring[(i + 1) % ring.length]!;
-      return sum + (x * ny - nx * y) / 2;
-    }, 0);
-
-  it("keeps a gentle frontage whole", () => {
-    const ring = square(0, 0, 20);
-    expect(terraceSlices(ring, street(ring), () => 0)).toHaveLength(1);
-  });
-
-  it("splits a steep frontage into steps", () => {
-    const ring = square(0, 0, 40);
-    const slices = terraceSlices(ring, street(ring), (x) => x * 0.1);
-    expect(slices).toHaveLength(4);
-    expect(slices.reduce((sum, slice) => sum + area(slice.ring), 0)).toBeCloseTo(1600);
-  });
-
-  describe("with a concave footprint", () => {
-    it("cuts each wing into its own piece", () => {
-      const ring: Vec2[] = [
-        [0, 0],
-        [40, 0],
-        [40, 30],
-        [30, 30],
-        [30, 10],
-        [10, 10],
-        [10, 30],
-        [0, 30],
-      ];
-      const slices = terraceSlices(ring, street(ring), (x) => x * 0.1);
-      expect(slices.every((slice) => area(slice.ring) > 0)).toBe(true);
-      expect(slices.reduce((sum, slice) => sum + area(slice.ring), 0)).toBeCloseTo(800);
-      expect(slices.every((slice) => slice.edges.filter((edge) => edge < 0).length <= 2)).toBe(
-        true,
-      );
-    });
-  });
-});
-
 describe("parapetRing", () => {
   const ring = square(0, 0, 10);
 
@@ -1715,94 +1643,6 @@ describe("parapetRing", () => {
       expect(outer[2]![0]).toBeCloseTo(10);
       expect(outer[1]![1]).toBeCloseTo(-PARAPET_OVERHANG);
       expect(outer[2]![1]).toBeCloseTo(10 + PARAPET_OVERHANG);
-    });
-  });
-});
-
-describe("roofOutline", () => {
-  const house: Vec2[] = [
-    [0, 0],
-    [6, 0],
-    [6, 12],
-    [0, 12],
-  ];
-
-  it("insets every open wall", () => {
-    const roof = roofOutline(house, new Set(), "mansard")!;
-    for (const [x, y] of roof.ring) {
-      expect(Math.min(x, 6 - x, y, 12 - y)).toBeGreaterThan(0.5);
-    }
-  });
-
-  it("stays inside the footprint", () => {
-    const roof = roofOutline(house, new Set(), "pitched")!;
-    expect(roof.ring.every(([x, y]) => pointInPolygon(x, y, house))).toBe(true);
-    expect(roof.rise).toBeGreaterThan(1);
-  });
-
-  describe("with party walls", () => {
-    it("keeps gable ends on them", () => {
-      const roof = roofOutline(house, new Set([1, 3]), "pitched")!;
-      const xs = roof.ring.map(([x]) => x);
-      expect(Math.min(...xs)).toBeCloseTo(0);
-      expect(Math.max(...xs)).toBeCloseTo(6);
-    });
-  });
-
-  describe("with a flat roof", () => {
-    it("adds nothing", () => {
-      expect(roofOutline(house, new Set(), "flat")).toBeUndefined();
-    });
-  });
-
-  describe("with a sliver corner", () => {
-    it("adds nothing", () => {
-      const sliver: Vec2[] = [
-        [0, 0],
-        [11.4, 7.6],
-        [1, 23.4],
-        [1.9, 24],
-        [0, 26.9],
-      ];
-      expect(roofOutline(sliver, new Set(), "mansard")).toBeUndefined();
-    });
-  });
-
-  describe("with a small triangle", () => {
-    it("keeps every edge facing its wall", () => {
-      const triangle: Vec2[] = [
-        [0, 0],
-        [3.2, -6.1],
-        [14.9, 0],
-      ];
-      const roof = roofOutline(triangle, new Set(), "pitched")!;
-      triangle.forEach(([ax, ay], i) => {
-        const [bx, by] = triangle[(i + 1) % 3]!;
-        const [px, py] = roof.ring[i]!;
-        const [qx, qy] = roof.ring[(i + 1) % 3]!;
-        expect((qx - px) * (bx - ax) + (qy - py) * (by - ay)).toBeGreaterThan(0);
-      });
-    });
-  });
-
-  describe("with only party walls", () => {
-    it("adds nothing", () => {
-      expect(roofOutline(house, new Set([0, 1, 2, 3]), "pitched")).toBeUndefined();
-    });
-  });
-
-  describe("with a concave footprint", () => {
-    it("keeps the roof inside", () => {
-      const ell: Vec2[] = [
-        [0, 0],
-        [10, 0],
-        [10, 4],
-        [4, 4],
-        [4, 10],
-        [0, 10],
-      ];
-      const roof = roofOutline(ell, new Set(), "pitched")!;
-      expect(roof.ring.every(([x, y]) => pointInPolygon(x, y, ell))).toBe(true);
     });
   });
 });
@@ -1841,113 +1681,6 @@ describe("drapeLine", () => {
           [1, 0],
         ]),
       ).toHaveLength(2);
-    });
-  });
-});
-
-const ROOF = "#7C7770";
-
-describe("roofFurniture", () => {
-  const block = square(100, 40, 40);
-  const corners = (box: ReturnType<typeof roofFurniture>[number]): Vec2[] => {
-    const [ux, uy] = [Math.cos(box.angle), Math.sin(box.angle)];
-    const [hu, hv] = [box.size[0] / 2, box.size[2] / 2];
-    return [
-      [-hu, -hv],
-      [hu, -hv],
-      [hu, hv],
-      [-hu, hv],
-    ].map(([u, v]) => [box.at[0] + u! * ux - v! * uy, box.at[1] + u! * uy + v! * ux]);
-  };
-
-  it("furnishes a big flat roof", () => {
-    expect(roofFurniture(block, ROOF).length).toBeGreaterThan(1);
-  });
-
-  it("is stable for the same footprint", () => {
-    expect(roofFurniture(block, ROOF)).toEqual(roofFurniture(square(100, 40, 40), ROOF));
-  });
-
-  it("keeps every box on the roof", () => {
-    const ell: Vec2[] = [
-      [0, 0],
-      [60, 0],
-      [60, 15],
-      [15, 15],
-      [15, 50],
-      [0, 50],
-    ];
-    for (const ring of [block, ell]) {
-      const boxes = roofFurniture(ring, ROOF);
-      expect(boxes.length).toBeGreaterThan(0);
-      for (const box of boxes) {
-        expect(corners(box).every(([x, y]) => pointInPolygon(x, y, ring))).toBe(true);
-      }
-    }
-  });
-
-  it("never stacks boxes", () => {
-    const roofs = Array.from({ length: 20 }, (_, i) => square(i * 53, i * 29, 22 + i));
-    for (const ring of roofs) {
-      const boxes = roofFurniture(ring, ROOF);
-      boxes.forEach((a, i) =>
-        boxes.slice(i + 1).forEach((b) => {
-          const [ux, uy] = [Math.cos(a.angle), Math.sin(a.angle)];
-          const [dx, dy] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
-          const apart =
-            Math.abs(dx * ux + dy * uy) >= (a.size[0] + b.size[0]) / 2 ||
-            Math.abs(-dx * uy + dy * ux) >= (a.size[2] + b.size[2]) / 2;
-          expect(apart).toBe(true);
-        }),
-      );
-    }
-  });
-
-  describe("with a small roof", () => {
-    it("adds nothing", () => {
-      expect(roofFurniture(square(0, 0, 12), ROOF)).toEqual([]);
-    });
-  });
-
-  it("renders plant and lifts in stucco", () => {
-    const boxes = roofFurniture(block, ROOF);
-    const tall = boxes.filter((box) => box.size[1] > 1);
-    expect(tall.length).toBeGreaterThan(0);
-    expect(new Set(tall.map((box) => box.surface))).toEqual(new Set([WALL_SURFACE.stucco]));
-    expect(
-      boxes.filter((box) => box.size[1] < 1).every((box) => box.surface === WALL_SURFACE.plain),
-    ).toBe(true);
-  });
-
-  describe("with a slit in the roof", () => {
-    it("keeps every box clear of it", () => {
-      const slit: Vec2[] = [
-        [0, 0],
-        [40, 0],
-        [40, 40],
-        [12.2, 40],
-        [12.2, 20],
-        [11.8, 20],
-        [11.8, 40],
-        [0, 40],
-      ];
-      for (const { at, angle, size } of roofFurniture(slit, ROOF)) {
-        const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
-        const covered = slit.filter(([x, y]) => {
-          const [dx, dy] = [x - at[0], y - at[1]];
-          return (
-            Math.abs(dx * ux + dy * uy) < size[0] / 2 && Math.abs(-dx * uy + dy * ux) < size[2] / 2
-          );
-        });
-        expect(covered).toEqual([]);
-      }
-    });
-  });
-
-  describe("with a banded roof", () => {
-    it("adds a ridge between bands", () => {
-      const ridges = roofFurniture(square(0, 0, 60), ROOF).filter((box) => box.size[0] < 1);
-      expect(ridges.length).toBe(roofPatches(square(0, 0, 60), ROOF).length - 1);
     });
   });
 });
@@ -2104,58 +1837,6 @@ describe("cornice beside an unmarked neighbour", () => {
 
     it("keeps it along the open stretch", () => {
       expect(partly.length).toBeGreaterThan(0);
-    });
-  });
-});
-
-describe("roofPatches", () => {
-  const ell: Vec2[] = [
-    [0, 0],
-    [80, 0],
-    [80, 20],
-    [20, 20],
-    [20, 60],
-    [0, 60],
-  ];
-
-  it("splits a big roof into bands", () => {
-    expect(roofPatches(square(0, 0, 60), ROOF).length).toBeGreaterThan(1);
-  });
-
-  it("grows bands with the roof area", () => {
-    const small = roofPatches(square(0, 0, 30), ROOF).length;
-    expect(roofPatches(square(0, 0, 80), ROOF).length).toBeGreaterThan(small);
-  });
-
-  it("alternates tones", () => {
-    const tones = new Set(roofPatches(square(0, 0, 60), ROOF).map((box) => box.color));
-    expect(tones.size).toBeGreaterThan(1);
-  });
-
-  it("keeps patches on the roof", () => {
-    for (const box of roofPatches(ell, ROOF)) {
-      const [ux, uy] = [Math.cos(box.angle), Math.sin(box.angle)];
-      const [hu, hv] = [box.size[0] / 2, box.size[2] / 2];
-      for (const [u, v] of [
-        [-hu, -hv],
-        [hu, -hv],
-        [hu, hv],
-        [-hu, hv],
-      ]) {
-        const x = box.at[0] + u! * ux - v! * uy;
-        const y = box.at[1] + u! * uy + v! * ux;
-        expect(pointInPolygon(x, y, ell)).toBe(true);
-      }
-    }
-  });
-
-  it("is stable for the same footprint", () => {
-    expect(roofPatches(ell, ROOF)).toEqual(roofPatches([...ell], ROOF));
-  });
-
-  describe("with a small roof", () => {
-    it("adds nothing", () => {
-      expect(roofPatches(square(0, 0, 20), ROOF)).toEqual([]);
     });
   });
 });

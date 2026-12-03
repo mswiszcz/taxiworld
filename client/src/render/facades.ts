@@ -13,8 +13,10 @@ export const ATLAS_ROWS = {
   awning: 5,
   office: 6,
   arched: 7,
+  dormer: 8,
+  louvre: 9,
 } as const;
-export const ATLAS_ROW_COUNT = 8;
+export const ATLAS_ROW_COUNT = Object.keys(ATLAS_ROWS).length;
 export const NO_ATLAS = -1;
 const BLANK_BELOW = -2;
 const BLANK_FROM = BLANK_BELOW + 0.5;
@@ -278,4 +280,12 @@ function kindAllowsShops(kind: FacadeKind): boolean {
 
 function shopChance(kind: FacadeKind): number {
   return kind === "civic" ? 0.2 : kind === "office" ? 0.5 : 0.85;
+}
+
+export const PLINTH_STONE = new Color("#8E8577");
+const FELT = new Color("#566078");
+const FELT_ROOF_SHARE = 0.3;
+
+export function feltColor(roof: string): Color {
+  return FELT.clone().lerp(new Color(roof), FELT_ROOF_SHARE);
 }

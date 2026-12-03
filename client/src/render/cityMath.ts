@@ -1,3 +1,4 @@
+import { ShapeUtils, Vector2 } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 
 export function hash2(x: number, y: number, salt = 0): number {
@@ -256,4 +257,23 @@ export function offsetEdges(ring: readonly Vec2[], distances: readonly number[])
       point[1] + ((corner[1] - point[1]) * limit) / reach,
     ];
   });
+}
+
+export function lerp(from: number, to: number, t: number): number {
+  return from + (to - from) * t;
+}
+
+export function ringArea(ring: readonly Vec2[]): number {
+  return Math.abs(ShapeUtils.area(ring.map(([x, y]) => new Vector2(x, y))));
+}
+
+export const STREET_REACH = 4;
+
+export function facesStreet(
+  a: Vec2,
+  b: Vec2,
+  isStreet: (x: number, y: number) => boolean,
+): boolean {
+  const [dx, dy] = direction(a, b);
+  return isStreet((a[0] + b[0]) / 2 + dy * STREET_REACH, (a[1] + b[1]) / 2 - dx * STREET_REACH);
 }

@@ -2,21 +2,24 @@ import { BufferAttribute, BufferGeometry, Color, type Material } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityData, Vec2 } from "@taxiworld/shared";
 import {
-  feltColor,
-  planUv,
-  quadGeometry,
   bodyHeight,
   PARAPET_DROP,
   roofline,
   type GeometryRecorder,
   type PieceKind,
-  type Quad,
   type RecordedPiece,
   type RooflineDetail,
-  type Span,
 } from "./cityGeometry.ts";
+import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
 import { hash2 } from "./cityMath.ts";
-import { KIND_SURFACE, NO_ATLAS, WALL_SURFACE, facadeStyle, groundRow } from "./facades.ts";
+import {
+  KIND_SURFACE,
+  NO_ATLAS,
+  WALL_SURFACE,
+  facadeStyle,
+  feltColor,
+  groundRow,
+} from "./facades.ts";
 import type { EdgeInterval } from "./river.ts";
 
 type Bounds = CityData["bounds"];

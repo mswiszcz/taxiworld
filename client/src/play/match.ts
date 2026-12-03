@@ -291,11 +291,12 @@ export class Match {
         return value;
       });
     const quality = selectQuality(deviceTraits());
+    const maxTextureSize = probeMaxTextureSize() ?? Infinity;
     loading.progress(LOAD_START, `Fetching the map of ${this.place}…`);
     try {
       [city, cityAssets] = await Promise.all([
         track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
-        track(loadCityAssets(quality), "Landmarks polished"),
+        track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
         track(
           Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
           "Cabs washed and waxed",
@@ -344,7 +345,13 @@ export class Match {
 
     this.stage = new Stage(canvas, quality);
     this.stage.setSky(cityAssets.sky);
-    this.cityView = new CityView(city, world, cityAssets, quality);
+    this.cityView = new CityView(
+      city,
+      world,
+      cityAssets,
+      quality,
+      this.stage.renderer.capabilities.maxTextureSize,
+    );
     this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
     this.fauna = new Fauna({
       city,
@@ -1544,6 +1551,14 @@ export class Match {
         return "Disconnected.";
     }
   }
+}
+
+function probeMaxTextureSize(): number | undefined {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return undefined;
+  const size = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return size;
 }
 
 function nextPaint(): Promise<void> {
