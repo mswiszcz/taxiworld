@@ -47,7 +47,7 @@ export const webPlatform: Platform = {
     return isTouchMode();
   },
   ownsFullscreen: false,
-  billboards: "paid",
+  billboards: "parody",
 };
 
 export function offlinePortal(billboards: Billboards): Platform {

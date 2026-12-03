@@ -38,23 +38,21 @@ export const HOUSE_CREATIVES: CreativeCatalog = {
 
 export const PARODY_CREATIVES: CreativeCatalog = {
   billboard: [
-    "parody-thames-tea-wide",
-    "parody-double-decker-gym-wide",
-    "parody-fish-and-quips-wide",
-    "parody-knowledge-college-wide",
+    "parody-baker-st-crackers-wide",
+    "parody-britbites-wide",
+    "parody-crack-on-wide",
+    "parody-airport-taxi-wide",
+    "parody-queens-leaf-wide",
+    "parody-royal-brew-corgi-wide",
+    "parody-royal-brew-city-wide",
+    "parody-london-loops-wide",
+    "parody-royal-pigeon-post-wide",
+    "parody-brick-and-better-wide",
+    "parody-remote-island-wide",
+    "parody-taxi-repair-shop-wide",
   ],
-  post: [
-    "parody-pigeon-post-tall",
-    "parody-mind-the-gap-dental-tall",
-    "parody-brolly-good-tall",
-    "parody-queue-and-a-tall",
-  ],
-  wall: [
-    "parody-big-bens-watches-mural",
-    "parody-scone-with-the-wind-mural",
-    "parody-phone-box-hotel-mural",
-    "parody-puddle-jumpers-mural",
-  ],
+  post: ["parody-pigeon-post-tube-tall", "parody-space-taxi-tall"],
+  wall: ["parody-taxi-man-mural", "parody-taxi-odyssey-mural"],
 };
 
 export function isSellYourAd(creativeId: string): boolean {

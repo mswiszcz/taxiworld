@@ -13,7 +13,7 @@ aliases:
 
 # Advertising
 
-In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only. The portal builds are the exception: CrazyGames clients show house ads only, and Poki clients show parody brands ([[#Billboard modes]]).
+In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only. Clients choose what they draw ([[#Billboard modes]]): CrazyGames clients show house ads only, and Poki and web clients show parody brands, so no client draws paid creatives at the moment.
 
 ## Pieces
 
@@ -34,7 +34,7 @@ In-world ad surfaces: billboards, posts and wall murals in every city. Slots com
 | Rendering         | `client/src/render/adView.ts`                                                                                                 | Builds frames and faces, swaps textures when `ads` arrives, reports shown creatives. See [[Client#Render pipeline]].                                  |
 | Advertiser portal | `portal/src/**`                                                                                                               | The web app advertisers use. See [[Portal]].                                                                                                          |
 | House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                                                 | Source HTML for the house creatives, rendered to PNG.                                                                                                 |
-| Parody art        | `tools/adart/parody-*.html`, `tools/adart/parody.css`                                                                         | Fictional pun brands (`PARODY_CREATIVES`) for builds that may not advertise. See [[Parody Ads]].                                                      |
+| Parody art        | `tools/adart/extend.sh`, `tools/adart/parody/src/` (gitignored)                                                               | Fictional pun brands (`PARODY_CREATIVES`), finished posters fitted to the slots. See [[Parody Ads]].                                                  |
 
 Messages: `welcome.ads` gives the full assignment on join, and `ads` carries changed slots during play. The client answers with `adsLoaded`. See [[Protocol]].
 
@@ -83,9 +83,9 @@ Each client build chooses what its billboards draw with `platform.billboards`. T
 
 | Mode     | Builds                                    | Drawn                                                                                    |
 | -------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `paid`   | web                                       | The assigned creative as it is.                                                          |
+| `paid`   | none at the moment                        | The assigned creative as it is.                                                          |
 | `house`  | [[CrazyGames]], an offline CrazyGames run | House creatives only, without the `house-advertise-*` promos.                            |
-| `parody` | [[Poki]], an offline Poki run             | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
+| `parody` | web, [[Poki]], an offline Poki run        | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
 
 - `drawnCreative(kind, slotId, assigned, billboards)` (`client/src/game/houseAds.ts`):
   - `house` keeps an assigned house creative and replaces any other creative, and any `house-advertise-*` promo (cross-promotion is not allowed on CrazyGames), with `houseCreativeFor(kind, slotId)`: `list[slotId mod n]` of that kind's house list without the promos. An empty assignment stays empty.
@@ -239,7 +239,7 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 - Every world of a city computes the same assignment, so no coordination is needed.
 - A change sends only the changed slots to all clients in the world.
 - Creative ids must match `^[a-z0-9][a-z0-9-]{0,63}$`. The server rejects anything else with a 404.
-- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands, four per kind, served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
+- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands (twelve billboards, two posts, two murals), served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
 
 ## Adding a house creative
 
