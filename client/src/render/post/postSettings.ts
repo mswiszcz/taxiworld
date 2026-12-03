@@ -4,6 +4,7 @@ export interface BloomSettings {
   strength: number;
   radius: number;
   threshold: number;
+  ceiling: number;
 }
 
 export interface GradeSettings {
@@ -29,7 +30,7 @@ export interface PostSettings {
 }
 
 const GRADE: GradeSettings = { saturation: 1.1, contrast: 1.1, vignette: 0.18 };
-const BLOOM: BloomSettings = { strength: 0.45, radius: 0.4, threshold: 1.8 };
+const BLOOM: BloomSettings = { strength: 0.45, radius: 0.4, threshold: 1.8, ceiling: 16 };
 const OCCLUSION: OcclusionSettings = {
   resolution: 0.5,
   radius: 1.6,
