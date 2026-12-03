@@ -2323,15 +2323,27 @@ h3 {
   display: none;
 }
 
+.results-card:has(.banner-slot) {
+  max-width: 520px;
+}
+
 .results-card .banner-slot {
   align-self: center;
   flex: none;
+  height: 60px;
+  max-width: 728px;
+  width: 100%;
 }
 
-@media (max-height: 500px) {
+@media (max-width: 560px), (max-height: 600px) {
   .results-card .banner-slot {
     height: 50px;
-    width: 320px;
+  }
+}
+
+@media (max-height: 420px) {
+  .results-card .banner-slot {
+    display: none;
   }
 }
 
