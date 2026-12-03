@@ -1,6 +1,6 @@
 import { partyPath } from "../game/partyRoute.ts";
 import { isTouchMode } from "../input/touchMode.ts";
-import type { Billboards, Platform } from "./platform.ts";
+import type { Platform } from "./platform.ts";
 
 const noop = () => undefined;
 const unsubscribed = () => noop;
@@ -47,20 +47,16 @@ export const webPlatform: Platform = {
     return isTouchMode();
   },
   ownsFullscreen: false,
-  billboards: "paid",
+  billboards: "parody",
 };
 
-export function offlinePortal(billboards: Billboards): Platform {
-  return {
-    ...withoutSdk,
-    allowsOwnAccounts: false,
-    inviteLink: async () => null,
-    get touchDevice() {
-      return isTouchMode();
-    },
-    ownsFullscreen: true,
-    billboards,
-  };
-}
-
-export const offlinePortalPlatform = offlinePortal("house");
+export const offlinePortalPlatform: Platform = {
+  ...withoutSdk,
+  allowsOwnAccounts: false,
+  inviteLink: async () => null,
+  get touchDevice() {
+    return isTouchMode();
+  },
+  ownsFullscreen: true,
+  billboards: "parody",
+};

@@ -15,7 +15,7 @@ async function expectOffline(platform: Awaited<ReturnType<typeof portalPlatform>
     allowsOwnAccounts: false,
     accountsAvailable: false,
     ownsFullscreen: true,
-    billboards: "house",
+    billboards: "parody",
     adsAvailable: false,
   });
   await expect(platform.inviteLink("K7QX")).resolves.toBeNull();

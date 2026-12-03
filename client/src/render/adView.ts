@@ -24,7 +24,7 @@ import {
   type AdSlotKind,
   type Vec2,
 } from "@taxiworld/shared";
-import { drawnCreative } from "../game/houseAds.ts";
+import { drawnCreative } from "../game/drawnCreative.ts";
 import type { Billboards } from "../platform/platform.ts";
 import { serverUrl } from "../net/serverUrl.ts";
 

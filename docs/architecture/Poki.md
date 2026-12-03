@@ -60,7 +60,7 @@ Loading:
 
 1. `main.ts` awaits `initPlatform()` before anything else.
 2. The SDK script is injected, then `PokiSDK.init()` is awaited. The whole step has a 5 s timeout, because `init()` can hang under an ad blocker.
-3. A load error, a missing `window.PokiSDK`, an init error or the timeout logs "Running without the Poki SDK". The game then runs as the offline portal with **parody** billboards (`offlinePortal("parody")` in `web.ts`): no ads, no accounts, no invite links, no fullscreen request, no path routing.
+3. A load error, a missing `window.PokiSDK`, an init error or the timeout logs "Running without the Poki SDK". The game then runs as the offline portal with **parody** billboards (`offlinePortalPlatform` in `web.ts`): no ads, no accounts, no invite links, no fullscreen request, no path routing.
 
 Behaviour on the `poki` platform:
 
