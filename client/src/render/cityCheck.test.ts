@@ -44,7 +44,6 @@ describe("cityDefects on London blocks", () => {
       const detail = {
         cornices: false,
         awnings: false,
-        roofShapes: false,
         roofDetail: false,
         roadSpan: 5,
       };
