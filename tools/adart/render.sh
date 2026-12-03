@@ -31,6 +31,7 @@ for pattern in "${patterns[@]}"; do
     loaded="$(agent-browser --session "$session" eval 'document.fonts.ready.then(() => document.fonts.check("40px \"Lilita One\""))')"
     [[ "$loaded" == *true* ]] || { echo "font not loaded: $id" >&2; exit 1; }
     agent-browser --session "$session" screenshot "$out/$id.png"
+    magick "$out/$id.png" -dither Riemersma -colors 256 -strip "PNG8:$out/$id.png"
     echo "$id ${w}x${h}"
   done
   [[ $matched -eq 1 ]] || { echo "no creative matches: $pattern" >&2; exit 1; }
