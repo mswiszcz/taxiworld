@@ -22,7 +22,7 @@ A seamless tiling game texture, square 1024x1024. Surface: $desc.
 
 Style: match the attached environment boards: stylised, clean, slightly painterly arcade look with crisp shapes, not photographic and not noisy. View it flat and face-on (orthographic, no perspective), with flat even lighting: no shadows cast across it, no vignette, no highlights from a light source.
 
-Colour: neutral, almost greyscale, light values (mostly between 60 % and 95 % brightness) with medium-low contrast, because the game multiplies it by the surface's own colour. No strong hue.
+Colour: neutral, almost greyscale, light values (mostly between 60 % and 95 % brightness) with medium contrast: shapes (bricks, joints, slates, seams) must read clearly from a distance, as in a stylised game, because the game multiplies it by the surface's own colour. No strong hue.
 
 Tiling: the pattern must continue across all four edges with no border, frame, seam or object cut by the edge. Fill the whole square edge to edge. No text, no logos, no labels.
 EOF
