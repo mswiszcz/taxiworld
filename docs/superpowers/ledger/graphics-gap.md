@@ -25,7 +25,7 @@ Spec: [[Graphics Gap]] (`docs/art/Graphics Gap.md`). Integration branch `feat/gr
 | A2  | haiku | `ktx2.ts` loader, Vite transcoder serving, prop atlas on KTX2        | —       | `client/src/render/ktx2.ts(+test)`, `propAtlas.ts(+test)`, `client/vite.config.ts`                                           | todo   | gg-a2  |     | dispatch          |
 | C   | opus  | Light, colour, outdoor environment, tone mapping, clouds             | —       | `stage.ts`, `environment.ts`, `post/*`, `models/car.ts`, `models/parts.ts`, `garagePreview.ts`, `ambience.ts`                | todo   | gg-c   |     | dispatch          |
 | D1  | haiku | Trees, planters, kerbs, markings (D3, D4 folded in) | — | scatter, kerbs, markings | merged | gg-d1 | ab0dbd2 | done |
-| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | running | gg-b | base 54606cb | wait for report |
+| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | merged | gg-b | 22d2139 | done |
 | V   | opus  | Visual pass vs `london-pickup.png`, landmark framing                 | all     | read-only + tuning numbers                                                                                                   | todo   |        |     |                   |
 | R   | opus  | Final review of the merged range                                     | V       | read-only                                                                                                                    | todo   |        |     |                   |
 | Doc | haiku | Docs from code                                                       | R       | `docs/**`                                                                                                                    | todo   |        |     |                   |
@@ -52,3 +52,6 @@ Follow-ups for the lead after B merges (outside C's fence):
 - `cityView.ts` cloud counts: 26/16/10 → 36/24/14.
 - A bright window glare in narrow streets comes from the facade glass reflection, not the light. Check it in the visual pass.
 - Docs mentioning `setAtmosphere`, glass `envMapIntensity` and the studio environment go to the docs worker.
+| 9   | opus  | impl  | B surface packs | ~25 min | clean | report truncated by harness; resent on request. Known limits: slate rows follow world xz, not the slope; skyline outskirts stay untextured (distant filler) |
+
+Lead touch-up 6abb7fa: road colours warmed (`#4C4A48`/`#53504D`/`#5B5854`), clouds 36/24/14.
