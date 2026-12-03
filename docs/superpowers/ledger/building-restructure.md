@@ -15,6 +15,13 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 - Spec: `docs/superpowers/specs/2026-12-03-building-restructure.md` (tasks T0–T13).
 - taxiworld-fb builds chimney pots, dormers and louvres in `client/src/render/roofKit/` as pure functions: `chimneyPots(tops, seed)` → instances; `dormerFace(SlopeFace with along0)` and `louvreFace(BoxFace)` → a `Quad` with a facade row (texture on the existing faces, no new geometry). It uses `import type { Quad }` from `buildings/quads.ts`. The roof and box decorations call them when the profile's piece set includes `dormer`/`louvre`; pots are an `instances` piece.
 - Main moved to `0db1925` (taxiworld-fb's roof-detail art): `ATLAS_ROWS.dormer` = 8 and `louvre` = 9, `storeyMetres(row)` in `facadeAtlas.ts` (already a per-row storey table that the shader uses), and `models/chimneyPot.ts`. T11 builds on `storeyMetres` (it moves to `facades.ts` if the cycle allows) instead of a new `ROW_STOREY`. `cityCheck.ts:215` and `cityGeometry.ts` `storeyHeight` still use the gothic ternary. T0 and T1 rebase onto `0db1925` before merging.
+- roofKit amendments (taxiworld-fb, branch `feat/roof-kit` from `bd6aabc`): `chimneyPots(tops)` has no seed (count = clamp(floor(w/0.45), 1, 4)); `SlopeFace`/`BoxFace` carry `color`; `dormerFace` returns `Quad[]` (a dormer quad over whole bays plus plain slate end pieces) or `undefined` (keep the plain quad); the pot material must be double-sided; louvres need boxes ≥ 2.2 m (plant boxes are 1.4 m), and the worker reports the count instead of changing box sizes.
+- Survey (`docs/superpowers/ledger/rooftop-survey.md`, 55 shots, 14 classes) → checker rules for T0b, on top of the spec's I1, I2, I6, I7:
+  - **I9 No slivers:** no building triangle whose longest edge exceeds its footprint's diagonal, and no near-zero area/edge² (class 1: hairline coping lines across the sky, 12 spots).
+  - **I10 No crown between flush neighbours:** no crown or parapet on a wall whose neighbour's top is within 0.3 m (soho 21: a lattice of double parapet rails on one flat roof; class 11: flat strips on roofs, 7 spots).
+  - **I11 Roof clutter apart:** roof boxes, chimneys, skylights and patches don't overlap each other, the crown, or the roof edge (class 10, 5 spots).
+  - Class 2 (floating coping) → I3/I5; class 6 (building inside another's roof) → I4; class 5 (profile differences) → I8; class 12 (untextured patches) → I7; class 4 (slivers at a neighbour) → I2; classes 7 and 8 → I4/I7, check by eye after T5.
+  - Not geometry: class 3 (fog ghosts against the sky, probably the user's "white box") and class 13 (glare) went to taxiworld-fb (skyline/post owner); class 9 (Palace of Westminster) is landmark code, a later task; class 14 (map edge) is noted.
 - Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
 - Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
 - The low profile's +40 % building triangles is accepted (user).
@@ -23,24 +30,25 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 
 ## Tasks
 
-| ID     | Tier   | Task                                                                            | Depends    | Status     | Branch                | SHA |
-| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ---------- | --------------------- | --- |
-| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running    | feat/rooftop-survey   |     |
-| spec   | opus   | Restructure spec                                                                | —          | done       | docs/restructure-spec |     |
-| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | dispatched | feat/bld-t0           |     |
-| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | dispatched | feat/bld-t1           |     |
-| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | waiting    |                       |     |
-| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | waiting    |                       |     |
-| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting    |                       |     |
-| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting    |                       |     |
-| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting    |                       |     |
-| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting    |                       |     |
-| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting    |                       |     |
+| ID     | Tier   | Task                                                                            | Depends    | Status     | Branch                | SHA     |
+| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ---------- | --------------------- | ------- |
+| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running    | feat/rooftop-survey   |         |
+| spec   | opus   | Restructure spec                                                                | —          | done       | docs/restructure-spec |         |
+| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | dispatched | feat/bld-t0           |         |
+| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | gated      | feat/bld-t1           | bd6aabc |
+| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | waiting    |                       |         |
+| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | waiting    |                       |         |
+| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting    |                       |         |
+| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting    |                       |         |
+| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting    |                       |         |
+| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting    |                       |         |
+| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting    |                       |         |
 
-Next action: wait for `survey`, `T0` and `T1` reports. T1 merges first (moves only), then T0 rebases on it if needed. **When T1 merges, send its SHA to taxiworld-fb** (its roofKit worker waits for `buildings/quads.ts`).
+Next action: T1 is gated green at `bd6aabc` but NOT on main: the user has uncommitted edits in the main checkout (cityGeometry.ts +829, streetMarkings.ts, shared physics.ts: a roads/bridges pass). When they commit, merge `feat/bld-t1` into main, resolve against their roads edits, re-gate, then send the SHA to taxiworld-fb. Meanwhile wait for `survey` and `T0`.
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome  | Notes                                                                                                                                                                            |
-| --- | ---- | ---- | ---- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | opus | spec | spec | ~10 min   | accurate | confirmed the diagnosis and found three more envelope leaks (neighbour crests per profile, pinnacles, camera tops); its answer was truncated, so it was re-asked to write a file |
+| #   | Tier   | Kind | Task | Wall time | Outcome  | Notes                                                                                                                                                                                                                             |
+| --- | ------ | ---- | ---- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus   | spec | spec | ~10 min   | accurate | confirmed the diagnosis and found three more envelope leaks (neighbour crests per profile, pinnacles, camera tops); its answer was truncated, so it was re-asked to write a file                                                  |
+| 2   | sonnet | impl | T1   | ~25 min   | clean    | 5 moves, cityGeometry.ts 3,666 → 2,911 lines; attribute hashes for London and Soho × 3 profiles byte-identical; gate 213 files / 3,363 tests; one type-only import back into cityGeometry.ts (`BuildingContext`) for T2 to remove |

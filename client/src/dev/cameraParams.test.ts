@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { CAMERA_DEFAULTS, cameraSearch, fly, parseCameraParams, steer } from "./cameraParams.ts";
+
+describe("parseCameraParams", () => {
+  it("returns defaults for an empty query", () => {
+    expect(parseCameraParams("")).toEqual(CAMERA_DEFAULTS);
+  });
+
+  it("reads every parameter", () => {
+    expect(
+      parseCameraParams("?city=london-soho&profile=low&x=-120.5&y=33&h=25&yaw=90&pitch=-40&fov=50"),
+    ).toEqual({
+      city: "london-soho",
+      profile: "low",
+      x: -120.5,
+      y: 33,
+      h: 25,
+      yaw: 90,
+      pitch: -40,
+      fov: 50,
+    });
+  });
+
+  it("clamps pitch, height and fov", () => {
+    const params = parseCameraParams("?pitch=-120&h=-5&fov=400");
+    expect([params.pitch, params.h, params.fov]).toEqual([-89, 0.5, 120]);
+  });
+
+  it("wraps yaw into -180..180", () => {
+    expect(parseCameraParams("?yaw=270").yaw).toBe(-90);
+    expect(parseCameraParams("?yaw=-540").yaw).toBe(-180);
+  });
+
+  it("treats a blank number as the default", () => {
+    expect(parseCameraParams("?x=").x).toBe(CAMERA_DEFAULTS.x);
+  });
+
+  describe("when a parameter is malformed", () => {
+    it("rejects a non-numeric number", () => {
+      expect(() => parseCameraParams("?x=abc")).toThrow(/"x"/);
+    });
+
+    it("rejects an unknown city", () => {
+      expect(() => parseCameraParams("?city=atlantis")).toThrow(/"city"/);
+    });
+
+    it("rejects an unknown profile", () => {
+      expect(() => parseCameraParams("?profile=ultra")).toThrow(/"profile"/);
+    });
+  });
+});
+
+describe("cameraSearch", () => {
+  it("round-trips through parseCameraParams", () => {
+    const params = { ...CAMERA_DEFAULTS, city: "london-westminster" as const, x: 12.3, yaw: -45 };
+    expect(parseCameraParams(cameraSearch(params))).toEqual(params);
+  });
+});
+
+describe("fly", () => {
+  it("moves forward along the yaw", () => {
+    const moved = fly({ ...CAMERA_DEFAULTS, yaw: 90 }, 10, 0, 0);
+    expect(moved.x).toBeCloseTo(0);
+    expect(moved.y).toBeCloseTo(10);
+  });
+
+  it("strafes right of the yaw", () => {
+    const moved = fly({ ...CAMERA_DEFAULTS, yaw: 90 }, 0, 10, 0);
+    expect(moved.x).toBeCloseTo(10);
+    expect(moved.y).toBeCloseTo(0);
+  });
+
+  it("keeps height above the floor", () => {
+    expect(fly({ ...CAMERA_DEFAULTS, h: 1 }, 0, 0, -5).h).toBe(0.5);
+  });
+});
+
+describe("steer", () => {
+  it("clamps pitch and wraps yaw", () => {
+    const turned = steer({ ...CAMERA_DEFAULTS, yaw: 170, pitch: 80 }, 20, 30);
+    expect([turned.yaw, turned.pitch]).toEqual([-170, 89]);
+  });
+});
