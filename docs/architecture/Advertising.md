@@ -237,7 +237,7 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 - Every world of a city computes the same assignment, so no coordination is needed.
 - A change sends only the changed slots to all clients in the world.
 - Creative ids must match `^[a-z0-9][a-z0-9-]{0,63}$`. The server rejects anything else with a 404.
-- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands (twelve billboards, two posts, two murals), served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
+- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands (twelve billboards, two posts, eight murals), served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
 
 ## Adding a house creative
 

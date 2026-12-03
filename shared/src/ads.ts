@@ -52,7 +52,16 @@ export const PARODY_CREATIVES: CreativeCatalog = {
     "parody-taxi-repair-shop-wide",
   ],
   post: ["parody-pigeon-post-tube-tall", "parody-space-taxi-tall"],
-  wall: ["parody-taxi-man-mural", "parody-taxi-odyssey-mural"],
+  wall: [
+    "parody-taxi-man-mural",
+    "parody-taxi-odyssey-mural",
+    "parody-brick-and-better-mural",
+    "parody-baker-st-crackers-mural",
+    "parody-london-loops-mural",
+    "parody-queens-leaf-mural",
+    "parody-taxi-repair-shop-mural",
+    "parody-airport-taxi-mural",
+  ],
 };
 
 export function isSellYourAd(creativeId: string): boolean {

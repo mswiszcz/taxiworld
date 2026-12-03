@@ -96,7 +96,7 @@ fit() {
       fi ;;
     *-tall)
       size=512x768
-      magick "$file" -gravity center -crop 2:3 +repage "$final" ;;
+      magick "$file" -gravity north -crop 2:3 +repage "$final" ;;
     *-mural)
       size=768x1024 work_w=$canvas_w work_h=$(( h * canvas_w / w ))
       magick "$file" -resize "${work_w}x${work_h}!" "$scaled"
@@ -104,7 +104,7 @@ fit() {
       if [ "$margin" -gt 0 ]; then
         grow "$id" y "$scaled" "$margin" $(( canvas_w * 4 / 3 )) "$work_w" "$work_h" "$final"
       else
-        magick "$scaled" -gravity center -crop 3:4 +repage "$final"
+        magick "$scaled" -gravity north -crop 3:4 +repage "$final"
       fi ;;
     *) echo "unknown kind: $id" >&2; return 1 ;;
   esac
