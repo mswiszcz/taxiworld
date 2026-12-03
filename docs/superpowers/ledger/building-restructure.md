@@ -24,6 +24,7 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
   - Not geometry: class 3 (fog ghosts against the sky, probably the user's "white box") and class 13 (glare) went to taxiworld-fb (skyline/post owner); class 9 (Palace of Westminster) is landmark code, a later task; class 14 (map edge) is noted.
 - roofKit done: `feat/roof-kit` at `106420e` (base `bd6aabc`, adds only `client/src/render/roofKit/**`). **Merge it right after T1 lands.** Final interface: `SlopeFace.surface` = `roofSurface(style.roof)`; `break[0]` sits above `eave[0]` (a reversed or zero-length break → `undefined`); dormer u = s − along0 on every piece; `louvreFace` fits lift boxes (736 in London; no plant box qualifies); `chimneyPots(tops)` gives 2 per 0.9 m stack and needs a double-sided material.
 - T0 answers (lead): split the Soho test per profile; the checker may take slice OUTLINES from the envelope (an input shape), nothing derived; pieces sunk inside a taller neighbour stay counted.
+- taxiworld-fb's fog/glare fix also added `render/flatNormals.ts` (a degenerate flat-shading normal now faces the view). Far sliver triangles in the hoarding mesh (`cityView.ts:538`) produced ~32,000-brightness pixels, which is evidence for I9 beyond buildings.
 - Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
 - Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
 - The low profile's +40 % building triangles is accepted (user).
@@ -32,21 +33,21 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 
 ## Tasks
 
-| ID     | Tier   | Task                                                                            | Depends    | Status    | Branch                | SHA     |
-| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | --------- | --------------------- | ------- |
-| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running   | feat/rooftop-survey   |         |
-| spec   | opus   | Restructure spec                                                                | —          | done      | docs/restructure-spec |         |
-| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | scoped ok | feat/bld-t0           | a757820 |
-| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | gated     | feat/bld-t1           | bd6aabc |
-| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | running   | feat/bld-t0           |         |
-| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | running   | feat/bld-t2           |         |
-| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting   |                       |         |
-| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting   |                       |         |
-| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting   |                       |         |
-| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting   |                       |         |
-| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting   |                       |         |
+| ID     | Tier   | Task                                                                            | Depends    | Status  | Branch                | SHA     |
+| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ------- | --------------------- | ------- |
+| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running | feat/rooftop-survey   |         |
+| spec   | opus   | Restructure spec                                                                | —          | done    | docs/restructure-spec |         |
+| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | merged  | feat/bld-t0           | a757820 |
+| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | merged  | feat/bld-t1           | bd6aabc |
+| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | running | feat/bld-t0           |         |
+| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | running | feat/bld-t2           |         |
+| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting |                       |         |
+| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting |                       |         |
+| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting |                       |         |
+| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting |                       |         |
+| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting |                       |         |
 
-Next action: T0 (a757820, which includes T1 bd6aabc and main af2f6c2) and T1 merge to main together once the user commits their roads edits in the main checkout; then merge roof-kit 106420e, gate the merge result, and send the SHAs to taxiworld-fb. Meanwhile: T0b (bld-t0, same worktree) and T2 (bld-t2, base a757820) are running. Review each baseline rise from T2 by hand.
+Next action: main = `00530b9` (T0 + T1 + roof-kit on top of the user's roads commit `cb15b3e` and taxiworld-fb's fog/glare `fd7bb81`; gate on the merge result: 226 files, 3,445 tests). Now: T0b (bld-t0) and T2 (bld-t2, base a757820) are running; both merge `00530b9` before their gates. Re-shoot survey class 3 (fog ghosts) on main. T2's baseline rises get a review by hand.
 
 ## Worker runs
 
