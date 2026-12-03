@@ -24,6 +24,7 @@ import {
   type AdSlotKind,
   type Vec2,
 } from "@taxiworld/shared";
+import { serverUrl } from "../net/serverUrl.ts";
 
 export type TextureLoad = (url: string) => Promise<Texture>;
 export type GroundHeight = (x: number, y: number) => number;
@@ -310,7 +311,7 @@ export class AdView {
   private creativeTexture(creativeId: string): Promise<Texture | undefined> {
     const cached = this.textures.get(creativeId);
     if (cached) return cached;
-    const pending = this.load(adCreativeUrl(creativeId)).then(
+    const pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
       (texture) => this.keep(texture),
       () => {
         console.warn(`Ad creative "${creativeId}" failed to load`);
