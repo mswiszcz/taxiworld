@@ -77,7 +77,7 @@ async function start(): Promise<void> {
   try {
     [city, assets] = await Promise.all([
       loadCity(params.city),
-      loadCityAssets(quality),
+      loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
     ]);
   } finally {
@@ -90,7 +90,13 @@ async function start(): Promise<void> {
   const world = new CollisionWorld(city);
   const stage = new Stage(canvas, quality);
   stage.setSky(assets.sky);
-  const cityView = new CityView(city, world, assets, quality);
+  const cityView = new CityView(
+    city,
+    world,
+    assets,
+    quality,
+    stage.renderer.capabilities.maxTextureSize,
+  );
   stage.scene.add(cityView.root);
 
   const direction = new Vector3();
