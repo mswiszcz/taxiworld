@@ -55,3 +55,7 @@ Follow-ups for the lead after B merges (outside C's fence):
 | 9   | opus  | impl  | B surface packs | ~25 min | clean | report truncated by harness; resent on request. Known limits: slate rows follow world xz, not the slope; skyline outskirts stay untextured (distant filler) |
 
 Lead touch-up 6abb7fa: road colours warmed (`#4C4A48`/`#53504D`/`#5B5854`), clouds 36/24/14.
+| 10  | opus  | review | R final review | ~12 min | — | S1 0 / S2 3 / S3 7. F3 premise partly false (civic/gothic never get gables); F6 premise false: the seam (wrap diff 12.7 vs inner 7) is already in the 512 source tile from tile.py, not from the resize |
+| 11  | haiku | impl  | F fix round (F1–F3, F5–F9) | ~6 min | clean | worker caught two false premises in the review and said so |
+
+Accepted, not fixed: F4 (bricks squeezed on short walls, wall u snapped to 4 m bays), F10 (BC3/ETC2-EAC channel bleed, docs note). Open: mild wrap seam in the tile.py tiles; slate rows follow world xz.
