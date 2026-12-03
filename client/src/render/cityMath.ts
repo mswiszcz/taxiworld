@@ -1,3 +1,4 @@
+import { ShapeUtils, Vector2 } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 
 export function hash2(x: number, y: number, salt = 0): number {
@@ -260,4 +261,8 @@ export function offsetEdges(ring: readonly Vec2[], distances: readonly number[])
 
 export function lerp(from: number, to: number, t: number): number {
   return from + (to - from) * t;
+}
+
+export function ringArea(ring: readonly Vec2[]): number {
+  return Math.abs(ShapeUtils.area(ring.map(([x, y]) => new Vector2(x, y))));
 }
