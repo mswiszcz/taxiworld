@@ -19,10 +19,11 @@ import {
   WebGLRenderTarget,
   type Texture,
 } from "three";
-import { outdoorSky } from "./environment.ts";
+import "./flatNormals.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
+import { horizonFog } from "./sky.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
 const EXPOSURE = 1;
@@ -107,9 +108,9 @@ export class Stage {
     this.renderer.shadowMap.enabled = quality.shadowMapSize > 0;
     this.renderer.shadowMap.type = PCFShadowMap;
 
-    const palette = outdoorSky();
-    this.scene.background = palette.horizon;
-    this.scene.fog = new Fog(palette.horizon, FOG_NEAR, quality.fogFar);
+    const horizon = horizonFog(quality.post);
+    this.scene.background = horizon;
+    this.scene.fog = new Fog(horizon, FOG_NEAR, quality.fogFar);
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
     this.scene.add(new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity));
 

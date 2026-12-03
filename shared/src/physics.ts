@@ -51,6 +51,7 @@ interface Segment {
   bx: number;
   by: number;
   halfWidth: number;
+  top?: number;
 }
 
 interface Footprint {
@@ -75,6 +76,7 @@ interface Probe {
   edge: Segment | undefined;
   cx: number;
   cy: number;
+  ignoreBelow: number | undefined;
 }
 
 const EXIT_TRIES = 8;
@@ -296,20 +298,29 @@ export class CollisionWorld {
   constructor(city: WorldSource) {
     this.bounds = city.bounds;
     this.terrain = city.terrain ? TerrainSampler.fromCity(city.terrain) : TerrainSampler.flat();
-    for (const building of city.buildings) {
-      this.buildingPolygons.push(building.footprint);
-      forEachEdge(building.footprint, this.addWall);
-    }
-    for (const line of city.perimeter ?? []) {
-      for (let i = 1; i < line.length; i++) this.addWall(line[i - 1]!, line[i]!);
-    }
     const terrain = this.terrain;
+    const drivableDecks = new SpatialGrid<Deck>();
     for (const span of bridgeSpans(
       city.roads.filter((r) => r.bridge),
       (x, y) => terrain.heightAt(x, y),
     )) {
-      for (const deck of decksOf(span)) this.decks.addSegment(deck);
+      const drivable = span.roads.some((r) => r.kind !== "pedestrian");
+      for (const deck of decksOf(span)) {
+        this.decks.addSegment(deck);
+        if (drivable) drivableDecks.addSegment(deck);
+      }
       for (const rail of railsOf(span)) this.rails.addSegment(rail);
+    }
+    for (const building of city.buildings) {
+      const bTop = building.base + building.height;
+      const minDeckH = bridgeClearance(building.footprint, drivableDecks);
+      if (minDeckH !== undefined && bTop > minDeckH + 1.0) continue;
+      const wallTop = minDeckH !== undefined ? Math.min(bTop, minDeckH - 1.5) : bTop;
+      this.buildingPolygons.push(building.footprint);
+      forEachEdge(building.footprint, (a, b) => this.addWall(a, b, wallTop));
+    }
+    for (const line of city.perimeter ?? []) {
+      for (let i = 1; i < line.length; i++) this.addWall(line[i - 1]!, line[i]!);
     }
     for (const area of city.areas.filter((a) => a.kind === "water")) {
       const xs = area.polygon.map((p) => p[0]);
@@ -401,13 +412,31 @@ export class CollisionWorld {
     return this.waterAt(x, y)?.deep === false && !this.groundAt(x, y, z, this.scratch).onDeck;
   }
 
-  isBlocked(x: number, y: number, radius: number): boolean {
+  private deckAt(x: number, y: number): number | undefined {
+    let highest: number | undefined;
+    for (const deck of this.decks.at(x, y)) {
+      const { distance, t } = distanceToSegment(x, y, deck);
+      if (distance > deck.halfWidth) continue;
+      const h = deck.ha + (deck.hb - deck.ha) * t;
+      if (highest === undefined || h > highest) highest = h;
+    }
+    return highest;
+  }
+
+  isBlocked(x: number, y: number, radius: number, z?: number): boolean {
     const probe = this.probe;
     probe.x = x;
     probe.y = y;
     probe.radius = radius;
     probe.blocked = false;
+    if (z !== undefined) {
+      probe.ignoreBelow = this.groundAt(x, y, z, this.scratch).onDeck ? z + 0.5 : undefined;
+    } else {
+      const deckH = this.deckAt(x, y);
+      probe.ignoreBelow = deckH !== undefined ? deckH - 0.5 : undefined;
+    }
     this.walls.forEachNear(x, y, radius, this.testWall);
+    probe.ignoreBelow = undefined;
     return probe.blocked;
   }
 
@@ -550,11 +579,19 @@ export class CollisionWorld {
     edge: undefined,
     cx: 0,
     cy: 0,
+    ignoreBelow: undefined,
   };
 
   private readonly testWall = (wall: Segment): void => {
     const probe = this.probe;
     if (probe.blocked) return;
+    if (
+      probe.ignoreBelow !== undefined &&
+      wall.top !== undefined &&
+      wall.top <= probe.ignoreBelow
+    ) {
+      return;
+    }
     if (distanceToSegment(probe.x, probe.y, wall).distance - wall.halfWidth < probe.radius) {
       probe.blocked = true;
     }
@@ -583,8 +620,10 @@ export class CollisionWorld {
   };
 
   resolveWalls(car: CarState, radius: number): boolean {
+    const onDeck = this.groundAt(car.x, car.y, car.z, this.scratch).onDeck;
     let hit = false;
     for (const wall of this.walls.near(car.x, car.y, radius)) {
+      if (onDeck && wall.top !== undefined && car.z >= wall.top - 0.5) continue;
       hit = pushOff(car, wall, radius) || hit;
     }
     for (const rail of this.rails.near(car.x, car.y, radius)) {
@@ -606,8 +645,8 @@ export class CollisionWorld {
     return out;
   }
 
-  private addWall = (a: Vec2, b: Vec2): void => {
-    this.walls.addSegment({ ax: a[0], ay: a[1], bx: b[0], by: b[1], halfWidth: 0 });
+  private addWall = (a: Vec2, b: Vec2, top?: number): void => {
+    this.walls.addSegment({ ax: a[0], ay: a[1], bx: b[0], by: b[1], halfWidth: 0, top });
   };
 
   private addAdSlot(slot: AdSlot): void {
@@ -796,7 +835,7 @@ export function stepCar(
   car.x += car.vx * dt;
   car.y += car.vy * dt;
   const hitWall = world.resolveWalls(car, spec.radius);
-  if (world.isBlocked(car.x, car.y, spec.radius * 0.5)) {
+  if (world.isBlocked(car.x, car.y, spec.radius * 0.5, car.z)) {
     car.x = previousX;
     car.y = previousY;
     car.vx *= -0.2;
@@ -1385,6 +1424,71 @@ export function pointInPolygon(x: number, y: number, polygon: Vec2[]): boolean {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
+}
+
+function bridgeClearance(
+  footprint: readonly Vec2[],
+  drivableDecks: SpatialGrid<Deck>,
+): number | undefined {
+  if (footprint.length < 3) return undefined;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of footprint) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    cx += x;
+    cy += y;
+  }
+  cx /= footprint.length;
+  cy /= footprint.length;
+  const radius = Math.hypot(maxX - minX, maxY - minY) / 2 + 16;
+  const candidates = drivableDecks.near((minX + maxX) / 2, (minY + maxY) / 2, radius);
+  if (candidates.size === 0) return undefined;
+
+  let minDeckH = Infinity;
+  const checkPoint = (px: number, py: number, deck: Deck): boolean => {
+    const hit = distanceToSegment(px, py, deck);
+    if (hit.distance <= deck.halfWidth) {
+      minDeckH = Math.min(minDeckH, deck.ha + (deck.hb - deck.ha) * hit.t);
+      return true;
+    }
+    return false;
+  };
+
+  for (const deck of candidates) {
+    let hits = checkPoint(cx, cy, deck);
+    for (let i = 0; i < footprint.length; i++) {
+      const a = footprint[i]!;
+      const b = footprint[(i + 1) % footprint.length]!;
+      if (checkPoint(a[0], a[1], deck)) hits = true;
+      if (checkPoint((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, deck)) hits = true;
+    }
+    if (
+      pointInPolygon(deck.ax, deck.ay, footprint as Vec2[]) ||
+      pointInPolygon(deck.bx, deck.by, footprint as Vec2[]) ||
+      pointInPolygon((deck.ax + deck.bx) * 0.5, (deck.ay + deck.by) * 0.5, footprint as Vec2[])
+    ) {
+      minDeckH = Math.min(minDeckH, deck.ha, deck.hb);
+      hits = true;
+    }
+    if (!hits) {
+      for (let i = 0; i < footprint.length; i++) {
+        const a = footprint[i]!;
+        const b = footprint[(i + 1) % footprint.length]!;
+        if (properlyCrosses(a[0], a[1], b[0], b[1], deck)) {
+          minDeckH = Math.min(minDeckH, deck.ha, deck.hb);
+          break;
+        }
+      }
+    }
+  }
+  return Number.isFinite(minDeckH) ? minDeckH : undefined;
 }
 
 function makeFootprint(polygon: Vec2[]): Footprint {

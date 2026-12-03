@@ -1052,3 +1052,56 @@ describe("sightBlocked", () => {
     });
   });
 });
+
+describe("bridge building clearance", () => {
+  const terrain = terrainOf((x) => (x < 10 || x > 190 ? 10 : 0), 10);
+  const bridge = {
+    kind: "major" as const,
+    width: 10,
+    bridge: true,
+    points: [
+      [0, 0],
+      [200, 0],
+    ] as Vec2[],
+  };
+  const undercroft: Vec2[] = [
+    [90, -10],
+    [110, -10],
+    [110, 10],
+    [90, 10],
+  ];
+
+  it("lets a cab drive across a bridge over a low undercroft while keeping ground walls solid", () => {
+    const world = emptyCity({
+      terrain,
+      roads: [bridge],
+      buildings: [{ base: 0, height: 4, footprint: undercroft }],
+    });
+    expect(world.isBlocked(100, 0, 1.5)).toBe(false);
+
+    const onBridge = createCarState([50, 0], 0, world);
+    onBridge.z = world.groundHeight(50, 0);
+    const { car: crossed, results: bridgeResults } = drive(world, { throttle: 1 }, 4, onBridge);
+    expect(crossed.x).toBeGreaterThan(120);
+    expect(bridgeResults.some((r) => r.hitWall)).toBe(false);
+
+    const onGround = createCarState([50, 0], 0);
+    onGround.z = 0;
+    const { car: groundCar, results: groundResults } = drive(world, { throttle: 1 }, 3, onGround);
+    expect(groundCar.x).toBeLessThan(90);
+    expect(groundResults.some((r) => r.hitWall)).toBe(true);
+  });
+
+  it("ignores tall encroaching buildings overlapping a drivable bridge deck", () => {
+    const world = emptyCity({
+      terrain,
+      roads: [bridge],
+      buildings: [{ base: 0, height: 25, footprint: undercroft }],
+    });
+    expect(world.isBlocked(100, 0, 1.5)).toBe(false);
+    const onBridge = createCarState([50, 0], 0, world);
+    onBridge.z = world.groundHeight(50, 0);
+    const { car } = drive(world, { throttle: 1 }, 4, onBridge);
+    expect(car.x).toBeGreaterThan(120);
+  });
+});

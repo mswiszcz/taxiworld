@@ -9,6 +9,7 @@ import {
   ringArea,
   signedArea,
 } from "../cityMath.ts";
+import { FLOOR_METRES } from "../facadeAtlas.ts";
 import { facadeStyle, type FacadeStyle } from "../facades.ts";
 import type { Restyle } from "../landmarks.ts";
 import { roofFaces, roofOutline, surfaceUnder, type HeightOnRoof } from "./roofShape.ts";
@@ -20,6 +21,8 @@ export const PARAPET_DROP = 0.6;
 export const PARAPET_RISE = 0.45;
 export const PLINTH_SINK = 0.3;
 export const PLINTH_MIN = 0.15;
+export const ROOF_EDGE_RISE = 0.5;
+const UNDERCROFT_MIN = 0.5;
 
 type HeightAt = (x: number, y: number) => number;
 
@@ -54,6 +57,7 @@ export interface SliceEnvelope {
   attic: number;
   wallTop: number;
   roof: RoofEnvelope;
+  undercroft?: { low: boolean };
 }
 
 export interface CityEnvelope {
@@ -68,6 +72,7 @@ export interface EnvelopeInput {
   heightAt: HeightAt;
   hidden?: ReadonlySet<number>;
   restyled?: ReadonlyMap<number, Restyle>;
+  ceilings?: ReadonlyMap<number, number>;
 }
 
 export class RoadIndex {
@@ -105,6 +110,7 @@ export function buildEnvelope({
   heightAt,
   hidden,
   restyled,
+  ceilings,
 }: EnvelopeInput): CityEnvelope {
   const env: CityEnvelope = { slices: [], styles: [], tops: new Map() };
   buildings.forEach((building, index) => {
@@ -113,7 +119,12 @@ export function buildEnvelope({
     const shaped = restyle ? { ...building, height: restyle.height } : building;
     const style = facadeStyle(shaped, restyle?.facade);
     env.styles[index] = style;
-    const slices = buildingSlices(shaped, style, restyle !== undefined, roads, heightAt);
+    const slices = buildingSlices(shaped, style, {
+      landmark: restyle !== undefined,
+      ceiling: ceilings?.get(index),
+      roads,
+      heightAt,
+    });
     for (const slice of slices)
       env.slices.push({ ...slice, id: env.slices.length, building: index });
     if (slices.length > 0) env.tops.set(index, Math.max(...slices.map((slice) => slice.wallTop)));
@@ -121,12 +132,17 @@ export function buildEnvelope({
   return env;
 }
 
+interface SliceInput {
+  landmark: boolean;
+  ceiling: number | undefined;
+  roads: RoadIndex;
+  heightAt: HeightAt;
+}
+
 function buildingSlices(
   building: Building,
   style: FacadeStyle,
-  landmark: boolean,
-  roads: RoadIndex,
-  heightAt: HeightAt,
+  { landmark, ceiling, roads, heightAt }: SliceInput,
 ): Omit<SliceEnvelope, "id" | "building">[] {
   let ring = cleanRing(building.footprint);
   if (ring.length < 3 || ringArea(ring) < 1) return [];
@@ -157,14 +173,22 @@ function buildingSlices(
     }),
   );
   const fronts = edges.map(facadeStart);
-  const roof = building.base + Math.max(MIN_BUILDING_HEIGHT, building.height);
-  const attic = style.cornice ? PARAPET_DROP : 0;
-  const snap = landmark ? Math.floor : Math.round;
-  const grid = storeyGrid(style, 0, roof - Math.min(...fronts), attic, snap);
-  const body = gridTop(grid) + attic;
+  const lowest = Math.min(...fronts);
+  if (ceiling !== undefined && ceiling <= lowest + UNDERCROFT_MIN) return [];
+  const undercroft =
+    ceiling === undefined ? undefined : { low: ceiling - Math.max(...fronts) < FLOOR_METRES };
+  const roof = Math.min(
+    building.base + Math.max(MIN_BUILDING_HEIGHT, building.height),
+    (ceiling ?? Infinity) - (undercroft && !undercroft.low ? ROOF_EDGE_RISE : 0),
+  );
+  const attic = style.cornice && !undercroft ? PARAPET_DROP : 0;
+  const lifted = landmark || undercroft !== undefined;
+  const grid = storeyGrid(style, 0, roof - lowest, attic, lifted ? Math.floor : Math.round);
+  const body = undercroft?.low ? Math.max(UNDERCROFT_MIN, roof - lowest) : gridTop(grid) + attic;
   return pieces.map((piece, k) => {
-    const start = landmark ? Math.max(fronts[k]!, roof - body) : fronts[k]!;
-    const wallTop = start + body;
+    const raised = lifted ? Math.max(fronts[k]!, roof - body) : fronts[k]!;
+    const wallTop = Math.min(raised + body, ceiling ?? Infinity);
+    const start = Math.min(raised, wallTop - UNDERCROFT_MIN);
     const own = edges[k]!;
     const gables = new Set(own.flatMap((edge, i) => (edge.kind === "open" ? [] : [i])));
     return {
@@ -179,10 +203,11 @@ function buildingSlices(
       roof: roofEnvelope(
         piece.ring,
         gables,
-        style.roofShape,
+        undercroft ? "flat" : style.roofShape,
         wallTop,
         wallTop + (attic > 0 ? PARAPET_RISE : 0),
       ),
+      ...(undercroft && { undercroft }),
     };
   });
 }

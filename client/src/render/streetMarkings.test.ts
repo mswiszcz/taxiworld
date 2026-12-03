@@ -297,4 +297,70 @@ describe("roadMarkings", () => {
       ).toEqual([]);
     });
   });
+
+  describe("overlap and collision guards", () => {
+    const zebraAt = Array.from({ length: 50 }, (_, k) => k * 10).find((x) =>
+      hasZebra(
+        findJunctions([
+          road("minor", [
+            [x - 100, 0],
+            [x, 0],
+            [x + 100, 0],
+          ]),
+          road("minor", [
+            [x, 0],
+            [x, 100],
+          ]),
+        ]).get(`${x},0`)!,
+      ),
+    )!;
+
+    it("keeps lane lines clear of zebra stop lines", () => {
+      const strips = roadMarkings([
+        road("major", [
+          [zebraAt - 100, 0],
+          [zebraAt, 0],
+          [zebraAt + 100, 0],
+        ]),
+        road("minor", [
+          [zebraAt, 0],
+          [zebraAt, 100],
+        ]),
+      ]);
+      const stopLines = strips.filter((s) => Math.abs(s.width - 0.45) < 0.01);
+      const lineStrips = strips.filter((s) => s.width < 0.4);
+      expect(stopLines.length).toBeGreaterThan(0);
+      for (const sl of stopLines) {
+        const mx = (sl.points[0]![0] + sl.points[1]![0]) * 0.5;
+        const my = (sl.points[0]![1] + sl.points[1]![1]) * 0.5;
+        for (const ls of lineStrips) {
+          if (ls.road !== sl.road) continue;
+          expect(ls.points.some(([x, y]) => Math.hypot(x - mx, y - my) < 1.5)).toBe(false);
+        }
+      }
+    });
+
+    it("clips lower-priority road dashes out of higher-priority carriageways", () => {
+      const majorRoad = road(
+        "major",
+        [
+          [0, 0],
+          [80, 0],
+        ],
+        12,
+      );
+      const convergingMinor = road(
+        "minor",
+        [
+          [0, 1],
+          [80, 1],
+        ],
+        8,
+      );
+      const minorLines = roadMarkings([majorRoad, convergingMinor]).filter(
+        (s) => s.road === convergingMinor && s.width < 0.4,
+      );
+      expect(minorLines).toEqual([]);
+    });
+  });
 });

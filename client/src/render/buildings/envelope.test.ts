@@ -9,6 +9,7 @@ import {
   PARAPET_RISE,
   PLINTH_MIN,
   PLINTH_SINK,
+  ROOF_EDGE_RISE,
   RoadIndex,
   buildEnvelope,
   type SliceEnvelope,
@@ -44,9 +45,17 @@ function street(y: number): Road {
 function envelope(
   buildings: Building[],
   heightAt: HeightAt,
-  { roads = [], restyled }: { roads?: Road[]; restyled?: ReadonlyMap<number, Restyle> } = {},
+  {
+    roads = [],
+    restyled,
+    ceilings,
+  }: {
+    roads?: Road[];
+    restyled?: ReadonlyMap<number, Restyle>;
+    ceilings?: ReadonlyMap<number, number>;
+  } = {},
 ) {
-  return buildEnvelope({ buildings, roads: new RoadIndex(roads), heightAt, restyled });
+  return buildEnvelope({ buildings, roads: new RoadIndex(roads), heightAt, restyled, ceilings });
 }
 
 function slices(building: Building, heightAt: HeightAt, roads: Road[] = []): SliceEnvelope[] {
@@ -257,6 +266,40 @@ describe("buildEnvelope", () => {
       expect(env.tops.get(0)).toBeCloseTo(32);
       expect(slice!.grid.storey).toBe(GOTHIC_STOREY_METRES);
       expect(wholeStoreys(slice!)).toBe(true);
+    });
+  });
+
+  describe("under a bridge deck", () => {
+    const footprint = styled("brick", 20, (i) => square(i * 23, 0, 10));
+    const under = (ceiling: number) =>
+      envelope([{ height: 20, base: 0, footprint }], flat, { ceilings: new Map([[0, ceiling]]) })
+        .slices;
+
+    it("drops a building with no room", () => {
+      expect(under(PLINTH_MIN + 0.4)).toEqual([]);
+    });
+
+    describe("with a storey of room or more", () => {
+      const [slice] = under(12);
+
+      it("keeps the roof edge under the soffit", () => {
+        expect(slice!.wallTop).toBeLessThanOrEqual(12 - ROOF_EDGE_RISE);
+        expect(slice!.undercroft).toEqual({ low: false });
+      });
+
+      it("flattens the roof and drops the attic", () => {
+        expect(slice!.roof.shape).toBe("flat");
+        expect(slice!.attic).toBe(0);
+        expect(wholeStoreys(slice!)).toBe(true);
+      });
+    });
+
+    describe("with less than a storey of room", () => {
+      it("fills up to the soffit", () => {
+        const [slice] = under(3);
+        expect(slice!.wallTop).toBeCloseTo(3);
+        expect(slice!.undercroft).toEqual({ low: true });
+      });
     });
   });
 });
