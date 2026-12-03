@@ -15,9 +15,10 @@ How the city is dressed to match [[Art Direction]]: colourful facades, marked st
 Every model is a Blender Python script in `tools/art/`; the GLBs in `client/public/models/` are committed build output.
 
 ```bash
-npm run art:city        # both scripts
+npm run art:city        # all three scripts
 npm run art:landmarks   # tools/art/landmarks.py
 npm run art:props       # tools/art/city_props.py
+npm run art:facades     # tools/art/facade_kit.py
 ```
 
 Append `--turntables <dir>` after the output folder to also render Eevee previews. Blender must run outside the Claude Code sandbox.
@@ -29,9 +30,25 @@ Append `--turntables <dir>` after the output folder to also render Eevee preview
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `landmarks.py`  | `elizabeth_tower`, `london_eye` (`eye_frame`, `eye_wheel`, `eye_capsule`), `nelsons_column`, `fountain`, `abbey_west_front`, `gallery_portico`, `st_martin_steeple`, `cleopatras_needle`, `victoria_tower`, `palace_spire`, `palace_pinnacle`                    | ≤ 15k tris each (actual 36–3.7k), 1.15 MB    |
 | `city_props.py` | `tree_round`, `tree_tall`, `tree_small`, `lamp_post`, `phone_box`, `post_box`, `bench`, `bus_stop`, `planter`, `stall`, `bin`, `bollard`, `road_barrier`, `traffic_cone`, `road_closed_sign`, `hoarding_panel`, `boat_tour`, `boat_small`, `gull`, `cloud_a/b/c` | ≤ 800 tris per prop (actual 80–664), 0.48 MB |
+| `facade_kit.py` | `facade_kit.glb`: `kit_window`, `kit_window_arched`, `kit_door`, `kit_shopfront`, `kit_sign` | ≤ 150 tris per root, `kit_sign` ≤ 20 (actual 96, 136, 138, 130, 18), 37 KB |
 
 > [!note] Props modelled against reference boards
 > `lamp_post`, `phone_box`, `post_box` and `bench` follow their [[Tripo Reference Boards|reference boards]] (`tools/art/tripo/out/<prop>/board.png`), checked side by side with `tools/art/board_render.py`. Two helpers in `city_props.py` carry them: `lathe` revolves a radius profile with a colour per band (lamp column and base, post box), and `rod` chains struts through points (the bench's cast-iron ends, the lamp's scroll brackets). Glazing bars and louvres are flat quads, not boxes, which keeps the phone box at 488 triangles. Triangles before → after: lamp post 362 → 598, phone box 340 → 488, post box 290 → 558, bench 204 → 636. Lamp posts are the most common prop (every 15 m on major and minor roads), so their extra triangles have not yet been measured in a live frame.
+
+
+### Facade kit
+
+`tools/art/facade_kit.py` builds `client/public/models/facade_kit.glb`, five roots in one file for the [[2026-12-03-facade-kit|facade kit]]: real windows, doors and shopfronts that stand on walls near the camera. Every root has its origin at the bottom centre of a 4 m bay on the wall plane (x = 0), spans Y −2…+2, stands out at most 0.3 m and never sinks more than 0.05 m. Faces turned into the wall are dropped, and the script refuses to export a root over budget or out of bounds.
+
+| Root                | Bay        | Triangles | What it is                                                                                     |
+| ------------------- | ---------- | --------- | ---------------------------------------------------------------------------------------------- |
+| `kit_window`        | 4 × 3.5 m  | 96        | sash window: chamfered cream frame, glass recessed to x = 0.03 with a glint stripe, glazing bar and meeting rail, sill 0.2 m out, lintel and keystone |
+| `kit_window_arched` | 4 × 3.5 m  | 136       | the same with a 7-segment arched head and a keystone at the apex                               |
+| `kit_door`          | 4 × 4.2 m  | 138       | navy front door with raised panels, brass knob, arched fanlight, cream surround, two stone steps |
+| `kit_shopfront`     | 4 × 4.2 m  | 130       | navy shop frame and stall riser, glazing with mullion, transom and glare stripe, glazed wooden door, cream pilasters and cornice; no sign |
+| `kit_sign`          | 4 × 4.2 m  | 18        | white chamfered sign board between the pilasters (z 3.4–4.0), tinted by the client             |
+
+Colours match the painted atlas (`render/facadeAtlas.ts`: `FRAME`, `GLASS`, `GLASS_LIGHT`, `SHOP_FRAME`, `SHOP_GLASS`, `SHOP_GLARE`, door brown and brass), so the swap to paint at the facade radius changes relief, not colour. Windows and the door are centred and the rest of the bay is bare wall, so a piece still reads right stretched to bays of 3–5 m; the shopfront fills its bay and stretches whole.
 
 ## Buildings
 
