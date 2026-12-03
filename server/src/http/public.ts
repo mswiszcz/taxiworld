@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import type { CityStore } from "../cities/cityStore.ts";
 import type { ShiftRepository } from "../db/shifts.ts";
+import type { WorldHost } from "../game/host/types.ts";
 
 export const LEADERBOARD_MAX_LIMIT = 100;
 
@@ -21,20 +22,25 @@ export interface PublicDeps {
   redis: Pick<Redis, "ping">;
   cities: CityStore;
   shifts: ShiftRepository;
+  worlds: Pick<WorldHost, "healthy">;
 }
 
 export function registerPublicRoutes(
   app: FastifyInstance,
-  { pool, redis, cities, shifts }: PublicDeps,
+  { pool, redis, cities, shifts, worlds }: PublicDeps,
 ): void {
   app.get("/health", async (request, reply) => {
     try {
       await Promise.all([pool.query("SELECT 1"), redis.ping()]);
-      return { ok: true };
     } catch (error) {
       request.log.error({ err: error }, "health check failed");
       return reply.code(503).send({ ok: false });
     }
+    if (!worlds.healthy()) {
+      request.log.error("health check failed: no world worker is alive");
+      return reply.code(503).send({ ok: false });
+    }
+    return { ok: true };
   });
 
   app.get("/api/cities/:id", async (request, reply) => {

@@ -2,9 +2,11 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { CITIES, type CityId } from "@taxiworld/shared";
+import type { FastifyBaseLogger } from "fastify";
 import type { CampaignCatalog } from "../../ads/catalog.ts";
 import type { CityStore } from "../../cities/cityStore.ts";
 import { dispatchWorkerBatch, type WorkerEffects } from "./dispatch.ts";
+import { PoolMetrics, type MainLoopProbe, type WorkerSnapshot } from "./poolMetrics.ts";
 import type {
   FromWorkerBatch,
   FromWorkerItem,
@@ -12,6 +14,7 @@ import type {
   ToWorkerItem,
   WorkerInit,
   WorldId,
+  WorldStats,
 } from "./protocol.ts";
 import { ConnectionRegistry, RemoteWorld } from "./remoteWorld.ts";
 import type { HostedWorldOptions, WorldHandle, WorldHost } from "./types.ts";
@@ -34,7 +37,7 @@ export interface WorkerLike {
 
 export type SpawnWorker = (index: number, init: WorkerInit) => WorkerLike;
 
-export interface WorkerPoolLogger {
+export interface WorkerPoolLogger extends Pick<FastifyBaseLogger, "info" | "warn"> {
   child(bindings: { worker: number }): WorkerEffects["log"];
 }
 
@@ -46,6 +49,7 @@ export interface WorkerPoolDeps {
   effects: Omit<WorkerEffects, "log">;
   log: WorkerPoolLogger;
   spawn?: SpawnWorker;
+  mainLoop?: MainLoopProbe;
 }
 
 type StatsItem = Extract<FromWorkerItem, { t: "stats" }>;
@@ -65,6 +69,8 @@ class WorkerSlot {
   queue: ToWorkerItem[] = [];
   readonly worlds = new Map<WorldId, RemoteWorld>();
   tickMeans = new Map<WorldId, number>();
+  eventLoopUtilization: number | null = null;
+  details: readonly WorldStats[] = [];
   openedSinceStats = 0;
   lastBeat = 0;
   restarts: number[] = [];
@@ -86,10 +92,30 @@ class WorkerSlot {
     this.lastBeat = Date.now();
     this.openedSinceStats = 0;
     this.tickMeans = new Map(stats.worlds.map((world) => [world.wid, world.tickMeanMs]));
+    this.eventLoopUtilization = stats.eventLoopUtilization;
+    if (stats.details) this.details = stats.details;
+  }
+
+  reset(): void {
+    this.tickMeans = new Map();
+    this.openedSinceStats = 0;
+    this.eventLoopUtilization = null;
+    this.details = [];
+  }
+
+  snapshot(): WorkerSnapshot {
+    return {
+      worker: this.index,
+      alive: this.worker !== null,
+      worlds: this.worlds.size,
+      eventLoopUtilization: this.eventLoopUtilization,
+      details: this.details,
+    };
   }
 }
 
 export class WorkerPool implements WorldHost {
+  readonly metrics: PoolMetrics;
   private readonly slots: WorkerSlot[];
   private readonly connections = new ConnectionRegistry();
   private readonly heartbeat: NodeJS.Timeout;
@@ -102,6 +128,11 @@ export class WorkerPool implements WorldHost {
       (_, index) =>
         new WorkerSlot(index, { ...deps.effects, log: deps.log.child({ worker: index }) }),
     );
+    this.metrics = new PoolMetrics({
+      log: deps.log,
+      workers: () => this.slots.map((slot) => slot.snapshot()),
+      ...(deps.mainLoop && { mainLoop: deps.mainLoop }),
+    });
     for (const slot of this.slots) this.start(slot);
     this.unsubscribe = deps.catalog.onChange((catalog) => {
       for (const slot of this.slots) if (slot.worker) this.enqueue(slot, { t: "catalog", catalog });
@@ -112,6 +143,10 @@ export class WorkerPool implements WorldHost {
 
   async hasCity(id: CityId): Promise<boolean> {
     return (await this.deps.cities.load(id)) !== null;
+  }
+
+  healthy(): boolean {
+    return this.slots.some((slot) => slot.worker !== null);
   }
 
   open(id: string, city: CityId, options: HostedWorldOptions): WorldHandle {
@@ -142,6 +177,7 @@ export class WorkerPool implements WorldHost {
     if (this.closing) return;
     this.closing = true;
     clearInterval(this.heartbeat);
+    this.metrics.stop();
     this.unsubscribe();
     for (const slot of this.slots) if (slot.respawn) clearTimeout(slot.respawn);
     await Promise.all(this.slots.map((slot) => this.drain(slot)));
@@ -177,8 +213,7 @@ export class WorkerPool implements WorldHost {
       return;
     }
     slot.worker = worker;
-    slot.tickMeans = new Map();
-    slot.openedSinceStats = 0;
+    slot.reset();
     worker.on("message", (batch) => this.receive(slot, worker, batch as FromWorkerBatch));
     worker.on("error", (err) => this.crashed(slot, worker, { err }));
     worker.on("exit", (code) => this.crashed(slot, worker, { code }));
@@ -188,8 +223,10 @@ export class WorkerPool implements WorldHost {
     if (slot.worker !== worker) return;
     dispatchWorkerBatch(batch, this.connections, slot.worlds, slot.effects);
     for (const item of batch.items) {
-      if (item.t === "stats") slot.track(item);
-      else if (item.t === "drained") slot.drained?.();
+      if (item.t === "stats") {
+        slot.track(item);
+        if (item.details) this.metrics.inspect(slot.index, item.details);
+      } else if (item.t === "drained") slot.drained?.();
     }
   }
 
@@ -217,6 +254,7 @@ export class WorkerPool implements WorldHost {
   private crashed(slot: WorkerSlot, worker: WorkerLike, details: Record<string, unknown>): void {
     if (slot.worker !== worker) return;
     slot.worker = null;
+    slot.reset();
     void worker.terminate();
     if (this.closing) {
       slot.drained?.();

@@ -28,7 +28,7 @@ async function startPool() {
       adBonus: { save: async () => undefined },
       impressions: { record: async () => undefined },
     },
-    log: { child: () => log },
+    log: { child: () => log, info: vi.fn(), warn: vi.fn() },
     spawn: (index, init) => {
       const worker = spawnWorldWorker(index, init);
       workers.push(worker);

@@ -26,6 +26,10 @@ export class InProcessWorldHost implements WorldHost {
     return (await this.deps.loadCity(id)) !== null;
   }
 
+  healthy(): boolean {
+    return true;
+  }
+
   open(id: string, city: CityId, options: HostedWorldOptions): WorldHandle {
     return new InProcessWorld(
       id,
