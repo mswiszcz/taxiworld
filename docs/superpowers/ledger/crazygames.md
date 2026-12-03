@@ -37,24 +37,37 @@ Spec: [[2026-12-03-crazygames-design]]. SDK reference: [[2026-12-03-crazygames-s
 
 ## Tasks
 
-| #   | Task                                                                                                 | Tier   | Depends  | Status         | Next action     |
-| --- | ---------------------------------------------------------------------------------------------------- | ------ | -------- | -------------- | --------------- |
-| S1  | server accounts: migration 006, `/api/auth/crazygames`, CORS + WS origin, config                     | opus   | —        | merged f1e2384 | none            |
-| S2  | protocol `hello.platform`, ad-bonus claim token + `/api/wallet/ad-bonus`, `HOUSE_CREATIVES` → shared | opus   | —        | merged 3ae3143 | none            |
-| C1  | client foundation: platform seam + SDK loader, `serverUrl`, vite mode, build+zip script              | opus   | —        | merged ce7145c | none            |
-| C2  | client: gameplay events, mute, midgame/rewarded/banners, house-only billboards, ad blocker overlay   | opus   | S2, C1   | running        | wait for report |
-| C3  | client: CrazyGames accounts, rooms/invites/instant MP, touch/fullscreen, `KeyP`                      | opus   | S1, C1   | running        | wait for report |
-| DOC | docs per the spec                                                                                    | sonnet | all code | todo           | wait            |
-| R   | final review                                                                                         | opus   | all      | todo           | wait            |
+| #   | Task                                                                                                 | Tier   | Depends  | Status                                    | Next action                                                         |
+| --- | ---------------------------------------------------------------------------------------------------- | ------ | -------- | ----------------------------------------- | ------------------------------------------------------------------- |
+| S1  | server accounts: migration 006, `/api/auth/crazygames`, CORS + WS origin, config                     | opus   | —        | merged f1e2384                            | none                                                                |
+| S2  | protocol `hello.platform`, ad-bonus claim token + `/api/wallet/ad-bonus`, `HOUSE_CREATIVES` → shared | opus   | —        | merged 3ae3143                            | none                                                                |
+| C1  | client foundation: platform seam + SDK loader, `serverUrl`, vite mode, build+zip script              | opus   | —        | merged ce7145c                            | none                                                                |
+| C2  | client: gameplay events, mute, midgame/rewarded/banners, house-only billboards, ad blocker overlay   | opus   | S2, C1   | merged 7e2612d                            | none                                                                |
+| C3  | client: CrazyGames accounts, rooms/invites/instant MP, touch/fullscreen, `KeyP`                      | opus   | S1, C1   | merged cc1e25f                            | none                                                                |
+| DOC | docs per the spec                                                                                    | sonnet | all code | merged 4e3b2a2                            | small update after F3 (billboards, local sign-in = guest, verified) |
+| R   | final review                                                                                         | opus   | all      | done (halfway 5f65a75 via F1, final → F3) | none                                                                |
 
 - Merge of S1+S2: the ad bonus is gated on `options.crazyGames` (set when `CRAZYGAMES_GAME_ID` is set); S2's `adBonus` flag was removed.
 - `.env.example` cannot be read or edited in the sandbox. Ask the user to add `CORS_ORIGINS=` and `CRAZYGAMES_GAME_ID=`.
 - Halfway review (opus) over `d1388a7..f1e2384` is running.
 
+| F1 | server fixes from halfway review (spoofed platform, TRUST_PROXY, 503 key outage, exp, wildcard, claim restore, rename) | opus | S1,S2 | merged 5f65a75 | none |
+| F2 | client follow-ups (ad timeout, wording, Esc/P hint, AdView options) | sonnet | C2,C3 | merged c3f1691 | none |
+| F3 | smoke blocker (adsLoaded > 1 KiB in house-only) + final review findings | opus | all | running | wait for report |
+
+- Smoke test (orchestrator, zip served on :5297, server :3297): garage, SDK local env, banner, guest auto-name, Log in link OK; local demo token → 401 → guest (expected). Driving broke: house-only client sent a 7.5 KB `adsLoaded`, server maxPayload 1 KiB kills the socket. Web build against the same server was fine. → F3.
+
 ## Worker runs
 
-| #   | Tier | Kind | Task          | Wall time | Outcome | Notes                                                                                                                              |
-| --- | ---- | ---- | ------------- | --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | opus | impl | S2 ad bonus   | ~6 min    | clean   | own: shiftOver now only to own cab (token leak); owner check before GETDEL; CRAZYGAMES_GAME_ID added to config (reconcile with S1) |
-| 2   | opus | impl | C1 foundation | ~6 min    | fix     | zip 820 KB / 47 files; asked: fail build without VITE_SERVER_URL                                                                   |
-| 3   | opus | impl | S1 accounts   | ~8 min    | clean   | deps @fastify/cors 11.4.3, jose 6.2.19; 201 new/200 known; key outage → 500                                                        |
+| #   | Tier   | Kind   | Task              | Wall time | Outcome  | Notes                                                                                                                              |
+| --- | ------ | ------ | ----------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus   | impl   | S2 ad bonus       | ~6 min    | clean    | own: shiftOver now only to own cab (token leak); owner check before GETDEL; CRAZYGAMES_GAME_ID added to config (reconcile with S1) |
+| 2   | opus   | impl   | C1 foundation     | ~6 min    | fix      | zip 820 KB / 47 files; asked: fail build without VITE_SERVER_URL                                                                   |
+| 3   | opus   | impl   | S1 accounts       | ~8 min    | clean    | deps @fastify/cors 11.4.3, jose 6.2.19; 201 new/200 known; key outage → 500                                                        |
+| 4   | opus   | impl   | C3 accounts/rooms | ~6 min    | clean    | wording fix round for garage prompt                                                                                                |
+| 5   | opus   | impl   | C2 ads/gameplay   | ~9 min    | clean    | missed adsLoaded payload limit in house-only (found by smoke)                                                                      |
+| 6   | opus   | review | halfway           | ~3 min    | accurate | 2 medium (spoofed platform bonus, trustProxy)                                                                                      |
+| 7   | opus   | impl   | F1                | ~6 min    | clean    | refused TRUST_PROXY hop count (Fastify 5 fails closed)                                                                             |
+| 8   | sonnet | impl   | F2                | ~1 min    | clean    | did not run fail-first                                                                                                             |
+| 9   | sonnet | docs   | DOC               | ~6 min    | clean    | flagged spec drift on VITE_SERVER_URL                                                                                              |
+| 10  | opus   | review | final             | ~4 min    | accurate | 8 findings, none blocking; missed the payload bug                                                                                  |
