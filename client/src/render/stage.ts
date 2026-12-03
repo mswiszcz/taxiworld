@@ -12,8 +12,9 @@ import {
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
-  Texture,
+  WebGLCubeRenderTarget,
   WebGLRenderTarget,
+  type Texture,
 } from "three";
 import { outdoorSky } from "./environment.ts";
 import { PostChain } from "./post/postChain.ts";
@@ -29,6 +30,7 @@ const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
 const FOG_NEAR = 300;
 const ENVIRONMENT_INTENSITY = 0.15;
+const FACES_AROUND = 4;
 const SUN = { color: "#FFE0B8", intensity: 3.2 } as const;
 const FILL = { sky: "#E6E4DE", ground: "#9A8870", intensity: 2.2 } as const;
 
@@ -56,6 +58,7 @@ export class Stage {
   private readonly post: PostChain | undefined;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
+  private sky: WebGLCubeRenderTarget | undefined;
   private environment: WebGLRenderTarget | undefined;
 
   constructor(
@@ -100,12 +103,18 @@ export class Stage {
     this.resize();
   }
 
-  setSky(texture: Texture): void {
+  setSky(panorama: Texture): void {
+    const { width } = panorama.image as { width: number };
+    const sky = new WebGLCubeRenderTarget(width / FACES_AROUND);
+    sky.fromEquirectangularTexture(this.renderer, panorama);
+    panorama.dispose();
     const generator = new PMREMGenerator(this.renderer);
+    this.sky?.dispose();
     this.environment?.dispose();
-    this.environment = generator.fromEquirectangular(texture);
+    this.sky = sky;
+    this.environment = generator.fromCubemap(sky.texture);
     generator.dispose();
-    this.scene.background = texture;
+    this.scene.background = sky.texture;
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
   }
@@ -144,8 +153,8 @@ export class Stage {
 
   dispose(): void {
     this.post?.dispose();
+    this.sky?.dispose();
     this.environment?.dispose();
-    if (this.scene.background instanceof Texture) this.scene.background.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
