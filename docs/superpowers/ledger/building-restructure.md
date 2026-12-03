@@ -36,6 +36,7 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
   - per-metre hiddenTo merged within EXPOSED.
     Landmark solid height = OSM base + height (no model sizes in Node); accepted for now.
 - T3's London comparison: exposure is right in every disagreement (landmark models, corner wedges, the band probe reaching only 0.17 m, gables checked pointwise). For T5: a band next to a neighbour WITH an attic must add PARAPET_RISE to that neighbour's hiddenTo (b1391 s2283).
+- User, 2026-12-03: **the 159 narrow strips stay plain, with dressing.** They are one-bay walls with < 3 m uncovered, so no whole bay fits. T4 leaves them plain. The `strips` task (with T11) gives the plain wall above a blank line heavier weathering and soot, so it reads as an intentional blank end wall. No narrowed windows.
 - Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
 - Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
 - The low profile's +40 % building triangles is accepted (user).
@@ -58,7 +59,7 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 | T6     | opus   | gables + coping from exposure, pointwise (I3, I6)                               | T3         | running      | feat/bld-t6 (bld-t6)  |         |
 | T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting      |                       |         |
 | T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting      |                       |         |
-| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting      |                       |         |
+| strips | —      | soot under cornices + dressing on plain strips (with T11)                       | T4, T11    | waiting      |                       |         |
 
 Next action: main = `897101e`. Running in parallel from `897101e`: T4 (bld-t4), T5 (bld-t2 agent), T6 (bld-t6), plus T0b (bld-t0, merging `6638dfb`; it must also take `897101e` before its gate). Merge them serially as they report, each gated on its merge with the current main; checker counts may only fall.
 
