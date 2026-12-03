@@ -52,21 +52,41 @@ The shaders read one sample per pixel and use it as a multiplier, `1 + strength 
 
 ## KTX2 encoding
 
-`tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE]` wraps `basisu` (Basis Universal, from Homebrew) and needs ImageMagick for `SIZE`:
+`tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]` wraps `basisu` (Basis Universal, from Homebrew) and needs ImageMagick for `SIZE`:
 
 | Mode    | Used for                              | Encoding                                  |
 | ------- | ------------------------------------- | ----------------------------------------- |
 | `color` | colour atlases (the prop atlas)       | ETC1S, sRGB, quality 100, effort 4        |
 | `data`  | packed greyscale channels (the packs) | UASTC LDR level 2, RDO 3, linear transfer |
 
-Both write a full mip chain. With `SIZE`, the image is first resized to a square. `data` resizes with tiled edges, so the packs tile without a seam at the borders. `color` clamps the edges, which suits an atlas.
+Both write a full mip chain. With `SIZE`, the image is first resized to a square; `WIDTHxHEIGHT` resizes to that rectangle, which the facade maps use. `data` resizes with tiled edges, so the packs tile without a seam at the borders. `color` clamps the edges, which suits an atlas.
 
 On devices whose GPU has no BPTC or ASTC, UASTC transcodes to BC3 or ETC2-EAC. Both lose the channel separation in a pack, so the channels bleed into each other.
+
+## Facade maps
+
+`tools/art/facade_bake.py` bakes the facade kit a second time, as surface maps, with the same bays as the colour tiles ([[City and Landmarks#Facade kit]]). Every surface is lit only by an emission override, so each channel holds one quantity:
+
+| Channel | Holds                                                                                         |
+| ------- | --------------------------------------------------------------------------------------------- |
+| R, G    | tangent-space normal, right (+Y) and up (+Z), mapped to 0..1                                  |
+| B       | ambient occlusion within 0.35 m (`AO_DISTANCE`)                                               |
+| A       | height from the recess (`RECESS` 0.15 m, value 0) to the proud limit (`PROUD` 0.3 m, value 1) |
+
+The wall plane sits at a height of 0.15 / 0.45 = one third (`WALL_LEVEL`). Glass sits at −0.13 m, 0.02 m in front of the −0.15 m recess limit (`-RECESS + 0.02` in `facade_kit.py`), so the window reveals run from the wall plane down to that limit. The eight rows are stacked in atlas order into `tools/art/source/facade_maps.png`, flipped vertically because compressed textures ignore `flipY`, and encoded with `ktx2.sh data` as `client/public/textures/facade/maps-{512,256,128}.ktx2`, one per quality profile. Each file is `<tile> × 8·<tile>` px, UASTC, with a full mip chain. Shipped sizes: 241.2 KB at 512, 84.4 KB at 256 and 30.6 KB at 128.
+
+The shader (`facadeMaterial` in `render/facadeAtlas.ts`) reads the maps once per facade fragment, with the same `textureGrad` coordinates as the colour atlas, so that is one extra sample per facade fragment. Two effects use them:
+
+- **Parallax**: one step. The sampled height shifts the lookup along the view direction by up to ±0.15 m (`KIT.maxShift`, converted to bay cells in the shader), and the step fades out between 30 m and 70 m (`KIT.parallaxFade`).
+- **Occlusion**: the B channel darkens direct diffuse light, at 0.6 strength (`KIT.directOcclusion`). Its exponent rises from 1 at 10 m to 2 at 40 m (`KIT.distantOcclusion`), so distant walls darken more.
+
+GPU memory is 2.7 MiB for `maps-512` and 0.68 MiB for `maps-256`, from `<tile> × 8·<tile>` texels at 1 byte each with the mip chain. Desktop and phone assume BC7 and ETC2 at 1 byte per texel, as in the packs above.
 
 ## Rebuild
 
 1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `tools/art/source/walls_pack.png`, `roofs_pack.png` and `ground_pack.png`, then the six KTX2 files in `client/public/textures/surface/`.
-2. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
+2. Facade maps: `npm run art:facades` builds the kit, then `tools/art/facade_bake.py` renders the colour tiles and the maps through Blender in background mode.
+3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
 
 The client loads these through `render/ktx2.ts`. See [[Client#Render pipeline]].
 
