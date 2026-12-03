@@ -43,6 +43,7 @@ const BOAT_KINDS = [
 const GULLS_PER_FLOCK = 7;
 const SILHOUETTE_COUNT = 90;
 const HAZE_DARKEN = 0.86;
+const HAZE_RISE = 0.07;
 const BACKDROP_DEPTH = 0.99999;
 
 const FAR_LANDMARKS: readonly { at: LatLon; build: () => BufferGeometry }[] = [
@@ -111,6 +112,7 @@ export class Ambience {
   private readonly hazeMaterial = new MeshBasicMaterial({
     color: "#9cc6e6",
     fog: false,
+    toneMapped: false,
     side: DoubleSide,
   });
   private scene: Scene | undefined;
@@ -178,10 +180,25 @@ export class Ambience {
       this.hazeMaterial,
     );
     this.hazeMaterial.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        "#include <project_vertex>",
-        `#include <project_vertex>\ngl_Position.z = gl_Position.w * ${BACKDROP_DEPTH};`,
-      );
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vSight;")
+        .replace(
+          "#include <project_vertex>",
+          [
+            "#include <project_vertex>",
+            `gl_Position.z = gl_Position.w * ${BACKDROP_DEPTH};`,
+            "vSight = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;",
+          ].join("\n"),
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vSight;")
+        .replace(
+          "#include <color_fragment>",
+          [
+            "#include <color_fragment>",
+            `diffuseColor.rgb *= mix(1.0, ${HAZE_DARKEN}, smoothstep(0.0, ${HAZE_RISE}, normalize(vSight).y));`,
+          ].join("\n"),
+        );
     };
     this.horizon.frustumCulled = false;
     this.horizon.onBeforeRender = (_renderer, _scene, camera) => {
@@ -235,7 +252,7 @@ export class Ambience {
       if (node instanceof Scene) this.scene = node;
     }
     const fog = this.scene?.fog;
-    if (fog) this.hazeMaterial.color.copy(fog.color as Color).multiplyScalar(HAZE_DARKEN);
+    if (fog) this.hazeMaterial.color.copy(fog.color as Color);
   }
 
   private flockAnchors(city: Pick<CityData, "landmarks">): Vec2[] {

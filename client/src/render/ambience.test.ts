@@ -1,4 +1,6 @@
 import {
+  Color,
+  Fog,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -15,8 +17,8 @@ const HORIZON = 550;
 
 type HazeMesh = Mesh<BufferGeometry, MeshBasicMaterial>;
 
-function haze(): HazeMesh[] {
-  const ambience = new Ambience(
+function ambience(): Ambience {
+  return new Ambience(
     {
       landmarks: [],
       origin: { lat: 51.506, lon: -0.126 },
@@ -27,7 +29,10 @@ function haze(): HazeMesh[] {
     () => 0,
     { boats: 0, flocks: 0, horizon: HORIZON },
   );
-  return ambience.root.children.filter(
+}
+
+function haze(source = ambience()): HazeMesh[] {
+  return source.root.children.filter(
     (child): child is HazeMesh =>
       child instanceof Mesh && child.material instanceof MeshBasicMaterial,
   );
@@ -59,6 +64,21 @@ describe("Ambience haze", () => {
       for (const mesh of meshes) {
         renderFrom(mesh, camera);
         expect(nearestReach(mesh, camera.position)).toBeGreaterThan(HORIZON - 120);
+      }
+    });
+  });
+});
+
+describe("Ambience haze colour", () => {
+  describe("with scene fog", () => {
+    it("is never lighter than the fog", () => {
+      const source = ambience();
+      const scene = new Scene();
+      scene.fog = new Fog(new Color("#8CD6FE"), 300, HORIZON);
+      scene.add(source.root);
+      source.update(0);
+      for (const mesh of haze(source)) {
+        expect(mesh.material.color.getHex()).toBe(scene.fog.color.getHex());
       }
     });
   });
