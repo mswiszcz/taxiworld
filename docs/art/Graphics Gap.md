@@ -119,10 +119,11 @@ Still open:
 
 - Sun-facing facades still look evenly lit.
 - Relief is subtle beyond 15 m. The code fades it from full at 10 m to none at 40 m (`RELIEF_FADE` in `render/facadeAtlas.ts`).
-- The outskirt blocks (`render/skyline.ts`) still have untextured roofs.
 - Dormer and louvre facade rows are deferred.
 - Chimney pots are deferred, as instanced decoration. The geometry worker dropped them.
 - Low's sky is paler than desktop's, because low has no grade pass (`post: off` in `render/quality.ts`).
+
+Closed by the outskirt roofs run: outskirt blocks have the city roofline with slate, clay or felt roofs within reach, and a haze band out to the edge of the band (see [[City and Landmarks#Sky, water and distance]]).
 
 The download and GPU table in step 1 predates the roofs pack and the sky. The sky's own costs are in [[City and Landmarks#Sky, water and distance]].
 
@@ -157,7 +158,6 @@ Known limits:
 
 - Roof tone bands and ridge strips on flat roofs have no texture (surface 0, `roofPatches` and `roofFurniture`).
 - Bricks are squeezed on short walls. The wall UV snaps to 4 m bays, so a 2 m slice shows bricks at half width.
-- The outskirt blocks (`render/skyline.ts`) still have untextured roofs.
 - On BC3 and ETC2-EAC, the four channels in a surface pack bleed into each other. Desktops without BPTC and Android devices without ASTC use these formats. BC7 and ASTC are fine.
 - A mild wrap seam in the `tile.py` tiles.
 
