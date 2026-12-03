@@ -52,7 +52,7 @@ const bakedTiles = new Map<BakedTile, ImageBitmap>();
 let loadingTiles: Promise<void> | undefined;
 
 async function decodeTile(name: BakedTile, tile: number): Promise<ImageBitmap> {
-  const response = await fetch(`${import.meta.env.BASE_URL}textures/facade/${name}.png`);
+  const response = await fetch(`${import.meta.env.BASE_URL}textures/facade/${name}.webp`);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return createImageBitmap(await response.blob(), {
     resizeWidth: tile,
