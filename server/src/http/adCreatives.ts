@@ -13,6 +13,7 @@ import { pngDimensions } from "../ads/png.ts";
 import { advertiserOf, type AdGuards } from "./adAuth.ts";
 
 const PNG_EXTENSION = ".png";
+const WEBP_EXTENSION = ".webp";
 const PNG_MIME = "image/png";
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const PUBLIC_CREATIVE_MAX_AGE_SECONDS = 300;
@@ -30,9 +31,11 @@ interface CreativePreviewParams {
   Params: { id: string };
 }
 
-function isCreativeFile(pathName: string): boolean {
+function isShippedCreativeFile(pathName: string): boolean {
   const file = pathName.replace(/^\//, "");
-  return file.endsWith(PNG_EXTENSION) && AD_CREATIVE_ID.test(file.slice(0, -PNG_EXTENSION.length));
+  return (
+    file.endsWith(WEBP_EXTENSION) && AD_CREATIVE_ID.test(file.slice(0, -WEBP_EXTENSION.length))
+  );
 }
 
 function wrongSizeMessage(kind: AdSlotKind): string {
@@ -72,7 +75,7 @@ export async function registerAdCreativeRoutes(
         wildcard: false,
         maxAge: ONE_DAY_MS,
         immutable: false,
-        allowedPath: isCreativeFile,
+        allowedPath: isShippedCreativeFile,
         setHeaders: (reply) => reply.headers(CREATIVE_HEADERS),
       });
       scope.setNotFoundHandler((_request, reply) => notFound(reply));

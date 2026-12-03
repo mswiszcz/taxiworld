@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   AD_CREATIVE_ID,
+  UPLOADED_CREATIVE_PREFIX,
   type AdSlotKind,
   type AdminCreativeView,
   type CreativeStatus,
@@ -31,11 +32,10 @@ interface AdminCreativeRow extends CreativeRow {
   email: string;
 }
 
-const CREATIVE_PREFIX = "ad-";
 const CREATIVE_COLUMNS = "id, kind, name, status, review_note, created_at";
 
 export function isCreativeId(id: string): boolean {
-  return id.startsWith(CREATIVE_PREFIX) && AD_CREATIVE_ID.test(id);
+  return id.startsWith(UPLOADED_CREATIVE_PREFIX) && AD_CREATIVE_ID.test(id);
 }
 
 function toView(row: CreativeRow): CreativeView {
@@ -58,7 +58,7 @@ export class AdCreativeRepository {
     name: string;
     image: Buffer;
   }): Promise<CreativeView> {
-    const id = `${CREATIVE_PREFIX}${randomBytes(12).toString("hex")}`;
+    const id = `${UPLOADED_CREATIVE_PREFIX}${randomBytes(12).toString("hex")}`;
     const { rows } = await this.pool.query<CreativeRow>(
       `INSERT INTO ad_creatives (id, advertiser_id, kind, name, image)
        VALUES ($1, $2, $3, $4, $5) RETURNING ${CREATIVE_COLUMNS}`,

@@ -9,7 +9,7 @@ aliases:
 
 # Parody Ads
 
-Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and every other build shows them too: CrazyGames allows no ads outside its SDK, and a local run should look like the portals ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the PNGs like house ads.
+Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and every other build shows them too: CrazyGames allows no ads outside its SDK, and a local run should look like the portals ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the WebP files like house ads.
 
 > [!warning] Rules for every parody
 >
@@ -52,20 +52,22 @@ Queen's Leaf had a stray glyph after its ™, painted over with the red next to 
 
 ## Slot sizes
 
-| Kind      | PNG (px)   | Aspect |
-| --------- | ---------- | ------ |
-| billboard | 2048 × 512 | 4:1    |
-| post      | 512 × 768  | 2:3    |
-| wall      | 768 × 1024 | 3:4    |
+| Kind      | Upload size (px) | Shipped WebP (px) | Aspect |
+| --------- | ---------------- | ----------------- | ------ |
+| billboard | 2048 × 512       | 1536 × 384        | 4:1    |
+| post      | 512 × 768        | 384 × 576         | 2:3    |
+| wall      | 768 × 1024       | 576 × 768         | 3:4    |
+
+Shipped creatives (parody and house) are WebP at quality 80 and 3/4 of the advertiser upload size, because players download every creative while the city loads. The 22 parodies total about 1.5 MB.
 
 A face is a plane of the slot's size in metres (`AD_FACES`), so any other aspect is stretched.
 
 ## Adding or replacing a parody
 
-1. Put the poster at `tools/adart/parody/src/<slug>-<wide|tall|mural>.png`. The folder is gitignored; the committed result is the PNG in `server/ads/`.
-2. Run `tools/adart/extend.sh <slug>-<kind>` outside the Claude Code sandbox (Codex needs the network). It writes `server/ads/parody-<slug>-<kind>.png`, resized to the slot and quantised to 256 colours (Riemersma dither), because players download every creative while the city loads.
+1. Put the poster at `tools/adart/parody/src/<slug>-<wide|tall|mural>.png`. The folder is gitignored; the committed result is the WebP in `server/ads/`.
+2. Run `tools/adart/extend.sh <slug>-<kind>` outside the Claude Code sandbox (Codex needs the network). It writes `server/ads/parody-<slug>-<kind>.webp` at the shipped size above.
 3. Add the id to its kind in `PARODY_CREATIVES`.
-4. Remove an id from the catalog and its PNG together.
+4. Remove an id from the catalog and its WebP together.
 
 ### How `extend.sh` fits a poster
 

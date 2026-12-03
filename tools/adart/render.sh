@@ -30,9 +30,10 @@ for pattern in "${patterns[@]}"; do
     agent-browser --session "$session" open "file://$html"
     loaded="$(agent-browser --session "$session" eval 'document.fonts.ready.then(() => document.fonts.check("40px \"Lilita One\""))')"
     [[ "$loaded" == *true* ]] || { echo "font not loaded: $id" >&2; exit 1; }
-    agent-browser --session "$session" screenshot "$out/$id.png"
-    magick "$out/$id.png" -dither Riemersma -colors 256 -strip "PNG8:$out/$id.png"
-    echo "$id ${w}x${h}"
+    shot="${TMPDIR:-/tmp}/adart-$id.png"
+    agent-browser --session "$session" screenshot "$shot"
+    magick "$shot" -resize 75% -strip -quality 80 "$out/$id.webp"
+    echo "$id $((w * 3 / 4))x$((h * 3 / 4))"
   done
   [[ $matched -eq 1 ]] || { echo "no creative matches: $pattern" >&2; exit 1; }
 done
