@@ -126,6 +126,14 @@ Still open:
 
 The download and GPU table in step 1 predates the roofs pack and the sky. The sky's own costs are in [[City and Landmarks#Sky, water and distance]].
 
+Closed by buildings pass 3 (`docs/superpowers/ledger/buildings-3.md`): facade depth from baked normal, occlusion and height maps with a one-step parallax (step 3 and [[Textures#Facade maps]]); chimneys seated on their roofs at every corner; parapets and copings clipped against neighbouring footprints, with corners limited to √2 × their overhang; and a whole-city check as a test (`render/cityCheck.ts`). The facade tiles ship as lossless WebP.
+
+Still open after pass 3:
+
+- Frame time for the facade maps and the larger tile set is not measured on a real phone.
+- The awning row is still drawn on the canvas.
+- Beyond 40 m, facade depth comes mostly from occlusion. The parallax step is still fading out there, and it is gone by 70 m (`KIT.parallaxFade`).
+
 ## How to judge progress
 
 - Capture the same London street and camera from the current build after each step. Compare it side by side with `london-pickup.png` in the gallery. Ask whether it reads like the frame, not whether it matches pixel for pixel.

@@ -12,10 +12,11 @@ Integration branch `feat/buildings-3`, base `620b05e`. Advisor: off.
 
 ## Tasks
 
-| ID   | Tier | Task                                                                    | Status  | SHA |
-| ---- | ---- | ----------------------------------------------------------------------- | ------- | --- |
-| chim | opus | Chimneys and overhanging slabs: whole-city check and fix (cityGeometry) | running |     |
-| maps | opus | Facade depth maps: tooling, shader, cost measurement                    | running |     |
+| ID   | Tier | Task                                                                    | Status | SHA     |
+| ---- | ---- | ----------------------------------------------------------------------- | ------ | ------- |
+| chim | opus | Chimneys and overhanging slabs: whole-city check and fix (cityGeometry) | merged | 9b0a834 |
+| maps | opus | Facade depth maps: tooling, shader, cost measurement                    | merged | 2731285 |
+| docs | —    | Docs for buildings pass 3 (City and Landmarks, Textures, Graphics Gap)  | merged |         |
 
 ## Worker runs
 
