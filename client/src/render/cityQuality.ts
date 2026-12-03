@@ -24,7 +24,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     ambience: { boats: 6, flocks: 5 },
   },
   phone: {
-    detail: { cornices: true, awnings: true, roofShapes: true, roofDetail: false, roadSpan: 3.5 },
+    detail: { cornices: true, awnings: true, roofDetail: false, roadSpan: 3.5 },
     density: 0.6,
     scatterRadius: 240,
     outskirts: 450,
@@ -35,7 +35,6 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     detail: {
       cornices: false,
       awnings: false,
-      roofShapes: false,
       roofDetail: false,
       roadSpan: 5,
     },

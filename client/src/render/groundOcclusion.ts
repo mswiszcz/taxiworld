@@ -1,7 +1,6 @@
 import { BufferAttribute, BufferGeometry } from "three";
 import type { Building, Vec2 } from "@taxiworld/shared";
-import { offsetRing, signedArea } from "./cityMath.ts";
-import { cleanRing } from "./cityGeometry.ts";
+import { cleanRing, offsetRing, signedArea } from "./cityMath.ts";
 import { GROUND_OCCLUSION, contactOcclusion } from "./occlusion.ts";
 
 export const SKIRT_LIFT = 0.05;

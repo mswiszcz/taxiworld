@@ -1,8 +1,8 @@
 import { BufferGeometry, Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
-import type { BuildingContext } from "../../cityGeometry.ts";
 import { direction, facesStreet, hash2, STREET_REACH } from "../../cityMath.ts";
 import { ATLAS_ROWS, NO_ATLAS, type FacadeStyle } from "../../facades.ts";
+import type { RoadIndex } from "../envelope.ts";
 import { PLAIN, quadGeometry, type Quad } from "../quads.ts";
 
 export const AWNING_TOP = 3.3;
@@ -36,7 +36,7 @@ export function streetFacingEdges(
 export function shopAwnings(
   ring: Vec2[],
   style: FacadeStyle,
-  { roads }: BuildingContext,
+  roads: RoadIndex,
   party: ReadonlySet<number>,
   ground: number,
 ): BufferGeometry | undefined {
