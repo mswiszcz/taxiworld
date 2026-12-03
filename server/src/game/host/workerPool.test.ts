@@ -13,7 +13,16 @@ import type {
   ToWorkerItem,
   WorkerInit,
   WorldLoad,
+  WorldStats,
 } from "./protocol.ts";
+import {
+  SUMMARY_INTERVAL_MS,
+  WARN_INTERVAL_MS,
+  WARN_MAIN_DELAY_P99_MS,
+  WARN_TICK_P95_MS,
+  WARN_TICKS_PER_SECOND,
+  type MainLoopSample,
+} from "./poolMetrics.ts";
 import type { HostedWorldOptions } from "./types.ts";
 import { runWorldWorker } from "./worker/runWorldWorker.ts";
 import {
@@ -75,6 +84,10 @@ class ThreadlessWorker extends EventEmitter implements WorkerLike {
     this.reply({ t: "stats", eventLoopUtilization: 0, worlds });
   }
 
+  details(eventLoopUtilization: number, ...details: WorldStats[]): void {
+    this.reply({ t: "stats", eventLoopUtilization, worlds: details, details });
+  }
+
   created(): string[] {
     return this.items.flatMap((item) => (item.t === "create" ? [item.wid] : []));
   }
@@ -103,6 +116,12 @@ async function startPool({
   let catalogState = EMPTY_CATALOG;
   let catalogListener: ((state: CatalogState) => void) | null = null;
   const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
+  const poolLog = { warn: vi.fn(), info: vi.fn() };
+  const mainLoop = {
+    current: { eventLoopUtilization: 0.25, delayP99Ms: 3 } as MainLoopSample,
+    sample: () => mainLoop.current,
+    stop: vi.fn(),
+  };
   const effects = {
     shifts: { record: vi.fn() },
     adBonus: { save: vi.fn(async () => undefined) },
@@ -120,7 +139,8 @@ async function startPool({
       },
     },
     effects,
-    log: { child: () => log },
+    log: { child: () => log, ...poolLog },
+    mainLoop,
     spawn: (index, init) => {
       const worker = new ThreadlessWorker(init, onShutdown);
       spawned[index]!.push(worker);
@@ -133,11 +153,26 @@ async function startPool({
     catalogState = state;
     catalogListener?.(state);
   }
-  return { pool, spawned, current, log, effects, changeCatalog };
+  return { pool, spawned, current, log, poolLog, mainLoop, effects, changeCatalog };
 }
 
 function flushed() {
   return new Promise((resolve) => setImmediate(resolve));
+}
+
+function worldStats(overrides: Partial<WorldStats> = {}): WorldStats {
+  return {
+    wid: "w",
+    city: "london",
+    humans: 0,
+    bots: 0,
+    tickMeanMs: 4,
+    tickP95Ms: 6,
+    tickMaxMs: 9,
+    overruns: 0,
+    ticksPerSecond: 30,
+    ...overrides,
+  };
 }
 
 async function join(world: ReturnType<WorkerPool["open"]>, id = "a") {
@@ -323,6 +358,16 @@ describe("WorkerPool", () => {
       expect(log.error).toHaveBeenCalledWith({ restarts: RESTART_LIMIT }, "world worker left dead");
     });
 
+    it("reports unhealthy once every slot is dead", async () => {
+      const { pool, current } = await startPool();
+      for (let restart = 0; restart <= RESTART_LIMIT; restart++) {
+        expect(pool.healthy()).toBe(true);
+        current().emit("exit", 1);
+        await vi.advanceTimersByTimeAsync(RESTART_BACKOFF_MS * 2 ** restart);
+      }
+      expect(pool.healthy()).toBe(false);
+    });
+
     it("allows restarts again after the window", async () => {
       const { spawned, current } = await startPool();
       for (let restart = 0; restart < RESTART_LIMIT; restart++) {
@@ -402,5 +447,121 @@ describe("WorkerPool", () => {
       await vi.advanceTimersByTimeAsync(RESTART_WINDOW_MS);
       expect(spawned[0]).toHaveLength(1);
     });
+  });
+
+  describe("when summarizing", () => {
+    it("logs workers, worlds and the main loop", async () => {
+      const { pool, current, poolLog } = await startPool({ size: 2 });
+      current(0).hang();
+      current(0).details(0.4, worldStats({ wid: "a", humans: 3, bots: 5 }));
+      pool.metrics.staleFrame();
+      pool.metrics.staleFrame();
+      await vi.advanceTimersByTimeAsync(SUMMARY_INTERVAL_MS);
+      expect(poolLog.info).toHaveBeenCalledTimes(1);
+      expect(poolLog.info.mock.calls[0]).toMatchObject([
+        {
+          workers: [
+            { worker: 0, alive: true, humans: 3, eventLoopUtilization: 0.4 },
+            { worker: 1, alive: true, humans: 0 },
+          ],
+          worlds: [{ worker: 0, ...worldStats({ wid: "a", humans: 3, bots: 5 }) }],
+          main: { eventLoopUtilization: 0.25, delayP99Ms: 3, staleDrops: 2 },
+        },
+        "world pool summary",
+      ]);
+    });
+
+    it("counts stale drops per interval", async () => {
+      const { pool, poolLog } = await startPool();
+      pool.metrics.staleFrame();
+      await vi.advanceTimersByTimeAsync(SUMMARY_INTERVAL_MS * 2);
+      expect(poolLog.info.mock.calls[1]![0].main.staleDrops).toBe(0);
+    });
+
+    it("forgets a crashed worker's stats", async () => {
+      const { current, poolLog } = await startPool({ size: 2 });
+      for (let restart = 0; restart < RESTART_LIMIT; restart++) {
+        current(0).emit("exit", 1);
+        await vi.advanceTimersByTimeAsync(RESTART_BACKOFF_MS * 2 ** restart);
+      }
+      current(0).hang();
+      current(0).details(0.9, worldStats({ wid: "a", humans: 3 }));
+      current(0).emit("exit", 1);
+      await vi.advanceTimersByTimeAsync(SUMMARY_INTERVAL_MS);
+      expect(poolLog.info.mock.calls[0]![0]).toMatchObject({
+        workers: [
+          { worker: 0, alive: false, worlds: 0, humans: 0, eventLoopUtilization: null },
+          {},
+        ],
+        worlds: [],
+      });
+    });
+  });
+
+  describe("when a world is slow", () => {
+    it("warns when its p95 is over budget", async () => {
+      const { current, poolLog } = await startPool();
+      current().hang();
+      current().details(0, worldStats({ tickP95Ms: WARN_TICK_P95_MS }));
+      expect(poolLog.warn).not.toHaveBeenCalled();
+      current().details(0, worldStats({ tickP95Ms: WARN_TICK_P95_MS + 1 }));
+      expect(poolLog.warn).toHaveBeenCalledWith(
+        { worker: 0, wid: "w", city: "london", tickP95Ms: WARN_TICK_P95_MS + 1 },
+        "world tick p95 over budget",
+      );
+    });
+
+    it("warns when its tick rate drops", async () => {
+      const { current, poolLog } = await startPool();
+      current().hang();
+      current().details(0, worldStats({ ticksPerSecond: WARN_TICKS_PER_SECOND }));
+      current().details(0, worldStats({ ticksPerSecond: 0 }));
+      expect(poolLog.warn).not.toHaveBeenCalled();
+      current().details(0, worldStats({ ticksPerSecond: WARN_TICKS_PER_SECOND - 1 }));
+      expect(poolLog.warn).toHaveBeenCalledWith(
+        { worker: 0, wid: "w", city: "london", ticksPerSecond: WARN_TICKS_PER_SECOND - 1 },
+        "world tick rate too low",
+      );
+    });
+
+    it("warns once a minute per condition", async () => {
+      const { current, poolLog } = await startPool();
+      current().hang();
+      const slow = worldStats({ tickP95Ms: 40, ticksPerSecond: 20 });
+      current().details(0, slow);
+      current().details(0, slow, { ...slow, wid: "v" });
+      expect(poolLog.warn).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(WARN_INTERVAL_MS - 1);
+      current().details(0, slow);
+      expect(poolLog.warn).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      current().details(0, slow);
+      expect(poolLog.warn).toHaveBeenCalledTimes(6);
+    });
+  });
+
+  describe("when the main loop is delayed", () => {
+    it("warns at the summary", async () => {
+      const { mainLoop, poolLog } = await startPool();
+      mainLoop.current = { eventLoopUtilization: 0.9, delayP99Ms: WARN_MAIN_DELAY_P99_MS };
+      await vi.advanceTimersByTimeAsync(SUMMARY_INTERVAL_MS);
+      expect(poolLog.warn).not.toHaveBeenCalled();
+      mainLoop.current = { eventLoopUtilization: 0.9, delayP99Ms: WARN_MAIN_DELAY_P99_MS + 1 };
+      await vi.advanceTimersByTimeAsync(SUMMARY_INTERVAL_MS);
+      expect(poolLog.warn).toHaveBeenCalledWith(
+        { delayP99Ms: WARN_MAIN_DELAY_P99_MS + 1 },
+        "main event loop delayed",
+      );
+    });
+  });
+
+  it("stops sampling the main loop when closed", async () => {
+    const { pool, mainLoop, poolLog } = await startPool({
+      onShutdown: (worker) => worker.reply({ t: "drained" }),
+    });
+    await pool.close();
+    await vi.advanceTimersByTimeAsync(SUMMARY_INTERVAL_MS);
+    expect(mainLoop.stop).toHaveBeenCalled();
+    expect(poolLog.info).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { CabProfile } from "../game/cab.ts";
+import type { FrameMetrics } from "../game/host/poolMetrics.ts";
 import { BAD_PROTOCOL_MESSAGE, parseClientMessage } from "../game/host/rawMessages.ts";
 import type { HostClient, LostReason, WorldHandle } from "../game/host/types.ts";
 import type { Lobby } from "../game/lobby.ts";
@@ -40,6 +41,7 @@ export interface GameSocketDeps {
   loadouts: LoadoutSource;
   parties: PartyRegistry;
   origins: SocketOrigins;
+  frames?: FrameMetrics;
 }
 
 export interface Player {
@@ -194,7 +196,10 @@ class GameConnection implements HostClient {
   sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
     if (!this.open) return;
     if (droppable && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
-    if (droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS) return;
+    if (droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS) {
+      this.deps.frames?.staleFrame();
+      return;
+    }
     this.socket.send(json);
   }
 

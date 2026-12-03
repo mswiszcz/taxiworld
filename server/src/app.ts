@@ -100,7 +100,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const adServing = { catalog, impressions };
   const adBonus = new AdBonusStore(options.redis, app.log);
   const worldWorkers = options.worldWorkers ?? 0;
-  const worldHost: WorldHost =
+  const workerPool =
     worldWorkers > 0
       ? new WorkerPool({
           size: worldWorkers,
@@ -110,13 +110,16 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           effects: { shifts: shiftSink, adBonus, impressions },
           log: app.log,
         })
-      : new InProcessWorldHost({
-          loadCity: (id) => cities.runtime(id),
-          shifts: shiftSink,
-          ads: adServing,
-          log: app.log,
-          adBonus,
-        });
+      : null;
+  const worldHost: WorldHost =
+    workerPool ??
+    new InProcessWorldHost({
+      loadCity: (id) => cities.runtime(id),
+      shifts: shiftSink,
+      ads: adServing,
+      log: app.log,
+      adBonus,
+    });
   const lobby = new Lobby(worldHost);
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),
@@ -151,7 +154,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(fastifyRateLimit, { global: false });
   await app.register(fastifyWebsocket, { options: { maxPayload: MAX_MESSAGE_BYTES } });
 
-  registerPublicRoutes(app, { pool: options.pool, redis: options.redis, cities, shifts });
+  registerPublicRoutes(app, {
+    pool: options.pool,
+    redis: options.redis,
+    cities,
+    shifts,
+    worlds: worldHost,
+  });
   registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges });
   if (options.crazyGames) {
     registerCrazyGamesAuthRoutes(app, {
@@ -175,6 +184,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     lobby,
     loadouts,
     parties,
+    ...(workerPool && { frames: workerPool.metrics }),
     origins: {
       allows: allowsOrigin,
       ...(options.publicUrl && { publicOrigin: new URL(options.publicUrl).origin }),

@@ -44,6 +44,7 @@ export interface WorldHandle {
 
 export interface WorldHost {
   hasCity(id: CityId): Promise<boolean>;
+  healthy(): boolean;
   open(id: string, city: CityId, options: HostedWorldOptions): WorldHandle;
   close(): Promise<void>;
 }
