@@ -42,8 +42,6 @@ const BOAT_KINDS = [
 ] as const;
 const GULLS_PER_FLOCK = 7;
 const SILHOUETTE_COUNT = 90;
-const HAZE_DARKEN = 0.86;
-const HAZE_RISE = 0.07;
 const BACKDROP_DEPTH = 0.99999;
 
 const FAR_LANDMARKS: readonly { at: LatLon; build: () => BufferGeometry }[] = [
@@ -180,25 +178,10 @@ export class Ambience {
       this.hazeMaterial,
     );
     this.hazeMaterial.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vSight;")
-        .replace(
-          "#include <project_vertex>",
-          [
-            "#include <project_vertex>",
-            `gl_Position.z = gl_Position.w * ${BACKDROP_DEPTH};`,
-            "vSight = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;",
-          ].join("\n"),
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vSight;")
-        .replace(
-          "#include <color_fragment>",
-          [
-            "#include <color_fragment>",
-            `diffuseColor.rgb *= mix(1.0, ${HAZE_DARKEN}, smoothstep(0.0, ${HAZE_RISE}, normalize(vSight).y));`,
-          ].join("\n"),
-        );
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>\ngl_Position.z = gl_Position.w * ${BACKDROP_DEPTH};`,
+      );
     };
     this.horizon.frustumCulled = false;
     this.horizon.onBeforeRender = (_renderer, _scene, camera) => {

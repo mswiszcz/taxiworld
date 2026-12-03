@@ -4,6 +4,7 @@ import { loadKtx2 } from "./ktx2.ts";
 import type { PostLevel, QualityProfile } from "./quality.ts";
 
 const PANORAMA_HORIZON = "#8CD6FE";
+const HAZE_DIM = 0.85;
 const COMPRESSION_START = 0.76;
 const DESATURATION = 0.15;
 
@@ -31,6 +32,6 @@ export function neutralToneMapped(color: Color): Color {
 }
 
 export function horizonFog(post: PostLevel): Color {
-  const horizon = new Color(PANORAMA_HORIZON);
-  return post === "off" ? neutralToneMapped(horizon) : horizon;
+  const haze = new Color(PANORAMA_HORIZON).multiplyScalar(HAZE_DIM);
+  return post === "off" ? neutralToneMapped(haze) : haze;
 }
