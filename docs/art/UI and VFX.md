@@ -70,12 +70,12 @@ Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap 
 
 ## Lighting and post
 
-| Setting    | Value                                                                                                                                                     |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                        |
-| Sun        | `#FFE0B8`, intensity 3.2, PCF shadows radius 2, box ±70 m centred 25 m ahead of the cab, snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl |
-| Hemisphere | sky `#E6E4DE`, ground `#9A8870`, 2.2; sky environment 0.15 (`render/environment.ts`)                                                                      |
-| Sky / fog  | gradient dome `#1463E6` → `#8DCBF6` (exponent 0.45, tone-mapped like the scene on every path), linear fog in the horizon colour from 300 m                |
+| Setting    | Value                                                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                                                                                                                                                                      |
+| Sun        | `#FFE0B8`, intensity 3.4, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map |
+| Hemisphere | sky `#FFF4C8`, ground `#9A8870`, 1.2; sky environment 0.15 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                        |
+| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#A8D1FD` from 300 m                                                                                                                      |
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
 
@@ -101,14 +101,14 @@ The bloom threshold sits above lit white (pavement, zebras, white stucco reach a
 
 ### Surface detail
 
-`groundDetail.ts` loads the ground surface pack (asphalt, paving slabs, plaza stone blocks and foliage, one channel each; [[Textures#Surface packs]]). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m, from the foliage channel). Walls and roofs sample the walls pack in `facadeMaterial`; see [[City and Landmarks#Buildings]]. The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
+`groundDetail.ts` loads the ground surface pack (asphalt, paving slabs, plaza stone blocks and foliage, one channel each; [[Textures#Surface packs]]). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m, from the foliage channel). Walls and roofs sample the walls and roofs packs in `facadeMaterial`; see [[City and Landmarks#Buildings]]. The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
 
 > [!info] Cost (headless Chrome, SwiftShader, 1280×720, DPR 1)
 > Plain render ~132–156 ms, `light` without MSAA ~157 ms (+19 %), `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen pass are the real cost (+14 draw calls). That is why phones get `light` without MSAA.
 
 ### Sky environment
 
-`render/environment.ts` renders the sky gradient once into the scene's environment map, so car paint and glass reflect the sky. `Stage` sets its intensity to 0.15 and the garage preview to 0.6. The dome, background, fog and environment all read one palette (`outdoorSky()`), so nothing recolours them after load.
+`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.15. The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the palette's horizon colour, `#A8D1FD`.
 
 ## VFX
 

@@ -64,7 +64,7 @@ The 11 whole-character boards (`driver`, the four `driver_outfit_*`, six `ped_*`
 - **Car parts:** all seven `part_*` boards.
 - **Props:**
   - Done: the twelve street props on the atlas.
-  - Still to build or rebuild against their board: `banner_pole`, `barrel`, `boat_small`, `boat_tour`, `boost_pad`, `bush`, `chevron_sign`, `cloud`, `coin`, `crate_stack`, `crowd_barrier`, `guardrail`, `hoarding_panel`, `pickup_arch`, `pickup_marker`, `potted_plant`, `ramp`, `road_barrier`, `road_closed_sign`, `traffic_cone`, `traffic_light`, `tree_autumn`, `water_barrier`.
+  - Still to build or rebuild against their board: `banner_pole`, `barrel`, `boat_small`, `boat_tour`, `boost_pad`, `bush`, `chevron_sign`, `coin`, `crate_stack`, `crowd_barrier`, `guardrail`, `hoarding_panel`, `pickup_arch`, `pickup_marker`, `potted_plant`, `ramp`, `road_barrier`, `road_closed_sign`, `traffic_cone`, `traffic_light`, `tree_autumn`, `water_barrier`.
 - **Landmarks:** all eleven (`tools/art/landmarks.py`).
 - **Buildings:** `corner_shop`, `office_block`, `terrace_brick`, `townhouse_stucco`. These are references for the baked facade atlas ([[City and Landmarks#Facade kit]]), not models.
 

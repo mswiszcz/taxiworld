@@ -10,26 +10,28 @@ Request (2026-12-03): "a thorough pass through the buildings, those look broken 
   - The environment comes from `PMREM.fromScene` at 256.
   - The 3D cloud models and all cloud code are removed. The pea-soup overlay stays.
 - Buildings, from the Opus diagnosis:
-  - **Geometry:** slope UVs in metres, textured gables with stone coping, chimneys in brick with a cap and pots, zinc decks and ridges, textured plant boxes, and `wallSurface` values 0–6. The constant is `WALL_SURFACE`: plain, brick, stucco, stone, slate, clay, zinc.
-  - **Textures:** Codex draws `brick_bold`, `stucco_aged`, `stone_ashlar`, `roof_slate_rows`, `roof_clay_tile`, `lead_zinc` and `weathering_macro`.
+  - **Geometry:** slope UVs in metres, textured gables with stone coping, chimneys in brick with a stone top and no pots, zinc mansard decks and ridges, textured plant boxes, and `wallSurface` values 0–7. The constant is `WALL_SURFACE`: plain, brick, stucco, stone, slate, clay, zinc, felt (flat decks).
+  - **Textures:** Codex draws `brick_bold`, `stucco_aged`, `stone_ashlar`, `roof_slate_rows`, `roof_clay_tile`, `lead_zinc`, `roof_felt` and `weathering_macro`.
   - **Packs:**
     - walls: R brick, G stucco, B stone, A weathering
-    - roofs: R slate, G clay, B zinc
+    - roofs: R slate, G clay, B zinc, A felt
   - **Shader, after art and geometry:** two packs, a weathering layer (one more sample on walls), a fine relief effect from the texture, and lighting (a lower sun, weaker fill). Phone gets pitched and mansard roofs; low stays flat.
   - Dormer and louvre facade rows are deferred.
 
 ## Tasks
 
-| ID      | Tier  | Task                                       | Status          | SHA     |
-| ------- | ----- | ------------------------------------------ | --------------- | ------- |
-| diag    | opus  | Building diagnosis (read-only)             | done            | —       |
-| sky-art | haiku | Sky panorama generator + compose           | merged          | b41b060 |
-| sky     | opus  | Skybox replaces dome and clouds            | merged          | 86a030e |
-| art     | haiku | Codex building textures + packs            | running         |         |
-| geo     | opus  | Roof UVs, gables, chimneys, surface tags   | running         |         |
-| shade   | opus  | Shader, lighting, phone roofs, visual pass | after art + geo |         |
-| R       | opus  | Final review                               | after shade     |         |
-| doc     | haiku | Docs                                       | after R         |         |
+| ID      | Tier  | Task                                       | Status  | SHA     |
+| ------- | ----- | ------------------------------------------ | ------- | ------- |
+| diag    | opus  | Building diagnosis (read-only)             | done    | —       |
+| sky-art | haiku | Sky panorama generator + compose           | merged  | b41b060 |
+| sky     | opus  | Skybox replaces dome and clouds            | merged  | 86a030e |
+| art     | haiku | Codex building textures + packs            | merged  | 26261d6 |
+| geo     | opus  | Roof UVs, gables, chimneys, surface tags   | merged  | 8185e33 |
+| shade   | opus  | Shader, lighting, phone roofs, visual pass | merged  | ae211ca |
+| fix     | opus  | Review fixes for shader and sky            | merged  | f8f47e4 |
+| art2    | haiku | Felt flat-roof texture, bolder slate       | merged  | 9abc001 |
+| R       | opus  | Final review                               | merged  |         |
+| doc     | haiku | Docs                                       | running |         |
 
 ## Worker runs
 

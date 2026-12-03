@@ -16,7 +16,7 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 ## Pillars
 
-1. **Sunny and saturated.** Warm sun, cyan-blue sky with fluffy low-poly clouds, light-blue distance haze (not grey fog).
+1. **Sunny and saturated.** Warm sun, cyan-blue sky with painted cumulus clouds, light-blue distance haze (not grey fog).
 2. **Chunky low-poly, flat-shaded.** Bevelled boxes, few big faces, flat or vertex colours; detail via silhouette and colour blocks, not textures. Slightly exaggerated proportions (cars a bit tall and short, wheels big).
 3. **Busy, alive streets.** Trees, lamp posts, crowds on pavements, buses, traffic, birds, boats on the Thames, shop awnings.
 4. **Landmarks as hero props.** Each city has a few big, recognisable, stylised landmarks visible from far away (London: Elizabeth Tower with clock faces, Palace of Westminster, London Eye, Nelson's Column, red double-decker buses, red phone boxes).
@@ -24,22 +24,22 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 ## Palette
 
-| Role              | Colours                                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------- |
-| Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                 |
-| Sky               | top `#1F78F2` → horizon `#86C9FA`; clouds white `#FFFFFF`, shade `#DCE9F7`                         |
-| London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                           |
-| Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`   |
-| Street            | asphalt `#4A4E5A`, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#BCAF98`, kerb `#9A9488` |
-| Nature            | grass `#7BD35A`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                           |
-| Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`               |
+| Role              | Colours                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                            |
+| Sky               | painted panorama with white clouds (`tools/art/sky/`); fog and background `#A8D1FD` (`render/environment.ts`) |
+| London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                                      |
+| Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`              |
+| Street            | asphalt `#4A4E5A`, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#BCAF98`, kerb `#9A9488`            |
+| Nature            | grass `#7BD35A`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                                      |
+| Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`                          |
 
 ## Lighting & rendering (three.js)
 
 - `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.18, metalness 0.2, reflecting the sky environment, for a toy-glossy look.
-- Hemisphere light (near-white sky, warm grey ground) + one warm directional sun (`#FFE0B8`) with soft shadows; Neutral tone mapping, exposure 1.0, sRGB output.
-- Post: desktop runs bloom on emissive/bright and the grade (saturation 1.3, contrast 1.08, vignette 0.2); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
-- Distance: light-blue exponential fog matching the horizon colour.
+- Hemisphere light (`#FFF4C8` sky, warm grey `#9A8870` ground, intensity 1.2) + one warm directional sun (`#FFE0B8`, intensity 3.4, about 38° elevation) with soft shadows; Neutral tone mapping, exposure 1.0, sRGB output.
+- Post: desktop runs bloom on emissive/bright and the grade (saturation 1.1, contrast 1.1, vignette 0.18); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
+- Distance: light-blue linear fog from 300 m, matching the horizon colour.
 
 ## Characters
 
