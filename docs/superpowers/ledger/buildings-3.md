@@ -20,5 +20,8 @@ Integration branch `feat/buildings-3`, base `620b05e`. Advisor: off.
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier  | Kind | Task | Wall time          | Outcome | Notes                                                                                                                                                       |
+| --- | ----- | ---- | ---- | ------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus  | impl | chim | ~25 min + 1 round  | clean   | whole-city check: 3,668 floating chimneys, 2,270 floating boxes, 1,110 slab overhangs → 0; round 2 retracted its own "folded roof" claim (checker sampling) |
+| 2   | opus  | impl | maps | ~45 min + 2 rounds | fixed   | brief gap: no target for 40 m read (round 1 too subtle); found the blind speckle was a shader seed bug; resolved the WebP merge with main                   |
+| 3   | haiku | docs | docs | ~5 min             | clean   | caught 4 doc/brief mismatches (miter clamp vs bevel, roof boxes not per-corner, KB vs KiB)                                                                  |
