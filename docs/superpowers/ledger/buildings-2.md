@@ -22,10 +22,14 @@ Integration branch `feat/buildings-2`, base `ce634f7`. Advisor: on (asked; not c
 
 ## Tasks
 
-| ID    | Tier | Task                                                          | Status  | SHA |
-| ----- | ---- | ------------------------------------------------------------- | ------- | --- |
-| roof  | opus | Find and fix floating roofs, bands and copings (cityGeometry) | running |     |
-| xsect | opus | Diagnose building intersections, fix outside cityGeometry     | running |     |
+| ID     | Tier | Task                                                          | Status  | SHA     |
+| ------ | ---- | ------------------------------------------------------------- | ------- | ------- |
+| roof   | opus | Find and fix floating roofs, bands and copings (cityGeometry) | merged  | 71e4729 |
+| xsect  | opus | Diagnose building intersections, fix outside cityGeometry     | merged  | 1399aa7 |
+| ads    | -    | Breakable billboards and posts, two-sided billboards          | merged  | 14ccfd6 |
+| review | -    | Review of the buildings-2 branch                              | done    | R       |
+| fix2   | -    | Fix review 2: panel breaks, stable slot ids, debris           | merged  | 920339f |
+| docs   | -    | Docs for the buildings pass 2                                 | running |         |
 
 ## Worker runs
 
