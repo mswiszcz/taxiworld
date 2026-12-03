@@ -43,6 +43,7 @@ const BOAT_KINDS = [
 const GULLS_PER_FLOCK = 7;
 const SILHOUETTE_COUNT = 90;
 const HAZE_DARKEN = 0.86;
+const BACKDROP_DEPTH = 0.99999;
 
 const FAR_LANDMARKS: readonly { at: LatLon; build: () => BufferGeometry }[] = [
   { at: { lat: 51.5138, lon: -0.0984 }, build: dome },
@@ -176,36 +177,33 @@ export class Ambience {
       ),
       this.hazeMaterial,
     );
+    this.hazeMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>\ngl_Position.z = gl_Position.w * ${BACKDROP_DEPTH};`,
+      );
+    };
     this.horizon.frustumCulled = false;
+    this.horizon.onBeforeRender = (_renderer, _scene, camera) => {
+      this.horizon.position.set(camera.position.x, 0, camera.position.z);
+      this.horizon.updateMatrixWorld();
+    };
     this.root.add(this.horizon);
     this.farPositions = FAR_LANDMARKS.map(({ at }) => projectLatLon(city.origin, at));
-    for (const { build } of FAR_LANDMARKS) {
+    this.farRadius = options.horizon - 60;
+    FAR_LANDMARKS.forEach(({ build }, i) => {
       const mesh = new Mesh(build(), this.hazeMaterial);
       mesh.frustumCulled = false;
+      mesh.onBeforeRender = (_renderer, _scene, camera) => this.placeFar(mesh, i, camera.position);
       this.far.push(mesh);
       this.root.add(mesh);
-    }
-    this.farRadius = options.horizon - 60;
-    this.update(0, new Vector3());
+    });
   }
 
-  update(time: number, camera: Vector3): void {
+  update(time: number): void {
     this.syncHaze();
     this.updateBoats(time);
     this.updateGulls(time);
-    this.horizon.position.set(camera.x, 0, camera.z);
-    this.far.forEach((mesh, i) => {
-      const [x, y] = this.farPositions[i]!;
-      const dx = x - camera.x;
-      const dz = -y - camera.z;
-      const distance = Math.hypot(dx, dz) || 1;
-      const reach = Math.min(distance, this.farRadius);
-      mesh.position.set(
-        camera.x + (dx / distance) * reach,
-        this.waterLevel - 10,
-        camera.z + (dz / distance) * reach,
-      );
-    });
   }
 
   dispose(): void {
@@ -215,6 +213,19 @@ export class Ambience {
     for (const mesh of this.far) mesh.geometry.dispose();
     this.hazeMaterial.dispose();
     this.root.clear();
+  }
+
+  private placeFar(mesh: Mesh, index: number, camera: Vector3): void {
+    const [x, y] = this.farPositions[index]!;
+    const dx = x - camera.x;
+    const dz = -y - camera.z;
+    const distance = Math.hypot(dx, dz) || 1;
+    mesh.position.set(
+      camera.x + (dx / distance) * this.farRadius,
+      this.waterLevel - 10,
+      camera.z + (dz / distance) * this.farRadius,
+    );
+    mesh.updateMatrixWorld();
   }
 
   private syncHaze(): void {

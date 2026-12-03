@@ -365,7 +365,7 @@ export class CityView {
     this.water.offset.set(time * 0.012, time * 0.02);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
-    this.ambience.update(time, camera);
+    this.ambience.update(time);
   }
 
   dispose(): void {
