@@ -1,5 +1,5 @@
 ---
-title: Facade kit pilot
+title: Facade kit
 tags:
   - spec
   - art
@@ -7,53 +7,37 @@ tags:
 date: 2026-12-03
 ---
 
-# Facade kit pilot
+# Facade kit
 
-Real 3D window, door and shopfront pieces on building walls near the camera, modelled in Blender, replacing the painted facade bays up close. Chosen by the user over rooftop-only add-ons and a Blender-rendered texture atlas.
+Blender window and shopfront models baked into the facade atlas, so walls gain relief (frames, sills, lintels, keystones, cast shadows) at no geometry cost.
 
-## Scope
+The first plan placed the kit as runtime geometry near the camera. It was dropped the same day: the game targets mobile, and anything that can be baked, textured or UV-mapped is done that way instead of in 3D.
 
-- Styles: `townhouse`, `brick`, `stucco` (the sash and arched atlas rows). Civic, office, glass and gothic keep paint.
-- Profiles: desktop only. Phone and low draw no kit (radius 0).
-- Walls: street-facing, not party, not cut. Basement storeys (plinth rows) keep paint.
-- Out of scope: cornices (already geometry), awnings (already geometry), roof detail, other cities' styles.
+## Source: `tools/art/facade_kit.py`
 
-## Contract: `client/public/models/facade_kit.glb`
+`client/public/models/facade_kit.glb`, roots `kit_window`, `kit_window_arched`, `kit_door`, `kit_shopfront`, `kit_sign`. Each is one bay (4 m wide; 3.5 m storey or 4.2 m shop row), origin at the bottom centre on the wall plane, X out of the wall. The GLB is a bake source only: the client never loads it.
 
-Built by `tools/art/facade_kit.py` (citykit conventions: metres, Blender X out of the wall, Z up; one joined, flat-shaded mesh per root, colour from materials only, glow by emission).
+## Bake: `tools/art/facade_bake.py`
 
-| Root                | Bay (width × height) | Notes                                                                                   |
-| ------------------- | -------------------- | --------------------------------------------------------------------------------------- |
-| `kit_window`        | 4 × 3.5              | sash window: frame, sill, lintel, glazing bars, recessed dark glass                      |
-| `kit_window_arched` | 4 × 3.5              | as above with an arched head                                                             |
-| `kit_door`          | 4 × 4.2              | front door with steps, fanlight and surround, for walls without a shop                   |
-| `kit_shopfront`     | 4 × 4.2              | shop window, frame, stall riser, door; no sign board                                     |
-| `kit_sign`          | 4 × 4.2              | the shop's sign board only, painted white: the client tints it with the building's sign colour |
+Front-on orthographic Cycles render of one bay per tile, wall as a shadow catcher, so wall pixels stay transparent and cast shadows become semi-transparent dark pixels the facade shader mixes over the wall colour.
 
-- Origin: bottom centre of the bay, on the wall plane (x = 0). Pieces stand out of the wall by at most 0.3 m (x ≤ 0.3) and sink into it by at most 0.05 m.
-- Width along Blender Y from −2 to +2. The client stretches each piece to the wall's real bay width (the wall length divided by its whole bay count, `wallSpan`), so nothing may rely on a 4 m width.
-- Budget: ≤ 150 triangles per root (`kit_sign` ≤ 20). Thousands are drawn at once.
+| Atlas row | Root                | Tile                            |
+| --------- | ------------------- | ------------------------------- |
+| sash      | `kit_window`        | `textures/facade/sash.png`      |
+| arched    | `kit_window_arched` | `textures/facade/arched.png`    |
+| shopfront | `kit_shopfront`     | `textures/facade/shopfront.png` |
 
-## Placement (client)
+The shop sign band stays transparent, so the shader still paints the building's sign colour. `kit_door` and `kit_sign` are not baked: the atlas has no door row, and the shader draws the sign.
 
-`facadeSlots` runs in the building pass of `cityGeometry.ts`, where walls, facade start, body height, shopfronts and style are known. For every qualifying wall it emits one slot per bay and storey, on the same grid the facade shader paints:
+## Client
 
-- bays: `n = round(length / 4)` (at least 1), width `length / n`, centred along the wall;
-- ground row (shop buildings, walls that keep their shopfront): `kit_shopfront` + `kit_sign` per bay, height 4.2 m from the facade start;
-- ground row on walls without a shop: `kit_door` in the middle bay, windows in the others (the painted rows start at the facade start there);
-- upper storeys every 3.5 m up to the body top minus the 0.6 m parapet band: `kit_window`, or `kit_window_arched` where the style's window row is the arched one.
+`loadFacadeTiles()` loads the three PNGs once during match loading, alongside `loadLibrary()`. `facadeAtlas` draws them into their rows at the profile's `facadeTile` size (512, 256 or 128 px). A tile that fails to load is logged once and leaves plain wall.
 
-A slot is `{ kind, x, y, z, heading, width }` in world terms (y north, z up as in the game's convention), plus the sign colour for `kit_sign`.
+## Check
 
-## Drawing
-
-One `BatchedMesh` (as `StreetLife`), geometry baked with `bakeSingle`, instances scaled along the wall by `width / 4`. Instances further than the facade radius (desktop 140 m) are hidden, rechecked every 8 m of camera travel. `kit_sign` instances take `setColorAt` with the building's sign colour. Beyond the radius the painted bays remain, aligned to the same grid, so the swap is a change of relief, not of layout.
-
-## Measure before rollout
-
-On London desktop, headless Chrome: a Strand / Trafalgar street view, with and without the kit: triangles, draw calls, frame time (`renderer.info`). Record the numbers in [[City and Landmarks#Quality]]. Roll out to more styles or phone only if the cost is acceptable.
+- In the running game: glass tone under the shader's random tint, and shadows at each quality size.
+- Atlas memory per profile is unchanged: the same canvas size as before.
 
 ## Docs
 
-- [[City and Landmarks]]: facade kit section (contract, placement, radius, numbers).
-- [[Tripo Reference Boards]]: Blender-or-Tripo line.
+[[City and Landmarks]]: Facade atlas bullet and the Facade kit section.

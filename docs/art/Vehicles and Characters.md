@@ -33,14 +33,14 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
   --python tools/art/board_render.py -- client/public/models/cabbie.glb cabbie <out-dir>
 ```
 
-| Script          | Contents                                                                                                                                                            |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `common.py`     | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report |
-| `cabbie.py`     | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: rounded wheel arches with flares and dark wells, tapered glasshouse, five-spoke wheels, grille, bumpers, spoiler, `TAXI` sign |
-| `vehicles.py`   | `Shape` dataclass per vehicle (roadster, hatch, traffic; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door), traffic variants, bus                                     |
-| `characters.py` | driver (seated, all headwear variants), six pedestrian `Look`s                                                                                                      |
-| `turntable.py`  | Eevee renders for review                                                                                                                                            |
-| `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                 |
+| Script            | Contents                                                                                                                                                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `common.py`       | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report                                                    |
+| `cabbie.py`       | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: rounded wheel arches with flares and dark wells, tapered glasshouse, five-spoke wheels, grille, bumpers, spoiler, `TAXI` sign |
+| `vehicles.py`     | `Shape` dataclass per vehicle (roadster, hatch, traffic; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door), traffic variants, bus                                                  |
+| `characters.py`   | driver (seated, all headwear variants), six pedestrian `Look`s                                                                                                                                                                                     |
+| `turntable.py`    | Eevee renders for review                                                                                                                                                                                                                           |
+| `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                                                           |
 
 > [!note] Export settings
 > GLBs carry positions and indices only: no normals, no UVs. `GLTFLoader` turns on `flatShading` for meshes without normals, which is the look we want and keeps files about a third of the size. The plate UVs are generated on the client.
@@ -72,14 +72,14 @@ Material names are part of the contract:
 
 ## Budgets
 
-| Model                           | Triangles          | Budget |
-| ------------------------------- | ------------------ | ------ |
-| `cabbie`                        | 5406               | 6000   |
-| `roadster` / `hatch`            | 2124 / 1736        | 3000   |
-| traffic cars                    | 1384–1556          | 3000   |
-| bus                             | 1120               | 3000   |
-| driver (all headwear)           | 500                | —      |
-| pedestrians                     | 388–508            | 600    |
+| Model                 | Triangles   | Budget |
+| --------------------- | ----------- | ------ |
+| `cabbie`              | 5406        | 6000   |
+| `roadster` / `hatch`  | 2124 / 1736 | 3000   |
+| traffic cars          | 1384–1556   | 3000   |
+| bus                   | 1120        | 3000   |
+| driver (all headwear) | 500         | —      |
+| pedestrians           | 388–508     | 600    |
 
 The cab's budget is raised because there is one per player and it is the model on screen the most. All six GLBs together are about 390 KB (budget 1.5 MB). The export prints each root's triangle count and flags anything over budget.
 
