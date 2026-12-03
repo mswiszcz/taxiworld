@@ -19,43 +19,47 @@ Spec: [[Graphics Gap]] (`docs/art/Graphics Gap.md`). Integration branch `feat/gr
 
 ## Tasks
 
-| ID  | Tier  | Task                                                                 | Depends | Fence                                                                                                                        | Status | Branch | SHA | Next action       |
-| --- | ----- | -------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | --- | ----------------- |
-| A1  | haiku | Texture build tools: `ktx2.sh`, `pack.py`, encode prop atlas + packs | —       | `tools/art/ktx2.sh`, `tools/art/textures/pack.py`, `client/public/textures/**`                                               | todo   | gg-a1  |     | dispatch          |
-| A2  | haiku | `ktx2.ts` loader, Vite transcoder serving, prop atlas on KTX2        | —       | `client/src/render/ktx2.ts(+test)`, `propAtlas.ts(+test)`, `client/vite.config.ts`                                           | todo   | gg-a2  |     | dispatch          |
-| C   | opus  | Light, colour, outdoor environment, tone mapping, clouds             | —       | `stage.ts`, `environment.ts`, `post/*`, `models/car.ts`, `models/parts.ts`, `garagePreview.ts`, `ambience.ts`                | todo   | gg-c   |     | dispatch          |
-| D1  | haiku | Trees, planters, kerbs, markings (D3, D4 folded in) | — | scatter, kerbs, markings | merged | gg-d1 | ab0dbd2 | done |
-| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | merged | gg-b | 22d2139 | done |
-| V   | opus  | Visual pass vs `london-pickup.png`, landmark framing                 | all     | read-only + tuning numbers                                                                                                   | todo   |        |     |                   |
-| R   | opus  | Final review of the merged range                                     | V       | read-only                                                                                                                    | todo   |        |     |                   |
-| Doc | haiku | Docs from code                                                       | R       | `docs/**`                                                                                                                    | todo   |        |     |                   |
+| ID  | Tier  | Task                                                                 | Depends | Fence                                                                                                                        | Status | Branch | SHA     | Next action |
+| --- | ----- | -------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | ------- | ----------- |
+| A1  | haiku | Texture build tools: `ktx2.sh`, `pack.py`, encode prop atlas + packs | —       | `tools/art/ktx2.sh`, `tools/art/textures/pack.py`, `client/public/textures/**`                                               | todo   | gg-a1  |         | dispatch    |
+| A2  | haiku | `ktx2.ts` loader, Vite transcoder serving, prop atlas on KTX2        | —       | `client/src/render/ktx2.ts(+test)`, `propAtlas.ts(+test)`, `client/vite.config.ts`                                           | todo   | gg-a2  |         | dispatch    |
+| C   | opus  | Light, colour, outdoor environment, tone mapping, clouds             | —       | `stage.ts`, `environment.ts`, `post/*`, `models/car.ts`, `models/parts.ts`, `garagePreview.ts`, `ambience.ts`                | todo   | gg-c   |         | dispatch    |
+| D1  | haiku | Trees, planters, kerbs, markings (D3, D4 folded in)                  | —       | scatter, kerbs, markings                                                                                                     | merged | gg-d1  | ab0dbd2 | done        |
+| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | merged | gg-b   | 22d2139 | done        |
+| V   | opus  | Visual pass vs `london-pickup.png`, landmark framing                 | all     | read-only + tuning numbers                                                                                                   | todo   |        |         |             |
+| R   | opus  | Final review of the merged range                                     | V       | read-only                                                                                                                    | todo   |        |         |             |
+| Doc | haiku | Docs from code                                                       | R       | `docs/**`                                                                                                                    | todo   |        |         |             |
 
 D3 and B both touch `cityGeometry.ts`, in separate hunks. The lead merges them.
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task               | Wall time | Outcome  | Notes                                         |
-| --- | ----- | ----- | ------------------ | --------- | -------- | --------------------------------------------- |
-| 1   | haiku | recon | texture loading    | ~3 min    | accurate |                                               |
-| 2   | haiku | recon | light and post     | ~3 min    | accurate | found unused `setAtmosphere`, `bakedMaterial` |
-| 3   | haiku | recon | surfaces           | ~3 min    | accurate |                                               |
-| 4   | haiku | recon | dressing and kerbs | ~3 min    | accurate |                                               |
-| 5   | haiku | impl  | D1 street detail (D3+D4 folded in) | ~6 min | clean | merged 71d2206; bevel forced two test-arithmetic updates, done right |
-| 6   | haiku | impl  | A1 texture tools | ~8 min + 2 rounds | fixed | round 1 (brief gap): pack scale only shrank → flat stucco/asphalt; RDO 1 → 5x WebP download. round 2 (lead measurement): ETC1S for colour atlas, 158 KB vs 565 KB UASTC |
-| 7   | haiku | impl  | A2 KTX2 loader | ~8 min + 1 round | fixed | worker found duplicate wasm; brief gap: KTX2Loader already resolves the transcoder via import.meta.url, plugin removed |
+| #   | Tier  | Kind  | Task                               | Wall time         | Outcome  | Notes                                                                                                                                                                   |
+| --- | ----- | ----- | ---------------------------------- | ----------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | recon | texture loading                    | ~3 min            | accurate |                                                                                                                                                                         |
+| 2   | haiku | recon | light and post                     | ~3 min            | accurate | found unused `setAtmosphere`, `bakedMaterial`                                                                                                                           |
+| 3   | haiku | recon | surfaces                           | ~3 min            | accurate |                                                                                                                                                                         |
+| 4   | haiku | recon | dressing and kerbs                 | ~3 min            | accurate |                                                                                                                                                                         |
+| 5   | haiku | impl  | D1 street detail (D3+D4 folded in) | ~6 min            | clean    | merged 71d2206; bevel forced two test-arithmetic updates, done right                                                                                                    |
+| 6   | haiku | impl  | A1 texture tools                   | ~8 min + 2 rounds | fixed    | round 1 (brief gap): pack scale only shrank → flat stucco/asphalt; RDO 1 → 5x WebP download. round 2 (lead measurement): ETC1S for colour atlas, 158 KB vs 565 KB UASTC |
+| 7   | haiku | impl  | A2 KTX2 loader                     | ~8 min + 1 round  | fixed    | worker found duplicate wasm; brief gap: KTX2Loader already resolves the transcoder via import.meta.url, plugin removed                                                  |
 
 Decision added: colour atlases encode as ETC1S (`ktx2.sh color`), packed data as UASTC linear (`ktx2.sh data`). WebP prop atlases deleted (54606cb).
-| 8   | opus  | impl  | C light and colour | ~20 min | clean | Neutral tone mapping; sky PMREM env; recon false claim: `bakedMaterial` is used (worldView.ts) — worker caught it |
+| 8 | opus | impl | C light and colour | ~20 min | clean | Neutral tone mapping; sky PMREM env; recon false claim: `bakedMaterial` is used (worldView.ts) — worker caught it |
 
 Follow-ups for the lead after B merges (outside C's fence):
+
 - `cityGeometry.ts:134` `ROAD_COLORS`: blue-tinted roads read navy in shade. Change to `#4C4A48` / `#53504D` / `#5B5854`.
 - `cityView.ts` cloud counts: 26/16/10 → 36/24/14.
 - A bright window glare in narrow streets comes from the facade glass reflection, not the light. Check it in the visual pass.
 - Docs mentioning `setAtmosphere`, glass `envMapIntensity` and the studio environment go to the docs worker.
-| 9   | opus  | impl  | B surface packs | ~25 min | clean | report truncated by harness; resent on request. Known limits: slate rows follow world xz, not the slope; skyline outskirts stay untextured (distant filler) |
+  | 9 | opus | impl | B surface packs | ~25 min | clean | report truncated by harness; resent on request. Known limits: slate rows follow world xz, not the slope; skyline outskirts stay untextured (distant filler) |
 
 Lead touch-up 6abb7fa: road colours warmed (`#4C4A48`/`#53504D`/`#5B5854`), clouds 36/24/14.
-| 10  | opus  | review | R final review | ~12 min | — | S1 0 / S2 3 / S3 7. F3 premise partly false (civic/gothic never get gables); F6 premise false: the seam (wrap diff 12.7 vs inner 7) is already in the 512 source tile from tile.py, not from the resize |
-| 11  | haiku | impl  | F fix round (F1–F3, F5–F9) | ~6 min | clean | worker caught two false premises in the review and said so |
+| 10 | opus | review | R final review | ~12 min | — | S1 0 / S2 3 / S3 7. F3 premise partly false (civic/gothic never get gables); F6 premise false: the seam (wrap diff 12.7 vs inner 7) is already in the 512 source tile from tile.py, not from the resize |
+| 11 | haiku | impl | F fix round (F1–F3, F5–F9) | ~6 min | clean | worker caught two false premises in the review and said so |
 
 Accepted, not fixed: F4 (bricks squeezed on short walls, wall u snapped to 4 m bays), F10 (BC3/ETC2-EAC channel bleed, docs note). Open: mild wrap seam in the tile.py tiles; slate rows follow world xz.
+| 12 | opus | visual | V visual pass + tuning | ~35 min | clean | found NaN-normal bloom glare from `flatShading` (approval crossed with its report; applied in a second commit); retuned road, fill, env, bloom |
+
+Gate on d4832c8 (clean detached checkout): 203 files, 3212 tests pass; typecheck clean; lint clean except this ledger's formatting (fixed here).
