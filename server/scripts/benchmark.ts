@@ -42,6 +42,7 @@ for (let i = 0; i < HUMANS; i++) {
       driver: DRIVER_IDS[i % DRIVER_IDS.length]!,
       guest: true,
       bot: false,
+      platform: "web",
       loadout: { tuning: {}, cosmetics: {} },
     },
     {

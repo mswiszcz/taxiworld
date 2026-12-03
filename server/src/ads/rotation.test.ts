@@ -1,6 +1,6 @@
-import type { AdSlot, CityId, PublicCityId } from "@taxiworld/shared";
+import type { AdSlot, CityId, CreativeCatalog, PublicCityId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { changedAds, selectAds, type CreativeCatalog } from "./rotation.ts";
+import { changedAds, selectAds } from "./rotation.ts";
 import type { ServableCampaign } from "./types.ts";
 
 function slot(id: number, kind: AdSlot["kind"]): AdSlot {

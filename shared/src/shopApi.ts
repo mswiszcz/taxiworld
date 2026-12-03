@@ -26,3 +26,7 @@ export interface ChallengesResponse {
   daily: ChallengeBoard;
   weekly: ChallengeBoard;
 }
+
+export interface AdBonusResponse {
+  wallet: number;
+}

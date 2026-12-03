@@ -1,0 +1,153 @@
+import { emptyShiftStats } from "@taxiworld/shared";
+import type { FastifyInstance } from "fastify";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { AdBonusStore } from "../game/adBonusStore.ts";
+import type { ShiftOutcome } from "../game/progress.ts";
+import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
+import { startTestDatabase, type TestDatabase } from "../test/database.ts";
+
+let database: TestDatabase;
+let app: FastifyInstance;
+let redis: TestApp["redis"];
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+});
+afterAll(async () => database.stop());
+beforeEach(async () => {
+  await database.reset();
+  ({ app, redis } = await buildTestApp(database));
+});
+afterEach(async () => app.close());
+
+function shift(ownerId: string, guest = false): ShiftOutcome {
+  return {
+    ownerId,
+    guest,
+    city: "london",
+    car: "cabbie",
+    driver: "ruby",
+    money: 120,
+    fares: 2,
+    poaches: 0,
+    grade: "C",
+    rank: 1,
+    ranked: 1,
+    durationSeconds: 90,
+    sessionShift: 1,
+    stats: emptyShiftStats(),
+    walletEarned: 4,
+    payout: 9,
+    party: false,
+    playedAt: new Date("2026-12-03T10:00:00.000Z"),
+    metrics: { carryingSeconds: 0, contestedPickups: 0, crowdAvg: 0 },
+  };
+}
+
+function issue(outcome: ShiftOutcome): string {
+  return new AdBonusStore(redis, app.log).issue(outcome);
+}
+
+function claim(token: string | null, payload: unknown) {
+  return app.inject({
+    method: "POST",
+    url: "/api/wallet/ad-bonus",
+    payload: payload as object,
+    ...(token && { headers: { authorization: `Bearer ${token}` } }),
+  });
+}
+
+async function walletOf(token: string): Promise<number> {
+  const response = await app.inject({
+    url: "/api/me",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return response.json().wallet;
+}
+
+async function guest(): Promise<{ token: string; id: string }> {
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/auth/guest",
+    payload: { name: "Night_Owl" },
+  });
+  const { token, user } = response.json();
+  return { token, id: user.id };
+}
+
+describe("POST /api/wallet/ad-bonus", () => {
+  it("requires a session", async () => {
+    expect((await claim(null, { bonus: "abc" })).statusCode).toBe(401);
+  });
+
+  it("rejects a malformed body", async () => {
+    const { token } = await registerUser(app);
+    expect((await claim(token, { bonus: 42 })).statusCode).toBe(400);
+  });
+
+  it("rejects an unknown claim", async () => {
+    const { token } = await registerUser(app);
+    expect((await claim(token, { bonus: "nope" })).statusCode).toBe(404);
+  });
+
+  describe("with an owned claim", () => {
+    it("credits the shift's earnings", async () => {
+      const { token, user } = await registerUser(app);
+      const bonus = issue(shift(user.id));
+      const response = await claim(token, { bonus });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ wallet: 13 });
+      expect(await walletOf(token)).toBe(13);
+    });
+
+    it("pays out only once", async () => {
+      const { token, user } = await registerUser(app);
+      const bonus = issue(shift(user.id));
+      await claim(token, { bonus });
+      expect((await claim(token, { bonus })).statusCode).toBe(404);
+      expect(await walletOf(token)).toBe(13);
+    });
+
+    it("pays once per shift", async () => {
+      const { token, user } = await registerUser(app);
+      const first = issue(shift(user.id));
+      const second = issue(shift(user.id));
+      await claim(token, { bonus: first });
+      expect((await claim(token, { bonus: second })).statusCode).toBe(404);
+      expect(await walletOf(token)).toBe(13);
+    });
+
+    it("pays a guest", async () => {
+      const visitor = await guest();
+      const bonus = issue(shift(visitor.id, true));
+      expect((await claim(visitor.token, { bonus })).json()).toEqual({ wallet: 13 });
+    });
+  });
+
+  describe("with someone else's claim", () => {
+    it("refuses and keeps it for the owner", async () => {
+      const owner = await registerUser(app);
+      const thief = await registerUser(app, "sly_sid");
+      const bonus = issue(shift(owner.user.id));
+      expect((await claim(thief.token, { bonus })).statusCode).toBe(404);
+      expect(await walletOf(thief.token)).toBe(0);
+      expect((await claim(owner.token, { bonus })).statusCode).toBe(200);
+    });
+  });
+
+  describe("when the guest registered after the shift", () => {
+    it("credits the account", async () => {
+      const visitor = await guest();
+      const bonus = issue(shift(visitor.id, true));
+      const registered = await app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        headers: { authorization: `Bearer ${visitor.token}` },
+        payload: { username: "night_owl", password: "correct-horse" },
+      });
+      const { token } = registered.json();
+      expect((await claim(token, { bonus })).json()).toEqual({ wallet: 13 });
+      expect(await walletOf(token)).toBe(13);
+    });
+  });
+});

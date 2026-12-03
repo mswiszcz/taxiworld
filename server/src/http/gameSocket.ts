@@ -121,7 +121,14 @@ class GameConnection {
     this.userId = player.id;
     const loadout = await this.deps.loadouts.load(player.id, player.guest, message.car);
     if (this.phase !== "authenticating") return;
-    const profile = { ...player, car: message.car, driver: message.driver, bot: false, loadout };
+    const profile: CabProfile = {
+      ...player,
+      car: message.car,
+      driver: message.driver,
+      bot: false,
+      platform: message.platform ?? "web",
+      loadout,
+    };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
     else await this.joinCity(message.city, profile);
   }

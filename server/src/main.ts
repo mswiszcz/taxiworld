@@ -37,6 +37,7 @@ async function main(): Promise<void> {
     adDirectory: AD_DIRECTORY,
     adAdmins: config.AD_ADMIN_IDS,
     payments,
+    adBonus: Boolean(config.CRAZYGAMES_GAME_ID),
     clientDirectory,
     portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },

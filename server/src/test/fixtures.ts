@@ -114,6 +114,7 @@ export function profileFor(id: string, overrides: Partial<CabProfile> = {}): Cab
     driver: "ruby",
     guest: false,
     bot: false,
+    platform: "web",
     loadout: { tuning: {}, cosmetics: {} },
     ...overrides,
   };

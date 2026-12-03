@@ -40,6 +40,14 @@ export interface ShiftSink {
   record(outcome: ShiftOutcome): void;
 }
 
+export interface AdBonusIssuer {
+  issue(outcome: ShiftOutcome): string;
+}
+
+export function shiftWalletRef({ ownerId, playedAt }: Pick<ShiftOutcome, "ownerId" | "playedAt">) {
+  return `${ownerId}:${playedAt.toISOString()}`;
+}
+
 export interface Loadout {
   tuning: TuningLoadout;
   cosmetics: CosmeticLoadout;

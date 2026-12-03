@@ -22,6 +22,7 @@ const envSchema = z
       .pipe(z.array(z.uuid(ADMIN_ID_RULE))),
     STRIPE_SECRET_KEY: z.string().min(1).optional(),
     STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+    CRAZYGAMES_GAME_ID: z.string().min(1).optional(),
   })
   .superRefine((env, context) => {
     if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && !env.PUBLIC_URL) {
