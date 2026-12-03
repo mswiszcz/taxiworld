@@ -4,9 +4,10 @@
 # ///
 """Make a texture tile seamlessly and resize it.
 
-Blends the image with a copy shifted by half its size, weighted so the original wins in the
-middle and the shifted copy (whose edges are the original's continuous centre) wins at the
-borders, so opposite edges match.
+Blends the image with copies shifted by half its size across, down and both, weighted per axis
+so the original wins in the middle and a shifted copy (whose edges are the original's continuous
+centre) wins at the borders. A copy's own seam runs through the middle, where its weight is zero,
+so opposite edges match and no seam is left inside.
 
 Usage: uv run tools/art/textures/tile.py IN.png OUT.png [SIZE]
 """
@@ -22,11 +23,13 @@ SIZE = 512
 
 def seamless(pixels: np.ndarray) -> np.ndarray:
     height, width = pixels.shape[:2]
-    shifted = np.roll(pixels, (height // 2, width // 2), axis=(0, 1))
-    ys = 1 - np.abs(np.linspace(-1, 1, height))
-    xs = 1 - np.abs(np.linspace(-1, 1, width))
-    weight = np.minimum.outer(ys, xs)[..., None] ** 0.5
-    return pixels * weight + shifted * (1 - weight)
+    down = (1 - np.abs(np.linspace(-1, 1, height)))[:, None, None] ** 0.5
+    across = (1 - np.abs(np.linspace(-1, 1, width)))[None, :, None] ** 0.5
+    rows = np.roll(pixels, height // 2, axis=0)
+    return (
+        across * (down * pixels + (1 - down) * rows)
+        + (1 - across) * (down * np.roll(pixels, width // 2, axis=1) + (1 - down) * np.roll(rows, width // 2, axis=1))
+    )
 
 
 def main(source: Path, target: Path, size: int) -> None:
