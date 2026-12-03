@@ -84,7 +84,7 @@ describe("loadFacadeMaps", () => {
       const load = vi.fn((url: string) =>
         Promise.resolve(Object.assign(new Texture(), { name: url })),
       );
-      const maps = await loadFacadeMaps({ facadeTile: 256, anisotropy: 4 }, load);
+      const maps = await loadFacadeMaps({ facadeTile: 256, anisotropy: 4 }, Infinity, load);
       expect(load).toHaveBeenCalledExactlyOnceWith("/textures/facade/maps-256.ktx2");
       expect(maps.name).toBe("/textures/facade/maps-256.ktx2");
       expect(maps.anisotropy).toBe(4);
@@ -94,7 +94,7 @@ describe("loadFacadeMaps", () => {
   describe("with the desktop tile size", () => {
     it("fetches the 512 maps", async () => {
       const load = vi.fn(() => Promise.resolve(new Texture()));
-      await loadFacadeMaps({ facadeTile: 512, anisotropy: 16 }, load);
+      await loadFacadeMaps({ facadeTile: 512, anisotropy: 16 }, Infinity, load);
       expect(load).toHaveBeenCalledExactlyOnceWith("/textures/facade/maps-512.ktx2");
     });
   });

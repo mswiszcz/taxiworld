@@ -201,9 +201,11 @@ export function facadeAtlas(wanted: number, anisotropy: number, maxTextureSize: 
 
 export async function loadFacadeMaps(
   { facadeTile, anisotropy }: Pick<QualityProfile, "facadeTile" | "anisotropy">,
+  maxTextureSize: number,
   load: TextureLoad = loadKtx2,
 ): Promise<Texture> {
-  const texture = await load(`${import.meta.env.BASE_URL}textures/facade/maps-${facadeTile}.ktx2`);
+  const tile = atlasTile(facadeTile, maxTextureSize);
+  const texture = await load(`${import.meta.env.BASE_URL}textures/facade/maps-${tile}.ktx2`);
   texture.anisotropy = anisotropy;
   return texture;
 }

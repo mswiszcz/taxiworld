@@ -99,7 +99,10 @@ export interface CityAssets {
   sky: Texture;
 }
 
-export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
+export async function loadCityAssets(
+  quality: QualityProfile,
+  maxTextureSize: number,
+): Promise<CityAssets> {
   const [
     entries,
     propAtlas,
@@ -113,7 +116,7 @@ export async function loadCityAssets(quality: QualityProfile): Promise<CityAsset
   ] = await Promise.all([
     Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
-    loadFacadeMaps(quality),
+    loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
     loadSurfacePack("wallrelief", quality),
     loadSurfacePack("walldetail", quality),
