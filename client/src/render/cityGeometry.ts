@@ -142,9 +142,9 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
 const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
-  major: "#4A4E5A",
-  minor: "#525663",
-  service: "#5A5E6A",
+  major: "#4C4A48",
+  minor: "#53504D",
+  service: "#5B5854",
   pedestrian: "#DCD2BE",
 };
 const KERB_COLOR = "#9A9488";

@@ -107,21 +107,21 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 1,
     scatterRadius: 300,
     outskirts: 650,
-    ambience: { clouds: 26, boats: 6, flocks: 5 },
+    ambience: { clouds: 36, boats: 6, flocks: 5 },
   },
   phone: {
     detail: { cornices: true, awnings: true, roofDetail: false, roadSpan: 3.5 },
     density: 0.6,
     scatterRadius: 240,
     outskirts: 450,
-    ambience: { clouds: 16, boats: 4, flocks: 3 },
+    ambience: { clouds: 24, boats: 4, flocks: 3 },
   },
   low: {
     detail: { cornices: false, awnings: false, roofDetail: false, roadSpan: 5 },
     density: 0.35,
     scatterRadius: 170,
     outskirts: 300,
-    ambience: { clouds: 10, boats: 3, flocks: 2 },
+    ambience: { clouds: 14, boats: 3, flocks: 2 },
   },
 };
 
