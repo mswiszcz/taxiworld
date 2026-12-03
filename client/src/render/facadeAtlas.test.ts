@@ -27,7 +27,7 @@ describe("loadFacadeTiles", () => {
   it("decodes each tile at the tile size", async () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(256);
-    expect(decode).toHaveBeenCalledTimes(3);
+    expect(decode).toHaveBeenCalledTimes(7);
     for (const [, options] of decode.mock.calls) {
       expect(options).toMatchObject({ resizeWidth: 256, resizeHeight: 256 });
     }
@@ -37,7 +37,7 @@ describe("loadFacadeTiles", () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(512);
     await loadFacadeTiles(512);
-    expect(fetchTile).toHaveBeenCalledTimes(3);
+    expect(fetchTile).toHaveBeenCalledTimes(7);
   });
 
   describe("when a tile is missing", () => {
@@ -55,7 +55,7 @@ describe("loadFacadeTiles", () => {
       await loadFacadeTiles(128);
       expect(warn).toHaveBeenCalledOnce();
       expect(warn.mock.calls[0]?.[0]).toContain('"arched"');
-      expect(decode).toHaveBeenCalledTimes(2);
+      expect(decode).toHaveBeenCalledTimes(6);
     });
   });
 });

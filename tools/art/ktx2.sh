@@ -2,7 +2,7 @@
 # Usage: tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]
 # Encodes IN.png as a mipmapped KTX2 texture with Basis Universal (basisu).
 #   color: ETC1S, sRGB colour data (atlases).
-#   data: UASTC LDR 4x4, linear data (packed greyscale channels).
+#   data: UASTC LDR 4x4, linear data (packed greyscale channels, resized one channel at a time).
 # With SIZE, IN is first resized to SIZE x SIZE (Lanczos); WIDTHxHEIGHT resizes to that rectangle.
 set -euo pipefail
 
@@ -26,7 +26,8 @@ if [ -n "$size" ]; then
   source_png=$(mktemp "${TMPDIR:-/tmp}/ktx2-XXXXXX.png")
   trap 'rm -f "$source_png"' EXIT
   if [ "$mode" = data ]; then
-    magick "$input" -virtual-pixel tile -filter Lanczos -distort Resize "${size}!" "PNG32:$source_png"
+    magick "$input" -channel RGBA -separate -virtual-pixel tile -filter Lanczos -distort Resize "${size}!" \
+      -combine "PNG32:$source_png"
   else
     magick "$input" -filter Lanczos -resize "${size}!" "PNG32:$source_png"
   fi
