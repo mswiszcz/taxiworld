@@ -13,12 +13,6 @@ describe("drawnCreative", () => {
     it("draws the assigned creative", () => {
       expect(drawnCreative("billboard", 4, "acme-wide", "paid", parodies)).toBe("acme-wide");
     });
-
-    it("draws an assigned promo", () => {
-      expect(drawnCreative("billboard", 4, "house-advertise-wide", "paid", parodies)).toBe(
-        "house-advertise-wide",
-      );
-    });
   });
 
   describe("with parody billboards", () => {
@@ -28,12 +22,6 @@ describe("drawnCreative", () => {
       );
       expect(drawnCreative("billboard", 1, "acme-wide", "parody", parodies)).toBe(
         "parody-gym-wide",
-      );
-    });
-
-    it("swaps a house creative for a parody", () => {
-      expect(drawnCreative("post", 2, "house-parties-tall", "parody", parodies)).toBe(
-        "parody-pigeon-tall",
       );
     });
 

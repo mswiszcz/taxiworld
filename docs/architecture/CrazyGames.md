@@ -131,9 +131,9 @@ The claim is single-use, owned by the player who earned it, expires after 10 min
 
 ### Billboards
 
-The portal build shows parody ads ([[Parody Ads]]) and never counts as an impression ([[Advertising#Billboard modes]]). CrazyGames allows ads only through its SDK, which has no in-world format, and forbids cross-promotion, so neither paid creatives nor our house promos may appear.
+The portal build shows parody ads ([[Parody Ads]]) and never counts as an impression ([[Advertising#Billboard modes]]). CrazyGames allows ads only through its SDK, which has no in-world format, and forbids cross-promotion, so paid creatives may not appear.
 
-- `drawnCreative` (`client/src/game/drawnCreative.ts`) draws `houseCreativeFor(kind, slotId, PARODY_CREATIVES)` on every slot, whatever the server assigned.
+- `drawnCreative` (`client/src/game/drawnCreative.ts`) draws `parodyCreativeFor(kind, slotId)` on every slot, whatever the server assigned.
 - `AdView` only loads and draws the drawn ids, so paid PNGs are never downloaded, and with `billboards: "parody"` it never sends `adsLoaded`: portal players never count as impressions.
 - The creative URL is `serverUrl("/api/ads/creatives/<id>.png")`, so textures load cross-origin. That is why the server answers CORS for `/api/*`.
 

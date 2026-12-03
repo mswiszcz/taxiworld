@@ -9,7 +9,7 @@ aliases:
 
 # Parody Ads
 
-Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and every other build shows them too: CrazyGames allows no ads outside its SDK, and a local run should look like the portals ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the WebP files like house ads.
+Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and every other build shows them too: CrazyGames allows no ads outside its SDK, and a local run should look like the portals ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the WebP files from `server/ads/` and assigns them to every slot without an eligible paid campaign.
 
 > [!warning] Rules for every parody
 >
@@ -58,7 +58,7 @@ Queen's Leaf had a stray glyph after its ™, painted over with the red next to 
 | post      | 512 × 768        | 384 × 576         | 2:3    |
 | wall      | 768 × 1024       | 576 × 768         | 3:4    |
 
-Shipped creatives (parody and house) are WebP at quality 80 and 3/4 of the advertiser upload size, because players download every creative while the city loads. The 22 parodies total about 1.5 MB.
+Shipped parodies are WebP at quality 80 and 3/4 of the advertiser upload size, because players download every creative while the city loads. The 22 parodies total about 1.5 MB.
 
 A face is a plane of the slot's size in metres (`AD_FACES`), so any other aspect is stretched.
 

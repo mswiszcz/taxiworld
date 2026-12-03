@@ -112,7 +112,7 @@ describe("selectAds", () => {
   });
 
   describe("when one advertiser has more campaigns than its share", () => {
-    it("caps its slots of a kind and fills the rest with house ads", () => {
+    it("caps its slots and fills the rest with parodies", () => {
       const campaigns = [
         campaign({ id: "a1", advertiserId: "adv", cpmPence: 300 }),
         campaign({ id: "a2", advertiserId: "adv", cpmPence: 300 }),
@@ -139,7 +139,7 @@ describe("selectAds", () => {
     });
   });
 
-  describe("when paid and house slots are mixed", () => {
+  describe("when paid and parody slots are mixed", () => {
     it("records campaigns only for the paid slots", () => {
       const billboardOnly = (id: string) =>
         campaign({

@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import {
   AD_FACES,
   AD_MAX_CREATIVE_BYTES,
-  HOUSE_CREATIVES,
   PARODY_CREATIVES,
   type AdSlotKind,
 } from "@taxiworld/shared";
@@ -33,9 +32,9 @@ beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "taxiworld-ad-creatives-"));
   adDirectory = join(root, "ads");
   await mkdir(adDirectory);
-  await writeFile(join(adDirectory, "house-parties-wide.webp"), CREATIVE_BYTES);
+  await writeFile(join(adDirectory, "parody-crack-on-wide.webp"), CREATIVE_BYTES);
   await writeFile(join(adDirectory, ".gitkeep"), "");
-  await writeFile(join(adDirectory, "house-parties-wide"), CREATIVE_BYTES);
+  await writeFile(join(adDirectory, "parody-crack-on-wide"), CREATIVE_BYTES);
   await writeFile(join(root, "secret.webp"), "outside-the-ad-directory");
   adminIds = [];
   testApp = await buildTestApp(database, { adDirectory, adAdmins: adminIds });
@@ -83,26 +82,26 @@ async function uploadApproved(token: string): Promise<string> {
 describe("GET /api/ads/creatives/:file", () => {
   describe("when the creative exists", () => {
     it("serves the webp bytes", async () => {
-      const response = await app.inject("/api/ads/creatives/house-parties-wide.webp");
+      const response = await app.inject("/api/ads/creatives/parody-crack-on-wide.webp");
       expect(response.statusCode).toBe(200);
       expect(response.rawPayload).toEqual(CREATIVE_BYTES);
     });
 
     it("sends webp type and a day of caching", async () => {
-      const response = await app.inject("/api/ads/creatives/house-parties-wide.webp");
+      const response = await app.inject("/api/ads/creatives/parody-crack-on-wide.webp");
       expect(response.headers["content-type"]).toBe("image/webp");
       expect(response.headers["cache-control"]).toBe("public, max-age=86400");
     });
 
     it("forbids sniffing and scripting", async () => {
-      const response = await app.inject("/api/ads/creatives/house-parties-wide.webp");
+      const response = await app.inject("/api/ads/creatives/parody-crack-on-wide.webp");
       expect(response.headers).toMatchObject(LOCKED_DOWN);
     });
 
     it("replies not modified when the etag matches", async () => {
-      const first = await app.inject("/api/ads/creatives/house-parties-wide.webp");
+      const first = await app.inject("/api/ads/creatives/parody-crack-on-wide.webp");
       const response = await app.inject({
-        url: "/api/ads/creatives/house-parties-wide.webp",
+        url: "/api/ads/creatives/parody-crack-on-wide.webp",
         headers: { "if-none-match": first.headers.etag as string },
       });
       expect(response.statusCode).toBe(304);
@@ -112,7 +111,7 @@ describe("GET /api/ads/creatives/:file", () => {
 
   describe("when the creative is missing", () => {
     it("replies not found", async () => {
-      const response = await app.inject("/api/ads/creatives/house-shop-wide.webp");
+      const response = await app.inject("/api/ads/creatives/parody-britbites-wide.webp");
       expect(response.statusCode).toBe(404);
       expect(response.json()).toEqual({ error: "notFound" });
     });
@@ -121,12 +120,12 @@ describe("GET /api/ads/creatives/:file", () => {
   describe("when the file name is not a creative id", () => {
     it.each([
       "..%2Fsecret.webp",
-      "House.webp",
-      "house.jpg",
-      "house-parties-wide.png",
-      "house.webp.webp",
+      "Parody.webp",
+      "parody.jpg",
+      "parody-crack-on-wide.png",
+      "parody.webp.webp",
       ".gitkeep",
-      "house-parties-wide",
+      "parody-crack-on-wide",
     ])("replies not found for %s", async (file) => {
       const response = await app.inject(`/api/ads/creatives/${file}`);
       expect(response.statusCode).toBe(404);
@@ -179,10 +178,8 @@ describe("GET /api/ads/creatives/:file", () => {
 
 describe("GET /api/ads/creatives/:file with shipped art", () => {
   const shippedDirectory = fileURLToPath(new URL("../../ads", import.meta.url));
-  const shipped = [HOUSE_CREATIVES, PARODY_CREATIVES].flatMap((catalog) =>
-    (Object.keys(catalog) as AdSlotKind[]).flatMap((kind) =>
-      catalog[kind].map((id) => ({ kind, id })),
-    ),
+  const shipped = (Object.keys(PARODY_CREATIVES) as AdSlotKind[]).flatMap((kind) =>
+    PARODY_CREATIVES[kind].map((id) => ({ kind, id })),
   );
   let shippedApp: FastifyInstance;
 

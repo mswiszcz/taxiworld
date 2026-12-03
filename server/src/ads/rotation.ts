@@ -17,7 +17,7 @@ export interface AdSelection {
 export function selectAds(
   slots: readonly AdSlot[],
   campaigns: readonly ServableCampaign[],
-  house: CreativeCatalog,
+  parodies: CreativeCatalog,
   map: CityId,
   round: number,
 ): AdSelection {
@@ -42,7 +42,7 @@ export function selectAds(
           campaign.creatives[kind].length > 0 && (usage.get(campaign.advertiserId) ?? 0) < cap,
       );
       if (candidates.length === 0) {
-        const list = house[kind];
+        const list = parodies[kind];
         if (list.length > 0) resolved[index] = [slot.id, list[(slot.id + round) % list.length]!];
         continue;
       }

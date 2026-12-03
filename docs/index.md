@@ -21,7 +21,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 - [[City Pipeline]] — OpenStreetMap → `shared/data/<city>.json`, how to add a city or district, ODbL attribution.
 - [[Server]] — Fastify API, guest and account sessions, Postgres schema, worlds, party state, tick loop, benchmark.
-- [[Advertising]] — in-world ad slots, house-ad rotation, slot formats and how to add a house creative.
+- [[Advertising]] — in-world ad slots, rotation with parody fallback, and slot formats.
 - [[Game Rules]] — exact numeric rules: shifts, customers, poaching, items, tiers, bots, tips, combos, parties.
 - [[Protocol]] — WebSocket messages, party messages and HTTP, compact snapshot format, interest management, events.
 - [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.

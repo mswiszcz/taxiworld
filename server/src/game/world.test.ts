@@ -274,7 +274,7 @@ describe("World", () => {
   });
 });
 
-describe("World house ads", () => {
+describe("World parody ads", () => {
   const billboard: AdSlot = { id: 0, kind: "billboard", position: [0, 0], heading: 0 };
   const post: AdSlot = { id: 1, kind: "post", position: [40, 0], heading: 0 };
 
@@ -296,8 +296,8 @@ describe("World house ads", () => {
     world.add(profileFor("a"), client);
     const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
     expect(welcome.ads).toEqual([
-      [0, "house-parties-wide"],
-      [1, "house-drivers-tall"],
+      [0, "parody-baker-st-crackers-wide"],
+      [1, "parody-space-taxi-tall"],
     ]);
   });
 
@@ -313,8 +313,8 @@ describe("World house ads", () => {
     const expected = {
       t: "ads",
       ads: [
-        [0, "house-shop-wide"],
-        [1, "house-advertise-tall"],
+        [0, "parody-britbites-wide"],
+        [1, "parody-pigeon-post-tube-tall"],
       ],
     };
     expect(adMessages(first.messages)).toEqual([expected]);
@@ -578,13 +578,13 @@ describe("World paid ads", () => {
       expect(recorded).toEqual([]);
     });
 
-    it("with a house ad on the slot", () => {
+    it("with a parody on the slot", () => {
       const { ads, recorded } = serving();
       const world = paidWorld(ads);
       const { messages } = join(world);
       const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
-      const housePost = welcome.ads.filter(([slotId]) => slotId === post.id);
-      world.handle("a", { t: "adsLoaded", ads: housePost });
+      const parodyPost = welcome.ads.filter(([slotId]) => slotId === post.id);
+      world.handle("a", { t: "adsLoaded", ads: parodyPost });
       twoSamples(world);
       expect(recorded).toEqual([]);
     });
