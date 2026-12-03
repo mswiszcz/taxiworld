@@ -6,7 +6,7 @@ import {
   type CityId,
   type Vec2,
 } from "@taxiworld/shared";
-import { buildCityGeometry, type CitySurface } from "../cityGeometry.ts";
+import { buildCityGeometry, type BuildingDecor, type CitySurface } from "../cityGeometry.ts";
 import { CITY_QUALITY } from "../cityQuality.ts";
 import { LONDON_LANDMARKS, planLandmarks } from "../landmarks.ts";
 import type { QualityProfile } from "../quality.ts";
@@ -41,18 +41,29 @@ export function loadScene(id: CityId): CityScene {
   };
 }
 
+export function drawCity(
+  city: Pick<CityData, "buildings" | "roads">,
+  surface: CitySurface,
+  decor: BuildingDecor = {},
+): CheckInput & { pieces: Piece[] } {
+  const pieces: Piece[] = [];
+  buildCityGeometry({ buildings: city.buildings, roads: city.roads, areas: [] }, surface, {
+    ...decor,
+    record: (building, { kind, geometry }) => pieces.push({ building, kind, geometry }),
+  });
+  const footprints = city.buildings.map(({ footprint }, index) =>
+    decor.hidden?.has(index) ? [] : footprint,
+  );
+  return { pieces, footprints, terrainAt: surface.surfaceHeight };
+}
+
 export function drawProfile({ city, surface }: CityScene, profile: ProfileName): CheckInput {
   const settings = CITY_QUALITY[profile];
-  const pieces: Piece[] = [];
   const plan = planLandmarks(city, LONDON_LANDMARKS, surface.surfaceHeight);
-  buildCityGeometry({ buildings: city.buildings, roads: city.roads, areas: [] }, surface, {
+  const { pieces, footprints } = drawCity(city, surface, {
     hidden: plan.hidden,
     restyled: plan.restyled,
     detail: settings.detail,
-    record: (building, piece) => {
-      if (piece.kind === "drawn")
-        pieces.push({ building, kind: piece.piece, geometry: piece.geometry });
-    },
   });
   const river = mainRiver(city.areas);
   const exits = river
@@ -60,12 +71,11 @@ export function drawProfile({ city, surface }: CityScene, profile: ProfileName):
     : [];
   const blocks = outskirtBlocks(city.bounds, settings.outskirts, exits);
   const offset = city.buildings.length;
-  blocksGeometry(blocks, surface.surfaceHeight, settings.outskirtRoofs, (block, piece) => {
-    if (piece.kind === "drawn")
-      pieces.push({ building: offset + block, kind: piece.piece, geometry: piece.geometry });
-  });
-  const footprints: (readonly Vec2[])[] = [
-    ...city.buildings.map(({ footprint }, index) => (plan.hidden.has(index) ? [] : footprint)),
+  blocksGeometry(blocks, surface.surfaceHeight, settings.outskirtRoofs, (block, piece) =>
+    pieces.push({ building: offset + block, kind: piece.kind, geometry: piece.geometry }),
+  );
+  const rings = [
+    ...footprints,
     ...blocks.map(({ rect: { minX, minY, maxX, maxY } }): Vec2[] => [
       [minX, minY],
       [maxX, minY],
@@ -73,7 +83,7 @@ export function drawProfile({ city, surface }: CityScene, profile: ProfileName):
       [minX, maxY],
     ]),
   ];
-  return { pieces, footprints, terrainAt: surface.surfaceHeight };
+  return { pieces, footprints: rings, terrainAt: surface.surfaceHeight };
 }
 
 export function checkProfile(scene: CityScene, profile: ProfileName): Defect[] {

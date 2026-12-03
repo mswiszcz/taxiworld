@@ -24,7 +24,8 @@ import {
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
 import { AWNING_TOP } from "./buildings/decor/awnings.ts";
-import { cityDefects } from "./cityCheck.ts";
+import { checkPieces, type Invariant } from "./buildings/check.ts";
+import { drawCity } from "./buildings/checkCity.ts";
 import {
   CHUNK_SIZE,
   DRAPE_STEP,
@@ -86,6 +87,12 @@ function vertices(geometry: BufferGeometry): [number, number, number][] {
 }
 
 const flat: CitySurface = { ...slope, surfaceHeight: () => 0 };
+
+function defectsOf(city: CityFixture, decor: BuildingDecor, ...only: Invariant[]) {
+  return checkPieces(drawCity(city, flat, decor))
+    .filter(({ invariant }) => only.includes(invariant))
+    .map(({ invariant, building, detail }) => ({ invariant, building, detail }));
+}
 
 interface Face {
   points: Vector3[];
@@ -1451,14 +1458,11 @@ describe("buildCityGeometry", () => {
           ["low", lowDetail],
         ] as const) {
           it(`crowns every wall on ${profile}`, () => {
-            const defects = cityDefects(pair(footprint), flat, decor);
-            expect(defects["crown.missing"]).toBeUndefined();
+            expect(defectsOf(pair(footprint), decor, "I1")).toEqual([]);
           });
 
           it(`cuts no window row on ${profile}`, () => {
-            const defects = cityDefects(pair(footprint), flat, decor);
-            expect(defects["facade.cutTop"]).toBeUndefined();
-            expect(defects["facade.cutByNeighbour"]).toBeUndefined();
+            expect(defectsOf(pair(footprint), decor, "I2")).toEqual([]);
           });
         }
       });
@@ -1474,7 +1478,7 @@ describe("buildCityGeometry", () => {
         const walls: BufferGeometry[] = [];
         buildCityGeometry(corner, flat, {
           record: (building, piece) => {
-            if (building === 0 && piece.kind === "walls") walls.push(piece.geometry);
+            if (building === 0 && piece.kind === "body") walls.push(piece.geometry);
           },
         });
         const blanked = walls.flatMap((geometry) => {
@@ -1519,7 +1523,7 @@ describe("buildCityGeometry", () => {
         const walls: BufferGeometry[] = [];
         buildCityGeometry(city, flat, {
           record: (building, piece) => {
-            if (building === 0 && piece.kind === "walls") walls.push(piece.geometry);
+            if (building === 0 && piece.kind === "body") walls.push(piece.geometry);
           },
         });
         return walls.flatMap((geometry) => {
@@ -1548,7 +1552,7 @@ describe("buildCityGeometry", () => {
       });
 
       it("cuts no window row and crowns the top", () => {
-        expect(cityDefects(city, flat, {})).toEqual({});
+        expect(defectsOf(city, {}, "I1", "I2")).toEqual([]);
       });
     });
 
@@ -1569,7 +1573,7 @@ describe("buildCityGeometry", () => {
           flat,
           {
             record: (building, piece) => {
-              if (building === 0 && piece.kind === "walls") walls.push(piece.geometry);
+              if (building === 0 && piece.kind === "body") walls.push(piece.geometry);
             },
           },
         );
@@ -1589,7 +1593,7 @@ describe("buildCityGeometry", () => {
         const party: number[] = [];
         buildCityGeometry(pair(brick, 30), flat, {
           record: (building, piece) => {
-            if (building !== 0 || piece.kind !== "crown") return;
+            if (building !== 0 || !["crown", "parapet", "edge"].includes(piece.kind)) return;
             const xs = vertices(piece.geometry).map(([x]) => x);
             if (Math.min(...xs) > 9.9) party.push(Math.min(...xs));
           },

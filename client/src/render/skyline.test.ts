@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { pieceDefects } from "./cityCheck.ts";
+import { checkPieces, type Piece } from "./buildings/check.ts";
 import {
   PARAPET_DROP,
   bodyHeight,
@@ -189,11 +189,15 @@ describe("blocksGeometry roofs", () => {
     describe(`with ${name} detail on a slope`, () => {
       it("finds nothing loose on the roofs", () => {
         const slope = (x: number, y: number) => x * 0.04 - y * 0.03;
-        const defects = pieceDefects(
-          buildings.map((block) => ring(block.rect)),
-          (record) => blocksGeometry(buildings, slope, { detail, reach: Infinity }, record),
+        const pieces: Piece[] = [];
+        blocksGeometry(buildings, slope, { detail, reach: Infinity }, (building, piece) =>
+          pieces.push({ building, ...piece }),
         );
-        expect(defects).toEqual({});
+        const footprints = buildings.map((block) => ring(block.rect));
+        const loose = checkPieces({ pieces, footprints, terrainAt: slope }).filter(
+          ({ invariant }) => ["I3", "I4", "I5"].includes(invariant),
+        );
+        expect(loose).toEqual([]);
       }, 20_000);
     });
   }

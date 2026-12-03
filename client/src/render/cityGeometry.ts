@@ -235,17 +235,10 @@ export type PieceKind =
   | "roofBox"
   | "awning";
 
-export type RecordedPiece =
-  | { kind: "roof" | "chimney" | "roofBox" | "walls" | "crown"; geometry: BufferGeometry }
-  | { kind: "drawn"; piece: PieceKind; geometry: BufferGeometry }
-  | {
-      kind: "slab";
-      ring: readonly Vec2[];
-      outer: readonly Vec2[];
-      spans: readonly Span[][];
-      overhang: number;
-      low: number;
-    };
+export interface RecordedPiece {
+  kind: PieceKind;
+  geometry: BufferGeometry;
+}
 
 export type GeometryRecorder = (building: number, piece: RecordedPiece) => void;
 
@@ -649,10 +642,8 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const copingSpans = walls.map((wall, i) => (wall.street ? spans[i]! : []));
   const record = context.record;
   const drawn = (piece: PieceKind, ...geometries: (BufferGeometry | undefined)[]) => {
-    for (const geometry of geometries) if (geometry) record?.({ kind: "drawn", piece, geometry });
+    for (const geometry of geometries) if (geometry) record?.({ kind: piece, geometry });
   };
-  record?.({ kind: "roof", geometry: body });
-  record?.({ kind: "walls", geometry: body });
   const plinthPart = plinth(ring, walls, bottom, start, style, heightAt);
   const copingPart = context.detail.cornices ? coping(ring, copingSpans, start, style) : undefined;
   drawn("body", body);
@@ -661,14 +652,8 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const parts = [body, plinthPart, copingPart].filter((part) => part !== undefined);
   const { detail } = context;
   const line = roofline({ ring, party, spans, style, start, top }, detail);
-  if (context.detail.cornices && record) {
-    const outer = slabRing(ring, copingSpans, COPING_OVERHANG);
-    const low = start - COPING_DEPTH;
-    record({ kind: "slab", ring, outer, spans: copingSpans, overhang: COPING_OVERHANG, low });
-  }
   parts.push(...line.parapets);
   drawn("parapet", ...line.parapets);
-  if (line.slab) record?.(line.slab);
   if (detail.awnings && style.shops && top - start >= 6) {
     const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
     const awnings = shopAwnings(ring, style, context, bare, start);
@@ -687,16 +672,12 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const { roof } = line;
   if (roof) {
     parts.push(roof.geometry);
-    record?.({ kind: "roof", geometry: roof.geometry });
     drawn("roof", roof.geometry);
   }
   parts.push(...line.edges, ...line.chimneys, ...line.boxes);
   drawn("edge", ...line.edges);
   drawn("chimney", ...line.chimneys);
   drawn("roofBox", ...line.boxes);
-  for (const geometry of [...line.parapets, ...line.edges]) record?.({ kind: "crown", geometry });
-  for (const geometry of line.chimneys) record?.({ kind: "chimney", geometry });
-  for (const geometry of line.boxes) record?.({ kind: "roofBox", geometry });
   const corniced = detail.cornices && style.cornice;
   const edged = line.edges.length > 0;
   const crowned = corniced
@@ -810,7 +791,6 @@ function crownExposedWalls(
   ];
   for (const geometry of crown) {
     exposure.record?.({ kind: "crown", geometry });
-    exposure.record?.({ kind: "drawn", piece: "crown", geometry });
   }
   return crown;
 }
@@ -998,7 +978,6 @@ export type RooflineDetail = Pick<CityDetail, "cornices" | "roofShapes" | "roofD
 
 export interface RooflineParts {
   parapets: BufferGeometry[];
-  slab?: Extract<RecordedPiece, { kind: "slab" }>;
   roof?: Roof;
   crest: number;
   heightAt: HeightOnRoof;
@@ -1026,23 +1005,12 @@ export function roofline(
         band,
       })
     : [];
-  const slab = corniced
-    ? {
-        kind: "slab" as const,
-        ring,
-        outer: slabRing(ring, spans, PARAPET_OVERHANG),
-        spans,
-        overhang: PARAPET_OVERHANG,
-        low: top - PARAPET_DROP,
-      }
-    : undefined;
   const crest = eaves + (roof?.rise ?? 0);
   const deck: RoofDeck = roof
     ? { height: crest, heightAt: roof.heightAt }
     : { height: top, heightAt: (x, y) => (pointInPolygon(x, y, ring) ? top : undefined) };
   const line = {
     parapets,
-    slab,
     roof,
     crest,
     heightAt: deck.heightAt,
@@ -1527,7 +1495,7 @@ function buildBuildingChunks(
     const part = gableCoping(gable);
     if (!part) continue;
     list.push(part);
-    decor.record?.(index, { kind: "drawn", piece: "gableCoping", geometry: part });
+    decor.record?.(index, { kind: "gableCoping", geometry: part });
   }
   for (const [exposure, outline, list] of exposures) {
     const crown = crownExposedWalls(exposure, outline, outlines);
