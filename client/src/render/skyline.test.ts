@@ -2,7 +2,12 @@ import { BufferAttribute, BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
 import { pieceDefects } from "./cityCheck.ts";
-import { PARAPET_DROP, type RecordedPiece, type RooflineDetail } from "./cityGeometry.ts";
+import {
+  PARAPET_DROP,
+  bodyHeight,
+  type RecordedPiece,
+  type RooflineDetail,
+} from "./cityGeometry.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
 import { ATLAS_ROWS, WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
 import {
@@ -138,8 +143,11 @@ describe("blocksGeometry roofs", () => {
   describe("with a flat style", () => {
     it("lays a felt deck", () => {
       const block = shaped("flat");
+      const style = styleOf(block);
+      const attic = PHONE.cornices && style.cornice ? PARAPET_DROP : 0;
+      const top = bodyHeight(block.height, style, attic, Math.round);
       const deck = faces(drawn([block], PHONE).geometry).filter(
-        ({ normalY, height }) => normalY > 0.99 && Math.abs(height - wallTop(block)) < 1e-3,
+        ({ normalY, height }) => normalY > 0.99 && Math.abs(height - top) < 1e-3,
       );
       expect(deck.length).toBeGreaterThan(0);
       expect(deck.every((face) => face.surface === WALL_SURFACE.felt)).toBe(true);
@@ -197,7 +205,7 @@ describe("outskirt wall tops", () => {
       const style = styleOf(block);
       const ground = style.shops ? GROUND_FLOOR_METRES : 0;
       const storey = style.windows === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES;
-      const storeys = (wallTop(block) - ground - PARAPET_DROP) / storey;
+      const storeys = (wallTop(block) - ground) / storey;
       return Math.abs(storeys - Math.round(storeys)) > 1e-6;
     });
     expect(offStorey.length).toBe(0);

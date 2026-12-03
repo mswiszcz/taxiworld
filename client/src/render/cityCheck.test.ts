@@ -38,4 +38,17 @@ describe("cityDefects on London blocks", () => {
       expect(cityDefects(blocks, surface, { detail })).toEqual({});
     }, 20_000);
   });
+
+  describe("with low detail", () => {
+    it("finds nothing loose on the roofs", () => {
+      const detail = {
+        cornices: false,
+        awnings: false,
+        roofShapes: false,
+        roofDetail: false,
+        roadSpan: 5,
+      };
+      expect(cityDefects(blocks, surface, { detail })).toEqual({});
+    }, 20_000);
+  });
 });

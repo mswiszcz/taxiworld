@@ -16,6 +16,26 @@ export const ATLAS_ROWS = {
 } as const;
 export const ATLAS_ROW_COUNT = 8;
 export const NO_ATLAS = -1;
+const BLANK_BELOW = -2;
+const BLANK_FROM = BLANK_BELOW + 0.5;
+
+export type GroundBand =
+  { kind: "ground"; row: number } | { kind: "none" } | { kind: "blank"; below: number };
+
+export function encodeBlankLine(below: number): number {
+  if (below < 0) throw new RangeError(`blank line below the facade start: ${below}`);
+  return BLANK_BELOW - below;
+}
+
+export function readGroundBand(value: number): GroundBand {
+  if (value < BLANK_FROM) return { kind: "blank", below: BLANK_BELOW - value };
+  if (value < 0) return { kind: "none" };
+  return { kind: "ground", row: Math.floor(value + 0.01) };
+}
+
+export function blankLineGlsl(value: string): string {
+  return `(${value} < ${BLANK_FROM.toFixed(1)} ? ${BLANK_BELOW.toFixed(1)} - ${value} : 0.0)`;
+}
 
 export type RoofShape = "flat" | "pitched" | "mansard";
 

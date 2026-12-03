@@ -6,6 +6,7 @@ import {
   planUv,
   quadGeometry,
   bodyHeight,
+  PARAPET_DROP,
   roofline,
   type GeometryRecorder,
   type Quad,
@@ -188,7 +189,8 @@ function blockPieces(
   ];
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const style = facadeStyle({ height: block.height, base: ground, footprint: ring });
-  const height = block.park ? block.height : bodyHeight(block.height, style, Math.round);
+  const attic = detail.cornices && style.cornice ? PARAPET_DROP : 0;
+  const height = block.park ? block.height : bodyHeight(block.height, style, attic, Math.round);
   const bottom = ground - (block.park ? 0 : 3);
   const top = ground + height;
   const wall = block.park ? PARK_COLOR : new Color(style.wall);

@@ -6,9 +6,12 @@ import {
   SIGN_COLORS,
   TALL_GLASS_HEIGHT,
   WALL_SURFACE,
+  blankLineGlsl,
+  encodeBlankLine,
   facadeStyle,
   flatRoof,
   groundRow,
+  readGroundBand,
   roofSurface,
 } from "./facades.ts";
 
@@ -147,4 +150,52 @@ describe("roofSurface", () => {
   it.each(["#5A6272", "#6B5E57", "#7D6B58", "#4E8A3A"])("slates %s roofs", (roof) => {
     expect(roofSurface(roof)).toBe(WALL_SURFACE.slate);
   });
+});
+
+describe("readGroundBand", () => {
+  it("reads a shop row with its sign", () => {
+    const sign = 2;
+    const value = ATLAS_ROWS.shopfront + (sign + 0.5) / SIGN_COLORS.length;
+    expect(readGroundBand(value)).toEqual({ kind: "ground", row: ATLAS_ROWS.shopfront });
+  });
+
+  it("reads a stretched window row", () => {
+    expect(readGroundBand(ATLAS_ROWS.sash)).toEqual({ kind: "ground", row: ATLAS_ROWS.sash });
+  });
+
+  it("reads no ground band", () => {
+    expect(readGroundBand(NO_ATLAS)).toEqual({ kind: "none" });
+  });
+
+  it("reads a blank line back", () => {
+    expect(readGroundBand(encodeBlankLine(10.5))).toEqual({ kind: "blank", below: 10.5 });
+  });
+
+  it("reads a blank line at v = 0", () => {
+    expect(readGroundBand(encodeBlankLine(0))).toEqual({ kind: "blank", below: 0 });
+  });
+
+  it("keeps blank lines clear of the other bands", () => {
+    expect(encodeBlankLine(0)).toBeLessThan(NO_ATLAS - 0.5);
+  });
+
+  it("rejects a negative blank line", () => {
+    expect(() => encodeBlankLine(-0.5)).toThrow();
+  });
+});
+
+describe("blankLineGlsl", () => {
+  const glsl = (value: number) =>
+    Function(`"use strict"; return ${blankLineGlsl(String(value))};`)() as number;
+
+  for (const [name, value, line] of [
+    ["a shop row", groundRow({ ...facadeStyle(block(0, 0, 10, 12)), shops: true, sign: 1 }), 0],
+    ["no ground band", NO_ATLAS, 0],
+    ["a blank line", encodeBlankLine(7), 7],
+    ["a blank line at v = 0", encodeBlankLine(0), 0],
+  ] as const) {
+    it(`matches the geometry for ${name}`, () => {
+      expect(glsl(value)).toBeCloseTo(line);
+    });
+  }
 });
