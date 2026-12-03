@@ -10,6 +10,7 @@ import {
   meshHeight,
   waterSurfaceLevel,
 } from "./terrainGeometry.ts";
+import { hazeRings, setHaze } from "./skyline.ts";
 
 const grid = { cellSize: 10, cols: 3, rows: 3, minX: 0, minY: 0 };
 const heights = Float32Array.from([0, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -53,8 +54,8 @@ describe("buildTerrainGeometry", () => {
     for (let i = 0; i < normal.count; i++) expect(normal.getY(i)).toBeGreaterThan(0);
   });
 
-  describe("with a margin", () => {
-    const skirted = buildTerrainGeometry(grid, heights, [], 100);
+  describe("with a skirt", () => {
+    const skirted = buildTerrainGeometry(grid, heights, [], [100]);
 
     it("adds a ring of vertices", () => {
       expect(skirted.getAttribute("position").count).toBe(25);
@@ -139,5 +140,50 @@ describe("meshHeight", () => {
     it("clamps to the edge", () => {
       expect(meshHeight(grid, heights, 500, -40)).toBe(2);
     });
+  });
+});
+
+describe("buildTerrainGeometry skirt rings", () => {
+  const skirted = buildTerrainGeometry(grid, heights, [], [40, 100]);
+
+  it("adds one ring per offset", () => {
+    expect(skirted.getAttribute("position").count).toBe(49);
+  });
+
+  it("places rings at their offsets", () => {
+    expect(vertex(skirted, 0)).toEqual([-100, 0, 100]);
+    expect(vertex(skirted, 8)).toEqual([-40, 0, 40]);
+    expect(vertex(skirted, 48)).toEqual([120, 8, -120]);
+  });
+});
+
+describe("ground haze on a skirted terrain", () => {
+  const bounds = { minX: 0, minY: 0, maxX: 20, maxY: 20 };
+  const band = 300;
+  const ground = buildTerrainGeometry(grid, heights, [], [...hazeRings(band), 900]);
+  setHaze(ground, bounds, band);
+  const position = ground.getAttribute("position");
+  const haze = ground.getAttribute("haze");
+  const vertices = Array.from({ length: position.count }, (_, i) => ({
+    x: position.getX(i),
+    y: -position.getZ(i),
+    haze: haze.getX(i),
+  }));
+  const inside = ({ x, y }: { x: number; y: number }) =>
+    x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
+
+  it("stays clear inside the play area", () => {
+    expect(vertices.filter(inside).map((v) => v.haze)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it("rises ring by ring outside it", () => {
+    const east = vertices
+      .filter(({ y, x }) => y === 10 && x > bounds.maxX)
+      .sort((a, b) => a.x - b.x)
+      .map((v) => v.haze);
+    expect(east.length).toBeGreaterThan(5);
+    expect(east.at(-1)).toBeGreaterThan(0.85);
+    east.slice(1).forEach((value, k) => expect(value).toBeGreaterThanOrEqual(east[k]!));
+    expect(east.slice(1, -1).every((value, k) => value > east[k]!)).toBe(true);
   });
 });

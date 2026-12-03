@@ -240,6 +240,14 @@ function blockPieces(
 
 const HAZE_START = 40;
 const HAZE_MAX = 0.92;
+const HAZE_RINGS = 6;
+
+export function hazeRings(band: number): number[] {
+  return Array.from(
+    { length: HAZE_RINGS + 1 },
+    (_, k) => HAZE_START + ((band - HAZE_START) * k) / HAZE_RINGS,
+  );
+}
 
 export function setHaze(geometry: BufferGeometry, bounds: Bounds, band: number): void {
   const position = geometry.getAttribute("position");
@@ -256,6 +264,7 @@ export function setHaze(geometry: BufferGeometry, bounds: Bounds, band: number):
 }
 
 export function hazed<T extends Material>(material: T): T {
+  const key = material.customProgramCacheKey();
   const compile = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     compile(shader, renderer);
@@ -272,7 +281,7 @@ export function hazed<T extends Material>(material: T): T {
         "#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, vHaze);\n#endif",
       );
   };
-  material.customProgramCacheKey = () => "skyline-haze";
+  material.customProgramCacheKey = () => `${key}|haze`;
   return material;
 }
 

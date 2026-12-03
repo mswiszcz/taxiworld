@@ -59,6 +59,7 @@ import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts
 import {
   blocksGeometry,
   exitRects,
+  hazeRings,
   hazed,
   outskirtBlocks,
   rectsGeometry,
@@ -229,16 +230,12 @@ export class CityView {
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     applyGroundDetail(terrainMaterial, groundSurfaces);
-    this.add(
-      buildTerrainGeometry(
-        grid,
-        sinkRoadBed(grid, heights, city.roads),
-        city.areas,
-        TERRAIN_MARGIN,
-      ),
-      terrainMaterial,
-      { cast: false, receive: true },
-    );
+    const terrain = buildTerrainGeometry(grid, sinkRoadBed(grid, heights, city.roads), city.areas, [
+      ...hazeRings(settings.outskirts),
+      TERRAIN_MARGIN,
+    ]);
+    setHaze(terrain, city.bounds, settings.outskirts);
+    this.add(terrain, hazed(terrainMaterial), { cast: false, receive: true });
     const occlusion = groundOcclusionGeometry(
       city.buildings.filter((_, index) => !plan.hidden.has(index)),
       this.surface.surfaceHeight,
