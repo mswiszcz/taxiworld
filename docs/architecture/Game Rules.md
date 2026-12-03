@@ -20,9 +20,9 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ## Shifts
 
-- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **135 s**.
+- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **210 s**.
 - When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
-- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
+- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **180 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
 
@@ -35,13 +35,16 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 | Grade | Money from |
 | ----- | ---------- |
 | E     | £0         |
-| D     | £100       |
-| C     | £200       |
-| B     | £350       |
-| A     | £500       |
-| S     | £750       |
+| D     | £150       |
+| C     | £300       |
+| B     | £550       |
+| A     | £775       |
+| S     | £1,175     |
 
-`LICENCE_GRADES`; computed by `licenceGrade()` in `server/src/game/rank.ts`.
+`LICENCE_GRADES`; computed by `licenceGrade()` in `server/src/game/rank.ts`. One table serves both shift lengths. It is tuned to the first shift: when that went from 135 s to 210 s, every threshold was multiplied by 210 / 135 and rounded to the nearest £25.
+
+> [!note] Shift length
+> Shifts were lengthened from 135 s / 90 s to 210 s / 180 s (party rounds 135 s → 210 s, hard cap 270 s → 420 s) so a session passes Poki's Player Fit test: average playtime above 3 minutes and at least 25 % of plays above 3 minutes ([[Distribution Platforms]]).
 
 ## Reconnect grace
 
@@ -363,9 +366,10 @@ Cab Coins are the only in-game currency. Nothing else pays into them.
 Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/economy.ts`.
 
 - No fares, no pay: `fares < 1` gives 0.
-- Grade pay from `WALLET.gradePayout`: S **40**, A **30**, B **20**, C **12**, D **8**, E **4** Cab Coins. The grade is the [[#Licence grade]] from the shift's money.
-- Placement: only when at least `minRankedForPlacement` = **5** cabs were ranked. Rank 1 adds **20**, ranks 2–3 add **10**, ranks 4–10 add **5**, below 10 adds nothing.
+- Grade pay from `WALLET.gradePayout`: S **60**, A **45**, B **30**, C **18**, D **12**, E **6** Cab Coins. The grade is the [[#Licence grade]] from the shift's money.
+- Placement: only when at least `minRankedForPlacement` = **5** cabs were ranked. Rank 1 adds **30**, ranks 2–3 add **15**, ranks 4–10 add **8**, below 10 adds nothing.
 - Placement needs a full shift: a cab that leaves mid-shift is banked with its grade pay only (passed as rank 0), so quitting while ahead never pays placement. Shifts that end on the clock keep placement.
+- Grade and placement pay were multiplied by 1.5 (rounded to whole Cab Coins) when shifts went from 135 s / 90 s to 210 s / 180 s, so Cab Coins per minute of play, and with them shop progress, stay roughly where they were.
 
 ### Ad bonus
 
@@ -466,8 +470,8 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 | Setting                                     | Value | Constant                    |
 | ------------------------------------------- | ----- | --------------------------- |
 | Countdown before GO                         | 3 s   | `countdownSeconds`          |
-| Shift clock per human, from GO              | 135 s | `roundSeconds`              |
-| Hard cap, from GO                           | 270 s | `hardCapSeconds`            |
+| Shift clock per human, from GO              | 210 s | `roundSeconds`              |
+| Hard cap, from GO                           | 420 s | `hardCapSeconds`            |
 | Interlude between rounds                    | 10 s  | `interludeSeconds`          |
 | Live standings refresh during a round       | 1 s   | `standingsRefreshSeconds`   |
 | Reconnect grace                             | 10 s  | `RECONNECT_GRACE_SECONDS`   |
@@ -494,7 +498,7 @@ When the host picks a shared clock length (`partyRoundMode` in `server/src/game/
   - `hardCap`: the hard cap is reached. Humans still on shift are banked on that tick.
   - `abandoned`: a listed human who had not finished leaves (their reconnect grace ran out) and fewer than `minHumans` listed humans remain, on shift or benched. A human who has finished their clock and then leaves never abandons.
 - When a human's clock runs out, the shift is banked and the cab is **benched**: parked off the road, with no collisions, pickups, parcels, coins, items or poaching. Benched cabs still count as in the round.
-- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (90 s), as in public. Bots never appear in standings.
+- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (180 s), as in public. Bots never appear in standings.
 - Each listed human's round money is recorded at round end. An abandoned round counts too.
 - After `clock` or `hardCap`: the interlude, then the next countdown. After the last round: results.
 - After `abandoned`: results at once. The game ends early, and the client shows `PARTY_NOTICES.endedEarly`.

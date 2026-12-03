@@ -39,7 +39,7 @@ Full notes: [[Poki]].
 
   Failed tests can be retried for free. Poki does not publish its acceptance rate.
 
-- **Our first shift is 135 s**, so passing the playtime test needs most players to start a second shift.
+- **Our first shift is 210 s** (next shifts 180 s), so one full first shift already clears the 3-minute mark. Shifts were lengthened from 135 s / 90 s for this test ([[Game Rules#Shifts]]).
 - **Exclusivity** is 5 years on the open web, explicitly including Discord and YouTube Playables. It very likely covers our own website as well (unverified). Games already on other portals only get a flat fee.
 - **CrazyGames can keep the game up for a year** after we terminate (CrazyGames developer terms §9.2). We would need to negotiate an early removal before signing with Poki. Testing on Poki while on CrazyGames is fine, as long as we don't take CrazyGames' 2-month exclusivity bonus.
 - **Also not allowed on Poki:** links to our own site, our own email or Google login, advertiser billboards, in-game purchases, our own banners and text chat. Usernames need strict profanity filtering, and our WebSocket host needs Poki's approval and a privacy policy.

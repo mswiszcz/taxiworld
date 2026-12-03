@@ -26,13 +26,13 @@ describe("dropOneTier", () => {
 describe("licenceGrade", () => {
   it.each([
     [0, "E"],
-    [99.99, "E"],
-    [100, "D"],
-    [200, "C"],
-    [350, "B"],
-    [500, "A"],
-    [749.99, "A"],
-    [750, "S"],
+    [149.99, "E"],
+    [150, "D"],
+    [300, "C"],
+    [550, "B"],
+    [775, "A"],
+    [1174.99, "A"],
+    [1175, "S"],
   ])("grades £%f as %s", (money, grade) => {
     expect(licenceGrade(money)).toBe(grade);
   });

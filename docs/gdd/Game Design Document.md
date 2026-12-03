@@ -27,7 +27,7 @@ Taxiworld is a browser .io arcade taxi game. One real city, built from OpenStree
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Genre      | Arcade taxi driving, .io multiplayer                                                                                                             |
 | Platform   | Web browser, desktop and mobile both first-class. No install.                                                                                    |
-| Session    | Drive within 5 s of landing. Shifts of 135 s, then 90 s, extended by fast deliveries.                                                            |
+| Session    | Drive within 5 s of landing. Shifts of 210 s, then 180 s, extended by fast deliveries.                                                           |
 | World      | One live city for everyone, rotating weekly, chosen by community vote. Central London is the first city.                                         |
 | Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects |
 | Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                     |
@@ -78,7 +78,7 @@ Art detail: [[Art Direction]].
 ```mermaid
 flowchart LR
   L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
-  W --> S[On shift: 135 s first, 90 s after]
+  W --> S[On shift: 210 s first, 180 s after]
   S --> F[Find a customer: colour = distance]
   F --> P[Stop at the customer]
   P --> D[Drive to the landmark: tips, coins, rivals]
@@ -95,7 +95,7 @@ flowchart LR
 
 - **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, driver and a big **Drive** button. No account needed.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
-- **Shift.** The first shift of a session gets 135 s, every following shift 90 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
+- **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
 - **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
@@ -227,7 +227,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 ### Wallet sources
 
 - **Street coins** go to the wallet, not the score.
-- **Shift placement**: rank and licence grade pay out at shift end (S best). See [[Game Rules#Shift payout]].
+- **Shift placement**: rank and licence grade pay out at shift end (S best). Payouts were raised by half when shifts got longer, so shop progress per minute of play stays about the same. See [[Game Rules#Shift payout]].
 - **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
 - **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
 

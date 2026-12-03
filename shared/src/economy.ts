@@ -4,11 +4,11 @@ export const WALLET = {
   currency: "Cab Coins",
   coin: 1,
   trailBonus: 5,
-  gradePayout: { S: 40, A: 30, B: 20, C: 12, D: 8, E: 4 },
+  gradePayout: { S: 60, A: 45, B: 30, C: 18, D: 12, E: 6 },
   placementPayout: [
-    { maxRank: 1, coins: 20 },
-    { maxRank: 3, coins: 10 },
-    { maxRank: 10, coins: 5 },
+    { maxRank: 1, coins: 30 },
+    { maxRank: 3, coins: 15 },
+    { maxRank: 10, coins: 8 },
   ],
   minRankedForPlacement: 5,
 } as const satisfies { gradePayout: Record<LicenceGrade, number>; [key: string]: unknown };
