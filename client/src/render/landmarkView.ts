@@ -1,5 +1,4 @@
 import {
-  Box3,
   Group,
   InstancedMesh,
   Matrix4,
@@ -16,7 +15,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CityData } from "@taxiworld/shared";
 import type { CitySurface } from "./cityGeometry.ts";
 import { PARAPET_RISE } from "./cityGeometry.ts";
-import { fountainSpots, roofline, type LandmarkPlan, type ModelBox } from "./landmarks.ts";
+import { fountainSpots, roofline, type LandmarkPlan } from "./landmarks.ts";
 import { bakeModel, type BakedModel } from "./modelBake.ts";
 
 const EYE = "london_eye";
@@ -48,17 +47,6 @@ function placed(
     ),
   );
   return result;
-}
-
-export function solidBoxes(models: Models, names: readonly string[]): Map<string, ModelBox> {
-  return new Map(
-    names.flatMap((name) => {
-      const model = models.get(name);
-      if (!model || name === EYE) return [];
-      const box = new Box3().setFromObject(model);
-      return [[name, { min: [box.min.x, -box.max.z], max: [box.max.x, -box.min.z] }] as const];
-    }),
-  );
 }
 
 export class LandmarkView {

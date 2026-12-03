@@ -18,10 +18,10 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { CityData, Vec2 } from "@taxiworld/shared";
+import type { CityData, LatLon, Vec2 } from "@taxiworld/shared";
 import { cumulativeLengths, hash2, pointAlong, tangentAt } from "./cityMath.ts";
 import { WATER_LIFT } from "./cityGeometry.ts";
-import { projectLatLon, type LatLon } from "./landmarks.ts";
+import { projectLatLon } from "./landmarks.ts";
 import type { RiverPath } from "./river.ts";
 import { batchFor } from "./streetLife.ts";
 import { horizonSilhouettes, silhouetteGeometry } from "./skyline.ts";

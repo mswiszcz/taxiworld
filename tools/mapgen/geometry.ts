@@ -1,11 +1,6 @@
-import type { CityData, Vec2 } from "@taxiworld/shared";
+import type { CityData, LatLon, Vec2 } from "@taxiworld/shared";
 
 export type Rect = CityData["bounds"];
-
-export interface LatLon {
-  lat: number;
-  lon: number;
-}
 
 const EARTH_RADIUS = 6_371_008.8;
 const DEG = Math.PI / 180;

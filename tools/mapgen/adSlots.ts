@@ -1,11 +1,13 @@
 import {
+  pointInPolygon,
   type AdSlot,
   type AdSlotKind,
   type Building,
+  type LatLon,
   type Road,
   type Vec2,
 } from "@taxiworld/shared";
-import { closestPointOnSegment, round1, signedArea, type LatLon } from "./geometry.ts";
+import { closestPointOnSegment, round1, signedArea } from "./geometry.ts";
 import { hashUnit } from "./hash.ts";
 import type { OsmElement } from "./osm.ts";
 import { JUNCTION_CLEARANCE, alongRoad } from "./props.ts";
@@ -27,6 +29,7 @@ export interface AdvertisingNode {
 
 export interface AdSite extends AdCheckSite {
   buildings: Building[];
+  solids: Vec2[][];
   advertising: AdvertisingNode[];
 }
 
@@ -285,6 +288,11 @@ function wallCandidates(site: AdSite, check: AdSlotCheck): Ranked[] {
   for (const building of site.buildings) {
     if (building.height < WALL_MIN_HEIGHT) continue;
     const ring = building.footprint;
+    const [cx, cy] = ring.reduce(
+      ([x, y], [px, py]): Vec2 => [x + px / ring.length, y + py / ring.length],
+      [0, 0],
+    );
+    if (site.solids.some((solid) => pointInPolygon(cx, cy, solid))) continue;
     const winding = signedArea(ring) > 0 ? 1 : -1;
     const party = new Set(building.party ?? []);
     let best: { slot: Candidate; length: number } | null = null;

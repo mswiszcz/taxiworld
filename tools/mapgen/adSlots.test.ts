@@ -33,10 +33,11 @@ const eastWest = (y = 0, overrides: Partial<Road> = {}): Road =>
 interface Input {
   roads?: Road[];
   buildings?: Building[];
+  solids?: Vec2[][];
   advertising?: AdvertisingNode[];
 }
 
-function slots({ roads = [], buildings = [], advertising = [] }: Input): AdSlot[] {
+function slots({ roads = [], buildings = [], solids = [], advertising = [] }: Input): AdSlot[] {
   const { isClear } = createSiteChecks({
     bounds,
     buildings,
@@ -47,6 +48,7 @@ function slots({ roads = [], buildings = [], advertising = [] }: Input): AdSlot[
   return generateAdSlots({
     roads,
     buildings,
+    solids,
     landmarks: [],
     spawnPoints: [],
     props: [],
@@ -168,6 +170,13 @@ describe("generateAdSlots", () => {
       it("places no wall ad", () => {
         const party = building({ party: [0] });
         expect(slots({ roads: [street], buildings: [party] })).toEqual([]);
+      });
+    });
+
+    describe("when the building is a landmark solid", () => {
+      it("places no wall ad", () => {
+        const solids = [rect(0, 30, 42, 22)];
+        expect(slots({ roads: [street], buildings: [building()], solids })).toEqual([]);
       });
     });
 

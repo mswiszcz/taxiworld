@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Area, Building, CityData, Vec2 } from "@taxiworld/shared";
-import { signedArea } from "./cityMath.ts";
 import {
   fountainSpots,
   landmarkModelNames,
   planLandmarks,
   projectLatLon,
   roofline,
-  type ExtraBuilding,
   type LandmarkSpec,
 } from "./landmarks.ts";
 
@@ -170,98 +168,6 @@ describe("planLandmarks", () => {
       const plan = planLandmarks(city([pier, tower]), [spec], flat);
       expect([...plan.hidden].sort()).toEqual([0, 1]);
       expect(plan.models[0]!.position).toEqual([0, 100]);
-    });
-  });
-
-  describe("with a body", () => {
-    const body: LandmarkSpec = {
-      landmark: "tower",
-      model: "church",
-      at: at(0),
-      heading: 0,
-      body: { length: 20, width: 10, height: 12, facade: "civic" },
-    };
-    const xsOf = (extra: ExtraBuilding | undefined) => extra!.building.footprint.map((p) => p[0]);
-
-    it("adds a counter-clockwise block behind", () => {
-      const [extra] = planLandmarks(city([]), [body], flat).extras;
-      expect(Math.max(...xsOf(extra))).toBeCloseTo(0);
-      expect(Math.min(...xsOf(extra))).toBeCloseTo(-20);
-      expect(signedArea(extra!.building.footprint)).toBeGreaterThan(0);
-      expect(extra!.building.height).toBe(12);
-    });
-
-    describe("with a model box", () => {
-      it("starts where the model ends", () => {
-        const boxes = new Map([["church", { min: [-8, -5] as Vec2, max: [2, 5] as Vec2 }]]);
-        const [extra] = planLandmarks(city([]), [body], flat, boxes).extras;
-        expect(Math.max(...xsOf(extra))).toBeCloseTo(-8);
-        expect(Math.min(...xsOf(extra))).toBeCloseTo(-28);
-      });
-    });
-  });
-
-  describe("with a model box over a neighbour", () => {
-    const front: LandmarkSpec = { landmark: "tower", model: "front", at: at(0), heading: 0 };
-    const boxes = new Map([["front", { min: [-10, -10] as Vec2, max: [0, 10] as Vec2 }]]);
-    const hall: Building = { height: 9, base: 1, footprint: square(-5, -15, 7) };
-    const clear: Building = { height: 9, base: 1, footprint: square(40, 40, 5) };
-    const plan = planLandmarks(city([hall, clear]), [front], flat, boxes);
-    const pieces = plan.extras.map((extra) => extra.building);
-
-    it("hides the neighbour", () => {
-      expect([...plan.hidden]).toEqual([0]);
-    });
-
-    it("redraws it outside the model", () => {
-      const area = pieces.reduce((sum, piece) => sum + signedArea(piece.footprint), 0);
-      expect(area).toBeCloseTo(196 - 20);
-      for (const piece of pieces) {
-        expect(
-          Math.max(...piece.footprint.map((p) => p[1])) <= -10 + 1e-9 ||
-            Math.min(...piece.footprint.map((p) => p[0])) >= -1e-9 ||
-            Math.max(...piece.footprint.map((p) => p[0])) <= -10 + 1e-9,
-        ).toBe(true);
-      }
-    });
-
-    it("keeps its height and base", () => {
-      expect(pieces.every((piece) => piece.height === 9 && piece.base === 1)).toBe(true);
-    });
-
-    describe("when the neighbour is restyled", () => {
-      it("leaves it whole", () => {
-        const restyle: LandmarkSpec = {
-          landmark: "tower",
-          at: at(-15),
-          restyle: { facade: "gothic", height: 20 },
-        };
-        const held = planLandmarks(city([hall]), [front, restyle], flat, boxes);
-        expect(held.hidden.size).toBe(0);
-        expect(held.extras).toEqual([]);
-      });
-    });
-
-    describe("when the model is on a roof", () => {
-      it("leaves the building below whole", () => {
-        const roof = planLandmarks(city([hall]), [{ ...front, onRoof: true }], flat, boxes);
-        expect(roof.hidden.size).toBe(0);
-      });
-    });
-
-    describe("when a body overlaps it", () => {
-      it("carves the body out too", () => {
-        const church: LandmarkSpec = {
-          landmark: "tower",
-          model: "front",
-          at: at(0),
-          heading: 0,
-          body: { length: 20, width: 10, height: 12, facade: "civic" },
-        };
-        const annex: Building = { height: 9, base: 1, footprint: square(-20, 0, 3) };
-        const carved = planLandmarks(city([annex]), [church], flat, boxes);
-        expect([...carved.hidden]).toEqual([0]);
-      });
     });
   });
 });
