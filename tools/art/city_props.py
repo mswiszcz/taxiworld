@@ -5,6 +5,7 @@ Every prop is one joined, flat-shaded mesh named like its GLB, origin at ground 
 (boats at the waterline, the gull at its body centre), +X front, Z up.
 """
 
+import itertools
 import math
 import os
 import random
@@ -55,12 +56,16 @@ PALETTE = {
     "black": ("#1B1B1F", 0.7),
     "cone_orange": ("#FF6A00", 0.6),
     "hoarding": ("#5B2BC2", 0.8),
+    "phone_glass": ("#8FA9BA", 0.3),
+    "bench_wood": ("#C8742A", 0.7),
 }
 
 
 def M(role):
     if role == "glow":
         return material("glow", "#FFE7A0", 0.4, emission="#FFE7A0", strength=2.0)
+    if role == "lamp_glow":
+        return material("lamp_glow", "#FFC45A", 0.4, emission="#FFB23A", strength=2.0)
     color, roughness = PALETTE[role]
     return material(role, color, roughness)
 
@@ -129,7 +134,7 @@ def dome(name, radius, height, at, role, segments=12, rings=3):
         r, z = radius * math.cos(a), height * math.sin(a)
         loops.append([bm.verts.new((r * math.cos(2 * math.pi * j / segments), r * math.sin(2 * math.pi * j / segments), z)) for j in range(segments)])
     apex = bm.verts.new((0, 0, height))
-    for low, high in zip(loops, loops[1:]):
+    for low, high in itertools.pairwise(loops):
         for j in range(segments):
             k = (j + 1) % segments
             bm.faces.new((low[j], low[k], high[k], high[j]))
@@ -146,7 +151,7 @@ def hull(name, outline, rings, bands, deck_role):
     bm = bmesh.new()
     loops = [[bm.verts.new((x * sx, y * sy, z)) for x, y in outline] for z, sx, sy in rings]
     n = len(outline)
-    for i, (low, high) in enumerate(zip(loops, loops[1:])):
+    for i, (low, high) in enumerate(itertools.pairwise(loops)):
         for j in range(n):
             k = (j + 1) % n
             face = bm.faces.new((low[j], low[k], high[k], high[j]))
@@ -268,26 +273,55 @@ def fluted(name, z0, z1, outer, inner, lobes, role):
     return outline_prism(name, points, z0, z1 - z0, role)
 
 
+def lathe(name, profile, segments, top_role, phase=0.0):
+    """Revolve `profile` [(radius, z, role)] about Z; each role paints the band up to the next ring."""
+    outline = [(math.cos(phase + 2 * math.pi * i / segments), math.sin(phase + 2 * math.pi * i / segments)) for i in range(segments)]
+    rings = [(z, r, r) for r, z, _ in profile]
+    return hull(name, outline, rings, [role for _, _, role in profile[:-1]], top_role)
+
+
+def rod(name, points, radius, role):
+    return [strut(f"{name}{i}", a, b, radius, role) for i, (a, b) in enumerate(itertools.pairwise(points))]
+
+
 def lamp_post():
+    profile = [
+        (0.36, 0.0, "iron"),
+        (0.36, 0.08, "iron"),
+        (0.31, 0.13, "iron"),
+        (0.28, 0.32, "iron"),
+        (0.17, 0.48, "iron"),
+        (0.11, 0.62, "iron"),
+        (0.135, 0.66, "iron"),
+        (0.135, 0.72, "iron"),
+        (0.085, 0.76, "iron"),
+        (0.075, 1.5, "iron"),
+        (0.095, 1.53, "iron"),
+        (0.095, 1.58, "iron"),
+        (0.07, 1.61, "iron"),
+        (0.065, 3.15, "iron"),
+        (0.1, 3.2, "iron"),
+        (0.13, 3.34, "iron"),
+        (0.08, 3.4, "iron"),
+        (0.08, 3.5, "iron"),
+    ]
     parts = [
-        cylinder("plinth", 0.26, 0.22, (0, 0, 0), M("iron"), segments=8),
-        cylinder("foot", 0.21, 0.6, (0, 0, 0.22), M("iron"), segments=8, top_radius=0.12),
-        cylinder("foot_collar", 0.15, 0.08, (0, 0, 0.82), M("gold"), segments=8),
-        fluted("column", 0.9, 3.2, 0.1, 0.075, 8, "iron"),
-        cylinder("top_collar", 0.13, 0.08, (0, 0, 3.18), M("gold"), segments=8),
-        block("crossbar", (0.07, 0.95, 0.07), (0, 0, 3.32), "iron"),
-        sphere("bar_l", 0.06, (0, 0.5, 3.32), M("iron"), subdivisions=1),
-        sphere("bar_r", 0.06, (0, -0.5, 3.32), M("iron"), subdivisions=1),
-        cylinder("neck", 0.07, 0.18, (0, 0, 3.26), M("iron"), segments=8, top_radius=0.17),
-        block("lantern_base", (0.42, 0.42, 0.07), (0, 0, 3.475), "iron"),
-        box("glass", (0.4, 0.4, 0.52), (0, 0, 3.51), M("glow"), taper=1.55),
-        box("cap", (0.78, 0.78, 0.3), (0, 0, 4.03), M("iron"), taper=0.18),
-        sphere("finial_ball", 0.065, (0, 0, 4.4), M("gold"), subdivisions=1),
-        cylinder("finial", 0.03, 0.15, (0, 0, 4.45), M("iron"), segments=4, top_radius=0.0),
+        lathe("post", profile, 8, "iron", math.pi / 8),
+        block("lantern_base", (0.42, 0.42, 0.06), (0, 0, 3.53), "iron"),
+        box("glass", (0.36, 0.36, 0.56), (0, 0, 3.56), M("lamp_glow"), taper=1.35),
+        block("lantern_ring", (0.56, 0.56, 0.06), (0, 0, 4.15), "iron"),
+        box("cap", (0.58, 0.58, 0.24), (0, 0, 4.18), M("iron"), taper=0.3),
+        cylinder("spire", 0.07, 0.26, (0, 0, 4.42), M("iron"), segments=4, top_radius=0.0),
+        sphere("finial", 0.05, (0, 0, 4.46), M("iron"), subdivisions=1),
     ]
     for sx in (-1, 1):
         for sy in (-1, 1):
-            parts.append(strut(f"edge{sx}{sy}", (0.2 * sx, 0.2 * sy, 3.51), (0.31 * sx, 0.31 * sy, 4.03), 0.022, "iron"))
+            parts.append(strut(f"edge{sx}{sy}", (0.18 * sx, 0.18 * sy, 3.56), (0.245 * sx, 0.245 * sy, 4.12), 0.022, "iron"))
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        out = Vector((math.cos(a), math.sin(a), 0))
+        scroll = [Vector((0, 0, z)) + out * r for r, z in ((0.08, 3.22), (0.2, 3.3), (0.24, 3.42), (0.2, 3.5), (0.15, 3.45))]
+        parts += rod(f"scroll{i}", scroll, 0.026, "iron")
     return join("lamp_post", parts)
 
 
@@ -304,65 +338,100 @@ def pane_quad(name, center, axis, sign, w, h, role):
 
 
 def phone_box():
+    w, face = 0.86, 0.431
     parts = [
-        block("plinth", (0.97, 0.97, 0.12), (0, 0, 0.06), "pillar_red"),
-        block("body", (0.86, 0.86, 2.05), (0, 0, 1.12), "pillar_red"),
-        block("cornice", (0.99, 0.99, 0.08), (0, 0, 2.18), "pillar_red"),
-        prism("vault_x", vault(0.495, 0.2), "XZ", 0.99, "pillar_red"),
-        prism("vault_y", vault(0.495, 0.2), "YZ", 0.99, "pillar_red"),
-        block("crown_base", (0.2, 0.2, 0.06), (0, 0, 2.45), "pillar_red"),
-        sphere("crown", 0.085, (0, 0, 2.465), M("gold"), subdivisions=1),
+        block("plinth", (1.0, 1.0, 0.1), (0, 0, 0.05), "pillar_red"),
+        block("plinth_step", (0.94, 0.94, 0.06), (0, 0, 0.13), "pillar_red"),
+        block("body", (w, w, 2.0), (0, 0, 1.16), "pillar_red"),
+        block("cornice", (0.98, 0.98, 0.07), (0, 0, 2.195), "pillar_red"),
+        block("cornice_step", (0.92, 0.92, 0.05), (0, 0, 2.255), "pillar_red"),
+        prism("vault_x", vault(0.47, 0.2, base=2.28), "XZ", 0.94, "pillar_red"),
+        prism("vault_y", vault(0.47, 0.2, base=2.28), "YZ", 0.94, "pillar_red"),
+        cylinder("crown_base", 0.09, 0.06, (0, 0, 2.47), M("pillar_red"), segments=8),
+        sphere("crown", 0.075, (0, 0, 2.57), M("pillar_red"), subdivisions=1, squash=0.8),
     ]
     for sx in (-1, 1):
         for sy in (-1, 1):
-            parts.append(block(f"post{sx}{sy}", (0.13, 0.13, 2.02), (0.425 * sx, 0.425 * sy, 1.13), "pillar_red"))
-    face = 0.431
+            parts += [
+                block(f"post{sx}{sy}", (0.12, 0.12, 2.04), (0.44 * sx, 0.44 * sy, 1.18), "pillar_red"),
+                block(f"post_cap{sx}{sy}", (0.15, 0.15, 0.08), (0.44 * sx, 0.44 * sy, 2.06), "pillar_red"),
+                block(f"post_foot{sx}{sy}", (0.15, 0.15, 0.1), (0.44 * sx, 0.44 * sy, 0.21), "pillar_red"),
+            ]
     for axis, sign in (("X", 1), ("X", -1), ("Y", 1), ("Y", -1)):
-        for col in range(3):
-            for row in range(7):
-                u = (col - 1) * 0.205
-                z = 0.62 + row * 0.205
-                center = (face * sign, u, z) if axis == "X" else (u, face * sign, z)
-                parts.append(pane_quad(f"pane{axis}{sign}{col}{row}", center, axis, sign, 0.16, 0.165, "pane"))
-        sign_center = (face * sign, 0, 2.04) if axis == "X" else (0, face * sign, 2.04)
-        parts.append(pane_quad(f"sign{axis}{sign}", sign_center, axis, sign, 0.6, 0.11, "white"))
+
+        def at(u, z, depth=0.0, axis=axis, sign=sign):
+            d = (face + depth) * sign
+            return (d, u, z) if axis == "X" else (u, d, z)
+
+        size = (lambda t, u, h: (t, u, h)) if axis == "X" else (lambda t, u, h: (u, t, h))
+        parts += [
+            pane_quad(f"glass{axis}{sign}", at(0, 1.3, 0.002), axis, sign, 0.6, 1.24, "phone_glass"),
+            pane_quad(f"sign{axis}{sign}", at(0, 2.05, 0.004), axis, sign, 0.6, 0.1, "glow"),
+            block(f"panel{axis}{sign}", size(0.03, 0.6, 0.4), at(0, 0.44, 0.01), "pillar_red"),
+        ]
+        for i, u in enumerate((-0.31, -0.1, 0.1, 0.31)):
+            width = 0.035 if abs(u) < 0.2 else 0.05
+            parts.append(pane_quad(f"mullion{axis}{sign}{i}", at(u, 1.3, 0.006), axis, sign, width, 1.28, "pillar_red"))
+        for i in range(7):
+            parts.append(pane_quad(f"bar{axis}{sign}{i}", at(0, 0.68 + i * 0.207, 0.006), axis, sign, 0.62, 0.035, "pillar_red"))
+        for i in range(3):
+            parts.append(pane_quad(f"louvre{axis}{sign}{i}", at(0, 0.38 + i * 0.05, 0.027), axis, sign, 0.28, 0.018, "iron"))
+    parts.append(block("handle", (0.03, 0.025, 0.16), (face + 0.03, -0.25, 1.28), "gold"))
     return join("phone_box", parts)
 
 
-def vault(radius, height, steps=6):
-    points = [(radius * math.cos(math.pi * i / steps), 2.22 + height * math.sin(math.pi * i / steps)) for i in range(steps + 1)]
-    return points
+def vault(radius, height, steps=6, base=2.22):
+    return [(radius * math.cos(math.pi * i / steps), base + height * math.sin(math.pi * i / steps)) for i in range(steps + 1)]
 
 
 def post_box():
-    parts = [
-        cylinder("base", 0.28, 0.12, (0, 0, 0), M("iron"), segments=12),
-        cylinder("body", 0.24, 1.12, (0, 0, 0.12), M("pillar_red"), segments=12),
-        cylinder("band", 0.255, 0.05, (0, 0, 1.15), M("pillar_red"), segments=12),
-        cylinder("rim", 0.31, 0.08, (0, 0, 1.24), M("pillar_red"), segments=12),
-        dome("cap", 0.29, 0.17, (0, 0, 1.32), "pillar_red"),
-        sphere("knob", 0.05, (0, 0, 1.5), M("pillar_red"), subdivisions=1),
-        block("slot", (0.05, 0.2, 0.035), (0.235, 0, 1.03), "iron"),
-        block("plate", (0.03, 0.15, 0.11), (0.235, 0, 0.84), "white"),
+    profile = [
+        (0.33, 0.0, "black"),
+        (0.33, 0.05, "black"),
+        (0.31, 0.08, "black"),
+        (0.31, 0.3, "black"),
+        (0.29, 0.33, "pillar_red"),
+        (0.28, 0.36, "pillar_red"),
+        (0.28, 1.12, "pillar_red"),
+        (0.3, 1.14, "pillar_red"),
+        (0.3, 1.2, "pillar_red"),
+        (0.32, 1.22, "pillar_red"),
+        (0.32, 1.27, "pillar_red"),
+        (0.29, 1.27, "pillar_red"),
     ]
+    parts = [
+        lathe("pillar", profile, 12, "pillar_red", math.pi / 12),
+        fluted("ribs", 1.27, 1.36, 0.315, 0.27, 12, "pillar_red"),
+        cylinder("cap_rim", 0.33, 0.04, (0, 0, 1.36), M("pillar_red"), segments=12),
+        dome("cap", 0.32, 0.2, (0, 0, 1.4), "pillar_red"),
+        sphere("knob", 0.045, (0, 0, 1.6), M("pillar_red"), subdivisions=1),
+        block("slot_frame", (0.06, 0.32, 0.1), (0.27, 0, 1.0), "pillar_red"),
+        block("slot", (0.03, 0.26, 0.04), (0.295, 0, 1.0), "black"),
+    ]
+    for y in (-1, 1):
+        parts.append(block(f"hinge{y}", (0.05, 0.03, 0.08), (0, 0.285 * y, 0.95), "black"))
     return join("post_box", parts)
 
 
 def bench():
     parts = []
-    for i, x in enumerate((0.16, 0.02, -0.12)):
-        parts.append(block(f"seat{i}", (0.12, 1.9, 0.05), (x, 0, 0.47), "wood"))
-    for i, z in enumerate((0.64, 0.82)):
-        parts.append(block(f"back{i}", (0.05, 1.9, 0.13), (-0.25 - (z - 0.64) * 0.27, 0, z), "wood", (0, -0.27, 0)))
-    for y in (-0.82, 0.82):
+    for i, x in enumerate((0.24, 0.135, 0.03, -0.075, -0.18)):
+        parts.append(block(f"seat{i}", (0.085, 1.82, 0.05), (x, 0, 0.45), "bench_wood"))
+    for i in range(5):
+        x, z = -0.27 - i * 0.026, 0.54 + i * 0.095
+        parts.append(block(f"back{i}", (0.06, 1.82, 0.075), (x, 0, z), "bench_wood", (0, -0.27, 0)))
+    for y in (-0.95, 0.95):
+        parts += rod(f"front_leg{y}", [(0.31, y, 0.0), (0.24, y, 0.12), (0.22, y, 0.26), (0.27, y, 0.42)], 0.045, "iron")
+        parts += rod(f"back_leg{y}", [(-0.3, y, 0.0), (-0.23, y, 0.14), (-0.22, y, 0.3), (-0.26, y, 0.45), (-0.4, y, 0.96)], 0.045, "iron")
+        parts += rod(f"rail{y}", [(0.3, y, 0.41), (-0.27, y, 0.41)], 0.035, "iron")
+        parts += rod(f"brace{y}", [(0.23, y, 0.16), (0.1, y, 0.25), (-0.1, y, 0.25), (-0.23, y, 0.16)], 0.025, "iron")
+        arm = [(-0.33, y, 0.68), (-0.05, y, 0.72), (0.18, y, 0.7), (0.29, y, 0.64), (0.31, y, 0.56), (0.26, y, 0.51), (0.2, y, 0.55), (0.22, y, 0.61), (0.26, y, 0.6)]
+        parts += rod(f"arm{y}", arm, 0.035, "iron")
         parts += [
-            block(f"leg_front{y}", (0.07, 0.07, 0.45), (0.2, y, 0.225), "iron"),
-            strut(f"leg_back{y}", (-0.2, y, 0.03), (-0.33, y, 0.95), 0.04, "iron"),
-            block(f"rail{y}", (0.5, 0.06, 0.05), (0.0, y, 0.42), "iron"),
-            block(f"arm{y}", (0.5, 0.08, 0.05), (0.02, y, 0.68), "iron"),
-            block(f"arm_post{y}", (0.05, 0.05, 0.26), (0.22, y, 0.55), "iron"),
-            block(f"foot{y}", (0.12, 0.1, 0.03), (0.2, y, 0.015), "iron"),
+            block(f"foot_f{y}", (0.12, 0.08, 0.03), (0.31, y, 0.015), "iron"),
+            block(f"foot_b{y}", (0.12, 0.08, 0.03), (-0.3, y, 0.015), "iron"),
         ]
+    parts.append(block("stretcher", (0.03, 1.9, 0.03), (0.0, 0, 0.27), "iron"))
     return join("bench", parts)
 
 

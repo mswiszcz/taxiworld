@@ -40,7 +40,7 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
 | `vehicles.py`   | `Shape` dataclass per vehicle (roadster, hatch, traffic; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door), traffic variants, bus                                     |
 | `characters.py` | driver (seated, all headwear variants), six pedestrian `Look`s                                                                                                      |
 | `turntable.py`  | Eevee renders for review                                                                                                                                            |
-| `board_render.py` | four orthographic views in the reference-board layout, for side-by-side comparison                                                                                 |
+| `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                 |
 
 > [!note] Export settings
 > GLBs carry positions and indices only: no normals, no UVs. `GLTFLoader` turns on `flatShading` for meshes without normals, which is the look we want and keeps files about a third of the size. The plate UVs are generated on the client.

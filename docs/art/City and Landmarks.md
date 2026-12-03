@@ -30,6 +30,9 @@ Append `--turntables <dir>` after the output folder to also render Eevee preview
 | `landmarks.py`  | `elizabeth_tower`, `london_eye` (`eye_frame`, `eye_wheel`, `eye_capsule`), `nelsons_column`, `fountain`, `abbey_west_front`, `gallery_portico`, `st_martin_steeple`, `cleopatras_needle`, `victoria_tower`, `palace_spire`, `palace_pinnacle`                    | ≤ 15k tris each (actual 36–3.7k), 1.15 MB    |
 | `city_props.py` | `tree_round`, `tree_tall`, `tree_small`, `lamp_post`, `phone_box`, `post_box`, `bench`, `bus_stop`, `planter`, `stall`, `bin`, `bollard`, `road_barrier`, `traffic_cone`, `road_closed_sign`, `hoarding_panel`, `boat_tour`, `boat_small`, `gull`, `cloud_a/b/c` | ≤ 800 tris per prop (actual 80–664), 0.48 MB |
 
+> [!note] Props modelled against reference boards
+> `lamp_post`, `phone_box`, `post_box` and `bench` follow their [[Tripo Reference Boards|reference boards]] (`tools/art/tripo/out/<prop>/board.png`), checked side by side with `tools/art/board_render.py`. Two helpers in `city_props.py` carry them: `lathe` revolves a radius profile with a colour per band (lamp column and base, post box), and `rod` chains struts through points (the bench's cast-iron ends, the lamp's scroll brackets). Glazing bars and louvres are flat quads, not boxes, which keeps the phone box at 488 triangles. Triangles before → after: lamp post 362 → 598, phone box 340 → 488, post box 290 → 558, bench 204 → 636. Lamp posts are the most common prop (every 15 m on major and minor roads), so their extra triangles have not yet been measured in a live frame.
+
 ## Buildings
 
 Footprints stay the physics truth; only the look changes.

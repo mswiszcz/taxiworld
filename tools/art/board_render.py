@@ -19,8 +19,6 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
-    scene.render.resolution_x = 768
-    scene.render.resolution_y = 512
     scene.view_settings.view_transform = "Standard"
     world = bpy.data.worlds.new("studio")
     world.use_nodes = True
@@ -44,7 +42,11 @@ def main():
     centre = (low + high) / 2
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     camera.data.type = "ORTHO"
-    camera.data.ortho_scale = max(high - low) * 1.2
+    across, tall = max(high.x - low.x, high.y - low.y), high.z - low.z
+    aspect = min(max(tall / across, 0.5), 2.0)
+    scene.render.resolution_x = 768 if aspect <= 1 else round(768 / aspect)
+    scene.render.resolution_y = round(scene.render.resolution_x * aspect)
+    camera.data.ortho_scale = max(across, tall) * 1.2
     scene.collection.objects.link(camera)
     scene.camera = camera
     for view, (dx, dy) in VIEWS.items():
