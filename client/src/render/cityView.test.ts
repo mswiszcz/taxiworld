@@ -42,5 +42,12 @@ describe("loadCityAssets", () => {
       expect(vi.mocked(loadKtx2)).toHaveBeenCalledWith("/textures/surface/roofs-512.ktx2");
       expect(assets.roofSurfaces.name).toBe("/textures/surface/roofs-512.ktx2");
     });
+
+    it("loads the facade maps at its tile", async () => {
+      const assets = await loadCityAssets(
+        selectQuality({ coarsePointer: true, memoryGb: 8, cores: 8 }),
+      );
+      expect(assets.facadeMaps.name).toBe("/textures/facade/maps-256.ktx2");
+    });
   });
 });
