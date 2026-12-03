@@ -134,6 +134,7 @@ const ROOF_MAX_CORNERS = 12;
 const ROOF_TRIES = 3;
 const CHIMNEY_STACK = 1.5;
 const GABLE_PROBE = 0.5;
+const ZINC = new Color("#8E949A");
 const GABLE_EXPOSURE = 1;
 const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
 
@@ -1001,7 +1002,10 @@ function roofGeometry(
     inner.map(([x, y]) => new Vector2(x, y)),
     [],
   );
-  const top = tiles.clone().multiplyScalar(0.9);
+  const deck =
+    style.roofShape === "mansard"
+      ? { color: ZINC, surface: WALL_SURFACE.zinc }
+      : { color: tiles.clone().multiplyScalar(0.9), surface: tileSurface };
   for (const triangle of cap) {
     const [a, b, c] = triangle.map((k) => inner[k]!) as [Vec2, Vec2, Vec2];
     const upward = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
@@ -1009,9 +1013,8 @@ function roofGeometry(
     quads.push({
       corners: points.map((p) => at(p, ridge)),
       uv: points.map(planUv),
-      color: top,
       facade: PLAIN,
-      surface: WALL_SURFACE.zinc,
+      ...deck,
     });
   }
   const geometry = quadGeometry(quads);

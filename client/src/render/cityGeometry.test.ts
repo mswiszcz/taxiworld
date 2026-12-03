@@ -93,6 +93,7 @@ interface Face {
   points: Vector3[];
   normal: Vector3;
   surface: number;
+  color: Color;
   uvs: [number, number][];
 }
 
@@ -100,6 +101,7 @@ function faces(geometry: BufferGeometry): Face[] {
   const position = geometry.getAttribute("position");
   const uv = geometry.getAttribute("uv");
   const surface = geometry.getAttribute("wallSurface");
+  const color = geometry.getAttribute("color");
   return Array.from({ length: position.count / 3 }, (_, f) => {
     const corners = [0, 1, 2].map((k) => 3 * f + k);
     const points = corners.map((i) => new Vector3().fromBufferAttribute(position, i));
@@ -108,6 +110,7 @@ function faces(geometry: BufferGeometry): Face[] {
       points,
       normal: normal.normalize(),
       surface: surface.getX(3 * f),
+      color: new Color().fromBufferAttribute(color, 3 * f),
       uvs: corners.map((i): [number, number] => [uv.getX(i), uv.getY(i)]),
     };
   });
@@ -1122,11 +1125,12 @@ describe("buildCityGeometry", () => {
           for (const [y, , v] of corners) expect(v).toBeCloseTo(y === eaves ? 0 : length);
         });
 
-        it("caps the ridge in zinc", () => {
+        it("caps the ridge in slate", () => {
           const caps = faces(chunk).filter(
             ({ normal, points }) => normal.y > 0.99 && points.every((p) => p.y === ridge),
           );
-          expect(caps.map((face) => face.surface)).toContain(WALL_SURFACE.zinc);
+          expect(caps.length).toBeGreaterThan(0);
+          expect(new Set(caps.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.slate]));
         });
       });
 
@@ -1145,8 +1149,9 @@ describe("buildCityGeometry", () => {
             ({ normal, points }) => normal.y > 0.99 && points.every((p) => p.y === ridge),
           );
           expect(deck.length).toBeGreaterThan(0);
-          for (const { surface, points, uvs } of deck) {
+          for (const { surface, color, points, uvs } of deck) {
             expect(surface).toBe(WALL_SURFACE.zinc);
+            expect(color.getHexString()).toBe("8e949a");
             points.forEach((p, k) => expect(uvs[k]).toEqual([p.x, p.z]));
           }
         });
