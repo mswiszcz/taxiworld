@@ -1,6 +1,5 @@
 import {
   PARTY_ERRORS,
-  isPartyMessage,
   type HelloMessage,
   type PublicCityId,
   type ServerMessage,
@@ -22,6 +21,7 @@ export const HELLO_TIMEOUT_MS = 20_000;
 export const MAX_MESSAGES_PER_SECOND = 90;
 export const MAX_BAD_MESSAGES = 10;
 export const MAX_BUFFERED_BYTES = 256 * 1024;
+export const STALE_FRAME_MS = 100;
 
 export const CLOSE_CODES = {
   policy: 1008,
@@ -102,6 +102,10 @@ class GameConnection implements HostClient {
 
   private receive(raw: string, isBinary: boolean): void {
     if (this.phase === "closed" || this.exceedsRate()) return;
+    if (!isBinary && this.phase === "playing" && this.world && this.userId) {
+      this.world.handleRaw(this.userId, raw);
+      return;
+    }
     const message = isBinary ? null : parseClientMessage(raw);
     if (!message) {
       this.badMessage(BAD_PROTOCOL_MESSAGE);
@@ -115,9 +119,6 @@ class GameConnection implements HostClient {
     if (this.phase !== "playing" || !this.userId) return;
     if (message.t === "hello") this.badMessage("Already joined");
     else if (this.party) this.party.handle(this.userId, message);
-    else if (!this.world) return;
-    else if (isPartyMessage(message)) this.badMessage("Not in a party");
-    else this.world.handle(this.userId, message);
   }
 
   private async hello(message: HelloMessage): Promise<void> {
@@ -190,9 +191,10 @@ class GameConnection implements HostClient {
     }
   }
 
-  sendEncoded(json: string, droppable: boolean): void {
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
     if (!this.open) return;
     if (droppable && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
+    if (droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS) return;
     this.socket.send(json);
   }
 

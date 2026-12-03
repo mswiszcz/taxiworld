@@ -6,7 +6,7 @@ import type { WorldClient } from "../world.ts";
 export type LostReason = "unavailable" | "crashed";
 
 export interface HostClient extends WorldClient {
-  sendEncoded(json: string, droppable: boolean): void;
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void;
   badMessage(text: string): void;
   lost(reason: LostReason): void;
 }
