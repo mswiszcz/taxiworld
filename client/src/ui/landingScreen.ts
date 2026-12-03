@@ -13,6 +13,7 @@ import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
 import { cabLook, DEFAULT_LOOK } from "../game/cabLook.ts";
 import { carStats } from "../game/carStats.ts";
+import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { renderAuthForm } from "./authForm.ts";
 import { cityCard } from "./cityCard.ts";
@@ -28,6 +29,7 @@ export interface LandingCallbacks {
   friends?: LandingAction;
   authenticated: (session: Session) => void;
   logout: () => void;
+  login?: () => void;
 }
 
 export interface LandingOptions {
@@ -158,12 +160,32 @@ function authDialog(callbacks: LandingCallbacks, guestToken: string | undefined)
   return { dialog, open };
 }
 
+function platformAccountArea(
+  entry: HTMLElement,
+  account: Session | undefined,
+  login: (() => void) | undefined,
+): HTMLElement {
+  if (account) {
+    return el(
+      "div",
+      { class: "account" },
+      entry,
+      el("span", { class: "muted" }, "Signed in as ", el("strong", {}, account.user.username)),
+    );
+  }
+  if (!login) return el("div", { class: "account" }, entry);
+  const button = el("button", { type: "button", class: "btn btn-link" }, "Log in");
+  button.addEventListener("click", login);
+  return el("div", { class: "account" }, entry, button);
+}
+
 export function renderLandingScreen(
   options: LandingOptions,
   callbacks: LandingCallbacks,
 ): LandingScreen {
   const loadout = { ...options.loadout };
   const account = options.account;
+  const ownAccounts = platform.allowsOwnAccounts;
   const canvas = el("canvas", {
     class: "preview-canvas",
     "aria-label": "Rotating preview of your car and driver",
@@ -202,18 +224,20 @@ export function renderLandingScreen(
         el("strong", {}, account.user.username),
         " · scores are kept",
       )
-    : el(
-        "div",
-        { class: "field name-field" },
-        el("label", { for: "cab-name" }, "Your cab name"),
-        el("div", { class: "name-row" }, nameInput, diceButton),
-        el(
-          "p",
-          { class: "field-hint", id: "cab-name-hint" },
-          "3–16 letters, digits or underscores. Shown above your cab.",
-        ),
-        nameError,
-      );
+    : !ownAccounts
+      ? el("p", { class: "signed-in" }, "Driving as ", el("strong", {}, options.name))
+      : el(
+          "div",
+          { class: "field name-field" },
+          el("label", { for: "cab-name" }, "Your cab name"),
+          el("div", { class: "name-row" }, nameInput, diceButton),
+          el(
+            "p",
+            { class: "field-hint", id: "cab-name-hint" },
+            "3–16 letters, digits or underscores. Shown above your cab.",
+          ),
+          nameError,
+        );
 
   function renderCar(id: CarId): void {
     const spec = CARS[id];
@@ -299,8 +323,8 @@ export function renderLandingScreen(
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     formError.textContent = "";
-    const name = account ? undefined : nameInput.value.trim();
-    if (name !== undefined) {
+    const name = account ? undefined : ownAccounts ? nameInput.value.trim() : options.name;
+    if (name !== undefined && ownAccounts) {
       const error = validateGuestName(name);
       nameError.textContent = error ?? "";
       nameInput.setAttribute("aria-invalid", String(Boolean(error)));
@@ -310,7 +334,7 @@ export function renderLandingScreen(
       friends && event.submitter === friends && callbacks.friends
         ? callbacks.friends
         : callbacks.drive;
-    enterPlayMode();
+    if (!platform.ownsFullscreen) enterPlayMode();
     for (const button of actions) button.disabled = true;
     form.setAttribute("aria-busy", "true");
     try {
@@ -324,30 +348,37 @@ export function renderLandingScreen(
   });
 
   const guestToken = options.session?.user.guest ? options.session.token : undefined;
-  const auth = authDialog(callbacks, guestToken);
+  const auth = ownAccounts ? authDialog(callbacks, guestToken) : undefined;
   const shop = garage({
     session: options.session,
     car: () => loadout.car,
-    register: () => auth.open("register"),
+    register: auth ? () => auth.open("register") : callbacks.login,
     onShopState: (state) => preview?.setLook(account ? cabLook(state.cosmetics) : DEFAULT_LOOK),
   });
-  const accountArea = account
-    ? (() => {
-        const logout = el("button", { type: "button", class: "btn btn-link" }, "Log out");
-        logout.addEventListener("click", () => callbacks.logout());
-        return el(
-          "div",
-          { class: "account" },
-          shop.entry,
-          el("span", { class: "muted" }, "Signed in as ", el("strong", {}, account.user.username)),
-          logout,
-        );
-      })()
-    : (() => {
-        const open = el("button", { type: "button", class: "btn" }, "Log in / Register");
-        open.addEventListener("click", () => auth.open("login"));
-        return el("div", { class: "account" }, shop.entry, open);
-      })();
+  const accountArea = !ownAccounts
+    ? platformAccountArea(shop.entry, account, callbacks.login)
+    : account
+      ? (() => {
+          const logout = el("button", { type: "button", class: "btn btn-link" }, "Log out");
+          logout.addEventListener("click", () => callbacks.logout());
+          return el(
+            "div",
+            { class: "account" },
+            shop.entry,
+            el(
+              "span",
+              { class: "muted" },
+              "Signed in as ",
+              el("strong", {}, account.user.username),
+            ),
+            logout,
+          );
+        })()
+      : (() => {
+          const open = el("button", { type: "button", class: "btn" }, "Log in / Register");
+          open.addEventListener("click", () => auth?.open("login"));
+          return el("div", { class: "account" }, shop.entry, open);
+        })();
 
   const element = el(
     "main",
@@ -380,7 +411,7 @@ export function renderLandingScreen(
       form,
     ),
     !options.party && leaderboardPanel(account?.user.username),
-    auth.dialog,
+    auth?.dialog,
     shop.dialog,
   );
 
@@ -394,7 +425,7 @@ export function renderLandingScreen(
 
   return {
     element,
-    focus: () => (account ? drive : nameInput).focus(),
+    focus: () => (account || !ownAccounts ? drive : nameInput).focus(),
     dispose: () => preview?.dispose(),
   };
 }

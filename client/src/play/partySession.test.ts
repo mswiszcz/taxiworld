@@ -65,7 +65,12 @@ function harness() {
   let handlers: GameSocketHandlers | undefined;
   const sent: ClientMessage[] = [];
   const socket = { send: vi.fn((message: ClientMessage) => sent.push(message)), close: vi.fn() };
-  const callbacks = { leave: vi.fn(), fatal: vi.fn(), unauthorized: vi.fn() };
+  const callbacks = {
+    leave: vi.fn(),
+    fatal: vi.fn(),
+    unauthorized: vi.fn(),
+    stateChanged: vi.fn(),
+  };
   const host = { show: vi.fn(), overlay: vi.fn() };
   const match = { start: vi.fn(() => Promise.resolve()), dispose: vi.fn() };
   const rounds = vi.fn<PartySessionOptions["rounds"]>(() => match);
@@ -74,6 +79,7 @@ function harness() {
     link: "https://taxi.example/p/K7QX",
     session: { token: "t0k", user: { id: "me", username: "me", guest: true } },
     loadout: { car: "cabbie", driver: "pearl" },
+    platform: "crazygames",
     host,
     connect: (next) => {
       handlers = next;
@@ -105,7 +111,15 @@ describe("PartySession", () => {
       party: "K7QX",
       car: "cabbie",
       driver: "pearl",
+      platform: "crazygames",
     });
+  });
+
+  it("reports each party state", () => {
+    const { receive, callbacks } = harness();
+    const message = state();
+    receive(message);
+    expect(callbacks.stateChanged).toHaveBeenCalledWith(message);
   });
 
   it("shows the room on the first state", () => {
