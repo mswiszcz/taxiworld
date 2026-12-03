@@ -10,10 +10,12 @@ export interface QualityProfile {
   propAtlas: PropAtlasSize;
   groundTexture: number;
   anisotropy: number;
+  skyTexture: SkyTextureSize;
 }
 
 export type PostLevel = "full" | "light" | "off";
 export type PropAtlasSize = 1024 | 512 | 256;
+export type SkyTextureSize = 4096 | 2048;
 
 export interface DeviceTraits {
   coarsePointer: boolean;
@@ -34,6 +36,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     propAtlas: 1024,
     groundTexture: 1024,
     anisotropy: 16,
+    skyTexture: 4096,
   },
   phone: {
     name: "phone",
@@ -47,6 +50,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     propAtlas: 512,
     groundTexture: 512,
     anisotropy: 4,
+    skyTexture: 2048,
   },
   low: {
     name: "low",
@@ -60,6 +64,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     propAtlas: 256,
     groundTexture: 256,
     anisotropy: 2,
+    skyTexture: 2048,
   },
 };
 

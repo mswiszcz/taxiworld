@@ -16,13 +16,13 @@ export interface SkyPalette {
   ground: Color;
 }
 
-export const SKY_CURVE = 0.45;
+const SKY_CURVE = 0.45;
 const GROUND_FADE = 0.12;
 
 export function outdoorSky(): SkyPalette {
   return {
     top: new Color("#1463E6"),
-    horizon: new Color("#8DCBF6"),
+    horizon: new Color("#A8D1FD"),
     ground: new Color("#6E6052"),
   };
 }

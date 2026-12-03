@@ -334,6 +334,7 @@ export class Match {
     );
 
     this.stage = new Stage(canvas, quality);
+    this.stage.setSky(cityAssets.sky);
     this.cityView = new CityView(city, world, cityAssets, quality);
     this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
     this.fauna = new Fauna({
