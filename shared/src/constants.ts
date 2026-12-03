@@ -9,8 +9,8 @@ export const RECONNECT_GRACE_SECONDS = 10;
 export const INTEREST_RADIUS = 250;
 export const LIVE_BOARD_SIZE = 5;
 
-export const FIRST_SHIFT_SECONDS = 135;
-export const NEXT_SHIFT_SECONDS = 90;
+export const FIRST_SHIFT_SECONDS = 210;
+export const NEXT_SHIFT_SECONDS = 180;
 export const SPLASH_PENALTY_SECONDS = 3;
 export const DEEP_WATER_M2 = 2000;
 export const TRAFFIC_MAX_CARS = 300;
@@ -159,11 +159,11 @@ export const CAB_TIERS = [
 export type CabTier = (typeof CAB_TIERS)[number]["tier"];
 
 export const LICENCE_GRADES = [
-  { grade: "S", minMoney: 750 },
-  { grade: "A", minMoney: 500 },
-  { grade: "B", minMoney: 350 },
-  { grade: "C", minMoney: 200 },
-  { grade: "D", minMoney: 100 },
+  { grade: "S", minMoney: 1175 },
+  { grade: "A", minMoney: 775 },
+  { grade: "B", minMoney: 550 },
+  { grade: "C", minMoney: 300 },
+  { grade: "D", minMoney: 150 },
   { grade: "E", minMoney: 0 },
 ] as const;
 export type LicenceGrade = (typeof LICENCE_GRADES)[number]["grade"];
