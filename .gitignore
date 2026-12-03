@@ -14,3 +14,4 @@ tools/mapgen/.cache/
 __pycache__/
 tools/art/tripo/out/
 tools/art/textures/out/
+tools/adart/art/raw/

@@ -43,14 +43,44 @@ Fictional London pun brands for in-world billboards, posts and wall murals. They
   2. **`.art`**: `background-image: url(art/parody-<slug>-<kind>.png)`, `cover`, centred. When the file exists it hides the whole fallback scene; when it is missing it is transparent.
   3. **`.copy`**: brand, tagline, detail, and any plate the text sits on (the Fish & Quips and Knowledge College panels, the Queue & A ticket). Always drawn by HTML, never baked into the illustration.
 - Murals: the brick border and mortar overlay stay HTML; the illustration fills only the painted area.
-- Render: `tools/adart/render.sh 'parody-*'` (see [[Advertising#Adding a house creative]]). The PNGs land in `server/ads/`.
+- Render: `tools/adart/render.sh 'parody-*'` (see [[Advertising#Adding a house creative]]). The PNGs land in `server/ads/`, quantised to 256 colours (Riemersma dither, which keeps gradients cleaner than Floyd–Steinberg here) because players download them while the city loads. The twelve parodies total about 1.5 MB.
 
 ### Upgrading with an illustration
 
-1. Generate the image from the brief below at the art size of its kind.
-2. Save it as `tools/adart/art/parody-<slug>-<kind>.png`.
+All twelve have one (`tools/adart/art/parody-*.png`, 256-colour PNGs). They come from `tools/adart/generate.sh`, which reads one row per illustration from `tools/adart/parody-art.tsv`:
+
+| Column | Holds                                                                                                      |
+| ------ | ---------------------------------------------------------------------------------------------------------- |
+| 1      | Id without the `parody-` prefix, e.g. `pigeon-post-tall`.                                                  |
+| 2      | Reference images, space-separated: `reference/…` (`docs/gdd/reference`), `boards/…`, `tripo/<asset>/…`.    |
+| 3      | The scene and its free zones, as fractions of the image (or of the banner band for wides).                 |
+| 4      | Optional fit: `magick` operators that cut the raw to the kind's aspect. Empty means a centred aspect crop. |
+
+1. `tools/adart/generate.sh [id ...]` (outside the Claude Code sandbox: Codex needs the network). For each id without a raw it runs `codex exec` with the shared prompt (house style, calm free zones, no text) plus the row's scene and references, and copies the image Codex made into `tools/adart/art/raw/parody-<id>.png` (gitignored). Up to 3 run in parallel (`ADART_JOBS`). `ADART_BOARDS` and `ADART_TRIPO` override where the reference boards and Tripo prop boards are read from (defaults: the `tripo-boards` worktree and the main checkout's `tools/art/tripo/out`).
+2. It then fits the raw (column 4), resizes it to the art size of its kind and writes `tools/adart/art/parody-<id>.png`. An existing raw is only re-fitted, so tuning a crop costs no Codex run; delete the raw to draw a new one.
 3. Run `tools/adart/render.sh 'parody-<slug>-*'` and check the PNG: copy must stay readable over the art.
-4. If the art fights the copy, fix the art (repaint the free zone calmer), not the HTML.
+4. If the art fights the copy, fix the art first (a calmer free zone, or a fit that moves or shrinks the subject), the HTML only when that fails.
+
+Codex rarely respects the free zones exactly, so most fits move or scale the raw: `-virtual-pixel edge -set option:distort:viewport WxH+X+Y -distort SRT 0` cuts a window of any size and offset and extends flat backgrounds past the raw's edges (`mirror` instead of `edge` where the edge is busy). Wides are drawn at 3:2 with the scene in a middle band and cut to 4:1.
+
+### Generation log (December 2026)
+
+Fourteen Codex runs: one per brief plus two Big Ben retries. Everything else was fitting.
+
+| Id                                 | Result                                                                                                                                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parody-thames-tea-wide`           | First draw. Fit widens the band to the left with the teal.                                                                                                                                                                                                          |
+| `parody-double-decker-gym-wide`    | First draw. Fit trims the bus outline and widens the plain red panel.                                                                                                                                                                                               |
+| `parody-fish-and-quips-wide`       | First draw. The chips and gull sat under the navy panel, so the fit moves the right part of the image 300 px right (seam hidden by the panel).                                                                                                                      |
+| `parody-knowledge-college-wide`    | First draw. Real landmarks (St Paul's, the Gherkin) on the map, no brands.                                                                                                                                                                                          |
+| `parody-pigeon-post-tall`          | First draw, centred crop.                                                                                                                                                                                                                                           |
+| `parody-mind-the-gap-dental-tall`  | First draw. Fit shrinks the tooth to 80 % so it clears the three-line heading and the tag.                                                                                                                                                                          |
+| `parody-brolly-good-tall`          | First draw. Fit lifts the umbrella so the handle clears the heading.                                                                                                                                                                                                |
+| `parody-queue-and-a-tall`          | First draw, centred crop.                                                                                                                                                                                                                                           |
+| `parody-big-bens-watches-mural`    | Two retries. The first draw framed the scene in an inner card; the second was full-bleed but its watch was too big and needed mirrored edges. The third (kept) asks for a medium watch with sandstone all round and adds the `elizabeth_tower` board; centred crop. |
+| `parody-scone-with-the-wind-mural` | First draw, centred crop.                                                                                                                                                                                                                                           |
+| `parody-phone-box-hotel-mural`     | First draw. Fit shrinks it to 70 % so the moon clears "Hotel" and the box clears the tag.                                                                                                                                                                           |
+| `parody-puddle-jumpers-mural`      | First draw. Fit lifts it so the detail line sits fully on the blue band; the detail line is dark instead of white.                                                                                                                                                  |
 
 | Kind      | Art size (px) | Notes                                       |
 | --------- | ------------- | ------------------------------------------- |
@@ -78,10 +108,10 @@ Reference images (read-only, do not copy into the repo):
 | `parody-mind-the-gap-dental-tall`  | A cheerful tooth mascot with a gap-toothed grin and a sparkle, standing on a yellow platform edge. Tooth centred at y 260–620.                                                          | Top 260 px (mint). Bottom 150 px (yellow platform edge, flat).                                | `docs/gdd/reference/boards/character-driver.png` (face style)                                          |
 | `parody-brolly-good-tall`          | A big red and white umbrella open against diagonal rain, drops bouncing off it, a lamp post edge in the background. Umbrella in the top 350 px.                                         | Bottom 410 px (soft lilac rain, calm).                                                        | `tools/art/tripo/out/lamp_post/board.png`                                                              |
 | `parody-queue-and-a-tall`          | Five blocky toy pedestrians queuing patiently in a neat line at a bus stop, side view, each a different bright outfit. Queue at y 360–620.                                              | Top 340 px is covered by the HTML ticket. Bottom 140 px (peach, flat).                        | `tools/art/tripo/out/bus_stop/board.png`, `ped_cap_man`, `ped_casual_woman`, `ped_yellow_woman` boards |
-| `parody-big-bens-watches-mural`    | A giant golden pocket watch with a cream face, hands at ten past ten, the Elizabeth Tower clock face as its twin in the background, sparkles. Watch centred at y 230–780.               | Top 230 px (warm sandstone). Bottom 190 px (light sandstone, for dark text).                  | `docs/gdd/reference/london-pickup.png` (Elizabeth Tower)                                               |
+| `parody-big-bens-watches-mural`    | A giant golden pocket watch with a cream face, hands at ten past ten, the Elizabeth Tower clock face as its twin in the background, sparkles. Watch centred at y 230–780.               | Top 230 px (warm sandstone). Bottom 190 px (light sandstone, for dark text).                  | `docs/gdd/reference/london-pickup.png`, `tools/art/tripo/out/elizabeth_tower/board.png`                |
 | `parody-scone-with-the-wind-mural` | A fat golden scone topped with jam, clotted cream and a strawberry, crumbs and cream swirls blowing away on white wind streaks. Scone at y 330–740, right of centre.                    | Top-left 600 × 300 px (pink). Bottom 180 px (pink, for dark text).                            | `tools/art/tripo/out/stall/board.png`                                                                  |
 | `parody-phone-box-hotel-mural`     | A red phone box at night with a tiny made bed inside, warm light through the panes, a sleepy moon, stars, a glowing green blank sign on the left. Box centred at y 280–790.             | Top 250 px (dark night blue). Bottom 170 px (dark pavement, for cream text).                  | `tools/art/tripo/out/phone_box/board.png`                                                              |
-| `parody-puddle-jumpers-mural`      | A pair of bright wellies (one red, one green) mid-jump over a big blue puddle, splash drops flying, a rubber-duck-yellow sunburst behind, a duck in the puddle. Boots at y 420–830.     | Top 400 px (sunny yellow). Bottom 90 px (puddle blue, for white text).                        | `tools/art/tripo/out/duck/board.png`                                                                   |
+| `parody-puddle-jumpers-mural`      | A pair of bright wellies (one red, one green) mid-jump over a big blue puddle, splash drops flying, a rubber-duck-yellow sunburst behind, a duck in the puddle. Boots at y 420–830.     | Top 400 px (sunny yellow). Bottom 90 px (puddle blue, for dark text).                         | `tools/art/tripo/out/duck/board.png`                                                                   |
 
 ## Related
 
