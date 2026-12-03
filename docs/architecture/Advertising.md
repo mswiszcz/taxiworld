@@ -13,7 +13,7 @@ aliases:
 
 # Advertising
 
-In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only. The portal builds are the exception: CrazyGames clients show house ads only, and Poki clients show parody brands ([[#Billboard modes]]).
+In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only. Clients choose what they draw ([[#Billboard modes]]): every build shows parody brands at the moment, so no client draws paid creatives or house promos.
 
 ## Pieces
 
@@ -30,11 +30,11 @@ In-world ad surfaces: billboards, posts and wall murals in every city. Slots com
 | Selection         | `server/src/ads/rotation.ts`, `server/src/game/world.ts`                                                                      | Picks a creative per slot from the clock and the catalog, and broadcasts changes. See [[Server#Worlds and the tick loop]].                            |
 | Impressions       | `server/src/ads/visibility.ts`, `server/src/ads/impressions.ts`, `server/src/game/world.ts` `sampleAds`                       | Samples cabs, counts impressions in Redis, flushes them to Postgres.                                                                                  |
 | Ledger and money  | `server/src/ads/ledger.ts`, `server/src/http/adBilling.ts`, `server/src/ads/stripePayments.ts`                                | Balance, top-ups through Stripe Checkout, refunds.                                                                                                    |
-| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.png`                                                                          | Serves approved, house and parody PNGs. See [[Server#HTTP API]].                                                                                      |
+| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.webp`                                                                         | Serves approved PNGs from the database and house and parody WebPs from disk. See [[Server#HTTP API]].                                                 |
 | Rendering         | `client/src/render/adView.ts`                                                                                                 | Builds frames and faces, swaps textures when `ads` arrives, reports shown creatives. See [[Client#Render pipeline]].                                  |
 | Advertiser portal | `portal/src/**`                                                                                                               | The web app advertisers use. See [[Portal]].                                                                                                          |
-| House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                                                 | Source HTML for the house creatives, rendered to PNG.                                                                                                 |
-| Parody art        | `tools/adart/parody-*.html`, `tools/adart/parody.css`                                                                         | Fictional pun brands (`PARODY_CREATIVES`) for builds that may not advertise. See [[Parody Ads]].                                                      |
+| House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                                                 | Source HTML for the house creatives, rendered to WebP.                                                                                                |
+| Parody art        | `tools/adart/extend.sh`, `tools/adart/parody/src/` (gitignored)                                                               | Fictional pun brands (`PARODY_CREATIVES`), finished posters fitted to the slots. See [[Parody Ads]].                                                  |
 
 Messages: `welcome.ads` gives the full assignment on join, and `ads` carries changed slots during play. The client answers with `adsLoaded`. See [[Protocol]].
 
@@ -81,17 +81,15 @@ Counts go to Redis (`adimp:<campaign>:<market>:<day>`) and are flushed to Postgr
 
 Each client build chooses what its billboards draw with `platform.billboards`. The server is unchanged: it still sends its normal assignment, and the client substitutes what it draws.
 
-| Mode     | Builds                                    | Drawn                                                                                    |
-| -------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `paid`   | web                                       | The assigned creative as it is.                                                          |
-| `house`  | [[CrazyGames]], an offline CrazyGames run | House creatives only, without the `house-advertise-*` promos.                            |
-| `parody` | [[Poki]], an offline Poki run             | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
+| Mode     | Builds                                         | Drawn                                                                                    |
+| -------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `paid`   | none at the moment                             | The assigned creative as it is.                                                          |
+| `parody` | web, [[Poki]], [[CrazyGames]], offline portals | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
 
-- `drawnCreative(kind, slotId, assigned, billboards)` (`client/src/game/houseAds.ts`):
-  - `house` keeps an assigned house creative and replaces any other creative, and any `house-advertise-*` promo (cross-promotion is not allowed on CrazyGames), with `houseCreativeFor(kind, slotId)`: `list[slotId mod n]` of that kind's house list without the promos. An empty assignment stays empty.
+- `drawnCreative(kind, slotId, assigned, billboards)` (`client/src/game/drawnCreative.ts`):
   - `parody` always draws `houseCreativeFor(kind, slotId, PARODY_CREATIVES)`, so the same slot always shows the same parody, and a slot is filled before any assignment arrives.
-- Paid PNGs are never downloaded by `house` or `parody` clients.
-- Only `paid` clients send `adsLoaded`. House and parody creatives are never charged anyway ([[#Impression methodology]]), so a portal player is never an impression and costs no advertiser anything.
+- Paid PNGs are never downloaded by `parody` clients.
+- Only `paid` clients send `adsLoaded`. Parody creatives are never charged anyway ([[#Impression methodology]]), so a portal player is never an impression and costs no advertiser anything.
 - The creative URL is prefixed with the build's `VITE_SERVER_URL`, and the server allows the portal origin for `/api/*` through `CORS_ORIGINS`.
 
 ## Pacing and eligibility
@@ -128,7 +126,7 @@ With `WORLD_WORKERS` above 0, worlds run on worker threads that cannot read the 
 
 States: `pending → approved | rejected`, `approved → pulled`. Admins may approve from `pending`, `rejected` or `pulled`, reject from `pending`, and pull from `approved`. Approve and pull refresh the catalog on the node that handled the request. Other nodes pick the change up within their 30 s refresh. Within a node, worlds on worker threads get each catalog change as a pushed `catalog` message (see [[#Catalog changes and workers]]).
 
-Owners and admins preview their own creatives through an authenticated route with `cache-control: private, no-store`. Anyone can fetch `approved` creatives and house PNGs from `/api/ads/creatives/<id>.png`.
+Owners and admins preview their own creatives through an authenticated route with `cache-control: private, no-store`. Anyone can fetch `approved` creatives from `/api/ads/creatives/<id>.png` and shipped house and parody creatives from `/api/ads/creatives/<id>.webp`. `adCreativeUrl(id)` picks the extension: `.png` for uploaded ids (`ad-…`), `.webp` for everything else.
 
 ## Accounts and admins
 
@@ -184,30 +182,30 @@ Without both Stripe keys (and `PUBLIC_URL`), `POST /api/ads/billing/checkout`, t
 
 All under `/api/ads`, JSON unless noted. Errors are `{ error: string }` with the texts in `AD_ERRORS` (`shared/src/adsApi.ts`), or the first zod issue message for 400s. `A` means an advertiser Bearer token, `Admin` means an admin token.
 
-| Method | Path                            | Auth               | Body / query                                      | 2xx response                                                                                     | Errors                                                       |
-| ------ | ------------------------------- | ------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| POST   | `/auth/signup`                  | –                  | `signupSchema`                                    | 201 `AdvertiserAuthResponse`                                                                     | 400, 409 `emailTaken`                                        |
-| POST   | `/auth/login`                   | –                  | `loginSchema`                                     | 200 `AdvertiserAuthResponse`                                                                     | 400, 401 `invalidCredentials`                                |
-| POST   | `/auth/logout`                  | A                  | –                                                 | 204                                                                                              | 401                                                          |
-| GET    | `/me`                           | A                  | –                                                 | `AdvertiserView`                                                                                 | 401                                                          |
-| POST   | `/creatives?kind=&name=`        | A                  | raw `image/png` body                              | 201 `CreativeView`                                                                               | 400 `notPng`/`wrongSize`/query, 413 `tooLarge`, 415 `notPng` |
-| GET    | `/creatives`                    | A                  | –                                                 | `CreativeView[]` newest first                                                                    | 401                                                          |
-| GET    | `/creatives/:id/preview`        | A (owner) or Admin | –                                                 | `image/png`, `cache-control: private, no-store`                                                  | 404 `notFound`                                               |
-| GET    | `/creatives/:file` (`<id>.png`) | –                  | –                                                 | `image/png`, approved or house only, `cache-control: public, max-age=300` (house files: one day) | 404 `{error:"notFound"}`                                     |
-| POST   | `/campaigns`                    | A                  | `campaignInputSchema`                             | 201 `CampaignView`                                                                               | 400, 400 `creativeNotOwned`                                  |
-| GET    | `/campaigns`                    | A                  | –                                                 | `CampaignView[]` newest first                                                                    | 401                                                          |
-| PATCH  | `/campaigns/:id`                | A (owner)          | `campaignPatchSchema`                             | `CampaignView`                                                                                   | 400, 404, 400 `budgetBelowSpent`                             |
-| GET    | `/campaigns/:id/report`         | A (owner)          | –                                                 | `ReportRow[]` day desc, market asc                                                               | 404                                                          |
-| POST   | `/billing/checkout`             | A                  | `checkoutSchema`                                  | `CheckoutResponse`                                                                               | 400, 503 `paymentsOff`, 502 `paymentFailed`                  |
-| GET    | `/billing/ledger`               | A                  | –                                                 | `LedgerEntryView[]` newest first, max 200                                                        | 401                                                          |
-| POST   | `/stripe/webhook`               | Stripe signature   | raw JSON                                          | 200 `{received:true}`                                                                            | 400 bad signature, 503 `paymentsOff`                         |
-| GET    | `/admin/creatives?status=`      | Admin              | `status` ∈ `CREATIVE_STATUSES`, default `pending` | `AdminCreativeView[]` oldest first                                                               | 403 `adminOnly`                                              |
-| POST   | `/admin/creatives/:id/approve`  | Admin              | –                                                 | `CreativeView`                                                                                   | 404, 409 `notState`                                          |
-| POST   | `/admin/creatives/:id/reject`   | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                                                   | 400, 404, 409                                                |
-| POST   | `/admin/creatives/:id/pull`     | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                                                   | 400, 404, 409                                                |
-| GET    | `/admin/advertisers`            | Admin              | –                                                 | `AdminAdvertiserView[]` newest first                                                             | 403                                                          |
-| GET    | `/admin/refunds/unsent`         | Admin              | –                                                 | `UnsentRefundView[]` oldest first                                                                | 403                                                          |
-| POST   | `/admin/advertisers/:id/refund` | Admin              | `refundSchema`                                    | `RefundResponse`                                                                                 | 400 `refundTooLarge`/`refundUnbacked`, 404, 502              |
+| Method | Path                                           | Auth               | Body / query                                      | 2xx response                                                                                                      | Errors                                                       |
+| ------ | ---------------------------------------------- | ------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| POST   | `/auth/signup`                                 | –                  | `signupSchema`                                    | 201 `AdvertiserAuthResponse`                                                                                      | 400, 409 `emailTaken`                                        |
+| POST   | `/auth/login`                                  | –                  | `loginSchema`                                     | 200 `AdvertiserAuthResponse`                                                                                      | 400, 401 `invalidCredentials`                                |
+| POST   | `/auth/logout`                                 | A                  | –                                                 | 204                                                                                                               | 401                                                          |
+| GET    | `/me`                                          | A                  | –                                                 | `AdvertiserView`                                                                                                  | 401                                                          |
+| POST   | `/creatives?kind=&name=`                       | A                  | raw `image/png` body                              | 201 `CreativeView`                                                                                                | 400 `notPng`/`wrongSize`/query, 413 `tooLarge`, 415 `notPng` |
+| GET    | `/creatives`                                   | A                  | –                                                 | `CreativeView[]` newest first                                                                                     | 401                                                          |
+| GET    | `/creatives/:id/preview`                       | A (owner) or Admin | –                                                 | `image/png`, `cache-control: private, no-store`                                                                   | 404 `notFound`                                               |
+| GET    | `/creatives/:file` (`<id>.png` or `<id>.webp`) | –                  | –                                                 | `image/png` for approved uploads (`cache-control: public, max-age=300`), `image/webp` for shipped files (one day) | 404 `{error:"notFound"}`                                     |
+| POST   | `/campaigns`                                   | A                  | `campaignInputSchema`                             | 201 `CampaignView`                                                                                                | 400, 400 `creativeNotOwned`                                  |
+| GET    | `/campaigns`                                   | A                  | –                                                 | `CampaignView[]` newest first                                                                                     | 401                                                          |
+| PATCH  | `/campaigns/:id`                               | A (owner)          | `campaignPatchSchema`                             | `CampaignView`                                                                                                    | 400, 404, 400 `budgetBelowSpent`                             |
+| GET    | `/campaigns/:id/report`                        | A (owner)          | –                                                 | `ReportRow[]` day desc, market asc                                                                                | 404                                                          |
+| POST   | `/billing/checkout`                            | A                  | `checkoutSchema`                                  | `CheckoutResponse`                                                                                                | 400, 503 `paymentsOff`, 502 `paymentFailed`                  |
+| GET    | `/billing/ledger`                              | A                  | –                                                 | `LedgerEntryView[]` newest first, max 200                                                                         | 401                                                          |
+| POST   | `/stripe/webhook`                              | Stripe signature   | raw JSON                                          | 200 `{received:true}`                                                                                             | 400 bad signature, 503 `paymentsOff`                         |
+| GET    | `/admin/creatives?status=`                     | Admin              | `status` ∈ `CREATIVE_STATUSES`, default `pending` | `AdminCreativeView[]` oldest first                                                                                | 403 `adminOnly`                                              |
+| POST   | `/admin/creatives/:id/approve`                 | Admin              | –                                                 | `CreativeView`                                                                                                    | 404, 409 `notState`                                          |
+| POST   | `/admin/creatives/:id/reject`                  | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                                                                    | 400, 404, 409                                                |
+| POST   | `/admin/creatives/:id/pull`                    | Admin              | `reviewNoteSchema`                                | `CreativeView`                                                                                                    | 400, 404, 409                                                |
+| GET    | `/admin/advertisers`                           | Admin              | –                                                 | `AdminAdvertiserView[]` newest first                                                                              | 403                                                          |
+| GET    | `/admin/refunds/unsent`                        | Admin              | –                                                 | `UnsentRefundView[]` oldest first                                                                                 | 403                                                          |
+| POST   | `/admin/advertisers/:id/refund`                | Admin              | `refundSchema`                                    | `RefundResponse`                                                                                                  | 400 `refundTooLarge`/`refundUnbacked`, 404, 502              |
 
 Every creative image response sends `x-content-type-options: nosniff` and `content-security-policy: default-src 'none'; sandbox`.
 
@@ -239,13 +237,13 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 - Every world of a city computes the same assignment, so no coordination is needed.
 - A change sends only the changed slots to all clients in the world.
 - Creative ids must match `^[a-z0-9][a-z0-9-]{0,63}$`. The server rejects anything else with a 404.
-- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands, four per kind, served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
+- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands (twelve billboards, two posts, eight murals), served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
 
 ## Adding a house creative
 
 1. Write `tools/adart/house-<name>-<kind>.html`, where `<kind>` is `wide` (billboard), `tall` (post) or `mural` (wall). `render.sh` picks the pixel size from that suffix and fails on any other.
 2. Make the page use the Lilita One font. `render.sh` waits for it and fails with "font not loaded" if it is missing.
 3. Open an `agent-browser` session named like `ADART_SESSION` (default `taxiworld-adart`) before running the script. Open it outside the Claude Code sandbox: `render.sh` does not start the session itself.
-4. Run `tools/adart/render.sh`. It renders every HTML file in `tools/adart/` to `server/ads/<file name>.png`. Pass quoted globs to render a subset, e.g. `tools/adart/render.sh 'house-shop-*'`; a glob that matches nothing fails. The script closes the session when it ends.
-5. Add the id (`house-<name>-<kind>`) to `HOUSE_CREATIVES` in `shared/src/ads.ts`. A PNG that is not listed is served but never shown.
+4. Run `tools/adart/render.sh`. It renders every HTML file in `tools/adart/` at the upload size and writes `server/ads/<file name>.webp` at 3/4 of it, quality 80. Pass quoted globs to render a subset, e.g. `tools/adart/render.sh 'house-shop-*'`; a glob that matches nothing fails. The script closes the session when it ends.
+5. Add the id (`house-<name>-<kind>`) to `HOUSE_CREATIVES` in `shared/src/ads.ts`. A file that is not listed is served but never shown.
 6. Look at it from the cab against the reference art. The spec asks for this, and the render script does not check it.

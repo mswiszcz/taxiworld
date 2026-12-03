@@ -38,22 +38,29 @@ export const HOUSE_CREATIVES: CreativeCatalog = {
 
 export const PARODY_CREATIVES: CreativeCatalog = {
   billboard: [
-    "parody-thames-tea-wide",
-    "parody-double-decker-gym-wide",
-    "parody-fish-and-quips-wide",
-    "parody-knowledge-college-wide",
+    "parody-baker-st-crackers-wide",
+    "parody-britbites-wide",
+    "parody-crack-on-wide",
+    "parody-airport-taxi-wide",
+    "parody-queens-leaf-wide",
+    "parody-royal-brew-corgi-wide",
+    "parody-royal-brew-city-wide",
+    "parody-london-loops-wide",
+    "parody-royal-pigeon-post-wide",
+    "parody-brick-and-better-wide",
+    "parody-remote-island-wide",
+    "parody-taxi-repair-shop-wide",
   ],
-  post: [
-    "parody-pigeon-post-tall",
-    "parody-mind-the-gap-dental-tall",
-    "parody-brolly-good-tall",
-    "parody-queue-and-a-tall",
-  ],
+  post: ["parody-pigeon-post-tube-tall", "parody-space-taxi-tall"],
   wall: [
-    "parody-big-bens-watches-mural",
-    "parody-scone-with-the-wind-mural",
-    "parody-phone-box-hotel-mural",
-    "parody-puddle-jumpers-mural",
+    "parody-taxi-man-mural",
+    "parody-taxi-odyssey-mural",
+    "parody-brick-and-better-mural",
+    "parody-baker-st-crackers-mural",
+    "parody-london-loops-mural",
+    "parody-queens-leaf-mural",
+    "parody-taxi-repair-shop-mural",
+    "parody-airport-taxi-mural",
   ],
 };
 
@@ -75,8 +82,11 @@ export const AD_ROTATION_MS = 3 * 60_000;
 export const AD_CREATIVE_ID_MAX_LENGTH = 64;
 export const AD_CREATIVE_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,${AD_CREATIVE_ID_MAX_LENGTH - 1}}$`);
 
+export const UPLOADED_CREATIVE_PREFIX = "ad-";
+
 export function adCreativeUrl(creativeId: string): string {
-  return `/api/ads/creatives/${creativeId}.png`;
+  const extension = creativeId.startsWith(UPLOADED_CREATIVE_PREFIX) ? "png" : "webp";
+  return `/api/ads/creatives/${creativeId}.${extension}`;
 }
 
 export const AD_VIEW_DISTANCE: Readonly<Record<AdSlotKind, number>> = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOUSE_CREATIVES, houseCreativeFor, type CreativeCatalog } from "./ads.ts";
+import { HOUSE_CREATIVES, adCreativeUrl, houseCreativeFor, type CreativeCatalog } from "./ads.ts";
 import type { AdSlotKind } from "./city.ts";
 
 const KINDS: readonly AdSlotKind[] = ["billboard", "post", "wall"];
@@ -33,5 +33,19 @@ describe("houseCreativeFor", () => {
     it("leaves the slot without a creative", () => {
       expect(houseCreativeFor("wall", 3, catalog)).toBeUndefined();
     });
+  });
+});
+
+describe("adCreativeUrl", () => {
+  it("serves an uploaded creative as png", () => {
+    expect(adCreativeUrl("ad-0123456789abcdef01234567")).toBe(
+      "/api/ads/creatives/ad-0123456789abcdef01234567.png",
+    );
+  });
+
+  it("serves a shipped creative as webp", () => {
+    expect(adCreativeUrl("parody-crack-on-wide")).toBe(
+      "/api/ads/creatives/parody-crack-on-wide.webp",
+    );
   });
 });

@@ -12,7 +12,6 @@ import {
 import type { FastifyInstance } from "fastify";
 import { PNG } from "pngjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { pngDimensions } from "../ads/png.ts";
 import { buildTestApp, type TestApp } from "../test/app.ts";
 import { signUpAdmin, signUpAdvertiser } from "../test/advertisers.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -23,7 +22,7 @@ let app: FastifyInstance;
 let adDirectory: string;
 let adminIds: string[];
 
-const CREATIVE_BYTES = Buffer.from("fake-png-bytes");
+const CREATIVE_BYTES = Buffer.from("fake-webp-bytes");
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -34,10 +33,10 @@ beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "taxiworld-ad-creatives-"));
   adDirectory = join(root, "ads");
   await mkdir(adDirectory);
-  await writeFile(join(adDirectory, "house-parties-wide.png"), CREATIVE_BYTES);
+  await writeFile(join(adDirectory, "house-parties-wide.webp"), CREATIVE_BYTES);
   await writeFile(join(adDirectory, ".gitkeep"), "");
   await writeFile(join(adDirectory, "house-parties-wide"), CREATIVE_BYTES);
-  await writeFile(join(root, "secret.png"), "outside-the-ad-directory");
+  await writeFile(join(root, "secret.webp"), "outside-the-ad-directory");
   adminIds = [];
   testApp = await buildTestApp(database, { adDirectory, adAdmins: adminIds });
   app = testApp.app;
@@ -48,6 +47,11 @@ const LOCKED_DOWN = {
   "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'none'; sandbox",
 };
+
+function lossyWebpDimensions(bytes: Buffer): { width: number; height: number } {
+  expect(bytes.toString("ascii", 12, 16)).toBe("VP8 ");
+  return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+}
 
 function pngBytes(width: number, height: number): Buffer {
   return PNG.sync.write(new PNG({ width, height }));
@@ -78,27 +82,27 @@ async function uploadApproved(token: string): Promise<string> {
 
 describe("GET /api/ads/creatives/:file", () => {
   describe("when the creative exists", () => {
-    it("serves the png bytes", async () => {
-      const response = await app.inject("/api/ads/creatives/house-parties-wide.png");
+    it("serves the webp bytes", async () => {
+      const response = await app.inject("/api/ads/creatives/house-parties-wide.webp");
       expect(response.statusCode).toBe(200);
       expect(response.rawPayload).toEqual(CREATIVE_BYTES);
     });
 
-    it("sends png type and a day of caching", async () => {
-      const response = await app.inject("/api/ads/creatives/house-parties-wide.png");
-      expect(response.headers["content-type"]).toBe("image/png");
+    it("sends webp type and a day of caching", async () => {
+      const response = await app.inject("/api/ads/creatives/house-parties-wide.webp");
+      expect(response.headers["content-type"]).toBe("image/webp");
       expect(response.headers["cache-control"]).toBe("public, max-age=86400");
     });
 
     it("forbids sniffing and scripting", async () => {
-      const response = await app.inject("/api/ads/creatives/house-parties-wide.png");
+      const response = await app.inject("/api/ads/creatives/house-parties-wide.webp");
       expect(response.headers).toMatchObject(LOCKED_DOWN);
     });
 
     it("replies not modified when the etag matches", async () => {
-      const first = await app.inject("/api/ads/creatives/house-parties-wide.png");
+      const first = await app.inject("/api/ads/creatives/house-parties-wide.webp");
       const response = await app.inject({
-        url: "/api/ads/creatives/house-parties-wide.png",
+        url: "/api/ads/creatives/house-parties-wide.webp",
         headers: { "if-none-match": first.headers.etag as string },
       });
       expect(response.statusCode).toBe(304);
@@ -108,7 +112,7 @@ describe("GET /api/ads/creatives/:file", () => {
 
   describe("when the creative is missing", () => {
     it("replies not found", async () => {
-      const response = await app.inject("/api/ads/creatives/house-shop-wide.png");
+      const response = await app.inject("/api/ads/creatives/house-shop-wide.webp");
       expect(response.statusCode).toBe(404);
       expect(response.json()).toEqual({ error: "notFound" });
     });
@@ -116,10 +120,11 @@ describe("GET /api/ads/creatives/:file", () => {
 
   describe("when the file name is not a creative id", () => {
     it.each([
-      "..%2Fsecret.png",
-      "House.png",
+      "..%2Fsecret.webp",
+      "House.webp",
       "house.jpg",
-      "house.png.png",
+      "house-parties-wide.png",
+      "house.webp.webp",
       ".gitkeep",
       "house-parties-wide",
     ])("replies not found for %s", async (file) => {
@@ -186,16 +191,19 @@ describe("GET /api/ads/creatives/:file with shipped art", () => {
   });
   afterEach(async () => shippedApp.close());
 
-  it.each(shipped)("serves $id at its slot size", async ({ kind, id }) => {
-    const response = await shippedApp.inject(`/api/ads/creatives/${id}.png`);
+  it.each(shipped)("serves $id at 3/4 slot size", async ({ kind, id }) => {
+    const response = await shippedApp.inject(`/api/ads/creatives/${id}.webp`);
     expect(response.statusCode).toBe(200);
     expect(response.headers["cache-control"]).toBe("public, max-age=86400");
     const [width, height] = AD_FACES[kind].pixels;
-    expect(pngDimensions(response.rawPayload)).toEqual({ width, height });
+    expect(lossyWebpDimensions(response.rawPayload)).toEqual({
+      width: (width * 3) / 4,
+      height: (height * 3) / 4,
+    });
   });
 
   it("replies not found for an unknown parody", async () => {
-    const response = await shippedApp.inject("/api/ads/creatives/parody-unknown-wide.png");
+    const response = await shippedApp.inject("/api/ads/creatives/parody-unknown-wide.webp");
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({ error: "notFound" });
   });
