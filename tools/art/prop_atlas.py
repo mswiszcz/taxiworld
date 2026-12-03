@@ -481,7 +481,7 @@ def save_atlas(image, folder):
     sizes = {}
     for size in KTX2_SIZES:
         path = os.path.join(folder, f"props_atlas-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "srgb", ATLAS_PNG, path, str(size)], check=True)
+        subprocess.run([KTX2_ENCODER, "color", ATLAS_PNG, path, str(size)], check=True)
         sizes[os.path.basename(path)] = os.path.getsize(path)
     return sizes
 

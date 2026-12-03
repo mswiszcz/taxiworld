@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Usage: tools/art/ktx2.sh srgb|linear IN.png OUT.ktx2 [SIZE]
-# Encodes IN.png as a mipmapped UASTC LDR KTX2 texture with Basis Universal (basisu).
+# Usage: tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE]
+# Encodes IN.png as a mipmapped KTX2 texture with Basis Universal (basisu).
+#   color: ETC1S, sRGB colour data (atlases).
+#   data: UASTC LDR 4x4, linear data (packed greyscale channels).
 # With SIZE, IN is first resized to SIZE x SIZE (Lanczos).
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 srgb|linear IN.png OUT.ktx2 [SIZE]" >&2
+  echo "usage: $0 color|data IN.png OUT.ktx2 [SIZE]" >&2
   exit 2
 }
 
 (( $# == 3 || $# == 4 )) || usage
 mode=$1 input=$2 output=$3 size=${4:-}
 case $mode in
-  srgb | linear) ;;
+  color) encoding=(-etc1s -srgb -quality 100 -effort 4) ;;
+  data) encoding=(-uastc -uastc_level 2 -uastc_rdo_l 3 -linear) ;;
   *) usage ;;
 esac
 [ -f "$input" ] || { echo "missing input: $input" >&2; exit 2; }
@@ -25,7 +28,6 @@ if [ -n "$size" ]; then
 fi
 
 basisu "$source_png" \
-  -uastc -uastc_level 2 -uastc_rdo_l 3 \
+  "${encoding[@]}" \
   -mipmap \
-  -"$mode" \
   -output_file "$output" >/dev/null
