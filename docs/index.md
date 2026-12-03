@@ -37,3 +37,4 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Art Direction]] — target look, palette, lighting and the model pipeline.
 - [[Vehicles and Characters]], [[Animals]], [[City and Landmarks]], [[UI and VFX]], [[Game Feel]] — per-area art specs.
 - [[Tripo Reference Boards]] — Codex-generated front/right/back/left boards per asset for Tripo image-to-3D.
+- [[Tripo Queue]] — which boards go through Tripo, budgets and the cleanup each needs.
