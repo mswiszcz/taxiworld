@@ -66,6 +66,8 @@ const WHEELS = [
 const RUNNING_GEAR = /^(wheel|steer)_/;
 const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
+const PAINT_ROUGHNESS = 0.18;
+const PAINT_METALNESS = 0.2;
 const GOLD_PAINT = paint("#d9a930", 0.25, 0.85);
 const CHROME = paint("#e3e7ec", 0.2, 0.9);
 const ROYAL_TRIM = new MeshStandardMaterial({
@@ -83,7 +85,6 @@ export const CAB_GLASS = new MeshStandardMaterial({
   opacity: 0.16,
   roughness: 0.05,
   metalness: 0,
-  envMapIntensity: 0.2,
   depthWrite: false,
   side: DoubleSide,
 });
@@ -245,7 +246,7 @@ function trimMaterial(tier: CabTier): Material | undefined {
 
 function bodyPaint(carId: CarId, tier: CabTier, color: string | undefined): Material {
   if (tier === "gold" || tier === "royal") return GOLD_PAINT;
-  return paint(color ?? CARS[carId].color, 0.35, 0.1);
+  return paint(color ?? CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS);
 }
 
 function signMaterial(color: string): MeshStandardMaterial {
@@ -266,7 +267,9 @@ function signMaterial(color: string): MeshStandardMaterial {
 
 function standIn(carId: CarId): Object3D {
   const model = new Group();
-  model.add(box([4, 1.1, 1.9], paint(CARS[carId].color, 0.35, 0.1), [0, 0.85, 0]));
+  model.add(
+    box([4, 1.1, 1.9], paint(CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS), [0, 0.85, 0]),
+  );
   return model;
 }
 

@@ -1,5 +1,4 @@
 import {
-  ACESFilmicToneMapping,
   BackSide,
   Camera,
   Color,
@@ -8,6 +7,7 @@ import {
   HalfFloatType,
   HemisphereLight,
   Mesh,
+  NeutralToneMapping,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
@@ -17,23 +17,15 @@ import {
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
-  type ColorRepresentation,
   type Texture,
 } from "three";
-import { applyStudioEnvironment } from "./environment.ts";
+import { applySkyEnvironment, outdoorSky, SKY_CURVE } from "./environment.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
-export interface Atmosphere {
-  skyTop: ColorRepresentation;
-  horizon: ColorRepresentation;
-  fogNear: number;
-  fogFar: number;
-}
-
-const EXPOSURE = 1.0;
+const EXPOSURE = 1;
 const SHADOW_EXTENT = 70;
 const SKY_RADIUS = 950;
 const FAR_BEYOND_FOG = 150;
@@ -41,7 +33,10 @@ const SKY_INSIDE_FAR = 50;
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
-const DEFAULT_ATMOSPHERE = { skyTop: "#1F78F2", horizon: "#86C9FA", fogNear: 220 } as const;
+const FOG_NEAR = 300;
+const ENVIRONMENT_INTENSITY = 0.3;
+const SUN = { color: "#FFCC8A", intensity: 3.4 } as const;
+const FILL = { sky: "#D2DCE8", ground: "#9A8870", intensity: 1.25 } as const;
 
 function skyDome(top: Color, horizon: Color): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
@@ -60,7 +55,7 @@ function skyDome(top: Color, horizon: Color): Mesh<SphereGeometry, ShaderMateria
       uniform vec3 horizon;
       varying vec3 vDirection;
       void main() {
-        float t = pow(clamp(vDirection.y, 0.0, 1.0), 0.45);
+        float t = pow(clamp(vDirection.y, 0.0, 1.0), ${SKY_CURVE.toFixed(2)});
         gl_FragColor = vec4(mix(horizon, top, t), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -93,10 +88,7 @@ export class Stage {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(65, 1, 1);
   readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
-  private readonly skyTop = new Color(DEFAULT_ATMOSPHERE.skyTop);
-  private readonly horizon = new Color(DEFAULT_ATMOSPHERE.horizon);
-  private readonly fog: Fog;
-  private readonly sun = new DirectionalLight("#FFE4B8", 2.85);
+  private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly post: PostChain | undefined;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
@@ -113,20 +105,20 @@ export class Stage {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = quality.shadowMapSize > 0;
     this.renderer.shadowMap.type = PCFShadowMap;
 
-    applyStudioEnvironment(this.renderer, this.scene, 0.4);
-    this.scene.background = this.horizon;
-    this.fog = new Fog(this.horizon, DEFAULT_ATMOSPHERE.fogNear, quality.fogFar);
-    this.scene.fog = this.fog;
+    const palette = outdoorSky();
+    applySkyEnvironment(this.renderer, this.scene, palette, ENVIRONMENT_INTENSITY);
+    this.scene.background = palette.horizon;
+    this.scene.fog = new Fog(palette.horizon, FOG_NEAR, quality.fogFar);
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
-    this.sky = skyDome(this.skyTop, this.horizon);
+    this.sky = skyDome(palette.top, palette.horizon);
     this.sky.scale.setScalar((this.camera.far - SKY_INSIDE_FAR) / SKY_RADIUS);
-    this.scene.add(new HemisphereLight("#B4DAFF", "#C9CDD2", 1.35));
+    this.scene.add(new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity));
 
     this.sun.castShadow = quality.shadowMapSize > 0;
     this.sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
@@ -144,13 +136,6 @@ export class Stage {
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
     this.resize();
-  }
-
-  setAtmosphere(next: Partial<Atmosphere>): void {
-    if (next.skyTop !== undefined) this.skyTop.set(next.skyTop);
-    if (next.horizon !== undefined) this.horizon.set(next.horizon);
-    if (next.fogNear !== undefined) this.fog.near = next.fogNear;
-    if (next.fogFar !== undefined) this.fog.far = Math.min(next.fogFar, this.quality.fogFar);
   }
 
   resize(): void {

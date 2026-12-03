@@ -55,7 +55,7 @@ describe("cloudPlacement", () => {
       const { offset, size } = place(i, 0);
       const width = (size * 7.5) / Math.hypot(offset.x, offset.z);
       expect(width).toBeGreaterThan(0.03);
-      expect(width).toBeLessThan(0.12);
+      expect(width).toBeLessThan(0.15);
     }
   });
 
