@@ -1,5 +1,5 @@
 wood_planks	painted wooden planks seen face-on, long grain running left to right, a few knots and plank joints, used for bench slats, carts and piers
-brick	London stock brick wall in running bond with recessed mortar joints, slight variation between bricks, used for brick building walls and chimneys
+brick	London stock brick wall in running bond with recessed mortar joints, slight variation between bricks, used for brick building walls and chimneys; render it in pure greyscale (no tan, red or brown), the game tints it
 stucco	smooth painted render, very subtle trowel marks and fine speckle, used for pastel stucco townhouse walls
 stone_blocks	dressed Portland stone ashlar, large rectangular blocks with thin joints and faint chisel texture, used for civic buildings and plinths
 paving_slabs	square concrete pavement slabs about 60 cm, thin joints, a few hairline cracks, used for footways and plazas
