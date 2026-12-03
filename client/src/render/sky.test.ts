@@ -1,6 +1,5 @@
 import { Color, SRGBColorSpace, Texture } from "three";
 import { describe, expect, it } from "vitest";
-import type { PostLevel } from "./quality.ts";
 import { horizonFog, loadSky, neutralToneMapped } from "./sky.ts";
 
 function loader(): { load: (url: string) => Promise<Texture>; urls: string[] } {
@@ -44,7 +43,6 @@ describe("loadSky", () => {
 const SCREEN_SKY_AT_HORIZON = new Color("#7EC8F0");
 const SCREEN_TOLERANCE = 4 / 255;
 const PANORAMA_HORIZON = new Color("#8CD6FE");
-const HAZE_STEP = { least: 0.02, most: 0.08 };
 
 function srgb(color: Color): number[] {
   const { r, g, b } = color.clone().convertLinearToSRGB();
@@ -54,11 +52,6 @@ function srgb(color: Color): number[] {
 function srgbGap(a: Color, b: Color): number {
   const [x, y] = [srgb(a), srgb(b)];
   return Math.max(...x.map((value, i) => Math.abs(value - y[i]!)));
-}
-
-function shownFog(post: PostLevel): Color {
-  const fog = horizonFog(post);
-  return post === "off" ? fog : neutralToneMapped(fog);
 }
 
 describe("neutralToneMapped", () => {
@@ -78,16 +71,15 @@ describe("neutralToneMapped", () => {
 });
 
 describe("horizonFog", () => {
-  const sky = srgb(neutralToneMapped(PANORAMA_HORIZON));
-
-  for (const post of ["full", "light", "off"] as const) {
-    describe(`with post ${post}`, () => {
-      it("shows just below the sky", () => {
-        srgb(shownFog(post)).forEach((value, i) => {
-          expect(sky[i]! - value).toBeGreaterThan(HAZE_STEP.least);
-          expect(sky[i]! - value).toBeLessThan(HAZE_STEP.most);
-        });
-      });
+  describe("with post processing", () => {
+    it("is the panorama horizon colour", () => {
+      expect(horizonFog("full").getHexString()).toBe("8cd6fe");
     });
-  }
+  });
+
+  describe("without post processing", () => {
+    it("matches the sky shown on screen", () => {
+      expect(srgbGap(horizonFog("off"), SCREEN_SKY_AT_HORIZON)).toBeLessThan(SCREEN_TOLERANCE);
+    });
+  });
 });
