@@ -11,6 +11,8 @@ one 4 m bay:
   shopfront.webp kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
   office.webp    kit_office          atlas row `office`    (4 x 3.5 m)
   arched.webp    kit_window_arched   atlas row `arched`    (4 x 3.5 m)
+  dormer.webp    kit_dormer          atlas row `dormer`    (4 x 2.8 m of unrolled mansard slope)
+  louvre.webp    kit_louvre          atlas row `louvre`    (4 x 2.8 m plant-room face)
 
 Top of the image is the top of the storey, left is -Y. The kit's `wall` faces (the wall plane around the openings
 and the reveals) become a shadow catcher: wall pixels are transparent and the shadows and occlusion the relief throws
@@ -44,8 +46,10 @@ ROWS = {
     "shopfront": ("kit_shopfront", 4.2),
     "office": ("kit_office", 3.5),
     "arched": ("kit_window_arched", 3.5),
+    "dormer": ("kit_dormer", 2.8),
+    "louvre": ("kit_louvre", 2.8),
 }
-ATLAS_ORDER = ("sash", "classical", "glass", "gothic", "shopfront", "awning", "office", "arched")
+ATLAS_ORDER = ("sash", "classical", "glass", "gothic", "shopfront", "awning", "office", "arched", "dormer", "louvre")
 BAY = 4.0
 SUN = Vector((-0.8, 0.45, -0.55))
 AO_DISTANCE = 0.35
