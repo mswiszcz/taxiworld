@@ -11,3 +11,4 @@ tools/mapgen/.cache/
 .impeccable/
 __pycache__/
 tools/art/tripo/out/
+tools/art/textures/out/
