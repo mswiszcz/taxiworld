@@ -257,3 +257,7 @@ export function offsetEdges(ring: readonly Vec2[], distances: readonly number[])
     ];
   });
 }
+
+export function lerp(from: number, to: number, t: number): number {
+  return from + (to - from) * t;
+}
