@@ -18,6 +18,7 @@ import {
   facadeStyle,
   roofSurface,
   type FacadeKind,
+  type FacadeStyle,
 } from "./facades.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
 import {
@@ -130,6 +131,22 @@ function wholeStoreys(building: Building, body: number): boolean {
 }
 
 const emptyCity: CityFixture = { buildings: [], roads: [], areas: [] };
+
+function styledFootprint(
+  kind: FacadeKind,
+  height: number,
+  ring: (i: number) => Vec2[],
+  keep: (style: FacadeStyle) => boolean = () => true,
+): Vec2[] {
+  for (let i = 0; i < 4000; i++) {
+    const footprint = ring(i);
+    const style = facadeStyle({ height, base: 0, footprint });
+    if (style.kind === kind && keep(style)) return footprint;
+  }
+  throw new Error(`no ${kind} footprint`);
+}
+
+const cityOf = (...buildings: Building[]): CityFixture => ({ ...emptyCity, buildings });
 const bare: BuildingDecor = {
   detail: {
     cornices: false,
@@ -340,8 +357,14 @@ describe("buildCityGeometry", () => {
 
     describe("with a civic style", () => {
       it("keeps one level roofline", () => {
-        const extras = [{ building: city.buildings[0]!, facade: "civic" as const }];
-        const civic = buildCityGeometry({ ...city, buildings: [] }, slope, { ...bare, extras });
+        const footprint = styledFootprint("civic", 15, (i) =>
+          city.buildings[0]!.footprint.map(([x, y]): Vec2 => [x, y + i * 13]),
+        );
+        const civic = buildCityGeometry(
+          { ...city, buildings: [{ height: 15, base: 0, footprint }] },
+          slope,
+          bare,
+        );
         const roofs = vertices(civic.buildingChunks[0]!).filter(([, y]) => y > 10);
         const top = (keep: (x: number) => boolean) =>
           Math.max(...roofs.filter(([x]) => keep(x)).map(([, y]) => y));
@@ -1054,14 +1077,6 @@ describe("buildCityGeometry", () => {
       expect(top).toBeCloseTo(32);
       expect((top - start - PARAPET_DROP) / GOTHIC_STOREY_METRES).toBeCloseTo(5);
     });
-
-    it("adds extra blocks", () => {
-      const extras = [
-        { building: { height: 9, base: 0, footprint: square(80, 0, 5) }, facade: "civic" as const },
-      ];
-      const { buildingChunks } = buildCityGeometry(emptyCity, slope, { ...bare, extras });
-      expect(buildingChunks).toHaveLength(1);
-    });
   });
 
   describe("with wall surfaces", () => {
@@ -1080,10 +1095,15 @@ describe("buildCityGeometry", () => {
       return [...found];
     };
     const building = (facade: FacadeKind, height = 12) =>
-      buildCityGeometry(emptyCity, flat, {
-        ...bare,
-        extras: [{ building: { height, base: 0, footprint: square(0, 0, 12) }, facade }],
-      }).buildingChunks[0]!;
+      buildCityGeometry(
+        cityOf({
+          height,
+          base: 0,
+          footprint: styledFootprint(facade, height, (i) => square(i * 41, 0, 20)),
+        }),
+        flat,
+        bare,
+      ).buildingChunks[0]!;
     const sideWalls = (normalY: number, facade: number) => Math.abs(normalY) < 0.5 && facade >= 0;
 
     describe.each([
@@ -1111,16 +1131,16 @@ describe("buildCityGeometry", () => {
 
     describe("with a flat roof", () => {
       it("greys a green roof's felt deck", () => {
-        const footprint = Array.from({ length: 400 }, (_, i) => square(i * 50, 0, 32)).find(
-          (ring) =>
-            facadeStyle({ height: 12, base: 0, footprint: ring }, "civic").roof === "#6E9A4E",
-        )!;
+        const footprint = styledFootprint(
+          "civic",
+          12,
+          (i) => square(i * 50, 0, 32),
+          (style) => style.roof === "#6E9A4E",
+        );
         const saturation = (color: Color) => color.getHSL({ h: 0, s: 0, l: 0 }).s;
         const deck = faces(
-          buildCityGeometry(emptyCity, flat, {
-            ...bare,
-            extras: [{ building: { height: 12, base: 0, footprint }, facade: "civic" }],
-          }).buildingChunks[0]!,
+          buildCityGeometry(cityOf({ height: 12, base: 0, footprint }), flat, bare)
+            .buildingChunks[0]!,
         ).filter(({ normal }) => normal.y > 0.99);
         for (const { color } of deck) {
           expect(saturation(color)).toBeLessThan(saturation(new Color("#6E9A4E")) / 2);
@@ -1142,14 +1162,15 @@ describe("buildCityGeometry", () => {
 
     describe("with a roofed terrace house", () => {
       const roofed = (shape: "pitched" | "mansard", surface: number) =>
-        Array.from({ length: 400 }, (_, i) => square(i * 23, 7, 8)).find((footprint) => {
-          const style = facadeStyle({ height: 7, base: 0, footprint }, "brick");
-          return style.roofShape === shape && roofSurface(style.roof) === surface;
-        })!;
+        styledFootprint(
+          "brick",
+          7,
+          (i) => square(i * 23, 7, 8),
+          (style) => style.roofShape === shape && roofSurface(style.roof) === surface,
+        );
       const house = (footprint: Vec2[], party: number[] = []) =>
-        buildCityGeometry(emptyCity, flat, {
-          extras: [{ building: { height: 7, base: 0, footprint, party }, facade: "brick" }],
-        }).buildingChunks[0]!;
+        buildCityGeometry(cityOf({ height: 7, base: 0, footprint, party }), flat)
+          .buildingChunks[0]!;
       const slopes = (geometry: BufferGeometry) =>
         faces(geometry).filter(
           ({ normal, surface }) =>
@@ -1195,21 +1216,19 @@ describe("buildCityGeometry", () => {
       });
 
       describe("with roof shapes only", () => {
-        const chunk = buildCityGeometry(emptyCity, flat, {
-          detail: {
-            cornices: true,
-            awnings: false,
-            roofShapes: true,
-            roofDetail: false,
-            roadSpan: ROAD_SPAN,
-          },
-          extras: [
-            {
-              building: { height: 7, base: 0, footprint: roofed("pitched", WALL_SURFACE.slate) },
-              facade: "brick",
+        const chunk = buildCityGeometry(
+          cityOf({ height: 7, base: 0, footprint: roofed("pitched", WALL_SURFACE.slate) }),
+          flat,
+          {
+            detail: {
+              cornices: true,
+              awnings: false,
+              roofShapes: true,
+              roofDetail: false,
+              roadSpan: ROAD_SPAN,
             },
-          ],
-        }).buildingChunks[0]!;
+          },
+        ).buildingChunks[0]!;
 
         it("draws the slopes", () => {
           expect(slopes(chunk).length).toBeGreaterThan(0);
@@ -1305,15 +1324,13 @@ describe("buildCityGeometry", () => {
         it("leaves the gable uncoped", () => {
           const footprint = roofed("pitched", WALL_SURFACE.slate);
           const [x, y] = footprint[0]!;
-          const chunk = buildCityGeometry(emptyCity, flat, {
-            extras: [
-              { building: { height: 7, base: 0, footprint, party: [0] }, facade: "brick" },
-              {
-                building: { height: 20, base: 0, footprint: square(x, y - 8, 8) },
-                facade: "office",
-              },
-            ],
-          }).buildingChunks[0]!;
+          const chunk = buildCityGeometry(
+            cityOf(
+              { height: 7, base: 0, footprint, party: [0] },
+              { height: 20, base: 0, footprint: square(x, y - 8, 8) },
+            ),
+            flat,
+          ).buildingChunks[0]!;
           const party = -y;
           const coping = faces(chunk).filter(
             ({ surface, points }) =>
@@ -1634,9 +1651,14 @@ describe("roofFurniture", () => {
 });
 
 describe("buildCityGeometry chimneys", () => {
-  const chunk = buildCityGeometry(emptyCity, flat, {
-    extras: [{ building: { height: 12, base: 0, footprint: square(0, 0, 12) }, facade: "brick" }],
-  }).buildingChunks[0]!;
+  const chunk = buildCityGeometry(
+    cityOf({
+      height: 12,
+      base: 0,
+      footprint: styledFootprint("brick", 12, (i) => square(i * 37, 0, 12)),
+    }),
+    flat,
+  ).buildingChunks[0]!;
   const all = faces(chunk);
   const crest = Math.max(...all.flatMap(({ points }) => points.map((p) => p.y)));
   const stack = all.filter(({ points }) => points.some((p) => p.y === crest));
