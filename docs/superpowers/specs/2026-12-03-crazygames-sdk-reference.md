@@ -3,6 +3,7 @@
 Fetched 2026-12-03 from docs.crazygames.com (static MkDocs site, read with `curl`). The pages have tabs for each engine. Only the **HTML5** tab is reproduced here. Code blocks marked "verbatim" are copied from the docs. Anything not stated in the docs is marked **UNVERIFIED**.
 
 Also checked directly:
+
 - `https://sdk.crazygames.com/crazygames-sdk-v3.js`: HTTP 200, `text/javascript`, about 107 KB. It contains the `useLocalSdk` string.
 - `https://userportal.crazygames.com/.well-known/jwks.json`: two RSA keys, `kid: ingame-auth` and `kid: ingame-auth-legacy`, both `alg: RS256`, `use: sig`.
 - `https://sdk.crazygames.com/publicKey.json`: `{"publicKey": "-----BEGIN RSA PUBLIC KEY-----..."}`.
@@ -35,17 +36,17 @@ The SDK uses promises only and takes no callback parameters. Async methods can a
 ```js
 // await example
 try {
-    const user = await window.CrazyGames.SDK.user.getUser();
-    console.log(user);
+  const user = await window.CrazyGames.SDK.user.getUser();
+  console.log(user);
 } catch (e) {
-    console.log("Get user error: ", e);
+  console.log("Get user error: ", e);
 }
 
 // .then .catch example
 window.CrazyGames.SDK.user
-    .getUser()
-    .then((user) => console.log(user))
-    .catch((e) => console.log("Get user error: ", e));
+  .getUser()
+  .then((user) => console.log(user))
+  .catch((e) => console.log("Get user error: ", e));
 ```
 
 ### Error format (verbatim)
@@ -67,11 +68,11 @@ window.CrazyGames.SDK.user
 window.CrazyGames.SDK.environment; // "local" | "crazygames" | "disabled"
 ```
 
-| Value | When it applies | Behaviour |
-|---|---|---|
-| `local` | `localhost` and `127.0.0.1`, or any host with `?useLocalSdk=true` in the URL | Ads are replaced by an overlay text. Other events (happytime, gameplayStart, and so on) are logged to the console. The user module returns demo data. |
-| `crazygames` | CrazyGames domains | Works normally. |
-| `disabled` | Any other domain, including your own | **Every SDK call throws.** Check the environment and skip SDK calls outside `local` and `crazygames`. |
+| Value        | When it applies                                                              | Behaviour                                                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local`      | `localhost` and `127.0.0.1`, or any host with `?useLocalSdk=true` in the URL | Ads are replaced by an overlay text. Other events (happytime, gameplayStart, and so on) are logged to the console. The user module returns demo data. |
+| `crazygames` | CrazyGames domains                                                           | Works normally.                                                                                                                                       |
+| `disabled`   | Any other domain, including your own                                         | **Every SDK call throws.** Check the environment and skip SDK calls outside `local` and `crazygames`.                                                 |
 
 ### TypeScript types
 
@@ -118,8 +119,8 @@ window.CrazyGames.SDK.game.settings;
 Settings change listener (verbatim):
 
 ```js
-function listener(newSettings){
-    console.log("Settings updated", newSettings);
+function listener(newSettings) {
+  console.log("Settings updated", newSettings);
 }
 
 // to add a listener
@@ -184,7 +185,7 @@ window.CrazyGames.SDK.game.isOfflineMode; // true or false
 ```js
 // this can be called at the start of the level
 window.CrazyGames.SDK.game.setGameContext({
-    "level": 12
+  level: 12,
 });
 
 // don't forget to clear the context when not relevant anymore, for example if the user exists the level
@@ -219,16 +220,23 @@ window.CrazyGames.SDK.game.updateRoom({ roomId: "123eu" });
 
 // the room is now open, the current player can invite other players or be joined by other players
 // the inviteParams are just an example, you may have other parameters required to join a specific room
-window.CrazyGames.SDK.game.updateRoom({ isJoinable: true, inviteParams: { roomName: "123", region: "eu" }});
+window.CrazyGames.SDK.game.updateRoom({
+  isJoinable: true,
+  inviteParams: { roomName: "123", region: "eu" },
+});
 
 // the room is full and no more players can join
-window.CrazyGames.SDK.game.updateRoom({ isJoinable: false});
+window.CrazyGames.SDK.game.updateRoom({ isJoinable: false });
 
 // the player left the room
 window.CrazyGames.SDK.game.leftRoom();
 
 // you can always mix more parameters, for example if the player joins a room and the room is already joinable
-window.CrazyGames.SDK.game.updateRoom({ roomId: "123eu", isJoinable: true, inviteParams: { roomName: "123", region: "eu" }});
+window.CrazyGames.SDK.game.updateRoom({
+  roomId: "123eu",
+  isJoinable: true,
+  inviteParams: { roomName: "123", region: "eu" },
+});
 ```
 
 `updateRoom` takes partial updates and the fields merge, as the examples show. The docs give no return value. Whether it is synchronous is **UNVERIFIED**.
@@ -244,8 +252,8 @@ When a player joins a friend through an invite notification, an invite link or t
 // don't forget to check window.CrazyGames.SDK.game.inviteParams on game start
 // if it is not null, your game was already started from an invite link, and you should send the player to the correct room
 
-function listener(inviteParams){
-    // send the user to the multiplayer room
+function listener(inviteParams) {
+  // send the user to the multiplayer room
 }
 
 // to add a listener
@@ -259,9 +267,9 @@ window.CrazyGames.SDK.game.removeJoinRoomListener(listener);
 
 ```js
 const link = window.CrazyGames.SDK.game.inviteLink({
-    roomName: 12345,
-    param2: "value",
-    param3: "value",
+  roomName: 12345,
+  param2: "value",
+  param3: "value",
 });
 console.log("Invite link", link);
 ```
@@ -272,7 +280,7 @@ window.CrazyGames.SDK.game.getInviteParam("roomName");
 ```
 
 ```js
-window.CrazyGames.SDK.game.inviteParams
+window.CrazyGames.SDK.game.inviteParams;
 ```
 
 - `inviteParams` is `null` when the game was not started from an invite link.
@@ -283,9 +291,9 @@ window.CrazyGames.SDK.game.inviteParams
 
 ```js
 const link = window.CrazyGames.SDK.game.showInviteButton({
-    roomName: 12345,
-    param2: "value",
-    param3: "value",
+  roomName: 12345,
+  param2: "value",
+  param3: "value",
 });
 // the returned link looks the same as the link
 // returned by the inviteLink method
@@ -362,7 +370,7 @@ console.log("Adblock usage fetched", result);
 Source: https://docs.crazygames.com/sdk/banners/
 
 ```js
-window.CrazyGames.SDK.banner
+window.CrazyGames.SDK.banner;
 ```
 
 ### Static banner
@@ -530,10 +538,10 @@ const systemInfo = window.CrazyGames.SDK.user.systemInfo;
 
 ```js
 try {
-    const friendsPage = await window.CrazyGames.SDK.user.listFriends({page: 1, size: 10}); // page starts at 1, max size is 50
-    console.log("List friends result", friendsPage);
+  const friendsPage = await window.CrazyGames.SDK.user.listFriends({ page: 1, size: 10 }); // page starts at 1, max size is 50
+  console.log("List friends result", friendsPage);
 } catch (e) {
-    console.log("Error:", e);
+  console.log("Error:", e);
 }
 ```
 
@@ -564,10 +572,10 @@ Error codes:
 
 ```js
 try {
-    const token = await window.CrazyGames.SDK.user.getUserToken({ signingKeyType: "IN_GAME_AUTH" });
-    console.log("Get token result", token);
+  const token = await window.CrazyGames.SDK.user.getUserToken({ signingKeyType: "IN_GAME_AUTH" });
+  console.log("Get token result", token);
 } catch (e) {
-    console.log("Error:", e);
+  console.log("Error:", e);
 }
 ```
 
@@ -582,10 +590,10 @@ try {
 
 ```js
 try {
-    const user = await window.CrazyGames.SDK.user.showAuthPrompt();
-    console.log("Auth prompt result", user);
+  const user = await window.CrazyGames.SDK.user.showAuthPrompt();
+  console.log("Auth prompt result", user);
 } catch (e) {
-    console.log("Error:", e);
+  console.log("Error:", e);
 }
 ```
 
@@ -613,10 +621,10 @@ window.CrazyGames.SDK.user.removeAuthListener(listener);
 
 ```js
 try {
-    const response = await window.CrazyGames.SDK.user.showAccountLinkPrompt();
-    console.log("Link account response", response);
+  const response = await window.CrazyGames.SDK.user.showAccountLinkPrompt();
+  console.log("Link account response", response);
 } catch (e) {
-    console.log("Error:", e);
+  console.log("Error:", e);
 }
 ```
 
@@ -630,15 +638,15 @@ try {
 
 Sources: https://docs.crazygames.com/sdk/user/#verify-the-token, plus the live JWKS fetch described at the top.
 
-| Item | Value |
-|---|---|
-| JWKS URL (recommended) | `https://userportal.crazygames.com/.well-known/jwks.json` |
-| Key ids in the token header | `ingame-auth` for `IN_GAME_AUTH`, `ingame-auth-legacy` for `IN_GAME_AUTH_LEGACY` |
-| Legacy PEM key | `https://sdk.crazygames.com/publicKey.json` returns `{ "publicKey": "-----BEGIN RSA PUBLIC KEY-----..." }`. Re-fetch it or cache it and re-fetch on failure, because it may change. |
-| Algorithm | **RS256** |
-| Lifetime | 1 hour (`exp - iat = 3600` in the sample) |
-| Mandatory extra check | **`payload.gameId` must equal our game ID**, shown on the Developer Portal under the game name. Without this check, a token from another game could log a user into ours. |
-| `iss` / `aud` claims | Not documented and not in the sample payload: **UNVERIFIED**. Do not rely on them. |
+| Item                        | Value                                                                                                                                                                               |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JWKS URL (recommended)      | `https://userportal.crazygames.com/.well-known/jwks.json`                                                                                                                           |
+| Key ids in the token header | `ingame-auth` for `IN_GAME_AUTH`, `ingame-auth-legacy` for `IN_GAME_AUTH_LEGACY`                                                                                                    |
+| Legacy PEM key              | `https://sdk.crazygames.com/publicKey.json` returns `{ "publicKey": "-----BEGIN RSA PUBLIC KEY-----..." }`. Re-fetch it or cache it and re-fetch on failure, because it may change. |
+| Algorithm                   | **RS256**                                                                                                                                                                           |
+| Lifetime                    | 1 hour (`exp - iat = 3600` in the sample)                                                                                                                                           |
+| Mandatory extra check       | **`payload.gameId` must equal our game ID**, shown on the Developer Portal under the game name. Without this check, a token from another game could log a user into ours.           |
+| `iss` / `aud` claims        | Not documented and not in the sample payload: **UNVERIFIED**. Do not rely on them.                                                                                                  |
 
 Payload (verbatim):
 
@@ -659,30 +667,28 @@ Recommended verifier using `jose` (verbatim):
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export interface CrazyTokenPayload {
-    userId: string;
-    gameId: string;
-    username: string; // 6-20 chars (alfanumeric, period, underscores)
-    profilePictureUrl: string;
+  userId: string;
+  gameId: string;
+  username: string; // 6-20 chars (alfanumeric, period, underscores)
+  profilePictureUrl: string;
 }
 
 // Your game ID, available on the Developer Portal below the game name
 const MY_GAME_ID = "YOUR_GAME_ID";
 
 const crazyGamesJWKS = createRemoteJWKSet(
-    new URL("https://userportal.crazygames.com/.well-known/jwks.json"),
+  new URL("https://userportal.crazygames.com/.well-known/jwks.json"),
 );
 
-export const DecodeCGToken = async (
-    token: string,
-): Promise<CrazyTokenPayload> => {
-    const { payload } = await jwtVerify(token, crazyGamesJWKS, {
-        algorithms: ["RS256"],
-    });
-    const crazyPayload = payload as unknown as CrazyTokenPayload;
-    if (crazyPayload.gameId !== MY_GAME_ID) {
-        throw new Error("The CrazyGames token belongs to another game");
-    }
-    return crazyPayload;
+export const DecodeCGToken = async (token: string): Promise<CrazyTokenPayload> => {
+  const { payload } = await jwtVerify(token, crazyGamesJWKS, {
+    algorithms: ["RS256"],
+  });
+  const crazyPayload = payload as unknown as CrazyTokenPayload;
+  if (crazyPayload.gameId !== MY_GAME_ID) {
+    throw new Error("The CrazyGames token belongs to another game");
+  }
+  return crazyPayload;
 };
 ```
 
@@ -731,8 +737,8 @@ What the docs state:
 
 ```js
 function isCrazyGames() {
-    const hostname = window.location.hostname;
-    return hostname === "crazygames.com" || hostname.endsWith(".crazygames.com");
+  const hostname = window.location.hostname;
+  return hostname === "crazygames.com" || hostname.endsWith(".crazygames.com");
 }
 ```
 
@@ -879,18 +885,34 @@ Derived from the doc samples above. **Not official**: no types package exists. F
 
 ```ts
 type CGEnvironment = "local" | "crazygames" | "disabled";
-interface CGError { code: string; message: string; containerId?: string }
-interface CGSettings { muteAudio: boolean; disableChat: boolean }
+interface CGError {
+  code: string;
+  message: string;
+  containerId?: string;
+}
+interface CGSettings {
+  muteAudio: boolean;
+  disableChat: boolean;
+}
 type CGInviteParams = Record<string, string>; // UNVERIFIED value type; inviteLink accepts numbers too
-interface CGUser { __dangerousUserId: string; username: string; profilePictureUrl: string }
+interface CGUser {
+  __dangerousUserId: string;
+  username: string;
+  profilePictureUrl: string;
+}
 interface CGSystemInfo {
-  countryCode: string; locale: string;
+  countryCode: string;
+  locale: string;
   device: { type: "desktop" | "tablet" | "mobile" };
   os: { name: string; version: string };
   browser: { name: string; version: string };
   applicationType: "google_play_store" | "apple_store" | "pwa" | "web";
 }
-interface CGAdCallbacks { adStarted?: () => void; adFinished?: () => void; adError?: (e: CGError) => void }
+interface CGAdCallbacks {
+  adStarted?: () => void;
+  adFinished?: () => void;
+  adError?: (e: CGError) => void;
+}
 
 interface CrazyGamesSDK {
   init(): Promise<void>;
@@ -899,14 +921,21 @@ interface CrazyGamesSDK {
     settings: CGSettings;
     addSettingsChangeListener(l: (s: CGSettings) => void): void;
     removeSettingsChangeListener(l: (s: CGSettings) => void): void;
-    gameplayStart(): void; gameplayStop(): void;
-    loadingStart(): void; loadingStop(): void;
+    gameplayStart(): void;
+    gameplayStop(): void;
+    loadingStart(): void;
+    loadingStop(): void;
     happytime(): void;
     reportGameCompletedPercentage(percent: number): void;
     isOfflineMode: boolean;
-    setGameContext(ctx: Record<string, unknown>): void; clearGameContext(): void;
+    setGameContext(ctx: Record<string, unknown>): void;
+    clearGameContext(): void;
     isInstantMultiplayer: boolean;
-    updateRoom(room: { roomId?: string; isJoinable?: boolean; inviteParams?: Record<string, unknown> }): void;
+    updateRoom(room: {
+      roomId?: string;
+      isJoinable?: boolean;
+      inviteParams?: Record<string, unknown>;
+    }): void;
     leftRoom(): void;
     addJoinRoomListener(l: (p: CGInviteParams) => void): void;
     removeJoinRoomListener(l: (p: CGInviteParams) => void): void;
@@ -935,12 +964,24 @@ interface CrazyGamesSDK {
     showAccountLinkPrompt(): Promise<{ response: "yes" | "no" }>;
     listFriends(o: { page: number; size: number }): Promise<{
       friends: { id: string; username: string; profilePictureUrl: string }[];
-      page: number; size: number; hasMore: boolean; total: number;
+      page: number;
+      size: number;
+      hasMore: boolean;
+      total: number;
     }>;
   };
-  data: { clear(): void; getItem(k: string): string | null; removeItem(k: string): void; setItem(k: string, v: string): void };
+  data: {
+    clear(): void;
+    getItem(k: string): string | null;
+    removeItem(k: string): void;
+    setItem(k: string, v: string): void;
+  };
 }
-declare global { interface Window { CrazyGames?: { SDK: CrazyGamesSDK } } }
+declare global {
+  interface Window {
+    CrazyGames?: { SDK: CrazyGamesSDK };
+  }
+}
 ```
 
 The following types are inferred from the samples and are **UNVERIFIED**:
