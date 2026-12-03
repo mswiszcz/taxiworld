@@ -44,7 +44,7 @@ import {
   type CitySurface,
 } from "./cityGeometry.ts";
 import { facadeAtlas, facadeMaterial } from "./facadeAtlas.ts";
-import { applyGroundDetail, groundDetailTexture } from "./groundDetail.ts";
+import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
@@ -79,14 +79,18 @@ export const CITY_MODELS: readonly string[] = [
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  wallSurfaces: Texture;
+  groundSurfaces: Texture;
 }
 
 export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
-  const [entries, propAtlas] = await Promise.all([
+  const [entries, propAtlas, wallSurfaces, groundSurfaces] = await Promise.all([
     Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
+    loadSurfacePack("walls", quality),
+    loadSurfacePack("ground", quality),
   ]);
-  return { models: new Map(entries), propAtlas };
+  return { models: new Map(entries), propAtlas, wallSurfaces, groundSurfaces };
 }
 
 interface CityQuality {
@@ -150,7 +154,7 @@ export class CityView {
   constructor(
     city: CityData,
     world: CollisionWorld,
-    { models, propAtlas }: CityAssets,
+    { models, propAtlas, wallSurfaces, groundSurfaces }: CityAssets,
     quality: QualityProfile,
   ) {
     const settings = CITY_QUALITY[quality.name];
@@ -172,12 +176,11 @@ export class CityView {
     });
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
-    const detail = groundDetailTexture(quality.groundTexture, quality.anisotropy);
     this.water = waterTexture();
-    this.owned.push(atlas, detail, this.water, propAtlas);
+    this.owned.push(atlas, this.water, propAtlas, wallSurfaces, groundSurfaces);
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    applyGroundDetail(terrainMaterial, detail);
+    applyGroundDetail(terrainMaterial, groundSurfaces);
     this.add(
       buildTerrainGeometry(
         grid,
@@ -208,7 +211,7 @@ export class CityView {
       );
     }
 
-    const buildingMaterial = facadeMaterial(atlas);
+    const buildingMaterial = facadeMaterial(atlas, wallSurfaces);
     for (const chunk of geometry.buildingChunks) {
       this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
     }
@@ -222,7 +225,7 @@ export class CityView {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -4,
       });
-      applyGroundDetail(roadMaterial, detail);
+      applyGroundDetail(roadMaterial, groundSurfaces);
       this.add(geometry.roads, roadMaterial, { cast: false, receive: true }, GROUND_LAYERS.roads);
     }
     if (geometry.markings) {

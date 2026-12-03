@@ -18,6 +18,19 @@ export const NO_ATLAS = -1;
 
 export type RoofShape = "flat" | "pitched" | "mansard";
 
+export const WALL_SURFACE = { plain: 0, brick: 1, stucco: 2, stone: 3, slate: 4 } as const;
+export type WallSurface = (typeof WALL_SURFACE)[keyof typeof WALL_SURFACE];
+
+export const KIND_SURFACE: Record<FacadeKind, WallSurface> = {
+  brick: WALL_SURFACE.brick,
+  stucco: WALL_SURFACE.stucco,
+  townhouse: WALL_SURFACE.stucco,
+  civic: WALL_SURFACE.stone,
+  gothic: WALL_SURFACE.stone,
+  office: WALL_SURFACE.plain,
+  glass: WALL_SURFACE.plain,
+};
+
 export interface FacadeStyle {
   kind: FacadeKind;
   wall: string;
