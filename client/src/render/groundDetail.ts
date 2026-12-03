@@ -10,7 +10,7 @@ const STRENGTH = { asphalt: 0.25, slab: 0.4, plaza: 0.36, grass: 0.35, patch: 0.
 const PAVING_WARMTH = 0.06;
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
-export type SurfacePack = "walls" | "roofs" | "ground";
+export type SurfacePack = "walls" | "roofs" | "ground" | "wallrelief" | "walldetail";
 
 const WEIGHTS: Record<Surface, [number, number, number, number]> = {
   asphalt: [255, 0, 0, 0],
