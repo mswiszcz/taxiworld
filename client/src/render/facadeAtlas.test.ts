@@ -1,7 +1,14 @@
 import { readdirSync } from "node:fs";
 import { Texture } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadFacadeMaps } from "./facadeAtlas.ts";
+import {
+  FLOOR_METRES,
+  GOTHIC_STOREY_METRES,
+  atlasTile,
+  loadFacadeMaps,
+  storeyMetres,
+} from "./facadeAtlas.ts";
+import { ATLAS_ROWS } from "./facades.ts";
 
 const fetchTile =
   vi.fn<(url: string) => Promise<{ ok: boolean; status: number; blob: () => Promise<Blob> }>>();
@@ -89,6 +96,40 @@ describe("loadFacadeMaps", () => {
       const load = vi.fn(() => Promise.resolve(new Texture()));
       await loadFacadeMaps({ facadeTile: 512, anisotropy: 16 }, load);
       expect(load).toHaveBeenCalledExactlyOnceWith("/textures/facade/maps-512.ktx2");
+    });
+  });
+});
+
+describe("storeyMetres", () => {
+  describe("with the rooftop rows", () => {
+    it("tiles rows 8 and 9 at 2.8 m", () => {
+      expect([ATLAS_ROWS.dormer, ATLAS_ROWS.louvre]).toEqual([8, 9]);
+      expect(storeyMetres(8)).toBe(2.8);
+      expect(storeyMetres(9)).toBe(2.8);
+    });
+  });
+
+  describe("with the storey rows", () => {
+    it("keeps gothic tall and the rest 3.5 m", () => {
+      const storeys = Array.from({ length: ATLAS_ROWS.dormer }, (_, row) => storeyMetres(row));
+      const expected = storeys.map((_, row) =>
+        row === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES,
+      );
+      expect(storeys).toEqual(expected);
+    });
+  });
+});
+
+describe("atlasTile", () => {
+  describe("with a 4096 texture limit", () => {
+    it("steps 512 down to 256 for 10 rows", () => {
+      expect(atlasTile(512, 4096)).toBe(256);
+    });
+  });
+
+  describe("with an 8192 texture limit", () => {
+    it("keeps the 512 tile", () => {
+      expect(atlasTile(512, 8192)).toBe(512);
     });
   });
 });

@@ -222,6 +222,7 @@ export class CityView {
       sky,
     }: CityAssets,
     quality: QualityProfile,
+    maxTextureSize: number,
   ) {
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
@@ -240,7 +241,7 @@ export class CityView {
       detail: settings.detail,
     });
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
-    const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
+    const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
     this.water = waterTexture();
     this.owned.push(
       atlas,

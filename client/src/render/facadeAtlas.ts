@@ -90,6 +90,12 @@ export const BAY_METRES = 4;
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
 export const GOTHIC_STOREY_METRES = 5.25;
+export const ROOFTOP_STOREY_METRES = 2.8;
+const STOREYS: Partial<Record<keyof typeof ATLAS_ROWS, number>> = {
+  gothic: GOTHIC_STOREY_METRES,
+  dormer: ROOFTOP_STOREY_METRES,
+  louvre: ROOFTOP_STOREY_METRES,
+};
 
 type Draw = (context: CanvasRenderingContext2D) => void;
 
@@ -162,7 +168,14 @@ export function wallSpan(length: number): number {
   return Math.max(1, Math.round(length / BAY_METRES)) * BAY_METRES;
 }
 
-export function facadeAtlas(tile: number, anisotropy: number): Texture {
+export function atlasTile(tile: number, maxTextureSize: number): number {
+  let fitted = tile;
+  while (fitted > TILE && fitted * ATLAS_ROW_COUNT > maxTextureSize) fitted /= 2;
+  return fitted;
+}
+
+export function facadeAtlas(wanted: number, anisotropy: number, maxTextureSize: number): Texture {
+  const tile = atlasTile(wanted, maxTextureSize);
   const element = document.createElement("canvas");
   element.width = tile;
   element.height = tile * ATLAS_ROW_COUNT;
@@ -200,11 +213,25 @@ function surfaceTable(field: Exclude<keyof SurfaceTexture, "channel">): string {
   return `const float ${field}OfSurface[${SURFACES.length}] = float[](${values.join(", ")});`;
 }
 
+function rowName(row: number): keyof typeof ATLAS_ROWS | undefined {
+  return (Object.keys(ATLAS_ROWS) as (keyof typeof ATLAS_ROWS)[]).find(
+    (key) => ATLAS_ROWS[key] === row,
+  );
+}
+
+export function storeyMetres(row: number): number {
+  const name = rowName(row);
+  return (name && STOREYS[name]) ?? FLOOR_METRES;
+}
+
+function storeyTable(): string {
+  const values = Array.from({ length: ATLAS_ROW_COUNT }, (_, row) => storeyMetres(row).toFixed(2));
+  return `const float storeyOfRow[${ATLAS_ROW_COUNT}] = float[](${values.join(", ")});`;
+}
+
 function sillTable(): string {
   const rows = Array.from({ length: ATLAS_ROW_COUNT }, (_, row) => {
-    const name = (Object.keys(ATLAS_ROWS) as (keyof typeof ATLAS_ROWS)[]).find(
-      (key) => ATLAS_ROWS[key] === row,
-    );
+    const name = rowName(row);
     const sill = name && SILLS[name];
     const values = sill ? [sill.sill, ...sill.centres, sill.half] : [0, 0, 0, 0];
     return `vec4(${values.map((value) => value.toFixed(2)).join(", ")})`;
@@ -274,6 +301,7 @@ export function facadeMaterial({
         ${surfaceTable("strength")}
         ${surfaceTable("relief")}
         ${sillTable()}
+        ${storeyTable()}
         varying vec2 vFacade;
         varying vec2 vWall;
         varying float vPavement;
@@ -380,7 +408,7 @@ export function facadeMaterial({
           bool ground = shop && vWall.y < ${GROUND_FLOOR_METRES.toFixed(2)};
           float row = floor((ground ? vFacade.y : vFacade.x) + 0.01);
           float lift = shop ? ${GROUND_FLOOR_METRES.toFixed(2)} : blank;
-          float storey = abs(row - ${ATLAS_ROWS.gothic.toFixed(1)}) < 0.5 ? ${GOTHIC_STOREY_METRES.toFixed(2)} : ${FLOOR_METRES.toFixed(2)};
+          float storey = storeyOfRow[int(row + 0.5)];
           float storeyHeight = ground ? ${GROUND_FLOOR_METRES.toFixed(2)} : storey;
           vec2 cell = ground
             ? vec2(vWall.x / ${BAY_METRES.toFixed(2)}, vWall.y / ${GROUND_FLOOR_METRES.toFixed(2)})
