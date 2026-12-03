@@ -368,9 +368,9 @@ Username rules (`auth/usernames.ts`): `.` becomes `_`, characters outside `[A-Za
 
 `AdBonusStore` (`game/adBonusStore.ts`) keeps one-time claims in Redis under `adbonus:<token>` as `{ owner, amount, ref }`, TTL 600 s. The token is 18 random bytes, base64url.
 
-- **Issue.** When a human cab banks a public shift (`Simulation.endShift`), its platform is `crazygames`, `walletEarned + payout > 0` and the world was built with the store (`CRAZYGAMES_GAME_ID` set), the store saves a claim of `amount = walletEarned + payout` with the shift's wallet ref (`<owner>:<played at ISO>`), and the token goes into that cab's `shiftOver.bonus`. Party shifts never get one. A failed Redis write is logged and the token is still sent, so the claim then answers `404`.
+- **Issue.** When a human cab banks a public shift (`Simulation.endShift`), its platform is a portal (`crazygames` or `poki`, which needs a portal embed, so `CORS_ORIGINS` set) and `walletEarned + payout > 0`, the store saves a claim of `amount = walletEarned + payout` with the shift's wallet ref (`<owner>:<played at ISO>`), and the token goes into that cab's `shiftOver.bonus`. Party shifts never get one. A failed Redis write is logged and the token is still sent, so the claim then answers `404`.
 - **Claim.** `POST /api/wallet/ad-bonus` (`http/wallet.ts`): body `{ bonus }` matching `^[A-Za-z0-9_-]{1,64}$`. It first reads the claim without taking it and checks that its owner is the session owner (or a guest id aliased to that account in `owner_aliases`), so someone else's claim stays for its owner. Then `GETDEL` takes it, and one transaction credits `amount` under reason `adBonus` with the same ref. The unique `(owner, reason, ref)` makes a second credit impossible. If crediting throws, the claim goes back with a full TTL before the error propagates. A missing, used, expired, foreign or already credited claim answers `404 "No bonus to claim"`. Success is `200 { wallet }` with the new balance.
-- The route is always registered. Without `CRAZYGAMES_GAME_ID` no claims exist, so it only ever answers `404`.
+- The route is always registered. Without `CORS_ORIGINS` no cab is a portal cab, so no claims exist and it only ever answers `404`. Public worlds always get the store; party worlds never do.
 
 ### WebSocket origins
 
@@ -384,7 +384,7 @@ Username rules (`auth/usernames.ts`): `.` becomes `_`, characters outside `[A-Za
 
 The server's own origin is the origin of `PUBLIC_URL` when set, otherwise the request's `Host` header (so the same host on another port is not its own). With `CORS_ORIGINS` empty nothing is checked, as before.
 
-`hello.platform` is optional. The cab plays as `crazygames` only when the hello says so and the socket is `portal`; every other combination plays as `web`. Bots are `web`. See [[Protocol#Client → server]].
+`hello.platform` is optional. The cab plays as `crazygames` or `poki` only when the hello says so and the socket is `portal`; every other combination plays as `web`. Bots are `web`. See [[Protocol#Client → server]].
 
 ### CORS
 
@@ -395,7 +395,7 @@ When `CORS_ORIGINS` is non-empty, `@fastify/cors` is registered for every route 
 | Key                  | Meaning                                                                                                                                                                                |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CORS_ORIGINS`       | Comma-separated origins or `https://*.domain` patterns. Default empty. Invalid entries stop startup. Details: [[CrazyGames#Settings]].                                                 |
-| `CRAZYGAMES_GAME_ID` | Enables `/api/auth/crazygames` and ad-bonus tokens. Unset by default.                                                                                                                  |
+| `CRAZYGAMES_GAME_ID` | Enables `/api/auth/crazygames`. Unset by default.                                                                                                                                      |
 | `TRUST_PROXY`        | `true`, `false` or comma-separated proxy IPs and CIDRs, passed to Fastify `trustProxy`. Hop counts are refused. Unset means `false`. Affects `request.ip`, so every per-IP rate limit. |
 | `PUBLIC_URL`         | Also the server's own origin for [[#WebSocket origins]].                                                                                                                               |
 

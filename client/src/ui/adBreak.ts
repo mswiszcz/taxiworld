@@ -1,3 +1,4 @@
+import { midgameDue, type MidgameMoment } from "../game/midgame.ts";
 import { platform } from "../platform/index.ts";
 import { el } from "./dom.ts";
 
@@ -42,8 +43,10 @@ export async function adBreak<T>(request: () => Promise<T>): Promise<T> {
   }
 }
 
-export function midgameThen(show: () => void): void {
-  if (import.meta.env.VITE_PLATFORM !== "crazygames" || platform.id === "web") {
+export function midgameThen(moment: MidgameMoment, show: () => void): void {
+  const portalBuild =
+    import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki";
+  if (!portalBuild || platform.id === "web" || !midgameDue(platform.midgameAt, moment)) {
     show();
     return;
   }

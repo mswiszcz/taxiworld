@@ -326,7 +326,7 @@ export class CityView {
     this.addSmashables(city.props, world, models, shadows);
     this.addClosures(city, world, models, shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
-      houseOnly: platform.houseAdsOnly,
+      billboards: platform.billboards,
     });
     this.root.add(this.ads.group);
   }

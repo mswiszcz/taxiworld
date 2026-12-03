@@ -22,6 +22,7 @@ import { el } from "./dom.ts";
 import { garage } from "./garage.ts";
 import { leaderboardPanel } from "./leaderboard.ts";
 import { driverPortrait } from "./portrait.ts";
+import { privacyNotice } from "./privacy.ts";
 
 export type LandingAction = (name: string | undefined, loadout: Loadout) => Promise<void>;
 
@@ -381,6 +382,7 @@ export function renderLandingScreen(
           return el("div", { class: "account" }, shop.entry, open);
         })();
 
+  const privacy = privacyNotice();
   const banner = bannerSlot("garage-banner", () => {
     element.classList.remove("has-banner");
     bannerArea?.remove();
@@ -420,8 +422,10 @@ export function renderLandingScreen(
     ),
     !options.party && leaderboardPanel(account?.user.username),
     bannerArea,
+    el("footer", { class: "garage-footer" }, privacy.button),
     auth?.dialog,
     shop.dialog,
+    privacy.dialog,
   );
 
   element.classList.toggle("has-banner", Boolean(banner));

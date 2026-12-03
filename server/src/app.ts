@@ -99,7 +99,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink, {
     ads: adServing,
     log: app.log,
-    ...(options.crazyGames && { adBonus }),
+    adBonus,
   });
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),

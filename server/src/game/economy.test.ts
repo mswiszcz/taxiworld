@@ -8,6 +8,7 @@ import {
   WALLET,
   shiftPayout,
   type GameEvent,
+  type Platform,
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -323,7 +324,7 @@ describe("shift economy", () => {
       return { ...setup({ adBonus, ...options }), adBonus };
     }
 
-    function earner(sim: Simulation, platform: "web" | "crazygames" = "crazygames"): Cab {
+    function earner(sim: Simulation, platform: Platform = "crazygames"): Cab {
       const cab = join(sim, "a", { platform });
       cab.wallet = 7;
       return cab;
@@ -334,6 +335,13 @@ describe("shift economy", () => {
       const [over] = ofKind(finish(sim, earner(sim)), "shiftOver");
       expect(over).toMatchObject({ bonus: "claim-token" });
       expect(adBonus.issue).toHaveBeenCalledExactlyOnceWith(recorded[0]);
+    });
+
+    it("offers a Poki cab with earnings", () => {
+      const { sim, adBonus } = bonusSetup();
+      const [over] = ofKind(finish(sim, earner(sim, "poki")), "shiftOver");
+      expect(over).toMatchObject({ bonus: "claim-token" });
+      expect(adBonus.issue).toHaveBeenCalledOnce();
     });
 
     it("never offers a web cab", () => {

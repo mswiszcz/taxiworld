@@ -6,6 +6,7 @@ export default tseslint.config(
     ignores: [
       "**/dist/**",
       "**/dist-crazygames/**",
+      "**/dist-poki/**",
       "**/node_modules/**",
       "**/*.json",
       ".claude/**",

@@ -67,7 +67,7 @@ export const partySettingsSchema = z
     path: ["maps"],
   }) satisfies z.ZodType<PartySettings>;
 
-export const PLATFORMS = ["web", "crazygames"] as const;
+export const PLATFORMS = ["web", "crazygames", "poki"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 const helloFields = {

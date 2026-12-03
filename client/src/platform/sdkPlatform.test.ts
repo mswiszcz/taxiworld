@@ -508,17 +508,17 @@ describe("sdkPlatform", () => {
   });
 
   describe("rooms", () => {
-    it("builds the invite link from the party", () => {
+    it("builds the invite link from the party", async () => {
       const { sdk, platform } = fakeSdk();
-      expect(platform.inviteLink("K7QX")).toBe("cg://K7QX");
+      await expect(platform.inviteLink("K7QX")).resolves.toBe("cg://K7QX");
       expect(sdk.game.inviteLink).toHaveBeenCalledWith({ party: "K7QX" });
     });
 
     describe("when the invite link throws", () => {
-      it("has no link", () => {
+      it("has no link", async () => {
         const { sdk, platform } = fakeSdk();
         sdk.game.inviteLink.mockImplementation(throwing);
-        expect(platform.inviteLink("K7QX")).toBeNull();
+        await expect(platform.inviteLink("K7QX")).resolves.toBeNull();
       });
     });
 

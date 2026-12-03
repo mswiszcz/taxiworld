@@ -128,7 +128,7 @@ class GameConnection {
       car: message.car,
       driver: message.driver,
       bot: false,
-      platform: message.platform === "crazygames" && this.portal ? "crazygames" : "web",
+      platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);

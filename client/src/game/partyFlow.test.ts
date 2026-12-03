@@ -219,8 +219,26 @@ describe("PartyFlow", () => {
         map: "london-soho",
         nextMap: "london",
       });
-      expect(flow.receive(interlude, 0)).toEqual([{ kind: "prefetch", map: "london" }]);
+      expect(flow.receive(interlude, 0)).toContainEqual({ kind: "prefetch", map: "london" });
       expect(flow.receive(interlude, 0)).toEqual([]);
+    });
+
+    it("asks for a break once per interlude", () => {
+      const flow = new PartyFlow("me");
+      playing(flow);
+      const interlude = state({ phase: "interlude", round: 0, map: "london-soho" });
+      expect(flow.receive(interlude, 0)).toEqual([{ kind: "midgame", moment: "partyInterlude" }]);
+      expect(flow.receive(interlude, 0)).toEqual([]);
+    });
+
+    it("never asks for a break during a round", () => {
+      const flow = new PartyFlow("me");
+      const effects = [
+        ...flow.receive(state({ phase: "countdown", round: 1, map: "london" }), 0),
+        ...flow.receive(roundStart(1, "london"), 0),
+        ...flow.receive(state({ phase: "round", round: 1, map: "london" }), 0),
+      ];
+      expect(effects).not.toContainEqual(expect.objectContaining({ kind: "midgame" }));
     });
   });
 
@@ -243,6 +261,7 @@ describe("PartyFlow", () => {
       finished(flow);
       expect(flow.backToRoom()).toEqual([
         { kind: "send", message: { t: "backToRoom" } },
+        { kind: "midgame", moment: "partyRoom" },
         { kind: "unmount" },
       ]);
       expect(flow.screen().kind).toBe("room");
@@ -251,14 +270,20 @@ describe("PartyFlow", () => {
     it("sends nothing when not in the standings", () => {
       const flow = new PartyFlow("late");
       finished(flow);
-      expect(flow.backToRoom()).toEqual([{ kind: "unmount" }]);
+      expect(flow.backToRoom()).toEqual([
+        { kind: "midgame", moment: "partyRoom" },
+        { kind: "unmount" },
+      ]);
     });
 
     it("only unmounts once the room is back", () => {
       const flow = new PartyFlow("me");
       finished(flow);
       flow.receive(state(), 0);
-      expect(flow.backToRoom()).toEqual([{ kind: "unmount" }]);
+      expect(flow.backToRoom()).toEqual([
+        { kind: "midgame", moment: "partyRoom" },
+        { kind: "unmount" },
+      ]);
       expect(flow.screen().kind).toBe("room");
     });
 

@@ -682,7 +682,7 @@ export class Match {
         return;
       case "shiftOver":
         if (this.setup.party) return;
-        midgameThen(() => {
+        midgameThen("shiftEnd", () => {
           if (!this.disposed) this.showResults(hud, event);
         });
         return;
@@ -710,7 +710,9 @@ export class Match {
 
   private resultsExtras(bonus: string | undefined): ResultsExtras {
     const banner = bannerSlot("results-banner");
-    if (import.meta.env.VITE_PLATFORM !== "crazygames") return { banner };
+    const portalBuild =
+      import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki";
+    if (!portalBuild) return { banner };
     const claim = claimableBonus(bonus, platform.adsAvailable);
     if (!claim) return { banner };
     const token = this.session.token;
@@ -849,8 +851,10 @@ export class Match {
 
   private startShift(): void {
     this.hud?.closeModal();
-    if (this.setup.party) return;
-    if (!this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
+    if (this.setup.party || this.snapshot?.self.onShift || adBreakActive()) return;
+    midgameThen("nextShift", () => {
+      if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
+    });
   }
 
   private runCommand(command: Action): void {

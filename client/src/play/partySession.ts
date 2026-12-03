@@ -45,7 +45,7 @@ export interface PartyCallbacks {
 
 export interface PartySessionOptions {
   code: string;
-  link: string | null;
+  link: Promise<string | null>;
   session: Session;
   loadout: Loadout;
   platform: PlatformId;
@@ -72,6 +72,7 @@ export class PartySession {
   private adFor: PartyResultsMessage | undefined;
   private adPending = false;
   private closed = false;
+  private link: string | null = null;
 
   constructor(private readonly options: PartySessionOptions) {
     this.flow = new PartyFlow(options.session.user.id);
@@ -83,6 +84,14 @@ export class PartySession {
       ended: (code) => this.ended(code),
     });
     this.render();
+    void options.link.then(
+      (link) => {
+        if (this.closed) return;
+        this.link = link;
+        this.render();
+      },
+      () => undefined,
+    );
   }
 
   board(): BoardRow[] {
@@ -165,6 +174,9 @@ export class PartySession {
         case "prefetch":
           this.options.prefetch(effect.map);
           break;
+        case "midgame":
+          midgameThen(effect.moment, () => undefined);
+          break;
         case "send":
           this.socket.send(effect.message);
           break;
@@ -207,7 +219,7 @@ export class PartySession {
     const props = {
       state: screen.state,
       selfId: this.options.session.user.id,
-      link: this.options.link,
+      link: this.link,
       notice: screen.notice,
     };
     if (this.room) {
@@ -275,7 +287,7 @@ export class PartySession {
   private adBreak(results: PartyResultsMessage): void {
     this.adFor = results;
     this.adPending = true;
-    midgameThen(() => {
+    midgameThen("partyResults", () => {
       this.adPending = false;
       if (!this.closed) this.render();
     });

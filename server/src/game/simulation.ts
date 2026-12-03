@@ -1086,7 +1086,7 @@ export class Simulation implements ItemContext {
   }
 
   private adBonusFor(cab: Cab, outcome: ShiftOutcome): string | undefined {
-    if (cab.profile.platform !== "crazygames" || outcome.party) return undefined;
+    if (cab.profile.platform === "web" || outcome.party) return undefined;
     if (outcome.walletEarned + outcome.payout <= 0) return undefined;
     return this.options.adBonus?.issue(outcome);
   }
