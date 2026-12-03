@@ -279,3 +279,11 @@ function kindAllowsShops(kind: FacadeKind): boolean {
 function shopChance(kind: FacadeKind): number {
   return kind === "civic" ? 0.2 : kind === "office" ? 0.5 : 0.85;
 }
+
+export const PLINTH_STONE = new Color("#8E8577");
+const FELT = new Color("#566078");
+const FELT_ROOF_SHARE = 0.3;
+
+export function feltColor(roof: string): Color {
+  return FELT.clone().lerp(new Color(roof), FELT_ROOF_SHARE);
+}

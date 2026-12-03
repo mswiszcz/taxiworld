@@ -135,3 +135,8 @@ export function surfaceUnder(quads: readonly Quad[]): HeightOnRoof {
     return best;
   };
 }
+
+export interface RoofDeck {
+  height: number;
+  heightAt: HeightOnRoof;
+}
