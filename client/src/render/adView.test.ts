@@ -27,7 +27,7 @@ describe("AdView", () => {
   describe("with no assignments", () => {
     it("shows every slot on the placeholder face", () => {
       const view = new AdView(slots, flat, { loader: okLoad });
-      expect(countOf(view, "billboard:")).toBe(1);
+      expect(countOf(view, "billboard:")).toBe(2);
       expect(countOf(view, "post:")).toBe(2);
       expect(countOf(view, "wall:")).toBe(1);
     });
@@ -41,7 +41,7 @@ describe("AdView", () => {
         [2, "neon"],
         [3, "bank"],
       ]);
-      expect(countOf(view, "billboard:neon")).toBe(1);
+      expect(countOf(view, "billboard:neon")).toBe(2);
       expect(countOf(view, "post:neon")).toBe(2);
       expect(countOf(view, "wall:bank")).toBe(1);
       expect(countOf(view, "billboard:")).toBeUndefined();
@@ -54,7 +54,7 @@ describe("AdView", () => {
         [3, "bank"],
       ]);
       view.apply([[1, "sun"]]);
-      expect(countOf(view, "billboard:sun")).toBe(1);
+      expect(countOf(view, "billboard:sun")).toBe(2);
       expect(countOf(view, "wall:bank")).toBe(1);
       expect(countOf(view, "billboard:neon")).toBeUndefined();
     });
@@ -63,14 +63,14 @@ describe("AdView", () => {
       const view = new AdView(slots, flat, { loader: okLoad });
       view.apply([[99, "neon"]]);
       expect(countOf(view, "billboard:neon")).toBeUndefined();
-      expect(countOf(view, "billboard:")).toBe(1);
+      expect(countOf(view, "billboard:")).toBe(2);
     });
 
     it("ignores malformed creative ids", () => {
       const view = new AdView(slots, flat, { loader: okLoad });
       view.apply([[1, "Not A Creative"]]);
       expect(countOf(view, "billboard:Not A Creative")).toBeUndefined();
-      expect(countOf(view, "billboard:")).toBe(1);
+      expect(countOf(view, "billboard:")).toBe(2);
     });
 
     it("loads each creative once across applies", () => {
@@ -90,7 +90,79 @@ describe("AdView", () => {
       const view = new AdView(slots, flat, { loader: failing });
       expect(() => view.apply([[1, "neon"]])).not.toThrow();
       await flush();
-      expect(countOf(view, "billboard:neon")).toBe(1);
+      expect(countOf(view, "billboard:neon")).toBe(2);
+    });
+  });
+
+  describe("with a billboard seen from either side", () => {
+    const facing = [0, Math.PI / 3, 2];
+
+    function faceBases(heading: number) {
+      const view = new AdView([{ ...slots[0]!, heading }], flat, { loader: okLoad });
+      const mesh = view.group.getObjectByName("billboard:") as InstancedMesh;
+      const matrix = new Matrix4();
+      return Array.from({ length: mesh.count }, (_, index) => {
+        mesh.getMatrixAt(index, matrix);
+        const u = new Vector3();
+        const up = new Vector3();
+        const normal = new Vector3();
+        matrix.extractBasis(u, up, normal);
+        return { u, normal, position: new Vector3().setFromMatrixPosition(matrix) };
+      });
+    }
+
+    it.each(facing)("shows the creative behind at %f", (heading) => {
+      const front = new Vector3(Math.cos(heading), 0, -Math.sin(heading));
+      const [ahead, behind] = faceBases(heading);
+      expect(ahead!.normal.dot(front)).toBeCloseTo(1);
+      expect(behind!.normal.dot(front)).toBeCloseTo(-1);
+      expect(behind!.position.dot(front)).toBeLessThan(ahead!.position.dot(front) - 0.3);
+    });
+
+    it.each(facing)("reads left to right at %f", (heading) => {
+      for (const { u, normal } of faceBases(heading)) {
+        const viewerRight = normal
+          .clone()
+          .negate()
+          .cross(new Vector3(0, 1, 0));
+        expect(u.dot(viewerRight)).toBeCloseTo(1);
+      }
+    });
+  });
+
+  describe("when a slot breaks", () => {
+    const visible = (view: AdView, name: string) => {
+      const mesh = view.group.getObjectByName(name) as InstancedMesh;
+      const matrix = new Matrix4();
+      return Array.from({ length: mesh.count }, (_, index) => {
+        mesh.getMatrixAt(index, matrix);
+        return matrix.determinant() !== 0;
+      }).filter(Boolean).length;
+    };
+
+    it("hides its frame and faces", () => {
+      const view = new AdView(slots, flat, { loader: okLoad });
+      view.setBroken(1, true);
+      expect(visible(view, "legs")).toBe(0);
+      expect(visible(view, "panels")).toBe(1);
+      expect(visible(view, "poles")).toBe(1);
+      expect(countOf(view, "billboard:")).toBeUndefined();
+      expect(countOf(view, "post:")).toBe(2);
+    });
+
+    it("shows it again on restore", () => {
+      const view = new AdView(slots, flat, { loader: okLoad });
+      view.setBroken(2, true);
+      view.setBroken(2, false);
+      expect(visible(view, "poles")).toBe(1);
+      expect(visible(view, "panels")).toBe(2);
+      expect(countOf(view, "post:")).toBe(2);
+    });
+
+    it("keeps a wall mural up", () => {
+      const view = new AdView(slots, flat, { loader: okLoad });
+      view.setBroken(3, true);
+      expect(countOf(view, "wall:")).toBe(1);
     });
   });
 
@@ -230,7 +302,7 @@ describe("AdView", () => {
       const view = new AdView(slots, flat, { loader: okLoad });
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(countOf(view, "billboard:neon")).toBe(1);
+      expect(countOf(view, "billboard:neon")).toBe(2);
     });
   });
 

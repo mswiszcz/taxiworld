@@ -237,7 +237,7 @@ Tips are paid only while carrying a fare (except the Poach tip, above). They acc
 | Close Shave (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
 | Hop Over (`hop`)         | While airborne the cab passes over another cab or traffic car (horizontal centre distance < both radii, and its height above that car > 1 m `HOP_CLEARANCE`); paid on landing, once per hop, if airborne ≥ 0.5 s.                                     | 1    |
 | Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp, never a hop) lands after ≥ 0.5 s airborne.                                                                                                                                      | 1.5  |
-| Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) in a tick; one tip per tick.                                                                                                                                                            | 0.5  |
+| Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
 
 ### Combo
@@ -297,6 +297,8 @@ Ending a tick on **deep** water (not a bridge) triggers `splash`: the cab respaw
 ## Street props
 
 Smashable props are per world: each world owns its own `CollisionWorld`. A prop broken by a cab (`propBroken { net, prop }`, one per prop, sent to every client) is restored after `PROP_RESPAWN_SECONDS` = **30 s** (`propRestored { prop }`). `welcome.brokenProps` lists the props broken at join time. Ramps never break.
+
+Billboards and posts ([[Advertising]]) break the same way: hitting a billboard leg or a post breaks the whole slot. They share the prop key space: a slot's key is `adSlotProp(id)` = `-1 - id`, so it never collides with a prop index (≥ 0). A broken slot stops blocking, is hidden on every client and records no impressions until restored. Wall murals never break.
 
 ## Traffic
 

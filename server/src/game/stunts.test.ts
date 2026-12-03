@@ -1,4 +1,4 @@
-import { PROP_RESPAWN_SECONDS, TIPS, type Prop } from "@taxiworld/shared";
+import { PROP_RESPAWN_SECONDS, TIPS, adSlotProp, type AdSlot, type Prop } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
 import { join, ofKind, park, pickUp, run, send, setup } from "../test/simulation.ts";
@@ -15,6 +15,7 @@ const ramp: Prop = {
   height: 2.4,
 };
 const bin: Prop = { kind: "bin", position: [-250, 0], heading: 0 };
+const billboard: AdSlot = { id: 4, kind: "billboard", position: [-250, 0], heading: Math.PI };
 
 function launch(sim: Simulation, cab: Cab, hop = false) {
   park(cab, [-300, 200]);
@@ -109,6 +110,41 @@ describe("stunts", () => {
         expect.objectContaining({ brokenProps: [0] }),
         expect.objectContaining({ brokenProps: [] }),
       ]);
+    });
+  });
+
+  describe("with a billboard", () => {
+    function billboardRun(sim: Simulation, cab: Cab) {
+      park(cab, [-280, 4.5]);
+      cab.car.vx = 20;
+      send(sim, cab.profile.id, { throttle: 1 });
+      return run(sim, 2);
+    }
+
+    function billboardSim() {
+      return setup({ city: buildTestRuntime([], [], [billboard]) }).sim;
+    }
+
+    it("breaks a leg and tips a carrier", () => {
+      const sim = billboardSim();
+      const cab = carrier(sim);
+      const events = billboardRun(sim, cab);
+      expect(ofKind(events, "propBroken")).toEqual([
+        { kind: "propBroken", net: cab.net, prop: adSlotProp(4) },
+      ]);
+      expect(ofKind(events, "tip")).toContainEqual(
+        expect.objectContaining({ tip: "smash", amount: TIPS.smash.amount }),
+      );
+    });
+
+    it("restores it after 30 s", () => {
+      const sim = billboardSim();
+      billboardRun(sim, join(sim, "a"));
+      const events = run(sim, PROP_RESPAWN_SECONDS);
+      expect(ofKind(events, "propRestored")).toEqual([
+        { kind: "propRestored", prop: adSlotProp(4) },
+      ]);
+      expect([...sim.world.brokenProps]).toEqual([]);
     });
   });
 });

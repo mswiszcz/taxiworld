@@ -15,8 +15,10 @@ import {
   type Texture,
 } from "three";
 import {
+  adSlotProp,
   decodeHeights,
   isBlockade,
+  propAdSlot,
   type CityData,
   type CollisionWorld,
   type SmashableKind,
@@ -353,9 +355,17 @@ export class CityView {
       billboards: platform.billboards,
     });
     this.root.add(this.ads.group);
+    for (const [slotId, point] of this.ads.debrisPoints) {
+      this.propPositions.set(adSlotProp(slotId), point);
+    }
   }
 
   setPropBroken(index: number, broken: boolean): void {
+    const slotId = propAdSlot(index);
+    if (slotId !== undefined) {
+      this.ads.setBroken(slotId, broken);
+      return;
+    }
     const prop = this.props.get(index);
     if (!prop) return;
     setInstanceMatrix(prop.mesh, prop.slot, broken ? HIDDEN : prop.matrix);
