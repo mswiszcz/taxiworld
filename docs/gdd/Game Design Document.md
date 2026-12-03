@@ -124,7 +124,7 @@ Tips are the style reward. They pay only while carrying (except Poach), build up
 | Close Shave | Passing very close to a car at speed without touching     |
 | Hop Over    | Hopping clean over another car                            |
 | Air Time    | Real air off a crest or ramp                              |
-| Smash       | Breaking a market stall, bin or bollard                   |
+| Smash       | Breaking a food cart, bin or bollard                      |
 | Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.

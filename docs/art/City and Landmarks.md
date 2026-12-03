@@ -15,20 +15,90 @@ How the city is dressed to match [[Art Direction]]: colourful facades, marked st
 Every model is a Blender Python script in `tools/art/`; the GLBs in `client/public/models/` are committed build output.
 
 ```bash
-npm run art:city        # both scripts
+npm run art:city        # landmarks, props, facades
 npm run art:landmarks   # tools/art/landmarks.py
-npm run art:props       # tools/art/city_props.py
+npm run art:props       # tools/art/city_props.py, then tools/art/prop_atlas.py
+npm run art:facades     # tools/art/facade_kit.py, then tools/art/facade_bake.py
 ```
 
 Append `--turntables <dir>` after the output folder to also render Eevee previews. Blender must run outside the Claude Code sandbox.
 
 > [!info] Contract
-> Units are metres; Blender **X is the model's front**, Z is up, origin at the ground centre. Colour comes only from materials (no textures, UVs or vertex colours), glowing parts use emission. The client bakes each GLB into vertex-coloured geometry (`render/modelBake.ts`), so any number of materials costs one draw call. Shared Blender helpers live in `tools/art/citykit.py`.
+> Units are metres; Blender **X is the model's front**, Z is up, origin at the ground centre. Landmarks, closures, boats, the gull and clouds take their colour only from materials (no textures, UVs or vertex colours), glowing parts use emission; the client bakes each GLB into vertex-coloured geometry (`render/modelBake.ts`), so any number of materials costs one draw call. The twelve street props and trees are the exception: low-poly GLBs with UVs into one shared texture atlas and two white materials, `props_atlas` and the emissive `props_glow` (see [[#Prop atlas]]). `bakeModel` keeps `uv` when a GLB has it. Shared Blender helpers live in `tools/art/citykit.py`.
 
-| Script          | Models                                                                                                                                                                                                                                                           | Budget                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `landmarks.py`  | `elizabeth_tower`, `london_eye` (`eye_frame`, `eye_wheel`, `eye_capsule`), `nelsons_column`, `fountain`, `abbey_west_front`, `gallery_portico`, `st_martin_steeple`, `cleopatras_needle`, `victoria_tower`, `palace_spire`, `palace_pinnacle`                    | ≤ 15k tris each (actual 36–3.7k), 1.15 MB    |
-| `city_props.py` | `tree_round`, `tree_tall`, `tree_small`, `lamp_post`, `phone_box`, `post_box`, `bench`, `bus_stop`, `planter`, `stall`, `bin`, `bollard`, `road_barrier`, `traffic_cone`, `road_closed_sign`, `hoarding_panel`, `boat_tour`, `boat_small`, `gull`, `cloud_a/b/c` | ≤ 800 tris per prop (actual 80–664), 0.48 MB |
+| Script          | Models                                                                                                                                                                                                                                        | Budget                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `landmarks.py`  | `elizabeth_tower`, `london_eye` (`eye_frame`, `eye_wheel`, `eye_capsule`), `nelsons_column`, `fountain`, `abbey_west_front`, `gallery_portico`, `st_martin_steeple`, `cleopatras_needle`, `victoria_tower`, `palace_spire`, `palace_pinnacle` | ≤ 15k tris each (actual 36–3.7k), 1.15 MB                                      |
+| `city_props.py` | `road_barrier`, `traffic_cone`, `road_closed_sign`, `hoarding_panel`, `boat_tour`, `boat_small`, `gull`, `cloud_a/b/c`; the high-poly bake sources of the street props (`HIGH`)                                                               | ≤ 800 tris per prop (actual 80–630)                                            |
+| `prop_atlas.py` | `tree_round`, `tree_tall`, `tree_small`, `lamp_post`, `phone_box`, `post_box`, `bench`, `bus_stop`, `planter`, `stall`, `bin`, `bollard` and `client/public/textures/props_atlas-{1024,512,256}.webp`                                         | ≤ 250 tris per prop, trees ≤ 200 (actual 86–204); 150 KB of GLBs, 117 KB atlas |
+| `facade_kit.py` | `facade_kit.glb`: `kit_window`, `kit_window_arched`, `kit_door`, `kit_shopfront`, `kit_sign`                                                                                                                                                  | ≤ 150 tris per root, `kit_sign` ≤ 20 (actual 96, 136, 138, 130, 18), 37 KB     |
+
+> [!note] Props modelled against reference boards
+> These are the high-poly bake sources (`city_props.HIGH`); the game draws the low-poly versions from [[#Prop atlas]]. Every street prop and tree with a board follows it (`tools/art/tripo/out/<prop>/board.png`), checked side by side with `tools/art/board_render.py`. Helpers in `city_props.py`: `lathe` revolves a radius profile with a colour per band (lamp column and base, post box, bin, bollard), `rod` chains struts through points (bench ends, lamp scrolls), `trunk` and `leafy` build curved trunks with a root flare and faceted clusters, `curved_panel` lays a quad strip on a cylinder (the bin's dark slots), `umbrella` builds the stall's scalloped two-colour canopy and `canopy_arc` the bus shelter's arched roof. Glazing bars, louvres and poster art are flat quads, not boxes.
+>
+> | Prop         | High triangles before → after | Now                                                                                                                              |
+> | ------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+> | `lamp_post`  | 362 → 598                     | bell base, ringed column, scroll brackets, amber lantern, spire                                                                  |
+> | `phone_box`  | 340 → 488                     | glazing bars, glowing signs, pilasters, louvred panels, crown                                                                    |
+> | `post_box`   | 290 → 558                     | black plinth, ribbed cap, framed slot                                                                                            |
+> | `bench`      | 204 → 636                     | cast-iron scroll ends, chunky slats                                                                                              |
+> | `bus_stop`   | 292 → 364                     | dark frame, purple arched roof, three-bay back with a glowing poster, bench (the red roundel sign pole is gone, as on the board) |
+> | `bin`        | 266 → 538                     | 1 m cylinder, gold band, dark slots front and back, ribbed body, domed lid                                                       |
+> | `bollard`    | 222 → 496                     | stepped base with bolts, tapered body, gold ring, domed head with bosses                                                         |
+> | `planter`    | 356 → 600                     | square 1.3 m sandstone box with framed panels, shrub mound with pink and yellow flowers                                          |
+> | `stall`      | 664 → 728                     | yellow hot-dog cart on two wheels, striped umbrella, hot-dog picture, grill, buns, bottles (was a fruit stall)                   |
+> | `tree_round` | 460 → 520                     | curved trunk with root flare, eight faceted clusters                                                                             |
+> | `tree_tall`  | 440 → 540                     | poplar column of stacked clusters with side bumps                                                                                |
+> | `tree_small` | 512 → 496                     | pink cherry blossom on a twisting trunk with six branches (was a green tree in a guard)                                          |
+>
+> Lamp posts are the most common prop (every 15 m on major and minor roads) and trees the next, so the extra triangles have not yet been measured in a live frame. Smashables keep their origin and stay inside their `SMASHABLE_RADIUS` (stall 1.6 m, bin 0.5 m, bollard 0.3 m).
+
+## Prop atlas
+
+Phones are the target, so the street props follow the mobile rule from [[Art Direction#Assets pipeline]]: the silhouette is geometry, every relief detail (fluting, ribs, slots, glazing bars, panels, poster and hot-dog art, flowers) is texture. `tools/art/prop_atlas.py` (run by `npm run art:props`, outside the sandbox, about 4 minutes on the CPU) does it in one Blender scene:
+
+1. **High**: builds each `city_props.HIGH` model, the detailed board-matched prop.
+2. **Low**: builds the low silhouette (`LOW`), drops faces lying on the ground, and sorts faces into two slots: solid, and glow (faces whose low part came from an emissive role: the lamp glass, the phone box signs, the bus stop poster).
+3. **Layout**: one 1024 px atlas, one square region per prop, sized by surface area times a texel weight (trees 0.45–0.5, detailed props 1.2–1.3) and skyline-packed. Regions are 12 px apart; islands inside a region 4 px (`smart_project` at 60°, then `pack_islands`).
+4. **Bake**: Cycles, Emit pass, selected-to-active from high to low. Each high material is swapped for an emission of its base colour × (0.45 + 0.55 × AO), with an Ambient Occlusion node limited to the object itself (0.25 m, trees 0.6 m), so the relief reads as soft shading and no light direction is baked; the game lights the props. Glowing materials bake their emission colour. Each prop bakes twice into the same pixels, a wide cage (4 × extrusion) then the tight one, so the few rays the tight cage misses keep a colour. Margin 6 px; the empty atlas is dark grey, so mip levels on phones never bleed a bright colour.
+5. **Export**: `<prop>.glb` with UVs and two untextured white materials (`props_atlas`; `props_glow` with emissive 1), so the image is never duplicated into twelve GLBs; the atlas as WebP at 1024, 512 and 256 px (117, 46 and 18 KB; the 1024 PNG was 439 KB).
+
+`--preview <dir>` also writes `high-<prop>.glb`, textured `low-<prop>.glb` (for `tools/art/board_render.py`) and `atlas-street_0.png`, a sheet of all twelve.
+
+| Prop         | High → low triangles | Kept as geometry                                                                                                    |
+| ------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `lamp_post`  | 598 → 204            | bell base and column (8 sides), lantern base, glowing glass, ring, cap, spire, four brackets                        |
+| `phone_box`  | 488 → 142            | plinth, body, corner posts, cornice, crossed vaults, crown, glowing signs                                           |
+| `post_box`   | 558 → 148            | one 10-sided lathe: plinth, body, cap rim and dome                                                                  |
+| `bench`      | 636 → 96             | seat and back as one slab each, two cast-iron end plates                                                            |
+| `bus_stop`   | 364 → 138            | arched roof, fascia, four posts, glass as back-to-back quads, bench on two legs, poster box with a glowing art quad |
+| `planter`    | 600 → 86             | box, rim, shrub dome                                                                                                |
+| `stall`      | 728 → 176            | cart body and lip, grill, bun case, two wheels, handle, stand, pole, eight-panel umbrella                           |
+| `bin`        | 538 → 128            | one 10-sided lathe with the lid                                                                                     |
+| `bollard`    | 496 → 188            | one 10-sided lathe with the knob                                                                                    |
+| `tree_round` | 520 → 188            | trunk, crown and three lobes                                                                                        |
+| `tree_tall`  | 540 → 192            | trunk, lumpy column, one side bump                                                                                  |
+| `tree_small` | 496 → 176            | trunk, three branches, flat crown and two lobes                                                                     |
+
+The lamp post and the bollard sit above a third of their high count: the lamp's brackets and the bollard's knob are silhouette.
+
+**Client**: `render/propAtlas.ts` loads `props_atlas-<propAtlas>.webp` with `flipY = false` (glTF UVs) in sRGB, in parallel with the GLBs (`loadCityAssets`). The size comes from the quality profile: desktop 1024, phone 512, low 256. `StreetLife` draws two `BatchedMesh`es over the same instances: solid faces in a `MeshStandardMaterial` mapped with the atlas, glow faces in an unlit `MeshBasicMaterial` with the same map (two draw calls). Smashables share one atlas-mapped material across their `InstancedMesh`es. Broken-prop chunks keep their recipe colours (`render/shatter.ts`), so the atlas does not change them.
+
+### Facade kit
+
+`tools/art/facade_kit.py` builds `tools/art/source/facade_kit.glb`, five roots in one file. The kit is the **bake source** for the facade atlas, not runtime geometry: Taxiworld targets phones, so whatever can be baked into a texture is (see Facade atlas under [[#Buildings]]). The [[2026-12-03-facade-kit|facade kit spec]] placed the pieces as real geometry near the camera; that plan was dropped on 2026-12-03 before it reached the client. Every root has its origin at the bottom centre of a 4 m bay on the wall plane (x = 0), spans Y −2…+2, stands out at most 0.3 m and never sinks more than 0.05 m. Faces turned into the wall are dropped, and the script refuses to export a root over budget or out of bounds.
+
+| Root                | Bay       | Triangles | What it is                                                                                                                                            |
+| ------------------- | --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit_window`        | 4 × 3.5 m | 96        | sash window: chamfered cream frame, glass recessed to x = 0.03 with a glint stripe, glazing bar and meeting rail, sill 0.2 m out, lintel and keystone |
+| `kit_window_arched` | 4 × 3.5 m | 136       | the same with a 7-segment arched head and a keystone at the apex                                                                                      |
+| `kit_door`          | 4 × 4.2 m | 138       | navy front door with raised panels, brass knob, arched fanlight, cream surround, two stone steps                                                      |
+| `kit_shopfront`     | 4 × 4.2 m | 130       | navy shop frame and stall riser, glazing with mullion, transom and glare stripe, glazed wooden door, cream pilasters and cornice; no sign             |
+| `kit_sign`          | 4 × 4.2 m | 18        | white chamfered sign board between the pilasters (z 3.4–4.0), tinted by the client                                                                    |
+
+Colours follow the old canvas painting (frame `#F7F5EE`, glass `#2E4A6E` with a `#7FA8CF` glint, shop frame `#1F2A44`, shop glass `#8FC3E6` and glare `#D6EEFB`, door brown and brass). Windows and the door are centred and the rest of the bay is bare wall. `kit_door` and `kit_sign` are not baked yet: the atlas has no door row, and the shader paints the sign band itself.
+
+`tools/art/facade_bake.py` renders three of the roots into atlas tiles in `client/public/textures/facade/`: `kit_window` → `sash.png`, `kit_window_arched` → `arched.png`, `kit_shopfront` → `shopfront.png`. Each tile is 512 × 512 px, an orthographic Cycles render straight at the wall that frames exactly one bay (4 m × 3.5 m, the shopfront 4 m × 4.2 m, so the pixels are not square), with a transparent background. A sun from the top left (1.25) and a white sky (0.6) bake the relief in. The wall is a Cycles shadow catcher, so the shadows of sills, lintels and keystones, and the occlusion around frames, become semi-transparent black that darkens the wall colour in the game. Neighbour bays are rendered too, so shadows carry across bay edges. ImageMagick then quantises each tile to 256 colours and keeps its 8-bit alpha: 55, 56 and 95 KB. The lighting keeps the glass blue enough (blue minus red ≥ 0.19) for the shader's `glassMask`, so curtains, blinds and sky reflections still land on the baked glass.
 
 ## Buildings
 
@@ -43,7 +113,7 @@ Footprints stay the physics truth; only the look changes.
   | ≤ 320 m² and under 22 m | townhouse 45 %, brick 40 %, stucco 15 %             |
   | everything else         | brick 40 %, townhouse 25 %, stucco 25 %, civic 10 % |
 
-- **Facade atlas** (`render/facadeAtlas.ts`): one 128 × 1024 canvas with 8 rows — sash, classical, curtain glass, gothic, shopfront, awning stripes, office bands, arched. A `facade` vertex attribute picks the upper-floor row and the ground-floor row; the shader repeats a 4 m × 3.5 m bay (4.2 m ground floor) with `textureGrad`. Texture alpha 1 paints the atlas colour, alpha 0 shows the vertex wall colour. The shopfront row is redrawn with a dark frame, a glare stripe, a door and a top band. The gothic row repeats a 5.25 m storey with two tall pointed lancets per bay, a full-height buttress strip and a string course.
+- **Facade atlas** (`render/facadeAtlas.ts`): one canvas, a square tile per row (`facadeTile`: 512 px desktop, 256 phone, 128 low) and 8 rows — sash, classical, curtain glass, gothic, shopfront, awning stripes, office bands, arched. A `facade` vertex attribute picks the upper-floor row and the ground-floor row; the shader repeats a 4 m × 3.5 m bay (4.2 m ground floor) with `textureGrad`. Texture alpha 1 paints the atlas colour, alpha 0 shows the vertex wall colour, and anything between darkens it (baked shadows). The sash, arched and shopfront rows are drawn from the baked [[#Facade kit]] tiles (`client/public/textures/facade/`). `loadFacadeTiles(tile)` loads them once per session, in the same loading step as the model library, so the city is never built without them. The match picks its quality profile first, and each PNG is decoded straight to the profile's `facadeTile` (`createImageBitmap` with `resizeWidth`/`resizeHeight`), so the decoded tiles that stay loaded take 3 MB on desktop, 0.75 MB on phone and 0.19 MB on low; a tile that fails to load is logged once and stays blank (plain wall). The shopfront tile leaves the sign band empty, so the shader's sign board shows there. The other rows are still drawn on the canvas. The gothic row repeats a 5.25 m storey with two tall pointed lancets per bay, a full-height buttress strip and a string course.
 - **Shopfronts**: shop chance is 85 % for townhouse, brick and stucco, 50 % for office, 20 % for civic. A shop's ground floor shows a sign band in one of 8 colours (`SIGN_COLORS`, one per building, encoded in the fraction of the `facade` row value) with cream letter strokes.
 - **Parapet**: an outward 0.35 m cornice band from 0.6 m below to 0.45 m above the roof, in the trim colour. The 0.6 m below is always blank wall above the top window row (see Body height under Slopes). Desktop adds a shadow soffit under the band (trim × 0.62). Never on **party walls** (`Building.party`, see [[City Pipeline#Overlaps and party walls]]): those walls get no band, and the neighbouring open walls' bands end flush with the party wall plane (`parapetRing` offsets each wall by its own distance), so cornices never stick into the building next door.
 - **Shop awnings**: on shop buildings, walls ≥ 4.5 m that are not party walls and whose outside (4 m out) is within 4 m of a road edge get 1–3 striped awnings (one per 5 m of wall, keep rate 60 %). Only walls that keep their shopfront get awnings (see Slopes below). The slope runs 1.4 m out from 3.3 m down to 2.7 m above the facade start, with a 0.35 m valance, in the building's sign colour. Awnings never hang over a carriageway: each one is shortened in 0.1 m steps until its outer edge stays 0.2 m clear of every road edge (the drop shrinks with it, so the pitch stays the same), and dropped when less than 0.6 m is left. Awnings are visual only; cars never touch them.
@@ -113,7 +183,7 @@ The percentages in brackets are keep rates before density. Trees, shopfronts, th
 
 A spot is rejected when it is on any road (half width + clearance), inside a footprint, blocked by a wall or in water (`CollisionWorld`), within 7 m of a junction, 9 m of a landmark, 16 m of a landmark model, 3 m of a spawn point, 1.5 m of a smashable, in a ramp's 40 m run-up / 20 m landing lane, or overlapping another prop. Density scales the keep rates per quality profile.
 
-All scatter props render as **one `BatchedMesh`** (one draw call, per-instance frustum culling); instances further than the scatter radius from the camera are hidden (rechecked every 8 m of camera travel). Smashables (`stall`, `bin`, `bollard`) keep their `InstancedMesh` per kind and broken-prop mirroring, now with the GLB look; ramps are yellow/black hazard stripes with red sides.
+All scatter props render as **one solid `BatchedMesh` plus one glow `BatchedMesh`** (two draw calls, per-instance frustum culling, both mapped with the [[#Prop atlas]]); instances further than the scatter radius from the camera are hidden (rechecked every 8 m of camera travel). Smashables (`stall`, `bin`, `bollard`) keep their `InstancedMesh` per kind and broken-prop mirroring, with the atlas look; ramps are yellow/black hazard stripes with red sides.
 
 ## City edge
 

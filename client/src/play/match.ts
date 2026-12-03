@@ -1,4 +1,4 @@
-import { Group, Vector3, type Object3D } from "three";
+import { Group, Vector3 } from "three";
 import {
   CollisionWorld,
   DRIVERS,
@@ -75,13 +75,14 @@ import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform, type Unsubscribe } from "../platform/index.ts";
 import { CameraDirector } from "../render/cameraDirector.ts";
-import { CityView, loadCityModels } from "../render/cityView.ts";
+import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
 import { toScene } from "../render/coords.ts";
 import { faunaBudget } from "../render/fauna/budget.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { emptyGround, wheelGround, type HeightAt } from "../render/groundTilt.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { buildCar, type CarRig } from "../render/models/car.ts";
+import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { deviceTraits, selectQuality } from "../render/quality.ts";
@@ -272,7 +273,7 @@ export class Match {
     this.listenToPlatform();
     this.sound.resume();
     let city: CityData;
-    let cityModels: Map<string, Object3D>;
+    let cityAssets: CityAssets;
     let ready = 0;
     const track = <T>(task: Promise<T>, status: string): Promise<T> =>
       task.then((value) => {
@@ -280,12 +281,16 @@ export class Match {
         loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / 3), status);
         return value;
       });
+    const quality = selectQuality(deviceTraits());
     loading.progress(LOAD_START, `Fetching the map of ${this.place}…`);
     try {
-      [city, cityModels] = await Promise.all([
+      [city, cityAssets] = await Promise.all([
         track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
-        track(loadCityModels(), "Landmarks polished"),
-        track(loadLibrary(), "Cabs washed and waxed"),
+        track(loadCityAssets(quality), "Landmarks polished"),
+        track(
+          Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
+          "Cabs washed and waxed",
+        ),
       ]);
     } catch {
       platform.loadingStop();
@@ -324,9 +329,8 @@ export class Match {
       ),
     );
 
-    const quality = selectQuality(deviceTraits());
     this.stage = new Stage(canvas, quality);
-    this.cityView = new CityView(city, world, cityModels, quality);
+    this.cityView = new CityView(city, world, cityAssets, quality);
     this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
     this.fauna = new Fauna({
       city,

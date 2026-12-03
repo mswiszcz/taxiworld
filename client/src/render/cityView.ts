@@ -48,7 +48,8 @@ import { applyGroundDetail, groundDetailTexture } from "./groundDetail.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
-import { bakeSingle } from "./modelBake.ts";
+import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
+import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { riverPath, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
@@ -75,11 +76,17 @@ export const CITY_MODELS: readonly string[] = [
   ...AMBIENT_MODELS,
 ];
 
-export async function loadCityModels(): Promise<Map<string, Object3D>> {
-  const entries = await Promise.all(
-    CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const),
-  );
-  return new Map(entries);
+export interface CityAssets {
+  models: ReadonlyMap<string, Object3D>;
+  propAtlas: Texture;
+}
+
+export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
+  const [entries, propAtlas] = await Promise.all([
+    Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
+    loadPropAtlas(quality),
+  ]);
+  return { models: new Map(entries), propAtlas };
 }
 
 interface CityQuality {
@@ -143,7 +150,7 @@ export class CityView {
   constructor(
     city: CityData,
     world: CollisionWorld,
-    models: ReadonlyMap<string, Object3D>,
+    { models, propAtlas }: CityAssets,
     quality: QualityProfile,
   ) {
     const settings = CITY_QUALITY[quality.name];
@@ -167,7 +174,7 @@ export class CityView {
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
     const detail = groundDetailTexture(quality.groundTexture, quality.anisotropy);
     this.water = waterTexture();
-    this.owned.push(atlas, detail, this.water);
+    this.owned.push(atlas, detail, this.water, propAtlas);
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     applyGroundDetail(terrainMaterial, detail);
@@ -296,17 +303,20 @@ export class CityView {
       keepouts,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
-    const scatterGeometries = new Map<ScatterKind, BufferGeometry>();
+    const scatterModels = new Map<ScatterKind, BakedModel>();
     for (const kind of SCATTER_KINDS) {
       const model = models.get(kind);
-      if (model) scatterGeometries.set(kind, bakeSingle(model));
+      if (model) scatterModels.set(kind, bakeModel(model));
     }
-    this.streetLife = new StreetLife(items, scatterGeometries, this.surface.surfaceHeight, {
+    this.streetLife = new StreetLife(items, scatterModels, propAtlas, this.surface.surfaceHeight, {
       radius: settings.scatterRadius,
       shadows,
     });
-    for (const scatter of scatterGeometries.values()) scatter.dispose();
-    this.root.add(this.streetLife.mesh);
+    for (const { solid, glow } of scatterModels.values()) {
+      solid?.dispose();
+      glow?.dispose();
+    }
+    this.root.add(this.streetLife.root);
 
     const ambientGeometries = new Map<string, BufferGeometry>();
     for (const name of AMBIENT_MODELS) {
@@ -323,7 +333,7 @@ export class CityView {
     for (const ambient of ambientGeometries.values()) ambient.dispose();
     this.root.add(this.ambience.root);
 
-    this.addSmashables(city.props, world, models, shadows);
+    this.addSmashables(city.props, world, models, propAtlas, shadows);
     this.addClosures(city, world, models, shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       billboards: platform.billboards,
@@ -357,6 +367,7 @@ export class CityView {
     props: CityData["props"],
     world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
+    atlas: Texture,
     shadows: boolean,
   ): void {
     const byKind = new Map<SmashableKind, [number, SmashableProp][]>();
@@ -368,11 +379,7 @@ export class CityView {
     });
     const rotation = new Quaternion();
     const scale = new Vector3(1, 1, 1);
-    const material = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.7,
-      flatShading: true,
-    });
+    const material = new MeshStandardMaterial({ map: atlas, roughness: 0.7, flatShading: true });
     this.owned.push(material);
     for (const kind of SMASHABLE_KINDS) {
       const entries = byKind.get(kind);

@@ -1,10 +1,14 @@
-"""Taxiworld city props: street furniture, trees, boats, a gull and clouds.
+"""Taxiworld city props: street furniture, trees, closures, boats, a gull and clouds.
 
 Run: Blender --background --factory-startup --python tools/art/city_props.py -- <out_dir> [--turntables <dir>]
 Every prop is one joined, flat-shaded mesh named like its GLB, origin at ground centre
 (boats at the waterline, the gull at its body centre), +X front, Z up.
+
+`MODELS` are exported as they are. `HIGH` are the detailed street props and trees: they are
+only bake sources for the low-poly, atlas-textured GLBs that tools/art/prop_atlas.py writes.
 """
 
+import itertools
 import math
 import os
 import random
@@ -55,12 +59,34 @@ PALETTE = {
     "black": ("#1B1B1F", 0.7),
     "cone_orange": ("#FF6A00", 0.6),
     "hoarding": ("#5B2BC2", 0.8),
+    "phone_glass": ("#8FA9BA", 0.3),
+    "bench_wood": ("#C8742A", 0.7),
+    "blossom": ("#F27FB5", 0.8),
+    "blossom_light": ("#FFB3D5", 0.8),
+    "blossom_dark": ("#D9468E", 0.8),
+    "frame": ("#3A3D4A", 0.5),
+    "shelter_roof": ("#7B3FD0", 0.5),
+    "sandstone": ("#E8D2A4", 0.9),
+    "sandstone_dark": ("#CDB386", 0.9),
+    "cart_yellow": ("#FFC21A", 0.5),
+    "cart_yellow_dark": ("#F2A90F", 0.5),
+    "chrome": ("#C9CED6", 0.3),
+    "bun": ("#E7A653", 0.8),
+    "sausage": ("#B5452B", 0.7),
+    "void": ("#08090B", 0.9),
 }
+
+
+POSTER = {"poster_sky": "#FF6FB0", "poster_warm": "#FFB23A", "poster_tower": "#7B3FD0"}
 
 
 def M(role):
     if role == "glow":
         return material("glow", "#FFE7A0", 0.4, emission="#FFE7A0", strength=2.0)
+    if role in POSTER:
+        return material(role, POSTER[role], 0.4, emission=POSTER[role], strength=1.2)
+    if role == "lamp_glow":
+        return material("lamp_glow", "#FFC45A", 0.4, emission="#FFB23A", strength=2.0)
     color, roughness = PALETTE[role]
     return material(role, color, roughness)
 
@@ -129,7 +155,7 @@ def dome(name, radius, height, at, role, segments=12, rings=3):
         r, z = radius * math.cos(a), height * math.sin(a)
         loops.append([bm.verts.new((r * math.cos(2 * math.pi * j / segments), r * math.sin(2 * math.pi * j / segments), z)) for j in range(segments)])
     apex = bm.verts.new((0, 0, height))
-    for low, high in zip(loops, loops[1:]):
+    for low, high in itertools.pairwise(loops):
         for j in range(segments):
             k = (j + 1) % segments
             bm.faces.new((low[j], low[k], high[k], high[j]))
@@ -146,7 +172,7 @@ def hull(name, outline, rings, bands, deck_role):
     bm = bmesh.new()
     loops = [[bm.verts.new((x * sx, y * sy, z)) for x, y in outline] for z, sx, sy in rings]
     n = len(outline)
-    for i, (low, high) in enumerate(zip(loops, loops[1:])):
+    for i, (low, high) in enumerate(itertools.pairwise(loops)):
         for j in range(n):
             k = (j + 1) % n
             face = bm.faces.new((low[j], low[k], high[k], high[j]))
@@ -180,27 +206,39 @@ def triangulate_ngons(obj):
     bm.free()
 
 
-def canopy(lumps, seed):
-    return [lump(f"lump{i}", at, radii, role, seed + i) for i, (at, radii, role) in enumerate(lumps)]
-
-
 def sunlit(normal, current):
-    return "leaf_light" if current == "leaf" and normal.z > 0.72 else None
+    if normal.z <= 0.72:
+        return None
+    return {"leaf": "leaf_light", "blossom": "blossom_light"}.get(current)
+
+
+def leafy(clusters, seed):
+    return [lump(f"cluster{i}", at, radii, role, seed + i, subdivisions=sub) for i, (at, radii, role, sub) in enumerate(clusters)]
+
+
+def trunk(points, radii, flare):
+    parts = [cylinder("flare", flare, 0.45, (*points[0][:2], 0), M("trunk"), segments=6, top_radius=radii[0])]
+    for i, (a, b) in enumerate(itertools.pairwise(points)):
+        parts.append(strut(f"trunk{i}", a, b, radii[i], "trunk", 6, radii[i + 1]))
+    return parts
 
 
 def tree_round():
-    parts = [
-        cylinder("trunk", 0.34, 3.6, (0, 0, 0), M("trunk"), segments=6, top_radius=0.2),
-        strut("fork_a", (0, 0, 2.6), (0.55, 0.75, 4.2), 0.16, "trunk", 6, 0.09),
-        strut("fork_b", (0, 0, 2.8), (-0.7, -0.45, 4.3), 0.15, "trunk", 6, 0.08),
+    parts = trunk([(0, 0, 0.3), (0.3, 0.05, 1.3), (-0.05, 0, 2.3), (0.05, 0.05, 3.1)], (0.38, 0.3, 0.25, 0.18), 0.62)
+    parts += [
+        strut("fork_a", (0, 0, 2.4), (0.8, 0.7, 3.5), 0.15, "trunk", 6, 0.08),
+        strut("fork_b", (0, 0, 2.5), (-0.85, -0.5, 3.6), 0.14, "trunk", 6, 0.08),
     ]
-    parts += canopy(
+    parts += leafy(
         [
-            ((0.1, 0.0, 4.75), (2.15, 2.1, 1.85), "leaf"),
-            ((1.0, 1.25, 4.1), (1.6, 1.5, 1.4), "leaf_dark"),
-            ((-1.15, -0.95, 4.25), (1.65, 1.6, 1.45), "leaf_dark"),
-            ((0.85, -1.15, 5.45), (1.45, 1.4, 1.3), "leaf"),
-            ((-0.55, 0.75, 5.95), (1.35, 1.35, 1.1), "leaf"),
+            ((0.0, 0.0, 4.7), (1.45, 1.45, 1.3), "leaf", 2),
+            ((1.1, 0.9, 3.85), (1.1, 1.05, 1.0), "leaf_dark", 2),
+            ((-1.15, -0.85, 3.9), (1.1, 1.05, 1.0), "leaf_dark", 2),
+            ((1.0, -1.0, 4.2), (1.0, 0.95, 0.9), "leaf", 2),
+            ((-0.95, 1.0, 4.3), (1.0, 1.0, 0.9), "leaf", 1),
+            ((0.3, 1.3, 5.2), (0.8, 0.75, 0.7), "leaf", 1),
+            ((-0.35, -1.2, 5.25), (0.8, 0.75, 0.7), "leaf", 1),
+            ((0.0, 0.1, 3.5), (1.0, 1.0, 0.6), "leaf_dark", 1),
         ],
         seed=11,
     )
@@ -210,50 +248,36 @@ def tree_round():
 
 
 def tree_tall():
-    parts = [
-        cylinder("trunk", 0.3, 5.2, (0, 0, 0), M("trunk"), segments=6, top_radius=0.16),
-        strut("fork", (0, 0, 3.4), (0.5, -0.4, 4.6), 0.13, "trunk", 6, 0.07),
-    ]
-    parts += canopy(
-        [
-            ((0.0, 0.0, 4.5), (1.8, 1.75, 1.6), "leaf_dark"),
-            ((0.4, -0.35, 6.0), (1.65, 1.6, 1.6), "leaf"),
-            ((-0.75, 0.6, 5.6), (1.2, 1.15, 1.2), "leaf_dark"),
-            ((-0.3, 0.35, 7.3), (1.4, 1.4, 1.4), "leaf_light"),
-            ((0.25, -0.1, 8.6), (0.95, 0.95, 0.9), "leaf"),
-        ],
-        seed=23,
-    )
+    parts = trunk([(0, 0, 0.3), (0.05, 0, 2.6)], (0.2, 0.14), 0.32)
+    column = [(2.4, 1.05, 0.95), (3.4, 1.2, 1.0), (4.45, 1.15, 1.0), (5.5, 1.05, 0.95), (6.5, 0.9, 0.85), (7.4, 0.7, 0.7), (8.2, 0.45, 0.6)]
+    clusters = []
+    for i, (z, r, h) in enumerate(column):
+        a = i * 2.3
+        clusters.append(((0.12 * math.cos(a), 0.12 * math.sin(a), z + h * 0.5), (r, r * 0.95, h), "leaf_dark" if i < 3 else "leaf", 2 if i % 2 == 0 else 1))
+    for i, z in enumerate((2.9, 3.8, 4.7, 5.6, 6.5, 7.3)):
+        a = 1.1 + i * 2.1
+        r = 0.8 - 0.06 * i
+        clusters.append(((r * math.cos(a), r * math.sin(a), z), (0.55, 0.55, 0.6), "leaf_dark" if i < 2 else "leaf", 1))
+    parts += leafy(clusters, seed=23)
     obj = join("tree_tall", parts)
     paint_by_normal(obj, sunlit)
     return obj
 
 
-def tree_guard(radius, height, segments=8):
-    parts = [block("pit", (1.15, 1.15, 0.04), (0, 0, 0.02), "iron")]
-    side = 2 * radius * math.sin(math.pi / segments) + 0.04
-    for z in (0.35, height):
-        for i in range(segments):
-            a = (i + 0.5) * 2 * math.pi / segments
-            c = (radius * math.cos(math.pi / segments) * math.cos(a), radius * math.cos(math.pi / segments) * math.sin(a), z)
-            parts.append(block(f"ring{z}_{i}", (0.04, side, 0.05), c, "iron", (0, 0, a)))
-    for i in range(segments // 2):
-        a = i * 4 * math.pi / segments
-        parts.append(block(f"post{i}", (0.05, 0.05, height), (radius * math.cos(a), radius * math.sin(a), height / 2), "iron"))
-    return parts
-
-
 def tree_small():
-    parts = [cylinder("trunk", 0.16, 2.8, (0, 0, 0), M("trunk"), segments=6, top_radius=0.1)]
-    parts += tree_guard(0.42, 0.95)
-    parts += canopy(
-        [
-            ((0.0, 0.0, 3.3), (1.2, 1.2, 1.05), "leaf"),
-            ((0.45, 0.4, 2.95), (0.8, 0.8, 0.7), "leaf_dark"),
-            ((-0.35, -0.3, 3.75), (0.8, 0.8, 0.75), "leaf"),
-        ],
-        seed=37,
-    )
+    parts = trunk([(0, 0, 0.3), (0.22, 0.05, 1.0), (-0.08, -0.05, 1.6), (0.08, 0, 2.1)], (0.3, 0.24, 0.19, 0.14), 0.5)
+    tips = []
+    for i in range(6):
+        a = i * math.pi / 3 + 0.3
+        reach = 1.15 if i % 2 == 0 else 0.95
+        tip = (reach * math.cos(a), reach * math.sin(a), 2.45 + 0.15 * (i % 3))
+        tips.append(tip)
+        parts.append(strut(f"branch{i}", (0.05, 0, 1.75 + 0.08 * (i % 3)), tip, 0.08, "trunk", 5, 0.035))
+    clusters = [((0.05, 0.0, 3.1), (0.8, 0.8, 0.6), "blossom", 2)]
+    for i, (x, y, z) in enumerate(tips):
+        clusters.append(((x, y, z + 0.15), (0.45, 0.45, 0.35), "blossom_dark" if i % 2 else "blossom", 1))
+        clusters.append(((x * 0.55, y * 0.55, z + 0.45), (0.38, 0.38, 0.3), "blossom", 1))
+    parts += leafy(clusters, seed=37)
     obj = join("tree_small", parts)
     paint_by_normal(obj, sunlit)
     return obj
@@ -268,26 +292,55 @@ def fluted(name, z0, z1, outer, inner, lobes, role):
     return outline_prism(name, points, z0, z1 - z0, role)
 
 
+def lathe(name, profile, segments, top_role, phase=0.0):
+    """Revolve `profile` [(radius, z, role)] about Z; each role paints the band up to the next ring."""
+    outline = [(math.cos(phase + 2 * math.pi * i / segments), math.sin(phase + 2 * math.pi * i / segments)) for i in range(segments)]
+    rings = [(z, r, r) for r, z, _ in profile]
+    return hull(name, outline, rings, [role for _, _, role in profile[:-1]], top_role)
+
+
+def rod(name, points, radius, role):
+    return [strut(f"{name}{i}", a, b, radius, role) for i, (a, b) in enumerate(itertools.pairwise(points))]
+
+
 def lamp_post():
+    profile = [
+        (0.36, 0.0, "iron"),
+        (0.36, 0.08, "iron"),
+        (0.31, 0.13, "iron"),
+        (0.28, 0.32, "iron"),
+        (0.17, 0.48, "iron"),
+        (0.11, 0.62, "iron"),
+        (0.135, 0.66, "iron"),
+        (0.135, 0.72, "iron"),
+        (0.085, 0.76, "iron"),
+        (0.075, 1.5, "iron"),
+        (0.095, 1.53, "iron"),
+        (0.095, 1.58, "iron"),
+        (0.07, 1.61, "iron"),
+        (0.065, 3.15, "iron"),
+        (0.1, 3.2, "iron"),
+        (0.13, 3.34, "iron"),
+        (0.08, 3.4, "iron"),
+        (0.08, 3.5, "iron"),
+    ]
     parts = [
-        cylinder("plinth", 0.26, 0.22, (0, 0, 0), M("iron"), segments=8),
-        cylinder("foot", 0.21, 0.6, (0, 0, 0.22), M("iron"), segments=8, top_radius=0.12),
-        cylinder("foot_collar", 0.15, 0.08, (0, 0, 0.82), M("gold"), segments=8),
-        fluted("column", 0.9, 3.2, 0.1, 0.075, 8, "iron"),
-        cylinder("top_collar", 0.13, 0.08, (0, 0, 3.18), M("gold"), segments=8),
-        block("crossbar", (0.07, 0.95, 0.07), (0, 0, 3.32), "iron"),
-        sphere("bar_l", 0.06, (0, 0.5, 3.32), M("iron"), subdivisions=1),
-        sphere("bar_r", 0.06, (0, -0.5, 3.32), M("iron"), subdivisions=1),
-        cylinder("neck", 0.07, 0.18, (0, 0, 3.26), M("iron"), segments=8, top_radius=0.17),
-        block("lantern_base", (0.42, 0.42, 0.07), (0, 0, 3.475), "iron"),
-        box("glass", (0.4, 0.4, 0.52), (0, 0, 3.51), M("glow"), taper=1.55),
-        box("cap", (0.78, 0.78, 0.3), (0, 0, 4.03), M("iron"), taper=0.18),
-        sphere("finial_ball", 0.065, (0, 0, 4.4), M("gold"), subdivisions=1),
-        cylinder("finial", 0.03, 0.15, (0, 0, 4.45), M("iron"), segments=4, top_radius=0.0),
+        lathe("post", profile, 8, "iron", math.pi / 8),
+        block("lantern_base", (0.42, 0.42, 0.06), (0, 0, 3.53), "iron"),
+        box("glass", (0.36, 0.36, 0.56), (0, 0, 3.56), M("lamp_glow"), taper=1.35),
+        block("lantern_ring", (0.56, 0.56, 0.06), (0, 0, 4.15), "iron"),
+        box("cap", (0.58, 0.58, 0.24), (0, 0, 4.18), M("iron"), taper=0.3),
+        cylinder("spire", 0.07, 0.26, (0, 0, 4.42), M("iron"), segments=4, top_radius=0.0),
+        sphere("finial", 0.05, (0, 0, 4.46), M("iron"), subdivisions=1),
     ]
     for sx in (-1, 1):
         for sy in (-1, 1):
-            parts.append(strut(f"edge{sx}{sy}", (0.2 * sx, 0.2 * sy, 3.51), (0.31 * sx, 0.31 * sy, 4.03), 0.022, "iron"))
+            parts.append(strut(f"edge{sx}{sy}", (0.18 * sx, 0.18 * sy, 3.56), (0.245 * sx, 0.245 * sy, 4.12), 0.022, "iron"))
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        out = Vector((math.cos(a), math.sin(a), 0))
+        scroll = [Vector((0, 0, z)) + out * r for r, z in ((0.08, 3.22), (0.2, 3.3), (0.24, 3.42), (0.2, 3.5), (0.15, 3.45))]
+        parts += rod(f"scroll{i}", scroll, 0.026, "iron")
     return join("lamp_post", parts)
 
 
@@ -304,156 +357,316 @@ def pane_quad(name, center, axis, sign, w, h, role):
 
 
 def phone_box():
+    w, face = 0.86, 0.431
     parts = [
-        block("plinth", (0.97, 0.97, 0.12), (0, 0, 0.06), "pillar_red"),
-        block("body", (0.86, 0.86, 2.05), (0, 0, 1.12), "pillar_red"),
-        block("cornice", (0.99, 0.99, 0.08), (0, 0, 2.18), "pillar_red"),
-        prism("vault_x", vault(0.495, 0.2), "XZ", 0.99, "pillar_red"),
-        prism("vault_y", vault(0.495, 0.2), "YZ", 0.99, "pillar_red"),
-        block("crown_base", (0.2, 0.2, 0.06), (0, 0, 2.45), "pillar_red"),
-        sphere("crown", 0.085, (0, 0, 2.465), M("gold"), subdivisions=1),
+        block("plinth", (1.0, 1.0, 0.1), (0, 0, 0.05), "pillar_red"),
+        block("plinth_step", (0.94, 0.94, 0.06), (0, 0, 0.13), "pillar_red"),
+        block("body", (w, w, 2.0), (0, 0, 1.16), "pillar_red"),
+        block("cornice", (0.98, 0.98, 0.07), (0, 0, 2.195), "pillar_red"),
+        block("cornice_step", (0.92, 0.92, 0.05), (0, 0, 2.255), "pillar_red"),
+        prism("vault_x", vault(0.47, 0.2, base=2.28), "XZ", 0.94, "pillar_red"),
+        prism("vault_y", vault(0.47, 0.2, base=2.28), "YZ", 0.94, "pillar_red"),
+        cylinder("crown_base", 0.09, 0.06, (0, 0, 2.47), M("pillar_red"), segments=8),
+        sphere("crown", 0.075, (0, 0, 2.57), M("pillar_red"), subdivisions=1, squash=0.8),
     ]
     for sx in (-1, 1):
         for sy in (-1, 1):
-            parts.append(block(f"post{sx}{sy}", (0.13, 0.13, 2.02), (0.425 * sx, 0.425 * sy, 1.13), "pillar_red"))
-    face = 0.431
+            parts += [
+                block(f"post{sx}{sy}", (0.12, 0.12, 2.04), (0.44 * sx, 0.44 * sy, 1.18), "pillar_red"),
+                block(f"post_cap{sx}{sy}", (0.15, 0.15, 0.08), (0.44 * sx, 0.44 * sy, 2.06), "pillar_red"),
+                block(f"post_foot{sx}{sy}", (0.15, 0.15, 0.1), (0.44 * sx, 0.44 * sy, 0.21), "pillar_red"),
+            ]
     for axis, sign in (("X", 1), ("X", -1), ("Y", 1), ("Y", -1)):
-        for col in range(3):
-            for row in range(7):
-                u = (col - 1) * 0.205
-                z = 0.62 + row * 0.205
-                center = (face * sign, u, z) if axis == "X" else (u, face * sign, z)
-                parts.append(pane_quad(f"pane{axis}{sign}{col}{row}", center, axis, sign, 0.16, 0.165, "pane"))
-        sign_center = (face * sign, 0, 2.04) if axis == "X" else (0, face * sign, 2.04)
-        parts.append(pane_quad(f"sign{axis}{sign}", sign_center, axis, sign, 0.6, 0.11, "white"))
+
+        def at(u, z, depth=0.0, axis=axis, sign=sign):
+            d = (face + depth) * sign
+            return (d, u, z) if axis == "X" else (u, d, z)
+
+        size = (lambda t, u, h: (t, u, h)) if axis == "X" else (lambda t, u, h: (u, t, h))
+        parts += [
+            pane_quad(f"glass{axis}{sign}", at(0, 1.3, 0.002), axis, sign, 0.6, 1.24, "phone_glass"),
+            pane_quad(f"sign{axis}{sign}", at(0, 2.05, 0.004), axis, sign, 0.6, 0.1, "glow"),
+            block(f"panel{axis}{sign}", size(0.03, 0.6, 0.4), at(0, 0.44, 0.01), "pillar_red"),
+        ]
+        for i, u in enumerate((-0.31, -0.1, 0.1, 0.31)):
+            width = 0.035 if abs(u) < 0.2 else 0.05
+            parts.append(pane_quad(f"mullion{axis}{sign}{i}", at(u, 1.3, 0.006), axis, sign, width, 1.28, "pillar_red"))
+        for i in range(7):
+            parts.append(pane_quad(f"bar{axis}{sign}{i}", at(0, 0.68 + i * 0.207, 0.006), axis, sign, 0.62, 0.035, "pillar_red"))
+        for i in range(3):
+            parts.append(pane_quad(f"louvre{axis}{sign}{i}", at(0, 0.38 + i * 0.05, 0.027), axis, sign, 0.28, 0.018, "iron"))
+    parts.append(block("handle", (0.03, 0.025, 0.16), (face + 0.03, -0.25, 1.28), "gold"))
     return join("phone_box", parts)
 
 
-def vault(radius, height, steps=6):
-    points = [(radius * math.cos(math.pi * i / steps), 2.22 + height * math.sin(math.pi * i / steps)) for i in range(steps + 1)]
-    return points
+def vault(radius, height, steps=6, base=2.22):
+    return [(radius * math.cos(math.pi * i / steps), base + height * math.sin(math.pi * i / steps)) for i in range(steps + 1)]
 
 
 def post_box():
-    parts = [
-        cylinder("base", 0.28, 0.12, (0, 0, 0), M("iron"), segments=12),
-        cylinder("body", 0.24, 1.12, (0, 0, 0.12), M("pillar_red"), segments=12),
-        cylinder("band", 0.255, 0.05, (0, 0, 1.15), M("pillar_red"), segments=12),
-        cylinder("rim", 0.31, 0.08, (0, 0, 1.24), M("pillar_red"), segments=12),
-        dome("cap", 0.29, 0.17, (0, 0, 1.32), "pillar_red"),
-        sphere("knob", 0.05, (0, 0, 1.5), M("pillar_red"), subdivisions=1),
-        block("slot", (0.05, 0.2, 0.035), (0.235, 0, 1.03), "iron"),
-        block("plate", (0.03, 0.15, 0.11), (0.235, 0, 0.84), "white"),
+    profile = [
+        (0.33, 0.0, "black"),
+        (0.33, 0.05, "black"),
+        (0.31, 0.08, "black"),
+        (0.31, 0.3, "black"),
+        (0.29, 0.33, "pillar_red"),
+        (0.28, 0.36, "pillar_red"),
+        (0.28, 1.12, "pillar_red"),
+        (0.3, 1.14, "pillar_red"),
+        (0.3, 1.2, "pillar_red"),
+        (0.32, 1.22, "pillar_red"),
+        (0.32, 1.27, "pillar_red"),
+        (0.29, 1.27, "pillar_red"),
     ]
+    parts = [
+        lathe("pillar", profile, 12, "pillar_red", math.pi / 12),
+        fluted("ribs", 1.27, 1.36, 0.315, 0.27, 12, "pillar_red"),
+        cylinder("cap_rim", 0.33, 0.04, (0, 0, 1.36), M("pillar_red"), segments=12),
+        dome("cap", 0.32, 0.2, (0, 0, 1.4), "pillar_red"),
+        sphere("knob", 0.045, (0, 0, 1.6), M("pillar_red"), subdivisions=1),
+        block("slot_frame", (0.06, 0.32, 0.1), (0.27, 0, 1.0), "pillar_red"),
+        block("slot", (0.03, 0.26, 0.04), (0.295, 0, 1.0), "black"),
+    ]
+    for y in (-1, 1):
+        parts.append(block(f"hinge{y}", (0.05, 0.03, 0.08), (0, 0.285 * y, 0.95), "black"))
     return join("post_box", parts)
 
 
 def bench():
     parts = []
-    for i, x in enumerate((0.16, 0.02, -0.12)):
-        parts.append(block(f"seat{i}", (0.12, 1.9, 0.05), (x, 0, 0.47), "wood"))
-    for i, z in enumerate((0.64, 0.82)):
-        parts.append(block(f"back{i}", (0.05, 1.9, 0.13), (-0.25 - (z - 0.64) * 0.27, 0, z), "wood", (0, -0.27, 0)))
-    for y in (-0.82, 0.82):
+    for i, x in enumerate((0.24, 0.135, 0.03, -0.075, -0.18)):
+        parts.append(block(f"seat{i}", (0.085, 1.82, 0.05), (x, 0, 0.45), "bench_wood"))
+    for i in range(5):
+        x, z = -0.27 - i * 0.026, 0.54 + i * 0.095
+        parts.append(block(f"back{i}", (0.06, 1.82, 0.075), (x, 0, z), "bench_wood", (0, -0.27, 0)))
+    for y in (-0.95, 0.95):
+        parts += rod(f"front_leg{y}", [(0.31, y, 0.0), (0.24, y, 0.12), (0.22, y, 0.26), (0.27, y, 0.42)], 0.045, "iron")
+        parts += rod(f"back_leg{y}", [(-0.3, y, 0.0), (-0.23, y, 0.14), (-0.22, y, 0.3), (-0.26, y, 0.45), (-0.4, y, 0.96)], 0.045, "iron")
+        parts += rod(f"rail{y}", [(0.3, y, 0.41), (-0.27, y, 0.41)], 0.035, "iron")
+        parts += rod(f"brace{y}", [(0.23, y, 0.16), (0.1, y, 0.25), (-0.1, y, 0.25), (-0.23, y, 0.16)], 0.025, "iron")
+        arm = [(-0.33, y, 0.68), (-0.05, y, 0.72), (0.18, y, 0.7), (0.29, y, 0.64), (0.31, y, 0.56), (0.26, y, 0.51), (0.2, y, 0.55), (0.22, y, 0.61), (0.26, y, 0.6)]
+        parts += rod(f"arm{y}", arm, 0.035, "iron")
         parts += [
-            block(f"leg_front{y}", (0.07, 0.07, 0.45), (0.2, y, 0.225), "iron"),
-            strut(f"leg_back{y}", (-0.2, y, 0.03), (-0.33, y, 0.95), 0.04, "iron"),
-            block(f"rail{y}", (0.5, 0.06, 0.05), (0.0, y, 0.42), "iron"),
-            block(f"arm{y}", (0.5, 0.08, 0.05), (0.02, y, 0.68), "iron"),
-            block(f"arm_post{y}", (0.05, 0.05, 0.26), (0.22, y, 0.55), "iron"),
-            block(f"foot{y}", (0.12, 0.1, 0.03), (0.2, y, 0.015), "iron"),
+            block(f"foot_f{y}", (0.12, 0.08, 0.03), (0.31, y, 0.015), "iron"),
+            block(f"foot_b{y}", (0.12, 0.08, 0.03), (-0.3, y, 0.015), "iron"),
         ]
+    parts.append(block("stretcher", (0.03, 1.9, 0.03), (0.0, 0, 0.27), "iron"))
     return join("bench", parts)
 
 
 def bus_stop():
     parts = [
-        block("back_glass", (0.03, 3.45, 1.95), (-0.65, 0, 1.25), "glass"),
-        block("back_rail", (0.06, 3.5, 0.06), (-0.65, 0, 1.1), "iron"),
-        block("back_sill", (0.06, 3.5, 0.06), (-0.65, 0, 0.27), "iron"),
-        block("roof_band", (1.6, 3.85, 0.14), (-0.05, 0, 2.47), "red"),
-        block("roof", (1.5, 3.75, 0.06), (-0.05, 0, 2.57), "white"),
-        block("seat", (0.32, 2.0, 0.06), (-0.45, 0, 0.52), "wood"),
-        block("seat_leg_a", (0.05, 0.05, 0.5), (-0.45, -0.8, 0.25), "iron"),
-        block("seat_leg_b", (0.05, 0.05, 0.5), (-0.45, 0.8, 0.25), "iron"),
-        cylinder("sign_pole", 0.05, 3.05, (0.55, 2.25, 0), M("iron"), segments=6),
-        cylinder("sign_disc", 0.36, 0.08, (0.51, 2.25, 2.75), M("red"), segments=14, axis="X"),
-        cylinder("sign_face", 0.27, 0.1, (0.505, 2.25, 2.75), M("white"), segments=14, axis="X"),
+        prism("roof", canopy_arc(0.95, 0.26, 0.15), "XZ", 3.95, "shelter_roof"),
+        block("fascia", (1.8, 3.9, 0.12), (-0.05, 0, 2.42), "frame"),
+        block("bench", (0.36, 1.9, 0.06), (-0.42, 0.25, 0.5), "bench_wood"),
+        block("poster", (0.04, 0.78, 1.55), (-0.66, -1.32, 1.28), "frame"),
     ]
-    for y in (-1.75, 1.75):
+    for y in (-0.45, 0.95):
         parts += [
-            block(f"side_glass{y}", (1.15, 0.03, 1.95), (-0.08, y, 1.25), "glass"),
-            block(f"post_back{y}", (0.08, 0.08, 2.4), (-0.65, y, 1.2), "iron"),
-            block(f"post_front{y}", (0.08, 0.08, 2.4), (0.55, y, 1.2), "iron"),
+            block(f"bench_leg{y}", (0.06, 0.06, 0.47), (-0.42, y, 0.235), "frame"),
+            block(f"bench_foot{y}", (0.3, 0.08, 0.04), (-0.42, y, 0.02), "frame"),
         ]
+    for i, (y0, y1) in enumerate(((-0.92, 0.42), (0.42, 1.85))):
+        parts.append(block(f"back_glass{i}", (0.03, y1 - y0, 1.75), (-0.66, (y0 + y1) / 2, 1.3), "glass"))
+    for y in (-1.85, -0.92, 0.42, 1.85):
+        parts.append(block(f"mullion{y}", (0.06, 0.07, 2.25), (-0.66, y, 1.15), "frame"))
+    for y in (-1.9, 1.9):
+        parts += [
+            block(f"side_glass{y}", (1.15, 0.03, 1.75), (-0.06, y, 1.3), "glass"),
+            block(f"post_back{y}", (0.12, 0.12, 2.36), (-0.66, y, 1.18), "frame"),
+            block(f"post_front{y}", (0.12, 0.12, 2.36), (0.56, y, 1.18), "frame"),
+            block(f"foot_back{y}", (0.22, 0.22, 0.08), (-0.66, y, 0.04), "frame"),
+            block(f"foot_front{y}", (0.22, 0.22, 0.08), (0.56, y, 0.04), "frame"),
+            block(f"rail{y}", (1.2, 0.06, 0.06), (-0.05, y, 0.42), "frame"),
+        ]
+    art = [((-0.635, -1.32, 1.28), 0.7, 1.45, "poster_sky"), ((-0.632, -1.32, 0.88), 0.7, 0.65, "poster_warm")]
+    for i, (at, w, h, role) in enumerate(art):
+        parts.append(pane_quad(f"art{i}", at, "X", 1, w, h, role))
+    for i, (y, h) in enumerate(((-1.55, 0.7), (-1.4, 1.05), (-1.25, 0.55), (-1.1, 0.85))):
+        parts.append(pane_quad(f"tower{i}", (-0.628, y, 0.62 + h / 2), "X", 1, 0.12, h, "poster_tower"))
     return join("bus_stop", parts)
 
 
+def canopy_arc(half, rise, thickness, steps=6):
+    top = [(half * (2 * i / steps - 1), 2.48 + rise * math.sin(math.pi * i / steps)) for i in range(steps + 1)]
+    bottom = [(x, z - thickness) for x, z in reversed(top)]
+    return top + bottom
+
+
 def planter():
+    w = 1.3
     parts = [
-        block("box", (0.9, 2.0, 0.48), (0, 0, 0.24), "stone"),
-        block("rim", (1.0, 2.1, 0.08), (0, 0, 0.51), "kerb"),
-        block("plinth", (0.96, 2.06, 0.06), (0, 0, 0.03), "kerb"),
+        block("plinth", (w + 0.08, w + 0.08, 0.08), (0, 0, 0.04), "sandstone_dark"),
+        block("box", (w, w, 0.6), (0, 0, 0.38), "sandstone"),
+        block("rim", (w + 0.1, w + 0.1, 0.08), (0, 0, 0.72), "sandstone_dark"),
+        block("soil", (w - 0.1, w - 0.1, 0.04), (0, 0, 0.77), "trunk"),
+    ]
+    for axis, sign in (("X", 1), ("X", -1), ("Y", 1), ("Y", -1)):
+        d = (w / 2 + 0.01) * sign
+        size = (0.03, w - 0.3, 0.34) if axis == "X" else (w - 0.3, 0.03, 0.34)
+        inner = (0.03, w - 0.44, 0.22) if axis == "X" else (w - 0.44, 0.03, 0.22)
+        at = (d, 0, 0.38) if axis == "X" else (0, d, 0.38)
+        at_in = (d + 0.01 * sign, 0, 0.38) if axis == "X" else (0, d + 0.01 * sign, 0.38)
+        parts += [block(f"frame{axis}{sign}", size, at, "sandstone_dark"), block(f"panel{axis}{sign}", inner, at_in, "sandstone")]
+    parts += [
+        lump("shrub", (0, 0, 0.8), (0.66, 0.66, 0.5), "leaf", 60, subdivisions=2, jitter=0.1),
+        lump("shrub_a", (0.35, 0.3, 0.98), (0.35, 0.33, 0.28), "leaf_dark", 61, subdivisions=1),
+        lump("shrub_b", (-0.32, -0.28, 0.98), (0.35, 0.33, 0.28), "leaf_dark", 62, subdivisions=1),
     ]
     rng = random.Random(51)
-    for i, y in enumerate((-0.72, -0.25, 0.22, 0.7)):
-        parts.append(lump(f"leaves{i}", (rng.uniform(-0.08, 0.08), y, 0.62), (0.4, 0.36, 0.24), "leaf", 60 + i, subdivisions=1))
-    colours = ["pink", "yellow", "red", "pink", "yellow", "red", "yellow", "pink", "red", "yellow", "pink", "red"]
-    for i, role in enumerate(colours):
-        y = -0.82 + i * 0.15
-        x = 0.2 if i % 2 == 0 else -0.18
-        parts.append(lump(f"flower{i}", (x + rng.uniform(-0.05, 0.05), y, 0.78 + rng.uniform(0, 0.06)), (0.16, 0.16, 0.12), role, 80 + i, subdivisions=1, jitter=0.15))
-    return join("planter", parts)
+    for i in range(14):
+        a = i * 2.4
+        r = 0.15 + 0.5 * ((i * 7) % 10) / 10
+        x, y = r * math.cos(a), r * math.sin(a)
+        rise = math.sqrt(max(0.0, 1 - (r / 0.68) ** 2))
+        z = 0.8 + 0.5 * rise
+        tilt = math.acos(min(1.0, 0.25 + rise))
+        role = "pink" if i % 3 else "yellow"
+        parts.append(block(f"flower{i}", (0.19, 0.19, 0.05), (x, y, z), role, (-tilt * math.sin(a), tilt * math.cos(a), rng.uniform(0, 1.5))))
+        parts.append(block(f"heart{i}", (0.07, 0.07, 0.04), (x * 1.02, y * 1.02, z + 0.03), "yellow" if role == "pink" else "orange"))
+    obj = join("planter", parts)
+    paint_by_normal(obj, sunlit)
+    return obj
 
 
 def stall():
     parts = [
-        block("base", (2.4, 1.1, 0.88), (0, 0, 0.44), "wood"),
-        block("counter", (2.6, 1.3, 0.1), (0, 0, 0.93), "wood"),
+        block("body", (0.78, 1.5, 0.5), (0, 0, 0.72), "cart_yellow"),
+        block("lip", (0.86, 1.58, 0.06), (0, 0, 0.98), "cart_yellow_dark"),
+        block("skirt", (0.82, 1.54, 0.06), (0, 0, 0.47), "cart_yellow_dark"),
+        block("chassis", (0.6, 1.62, 0.05), (0, 0, 0.38), "iron"),
+        block("handle_bar", (0.5, 0.04, 0.04), (0.62, 0.55, 0.92), "iron"),
+        block("handle_bar_b", (0.5, 0.04, 0.04), (0.62, -0.55, 0.92), "iron"),
+        block("handle", (0.04, 1.14, 0.04), (0.86, 0, 0.92), "iron"),
+        block("stand", (0.04, 0.04, 0.4), (0.3, 0, 0.2), "iron"),
+        cylinder("pole", 0.025, 1.3, (0, 0, 1.0), M("chrome"), segments=6),
+        block("grill", (0.36, 0.42, 0.12), (-0.08, -0.45, 1.07), "chrome"),
+        box("bun_case", (0.34, 0.4, 0.2), (-0.08, 0.45, 1.01), M("glass"), taper=0.8),
     ]
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            parts.append(block(f"pole{sx}{sy}", (0.07, 0.07, 1.06), (1.2 * sx, 0.58 * sy, 1.51), "wood"))
-    for i, (x, role) in enumerate(zip((-0.9, -0.3, 0.3, 0.9), ("red", "orange", "leaf", "yellow"))):
+    for i, y in enumerate((0.36, 0.45, 0.54)):
+        parts.append(lump(f"bun{i}", (-0.08, y, 1.06), (0.12, 0.05, 0.04), "bun", 140 + i, subdivisions=1, jitter=0.05))
+    for i, (y, role) in enumerate(((-0.05, "red"), (0.07, "yellow"), (0.19, "red"))):
+        parts.append(cylinder(f"bottle{i}", 0.04, 0.2, (0.1, y, 1.01), M(role), segments=6, top_radius=0.02))
+    for y in (-0.84, 0.84):
         parts += [
-            block(f"crate{i}", (0.54, 0.5, 0.2), (x, 0.12, 1.08), "wood", (0, 0, 0.04 * (i - 1.5))),
-            block(f"fill{i}", (0.46, 0.42, 0.08), (x, 0.12, 1.2), role, (0, 0, 0.04 * (i - 1.5))),
-            lump(f"pile{i}", (x, 0.12, 1.24), (0.22, 0.2, 0.16), role, 90 + i, subdivisions=1, jitter=0.2),
+            cylinder(f"tyre{y}", 0.33, 0.14, (0, y - 0.07, 0.33), M("black"), segments=14, axis="Y"),
+            cylinder(f"hub{y}", 0.17, 0.16, (0, y - 0.08, 0.33), M("chrome"), segments=8, axis="Y"),
         ]
-    stripes = 8
-    width = 2.6 / stripes
-    roof = [(-0.65, 2.0), (0.0, 2.32), (0.65, 2.0), (0.65, 2.07), (0.0, 2.4), (-0.65, 2.07)]
-    for i in range(stripes):
-        x = -1.3 + width * (i + 0.5)
-        role = "red" if i % 2 == 0 else "white"
-        parts.append(prism(f"stripe{i}", roof, "YZ", width, role, x))
-        flap = [(x - width / 2, 2.07), (x - width / 2, 1.9), (x, 1.78), (x + width / 2, 1.9), (x + width / 2, 2.07)]
-        for y in (-0.655, 0.655):
-            parts.append(prism(f"valance{i}{y}", flap, "XZ", 0.03, role, y))
+    parts += umbrella(0.72, 2.25, 16)
+    parts += hot_dog(0.395)
     return join("stall", parts)
 
 
-def bin_():
+def umbrella(radius, top, segments):
+    rings = ((0.0, top), (0.55 * radius, top - 0.1), (radius, top - 0.32))
+    parts = []
+    for role in ("red", "white"):
+        bm = bmesh.new()
+        apex = bm.verts.new((0, 0, top))
+        for i in range(segments):
+            if (i % 2 == 0) != (role == "red"):
+                continue
+            a0, a1 = 2 * math.pi * i / segments, 2 * math.pi * (i + 1) / segments
+            mid_r, mid_z = rings[1]
+            rim_r, rim_z = rings[2]
+            m0 = bm.verts.new((mid_r * math.cos(a0), mid_r * math.sin(a0), mid_z))
+            m1 = bm.verts.new((mid_r * math.cos(a1), mid_r * math.sin(a1), mid_z))
+            p0 = bm.verts.new((rim_r * math.cos(a0), rim_r * math.sin(a0), rim_z))
+            p1 = bm.verts.new((rim_r * math.cos(a1), rim_r * math.sin(a1), rim_z))
+            mid = (a0 + a1) / 2
+            tip = bm.verts.new((rim_r * 1.02 * math.cos(mid), rim_r * 1.02 * math.sin(mid), rim_z - 0.09))
+            bm.faces.new((apex, m0, m1))
+            bm.faces.new((m0, p0, p1, m1))
+            bm.faces.new((p0, tip, p1))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        parts.append(_object(f"umbrella_{role}", bm, M(role)))
+    parts.append(sphere("umbrella_cap", 0.05, (0, 0, top + 0.02), M("white"), subdivisions=1))
+    return parts
+
+
+def hot_dog(face):
+    bun = [(0.36 * math.cos(2 * math.pi * i / 12), 0.69 + 0.11 * math.sin(2 * math.pi * i / 12)) for i in range(12)]
+    sausage = [(0.42 * math.cos(2 * math.pi * i / 10), 0.74 + 0.055 * math.sin(2 * math.pi * i / 10)) for i in range(10)]
     parts = [
-        cylinder("base", 0.33, 0.06, (0, 0, 0), M("iron"), segments=12),
-        cylinder("body", 0.29, 0.62, (0, 0, 0.06), M("iron"), segments=12, top_radius=0.32),
-        cylinder("band", 0.335, 0.07, (0, 0, 0.5), M("gold"), segments=12),
-        cylinder("rim", 0.35, 0.05, (0, 0, 0.68), M("iron"), segments=12),
-        dome("lid", 0.33, 0.14, (0, 0, 0.73), "iron"),
-        sphere("knob", 0.04, (0, 0, 0.865), M("gold"), subdivisions=1),
+        block("picture", (0.02, 1.1, 0.4), (face, 0, 0.72), "cart_yellow_dark"),
+        prism("bun_art", bun, "YZ", 0.02, "bun", face + 0.012),
+        prism("sausage_art", sausage, "YZ", 0.02, "sausage", face + 0.022),
     ]
+    for i in range(5):
+        y = -0.28 + i * 0.14
+        parts.append(block(f"mustard{i}", (0.01, 0.12, 0.025), (face + 0.032, y, 0.74), "yellow", (0.6 if i % 2 else -0.6, 0, 0)))
+    for i in range(6):
+        a = i * math.pi / 3
+        parts.append(block(f"burst{i}", (0.01, 0.06, 0.02), (face + 0.012, 0.47 * math.cos(a), 0.74 + 0.16 * math.sin(a)), "red", (a, 0, 0)))
+    return parts
+
+
+def bin_():
+    profile = [
+        (0.31, 0.0, "iron"),
+        (0.31, 0.05, "iron"),
+        (0.29, 0.07, "iron"),
+        (0.28, 0.1, "iron"),
+        (0.28, 0.7, "iron"),
+        (0.3, 0.71, "gold"),
+        (0.3, 0.75, "iron"),
+        (0.285, 0.76, "iron"),
+        (0.285, 0.97, "iron"),
+        (0.305, 0.98, "iron"),
+        (0.305, 1.02, "iron"),
+        (0.27, 1.02, "iron"),
+    ]
+    parts = [
+        lathe("body", profile, 12, "iron", math.pi / 12),
+        dome("lid", 0.27, 0.08, (0, 0, 1.02), "iron"),
+        cylinder("knob", 0.05, 0.04, (0, 0, 1.09), M("iron"), segments=8),
+    ]
+    for i in range(12):
+        a = (i + 0.5) * 2 * math.pi / 12
+        parts.append(block(f"rib{i}", (0.03, 0.03, 0.56), (0.285 * math.cos(a), 0.285 * math.sin(a), 0.4), "iron", (0, 0, a)))
+    for x in (1, -1):
+        parts.append(curved_panel(f"slot{x}", 0.29, -0.55, 0.55, 0.8, 0.93, "void", flip=x < 0))
     return join("bin", parts)
 
 
+def curved_panel(name, radius, a0, a1, z0, z1, role, steps=3, flip=False):
+    bm = bmesh.new()
+    turn_by = math.pi if flip else 0.0
+    angles = [turn_by + a0 + (a1 - a0) * i / steps for i in range(steps + 1)]
+    low = [bm.verts.new((radius * math.cos(a), radius * math.sin(a), z0)) for a in angles]
+    high = [bm.verts.new((radius * math.cos(a), radius * math.sin(a), z1)) for a in angles]
+    for i in range(steps):
+        bm.faces.new((low[i], low[i + 1], high[i + 1], high[i]))
+    return _object(name, bm, M(role))
+
+
 def bollard():
-    parts = [
-        cylinder("foot", 0.14, 0.14, (0, 0, 0), M("iron"), segments=10, top_radius=0.11),
-        cylinder("body", 0.11, 0.66, (0, 0, 0.14), M("iron"), segments=10, top_radius=0.1),
-        cylinder("band", 0.118, 0.06, (0, 0, 0.64), M("gold"), segments=10),
-        cylinder("collar", 0.13, 0.05, (0, 0, 0.8), M("iron"), segments=10),
-        dome("crown", 0.12, 0.09, (0, 0, 0.85), "iron", segments=10),
-        sphere("knob", 0.025, (0, 0, 0.93), M("gold"), subdivisions=1),
+    profile = [
+        (0.21, 0.0, "iron"),
+        (0.21, 0.05, "iron"),
+        (0.18, 0.07, "iron"),
+        (0.18, 0.1, "iron"),
+        (0.14, 0.13, "iron"),
+        (0.09, 0.68, "iron"),
+        (0.1, 0.69, "gold"),
+        (0.1, 0.72, "iron"),
+        (0.12, 0.73, "iron"),
+        (0.12, 0.85, "iron"),
+        (0.13, 0.86, "iron"),
+        (0.12, 0.89, "iron"),
+        (0.1, 0.93, "iron"),
+        (0.065, 0.955, "iron"),
+        (0.025, 0.965, "iron"),
     ]
+    parts = [
+        lathe("body", profile, 10, "iron", math.pi / 10),
+        cylinder("knob_stalk", 0.025, 0.04, (0, 0, 0.96), M("iron"), segments=6),
+        sphere("knob", 0.042, (0, 0, 1.02), M("iron"), subdivisions=1),
+    ]
+    for i in range(4):
+        a = i * math.pi / 2
+        parts.append(cylinder(f"boss{i}", 0.022, 0.02, (0.12 * math.cos(a), 0.12 * math.sin(a), 0.79), M("gold"), segments=6, axis="X" if i % 2 == 0 else "Y"))
+        parts.append(cylinder(f"bolt{i}", 0.018, 0.02, (0.17 * math.cos(a + math.pi / 4), 0.17 * math.sin(a + math.pi / 4), 0.07), M("gold"), segments=6))
     return join("bollard", parts)
 
 
@@ -694,19 +907,22 @@ def cloud_c():
     )
 
 
+HIGH = {
+    "tree_round": tree_round,
+    "tree_tall": tree_tall,
+    "tree_small": tree_small,
+    "lamp_post": lamp_post,
+    "phone_box": phone_box,
+    "post_box": post_box,
+    "bench": bench,
+    "bus_stop": bus_stop,
+    "planter": planter,
+    "stall": stall,
+    "bin": bin_,
+    "bollard": bollard,
+}
+
 MODELS = {
-    "tree_round": (tree_round, (17, 6, 3.6)),
-    "tree_tall": (tree_tall, (21, 7, 4.8)),
-    "tree_small": (tree_small, (11, 4, 2.3)),
-    "lamp_post": (lamp_post, (9, 4, 2.4)),
-    "phone_box": (phone_box, (5.5, 2.4, 1.3)),
-    "post_box": (post_box, (3.8, 1.7, 0.8)),
-    "bench": (bench, (4.2, 2.0, 0.5)),
-    "bus_stop": (bus_stop, (8.5, 3.6, 1.3)),
-    "planter": (planter, (4.2, 2.3, 0.4)),
-    "stall": (stall, (6.5, 3.2, 1.2)),
-    "bin": (bin_, (2.6, 1.4, 0.45)),
-    "bollard": (bollard, (2.4, 1.2, 0.5)),
     "road_barrier": (road_barrier, (4.0, 1.8, 0.6)),
     "traffic_cone": (traffic_cone, (2.0, 0.9, 0.4)),
     "road_closed_sign": (road_closed_sign, (4.0, 1.8, 1.0)),
@@ -720,8 +936,6 @@ MODELS = {
 }
 
 SHEETS = {
-    "street": ["lamp_post", "phone_box", "post_box", "bench", "bus_stop", "planter", "stall", "bin", "bollard"],
-    "trees": ["tree_small", "tree_round", "tree_tall", "lamp_post", "phone_box", "bus_stop"],
     "water": ["gull", "boat_small", "boat_tour"],
     "closure": ["hoarding_panel", "road_barrier", "road_closed_sign", "traffic_cone"],
     "sky": ["cloud_a", "cloud_b", "cloud_c"],
@@ -763,4 +977,5 @@ def main():
             contact_sheet(os.path.join(renders, f"pr-sheet-{sheet}"), names)
 
 
-main()
+if __name__ == "__main__":
+    main()

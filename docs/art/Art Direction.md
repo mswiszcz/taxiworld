@@ -9,6 +9,8 @@ tags:
 
 Target look: the five reference images in `docs/gdd/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, toy-like proportions, readable silhouettes, cartoon energy. London is our first city: `docs/gdd/reference/london-pickup.png` is the closest target.
 
+Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and driver, character sheet, two street kits) set the bar for every model: faceted low-poly with crisp bevels, rich secondary detail, glossy paint and glowing lights. [[Tripo Reference Boards]] turns them into per-asset reference views.
+
 > [!warning] Original work only
 > References are mood targets. No logos, brand names or real-product markings. Landmarks are stylised interpretations.
 
@@ -46,7 +48,8 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
 ## Assets pipeline
 
 - Models are authored as **Blender Python scripts** (`tools/art/*.py`), run headless (`Blender --background --factory-startup --python <script> -- <out.glb>`), exported to `client/public/models/*.glb`. Scripts are the source of truth; GLBs are committed build output.
-- Budget: each vehicle ≤ 3k tris, each pedestrian ≤ 600 tris, each landmark ≤ 15k tris, total models ≤ 3 MB.
+- **Mobile rule**: the silhouette is geometry, detail is texture. Anything that can be done with baking, texturing and UV mapping instead of polygons is (street props: [[City and Landmarks#Prop atlas]]).
+- Budget: the player cab ≤ 6k tris, every other vehicle ≤ 3k tris, each pedestrian ≤ 600 tris, each landmark ≤ 15k tris, total models ≤ 3 MB.
 - Named nodes for animation (`wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `steer_fl`, `steer_fr`, `driver_arm`, `door_l`, `eye_wheel`…).
 
 ## Related

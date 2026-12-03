@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fetchTile =
+  vi.fn<(url: string) => Promise<{ ok: boolean; status: number; blob: () => Promise<Blob> }>>();
+const decode = vi.fn<(blob: Blob, options: ImageBitmapOptions) => Promise<object>>();
+
+describe("loadFacadeTiles", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchTile);
+    vi.stubGlobal("createImageBitmap", decode);
+    decode.mockResolvedValue({});
+    fetchTile.mockImplementation((url) =>
+      Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob([url])) }),
+    );
+  });
+
+  afterEach(() => {
+    vi.resetModules();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    fetchTile.mockReset();
+    decode.mockReset();
+  });
+
+  it("decodes each tile at the tile size", async () => {
+    const { loadFacadeTiles } = await import("./facadeAtlas.ts");
+    await loadFacadeTiles(256);
+    expect(decode).toHaveBeenCalledTimes(3);
+    for (const [, options] of decode.mock.calls) {
+      expect(options).toMatchObject({ resizeWidth: 256, resizeHeight: 256 });
+    }
+  });
+
+  it("loads once per session", async () => {
+    const { loadFacadeTiles } = await import("./facadeAtlas.ts");
+    await loadFacadeTiles(512);
+    await loadFacadeTiles(512);
+    expect(fetchTile).toHaveBeenCalledTimes(3);
+  });
+
+  describe("when a tile is missing", () => {
+    it("still resolves and warns once", async () => {
+      fetchTile.mockImplementation((url) =>
+        Promise.resolve({
+          ok: !url.endsWith("arched.png"),
+          status: url.endsWith("arched.png") ? 404 : 200,
+          blob: () => Promise.resolve(new Blob([url])),
+        }),
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const { loadFacadeTiles } = await import("./facadeAtlas.ts");
+      await loadFacadeTiles(128);
+      await loadFacadeTiles(128);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0]?.[0]).toContain('"arched"');
+      expect(decode).toHaveBeenCalledTimes(2);
+    });
+  });
+});

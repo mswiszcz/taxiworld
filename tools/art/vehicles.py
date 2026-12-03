@@ -4,19 +4,21 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mathutils import Vector  # noqa: E402
-
+from cabbie import CAB_BUDGET, cabbie  # noqa: E402
 from common import (  # noqa: E402
     Builder,
     beam,
     box,
     clear_materials,
     cylinder,
+    decal,
     empty,
     export,
+    lettering,
     material,
     profile,
     quad,
+    rect,
     reset_scene,
 )
 
@@ -90,47 +92,6 @@ def materials(shape):
         "skin": material("traffic_skin", "#E0A882", 0.7),
         "hair": material("traffic_hair", "#3A2A20", 0.9),
     }
-
-
-def decal(origin, right, up, points):
-    origin, right, up = Vector(origin), Vector(right), Vector(up)
-    return quad([origin + right * u + up * v for u, v in points])
-
-
-def rect(u0, v0, u1, v1):
-    return [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
-
-
-def stroke(a, b, width):
-    a, b = Vector(a), Vector(b)
-    side = (b - a).normalized()
-    normal = Vector((-side.y, side.x)) * width / 2
-    return [tuple(a - normal), tuple(b - normal), tuple(b + normal), tuple(a + normal)]
-
-
-LETTERS = {
-    "T": lambda w, h, t: [rect(0, h - t, w, h), rect(w / 2 - t / 2, 0, w / 2 + t / 2, h - t)],
-    "A": lambda w, h, t: [
-        rect(0, 0, t, h - t),
-        rect(w - t, 0, w, h - t),
-        rect(0, h - t, w, h),
-        rect(t, h * 0.42, w - t, h * 0.42 + t),
-    ],
-    "X": lambda w, h, t: [stroke((0, 0), (w, h), t * 1.1), stroke((0, h), (w, 0), t * 1.1)],
-    "I": lambda w, h, t: [rect(w / 2 - t / 2, 0, w / 2 + t / 2, h)],
-}
-
-
-def lettering(text, origin, right, up, height, builder, mat):
-    width, thick, gap = height * 0.7, height * 0.24, height * 0.22
-    widths = [thick * 2 if ch == "I" else width for ch in text]
-    total = sum(widths) + gap * (len(text) - 1)
-    cursor = -total / 2
-    for ch, w in zip(text, widths):
-        for poly in LETTERS[ch](w, height, thick):
-            shifted = [(u + cursor, v - height / 2) for u, v in poly]
-            builder.add(decal(origin, right, up, shifted), mat)
-        cursor += w + gap
 
 
 def side_profile(s):
@@ -364,25 +325,6 @@ def vehicle(name, s, prefix=""):
 
 
 TAXIS = {
-    "cabbie": Shape(
-        length=4.3,
-        half_width=0.97,
-        wheel_radius=0.42,
-        front_axle=1.4,
-        rear_axle=-1.38,
-        belt=1.2,
-        hood=1.06,
-        deck=1.12,
-        cabin_front=0.72,
-        cabin_rear=-1.62,
-        screen_run=0.3,
-        rear_run=0.18,
-        roof=2.02,
-        seat_x=0.1,
-        round_lights=True,
-        grille=True,
-        door=(-1.15, -0.1),
-    ),
     "roadster": Shape(
         length=4.5,
         half_width=0.95,
@@ -482,12 +424,28 @@ TRAFFIC = {
 
 
 def blackcab():
-    shape = Shape(**dict(TAXIS["cabbie"].__dict__))
-    shape.paint = "#1B1B1F"
-    shape.sign_color = "#FF9A1A"
-    shape.taxi = False
-    shape.extras = [sign]
-    return shape
+    return Shape(
+        length=4.3,
+        half_width=0.97,
+        wheel_radius=0.42,
+        front_axle=1.4,
+        rear_axle=-1.38,
+        belt=1.2,
+        hood=1.06,
+        deck=1.12,
+        cabin_front=0.72,
+        cabin_rear=-1.62,
+        screen_run=0.3,
+        rear_run=0.18,
+        roof=2.02,
+        seat_x=0.1,
+        round_lights=True,
+        paint="#1B1B1F",
+        sign_color="#FF9A1A",
+        taxi=False,
+        extras=[sign],
+        grille=True,
+    )
 
 
 def bus():
@@ -531,6 +489,9 @@ def bus():
 
 
 def build():
+    reset_scene()
+    clear_materials()
+    export([cabbie()], "cabbie.glb", CAB_BUDGET)
     for name, shape in TAXIS.items():
         reset_scene()
         clear_materials()
