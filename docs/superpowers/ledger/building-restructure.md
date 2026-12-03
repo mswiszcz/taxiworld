@@ -63,7 +63,12 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 | T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting |                       |         |
 | strips | —      | soot under cornices + dressing on plain strips (with T11)                       | T4, T11    | waiting |                       |         |
 
-Next action: main = `d6ed02f` (T0b merged; gate on the merge result: 238 files, 3,504 tests). Running from `897101e`: T4 (bld-t4), T5 (bld-t2 agent), T6 (bld-t6). Merge each serially as it reports, gated on its merge with current main; every I1–I11 count may only fall (low rows included).
+Next action (paused 2026-12-03 for the usage limit; all agents stopped): main = `ccc5401`. Resume from the branches:
+
+- T4 `feat/bld-t4` @ `6b4a7b1`: committed but not reported or verified. Run scoped tests and the checker, merge main, gate, merge.
+- T5 `feat/bld-t5`: an unverified WIP commit on base `897101e`. The approved plan: crown half deleted, wall-cover half moved to `wallCovers(...)` for T4. Also add the parapet end caps / inner face (I6), 806's band overhang and building 141's corner.
+- T6 `feat/bld-t6`: main `f8cf23d` merged at `9f6e60a`, plus an unverified WIP commit (the corner trim in progress). Finish the trim, re-run the checker, gate, merge.
+  Then T7 onward.
 
 ## Worker runs
 
