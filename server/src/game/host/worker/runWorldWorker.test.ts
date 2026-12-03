@@ -10,10 +10,11 @@ import {
   type ServerMessage,
   type SnapshotMessage,
 } from "@taxiworld/shared";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ServableCampaign } from "../../../ads/types.ts";
 import { cityDirectoryWithFixture } from "../../../test/app.ts";
 import { buildTestCity, profileFor } from "../../../test/fixtures.ts";
+import { Simulation } from "../../simulation.ts";
 import type {
   ConnectionId,
   FromWorkerBatch,
@@ -344,6 +345,152 @@ describe("runWorldWorker", () => {
       );
       await worker.run(100);
       expect(framesFor(worker.received, 1)).toContainEqual({ t: "ads", ads: [[0, "ad-first"]] });
+    });
+  });
+
+  describe("when a world throws", () => {
+    function failFor(id: string) {
+      return function (this: Simulation) {
+        if (this.find(id)) throw new Error("boom");
+      };
+    }
+
+    async function twoWorlds() {
+      const worker = await startWorker();
+      await worker.open("w1");
+      await worker.open("w2");
+      await worker.join("a", 1, "w1");
+      await worker.join("b", 2, "w2");
+      return worker;
+    }
+
+    it.each([
+      [
+        "a step",
+        () => {
+          const step = Simulation.prototype.step;
+          return vi.spyOn(Simulation.prototype, "step").mockImplementation(function (
+            this: Simulation,
+          ) {
+            failFor("a").call(this);
+            return step.call(this);
+          });
+        },
+        [],
+      ],
+      [
+        "a message",
+        () => vi.spyOn(Simulation.prototype, "applyInput").mockImplementation(failFor("a")),
+        [{ t: "msg", wid: "w1", id: "a", message: { ...input, t: "input", seq: 1 } }],
+      ],
+    ] as const)("loses only that world on %s", async (_label, inject, items) => {
+      const worker = await twoWorlds();
+      const spy = inject();
+      onTestFinished(() => spy.mockRestore());
+      await worker.send(...items, { t: "start", wid: "w1" }, { t: "start", wid: "w2" });
+      await worker.run(200);
+      expect(ofKind(worker.received, "lost")).toEqual([
+        {
+          t: "lost",
+          wid: "w1",
+          reason: "crashed",
+          error: expect.objectContaining({ name: "Error", message: "boom" }),
+        },
+      ]);
+      expect(ofKind(worker.received, "log")).toContainEqual(
+        expect.objectContaining({ level: "error", details: { wid: "w1", city: "london" } }),
+      );
+      const frames = [framesFor(worker.received, 1).length, framesFor(worker.received, 2).length];
+      await worker.send({ t: "add", wid: "w1", cid: 3, profile: profileFor("c") });
+      await worker.run(1000);
+      expect(framesFor(worker.received, 1)).toHaveLength(frames[0]!);
+      expect(framesFor(worker.received, 2).length).toBeGreaterThan(frames[1]!);
+      expect(framesFor(worker.received, 3)).toEqual([]);
+    });
+  });
+
+  describe("when a round cannot start", () => {
+    it("replies that it failed", async () => {
+      const worker = await startWorker();
+      await worker.open();
+      await worker.join("a", 1);
+      await worker.send({ t: "startRound", wid: "w", rid: 3, humans: ["a"] });
+      await worker.until((items) => items.some((item) => item.t === "roundFailed"));
+      expect(ofKind(worker.received, "roundFailed")).toEqual([
+        { t: "roundFailed", wid: "w", rid: 3, message: "party mode: off" },
+      ]);
+      expect(ofKind(worker.received, "lost")).toEqual([]);
+    });
+  });
+
+  describe("with worlds running", () => {
+    it("sends a heartbeat every second", async () => {
+      const worker = await startWorker();
+      await worker.run(3000);
+      expect(ofKind(worker.received, "stats")).toEqual([
+        { t: "stats", eventLoopUtilization: expect.any(Number), worlds: [] },
+        { t: "stats", eventLoopUtilization: expect.any(Number), worlds: [] },
+        { t: "stats", eventLoopUtilization: expect.any(Number), worlds: [] },
+      ]);
+    });
+
+    it("details every world each ten seconds", async () => {
+      const worker = await startWorker();
+      await worker.open();
+      await worker.join("a", 1);
+      await worker.send({ t: "start", wid: "w" });
+      await worker.run(10_000);
+      const stats = ofKind(worker.received, "stats");
+      expect(stats).toHaveLength(10);
+      expect(stats.slice(0, 9).every((item) => item.details === undefined)).toBe(true);
+      expect(stats[0]?.worlds).toEqual([{ wid: "w", tickMeanMs: expect.any(Number) }]);
+      expect(stats[9]?.details).toEqual([
+        {
+          wid: "w",
+          city: "london",
+          humans: 1,
+          bots: 0,
+          tickMeanMs: expect.any(Number),
+          tickP95Ms: expect.any(Number),
+          tickMaxMs: expect.any(Number),
+          overruns: 0,
+          ticksPerSecond: expect.closeTo(TICK_RATE, 0),
+        },
+      ]);
+    });
+  });
+
+  describe("when shut down", () => {
+    async function shutDown() {
+      const worker = await startWorker();
+      await worker.open("w1");
+      await worker.open("w2");
+      await worker.join("a", 1, "w1");
+      await worker.join("b", 2, "w2");
+      await worker.join("c", 3, "w2");
+      await worker.send({ t: "start", wid: "w1" }, { t: "start", wid: "w2" });
+      await worker.run(2000);
+      await worker.send({ t: "disconnect", wid: "w2", cid: 2, id: "b" });
+      await worker.run(100);
+      await worker.send({ t: "shutdown" });
+      await worker.until((items) => items.some((item) => item.t === "drained"));
+      return worker;
+    }
+
+    it("banks every shift in progress", async () => {
+      const worker = await shutDown();
+      const outcomes = ofKind(worker.received, "shift").map((item) => item.outcome);
+      expect(outcomes.map((outcome) => outcome.ownerId).sort()).toEqual(["a", "b", "c"]);
+      expect(outcomes.every((outcome) => outcome.durationSeconds >= 2)).toBe(true);
+    });
+
+    it("reports drained last and goes quiet", async () => {
+      const worker = await shutDown();
+      expect(worker.received.at(-1)).toEqual({ t: "drained" });
+      const count = worker.received.length;
+      await worker.send({ t: "add", wid: "w1", cid: 4, profile: profileFor("d") });
+      await worker.run(15_000);
+      expect(worker.received).toHaveLength(count);
     });
   });
 });

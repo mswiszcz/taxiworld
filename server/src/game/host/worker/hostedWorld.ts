@@ -1,19 +1,24 @@
 import type { CabProfile } from "../../cab.ts";
 import type { CityRuntime } from "../../simulation.ts";
 import { World } from "../../world.ts";
-import type { ConnectionId, WorkerWorldOptions } from "../protocol.ts";
+import type { ConnectionId, WorkerWorldOptions, WorldLoad, WorldStats } from "../protocol.ts";
 import { routeRawGameplay } from "../rawMessages.ts";
 import { PortClient } from "./outbox.ts";
-import type { WorkerServices } from "./relays.ts";
+import { serializeError, type WorkerServices } from "./relays.ts";
+import { TickStats } from "./tickStats.ts";
 
 export const CABS_MIRROR_TICKS = 15;
 
-export type HostedWorldServices = WorkerServices & { random?: () => number };
+export type HostedWorldServices = WorkerServices & {
+  random?: () => number;
+  onCrash?: (world: HostedWorld) => void;
+};
 
 export class HostedWorld extends World {
   private readonly members = new Map<string, ConnectionId>();
   private readonly party: boolean;
   private emptyReported = false;
+  private readonly ticks = new TickStats();
 
   constructor(
     id: string,
@@ -57,10 +62,46 @@ export class HostedWorld extends World {
   }
 
   override step(): void {
-    super.step();
-    this.reportDepartures();
-    this.reportEmpty();
-    if (this.party && this.simulation.tick % CABS_MIRROR_TICKS === 0) this.mirrorCabs();
+    const startedAt = performance.now();
+    try {
+      super.step();
+      this.reportDepartures();
+      this.reportEmpty();
+      if (this.party && this.simulation.tick % CABS_MIRROR_TICKS === 0) this.mirrorCabs();
+    } catch (err) {
+      this.crash(err);
+      return;
+    }
+    this.ticks.record(startedAt, performance.now() - startedAt);
+  }
+
+  crash(err: unknown): void {
+    this.stop();
+    this.services.log.error({ err, wid: this.id, city: this.city.id }, "world crashed");
+    this.services.outbox.push({
+      t: "lost",
+      wid: this.id,
+      reason: "crashed",
+      error: serializeError(err),
+    });
+    this.services.onCrash?.(this);
+  }
+
+  leaveAll(): void {
+    for (const cab of [...this.simulation.cabs()]) {
+      if (!cab.profile.bot) this.simulation.leave(cab.profile.id);
+    }
+  }
+
+  load(): WorldLoad {
+    return { wid: this.id, tickMeanMs: this.ticks.meanMs };
+  }
+
+  stats(): WorldStats {
+    const humans = this.humans;
+    let bots = 0;
+    for (const cab of this.simulation.cabs()) if (cab.profile.bot) bots++;
+    return { wid: this.id, city: this.city.id, humans, bots, ...this.ticks.summary() };
   }
 
   private reportDepartures(): void {

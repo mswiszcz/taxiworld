@@ -58,7 +58,7 @@ export class CatalogMirror implements AdCatalogView {
 
 export type PortLogger = Record<LogLevel, (details: unknown, message?: string) => void>;
 
-function serializeError(error: unknown): SerializedError {
+export function serializeError(error: unknown): SerializedError {
   if (error instanceof Error)
     return { name: error.name, message: error.message, stack: error.stack };
   return { name: "Error", message: String(error) };
