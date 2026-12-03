@@ -9,12 +9,17 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import { midgameThen } from "../ui/adBreak.ts";
 import { renderPartyResults, renderWaitingForOthers } from "../ui/partyCards.ts";
 import { renderPartyRoom, type PartyRoomActions } from "../ui/partyRoom.ts";
 import { PartySession, type PartySessionOptions } from "./partySession.ts";
 
 vi.mock("../ui/partyRoom.ts", () => ({
   renderPartyRoom: vi.fn(() => ({ element: { id: "room" }, update: vi.fn(), dispose: vi.fn() })),
+}));
+
+vi.mock("../ui/adBreak.ts", () => ({
+  midgameThen: vi.fn((_moment: string, show: () => void) => show()),
 }));
 
 vi.mock("../ui/partyCards.ts", () => {
@@ -61,19 +66,25 @@ function state(overrides: Partial<PartyStateMessage> = {}): PartyStateMessage {
 
 const results: PartyResultsMessage = { t: "partyResults", standings: [] };
 
-function harness() {
+function harness(link: Promise<string | null> = Promise.resolve("https://taxi.example/p/K7QX")) {
   let handlers: GameSocketHandlers | undefined;
   const sent: ClientMessage[] = [];
   const socket = { send: vi.fn((message: ClientMessage) => sent.push(message)), close: vi.fn() };
-  const callbacks = { leave: vi.fn(), fatal: vi.fn(), unauthorized: vi.fn() };
+  const callbacks = {
+    leave: vi.fn(),
+    fatal: vi.fn(),
+    unauthorized: vi.fn(),
+    stateChanged: vi.fn(),
+  };
   const host = { show: vi.fn(), overlay: vi.fn() };
   const match = { start: vi.fn(() => Promise.resolve()), dispose: vi.fn() };
   const rounds = vi.fn<PartySessionOptions["rounds"]>(() => match);
   const options: PartySessionOptions = {
     code: "K7QX",
-    link: "https://taxi.example/p/K7QX",
+    link,
     session: { token: "t0k", user: { id: "me", username: "me", guest: true } },
     loadout: { car: "cabbie", driver: "pearl" },
+    platform: "crazygames",
     host,
     connect: (next) => {
       handlers = next;
@@ -94,7 +105,19 @@ function roomActions(): PartyRoomActions {
   return vi.mocked(renderPartyRoom).mock.calls.at(-1)![1];
 }
 
-beforeEach(() => vi.clearAllMocks());
+function holdResultsAd(): () => void {
+  let finish: (() => void) | undefined;
+  vi.mocked(midgameThen).mockImplementation((moment, show) => {
+    if (moment === "partyResults") finish = show;
+    else show();
+  });
+  return () => finish?.();
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(midgameThen).mockImplementation((_moment, show) => show());
+});
 
 describe("PartySession", () => {
   it("joins with the party code", () => {
@@ -105,7 +128,33 @@ describe("PartySession", () => {
       party: "K7QX",
       car: "cabbie",
       driver: "pearl",
+      platform: "crazygames",
     });
+  });
+
+  describe("with a pending invite link", () => {
+    it("shows the room without a link", () => {
+      const { receive } = harness(new Promise(() => undefined));
+      receive(state());
+      expect(vi.mocked(renderPartyRoom).mock.calls.at(-1)![0].link).toBeNull();
+    });
+
+    it("adds the link once it resolves", async () => {
+      const { receive } = harness();
+      receive(state());
+      await Promise.resolve();
+      const room = vi.mocked(renderPartyRoom).mock.results.at(-1)!.value;
+      expect(room.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ link: "https://taxi.example/p/K7QX" }),
+      );
+    });
+  });
+
+  it("reports each party state", () => {
+    const { receive, callbacks } = harness();
+    const message = state();
+    receive(message);
+    expect(callbacks.stateChanged).toHaveBeenCalledWith(message);
   });
 
   it("shows the room on the first state", () => {
@@ -132,6 +181,21 @@ describe("PartySession", () => {
         expect.any(Function),
       );
       expect(host.show).toHaveBeenLastCalledWith("stage");
+    });
+
+    it("never breaks as it mounts", () => {
+      const { receive } = harness();
+      receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
+      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      expect(midgameThen).not.toHaveBeenCalled();
+    });
+
+    it("breaks when the interlude starts", () => {
+      const { receive } = harness();
+      receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
+      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive(state({ phase: "interlude", round: 0, map: "london-soho", nextMap: "london" }));
+      expect(midgameThen).toHaveBeenCalledWith("partyInterlude", expect.any(Function));
     });
 
     it("never sends startShift", () => {
@@ -170,10 +234,48 @@ describe("PartySession", () => {
       expect(host.overlay).toHaveBeenLastCalledWith({ id: "results" });
       expect(match.dispose).not.toHaveBeenCalled();
       vi.mocked(renderPartyResults).mock.calls[0]![2].backToRoom();
+      expect(midgameThen).toHaveBeenCalledWith("partyRoom", expect.any(Function));
       expect(sent).toEqual([]);
       expect(match.dispose).toHaveBeenCalledTimes(1);
       expect(host.overlay).toHaveBeenLastCalledWith(undefined);
       expect(host.show).toHaveBeenLastCalledWith({ id: "room" });
+    });
+  });
+
+  describe("with an ad before the podium", () => {
+    const finishRound = (receive: (message: ServerMessage) => void) => {
+      receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
+      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive(state({ phase: "results", round: 0, map: "london-soho" }));
+      receive(results);
+    };
+
+    it("shows the podium after the ad", () => {
+      const finish = holdResultsAd();
+      const { receive, host } = harness();
+      finishRound(receive);
+      expect(host.overlay).not.toHaveBeenCalledWith({ id: "results" });
+      finish();
+      expect(host.overlay).toHaveBeenLastCalledWith({ id: "results" });
+    });
+
+    it("asks for one ad per podium", () => {
+      const { receive } = harness();
+      finishRound(receive);
+      receive(state());
+      expect(midgameThen).toHaveBeenCalledWith("partyResults", expect.any(Function));
+      expect(
+        vi.mocked(midgameThen).mock.calls.filter(([moment]) => moment === "partyResults"),
+      ).toHaveLength(1);
+    });
+
+    it("drops the podium after leaving", () => {
+      const finish = holdResultsAd();
+      const { receive, host, session } = harness();
+      finishRound(receive);
+      session.dispose();
+      finish();
+      expect(host.overlay).not.toHaveBeenCalledWith({ id: "results" });
     });
   });
 

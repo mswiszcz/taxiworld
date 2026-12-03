@@ -35,13 +35,14 @@ import {
   partDeltas,
   type ItemView,
 } from "../game/garage.ts";
+import { platform } from "../platform/index.ts";
 import { el, setText } from "./dom.ts";
 import "./garage.css";
 
 export interface GarageOptions {
   session: Session | undefined;
   car: () => CarId;
-  register: () => void;
+  register: (() => void) | undefined;
   onShopState: (shop: ShopState) => void;
 }
 
@@ -112,7 +113,7 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
   const status = el("p", { class: "garage-status", role: "status", "aria-live": "polite" });
   const panel = el("div", { class: "garage-panel", role: "tabpanel", tabindex: 0 });
   const close = el("button", { type: "button", class: "btn garage-close" }, "Close");
-  const cta = guest ? registerCta() : null;
+  const cta = guest && register ? registerCta(register) : null;
 
   const tabs = TABS.map((id) =>
     el(
@@ -145,28 +146,25 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     panel,
   );
 
-  function registerCta(): HTMLElement {
+  function ctaPrompt(): string {
+    if (!platform.allowsOwnAccounts)
+      return "Log in with CrazyGames to keep your Cab Coins and shop.";
+    return session
+      ? "Guest coins live on this guest pass only. Register to keep them and unlock the shop."
+      : "Drive a shift as a guest to start earning Cab Coins, or register to keep them.";
+  }
+
+  function registerCta(register: () => void): HTMLElement {
     const button = el(
       "button",
       { type: "button", class: "btn btn-primary" },
-      "Register to keep your Cab Coins and shop",
+      platform.allowsOwnAccounts ? "Register to keep your Cab Coins and shop" : "Log in",
     );
     button.addEventListener("click", () => {
       dialog.close("register");
       register();
     });
-    return el(
-      "div",
-      { class: "garage-cta" },
-      el(
-        "p",
-        {},
-        session
-          ? "Guest coins live on this guest pass only. Register to keep them and unlock the shop."
-          : "Drive a shift as a guest to start earning Cab Coins, or register to keep them.",
-      ),
-      button,
-    );
+    return el("div", { class: "garage-cta" }, el("p", {}, ctaPrompt()), button);
   }
 
   function showBalance(): void {

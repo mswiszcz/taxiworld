@@ -240,6 +240,17 @@ describe("World", () => {
       ]);
     });
 
+    it("keeps a neighbour's shift results private", () => {
+      const { world, near, a, b } = apart();
+      b.timeLeft = 1 / TICK_RATE / 2;
+      a.timeLeft = 1 / TICK_RATE / 2;
+      world.step();
+      const events = near.messages.flatMap((m) => (m.t === "events" ? m.events : []));
+      expect(events.filter((event) => event.kind === "shiftOver")).toEqual([
+        expect.objectContaining({ net: a.net }),
+      ]);
+    });
+
     it("keeps far customers out", () => {
       const { world, near } = apart();
       steps(world, TICKS_PER_SNAPSHOT / TICK_RATE);

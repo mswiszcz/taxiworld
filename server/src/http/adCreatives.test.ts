@@ -1,10 +1,18 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AD_MAX_CREATIVE_BYTES } from "@taxiworld/shared";
+import { fileURLToPath } from "node:url";
+import {
+  AD_FACES,
+  AD_MAX_CREATIVE_BYTES,
+  HOUSE_CREATIVES,
+  PARODY_CREATIVES,
+  type AdSlotKind,
+} from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import { PNG } from "pngjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { pngDimensions } from "../ads/png.ts";
 import { buildTestApp, type TestApp } from "../test/app.ts";
 import { signUpAdmin, signUpAdvertiser } from "../test/advertisers.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -161,6 +169,35 @@ describe("GET /api/ads/creatives/:file", () => {
         expect(response.json()).toEqual({ error: "notFound" });
       },
     );
+  });
+});
+
+describe("GET /api/ads/creatives/:file with shipped art", () => {
+  const shippedDirectory = fileURLToPath(new URL("../../ads", import.meta.url));
+  const shipped = [HOUSE_CREATIVES, PARODY_CREATIVES].flatMap((catalog) =>
+    (Object.keys(catalog) as AdSlotKind[]).flatMap((kind) =>
+      catalog[kind].map((id) => ({ kind, id })),
+    ),
+  );
+  let shippedApp: FastifyInstance;
+
+  beforeEach(async () => {
+    shippedApp = (await buildTestApp(database, { adDirectory: shippedDirectory })).app;
+  });
+  afterEach(async () => shippedApp.close());
+
+  it.each(shipped)("serves $id at its slot size", async ({ kind, id }) => {
+    const response = await shippedApp.inject(`/api/ads/creatives/${id}.png`);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("public, max-age=86400");
+    const [width, height] = AD_FACES[kind].pixels;
+    expect(pngDimensions(response.rawPayload)).toEqual({ width, height });
+  });
+
+  it("replies not found for an unknown parody", async () => {
+    const response = await shippedApp.inject("/api/ads/creatives/parody-unknown-wide.png");
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "notFound" });
   });
 });
 

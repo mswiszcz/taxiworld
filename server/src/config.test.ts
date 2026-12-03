@@ -56,3 +56,67 @@ describe("PUBLIC_URL", () => {
     });
   });
 });
+
+describe("CORS_ORIGINS", () => {
+  it("reads comma-separated origins", () => {
+    const config = loadConfig({
+      ...BASE,
+      CORS_ORIGINS: " https://play.example.com ,, https://*.crazygames.com ",
+    });
+    expect(config.CORS_ORIGINS).toEqual(["https://play.example.com", "https://*.crazygames.com"]);
+  });
+
+  describe("without the key", () => {
+    it("allows no foreign origins", () => {
+      expect(loadConfig(BASE).CORS_ORIGINS).toEqual([]);
+    });
+  });
+
+  describe("with a path instead of an origin", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, CORS_ORIGINS: "https://play.example.com/game" })).toThrow(
+        "CORS_ORIGINS.0: CORS_ORIGINS must list origins",
+      );
+    });
+  });
+
+  describe("with a wildcard over a top-level domain", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, CORS_ORIGINS: "https://*.com" })).toThrow(
+        "CORS_ORIGINS.0: CORS_ORIGINS must list origins",
+      );
+    });
+  });
+});
+
+describe("TRUST_PROXY", () => {
+  it("reads true and false", () => {
+    expect(loadConfig({ ...BASE, TRUST_PROXY: "true" }).TRUST_PROXY).toBe(true);
+    expect(loadConfig({ ...BASE, TRUST_PROXY: "false" }).TRUST_PROXY).toBe(false);
+  });
+
+  it("reads comma-separated proxy addresses", () => {
+    const config = loadConfig({ ...BASE, TRUST_PROXY: " 127.0.0.1, 10.0.0.0/8 ,::1/128" });
+    expect(config.TRUST_PROXY).toEqual(["127.0.0.1", "10.0.0.0/8", "::1/128"]);
+  });
+
+  describe("without the key", () => {
+    it("trusts no proxy", () => {
+      expect(loadConfig(BASE).TRUST_PROXY).toBeUndefined();
+      expect(loadConfig({ ...BASE, TRUST_PROXY: "" }).TRUST_PROXY).toBeUndefined();
+    });
+  });
+
+  describe("with a hop count", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, TRUST_PROXY: "1" })).toThrow("TRUST_PROXY.0");
+    });
+  });
+
+  describe("with a bad prefix", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, TRUST_PROXY: "10.0.0.0/33" })).toThrow("TRUST_PROXY.0");
+      expect(() => loadConfig({ ...BASE, TRUST_PROXY: "10.0.0.0/8/1" })).toThrow("TRUST_PROXY.0");
+    });
+  });
+});

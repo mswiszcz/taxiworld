@@ -4,11 +4,13 @@ import {
   MISSIONS,
   NITRO,
   TICK_DT,
+  TICK_RATE,
   WALLET,
   shiftPayout,
   type GameEvent,
+  type Platform,
 } from "@taxiworld/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   carrying,
   join,
@@ -22,7 +24,8 @@ import {
   deliver,
 } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
-import type { Simulation } from "./simulation.ts";
+import type { AdBonusIssuer } from "./progress.ts";
+import type { Simulation, SimulationOptions } from "./simulation.ts";
 
 function finish(sim: Simulation, cab: Cab): GameEvent[] {
   cab.timeLeft = TICK_DT / 2;
@@ -305,6 +308,78 @@ describe("shift economy", () => {
         contestedPickups: expect.any(Number),
         crowdAvg: 1,
       });
+    });
+  });
+
+  describe("ad bonus", () => {
+    const PARTY_MODE = {
+      roundSeconds: 5,
+      hardCapSeconds: 15,
+      countdownSeconds: 1,
+      sharedClock: false,
+    };
+
+    function bonusSetup(options: Partial<SimulationOptions> = {}) {
+      const adBonus = { issue: vi.fn<AdBonusIssuer["issue"]>(() => "claim-token") };
+      return { ...setup({ adBonus, ...options }), adBonus };
+    }
+
+    function earner(sim: Simulation, platform: Platform = "crazygames"): Cab {
+      const cab = join(sim, "a", { platform });
+      cab.wallet = 7;
+      return cab;
+    }
+
+    it("offers a portal cab with earnings", () => {
+      const { sim, recorded, adBonus } = bonusSetup();
+      const [over] = ofKind(finish(sim, earner(sim)), "shiftOver");
+      expect(over).toMatchObject({ bonus: "claim-token" });
+      expect(adBonus.issue).toHaveBeenCalledExactlyOnceWith(recorded[0]);
+    });
+
+    it("offers a Poki cab with earnings", () => {
+      const { sim, adBonus } = bonusSetup();
+      const [over] = ofKind(finish(sim, earner(sim, "poki")), "shiftOver");
+      expect(over).toMatchObject({ bonus: "claim-token" });
+      expect(adBonus.issue).toHaveBeenCalledOnce();
+    });
+
+    it("never offers a web cab", () => {
+      const { sim, adBonus } = bonusSetup();
+      const [over] = ofKind(finish(sim, earner(sim, "web")), "shiftOver");
+      expect(over).not.toHaveProperty("bonus");
+      expect(adBonus.issue).not.toHaveBeenCalled();
+    });
+
+    it("never offers an empty shift", () => {
+      const { sim, adBonus } = bonusSetup();
+      const [over] = ofKind(finish(sim, join(sim, "a", { platform: "crazygames" })), "shiftOver");
+      expect(over).not.toHaveProperty("bonus");
+      expect(adBonus.issue).not.toHaveBeenCalled();
+    });
+
+    it("never offers a party shift", () => {
+      const { sim, adBonus } = bonusSetup({ party: PARTY_MODE });
+      const cab = earner(sim);
+      sim.startRound(["a"]);
+      run(sim, PARTY_MODE.countdownSeconds + 2 / TICK_RATE);
+      const [over] = ofKind(finish(sim, cab), "shiftOver");
+      expect(over).toBeDefined();
+      expect(over).not.toHaveProperty("bonus");
+      expect(adBonus.issue).not.toHaveBeenCalled();
+    });
+
+    it("never offers without an issuer", () => {
+      const { sim } = setup();
+      const [over] = ofKind(finish(sim, earner(sim)), "shiftOver");
+      expect(over).not.toHaveProperty("bonus");
+    });
+
+    it("never offers a cab that leaves", () => {
+      const { sim, adBonus } = bonusSetup();
+      earner(sim);
+      sim.leave("a");
+      expect(adBonus.issue).not.toHaveBeenCalled();
     });
   });
 });

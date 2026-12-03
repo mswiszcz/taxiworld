@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-crazygames/
+dist-poki/
 .env
 .env.*
 !.env.example

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { TIPS } from "@taxiworld/shared";
-import { formatClock, formatMoney, formatRank, itemName, poachNotice, tipPanel } from "./format.ts";
+import {
+  formatClock,
+  formatMoney,
+  formatRank,
+  guestKeepPrompt,
+  guestLoginHint,
+  itemName,
+  poachNotice,
+  tipPanel,
+} from "./format.ts";
 
 describe("formatClock", () => {
   it("pads seconds", () => {
@@ -94,6 +103,58 @@ describe("poachNotice", () => {
   describe("when two rivals clash", () => {
     it("says nothing", () => {
       expect(poachNotice({ ...poach, net: 3, victim: 4 }, 1, names)).toBeUndefined();
+    });
+  });
+});
+
+describe("guestKeepPrompt", () => {
+  describe("with own accounts", () => {
+    it("asks to register", () => {
+      expect(
+        guestKeepPrompt({ allowsOwnAccounts: true, accountsAvailable: false }, "Cab Coins"),
+      ).toBe("Register to keep your Cab Coins");
+    });
+  });
+
+  describe("with portal accounts", () => {
+    it("asks to log in with CrazyGames", () => {
+      expect(
+        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: true }, "Cab Coins"),
+      ).toBe("Log in with CrazyGames to keep your Cab Coins");
+    });
+  });
+
+  describe("without any accounts", () => {
+    it("asks nothing", () => {
+      expect(
+        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: false }, "Cab Coins"),
+      ).toBeUndefined();
+    });
+  });
+});
+
+describe("guestLoginHint", () => {
+  describe("with own accounts", () => {
+    it("points to the garage", () => {
+      expect(guestLoginHint({ allowsOwnAccounts: true, accountsAvailable: false })).toBe(
+        "Playing as a guest. Log in from the garage to keep scores.",
+      );
+    });
+  });
+
+  describe("with portal accounts", () => {
+    it("points to the garage", () => {
+      expect(guestLoginHint({ allowsOwnAccounts: false, accountsAvailable: true })).toBe(
+        "Playing as a guest. Log in from the garage to keep scores.",
+      );
+    });
+  });
+
+  describe("without any accounts", () => {
+    it("says nothing", () => {
+      expect(
+        guestLoginHint({ allowsOwnAccounts: false, accountsAvailable: false }),
+      ).toBeUndefined();
     });
   });
 });

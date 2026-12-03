@@ -1,8 +1,10 @@
 import fastifyCompress from "@fastify/compress";
+import fastifyCors from "@fastify/cors";
 import fastifyRateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { hostname } from "node:os";
+import { MAX_MESSAGE_BYTES } from "@taxiworld/shared";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
@@ -14,6 +16,7 @@ import { AdLedger } from "./ads/ledger.ts";
 import type { Payments } from "./ads/types.ts";
 import { CampaignCatalog } from "./ads/catalog.ts";
 import { ImpressionStore, type ImpressionRedis } from "./ads/impressions.ts";
+import type { CrazyGamesAuth } from "./auth/crazyGames.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
@@ -23,6 +26,7 @@ import { DatabaseShiftSink } from "./db/shiftSink.ts";
 import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
+import { AdBonusStore, type AdBonusRedis } from "./game/adBonusStore.ts";
 import { Lobby } from "./game/lobby.ts";
 import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
@@ -33,28 +37,39 @@ import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
 import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
+import { registerCrazyGamesAuthRoutes } from "./http/crazyGamesAuth.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
 import { registerAdModerationRoutes } from "./http/adModeration.ts";
-import { MAX_MESSAGE_BYTES, registerGameSocket } from "./http/gameSocket.ts";
+import { registerGameSocket } from "./http/gameSocket.ts";
 import { registerMetricsRoutes } from "./http/metrics.ts";
+import { originMatcher } from "./http/origins.ts";
 import { registerPartyRoutes } from "./http/parties.ts";
 import { registerPublicRoutes } from "./http/public.ts";
 import { registerShopRoutes } from "./http/shop.ts";
+import { registerWalletRoutes } from "./http/wallet.ts";
 
 export interface AppOptions {
   pool: Pool;
-  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis & ImpressionRedis;
+  redis: Pick<Redis, "ping" | "get" | "set" | "del"> & PartyRedis & ImpressionRedis & AdBonusRedis;
   cityDirectory: string;
   adDirectory: string;
   adAdmins?: readonly string[];
   payments?: Payments | null;
+  corsOrigins?: readonly string[];
+  publicUrl?: string;
+  trustProxy?: boolean | string[];
+  crazyGames?: CrazyGamesAuth;
   clientDirectory?: string;
   portalDirectory?: string;
   logger?: FastifyServerOptions["logger"];
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16 * 1024 });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    bodyLimit: 16 * 1024,
+    trustProxy: options.trustProxy ?? false,
+  });
   app.decorateRequest("session", null);
   app.decorateRequest("advertiser", null);
 
@@ -80,9 +95,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     log: app.log,
   });
   const adServing = { catalog, impressions };
+  const adBonus = new AdBonusStore(options.redis, app.log);
   const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink, {
     ads: adServing,
     log: app.log,
+    adBonus,
   });
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),
@@ -114,18 +131,47 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await impressions.stop();
   });
 
+  const corsOrigins = options.corsOrigins ?? [];
+  const allowsOrigin = corsOrigins.length > 0 ? originMatcher(corsOrigins) : null;
+  if (allowsOrigin) {
+    await app.register(fastifyCors, {
+      origin: (origin, callback) => callback(null, allowsOrigin(origin)),
+      allowedHeaders: ["Authorization", "Content-Type"],
+    });
+  }
   await app.register(fastifyCompress);
   await app.register(fastifyRateLimit, { global: false });
   await app.register(fastifyWebsocket, { options: { maxPayload: MAX_MESSAGE_BYTES } });
 
   registerPublicRoutes(app, { pool: options.pool, redis: options.redis, cities, shifts });
   registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges });
+  if (options.crazyGames) {
+    registerCrazyGamesAuthRoutes(app, {
+      pool: options.pool,
+      users,
+      sessions,
+      wallet,
+      challenges,
+      crazyGames: options.crazyGames,
+    });
+  }
   registerAccountRoutes(app, { users, shifts, sessions, wallet });
   registerShopRoutes(app, { sessions, loadouts });
+  registerWalletRoutes(app, { pool: options.pool, sessions, users, wallet, adBonus });
   registerChallengeRoutes(app, { sessions, challenges });
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
-  registerGameSocket(app, { sessions, users, lobby, loadouts, parties });
+  registerGameSocket(app, {
+    sessions,
+    users,
+    lobby,
+    loadouts,
+    parties,
+    origins: {
+      allows: allowsOrigin,
+      ...(options.publicUrl && { publicOrigin: new URL(options.publicUrl).origin }),
+    },
+  });
   await registerAdCreativeRoutes(app, { directory: options.adDirectory, creatives, guards });
   registerAdAuthRoutes(app, {
     advertisers,

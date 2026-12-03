@@ -21,7 +21,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Shifts
 
 - Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **135 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
 - `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
@@ -305,6 +305,17 @@ Smashable props are per world: each world owns its own `CollisionWorld`. A prop 
 - A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
 - A knocked car that slides into another traffic car knocks that one too; walls stop it.
 
+## Player names
+
+Every build shares one player pool, so a name typed anywhere shows above cabs and on leaderboards everywhere.
+
+- `isOffensiveName` (`shared/src/nameFilter.ts`) screens guest names, registrations and CrazyGames usernames. The server rejects with `400 "Pick a different name."`; the web client shows the same text before submitting. A CrazyGames name that fails falls back as an unusable one does ([[Server#CrazyGames sign-in]]).
+- Word list: `shared/src/badWords.ts`. `BAD_WORDS` is the [badwords](https://github.com/MauriceButler/badwords) list (MIT, © 2013 Maurice Butler, see `NOTICE`). `WHOLE_WORD_ONLY` holds the listed words that hide inside clean ones (`ass` in _Cassie_, `sex` in _Essex_, `cock` in _Hancock_). Extend either array to change the filter.
+- Matching ignores case, reads leetspeak (`0`→o, `1`→i or l, `3`→e, `4`→a, `5`→s, `7`→t, `@`→a, `$`→s, `!`→i, `+`→t), drops separators and accepts a letter stretched to three or more (`fuuuck`). A doubled letter is not a stretch, so `god` does not match _good_.
+- Most words match anywhere in the name (`xXfuckXx`). `WHOLE_WORD_ONLY` words match only the whole name or one of its parts split at underscores and camelCase (`Big_Ass`, `BigAss`, `SwiftDicks`).
+- Known gaps: an all-caps or digit-joined name hides a whole-word-only word (`BIGASS`, `Big4SS`); embedded words still catch some real words (_Scunthorpe_, _snigger_).
+- Generated names (bot drivers from `randomName`, cab names from `randomCabName`) are all clean; a test checks every combination.
+
 ## Bots
 
 Server-only tuning in `server/src/game/bots.ts`.
@@ -334,12 +345,13 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                 | Paid when                     | Reason in ledger |
-| ---------------------- | ----------------------------- | ---------------- |
-| Street coins, trails   | Collected during the shift    | `shift`          |
-| [[#Shift payout]]      | Shift banked                  | `shift`          |
-| [[#Missions]] reward   | Mission completed             | `shift`          |
-| [[#Challenges]] reward | Goal completed for the period | `challenge`      |
+| Source                 | Paid when                                                               | Reason in ledger |
+| ---------------------- | ----------------------------------------------------------------------- | ---------------- |
+| Street coins, trails   | Collected during the shift                                              | `shift`          |
+| [[#Shift payout]]      | Shift banked                                                            | `shift`          |
+| [[#Missions]] reward   | Mission completed                                                       | `shift`          |
+| [[#Challenges]] reward | Goal completed for the period                                           | `challenge`      |
+| [[#Ad bonus]]          | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -354,6 +366,16 @@ Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/ec
 - Grade pay from `WALLET.gradePayout`: S **40**, A **30**, B **20**, C **12**, D **8**, E **4** Cab Coins. The grade is the [[#Licence grade]] from the shift's money.
 - Placement: only when at least `minRankedForPlacement` = **5** cabs were ranked. Rank 1 adds **20**, ranks 2–3 add **10**, ranks 4–10 add **5**, below 10 adds nothing.
 - Placement needs a full shift: a cab that leaves mid-shift is banked with its grade pay only (passed as rank 0), so quitting while ahead never pays placement. Shifts that end on the clock keep placement.
+
+### Ad bonus
+
+The CrazyGames build offers "Double coins" on the results card of a **public** shift ([[CrazyGames#Double coins]]).
+
+- Only a cab that plays as `crazygames` (build and socket both say so, [[Protocol#Platform]]) is offered it, and only when the shift paid more than 0 Cab Coins.
+- The bonus equals the shift's whole payout: `walletEarned + payout`, so the shift pays twice. It is credited under reason `adBonus` with the shift's own ref (`<owner>:<played at ISO>`), so it cannot be claimed twice.
+- The client asks only after a rewarded ad finished. An ad error or an unfilled ad gives nothing.
+- A claim lasts 10 minutes, belongs to the player who earned it and is single-use.
+- Party shifts and web players never get it. The server cannot see whether the ad was really watched, see [[CrazyGames#Known limits]].
 
 ### Missions
 

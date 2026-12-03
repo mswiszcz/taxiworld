@@ -34,6 +34,7 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   NumpadEnter: "startShift",
   KeyQ: "useItem",
   Escape: "menu",
+  KeyP: "menu",
   KeyM: "mute",
   KeyC: "camera",
   KeyG: "guideArrow",

@@ -5,6 +5,8 @@ import {
   type ClientMessage,
   type HelloMessage,
   type PartyClientMessage,
+  type PartyResultsMessage,
+  type PartyStateMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { Loadout, Session } from "../app/storage.ts";
@@ -12,6 +14,7 @@ import type { BoardRow } from "../game/board.ts";
 import { partyBoard } from "../game/partyBoard.ts";
 import { PartyFlow, type PartyEffect, type PartyScreen } from "../game/partyFlow.ts";
 import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import { midgameThen } from "../ui/adBreak.ts";
 import {
   renderInterlude,
   renderPartyResults,
@@ -20,6 +23,7 @@ import {
   type WaitingView,
 } from "../ui/partyCards.ts";
 import { renderPartyRoom, type PartyRoomView } from "../ui/partyRoom.ts";
+import type { PlatformId } from "../platform/index.ts";
 import { PartyRounds, type RoundFactory } from "./partyRounds.ts";
 
 export interface PartySocket {
@@ -36,13 +40,15 @@ export interface PartyCallbacks {
   leave: () => void;
   fatal: (message: string) => void;
   unauthorized: () => void;
+  stateChanged: (state: PartyStateMessage) => void;
 }
 
 export interface PartySessionOptions {
   code: string;
-  link: string;
+  link: Promise<string | null>;
   session: Session;
   loadout: Loadout;
+  platform: PlatformId;
   host: PartyHost;
   connect: (handlers: GameSocketHandlers) => PartySocket;
   rounds: RoundFactory;
@@ -63,7 +69,10 @@ export class PartySession {
   private room: PartyRoomView | undefined;
   private card: Card | undefined;
   private shown: PartyScreen["kind"] | undefined;
+  private adFor: PartyResultsMessage | undefined;
+  private adPending = false;
   private closed = false;
+  private link: string | null = null;
 
   constructor(private readonly options: PartySessionOptions) {
     this.flow = new PartyFlow(options.session.user.id);
@@ -75,6 +84,14 @@ export class PartySession {
       ended: (code) => this.ended(code),
     });
     this.render();
+    void options.link.then(
+      (link) => {
+        if (this.closed) return;
+        this.link = link;
+        this.render();
+      },
+      () => undefined,
+    );
   }
 
   board(): BoardRow[] {
@@ -109,13 +126,14 @@ export class PartySession {
   }
 
   private hello(): HelloMessage {
-    const { session, code, loadout } = this.options;
+    const { session, code, loadout, platform } = this.options;
     return {
       t: "hello",
       token: session.token,
       party: code,
       car: loadout.car,
       driver: loadout.driver,
+      platform,
     };
   }
 
@@ -132,6 +150,7 @@ export class PartySession {
     }
     this.run(this.flow.receive(message, this.options.now()));
     if (this.closed) return;
+    if (message.t === "partyState") this.options.callbacks.stateChanged(message);
     if (
       message.t === "welcome" ||
       message.t === "snapshot" ||
@@ -154,6 +173,9 @@ export class PartySession {
           break;
         case "prefetch":
           this.options.prefetch(effect.map);
+          break;
+        case "midgame":
+          midgameThen(effect.moment, () => undefined);
           break;
         case "send":
           this.socket.send(effect.message);
@@ -197,7 +219,7 @@ export class PartySession {
     const props = {
       state: screen.state,
       selfId: this.options.session.user.id,
-      link: this.options.link,
+      link: this.link,
       notice: screen.notice,
     };
     if (this.room) {
@@ -208,7 +230,7 @@ export class PartySession {
       settings: (settings) => this.send({ t: "partySettings", settings }),
       start: () => this.send({ t: "startParty" }),
       kick: (id) => this.send({ t: "kick", id }),
-      copyLink: () => this.options.copy(this.options.link),
+      copyLink: (link) => this.options.copy(link),
       leave: () => this.leave(),
     });
     this.shown = "room";
@@ -245,6 +267,8 @@ export class PartySession {
     }
     if (screen.kind === "results") {
       if (this.card?.kind === "results" && this.card.key === screen.results) return;
+      if (this.adFor !== screen.results) return this.adBreak(screen.results);
+      if (this.adPending) return;
       this.setCard({
         kind: "results",
         key: screen.results,
@@ -258,6 +282,15 @@ export class PartySession {
       return;
     }
     this.setCard(undefined);
+  }
+
+  private adBreak(results: PartyResultsMessage): void {
+    this.adFor = results;
+    this.adPending = true;
+    midgameThen("partyResults", () => {
+      this.adPending = false;
+      if (!this.closed) this.render();
+    });
   }
 
   private setCard(card: Card | undefined): void {

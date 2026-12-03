@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Queue and A</title>
+    <link rel="stylesheet" href="parody.css" />
+    <style>
+      .face {
+        background: repeating-linear-gradient(0deg, #ffc79a 0 48px, #ffb784 48px 96px);
+      }
+      .ticket {
+        background: #fff;
+        border: 10px solid var(--outline);
+        border-radius: 18px;
+        left: 70px;
+        position: absolute;
+        right: 70px;
+        top: 34px;
+        height: 300px;
+        transform: rotate(-4deg);
+      }
+      .ticket::before,
+      .ticket::after {
+        background: #ffc79a;
+        border: 10px solid var(--outline);
+        border-radius: 50%;
+        content: "";
+        height: 50px;
+        position: absolute;
+        top: 115px;
+        width: 50px;
+      }
+      .ticket::before {
+        left: -40px;
+      }
+      .ticket::after {
+        right: -40px;
+      }
+      .h {
+        color: #5b2bc2;
+        font-size: 108px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        top: 66px;
+        transform: rotate(-4deg);
+      }
+      .h b {
+        color: var(--taxi);
+      }
+      .num {
+        color: var(--outline);
+        font-size: 30px;
+        font-style: italic;
+        left: 0;
+        right: 0;
+        text-align: center;
+        top: 276px;
+        transform: rotate(-4deg);
+      }
+      .tag {
+        font-size: 36px;
+        left: 50%;
+        padding: 8px 24px;
+        top: 650px;
+        transform: translateX(-50%) skewX(-10deg);
+      }
+      .fine {
+        font-size: 28px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        top: 718px;
+      }
+    </style>
+  </head>
+  <body class="tall">
+    <div class="face">
+      <svg class="abs" style="left: 0; top: 360px; width: 512px" viewBox="0 0 512 280">
+        <g class="o" stroke-width="8">
+          <rect x="-10" y="250" width="540" height="40" fill="#bcaf98" />
+          <g transform="translate(16 40)">
+            <rect x="10" y="90" width="70" height="120" rx="12" fill="#3f88c5" />
+            <rect x="12" y="18" width="66" height="70" rx="12" fill="#e8b796" />
+            <path d="M8 36 Q10 8 45 8 Q80 8 82 36 Z" fill="#c46b2d" />
+            <circle cx="34" cy="54" r="5" fill="#1b1b1f" stroke="none" />
+            <circle cx="56" cy="54" r="5" fill="#1b1b1f" stroke="none" />
+          </g>
+          <g transform="translate(116 30)">
+            <rect x="10" y="100" width="70" height="120" rx="12" fill="#3be37a" />
+            <rect x="12" y="28" width="66" height="70" rx="12" fill="#7a4a2e" />
+            <rect x="6" y="18" width="78" height="22" rx="6" fill="#ffc21a" />
+            <circle cx="34" cy="64" r="5" fill="#1b1b1f" stroke="none" />
+            <circle cx="56" cy="64" r="5" fill="#1b1b1f" stroke="none" />
+          </g>
+          <g transform="translate(216 44)">
+            <rect x="10" y="86" width="70" height="120" rx="12" fill="#f2479a" />
+            <rect x="12" y="14" width="66" height="70" rx="12" fill="#c99a74" />
+            <path
+              d="M8 40 Q8 0 45 0 Q82 0 82 40 L74 40 Q70 18 45 18 Q20 18 16 40 Z"
+              fill="#5b2bc2"
+            />
+            <circle cx="34" cy="50" r="5" fill="#1b1b1f" stroke="none" />
+            <circle cx="56" cy="50" r="5" fill="#1b1b1f" stroke="none" />
+          </g>
+          <g transform="translate(316 36)">
+            <rect x="10" y="94" width="70" height="120" rx="12" fill="#ff8a00" />
+            <rect x="12" y="22" width="66" height="70" rx="12" fill="#e8b796" />
+            <rect x="12" y="46" width="66" height="16" rx="4" fill="#1b1b1f" />
+            <path d="M6 30 Q10 0 45 2 Q80 0 84 30 Z" fill="#1b1b1f" />
+          </g>
+          <g transform="translate(416 46)">
+            <rect x="10" y="84" width="70" height="120" rx="12" fill="#9fe0c2" />
+            <rect x="12" y="12" width="66" height="70" rx="12" fill="#7a4a2e" />
+            <circle cx="34" cy="48" r="5" fill="#1b1b1f" stroke="none" />
+            <circle cx="56" cy="48" r="5" fill="#1b1b1f" stroke="none" />
+          </g>
+        </g>
+      </svg>
+      <div class="art" style="background-image: url(art/parody-queue-and-a-tall.png)"></div>
+      <div class="copy">
+        <div class="ticket"></div>
+        <div class="h abs">Queue<br /><b>&amp;</b> A</div>
+        <div class="num abs">NOW SERVING No. 47</div>
+        <div class="tag abs"><span>Britain's favourite queue.</span></div>
+        <div class="fine abs">Ask anything. Please wait.</div>
+      </div>
+    </div>
+  </body>
+</html>

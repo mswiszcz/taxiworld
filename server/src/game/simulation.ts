@@ -75,7 +75,7 @@ import {
 } from "./customers.ts";
 import { FareTimes, fareTimeLimit } from "./fareTime.ts";
 import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
-import type { ShiftSink } from "./progress.ts";
+import type { AdBonusIssuer, ShiftOutcome, ShiftSink } from "./progress.ts";
 import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
@@ -159,6 +159,7 @@ export interface PartyMode {
 export interface SimulationOptions {
   city: CityRuntime;
   shifts: ShiftSink;
+  adBonus?: AdBonusIssuer;
   random?: () => number;
   botTarget?: number;
   party?: PartyMode;
@@ -216,6 +217,7 @@ interface BankedShift {
   rank: number;
   ranked: number;
   payout: number;
+  outcome?: ShiftOutcome;
 }
 
 export class Simulation implements ItemContext {
@@ -661,6 +663,7 @@ export class Simulation implements ItemContext {
       driver: pick(DRIVER_IDS),
       guest: false,
       bot: true,
+      platform: "web",
       loadout: { tuning: {}, cosmetics: {} },
     });
   }
@@ -1064,7 +1067,8 @@ export class Simulation implements ItemContext {
   }
 
   private endShift(cab: Cab): void {
-    const { grade, rank, ranked, payout } = this.bank(cab, true);
+    const { grade, rank, ranked, payout, outcome } = this.bank(cab, true);
+    const bonus = outcome && this.adBonusFor(cab, outcome);
     this.events.push({
       kind: "shiftOver",
       net: cab.net,
@@ -1076,8 +1080,15 @@ export class Simulation implements ItemContext {
       grade,
       payout,
       walletEarned: cab.wallet,
+      ...(bonus && { bonus }),
     });
     if (this.options.party && !cab.profile.bot) this.bench(cab);
+  }
+
+  private adBonusFor(cab: Cab, outcome: ShiftOutcome): string | undefined {
+    if (cab.profile.platform === "web" || outcome.party) return undefined;
+    if (outcome.walletEarned + outcome.payout <= 0) return undefined;
+    return this.options.adBonus?.issue(outcome);
   }
 
   private bank(cab: Cab, fullShift: boolean): BankedShift {
@@ -1092,7 +1103,7 @@ export class Simulation implements ItemContext {
     stats.money = cab.money;
     if (profile.bot) return { grade, rank, ranked, payout };
     this.round?.record(profile.id, cab.money, stats.fares, grade);
-    this.options.shifts.record({
+    const outcome: ShiftOutcome = {
       ownerId: profile.id,
       guest: profile.guest,
       city: this.options.city.id,
@@ -1116,8 +1127,9 @@ export class Simulation implements ItemContext {
         contestedPickups: cab.contestedPickups,
         crowdAvg: cab.crowdSamples > 0 ? roundCents(cab.crowdTotal / cab.crowdSamples) : 0,
       },
-    });
-    return { grade, rank, ranked, payout };
+    };
+    this.options.shifts.record(outcome);
+    return { grade, rank, ranked, payout, outcome };
   }
 
   private refill(): void {

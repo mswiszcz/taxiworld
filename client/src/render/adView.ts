@@ -24,9 +24,17 @@ import {
   type AdSlotKind,
   type Vec2,
 } from "@taxiworld/shared";
+import { drawnCreative } from "../game/houseAds.ts";
+import type { Billboards } from "../platform/platform.ts";
+import { serverUrl } from "../net/serverUrl.ts";
 
 export type TextureLoad = (url: string) => Promise<Texture>;
 export type GroundHeight = (x: number, y: number) => number;
+
+export interface AdViewOptions {
+  loader?: TextureLoad;
+  billboards?: Billboards;
+}
 
 const UP = new Vector3(0, 1, 0);
 const UNIT = new Vector3(1, 1, 1);
@@ -172,12 +180,16 @@ export class AdView {
   private faceMeshes: InstancedMesh[] = [];
   private reportTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private readonly load: TextureLoad;
+  private readonly billboards: Billboards;
 
   constructor(
     slots: readonly AdSlot[],
     groundHeight: GroundHeight,
-    private readonly load: TextureLoad = loadCreative,
+    { loader = loadCreative, billboards = "paid" }: AdViewOptions = {},
   ) {
+    this.load = loader;
+    this.billboards = billboards;
     const frames: Frames = { legs: [], panels: [], poles: [] };
     for (const slot of slots) {
       const ground = groundHeight(slot.position[0], slot.position[1]);
@@ -249,7 +261,7 @@ export class AdView {
     }
     const groups = new Map<string, FaceGroup>();
     for (const [slotId, plan] of this.plans) {
-      const creativeId = this.assigned.get(slotId) ?? "";
+      const creativeId = this.drawn(slotId, plan.kind);
       const key = `${plan.kind}:${creativeId}`;
       const group = groups.get(key) ?? { kind: plan.kind, creativeId, matrices: [] };
       group.matrices.push(...plan.faces);
@@ -297,7 +309,7 @@ export class AdView {
   }
 
   private report(): void {
-    if (!this.onShown) return;
+    if (!this.onShown || this.billboards !== "paid") return;
     const shown: AdAssignment[] = [];
     for (const [slotId, creativeId] of this.assigned) {
       if (!this.loaded.has(creativeId) || this.reported.get(slotId) === creativeId) continue;
@@ -307,10 +319,14 @@ export class AdView {
     if (shown.length > 0) this.onShown(shown);
   }
 
+  private drawn(slotId: number, kind: AdSlotKind): string {
+    return drawnCreative(kind, slotId, this.assigned.get(slotId) ?? "", this.billboards);
+  }
+
   private creativeTexture(creativeId: string): Promise<Texture | undefined> {
     const cached = this.textures.get(creativeId);
     if (cached) return cached;
-    const pending = this.load(adCreativeUrl(creativeId)).then(
+    const pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
       (texture) => this.keep(texture),
       () => {
         console.warn(`Ad creative "${creativeId}" failed to load`);

@@ -1,4 +1,5 @@
 import { ITEMS, TIPS, WALLET, type FareRating, type ItemId, type TipKind } from "@taxiworld/shared";
+import type { Platform } from "../platform/platform.ts";
 import type { TipPanel } from "./tipStack.ts";
 
 const moneyFormat = new Intl.NumberFormat("en-GB", {
@@ -86,4 +87,23 @@ export function poachNotice(
 export function shortAttribution(full: string): string {
   const [first, ...rest] = full.split(";");
   return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;
+}
+
+type Accounts = Pick<Platform, "allowsOwnAccounts" | "accountsAvailable">;
+
+function canLogIn(accounts: Accounts): boolean {
+  return accounts.allowsOwnAccounts || accounts.accountsAvailable;
+}
+
+export function guestKeepPrompt(accounts: Accounts, currency: string): string | undefined {
+  if (!canLogIn(accounts)) return undefined;
+  return accounts.allowsOwnAccounts
+    ? `Register to keep your ${currency}`
+    : `Log in with CrazyGames to keep your ${currency}`;
+}
+
+export function guestLoginHint(accounts: Accounts): string | undefined {
+  return canLogIn(accounts)
+    ? "Playing as a guest. Log in from the garage to keep scores."
+    : undefined;
 }

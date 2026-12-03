@@ -1,11 +1,12 @@
-import { CARS, TICK_RATE, decodeSnapshot } from "@taxiworld/shared";
+import { CARS, MAX_MESSAGE_BYTES, TICK_RATE, decodeSnapshot } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { buildTestApp, registerUser } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
+import { Lobby } from "../game/lobby.ts";
 import { connectSocket } from "../test/socket.ts";
-import { CLOSE_CODES, MAX_MESSAGE_BYTES } from "./gameSocket.ts";
+import { CLOSE_CODES } from "./gameSocket.ts";
 
 let database: TestDatabase;
 let app: FastifyInstance;
@@ -27,6 +28,8 @@ async function guestToken(name = "Visitor"): Promise<string> {
   const response = await app.inject({ method: "POST", url: "/api/auth/guest", payload: { name } });
   return response.json().token;
 }
+
+const WELCOMED = { t: "welcome", city: "london", resumed: false };
 
 function hello(token: string) {
   return { t: "hello", token, city: "london", car: "hatch", driver: "pearl" };
@@ -136,6 +139,102 @@ describe("WebSocket /ws", () => {
       const client = await connectSocket(url);
       client.send("x".repeat(MAX_MESSAGE_BYTES + 1));
       expect(await client.closed).toBe(1009);
+    });
+  });
+});
+
+describe("WebSocket /ws origin", () => {
+  let guarded: FastifyInstance;
+  let guardedUrl: string;
+  let host: string;
+
+  beforeEach(async () => {
+    guarded = (
+      await buildTestApp(database, {
+        corsOrigins: ["https://*.crazygames.com", "https://*.poki-gdn.com"],
+      })
+    ).app;
+    const address = await guarded.listen({ port: 0, host: "127.0.0.1" });
+    guardedUrl = `${address.replace("http", "ws")}/ws`;
+    host = new URL(address).host;
+  });
+  afterEach(async () => guarded.close());
+
+  async function join(target: string, origin?: string, platform = "web") {
+    const join = vi.spyOn(Lobby.prototype, "join");
+    const client = await connectSocket(target, origin ? { origin } : {});
+    client.send({ ...hello(await guestToken()), platform });
+    const welcome = await client.next("welcome");
+    client.socket.close();
+    const profile = join.mock.calls[0]?.[1];
+    join.mockRestore();
+    return { welcome, platform: profile?.platform };
+  }
+
+  describe("with allowed origins", () => {
+    it("accepts a listed origin", async () => {
+      expect((await join(guardedUrl, "https://www.crazygames.com")).welcome).toMatchObject(
+        WELCOMED,
+      );
+    });
+
+    it("accepts its own host", async () => {
+      expect((await join(guardedUrl, `http://${host}`)).welcome).toMatchObject(WELCOMED);
+    });
+
+    it("accepts a request without an Origin", async () => {
+      expect((await join(guardedUrl)).welcome).toMatchObject(WELCOMED);
+    });
+
+    it("refuses a foreign origin", async () => {
+      await expect(
+        connectSocket(guardedUrl, { origin: "https://evil.example.com" }),
+      ).rejects.toThrow("403");
+    });
+  });
+
+  describe("with a CrazyGames hello", () => {
+    it("plays as CrazyGames from a portal", async () => {
+      const joined = await join(guardedUrl, "https://www.crazygames.com", "crazygames");
+      expect(joined.platform).toBe("crazygames");
+    });
+
+    it("plays as web from its own host", async () => {
+      expect((await join(guardedUrl, `http://${host}`, "crazygames")).platform).toBe("web");
+    });
+
+    it("plays as web without an Origin", async () => {
+      expect((await join(guardedUrl, undefined, "crazygames")).platform).toBe("web");
+    });
+
+    it("plays as web without allowed origins", async () => {
+      const joined = await join(url, "https://www.crazygames.com", "crazygames");
+      expect(joined.platform).toBe("web");
+    });
+  });
+
+  describe("with a Poki hello", () => {
+    it("plays as Poki from a portal", async () => {
+      const joined = await join(guardedUrl, "https://game.poki-gdn.com", "poki");
+      expect(joined.platform).toBe("poki");
+    });
+
+    it("plays as web from its own host", async () => {
+      expect((await join(guardedUrl, `http://${host}`, "poki")).platform).toBe("web");
+    });
+
+    it("plays as web without an Origin", async () => {
+      expect((await join(guardedUrl, undefined, "poki")).platform).toBe("web");
+    });
+
+    it("plays as web without allowed origins", async () => {
+      expect((await join(url, "https://game.poki-gdn.com", "poki")).platform).toBe("web");
+    });
+  });
+
+  describe("without allowed origins", () => {
+    it("accepts any origin", async () => {
+      expect((await join(url, "https://evil.example.com")).welcome).toMatchObject(WELCOMED);
     });
   });
 });

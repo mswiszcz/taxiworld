@@ -1,4 +1,5 @@
 import type {
+  AdBonusResponse,
   AuthResponse,
   CarId,
   ChallengesResponse,
@@ -13,6 +14,7 @@ import type {
   ShopState,
   TuningSlot,
 } from "@taxiworld/shared";
+import { serverUrl } from "../net/serverUrl.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -34,7 +36,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   if (token) headers.set("Authorization", `Bearer ${token}`);
   let response: Response;
   try {
-    response = await fetch(path, { ...init, headers });
+    response = await fetch(serverUrl(path), { ...init, headers });
   } catch {
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
   }
@@ -67,6 +69,14 @@ export function createGuest(name: string, previousToken?: string): Promise<AuthR
     "/api/auth/guest",
     { method: "POST", body: JSON.stringify({ name }) },
     previousToken,
+  );
+}
+
+export function crazyGamesSignIn(token: string, guestToken?: string): Promise<AuthResponse> {
+  return request(
+    "/api/auth/crazygames",
+    { method: "POST", body: JSON.stringify({ token }) },
+    guestToken,
   );
 }
 
@@ -124,6 +134,10 @@ export function unequipCosmetic(token: string, kind: CosmeticKind): Promise<Shop
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
+}
+
+export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {
+  return post("/api/wallet/ad-bonus", token, { bonus });
 }
 
 export function postFirstDrive(token: string, ms: number): Promise<void> {

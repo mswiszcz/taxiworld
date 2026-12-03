@@ -520,7 +520,7 @@ h3 {
   font-weight: 700;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 640px), (max-width: 900px) and (orientation: portrait) {
   body {
     overflow: auto;
   }
@@ -553,32 +553,180 @@ h3 {
   }
 }
 
-@media (max-height: 500px) {
-  .logo {
-    font-size: 34px;
+@media (max-height: 720px) and (orientation: landscape) and (min-width: 641px) {
+  .garage-screen {
+    --gutter: clamp(12px, 3vh, 24px);
+    gap: clamp(10px, 2.2vh, 16px);
+    grid-template-columns: minmax(0, 1fr) clamp(220px, 24vw, 320px);
   }
 
-  .tagline-hero {
-    display: none;
+  .garage-header {
+    flex-wrap: nowrap;
+    gap: clamp(12px, 2vw, 24px);
+  }
+
+  .brand-block {
+    flex: 0 1 auto;
+  }
+
+  .logo {
+    font-size: clamp(28px, 6.5vh, 46px);
   }
 
   .city-card-art {
-    width: 76px;
+    width: clamp(60px, 12vh, 100px);
+  }
+
+  .city-card-text {
+    padding: 4px 14px 4px 10px;
   }
 
   .city-card-name {
-    font-size: 20px;
+    font-size: clamp(17px, 4vh, 24px);
+  }
+
+  .account {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .account .btn {
+    font-size: 14px;
+    padding: 7px 12px;
   }
 
   .garage-main {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: clamp(10px, 2.2vh, 16px);
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 1fr);
   }
 
   .preview {
-    align-self: start;
-    height: 70vh;
-    position: sticky;
-    top: 12px;
+    min-height: 0;
+  }
+
+  .garage-picks {
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .name-field label {
+    font-size: 14px;
+  }
+
+  .name-field input {
+    font-size: 16px;
+    padding: 6px 10px;
+  }
+
+  .picks-scroll {
+    gap: 10px;
+  }
+
+  .choices legend {
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+
+  .choice-card {
+    gap: 2px;
+    padding: 5px 4px;
+  }
+
+  .choice-art {
+    height: 30px;
+    width: 44px;
+  }
+
+  .choice-portrait {
+    height: 34px;
+    width: 34px;
+  }
+
+  .choice-name {
+    font-size: 12px;
+  }
+
+  .btn-drive {
+    font-size: clamp(22px, 5vh, 30px);
+    padding: 6px;
+  }
+
+  .btn-friends {
+    font-size: 14px;
+    padding: 7px 12px;
+  }
+
+  .leaderboard-panel {
+    padding: 12px 14px;
+  }
+
+  .leaderboard-panel h2 {
+    font-size: clamp(15px, 1.7vw, 20px);
+  }
+
+  .leaderboard-panel .tab {
+    font-size: 12px;
+    padding: 4px 9px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-height: 620px) and (orientation: landscape) and (min-width: 641px) {
+  .tagline-hero,
+  .name-field .field-hint {
+    display: none;
+  }
+}
+
+.banner-slot {
+  height: 250px;
+  max-width: 100%;
+  width: 300px;
+}
+
+.garage-banner {
+  display: flex;
+  grid-area: ad;
+  justify-content: center;
+}
+
+.garage-screen.has-banner {
+  grid-template-areas:
+    "header header"
+    "main board"
+    "main ad";
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+  grid-template-rows: auto 1fr auto;
+}
+
+.garage-screen.is-party.has-banner {
+  grid-template-areas:
+    "header header"
+    "main ad";
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto 1fr;
+}
+
+.garage-screen.is-party.has-banner .garage-banner {
+  align-self: start;
+}
+
+@media (max-width: 640px), (max-width: 900px) and (orientation: portrait) {
+  .banner-slot {
+    height: 50px;
+    width: 320px;
+  }
+
+  .garage-screen.has-banner {
+    grid-template-areas: "header" "ad" "main" "board";
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+
+  .garage-screen.is-party.has-banner {
+    grid-template-areas: "header" "ad" "main";
   }
 }
 
@@ -2247,6 +2395,64 @@ h3 {
   text-align: center;
 }
 
+.results-double {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.results-double-icon {
+  fill: currentColor;
+  flex: none;
+  height: 1.2em;
+  width: 1.2em;
+}
+
+.results-notice {
+  --stroke: 0.2em;
+  color: #ffe066;
+  font: 400 16px var(--display);
+  margin: 0;
+  text-align: center;
+}
+
+.results-notice:empty {
+  display: none;
+}
+
+.results-card:has(.banner-slot) {
+  max-width: 520px;
+}
+
+.results-card .banner-slot {
+  align-self: center;
+  flex: none;
+  height: 60px;
+  max-width: 728px;
+  width: 100%;
+}
+
+@media (max-width: 560px), (max-height: 600px) {
+  .results-card .banner-slot {
+    height: 50px;
+  }
+}
+
+@media (max-height: 420px) {
+  .results-card .banner-slot {
+    display: none;
+  }
+}
+
+.ad-blocker {
+  background: rgba(10, 6, 30, 0.85);
+  inset: 0;
+  pointer-events: auto;
+  position: fixed;
+  z-index: 100;
+}
+
 .is-staged .results-title {
   animation: slam-in 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both;
 }
@@ -2330,14 +2536,42 @@ h3 {
   outline-offset: 2px;
 }
 
-.auth-dialog {
+.auth-dialog,
+.notice-dialog {
   color: var(--ink);
   max-width: 420px;
   width: calc(100% - 32px);
 }
 
-.auth-dialog::backdrop {
+.auth-dialog::backdrop,
+.notice-dialog::backdrop {
   background: rgba(10, 6, 30, 0.7);
+}
+
+.notice-dialog {
+  max-height: calc(100% - 32px);
+  overflow: auto;
+}
+
+.notice-dialog h3 {
+  font-size: 15px;
+  margin: 14px 0 4px;
+}
+
+.notice-dialog p {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+
+.garage-footer {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.garage-footer .btn-link {
+  font-size: 13px;
+  padding: 0;
 }
 
 .auth-form {

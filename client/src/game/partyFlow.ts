@@ -9,6 +9,7 @@ import {
   type RoundEndMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
+import type { MidgameMoment } from "./midgame.ts";
 
 export interface PartyRound {
   round: number;
@@ -20,6 +21,7 @@ export type PartyEffect =
   | { kind: "mount"; round: PartyRound }
   | { kind: "unmount" }
   | { kind: "prefetch"; map: CityId }
+  | { kind: "midgame"; moment: MidgameMoment }
   | { kind: "fatal"; message: string }
   | { kind: "send"; message: PartyClientMessage };
 
@@ -97,7 +99,7 @@ export class PartyFlow {
     if (this.state?.phase === "results" && standing) {
       effects.push({ kind: "send", message: { t: "backToRoom" } });
     }
-    return [...effects, ...this.unmount()];
+    return [...effects, { kind: "midgame", moment: "partyRoom" }, ...this.unmount()];
   }
 
   screen(): PartyScreen {
@@ -122,6 +124,7 @@ export class PartyFlow {
 
   private onState(state: PartyStateMessage, now: number): PartyEffect[] {
     this.notice = undefined;
+    const entersInterlude = state.phase === "interlude" && this.state?.phase !== "interlude";
     this.state = state;
     this.endsAt = state.endsInMs === null ? 0 : now + state.endsInMs;
     const effects: PartyEffect[] = [];
@@ -129,6 +132,7 @@ export class PartyFlow {
       this.prefetched = state.nextMap;
       effects.push({ kind: "prefetch", map: state.nextMap });
     }
+    if (entersInterlude) effects.push({ kind: "midgame", moment: "partyInterlude" });
     if (state.phase === "room") {
       this.roundEnd = undefined;
       this.mountedEnded = true;

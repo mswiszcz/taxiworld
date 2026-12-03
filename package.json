@@ -11,6 +11,8 @@
   "scripts": {
     "dev": "concurrently -k -n server,client,portal \"npm run dev -w server\" \"npm run dev -w client\" \"npm run dev -w portal\"",
     "build": "npm run build -w client && npm run build -w portal",
+    "build:crazygames": "npm run build -w client -- --mode crazygames && node tools/crazygames/package.ts crazygames",
+    "build:poki": "npm run build -w client -- --mode poki && node tools/crazygames/package.ts poki",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit && tsc -p portal --noEmit",

@@ -23,6 +23,7 @@ import {
   type SmashableProp,
   type Vec2,
 } from "@taxiworld/shared";
+import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
 import { loadModel } from "./assets.ts";
 import { Ambience, type AmbienceOptions } from "./ambience.ts";
@@ -324,7 +325,9 @@ export class CityView {
 
     this.addSmashables(city.props, world, models, shadows);
     this.addClosures(city, world, models, shadows);
-    this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y));
+    this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
+      billboards: platform.billboards,
+    });
     this.root.add(this.ads.group);
   }
 

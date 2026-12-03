@@ -6,6 +6,7 @@ import type {
   DriveInput,
   DriverId,
   Goal,
+  Platform,
   ItemId,
   Landmark,
   ShiftStats,
@@ -22,6 +23,7 @@ export interface CabProfile {
   driver: DriverId;
   guest: boolean;
   bot: boolean;
+  platform: Platform;
   loadout: Loadout;
 }
 

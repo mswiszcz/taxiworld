@@ -1,7 +1,37 @@
+import { isIP } from "node:net";
 import { z } from "zod";
+import { isOriginPattern } from "./http/origins.ts";
 
 const STRIPE_NEEDS_PUBLIC_URL = "PUBLIC_URL is required when Stripe is configured";
 const ADMIN_ID_RULE = "AD_ADMIN_IDS must list advertiser ids (UUIDs), comma-separated";
+const ORIGIN_RULE =
+  "CORS_ORIGINS must list origins like https://play.example.com or https://*.crazygames.com, comma-separated";
+
+const TRUST_PROXY_RULE =
+  "TRUST_PROXY must be true, false, or comma-separated proxy IPs/CIDRs (Fastify ignores hop counts)";
+const PREFIX_BITS = { 4: 32, 6: 128 } as const;
+
+function isProxyAddress(entry: string): boolean {
+  const [address = "", prefix, ...rest] = entry.split("/");
+  const family = isIP(address);
+  if (family === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) <= PREFIX_BITS[family as 4 | 6];
+}
+
+function trustProxy(value: string): boolean | string[] | undefined {
+  if (value === "") return undefined;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return commaList(value);
+}
+
+function commaList(value: string): string[] {
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
 
 const envSchema = z
   .object({
@@ -13,13 +43,28 @@ const envSchema = z
     AD_ADMIN_IDS: z
       .string()
       .default("")
-      .transform((value) =>
-        value
-          .split(",")
-          .map((id) => id.trim().toLowerCase())
-          .filter((id) => id.length > 0),
-      )
+      .transform((value) => commaList(value.toLowerCase()))
       .pipe(z.array(z.uuid(ADMIN_ID_RULE))),
+    CORS_ORIGINS: z
+      .string()
+      .default("")
+      .transform(commaList)
+      .pipe(z.array(z.string().refine(isOriginPattern, ORIGIN_RULE))),
+    TRUST_PROXY: z
+      .string()
+      .trim()
+      .transform(trustProxy)
+      .pipe(
+        z
+          .union([z.boolean(), z.array(z.string().refine(isProxyAddress, TRUST_PROXY_RULE))])
+          .optional(),
+      )
+      .optional(),
+    CRAZYGAMES_GAME_ID: z
+      .string()
+      .trim()
+      .transform((value) => value || undefined)
+      .optional(),
     STRIPE_SECRET_KEY: z.string().min(1).optional(),
     STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   })

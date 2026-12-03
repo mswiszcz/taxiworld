@@ -7,7 +7,7 @@ import {
   type PublicCityId,
   type ServerMessage,
 } from "@taxiworld/shared";
-import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
 import type { UserRepository } from "../db/users.ts";
@@ -17,9 +17,9 @@ import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
 import type { LoadoutSource } from "../game/progress.ts";
 import type { World, WorldClient } from "../game/world.ts";
+import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
-export const MAX_MESSAGE_BYTES = 1024;
 export const MAX_MESSAGES_PER_SECOND = 90;
 export const MAX_BAD_MESSAGES = 10;
 export const MAX_BUFFERED_BYTES = 256 * 1024;
@@ -40,6 +40,7 @@ export interface GameSocketDeps {
   lobby: Lobby;
   loadouts: LoadoutSource;
   parties: PartyRegistry;
+  origins: SocketOrigins;
 }
 
 export interface Player {
@@ -72,6 +73,7 @@ class GameConnection {
     private readonly deps: GameSocketDeps,
     private readonly connections: Map<string, GameConnection>,
     private readonly log: FastifyBaseLogger,
+    private readonly portal: boolean,
   ) {
     this.helloTimer = setTimeout(
       () => this.reject("unauthorized", "hello not received in time", CLOSE_CODES.helloTimeout),
@@ -121,7 +123,14 @@ class GameConnection {
     this.userId = player.id;
     const loadout = await this.deps.loadouts.load(player.id, player.guest, message.car);
     if (this.phase !== "authenticating") return;
-    const profile = { ...player, car: message.car, driver: message.driver, bot: false, loadout };
+    const profile: CabProfile = {
+      ...player,
+      car: message.car,
+      driver: message.driver,
+      bot: false,
+      platform: this.portal ? (message.platform ?? "web") : "web",
+      loadout,
+    };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
     else await this.joinCity(message.city, profile);
   }
@@ -223,8 +232,15 @@ function parse(raw: string): ClientMessage | null {
 
 export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): void {
   const connections = new Map<string, GameConnection>();
-  app.get("/ws", { websocket: true }, (socket, request) => {
-    new GameConnection(socket, deps, connections, request.log);
+  const originOf = (request: FastifyRequest) =>
+    classifySocketOrigin(request.headers.origin, request.headers.host, deps.origins);
+  const preValidation = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (originOf(request) === "refused") {
+      await reply.code(403).send({ error: "Origin not allowed" });
+    }
+  };
+  app.get("/ws", { websocket: true, preValidation }, (socket, request) => {
+    new GameConnection(socket, deps, connections, request.log, originOf(request) === "portal");
   });
   app.addHook("preClose", async () => {
     for (const connection of [...connections.values()]) {

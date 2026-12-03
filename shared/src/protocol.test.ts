@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { MAX_MESSAGE_BYTES } from "./constants.ts";
+import { HOUSE_CREATIVES, type AdAssignment } from "./ads.ts";
 import {
+  adsLoadedMessages,
   clientMessageSchema,
   decodeSnapshot,
   effectBits,
@@ -226,5 +229,51 @@ describe("isPartyMessage", () => {
 
   it.each(["useItem", "startShift"])("leaves %s alone", (t) => {
     expect(isPartyMessage(clientMessageSchema.parse({ t }))).toBe(false);
+  });
+});
+
+describe("adsLoadedMessages", () => {
+  const worstId = `a${"-".repeat(63)}`;
+  const worst = (count: number): AdAssignment[] =>
+    Array.from({ length: count }, (_, i) => [Number.MAX_SAFE_INTEGER - i, worstId]);
+  const house = Object.values(HOUSE_CREATIVES).flat();
+  const london: AdAssignment[] = Array.from({ length: 274 }, (_, id) => [
+    id,
+    house[id % house.length]!,
+  ]);
+  const withinLimit = (ads: readonly AdAssignment[]) =>
+    adsLoadedMessages(ads).every((message) => JSON.stringify(message).length <= MAX_MESSAGE_BYTES);
+
+  it("keeps worst-case messages within the limit", () => {
+    expect(withinLimit(worst(500))).toBe(true);
+  });
+
+  it("keeps London messages within the limit", () => {
+    expect(withinLimit(london)).toBe(true);
+  });
+
+  it("keeps every entry in order", () => {
+    for (const ads of [worst(500), london]) {
+      expect(adsLoadedMessages(ads).flatMap((message) => message.ads)).toEqual(ads);
+    }
+  });
+
+  it("packs a London city into few messages", () => {
+    expect(adsLoadedMessages(london).length).toBeLessThanOrEqual(8);
+  });
+
+  it("sends messages the server accepts", () => {
+    const shortest: AdAssignment[] = Array.from({ length: 300 }, () => [0, "a"]);
+    for (const ads of [worst(30), london, shortest]) {
+      for (const message of adsLoadedMessages(ads)) {
+        expect(clientMessageSchema.safeParse(message).success).toBe(true);
+      }
+    }
+  });
+
+  describe("with no entries", () => {
+    it("sends nothing", () => {
+      expect(adsLoadedMessages([])).toEqual([]);
+    });
   });
 });

@@ -40,6 +40,7 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "propRestored") return true;
   if (event.kind === "joined" || event.kind === "left" || event.kind === "propBroken") return true;
   if (event.net === viewer.net) return true;
+  if (event.kind === "shiftOver") return false;
   if (event.kind === "poach" && event.victim === viewer.net) return true;
   if (event.kind === "poach" && withinInterest(viewer, simulation.cab(event.victim))) return true;
   return withinInterest(viewer, simulation.cab(event.net));
