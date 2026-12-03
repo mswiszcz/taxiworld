@@ -17,17 +17,18 @@ See the spec.
 
 ## Tasks
 
-| #   | Task                       | Depends          | Status                                      | Next action     |
-| --- | -------------------------- | ---------------- | ------------------------------------------- | --------------- |
-| T1  | host abstraction           | —                | merged b8bab6f                              | none            |
-| T4  | side-effect seams          | —                | merged 413d091                              | none            |
-| T2  | party async round API      | T1               | merged df9ed5a                              | none            |
-| T3  | GameConnection host client | T1               | merged 4494084                              | none            |
-| T5a | worker core                | T1, T4           | merged 9f48aac                              | none            |
-| T6a | RemoteWorld                | T1               | merged 87a0873                              | none            |
-| T5b | worker robustness          | T5a              | running (+roundFailed, shutdown banking)    | wait for report |
-| T6b | WorkerPool                 | T5a, T6a         | running (+stop=destroy, roundFailed reject) | wait for report |
-| T7  | wiring + config            | T2, T3, T5b, T6b | todo                                        | wait            |
-| T8  | observability              | T6b              | todo                                        | wait            |
-| T9  | worker benchmark           | T6b              | todo                                        | wait            |
-| T10 | docs                       | T7               | todo                                        | wait            |
+| #   | Task                       | Depends          | Status                       | Next action     |
+| --- | -------------------------- | ---------------- | ---------------------------- | --------------- |
+| T1  | host abstraction           | —                | merged b8bab6f               | none            |
+| T4  | side-effect seams          | —                | merged 413d091               | none            |
+| T2  | party async round API      | T1               | merged df9ed5a               | none            |
+| T3  | GameConnection host client | T1               | merged 4494084               | none            |
+| T5a | worker core                | T1, T4           | merged 9f48aac               | none            |
+| T6a | RemoteWorld                | T1               | merged 87a0873               | none            |
+| T5b | worker robustness          | T5a              | merged                       | none            |
+| T6b | WorkerPool                 | T5a, T6a         | merged                       | none            |
+| T7  | wiring + config            | T2, T3, T5b, T6b | merged                       | none            |
+| T8  | observability              | T6b              | merged 598f8d3               | none            |
+| T9  | worker benchmark           | T6b              | merged 598f8d3               | none            |
+| T10 | docs                       | T7               | done (uncommitted in ww-t10) | merge           |
+| R   | review                     | T1–T10           | running                      | wait for report |
