@@ -59,8 +59,10 @@ import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts
 import {
   blocksGeometry,
   exitRects,
+  hazed,
   outskirtBlocks,
   rectsGeometry,
+  setHaze,
   type OutskirtRoofs,
 } from "./skyline.ts";
 import { StreetLife } from "./streetLife.ts";
@@ -317,7 +319,11 @@ export class CityView {
       this.surface.surfaceHeight,
       settings.outskirtRoofs,
     );
-    if (outskirts) this.add(outskirts, buildingMaterial, { cast: false, receive: false });
+    if (outskirts) {
+      setHaze(outskirts, city.bounds, settings.outskirts);
+      const hazeMaterial = hazed(facadeMaterial(atlas, facadeMaps, wallSurfaces, roofSurfaces));
+      this.add(outskirts, hazeMaterial, { cast: false, receive: false });
+    }
 
     if (geometry.ramps) {
       const hazard = hazardTexture();

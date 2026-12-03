@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color } from "three";
+import { BufferAttribute, BufferGeometry, Color, type Material } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityData, Vec2 } from "@taxiworld/shared";
 import {
@@ -236,6 +236,44 @@ function blockPieces(
     ...line.chimneys,
     ...line.boxes,
   ];
+}
+
+const HAZE_START = 40;
+const HAZE_MAX = 0.92;
+
+export function setHaze(geometry: BufferGeometry, bounds: Bounds, band: number): void {
+  const position = geometry.getAttribute("position");
+  const haze = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = -position.getZ(i);
+    const dx = Math.max(bounds.minX - x, 0, x - bounds.maxX);
+    const dy = Math.max(bounds.minY - y, 0, y - bounds.maxY);
+    const t = Math.min(1, Math.max(0, (Math.hypot(dx, dy) - HAZE_START) / (band - HAZE_START)));
+    haze[i] = HAZE_MAX * t * (2 - t);
+  }
+  geometry.setAttribute("haze", new BufferAttribute(haze, 1));
+}
+
+export function hazed<T extends Material>(material: T): T {
+  const compile = material.onBeforeCompile.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    compile(shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float haze;\nvarying float vHaze;",
+      )
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHaze = haze;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vHaze;")
+      .replace(
+        "#include <fog_fragment>",
+        "#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, vHaze);\n#endif",
+      );
+  };
+  material.customProgramCacheKey = () => "skyline-haze";
+  return material;
 }
 
 export function rectsGeometry(rects: readonly Rect[], level: number): BufferGeometry | undefined {

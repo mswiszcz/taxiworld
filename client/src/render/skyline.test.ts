@@ -1,4 +1,4 @@
-import type { BufferGeometry } from "three";
+import { BufferAttribute, BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
 import { pieceDefects } from "./cityCheck.ts";
@@ -10,6 +10,7 @@ import {
   exitRects,
   horizonSilhouettes,
   outskirtBlocks,
+  setHaze,
   type Block,
   type Rect,
 } from "./skyline.ts";
@@ -182,4 +183,29 @@ describe("blocksGeometry roofs", () => {
       }, 20_000);
     });
   }
+});
+
+describe("setHaze", () => {
+  const at = (x: number, y: number) => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array([x, 0, -y]), 3));
+    setHaze(geometry, bounds, 300);
+    return geometry.getAttribute("haze").getX(0);
+  };
+
+  it("leaves the edge clear", () => {
+    expect(at(bounds.maxX + 10, 0)).toBe(0);
+  });
+
+  it("thickens with distance", () => {
+    expect(at(0, bounds.maxY + 150)).toBeGreaterThan(at(0, bounds.maxY + 80));
+  });
+
+  it("nearly hides the far ring", () => {
+    expect(at(bounds.minX - 300, 0)).toBeGreaterThan(0.85);
+  });
+
+  it("measures corners diagonally", () => {
+    expect(at(bounds.maxX + 100, bounds.maxY + 100)).toBeGreaterThan(at(bounds.maxX + 100, 0));
+  });
 });
