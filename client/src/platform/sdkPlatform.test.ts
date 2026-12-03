@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   CGAdCallbacks,
   CGInviteParams,
@@ -7,7 +7,7 @@ import type {
   CrazyGamesSDK,
 } from "./crazygamesSdk.d.ts";
 import type { Platform } from "./platform.ts";
-import { sdkPlatform } from "./sdkPlatform.ts";
+import { AD_TIMEOUT_MS, sdkPlatform } from "./sdkPlatform.ts";
 
 const fallback = { inviteLink: (code: string) => `https://web.example/p/${code}` } as Platform;
 
@@ -183,6 +183,68 @@ describe("sdkPlatform", () => {
       void platform.midgame();
       ads[0]?.callbacks.adStarted?.();
       expect(playing).toEqual([]);
+    });
+  });
+
+  describe("when the SDK never answers", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("settles a midgame request as not rewarded and ends playing", async () => {
+      vi.useFakeTimers();
+      const { ads, platform } = fakeSdk();
+      const playing: boolean[] = [];
+      platform.onAdPlaying((value) => playing.push(value));
+      const done = platform.midgame();
+      ads[0]?.callbacks.adStarted?.();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      await expect(done).resolves.toBeUndefined();
+      expect(playing).toEqual([true, false]);
+    });
+
+    it("settles a rewarded request as false", async () => {
+      vi.useFakeTimers();
+      const { ads, platform } = fakeSdk();
+      const reward = platform.rewarded();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      await expect(reward).resolves.toBe(false);
+      expect(ads).toHaveLength(1);
+    });
+
+    it("allows a new request afterwards", async () => {
+      vi.useFakeTimers();
+      const { ads, platform } = fakeSdk();
+      void platform.rewarded();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      void platform.rewarded();
+      expect(ads).toHaveLength(2);
+    });
+
+    it("ignores callbacks arriving after the timeout", async () => {
+      vi.useFakeTimers();
+      const { ads, platform } = fakeSdk();
+      const playing: boolean[] = [];
+      platform.onAdPlaying((value) => playing.push(value));
+      const reward = platform.rewarded();
+      ads[0]?.callbacks.adStarted?.();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      ads[0]?.callbacks.adFinished?.();
+      await expect(reward).resolves.toBe(false);
+      expect(playing).toEqual([true, false]);
+    });
+
+    it("does not time out a request that finished", async () => {
+      vi.useFakeTimers();
+      const { ads, platform } = fakeSdk();
+      const playing: boolean[] = [];
+      platform.onAdPlaying((value) => playing.push(value));
+      const reward = platform.rewarded();
+      ads[0]?.callbacks.adStarted?.();
+      ads[0]?.callbacks.adFinished?.();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      await expect(reward).resolves.toBe(true);
+      expect(playing).toEqual([true, false]);
     });
   });
 

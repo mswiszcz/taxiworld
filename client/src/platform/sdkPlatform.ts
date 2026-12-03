@@ -34,6 +34,8 @@ function toggle(start: () => void, stop: () => void): { start(): void; stop(): v
   };
 }
 
+export const AD_TIMEOUT_MS = 60_000;
+
 export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
   const gameplay = toggle(
     () => sdk.game.gameplayStart(),
@@ -60,9 +62,11 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
     return new Promise((resolve) => {
       let started = false;
       let settled = false;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       const settle = (rewarded: boolean) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timeout);
         adInFlight = false;
         if (started) playing(false);
         resolve(rewarded);
@@ -80,6 +84,7 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
         return true;
       });
       if (!requested) settle(false);
+      else if (!settled) timeout = setTimeout(() => settle(false), AD_TIMEOUT_MS);
     });
   }
 

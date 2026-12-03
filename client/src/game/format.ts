@@ -87,3 +87,9 @@ export function shortAttribution(full: string): string {
   const [first, ...rest] = full.split(";");
   return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;
 }
+
+export function guestKeepPrompt(allowsOwnAccounts: boolean, currency: string): string {
+  return allowsOwnAccounts
+    ? `Register to keep your ${currency}`
+    : `Log in with CrazyGames to keep your ${currency}`;
+}
