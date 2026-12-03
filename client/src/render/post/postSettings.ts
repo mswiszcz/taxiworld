@@ -28,7 +28,7 @@ export interface PostSettings {
   samples: number;
 }
 
-const GRADE: GradeSettings = { saturation: 1.3, contrast: 1.08, vignette: 0.2 };
+const GRADE: GradeSettings = { saturation: 1.1, contrast: 1.1, vignette: 0.18 };
 const BLOOM: BloomSettings = { strength: 0.45, radius: 0.4, threshold: 1.6 };
 const OCCLUSION: OcclusionSettings = {
   resolution: 0.5,
