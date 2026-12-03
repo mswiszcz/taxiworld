@@ -1,0 +1,44 @@
+# Ledger: Graphics Gap steps 1, 2, 3, 6
+
+Spec: [[Graphics Gap]] (`docs/art/Graphics Gap.md`). Integration branch `feat/graphics-gap`, worktree `.claude/worktrees/graphics-gap`, base `60cae29`.
+
+## Decisions (2026-12-03)
+
+- KTX2 encoder: Homebrew `basisu` (Basis Universal 2.50), build-time only. No npm dependency. The decoder ships from `three/examples/jsm/libs/basis/`.
+- Landmark rebuild against the boards is a separate, later run. This run only checks which streets frame the existing landmarks (in the final visual pass).
+- KTX2 support detection without the game renderer: textures load before `Stage` exists (`match.ts:289` vs `:332`), so `ktx2.ts` probes a throwaway WebGL2 context, which reports the same compressed formats.
+- The facade atlas stays a canvas (it composites baked PNG rows with painted rows at runtime). Only files that ship as-is become KTX2: the prop atlas and the new surface packs.
+- Surface textures are greyscale detail packed four to an RGBA texture (one sample per pixel):
+  - **Walls pack:** R brick, G stucco, B stone_blocks, A roof_slate.
+  - **Ground pack:** R asphalt, G paving_slabs, B stone_blocks, A foliage. This matches the channel order of the ground's surface weights (asphalt, slab, plaza, grass).
+  - Each channel is normalised to mean 0.5. Shaders use `1 + strength * (sample - 0.5) * 2` as a multiplier on the existing colour.
+- Pack size: `Math.min(quality.groundTexture, 512)`: 512 on desktop and phone, 256 on low.
+- Wall-base ambient occlusion already exists in the facade shader for every profile (`WALL_OCCLUSION`), and the ground occlusion rings do the same for the ground. Step 3's "bake AO" is therefore covered, and no new AO work is planned.
+- Clouds already follow the camera (`ambience.ts:318`). They are missing from the frame because of their elevation and the buildings in the way, so they are tuned in the light task (C).
+- Buses are already about 11 % of traffic (`traffic.ts:19-39`). Nothing to do.
+
+## Tasks
+
+| ID  | Tier  | Task                                                                 | Depends | Fence                                                                                                                        | Status | Branch | SHA | Next action       |
+| --- | ----- | -------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | --- | ----------------- |
+| A1  | haiku | Texture build tools: `ktx2.sh`, `pack.py`, encode prop atlas + packs | —       | `tools/art/ktx2.sh`, `tools/art/textures/pack.py`, `client/public/textures/**`                                               | todo   | gg-a1  |     | dispatch          |
+| A2  | haiku | `ktx2.ts` loader, Vite transcoder serving, prop atlas on KTX2        | —       | `client/src/render/ktx2.ts(+test)`, `propAtlas.ts(+test)`, `client/vite.config.ts`                                           | todo   | gg-a2  |     | dispatch          |
+| C   | opus  | Light, colour, outdoor environment, tone mapping, clouds             | —       | `stage.ts`, `environment.ts`, `post/*`, `models/car.ts`, `models/parts.ts`, `garagePreview.ts`, `ambience.ts`                | todo   | gg-c   |     | dispatch          |
+| D1  | haiku | Denser street trees and planters                                     | —       | `scatter.ts(+test)`                                                                                                          | todo   | gg-d1  |     | dispatch          |
+| D3  | haiku | Taller, bevelled kerbs                                               | —       | `cityGeometry.ts` (kerb constants + `kerbProfiles` only), `cityGeometry.test.ts` (kerb tests only)                           | todo   | gg-d3  |     | dispatch          |
+| D4  | haiku | Bolder lane markings                                                 | —       | `streetMarkings.ts(+test)`                                                                                                   | todo   | gg-d4  |     | dispatch          |
+| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | todo   | gg-b   |     | after A1+A2 merge |
+| V   | opus  | Visual pass vs `london-pickup.png`, landmark framing                 | all     | read-only + tuning numbers                                                                                                   | todo   |        |     |                   |
+| R   | opus  | Final review of the merged range                                     | V       | read-only                                                                                                                    | todo   |        |     |                   |
+| Doc | haiku | Docs from code                                                       | R       | `docs/**`                                                                                                                    | todo   |        |     |                   |
+
+D3 and B both touch `cityGeometry.ts`, in separate hunks. The lead merges them.
+
+## Worker runs
+
+| #   | Tier  | Kind  | Task               | Wall time | Outcome  | Notes                                         |
+| --- | ----- | ----- | ------------------ | --------- | -------- | --------------------------------------------- |
+| 1   | haiku | recon | texture loading    | ~3 min    | accurate |                                               |
+| 2   | haiku | recon | light and post     | ~3 min    | accurate | found unused `setAtmosphere`, `bakedMaterial` |
+| 3   | haiku | recon | surfaces           | ~3 min    | accurate |                                               |
+| 4   | haiku | recon | dressing and kerbs | ~3 min    | accurate |                                               |
