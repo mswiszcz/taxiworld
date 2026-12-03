@@ -120,3 +120,25 @@ describe("TRUST_PROXY", () => {
     });
   });
 });
+
+describe("WORLD_WORKERS", () => {
+  it("reads a worker count", () => {
+    expect(loadConfig({ ...BASE, WORLD_WORKERS: " 4 " }).WORLD_WORKERS).toBe(4);
+  });
+
+  it("accepts zero as the in-process switch", () => {
+    expect(loadConfig({ ...BASE, WORLD_WORKERS: "0" }).WORLD_WORKERS).toBe(0);
+  });
+
+  describe("with an empty value", () => {
+    it("leaves the count to the host", () => {
+      expect(loadConfig({ ...BASE, WORLD_WORKERS: "" }).WORLD_WORKERS).toBeUndefined();
+    });
+  });
+
+  describe("with a count out of range", () => {
+    it.each(["-1", "33", "2.5", "many"])("refuses %s", (value) => {
+      expect(() => loadConfig({ ...BASE, WORLD_WORKERS: value })).toThrow("WORLD_WORKERS");
+    });
+  });
+});

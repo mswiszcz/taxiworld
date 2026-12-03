@@ -1,7 +1,8 @@
 import { RECONNECT_GRACE_SECONDS } from "@taxiworld/shared";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { buildTestRuntime, profileFor, seededRandom } from "../../test/fixtures.ts";
 import { hostRecorder } from "../../test/host.ts";
+import type { ShiftSink } from "../progress.ts";
 import type { CityRuntime } from "../simulation.ts";
 import { InProcessWorldHost } from "./inProcessHost.ts";
 import type { HostedWorldOptions } from "./types.ts";
@@ -12,11 +13,12 @@ const party = { roundSeconds: 1, hardCapSeconds: 2, countdownSeconds: 0, sharedC
 const input = { t: "input", throttle: 1, steer: 0, handbrake: false, hop: false, dash: false };
 
 let host: InProcessWorldHost;
+let shifts: { record: Mock<ShiftSink["record"]> };
 
 function hostFor(loadCity: () => Promise<CityRuntime | null> = async () => runtime) {
   host = new InProcessWorldHost({
     loadCity,
-    shifts: { record: () => undefined },
+    shifts,
     random: seededRandom(),
   });
   return host;
@@ -26,7 +28,10 @@ function openWorld(options: Partial<HostedWorldOptions> = {}) {
   return hostFor().open("w", "london", { botTarget: 0, adBonus: false, ...options });
 }
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  shifts = { record: vi.fn() };
+});
 afterEach(async () => {
   await host.close();
   vi.useRealTimers();
@@ -151,6 +156,17 @@ describe("InProcessWorldHost", () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(sent).toBeGreaterThan(1);
       expect(messages).toHaveLength(sent);
+    });
+
+    it("banks a parked driver's shift", async () => {
+      const world = openWorld();
+      world.add(profileFor("a"), hostRecorder().client);
+      world.start();
+      await vi.advanceTimersByTimeAsync(1000);
+      world.disconnect("a");
+      await host.close();
+      expect(shifts.record).toHaveBeenCalledWith(expect.objectContaining({ ownerId: "a" }));
+      expect(world.find("a")).toBeUndefined();
     });
   });
 });

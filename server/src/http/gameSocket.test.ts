@@ -17,13 +17,14 @@ beforeAll(async () => {
   database = await startTestDatabase();
 });
 afterAll(async () => database.stop());
-beforeEach(async () => {
+afterEach(async () => app.close());
+
+async function serve(worldWorkers = 0): Promise<void> {
   await database.reset();
-  app = (await buildTestApp(database)).app;
+  app = (await buildTestApp(database, { worldWorkers })).app;
   const address = await app.listen({ port: 0, host: "127.0.0.1" });
   url = `${address.replace("http", "ws")}/ws`;
-});
-afterEach(async () => app.close());
+}
 
 async function guestToken(name = "Visitor"): Promise<string> {
   const response = await app.inject({ method: "POST", url: "/api/auth/guest", payload: { name } });
@@ -48,7 +49,9 @@ async function joinLobby() {
   return { client, welcome, connection, handleRaw };
 }
 
-describe("WebSocket /ws", () => {
+describe.each([0, 1])("WebSocket /ws on %i world workers", (worldWorkers) => {
+  beforeEach(() => serve(worldWorkers));
+
   describe("without a hello", () => {
     it("rejects gameplay messages", async () => {
       const client = await connectSocket(url);
@@ -147,6 +150,31 @@ describe("WebSocket /ws", () => {
     });
   });
 
+  describe("when the server closes", () => {
+    it("banks the shift in progress", async () => {
+      const { token, user } = await registerUser(app);
+      const client = await connectSocket(url);
+      client.send(hello(token));
+      await client.next("welcome");
+      await client.next("snapshot");
+      await app.close();
+      const { rows } = await database.pool.query("SELECT owner_id FROM shift_metrics");
+      expect(rows).toEqual([{ owner_id: user.id }]);
+    });
+  });
+
+  describe("with an oversized message", () => {
+    it("closes the connection", async () => {
+      const client = await connectSocket(url);
+      client.send("x".repeat(MAX_MESSAGE_BYTES + 1));
+      expect(await client.closed).toBe(1009);
+    });
+  });
+});
+
+describe("WebSocket /ws", () => {
+  beforeEach(() => serve());
+
   describe("with a lobby world", () => {
     it("forwards raw input to the world", async () => {
       const { client, welcome, handleRaw } = await joinLobby();
@@ -199,14 +227,6 @@ describe("WebSocket /ws", () => {
       client.socket.close();
     });
   });
-
-  describe("with an oversized message", () => {
-    it("closes the connection", async () => {
-      const client = await connectSocket(url);
-      client.send("x".repeat(MAX_MESSAGE_BYTES + 1));
-      expect(await client.closed).toBe(1009);
-    });
-  });
 });
 
 describe("WebSocket /ws origin", () => {
@@ -214,6 +234,7 @@ describe("WebSocket /ws origin", () => {
   let guardedUrl: string;
   let host: string;
 
+  beforeEach(() => serve());
   beforeEach(async () => {
     guarded = (
       await buildTestApp(database, {
