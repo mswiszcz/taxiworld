@@ -528,7 +528,9 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const { detail } = context;
   const corniced = detail.cornices && style.cornice;
   const eaves = top + (corniced ? PARAPET_RISE : 0);
-  const roof = detail.roofShapes ? roofGeometry(ring, party, eaves, start, style) : undefined;
+  const roof = detail.roofShapes
+    ? roofGeometry(ring, party, { foot: top, eaves, start }, style)
+    : undefined;
   if (corniced) {
     const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
     parts.push(...parapet(ring, top, style, party, detail.roofDetail, band));
@@ -950,8 +952,7 @@ const along = (from: Vec2, [dx, dy]: Vec2, [x, y]: Vec2) => (x - from[0]) * dx +
 function roofGeometry(
   ring: Vec2[],
   party: ReadonlySet<number>,
-  eaves: number,
-  start: number,
+  { foot, eaves, start }: { foot: number; eaves: number; start: number },
   style: FacadeStyle,
 ): Roof | undefined {
   const outline = roofOutline(ring, party, style.roofShape);
@@ -965,7 +966,8 @@ function roofGeometry(
   const stone = plinthStone(style);
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const gables: Gable[] = [];
-  const quads: Quad[] = ring.map((a, i) => {
+  const quads: Quad[] = [];
+  ring.forEach((a, i) => {
     const j = (i + 1) % ring.length;
     const b = ring[j]!;
     const d = direction(a, b);
@@ -989,22 +991,33 @@ function roofGeometry(
         ],
         stone,
       });
-      return {
-        corners: corners.map(([p, h]) => at(p, h)),
-        uv: corners.map(([p, h]) => [along(a, d, p) * scale, h - start]),
+      const face = (points: [Vec2, number][]): Quad => ({
+        corners: points.map(([p, h]) => at(p, h)),
+        uv: points.map(([p, h]) => [along(a, d, p) * scale, h - start]),
         color: gable,
         facade: PLAIN,
         surface: wall,
-      };
+      });
+      quads.push(face(corners));
+      if (eaves > foot)
+        quads.push(
+          face([
+            [a, foot],
+            [b, foot],
+            [b, eaves],
+            [a, eaves],
+          ]),
+        );
+      return;
     }
     const up: Vec2 = [-d[1], d[0]];
-    return {
+    quads.push({
       corners: corners.map(([p, h]) => at(p, h)),
       uv: corners.map(([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)]),
       color: tiles,
       facade: PLAIN,
       surface: tileSurface,
-    };
+    });
   });
   const cap = ShapeUtils.triangulateShape(
     inner.map(([x, y]) => new Vector2(x, y)),
