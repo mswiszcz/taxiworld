@@ -80,9 +80,9 @@ Counts go to Redis (`adimp:<campaign>:<market>:<day>`) and are flushed to Postgr
 
 Clients of the CrazyGames build ([[CrazyGames]]) draw house ads only. The server is unchanged: it still sends its normal assignment, and the client substitutes what it draws.
 
-- `drawnCreative` (`client/src/game/houseAds.ts`) keeps an assigned house creative and replaces any other creative with `houseCreativeFor(kind, slotId)`: `list[slotId mod n]` of that kind's house list, without the `house-advertise-*` promos. An empty assignment stays empty.
+- `drawnCreative` (`client/src/game/houseAds.ts`) keeps an assigned house creative and replaces any other creative, and any `house-advertise-*` promo (cross-promotion is not allowed on CrazyGames), with `houseCreativeFor(kind, slotId)`: `list[slotId mod n]` of that kind's house list without the promos. An empty assignment stays empty.
 - Paid PNGs are never downloaded by these clients.
-- `adsLoaded` lists only pairs that the server assigned **and** the client drew, so a substituted slot is never reported and never counts as an impression. House ads are never charged anyway ([[#Impression methodology]]), so a portal player costs no advertiser anything.
+- House-only clients never send `adsLoaded`. House ads are never charged anyway ([[#Impression methodology]]), so a portal player is never an impression and costs no advertiser anything.
 - The creative URL is prefixed with the build's `VITE_SERVER_URL`, and the server allows the portal origin for `/api/*` through `CORS_ORIGINS`.
 
 ## Pacing and eligibility
