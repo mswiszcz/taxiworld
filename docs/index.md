@@ -38,3 +38,5 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Vehicles and Characters]], [[Animals]], [[City and Landmarks]], [[UI and VFX]], [[Game Feel]] — per-area art specs.
 - [[Tripo Reference Boards]] — Codex-generated front/right/back/left boards per asset for Tripo image-to-3D.
 - [[Tripo Queue]] — which boards go through Tripo, budgets and the cleanup each needs.
+- [[Asset Backlog]] — every asset still missing, by pipeline (Tripo, Codex, Blender, textures).
+- [[Graphics Gap]] — what separates the game from the concept frames, and the plan to close it on phones.
