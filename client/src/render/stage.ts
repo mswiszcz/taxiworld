@@ -23,13 +23,12 @@ import "./flatNormals.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
-import { FOG_NEAR, horizonFog } from "./sky.ts";
+import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
 const EXPOSURE = 1;
 const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, phone: 70, low: 70 };
-const FAR_BEYOND_FOG = 150;
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
