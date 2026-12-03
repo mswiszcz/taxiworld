@@ -13,10 +13,10 @@ import {
 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
-  BLANK_BELOW,
   NO_ATLAS,
   WALL_SURFACE,
   facadeStyle,
+  readGroundBand,
   roofSurface,
   type FacadeKind,
   type FacadeStyle,
@@ -1409,10 +1409,42 @@ describe("buildCityGeometry", () => {
           const position = geometry.getAttribute("position");
           const facade = geometry.getAttribute("facade");
           return Array.from({ length: position.count }, (_, i) => i).filter(
-            (i) => position.getX(i) > 9.9 && facade.getY(i) < BLANK_BELOW + 0.5,
+            (i) => position.getX(i) > 9.9 && readGroundBand(facade.getY(i)).kind === "blank",
           );
         });
         expect(blanked).toEqual([]);
+      });
+    });
+
+    describe("with shops beside a lower neighbour", () => {
+      it("keeps the street shopfront", () => {
+        const footprint = styledFootprint(
+          "brick",
+          20,
+          (i) => square(0, i * 1e-3, 10),
+          (style) => style.shops && style.roofShape === "flat",
+        );
+        const walls: BufferGeometry[] = [];
+        buildCityGeometry(
+          cityOf(
+            { height: 20, base: 0, footprint, party: [1] },
+            { height: 7, base: 0, footprint: square(10.2, footprint[0]![1], 10), party: [3] },
+          ),
+          flat,
+          {
+            record: (building, piece) => {
+              if (building === 0 && piece.kind === "walls") walls.push(piece.geometry);
+            },
+          },
+        );
+        const bands = walls.flatMap((geometry) => {
+          const position = geometry.getAttribute("position");
+          const facade = geometry.getAttribute("facade");
+          return Array.from({ length: position.count }, (_, i) => i)
+            .filter((i) => position.getX(i) < 0.1 && facade.getX(i) >= 0)
+            .map((i) => readGroundBand(facade.getY(i)).kind);
+        });
+        expect(new Set(bands)).toEqual(new Set(["ground"]));
       });
     });
 

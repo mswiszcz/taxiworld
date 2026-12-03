@@ -9,7 +9,7 @@ import {
 } from "./cityGeometry.ts";
 import { SpatialGrid, distanceToSegment } from "./cityMath.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
-import { ATLAS_ROWS, BLANK_BELOW } from "./facades.ts";
+import { ATLAS_ROWS, readGroundBand } from "./facades.ts";
 
 type Point3 = [number, number, number];
 type Triangle = [Point3, Point3, Point3];
@@ -208,8 +208,9 @@ function uprightFaces(geometry: BufferGeometry): FacadeFace[] {
 }
 
 function onStoreyLine({ row, ground }: FacadeFace, v: number): boolean {
-  const blank = ground < BLANK_BELOW + 0.5 ? BLANK_BELOW - ground : undefined;
-  const lift = blank ?? (ground >= 0 ? GROUND_FLOOR_METRES : 0);
+  const band = readGroundBand(ground);
+  const blank = band.kind === "blank" ? band.below : undefined;
+  const lift = blank ?? (band.kind === "ground" ? GROUND_FLOOR_METRES : 0);
   if (v < lift - STOREY_LINE) return blank !== undefined || v < STOREY_LINE;
   const storey = row === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES;
   const rest = (((v - lift) % storey) + storey) % storey;

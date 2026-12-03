@@ -40,10 +40,10 @@ import {
 } from "./cityMath.ts";
 import {
   ATLAS_ROWS,
-  BLANK_BELOW,
   KIND_SURFACE,
   NO_ATLAS,
   WALL_SURFACE,
+  encodeBlankLine,
   facadeStyle,
   groundRow,
   roofSurface,
@@ -833,7 +833,7 @@ function blankBelow(
   const lift = style.shops ? GROUND_FLOOR_METRES : 0;
   const line = hidden <= lift ? lift : lift + Math.ceil((hidden - lift) / storey - 1e-6) * storey;
   const rows = height - (corniced ? PARAPET_DROP : 0);
-  return line >= rows - 1e-6 ? PLAIN : [facade[0], BLANK_BELOW - line];
+  return line >= rows - 1e-6 ? PLAIN : [facade[0], encodeBlankLine(line)];
 }
 
 export interface RooflineFrame {

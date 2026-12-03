@@ -178,7 +178,7 @@ Still open:
 
 - 16 samples on 6 buildings still show a cut row or a missing crown at terrace-step corners and on walls under a metre long (b703, b806, b1325, b1542, b1410).
 - Outskirt blocks (`render/skyline.ts`) have no storey snapping, so their tops can still end mid-row. They were not changed in this run.
-- Low draws 36 % more building triangles (134 k → 183 k), since it had no wall-top edges before. Frame time on a real low-end phone is not measured.
+- Low draws 40 % more building triangles (134 k → 188 k), since it had no wall-top edges before. Frame time on a real low-end phone is not measured.
 - A white box floating over a roof in one of the user's screenshots is not a recorded roof box (the city check finds none floating). It is unexplained.
 - An exposed party wall that a neighbour covers for most of its length goes plain above the neighbour's roof. Where the rest of that wall faces the street, it shows blank brick there instead of windows.
 
