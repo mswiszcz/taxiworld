@@ -34,10 +34,11 @@ Ship Taxiworld on [CrazyGames](https://www.crazygames.com) at **Full Launch** le
 | `VITE_SERVER_URL`              | client build env                    | Absolute origin of the game server, e.g. `https://play.example.com`. Empty → same origin (web build). Required in `crazygames` mode except when building for localhost, where it defaults to `http://localhost:3000`. |
 | `CORS_ORIGINS`                 | server env (`server/src/config.ts`) | Comma-separated allowed origins. An entry may use a leading `*.` subdomain wildcard after the scheme: `https://*.crazygames.com`. Empty → no CORS headers (today's behaviour).                                        |
 | `CRAZYGAMES_GAME_ID`           | server env                          | Game id from the CrazyGames Developer Portal. Unset → the CrazyGames auth route answers `404` and no ad-bonus tokens are issued.                                                                                      |
+| `TRUST_PROXY`                  | server env                          | Fastify `trustProxy`: `true`, `false`, or comma-separated proxy IPs/CIDRs (`127.0.0.1,10.0.0.0/8`). Hop counts are refused (Fastify ignores them). Unset → no proxy trusted; rate limits key on the socket address.   |
 
 - `npm run build:crazygames` (root): builds the client in `crazygames` mode, then packages `client/dist-crazygames` into `dist/taxiworld-crazygames.zip` with `index.html` at the zip root. It prints total size and file count, fails above 250 MB or 1500 files, and warns above 20 MB (mobile homepage limit) and fails above 50 MB.
 - All client URLs to the server go through one helper (`serverUrl(path)` / socket URL builder) that prefixes `VITE_SERVER_URL`. Covers `client/src/app/api.ts`, `client/src/net/socket.ts`, party `ws` paths, ad creative PNGs (`adCreativeUrl`). Asset URLs (models, fonts) become base-relative so they work under `./`.
-- Server: `@fastify/cors` (new dependency; preflight for `Authorization` header across origins, maintained by Fastify) registered only when `CORS_ORIGINS` is non-empty, covering `/api/*` including creative PNGs (WebGL textures load with `crossOrigin=anonymous`). The WebSocket upgrade checks `Origin` against the same list when the list is non-empty and the request carries an `Origin` from a different host.
+- Server: `@fastify/cors` (new dependency; preflight for `Authorization` header across origins, maintained by Fastify) registered only when `CORS_ORIGINS` is non-empty, covering `/api/*` including creative PNGs (WebGL textures load with `crossOrigin=anonymous`). The WebSocket upgrade checks `Origin` against the same list when the list is non-empty and the request carries an `Origin` other than the server's own. The server's own origin is `PUBLIC_URL`'s origin when set, otherwise the `Host` header. An allowed `Origin` that is not the server's own marks the socket as a portal embed. The CrazyGames JWKS being unreachable (timeout, non-200, network error) answers `503`; bad signatures and claims, including a missing `exp`, answer `401`.
 
 ## Platform seam (client)
 
@@ -84,10 +85,10 @@ Interface (names indicative; the implementer keeps it minimal and only what call
 
 - **Midgame:** public shift end: `shiftOver` → `gameplayStop` → `midgame()` → then the results card. Party: before showing party results. While an ad runs, a full-screen blocker covers the UI. Never on navigation buttons.
 - **Rewarded double coins:**
-  - Server: when a public shift banks for a cab whose hello said `platform: "crazygames"` and `walletEarned + payout > 0` and `CRAZYGAMES_GAME_ID` is set, it stores a one-time claim in Redis `adbonus:<token>` `{ owner, amount: walletEarned + payout, ref }` (TTL 10 min, `ref` = the shift's wallet ref) and adds `bonus: <token>` to `shiftOver`.
-  - `POST /api/wallet/ad-bonus` `{ bonus }` with Bearer: atomically takes the claim (`GETDEL`), checks the owner matches the session owner (resolving guest→account aliases), credits `amount` with reason `adBonus` and the same `ref` (ledger uniqueness makes it single-use), returns `{ wallet }`. Missing/used/foreign claim → `404`.
+  - Server: a cab plays as `crazygames` only when its hello says `platform: "crazygames"` and its socket is a portal embed (allowed cross-origin `Origin`); otherwise as `web`. When a public shift banks for a `crazygames` cab and `walletEarned + payout > 0` and `CRAZYGAMES_GAME_ID` is set, it stores a one-time claim in Redis `adbonus:<token>` `{ owner, amount: walletEarned + payout, ref }` (TTL 10 min, `ref` = the shift's wallet ref) and adds `bonus: <token>` to `shiftOver`.
+  - `POST /api/wallet/ad-bonus` `{ bonus }` with Bearer: checks the claim's owner matches the session owner (resolving guest→account aliases) before atomically taking it (`GETDEL`), so a foreign claim stays for its owner; credits `amount` with reason `adBonus` and the same `ref` (ledger uniqueness makes it single-use), returns `{ wallet }`. If crediting throws, the claim is put back (full TTL) before the error. Missing/used/foreign claim → `404`.
   - Client: results card shows "▶ Double coins (+N)" next to "Next shift", same size, with a video icon, only when `bonus` is present. On `adFinished` → claim → update the shown total and wallet. On error → no reward, button hidden, short notice "No ad available right now".
-  - The server cannot prove an ad was watched; the claim is limited to once per shift and to the shift's own earnings.
+  - The server cannot prove an ad was watched, and a non-browser client can forge the `Origin` header to look like a portal. Both are bounded to one claim per shift and to the shift's own earnings.
 - **Banners:** responsive banner in the garage (landing) screen in its own layout area, and one on the results card below the buttons. Never during driving or the pause menu. Cleared when the screen hides. Max one per screen.
 - Adblock / `adsDisabled` / `unfilled`: the game continues; no dead buttons.
 
@@ -112,7 +113,7 @@ Interface (names indicative; the implementer keeps it minimal and only what call
 
 ## Out of scope
 
-In-game purchases, Data module, chat, localisation, a privacy notice, proxy `trustProxy` for rate limits (flagged), submission itself (covers, video, portal form — listed in the upload checklist).
+In-game purchases, Data module, chat, localisation, a privacy notice, submission itself (covers, video, portal form — listed in the upload checklist).
 
 ## Docs
 

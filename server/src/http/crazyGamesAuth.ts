@@ -3,10 +3,20 @@ import { randomInt } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { verifyCrazyGamesToken, type CrazyGamesAuth } from "../auth/crazyGames.ts";
+import {
+  CrazyGamesUnavailable,
+  verifyCrazyGamesToken,
+  type CrazyGamesAuth,
+  type CrazyGamesPlayer,
+} from "../auth/crazyGames.ts";
 import { handOverGuest } from "../auth/guestHandover.ts";
 import type { SessionStore } from "../auth/sessions.ts";
-import { sanitizeUsername, withSuffix } from "../auth/usernames.ts";
+import {
+  FALLBACK_USERNAME,
+  isSuffixedName,
+  sanitizeUsername,
+  withSuffix,
+} from "../auth/usernames.ts";
 import type { ChallengeRepository } from "../db/challenges.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { User, UserRepository } from "../db/users.ts";
@@ -58,22 +68,46 @@ export function registerCrazyGamesAuthRoutes(
     });
   }
 
+  async function verify(token: string): Promise<CrazyGamesPlayer | null | "unavailable"> {
+    try {
+      return await verifyCrazyGamesToken(token, crazyGames);
+    } catch (error) {
+      if (!(error instanceof CrazyGamesUnavailable)) throw error;
+      app.log.warn({ err: error.cause }, "CrazyGames keys unavailable");
+      return "unavailable";
+    }
+  }
+
+  async function followRename(user: User, desired: string | null): Promise<string> {
+    if (!desired || user.username === desired || isSuffixedName(user.username, desired)) {
+      return user.username;
+    }
+    return (await users.rename(user.id, desired)) ? desired : user.username;
+  }
+
   app.post(
     "/api/auth/crazygames",
     { config: { rateLimit: AUTH_RATE_LIMIT } },
     async (request, reply) => {
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) return reply.code(400).send({ error: "CrazyGames token required" });
-      const player = await verifyCrazyGamesToken(parsed.data.token, crazyGames);
+      const player = await verify(parsed.data.token);
+      if (player === "unavailable") {
+        return reply.code(503).send({ error: "CrazyGames sign-in is unavailable, try again soon" });
+      }
       if (!player) return reply.code(401).send({ error: "Invalid CrazyGames token" });
-      const name = sanitizeUsername(player.username);
+      const desired = sanitizeUsername(player.username);
       const guest = await guestSessionOf(sessions, request);
-      const { user, created } = await findOrCreate(player.userId, name, guest?.id);
+      const { user, created } = await findOrCreate(
+        player.userId,
+        desired ?? FALLBACK_USERNAME,
+        guest?.id,
+      );
       if (created && guest) await sessions.destroy(guest.token);
-      const renamed = !created && user.username !== name && (await users.rename(user.id, name));
+      const username = created ? user.username : await followRename(user, desired);
       const response: AuthResponse = {
         token: await sessions.create(user.id),
-        user: { id: user.id, username: renamed ? name : user.username, guest: false },
+        user: { id: user.id, username, guest: false },
       };
       return reply.code(created ? 201 : 200).send(response);
     },

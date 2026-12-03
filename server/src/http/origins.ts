@@ -30,7 +30,8 @@ function parsePattern(entry: string): OriginPattern | null {
     url.search === "" &&
     url.hash === "" &&
     !candidate.endsWith("/") &&
-    !url.host.includes("*");
+    !url.host.includes("*") &&
+    (!wildcard || url.hostname.slice(WILDCARD_LABEL.length + 1).includes("."));
   if (!bareOrigin) return null;
   return {
     protocol: url.protocol,
@@ -61,13 +62,22 @@ export function originMatcher(entries: readonly string[]): OriginMatcher {
   };
 }
 
-export function socketOriginAllowed(
+export type SocketOrigin = "direct" | "portal" | "refused";
+
+export interface SocketOrigins {
+  allows: OriginMatcher | null;
+  publicOrigin?: string;
+}
+
+export function classifySocketOrigin(
   origin: string | undefined,
   host: string | undefined,
-  allows: OriginMatcher,
-): boolean {
-  if (origin === undefined) return true;
+  { allows, publicOrigin }: SocketOrigins,
+): SocketOrigin {
+  if (origin === undefined || !allows) return "direct";
   const url = parseOrigin(origin);
-  if (!url) return false;
-  return url.host === host?.toLowerCase() || allows(origin);
+  if (!url) return "refused";
+  const own = publicOrigin ? url.origin === publicOrigin : url.host === host?.toLowerCase();
+  if (own) return "direct";
+  return allows(origin) ? "portal" : "refused";
 }

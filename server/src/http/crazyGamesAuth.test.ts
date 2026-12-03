@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import {
   SignJWT,
   createLocalJWKSet,
+  errors,
   exportJWK,
   generateKeyPair,
   type CryptoKey,
@@ -119,6 +120,20 @@ describe("POST /api/auth/crazygames", () => {
       expect(me.json().user.username).toBe("NewName_42");
     });
 
+    it("keeps a suffixed name", async () => {
+      await registerUser(app, "rustycake_zu9h");
+      const first = (await signInWith()).json();
+      await database.pool.query("DELETE FROM users WHERE username = 'rustycake_zu9h'");
+      const { user } = (await signInWith()).json();
+      expect(user).toEqual(first.user);
+    });
+
+    it("keeps the name when the new one is unusable", async () => {
+      const first = (await signInWith()).json();
+      const { user } = (await signInWith({ username: "ü-!" })).json();
+      expect(user).toEqual(first.user);
+    });
+
     it("keeps the old name on a clash", async () => {
       const first = (await signInWith()).json();
       await registerUser(app, "taken_name");
@@ -174,6 +189,13 @@ describe("POST /api/auth/crazygames", () => {
       expect((await signIn({ token: await sign({}, { key: privateKey }) })).statusCode).toBe(401);
     });
 
+    it("rejects a token without an expiry", async () => {
+      const token = await new SignJWT(CLAIMS)
+        .setProtectedHeader({ alg: "RS256", kid: KEY_ID })
+        .sign(signingKey);
+      expect((await signIn({ token })).statusCode).toBe(401);
+    });
+
     it("rejects garbage", async () => {
       expect((await signIn({ token: "not.a.jwt" })).statusCode).toBe(401);
     });
@@ -195,6 +217,57 @@ describe("POST /api/auth/crazygames", () => {
       statuses.push((await signIn({ token: "not.a.jwt" })).statusCode);
     }
     expect(statuses.at(-1)).toBe(429);
+  });
+
+  describe("when the CrazyGames keys are unreachable", () => {
+    const failures = {
+      "a timeout": new errors.JWKSTimeout(),
+      "a non-200 answer": new errors.JOSEError("Expected 200 OK"),
+      "a network error": new TypeError("fetch failed"),
+    };
+
+    for (const [kind, failure] of Object.entries(failures)) {
+      it(`answers 503 on ${kind}`, async () => {
+        const down = await buildTestApp(database, {
+          crazyGames: { gameId: GAME_ID, keys: () => Promise.reject(failure) },
+        });
+        const response = await down.app.inject({
+          method: "POST",
+          url: "/api/auth/crazygames",
+          payload: { token: await sign() },
+        });
+        expect(response.statusCode).toBe(503);
+        expect(response.json()).toEqual({ error: expect.any(String) });
+        await down.app.close();
+      });
+    }
+  });
+
+  describe("behind a proxy", () => {
+    async function limitedFor(trustProxy?: string[]): Promise<number> {
+      const proxied = (
+        await buildTestApp(database, { crazyGames: { gameId: GAME_ID, keys }, trustProxy })
+      ).app;
+      const from = (address: string) =>
+        proxied.inject({
+          method: "POST",
+          url: "/api/auth/crazygames",
+          payload: { token: "not.a.jwt" },
+          headers: { "x-forwarded-for": address },
+        });
+      for (let i = 0; i < AUTH_RATE_LIMIT.max; i++) await from("203.0.113.1");
+      const status = (await from("203.0.113.2")).statusCode;
+      await proxied.close();
+      return status;
+    }
+
+    it("limits each client separately when trusted", async () => {
+      expect(await limitedFor(["127.0.0.1"])).toBe(401);
+    });
+
+    it("limits all clients together when not trusted", async () => {
+      expect(await limitedFor()).toBe(429);
+    });
   });
 
   describe("without a game id", () => {

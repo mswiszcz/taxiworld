@@ -1,6 +1,7 @@
 import { emptyShiftStats } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { WalletRepository } from "../db/wallet.ts";
 import { AdBonusStore } from "../game/adBonusStore.ts";
 import type { ShiftOutcome } from "../game/progress.ts";
 import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
@@ -132,6 +133,18 @@ describe("POST /api/wallet/ad-bonus", () => {
       expect((await claim(thief.token, { bonus })).statusCode).toBe(404);
       expect(await walletOf(thief.token)).toBe(0);
       expect((await claim(owner.token, { bonus })).statusCode).toBe(200);
+    });
+  });
+
+  describe("when crediting fails", () => {
+    it("keeps the claim for a retry", async () => {
+      const { token, user } = await registerUser(app);
+      const bonus = issue(shift(user.id));
+      const credit = vi.spyOn(WalletRepository.prototype, "credit");
+      credit.mockRejectedValueOnce(new Error("db down"));
+      expect((await claim(token, { bonus })).statusCode).toBe(500);
+      credit.mockRestore();
+      expect((await claim(token, { bonus })).json()).toEqual({ wallet: 13 });
     });
   });
 
