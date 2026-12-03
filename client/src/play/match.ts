@@ -78,6 +78,7 @@ import { Fauna } from "../render/fauna/fauna.ts";
 import { emptyGround, wheelGround, type HeightAt } from "../render/groundTilt.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { buildCar, type CarRig } from "../render/models/car.ts";
+import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { deviceTraits, selectQuality } from "../render/quality.ts";
@@ -270,7 +271,7 @@ export class Match {
       [city, cityModels] = await Promise.all([
         track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
         track(loadCityModels(), "Landmarks polished"),
-        track(loadLibrary(), "Cabs washed and waxed"),
+        track(Promise.all([loadLibrary(), loadFacadeTiles()]), "Cabs washed and waxed"),
       ]);
     } catch {
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());

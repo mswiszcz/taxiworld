@@ -232,7 +232,7 @@ def kit_shopfront():
     piece.pane([(y0 + 0.1 * w, b), (y0 + 0.24 * w, b), (y0 + 0.5 * w, t), (y0 + 0.36 * w, t)], 0.03, "shop_glare")
     piece.pane([(y0 + 0.24 * w, b), (glass_y[1], b), (glass_y[1], t), (y0 + 0.5 * w, t)], 0.03, "shop_glass")
     piece.box((mid - 0.04, mid + 0.04), glass_z, (0.03, 0.08), "shop_frame")
-    piece.box(glass_y, (2.68, 2.76), (0.03, 0.08), "shop_frame")
+    piece.box(glass_y, (2.68, 2.76), (0.03, 0.07), "shop_frame")
     piece.ring(door_loop, profile, "shop_frame", closed=False)
     dy0, dy1 = door_y
     gy0, gy1, gz0, gz1 = dy0 + 0.14, dy1 - 0.14, 1.2, door_top - 0.25

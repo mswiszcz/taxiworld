@@ -1,6 +1,7 @@
 import {
   CanvasTexture,
   Color,
+  ImageLoader,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -21,9 +22,32 @@ const FRAME = "#F7F5EE";
 const GLASS = "#2E4A6E";
 const GLASS_LIGHT = "#7FA8CF";
 const SHADE = "rgba(40,30,20,0.28)";
-const SHOP_FRAME = "#1F2A44";
-const SHOP_GLASS = "#8FC3E6";
-const SHOP_GLARE = "#D6EEFB";
+const BAKED_TILES = ["sash", "arched", "shopfront"] as const;
+type BakedTile = (typeof BAKED_TILES)[number];
+
+const imageLoader = new ImageLoader();
+const bakedTiles = new Map<BakedTile, HTMLImageElement>();
+let loadingTiles: Promise<void> | undefined;
+
+export function loadFacadeTiles(): Promise<void> {
+  loadingTiles ??= Promise.all(
+    BAKED_TILES.map((name) =>
+      imageLoader.loadAsync(`${import.meta.env.BASE_URL}textures/facade/${name}.png`).then(
+        (image) => void bakedTiles.set(name, image),
+        (error: unknown) =>
+          console.warn(`Facade tile "${name}" failed to load; drawing a plain tile`, error),
+      ),
+    ),
+  ).then(() => undefined);
+  return loadingTiles;
+}
+
+function bakedTile(name: BakedTile): Draw {
+  return (c) => {
+    const image = bakedTiles.get(name);
+    if (image) c.drawImage(image, 0, 0, TILE, TILE);
+  };
+}
 
 function glass(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
   c.fillStyle = GLASS;
@@ -36,33 +60,6 @@ function glass(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   c.lineTo(x + w * 0.4, y + h);
   c.closePath();
   c.fill();
-}
-
-function sashWindow(c: CanvasRenderingContext2D, arched: boolean): void {
-  const x = 36;
-  const w = 56;
-  const top = 26;
-  const bottom = 104;
-  c.fillStyle = SHADE;
-  c.fillRect(x - 6, top - 10, w + 12, 6);
-  c.fillStyle = FRAME;
-  c.fillRect(x - 6, top - 4, w + 12, bottom - top + 8);
-  if (arched) {
-    c.beginPath();
-    c.arc(x + w / 2, top - 2, w / 2 + 6, Math.PI, 0);
-    c.fill();
-  }
-  glass(c, x, top, w, bottom - top);
-  if (arched) {
-    c.fillStyle = GLASS;
-    c.beginPath();
-    c.arc(x + w / 2, top, w / 2, Math.PI, 0);
-    c.fill();
-  }
-  c.fillStyle = FRAME;
-  c.fillRect(x, (top + bottom) / 2 - 3, w, 6);
-  c.fillRect(x + w / 2 - 2, top, 4, bottom - top);
-  c.fillRect(x - 10, bottom + 2, w + 20, 8);
 }
 
 function classicalWindow(c: CanvasRenderingContext2D): void {
@@ -143,33 +140,6 @@ function gothicWindows(c: CanvasRenderingContext2D): void {
   }
 }
 
-function shopfront(c: CanvasRenderingContext2D): void {
-  c.fillStyle = FRAME;
-  c.fillRect(0, 0, TILE, 5);
-  c.fillStyle = SHADE;
-  c.fillRect(0, 22, TILE, 6);
-  c.fillStyle = SHOP_FRAME;
-  c.fillRect(6, 28, TILE - 12, 100);
-  c.fillStyle = SHOP_GLASS;
-  c.fillRect(11, 33, 72, 82);
-  c.fillStyle = SHOP_GLARE;
-  c.beginPath();
-  c.moveTo(18, 115);
-  c.lineTo(48, 33);
-  c.lineTo(62, 33);
-  c.lineTo(32, 115);
-  c.closePath();
-  c.fill();
-  c.fillStyle = SHOP_FRAME;
-  c.fillRect(45, 33, 3, 82);
-  c.fillStyle = "#6B4426";
-  c.fillRect(89, 36, 30, 92);
-  c.fillStyle = SHOP_GLASS;
-  c.fillRect(94, 41, 20, 26);
-  c.fillStyle = "#E8B84A";
-  c.fillRect(111, 84, 4, 8);
-}
-
 function awningStripes(c: CanvasRenderingContext2D): void {
   c.fillStyle = "#FFFFFF";
   for (let x = TILE / 8; x < TILE; x += TILE / 4) c.fillRect(x, 0, TILE / 8, TILE);
@@ -187,12 +157,12 @@ function officeBands(c: CanvasRenderingContext2D): void {
 }
 
 const ROWS: Record<number, Draw> = {
-  [ATLAS_ROWS.sash]: (c) => sashWindow(c, false),
-  [ATLAS_ROWS.arched]: (c) => sashWindow(c, true),
+  [ATLAS_ROWS.sash]: bakedTile("sash"),
+  [ATLAS_ROWS.arched]: bakedTile("arched"),
   [ATLAS_ROWS.classical]: classicalWindow,
   [ATLAS_ROWS.glass]: curtainWall,
   [ATLAS_ROWS.gothic]: gothicWindows,
-  [ATLAS_ROWS.shopfront]: shopfront,
+  [ATLAS_ROWS.shopfront]: bakedTile("shopfront"),
   [ATLAS_ROWS.awning]: awningStripes,
   [ATLAS_ROWS.office]: officeBands,
 };
@@ -217,6 +187,7 @@ export function facadeAtlas(tile: number, anisotropy: number): Texture {
   const context = element.getContext("2d");
   if (!context) throw new Error("Canvas 2D is not available");
   context.scale(tile / TILE, tile / TILE);
+  context.imageSmoothingQuality = "high";
   for (let row = 0; row < ATLAS_ROW_COUNT; row++) {
     context.save();
     context.translate(0, (ATLAS_ROW_COUNT - 1 - row) * TILE);
