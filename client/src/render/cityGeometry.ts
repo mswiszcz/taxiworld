@@ -61,6 +61,13 @@ import {
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import type { Restyle } from "./landmarks.ts";
 import { junctionPatches } from "./junctionPatches.ts";
+import {
+  insetRing,
+  roofOutline,
+  sameShape,
+  surfaceUnder,
+  type HeightOnRoof,
+} from "./buildings/roofShape.ts";
 import { CUT, terraceSlices, wallSamples, type TerraceSlice } from "./buildings/terrace.ts";
 import {
   FLAT_UV,
@@ -151,13 +158,6 @@ const AWNING_MIN_WALL = 4.5;
 const AWNING_UNIT = 5;
 const STREET_REACH = 4;
 const AWNING_KEEP = 0.6;
-export const PITCH_SLOPE = 0.75;
-const PITCH_MAX_INSET = 5;
-const PITCH_RIDGE = 0.3;
-export const MANSARD_RISE = 2.4;
-const MANSARD_INSET = 1.3;
-const ROOF_MAX_CORNERS = 12;
-const ROOF_TRIES = 3;
 const CHIMNEY_STACK = 1.5;
 const CHIMNEY_SIZE: [number, number, number] = [0.9, CHIMNEY_STACK, 0.6];
 const GABLE_PROBE = 0.5;
@@ -1241,100 +1241,6 @@ function coping(
   return quadGeometry(quads);
 }
 
-export interface PitchedRoof {
-  ring: Vec2[];
-  rise: number;
-}
-
-export function roofOutline(
-  ring: readonly Vec2[],
-  party: ReadonlySet<number>,
-  shape: FacadeStyle["roofShape"],
-): PitchedRoof | undefined {
-  if (shape === "flat" || ring.length > ROOF_MAX_CORNERS) return undefined;
-  const half = minimumWidth(ring, party) / 2;
-  if (!Number.isFinite(half)) return undefined;
-  let inset =
-    shape === "pitched"
-      ? Math.min(PITCH_MAX_INSET, half - PITCH_RIDGE)
-      : Math.min(MANSARD_INSET, half * 0.5);
-  for (let attempt = 0; attempt < ROOF_TRIES && inset > 0.4; attempt++, inset *= 0.6) {
-    const inner = insetRing(
-      ring,
-      ring.map((_, i) => (party.has(i) ? 0 : inset)),
-    );
-    if (!inner || !sameShape(ring, inner)) continue;
-    return { ring: inner, rise: shape === "pitched" ? inset * PITCH_SLOPE : MANSARD_RISE };
-  }
-  return undefined;
-}
-
-function minimumWidth(ring: readonly Vec2[], party: ReadonlySet<number>): number {
-  let width = Infinity;
-  for (let i = 0; i < ring.length; i++) {
-    if (party.has(i)) continue;
-    const a = ring[i]!;
-    const [dx, dy] = direction(a, ring[(i + 1) % ring.length]!);
-    const reach = ring.reduce(
-      (max, p) => Math.max(max, (p[0] - a[0]) * -dy + (p[1] - a[1]) * dx),
-      0,
-    );
-    if (reach > 1e-3) width = Math.min(width, reach);
-  }
-  return width;
-}
-
-function insetRing(ring: readonly Vec2[], distances: readonly number[]): Vec2[] | undefined {
-  const n = ring.length;
-  const units = ring.map((a, i) => direction(a, ring[(i + 1) % n]!));
-  const result: Vec2[] = [];
-  for (let i = 0; i < n; i++) {
-    const j = (i - 1 + n) % n;
-    const [ux, uy] = units[j]!;
-    const [vx, vy] = units[i]!;
-    const ax = ring[i]![0] - uy * distances[j]!;
-    const ay = ring[i]![1] + ux * distances[j]!;
-    const bx = ring[i]![0] - vy * distances[i]!;
-    const by = ring[i]![1] + vx * distances[i]!;
-    const cross = ux * vy - uy * vx;
-    if (Math.abs(cross) < 1e-6) {
-      if (Math.abs(distances[i]! - distances[j]!) > 1e-6) return undefined;
-      result.push([bx, by]);
-      continue;
-    }
-    const s = ((bx - ax) * vy - (by - ay) * vx) / cross;
-    result.push([ax + ux * s, ay + uy * s]);
-  }
-  return result;
-}
-
-function sameShape(ring: readonly Vec2[], inner: readonly Vec2[]): boolean {
-  if (selfCrossing(inner)) return false;
-  return ring.every((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const p = inner[i]!;
-    const q = inner[(i + 1) % inner.length]!;
-    return (q[0] - p[0]) * (b[0] - a[0]) + (q[1] - p[1]) * (b[1] - a[1]) > -1e-6;
-  });
-}
-
-function selfCrossing(ring: readonly Vec2[]): boolean {
-  const n = ring.length;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      if (segmentsCross(ring[i]!, ring[(i + 1) % n]!, ring[j]!, ring[(j + 1) % n]!)) return true;
-    }
-  }
-  return false;
-}
-
-function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
-  const side = (p: Vec2, q: Vec2, r: Vec2) =>
-    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
-}
-
 interface Gable {
   crest: number;
   rake: [Vec2, number][];
@@ -1350,8 +1256,6 @@ interface Roof {
   gables: Gable[];
   heightAt: HeightOnRoof;
 }
-
-type HeightOnRoof = (x: number, y: number) => number | undefined;
 
 interface RoofDeck {
   height: number;
@@ -1453,29 +1357,6 @@ function roofGeometry(
   if (!geometry) return undefined;
   const heightAt = surfaceUnder(quads);
   return { geometry, rise, top: inner, gables, heightAt };
-}
-
-function surfaceUnder(quads: readonly Quad[]): HeightOnRoof {
-  const triangles = quads.flatMap(({ corners }) =>
-    (corners.length === 3 ? [0] : [0, 1]).map(
-      (k) => [corners[0]!, corners[k + 1]!, corners[k + 2]!] as const,
-    ),
-  );
-  return (x, y) => {
-    let best: number | undefined;
-    for (const [[ax, ah, az], [bx, bh, bz], [cx, ch, cz]] of triangles) {
-      const [ay, by, cy] = [-az, -bz, -cz];
-      const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-      if (Math.abs(area) < 1e-9) continue;
-      const u = ((cx - bx) * (y - by) - (cy - by) * (x - bx)) / area;
-      const v = ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) / area;
-      const w = 1 - u - v;
-      if (Math.min(u, v, w) < -1e-6) continue;
-      const height = u * ah + v * bh + w * ch;
-      best = best === undefined ? height : Math.max(best, height);
-    }
-    return best;
-  };
 }
 
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
