@@ -47,7 +47,7 @@ import { facadeAtlas, facadeMaterial } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
-import { LandmarkView } from "./landmarkView.ts";
+import { LandmarkView, solidBoxes } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -178,7 +178,12 @@ export class CityView {
       deckHeight: (x, y) => world.groundHeight(x, y),
       waterLevel: (polygon) => waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
     };
-    const plan = planLandmarks(city, LONDON_LANDMARKS, this.surface.surfaceHeight);
+    const plan = planLandmarks(
+      city,
+      LONDON_LANDMARKS,
+      this.surface.surfaceHeight,
+      solidBoxes(models, landmarkModelNames(LONDON_LANDMARKS)),
+    );
     const geometry = buildCityGeometry(city, this.surface, {
       hidden: plan.hidden,
       restyled: plan.restyled,

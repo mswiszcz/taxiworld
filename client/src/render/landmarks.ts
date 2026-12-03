@@ -7,7 +7,7 @@ import {
   ringCentroid,
   signedArea,
 } from "./cityMath.ts";
-import type { FacadeKind } from "./facades.ts";
+import { facadeStyle, type FacadeKind } from "./facades.ts";
 
 export interface LatLon {
   lat: number;
@@ -46,6 +46,11 @@ export interface ExtraBuilding {
   facade: FacadeKind;
 }
 
+export interface ModelBox {
+  min: Vec2;
+  max: Vec2;
+}
+
 export interface LandmarkPlan {
   models: ModelPlacement[];
   hidden: Set<number>;
@@ -68,6 +73,7 @@ export function planLandmarks(
   city: PlanCity,
   specs: readonly LandmarkSpec[],
   groundAt: (x: number, y: number) => number,
+  boxes: ReadonlyMap<string, ModelBox> = new Map(),
 ): LandmarkPlan {
   const ids = new Set(city.landmarks.map((landmark) => landmark.id));
   const index = new FootprintIndex(city.buildings.map((building) => building.footprint));
@@ -96,6 +102,7 @@ export function planLandmarks(
     for (const member of estateMembers(city, spec.estate)) restyle(member);
   }
 
+  const solids: Vec2[][] = [];
   for (const spec of active) {
     const anchors = anchorsOf(spec);
     const anchor = anchors[0];
@@ -115,9 +122,81 @@ export function planLandmarks(
       base: spec.onRoof ? ground + roof : ground,
       heading,
     });
-    if (spec.body) plan.extras.push(bodyBehind(position, heading, ground, spec.body));
+    const box = boxes.get(spec.model);
+    if (box && !spec.onRoof) solids.push(boxRing(position, heading, box.min, box.max));
+    if (!spec.body) continue;
+    const body = bodyBehind(position, heading, box?.min[0] ?? 0, ground, spec.body);
+    plan.extras.push(body);
+    solids.push(body.building.footprint);
   }
+  carveAround(city, solids, plan);
   return plan;
+}
+
+const MIN_CARVED_AREA = 0.5;
+const MIN_PIECE_AREA = 4;
+
+function carveAround(city: PlanCity, solids: readonly Vec2[][], plan: LandmarkPlan): void {
+  city.buildings.forEach((building, index) => {
+    if (plan.hidden.has(index) || plan.restyled.has(index)) return;
+    const pieces = solids.reduce(
+      (rings, solid) => rings.flatMap((ring) => ringMinusConvex(ring, solid)),
+      [building.footprint],
+    );
+    const kept = pieces.reduce((sum, ring) => sum + signedArea(ring), 0);
+    if (signedArea(building.footprint) - kept <= MIN_CARVED_AREA) return;
+    plan.hidden.add(index);
+    const facade = facadeStyle(building).kind;
+    for (const footprint of pieces) {
+      plan.extras.push({
+        building: { height: building.height, base: building.base, footprint },
+        facade,
+      });
+    }
+  });
+}
+
+type Side = (point: Vec2) => number;
+
+function clipRing(ring: readonly Vec2[], side: Side): Vec2[] {
+  const out: Vec2[] = [];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const sa = side(a);
+    const sb = side(b);
+    if (sa >= 0) out.push(a);
+    if (sa >= 0 !== sb >= 0) {
+      const t = sa / (sa - sb);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  });
+  return out;
+}
+
+function ringMinusConvex(ring: readonly Vec2[], convex: readonly Vec2[]): Vec2[][] {
+  if (!boxesOverlap(ring, convex)) return [[...ring]];
+  const insides: Side[] = convex.map((a, i) => {
+    const b = convex[(i + 1) % convex.length]!;
+    return (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  });
+  return insides.flatMap((inside, i) => {
+    const piece = insides.slice(0, i).reduce(
+      (part, previous) => clipRing(part, previous),
+      clipRing(ring, (p) => -inside(p)),
+    );
+    return Math.abs(signedArea(piece)) >= MIN_PIECE_AREA ? [piece] : [];
+  });
+}
+
+function boxesOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  const box = (ring: readonly Vec2[]) => {
+    const xs = ring.map((p) => p[0]);
+    const ys = ring.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const;
+  };
+  const [ax0, ay0, ax1, ay1] = box(a);
+  const [bx0, by0, bx1, by1] = box(b);
+  return ax0 < bx1 && bx0 < ax1 && ay0 < by1 && by0 < ay1;
 }
 
 const ESTATE_MIN_HEIGHT = 6;
@@ -137,23 +216,30 @@ function headingOf(spec: LandmarkSpec, building: Building | undefined): number {
   return (spec.heading ?? 0) * DEG;
 }
 
-function bodyBehind(
-  front: Vec2,
-  heading: number,
-  base: number,
-  body: NonNullable<LandmarkSpec["body"]>,
-): ExtraBuilding {
+function boxRing(origin: Vec2, heading: number, min: Vec2, max: Vec2): Vec2[] {
   const fx = Math.cos(heading);
   const fy = Math.sin(heading);
   const corner = (u: number, v: number): Vec2 => [
-    front[0] + u * fx - v * fy,
-    front[1] + u * fy + v * fx,
+    origin[0] + u * fx - v * fy,
+    origin[1] + u * fy + v * fx,
   ];
-  const near = -6;
-  const far = near - body.length;
+  return [
+    corner(min[0], min[1]),
+    corner(max[0], min[1]),
+    corner(max[0], max[1]),
+    corner(min[0], max[1]),
+  ];
+}
+
+function bodyBehind(
+  front: Vec2,
+  heading: number,
+  near: number,
+  base: number,
+  body: NonNullable<LandmarkSpec["body"]>,
+): ExtraBuilding {
   const half = body.width / 2;
-  const ring = [corner(near, -half), corner(near, half), corner(far, half), corner(far, -half)];
-  const footprint = signedArea(ring) < 0 ? ring.reverse() : ring;
+  const footprint = boxRing(front, heading, [near - body.length, -half], [near, half]);
   return { building: { height: body.height, base, footprint }, facade: body.facade };
 }
 
@@ -260,7 +346,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     anchor: { lat: 51.50887, lon: -0.12658 },
     heading: 180,
     hide: true,
-    body: { length: 44, width: 25, height: 16, facade: "civic" },
+    body: { length: 23, width: 24, height: 16, facade: "civic" },
   },
   {
     landmark: "cleopatra-s-needle",
