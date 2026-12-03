@@ -11,14 +11,8 @@ import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.t
 import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
 import { hash2 } from "./cityMath.ts";
-import {
-  KIND_SURFACE,
-  NO_ATLAS,
-  WALL_SURFACE,
-  facadeStyle,
-  feltColor,
-  groundRow,
-} from "./facades.ts";
+import { KIND_SURFACE, NO_ATLAS, WALL_SURFACE, feltColor, groundRow } from "./facades.ts";
+import { blockFrame } from "./buildings/outskirts.ts";
 import type { EdgeInterval } from "./river.ts";
 
 type Bounds = CityData["bounds"];
@@ -183,21 +177,8 @@ function blockPieces(
   detail: RooflineDetail,
   record: (piece: RecordedPiece) => void,
 ): BufferGeometry[] {
-  const { minX, minY, maxX, maxY } = block.rect;
-  const ground = Math.min(
-    groundAt(minX, minY),
-    groundAt(maxX, minY),
-    groundAt(minX, maxY),
-    groundAt(maxX, maxY),
-  );
-  const ring: Vec2[] = [
-    [minX, minY],
-    [maxX, minY],
-    [maxX, maxY],
-    [minX, maxY],
-  ];
+  const { ring, ground, style } = blockFrame(block, groundAt);
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
-  const style = facadeStyle({ height: block.height, base: ground, footprint: ring });
   const attic = detail.cornices && style.cornice ? PARAPET_DROP : 0;
   const height = block.park ? block.height : bodyHeight(block.height, style, attic, Math.round);
   const bottom = ground - (block.park ? 0 : 3);
@@ -313,7 +294,7 @@ export function hazed<T extends Material>(material: T): T {
       .replace("#include <common>", "#include <common>\nvarying float vHaze;")
       .replace(
         "#include <fog_fragment>",
-        "#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, vHaze);\n#endif",
+        "#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogTint, vHaze);\n#endif",
       );
   };
   material.customProgramCacheKey = () => `${key}|haze`;
@@ -367,8 +348,10 @@ export function rectsGeometry(rects: readonly Rect[], level: number): BufferGeom
 export interface Silhouette {
   angle: number;
   width: number;
-  height: number;
+  rise: number;
 }
+
+export const HAZE_BAND_RISE = Math.tan((5 * Math.PI) / 180);
 
 export function horizonSilhouettes(count: number): Silhouette[] {
   return Array.from({ length: count }, (_, i) => {
@@ -377,7 +360,7 @@ export function horizonSilhouettes(count: number): Silhouette[] {
     return {
       angle: (i / count) * Math.PI * 2 + (hash2(i, 3, 73) - 0.5) * 0.02,
       width: 30 + hash2(i, 5, 74) * 60,
-      height: tall ? 80 + unit * 60 : 20 + unit * 45,
+      rise: HAZE_BAND_RISE * (tall ? 0.75 + unit * 0.25 : 0.25 + unit * 0.45),
     };
   });
 }
@@ -388,7 +371,8 @@ export function silhouetteGeometry(
   base: number,
 ): BufferGeometry {
   const positions: number[] = [];
-  for (const { angle, width, height } of silhouettes) {
+  for (const { angle, width, rise } of silhouettes) {
+    const height = rise * radius;
     const cx = Math.cos(angle) * radius;
     const cz = -Math.sin(angle) * radius;
     const tx = -Math.sin(angle);

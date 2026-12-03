@@ -27,6 +27,16 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 - taxiworld-fb's fog/glare fix also added `render/flatNormals.ts` (a degenerate flat-shading normal now faces the view). Far sliver triangles in the hoarding mesh (`cityView.ts:538`) produced ~32,000-brightness pixels, which is evidence for I9 beyond buildings.
 - User, 2026-12-03: **low's +47 % building triangles from T2 is accepted** (London low 187k → 275k; phone 321k; desktop and phone −1.5 % from dropping the hidden body caps). T2's low baseline rises are reviewed and accepted: they're phone's existing I3 gable-coping and I4 cornice-band defects (T3/T5/T6).
 - The user's roads commit `cb15b3e` changed building code (bridge undercroft cap, omitting tall encroaching buildings). T2 ports it into the envelope while merging main.
+- T0b findings: the class 1 hairlines are degenerate triangles in the triangulated cornice band (`parapet`), plus some `crown`/`coping` (Soho b827: 26.4 m × 0.14 mm at the soffit). The flat-shading normal of such a sliver is what fx-glare guarded against. I1/I2 counts are mostly outskirt blocks (London desktop I1 6,449, of which 6,430 are outskirts) → T10. I10 was widened to every hidden wall; chimneys or boxes standing in each other moved from I3 to I11.
+- T3 departures from spec §1.2, accepted by the lead:
+  - `exposeCity(env, solids)` takes the solids as an argument (outskirt solids depend on the profile band);
+  - contact kind `"corner"` (a contact shorter than CONTACT_MIN keeps its hiddenTo; crowns respect it, blank lines ignore it);
+  - two probe lines, at 0.15 and 0.3 m;
+  - the corner-wedge rule (an open stretch of ≤ 1 m at a wall end belongs to the solid within PROBE_OUT);
+  - per-metre hiddenTo merged within EXPOSED.
+    Landmark solid height = OSM base + height (no model sizes in Node); accepted for now.
+- T3's London comparison: exposure is right in every disagreement (landmark models, corner wedges, the band probe reaching only 0.17 m, gables checked pointwise). For T5: a band next to a neighbour WITH an attic must add PARAPET_RISE to that neighbour's hiddenTo (b1391 s2283).
+- User, 2026-12-03: **the 159 narrow strips stay plain, with dressing.** They are one-bay walls with < 3 m uncovered, so no whole bay fits. T4 leaves them plain. The `strips` task (with T11) gives the plain wall above a blank line heavier weathering and soot, so it reads as an intentional blank end wall. No narrowed windows.
 - Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
 - Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
 - The low profile's +40 % building triangles is accepted (user).
@@ -41,15 +51,17 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 | spec   | opus   | Restructure spec                                                                | —          | done         | docs/restructure-spec |         |
 | T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | merged       | feat/bld-t0           | a757820 |
 | T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | merged       | feat/bld-t1           | bd6aabc |
-| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | running      | feat/bld-t0           |         |
-| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | merging main | feat/bld-t2           | e3c4197 |
-| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting      |                       |         |
-| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting      |                       |         |
+| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | merging main | feat/bld-t0           | 15d338f |
+| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | merged       | feat/bld-t2           | 6638dfb |
+| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | merged       | feat/bld-t3           | 28fda43 |
+| T4     | opus   | walls per stretch, whole bays from the uncovered end                            | T3         | running      | feat/bld-t4 (bld-t4)  |         |
+| T5     | opus   | crowns from exposure; band triangulation (I9); no parapet lattice (I10)         | T3         | running      | feat/bld-t5 (bld-t2)  |         |
+| T6     | opus   | gables + coping from exposure, pointwise (I3, I6)                               | T3         | running      | feat/bld-t6 (bld-t6)  |         |
 | T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting      |                       |         |
 | T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting      |                       |         |
-| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting      |                       |         |
+| strips | —      | soot under cornices + dressing on plain strips (with T11)                       | T4, T11    | waiting      |                       |         |
 
-Next action: main = `00530b9` (T0 + T1 + roof-kit on top of the user's roads commit `cb15b3e` and taxiworld-fb's fog/glare `fd7bb81`; gate on the merge result: 226 files, 3,445 tests). Now: T0b (bld-t0) and T2 (bld-t2, base a757820) are running; both merge `00530b9` before their gates. Re-shoot survey class 3 (fog ghosts) on main. T2's baseline rises get a review by hand.
+Next action: main = `897101e`. Running in parallel from `897101e`: T4 (bld-t4), T5 (bld-t2 agent), T6 (bld-t6), plus T0b (bld-t0, merging `6638dfb`; it must also take `897101e` before its gate). Merge them serially as they report, each gated on its merge with the current main; checker counts may only fall.
 
 ## Worker runs
 
@@ -60,3 +72,4 @@ Next action: main = `00530b9` (T0 + T1 + roof-kit on top of the user's roads com
 | 3   | opus   | impl   | T0     | ~50 min   | clean                | baseline I3/I4/I5 London desktop 156/367/0 (343 of the I4 are cornice bands 0.11–0.17 m inside taller neighbours); tuned 3 false-positive sources; test files 3–16 s under load 40–105; generator ≈ 60 % of the check time (`crownExposedWalls` ≈ 45 % of that); asked to merge T1 + main |
 | 4   | opus   | survey | survey | ~60 min   | merged c837a7f       | 55 shots, 14 classes; the lead gated the branch tip, not the merge, so main broke typecheck (fixed af2f6c2)                                                                                                                                                                               |
 | 5   | opus   | impl   | T2     | ~60 min   | clean, merge pending | envelope + storeys; low = phone shape; +831/−668 (280 lines of tests); conflicts with the user's bridge building logic → the worker ports it into the envelope                                                                                                                            |
+| 6   | opus   | impl   | T3     | ~45 min   | clean                | solids + exposure, London comparison over 29,431 walls with no case where exposure is wrong; +569/−43                                                                                                                                                                                     |

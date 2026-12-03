@@ -42,10 +42,16 @@ describe("loadSky", () => {
 
 const SCREEN_SKY_AT_HORIZON = new Color("#7EC8F0");
 const SCREEN_TOLERANCE = 4 / 255;
+const PANORAMA_HORIZON = new Color("#8CD6FE");
+
+function srgb(color: Color): number[] {
+  const { r, g, b } = color.clone().convertLinearToSRGB();
+  return [r, g, b];
+}
 
 function srgbGap(a: Color, b: Color): number {
-  const [x, y] = [a.clone().convertLinearToSRGB(), b.clone().convertLinearToSRGB()];
-  return Math.max(Math.abs(x.r - y.r), Math.abs(x.g - y.g), Math.abs(x.b - y.b));
+  const [x, y] = [srgb(a), srgb(b)];
+  return Math.max(...x.map((value, i) => Math.abs(value - y[i]!)));
 }
 
 describe("neutralToneMapped", () => {
@@ -53,6 +59,13 @@ describe("neutralToneMapped", () => {
     it("compresses it below the peak", () => {
       const mapped = neutralToneMapped(new Color(1, 1, 1));
       expect(Math.max(mapped.r, mapped.g, mapped.b)).toBeLessThan(0.9);
+    });
+  });
+
+  describe("with the panorama horizon", () => {
+    it("matches the sky shown on screen", () => {
+      const shown = neutralToneMapped(PANORAMA_HORIZON);
+      expect(srgbGap(shown, SCREEN_SKY_AT_HORIZON)).toBeLessThan(SCREEN_TOLERANCE);
     });
   });
 });

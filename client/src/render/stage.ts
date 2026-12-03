@@ -23,7 +23,8 @@ import "./flatNormals.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
-import { horizonFog } from "./sky.ts";
+import { FOG_NEAR, horizonFog } from "./sky.ts";
+import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
 const EXPOSURE = 1;
@@ -32,7 +33,6 @@ const FAR_BEYOND_FOG = 150;
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
-const FOG_NEAR = 300;
 const ENVIRONMENT_INTENSITY = 0.15;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
@@ -108,6 +108,7 @@ export class Stage {
     this.renderer.shadowMap.enabled = quality.shadowMapSize > 0;
     this.renderer.shadowMap.type = PCFShadowMap;
 
+    hazeWalls(quality.post);
     const horizon = horizonFog(quality.post);
     this.scene.background = horizon;
     this.scene.fog = new Fog(horizon, FOG_NEAR, quality.fogFar);

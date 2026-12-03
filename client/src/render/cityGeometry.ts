@@ -64,6 +64,7 @@ import {
   type RoofEnvelope,
   type SliceEnvelope,
 } from "./buildings/envelope.ts";
+import { insideStretches } from "./buildings/solids.ts";
 import { gridTop, gridUv, lineAbove, type StoreyGrid } from "./buildings/storeys.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { shopAwnings } from "./buildings/decor/awnings.ts";
@@ -244,9 +245,15 @@ export interface RecordedPiece {
 
 export type GeometryRecorder = (building: number, piece: RecordedPiece) => void;
 
+export interface SliceRing {
+  building: number;
+  ring: readonly Vec2[];
+}
+
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
   drawnTops: ReadonlyMap<number, number>;
+  sliceRings: readonly SliceRing[];
   areas: BufferGeometry | undefined;
   roads: BufferGeometry | undefined;
   markings: BufferGeometry | undefined;
@@ -287,6 +294,7 @@ export function buildCityGeometry(
   return {
     buildingChunks: buildings.chunks,
     drawnTops: buildings.drawnTops,
+    sliceRings: buildings.sliceRings,
     areas: buildAreas(city.areas, surface, roadIndex, plazas),
     roads: buildRoads(
       city.roads.filter((road) => !road.bridge),
@@ -655,26 +663,6 @@ function openSpans(
       [[0, 1]],
     )
     .filter(([from, to]) => to - from >= shortest);
-}
-
-function insideStretches(from: Vec2, to: Vec2, polygon: Vec2[]): Span[] {
-  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
-  const cuts = [0, 1];
-  polygon.forEach((p, k) => {
-    const q = polygon[(k + 1) % polygon.length]!;
-    const [ex, ey] = [q[0] - p[0], q[1] - p[1]];
-    const denominator = dx * ey - dy * ex;
-    if (Math.abs(denominator) < 1e-12) return;
-    const t = ((p[0] - from[0]) * ey - (p[1] - from[1]) * ex) / denominator;
-    const u = ((p[0] - from[0]) * dy - (p[1] - from[1]) * dx) / denominator;
-    if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
-  });
-  cuts.sort((m, n) => m - n);
-  return cuts.slice(1).flatMap((t, k): Span[] => {
-    const middle = (cuts[k]! + t) / 2;
-    const inside = pointInPolygon(from[0] + dx * middle, from[1] + dy * middle, polygon);
-    return inside && t - cuts[k]! > 1e-6 ? [[cuts[k]!, t]] : [];
-  });
 }
 
 function fillBlankAttributes(part: BufferGeometry): void {
@@ -1485,7 +1473,7 @@ function buildBuildingChunks(
   decor: BuildingDecor,
   skipped: ReadonlySet<number> = new Set(decor.hidden),
   ceilings: ReadonlyMap<number, number> = new Map(),
-): { chunks: BufferGeometry[]; drawnTops: Map<number, number> } {
+): { chunks: BufferGeometry[]; drawnTops: Map<number, number>; sliceRings: SliceRing[] } {
   const footprints = new SpatialGrid<Vec2[]>(32);
   buildings.forEach(({ footprint }, index) => {
     if (skipped.has(index) || footprint.length === 0) return;
@@ -1561,6 +1549,7 @@ function buildBuildingChunks(
   return {
     chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
     drawnTops: env.tops,
+    sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
   };
 }
 
