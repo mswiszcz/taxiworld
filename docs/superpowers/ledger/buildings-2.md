@@ -22,16 +22,23 @@ Integration branch `feat/buildings-2`, base `ce634f7`. Advisor: on (asked; not c
 
 ## Tasks
 
-| ID     | Tier | Task                                                          | Status  | SHA     |
-| ------ | ---- | ------------------------------------------------------------- | ------- | ------- |
-| roof   | opus | Find and fix floating roofs, bands and copings (cityGeometry) | merged  | 71e4729 |
-| xsect  | opus | Diagnose building intersections, fix outside cityGeometry     | merged  | 1399aa7 |
-| ads    | -    | Breakable billboards and posts, two-sided billboards          | merged  | 14ccfd6 |
-| review | -    | Review of the buildings-2 branch                              | done    | R       |
-| fix2   | -    | Fix review 2: panel breaks, stable slot ids, debris           | merged  | 920339f |
-| docs   | -    | Docs for the buildings pass 2                                 | running |         |
+| ID     | Tier | Task                                                          | Status | SHA     |
+| ------ | ---- | ------------------------------------------------------------- | ------ | ------- |
+| roof   | opus | Find and fix floating roofs, bands and copings (cityGeometry) | merged | 71e4729 |
+| xsect  | opus | Diagnose building intersections, fix outside cityGeometry     | merged | 1399aa7 |
+| ads    | -    | Breakable billboards and posts, two-sided billboards          | merged | 14ccfd6 |
+| review | -    | Review of the buildings-2 branch                              | done   | R       |
+| fix2   | -    | Fix review 2: panel breaks, stable slot ids, debris           | merged | 920339f |
+| docs   | -    | Docs for the buildings pass 2                                 | merged |         |
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier  | Kind   | Task        | Wall time          | Outcome  | Notes                                                                                                                                                                |
+| --- | ----- | ------ | ----------- | ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus  | impl   | roof        | ~35 min + 1 round  | clean    | one cause for all 3 screenshots (gable 0.45 m above the wall on party and cut edges, older than the last pass); browser crashed in round 1, captures done in round 2 |
+| 2   | opus  | impl   | xsect       | ~30 min + 1 round  | fixed    | asked about client polygon-clipping; it shipped a hand-written cut before the lead's reply; redone in mapgen with shared solids                                      |
+| 3   | haiku | recon  | ads map     | ~3 min             | accurate |                                                                                                                                                                      |
+| 4   | opus  | impl   | ads         | ~20 min + 2 rounds | fixed    | brief gap: no requirement on how a 12 m break should look (bin-sized puff, then round chunks)                                                                        |
+| 5   | opus  | review | final range | ~10 min            | accurate | 0 S1, 3 S2 (panel did not break, slot id reuse, OSM drift), 5 S3                                                                                                     |
+| 6   | opus  | impl   | fix2        | ~15 min            | clean    | found that slot ids were positional (every regen could renumber them)                                                                                                |
+| 7   | haiku | docs   | docs        | ~5 min             | clean    | corrected 2 more stale lines; asked to confirm impression keys (confirmed)                                                                                           |
