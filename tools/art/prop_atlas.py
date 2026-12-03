@@ -8,8 +8,9 @@ the high model's base colour times its own ambient occlusion onto it (selected-t
 no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
-Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`) and
-`props_atlas-1024/512/256.webp`; the client loads one WebP per quality profile (a PNG was 3.3x bigger).
+Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`), the lossless
+atlas `tools/art/source/props_atlas.png`, and `props_atlas-1024/512/256.ktx2` in `<textures_dir>`, encoded by
+tools/art/ktx2.sh; the client loads one KTX2 per quality profile.
 `--preview` also writes high and textured low GLBs for tools/art/board_render.py and a street sheet.
 """
 
@@ -17,6 +18,7 @@ import itertools
 import math
 import os
 import random
+import subprocess
 import sys
 
 import bmesh
@@ -43,7 +45,10 @@ ATLAS = 1024
 GAP = 12
 PAD = 4
 MARGIN = 6
-WEBP_SIZES = (1024, 512, 256)
+KTX2_SIZES = (1024, 512, 256)
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "props_atlas.png")
+KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
 AO_STRENGTH = 0.55
 GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower"}
@@ -469,22 +474,15 @@ def export_glb(path, obj, texcoords=True):
 def save_atlas(image, folder):
     scene = bpy.context.scene
     scene.view_settings.view_transform = "Standard"
-    sizes = {}
     settings = scene.render.image_settings
-    settings.file_format = "WEBP"
-    settings.color_mode = "RGB"
-    settings.quality = 90
-    pixels = [0.0] * (ATLAS * ATLAS * 4)
-    image.pixels.foreach_get(pixels)
-    for size in WEBP_SIZES:
-        copy = bpy.data.images.new(f"props_atlas_{size}", ATLAS, ATLAS, alpha=False)
-        copy.pixels.foreach_set(pixels)
-        copy.scale(size, size)
-        path = os.path.join(folder, f"props_atlas-{size}.webp")
-        copy.save_render(path, scene=scene)
-        sizes[os.path.basename(path)] = os.path.getsize(path)
-        bpy.data.images.remove(copy)
     settings.file_format = "PNG"
+    settings.color_mode = "RGB"
+    image.save_render(ATLAS_PNG, scene=scene)
+    sizes = {}
+    for size in KTX2_SIZES:
+        path = os.path.join(folder, f"props_atlas-{size}.ktx2")
+        subprocess.run([KTX2_ENCODER, "srgb", ATLAS_PNG, path, str(size)], check=True)
+        sizes[os.path.basename(path)] = os.path.getsize(path)
     return sizes
 
 
