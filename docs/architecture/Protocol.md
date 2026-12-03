@@ -217,10 +217,12 @@ The server sends `message` verbatim from `PARTY_ERRORS`. Clients quote it and ne
 
 ### Close codes
 
-| Code   | Meaning                                                              | Client                                                         |
-| ------ | -------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `4404` | Sent after a fatal `partyError`. The close reason is the error code. | Shows the error and stops reconnecting.                        |
-| `4409` | The same identity connected again, so this socket was replaced.      | Shows "You're playing in another tab." and stops reconnecting. |
+| Code   | Meaning                                                                                                                     | Client                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `4404` | Sent after a fatal `partyError`. The close reason is the error code.                                                        | Shows the error and stops reconnecting.                                                             |
+| `4409` | The same identity connected again, so this socket was replaced.                                                             | Shows "You're playing in another tab." and stops reconnecting.                                      |
+| `1011` | The world stopped: its worker crashed or stopped answering. The server first sends `error badMessage` with `World stopped`. | Reconnects like any other close and gets a fresh cab in a new world. See [[Server#WebSocket flow]]. |
+| `1013` | The city is not available (data missing, or no world worker alive), or the server is shutting down.                         | Reconnects like any other close.                                                                    |
 
 Any other close reconnects with a delay that starts at 0.5 s, doubles, and caps at 8 s.
 

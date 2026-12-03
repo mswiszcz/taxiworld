@@ -114,6 +114,10 @@ A campaign is served by the catalog only when all of these hold. Dates are UTC.
 
 Every world of a city computes the same result from the same catalog, so no assignment is stored in Redis. Worlds re-select when the round changes or the catalog `version` changes, and broadcast only the slots that changed.
 
+## Catalog changes and workers
+
+With `WORLD_WORKERS` above 0, worlds run on worker threads that cannot read the main thread's `CampaignCatalog`. Each worker keeps a mirror of it. A new worker starts with the current catalog, and whenever the catalog's `version` bumps, the main thread sends the new state to every live worker. A world then re-selects on its next tick as usual, so a change reaches the billboards within a tick of the push. Everything that costs money stays on the main thread: a worker only reports each counted impression, and main records it in the Redis store (failures are logged as `ad impression not recorded`). The ad-bonus claim is created in the worker but saved to Redis by main. With `WORLD_WORKERS=0` worlds read the catalog directly. See [[Server#World hosts]].
+
 ## Creatives
 
 - PNG only, sent as a raw `image/png` body (no multipart). Maximum 3 MB.
@@ -122,7 +126,7 @@ Every world of a city computes the same result from the same catalog, so no assi
 - Id is `ad-` plus 24 hex characters. It never collides with `house-*`.
 - Upload is rate-limited to 30 per hour per advertiser.
 
-States: `pending → approved | rejected`, `approved → pulled`. Admins may approve from `pending`, `rejected` or `pulled`, reject from `pending`, and pull from `approved`. Approve and pull refresh the catalog on the node that handled the request. Other nodes pick the change up within their 30 s refresh.
+States: `pending → approved | rejected`, `approved → pulled`. Admins may approve from `pending`, `rejected` or `pulled`, reject from `pending`, and pull from `approved`. Approve and pull refresh the catalog on the node that handled the request. Other nodes pick the change up within their 30 s refresh. Within a node, worlds on worker threads get each catalog change as a pushed `catalog` message (see [[#Catalog changes and workers]]).
 
 Owners and admins preview their own creatives through an authenticated route with `cache-control: private, no-store`. Anyone can fetch `approved` creatives and house PNGs from `/api/ads/creatives/<id>.png`.
 

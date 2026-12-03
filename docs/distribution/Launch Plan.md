@@ -51,7 +51,8 @@ Both builds need `VITE_SERVER_URL` set to the public game server.
   - `CORS_ORIGINS=https://*.crazygames.com,https://*.poki-gdn.com,https://*.gdn.poki.com`
   - `TRUST_PROXY` if it runs behind a proxy
   - Postgres and Redis configured
-- [ ] Add `CORS_ORIGINS=`, `CRAZYGAMES_GAME_ID=`, `TRUST_PROXY=`, `AD_ADMIN_IDS=`, `PUBLIC_URL=`, `STRIPE_SECRET_KEY=` and `STRIPE_WEBHOOK_SECRET=` to `.env.example`, and set them in `.env`. The agent sandbox cannot edit either file.
+  - Run `npm run bench:workers -w server` on the server and set `WORLD_WORKERS` if the container has a CPU limit. See [[Server#Benchmark on the server]].
+- [ ] Add `CORS_ORIGINS=`, `CRAZYGAMES_GAME_ID=`, `TRUST_PROXY=`, `AD_ADMIN_IDS=`, `PUBLIC_URL=`, `WORLD_WORKERS=`, `STRIPE_SECRET_KEY=` and `STRIPE_WEBHOOK_SECRET=` to `.env.example`, and set them in `.env`. The agent sandbox cannot edit either file.
 - [ ] **Privacy policy:**
   - Legal review of the in-game notice (`client/src/ui/privacy.ts`).
   - Add a data controller contact and a retention period.
