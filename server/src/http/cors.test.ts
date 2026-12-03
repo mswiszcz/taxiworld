@@ -8,7 +8,7 @@ import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 
 const ALLOWED = "https://www.crazygames.com";
 const FOREIGN = "https://evil.example.com";
-const CREATIVE = "/api/ads/creatives/house-parties-wide.png";
+const CREATIVE = "/api/ads/creatives/house-parties-wide.webp";
 
 let database: TestDatabase;
 let adDirectory: string;
@@ -17,7 +17,7 @@ let app: FastifyInstance;
 beforeAll(async () => {
   database = await startTestDatabase();
   adDirectory = await mkdtemp(join(tmpdir(), "taxiworld-cors-ads-"));
-  await writeFile(join(adDirectory, "house-parties-wide.png"), "png-bytes");
+  await writeFile(join(adDirectory, "house-parties-wide.webp"), "webp-bytes");
 });
 afterAll(async () => database.stop());
 afterEach(async () => app.close());

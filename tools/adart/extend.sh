@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tools/adart/extend.sh <id> [id ...]   e.g. tools/adart/extend.sh queens-leaf-wide
 # Fits a finished parody poster (parody/src/<id>.png, gitignored) to its slot and writes
-# server/ads/parody-<id>.png. A poster narrower than its slot is widened (wide) or heightened
+# server/ads/parody-<id>.webp at 3/4 of the slot size. A poster narrower than its slot is widened (wide) or heightened
 # (mural) by Codex, which paints only the missing margins; the poster itself stays untouched.
 # Each missing margin costs one Codex run; results are cached in parody/raw/<id>-<side>.png,
 # delete one to paint it again. Runs outside the Claude Code sandbox (Codex needs the network).
@@ -86,7 +86,7 @@ fit() {
   final="$TMPDIR/adart-$id-final.png"
   case "$id" in
     *-wide)
-      size=2048x512 work_h=$canvas_h work_w=$(( w * canvas_h / h ))
+      size=1536x384 work_h=$canvas_h work_w=$(( w * canvas_h / h ))
       magick "$file" -resize "${work_w}x${work_h}!" "$scaled"
       margin=$(( (4 * canvas_h - work_w) / 2 ))
       if [ "$margin" -gt 0 ]; then
@@ -95,10 +95,10 @@ fit() {
         magick "$scaled" -gravity center -crop 4:1 +repage "$final"
       fi ;;
     *-tall)
-      size=512x768
+      size=384x576
       magick "$file" -gravity north -crop 2:3 +repage "$final" ;;
     *-mural)
-      size=768x1024 work_w=$canvas_w work_h=$(( h * canvas_w / w ))
+      size=576x768 work_w=$canvas_w work_h=$(( h * canvas_w / w ))
       magick "$file" -resize "${work_w}x${work_h}!" "$scaled"
       margin=$(( (canvas_w * 4 / 3 - work_h) / 2 ))
       if [ "$margin" -gt 0 ]; then
@@ -108,7 +108,7 @@ fit() {
       fi ;;
     *) echo "unknown kind: $id" >&2; return 1 ;;
   esac
-  magick "$final" -resize "$size!" -strip -dither Riemersma -colors 256 "PNG8:$out/parody-$id.png"
+  magick "$final" -resize "$size!" -strip -quality 80 "$out/parody-$id.webp"
   echo "done $id"
 }
 

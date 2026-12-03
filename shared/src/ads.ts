@@ -82,8 +82,11 @@ export const AD_ROTATION_MS = 3 * 60_000;
 export const AD_CREATIVE_ID_MAX_LENGTH = 64;
 export const AD_CREATIVE_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,${AD_CREATIVE_ID_MAX_LENGTH - 1}}$`);
 
+export const UPLOADED_CREATIVE_PREFIX = "ad-";
+
 export function adCreativeUrl(creativeId: string): string {
-  return `/api/ads/creatives/${creativeId}.png`;
+  const extension = creativeId.startsWith(UPLOADED_CREATIVE_PREFIX) ? "png" : "webp";
+  return `/api/ads/creatives/${creativeId}.${extension}`;
 }
 
 export const AD_VIEW_DISTANCE: Readonly<Record<AdSlotKind, number>> = {
