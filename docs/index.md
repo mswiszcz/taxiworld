@@ -27,3 +27,9 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
 - [[Local Setup]] — running the stack locally.
+
+## Art
+
+- [[Art Direction]] — target look, palette, lighting and the model pipeline.
+- [[Vehicles and Characters]], [[Animals]], [[City and Landmarks]], [[UI and VFX]], [[Game Feel]] — per-area art specs.
+- [[Tripo Reference Boards]] — Codex-generated front/right/back/left boards per asset for Tripo image-to-3D.

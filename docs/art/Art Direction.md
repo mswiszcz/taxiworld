@@ -9,6 +9,8 @@ tags:
 
 Target look: the five reference images in `docs/gdd/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, toy-like proportions, readable silhouettes, cartoon energy. London is our first city: `docs/gdd/reference/london-pickup.png` is the closest target.
 
+Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and driver, character sheet, two street kits) set the bar for every model: faceted low-poly with crisp bevels, rich secondary detail, glossy paint and glowing lights. [[Tripo Reference Boards]] turns them into per-asset reference views.
+
 > [!warning] Original work only
 > References are mood targets. No logos, brand names or real-product markings. Landmarks are stylised interpretations.
 

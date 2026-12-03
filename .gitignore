@@ -10,3 +10,4 @@ coverage/
 tools/mapgen/.cache/
 .impeccable/
 __pycache__/
+tools/art/tripo/out/
