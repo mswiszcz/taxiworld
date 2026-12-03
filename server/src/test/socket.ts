@@ -13,8 +13,11 @@ export interface SocketClient {
   send(message: unknown): void;
 }
 
-export async function connectSocket(url: string): Promise<SocketClient> {
-  const socket = new WebSocket(url);
+export async function connectSocket(
+  url: string,
+  options?: WebSocket.ClientOptions,
+): Promise<SocketClient> {
+  const socket = new WebSocket(url, options);
   const inbox: ServerMessage[] = [];
   const waiters: (() => void)[] = [];
   socket.on("message", (data) => {
