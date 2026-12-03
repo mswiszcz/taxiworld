@@ -27,7 +27,7 @@ import {
 import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
 import { loadModel } from "./assets.ts";
-import { Ambience, type AmbienceOptions } from "./ambience.ts";
+import { Ambience } from "./ambience.ts";
 import { CameraObstacles, buildingWalls } from "./cameraObstacles.ts";
 import {
   CLOSURE_MODELS,
@@ -36,14 +36,8 @@ import {
   hoardingLayout,
   type ClosureModel,
 } from "./closures.ts";
-import { signedArea } from "./cityMath.ts";
-import {
-  FULL_DETAIL,
-  WATER_LIFT,
-  buildCityGeometry,
-  type CityDetail,
-  type CitySurface,
-} from "./cityGeometry.ts";
+import { WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
+import { CITY_QUALITY } from "./cityQuality.ts";
 import { facadeAtlas, facadeMaterial, loadFacadeMaps } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
@@ -52,7 +46,7 @@ import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
-import { riverPath, waterExits } from "./river.ts";
+import { mainRiver, riverPath, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { loadSky } from "./sky.ts";
 import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
@@ -64,7 +58,6 @@ import {
   outskirtBlocks,
   rectsGeometry,
   setHaze,
-  type OutskirtRoofs,
 } from "./skyline.ts";
 import { StreetLife } from "./streetLife.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
@@ -133,53 +126,6 @@ export async function loadCityAssets(quality: QualityProfile): Promise<CityAsset
     sky,
   };
 }
-
-interface CityQuality {
-  detail: CityDetail;
-  density: number;
-  scatterRadius: number;
-  outskirts: number;
-  outskirtRoofs: OutskirtRoofs;
-  ambience: Omit<AmbienceOptions, "horizon">;
-}
-
-const SHAPED_ROOFS = { cornices: true, roofShapes: true, roofDetail: false };
-
-const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
-  desktop: {
-    detail: FULL_DETAIL,
-    density: 1,
-    scatterRadius: 300,
-    outskirts: 650,
-    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 250 },
-    ambience: { boats: 6, flocks: 5 },
-  },
-  phone: {
-    detail: { cornices: true, awnings: true, roofShapes: true, roofDetail: false, roadSpan: 3.5 },
-    density: 0.6,
-    scatterRadius: 240,
-    outskirts: 450,
-    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
-    ambience: { boats: 4, flocks: 3 },
-  },
-  low: {
-    detail: {
-      cornices: false,
-      awnings: false,
-      roofShapes: false,
-      roofDetail: false,
-      roadSpan: 5,
-    },
-    density: 0.35,
-    scatterRadius: 170,
-    outskirts: 300,
-    outskirtRoofs: {
-      detail: { cornices: true, roofShapes: false, roofDetail: false },
-      reach: 120,
-    },
-    ambience: { boats: 3, flocks: 2 },
-  },
-};
 
 export function setInstanceMatrix(mesh: InstancedMesh, slot: number, matrix: Matrix4): void {
   mesh.setMatrixAt(slot, matrix);
@@ -354,9 +300,7 @@ export class CityView {
     });
     if (geometry.water) this.add(geometry.water, waterMaterial, { cast: false, receive: false });
 
-    const river = city.areas
-      .filter((area) => area.kind === "water")
-      .sort((a, b) => Math.abs(signedArea(b.polygon)) - Math.abs(signedArea(a.polygon)))[0];
+    const river = mainRiver(city.areas);
     const exits = river
       ? exitRects(waterExits(river.polygon, city.bounds), city.bounds, settings.outskirts)
       : [];

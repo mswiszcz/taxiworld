@@ -190,6 +190,42 @@ Footprints stay the physics truth; only the look changes.
   - Building triangles: desktop 437,952 → 466,103 (+6.4 %), phone 298,230 → 327,565 (+9.8 %), low 134,371 → 187,644 (+39.6 %, low had no wall-top edges at all). Building the London geometry takes about 1.5 to 2 s on desktop instead of 1.1 s (Node, one run each). Outskirt blocks are unchanged.
 - Floors of the extrusions are dropped. Everything merges into the 256 m chunks.
 
+### Building checker
+
+`render/buildings/check.ts` is an independent oracle for the building generator (spec: `docs/superpowers/specs/2026-12-03-building-restructure.md` §3). It reads only the drawn triangles, the footprints and the terrain. It never asks the generator which walls are exposed, where spans end or how high a roof should be, so a generator bug can't hide itself. The old per-symptom check (`render/cityCheck.ts`) still runs until task T0b replaces it.
+
+**Recording.** `buildCityGeometry` and the outskirt `blocksGeometry` report every piece through the `record` callback as `{ kind: "drawn", piece, geometry }` with its building index. The piece kinds are `body`, `plinth`, `coping`, `parapet` (the cornice band; its top is the slab), `crown` (bands from the exposed-wall pass), `edge` (flat-roof edge trim), `roof` (slopes, cap and gable faces in one geometry), `gableCoping`, `chimney`, `roofBox` (patches, ridge strips and furniture) and `awning`. Restyled landmarks go through the same path. Outskirt blocks get building indices after the city's (`city.buildings.length + block`), with their rectangle as the footprint. Hidden landmark footprints (GLB models) have no drawn pieces, so nothing is checked against them yet.
+
+Each piece is welded at 1 mm into connected components. One defect is counted per component and invariant, at its worst point:
+
+| Invariant             | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **I3 Supported**      | A resting piece's feet must lie within 0.1 m of another component of the same building, or at most 0.1 m above the terrain. Feet are every corner column of a chimney or roof box, and the lowest vertices (within 0.1 m of the bottom) on the footprint's outline for the other pieces. Chimneys, roof boxes and gable copings are **buried** when a surface of their own building lies more than 0.1 m above a foot and below their top. Hanging pieces (parapet, crown, coping, awning) only need one vertex within √2·0.35 + 0.02 m of their own building. |
+| **I4 No penetration** | No point of a piece lies inside another building's footprint (inset 0.02 m) more than 0.02 m below that building's drawn top there. Triangle edges are sampled every 0.5 m inside the other footprint's bounding box, keeping the lowest point per 10 cm column.                                                                                                                                                                                                                                                                                               |
+| **I5 No overhang**    | No vertex lies more than √2·0.35 + 0.02 m outside its own footprint. Awnings are street furniture and exempt.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+Why these shapes, learned from false positives on the real cities:
+
+- A cornice band without a soffit (phone) touches its wall only through its top deck, 0.35 m out. Hanging pieces therefore get the overhang reach, not 0.1 m.
+- Terrace slices have vertices on their cut lines inside the footprint. They float above the terrain where the slope falls away, but are closed in by the outer plinths and never seen. Only feet on the outline count.
+- A roof's lowest vertex is the gable fill at the wall top, and a body's is its plinth line, with copings and bands legitimately above them. The buried test is limited to pieces that stand on a roof.
+
+**Commands.**
+
+- `npm run citycheck -- <city> <desktop|phone|low> [origin]` prints the counts and the ten worst defects per invariant, each with its building, piece kind, world `x`, `y`, `h`, and a [[Client#Dev camera]] URL 14 m out from the building and 8 m above the defect, looking at it. It runs `tsx`, which can't open its IPC pipe in the Claude Code sandbox, so run it outside the sandbox.
+- `render/buildings/check.test.ts` covers the rules on small boxes. The ratchet files `check.<city>.test.ts` (London is split per profile to fit the 10 s budget) build each city and profile like `CityView` (landmark plan, `CITY_QUALITY` detail, outskirts) and compare the counts with `render/buildings/checkBaseline.json`. Counts may only fall: when a fix lowers one, lower the baseline in the same commit.
+
+First baseline (2026-12-03, `I3 / I4 / I5`):
+
+| City                 | Desktop       | Phone        | Low       |
+| -------------------- | ------------- | ------------ | --------- |
+| london               | 156 / 367 / 0 | 90 / 367 / 0 | 0 / 4 / 0 |
+| london-westminster   | 17 / 64 / 0   | 4 / 64 / 0   | 0 / 4 / 0 |
+| london-covent-garden | 45 / 95 / 0   | 33 / 95 / 0  | 0 / 0 / 0 |
+| london-soho          | 62 / 154 / 0  | 34 / 154 / 0 | 0 / 0 / 0 |
+
+What they are: I4 is mostly cornice bands reaching 0.35 m over a neighbour that stands 0.2 m away (343 of London's 367), plus awnings that run into the building next door, copings 2 cm into a neighbour, and two pairs of overlapping footprints. I3 is chimneys through roof boxes or ridge strips, and gable copings that run into a taller sibling slice's wall or roof. No piece overhangs: the widest band corner reaches 0.495 m.
+
 ## Streets
 
 - Asphalt ribbons (`ROAD_COLORS` in `render/cityGeometry.ts`: major `#525358`, minor `#5B5C61`, service `#65666B`, pedestrian `#D4CEC2`) with baked gutter AO (`×0.86` along carriageway edges) and a 0.45 m granite-shaded kerb (`KERB_STEP = 4 m`) each side: a 10 cm face up from the road edge with a 3 cm bevel at its top, then a slope down to the pavement (`#C0B9AD` blending into `#C2BCB0`). `sinkRoadBed` lowers only convex ridge vertices (`lowestChord < h - 0.04`), while `buildTerrainGeometry` computes terrain normals from the unsunk `heights` grid so slopes and sidewalks stay smooth.

@@ -9,6 +9,7 @@ import {
   PARAPET_DROP,
   roofline,
   type GeometryRecorder,
+  type PieceKind,
   type Quad,
   type RecordedPiece,
   type RooflineDetail,
@@ -226,7 +227,16 @@ function blockPieces(
       : { color: feltColor(style.roof), surface: WALL_SURFACE.felt }),
   };
   const body = quadGeometry(line?.roof ? walls : [...walls, deck])!;
+  const drawn = (piece: PieceKind, geometries: readonly BufferGeometry[]) => {
+    for (const geometry of geometries) record({ kind: "drawn", piece, geometry });
+  };
+  drawn("body", [body]);
   if (!line) return [body];
+  drawn("parapet", line.parapets);
+  drawn("roof", line.roof ? [line.roof.geometry] : []);
+  drawn("edge", line.edges);
+  drawn("chimney", line.chimneys);
+  drawn("roofBox", line.boxes);
   const roof = line.roof?.geometry ?? body;
   record({ kind: "roof", geometry: roof });
   if (line.slab) record(line.slab);

@@ -65,6 +65,7 @@ export function pieceDefects(
   const walls: [number, BufferGeometry][] = [];
   const crowns = new SpatialGrid<[number, FacadeFace]>(32);
   draw((building, piece) => {
+    if (piece.kind === "drawn") return;
     if (piece.kind === "slab") slabs.push([building, piece]);
     else if (piece.kind === "walls") walls.push([building, piece.geometry]);
     else if (piece.kind === "crown")

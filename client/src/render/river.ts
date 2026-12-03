@@ -1,4 +1,5 @@
-import type { CityData, Vec2 } from "@taxiworld/shared";
+import type { Area, CityData, Vec2 } from "@taxiworld/shared";
+import { signedArea } from "./cityMath.ts";
 
 type Bounds = CityData["bounds"];
 
@@ -261,6 +262,12 @@ function smoothLine(line: Vec2[], passes: number): Vec2[] {
 export function pointInsideRing(polygon: readonly Vec2[], x: number, y: number): boolean {
   const crossings = scanRow(polygon, y);
   return crossings.filter((value) => value < x).length % 2 === 1;
+}
+
+export function mainRiver(areas: readonly Area[]): Area | undefined {
+  return areas
+    .filter((area) => area.kind === "water")
+    .sort((a, b) => Math.abs(signedArea(b.polygon)) - Math.abs(signedArea(a.polygon)))[0];
 }
 
 export function waterExits(polygon: readonly Vec2[], bounds: Bounds): EdgeInterval[] {
