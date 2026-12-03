@@ -17,17 +17,17 @@ See the spec.
 
 ## Tasks
 
-| #   | Task                       | Depends          | Status  | Next action     |
-| --- | -------------------------- | ---------------- | ------- | --------------- |
-| T1  | host abstraction           | —                | running | wait for report |
-| T4  | side-effect seams          | —                | running | wait for report |
-| T2  | party async round API      | T1               | todo    | wait            |
-| T3  | GameConnection host client | T1               | todo    | wait            |
-| T5a | worker core                | T1, T4           | todo    | wait            |
-| T6a | RemoteWorld                | T1               | todo    | wait            |
-| T5b | worker robustness          | T5a              | todo    | wait            |
-| T6b | WorkerPool                 | T5a, T6a         | todo    | wait            |
-| T7  | wiring + config            | T2, T3, T5b, T6b | todo    | wait            |
-| T8  | observability              | T6b              | todo    | wait            |
-| T9  | worker benchmark           | T6b              | todo    | wait            |
-| T10 | docs                       | T7               | todo    | wait            |
+| #   | Task                       | Depends          | Status         | Next action     |
+| --- | -------------------------- | ---------------- | -------------- | --------------- |
+| T1  | host abstraction           | —                | merged b8bab6f | none            |
+| T4  | side-effect seams          | —                | merged 413d091 | none            |
+| T2  | party async round API      | T1               | running        | wait for report |
+| T3  | GameConnection host client | T1               | running        | wait for report |
+| T5a | worker core                | T1, T4           | running        | wait for report |
+| T6a | RemoteWorld                | T1               | running        | wait for report |
+| T5b | worker robustness          | T5a              | todo           | wait            |
+| T6b | WorkerPool                 | T5a, T6a         | todo           | wait            |
+| T7  | wiring + config            | T2, T3, T5b, T6b | todo           | wait            |
+| T8  | observability              | T6b              | todo           | wait            |
+| T9  | worker benchmark           | T6b              | todo           | wait            |
+| T10 | docs                       | T7               | todo           | wait            |
