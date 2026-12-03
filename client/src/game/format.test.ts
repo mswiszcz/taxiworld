@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { TIPS } from "@taxiworld/shared";
-import { formatClock, formatMoney, formatRank, itemName, poachNotice, tipPanel } from "./format.ts";
+import {
+  formatClock,
+  formatMoney,
+  formatRank,
+  guestKeepPrompt,
+  itemName,
+  poachNotice,
+  tipPanel,
+} from "./format.ts";
 
 describe("formatClock", () => {
   it("pads seconds", () => {
@@ -94,6 +102,22 @@ describe("poachNotice", () => {
   describe("when two rivals clash", () => {
     it("says nothing", () => {
       expect(poachNotice({ ...poach, net: 3, victim: 4 }, 1, names)).toBeUndefined();
+    });
+  });
+});
+
+describe("guestKeepPrompt", () => {
+  describe("with own accounts", () => {
+    it("asks to register", () => {
+      expect(guestKeepPrompt(true, "Cab Coins")).toBe("Register to keep your Cab Coins");
+    });
+  });
+
+  describe("without own accounts", () => {
+    it("asks to log in with CrazyGames", () => {
+      expect(guestKeepPrompt(false, "Cab Coins")).toBe(
+        "Log in with CrazyGames to keep your Cab Coins",
+      );
     });
   });
 });

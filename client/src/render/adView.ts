@@ -30,6 +30,11 @@ import { serverUrl } from "../net/serverUrl.ts";
 export type TextureLoad = (url: string) => Promise<Texture>;
 export type GroundHeight = (x: number, y: number) => number;
 
+export interface AdViewOptions {
+  loader?: TextureLoad;
+  houseOnly?: boolean;
+}
+
 const UP = new Vector3(0, 1, 0);
 const UNIT = new Vector3(1, 1, 1);
 const FRAME_COLOR = 0x2b2f3a;
@@ -174,13 +179,16 @@ export class AdView {
   private faceMeshes: InstancedMesh[] = [];
   private reportTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private readonly load: TextureLoad;
+  private readonly houseOnly: boolean;
 
   constructor(
     slots: readonly AdSlot[],
     groundHeight: GroundHeight,
-    private readonly load: TextureLoad = loadCreative,
-    private readonly houseOnly = false,
+    { loader = loadCreative, houseOnly = false }: AdViewOptions = {},
   ) {
+    this.load = loader;
+    this.houseOnly = houseOnly;
     const frames: Frames = { legs: [], panels: [], poles: [] };
     for (const slot of slots) {
       const ground = groundHeight(slot.position[0], slot.position[1]);

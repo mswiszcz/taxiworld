@@ -1,7 +1,14 @@
 import { WALLET, type LicenceGrade } from "@taxiworld/shared";
 import { NO_AD_NOTICE, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
-import { formatCoins, formatMoney, formatRank, spokenCoins } from "../game/format.ts";
+import {
+  formatCoins,
+  formatMoney,
+  formatRank,
+  guestKeepPrompt,
+  spokenCoins,
+} from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
+import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
 import type { BannerSlot } from "./bannerSlot.ts";
 import { el, setText } from "./dom.ts";
@@ -125,7 +132,11 @@ export function resultsView(
     ),
     wallet,
     results.guest &&
-      el("p", { class: "results-register ink" }, `Register to keep your ${WALLET.currency}`),
+      el(
+        "p",
+        { class: "results-register ink" },
+        guestKeepPrompt(platform.allowsOwnAccounts, WALLET.currency),
+      ),
     results.guest
       ? el("p", { class: "muted" }, "Playing as a guest. Log in from the garage to keep scores.")
       : el("p", { class: "muted" }, "Saved to your London leaderboard."),

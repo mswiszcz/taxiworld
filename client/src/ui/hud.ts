@@ -692,7 +692,7 @@ const CONTROLS: [string, string][] = [
   ["Crazy Hop", "E or Ctrl · A"],
   ["Use item", "Q · Y"],
   ["Next shift", "Enter · Start"],
-  ["Menu", "Esc"],
+  ["Menu", "Esc / P"],
   ["Camera view", "C · View"],
   ["Guide arrow", "G"],
   ["Mute", "M"],
