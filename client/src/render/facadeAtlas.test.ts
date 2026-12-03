@@ -1,9 +1,13 @@
+import { readdirSync } from "node:fs";
 import { Texture } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadFacadeMaps } from "./facadeAtlas.ts";
 
 const fetchTile =
   vi.fn<(url: string) => Promise<{ ok: boolean; status: number; blob: () => Promise<Blob> }>>();
+const SHIPPED_TILES = readdirSync(new URL("../../public/textures/facade/", import.meta.url))
+  .filter((file) => file.endsWith(".webp"))
+  .sort();
 const decode = vi.fn<(blob: Blob, options: ImageBitmapOptions) => Promise<object>>();
 
 describe("loadFacadeTiles", () => {
@@ -24,10 +28,17 @@ describe("loadFacadeTiles", () => {
     decode.mockReset();
   });
 
+  it("fetches every shipped tile", async () => {
+    const { loadFacadeTiles } = await import("./facadeAtlas.ts");
+    await loadFacadeTiles(256);
+    const fetched = fetchTile.mock.calls.map(([url]) => url.split("/").pop()).sort();
+    expect(fetched).toEqual(SHIPPED_TILES);
+  });
+
   it("decodes each tile at the tile size", async () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(256);
-    expect(decode).toHaveBeenCalledTimes(7);
+    expect(decode).toHaveBeenCalledTimes(SHIPPED_TILES.length);
     for (const [, options] of decode.mock.calls) {
       expect(options).toMatchObject({ resizeWidth: 256, resizeHeight: 256 });
     }
@@ -37,7 +48,7 @@ describe("loadFacadeTiles", () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(512);
     await loadFacadeTiles(512);
-    expect(fetchTile).toHaveBeenCalledTimes(7);
+    expect(fetchTile).toHaveBeenCalledTimes(SHIPPED_TILES.length);
   });
 
   describe("when a tile is missing", () => {
@@ -55,7 +66,7 @@ describe("loadFacadeTiles", () => {
       await loadFacadeTiles(128);
       expect(warn).toHaveBeenCalledOnce();
       expect(warn.mock.calls[0]?.[0]).toContain('"arched"');
-      expect(decode).toHaveBeenCalledTimes(6);
+      expect(decode).toHaveBeenCalledTimes(SHIPPED_TILES.length - 1);
     });
   });
 });

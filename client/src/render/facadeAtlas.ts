@@ -101,6 +101,8 @@ const BAKED_TILES = [
   "shopfront",
   "office",
   "arched",
+  "dormer",
+  "louvre",
 ] as const;
 type BakedTile = (typeof BAKED_TILES)[number];
 
