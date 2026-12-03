@@ -13,7 +13,7 @@ aliases:
 
 # Advertising
 
-In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only. Clients choose what they draw ([[#Billboard modes]]): CrazyGames clients show house ads only, and Poki and web clients show parody brands, so no client draws paid creatives at the moment.
+In-world ad surfaces: billboards, posts and wall murals in every city. Slots come from mapgen. The server fills each slot with a paid creative from an approved campaign when one is eligible, and with a **house ad**, a Taxiworld promo, when none is. Advertisers buy campaigns in the [[Portal]]; players see the result in the world only. Clients choose what they draw ([[#Billboard modes]]): every build shows parody brands at the moment, so no client draws paid creatives or house promos.
 
 ## Pieces
 
@@ -81,17 +81,15 @@ Counts go to Redis (`adimp:<campaign>:<market>:<day>`) and are flushed to Postgr
 
 Each client build chooses what its billboards draw with `platform.billboards`. The server is unchanged: it still sends its normal assignment, and the client substitutes what it draws.
 
-| Mode     | Builds                                    | Drawn                                                                                    |
-| -------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `paid`   | none at the moment                        | The assigned creative as it is.                                                          |
-| `house`  | [[CrazyGames]], an offline CrazyGames run | House creatives only, without the `house-advertise-*` promos.                            |
-| `parody` | web, [[Poki]], an offline Poki run        | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
+| Mode     | Builds                                         | Drawn                                                                                    |
+| -------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `paid`   | none at the moment                             | The assigned creative as it is.                                                          |
+| `parody` | web, [[Poki]], [[CrazyGames]], offline portals | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
 
-- `drawnCreative(kind, slotId, assigned, billboards)` (`client/src/game/houseAds.ts`):
-  - `house` keeps an assigned house creative and replaces any other creative, and any `house-advertise-*` promo (cross-promotion is not allowed on CrazyGames), with `houseCreativeFor(kind, slotId)`: `list[slotId mod n]` of that kind's house list without the promos. An empty assignment stays empty.
+- `drawnCreative(kind, slotId, assigned, billboards)` (`client/src/game/drawnCreative.ts`):
   - `parody` always draws `houseCreativeFor(kind, slotId, PARODY_CREATIVES)`, so the same slot always shows the same parody, and a slot is filled before any assignment arrives.
-- Paid PNGs are never downloaded by `house` or `parody` clients.
-- Only `paid` clients send `adsLoaded`. House and parody creatives are never charged anyway ([[#Impression methodology]]), so a portal player is never an impression and costs no advertiser anything.
+- Paid PNGs are never downloaded by `parody` clients.
+- Only `paid` clients send `adsLoaded`. Parody creatives are never charged anyway ([[#Impression methodology]]), so a portal player is never an impression and costs no advertiser anything.
 - The creative URL is prefixed with the build's `VITE_SERVER_URL`, and the server allows the portal origin for `/api/*` through `CORS_ORIGINS`.
 
 ## Pacing and eligibility

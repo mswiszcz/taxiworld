@@ -84,7 +84,7 @@ Both builds need `VITE_SERVER_URL` set to the public game server.
 Open since the ads projects 2–4 were merged. See [[Advertising]] and [[Portal]].
 
 > [!warning] Paid billboards are switched off
-> Since December 2026 the web build draws parody billboards like Poki ([[Parody Ads]]), so no client shows paid creatives. Switch `billboards` in `client/src/platform/web.ts` back to `"paid"` before selling any campaign.
+> Since December 2026 every build, web included, draws parody billboards ([[Parody Ads]]), so no client shows paid creatives. Switch `billboards` in `client/src/platform/web.ts` back to `"paid"` before selling any campaign.
 
 - [ ] Sign up on the advertiser portal, then put your advertiser id in `AD_ADMIN_IDS`.
 - [ ] Check the advertiser portal in a browser at `http://localhost:5174/advertise/` (`npm run dev`). It has not been looked at yet.

@@ -212,6 +212,6 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
       return type === undefined ? fallback.touchDevice : type !== "desktop";
     },
     ownsFullscreen: true,
-    billboards: "house",
+    billboards: "parody",
   };
 }

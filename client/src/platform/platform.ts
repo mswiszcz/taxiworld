@@ -1,7 +1,7 @@
 import type { MidgameAt } from "../game/midgame.ts";
 
 export type PlatformId = "web" | "crazygames" | "poki";
-export type Billboards = "paid" | "house" | "parody";
+export type Billboards = "paid" | "parody";
 export type Unsubscribe = () => void;
 
 export interface Room {

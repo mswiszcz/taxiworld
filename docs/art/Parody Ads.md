@@ -9,7 +9,7 @@ aliases:
 
 # Parody Ads
 
-Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and the web build shows them too, so a local run looks like Poki ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the PNGs like house ads.
+Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and every other build shows them too: CrazyGames allows no ads outside its SDK, and a local run should look like the portals ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the PNGs like house ads.
 
 > [!warning] Rules for every parody
 >
@@ -23,34 +23,34 @@ Fictional pun brands for in-world billboards, posts and wall murals. They exist 
 
 Finished posters with their text drawn in, made in ChatGPT (December 2026). Rejected from that batch: "BritBox" (a real streaming brand) and "The Queen's Brew" (shows Queen Elizabeth II).
 
-| Id                                | Slot      | Brand                  | Tagline                                            | Fit                 |
-| --------------------------------- | --------- | ---------------------- | -------------------------------------------------- | ------------------- |
-| `parody-baker-st-crackers-wide`   | billboard | Baker St. Crackers     | The cracker that cracks the case!                  | 3:1, widened        |
-| `parody-britbites-wide`           | billboard | BritBites Cereal       | The Breakfast Strikes Back                         | 3:1, widened        |
-| `parody-crack-on-wide`            | billboard | Crack On!              | Properly Crunchy                                   | 3:1, widened        |
-| `parody-airport-taxi-wide`        | billboard | Airport Taxi           | On a wing and a fare!                              | 3:1, widened        |
-| `parody-queens-leaf-wide`         | billboard | Queen's Leaf           | Brewed for the Queue                               | 3:1, widened, patch |
-| `parody-royal-brew-corgi-wide`    | billboard | Royal Brew             | A Proper Cuppa for Every Adventure                 | 3:1, widened        |
-| `parody-royal-brew-city-wide`     | billboard | Royal Brew             | A Proper Cuppa for a Busy City                     | 3:1, widened        |
-| `parody-london-loops-wide`        | billboard | London Loops           | Make breakfast a royal treat!                      | 3:1, widened        |
-| `parody-royal-pigeon-post-wide`   | billboard | Royal Pigeon Post      | Faster than a UFO… and more reliable!              | 3:1, widened        |
-| `parody-brick-and-better-wide`    | billboard | Brick & Better         | Mind the Gap in Your Wall                          | 2:1, widened        |
-| `parody-remote-island-wide`       | billboard | Remote Island Vacay    | Close enough to take a taxi!                       | 2:1, widened        |
-| `parody-taxi-repair-shop-wide`    | billboard | Taxi Repair Shop       | Back on the road in a cab!                         | 2:1, widened        |
-| `parody-pigeon-post-tube-tall`    | post      | Royal Pigeon Post      | Faster than the Tube!                              | 2:3, as is          |
-| `parody-space-taxi-tall`          | post      | The Space Taxi vs Aliens | In theatres now                                  | 2:3, as is          |
-| `parody-taxi-man-mural`           | wall      | The Taxi Man           | In theatres now                                    | 3:4, as is          |
-| `parody-taxi-odyssey-mural`       | wall      | The Taxi-Odyssey       | Coming soon                                        | 3:2, heightened     |
+| Id                              | Slot      | Brand                    | Tagline                               | Fit                 |
+| ------------------------------- | --------- | ------------------------ | ------------------------------------- | ------------------- |
+| `parody-baker-st-crackers-wide` | billboard | Baker St. Crackers       | The cracker that cracks the case!     | 3:1, widened        |
+| `parody-britbites-wide`         | billboard | BritBites Cereal         | The Breakfast Strikes Back            | 3:1, widened        |
+| `parody-crack-on-wide`          | billboard | Crack On!                | Properly Crunchy                      | 3:1, widened        |
+| `parody-airport-taxi-wide`      | billboard | Airport Taxi             | On a wing and a fare!                 | 3:1, widened        |
+| `parody-queens-leaf-wide`       | billboard | Queen's Leaf             | Brewed for the Queue                  | 3:1, widened, patch |
+| `parody-royal-brew-corgi-wide`  | billboard | Royal Brew               | A Proper Cuppa for Every Adventure    | 3:1, widened        |
+| `parody-royal-brew-city-wide`   | billboard | Royal Brew               | A Proper Cuppa for a Busy City        | 3:1, widened        |
+| `parody-london-loops-wide`      | billboard | London Loops             | Make breakfast a royal treat!         | 3:1, widened        |
+| `parody-royal-pigeon-post-wide` | billboard | Royal Pigeon Post        | Faster than a UFO… and more reliable! | 3:1, widened        |
+| `parody-brick-and-better-wide`  | billboard | Brick & Better           | Mind the Gap in Your Wall             | 2:1, widened        |
+| `parody-remote-island-wide`     | billboard | Remote Island Vacay      | Close enough to take a taxi!          | 2:1, widened        |
+| `parody-taxi-repair-shop-wide`  | billboard | Taxi Repair Shop         | Back on the road in a cab!            | 2:1, widened        |
+| `parody-pigeon-post-tube-tall`  | post      | Royal Pigeon Post        | Faster than the Tube!                 | 2:3, as is          |
+| `parody-space-taxi-tall`        | post      | The Space Taxi vs Aliens | In theatres now                       | 2:3, as is          |
+| `parody-taxi-man-mural`         | wall      | The Taxi Man             | In theatres now                       | 3:4, as is          |
+| `parody-taxi-odyssey-mural`     | wall      | The Taxi-Odyssey         | Coming soon                           | 3:2, heightened     |
 
 Queen's Leaf had a stray glyph after its ™, painted over with the red next to it before fitting.
 
 ## Slot sizes
 
-| Kind      | PNG (px)    | Aspect |
-| --------- | ----------- | ------ |
-| billboard | 2048 × 512  | 4:1    |
-| post      | 512 × 768   | 2:3    |
-| wall      | 768 × 1024  | 3:4    |
+| Kind      | PNG (px)   | Aspect |
+| --------- | ---------- | ------ |
+| billboard | 2048 × 512 | 4:1    |
+| post      | 512 × 768  | 2:3    |
+| wall      | 768 × 1024 | 3:4    |
 
 A face is a plane of the slot's size in metres (`AD_FACES`), so any other aspect is stretched.
 

@@ -234,45 +234,6 @@ describe("AdView", () => {
     });
   });
 
-  describe("with house billboards", () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    it("never loads a paid creative", () => {
-      const load = vi.fn(okLoad);
-      const view = new AdView(slots, flat, { loader: load, billboards: "house" });
-      view.apply([[1, "neon"]]);
-      expect(load).toHaveBeenCalledOnce();
-      expect(load.mock.calls[0]![0]).toMatch(/house-/);
-      expect(countOf(view, "billboard:neon")).toBeUndefined();
-    });
-
-    it("draws a house creative instead", () => {
-      const view = new AdView(slots, flat, { loader: okLoad, billboards: "house" });
-      view.apply([[1, "neon"]]);
-      expect(countOf(view, "billboard:house-shop-wide")).toBe(1);
-    });
-
-    it("never reports a slot", async () => {
-      const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad, billboards: "house" });
-      view.onShown = onShown;
-      view.apply([
-        [1, "neon"],
-        [3, "house-shop-mural"],
-      ]);
-      await vi.advanceTimersByTimeAsync(1000);
-      view.resetReports();
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(onShown).not.toHaveBeenCalled();
-    });
-  });
-
   describe("with parody billboards", () => {
     beforeEach(() => {
       vi.useFakeTimers();
