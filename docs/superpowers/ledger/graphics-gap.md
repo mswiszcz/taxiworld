@@ -25,7 +25,7 @@ Spec: [[Graphics Gap]] (`docs/art/Graphics Gap.md`). Integration branch `feat/gr
 | A2  | haiku | `ktx2.ts` loader, Vite transcoder serving, prop atlas on KTX2        | —       | `client/src/render/ktx2.ts(+test)`, `propAtlas.ts(+test)`, `client/vite.config.ts`                                           | todo   | gg-a2  |     | dispatch          |
 | C   | opus  | Light, colour, outdoor environment, tone mapping, clouds             | —       | `stage.ts`, `environment.ts`, `post/*`, `models/car.ts`, `models/parts.ts`, `garagePreview.ts`, `ambience.ts`                | todo   | gg-c   |     | dispatch          |
 | D1  | haiku | Trees, planters, kerbs, markings (D3, D4 folded in) | — | scatter, kerbs, markings | merged | gg-d1 | ab0dbd2 | done |
-| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | todo   | gg-b   |     | after A1+A2 merge |
+| B   | opus  | Surface packs on walls, roofs and ground                             | A1, A2  | `facadeAtlas.ts`, `cityGeometry.ts` (surface attribute), `facades.ts`, `groundDetail.ts`, `cityView.ts`, `quality.ts`, tests | running | gg-b | base 54606cb | wait for report |
 | V   | opus  | Visual pass vs `london-pickup.png`, landmark framing                 | all     | read-only + tuning numbers                                                                                                   | todo   |        |     |                   |
 | R   | opus  | Final review of the merged range                                     | V       | read-only                                                                                                                    | todo   |        |     |                   |
 | Doc | haiku | Docs from code                                                       | R       | `docs/**`                                                                                                                    | todo   |        |     |                   |
@@ -41,3 +41,7 @@ D3 and B both touch `cityGeometry.ts`, in separate hunks. The lead merges them.
 | 3   | haiku | recon | surfaces           | ~3 min    | accurate |                                               |
 | 4   | haiku | recon | dressing and kerbs | ~3 min    | accurate |                                               |
 | 5   | haiku | impl  | D1 street detail (D3+D4 folded in) | ~6 min | clean | merged 71d2206; bevel forced two test-arithmetic updates, done right |
+| 6   | haiku | impl  | A1 texture tools | ~8 min + 2 rounds | fixed | round 1 (brief gap): pack scale only shrank → flat stucco/asphalt; RDO 1 → 5x WebP download. round 2 (lead measurement): ETC1S for colour atlas, 158 KB vs 565 KB UASTC |
+| 7   | haiku | impl  | A2 KTX2 loader | ~8 min + 1 round | fixed | worker found duplicate wasm; brief gap: KTX2Loader already resolves the transcoder via import.meta.url, plugin removed |
+
+Decision added: colour atlases encode as ETC1S (`ktx2.sh color`), packed data as UASTC linear (`ktx2.sh data`). WebP prop atlases deleted (54606cb).
