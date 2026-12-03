@@ -45,3 +45,10 @@ D3 and B both touch `cityGeometry.ts`, in separate hunks. The lead merges them.
 | 7   | haiku | impl  | A2 KTX2 loader | ~8 min + 1 round | fixed | worker found duplicate wasm; brief gap: KTX2Loader already resolves the transcoder via import.meta.url, plugin removed |
 
 Decision added: colour atlases encode as ETC1S (`ktx2.sh color`), packed data as UASTC linear (`ktx2.sh data`). WebP prop atlases deleted (54606cb).
+| 8   | opus  | impl  | C light and colour | ~20 min | clean | Neutral tone mapping; sky PMREM env; recon false claim: `bakedMaterial` is used (worldView.ts) — worker caught it |
+
+Follow-ups for the lead after B merges (outside C's fence):
+- `cityGeometry.ts:134` `ROAD_COLORS`: blue-tinted roads read navy in shade. Change to `#4C4A48` / `#53504D` / `#5B5854`.
+- `cityView.ts` cloud counts: 26/16/10 → 36/24/14.
+- A bright window glare in narrow streets comes from the facade glass reflection, not the light. Check it in the visual pass.
+- Docs mentioning `setAtmosphere`, glass `envMapIntensity` and the studio environment go to the docs worker.
