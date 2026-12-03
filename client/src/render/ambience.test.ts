@@ -1,96 +1,65 @@
-import { BufferAttribute, BufferGeometry, Vector3 } from "three";
+import {
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  type BufferGeometry,
+  type WebGLRenderer,
+} from "three";
 import { describe, expect, it } from "vitest";
-import { cloudPlacement, cloudTint } from "./ambience.ts";
+import { Ambience } from "./ambience.ts";
 
-const REACH = 850;
-const INDICES = Array.from({ length: 40 }, (_, i) => i);
+const HORIZON = 550;
 
-function place(index: number, time: number): { offset: Vector3; size: number } {
-  const offset = new Vector3();
-  const size = cloudPlacement(index, time, REACH, offset);
-  return { offset, size };
+type HazeMesh = Mesh<BufferGeometry, MeshBasicMaterial>;
+
+function haze(): HazeMesh[] {
+  const ambience = new Ambience(
+    {
+      landmarks: [],
+      origin: { lat: 51.506, lon: -0.126 },
+      terrain: { waterLevel: 0 } as never,
+    },
+    new Map(),
+    { points: [], halfWidths: [] },
+    () => 0,
+    { boats: 0, flocks: 0, horizon: HORIZON },
+  );
+  return ambience.root.children.filter(
+    (child): child is HazeMesh =>
+      child instanceof Mesh && child.material instanceof MeshBasicMaterial,
+  );
 }
 
-describe("cloudPlacement", () => {
-  it("keeps clouds inside the fog reach", () => {
-    for (const i of INDICES) {
-      const { offset } = place(i, 0);
-      const ground = Math.hypot(offset.x, offset.z);
-      expect(ground).toBeGreaterThan(REACH * 0.25);
-      expect(ground).toBeLessThan(REACH * 0.6);
-    }
-  });
+function renderFrom(mesh: HazeMesh, camera: PerspectiveCamera): void {
+  const renderer = {} as WebGLRenderer;
+  mesh.onBeforeRender(renderer, new Scene(), camera, mesh.geometry, mesh.material, new Group());
+}
 
-  it("lifts clouds just above the skyline", () => {
-    for (const i of INDICES) {
-      const { offset } = place(i, 0);
-      const elevation = Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
-      expect(elevation).toBeGreaterThan(0.08);
-      expect(elevation).toBeLessThan(0.4);
-    }
-  });
+function nearestReach(mesh: HazeMesh, camera: Vector3): number {
+  const position = mesh.geometry.getAttribute("position");
+  const point = new Vector3();
+  let nearest = Infinity;
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    nearest = Math.min(nearest, Math.hypot(point.x - camera.x, point.z - camera.z));
+  }
+  return nearest;
+}
 
-  it("surrounds the camera on all sides", () => {
-    const quadrants = new Set(
-      INDICES.map((i) => {
-        const { offset } = place(i, 0);
-        return `${Math.sign(offset.x)}${Math.sign(offset.z)}`;
-      }),
-    );
-    expect(quadrants.size).toBe(4);
-  });
-
-  it("grows with distance", () => {
-    for (const i of INDICES) {
-      const near = new Vector3();
-      const far = new Vector3();
-      const sizeNear = cloudPlacement(i, 0, REACH / 2, near);
-      const sizeFar = cloudPlacement(i, 0, REACH, far);
-      expect(sizeFar).toBeCloseTo(sizeNear * 2);
-    }
-  });
-
-  it("stays a small patch of sky", () => {
-    for (const i of INDICES) {
-      const { offset, size } = place(i, 0);
-      const width = (size * 7.5) / Math.hypot(offset.x, offset.z);
-      expect(width).toBeGreaterThan(0.03);
-      expect(width).toBeLessThan(0.15);
-    }
-  });
-
-  it("is deterministic per cloud", () => {
-    expect(place(7, 12)).toEqual(place(7, 12));
-  });
-
-  describe("when time passes", () => {
-    it("drifts around the camera", () => {
-      const before = place(3, 0).offset;
-      const after = place(3, 60).offset;
-      expect(after.distanceTo(before)).toBeGreaterThan(1);
-      expect(Math.hypot(after.x, after.z)).toBeCloseTo(Math.hypot(before.x, before.z));
-    });
-  });
-});
-
-describe("cloudTint", () => {
-  const beige = new BufferGeometry();
-  beige.setAttribute("color", new BufferAttribute(new Float32Array([0.58, 0.55, 0.36]), 3));
-
-  it("turns any model colour white", () => {
-    const tint = cloudTint(beige);
-    const lit = [tint.x * 0.58, tint.y * 0.55, tint.z * 0.36];
-    for (const channel of lit) expect(channel).toBeGreaterThan(1);
-    expect(lit[2]).toBeGreaterThanOrEqual(lit[0]!);
-  });
-
-  it("opts clouds out of fog", () => {
-    expect(cloudTint(beige).w).toBe(0);
-  });
-
-  describe("without vertex colours", () => {
-    it("still opts out of fog", () => {
-      expect(cloudTint(undefined).w).toBe(0);
+describe("Ambience haze", () => {
+  describe("when a camera renders it", () => {
+    it("keeps clear of the camera", () => {
+      const meshes = haze();
+      const camera = new PerspectiveCamera();
+      camera.position.set(400, 60, -250);
+      expect(meshes.length).toBeGreaterThan(1);
+      for (const mesh of meshes) {
+        renderFrom(mesh, camera);
+        expect(nearestReach(mesh, camera.position)).toBeGreaterThan(HORIZON - 120);
+      }
     });
   });
 });

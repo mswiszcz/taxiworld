@@ -1,3 +1,4 @@
+import { Color, SRGBColorSpace } from "three";
 import type { Building } from "@taxiworld/shared";
 import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
@@ -18,7 +19,16 @@ export const NO_ATLAS = -1;
 
 export type RoofShape = "flat" | "pitched" | "mansard";
 
-export const WALL_SURFACE = { plain: 0, brick: 1, stucco: 2, stone: 3, slate: 4 } as const;
+export const WALL_SURFACE = {
+  plain: 0,
+  brick: 1,
+  stucco: 2,
+  stone: 3,
+  slate: 4,
+  clay: 5,
+  zinc: 6,
+  felt: 7,
+} as const;
 export type WallSurface = (typeof WALL_SURFACE)[keyof typeof WALL_SURFACE];
 
 export const KIND_SURFACE: Record<FacadeKind, WallSurface> = {
@@ -30,6 +40,15 @@ export const KIND_SURFACE: Record<FacadeKind, WallSurface> = {
   office: WALL_SURFACE.plain,
   glass: WALL_SURFACE.plain,
 };
+
+const CLAY_HUE = [40 / 360, 340 / 360] as const;
+const CLAY_SATURATION = 0.35;
+
+export function roofSurface(roof: string): WallSurface {
+  const { h, s } = new Color(roof).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+  const warm = h <= CLAY_HUE[0] || h > CLAY_HUE[1];
+  return warm && s > CLAY_SATURATION ? WALL_SURFACE.clay : WALL_SURFACE.slate;
+}
 
 export interface FacadeStyle {
   kind: FacadeKind;

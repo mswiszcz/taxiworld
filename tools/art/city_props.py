@@ -1,4 +1,4 @@
-"""Taxiworld city props: street furniture, trees, closures, boats, a gull and clouds.
+"""Taxiworld city props: street furniture, trees, closures, boats and a gull.
 
 Run: Blender --background --factory-startup --python tools/art/city_props.py -- <out_dir> [--turntables <dir>]
 Every prop is one joined, flat-shaded mesh named like its GLB, origin at ground centre
@@ -52,7 +52,6 @@ PALETTE = {
     "lilac": ("#B9A7F2", 0.8),
     "orange": ("#FF8A00", 0.8),
     "white": ("#FFFFFF", 0.8),
-    "cloud_shade": ("#DCE9F7", 0.9),
     "boat_white": ("#F5F7FA", 0.6),
     "river_blue": ("#1D7FD8", 0.6),
     "wing_grey": ("#C3CCD6", 0.8),
@@ -855,58 +854,6 @@ def gull():
     return join("gull", parts)
 
 
-def cloud(name, lumps, seed):
-    parts = [lump(f"puff{i}", at, radii, "white", seed + i, subdivisions=sub, jitter=0.05) for i, (at, radii, sub) in enumerate(lumps)]
-    obj = join(name, parts)
-    for v in obj.data.vertices:
-        v.co.z = max(v.co.z, 0.0)
-    obj.data.update()
-    paint_by_normal(obj, lambda n, _: "cloud_shade" if n.z < -0.3 else None)
-    return obj
-
-
-def cloud_a():
-    return cloud(
-        "cloud_a",
-        [
-            ((0.0, 0.0, 2.6), (7.0, 6.5, 6.6), 2),
-            ((-9.2, 0.5, 1.4), (5.6, 5.2, 5.0), 2),
-            ((9.2, -0.4, 1.2), (5.8, 5.6, 5.2), 2),
-            ((-3.8, -3.2, 0.6), (4.2, 3.8, 4.0), 2),
-            ((4.2, 3.0, 0.8), (4.0, 3.8, 4.2), 1),
-        ],
-        101,
-    )
-
-
-def cloud_b():
-    return cloud(
-        "cloud_b",
-        [
-            ((-5.5, 0.0, 2.0), (6.6, 6.2, 6.4), 2),
-            ((5.0, 0.5, 1.6), (6.4, 6.0, 6.0), 2),
-            ((12.2, -0.4, 0.6), (3.6, 3.6, 3.4), 2),
-            ((-12.5, 0.6, 0.6), (3.4, 3.4, 3.2), 1),
-            ((0.0, -3.4, 0.6), (4.4, 3.6, 3.8), 1),
-        ],
-        202,
-    )
-
-
-def cloud_c():
-    return cloud(
-        "cloud_c",
-        [
-            ((0.0, 0.0, 3.0), (6.6, 6.4, 7.0), 2),
-            ((-8.8, 0.0, 1.2), (6.0, 5.6, 5.0), 2),
-            ((8.6, 0.6, 1.0), (6.2, 5.8, 5.4), 2),
-            ((-3.5, -3.4, 0.6), (3.8, 3.4, 3.6), 1),
-            ((4.0, 3.4, 0.6), (4.2, 3.4, 4.0), 1),
-        ],
-        303,
-    )
-
-
 HIGH = {
     "tree_round": tree_round,
     "tree_tall": tree_tall,
@@ -930,15 +877,11 @@ MODELS = {
     "boat_tour": (boat_tour, (34, 11, 1.2)),
     "boat_small": (boat_small, (13, 5, 0.9)),
     "gull": (gull, (2.0, 0.9, 0.0)),
-    "cloud_a": (cloud_a, (60, 18, 4)),
-    "cloud_b": (cloud_b, (60, 18, 4)),
-    "cloud_c": (cloud_c, (60, 18, 4)),
 }
 
 SHEETS = {
     "water": ["gull", "boat_small", "boat_tour"],
     "closure": ["hoarding_panel", "road_barrier", "road_closed_sign", "traffic_cone"],
-    "sky": ["cloud_a", "cloud_b", "cloud_c"],
 }
 
 

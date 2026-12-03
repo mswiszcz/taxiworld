@@ -14,7 +14,6 @@ import {
   Scene,
   SphereGeometry,
   Vector3,
-  Vector4,
   type BufferGeometry,
   type Object3D,
 } from "three";
@@ -28,13 +27,11 @@ import { batchFor } from "./streetLife.ts";
 import { horizonSilhouettes, silhouetteGeometry } from "./skyline.ts";
 
 export interface AmbienceOptions {
-  clouds: number;
   boats: number;
   flocks: number;
   horizon: number;
 }
 
-const CLOUD_KINDS = ["cloud_a", "cloud_b", "cloud_c"] as const;
 const BOAT_KINDS = [
   "boat_tour",
   "boat_small",
@@ -44,21 +41,9 @@ const BOAT_KINDS = [
   "boat_small",
 ] as const;
 const GULLS_PER_FLOCK = 7;
-const CLOUD_DRIFT = 0.004;
-const CLOUD_NEAR = 0.3;
-const CLOUD_DEPTH = 0.25;
-const CLOUD_LOW = 0.12;
-const CLOUD_RISE = 0.14;
-const CLOUD_WIDTH = 7.5;
-const CLOUD_ANGLE = 0.1;
-const CLOUD_FLATTEN = 0.7;
-const CLOUD_WHITE = new Color(1.5, 1.54, 1.62);
-const UNFOGGED = 0;
-const FOG_BY_INSTANCE = `#ifdef USE_FOG
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * vColor.a);
-#endif`;
 const SILHOUETTE_COUNT = 90;
 const HAZE_DARKEN = 0.86;
+const BACKDROP_DEPTH = 0.99999;
 
 const FAR_LANDMARKS: readonly { at: LatLon; build: () => BufferGeometry }[] = [
   { at: { lat: 51.5138, lon: -0.0984 }, build: dome },
@@ -95,35 +80,6 @@ function mast(): BufferGeometry {
   )!;
 }
 
-export function cloudPlacement(
-  index: number,
-  time: number,
-  reach: number,
-  offset: Vector3,
-): number {
-  const bearing = hash2(index, 1, 91) * Math.PI * 2 + time * CLOUD_DRIFT;
-  const distance = reach * (CLOUD_NEAR + hash2(index, 2, 92) * CLOUD_DEPTH);
-  const elevation = CLOUD_LOW + hash2(index, 3, 93) * CLOUD_RISE;
-  const angular = CLOUD_ANGLE * (0.6 + hash2(index, 4, 94) * 0.8);
-  offset.set(
-    Math.cos(bearing) * distance,
-    Math.tan(elevation) * distance,
-    -Math.sin(bearing) * distance,
-  );
-  return (distance * angular) / CLOUD_WIDTH;
-}
-
-export function cloudTint(geometry: BufferGeometry | undefined): Vector4 {
-  const colors = geometry?.getAttribute("color");
-  if (!colors) return new Vector4(CLOUD_WHITE.r, CLOUD_WHITE.g, CLOUD_WHITE.b, UNFOGGED);
-  return new Vector4(
-    CLOUD_WHITE.r / Math.max(0.05, colors.getX(0)),
-    CLOUD_WHITE.g / Math.max(0.05, colors.getY(0)),
-    CLOUD_WHITE.b / Math.max(0.05, colors.getZ(0)),
-    UNFOGGED,
-  );
-}
-
 interface Boat {
   id: number;
   offset: number;
@@ -143,13 +99,11 @@ interface Flock {
 export class Ambience {
   readonly root = new Group();
   private readonly mesh: BatchedMesh;
-  private readonly clouds: { id: number; index: number; spin: number }[] = [];
   private readonly boats: Boat[] = [];
   private readonly flocks: Flock[] = [];
   private readonly river: RiverPath;
   private readonly riverLengths: number[];
   private readonly waterLevel: number;
-  private readonly cloudReach: number;
   private readonly horizon: Mesh;
   private readonly far: Mesh[] = [];
   private readonly farPositions: Vec2[];
@@ -176,34 +130,18 @@ export class Ambience {
     this.river = river;
     this.riverLengths = cumulativeLengths(river.points);
     this.waterLevel = city.terrain.waterLevel + WATER_LIFT;
-    this.cloudReach = options.horizon;
     const boats = river.points.length > 1 ? options.boats : 0;
-    const total = options.clouds + boats + options.flocks * GULLS_PER_FLOCK;
+    const total = boats + options.flocks * GULLS_PER_FLOCK;
     const material = new MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.9,
       flatShading: true,
     });
-    material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <fog_fragment>",
-        FOG_BY_INSTANCE,
-      );
-    };
     const { mesh, ids } = batchFor(models, total, material);
     this.mesh = mesh;
     this.mesh.frustumCulled = false;
     this.mesh.perObjectFrustumCulled = true;
     this.root.add(this.mesh);
-
-    for (let i = 0; i < options.clouds; i++) {
-      const name = CLOUD_KINDS[i % CLOUD_KINDS.length]!;
-      const kind = ids.get(name);
-      if (kind === undefined) break;
-      const id = this.mesh.addInstance(kind);
-      this.mesh.setColorAt(id, cloudTint(models.get(name)));
-      this.clouds.push({ id, index: i, spin: hash2(i, 5, 95) * Math.PI * 2 });
-    }
 
     const length = this.riverLengths.at(-1) ?? 0;
     for (let i = 0; i < boats; i++) {
@@ -239,37 +177,33 @@ export class Ambience {
       ),
       this.hazeMaterial,
     );
+    this.hazeMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>\ngl_Position.z = gl_Position.w * ${BACKDROP_DEPTH};`,
+      );
+    };
     this.horizon.frustumCulled = false;
+    this.horizon.onBeforeRender = (_renderer, _scene, camera) => {
+      this.horizon.position.set(camera.position.x, 0, camera.position.z);
+      this.horizon.updateMatrixWorld();
+    };
     this.root.add(this.horizon);
     this.farPositions = FAR_LANDMARKS.map(({ at }) => projectLatLon(city.origin, at));
-    for (const { build } of FAR_LANDMARKS) {
+    this.farRadius = options.horizon - 60;
+    FAR_LANDMARKS.forEach(({ build }, i) => {
       const mesh = new Mesh(build(), this.hazeMaterial);
       mesh.frustumCulled = false;
+      mesh.onBeforeRender = (_renderer, _scene, camera) => this.placeFar(mesh, i, camera.position);
       this.far.push(mesh);
       this.root.add(mesh);
-    }
-    this.farRadius = options.horizon - 60;
-    this.update(0, new Vector3());
+    });
   }
 
-  update(time: number, camera: Vector3): void {
+  update(time: number): void {
     this.syncHaze();
-    this.updateClouds(time, camera);
     this.updateBoats(time);
     this.updateGulls(time);
-    this.horizon.position.set(camera.x, 0, camera.z);
-    this.far.forEach((mesh, i) => {
-      const [x, y] = this.farPositions[i]!;
-      const dx = x - camera.x;
-      const dz = -y - camera.z;
-      const distance = Math.hypot(dx, dz) || 1;
-      const reach = Math.min(distance, this.farRadius);
-      mesh.position.set(
-        camera.x + (dx / distance) * reach,
-        this.waterLevel - 10,
-        camera.z + (dz / distance) * reach,
-      );
-    });
   }
 
   dispose(): void {
@@ -279,6 +213,19 @@ export class Ambience {
     for (const mesh of this.far) mesh.geometry.dispose();
     this.hazeMaterial.dispose();
     this.root.clear();
+  }
+
+  private placeFar(mesh: Mesh, index: number, camera: Vector3): void {
+    const [x, y] = this.farPositions[index]!;
+    const dx = x - camera.x;
+    const dz = -y - camera.z;
+    const distance = Math.hypot(dx, dz) || 1;
+    mesh.position.set(
+      camera.x + (dx / distance) * this.farRadius,
+      this.waterLevel - 10,
+      camera.z + (dz / distance) * this.farRadius,
+    );
+    mesh.updateMatrixWorld();
   }
 
   private syncHaze(): void {
@@ -310,17 +257,6 @@ export class Ambience {
     }
     if (anchors.length === 0) anchors.push([0, 0]);
     return anchors;
-  }
-
-  private updateClouds(time: number, camera: Vector3): void {
-    for (const cloud of this.clouds) {
-      const size = cloudPlacement(cloud.index, time, this.cloudReach, this.position);
-      this.position.add(camera);
-      this.rotation.setFromEuler(this.euler.set(0, cloud.spin, 0));
-      this.scale.set(size, size * CLOUD_FLATTEN, size);
-      this.matrix.compose(this.position, this.rotation, this.scale);
-      this.mesh.setMatrixAt(cloud.id, this.matrix);
-    }
   }
 
   private updateBoats(time: number): void {

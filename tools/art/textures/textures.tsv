@@ -1,9 +1,14 @@
 wood_planks	painted wooden planks seen face-on, long grain running left to right, a few knots and plank joints, used for bench slats, carts and piers
-brick	London stock brick wall in running bond with recessed mortar joints, slight variation between bricks, used for brick building walls and chimneys; render it in pure greyscale (no tan, red or brown), the game tints it
-stucco	smooth painted render, very subtle trowel marks and fine speckle, used for pastel stucco townhouse walls
 stone_blocks	dressed Portland stone ashlar, large rectangular blocks with thin joints and faint chisel texture, used for civic buildings and plinths
 paving_slabs	square concrete pavement slabs about 60 cm, thin joints, a few hairline cracks, used for footways and plazas
 asphalt	road asphalt with fine aggregate, faint tyre polish, no markings, used for carriageways
-roof_slate	overlapping rectangular roof slates in staggered rows, used for pitched and mansard roofs
 foliage	dense stylised leaf clusters seen face-on, faceted low-poly leaves in two or three values, used for tree canopies, shrubs and planters
 painted_metal	lightly dimpled cast iron under glossy paint, very subtle, used for lamp posts, bins, bollards and post boxes
+brick_bold	stylised London brick wall in running bond, chunky bricks about 4 courses per tile height and 4 bricks across, clearly lighter recessed mortar lines, gentle brick-to-brick value variation, courses perfectly horizontal
+stucco_aged	painted stucco render on a townhouse wall, faint horizontal rustication lines every quarter of the tile height, soft vertical drip stains and light patchy weathering, courses horizontal
+stone_ashlar	dressed Portland stone ashlar, large rectangular blocks 3 courses per tile height, crisp thin joints, soft block-to-block value variation, courses horizontal
+roof_slate_rows	overlapping natural roof slates in straight horizontal rows, 8 rows per tile height, staggered joints, each slate with a clearly darker shadow line along its lower edge and visible gaps between slates, clear slate-to-slate value variation so the rows read strongly from a distance, rows perfectly horizontal
+roof_clay_tile	plain clay roof tiles in straight horizontal rows, 8 rows per tile height, staggered, slightly rounded lower edges, rows perfectly horizontal
+lead_zinc	standing-seam zinc roofing, raised vertical seams evenly spaced 6 per tile width, soft dull sheen variation between panels, seams perfectly vertical
+weathering_macro	very soft large-scale wall weathering: faint vertical rain streaks from the top edge, soft grime patches, almost uniform mid-light grey overall, no bricks, no joints, no texture detail at small scale
+roof_felt	flat roof covered in bitumen felt with fine gravel chippings, long lapped felt strips running left to right about 4 per tile height with a slightly darker overlap line at each lap, soft patchy wear, strips perfectly horizontal
