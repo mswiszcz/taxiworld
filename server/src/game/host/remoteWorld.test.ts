@@ -10,13 +10,14 @@ import type { HostedWorldOptions } from "./types.ts";
 function remoteWorld(options: Partial<HostedWorldOptions> = {}) {
   const items: ToWorkerItem[] = [];
   const connections = new ConnectionRegistry();
+  const release = vi.fn();
   const world = new RemoteWorld(
     "w",
     "london",
     { botTarget: 0, adBonus: true, ...options },
-    { enqueue: (item) => items.push(item), connections },
+    { enqueue: (item) => items.push(item), connections, release },
   );
-  return { world, items, connections };
+  return { world, items, connections, release };
 }
 
 function cidOf(items: ToWorkerItem[], id: string): number {
@@ -88,14 +89,54 @@ describe("RemoteWorld", () => {
     ]);
   });
 
-  it("forwards start and stop", () => {
+  it("forwards start", () => {
     const { world, items } = remoteWorld();
     world.start();
-    world.stop();
-    expect(items.slice(1)).toEqual([
-      { t: "start", wid: "w" },
-      { t: "stop", wid: "w" },
-    ]);
+    expect(items.slice(1)).toEqual([{ t: "start", wid: "w" }]);
+  });
+
+  describe("when stopped", () => {
+    it("destroys the world on the worker", () => {
+      const { world, items } = remoteWorld();
+      world.stop();
+      world.stop();
+      world.handle("a", { t: "startShift" });
+      expect(items.slice(1)).toEqual([{ t: "destroy", wid: "w" }]);
+    });
+
+    it("releases itself from the host", () => {
+      const { world, release } = remoteWorld();
+      world.stop();
+      expect(release).toHaveBeenCalledExactlyOnceWith(world);
+    });
+
+    it("forgets its connections", () => {
+      const { world, items, connections } = remoteWorld();
+      world.add(profileFor("a"), hostRecorder().client);
+      world.stop();
+      expect(connections.get(cidOf(items, "a"))).toBeUndefined();
+    });
+
+    it("turns away a later add", () => {
+      const { world } = remoteWorld();
+      const { client, lost } = hostRecorder();
+      world.stop();
+      world.add(profileFor("a"), client);
+      expect(lost).toEqual(["unavailable"]);
+    });
+
+    it("rejects a pending round", async () => {
+      const { world } = remoteWorld();
+      const started = world.startRound(["a"]);
+      world.stop();
+      await expect(started).rejects.toThrow("world w is not available");
+    });
+
+    it("settles ready as unavailable", async () => {
+      const { world } = remoteWorld();
+      world.stop();
+      expect(await world.ready).toBe(false);
+    });
   });
 
   describe("when a cab leaves", () => {
@@ -207,6 +248,15 @@ describe("RemoteWorld", () => {
       expect(await Promise.all([first, second])).toEqual([5, 9]);
     });
 
+    it("rejects when the round fails", async () => {
+      const { world, items } = remoteWorld();
+      const started = world.startRound(["a"]);
+      const request = items.at(-1);
+      if (request?.t !== "startRound") throw new Error("no startRound");
+      world.receive({ t: "roundFailed", wid: "w", rid: request.rid, message: "no cabs" });
+      await expect(started).rejects.toThrow("no cabs");
+    });
+
     it("rejects when the world is lost", async () => {
       const { world } = remoteWorld();
       const started = world.startRound(["a"]);
@@ -255,6 +305,13 @@ describe("RemoteWorld", () => {
       const { world } = remoteWorld();
       world.lost("unavailable");
       expect(await world.ready).toBe(false);
+    });
+
+    it("releases itself from the host", () => {
+      const { world, release } = remoteWorld();
+      world.lost("crashed");
+      world.lost("crashed");
+      expect(release).toHaveBeenCalledExactlyOnceWith(world);
     });
 
     it("notifies the owner once", () => {

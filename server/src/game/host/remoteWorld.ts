@@ -39,6 +39,7 @@ export class ConnectionRegistry {
 export interface RemoteWorldDeps {
   enqueue(item: ToWorkerItem): void;
   connections: ConnectionRegistry;
+  release(world: RemoteWorld): void;
 }
 
 interface Member {
@@ -59,6 +60,7 @@ export class RemoteWorld implements WorldHandle {
   private readonly rounds = new Map<RoundRequestId, RoundRequest>();
   private nextRoundId = 1;
   private lostReason: LostReason | null = null;
+  private destroyed = false;
 
   constructor(
     readonly id: WorldId,
@@ -84,8 +86,8 @@ export class RemoteWorld implements WorldHandle {
   }
 
   add(profile: CabProfile, client: HostClient): void {
-    if (this.lostReason) {
-      client.lost(this.lostReason);
+    if (this.lostReason || this.destroyed) {
+      client.lost(this.lostReason ?? "unavailable");
       return;
     }
     const previous = this.members.get(profile.id);
@@ -112,7 +114,7 @@ export class RemoteWorld implements WorldHandle {
   }
 
   startRound(humans: readonly string[]): Promise<number> {
-    if (this.lostReason) return Promise.reject(this.unavailable());
+    if (this.lostReason || this.destroyed) return Promise.reject(this.unavailable());
     const rid = this.nextRoundId++;
     const started = new Promise<number>((resolve, reject) => {
       this.rounds.set(rid, { resolve, reject });
@@ -130,7 +132,12 @@ export class RemoteWorld implements WorldHandle {
   }
 
   stop(): void {
-    this.send({ t: "stop", wid: this.id });
+    if (this.lostReason || this.destroyed) return;
+    this.send({ t: "destroy", wid: this.id });
+    this.destroyed = true;
+    for (const { cid } of this.members.values()) this.deps.connections.unregister(cid);
+    this.members.clear();
+    this.detach();
   }
 
   receive(event: WorldEvent): void {
@@ -151,6 +158,10 @@ export class RemoteWorld implements WorldHandle {
         this.rounds.get(event.rid)?.resolve(event.startTick);
         this.rounds.delete(event.rid);
         break;
+      case "roundFailed":
+        this.rounds.get(event.rid)?.reject(new Error(event.message));
+        this.rounds.delete(event.rid);
+        break;
       case "roundEnd":
         this.options.onRoundEnd?.(this, event.result);
         break;
@@ -161,7 +172,7 @@ export class RemoteWorld implements WorldHandle {
   }
 
   lost(reason: LostReason): void {
-    if (this.lostReason) return;
+    if (this.lostReason || this.destroyed) return;
     this.lostReason = reason;
     const members = [...this.members.values()];
     this.members.clear();
@@ -171,11 +182,16 @@ export class RemoteWorld implements WorldHandle {
       this.deps.connections.unregister(cid);
       client?.lost(reason);
     }
+    this.detach();
+    this.options.onLost?.(this, reason);
+  }
+
+  private detach(): void {
     const rounds = [...this.rounds.values()];
     this.rounds.clear();
     for (const round of rounds) round.reject(this.unavailable());
     this.settleReady(false);
-    this.options.onLost?.(this, reason);
+    this.deps.release(this);
   }
 
   private cabLeft(id: string, cid: ConnectionId): void {
@@ -186,7 +202,7 @@ export class RemoteWorld implements WorldHandle {
   }
 
   private send(item: ToWorkerItem): void {
-    if (!this.lostReason) this.deps.enqueue(item);
+    if (!this.lostReason && !this.destroyed) this.deps.enqueue(item);
   }
 
   private unavailable(): Error {

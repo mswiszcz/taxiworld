@@ -34,9 +34,15 @@ export interface ToWorkerBatch {
   items: ToWorkerItem[];
 }
 
-export interface WorldStats {
+export interface WorldLoad {
   wid: WorldId;
   tickMeanMs: number;
+}
+
+export interface WorldStats extends WorldLoad {
+  city: CityId;
+  humans: number;
+  bots: number;
   tickP95Ms: number;
   tickMaxMs: number;
   overruns: number;
@@ -53,7 +59,7 @@ export interface SerializedError {
 
 export type FromWorkerItem =
   | { t: "ready"; wid: WorldId }
-  | { t: "lost"; wid: WorldId; reason: LostReason }
+  | { t: "lost"; wid: WorldId; reason: LostReason; error?: SerializedError }
   | { t: "frame"; cid: ConnectionId; json: string; drop: boolean }
   | { t: "bad"; cid: ConnectionId; text: string }
   | { t: "shift"; outcome: ShiftOutcome }
@@ -62,9 +68,15 @@ export type FromWorkerItem =
   | { t: "cabLeft"; wid: WorldId; cid: ConnectionId; id: string }
   | { t: "empty"; wid: WorldId }
   | { t: "roundStarted"; wid: WorldId; rid: RoundRequestId; startTick: number }
+  | { t: "roundFailed"; wid: WorldId; rid: RoundRequestId; message: string }
   | { t: "roundEnd"; wid: WorldId; result: RoundResult }
   | { t: "cabs"; wid: WorldId; cabs: readonly (HostedCab & { id: string })[] }
-  | { t: "stats"; eventLoopUtilization: number; worlds: readonly WorldStats[] }
+  | {
+      t: "stats";
+      eventLoopUtilization: number;
+      worlds: readonly WorldLoad[];
+      details?: readonly WorldStats[];
+    }
   | {
       t: "log";
       level: LogLevel;

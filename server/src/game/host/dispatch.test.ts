@@ -18,7 +18,7 @@ function setup() {
     "w",
     "london",
     { adBonus: true, onEmpty },
-    { enqueue: (item) => items.push(item), connections },
+    { enqueue: (item) => items.push(item), connections, release: vi.fn() },
   );
   const worlds = new Map([[world.id, world]]);
   const effects = {
@@ -143,5 +143,12 @@ describe("dispatchWorkerBatch", () => {
     const { world, dispatch } = setup();
     dispatch({ t: "ready", wid: "w" }, { t: "ready", wid: "gone" });
     expect(await world.ready).toBe(true);
+  });
+
+  it("routes a failed round to its world", async () => {
+    const { world, dispatch } = setup();
+    const started = world.startRound(["a"]);
+    dispatch({ t: "roundFailed", wid: "w", rid: 1, message: "no cabs" });
+    await expect(started).rejects.toThrow("no cabs");
   });
 });
