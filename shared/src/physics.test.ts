@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AD_FRAMES } from "./ads.ts";
-import type { CityData, Prop, Terrain, Vec2 } from "./city.ts";
+import { adSlotProp } from "./ads.ts";
+import type { AdSlot, CityData, Prop, Terrain, Vec2 } from "./city.ts";
 import {
   BRIDGE,
   CollisionWorld,
@@ -209,28 +209,57 @@ describe("stepCar", () => {
   });
 
   describe("with a billboard ad slot", () => {
-    const world = emptyCity({
-      adSlots: [{ id: 1, kind: "billboard", position: [30, 0], heading: 0 }],
+    const slots: AdSlot[] = [{ id: 1, kind: "billboard", position: [30, 0], heading: 0 }];
+
+    it("breaks when a car hits a leg", () => {
+      const world = emptyCity({ adSlots: slots });
+      const { car, results } = drive(world, { throttle: 1 }, 4, createCarState([0, 4.5]));
+      expect(results.filter((r) => r.smashed.length > 0).map((r) => r.smashed)).toEqual([
+        [adSlotProp(1)],
+      ]);
+      expect(world.brokenProps.has(adSlotProp(1))).toBe(true);
+      expect(car.x).toBeGreaterThan(30);
+      expect(results.some((r) => r.hitWall)).toBe(false);
     });
 
-    it("blocks at each leg", () => {
-      expect(world.isBlocked(29.6, 4.5, 0.5)).toBe(true);
-      expect(world.isBlocked(29.6, -4.5, 0.5)).toBe(true);
+    it("lets a car through the gap", () => {
+      const world = emptyCity({ adSlots: slots });
+      const { results } = drive(world, { throttle: 1 }, 4);
+      expect(results.every((r) => r.smashed.length === 0)).toBe(true);
     });
 
-    it("blocks within the leg's thickness", () => {
-      expect(world.isBlocked(29.6 + 0.6, 4.5, 0.5)).toBe(true);
+    it("breaks again once restored", () => {
+      const world = emptyCity({ adSlots: slots });
+      world.breakProp(adSlotProp(1));
+      world.restoreProp(adSlotProp(1));
+      const { results } = drive(world, { throttle: 1 }, 4, createCarState([0, -4.5]));
+      expect(results.some((r) => r.smashed.includes(adSlotProp(1)))).toBe(true);
     });
 
-    it("leaves the face centre open", () => {
-      expect(world.isBlocked(30, 0, 0.5)).toBe(false);
+    describe("when the cab is between the legs", () => {
+      const smashedAt = (lift: number) =>
+        emptyCity({ adSlots: slots }).smashAt(30, 0, lift, spec.radius, []);
+
+      it("breaks the panel at panel height", () => {
+        expect(smashedAt(6)).toEqual([adSlotProp(1)]);
+      });
+
+      it("passes under the panel on the ground", () => {
+        expect(smashedAt(0)).toEqual([]);
+      });
+
+      it("clears the panel from above", () => {
+        expect(smashedAt(8.5)).toEqual([]);
+      });
     });
 
-    it("stops a car driven into the left leg", () => {
-      const start = createCarState([0, 4.5]);
-      const { car, results } = drive(world, { throttle: 1 }, 4, start);
-      expect(car.x).toBeCloseTo(29.6 - AD_FRAMES.billboard.legRadius - spec.radius, 1);
-      expect(results.some((r) => r.hitWall)).toBe(true);
+    it("does not collide with a prop index", () => {
+      const world = emptyCity({
+        adSlots: slots,
+        props: [{ kind: "bin", position: [500, 0], heading: 0 }],
+      });
+      drive(world, { throttle: 1 }, 4, createCarState([0, 4.5]));
+      expect([...world.brokenProps]).toEqual([adSlotProp(1)]);
     });
   });
 
@@ -239,8 +268,14 @@ describe("stepCar", () => {
       adSlots: [{ id: 2, kind: "post", position: [30, 0], heading: 0 }],
     });
 
-    it("blocks at the post", () => {
-      expect(world.isBlocked(30, 0, 0.5)).toBe(true);
+    it("breaks when a car hits the post", () => {
+      const { results } = drive(world, { throttle: 1 }, 4);
+      expect(results.some((r) => r.smashed.includes(adSlotProp(2)))).toBe(true);
+    });
+
+    it("breaks at the panel edge", () => {
+      const post = emptyCity({ adSlots: [{ id: 2, kind: "post", position: [30, 0], heading: 0 }] });
+      expect(post.smashAt(30, spec.radius + 0.4, 1, spec.radius, [])).toEqual([adSlotProp(2)]);
     });
   });
 
@@ -251,6 +286,11 @@ describe("stepCar", () => {
 
     it("does not block at its position", () => {
       expect(world.isBlocked(30, 0, 0.5)).toBe(false);
+    });
+
+    it("never breaks", () => {
+      const { results } = drive(world, { throttle: 1 }, 4);
+      expect(results.every((r) => r.smashed.length === 0)).toBe(true);
     });
   });
 

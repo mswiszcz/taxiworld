@@ -5,6 +5,7 @@ import {
   MAX_PLAYERS_PER_WORLD,
   SNAPSHOT_RATE,
   TICK_RATE,
+  adSlotProp,
   type AdAssignment,
   type AdSlot,
   type GameplayMessage,
@@ -218,6 +219,7 @@ export class World {
       for (const [slotId, campaignId] of this.campaignBySlot) {
         const slot = this.slots.get(slotId);
         if (!slot || reported.get(slotId) !== this.creativeBySlot.get(slotId)) continue;
+        if (this.simulation.world.brokenProps.has(adSlotProp(slotId))) continue;
         if (!adVisible(slot, cab.car, this.sightBlocked)) continue;
         const key = `${player}:${slotId}`;
         if (!this.dwell.has(key)) {

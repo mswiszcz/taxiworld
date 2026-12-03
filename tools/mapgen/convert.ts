@@ -4,10 +4,12 @@ import type {
   Building,
   CityData,
   Landmark,
+  LatLon,
   Road,
   RoadKind,
   Vec2,
 } from "@taxiworld/shared";
+import { LANDMARK_SOLIDS, solidFootprint } from "@taxiworld/shared";
 import polygonClipping, { type Polygon } from "polygon-clipping";
 import type { CityConfig } from "./cities.ts";
 import {
@@ -24,12 +26,12 @@ import {
   samplePolyline,
   signedArea,
   simplifyRing,
-  type LatLon,
   type Rect,
 } from "./geometry.ts";
 import type { OsmElement, Tags } from "./osm.ts";
 import { ELEVATION_ATTRIBUTION, type ElevationSource } from "./elevation.ts";
 import {
+  clearSolids,
   insetPiece,
   overlappingPairs,
   partyWalls,
@@ -37,7 +39,7 @@ import {
   withoutHoles,
   type Footprint,
 } from "./footprints.ts";
-import { advertisingNodes, generateAdSlots } from "./adSlots.ts";
+import { advertisingNodes, assignSlotIds, generateAdSlots, type SlotHistory } from "./adSlots.ts";
 import { hashUnit } from "./hash.ts";
 import { buildPerimeter } from "./perimeter.ts";
 import {
@@ -443,6 +445,7 @@ export function convertCity(
   config: CityConfig,
   elevation: ElevationSource,
   advertising: OsmElement[] = [],
+  history?: SlotHistory,
 ): ConversionResult {
   const warnings: string[] = [];
   const { south, west, north, east } = config.bbox;
@@ -528,12 +531,22 @@ export function convertCity(
   const cityAreas = areas.map((a) => a.item);
   const water = cityAreas.filter((a) => a.kind === "water").map((a) => a.polygon);
   const rawOverlaps = overlappingPairs(footprints.map((f) => f.footprint));
+  const featured = new Set(config.featuredLandmarks.map(slugify));
+  const solids = LANDMARK_SOLIDS.flatMap((solid) => {
+    if (!featured.has(solid.landmark)) return [];
+    const footprint = toPolygon(solidFootprint(solid, project), bounds, MIN_BUILDING_AREA);
+    return footprint ? [{ name: solid.landmark, osmId: 0, height: solid.height, footprint }] : [];
+  });
+  const carved = carveRoads(
+    footprints,
+    snapped.map((road) => road.item),
+    bounds,
+  );
   const resolved = resolveFootprints(
-    carveRoads(
-      footprints,
-      snapped.map((road) => road.item),
-      bounds,
-    ),
+    [
+      ...clearSolids(carved, solids, (message) => warnings.push(message)),
+      ...solids.map(({ osmId, height, footprint }) => ({ osmId, height, footprint })),
+    ],
     (message) => warnings.push(message),
   );
   const roads = throughBuildings(
@@ -571,15 +584,17 @@ export function convertCity(
     ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
     ...perimeter.blockades,
   ];
-  const adSlots = generateAdSlots({
+  const placements = generateAdSlots({
     roads: cityRoads,
     buildings,
+    solids: solids.map((solid) => solid.footprint),
     landmarks,
     spawnPoints,
     props,
     isClear,
     advertising: advertisingNodes(advertising, project),
   });
+  const { adSlots, nextAdSlotId } = assignSlotIds(placements, history);
 
   return {
     city: {
@@ -597,6 +612,7 @@ export function convertCity(
       props,
       perimeter: perimeter.lines,
       adSlots,
+      nextAdSlotId,
     },
     warnings,
     elevation: { rawMin, rawMax },

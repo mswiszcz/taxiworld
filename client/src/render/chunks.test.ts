@@ -40,6 +40,18 @@ describe("ChunkPool", () => {
     });
   });
 
+  describe("with a slab chunk", () => {
+    it("draws it at its own proportions", () => {
+      const pool = new ChunkPool(1, false, "slab", 8);
+      pool.emit([chunk({ size: 2, dims: [1, 0.5, 0.05] })], 0);
+      pool.update(STEP);
+      const scale = new Vector3().setFromMatrixScale(pool.mesh.getMatrixAt(0, new Matrix4()));
+      expect(scale.x).toBeCloseTo(2);
+      expect(scale.y).toBeCloseTo(1);
+      expect(scale.z).toBeCloseTo(0.1);
+    });
+  });
+
   describe("without live chunks", () => {
     it("uploads nothing", () => {
       const pool = new ChunkPool(1, false);

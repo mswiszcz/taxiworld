@@ -39,6 +39,7 @@ function buildCity(overrides: Partial<CityData> = {}): CityData {
     ],
     perimeter: [],
     adSlots: [],
+    nextAdSlotId: 10,
     ...overrides,
   };
 }
@@ -439,7 +440,16 @@ describe("validateCity ad slots", () => {
           { ...post, id: 0, position: [-100, 100] },
         ],
       });
-      expect(validateCity(city, false)).toEqual(["Ad slot ids are not exactly 0..n-1"]);
+      expect(validateCity(city, false)).toEqual(["Ad slot ids repeat"]);
+    });
+  });
+
+  describe("when an id reaches the next id", () => {
+    it("reports it", () => {
+      const city = buildCity({
+        adSlots: [{ kind: "post", heading: 0, id: 10, position: [-100, -100] }],
+      });
+      expect(validateCity(city, false)).toEqual(["Ad slot ids fall outside 0..9"]);
     });
   });
 

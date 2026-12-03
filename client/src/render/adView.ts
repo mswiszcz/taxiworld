@@ -43,22 +43,33 @@ const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 const REPORT_DELAY_MS = 500;
+const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+const FRAME_PARTS = ["legs", "panels", "poles"] as const;
 
 interface SlotPlan {
   kind: AdSlotKind;
   faces: Matrix4[];
 }
 
-interface Frames {
-  legs: Matrix4[];
-  panels: Matrix4[];
-  poles: Matrix4[];
+type FramePart = (typeof FRAME_PARTS)[number];
+
+interface SlotPiece {
+  slotId: number;
+  matrix: Matrix4;
+}
+
+type Frames = Record<FramePart, SlotPiece[]>;
+
+interface SlotInstance {
+  mesh: InstancedMesh;
+  index: number;
+  matrix: Matrix4;
 }
 
 interface FaceGroup {
   kind: AdSlotKind;
   creativeId: string;
-  matrices: Matrix4[];
+  pieces: SlotPiece[];
 }
 
 const loadCreative: TextureLoad = async (url) => {
@@ -87,61 +98,74 @@ function place(point: Vec2, y: number, heading: number, size: Vector3): Matrix4 
 }
 
 function billboardPlan(
-  position: Vec2,
-  heading: number,
+  { id: slotId, position, heading }: AdSlot,
   ground: number,
   face: AdFace,
   frames: Frames,
   groundAt: GroundHeight,
 ): Matrix4[] {
   const frame = AD_FRAMES.billboard;
+  const panelDepth = 0.3;
+  const panelCentre = -0.2;
   const legTop = ground + face.elevation + face.height;
   for (const along of frame.legs) {
     const [x, y] = offset(position, heading, -frame.setback, along);
     const legGround = groundAt(x, y);
     const legHeight = Math.max(0, legTop - legGround);
-    frames.legs.push(
-      place(
+    frames.legs.push({
+      slotId,
+      matrix: place(
         [x, y],
         legGround + legHeight / 2,
         heading,
         new Vector3(frame.legRadius, legHeight, frame.legRadius),
       ),
-    );
+    });
   }
   const panelY = ground + face.elevation + face.height / 2;
-  frames.panels.push(
-    place(
-      offset(position, heading, -0.2, 0),
+  frames.panels.push({
+    slotId,
+    matrix: place(
+      offset(position, heading, panelCentre, 0),
       panelY,
       heading,
-      new Vector3(face.width + 0.4, face.height + 0.4, 0.3),
+      new Vector3(face.width + 0.4, face.height + 0.4, panelDepth),
     ),
-  );
-  return [place(offset(position, heading, 0.01, 0), panelY, heading, UNIT)];
+  });
+  const back = panelCentre - panelDepth / 2 - 0.01;
+  return [
+    place(offset(position, heading, 0.01, 0), panelY, heading, UNIT),
+    place(offset(position, heading, back, 0), panelY, heading + Math.PI, UNIT),
+  ];
 }
 
 function postPlan(
-  position: Vec2,
-  heading: number,
+  { id: slotId, position, heading }: AdSlot,
   ground: number,
   face: AdFace,
   frames: Frames,
 ): Matrix4[] {
   const frame = AD_FRAMES.post;
   const poleHeight = face.elevation + face.height + 0.2;
-  frames.poles.push(
-    place(
+  frames.poles.push({
+    slotId,
+    matrix: place(
       position,
       ground + poleHeight / 2,
       heading,
       new Vector3(frame.legRadius, poleHeight, frame.legRadius),
     ),
-  );
+  });
   const panelY = ground + face.elevation + face.height / 2;
-  frames.panels.push(
-    place(position, panelY, heading, new Vector3(face.width + 0.1, face.height + 0.1, 0.15)),
-  );
+  frames.panels.push({
+    slotId,
+    matrix: place(
+      position,
+      panelY,
+      heading,
+      new Vector3(face.width + 0.1, face.height + 0.1, 0.15),
+    ),
+  });
   return [
     place(offset(position, heading, 0.08, 0), panelY, heading, UNIT),
     place(offset(position, heading, -0.08, 0), panelY, heading + Math.PI, UNIT),
@@ -170,6 +194,9 @@ export class AdView {
   readonly group = new Group();
   onShown: ((ads: AdAssignment[]) => void) | null = null;
   private readonly plans = new Map<number, SlotPlan>();
+  private readonly frameInstances = new Map<number, SlotInstance[]>();
+  private readonly faceInstances = new Map<number, SlotInstance[]>();
+  private readonly broken = new Set<number>();
   private readonly assigned = new Map<number, string>();
   private readonly loaded = new Set<string>();
   private readonly reported = new Map<number, string>();
@@ -196,9 +223,9 @@ export class AdView {
       const face = AD_FACES[slot.kind];
       const faces =
         slot.kind === "billboard"
-          ? billboardPlan(slot.position, slot.heading, ground, face, frames, groundHeight)
+          ? billboardPlan(slot, ground, face, frames, groundHeight)
           : slot.kind === "post"
-            ? postPlan(slot.position, slot.heading, ground, face, frames)
+            ? postPlan(slot, ground, face, frames)
             : wallPlan(slot.position, slot.heading, ground, face);
       this.plans.set(slot.id, { kind: slot.kind, faces });
     }
@@ -218,6 +245,17 @@ export class AdView {
     }
     this.rebuildFaces();
     this.scheduleReport();
+  }
+
+  setBroken(slotId: number, broken: boolean): void {
+    const pieces = this.frameInstances.get(slotId);
+    if (!pieces || this.broken.has(slotId) === broken) return;
+    if (broken) this.broken.add(slotId);
+    else this.broken.delete(slotId);
+    for (const { mesh, index, matrix } of [...pieces, ...(this.faceInstances.get(slotId) ?? [])]) {
+      mesh.setMatrixAt(index, broken ? HIDDEN : matrix);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   resetReports(): void {
@@ -243,15 +281,36 @@ export class AdView {
     );
     const cylinder = this.own(new CylinderGeometry(1, 1, 1, 10));
     const box = this.own(new BoxGeometry(1, 1, 1));
-    for (const [geometry, matrices, name] of [
-      [cylinder, frames.legs, "legs"],
-      [box, frames.panels, "panels"],
-      [cylinder, frames.poles, "poles"],
-    ] as const) {
-      const mesh = instancedMesh(geometry, material, matrices, name);
+    const geometries: Record<FramePart, BufferGeometry> = {
+      legs: cylinder,
+      panels: box,
+      poles: cylinder,
+    };
+    for (const part of FRAME_PARTS) {
+      const pieces = frames[part];
+      const mesh = instancedMesh(
+        geometries[part],
+        material,
+        pieces.map((piece) => piece.matrix),
+        part,
+      );
       mesh.castShadow = true;
       this.group.add(mesh);
+      this.track(this.frameInstances, mesh, pieces);
     }
+  }
+
+  private track(
+    instances: Map<number, SlotInstance[]>,
+    mesh: InstancedMesh,
+    pieces: readonly SlotPiece[],
+  ): void {
+    pieces.forEach(({ slotId, matrix }, index) => {
+      const list = instances.get(slotId) ?? [];
+      list.push({ mesh, index, matrix });
+      instances.set(slotId, list);
+      if (this.broken.has(slotId)) mesh.setMatrixAt(index, HIDDEN);
+    });
   }
 
   private rebuildFaces(): void {
@@ -259,17 +318,26 @@ export class AdView {
       this.group.remove(mesh);
       mesh.dispose();
     }
+    this.faceInstances.clear();
     const groups = new Map<string, FaceGroup>();
     for (const [slotId, plan] of this.plans) {
       const creativeId = this.drawn(slotId, plan.kind);
       const key = `${plan.kind}:${creativeId}`;
-      const group = groups.get(key) ?? { kind: plan.kind, creativeId, matrices: [] };
-      group.matrices.push(...plan.faces);
+      const group = groups.get(key) ?? { kind: plan.kind, creativeId, pieces: [] };
+      group.pieces.push(...plan.faces.map((matrix) => ({ slotId, matrix })));
       groups.set(key, group);
     }
-    this.faceMeshes = [...groups].map(([key, { kind, creativeId, matrices }]) =>
-      instancedMesh(this.faceGeometries[kind], this.material(kind, creativeId), matrices, key),
-    );
+    this.faceMeshes = [...groups].map(([key, { kind, creativeId, pieces }]) => {
+      const matrices = pieces.map((piece) => piece.matrix);
+      const mesh = instancedMesh(
+        this.faceGeometries[kind],
+        this.material(kind, creativeId),
+        matrices,
+        key,
+      );
+      this.track(this.faceInstances, mesh, pieces);
+      return mesh;
+    });
     this.group.add(...this.faceMeshes);
   }
 

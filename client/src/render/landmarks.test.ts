@@ -170,23 +170,6 @@ describe("planLandmarks", () => {
       expect(plan.models[0]!.position).toEqual([0, 100]);
     });
   });
-
-  describe("with a body", () => {
-    it("adds a counter-clockwise block behind", () => {
-      const body: LandmarkSpec = {
-        landmark: "tower",
-        model: "church",
-        at: at(0),
-        heading: 0,
-        body: { length: 20, width: 10, height: 12, facade: "civic" },
-      };
-      const [extra] = planLandmarks(city([]), [body], flat).extras;
-      const xs = extra!.building.footprint.map((p) => p[0]);
-      expect(Math.max(...xs)).toBeCloseTo(-6);
-      expect(Math.min(...xs)).toBeCloseTo(-26);
-      expect(extra!.building.height).toBe(12);
-    });
-  });
 });
 
 describe("fountainSpots", () => {

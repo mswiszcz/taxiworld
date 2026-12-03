@@ -90,4 +90,5 @@ export interface CityData {
   props: Prop[];
   perimeter: Vec2[][];
   adSlots: AdSlot[];
+  nextAdSlotId?: number;
 }

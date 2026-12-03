@@ -165,6 +165,19 @@ OSM outlines overlap (duplicate outlines, multipolygon outers with buildings map
 
 London: 276 overlapping pairs (8934 m²) before, none after; 2050 exactly shared edges before; party walls on 2651 of 2942 buildings.
 
+#### Landmark solids
+
+`LANDMARK_SOLIDS` (`shared/src/landmarkSolids.ts`) lists the ground box of each solid landmark model, and of St Martin's nave block, with the model's lat/lon, heading and height. The client places the models from the same entries ([[City and Landmarks#Landmarks]]). Mapgen uses the solids of every featured landmark (`CityConfig.featuredLandmarks`, slugified) before resolving overlaps:
+
+1. `solidFootprint` turns each box to the heading and projects it; it is clipped to the bounds like any footprint.
+2. `clearSolids` cuts the solids out of every OSM footprint (`polygon-clipping` `difference`, holes split as in step 3 above). A footprint that loses more than half its area is the landmark's own outline and is dropped; one that loses 0.5 m² or less stays as it is.
+3. The solids join the footprints as buildings of the model's height, so physics walls cover the model. `clearSolids` has already cut every generated footprint back to the solid, so `resolveFootprints` only trims the slivers of 0.5 m² or less that it left.
+4. Wall ad slots skip buildings whose vertex-average centre lies in a solid, so no poster hangs on a model.
+
+`landmarkSolids.test.ts` in the client checks each solid that names a model against that `.glb`'s bounds, so a re-exported model that changes size fails the tests until the table follows. The St Martin's nave solid has no model and is not checked.
+
+Before → after (2026-12-03): London landmark models overlapping a generated building 3 → 0 (St Martin's model inside its body block, 552 m²; the Abbey west front 4 m into College Hall, way 364238694, and 1.5 m into way 1182370162). St Martin's outline (way 30734422) is dropped in London, Covent Garden and Soho; College Hall loses its strip in front of the south tower in London and Westminster.
+
 > [!note] Landmarks still find their buildings
 > Landmark specs hide and restyle the footprints containing their anchor point. After resolution a point lies in exactly one footprint, the tallest one there, so Big Ben's tower, the Eye slab and the Palace restyle resolve to the same buildings as before.
 
@@ -235,7 +248,7 @@ Ramps and smashables must be inside the perimeter (`isClear` checks it with the 
 
 ### Advertising slots
 
-Ad slots are the `adSlots` list in `CityData`: `billboard`, `post` and `wall` (`AdSlot` in `shared/src/city.ts`). They are not props, so they never break and carry no gameplay rules. `tools/mapgen/adSlots.ts` generates them after props, from a second Overpass request.
+Ad slots are the `adSlots` list in `CityData`: `billboard`, `post` and `wall` (`AdSlot` in `shared/src/city.ts`). They are not props, but billboards and posts break like one and restore after `PROP_RESPAWN_SECONDS`; walls never break (see [[Advertising#Breaking]]). `tools/mapgen/adSlots.ts` generates them after props, from a second Overpass request.
 
 The advertising query (`buildAdvertisingQuery` in `tools/mapgen/overpass.ts`) asks only for `node["advertising"]` in the bounding box. It is cached like the main query. OSM nodes tagged `billboard` become billboard candidates, `column` and `poster_box` become post candidates, and other values are ignored. OSM candidates are tried first, so they win over procedural ones when they fit.
 
@@ -250,7 +263,7 @@ Candidates are then placed in this order, and each one is kept only when it pass
 - Every billboard, OSM or procedural, is turned 35° from facing straight across the road towards the traffic approaching on its side. London drives on the left, so that lane has the billboard on its left and the turn is always clockwise (`heading = normal − 35°`). The face centre stays put; if the turned face now reaches the road, the centre moves back from the road in 1 m steps, up to 4 m, and the billboard is dropped if it still reaches it.
 - Billboards and posts must stay at least 10 m from a slot of the other kind.
 - Ranking uses `hashUnit`, so the same map always gets the same slots.
-- Ids are assigned after sorting: kind in the order billboard, post, wall, then by position. Ids are therefore unique and run `0..n-1` within one file. Nothing persistent keys on them.
+- Ids are kept across regenerations: `assignSlotIds` gives each new slot the id of an old slot of the same kind within 2 m, retires the unmatched old ids and takes fresh ids from `nextAdSlotId` (see [[Advertising#Slot ids]]). Ids are unique within a file but not dense.
 
 The shared checks come from `createAdSlotCheck` in `tools/mapgen/validate.ts`:
 
@@ -271,7 +284,7 @@ The CLI fails loudly and writes nothing when:
 - a straight bridge piece strays from its span's axis by more than its road width (the spread of its points' offsets across the axis), because the span would become one slab skewed across the roads; with bends already split ([[Terrain and Physics#Bridge decks]]) this catches carriageways splayed apart within one crossing;
 - a bridge rail crosses the centreline of a non-pedestrian road whose surface there (the deck for a bridge road, the terrain for a street) is within the band the rail blocks (1 m below to 2.5 m above the rail), so the rail would wall off a drivable carriageway; streets passing under a deck are lower than that and pass;
 - a prop is within 10 m (+ reach) of a landmark or sits on a spawn point;
-- an ad slot fails the checks above, ad slot ids are not exactly `0..n-1`, or a wall slot is not on a building edge;
+- an ad slot fails the checks above, ad slot ids repeat or fall outside `0..nextAdSlotId - 1`, or a wall slot is not on a building edge;
 - two building footprints overlap by more than 0.5 m²;
 - a road crosses the perimeter without a blockade spanning it;
 - the minified JSON exceeds 5 MB.

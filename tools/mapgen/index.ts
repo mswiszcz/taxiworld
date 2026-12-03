@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { decodeHeights } from "@taxiworld/shared";
+import { decodeHeights, type CityData } from "@taxiworld/shared";
 import { CITIES } from "./cities.ts";
 import { convertCity } from "./convert.ts";
 import { loadElevation } from "./elevation.ts";
@@ -15,6 +15,15 @@ if (!config) {
 }
 
 const cacheDir = process.env.MAPGEN_CACHE_DIR ?? join(import.meta.dirname, ".cache");
+const outDir = join(import.meta.dirname, "../../shared/data");
+const outFile = join(outDir, `${config.id}.json`);
+const previous = await readFile(outFile, "utf8").then(
+  (json) => JSON.parse(json) as CityData,
+  (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  },
+);
 const elements = await fetchOverpass(buildQuery(config.bbox), cacheDir);
 const advertising = await fetchOverpass(buildAdvertisingQuery(config.bbox), cacheDir);
 const elevationSource = await loadElevation(config.bbox, cacheDir);
@@ -23,6 +32,7 @@ const { city, warnings, elevation, overlaps } = convertCity(
   config,
   elevationSource,
   advertising,
+  previous,
 );
 const json = JSON.stringify(city);
 let peak = 0;
@@ -54,8 +64,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-const outDir = join(import.meta.dirname, "../../shared/data");
 await mkdir(outDir, { recursive: true });
-const outFile = join(outDir, `${config.id}.json`);
 await writeFile(outFile, json);
 console.log(`Wrote ${outFile}`);

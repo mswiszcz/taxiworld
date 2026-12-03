@@ -1,5 +1,5 @@
-import type { Area, Building, CityData, Vec2 } from "@taxiworld/shared";
-import { pointInPolygon } from "@taxiworld/shared";
+import type { Area, Building, CityData, LatLon, Vec2 } from "@taxiworld/shared";
+import { LANDMARK_SOLIDS, pointInPolygon } from "@taxiworld/shared";
 import {
   FootprintIndex,
   bboxCentre,
@@ -8,11 +8,6 @@ import {
   signedArea,
 } from "./cityMath.ts";
 import type { FacadeKind } from "./facades.ts";
-
-export interface LatLon {
-  lat: number;
-  lon: number;
-}
 
 export interface LandmarkSpec {
   landmark: string;
@@ -25,7 +20,6 @@ export interface LandmarkSpec {
   onRoof?: boolean;
   restyle?: { facade: FacadeKind; height: number; pinnacles?: boolean; cap?: boolean };
   estate?: LatLon[];
-  body?: { length: number; width: number; height: number; facade: FacadeKind };
 }
 
 export interface ModelPlacement {
@@ -41,16 +35,10 @@ export interface Restyle {
   pinnacles: boolean;
 }
 
-export interface ExtraBuilding {
-  building: Building;
-  facade: FacadeKind;
-}
-
 export interface LandmarkPlan {
   models: ModelPlacement[];
   hidden: Set<number>;
   restyled: Map<number, Restyle>;
-  extras: ExtraBuilding[];
 }
 
 type PlanCity = Pick<CityData, "origin" | "landmarks" | "buildings">;
@@ -71,7 +59,7 @@ export function planLandmarks(
 ): LandmarkPlan {
   const ids = new Set(city.landmarks.map((landmark) => landmark.id));
   const index = new FootprintIndex(city.buildings.map((building) => building.footprint));
-  const plan: LandmarkPlan = { models: [], hidden: new Set(), restyled: new Map(), extras: [] };
+  const plan: LandmarkPlan = { models: [], hidden: new Set(), restyled: new Map() };
   const active = specs.filter((spec) => ids.has(spec.landmark));
   const anchorsOf = (spec: LandmarkSpec) => {
     const [ax, ay] = projectLatLon(city.origin, spec.anchor ?? spec.at);
@@ -115,7 +103,6 @@ export function planLandmarks(
       base: spec.onRoof ? ground + roof : ground,
       heading,
     });
-    if (spec.body) plan.extras.push(bodyBehind(position, heading, ground, spec.body));
   }
   return plan;
 }
@@ -135,26 +122,6 @@ function estateMembers(city: PlanCity, estate: readonly LatLon[] | undefined): n
 function headingOf(spec: LandmarkSpec, building: Building | undefined): number {
   if (spec.heading === "footprint") return building ? longestEdgeAngle(building.footprint) : 0;
   return (spec.heading ?? 0) * DEG;
-}
-
-function bodyBehind(
-  front: Vec2,
-  heading: number,
-  base: number,
-  body: NonNullable<LandmarkSpec["body"]>,
-): ExtraBuilding {
-  const fx = Math.cos(heading);
-  const fy = Math.sin(heading);
-  const corner = (u: number, v: number): Vec2 => [
-    front[0] + u * fx - v * fy,
-    front[1] + u * fy + v * fx,
-  ];
-  const near = -6;
-  const far = near - body.length;
-  const half = body.width / 2;
-  const ring = [corner(near, -half), corner(near, half), corner(far, half), corner(far, -half)];
-  const footprint = signedArea(ring) < 0 ? ring.reverse() : ring;
-  return { building: { height: body.height, base, footprint }, facade: body.facade };
 }
 
 export interface FountainSpot {
@@ -178,6 +145,11 @@ export function fountainSpots(areas: readonly Area[]): FountainSpot[] {
     const scale = Math.min(1.6, Math.max(0.6, span / FOUNTAIN_REFERENCE_SPAN));
     return [{ position: centre, scale, water: area }];
   });
+}
+
+function solidSpec(model: string): LandmarkSpec {
+  const { landmark, at, heading } = LANDMARK_SOLIDS.find((solid) => solid.model === model)!;
+  return { landmark, model, at, heading, hide: true };
 }
 
 export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
@@ -236,12 +208,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     at: { lat: 51.49929, lon: -0.12731 },
     restyle: { facade: "gothic", height: 26, pinnacles: true },
   },
-  {
-    landmark: "westminster-abbey",
-    model: "abbey_west_front",
-    at: { lat: 51.499467, lon: -0.128552 },
-    heading: 175.3,
-  },
+  solidSpec("abbey_west_front"),
   {
     landmark: "national-gallery",
     at: { lat: 51.5089, lon: -0.1283 },
@@ -253,14 +220,11 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     at: { lat: 51.50855, lon: -0.128608 },
     heading: -85,
   },
+  solidSpec("st_martin_steeple"),
   {
     landmark: "st-martin-in-the-fields",
-    model: "st_martin_steeple",
-    at: { lat: 51.508827, lon: -0.127033 },
-    anchor: { lat: 51.50887, lon: -0.12658 },
-    heading: 180,
-    hide: true,
-    body: { length: 44, width: 25, height: 16, facade: "civic" },
+    at: { lat: 51.50887, lon: -0.12658 },
+    restyle: { facade: "civic", height: 16 },
   },
   {
     landmark: "cleopatra-s-needle",

@@ -1,4 +1,4 @@
-import { AD_FRAMES } from "./ads.ts";
+import { AD_FACES, AD_FRAMES, adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { blockadeCorners } from "./perimeter.ts";
 import { DEEP_WATER_M2 } from "./constants.ts";
@@ -142,9 +142,13 @@ interface Ramp {
 
 interface Smashable {
   index: number;
-  x: number;
-  y: number;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
   radius: number;
+  floor: number;
+  clearance: number;
 }
 
 const CELL_SIZE = 32;
@@ -168,6 +172,8 @@ export const DECK_STEP = 1;
 const SMASH_SLOWDOWN = 0.85;
 const SMASH_CLEARANCE = 1.5;
 const MAX_CAR_RADIUS = 2.5;
+const CAB_HEIGHT = 1.5;
+const AD_PANEL_DEPTH = 0.4;
 const SHALLOW_WATER_DRAG = 0.8;
 
 export const SMASHABLE_RADIUS: Record<SmashableKind, number> = {
@@ -590,10 +596,10 @@ export class CollisionWorld {
     return hit;
   }
 
-  smashAt(x: number, y: number, radius: number, out: number[]): number[] {
+  smashAt(x: number, y: number, lift: number, radius: number, out: number[]): number[] {
     for (const prop of this.smashables.at(x, y)) {
-      if (this.broken.has(prop.index)) continue;
-      if (Math.hypot(x - prop.x, y - prop.y) >= radius + prop.radius) continue;
+      if (this.broken.has(prop.index) || lift < prop.floor || lift >= prop.clearance) continue;
+      if (distanceToSegment(x, y, prop).distance >= radius + prop.radius) continue;
       this.broken.add(prop.index);
       out.push(prop.index);
     }
@@ -607,15 +613,32 @@ export class CollisionWorld {
   private addAdSlot(slot: AdSlot): void {
     if (slot.kind === "wall") return;
     const frame = AD_FRAMES[slot.kind];
+    const face = AD_FACES[slot.kind];
+    const index = adSlotProp(slot.id);
+    const clearance = face.elevation + face.height;
     const nx = Math.cos(slot.heading);
     const ny = Math.sin(slot.heading);
-    const cx = slot.position[0] - nx * frame.setback;
-    const cy = slot.position[1] - ny * frame.setback;
+    const at = (along: number, depth: number): [number, number] => [
+      slot.position[0] - nx * depth - ny * along,
+      slot.position[1] - ny * depth + nx * along,
+    ];
     for (const along of frame.legs) {
-      const lx = cx - ny * along;
-      const ly = cy + nx * along;
-      this.walls.addSegment({ ax: lx, ay: ly, bx: lx, by: ly, halfWidth: frame.legRadius });
+      const [x, y] = at(along, frame.setback);
+      this.addSmashable({
+        index,
+        ax: x,
+        ay: y,
+        bx: x,
+        by: y,
+        radius: frame.legRadius,
+        floor: 0,
+        clearance,
+      });
     }
+    const [ax, ay] = at(-face.width / 2, AD_PANEL_DEPTH / 2);
+    const [bx, by] = at(face.width / 2, AD_PANEL_DEPTH / 2);
+    const floor = face.elevation - CAB_HEIGHT;
+    this.addSmashable({ index, ax, ay, bx, by, radius: AD_PANEL_DEPTH / 2, floor, clearance });
   }
 
   private footprintIndex(): SpatialGrid<Footprint> {
@@ -679,9 +702,28 @@ export class CollisionWorld {
       );
       return;
     }
-    const radius = SMASHABLE_RADIUS[prop.kind];
-    const reach = radius + MAX_CAR_RADIUS;
-    this.smashables.add({ index, x, y, radius }, x - reach, y - reach, x + reach, y + reach);
+    this.addSmashable({
+      index,
+      ax: x,
+      ay: y,
+      bx: x,
+      by: y,
+      radius: SMASHABLE_RADIUS[prop.kind],
+      floor: 0,
+      clearance: SMASH_CLEARANCE,
+    });
+  }
+
+  private addSmashable(smashable: Smashable): void {
+    const { ax, ay, bx, by } = smashable;
+    const reach = smashable.radius + MAX_CAR_RADIUS;
+    this.smashables.add(
+      smashable,
+      Math.min(ax, bx) - reach,
+      Math.min(ay, by) - reach,
+      Math.max(ax, bx) + reach,
+      Math.max(ay, by) + reach,
+    );
   }
 }
 
@@ -789,12 +831,10 @@ export function stepCar(
   }
 
   const smashed: number[] = [];
-  if (car.z - ground.height < SMASH_CLEARANCE) {
-    world.smashAt(car.x, car.y, spec.radius, smashed);
-    if (smashed.length > 0) {
-      car.vx *= SMASH_SLOWDOWN;
-      car.vy *= SMASH_SLOWDOWN;
-    }
+  world.smashAt(car.x, car.y, car.z - ground.height, spec.radius, smashed);
+  if (smashed.length > 0) {
+    car.vx *= SMASH_SLOWDOWN;
+    car.vy *= SMASH_SLOWDOWN;
   }
 
   if (!car.airborne && world.isWading(car.x, car.y, car.z)) {
@@ -1270,7 +1310,7 @@ function distanceToLine(p: Vec2, line: readonly Vec2[]): number {
   for (let i = 1; i < line.length; i++) {
     const [ax, ay] = line[i - 1]!;
     const [bx, by] = line[i]!;
-    best = Math.min(best, distanceToSegment(p[0], p[1], { ax, ay, bx, by, halfWidth: 0 }).distance);
+    best = Math.min(best, distanceToSegment(p[0], p[1], { ax, ay, bx, by }).distance);
   }
   return best;
 }
@@ -1398,7 +1438,7 @@ function isShared(grid: SpatialGrid<Footprint>, own: Footprint, edge: Segment): 
 function distanceToSegment(
   x: number,
   y: number,
-  s: Segment,
+  s: Pick<Segment, "ax" | "ay" | "bx" | "by">,
 ): { distance: number; cx: number; cy: number; t: number } {
   const dx = s.bx - s.ax;
   const dy = s.by - s.ay;

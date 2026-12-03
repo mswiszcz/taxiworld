@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import {
   PARTY_INSET,
+  clearSolids,
   insetPiece,
   isSimple,
   isSliver,
@@ -259,5 +260,62 @@ describe("overlapArea", () => {
 
   it("is zero for touching rings", () => {
     expect(overlapArea(rect(0, 0, 10, 10), rect(10, 0, 20, 10))).toBe(0);
+  });
+});
+
+describe("clearSolids", () => {
+  const solid = { name: "abbey", footprint: rect(0, 0, 10, 10) };
+  const clear = (items: Footprint[]) => {
+    const warnings: string[] = [];
+    return { kept: clearSolids(items, [solid], (w) => warnings.push(w)), warnings };
+  };
+
+  describe("with a building clear of the solid", () => {
+    it("keeps it as it is", () => {
+      const away = footprint(1, 9, rect(20, 0, 30, 10));
+      expect(clear([away]).kept).toEqual([away]);
+    });
+  });
+
+  describe("with a concave building wrapping the solid", () => {
+    const hall = footprint(2, 9, [
+      [-5, -5],
+      [15, -5],
+      [15, 15],
+      [8, 15],
+      [8, 5],
+      [2, 5],
+      [2, 15],
+      [-5, 15],
+    ]);
+    const { kept: pieces, warnings } = clear([hall]);
+
+    it("cuts the overlap out", () => {
+      expect(totalArea(pieces)).toBeCloseTo(area(hall.footprint) - 70);
+      for (const piece of pieces) {
+        expect(overlapArea(piece.footprint, solid.footprint)).toBeLessThan(1e-6);
+      }
+    });
+
+    it("keeps height and id", () => {
+      expect(pieces.every((piece) => piece.height === 9 && piece.osmId === 2)).toBe(true);
+    });
+
+    it("warns about nothing", () => {
+      expect(warnings).toEqual([]);
+    });
+  });
+
+  describe("with a building mostly inside", () => {
+    const away = footprint(1, 9, rect(20, 0, 30, 10));
+    const { kept, warnings } = clear([away, footprint(3, 9, rect(1, 1, 12, 9))]);
+
+    it("drops it", () => {
+      expect(kept).toEqual([away]);
+    });
+
+    it("warns with index, area and solid", () => {
+      expect(warnings).toEqual(["outline 1 (way 3, 88 m²) dropped under solid abbey"]);
+    });
   });
 });

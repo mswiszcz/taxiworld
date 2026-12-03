@@ -1,6 +1,11 @@
-import { encodeHeights, type CityData, type Terrain, type Vec2 } from "@taxiworld/shared";
+import {
+  encodeHeights,
+  type CityData,
+  type LatLon,
+  type Terrain,
+  type Vec2,
+} from "@taxiworld/shared";
 import type { CityConfig } from "../cities.ts";
-import type { LatLon } from "../geometry.ts";
 import type { Bounds, OsmMember, OsmNode, OsmRelation, OsmWay, Tags } from "../osm.ts";
 
 export const METRES_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;

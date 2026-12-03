@@ -6,6 +6,7 @@ export const PARTY_INSET = 0.1;
 export const MIN_PIECE_AREA = 4;
 export const MIN_PIECE_WIDTH = 1;
 export const MAX_OVERLAP = 0.5;
+export const MAX_SOLID_SHARE = 0.5;
 const CLEAN_TOLERANCE = 0.05;
 const SEAM_EPSILON = 1e-6;
 const MITER_LIMIT = 4;
@@ -331,18 +332,50 @@ export function partyWalls(footprints: readonly Vec2[][]): PartyFootprint[] {
   });
 }
 
+const polygonArea = (polygon: Polygon): number =>
+  polygon.reduce(
+    (area, ring, i) => area + (i === 0 ? 1 : -1) * Math.abs(signedArea(ring as Vec2[])),
+    0,
+  );
+
 export function overlapArea(a: readonly Vec2[], b: readonly Vec2[]): number {
   return polygonClipping
     .intersection([closed(a)], [closed(b)])
-    .reduce(
-      (sum, polygon) =>
-        sum +
-        polygon.reduce(
-          (area, ring, i) => area + (i === 0 ? 1 : -1) * Math.abs(signedArea(ring as Vec2[])),
-          0,
-        ),
-      0,
-    );
+    .reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+}
+
+export interface NamedSolid {
+  name: string;
+  footprint: Vec2[];
+}
+
+export function clearSolids(
+  footprints: readonly Footprint[],
+  solids: readonly NamedSolid[],
+  warn: (message: string) => void,
+): Footprint[] {
+  const boxes = solids.map((solid) => boxOf(solid.footprint));
+  return footprints.flatMap((item, index) => {
+    const box = boxOf(item.footprint);
+    const touching = solids.filter((_, i) => boxesTouch(box, boxes[i]!));
+    if (touching.length === 0) return [item];
+    const blockers = touching.map((solid) => [closed(solid.footprint)] as Polygon);
+    const rest = polygonClipping.difference([closed(item.footprint)], ...blockers);
+    const area = Math.abs(signedArea(item.footprint));
+    const kept = rest.reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+    if (area - kept <= MAX_OVERLAP) return [item];
+    if (kept < area * (1 - MAX_SOLID_SHARE)) {
+      const names = touching.map((solid) => solid.name).join(", ");
+      warn(
+        `outline ${index} (way ${item.osmId}, ${Math.round(area)} m²) dropped under solid ${names}`,
+      );
+      return [];
+    }
+    return rest
+      .flatMap((polygon) => withoutHoles(polygon))
+      .flatMap(({ ring }) => cleanRing(ring))
+      .map((footprint) => ({ ...item, footprint }));
+  });
 }
 
 export function overlappingPairs(

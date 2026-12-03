@@ -17,24 +17,24 @@ In-world ad surfaces: billboards, posts and wall murals in every city. Slots com
 
 ## Pieces
 
-| Stage             | Where                                                                                                                         | What it does                                                                                                                                          |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Slot generation   | `tools/mapgen/adSlots.ts`, [[City Pipeline#Advertising slots]]                                                                | Writes `adSlots` into `shared/data/<city>.json`.                                                                                                      |
-| Slot checks       | `tools/mapgen/validate.ts`                                                                                                    | Rejects slots that block roads, ramps, landmarks or spawn points, and checks ids.                                                                     |
-| Contract          | `shared/src/ads.ts` (also `HOUSE_CREATIVES` and `houseCreativeFor`), `shared/src/adsApi.ts`, `AdSlot` in `shared/src/city.ts` | Slot kinds, face sizes, `AdAssignment`, rotation period, creative id pattern and URL, impression constants, money units, API schemas and error texts. |
-| Collision         | `shared/src/physics.ts` `addAdSlot`                                                                                           | Billboard legs and post poles are solid. Panels and walls are not.                                                                                    |
-| Accounts          | `server/src/ads/advertisers.ts`, `advertiserSessions.ts`, `server/src/http/adAuth.ts`                                         | Advertiser sign-up and login, Redis sessions, admin check.                                                                                            |
-| Creatives         | `server/src/ads/creatives.ts`, `png.ts`, `server/src/http/adCreatives.ts`, `adModeration.ts`                                  | PNG upload and size check, `bytea` storage, moderation states.                                                                                        |
-| Campaigns         | `server/src/ads/campaigns.ts`, `server/src/http/adCampaigns.ts`                                                               | Budgets, CPM, markets, dates, creative sets, per-day report.                                                                                          |
-| Catalog           | `server/src/ads/catalog.ts`                                                                                                   | Every 30 s, loads the servable campaigns from Postgres, applies pacing, bumps `version` on change.                                                    |
-| Selection         | `server/src/ads/rotation.ts`, `server/src/game/world.ts`                                                                      | Picks a creative per slot from the clock and the catalog, and broadcasts changes. See [[Server#Worlds and the tick loop]].                            |
-| Impressions       | `server/src/ads/visibility.ts`, `server/src/ads/impressions.ts`, `server/src/game/world.ts` `sampleAds`                       | Samples cabs, counts impressions in Redis, flushes them to Postgres.                                                                                  |
-| Ledger and money  | `server/src/ads/ledger.ts`, `server/src/http/adBilling.ts`, `server/src/ads/stripePayments.ts`                                | Balance, top-ups through Stripe Checkout, refunds.                                                                                                    |
-| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.webp`                                                                         | Serves approved PNGs from the database and house and parody WebPs from disk. See [[Server#HTTP API]].                                                 |
-| Rendering         | `client/src/render/adView.ts`                                                                                                 | Builds frames and faces, swaps textures when `ads` arrives, reports shown creatives. See [[Client#Render pipeline]].                                  |
-| Advertiser portal | `portal/src/**`                                                                                                               | The web app advertisers use. See [[Portal]].                                                                                                          |
-| House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                                                 | Source HTML for the house creatives, rendered to WebP.                                                                                                |
-| Parody art        | `tools/adart/extend.sh`, `tools/adart/parody/src/` (gitignored)                                                               | Fictional pun brands (`PARODY_CREATIVES`), finished posters fitted to the slots. See [[Parody Ads]].                                                  |
+| Stage             | Where                                                                                                                         | What it does                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Slot generation   | `tools/mapgen/adSlots.ts`, [[City Pipeline#Advertising slots]]                                                                | Writes `adSlots` into `shared/data/<city>.json`.                                                                                                       |
+| Slot checks       | `tools/mapgen/validate.ts`                                                                                                    | Rejects slots that block roads, ramps, landmarks or spawn points, and checks ids.                                                                      |
+| Contract          | `shared/src/ads.ts` (also `HOUSE_CREATIVES` and `houseCreativeFor`), `shared/src/adsApi.ts`, `AdSlot` in `shared/src/city.ts` | Slot kinds, face sizes, `AdAssignment`, rotation period, creative id pattern and URL, impression constants, money units, API schemas and error texts.  |
+| Collision         | `shared/src/physics.ts` `addAdSlot`                                                                                           | Legs, poles and panels break when a cab passes through them. A cab on the ground drives under a billboard panel. Walls never break. See [[#Breaking]]. |
+| Accounts          | `server/src/ads/advertisers.ts`, `advertiserSessions.ts`, `server/src/http/adAuth.ts`                                         | Advertiser sign-up and login, Redis sessions, admin check.                                                                                             |
+| Creatives         | `server/src/ads/creatives.ts`, `png.ts`, `server/src/http/adCreatives.ts`, `adModeration.ts`                                  | PNG upload and size check, `bytea` storage, moderation states.                                                                                         |
+| Campaigns         | `server/src/ads/campaigns.ts`, `server/src/http/adCampaigns.ts`                                                               | Budgets, CPM, markets, dates, creative sets, per-day report.                                                                                           |
+| Catalog           | `server/src/ads/catalog.ts`                                                                                                   | Every 30 s, loads the servable campaigns from Postgres, applies pacing, bumps `version` on change.                                                     |
+| Selection         | `server/src/ads/rotation.ts`, `server/src/game/world.ts`                                                                      | Picks a creative per slot from the clock and the catalog, and broadcasts changes. See [[Server#Worlds and the tick loop]].                             |
+| Impressions       | `server/src/ads/visibility.ts`, `server/src/ads/impressions.ts`, `server/src/game/world.ts` `sampleAds`                       | Samples cabs, counts impressions in Redis, flushes them to Postgres.                                                                                   |
+| Ledger and money  | `server/src/ads/ledger.ts`, `server/src/http/adBilling.ts`, `server/src/ads/stripePayments.ts`                                | Balance, top-ups through Stripe Checkout, refunds.                                                                                                     |
+| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.webp`                                                                         | Serves approved PNGs from the database and house and parody WebPs from disk. See [[Server#HTTP API]].                                                  |
+| Rendering         | `client/src/render/adView.ts`                                                                                                 | Builds frames and faces, swaps textures when `ads` arrives, reports shown creatives. See [[Client#Render pipeline]].                                   |
+| Advertiser portal | `portal/src/**`                                                                                                               | The web app advertisers use. See [[Portal]].                                                                                                           |
+| House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                                                 | Source HTML for the house creatives, rendered to WebP.                                                                                                 |
+| Parody art        | `tools/adart/extend.sh`, `tools/adart/parody/src/` (gitignored)                                                               | Fictional pun brands (`PARODY_CREATIVES`), finished posters fitted to the slots. See [[Parody Ads]].                                                   |
 
 Messages: `welcome.ads` gives the full assignment on join, and `ads` carries changed slots during play. The client answers with `adsLoaded`. See [[Protocol]].
 
@@ -60,9 +60,10 @@ What counts as an impression, in the order the server checks it. The world sampl
 1. **Human cabs only.** Bots, cabs off shift and parked cabs are never sampled.
 2. **The creative was loaded.** The player's client reported the exact `[slot, creative]` pair through `adsLoaded`, and it matches the current assignment. A slot the client has not drawn does not count.
 3. **The campaign is paid.** Only slots with a paid creative in the current selection count. House ads are never charged.
+   - **The slot is standing.** A billboard or post broken by a cab ([[Game Rules#Street props]]) records nothing until it restores after `PROP_RESPAWN_SECONDS`.
 4. **The slot is visible from the cab.** All of these must hold (`server/src/ads/visibility.ts`):
    - The distance from the viewer to the face is above 0 and at most 120 m for billboards, 30 m for posts and 80 m for walls.
-   - The viewer sees the face front-on: the angle between the face normal and the line to the viewer is under 70°. Posts are double-sided, so either side counts.
+   - The viewer sees the face front-on: the angle between the face normal and the line to the viewer is under 70°. Billboards and posts are double-sided: either side counts, measured from the face on the viewer's side, and both sides count as the same slot.
    - The cab points at the face: the angle between the cab heading and the line back to the face is under 60°.
    - No building footprint edge crosses the sight line. Billboard legs, posts and props never block.
 5. **Two samples in a row.** The first positive sample starts a dwell. The second consecutive positive sample, one second later, makes one impression and resets the dwell. A negative sample resets the dwell.
@@ -226,9 +227,29 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 
 | Kind      | Face (m, W × H) | Elevation (m) | Creative (px) | Aspect | Notes                                       |
 | --------- | --------------- | ------------- | ------------- | ------ | ------------------------------------------- |
-| billboard | 12 × 3          | 5             | 2048 × 512    | 4:1    | Panel on two legs at ±4.5 m, one side.      |
+| billboard | 12 × 3          | 5             | 2048 × 512    | 4:1    | Panel on two legs at ±4.5 m, both sides.    |
 | post      | 1.2 × 1.8       | 0.6           | 512 × 768     | 2:3    | Pole, two faces back to back.               |
 | wall      | 6 × 8           | 4             | 768 × 1024    | 3:4    | Painted mural on a building wall, no frame. |
+
+## Slot ids
+
+A slot id stays with the same place in the street across regenerations, so bookings and impression history keep pointing at the same billboard.
+
+- `npm run mapgen` reads the city file it is about to replace. `assignSlotIds` in `tools/mapgen/adSlots.ts` matches each new slot to an old slot of the same kind within 2 m, nearest pair first.
+- A matched slot keeps its old id.
+- An old slot with no match within 2 m is retired: it moved or disappeared. Its id is never used again.
+- A new slot gets the next id. `nextAdSlotId` in the city file is one above the highest id ever given, so retired ids stay retired.
+- Ids are unique per city file, but not dense. `validateCity` rejects repeated ids and ids at or above `nextAdSlotId`.
+- To renumber a city from scratch, delete its file before `npm run mapgen`.
+
+## Breaking
+
+Billboards and posts break like street props: the server decides, the client shows debris, and the slot restores after `PROP_RESPAWN_SECONDS` ([[Game Rules#Street props]]).
+
+- A billboard breaks at either leg, from the ground to the top of the panel (8 m).
+- It also breaks across the 12 m panel when the cab's body overlaps the panel's height: lift from 3.5 m (5 m elevation minus a 1.5 m cab) to 8 m. A cab on the ground passes under it.
+- A post breaks at the pole and across its 1.2 m panel, from the ground to 2.4 m.
+- Breaking hides the slot's frame and faces in place, one instance at a time; the other slots' meshes are untouched.
 
 ## House ads
 

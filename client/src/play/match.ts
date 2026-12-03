@@ -12,11 +12,13 @@ import {
   coinSites,
   dropoffPoints,
   nameFromSeed,
+  propAdSlot,
   speedOf,
   type CabTier,
   type CarSpec,
   type CityData,
   type AdAssignment,
+  type AdSlot,
   type CityId,
   type CustomerView,
   type DriveInput,
@@ -116,7 +118,13 @@ import { cities } from "./cityCache.ts";
 import { CoinRun } from "./coinRun.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
 import { Presentation } from "./presentation.ts";
-import { StreetSmash, nearestSmasher, smashersFrom, type SmashingCab } from "./streetSmash.ts";
+import {
+  DEBRIS,
+  StreetSmash,
+  nearestSmasher,
+  smashersFrom,
+  type SmashingCab,
+} from "./streetSmash.ts";
 
 const MAX_STEPS_PER_FRAME = 5;
 const TAG_HEIGHT = 3.4;
@@ -132,7 +140,6 @@ const ALIGHT_DISTANCE = 3;
 const ALIGHT_CHEER = 1.5;
 const RIDER_TINT = "#ffd23f";
 const DOUBLE_DECKER_SCALE = 1.2;
-const DEBRIS = ["#ff8a00", "#e2231a", "#3be37a", "#ffc21a", "#ffffff"];
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
 const TELEPORT_METRES = 12;
@@ -191,6 +198,7 @@ export class Match {
   private readonly popups = new WorldPopups();
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
+  private adSlots = new Map<number, AdSlot>();
   private words: ComicWords | undefined;
   private readonly bumps = new BumpWatch();
   private readonly bumpHits: Bump[] = [];
@@ -310,6 +318,7 @@ export class Match {
     this.world = world;
     this.trafficTrack = new TrafficTrack(world);
     this.props = new PropMirror(world);
+    this.adSlots = new Map(city.adSlots.map((slot) => [slot.id, slot]));
 
     const canvas = el("canvas", { class: "game-canvas", "aria-label": "Taxiworld game view" });
     this.minimap = new Minimap(city);
@@ -370,6 +379,7 @@ export class Match {
       sound: this.sound,
       words: this.words,
       effects: () => this.effects,
+      particles: this.worldView.particles,
       shake: (amount) => this.camera?.kick(0, amount),
       vfx: quality.vfx,
       shadows: quality.shadowMapSize > 0,
@@ -391,6 +401,7 @@ export class Match {
       this.effects.root,
       this.coinRun.view.root,
       this.smash.chunks.mesh,
+      this.smash.shards.mesh,
       this.words.root,
     );
     this.rebuildOwnRig("plain");
@@ -1089,7 +1100,7 @@ export class Match {
       world.groundHeight.bind(world),
     );
     this.words?.focus(pose.x, pose.y);
-    this.syncProps(smashers);
+    this.syncProps(smashers, stage.camera.position);
     this.wordBumps(smashers);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
     this.coinRun?.predict(
@@ -1190,13 +1201,18 @@ export class Match {
     });
   }
 
-  private syncProps(smashers: readonly SmashingCab[]): void {
+  private syncProps(smashers: readonly SmashingCab[], listener: Vector3): void {
     const { props, cityView, worldView } = this;
     if (!props || !cityView || !worldView) return;
     const { hidden, shown } = props.changes();
     for (const index of shown) cityView.setPropBroken(index, false);
     for (const index of hidden) {
       cityView.setPropBroken(index, true);
+      const slot = this.adSlotOf(index);
+      if (slot) {
+        if (!this.quietProps) this.smash?.shatterSlot(slot, smashers, this.time, listener);
+        continue;
+      }
       const at = cityView.propPositions.get(index);
       if (at && !this.quietProps) {
         worldView.particles.burst(at.x, at.y + 0.6, at.z, 26, DEBRIS, 7, 1.1);
@@ -1206,6 +1222,11 @@ export class Match {
       }
     }
     this.quietProps = false;
+  }
+
+  private adSlotOf(index: number): AdSlot | undefined {
+    const slotId = propAdSlot(index);
+    return slotId === undefined ? undefined : this.adSlots.get(slotId);
   }
 
   private wordAtProp(

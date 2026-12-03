@@ -1,4 +1,4 @@
-import type { LatLon } from "./geometry.ts";
+import type { LatLon } from "@taxiworld/shared";
 
 export type Tags = Record<string, string>;
 
