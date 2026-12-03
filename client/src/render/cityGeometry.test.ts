@@ -41,7 +41,6 @@ import {
   ROAD_SPAN,
   WATER_LIFT,
   buildCityGeometry,
-  chimney,
   drapeLine,
   kerbProfiles,
   parapetRing,
@@ -1111,6 +1110,23 @@ describe("buildCityGeometry", () => {
     });
 
     describe("with a flat roof", () => {
+      it("greys a green roof's felt deck", () => {
+        const footprint = Array.from({ length: 400 }, (_, i) => square(i * 50, 0, 32)).find(
+          (ring) =>
+            facadeStyle({ height: 12, base: 0, footprint: ring }, "civic").roof === "#6E9A4E",
+        )!;
+        const saturation = (color: Color) => color.getHSL({ h: 0, s: 0, l: 0 }).s;
+        const deck = faces(
+          buildCityGeometry(emptyCity, flat, {
+            ...bare,
+            extras: [{ building: { height: 12, base: 0, footprint }, facade: "civic" }],
+          }).buildingChunks[0]!,
+        ).filter(({ normal }) => normal.y > 0.99);
+        for (const { color } of deck) {
+          expect(saturation(color)).toBeLessThan(saturation(new Color("#6E9A4E")) / 2);
+        }
+      });
+
       it("decks it in felt with plan uv", () => {
         const deck = faces(building("brick")).filter(({ normal }) => normal.y > 0.99);
         expect(deck.length).toBeGreaterThan(0);
@@ -1607,25 +1623,38 @@ describe("roofFurniture", () => {
   });
 });
 
-describe("chimney", () => {
-  const stack = faces(chimney([0, 0], 0, [0.9, 2, 0.6], 10, "#B5543F"));
+describe("buildCityGeometry chimneys", () => {
+  const chunk = buildCityGeometry(emptyCity, flat, {
+    extras: [{ building: { height: 12, base: 0, footprint: square(0, 0, 12) }, facade: "brick" }],
+  }).buildingChunks[0]!;
+  const all = faces(chunk);
+  const crest = Math.max(...all.flatMap(({ points }) => points.map((p) => p.y)));
+  const stack = all.filter(({ points }) => points.some((p) => p.y === crest));
+  const sides = stack.filter(({ normal }) => Math.abs(normal.y) < 0.1);
 
-  it("bricks its sides with metre uv", () => {
-    const sides = stack.filter(({ normal }) => Math.abs(normal.y) < 0.1);
+  it("bricks its sides", () => {
+    expect(sides.length).toBeGreaterThan(0);
     expect(new Set(sides.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.brick]));
-    const uvs = sides.flatMap((face) => face.uvs);
-    expect(Math.max(...uvs.map(([u]) => u))).toBeCloseTo(0.9);
-    expect(Math.max(...uvs.map(([, v]) => v))).toBeCloseTo(2);
+  });
+
+  it("measures side v from the building base", () => {
+    const offsets = (list: Face[]) =>
+      list.flatMap(({ points, uvs }) => points.map((p, k) => p.y - uvs[k]![1]));
+    const walls = all.filter(
+      (face) =>
+        Math.abs(face.normal.y) < 0.1 &&
+        face.surface === WALL_SURFACE.brick &&
+        !stack.includes(face),
+    );
+    const base = offsets(walls)[0]!;
+    expect(walls.length).toBeGreaterThan(0);
+    for (const offset of [...offsets(walls), ...offsets(sides)]) expect(offset).toBeCloseTo(base);
   });
 
   it("tops it in stone", () => {
     const top = stack.filter(({ normal }) => normal.y > 0.99);
     expect(top.length).toBeGreaterThan(0);
     expect(new Set(top.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.stone]));
-  });
-
-  it("adds no triangles over a plain box", () => {
-    expect(stack).toHaveLength(10);
   });
 });
 

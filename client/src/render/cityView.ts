@@ -165,7 +165,7 @@ export class CityView {
   constructor(
     city: CityData,
     world: CollisionWorld,
-    { models, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces }: CityAssets,
+    { models, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky }: CityAssets,
     quality: QualityProfile,
   ) {
     const settings = CITY_QUALITY[quality.name];
@@ -188,7 +188,7 @@ export class CityView {
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
     this.water = waterTexture();
-    this.owned.push(atlas, this.water, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces);
+    this.owned.push(atlas, this.water, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky);
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     applyGroundDetail(terrainMaterial, groundSurfaces);

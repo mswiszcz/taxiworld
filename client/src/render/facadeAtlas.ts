@@ -236,9 +236,16 @@ export function facadeAtlas(tile: number, anisotropy: number): Texture {
   return texture;
 }
 
-function surfaceTable(field: keyof SurfaceTexture): string {
+function surfaceTable(field: Exclude<keyof SurfaceTexture, "channel">): string {
   const values = SURFACES.map((surface) => surface[field].toFixed(3));
   return `const float ${field}OfSurface[${SURFACES.length}] = float[](${values.join(", ")});`;
+}
+
+function channelMasks(): string {
+  const masks = SURFACES.map(
+    ({ channel }) => `vec4(${[0, 1, 2, 3].map((k) => (k === channel ? "1.0" : "0.0")).join(", ")})`,
+  );
+  return `const vec4 channelOfSurface[${SURFACES.length}] = vec4[](${masks.join(", ")});`;
 }
 
 export function facadeMaterial(
@@ -254,14 +261,15 @@ export function facadeMaterial(
     shader.uniforms.facadeAtlas = { value: atlas };
     shader.uniforms.wallSurfaces = { value: walls };
     shader.uniforms.roofSurfaces = { value: roofs };
+    shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;",
+        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;",
+        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvUpright = step(abs(objectNormal.y), 0.5);",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -270,8 +278,9 @@ export function facadeMaterial(
         uniform sampler2D facadeAtlas;
         uniform sampler2D wallSurfaces;
         uniform sampler2D roofSurfaces;
+        uniform float surfaceAnisotropy;
         const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
-        ${surfaceTable("channel")}
+        ${channelMasks()}
         ${surfaceTable("metres")}
         ${surfaceTable("strength")}
         ${surfaceTable("relief")}
@@ -279,17 +288,21 @@ export function facadeMaterial(
         varying vec2 vWall;
         varying float vPavement;
         varying float vWallSurface;
+        varying float vUpright;
         float glassMask = 0.0;
         float surfaceHeight = 0.0;
+        float reliefMask = 1.0;
         float baseGrime = 0.0;
-        vec3 reliefNormal(vec3 position, vec3 normal, vec2 slope, float facing) {
-          vec3 sigmaX = normalize(dFdx(position));
-          vec3 sigmaY = normalize(dFdy(position));
+        vec3 reliefNormal(vec3 normal, vec3 dpdx, vec3 dpdy, vec2 slope, float facing) {
+          if (dot(slope, slope) == 0.0 || dot(dpdx, dpdx) < 1e-12 || dot(dpdy, dpdy) < 1e-12) return normal;
+          vec3 sigmaX = normalize(dpdx);
+          vec3 sigmaY = normalize(dpdy);
           vec3 r1 = cross(sigmaY, normal);
           vec3 r2 = cross(normal, sigmaX);
           float det = dot(sigmaX, r1) * facing;
-          vec3 gradient = sign(det) * (slope.x * r1 + slope.y * r2);
-          return normalize(abs(det) * normal - gradient);
+          if (abs(det) < 1e-6) return normal;
+          vec3 bumped = abs(det) * normal - sign(det) * (slope.x * r1 + slope.y * r2);
+          return dot(bumped, bumped) < 1e-12 ? normal : normalize(bumped);
         }`,
       )
       .replace(
@@ -312,15 +325,20 @@ export function facadeMaterial(
             texel = textureGrad(wallSurfaces, surfaceUv, surfaceDx, surfaceDy);
             texels = float(textureSize(wallSurfaces, 0).x);
           }
-          float mip = log2(max(length(surfaceDx), length(surfaceDy)) * texels);
+          vec2 texelDx = surfaceDx * texels;
+          vec2 texelDy = surfaceDy * texels;
+          float longSq = max(dot(texelDx, texelDx), dot(texelDy, texelDy));
+          float shortSq = min(dot(texelDx, texelDx), dot(texelDy, texelDy));
+          float sampledSq = max(shortSq, longSq / (surfaceAnisotropy * surfaceAnisotropy));
+          float mip = 0.5 * log2(max(sampledSq, 1e-12));
           float contrast = clamp(1.0 + (mip - ${DISTANT_CONTRAST.fromMip.toFixed(1)}) * ${DISTANT_CONTRAST.perMip.toFixed(2)}, 1.0, ${DISTANT_CONTRAST.max.toFixed(2)});
-          float grain = clamp((texel[int(channelOfSurface[surface - 1])] - 0.5) * contrast, -0.5, 0.5);
+          float grain = clamp((dot(texel, channelOfSurface[surface - 1]) - 0.5) * contrast, -0.5, 0.5);
           surfaceHeight = grain * reliefOfSurface[surface - 1];
           float tint = 1.0 + strengthOfSurface[surface - 1] * grain * 2.0;
           if (surface <= ${WALL_SURFACE.stone}) {
             float span = ${WEATHERING.metres.toFixed(1)};
             float grime = textureGrad(wallSurfaces, vWall / span, wallDx / span, wallDy / span).a - 0.5;
-            float rise = 1.0 - smoothstep(0.0, ${WEATHERING.rise.toFixed(1)}, vWall.y);
+            float rise = vUpright * (1.0 - smoothstep(0.0, ${WEATHERING.rise.toFixed(1)}, vWall.y));
             tint *= 1.0 + ${WEATHERING.strength.toFixed(2)} * grime * mix(1.2, 2.0, rise);
             baseGrime = ${(WEATHERING.strength * WEATHERING.base).toFixed(3)} * rise;
           }
@@ -358,7 +376,7 @@ export function facadeMaterial(
             texel = vec4(mix(board, vec3(0.93, 0.9, 0.82), letters * 0.85), 1.0);
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
-          surfaceHeight *= 1.0 - texel.a;
+          reliefMask = 1.0 - texel.a;
           baseGrime *= 1.0 - texel.a;
         }
         bool body = (vFacade.x >= 0.0 || vPavement != 0.0) && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
@@ -373,8 +391,8 @@ export function facadeMaterial(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
         float relief = 1.0 - smoothstep(${RELIEF_FADE[0].toFixed(1)}, ${RELIEF_FADE[1].toFixed(1)}, length(vViewPosition));
-        vec2 heightSlope = vec2(dFdx(surfaceHeight), dFdy(surfaceHeight)) * relief;
-        normal = reliefNormal(-vViewPosition, normal, heightSlope, faceDirection);`,
+        vec2 heightSlope = vec2(dFdx(surfaceHeight), dFdy(surfaceHeight)) * relief * reliefMask;
+        normal = reliefNormal(normal, dFdx(-vViewPosition), dFdy(-vViewPosition), heightSlope, faceDirection);`,
       )
       .replace(
         "#include <emissivemap_fragment>",
