@@ -1,0 +1,119 @@
+---
+tags:
+  - spec
+  - crazygames
+  - distribution
+---
+
+# CrazyGames portal build — design
+
+Ship Taxiworld on [CrazyGames](https://www.crazygames.com) at **Full Launch** level: SDK ads, CrazyGames accounts, saved progress, multiplayer rooms. One codebase on `main`; a build mode produces the portal build. SDK reference digest (verbatim samples, checklist): `crazygames-sdk.md`, copied to `docs/superpowers/specs/2026-12-03-crazygames-sdk-reference.md`.
+
+## Decisions (user, 2026-12-03)
+
+- Build flag on `main`, not a long-lived branch.
+- CrazyGames users get an auto-created Taxiworld account linked to their CrazyGames `userId`. Guests stay guests.
+- Ads: midgame video at shift end, rewarded video "double this shift's Cab Coins", banners on menu screens.
+- Billboards in the portal build show **house ads only**; portal players never count as impressions.
+- Server URL is a build setting; allowed origins are a server setting. No production host yet.
+- Scope: everything for Full Launch, plus `npm run build:crazygames` → upload-ready zip and an upload checklist doc.
+
+## Decisions (orchestrator, within the above)
+
+- No in-game purchases (invite-only programme; not applied). No Data module; progress lives on our backend.
+- No chat exists, so `disableChat` needs nothing.
+- Rewarded "double coins" has no coin-priced alternative (doubling coins with coins is meaningless); the decline path is the existing "Next shift" button of the same size.
+- No `happytime`, no `reportGameCompletedPercentage` (optional, YAGNI).
+- Privacy notice: not added in this round (flagged to user).
+
+## Build and configuration
+
+| Setting                        | Where                               | Meaning                                                                                                                                                                                                               |
+| ------------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vite build --mode crazygames` | `client/vite.config.ts`             | `base: "./"`, `outDir: "dist-crazygames"`, defines the platform as `crazygames`. The default mode is unchanged (`web`).                                                                                               |
+| `VITE_SERVER_URL`              | client build env                    | Absolute origin of the game server, e.g. `https://play.example.com`. Empty → same origin (web build). Required in `crazygames` mode except when building for localhost, where it defaults to `http://localhost:3000`. |
+| `CORS_ORIGINS`                 | server env (`server/src/config.ts`) | Comma-separated allowed origins. An entry may use a leading `*.` subdomain wildcard after the scheme: `https://*.crazygames.com`. Empty → no CORS headers (today's behaviour).                                        |
+| `CRAZYGAMES_GAME_ID`           | server env                          | Game id from the CrazyGames Developer Portal. Unset → the CrazyGames auth route answers `404` and no ad-bonus tokens are issued.                                                                                      |
+
+- `npm run build:crazygames` (root): builds the client in `crazygames` mode, then packages `client/dist-crazygames` into `dist/taxiworld-crazygames.zip` with `index.html` at the zip root. It prints total size and file count, fails above 250 MB or 1500 files, and warns above 20 MB (mobile homepage limit) and fails above 50 MB.
+- All client URLs to the server go through one helper (`serverUrl(path)` / socket URL builder) that prefixes `VITE_SERVER_URL`. Covers `client/src/app/api.ts`, `client/src/net/socket.ts`, party `ws` paths, ad creative PNGs (`adCreativeUrl`). Asset URLs (models, fonts) become base-relative so they work under `./`.
+- Server: `@fastify/cors` (new dependency; preflight for `Authorization` header across origins, maintained by Fastify) registered only when `CORS_ORIGINS` is non-empty, covering `/api/*` including creative PNGs (WebGL textures load with `crossOrigin=anonymous`). The WebSocket upgrade checks `Origin` against the same list when the list is non-empty and the request carries an `Origin` from a different host.
+
+## Platform seam (client)
+
+`client/src/platform/` exposes one `Platform` object chosen at build time. The web platform is a no-op. The CrazyGames platform loads `https://sdk.crazygames.com/crazygames-sdk-v3.js` at boot, awaits `SDK.init()`, and wraps every SDK call; when `SDK.environment === "disabled"` or loading fails it behaves like the web platform. Callers never touch `window.CrazyGames`.
+
+Interface (names indicative; the implementer keeps it minimal and only what callers below need):
+
+- lifecycle: `loadingStart/Stop`, `gameplayStart/Stop` (idempotent: repeated calls in the same state are dropped)
+- audio: `muted` + change listener (SDK `settings.muteAudio`)
+- ads: `midgame(): Promise<void>` (resolves on finish or error; never rejects), `rewarded(): Promise<boolean>` (true only on `adFinished`), `adPlaying` listener for mute/UI block
+- banners: `showBanner(containerId)`, `clearBanner(containerId)`
+- accounts: `accountToken(): Promise<string | null>`, `accountsAvailable`, `promptLogin()`, `onLogin(listener)`, `allowsOwnAccounts` (false on CrazyGames)
+- rooms: `inviteLink(code)`, `startParty`/`joinParty` params (`inviteParams.party`), `onJoinRoom(listener)`, `instantMultiplayer`, `updateRoom({code, joinable})`, `leftRoom()`
+- device: `touchDevice` (from `systemInfo.device.type` on CrazyGames; existing detection on web), `ownsFullscreen` (true on CrazyGames → never request fullscreen ourselves)
+- `houseAdsOnly` (true on CrazyGames)
+
+## Accounts
+
+### Server
+
+- Migration `006_identities.sql`: `user_identities(provider text, external_id text, user_id uuid REFERENCES users ON DELETE CASCADE, created_at, PRIMARY KEY(provider, external_id))`; `users.password_hash` becomes nullable. Password login treats a null hash like an unknown user (decoy verify, `401`).
+- `POST /api/auth/crazygames` `{ token }`, optional guest Bearer. Rate-limited like login. Verifies the JWT with `jose` (new dependency, the library CrazyGames documents) against `https://userportal.crazygames.com/.well-known/jwks.json`, `RS256`, and `payload.gameId === CRAZYGAMES_GAME_ID`. Bad or expired token → `401`.
+  - Known `userId` → that user; if the sanitized CrazyGames username differs and is free, rename the user.
+  - Unknown `userId` → create a user with no password and the identity row, in one transaction, absorbing the guest Bearer's wallet and challenges exactly like register's guest handover.
+  - Username: CrazyGames usernames are 6–20 chars of letters, digits, `.` and `_`. Replace `.` with `_`, drop anything outside `[A-Za-z0-9_]`, clamp to 20. On a case-insensitive clash append `_` + digits, staying within 20.
+  - Response: the usual `AuthResponse`, session TTL as accounts.
+- Accounts created this way have no password; `/api/auth/login` never succeeds for them.
+
+### Client (CrazyGames build)
+
+- Boot: `accountToken()` → `POST /api/auth/crazygames` (with the stored guest token if any) → store the session. No token (`userNotAuthenticated`) → guest.
+- No register, login, logout or password UI. A small **Log in** button (top right of the garage, not the main call to action) calls `promptLogin()`; shown only when accounts are available and the player is a guest. The login listener re-runs the boot sign-in and re-renders the garage.
+- Guests get an auto-generated cab name (no name field); signed-in players use their account username.
+- A new player reaches driving in one click (Drive).
+
+## Gameplay events, pause and audio
+
+- `loadingStart` when `Match.start` shows loading; `loadingStop` when the scene is ready.
+- `gameplayStart` when a shift begins (presentation `begin`) and when the pause menu or results modal closes into an active shift; also at party round start.
+- `gameplayStop` on `shiftOver`, when the pause menu opens, on leaving a match, at party round end.
+- Effective mute = player toggle OR platform `muted` OR an ad is playing. The player toggle cannot unmute while the platform says mute. One place in `Match` computes it.
+
+## Ads
+
+- **Midgame:** public shift end: `shiftOver` → `gameplayStop` → `midgame()` → then the results card. Party: before showing party results. While an ad runs, a full-screen blocker covers the UI. Never on navigation buttons.
+- **Rewarded double coins:**
+  - Server: when a public shift banks for a cab whose hello said `platform: "crazygames"` and `walletEarned + payout > 0` and `CRAZYGAMES_GAME_ID` is set, it stores a one-time claim in Redis `adbonus:<token>` `{ owner, amount: walletEarned + payout, ref }` (TTL 10 min, `ref` = the shift's wallet ref) and adds `bonus: <token>` to `shiftOver`.
+  - `POST /api/wallet/ad-bonus` `{ bonus }` with Bearer: atomically takes the claim (`GETDEL`), checks the owner matches the session owner (resolving guest→account aliases), credits `amount` with reason `adBonus` and the same `ref` (ledger uniqueness makes it single-use), returns `{ wallet }`. Missing/used/foreign claim → `404`.
+  - Client: results card shows "▶ Double coins (+N)" next to "Next shift", same size, with a video icon, only when `bonus` is present. On `adFinished` → claim → update the shown total and wallet. On error → no reward, button hidden, short notice "No ad available right now".
+  - The server cannot prove an ad was watched; the claim is limited to once per shift and to the shift's own earnings.
+- **Banners:** responsive banner in the garage (landing) screen in its own layout area, and one on the results card below the buttons. Never during driving or the pause menu. Cleared when the screen hides. Max one per screen.
+- Adblock / `adsDisabled` / `unfilled`: the game continues; no dead buttons.
+
+## Billboards
+
+`HOUSE_CREATIVES` moves to `shared/`. With `houseAdsOnly`, the client replaces any assigned creative that is not a house creative with a house creative of the same slot kind (deterministic per slot id), excluding `house-advertise-*` (sell-your-ad promos). It reports only the pairs the server assigned _and_ it drew, so substituted slots are never reported and never count as impressions. Paid PNGs are never downloaded by portal clients. No server change.
+
+## Multiplayer rooms
+
+- Invite links: on CrazyGames the party invite is `platform.inviteLink(code)` (`SDK.game.inviteLink({ party: code })`) instead of `/p/<code>`.
+- Room status: on joining a party `updateRoom({ roomId: code, isJoinable, inviteParams: { party: code } })`; `isJoinable` = not locked and below max humans, refreshed on `partyState`. `leftRoom()` on leaving.
+- Start from invite: at boot, `inviteParams.party` → open that party (skip the garage). The join-room listener does the same while running.
+- Instant multiplayer: when `isInstantMultiplayer`, boot creates a party immediately and opens its room (the room screen is the allowed configuration screen), joinable.
+- No path routing on CrazyGames (the page is an iframe on their host): no `pushState`, no `/p/<code>` parsing.
+- Party rounds already keep the group together after results (`backToRoom`).
+- CrazyGames usernames show in-game because the account username is the CrazyGames username.
+
+## Device
+
+- Touch controls are chosen from `systemInfo.device.type` on CrazyGames.
+- No fullscreen request or custom fullscreen button on CrazyGames.
+
+## Out of scope
+
+In-game purchases, Data module, chat, localisation, a privacy notice, proxy `trustProxy` for rate limits (flagged), submission itself (covers, video, portal form — listed in the upload checklist).
+
+## Docs
+
+New `docs/architecture/CrazyGames.md` (how the build works, settings, SDK touch points, local testing with `?useLocalSdk=true` and the query flags, upload checklist incl. covers/videos/lobby size). Updates: [[Client]], [[Server]], [[Protocol]] (`hello.platform`, `shiftOver.bonus`), [[Advertising]] (house-only portal clients), [[Game Rules]] (ad bonus), [[Local Setup]] (new env keys), `docs/index.md`.
