@@ -135,7 +135,9 @@ const MANSARD_INSET = 1.3;
 const ROOF_MAX_CORNERS = 12;
 const ROOF_TRIES = 3;
 const CHIMNEY_STACK = 1.5;
+const CHIMNEY_SIZE: [number, number, number] = [0.9, CHIMNEY_STACK, 0.6];
 const GABLE_PROBE = 0.5;
+const ABUT_PROBE = 0.2;
 const ZINC = new Color("#8E949A");
 const GABLE_EXPOSURE = 1;
 const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
@@ -372,6 +374,7 @@ interface BuildingContext {
   roads: RoadIndex;
   surface: CitySurface;
   detail: CityDetail;
+  footprints: SpatialGrid<Vec2[]>;
 }
 
 export interface TerraceSlice {
@@ -390,6 +393,7 @@ interface SliceFrame {
   style: FacadeStyle;
   context: BuildingContext;
   party: ReadonlySet<number>;
+  abutting: ReadonlySet<number>;
   street: readonly boolean[];
   base: number;
   start: number;
@@ -418,6 +422,7 @@ function buildingParts(
   const heightAt = context.surface.surfaceHeight;
   const isStreet = (x: number, y: number) => context.roads.near(x, y, STREET_REACH);
   const street = ring.map((a, i) => !party.has(i) && facesStreet(a, ring[(i + 1) % n]!, isStreet));
+  const abutting = abuttingEdges(ring, party, building.footprint, context.footprints);
   const slices =
     landmark || monumental(style)
       ? [{ ring, edges: ring.map((_, i) => i) }]
@@ -432,6 +437,7 @@ function buildingParts(
       style,
       context,
       party,
+      abutting,
       street,
       base: building.base,
       start: starts[k]!,
@@ -448,6 +454,26 @@ function buildingParts(
     outlines: drawings.map((drawing) => drawing.outline),
     top,
   };
+}
+
+function abuttingEdges(
+  ring: readonly Vec2[],
+  party: ReadonlySet<number>,
+  own: readonly Vec2[],
+  footprints: SpatialGrid<Vec2[]>,
+): Set<number> {
+  const abutting = new Set<number>();
+  ring.forEach((a, i) => {
+    if (party.has(i)) return;
+    const b = ring[(i + 1) % ring.length]!;
+    const [dx, dy] = direction(a, b);
+    const x = (a[0] + b[0]) / 2 + dy * ABUT_PROBE;
+    const y = (a[1] + b[1]) / 2 - dx * ABUT_PROBE;
+    for (const other of footprints.near(x, y, 0)) {
+      if (other !== own && pointInPolygon(x, y, other)) abutting.add(i);
+    }
+  });
+  return abutting;
 }
 
 function fillBlankAttributes(part: BufferGeometry): void {
@@ -497,6 +523,10 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const party = new Set(
     edges.flatMap((edge, i) => (edge === CUT || frame.party.has(edge) ? [i] : [])),
   );
+  const sheltered = new Set([
+    ...party,
+    ...edges.flatMap((edge, i) => (frame.abutting.has(edge) ? [i] : [])),
+  ]);
   const walls: Wall[] = ring.map((a, i) => ({
     ...wallGround(a, ring[(i + 1) % ring.length]!, heightAt),
     street: edges[i] !== CUT && frame.street[edges[i]!]!,
@@ -518,7 +548,7 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
     context.detail.cornices
       ? coping(
           ring,
-          new Set(walls.flatMap((wall, i) => (wall.street && !party.has(i) ? [] : [i]))),
+          new Set(walls.flatMap((wall, i) => (wall.street && !sheltered.has(i) ? [] : [i]))),
           start,
           style,
         )
@@ -532,7 +562,7 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
     : undefined;
   if (corniced) {
     const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
-    parts.push(...parapet(ring, top, style, party, detail.roofDetail, band));
+    parts.push(...parapet(ring, top, style, sheltered, detail.roofDetail, band));
   }
   if (detail.awnings && style.shops && top - start >= 6) {
     const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
@@ -544,7 +574,10 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   if (roof) parts.push(roof.geometry);
   if (!detail.roofDetail) return { parts, gables, outline };
   if (!roof && !corniced) parts.push(...roofEdge(ring, top, style, party));
-  parts.push(...roofDetail(ring, eaves, style, start, top - start, roof));
+  const deck: RoofDeck = roof
+    ? { height: eaves + roof.rise, heightAt: roof.heightAt }
+    : { height: top, heightAt: (x, y) => (pointInPolygon(x, y, ring) ? top : undefined) };
+  parts.push(...roofDetail(ring, deck, style, start, top - start, roof));
   return { parts, gables, outline };
 }
 
@@ -807,7 +840,7 @@ function coping(
   start: number,
   style: FacadeStyle,
 ): BufferGeometry | undefined {
-  const outer = offsetEdges(
+  const outer = overhangRing(
     ring,
     ring.map((_, i) => (bare.has(i) ? 0 : COPING_OVERHANG)),
   );
@@ -944,6 +977,14 @@ interface Roof {
   rise: number;
   top: Vec2[];
   gables: Gable[];
+  heightAt: HeightOnRoof;
+}
+
+type HeightOnRoof = (x: number, y: number) => number | undefined;
+
+interface RoofDeck {
+  height: number;
+  heightAt: HeightOnRoof;
 }
 
 const along = (from: Vec2, [dx, dy]: Vec2, [x, y]: Vec2) => (x - from[0]) * dx + (y - from[1]) * dy;
@@ -1038,16 +1079,52 @@ function roofGeometry(
     });
   }
   const geometry = quadGeometry(quads);
-  return geometry ? { geometry, rise, top: inner, gables } : undefined;
+  if (!geometry) return undefined;
+  const heightAt = surfaceUnder(quads);
+  return { geometry, rise, top: inner, gables, heightAt };
+}
+
+function surfaceUnder(quads: readonly Quad[]): HeightOnRoof {
+  const triangles = quads.flatMap(({ corners }) =>
+    (corners.length === 3 ? [0] : [0, 1]).map(
+      (k) => [corners[0]!, corners[k + 1]!, corners[k + 2]!] as const,
+    ),
+  );
+  return (x, y) => {
+    let best: number | undefined;
+    for (const [[ax, ah, az], [bx, bh, bz], [cx, ch, cz]] of triangles) {
+      const [ay, by, cy] = [-az, -bz, -cz];
+      const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      if (Math.abs(area) < 1e-9) continue;
+      const u = ((cx - bx) * (y - by) - (cy - by) * (x - bx)) / area;
+      const v = ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) / area;
+      const w = 1 - u - v;
+      if (Math.min(u, v, w) < -1e-6) continue;
+      const height = u * ah + v * bh + w * ch;
+      best = best === undefined ? height : Math.max(best, height);
+    }
+    return best;
+  };
 }
 
 const planUv = ([x, y]: Vec2): [number, number] => [x, -y];
 
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
-  return offsetEdges(
+  return overhangRing(
     ring,
     ring.map((_, i) => (party.has(i) ? 0 : PARAPET_OVERHANG)),
   );
+}
+
+function overhangRing(ring: readonly Vec2[], overhangs: readonly number[]): Vec2[] {
+  const n = ring.length;
+  return offsetEdges(ring, overhangs).map((corner, i) => {
+    const [x, y] = ring[i]!;
+    const limit = Math.SQRT2 * Math.max(overhangs[i]!, overhangs[(i - 1 + n) % n]!);
+    const reach = Math.hypot(corner[0] - x, corner[1] - y);
+    if (reach <= limit) return corner;
+    return [x + ((corner[0] - x) * limit) / reach, y + ((corner[1] - y) * limit) / reach];
+  });
 }
 
 function parapet(
@@ -1233,7 +1310,7 @@ function shopAwnings(
 
 function roofDetail(
   ring: Vec2[],
-  roofTop: number,
+  deck: RoofDeck,
   style: FacadeStyle,
   start: number,
   height: number,
@@ -1259,28 +1336,28 @@ function roofDetail(
       const py = back[1] + dy * along;
       const x = px + (centre[0] - px) * 0.35;
       const y = py + (centre[1] - py) * 0.35;
-      if (!pointInPolygon(x, y, ring)) continue;
-      parts.push(chimney([x, y], angle, [0.9, rise + CHIMNEY_STACK, 0.6], roofTop, start));
+      const stack = chimney(boxRing([x, y], angle, CHIMNEY_SIZE), deck, start);
+      if (stack) parts.push(stack);
     }
   }
-  const deck = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
-  if (style.roofDetail === "none" || !deck || height <= 8) return parts;
+  const flatTop = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
+  if (style.roofDetail === "none" || !flatTop || height <= 8) return parts;
   const deckColor = rise === 0 ? `#${feltColor(style.roof).getHexString()}` : style.roof;
-  const furniture = roofFurniture(deck, deckColor);
-  for (const box of [...roofPatches(deck, deckColor), ...furniture])
-    parts.push(roofBox(box, roofTop + rise, start));
+  const furniture = roofFurniture(flatTop, deckColor);
+  for (const box of [...roofPatches(flatTop, deckColor), ...furniture])
+    parts.push(roofBox(box, deck.height, start));
   if (furniture.length === 0 && style.roofDetail === "plant") {
-    const centre = ringCentroid(deck);
-    if (pointInPolygon(centre[0], centre[1], deck) && ringArea(deck) > 150) {
-      const size: [number, number, number] = [3, 1.4, 2.2];
+    const frame = roofFrame(flatTop);
+    const size: [number, number, number] = [3, 1.4, 2.2];
+    if (frame.inside(0, 0, size[0] / 2, size[2] / 2) && frame.area > 150) {
       const plant: RoofBox = {
-        at: centre,
-        angle: longestEdgeAngle(deck),
+        at: frame.world(0, 0),
+        angle: frame.angle,
         size,
         color: PLANT_COLOR,
         surface: WALL_SURFACE.stucco,
       };
-      parts.push(roofBox(plant, roofTop + rise, start));
+      parts.push(roofBox(plant, deck.height, start));
     }
   }
   return parts;
@@ -1332,6 +1409,7 @@ function roofFrame(ring: Vec2[]): RoofFrame {
     roll: (salt) => hash2(cx, cy, salt),
     world,
     inside: (u, v, halfU, halfV) =>
+      local.every(([pu, pv]) => Math.abs(pu! - u) >= halfU || Math.abs(pv! - v) >= halfV) &&
       [
         [u, v],
         [u - halfU, v - halfV],
@@ -1487,28 +1565,40 @@ function roofEdge(
   return geometry ? [geometry] : [];
 }
 
-function boxQuads(
+function boxRing(
   [x, y]: Vec2,
   angle: number,
-  [width, height, depth]: [number, number, number],
-  base: number,
-  start: number,
-  color: Color,
-  surface: WallSurface,
-): { sides: Quad[]; top: Quad } {
+  [width, , depth]: readonly [number, number, number],
+): Vec2[] {
   const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
   const corner = (u: number, v: number): Vec2 => [
     x + (dx * u * width - dy * v * depth) / 2,
     y + (dy * u * width + dx * v * depth) / 2,
   ];
-  const ring = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+  return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+}
+
+function boxQuads(
+  ring: readonly Vec2[],
+  feet: readonly number[],
+  high: number,
+  start: number,
+  color: Color,
+  surface: WallSurface,
+): { sides: Quad[]; top: Quad } {
   const at = ([px, py]: Vec2, h: number): [number, number, number] => [px, h, -py];
-  const high = base + height;
   const sides = ring.map((a, i): Quad => {
-    const b = ring[(i + 1) % ring.length]!;
+    const j = (i + 1) % ring.length;
+    const b = ring[j]!;
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
     return {
-      corners: [at(a, base), at(b, base), at(b, high), at(a, high)],
-      uv: faceUv(Math.hypot(b[0] - a[0], b[1] - a[1]), base - start, high - start),
+      corners: [at(a, feet[i]!), at(b, feet[j]!), at(b, high), at(a, high)],
+      uv: [
+        [0, feet[i]! - start],
+        [span, feet[j]! - start],
+        [span, high - start],
+        [0, high - start],
+      ],
       color,
       facade: PLAIN,
       surface,
@@ -1529,19 +1619,18 @@ function roofBox(
   base: number,
   start: number,
 ): BufferGeometry {
-  const { sides, top } = boxQuads(at, angle, size, base, start, new Color(color), surface);
+  const ring = boxRing(at, angle, size);
+  const feet = ring.map(() => base);
+  const { sides, top } = boxQuads(ring, feet, base + size[1], start, new Color(color), surface);
   return quadGeometry([...sides, top])!;
 }
 
-function chimney(
-  at: Vec2,
-  angle: number,
-  size: [number, number, number],
-  base: number,
-  start: number,
-): BufferGeometry {
-  const { sides, top } = boxQuads(at, angle, size, base, start, CHIMNEY_COLOR, WALL_SURFACE.brick);
-  return quadGeometry([...sides, { ...top, color: PLINTH_STONE, surface: WALL_SURFACE.stone }])!;
+function chimney(ring: Vec2[], deck: RoofDeck, start: number): BufferGeometry | undefined {
+  const feet = ring.map(([x, y]) => deck.heightAt(x, y));
+  if (!feet.every((foot) => foot !== undefined)) return undefined;
+  const high = deck.height + CHIMNEY_STACK;
+  const { sides, top } = boxQuads(ring, feet, high, start, CHIMNEY_COLOR, WALL_SURFACE.brick);
+  return quadGeometry([...sides, { ...top, color: PLINTH_STONE, surface: WALL_SURFACE.stone }]);
 }
 
 function feltColor(roof: string): Color {
@@ -1570,10 +1659,24 @@ function buildBuildingChunks(
   surface: CitySurface,
   decor: BuildingDecor,
 ): { chunks: BufferGeometry[]; drawnTops: Map<number, number> } {
+  const footprints = new SpatialGrid<Vec2[]>(32);
+  buildings.forEach(({ footprint }, index) => {
+    if (decor.hidden?.has(index) || footprint.length === 0) return;
+    const xs = footprint.map(([x]) => x);
+    const ys = footprint.map(([, y]) => y);
+    footprints.insertBox(
+      Math.min(...xs),
+      Math.min(...ys),
+      Math.max(...xs),
+      Math.max(...ys),
+      footprint,
+    );
+  });
   const context: BuildingContext = {
     roads: new RoadIndex(roads),
     surface,
     detail: decor.detail ?? FULL_DETAIL,
+    footprints,
   };
   const chunks = new Map<string, BufferGeometry[]>();
   const drawnTops = new Map<number, number>();
