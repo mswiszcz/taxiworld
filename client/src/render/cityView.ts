@@ -281,14 +281,15 @@ export class CityView {
       );
     }
 
-    const buildingMaterial = facadeMaterial({
+    const facadeTextures = {
       atlas,
       maps: facadeMaps,
       walls: wallSurfaces,
       wallRelief,
       wallDetail,
       roofs: roofSurfaces,
-    });
+    };
+    const buildingMaterial = facadeMaterial(facadeTextures);
     for (const chunk of geometry.buildingChunks) {
       this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
     }
@@ -350,7 +351,7 @@ export class CityView {
     );
     if (outskirts) {
       setHaze(outskirts, city.bounds, settings.outskirts);
-      const hazeMaterial = hazed(facadeMaterial(atlas, facadeMaps, wallSurfaces, roofSurfaces));
+      const hazeMaterial = hazed(facadeMaterial(facadeTextures));
       this.add(outskirts, hazeMaterial, { cast: false, receive: false });
     }
 
