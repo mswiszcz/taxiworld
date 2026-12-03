@@ -13,6 +13,7 @@ import {
 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
+  BLANK_BELOW,
   NO_ATLAS,
   WALL_SURFACE,
   facadeStyle,
@@ -1390,6 +1391,30 @@ describe("buildCityGeometry", () => {
         }
       });
     }
+
+    describe("with a neighbour touching a corner", () => {
+      it("keeps windows down the wall", () => {
+        const [footprint, height] = brick;
+        const corner = cityOf(
+          { height, base: 0, footprint },
+          { height: 12, base: 0, footprint: square(10.2, footprint[0]![1] - 9.6, 10) },
+        );
+        const walls: BufferGeometry[] = [];
+        buildCityGeometry(corner, flat, {
+          record: (building, piece) => {
+            if (building === 0 && piece.kind === "walls") walls.push(piece.geometry);
+          },
+        });
+        const blanked = walls.flatMap((geometry) => {
+          const position = geometry.getAttribute("position");
+          const facade = geometry.getAttribute("facade");
+          return Array.from({ length: position.count }, (_, i) => i).filter(
+            (i) => position.getX(i) > 9.9 && facade.getY(i) < BLANK_BELOW + 0.5,
+          );
+        });
+        expect(blanked).toEqual([]);
+      });
+    });
 
     describe("with a taller neighbour", () => {
       it("adds no crown on the hidden wall", () => {

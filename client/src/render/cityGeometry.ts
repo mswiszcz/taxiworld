@@ -178,6 +178,7 @@ const FLUSH_CLEARANCE = 0.08;
 const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
+const CORNER_CONTACT = 1;
 const LIFT_SIZE: [number, number, number] = [4, 2.8, 3.6];
 const PLANT_SIZE: [number, number, number] = [2.4, 1.3, 1.8];
 const SKYLIGHT_SIZE: [number, number] = [0.45, 1.6];
@@ -736,7 +737,8 @@ function crownExposedWalls(
       out(0, reach),
       out(1, reach),
     ]) as [[Vec2, Vec2], [Vec2, Vec2]];
-    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / EXPOSURE_STEP));
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(1, Math.ceil(length / EXPOSURE_STEP));
     let hidden = -Infinity;
     let open: Span[] = [[0, 1]];
     const candidates = nearOutlines(outlines, own, [...near, ...far]);
@@ -749,7 +751,8 @@ function crownExposedWalls(
           const height = Math.max(
             ...samples.map((t) => outline.heightAt(...out(t, NEIGHBOUR_PROBE)) ?? -Infinity),
           );
-          hidden = Math.max(hidden, height);
+          if ((to - from) * length >= Math.min(CORNER_CONTACT, length / 4))
+            hidden = Math.max(hidden, height);
           if (height >= top - EXPOSED)
             open = clipSpans(open, [
               [0, low],

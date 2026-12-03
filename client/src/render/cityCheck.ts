@@ -156,7 +156,7 @@ export function pieceDefects(
         const crown = crownOver(crowns, building, at, face);
         if (crown === undefined) note("crown.missing", building, [...at, face.high]);
         if (face.row < 0) continue;
-        const from = Math.max(face.low, hidden);
+        const from = Math.max(face.low, hiddenUpTo(probe(t)));
         const to = Math.min(face.high, crown ?? face.high);
         if (to - from < STOREY_LINE) continue;
         const v = (h: number) => face.vLow + h - face.low;
