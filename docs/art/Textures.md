@@ -65,6 +65,8 @@ On devices whose GPU has no BPTC or ASTC, UASTC transcodes to BC3 or ETC2-EAC. B
 
 ## Facade maps
 
+Download added over `main` at `f057980` (seven WebP tiles instead of three, plus the maps file): phone 200,386 B, desktop 357,166 B, low 146,538 B.
+
 `tools/art/facade_bake.py` bakes the facade kit a second time, as surface maps, with the same bays as the colour tiles ([[City and Landmarks#Facade kit]]). Every surface is lit only by an emission override, so each channel holds one quantity:
 
 | Channel | Holds                                                                                         |
