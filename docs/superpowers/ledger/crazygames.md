@@ -57,6 +57,18 @@ Spec: [[2026-12-03-crazygames-design]]. SDK reference: [[2026-12-03-crazygames-s
 
 - Smoke test (orchestrator, zip served on :5297, server :3297): garage, SDK local env, banner, guest auto-name, Log in link OK; local demo token → 401 → guest (expected). Driving broke: house-only client sent a 7.5 KB `adsLoaded`, server maxPayload 1 KiB kills the socket. Web build against the same server was fine. → F3.
 
+| F4 | results banner as a horizontal slot inside the card | sonnet | F3 | merged e89bd85 | none |
+
+- Gate at `e89bd85` (clean detached checkout): 182 files / 2893 tests pass, lint and typecheck clean.
+- Smoke test 2 (zip at `e89bd85`): garage, guest auto-name, Log in link, garage banner; Drive → loading start/stop → gameplay start, no payload errors; shift end → gameplay stop → midgame overlay → results card with filled 474×60 banner. Double coins not exercised (zero-earning idle shift); it is covered by unit and route tests.
+
+## Follow-ups (not in this plan)
+
+- Garage layout clips at the CrazyGames test size 907×510 (and smaller). It is pre-existing: the web build clips the same way. Needs a design pass before submission.
+- `.env.example`: add `CORS_ORIGINS=`, `CRAZYGAMES_GAME_ID=`, `TRUST_PROXY=` (the sandbox blocks the file).
+- Privacy notice for new players (CrazyGames asks when collecting data beyond SDK events).
+- Covers, preview videos and the Developer Portal submission (see [[CrazyGames#Upload checklist]]).
+
 ## Worker runs
 
 | #   | Tier   | Kind   | Task              | Wall time | Outcome  | Notes                                                                                                                              |
@@ -71,3 +83,6 @@ Spec: [[2026-12-03-crazygames-design]]. SDK reference: [[2026-12-03-crazygames-s
 | 8   | sonnet | impl   | F2                | ~1 min    | clean    | did not run fail-first                                                                                                             |
 | 9   | sonnet | docs   | DOC               | ~6 min    | clean    | flagged spec drift on VITE_SERVER_URL                                                                                              |
 | 10  | opus   | review | final             | ~4 min    | accurate | 8 findings, none blocking; missed the payload bug                                                                                  |
+| 11  | opus   | impl   | F3                | ~10 min   | clean    | +1 round: pack adsLoaded by bytes, guest line                                                                                      |
+| 12  | sonnet | docs   | DOC update        | ~1 min    | clean    | —                                                                                                                                  |
+| 13  | sonnet | impl   | F4                | ~1 min    | clean    | verified live by orchestrator                                                                                                      |
