@@ -2,8 +2,14 @@ import { BufferAttribute, BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
 import { pieceDefects } from "./cityCheck.ts";
-import type { RecordedPiece, RooflineDetail } from "./cityGeometry.ts";
-import { WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
+import {
+  PARAPET_DROP,
+  bodyHeight,
+  type RecordedPiece,
+  type RooflineDetail,
+} from "./cityGeometry.ts";
+import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
+import { ATLAS_ROWS, WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
 import {
   EDGE_MARGIN,
   blocksGeometry,
@@ -117,6 +123,11 @@ function drawn(blocks: readonly Block[], detail: RooflineDetail) {
   return { geometry, pieces };
 }
 
+function wallTop(block: Block): number {
+  const geometry = blocksGeometry([block], flat, { detail: PHONE, reach: -Infinity })!;
+  return Math.max(...faces(geometry).map((face) => face.height));
+}
+
 describe("blocksGeometry roofs", () => {
   for (const shape of ["pitched", "mansard"] as const) {
     describe(`with a ${shape} style`, () => {
@@ -132,8 +143,11 @@ describe("blocksGeometry roofs", () => {
   describe("with a flat style", () => {
     it("lays a felt deck", () => {
       const block = shaped("flat");
+      const style = styleOf(block);
+      const attic = PHONE.cornices && style.cornice ? PARAPET_DROP : 0;
+      const top = bodyHeight(block.height, style, attic, Math.round);
       const deck = faces(drawn([block], PHONE).geometry).filter(
-        ({ normalY, height }) => normalY > 0.99 && Math.abs(height - block.height) < 1e-3,
+        ({ normalY, height }) => normalY > 0.99 && Math.abs(height - top) < 1e-3,
       );
       expect(deck.length).toBeGreaterThan(0);
       expect(deck.every((face) => face.surface === WALL_SURFACE.felt)).toBe(true);
@@ -154,7 +168,7 @@ describe("blocksGeometry roofs", () => {
     const { geometry } = drawn([block], LOW);
 
     it("draws a parapet, no roof shapes", () => {
-      expect(faces(geometry).some(({ height }) => height > block.height + 0.1)).toBe(true);
+      expect(faces(geometry).some(({ height }) => height > wallTop(block) + 0.1)).toBe(true);
       expect(slopes(geometry)).toEqual([]);
     });
   });
@@ -164,7 +178,7 @@ describe("blocksGeometry roofs", () => {
       const block = shaped("pitched");
       const geometry = blocksGeometry([block], flat, { detail: PHONE, reach: block.outside - 1 })!;
       expect(slopes(geometry)).toEqual([]);
-      expect(Math.max(...faces(geometry).map((face) => face.height))).toBeCloseTo(block.height);
+      expect(Math.max(...faces(geometry).map((face) => face.height))).toBeCloseTo(wallTop(block));
     });
   });
 
@@ -183,6 +197,19 @@ describe("blocksGeometry roofs", () => {
       }, 20_000);
     });
   }
+});
+
+describe("outskirt wall tops", () => {
+  it("end on whole storeys", () => {
+    const offStorey = buildings.filter((block) => {
+      const style = styleOf(block);
+      const ground = style.shops ? GROUND_FLOOR_METRES : 0;
+      const storey = style.windows === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES;
+      const storeys = (wallTop(block) - ground) / storey;
+      return Math.abs(storeys - Math.round(storeys)) > 1e-6;
+    });
+    expect(offStorey.length).toBe(0);
+  });
 });
 
 describe("setHaze", () => {

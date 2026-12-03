@@ -593,7 +593,7 @@ function groundBand(style: FacadeStyle): number {
   return style.shops ? style.windows : NO_ATLAS;
 }
 
-function bodyHeight(
+export function bodyHeight(
   span: number,
   style: FacadeStyle,
   attic: number,
