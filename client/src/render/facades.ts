@@ -16,6 +16,7 @@ export const ATLAS_ROWS = {
 } as const;
 export const ATLAS_ROW_COUNT = 8;
 export const NO_ATLAS = -1;
+export const BLANK_BELOW = -2;
 
 export type RoofShape = "flat" | "pitched" | "mansard";
 

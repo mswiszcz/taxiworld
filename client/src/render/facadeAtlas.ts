@@ -10,7 +10,7 @@ import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import { WALL_OCCLUSION } from "./occlusion.ts";
 import type { QualityProfile } from "./quality.ts";
-import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS, WALL_SURFACE } from "./facades.ts";
+import { ATLAS_ROW_COUNT, ATLAS_ROWS, BLANK_BELOW, SIGN_COLORS, WALL_SURFACE } from "./facades.ts";
 
 const TILE = 128;
 interface SurfaceTexture {
@@ -363,11 +363,12 @@ export function facadeMaterial({
           float mottle = textureGrad(wallDetail, vWall / mottleSpan + buildingShift.yx, wallDx / mottleSpan, wallDy / mottleSpan).b - 0.5;
           diffuseColor.rgb *= (1.0 + ${WEATHERING.wash.toFixed(2)} * max(grime, 0.0)) * (1.0 + ${(MOTTLE.strength * 2).toFixed(2)} * mottle);
         }
-        if (vFacade.x >= 0.0) {
+        float blank = vFacade.y < ${(BLANK_BELOW + 0.5).toFixed(1)} ? ${BLANK_BELOW.toFixed(1)} - vFacade.y : 0.0;
+        if (vFacade.x >= 0.0 && vWall.y >= blank) {
           bool shop = vFacade.y >= 0.0;
           bool ground = shop && vWall.y < ${GROUND_FLOOR_METRES.toFixed(2)};
           float row = floor((ground ? vFacade.y : vFacade.x) + 0.01);
-          float lift = shop ? ${GROUND_FLOOR_METRES.toFixed(2)} : 0.0;
+          float lift = shop ? ${GROUND_FLOOR_METRES.toFixed(2)} : blank;
           float storey = abs(row - ${ATLAS_ROWS.gothic.toFixed(1)}) < 0.5 ? ${GOTHIC_STOREY_METRES.toFixed(2)} : ${FLOOR_METRES.toFixed(2)};
           float storeyHeight = ground ? ${GROUND_FLOOR_METRES.toFixed(2)} : storey;
           vec2 cell = ground

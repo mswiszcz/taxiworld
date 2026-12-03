@@ -8,6 +8,8 @@ import {
   type RecordedPiece,
 } from "./cityGeometry.ts";
 import { SpatialGrid, distanceToSegment } from "./cityMath.ts";
+import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
+import { ATLAS_ROWS, BLANK_BELOW } from "./facades.ts";
 
 type Point3 = [number, number, number];
 type Triangle = [Point3, Point3, Point3];
@@ -22,6 +24,25 @@ const FOOT_TOLERANCE = 0.1;
 const CORNER_INSET = 0.01;
 const SLAB_SLACK = 0.02;
 const SAMPLES = [0.1, 0.5, 0.9];
+const WALL_SAMPLES = [0.25, 0.5, 0.75];
+const NEIGHBOUR_PROBE = 0.3;
+const SLIT = [-0.25, 0, 0.25];
+const CROWN_REACH = 0.45;
+const CROWN_RISE = 0.3;
+const EXPOSED = 0.1;
+const STOREY_LINE = 0.1;
+const SLIVER = 0.3;
+
+interface FacadeFace {
+  a: Vec2;
+  b: Vec2;
+  out: Vec2;
+  low: number;
+  high: number;
+  vLow: number;
+  row: number;
+  ground: number;
+}
 
 export function cityDefects(
   city: Pick<CityData, "buildings" | "roads" | "areas">,
@@ -41,8 +62,14 @@ export function pieceDefects(
   const roofs = new Map<number, Triangle[]>();
   const furniture: [number, "chimney" | "roofBox", BufferGeometry][] = [];
   const slabs: [number, Slab][] = [];
+  const walls: [number, BufferGeometry][] = [];
+  const crowns = new SpatialGrid<[number, FacadeFace]>(32);
   draw((building, piece) => {
     if (piece.kind === "slab") slabs.push([building, piece]);
+    else if (piece.kind === "walls") walls.push([building, piece.geometry]);
+    else if (piece.kind === "crown")
+      for (const face of uprightFaces(piece.geometry))
+        crowns.insertBox(...faceBox(face), [building, face]);
     else if (piece.kind === "roof")
       roofs.set(building, [...(roofs.get(building) ?? []), ...planTriangles(piece.geometry)]);
     else furniture.push([building, piece.kind, piece.geometry]);
@@ -104,7 +131,114 @@ export function pieceDefects(
       }
     });
   }
+  const hiddenUpTo = ([x, y]: Vec2) =>
+    Math.max(
+      -Infinity,
+      ...[...grid.near(x, y, 0)].flatMap((other) => {
+        const roof = pointInPolygon(x, y, footprints[other]!) ? roofAt(other, x, y) : undefined;
+        return roof === undefined ? [] : [roof];
+      }),
+    );
+  for (const [building, geometry] of walls) {
+    for (const face of uprightFaces(geometry)) {
+      const length = Math.hypot(face.b[0] - face.a[0], face.b[1] - face.a[1]);
+      if (length < SLIVER) continue;
+      const probe = (t: number): Vec2 => [
+        lerp(face.a[0], face.b[0], t) + face.out[0] * NEIGHBOUR_PROBE,
+        lerp(face.a[1], face.b[1], t) + face.out[1] * NEIGHBOUR_PROBE,
+      ];
+      for (const t of WALL_SAMPLES) {
+        const at: Vec2 = [lerp(face.a[0], face.b[0], t), lerp(face.a[1], face.b[1], t)];
+        const hidden = Math.max(
+          ...SLIT.map((shift) => hiddenUpTo(probe(Math.min(1, Math.max(0, t + shift / length))))),
+        );
+        if (hidden >= face.high - EXPOSED) continue;
+        const crown = crownOver(crowns, building, at, face);
+        if (crown === undefined) note("crown.missing", building, [...at, face.high]);
+        if (face.row < 0) continue;
+        const from = Math.max(face.low, hidden);
+        const to = Math.min(face.high, crown ?? face.high);
+        if (to - from < STOREY_LINE) continue;
+        const v = (h: number) => face.vLow + h - face.low;
+        if (!onStoreyLine(face, v(to))) note("facade.cutTop", building, [...at, to]);
+        if (from > face.low && !onStoreyLine(face, v(from)))
+          note("facade.cutByNeighbour", building, [...at, from]);
+      }
+    }
+  }
   return defects;
+}
+
+function uprightFaces(geometry: BufferGeometry): FacadeFace[] {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  const facade = geometry.getAttribute("facade");
+  const faces = new Map<string, FacadeFace>();
+  for (let i = 0; i + 2 < position.count; i += 3) {
+    const [nx, nz] = [normal.getX(i), normal.getZ(i)];
+    if (!(Math.abs(normal.getY(i)) <= 0.1 && Math.hypot(nx, nz) > 0.5)) continue;
+    const out: Vec2 = [nx / Math.hypot(nx, nz), -nz / Math.hypot(nx, nz)];
+    const corners = [i, i + 1, i + 2].map((k) => ({
+      plan: [position.getX(k), -position.getZ(k)] as Vec2,
+      h: position.getY(k),
+      v: uv?.getY(k) ?? 0,
+    }));
+    const ends = corners.map(({ plan }) => -plan[0] * out[1] + plan[1] * out[0]);
+    const a = corners[ends.indexOf(Math.min(...ends))]!.plan;
+    const b = corners[ends.indexOf(Math.max(...ends))]!.plan;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3) continue;
+    const key = [...a, ...b].map((value) => value.toFixed(2)).join();
+    const bottom = corners.reduce((m, c) => (c.h < m.h ? c : m));
+    const face = faces.get(key) ?? {
+      a,
+      b,
+      out,
+      low: bottom.h,
+      vLow: bottom.v,
+      high: -Infinity,
+      row: Math.floor((facade?.getX(i) ?? -1) + 0.01),
+      ground: facade?.getY(i) ?? -1,
+    };
+    if (bottom.h < face.low) Object.assign(face, { low: bottom.h, vLow: bottom.v });
+    face.high = Math.max(face.high, ...corners.map(({ h }) => h));
+    faces.set(key, face);
+  }
+  return [...faces.values()];
+}
+
+function onStoreyLine({ row, ground }: FacadeFace, v: number): boolean {
+  const blank = ground < BLANK_BELOW + 0.5 ? BLANK_BELOW - ground : undefined;
+  const lift = blank ?? (ground >= 0 ? GROUND_FLOOR_METRES : 0);
+  if (v < lift - STOREY_LINE) return blank !== undefined || v < STOREY_LINE;
+  const storey = row === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES;
+  const rest = (((v - lift) % storey) + storey) % storey;
+  return rest < STOREY_LINE || storey - rest < STOREY_LINE;
+}
+
+function faceBox({ a, b }: FacadeFace): [number, number, number, number] {
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+
+function crownOver(
+  crowns: SpatialGrid<[number, FacadeFace]>,
+  building: number,
+  [x, y]: Vec2,
+  wall: FacadeFace,
+): number | undefined {
+  const top = wall.high;
+  const inside: number[] = [];
+  const beside: number[] = [];
+  for (const [owner, face] of crowns.near(x, y, CROWN_REACH)) {
+    if (owner !== building || face.out[0] * wall.out[0] + face.out[1] * wall.out[1] < 0.5) continue;
+    if (face.low > top + EXPOSED || face.high < top + CROWN_RISE) continue;
+    if (distanceToSegment(x, y, face.a, face.b) > CROWN_REACH) continue;
+    const [dx, dy] = [face.b[0] - face.a[0], face.b[1] - face.a[1]];
+    const t = ((x - face.a[0]) * dx + (y - face.a[1]) * dy) / (dx * dx + dy * dy);
+    (t >= 0 && t <= 1 ? inside : beside).push(face.low);
+  }
+  const lows = inside.length > 0 ? inside : beside;
+  return lows.length > 0 ? Math.min(...lows) : undefined;
 }
 
 function lerp(a: number, b: number, t: number): number {

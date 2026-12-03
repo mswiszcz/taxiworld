@@ -21,9 +21,11 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
+import { cityDefects } from "./cityCheck.ts";
 import {
   CHUNK_SIZE,
   DRAPE_STEP,
+  FULL_DETAIL,
   KERB_BEVEL,
   KERB_FOOT,
   KERB_RISE,
@@ -124,9 +126,9 @@ function heightsWhere(geometry: BufferGeometry, keep: (facade: number) => boolea
     .map((i) => position.getY(i));
 }
 
-function wholeStoreys(building: Building, body: number): boolean {
+function wholeStoreys(building: Building, body: number, attic = PARAPET_DROP): boolean {
   const ground = facadeStyle(building).shops ? GROUND_FLOOR_METRES : 0;
-  const storeys = (body - PARAPET_DROP - ground) / FLOOR_METRES;
+  const storeys = (body - attic - ground) / FLOOR_METRES;
   return storeys > -1e-3 && Math.abs(storeys - Math.round(storeys)) < 1e-3;
 }
 
@@ -173,9 +175,9 @@ describe("buildCityGeometry", () => {
       expect(buildingChunks).toHaveLength(2);
     });
 
-    it("emits walls and roof, no floor", () => {
+    it("emits walls, roof and edge, no floor", () => {
       const total = buildingChunks.reduce((sum, chunk) => sum + triangles(chunk), 0);
-      expect(total).toBe(54);
+      expect(total).toBe(78);
     });
 
     it("maps north to negative z", () => {
@@ -221,8 +223,8 @@ describe("buildCityGeometry", () => {
     });
 
     it("snaps its roof to whole storeys", () => {
-      const top = Math.max(...heights);
-      expect(wholeStoreys(city.buildings[0]!, top - 2 - PLINTH_MIN)).toBe(true);
+      const top = Math.max(...heightsWhere(chunk, (facade) => facade >= 0));
+      expect(wholeStoreys(city.buildings[0]!, top - 2 - PLINTH_MIN, 0)).toBe(true);
       expect(Math.abs(top - 10)).toBeLessThanOrEqual(FLOOR_METRES / 2);
     });
   });
@@ -346,11 +348,12 @@ describe("buildCityGeometry", () => {
       expect(body((x) => x < 1)).toBeCloseTo(body((x) => x > 39));
     });
 
-    it("ends the top row under the parapet", () => {
+    it("ends the top row at the wall top", () => {
       expect(
         wholeStoreys(
           city.buildings[0]!,
           body((x) => x < 1),
+          0,
         ),
       ).toBe(true);
     });
@@ -428,10 +431,10 @@ describe("buildCityGeometry", () => {
         ...emptyCity,
         buildings: [{ height: 3, base: 0, footprint: square(0, 0, 10) }],
       };
-      const heights = vertices(buildCityGeometry(city, steep, bare).buildingChunks[0]!);
-      const body = Math.max(...heights.map(([, y]) => y)) - 5 - PLINTH_MIN;
+      const chunk = buildCityGeometry(city, steep, bare).buildingChunks[0]!;
+      const body = Math.max(...heightsWhere(chunk, (facade) => facade >= 0)) - 5 - PLINTH_MIN;
       expect(body).toBeGreaterThanOrEqual(MIN_BUILDING_HEIGHT);
-      expect(wholeStoreys(city.buildings[0]!, body)).toBe(true);
+      expect(wholeStoreys(city.buildings[0]!, body, 0)).toBe(true);
     });
   });
 
@@ -531,12 +534,10 @@ describe("buildCityGeometry", () => {
         ...emptyCity,
         buildings: [{ height: 0, base: 0, footprint: square(0, 0, 4) }],
       };
-      const heights = vertices(buildCityGeometry(city, flat, bare).buildingChunks[0]!).map(
-        ([, y]) => y,
-      );
-      const body = Math.max(...heights) - PLINTH_MIN;
+      const chunk = buildCityGeometry(city, flat, bare).buildingChunks[0]!;
+      const body = Math.max(...heightsWhere(chunk, (facade) => facade >= 0)) - PLINTH_MIN;
       expect(body).toBeGreaterThanOrEqual(MIN_BUILDING_HEIGHT);
-      expect(wholeStoreys(city.buildings[0]!, body)).toBe(true);
+      expect(wholeStoreys(city.buildings[0]!, body, 0)).toBe(true);
     });
   });
 
@@ -1000,7 +1001,7 @@ describe("buildCityGeometry", () => {
     });
 
     describe("without roof detail", () => {
-      it("leaves the edge bare", () => {
+      it("still trims the roof edge", () => {
         const detail = {
           cornices: true,
           awnings: true,
@@ -1008,7 +1009,8 @@ describe("buildCityGeometry", () => {
           roofDetail: false,
           roadSpan: ROAD_SPAN,
         };
-        expect(top({ ...glassy, detail })).toBeCloseTo(50);
+        expect(top({ ...glassy, detail })).toBeGreaterThan(50);
+        expect(top({ ...glassy, detail })).toBeLessThan(51);
       });
     });
   });
@@ -1064,7 +1066,7 @@ describe("buildCityGeometry", () => {
     it("raises restyled buildings", () => {
       const restyled = new Map([[0, { facade: "gothic" as const, height: 30, pinnacles: false }]]);
       const { buildingChunks } = buildCityGeometry(city, slope, { ...bare, restyled });
-      const top = Math.max(...vertices(buildingChunks[0]!).map(([, y]) => y));
+      const top = Math.max(...heightsWhere(buildingChunks[0]!, (facade) => facade >= 0));
       expect(top).toBeCloseTo(30);
     });
 
@@ -1072,10 +1074,10 @@ describe("buildCityGeometry", () => {
       const restyled = new Map([[0, { facade: "gothic" as const, height: 32, pinnacles: false }]]);
       const { buildingChunks } = buildCityGeometry(city, slope, { ...bare, restyled });
       const chunk = buildingChunks[0]!;
-      const top = Math.max(...vertices(chunk).map(([, y]) => y));
-      const start = Math.min(...heightsWhere(chunk, (facade) => facade >= 0));
+      const walls = heightsWhere(chunk, (facade) => facade === ATLAS_ROWS.gothic);
+      const [start, top] = [Math.min(...walls), Math.max(...walls)];
       expect(top).toBeCloseTo(32);
-      expect((top - start - PARAPET_DROP) / GOTHIC_STOREY_METRES).toBeCloseTo(5);
+      expect((top - start) / GOTHIC_STOREY_METRES).toBeCloseTo(5);
     });
   });
 
@@ -1339,6 +1341,67 @@ describe("buildCityGeometry", () => {
           );
           expect(coping).toEqual([]);
         });
+      });
+    });
+  });
+
+  describe("with a lower party neighbour", () => {
+    const pair = ([footprint, height]: [Vec2[], number], low = 7): CityFixture =>
+      cityOf(
+        { height, base: 0, footprint, party: [1] },
+        { height: low, base: 0, footprint: square(10.2, footprint[0]![1], 10), party: [3] },
+      );
+    const brick: [Vec2[], number] = [
+      styledFootprint(
+        "brick",
+        20,
+        (i) => square(0, i * 1e-3, 10),
+        (style) => style.roofShape === "flat",
+      ),
+      20,
+    ];
+    const glass: [Vec2[], number] = [
+      styledFootprint("glass", 45, (i) => square(0, i * 1e-3, 10)),
+      45,
+    ];
+    const lowDetail: BuildingDecor = { detail: { ...bare.detail!, roadSpan: 5 } };
+    const phone: BuildingDecor = { detail: { ...FULL_DETAIL, roofDetail: false } };
+
+    for (const [name, footprint] of [
+      ["corniced", brick],
+      ["uncorniced", glass],
+    ] as const) {
+      describe(`with ${name} walls`, () => {
+        for (const [profile, decor] of [
+          ["desktop", {}],
+          ["phone", phone],
+          ["low", lowDetail],
+        ] as const) {
+          it(`crowns every wall on ${profile}`, () => {
+            const defects = cityDefects(pair(footprint), flat, decor);
+            expect(defects["crown.missing"]).toBeUndefined();
+          });
+
+          it(`cuts no window row on ${profile}`, () => {
+            const defects = cityDefects(pair(footprint), flat, decor);
+            expect(defects["facade.cutTop"]).toBeUndefined();
+            expect(defects["facade.cutByNeighbour"]).toBeUndefined();
+          });
+        }
+      });
+    }
+
+    describe("with a taller neighbour", () => {
+      it("adds no crown on the hidden wall", () => {
+        const party: number[] = [];
+        buildCityGeometry(pair(brick, 30), flat, {
+          record: (building, piece) => {
+            if (building !== 0 || piece.kind !== "crown") return;
+            const xs = vertices(piece.geometry).map(([x]) => x);
+            if (Math.min(...xs) > 9.9) party.push(Math.min(...xs));
+          },
+        });
+        expect(party).toEqual([]);
       });
     });
   });
