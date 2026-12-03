@@ -1,0 +1,114 @@
+import { CITIES, type CityId } from "@taxiworld/shared";
+import type { QualityProfile } from "../render/quality.ts";
+
+export type ProfileName = QualityProfile["name"];
+
+export interface CameraParams {
+  city: CityId;
+  profile: ProfileName;
+  x: number;
+  y: number;
+  h: number;
+  yaw: number;
+  pitch: number;
+  fov: number;
+}
+
+const PROFILE_NAMES: readonly ProfileName[] = ["desktop", "phone", "low"];
+
+export const CAMERA_DEFAULTS: CameraParams = {
+  city: "london",
+  profile: "desktop",
+  x: 0,
+  y: 0,
+  h: 40,
+  yaw: 0,
+  pitch: -20,
+  fov: 65,
+};
+
+const LIMITS = {
+  h: [0.5, 600],
+  pitch: [-89, 89],
+  fov: [15, 120],
+} as const;
+
+function clamp(value: number, [low, high]: readonly [number, number]): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+function numberParam(query: URLSearchParams, key: keyof CameraParams, fallback: number): number {
+  const raw = query.get(key);
+  if (raw === null || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) throw new Error(`Camera parameter "${key}" is not a number: ${raw}`);
+  return value;
+}
+
+function choice<T extends string>(
+  query: URLSearchParams,
+  key: keyof CameraParams,
+  options: readonly T[],
+  fallback: T,
+): T {
+  const raw = query.get(key);
+  if (raw === null) return fallback;
+  const found = options.find((option) => option === raw);
+  if (!found) throw new Error(`Camera parameter "${key}" must be one of ${options.join(", ")}`);
+  return found;
+}
+
+function wrapDegrees(degrees: number): number {
+  return ((((degrees + 180) % 360) + 360) % 360) - 180;
+}
+
+export function parseCameraParams(search: string): CameraParams {
+  const query = new URLSearchParams(search);
+  return {
+    city: choice(query, "city", CITIES, CAMERA_DEFAULTS.city),
+    profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
+    x: numberParam(query, "x", CAMERA_DEFAULTS.x),
+    y: numberParam(query, "y", CAMERA_DEFAULTS.y),
+    h: clamp(numberParam(query, "h", CAMERA_DEFAULTS.h), LIMITS.h),
+    yaw: wrapDegrees(numberParam(query, "yaw", CAMERA_DEFAULTS.yaw)),
+    pitch: clamp(numberParam(query, "pitch", CAMERA_DEFAULTS.pitch), LIMITS.pitch),
+    fov: clamp(numberParam(query, "fov", CAMERA_DEFAULTS.fov), LIMITS.fov),
+  };
+}
+
+export function cameraSearch(params: CameraParams): string {
+  const round = (value: number): string => String(Math.round(value * 10) / 10);
+  return new URLSearchParams({
+    city: params.city,
+    profile: params.profile,
+    x: round(params.x),
+    y: round(params.y),
+    h: round(params.h),
+    yaw: round(params.yaw),
+    pitch: round(params.pitch),
+    fov: round(params.fov),
+  }).toString();
+}
+
+export function steer(params: CameraParams, dyaw: number, dpitch: number): CameraParams {
+  return {
+    ...params,
+    yaw: wrapDegrees(params.yaw + dyaw),
+    pitch: clamp(params.pitch + dpitch, LIMITS.pitch),
+  };
+}
+
+export function fly(
+  params: CameraParams,
+  forward: number,
+  right: number,
+  up: number,
+): CameraParams {
+  const yaw = (params.yaw * Math.PI) / 180;
+  return {
+    ...params,
+    x: params.x + forward * Math.cos(yaw) + right * Math.sin(yaw),
+    y: params.y + forward * Math.sin(yaw) - right * Math.cos(yaw),
+    h: clamp(params.h + up, LIMITS.h),
+  };
+}
