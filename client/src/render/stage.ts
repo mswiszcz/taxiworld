@@ -35,6 +35,7 @@ const FOG_NEAR = 300;
 const ENVIRONMENT_INTENSITY = 0.15;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
+const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
 const SUN = { color: "#FFE0B8", intensity: 3.4 } as const;
 const FILL = { sky: "#FFF4C8", ground: "#9A8870", intensity: 1.2 } as const;
@@ -47,12 +48,17 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
       side: BackSide,
       fog: false,
       depthWrite: false,
-      toneMapped: false,
     }),
   );
+  sphere.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <project_vertex>",
+      "#include <project_vertex>\ngl_Position.z = gl_Position.w;",
+    );
+  };
   sphere.scale.z = -1;
   sphere.frustumCulled = false;
-  sphere.renderOrder = -1;
+  sphere.renderOrder = SKY_RENDER_ORDER;
   return sphere;
 }
 
@@ -186,10 +192,12 @@ export class Stage {
 
   private disposeSky(): void {
     this.environment?.dispose();
+    this.environment = undefined;
+    this.scene.environment = null;
     if (!this.sky) return;
     this.sky.removeFromParent();
     this.sky.geometry.dispose();
-    this.sky.material.map?.dispose();
     this.sky.material.dispose();
+    this.sky = undefined;
   }
 }

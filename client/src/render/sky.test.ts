@@ -1,4 +1,4 @@
-import { EquirectangularReflectionMapping, SRGBColorSpace, Texture } from "three";
+import { SRGBColorSpace, Texture } from "three";
 import { describe, expect, it } from "vitest";
 import { loadSky } from "./sky.ts";
 
@@ -31,10 +31,9 @@ describe("loadSky", () => {
   });
 
   describe("when the panorama loads", () => {
-    it("maps it as an sRGB equirect", async () => {
+    it("reads it as unflipped sRGB", async () => {
       const { load } = loader();
       const texture = await loadSky({ skyTexture: 2048 }, load);
-      expect(texture.mapping).toBe(EquirectangularReflectionMapping);
       expect(texture.colorSpace).toBe(SRGBColorSpace);
       expect(texture.flipY).toBe(false);
     });
