@@ -31,7 +31,6 @@ import { InProcessWorldHost } from "./game/host/inProcessHost.ts";
 import { Lobby } from "./game/lobby.ts";
 import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
-import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
 import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
@@ -109,18 +108,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     node: hostname(),
     random: Math.random,
     log: app.log,
-    createWorld: async (id, map, { botTarget, party, onRoundEnd }) => {
-      const city = await cities.runtime(map);
-      return (
-        city &&
-        new World(id, city, shiftSink, {
-          botTarget,
-          party,
-          onRoundEnd: (_world, result) => onRoundEnd(result),
-          ads: adServing,
-          log: app.log,
-        })
-      );
+    createWorld: async (id, map, options) => {
+      const world = worldHost.open(id, map, { ...options, adBonus: false });
+      return (await world.ready) ? world : null;
     },
   });
   app.addHook("onReady", async () => {
