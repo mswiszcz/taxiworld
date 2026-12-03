@@ -1,6 +1,7 @@
 export const TICK_RATE = 30;
 export const TICK_DT = 1 / TICK_RATE;
 export const SNAPSHOT_RATE = 15;
+export const MAX_MESSAGE_BYTES = 1024;
 
 export const MAX_PLAYERS_PER_WORLD = 100;
 export const WORLD_BOT_FILL = 20;

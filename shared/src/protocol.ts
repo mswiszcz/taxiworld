@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CAB_TIERS,
   CUSTOMER_COLORS,
+  MAX_MESSAGE_BYTES,
   PUBLIC_CITIES,
   type CabTier,
   type CityId,
@@ -11,7 +12,12 @@ import {
   type LicenceGrade,
   type TipKind,
 } from "./constants.ts";
-import { AD_CREATIVE_ID, AD_LOADED_MAX, type AdAssignment } from "./ads.ts";
+import {
+  AD_CREATIVE_ID,
+  AD_LOADED_MAX,
+  ADS_LOADED_ENVELOPE_BYTES,
+  type AdAssignment,
+} from "./ads.ts";
 import type { CosmeticLoadout } from "./cosmetics.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import {
@@ -90,6 +96,25 @@ export const gameplayMessageSchema = z.discriminatedUnion("t", [
   inputSchema,
 ]);
 export type GameplayMessage = z.infer<typeof gameplayMessageSchema>;
+export type AdsLoadedMessage = Extract<GameplayMessage, { t: "adsLoaded" }>;
+
+export function adsLoadedMessages(ads: readonly AdAssignment[]): AdsLoadedMessage[] {
+  const messages: AdsLoadedMessage[] = [];
+  let current: AdAssignment[] = [];
+  let bytes = ADS_LOADED_ENVELOPE_BYTES;
+  for (const entry of ads) {
+    const entryBytes = JSON.stringify(entry).length;
+    if (current.length > 0 && bytes + 1 + entryBytes > MAX_MESSAGE_BYTES) {
+      messages.push({ t: "adsLoaded", ads: current });
+      current = [];
+      bytes = ADS_LOADED_ENVELOPE_BYTES;
+    }
+    bytes += (current.length > 0 ? 1 : 0) + entryBytes;
+    current.push(entry);
+  }
+  if (current.length > 0) messages.push({ t: "adsLoaded", ads: current });
+  return messages;
+}
 
 export const partyMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("partySettings"), settings: partySettingsSchema }),

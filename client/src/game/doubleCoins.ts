@@ -1,14 +1,22 @@
-import type { PlatformId } from "../platform/platform.ts";
+export type DoubleCoinsOutcome =
+  { kind: "claimed"; wallet: number } | { kind: "unavailable" } | { kind: "claimFailed" };
 
-export type DoubleCoinsOutcome = { kind: "claimed"; wallet: number } | { kind: "unavailable" };
+export type DoubleCoinsMiss = Exclude<DoubleCoinsOutcome, { kind: "claimed" }>;
 
-export const NO_AD_NOTICE = "No ad available right now";
+const MISS_NOTICES: Readonly<Record<DoubleCoinsMiss["kind"], string>> = {
+  unavailable: "No ad available right now",
+  claimFailed: "Couldn't add your bonus. Try again later.",
+};
+
+export function doubleCoinsNotice(outcome: DoubleCoinsMiss): string {
+  return MISS_NOTICES[outcome.kind];
+}
 
 export function claimableBonus(
   bonus: string | undefined,
-  platform: PlatformId,
+  adsAvailable: boolean,
 ): string | undefined {
-  return bonus && platform !== "web" ? bonus : undefined;
+  return bonus && adsAvailable ? bonus : undefined;
 }
 
 export async function doubleCoins(
@@ -19,6 +27,6 @@ export async function doubleCoins(
   try {
     return { kind: "claimed", wallet: await claim() };
   } catch {
-    return { kind: "unavailable" };
+    return { kind: "claimFailed" };
   }
 }

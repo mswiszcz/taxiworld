@@ -32,7 +32,7 @@ import "./partyRoom.css";
 export interface PartyRoomProps {
   state: PartyStateMessage;
   selfId: string;
-  link: string;
+  link: string | null;
   notice?: string;
 }
 
@@ -40,7 +40,7 @@ export interface PartyRoomActions {
   settings(settings: PartySettings): void;
   start(): void;
   kick(id: string): void;
-  copyLink(): Promise<void>;
+  copyLink(link: string): Promise<void>;
   leave(): void;
 }
 
@@ -68,22 +68,30 @@ function hintLines(choice: PartyMapChoice): HTMLElement[] {
   return mapHint(choice).map((text) => el("p", { class: "party-room-hint" }, text));
 }
 
-function header(props: PartyRoomProps, copyLabel: string, onCopy: () => void): HTMLElement {
+function header(
+  props: PartyRoomProps,
+  copyLabel: string,
+  onCopy: (link: string) => void,
+): HTMLElement {
+  const title = el("h1", { class: "party-room-title" }, `Party ${props.state.code}`);
+  if (props.link === null) {
+    return el(
+      "header",
+      { class: "party-room-header" },
+      el("div", { class: "party-room-title-row" }, title),
+    );
+  }
   const copy = el(
     "button",
     { type: "button", class: "party-room-secondary", "data-focus": "copy" },
     copyLabel,
   );
-  copy.addEventListener("click", onCopy);
+  const link = props.link;
+  copy.addEventListener("click", () => onCopy(link));
   return el(
     "header",
     { class: "party-room-header" },
-    el(
-      "div",
-      { class: "party-room-title-row" },
-      el("h1", { class: "party-room-title" }, `Party ${props.state.code}`),
-      copy,
-    ),
+    el("div", { class: "party-room-title-row" }, title, copy),
     el("p", { class: "party-room-link" }, props.link),
   );
 }
@@ -396,7 +404,7 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
     const key = focusedKey();
     const progress = gameProgress(props.state, props.selfId);
     root.replaceChildren(
-      header(props, copyLabel, () => void copyLink()),
+      header(props, copyLabel, (link) => void copyLink(link)),
       ...notice(props.notice),
       ...(progress
         ? [
@@ -423,10 +431,10 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
     render();
   }
 
-  async function copyLink(): Promise<void> {
+  async function copyLink(link: string): Promise<void> {
     let label: string;
     try {
-      await actions.copyLink();
+      await actions.copyLink(link);
       label = "Copied!";
     } catch {
       label = "Copy failed";

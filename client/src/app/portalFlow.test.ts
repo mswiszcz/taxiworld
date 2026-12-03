@@ -1,7 +1,13 @@
 import { DEFAULT_PARTY_SETTINGS, GUEST_NAME_PATTERN, PARTY } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api.ts";
-import { bootDestination, portalGuestName, portalSession, roomJoinable } from "./portalFlow.ts";
+import {
+  bootDestination,
+  pendingGate,
+  portalGuestName,
+  portalSession,
+  roomJoinable,
+} from "./portalFlow.ts";
 import type { Session } from "./storage.ts";
 
 const guest: Session = {
@@ -137,6 +143,65 @@ describe("portalSession", () => {
 
     it("is empty when nothing is stored", async () => {
       await expect(signIn(undefined, null).result).resolves.toBeUndefined();
+    });
+  });
+});
+
+describe("pendingGate", () => {
+  function deferred() {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<void>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  }
+
+  describe("with nothing pending", () => {
+    it("is settled", async () => {
+      await expect(pendingGate().settled()).resolves.toBeUndefined();
+    });
+  });
+
+  it("waits for a pending task", async () => {
+    const gate = pendingGate();
+    const task = deferred();
+    void gate.run(() => task.promise);
+    const order: string[] = [];
+    const waiting = gate.settled().then(() => order.push("settled"));
+    await Promise.resolve();
+    order.push("task done");
+    task.resolve();
+    await waiting;
+    expect(order).toEqual(["task done", "settled"]);
+  });
+
+  it("waits for every overlapping task", async () => {
+    const gate = pendingGate();
+    const first = deferred();
+    const second = deferred();
+    void gate.run(() => first.promise);
+    void gate.run(() => second.promise);
+    let settled = false;
+    const waiting = gate.settled().then(() => (settled = true));
+    first.resolve();
+    await first.promise;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    second.resolve();
+    await waiting;
+    expect(settled).toBe(true);
+  });
+
+  describe("when the task fails", () => {
+    it("settles and passes the failure to the runner", async () => {
+      const gate = pendingGate();
+      const task = deferred();
+      const run = gate.run(() => task.promise);
+      task.reject(new Error("offline"));
+      await expect(run).rejects.toThrow("offline");
+      await expect(gate.settled()).resolves.toBeUndefined();
     });
   });
 });

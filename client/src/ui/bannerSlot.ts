@@ -8,18 +8,26 @@ export interface BannerSlot {
   dispose(): void;
 }
 
-export function bannerSlot(id: string): BannerSlot | undefined {
+export function bannerSlot(id: string, collapsed?: () => void): BannerSlot | undefined {
   if (import.meta.env.VITE_PLATFORM !== "crazygames" || platform.id !== "crazygames") {
     return undefined;
   }
   const element = el("div", { id, class: "banner-slot" });
   let shown = false;
+  const collapse = () => {
+    observer.disconnect();
+    shown = false;
+    element.hidden = true;
+    collapsed?.();
+  };
   const observer = new IntersectionObserver(
     ([entry]) => {
       if (!entry) return;
       if (!shown && entry.intersectionRatio >= FULLY_VISIBLE) {
         shown = true;
-        platform.showBanner(id);
+        void platform.showBanner(id).then((filled) => {
+          if (!filled && shown) collapse();
+        });
       } else if (shown && !entry.isIntersecting) {
         shown = false;
         platform.clearBanner(id);

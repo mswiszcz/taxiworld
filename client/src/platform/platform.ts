@@ -17,11 +17,12 @@ export interface Platform {
   readonly muted: boolean;
   onMutedChange(listener: (muted: boolean) => void): Unsubscribe;
 
+  readonly adsAvailable: boolean;
   midgame(): Promise<void>;
   rewarded(): Promise<boolean>;
   onAdPlaying(listener: (playing: boolean) => void): Unsubscribe;
 
-  showBanner(containerId: string): void;
+  showBanner(containerId: string): Promise<boolean>;
   clearBanner(containerId: string): void;
 
   readonly accountsAvailable: boolean;
@@ -30,7 +31,7 @@ export interface Platform {
   promptLogin(): Promise<void>;
   onLogin(listener: () => void): Unsubscribe;
 
-  inviteLink(code: string): string;
+  inviteLink(code: string): string | null;
   readonly inviteParty: string | null;
   onJoinRoom(listener: (party: string) => void): Unsubscribe;
   readonly instantMultiplayer: boolean;

@@ -45,7 +45,7 @@ export interface PartyCallbacks {
 
 export interface PartySessionOptions {
   code: string;
-  link: string;
+  link: string | null;
   session: Session;
   loadout: Loadout;
   platform: PlatformId;
@@ -218,7 +218,7 @@ export class PartySession {
       settings: (settings) => this.send({ t: "partySettings", settings }),
       start: () => this.send({ t: "startParty" }),
       kick: (id) => this.send({ t: "kick", id }),
-      copyLink: () => this.options.copy(this.options.link),
+      copyLink: (link) => this.options.copy(link),
       leave: () => this.leave(),
     });
     this.shown = "room";

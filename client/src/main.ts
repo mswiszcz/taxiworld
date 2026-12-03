@@ -8,7 +8,13 @@ import {
   logout,
   lookupParty,
 } from "./app/api.ts";
-import { bootDestination, portalGuestName, portalSession, roomJoinable } from "./app/portalFlow.ts";
+import {
+  bootDestination,
+  pendingGate,
+  portalGuestName,
+  portalSession,
+  roomJoinable,
+} from "./app/portalFlow.ts";
 import {
   loadLoadout,
   loadName,
@@ -39,6 +45,7 @@ let teardown: (() => void) | undefined;
 let generation = 0;
 let refreshLanding: (() => void) | undefined;
 let signInPending = false;
+const signIn = pendingGate();
 let activeParty: string | undefined;
 
 function mount(element: HTMLElement, dispose?: () => void): void {
@@ -66,7 +73,9 @@ async function guestSession(name: string): Promise<Session> {
   return session;
 }
 
-async function sessionFor(name: string | undefined): Promise<Session> {
+async function sessionFor(requested: string | undefined): Promise<Session> {
+  await signIn.settled();
+  const name = platform.allowsOwnAccounts || !accountSession() ? requested : undefined;
   if (name !== undefined) saveName(name);
   const session = name === undefined ? accountSession() : await guestSession(name);
   if (!session) throw new ApiError(401, "Your session ended. Log in again.");
@@ -98,7 +107,7 @@ async function platformSignIn(): Promise<void> {
 
 async function refreshSignIn(): Promise<void> {
   signInPending = false;
-  await platformSignIn();
+  await signIn.run(platformSignIn);
   refreshLanding?.();
 }
 

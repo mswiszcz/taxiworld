@@ -308,11 +308,9 @@ export class AdView {
   }
 
   private report(): void {
-    if (!this.onShown) return;
+    if (!this.onShown || this.houseOnly) return;
     const shown: AdAssignment[] = [];
     for (const [slotId, creativeId] of this.assigned) {
-      const kind = this.plans.get(slotId)?.kind;
-      if (!kind || this.drawn(slotId, kind) !== creativeId) continue;
       if (!this.loaded.has(creativeId) || this.reported.get(slotId) === creativeId) continue;
       shown.push([slotId, creativeId]);
       this.reported.set(slotId, creativeId);

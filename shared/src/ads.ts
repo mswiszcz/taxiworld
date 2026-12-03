@@ -1,4 +1,4 @@
-import type { CityId, PublicCityId } from "./constants.ts";
+import { MAX_MESSAGE_BYTES, type CityId, type PublicCityId } from "./constants.ts";
 import { PARTY_MAPS } from "./party.ts";
 import type { AdSlotKind } from "./city.ts";
 
@@ -36,20 +36,23 @@ export const HOUSE_CREATIVES: CreativeCatalog = {
   wall: ["house-shop-mural", "house-drivers-mural", "house-advertise-mural"],
 };
 
-const SELL_YOUR_AD_PREFIX = "house-advertise-";
+export function isSellYourAd(creativeId: string): boolean {
+  return creativeId.startsWith("house-advertise-");
+}
 
 export function houseCreativeFor(
   kind: AdSlotKind,
   slotId: number,
   catalog: CreativeCatalog = HOUSE_CREATIVES,
 ): string | undefined {
-  const creatives = catalog[kind].filter((id) => !id.startsWith(SELL_YOUR_AD_PREFIX));
+  const creatives = catalog[kind].filter((id) => !isSellYourAd(id));
   return creatives[slotId % creatives.length];
 }
 
 export const AD_ROTATION_MS = 3 * 60_000;
 
-export const AD_CREATIVE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const AD_CREATIVE_ID_MAX_LENGTH = 64;
+export const AD_CREATIVE_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,${AD_CREATIVE_ID_MAX_LENGTH - 1}}$`);
 
 export function adCreativeUrl(creativeId: string): string {
   return `/api/ads/creatives/${creativeId}.png`;
@@ -65,7 +68,12 @@ export const AD_HEADING_ANGLE = (60 * Math.PI) / 180;
 export const AD_DWELL_MS = 1000;
 export const AD_SAMPLE_MS = 1000;
 export const AD_DEDUPE_SECONDS = 5 * 60;
-export const AD_LOADED_MAX = 1000;
+
+export const ADS_LOADED_ENVELOPE_BYTES = JSON.stringify({ t: "adsLoaded", ads: [] }).length;
+const AD_LOADED_ENTRY_MIN_BYTES = JSON.stringify([0, "a"]).length + 1;
+export const AD_LOADED_MAX = Math.floor(
+  (MAX_MESSAGE_BYTES - ADS_LOADED_ENVELOPE_BYTES + 1) / AD_LOADED_ENTRY_MIN_BYTES,
+);
 
 export function marketOf(map: CityId): PublicCityId {
   return PARTY_MAPS[map].parent ?? (map as PublicCityId);

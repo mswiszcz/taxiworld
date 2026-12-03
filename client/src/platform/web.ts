@@ -5,7 +5,10 @@ import type { Platform } from "./platform.ts";
 const noop = () => undefined;
 const unsubscribed = () => noop;
 
-export const webPlatform: Platform = {
+type WebFlags =
+  "allowsOwnAccounts" | "inviteLink" | "touchDevice" | "ownsFullscreen" | "houseAdsOnly";
+
+const withoutSdk: Omit<Platform, WebFlags> = {
   id: "web",
   loadingStart: noop,
   loadingStop: noop,
@@ -15,29 +18,44 @@ export const webPlatform: Platform = {
   muted: false,
   onMutedChange: unsubscribed,
 
+  adsAvailable: false,
   midgame: () => Promise.resolve(),
   rewarded: () => Promise.resolve(false),
   onAdPlaying: unsubscribed,
 
-  showBanner: noop,
+  showBanner: () => Promise.resolve(false),
   clearBanner: noop,
 
   accountsAvailable: false,
-  allowsOwnAccounts: true,
   accountToken: () => Promise.resolve(null),
   promptLogin: () => Promise.resolve(),
   onLogin: unsubscribed,
 
-  inviteLink: (code) => new URL(partyPath(code), window.location.origin).toString(),
   inviteParty: null,
   onJoinRoom: unsubscribed,
   instantMultiplayer: false,
   updateRoom: noop,
   leftRoom: noop,
+};
 
+export const webPlatform: Platform = {
+  ...withoutSdk,
+  allowsOwnAccounts: true,
+  inviteLink: (code) => new URL(partyPath(code), window.location.origin).toString(),
   get touchDevice() {
     return isTouchMode();
   },
   ownsFullscreen: false,
   houseAdsOnly: false,
+};
+
+export const offlinePortalPlatform: Platform = {
+  ...withoutSdk,
+  allowsOwnAccounts: false,
+  inviteLink: () => null,
+  get touchDevice() {
+    return isTouchMode();
+  },
+  ownsFullscreen: true,
+  houseAdsOnly: true,
 };

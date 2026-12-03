@@ -1,4 +1,4 @@
-import { CARS, TICK_RATE, decodeSnapshot } from "@taxiworld/shared";
+import { CARS, MAX_MESSAGE_BYTES, TICK_RATE, decodeSnapshot } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
@@ -6,7 +6,7 @@ import { buildTestApp, registerUser } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { Lobby } from "../game/lobby.ts";
 import { connectSocket } from "../test/socket.ts";
-import { CLOSE_CODES, MAX_MESSAGE_BYTES } from "./gameSocket.ts";
+import { CLOSE_CODES } from "./gameSocket.ts";
 
 let database: TestDatabase;
 let app: FastifyInstance;

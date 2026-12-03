@@ -381,7 +381,13 @@ export function renderLandingScreen(
           return el("div", { class: "account" }, shop.entry, open);
         })();
 
-  const banner = bannerSlot("garage-banner");
+  const banner = bannerSlot("garage-banner", () => {
+    element.classList.remove("has-banner");
+    bannerArea?.remove();
+  });
+  const bannerArea =
+    banner &&
+    el("aside", { class: "garage-banner", "aria-label": "Advertisement" }, banner.element);
   const element = el(
     "main",
     { class: options.party ? "screen garage-screen is-party" : "screen garage-screen" },
@@ -413,8 +419,7 @@ export function renderLandingScreen(
       form,
     ),
     !options.party && leaderboardPanel(account?.user.username),
-    banner &&
-      el("aside", { class: "garage-banner", "aria-label": "Advertisement" }, banner.element),
+    bannerArea,
     auth?.dialog,
     shop.dialog,
   );

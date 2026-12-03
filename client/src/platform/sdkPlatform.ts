@@ -1,4 +1,10 @@
-import type { CGInviteParams, CGSettings, CGUser, CrazyGamesSDK } from "./crazygamesSdk.d.ts";
+import type {
+  CGError,
+  CGInviteParams,
+  CGSettings,
+  CGUser,
+  CrazyGamesSDK,
+} from "./crazygamesSdk.d.ts";
 import type { Platform, Room, Unsubscribe } from "./platform.ts";
 
 function attempt<T>(call: () => T): T | undefined {
@@ -35,6 +41,48 @@ function toggle(start: () => void, stop: () => void): { start(): void; stop(): v
 }
 
 export const AD_TIMEOUT_MS = 60_000;
+export const BANNER_COOLDOWN_MS = 20_000;
+const ADS_OFF_CODES = new Set(["adsDisabled", "adblock"]);
+
+interface BannerRequests {
+  show(containerId: string): Promise<boolean>;
+  cancel(containerId: string): void;
+}
+
+function bannerRequests(request: (containerId: string) => Promise<boolean>): BannerRequests {
+  const requestedAt = new Map<string, number>();
+  const waiting = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; resolve: (shown: boolean) => void }
+  >();
+  const send = (containerId: string) => {
+    requestedAt.set(containerId, Date.now());
+    return request(containerId);
+  };
+  const cancel = (containerId: string) => {
+    const pending = waiting.get(containerId);
+    if (!pending) return;
+    waiting.delete(containerId);
+    clearTimeout(pending.timer);
+    pending.resolve(true);
+  };
+  return {
+    show(containerId) {
+      cancel(containerId);
+      const last = requestedAt.get(containerId);
+      const wait = last === undefined ? 0 : last + BANNER_COOLDOWN_MS - Date.now();
+      if (wait <= 0) return send(containerId);
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          waiting.delete(containerId);
+          void send(containerId).then(resolve);
+        }, wait);
+        waiting.set(containerId, { timer, resolve });
+      });
+    },
+    cancel,
+  };
+}
 
 export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
   const gameplay = toggle(
@@ -47,6 +95,18 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
   );
   const adListeners = new Set<(playing: boolean) => void>();
   let adInFlight = false;
+  let adsAvailable = true;
+  void attemptAsync(() => sdk.ad.hasAdblock(), false).then((adblock) => {
+    if (adblock) adsAvailable = false;
+  });
+  const banners = bannerRequests(async (containerId) => {
+    try {
+      await sdk.banner.requestResponsiveBanner(containerId);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
   function accountsAvailable(): boolean {
     return attempt(() => sdk.user.isUserAccountAvailable) === true;
@@ -76,15 +136,19 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
           adStarted: () => {
             if (settled || started) return;
             started = true;
+            clearTimeout(timeout);
             playing(true);
           },
           adFinished: () => settle(true),
-          adError: () => settle(false),
+          adError: (error: CGError) => {
+            if (ADS_OFF_CODES.has(error?.code)) adsAvailable = false;
+            settle(false);
+          },
         });
         return true;
       });
       if (!requested) settle(false);
-      else if (!settled) timeout = setTimeout(() => settle(false), AD_TIMEOUT_MS);
+      else if (!settled && !started) timeout = setTimeout(() => settle(false), AD_TIMEOUT_MS);
     });
   }
 
@@ -123,11 +187,15 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
       return () => adListeners.delete(listener);
     },
 
-    showBanner: (containerId) =>
-      attempt(() => {
-        sdk.banner.requestResponsiveBanner(containerId).catch(() => undefined);
-      }),
-    clearBanner: (containerId) => attempt(() => sdk.banner.clearBanner(containerId)),
+    get adsAvailable() {
+      return adsAvailable;
+    },
+
+    showBanner: (containerId) => banners.show(containerId),
+    clearBanner: (containerId) => {
+      banners.cancel(containerId);
+      attempt(() => sdk.banner.clearBanner(containerId));
+    },
 
     get accountsAvailable() {
       return accountsAvailable();
@@ -149,8 +217,7 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
         },
       ),
 
-    inviteLink: (code) =>
-      attempt(() => sdk.game.inviteLink({ party: code })) ?? fallback.inviteLink(code),
+    inviteLink: (code) => attempt(() => sdk.game.inviteLink({ party: code })) ?? null,
     get inviteParty() {
       return attempt(() => sdk.game.inviteParams?.party) ?? null;
     },

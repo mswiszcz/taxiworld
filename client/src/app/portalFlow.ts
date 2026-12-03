@@ -58,3 +58,26 @@ export async function portalSession({
     return guest;
   }
 }
+
+export interface PendingGate {
+  run<T>(task: () => Promise<T>): Promise<T>;
+  settled(): Promise<void>;
+}
+
+export function pendingGate(): PendingGate {
+  let pending: Promise<unknown> = Promise.resolve();
+  return {
+    run(task) {
+      const running = task();
+      pending = Promise.allSettled([pending, running]);
+      return running;
+    },
+    async settled() {
+      let waited: Promise<unknown> | undefined;
+      while (waited !== pending) {
+        waited = pending;
+        await waited;
+      }
+    },
+  };
+}

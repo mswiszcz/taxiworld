@@ -5,6 +5,7 @@ import {
   formatMoney,
   formatRank,
   guestKeepPrompt,
+  guestLoginHint,
   itemName,
   poachNotice,
   tipPanel,
@@ -109,15 +110,51 @@ describe("poachNotice", () => {
 describe("guestKeepPrompt", () => {
   describe("with own accounts", () => {
     it("asks to register", () => {
-      expect(guestKeepPrompt(true, "Cab Coins")).toBe("Register to keep your Cab Coins");
+      expect(
+        guestKeepPrompt({ allowsOwnAccounts: true, accountsAvailable: false }, "Cab Coins"),
+      ).toBe("Register to keep your Cab Coins");
     });
   });
 
-  describe("without own accounts", () => {
+  describe("with portal accounts", () => {
     it("asks to log in with CrazyGames", () => {
-      expect(guestKeepPrompt(false, "Cab Coins")).toBe(
-        "Log in with CrazyGames to keep your Cab Coins",
+      expect(
+        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: true }, "Cab Coins"),
+      ).toBe("Log in with CrazyGames to keep your Cab Coins");
+    });
+  });
+
+  describe("without any accounts", () => {
+    it("asks nothing", () => {
+      expect(
+        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: false }, "Cab Coins"),
+      ).toBeUndefined();
+    });
+  });
+});
+
+describe("guestLoginHint", () => {
+  describe("with own accounts", () => {
+    it("points to the garage", () => {
+      expect(guestLoginHint({ allowsOwnAccounts: true, accountsAvailable: false })).toBe(
+        "Playing as a guest. Log in from the garage to keep scores.",
       );
+    });
+  });
+
+  describe("with portal accounts", () => {
+    it("points to the garage", () => {
+      expect(guestLoginHint({ allowsOwnAccounts: false, accountsAvailable: true })).toBe(
+        "Playing as a guest. Log in from the garage to keep scores.",
+      );
+    });
+  });
+
+  describe("without any accounts", () => {
+    it("says nothing", () => {
+      expect(
+        guestLoginHint({ allowsOwnAccounts: false, accountsAvailable: false }),
+      ).toBeUndefined();
     });
   });
 });

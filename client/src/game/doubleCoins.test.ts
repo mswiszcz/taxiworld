@@ -1,24 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
-import { doubleCoins, claimableBonus } from "./doubleCoins.ts";
+import { claimableBonus, doubleCoins, doubleCoinsNotice } from "./doubleCoins.ts";
 
 describe("claimableBonus", () => {
-  it("offers a bonus on the portal", () => {
-    expect(claimableBonus("b0nus", "crazygames")).toBe("b0nus");
+  it("offers a bonus with ads available", () => {
+    expect(claimableBonus("b0nus", true)).toBe("b0nus");
   });
 
-  describe("on the web", () => {
+  describe("without ads available", () => {
     it("never offers", () => {
-      expect(claimableBonus("b0nus", "web")).toBeUndefined();
+      expect(claimableBonus("b0nus", false)).toBeUndefined();
     });
   });
 
   describe("without a bonus", () => {
     it("does not offer", () => {
-      expect(claimableBonus(undefined, "crazygames")).toBeUndefined();
+      expect(claimableBonus(undefined, true)).toBeUndefined();
     });
 
     it("treats an empty bonus as none", () => {
-      expect(claimableBonus("", "crazygames")).toBeUndefined();
+      expect(claimableBonus("", true)).toBeUndefined();
     });
   });
 });
@@ -44,11 +44,23 @@ describe("doubleCoins", () => {
   });
 
   describe("when the claim fails", () => {
-    it("reports no reward", async () => {
+    it("reports a failed claim", async () => {
       const claim = () => Promise.reject(new Error("404"));
       await expect(doubleCoins(() => Promise.resolve(true), claim)).resolves.toEqual({
-        kind: "unavailable",
+        kind: "claimFailed",
       });
     });
+  });
+});
+
+describe("doubleCoinsNotice", () => {
+  it("explains a missing ad", () => {
+    expect(doubleCoinsNotice({ kind: "unavailable" })).toBe("No ad available right now");
+  });
+
+  it("explains a failed claim", () => {
+    expect(doubleCoinsNotice({ kind: "claimFailed" })).toBe(
+      "Couldn't add your bonus. Try again later.",
+    );
   });
 });

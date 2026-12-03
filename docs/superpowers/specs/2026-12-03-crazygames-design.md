@@ -42,16 +42,16 @@ Ship Taxiworld on [CrazyGames](https://www.crazygames.com) at **Full Launch** le
 
 ## Platform seam (client)
 
-`client/src/platform/` exposes one `Platform` object chosen at build time. The web platform is a no-op. The CrazyGames platform loads `https://sdk.crazygames.com/crazygames-sdk-v3.js` at boot, awaits `SDK.init()`, and wraps every SDK call; when `SDK.environment === "disabled"` or loading fails it behaves like the web platform. Callers never touch `window.CrazyGames`.
+`client/src/platform/` exposes one `Platform` object chosen at build time. The web platform is a no-op. The CrazyGames platform loads `https://sdk.crazygames.com/crazygames-sdk-v3.js` at boot, awaits `SDK.init()`, and wraps every SDK call; when `SDK.environment === "disabled"` or loading or init fails (10 s timeout) it runs as an **offline portal**: web no-ops for SDK calls (`id` `web`, no ads, no banners, no accounts), but `allowsOwnAccounts` false, `ownsFullscreen` true, `houseAdsOnly` true, and `inviteLink` returns `null` (the party room hides "Copy link" and shows only the code). Callers never touch `window.CrazyGames`.
 
 Interface (names indicative; the implementer keeps it minimal and only what callers below need):
 
 - lifecycle: `loadingStart/Stop`, `gameplayStart/Stop` (idempotent: repeated calls in the same state are dropped)
 - audio: `muted` + change listener (SDK `settings.muteAudio`)
-- ads: `midgame(): Promise<void>` (resolves on finish or error; never rejects), `rewarded(): Promise<boolean>` (true only on `adFinished`), `adPlaying` listener for mute/UI block
-- banners: `showBanner(containerId)`, `clearBanner(containerId)`
+- ads: `midgame(): Promise<void>` (resolves on finish or error; never rejects), `rewarded(): Promise<boolean>` (true only on `adFinished`), `adPlaying` listener for mute/UI block. A request that has not reached `adStarted` within 60 s settles as an error; a started ad is never timed out. `adsAvailable`: false on web and the offline portal, and on CrazyGames after `ad.hasAdblock()` answers true or an ad fails with `adsDisabled` or `adblock`.
+- banners: `showBanner(containerId): Promise<boolean>` (false when the request rejects; the slot then collapses), `clearBanner(containerId)`. Requests for the same container are kept 20 s apart (SDK `bannerCooldown`): an early request waits, and a `clearBanner` while waiting drops it.
 - accounts: `accountToken(): Promise<string | null>`, `accountsAvailable`, `promptLogin()`, `onLogin(listener)`, `allowsOwnAccounts` (false on CrazyGames)
-- rooms: `inviteLink(code)`, `startParty`/`joinParty` params (`inviteParams.party`), `onJoinRoom(listener)`, `instantMultiplayer`, `updateRoom({code, joinable})`, `leftRoom()`
+- rooms: `inviteLink(code): string | null`, `startParty`/`joinParty` params (`inviteParams.party`), `onJoinRoom(listener)`, `instantMultiplayer`, `updateRoom({code, joinable})`, `leftRoom()`
 - device: `touchDevice` (from `systemInfo.device.type` on CrazyGames; existing detection on web), `ownsFullscreen` (true on CrazyGames → never request fullscreen ourselves)
 - `houseAdsOnly` (true on CrazyGames)
 
@@ -73,12 +73,14 @@ Interface (names indicative; the implementer keeps it minimal and only what call
 - No register, login, logout or password UI. A small **Log in** button (top right of the garage, not the main call to action) calls `promptLogin()`; shown only when accounts are available and the player is a guest. The login listener re-runs the boot sign-in and re-renders the garage.
 - Guests get an auto-generated cab name (no name field); signed-in players use their account username.
 - A new player reaches driving in one click (Drive).
+- While a sign-in refresh (after `onLogin`) is running, Drive and Play with friends wait for it before resolving the session, then use the account if one is stored. The exchange absorbs the guest, so starting with the old guest token would fail.
+- The results card's guest lines ("Log in with CrazyGames to keep your Cab Coins", "Playing as a guest. Log in from the garage to keep scores.") show only when accounts are available.
 
 ## Gameplay events, pause and audio
 
 - `loadingStart` when `Match.start` shows loading; `loadingStop` when the scene is ready.
 - `gameplayStart` when a shift begins (presentation `begin`) and when the pause menu or results modal closes into an active shift; also at party round start.
-- `gameplayStop` on `shiftOver`, when the pause menu opens, on leaving a match, at party round end.
+- `gameplayStop` on `shiftOver`, when the pause menu opens, on leaving a match, at party round end, and while the game socket is not open (connecting, reconnecting, closed).
 - Effective mute = player toggle OR platform `muted` OR an ad is playing. The player toggle cannot unmute while the platform says mute. One place in `Match` computes it.
 
 ## Ads
@@ -87,14 +89,16 @@ Interface (names indicative; the implementer keeps it minimal and only what call
 - **Rewarded double coins:**
   - Server: a cab plays as `crazygames` only when its hello says `platform: "crazygames"` and its socket is a portal embed (allowed cross-origin `Origin`); otherwise as `web`. When a public shift banks for a `crazygames` cab and `walletEarned + payout > 0` and `CRAZYGAMES_GAME_ID` is set, it stores a one-time claim in Redis `adbonus:<token>` `{ owner, amount: walletEarned + payout, ref }` (TTL 10 min, `ref` = the shift's wallet ref) and adds `bonus: <token>` to `shiftOver`.
   - `POST /api/wallet/ad-bonus` `{ bonus }` with Bearer: checks the claim's owner matches the session owner (resolving guest→account aliases) before atomically taking it (`GETDEL`), so a foreign claim stays for its owner; credits `amount` with reason `adBonus` and the same `ref` (ledger uniqueness makes it single-use), returns `{ wallet }`. If crediting throws, the claim is put back (full TTL) before the error. Missing/used/foreign claim → `404`.
-  - Client: results card shows "▶ Double coins (+N)" next to "Next shift", same size, with a video icon, only when `bonus` is present. On `adFinished` → claim → update the shown total and wallet. On error → no reward, button hidden, short notice "No ad available right now".
+  - Client: results card shows "▶ Double coins (+N)" next to "Next shift", same size, with a video icon, only when `bonus` is present and `platform.adsAvailable`. On `adFinished` → claim → update the shown total and wallet. On ad error → no reward, button hidden, short notice "No ad available right now". Ad finished but the claim failed → button hidden, notice "Couldn't add your bonus. Try again later." (no retry).
   - The server cannot prove an ad was watched, and a non-browser client can forge the `Origin` header to look like a portal. Both are bounded to one claim per shift and to the shift's own earnings.
 - **Banners:** responsive banner in the garage (landing) screen in its own layout area, and one on the results card below the buttons. Never during driving or the pause menu. Cleared when the screen hides. Max one per screen.
 - Adblock / `adsDisabled` / `unfilled`: the game continues; no dead buttons.
 
 ## Billboards
 
-`HOUSE_CREATIVES` moves to `shared/`. With `houseAdsOnly`, the client replaces any assigned creative that is not a house creative with a house creative of the same slot kind (deterministic per slot id), excluding `house-advertise-*` (sell-your-ad promos). It reports only the pairs the server assigned _and_ it drew, so substituted slots are never reported and never count as impressions. Paid PNGs are never downloaded by portal clients. No server change.
+`HOUSE_CREATIVES` moves to `shared/`. With `houseAdsOnly`, the client replaces any assigned creative that is not a house creative, and any `house-advertise-*` (sell-your-ad promos are cross-promotion on CrazyGames), with a house creative of the same slot kind (deterministic per slot id, never a `house-advertise-*`). It never sends `adsLoaded`: house creatives never count as impressions, so portal players never count. Paid PNGs are never downloaded by portal clients. No server change.
+
+`adsLoaded` reports are packed greedily by serialized size so every message fits the socket limit `MAX_MESSAGE_BYTES` (1 KiB, in `shared/`); London's 274 slots fit in 8 messages. The server's array cap `AD_LOADED_MAX` (124) is the most entries that fit in 1 KiB with the shortest possible entry (`[0,"a"]`), so it never rejects a message within the byte limit.
 
 ## Multiplayer rooms
 

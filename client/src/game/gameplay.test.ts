@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { inGameplay } from "./gameplay.ts";
+import { inGameplay, type GameplayFacts } from "./gameplay.ts";
 
-const driving = { drivable: true, onShift: true, paused: false, covered: false, adBreak: false };
+const driving: GameplayFacts = {
+  connection: "open",
+  drivable: true,
+  onShift: true,
+  paused: false,
+  covered: false,
+  adBreak: false,
+};
 
 describe("inGameplay", () => {
   it("plays while driving a shift", () => {
@@ -37,4 +44,12 @@ describe("inGameplay", () => {
       expect(inGameplay({ ...driving, adBreak: true })).toBe(false);
     });
   });
+
+  for (const connection of ["connecting", "reconnecting", "closed"] as const) {
+    describe(`when ${connection}`, () => {
+      it("is a break", () => {
+        expect(inGameplay({ ...driving, connection })).toBe(false);
+      });
+    });
+  }
 });
