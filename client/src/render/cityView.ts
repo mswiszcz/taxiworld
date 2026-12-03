@@ -56,7 +56,13 @@ import { riverPath, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { loadSky } from "./sky.ts";
 import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
-import { blocksGeometry, exitRects, outskirtBlocks, rectsGeometry } from "./skyline.ts";
+import {
+  blocksGeometry,
+  exitRects,
+  outskirtBlocks,
+  rectsGeometry,
+  type OutskirtRoofs,
+} from "./skyline.ts";
 import { StreetLife } from "./streetLife.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -115,8 +121,11 @@ interface CityQuality {
   density: number;
   scatterRadius: number;
   outskirts: number;
+  outskirtRoofs: OutskirtRoofs;
   ambience: Omit<AmbienceOptions, "horizon">;
 }
+
+const SHAPED_ROOFS = { cornices: true, roofShapes: true, roofDetail: false };
 
 const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
   desktop: {
@@ -124,6 +133,7 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 1,
     scatterRadius: 300,
     outskirts: 650,
+    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 250 },
     ambience: { boats: 6, flocks: 5 },
   },
   phone: {
@@ -131,6 +141,7 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 0.6,
     scatterRadius: 240,
     outskirts: 450,
+    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
     ambience: { boats: 4, flocks: 3 },
   },
   low: {
@@ -144,6 +155,10 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 0.35,
     scatterRadius: 170,
     outskirts: 300,
+    outskirtRoofs: {
+      detail: { cornices: true, roofShapes: false, roofDetail: false },
+      reach: 120,
+    },
     ambience: { boats: 3, flocks: 2 },
   },
 };
@@ -300,6 +315,7 @@ export class CityView {
     const outskirts = blocksGeometry(
       outskirtBlocks(city.bounds, settings.outskirts, exits),
       this.surface.surfaceHeight,
+      settings.outskirtRoofs,
     );
     if (outskirts) this.add(outskirts, buildingMaterial, { cast: false, receive: false });
 

@@ -627,44 +627,81 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
     context.detail.cornices ? coping(ring, copingSpans, start, style) : undefined,
   ].filter((part) => part !== undefined);
   const { detail } = context;
-  const corniced = detail.cornices && style.cornice;
-  const eaves = top + (corniced ? PARAPET_RISE : 0);
-  const roof = detail.roofShapes
-    ? roofGeometry(ring, party, { foot: top, eaves, start }, style)
-    : undefined;
+  const line = roofline({ ring, party, spans, style, start, top }, detail);
   if (context.detail.cornices && record) {
     const outer = slabRing(ring, copingSpans, COPING_OVERHANG);
     const low = start - COPING_DEPTH;
     record({ kind: "slab", ring, outer, spans: copingSpans, overhang: COPING_OVERHANG, low });
   }
-  if (corniced) {
-    const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
-    parts.push(...parapet(ring, top, style, spans, detail.roofDetail, band));
-    const outer = slabRing(ring, spans, PARAPET_OVERHANG);
-    const low = top - PARAPET_DROP;
-    record?.({ kind: "slab", ring, outer, spans, overhang: PARAPET_OVERHANG, low });
-  }
+  parts.push(...line.parapets);
+  if (line.slab) record?.(line.slab);
   if (detail.awnings && style.shops && top - start >= 6) {
     const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
     const awnings = shopAwnings(ring, style, context, bare, start);
     if (awnings) parts.push(awnings);
   }
-  const outline = { ring, crest: eaves + (roof?.rise ?? 0) };
-  const gables = roof?.gables ?? [];
+  const outline = { ring, crest: line.crest };
+  const { roof } = line;
   if (roof) {
     parts.push(roof.geometry);
     record?.({ kind: "roof", geometry: roof.geometry });
   }
-  if (!detail.roofDetail) return { parts, gables, outline };
-  if (!roof && !corniced) parts.push(...roofEdge(ring, top, style, party));
+  parts.push(...line.edges, ...line.chimneys, ...line.boxes);
+  for (const geometry of line.chimneys) record?.({ kind: "chimney", geometry });
+  for (const geometry of line.boxes) record?.({ kind: "roofBox", geometry });
+  return { parts, gables: roof?.gables ?? [], outline };
+}
+
+export interface RooflineFrame {
+  ring: Vec2[];
+  party: ReadonlySet<number>;
+  spans: readonly Span[][];
+  style: FacadeStyle;
+  start: number;
+  top: number;
+}
+
+export type RooflineDetail = Pick<CityDetail, "cornices" | "roofShapes" | "roofDetail">;
+
+export interface RooflineParts {
+  parapets: BufferGeometry[];
+  slab?: Extract<RecordedPiece, { kind: "slab" }>;
+  roof?: Roof;
+  crest: number;
+  edges: BufferGeometry[];
+  chimneys: BufferGeometry[];
+  boxes: BufferGeometry[];
+}
+
+export function roofline(
+  { ring, party, spans, style, start, top }: RooflineFrame,
+  detail: RooflineDetail,
+): RooflineParts {
+  const corniced = detail.cornices && style.cornice;
+  const eaves = top + (corniced ? PARAPET_RISE : 0);
+  const roof = detail.roofShapes
+    ? roofGeometry(ring, party, { foot: top, eaves, start }, style)
+    : undefined;
+  const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
+  const parapets = corniced ? parapet(ring, top, style, spans, detail.roofDetail, band) : [];
+  const slab = corniced
+    ? {
+        kind: "slab" as const,
+        ring,
+        outer: slabRing(ring, spans, PARAPET_OVERHANG),
+        spans,
+        overhang: PARAPET_OVERHANG,
+        low: top - PARAPET_DROP,
+      }
+    : undefined;
+  const crest = eaves + (roof?.rise ?? 0);
+  const line = { parapets, slab, roof, crest, edges: [], chimneys: [], boxes: [] };
+  if (!detail.roofDetail) return line;
+  const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
   const deck: RoofDeck = roof
-    ? { height: eaves + roof.rise, heightAt: roof.heightAt }
+    ? { height: crest, heightAt: roof.heightAt }
     : { height: top, heightAt: (x, y) => (pointInPolygon(x, y, ring) ? top : undefined) };
-  const { chimneys, boxes } = roofDetail(ring, deck, style, start, top - start, roof);
-  parts.push(...chimneys, ...boxes);
-  for (const geometry of chimneys) record?.({ kind: "chimney", geometry });
-  for (const geometry of boxes) record?.({ kind: "roofBox", geometry });
-  return { parts, gables, outline };
+  return { ...line, edges, ...roofDetail(ring, deck, style, start, top - start, roof) };
 }
 
 function wallSamples(a: Vec2, b: Vec2): Vec2[] {
@@ -1187,7 +1224,7 @@ function surfaceUnder(quads: readonly Quad[]): HeightOnRoof {
   };
 }
 
-const planUv = ([x, y]: Vec2): [number, number] => [x, -y];
+export const planUv = ([x, y]: Vec2): [number, number] => [x, -y];
 
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
   return overhangRing(
@@ -1297,7 +1334,7 @@ const FLAT_UV: [number, number][] = [
   [0, 0],
 ];
 
-interface Quad {
+export interface Quad {
   corners: [number, number, number][];
   uv: [number, number][];
   color: Color;
@@ -1305,7 +1342,7 @@ interface Quad {
   surface?: WallSurface;
 }
 
-function quadGeometry(quads: readonly Quad[]): BufferGeometry | undefined {
+export function quadGeometry(quads: readonly Quad[]): BufferGeometry | undefined {
   if (quads.length === 0) return undefined;
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -1740,7 +1777,7 @@ function chimney(ring: Vec2[], deck: RoofDeck, start: number): BufferGeometry | 
   return quadGeometry([...sides, { ...top, color: PLINTH_STONE, surface: WALL_SURFACE.stone }]);
 }
 
-function feltColor(roof: string): Color {
+export function feltColor(roof: string): Color {
   return FELT.clone().lerp(new Color(roof), FELT_ROOF_SHARE);
 }
 
