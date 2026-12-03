@@ -577,7 +577,11 @@ function groundBand(style: FacadeStyle): number {
   return style.shops ? style.windows : NO_ATLAS;
 }
 
-function bodyHeight(span: number, style: FacadeStyle, snap: (storeys: number) => number): number {
+export function bodyHeight(
+  span: number,
+  style: FacadeStyle,
+  snap: (storeys: number) => number,
+): number {
   const ground = style.shops ? GROUND_FLOOR_METRES : 0;
   const storey = storeyHeight(style);
   const storeys = Math.max(style.shops ? 0 : 1, snap((span - ground - PARAPET_DROP) / storey));

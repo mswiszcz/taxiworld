@@ -5,6 +5,7 @@ import {
   feltColor,
   planUv,
   quadGeometry,
+  bodyHeight,
   roofline,
   type GeometryRecorder,
   type Quad,
@@ -179,8 +180,6 @@ function blockPieces(
     groundAt(minX, maxY),
     groundAt(maxX, maxY),
   );
-  const bottom = ground - (block.park ? 0 : 3);
-  const top = ground + block.height;
   const ring: Vec2[] = [
     [minX, minY],
     [maxX, minY],
@@ -189,6 +188,9 @@ function blockPieces(
   ];
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const style = facadeStyle({ height: block.height, base: ground, footprint: ring });
+  const height = block.park ? block.height : bodyHeight(block.height, style, Math.round);
+  const bottom = ground - (block.park ? 0 : 3);
+  const top = ground + height;
   const wall = block.park ? PARK_COLOR : new Color(style.wall);
   const facade: [number, number] = block.park ? PLAIN : [style.windows, groundRow(style)];
   const surface = block.park ? WALL_SURFACE.plain : KIND_SURFACE[style.kind];
