@@ -37,6 +37,7 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
     Landmark solid height = OSM base + height (no model sizes in Node); accepted for now.
 - T3's London comparison: exposure is right in every disagreement (landmark models, corner wedges, the band probe reaching only 0.17 m, gables checked pointwise). For T5: a band next to a neighbour WITH an attic must add PARAPET_RISE to that neighbour's hiddenTo (b1391 s2283).
 - User, 2026-12-03: **the 159 narrow strips stay plain, with dressing.** They are one-bay walls with < 3 m uncovered, so no whole bay fits. T4 leaves them plain. The `strips` task (with T11) gives the plain wall above a blank line heavier weathering and soot, so it reads as an intentional blank end wall. No narrowed windows.
+- T0b merged at `d6ed02f`, with all of I1–I11 live (report: /tmp/claude-501/restructure/t0b-report.md). Lead decisions: I10 widened to every hidden wall (OK); outskirt blocks stay counted in I1/I2/I6 (T10 owns them); outskirts are excluded from I8. London undercroft 2912 shows +3 I1/I2 because the checker doesn't see bridge decks: follow-up, give the checker bridge decks as an input shape. check.london.desktop.test.ts runs ~10 s, at the budget edge; split it if it grows.
 - Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
 - Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
 - The low profile's +40 % building triangles is accepted (user).
@@ -45,23 +46,23 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 
 ## Tasks
 
-| ID     | Tier   | Task                                                                            | Depends    | Status       | Branch                | SHA     |
-| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ------------ | --------------------- | ------- |
-| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running      | feat/rooftop-survey   |         |
-| spec   | opus   | Restructure spec                                                                | —          | done         | docs/restructure-spec |         |
-| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | merged       | feat/bld-t0           | a757820 |
-| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | merged       | feat/bld-t1           | bd6aabc |
-| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | merging main | feat/bld-t0           | 15d338f |
-| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | merged       | feat/bld-t2           | 6638dfb |
-| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | merged       | feat/bld-t3           | 28fda43 |
-| T4     | opus   | walls per stretch, whole bays from the uncovered end                            | T3         | running      | feat/bld-t4 (bld-t4)  |         |
-| T5     | opus   | crowns from exposure; band triangulation (I9); no parapet lattice (I10)         | T3         | running      | feat/bld-t5 (bld-t2)  |         |
-| T6     | opus   | gables + coping from exposure, pointwise (I3, I6)                               | T3         | running      | feat/bld-t6 (bld-t6)  |         |
-| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting      |                       |         |
-| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting      |                       |         |
-| strips | —      | soot under cornices + dressing on plain strips (with T11)                       | T4, T11    | waiting      |                       |         |
+| ID     | Tier   | Task                                                                            | Depends    | Status  | Branch                | SHA     |
+| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ------- | --------------------- | ------- |
+| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running | feat/rooftop-survey   |         |
+| spec   | opus   | Restructure spec                                                                | —          | done    | docs/restructure-spec |         |
+| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | merged  | feat/bld-t0           | a757820 |
+| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | merged  | feat/bld-t1           | bd6aabc |
+| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | merged  | feat/bld-t0           | d6ed02f |
+| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | merged  | feat/bld-t2           | 6638dfb |
+| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | merged  | feat/bld-t3           | 28fda43 |
+| T4     | opus   | walls per stretch, whole bays from the uncovered end                            | T3         | running | feat/bld-t4 (bld-t4)  |         |
+| T5     | opus   | crowns from exposure; band triangulation (I9); no parapet lattice (I10)         | T3         | running | feat/bld-t5 (bld-t2)  |         |
+| T6     | opus   | gables + coping from exposure, pointwise (I3, I6)                               | T3         | running | feat/bld-t6 (bld-t6)  |         |
+| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting |                       |         |
+| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting |                       |         |
+| strips | —      | soot under cornices + dressing on plain strips (with T11)                       | T4, T11    | waiting |                       |         |
 
-Next action: main = `897101e`. Running in parallel from `897101e`: T4 (bld-t4), T5 (bld-t2 agent), T6 (bld-t6), plus T0b (bld-t0, merging `6638dfb`; it must also take `897101e` before its gate). Merge them serially as they report, each gated on its merge with the current main; checker counts may only fall.
+Next action: main = `d6ed02f` (T0b merged; gate on the merge result: 238 files, 3,504 tests). Running from `897101e`: T4 (bld-t4), T5 (bld-t2 agent), T6 (bld-t6). Merge each serially as it reports, gated on its merge with current main; every I1–I11 count may only fall (low rows included).
 
 ## Worker runs
 
