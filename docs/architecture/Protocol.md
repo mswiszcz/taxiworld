@@ -17,13 +17,13 @@ WebSocket messages between the client and the [[Server]]. Everything is JSON tex
 
 Validated with `clientMessageSchema`. Max 1 KiB per message, 90 messages per second.
 
-| `t`          | Fields                                                 | Effect                                                                                                                                                                                                                                         |
-| ------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`      | `token`, `city` or `party`, `car`, `driver`            | First message. Token from `/api/auth/register`, `/login` or `/guest`.                                                                                                                                                                          |
-| `input`      | `seq`, `throttle`, `steer`, `handbrake`, `hop`, `dash` | One input per client tick. Queued and simulated in `seq` order, one step each ([[Server#Input queue]]); a `seq` at or below the newest one received is dropped. `seq` restarts at 0 on each connection, including resumes.                     |
-| `startShift` | –                                                      | Starts the next shift from the results card (ignored while on shift).                                                                                                                                                                          |
-| `useItem`    | –                                                      | Uses the held item on the next tick (ignored without one).                                                                                                                                                                                     |
-| `adsLoaded`  | `ads: [slotId, creativeId][]`, up to 1,000 per message | Sent by the client once it has drawn a creative, batched by the client. The server records the pair as loaded and samples impressions only for loaded creatives that match the current assignment. See [[Advertising#Impression methodology]]. |
+| `t`          | Fields                                                   | Effect                                                                                                                                                                                                                                         |
+| ------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`      | `token`, `city` or `party`, `car`, `driver`, `platform?` | First message. Token from `/api/auth/register`, `/login`, `/guest` or `/crazygames`. `platform` is `web` or `crazygames` (default `web`), see [[#Platform]].                                                                                   |
+| `input`      | `seq`, `throttle`, `steer`, `handbrake`, `hop`, `dash`   | One input per client tick. Queued and simulated in `seq` order, one step each ([[Server#Input queue]]); a `seq` at or below the newest one received is dropped. `seq` restarts at 0 on each connection, including resumes.                     |
+| `startShift` | –                                                        | Starts the next shift from the results card (ignored while on shift).                                                                                                                                                                          |
+| `useItem`    | –                                                        | Uses the held item on the next tick (ignored without one).                                                                                                                                                                                     |
+| `adsLoaded`  | `ads: [slotId, creativeId][]`, up to 1,000 per message   | Sent by the client once it has drawn a creative, batched by the client. The server records the pair as loaded and samples impressions only for loaded creatives that match the current assignment. See [[Advertising#Impression methodology]]. |
 
 ## Server → client
 
@@ -133,29 +133,36 @@ interface SelfState {
 
 London, 100 humans driving randomly + 20 bots + 40 traffic, 84 customers, 68 parcels, 110 coin groups (`npm run bench -w server`): **≈ 1.25 KB per snapshot on average, ≈ 2.2 KB at most** (before coins: ≈ 0.9–1.1 KB and 1.6–1.9 KB; a coin group costs ~10 bytes because positions never travel). Tick time 1.8 ms mean, 2.6 ms p95. The previous uncompressed format sent every entity in the room at ≈ 7 KB for 8 players.
 
+## Platform
+
+`hello.platform` tells the server which build the client is. The schema accepts `web` or `crazygames` and the field is optional, so older clients are `web`.
+
+- The server does not trust the field alone. A cab plays as `crazygames` only when the hello says so **and** the socket is a portal embed: `CORS_ORIGINS` is set, the upgrade carried an `Origin` that matches it and that is not the server's own origin ([[Server#WebSocket origins]]). Anything else plays as `web`.
+- Only a `crazygames` cab gets `shiftOver.bonus`: an opaque one-time token for the rewarded "double coins" claim, present when a public shift banked more than 0 Cab Coins and `CRAZYGAMES_GAME_ID` is set. The client trades it at `POST /api/wallet/ad-bonus` ([[Server#Ad bonus]], [[CrazyGames#Double coins]]). Party shifts never carry one.
+
 ## Events
 
-All events carry `net`, the cab they are about. Clients receive their own events, `joined`/`left`/`propBroken`/`propRestored` for everyone, and other events only when that cab (or the poach victim) is within 250 m.
+All events carry `net`, the cab they are about. Clients receive their own events, `joined`/`left`/`propBroken`/`propRestored` for everyone, and other events only when that cab (or the poach victim) is within 250 m. The exception is `shiftOver`: it is sent only to the cab it is about, never to others, because it can carry an ad-bonus token.
 
-| `kind`         | Extra fields                                                                                                                 |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `pickup`       | `customerId`                                                                                                                 |
-| `dropoff`      | `rating`, `earned`, `timeBonus`, `overtimeCut`                                                                               |
-| `fareFailed`   | –                                                                                                                            |
-| `tip`          | `tip` (`drift` \| `nearMiss` \| `hop` \| `air` \| `smash`), `amount`, `combo` — the Poach tip arrives in `poach.tip` instead |
-| `splash`       | –                                                                                                                            |
-| `poach`        | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `pigeon`)                                                         |
-| `parcel`       | `item` — collected                                                                                                           |
-| `itemUsed`     | `item`                                                                                                                       |
-| `coin`         | `site`, `coin` (index in the site), `amount` (Cab Coins) — collected                                                         |
-| `coinTrail`    | `site`, `amount` (Cab Coins) — trail bonus for collecting the whole group                                                    |
-| `missionDone`  | `mission` (goal id), `reward` (Cab Coins) — added to the shift wallet                                                        |
-| `spun`         | `cause` (`slick` \| `pigeon`)                                                                                                |
-| `shiftOver`    | `money`, `fares`, `poaches`, `rank`, `ranked`, `grade`, `payout`, `walletEarned` (Cab Coins: payout and shift wallet)        |
-| `propBroken`   | `prop` (index into `city.props`), one event per prop, sent to everyone                                                       |
-| `propRestored` | `prop`, no `net`, sent to everyone                                                                                           |
-| `joined`       | `player: RosterEntry`                                                                                                        |
-| `left`         | –                                                                                                                            |
+| `kind`         | Extra fields                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pickup`       | `customerId`                                                                                                                                                              |
+| `dropoff`      | `rating`, `earned`, `timeBonus`, `overtimeCut`                                                                                                                            |
+| `fareFailed`   | –                                                                                                                                                                         |
+| `tip`          | `tip` (`drift` \| `nearMiss` \| `hop` \| `air` \| `smash`), `amount`, `combo` — the Poach tip arrives in `poach.tip` instead                                              |
+| `splash`       | –                                                                                                                                                                         |
+| `poach`        | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `pigeon`)                                                                                                      |
+| `parcel`       | `item` — collected                                                                                                                                                        |
+| `itemUsed`     | `item`                                                                                                                                                                    |
+| `coin`         | `site`, `coin` (index in the site), `amount` (Cab Coins) — collected                                                                                                      |
+| `coinTrail`    | `site`, `amount` (Cab Coins) — trail bonus for collecting the whole group                                                                                                 |
+| `missionDone`  | `mission` (goal id), `reward` (Cab Coins) — added to the shift wallet                                                                                                     |
+| `spun`         | `cause` (`slick` \| `pigeon`)                                                                                                                                             |
+| `shiftOver`    | `money`, `fares`, `poaches`, `rank`, `ranked`, `grade`, `payout`, `walletEarned` (Cab Coins: payout and shift wallet), `bonus?` (ad-bonus claim token, see [[#Platform]]) |
+| `propBroken`   | `prop` (index into `city.props`), one event per prop, sent to everyone                                                                                                    |
+| `propRestored` | `prop`, no `net`, sent to everyone                                                                                                                                        |
+| `joined`       | `player: RosterEntry`                                                                                                                                                     |
+| `left`         | –                                                                                                                                                                         |
 
 ## Parties
 
@@ -174,7 +181,7 @@ Party messages share the socket with gameplay. `hello` carries either `city` (a 
 
 | `t`             | Fields                                                  | Effect                                                                                                                                                                                                                                                                           |
 | --------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`         | `token`, `party`, `car`, `driver`                       | Joins the party. Errors come back as `partyError`.                                                                                                                                                                                                                               |
+| `hello`         | `token`, `party`, `car`, `driver`, `platform?`          | Joins the party. Errors come back as `partyError`.                                                                                                                                                                                                                               |
 | `partySettings` | `settings: { rounds, maps, bots, sharedClock, locked }` | Host only, in the room. Replaces the whole settings. `maps` has one entry per round: a district id or `random`. `sharedClock` is `null` (personal clocks) or one of `SHARED_CLOCK_CHOICES` seconds. A non-host gets `onlyHost`; the host outside the room gets `alreadyStarted`. |
 | `startParty`    | –                                                       | Host only, in the room, with at least 2 connected members (`needPlayers` otherwise).                                                                                                                                                                                             |
 | `kick`          | `id`                                                    | Host only, in the room. The kicked id can't rejoin this party.                                                                                                                                                                                                                   |

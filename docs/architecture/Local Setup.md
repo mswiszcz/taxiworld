@@ -12,11 +12,24 @@ tags:
    - Portal: `http://localhost:5174/advertise/`. Sign up there to create an advertiser account. See [[Portal]].
    - Stripe keys are optional. Without `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` the server starts (with them, `PUBLIC_URL` is required too), and top-ups and refunds answer 503. See [[Advertising#Environment]].
 4. Open `http://localhost:5173`, create an account, pick a car and driver, press **Drive**, then **Enter** to start a shift.
+5. Optional, for the CrazyGames build ([[CrazyGames]]): add these keys to `.env`. All are optional, and without them the server behaves as before.
+   - `CORS_ORIGINS`: allowed origins, e.g. `http://localhost:8080` to try the portal zip locally.
+   - `CRAZYGAMES_GAME_ID`: turns on `/api/auth/crazygames` and the ad bonus.
+   - `TRUST_PROXY`: `true`, `false` or proxy IPs/CIDRs, only behind a reverse proxy.
+   - `VITE_SERVER_URL` is not a server key: it is read when the client is built (`VITE_SERVER_URL=http://localhost:3000 npm run build:crazygames`).
 
 > [!warning] Redis on Decima
 > Decima's shared Redis requires a password and `decima env` emits no `REDIS_URL` for host runs. Inside a Decima box it is provided; on the host point `REDIS_URL` at a Redis you control.
 
 > [!note] Claude Code sandbox
 > `tsx` cannot open its IPC pipe inside the sandbox and `~/.npm` is read-only there — see `CLAUDE.md`. Run the dev server outside the sandbox.
+
+## The CrazyGames build locally
+
+1. Start the server with `CORS_ORIGINS=http://localhost:8080` and a `CRAZYGAMES_GAME_ID`.
+2. `VITE_SERVER_URL=http://localhost:3000 npm run build:crazygames` writes `dist/taxiworld-crazygames.zip`.
+3. Unpack it and serve the folder on port 8080 with any static file server, then open `http://localhost:8080/`. The SDK treats `localhost` as its local environment (demo ads).
+
+The page and flags (`?useLocalSdk=true`, `?user_response=…`) are in [[CrazyGames#Local testing]]. `npm run dev -w client -- --mode crazygames` runs the same mode on `:5173` through the Vite proxy, without the double-coins offer.
 
 See [[Server]], [[Client]], [[City Pipeline]].
