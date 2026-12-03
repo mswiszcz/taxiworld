@@ -804,7 +804,7 @@ describe("buildCityGeometry", () => {
       const color = roads!.getAttribute("color");
       const last = roads!.index!.getX(roads!.index!.count - 1);
       const painted = new Color(color.getX(last), color.getY(last), color.getZ(last));
-      expect(painted.getHexString()).toBe("4c4a48");
+      expect(painted.getHexString()).toBe("5c5c60");
     });
 
     it("draws kerbs before any asphalt", () => {

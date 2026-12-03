@@ -34,9 +34,9 @@ const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
 const FOG_NEAR = 300;
-const ENVIRONMENT_INTENSITY = 0.3;
-const SUN = { color: "#FFCC8A", intensity: 3.4 } as const;
-const FILL = { sky: "#D2DCE8", ground: "#9A8870", intensity: 1.25 } as const;
+const ENVIRONMENT_INTENSITY = 0.15;
+const SUN = { color: "#FFE0B8", intensity: 3.2 } as const;
+const FILL = { sky: "#E6E4DE", ground: "#9A8870", intensity: 2.2 } as const;
 
 function skyDome(top: Color, horizon: Color): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
