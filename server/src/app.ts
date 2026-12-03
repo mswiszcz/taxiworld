@@ -55,6 +55,8 @@ export interface AppOptions {
   adAdmins?: readonly string[];
   payments?: Payments | null;
   corsOrigins?: readonly string[];
+  publicUrl?: string;
+  trustProxy?: boolean | string[];
   crazyGames?: CrazyGamesAuth;
   clientDirectory?: string;
   portalDirectory?: string;
@@ -62,7 +64,11 @@ export interface AppOptions {
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16 * 1024 });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    bodyLimit: 16 * 1024,
+    trustProxy: options.trustProxy ?? false,
+  });
   app.decorateRequest("session", null);
   app.decorateRequest("advertiser", null);
 
@@ -154,7 +160,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerChallengeRoutes(app, { sessions, challenges });
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
-  registerGameSocket(app, { sessions, users, lobby, loadouts, parties, allowsOrigin });
+  registerGameSocket(app, {
+    sessions,
+    users,
+    lobby,
+    loadouts,
+    parties,
+    origins: {
+      allows: allowsOrigin,
+      ...(options.publicUrl && { publicOrigin: new URL(options.publicUrl).origin }),
+    },
+  });
   await registerAdCreativeRoutes(app, { directory: options.adDirectory, creatives, guards });
   registerAdAuthRoutes(app, {
     advertisers,

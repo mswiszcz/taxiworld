@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOriginPattern, originMatcher, socketOriginAllowed } from "./origins.ts";
+import { classifySocketOrigin, isOriginPattern, originMatcher } from "./origins.ts";
 
 describe("originMatcher", () => {
   const allows = originMatcher(["https://play.example.com", "https://*.crazygames.com"]);
@@ -81,37 +81,60 @@ describe("isOriginPattern", () => {
     expect(isOriginPattern("https://*")).toBe(false);
     expect(isOriginPattern("https://a.*.example.com")).toBe(false);
     expect(isOriginPattern("https://*example.com")).toBe(false);
+    expect(isOriginPattern("https://*.com")).toBe(false);
+    expect(isOriginPattern("https://*.com:8443")).toBe(false);
   });
 });
 
-describe("socketOriginAllowed", () => {
-  const allows = originMatcher(["https://*.crazygames.com"]);
+describe("classifySocketOrigin", () => {
+  const allows = originMatcher(["https://*.crazygames.com", "https://play.example.com"]);
+  const HOST = "play.example.com";
 
-  it("allows a request without an Origin", () => {
-    expect(socketOriginAllowed(undefined, "play.example.com", allows)).toBe(true);
+  it("treats a request without an Origin as direct", () => {
+    expect(classifySocketOrigin(undefined, HOST, { allows })).toBe("direct");
   });
 
-  it("allows the server's own host", () => {
-    expect(socketOriginAllowed("https://play.example.com", "play.example.com", allows)).toBe(true);
+  it("treats a listed foreign origin as a portal", () => {
+    expect(classifySocketOrigin("https://www.crazygames.com", HOST, { allows })).toBe("portal");
   });
 
-  it("allows a listed foreign origin", () => {
-    expect(socketOriginAllowed("https://www.crazygames.com", "play.example.com", allows)).toBe(
-      true,
-    );
+  it("refuses an unlisted foreign origin", () => {
+    expect(classifySocketOrigin("https://evil.io", HOST, { allows })).toBe("refused");
   });
 
-  it("rejects an unlisted foreign origin", () => {
-    expect(socketOriginAllowed("https://evil.io", "play.example.com", allows)).toBe(false);
+  it("refuses a malformed Origin", () => {
+    expect(classifySocketOrigin("null", HOST, { allows })).toBe("refused");
   });
 
-  it("rejects the same host on another port", () => {
-    expect(socketOriginAllowed("https://play.example.com:8443", "play.example.com", allows)).toBe(
-      false,
-    );
+  describe("without a public URL", () => {
+    it("treats the Host's origin as direct", () => {
+      expect(classifySocketOrigin("https://play.example.com", HOST, { allows })).toBe("direct");
+    });
+
+    it("refuses the same host on another port", () => {
+      const origin = "https://play.example.com:8443";
+      expect(classifySocketOrigin(origin, HOST, { allows })).toBe("refused");
+    });
   });
 
-  it("rejects a malformed Origin", () => {
-    expect(socketOriginAllowed("null", "play.example.com", allows)).toBe(false);
+  describe("with a public URL", () => {
+    const origins = { allows, publicOrigin: "https://play.example.com" };
+
+    it("treats the public origin as direct", () => {
+      expect(classifySocketOrigin("https://play.example.com", "10.0.0.5:3000", origins)).toBe(
+        "direct",
+      );
+    });
+
+    it("ignores the Host header", () => {
+      const origin = "https://internal.example.net";
+      expect(classifySocketOrigin(origin, "internal.example.net", origins)).toBe("refused");
+    });
+  });
+
+  describe("without allowed origins", () => {
+    it("treats any origin as direct", () => {
+      expect(classifySocketOrigin("https://evil.io", HOST, { allows: null })).toBe("direct");
+    });
   });
 });

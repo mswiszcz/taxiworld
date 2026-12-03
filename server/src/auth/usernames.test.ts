@@ -1,6 +1,5 @@
-import { USERNAME_PATTERN } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { sanitizeUsername, withSuffix } from "./usernames.ts";
+import { isSuffixedName, sanitizeUsername, withSuffix } from "./usernames.ts";
 
 describe("sanitizeUsername", () => {
   it("keeps a valid name", () => {
@@ -20,9 +19,9 @@ describe("sanitizeUsername", () => {
   });
 
   describe("when too little is left", () => {
-    it("falls back to a valid name", () => {
-      expect(sanitizeUsername("ü-!")).toMatch(USERNAME_PATTERN);
-      expect(sanitizeUsername("")).toMatch(USERNAME_PATTERN);
+    it("has no name", () => {
+      expect(sanitizeUsername("ü-!")).toBeNull();
+      expect(sanitizeUsername("")).toBeNull();
     });
   });
 });
@@ -34,5 +33,19 @@ describe("withSuffix", () => {
 
   it("stays within 20 characters", () => {
     expect(withSuffix("a".repeat(20), 4821)).toBe(`${"a".repeat(15)}_4821`);
+  });
+});
+
+describe("isSuffixedName", () => {
+  it("recognises the suffixed form", () => {
+    expect(isSuffixedName("Rusty_4821", "Rusty")).toBe(true);
+    expect(isSuffixedName(`${"a".repeat(15)}_4821`, "a".repeat(20))).toBe(true);
+  });
+
+  it("rejects other names", () => {
+    expect(isSuffixedName("Rusty", "Rusty")).toBe(false);
+    expect(isSuffixedName("Rusty_cake", "Rusty")).toBe(false);
+    expect(isSuffixedName("Dusty_4821", "Rusty")).toBe(false);
+    expect(isSuffixedName("Rusty_4821", "Rusty_4821")).toBe(false);
   });
 });

@@ -39,6 +39,8 @@ async function main(): Promise<void> {
     adAdmins: config.AD_ADMIN_IDS,
     payments,
     corsOrigins: config.CORS_ORIGINS,
+    trustProxy: config.TRUST_PROXY,
+    publicUrl: config.PUBLIC_URL,
     crazyGames: config.CRAZYGAMES_GAME_ID
       ? { gameId: config.CRAZYGAMES_GAME_ID, keys: crazyGamesKeys() }
       : undefined,

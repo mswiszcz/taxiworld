@@ -17,7 +17,7 @@ import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
 import type { LoadoutSource } from "../game/progress.ts";
 import type { World, WorldClient } from "../game/world.ts";
-import { socketOriginAllowed, type OriginMatcher } from "./origins.ts";
+import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
 export const MAX_MESSAGE_BYTES = 1024;
@@ -41,7 +41,7 @@ export interface GameSocketDeps {
   lobby: Lobby;
   loadouts: LoadoutSource;
   parties: PartyRegistry;
-  allowsOrigin: OriginMatcher | null;
+  origins: SocketOrigins;
 }
 
 export interface Player {
@@ -74,6 +74,7 @@ class GameConnection {
     private readonly deps: GameSocketDeps,
     private readonly connections: Map<string, GameConnection>,
     private readonly log: FastifyBaseLogger,
+    private readonly portal: boolean,
   ) {
     this.helloTimer = setTimeout(
       () => this.reject("unauthorized", "hello not received in time", CLOSE_CODES.helloTimeout),
@@ -128,7 +129,7 @@ class GameConnection {
       car: message.car,
       driver: message.driver,
       bot: false,
-      platform: message.platform ?? "web",
+      platform: message.platform === "crazygames" && this.portal ? "crazygames" : "web",
       loadout,
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
@@ -232,17 +233,15 @@ function parse(raw: string): ClientMessage | null {
 
 export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): void {
   const connections = new Map<string, GameConnection>();
-  const { allowsOrigin } = deps;
+  const originOf = (request: FastifyRequest) =>
+    classifySocketOrigin(request.headers.origin, request.headers.host, deps.origins);
   const preValidation = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (
-      allowsOrigin &&
-      !socketOriginAllowed(request.headers.origin, request.headers.host, allowsOrigin)
-    ) {
+    if (originOf(request) === "refused") {
       await reply.code(403).send({ error: "Origin not allowed" });
     }
   };
   app.get("/ws", { websocket: true, preValidation }, (socket, request) => {
-    new GameConnection(socket, deps, connections, request.log);
+    new GameConnection(socket, deps, connections, request.log, originOf(request) === "portal");
   });
   app.addHook("preClose", async () => {
     for (const connection of [...connections.values()]) {

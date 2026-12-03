@@ -21,6 +21,32 @@ const payloadSchema = z.object({
   username: z.string().max(100),
 });
 
+export class CrazyGamesUnavailable extends Error {
+  constructor(cause: unknown) {
+    super("CrazyGames signing keys could not be fetched", { cause });
+    this.name = "CrazyGamesUnavailable";
+  }
+}
+
+function isKeyFetchFailure(error: unknown): boolean {
+  return (
+    error instanceof TypeError ||
+    error instanceof errors.JWKSTimeout ||
+    error instanceof errors.JWKSInvalid ||
+    (error instanceof errors.JOSEError && error.code === errors.JOSEError.code)
+  );
+}
+
+function reportingOutages(keys: JWTVerifyGetKey): JWTVerifyGetKey {
+  return async (header, token) => {
+    try {
+      return await keys(header, token);
+    } catch (error) {
+      throw isKeyFetchFailure(error) ? new CrazyGamesUnavailable(error) : error;
+    }
+  };
+}
+
 export function crazyGamesKeys(): JWTVerifyGetKey {
   return createRemoteJWKSet(CRAZYGAMES_JWKS_URL);
 }
@@ -30,7 +56,10 @@ export async function verifyCrazyGamesToken(
   { gameId, keys }: CrazyGamesAuth,
 ): Promise<CrazyGamesPlayer | null> {
   try {
-    const { payload } = await jwtVerify(token, keys, { algorithms: ["RS256"] });
+    const { payload } = await jwtVerify(token, reportingOutages(keys), {
+      algorithms: ["RS256"],
+      requiredClaims: ["exp"],
+    });
     const parsed = payloadSchema.safeParse(payload);
     if (!parsed.success || parsed.data.gameId !== gameId) return null;
     return { userId: parsed.data.userId, username: parsed.data.username };

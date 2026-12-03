@@ -48,6 +48,10 @@ export class AdBonusStore implements AdBonusIssuer {
   async take(token: string): Promise<AdBonusClaim | null> {
     return parseClaim(await this.redis.getdel(claimKey(token)));
   }
+
+  async restore(token: string, claim: AdBonusClaim): Promise<void> {
+    await this.redis.set(claimKey(token), JSON.stringify(claim), "EX", AD_BONUS_TTL_SECONDS);
+  }
 }
 
 function parseClaim(raw: string | null): AdBonusClaim | null {

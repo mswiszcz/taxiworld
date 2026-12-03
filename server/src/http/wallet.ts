@@ -47,6 +47,9 @@ export function registerWalletRoutes(
       const credited = await inTransaction(pool, async (client) => {
         await lockOwner(client, ownerId);
         return wallet.credit(client, ownerId, claim.amount, "adBonus", claim.ref);
+      }).catch(async (error: unknown) => {
+        await adBonus.restore(bonus, claim);
+        throw error;
       });
       if (!credited) return reply.code(404).send(NOT_FOUND);
       const response: AdBonusResponse = { wallet: await wallet.balance(ownerId) };
