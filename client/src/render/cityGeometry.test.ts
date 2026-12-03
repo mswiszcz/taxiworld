@@ -1416,6 +1416,70 @@ describe("buildCityGeometry", () => {
       });
     });
 
+    describe("with a neighbour covering 70 % of the wall", () => {
+      const long = (y: number): Vec2[] => [
+        [0, y],
+        [10, y],
+        [10, y + 20],
+        [0, y + 20],
+      ];
+      const footprint = styledFootprint(
+        "brick",
+        20,
+        (i) => long(i * 1e-3),
+        (style) => style.roofShape === "flat",
+      );
+      const y0 = footprint[0]![1];
+      const city = cityOf(
+        { height: 20, base: 0, footprint, party: [1] },
+        {
+          height: 12,
+          base: 0,
+          footprint: [
+            [10.2, y0],
+            [20, y0],
+            [20, y0 + 14],
+            [10.2, y0 + 14],
+          ],
+        },
+      );
+      const east = () => {
+        const walls: BufferGeometry[] = [];
+        buildCityGeometry(city, flat, {
+          record: (building, piece) => {
+            if (building === 0 && piece.kind === "walls") walls.push(piece.geometry);
+          },
+        });
+        return walls.flatMap((geometry) => {
+          const position = geometry.getAttribute("position");
+          const facade = geometry.getAttribute("facade");
+          return Array.from({ length: position.count / 3 }, (_, k) => k * 3)
+            .filter((i) => [0, 1, 2].every((v) => position.getX(i + v) > 9.9))
+            .map((i) => ({
+              y: [0, 1, 2].reduce((sum, v) => sum - position.getZ(i + v) / 3, 0) - y0,
+              band: readGroundBand(facade.getY(i)).kind,
+              row: facade.getX(i),
+            }));
+        });
+      };
+
+      it("keeps window rows from the ground on the open stretch", () => {
+        const open = east().filter(({ y }) => y > 16.5);
+        expect(open.length).toBeGreaterThan(0);
+        expect(open.every(({ band, row }) => band !== "blank" && row >= 0)).toBe(true);
+      });
+
+      it("blanks the covered stretch below the neighbour", () => {
+        const covered = east().filter(({ y }) => y < 13.5);
+        expect(covered.length).toBeGreaterThan(0);
+        expect(covered.every(({ band }) => band === "blank")).toBe(true);
+      });
+
+      it("cuts no window row and crowns the top", () => {
+        expect(cityDefects(city, flat, {})).toEqual({});
+      });
+    });
+
     describe("with shops beside a lower neighbour", () => {
       it("keeps the street shopfront", () => {
         const footprint = styledFootprint(

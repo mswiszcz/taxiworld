@@ -51,6 +51,7 @@ import {
   type WallSurface,
 } from "./facades.ts";
 import {
+  BAY_METRES,
   FLOOR_METRES,
   GOTHIC_STOREY_METRES,
   GROUND_FLOOR_METRES,
@@ -726,6 +727,7 @@ function crownExposedWalls(
   const { ring, crowned, facades, body, style, start, top, corniced } = exposure;
   const flush: Span[][] = [];
   const tight: Span[][] = [];
+  const stretches: WallStretch[][] = [];
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
     const [dx, dy] = direction(a, b);
@@ -739,11 +741,12 @@ function crownExposedWalls(
     ]) as [[Vec2, Vec2], [Vec2, Vec2]];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.max(1, Math.ceil(length / EXPOSURE_STEP));
-    let hidden = -Infinity;
+    const covers: Cover[] = [];
     let open: Span[] = [[0, 1]];
     const candidates = nearOutlines(outlines, own, [...near, ...far]);
     for (const outline of candidates) {
       for (const [from, to] of insideStretches(...far, outline.ring)) {
+        let crest = -Infinity;
         const pieces = outline.sloped ? Math.max(1, Math.round((to - from) * steps)) : 1;
         for (let k = 0; k < pieces; k++) {
           const [low, high] = [lerp(from, to, k / pieces), lerp(from, to, (k + 1) / pieces)];
@@ -751,14 +754,15 @@ function crownExposedWalls(
           const height = Math.max(
             ...samples.map((t) => outline.heightAt(...out(t, NEIGHBOUR_PROBE)) ?? -Infinity),
           );
-          if ((to - from) * length >= Math.min(CORNER_CONTACT, length / 4))
-            hidden = Math.max(hidden, height);
+          crest = Math.max(crest, height);
           if (height >= top - EXPOSED)
             open = clipSpans(open, [
               [0, low],
               [high, 1],
             ]);
         }
+        if ((to - from) * length >= Math.min(CORNER_CONTACT, length / 4))
+          covers.push({ from, to, crest });
       }
     }
     for (const [from, to] of crowned[i]!)
@@ -774,10 +778,18 @@ function crownExposedWalls(
       );
     flush.push(touching ? [] : open);
     tight.push(touching ? open : []);
-    if (hidden > start)
-      facades[i] = blankBelow(facades[i]!, hidden - start, top - start, style, corniced);
+    stretches.push(
+      bayStretches(covers, length).map(({ from, to, crest }) => ({
+        from,
+        to,
+        facade:
+          crest > start
+            ? blankBelow(facades[i]!, crest - start, top - start, style, corniced)
+            : facades[i]!,
+      })),
+    );
   });
-  setWallFacades(body, ring, (i) => facades[i]!);
+  setWallStretches(body, ring, stretches);
   const band = exposure.roofed ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const rise = corniced ? PARAPET_RISE : ROOF_EDGE_RISE;
   const crown = [
@@ -800,6 +812,142 @@ function crownExposedWalls(
   ];
   for (const geometry of crown) exposure.record?.({ kind: "crown", geometry });
   return crown;
+}
+
+interface Cover {
+  from: number;
+  to: number;
+  crest: number;
+}
+
+interface WallStretch {
+  from: number;
+  to: number;
+  facade: [number, number];
+}
+
+function bayStretches(covers: readonly Cover[], length: number): Cover[] {
+  const bays = wallSpan(length) / BAY_METRES;
+  const merged: Cover[] = [];
+  const outward = [...covers]
+    .map(({ from, to, crest }) => ({
+      from: Math.floor(from * bays + 1e-6) / bays,
+      to: Math.min(1, Math.ceil(to * bays - 1e-6) / bays),
+      crest,
+    }))
+    .sort((p, q) => p.from - q.from);
+  for (const cover of outward) {
+    const last = merged.at(-1);
+    if (last && cover.from <= last.to + 1e-9)
+      merged[merged.length - 1] = {
+        from: last.from,
+        to: Math.max(last.to, cover.to),
+        crest: Math.max(last.crest, cover.crest),
+      };
+    else merged.push(cover);
+  }
+  const stretches: Cover[] = [];
+  let at = 0;
+  for (const cover of merged) {
+    if (cover.from > at) stretches.push({ from: at, to: cover.from, crest: -Infinity });
+    stretches.push(cover);
+    at = cover.to;
+  }
+  if (at < 1) stretches.push({ from: at, to: 1, crest: -Infinity });
+  return stretches;
+}
+
+function setWallStretches(
+  geometry: BufferGeometry,
+  ring: readonly Vec2[],
+  stretches: readonly (readonly WallStretch[])[],
+): void {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const names = Object.keys(geometry.attributes).filter((name) => name !== "facade");
+  const sizes = names.map((name) => geometry.getAttribute(name).itemSize);
+  const corners: number[][][] = [];
+  const facades: [number, number][] = [];
+  const vertex = (i: number) =>
+    names.flatMap((name) => {
+      const attribute = geometry.getAttribute(name);
+      return Array.from(
+        { length: attribute.itemSize },
+        (_, c) => attribute.array[i * attribute.itemSize + c]!,
+      );
+    });
+  for (let i = 0; i < position.count; i += 3) {
+    const triangle = [i, i + 1, i + 2].map(vertex);
+    if (Math.abs(normal.getY(i)) >= 0.5) {
+      corners.push(triangle);
+      facades.push(PLAIN);
+      continue;
+    }
+    const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3;
+    const y = -(position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3;
+    const wall = nearestWall(ring, x, y);
+    const parts = stretches[wall]!;
+    if (parts.length === 1) {
+      corners.push(triangle);
+      facades.push(parts[0]!.facade);
+      continue;
+    }
+    const a = ring[wall]!;
+    const b = ring[(wall + 1) % ring.length]!;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const along = (k: number) =>
+      ((position.getX(i + k) - a[0]) * dx + (-position.getZ(i + k) - a[1]) * dy) /
+      (dx * dx + dy * dy);
+    const ts = [0, 1, 2].map(along);
+    for (const { from, to, facade } of parts) {
+      const piece = clipRange(triangle, ts, from, to);
+      for (let k = 1; k + 1 < piece.length; k++) {
+        corners.push([piece[0]!, piece[k]!, piece[k + 1]!]);
+        facades.push(facade);
+      }
+    }
+  }
+  names.forEach((name, n) => {
+    const offset = sizes.slice(0, n).reduce((sum, size) => sum + size, 0);
+    const size = sizes[n]!;
+    const data = new Float32Array(corners.length * 3 * size);
+    corners.forEach((triangle, t) =>
+      triangle.forEach((values, v) =>
+        data.set(values.slice(offset, offset + size), (t * 3 + v) * size),
+      ),
+    );
+    geometry.setAttribute(name, new BufferAttribute(data, size));
+  });
+  const facade = new Float32Array(corners.length * 6);
+  facades.forEach((value, t) => {
+    for (let v = 0; v < 3; v++) facade.set(value, (t * 3 + v) * 2);
+  });
+  geometry.setAttribute("facade", new BufferAttribute(facade, 2));
+}
+
+function clipRange(
+  triangle: readonly number[][],
+  ts: readonly number[],
+  from: number,
+  to: number,
+): number[][] {
+  let polygon = triangle.map((values, k) => ({ values, t: ts[k]! }));
+  for (const [edge, keep] of [
+    [from, (t: number) => t >= from - 1e-9],
+    [to, (t: number) => t <= to + 1e-9],
+  ] as const) {
+    const next: typeof polygon = [];
+    polygon.forEach((p, k) => {
+      const q = polygon[(k + 1) % polygon.length]!;
+      if (keep(p.t)) next.push(p);
+      if (keep(p.t) !== keep(q.t)) {
+        const f = (edge - p.t) / (q.t - p.t);
+        next.push({ values: p.values.map((value, c) => lerp(value, q.values[c]!, f)), t: edge });
+      }
+    });
+    polygon = next;
+  }
+  return polygon.length >= 3 ? polygon.map(({ values }) => values) : [];
 }
 
 function nearOutlines(
