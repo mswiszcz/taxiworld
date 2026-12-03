@@ -73,9 +73,7 @@ export function probeCompressionSupport(
 let loader: KTX2Loader | undefined;
 
 function createLoader(): KTX2Loader {
-  return new KTX2Loader()
-    .setTranscoderPath(`${import.meta.env.BASE_URL}basis/`)
-    .detectSupport(probeCompressionSupport() as never);
+  return new KTX2Loader().detectSupport(probeCompressionSupport() as never);
 }
 
 export function loadKtx2(url: string): Promise<CompressedTexture> {
