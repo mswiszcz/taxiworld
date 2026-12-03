@@ -29,6 +29,11 @@ const SERVABLE_CAMPAIGNS_SQL = `
          OR COALESCE(today.spend, 0) < c.daily_budget_micros * $2::float8)
 `;
 
+export interface CatalogState {
+  version: number;
+  campaigns: readonly ServableCampaign[];
+}
+
 interface ServableRow {
   id: string;
   advertiser_id: string;
@@ -43,6 +48,7 @@ export class CampaignCatalog implements AdCatalog {
   private serialized = JSON.stringify(this.campaignList);
   private versionNumber = 0;
   private timer: NodeJS.Timeout | null = null;
+  private readonly listeners = new Set<(state: CatalogState) => void>();
 
   constructor(
     private readonly pool: Pool,
@@ -58,6 +64,15 @@ export class CampaignCatalog implements AdCatalog {
     return this.campaignList;
   }
 
+  state(): CatalogState {
+    return { version: this.versionNumber, campaigns: this.campaignList };
+  }
+
+  onChange(listener: (state: CatalogState) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
   async refresh(): Promise<void> {
     const next = await this.load();
     const serialized = JSON.stringify(next);
@@ -65,6 +80,8 @@ export class CampaignCatalog implements AdCatalog {
     this.serialized = serialized;
     this.campaignList = next;
     this.versionNumber += 1;
+    const state = this.state();
+    for (const listener of this.listeners) listener(state);
   }
 
   start(intervalMs = DEFAULT_REFRESH_MS): void {

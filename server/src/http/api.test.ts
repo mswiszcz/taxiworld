@@ -10,10 +10,16 @@ import { DatabaseShiftSink } from "../db/shiftSink.ts";
 import { ShiftRepository, type ShiftRecord } from "../db/shifts.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { migrate } from "../db/migrate.ts";
+import { createCityRuntime } from "../game/simulation.ts";
 import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_RATE_LIMIT, GUEST_RATE_LIMIT } from "./auth.ts";
 import { METRICS_RATE_LIMIT } from "./metrics.ts";
+
+vi.mock(import("../game/simulation.ts"), async (original) => {
+  const module = await original();
+  return { ...module, createCityRuntime: vi.fn(module.createCityRuntime) };
+});
 
 let database: TestDatabase;
 let testApp: TestApp;
@@ -559,6 +565,12 @@ describe("GET /api/cities/:id", () => {
     const response = await app.inject("/api/cities/london");
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ id: "london", name: "Test Town" });
+  });
+
+  it("does not build the city runtime", async () => {
+    vi.mocked(createCityRuntime).mockClear();
+    await app.inject("/api/cities/london");
+    expect(createCityRuntime).not.toHaveBeenCalled();
   });
 
   it("compresses when asked", async () => {

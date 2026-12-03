@@ -8,26 +8,26 @@ import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
 export interface LoadedCity {
   json: string;
   etag: string;
-  runtime: CityRuntime;
 }
 
 export class CityStore {
   private readonly loaded = new Map<CityId, Promise<LoadedCity | null>>();
+  private readonly runtimes = new Map<CityId, Promise<CityRuntime | null>>();
 
   constructor(
     private readonly directory: string,
-    private readonly log: FastifyBaseLogger,
+    private readonly log: Pick<FastifyBaseLogger, "warn">,
   ) {}
 
   load(id: CityId): Promise<LoadedCity | null> {
-    const cached = this.loaded.get(id);
-    if (cached) return cached;
-    const loading = this.read(id);
-    this.loaded.set(id, loading);
-    void loading.then((city) => {
-      if (!city) this.loaded.delete(id);
+    return memoised(this.loaded, id, () => this.read(id));
+  }
+
+  runtime(id: CityId): Promise<CityRuntime | null> {
+    return memoised(this.runtimes, id, async () => {
+      const city = await this.load(id);
+      return city && createCityRuntime(id, JSON.parse(city.json) as CityData);
     });
-    return loading;
   }
 
   private async read(id: CityId): Promise<LoadedCity | null> {
@@ -39,11 +39,25 @@ export class CityStore {
       return {
         json,
         etag: `"${createHash("sha256").update(json).digest("base64url").slice(0, 22)}"`,
-        runtime: createCityRuntime(id, data),
       };
     } catch (error) {
       this.log.warn({ err: error, path }, "city data unavailable");
       return null;
     }
   }
+}
+
+function memoised<T>(
+  cache: Map<CityId, Promise<T | null>>,
+  id: CityId,
+  build: () => Promise<T | null>,
+): Promise<T | null> {
+  const cached = cache.get(id);
+  if (cached) return cached;
+  const loading = build();
+  cache.set(id, loading);
+  void loading.then((value) => {
+    if (!value) cache.delete(id);
+  });
+  return loading;
 }

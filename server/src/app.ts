@@ -96,7 +96,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   const adServing = { catalog, impressions };
   const adBonus = new AdBonusStore(options.redis, app.log);
-  const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink, {
+  const lobby = new Lobby((id) => cities.runtime(id), shiftSink, {
     ads: adServing,
     log: app.log,
     adBonus,
@@ -106,10 +106,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     random: Math.random,
     log: app.log,
     createWorld: async (id, map, { botTarget, party, onRoundEnd }) => {
-      const city = await cities.load(map);
+      const city = await cities.runtime(map);
       return (
         city &&
-        new World(id, city.runtime, shiftSink, {
+        new World(id, city, shiftSink, {
           botTarget,
           party,
           onRoundEnd: (_world, result) => onRoundEnd(result),
