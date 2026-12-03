@@ -35,6 +35,13 @@ A Poki build of Taxiworld for Poki's Player Fit and Web Fit tests, built on the 
 - **Privacy policy.** Shown in-game: a "Privacy" link in the garage footer opens a dialog. The text describes what Taxiworld actually stores. Flagged for the user's legal review.
 - **Hosting.** Poki's game host goes in `CORS_ORIGINS`, and our WebSocket and API host goes in Poki's external-request approval.
 
+## Decisions after the SDK digest
+
+- **Login.** Poki's verify endpoint needs an API key that only an account manager hands out, and it returns only `user_id`. **For the tests, Poki players are guests** with generated names. A `poki` identity provider waits for a deal.
+- **Origins.** Poki serves games from `*.poki-gdn.com` / `*.gdn.poki.com` (from SDK code, unverified). Both wildcards go in `CORS_ORIGINS` for the test server. Our `wss://` and API host go in Poki's external-request approval.
+- **`init()`** runs behind a timeout, because it may hang under ad blockers. If it fails, the build falls back to the offline-portal platform (no ads), the same as CrazyGames.
+- **No banners.** We don't use `displayAd`.
+
 ## Out of scope
 
 Signing a deal, in-game purchases (not allowed), chat (none), and the CrazyGames launch.
