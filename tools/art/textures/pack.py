@@ -13,6 +13,7 @@ Usage: uv run tools/art/textures/pack.py TILES_DIR OUT_DIR [--no-encode]
 
 import argparse
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np

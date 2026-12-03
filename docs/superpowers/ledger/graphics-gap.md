@@ -55,7 +55,7 @@ Follow-ups for the lead after B merges (outside C's fence):
 - Docs mentioning `setAtmosphere`, glass `envMapIntensity` and the studio environment go to the docs worker.
   | 9 | opus | impl | B surface packs | ~25 min | clean | report truncated by harness; resent on request. Known limits: slate rows follow world xz, not the slope; skyline outskirts stay untextured (distant filler) |
 
-Lead touch-up 6abb7fa: road colours warmed (`#4C4A48`/`#53504D`/`#5B5854`), clouds 36/24/14.
+Lead touch-up 6abb7fa: road colours warmed, clouds 36/24/14. The visual pass then set roads to `#5C5C60`/`#636366`/`#6A6A6C`.
 | 10 | opus | review | R final review | ~12 min | — | S1 0 / S2 3 / S3 7. F3 premise partly false (civic/gothic never get gables); F6 premise false: the seam (wrap diff 12.7 vs inner 7) is already in the 512 source tile from tile.py, not from the resize |
 | 11 | haiku | impl | F fix round (F1–F3, F5–F9) | ~6 min | clean | worker caught two false premises in the review and said so |
 
@@ -63,3 +63,4 @@ Accepted, not fixed: F4 (bricks squeezed on short walls, wall u snapped to 4 m b
 | 12 | opus | visual | V visual pass + tuning | ~35 min | clean | found NaN-normal bloom glare from `flatShading` (approval crossed with its report; applied in a second commit); retuned road, fill, env, bloom |
 
 Gate on d4832c8 (clean detached checkout): 203 files, 3212 tests pass; typecheck clean; lint clean except this ledger's formatting (fixed here).
+| 13 | haiku | docs | Doc from code | ~10 min | clean | found a real bug: `pack.py` used `sys.exit` without importing `sys` (lead fixed) and a stale ledger line |
