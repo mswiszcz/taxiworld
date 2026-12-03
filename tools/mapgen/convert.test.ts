@@ -143,6 +143,18 @@ describe("toRoads", () => {
       },
     ]);
   });
+
+  it("drops zero-length segments after rounding", () => {
+    const roads = toRoads(
+      { kind: "minor", width: 8, bridge: false },
+      [
+        [10.01, 20.02],
+        [10.04, 20.03],
+      ],
+      { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    );
+    expect(roads).toEqual([]);
+  });
 });
 
 describe("carveRoads", () => {

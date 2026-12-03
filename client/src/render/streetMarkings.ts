@@ -34,6 +34,10 @@ export const ZEBRA_PITCH = 1.1;
 export const JUNCTION_MARGIN = 2;
 export const ZEBRA_SPACING = 20;
 const ZEBRA_CHANCE = 0.65;
+const ZEBRA_MIN_ROAD = 14;
+const ZEBRA_MAX_CURVE_DOT = 0.92;
+const STOP_LINE_WIDTH = 0.45;
+const STOP_LINE_OFFSET = 1.5;
 const LANE_LINE_MIN_WIDTH = 10;
 const CENTRE_WIDTH = 0.3;
 const DOUBLE_GAP = 0.22;
@@ -115,10 +119,13 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       strips.push(...lineMarkings(road, line, lengths, from, to));
     }
     for (const { s, junction } of stops) {
-      if (!hasZebra(junction)) continue;
+      if (!hasZebra(junction) || total < ZEBRA_MIN_ROAD) continue;
       for (const side of [-1, 1]) {
         const centre = s + side * (junction.clearance + JUNCTION_MARGIN + ZEBRA_LENGTH / 2);
         if (centre - ZEBRA_LENGTH / 2 < 0 || centre + ZEBRA_LENGTH / 2 > total) continue;
+        const [tx0, ty0] = tangentAt(line, lengths, Math.max(0, centre - ZEBRA_LENGTH));
+        const [tx1, ty1] = tangentAt(line, lengths, Math.min(total, centre + ZEBRA_LENGTH));
+        if (tx0 * tx1 + ty0 * ty1 < ZEBRA_MAX_CURVE_DOT) continue;
         const point = pointAlong(line, lengths, centre);
         const crowded = crossings.some(
           (other) =>
@@ -128,6 +135,10 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
         if (crowded || landsOnOtherRoad(roads, road, point)) continue;
         crossings.push({ point, junction });
         strips.push(...zebra(road, line, lengths, centre));
+        const stopS = centre + side * (ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET);
+        if (stopS >= 0 && stopS <= total) {
+          strips.push(stopLine(road, line, lengths, stopS, side));
+        }
       }
     }
   }
@@ -219,4 +230,27 @@ function zebra(road: Road, line: Vec2[], lengths: number[], s: number): MarkingS
       road,
     };
   });
+}
+
+function stopLine(
+  road: Road,
+  line: Vec2[],
+  lengths: number[],
+  s: number,
+  side: number,
+): MarkingStrip {
+  const [cx, cy] = pointAlong(line, lengths, s);
+  const [tx, ty] = tangentAt(line, lengths, s);
+  const half = road.width / 2 - 0.3;
+  const from = road.oneway ? -half : side < 0 ? 0.25 : -half;
+  const to = road.oneway ? half : side < 0 ? half : -0.25;
+  return {
+    points: [
+      [cx - ty * from, cy + tx * from],
+      [cx - ty * to, cy + tx * to],
+    ],
+    width: STOP_LINE_WIDTH,
+    color: "white",
+    road,
+  };
 }

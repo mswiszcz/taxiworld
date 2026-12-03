@@ -6,8 +6,15 @@ import type { QualityProfile } from "./quality.ts";
 const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
 const SURFACE_PACK_MAX = 512;
-const STRENGTH = { asphalt: 0.25, slab: 0.4, plaza: 0.36, grass: 0.35, patch: 0.3, paving: 0.28 };
+const STRENGTH = { asphalt: 0.34, slab: 0.44, plaza: 0.42, grass: 0.32, patch: 0.34, paving: 0.26 };
 const PAVING_WARMTH = 0.06;
+const RELIEF_STRENGTH = 0.14;
+const RELIEF_NEAR = 12;
+const RELIEF_FAR = 45;
+
+export interface GroundDetailOptions {
+  triplanar?: boolean;
+}
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
 export type SurfacePack = "walls" | "roofs" | "ground" | "wallrelief" | "walldetail";
@@ -37,33 +44,89 @@ export async function loadSurfacePack(
   return texture;
 }
 
-export function applyGroundDetail(material: MeshStandardMaterial, detail: Texture): void {
+export function applyGroundDetail(
+  material: MeshStandardMaterial,
+  detail: Texture,
+  options: GroundDetailOptions = {},
+): void {
+  const triplanar = options.triplanar === true;
+  material.customProgramCacheKey = () => (triplanar ? "ground-detail-triplanar" : "ground-detail");
   material.onBeforeCompile = (shader) => {
     shader.uniforms.groundDetail = { value: detail };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 surface;\nvarying vec4 vSurface;\nvarying vec2 vGround;",
+        `#include <common>
+        attribute vec4 surface;
+        varying vec4 vSurface;
+        varying vec3 vGroundPos;
+        ${triplanar ? "varying vec3 vGroundNormal;" : ""}`,
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvSurface = surface;\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;",
+        `#include <begin_vertex>
+        vSurface = surface;
+        vGroundPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        ${triplanar ? "vGroundNormal = normalize(mat3(modelMatrix) * objectNormal);" : ""}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nuniform sampler2D groundDetail;\nvarying vec4 vSurface;\nvarying vec2 vGround;",
+        `#include <common>
+        uniform sampler2D groundDetail;
+        varying vec4 vSurface;
+        varying vec3 vGroundPos;
+        ${triplanar ? "varying vec3 vGroundNormal;" : ""}
+        vec3 groundPerturbNormal(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
+          vec3 sx = dFdx(surf_pos);
+          vec3 sy = dFdy(surf_pos);
+          float lx = dot(sx, sx);
+          float ly = dot(sy, sy);
+          if (lx < 1e-10 || ly < 1e-10) return surf_norm;
+          vec3 vSigmaX = sx * inversesqrt(lx);
+          vec3 vSigmaY = sy * inversesqrt(ly);
+          vec3 R1 = cross(vSigmaY, surf_norm);
+          vec3 R2 = cross(surf_norm, vSigmaX);
+          float fDet = dot(vSigmaX, R1) * faceDir;
+          if (abs(fDet) < 1e-10) return surf_norm;
+          vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+          return normalize(abs(fDet) * surf_norm - vGrad);
+        }`,
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        vec4 fine = texture2D(groundDetail, vGround / ${GROUND_TILE_METRES.toFixed(1)}) - 0.5;
-        float broad = texture2D(groundDetail, vGround / ${PATCH_METRES.toFixed(1)}, 4.0).a - 0.5;
+        vec2 groundUv = vGroundPos.xz;
+        ${
+          triplanar
+            ? `vec3 gn = abs(vGroundNormal);
+        if (gn.y < 0.5) {
+          groundUv = gn.x > gn.z ? vec2(vGroundPos.z, vGroundPos.y) : vec2(vGroundPos.x, vGroundPos.y);
+        }`
+            : ""
+        }
+        vec4 fine = texture2D(groundDetail, groundUv / ${GROUND_TILE_METRES.toFixed(1)}) - 0.5;
+        float broad = texture2D(groundDetail, groundUv / ${PATCH_METRES.toFixed(1)}, 4.0).a - 0.5;
         vec4 strength = vec4(${STRENGTH.asphalt}, ${STRENGTH.slab}, ${STRENGTH.plaza}, ${STRENGTH.grass});
         float paving = (vSurface.y + vSurface.z) * broad;
         float detail = dot(fine * strength, vSurface) * 2.0 + broad * ${STRENGTH.patch} * vSurface.x + paving * ${STRENGTH.paving};
         vec3 warmth = vec3(1.0 + paving * ${PAVING_WARMTH}, 1.0, 1.0 - paving * ${PAVING_WARMTH});
         diffuseColor.rgb *= (1.0 + detail) * warmth;`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor - detail * 0.22 * vSurface.x - detail * 0.10 * (vSurface.y + vSurface.z), 0.55, 1.0);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        float reliefWeight = dot(vSurface.xyz, vec3(0.45, 0.9, 1.0));
+        if (reliefWeight > 0.01) {
+          float reliefFade = 1.0 - smoothstep(${RELIEF_NEAR.toFixed(1)}, ${RELIEF_FAR.toFixed(1)}, length(vViewPosition));
+          float reliefH = dot(fine.xyz, vSurface.xyz) * reliefFade * ${RELIEF_STRENGTH.toFixed(3)};
+          normal = groundPerturbNormal(-vViewPosition, normal, vec2(dFdx(reliefH), dFdy(reliefH)), faceDirection);
+        }`,
       );
   };
 }

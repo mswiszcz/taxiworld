@@ -263,6 +263,26 @@ describe("roadMarkings", () => {
         expect(zebras(plainAt)).toEqual([]);
       });
     });
+
+    it("skips zebra crossings on tightly curved arcs", () => {
+      const curved = [
+        road("minor", [
+          [zebraAt - 100, 0],
+          [zebraAt, 0],
+          [zebraAt + 10, 0],
+          [zebraAt + 10, 20],
+          [zebraAt + 10, 80],
+        ]),
+        road("minor", [
+          [zebraAt, 0],
+          [zebraAt, 100],
+        ]),
+      ];
+      const stripes = roadMarkings(curved).filter(
+        (strip) => strip.width > 0.5 && strip.points[0]![0] > zebraAt + 4,
+      );
+      expect(stripes).toEqual([]);
+    });
   });
 
   describe("with service roads", () => {

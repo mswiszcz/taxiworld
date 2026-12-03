@@ -882,14 +882,91 @@ describe("buildCityGeometry", () => {
       const color = roads!.getAttribute("color");
       const last = roads!.index!.getX(roads!.index!.count - 1);
       const painted = new Color(color.getX(last), color.getY(last), color.getZ(last));
-      expect(painted.getHexString()).toBe("5c5c60");
+      expect(painted.getHexString()).toBe("525358");
     });
 
     it("draws kerbs before any asphalt", () => {
       const color = roads!.getAttribute("color");
       const first = roads!.index!.getX(0);
       const painted = new Color(color.getX(first), color.getY(first), color.getZ(first));
-      expect(painted.getHexString()).toBe("9a9488");
+      expect(painted.getHexString()).toBe("c0b9ad");
+    });
+  });
+
+  describe("with parks and plazas", () => {
+    const city: CityFixture = {
+      ...emptyCity,
+      areas: [
+        { kind: "plaza", polygon: square(0, 0, 20) },
+        { kind: "park", polygon: square(40, 0, 20) },
+        { kind: "water", polygon: square(45, 5, 10) },
+      ],
+    };
+    const { areas } = buildCityGeometry(city, slope);
+
+    it("emits conformal textured geometry for parks and plazas", () => {
+      expect(areas).toBeDefined();
+      expect(areas!.getAttribute("surface")).toBeDefined();
+      expect(areas!.index!.count).toBeGreaterThan(0);
+    });
+
+    it("keeps park triangles out of overlapping water polygons", () => {
+      const pos = areas!.getAttribute("position");
+      const idx = areas!.index!;
+      let insideWater = 0;
+      for (let t = 0; t < idx.count; t += 3) {
+        const cx =
+          (pos.getX(idx.getX(t)) + pos.getX(idx.getX(t + 1)) + pos.getX(idx.getX(t + 2))) / 3;
+        const cy =
+          -(pos.getZ(idx.getX(t)) + pos.getZ(idx.getX(t + 1)) + pos.getZ(idx.getX(t + 2))) / 3;
+        if (cx > 45.5 && cx < 54.5 && cy > 5.5 && cy < 14.5) insideWater++;
+      }
+      expect(insideWater).toBe(0);
+    });
+  });
+
+  describe("with bridge surface textures and street-clear piers", () => {
+    const city: CityFixture = {
+      ...emptyCity,
+      roads: [
+        {
+          kind: "major",
+          width: 12,
+          bridge: true,
+          points: [
+            [0, 0],
+            [100, 0],
+          ],
+        },
+        {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          points: [
+            [50, -50],
+            [50, 50],
+          ],
+        },
+      ],
+    };
+    const flatHigh: CitySurface = {
+      surfaceHeight: () => 0,
+      terrainHeight: () => 0,
+      deckHeight: (x, y) => (Math.abs(y) < 10 && x >= -16 && x <= 116 ? 12 : 0),
+      waterLevel: () => 0,
+    };
+    const { bridges, markings } = buildCityGeometry(city, flatHigh);
+
+    it("tags bridge vertices with surface attributes for ground detail", () => {
+      expect(bridges!.getAttribute("surface")).toBeDefined();
+    });
+
+    it("places bridge markings strictly above the deck surface", () => {
+      const ys = vertices(markings!)
+        .filter(([, y, z]) => y > 1 && Math.abs(z) < 10)
+        .map(([, y]) => y);
+      expect(ys.length).toBeGreaterThan(0);
+      for (const y of ys) expect(y).toBeGreaterThan(12 + ROAD_LIFT.major + 0.01);
     });
   });
 

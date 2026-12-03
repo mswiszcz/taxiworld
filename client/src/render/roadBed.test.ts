@@ -73,4 +73,12 @@ describe("sinkRoadBed", () => {
       expect(sinkRoadBed(grid, ridge, [road(true)])).toEqual(ridge);
     });
   });
+
+  describe("on a linear slope", () => {
+    const slope = Float32Array.from({ length: 81 }, (_, i) => (i % 9) * 0.8);
+
+    it("leaves constant-grade terrain unsunk", () => {
+      expect(sinkRoadBed(grid, slope, [road()])).toEqual(slope);
+    });
+  });
 });
