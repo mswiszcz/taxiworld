@@ -5,7 +5,7 @@
 """Pack four greyscale surface tiles into the RGBA channels of one texture per surface group.
 
 Each channel is the tile's luminance centred on 0.5 and scaled so its 2nd-98th percentile spread
-stays within 0.4 of the mean.
+spans 0.3 either side of the mean.
 
 Usage: uv run tools/art/textures/pack.py TILES_DIR OUT_DIR
 """
@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 SIZE = 512
-MAX_SPREAD = 0.4
+MAX_SPREAD = 0.3
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 PACKS = {
     "walls": ("brick", "stucco", "stone_blocks", "roof_slate"),
@@ -40,7 +40,7 @@ def centred(luminance: np.ndarray) -> np.ndarray:
     mean = luminance.mean()
     deviation = luminance - mean
     spread = max(abs(np.percentile(luminance, 2) - mean), abs(np.percentile(luminance, 98) - mean))
-    scale = min(1, MAX_SPREAD / spread) if spread else 1
+    scale = MAX_SPREAD / spread if spread else 1
     return np.clip(0.5 + deviation * scale, 0, 1)
 
 

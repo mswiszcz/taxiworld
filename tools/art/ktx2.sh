@@ -25,7 +25,7 @@ if [ -n "$size" ]; then
 fi
 
 basisu "$source_png" \
-  -uastc -uastc_level 2 -uastc_rdo_l 1 \
+  -uastc -uastc_level 2 -uastc_rdo_l 3 \
   -mipmap \
   -"$mode" \
   -output_file "$output" >/dev/null
