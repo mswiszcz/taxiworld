@@ -126,7 +126,7 @@ Still open:
 
 The download and GPU table in step 1 predates the roofs pack and the sky. The sky's own costs are in [[City and Landmarks#Sky, water and distance]].
 
-Closed by buildings pass 3 (`docs/superpowers/ledger/buildings-3.md`): facade depth from baked normal, occlusion and height maps with a one-step parallax (step 3 and [[Textures#Facade maps]]); chimneys seated on their roofs at every corner; parapets and copings clipped against neighbouring footprints with bevelled corners; and a whole-city check as a test (`render/cityCheck.ts`). The facade tiles ship as lossless WebP.
+Closed by buildings pass 3 (`docs/superpowers/ledger/buildings-3.md`): facade depth from baked normal, occlusion and height maps with a one-step parallax (step 3 and [[Textures#Facade maps]]); chimneys seated on their roofs at every corner; parapets and copings clipped against neighbouring footprints, with corners limited to √2 × their overhang; and a whole-city check as a test (`render/cityCheck.ts`). The facade tiles ship as lossless WebP.
 
 Still open after pass 3:
 
