@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 
-export const SUN_DIRECTION = new Vector3(-0.45, 0.8, 0.35).normalize();
+export const SUN_DIRECTION = new Vector3(-0.45, 0.45, 0.35).normalize();
 
 const RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
 const UP = SUN_DIRECTION.clone().cross(RIGHT).normalize();

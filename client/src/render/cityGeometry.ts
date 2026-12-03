@@ -204,6 +204,7 @@ export interface CitySurface {
 export interface CityDetail {
   cornices: boolean;
   awnings: boolean;
+  roofShapes: boolean;
   roofDetail: boolean;
   roadSpan: number;
 }
@@ -211,6 +212,7 @@ export interface CityDetail {
 export const FULL_DETAIL: CityDetail = {
   cornices: true,
   awnings: true,
+  roofShapes: true,
   roofDetail: true,
   roadSpan: ROAD_SPAN,
 };
@@ -289,7 +291,10 @@ function shapeOf(ring: readonly Vec2[]): Shape {
 }
 
 const wallUv = (lift: number): ExtrudeGeometryOptions["UVGenerator"] => ({
-  generateTopUV: () => [new Vector2(), new Vector2(), new Vector2()],
+  generateTopUV: (_geometry, vertices, indexA, indexB, indexC) =>
+    [indexA, indexB, indexC].map(
+      (index) => new Vector2(vertices[index * 3]!, -vertices[index * 3 + 1]!),
+    ),
   generateSideWallUV: (_geometry, vertices, indexA, indexB, indexC, indexD) => {
     const length = wallSpan(
       Math.hypot(
@@ -312,7 +317,7 @@ function setWallSurface(geometry: BufferGeometry, wall: WallSurface): void {
   const normals = geometry.getAttribute("normal");
   const surface = new Float32Array(normals.count);
   for (let i = 0; i < normals.count; i++)
-    surface[i] = Math.abs(normals.getY(i)) < 0.5 ? wall : WALL_SURFACE.plain;
+    surface[i] = Math.abs(normals.getY(i)) < 0.5 ? wall : WALL_SURFACE.felt;
   geometry.setAttribute("wallSurface", new BufferAttribute(surface, 1));
 }
 
@@ -521,7 +526,7 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const { detail } = context;
   const corniced = detail.cornices && style.cornice;
   const eaves = top + (corniced ? PARAPET_RISE : 0);
-  const roof = detail.roofDetail ? roofGeometry(ring, party, eaves, start, style) : undefined;
+  const roof = detail.roofShapes ? roofGeometry(ring, party, eaves, start, style) : undefined;
   if (corniced) {
     const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
     parts.push(...parapet(ring, top, style, party, detail.roofDetail, band));
@@ -532,11 +537,12 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
     if (awnings) parts.push(awnings);
   }
   const outline = { ring, crest: eaves + (roof?.rise ?? 0) };
-  if (!detail.roofDetail) return { parts, gables: [], outline };
+  const gables = roof?.gables ?? [];
   if (roof) parts.push(roof.geometry);
-  else if (!corniced) parts.push(...roofEdge(ring, top, style, party));
+  if (!detail.roofDetail) return { parts, gables, outline };
+  if (!roof && !corniced) parts.push(...roofEdge(ring, top, style, party));
   parts.push(...roofDetail(ring, eaves, style, top - start, roof));
-  return { parts, gables: roof?.gables ?? [], outline };
+  return { parts, gables, outline };
 }
 
 function wallSamples(a: Vec2, b: Vec2): Vec2[] {
