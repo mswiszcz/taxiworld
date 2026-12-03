@@ -38,8 +38,9 @@ export interface Payout {
   total: number;
 }
 
-export function shiftPayoutLines(walletEarned: number, payout: number): Payout {
+export function shiftPayoutLines(walletEarned: number, payout: number, adBonus = 0): Payout {
   const lines: PayoutLine[] = [{ label: WALLET.currency, amount: walletEarned }];
   if (payout > 0) lines.push({ label: "shift bonus", amount: payout });
-  return { lines, total: walletEarned + payout };
+  if (adBonus > 0) lines.push({ label: "ad bonus", amount: adBonus });
+  return { lines, total: walletEarned + payout + adBonus };
 }

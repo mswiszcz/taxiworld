@@ -1,8 +1,11 @@
 import { WALLET, type LicenceGrade } from "@taxiworld/shared";
+import { NO_AD_NOTICE, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
 import { formatCoins, formatMoney, formatRank, spokenCoins } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
-import { shiftPayoutLines } from "../game/wallet.ts";
+import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
+import type { BannerSlot } from "./bannerSlot.ts";
 import { el, setText } from "./dom.ts";
+import { videoIcon } from "./icons.ts";
 
 export interface ResultsCard {
   money: number;
@@ -21,6 +24,11 @@ export interface ResultsCues {
   slam(): void;
 }
 
+export interface ResultsExtras {
+  doubleCoins?: () => Promise<DoubleCoinsOutcome>;
+  banner?: BannerSlot;
+}
+
 export interface ResultsView {
   card: HTMLElement;
   focus: HTMLElement;
@@ -29,10 +37,20 @@ export interface ResultsView {
 
 const TICK_SECONDS = 0.07;
 
+function walletLines(payout: Payout): HTMLElement[] {
+  return [
+    ...payout.lines.map((line) =>
+      el("span", { class: "results-wallet-line ink" }, `+${line.amount} ${line.label}`),
+    ),
+    el("span", { class: "results-wallet-total ink" }, `Total ${formatCoins(payout.total)}`),
+  ];
+}
+
 export function resultsView(
   results: ResultsCard,
-  buttons: HTMLElement[],
+  [primary, ...rest]: HTMLElement[],
   cues: ResultsCues,
+  extras: ResultsExtras = {},
 ): ResultsView {
   const value = (stage: ResultsStage) => el("dd", { class: `ink results-${stage}` });
   const money = value("money");
@@ -62,11 +80,26 @@ export function resultsView(
   const wallet = el(
     "div",
     { class: "results-wallet", "aria-hidden": "true" },
-    ...payout.lines.map((line) =>
-      el("span", { class: "results-wallet-line ink" }, `+${line.amount} ${line.label}`),
-    ),
-    el("span", { class: "results-wallet-total ink" }, `Total ${formatCoins(payout.total)}`),
+    ...walletLines(payout),
   );
+  const notice = el("p", { class: "results-notice ink", role: "status" });
+  let disposed = false;
+  const double =
+    extras.doubleCoins &&
+    doubleCoinsButton(payout.total, extras.doubleCoins, (outcome) => {
+      if (disposed) return;
+      primary?.focus();
+      if (outcome.kind === "unavailable") {
+        setText(notice, NO_AD_NOTICE);
+        return;
+      }
+      const doubled = shiftPayoutLines(results.walletEarned, results.payout, payout.total);
+      wallet.replaceChildren(...walletLines(doubled));
+      setText(
+        notice,
+        `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
+      );
+    });
   const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
   const summary = el(
     "p",
@@ -96,7 +129,11 @@ export function resultsView(
     results.guest
       ? el("p", { class: "muted" }, "Playing as a guest. Log in from the garage to keep scores.")
       : el("p", { class: "muted" }, "Saved to your London leaderboard."),
-    ...buttons,
+    primary,
+    double,
+    ...rest,
+    extras.doubleCoins && notice,
+    extras.banner?.element,
   );
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -147,7 +184,31 @@ export function resultsView(
 
   return {
     card,
-    focus: buttons[0] ?? card,
-    dispose: () => cancelAnimationFrame(frame),
+    focus: primary ?? card,
+    dispose: () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      extras.banner?.dispose();
+    },
   };
+}
+
+function doubleCoinsButton(
+  amount: number,
+  watch: () => Promise<DoubleCoinsOutcome>,
+  done: (outcome: DoubleCoinsOutcome) => void,
+): HTMLButtonElement {
+  const button = el(
+    "button",
+    { type: "button", class: "btn btn-primary results-double" },
+    videoIcon("results-double-icon"),
+    `Double coins (+${amount})`,
+  );
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const outcome = await watch();
+    button.hidden = true;
+    done(outcome);
+  });
+  return button;
 }

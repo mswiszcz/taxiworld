@@ -16,6 +16,7 @@ import { carStats } from "../game/carStats.ts";
 import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { renderAuthForm } from "./authForm.ts";
+import { bannerSlot } from "./bannerSlot.ts";
 import { cityCard } from "./cityCard.ts";
 import { el } from "./dom.ts";
 import { garage } from "./garage.ts";
@@ -380,6 +381,7 @@ export function renderLandingScreen(
           return el("div", { class: "account" }, shop.entry, open);
         })();
 
+  const banner = bannerSlot("garage-banner");
   const element = el(
     "main",
     { class: options.party ? "screen garage-screen is-party" : "screen garage-screen" },
@@ -411,9 +413,13 @@ export function renderLandingScreen(
       form,
     ),
     !options.party && leaderboardPanel(account?.user.username),
+    banner &&
+      el("aside", { class: "garage-banner", "aria-label": "Advertisement" }, banner.element),
     auth?.dialog,
     shop.dialog,
   );
+
+  element.classList.toggle("has-banner", Boolean(banner));
 
   try {
     preview = new GaragePreview(canvas);
@@ -426,6 +432,9 @@ export function renderLandingScreen(
   return {
     element,
     focus: () => (account || !ownAccounts ? drive : nameInput).focus(),
-    dispose: () => preview?.dispose(),
+    dispose: () => {
+      preview?.dispose();
+      banner?.dispose();
+    },
   };
 }

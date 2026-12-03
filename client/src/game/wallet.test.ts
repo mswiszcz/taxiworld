@@ -66,4 +66,17 @@ describe("shiftPayoutLines", () => {
       });
     });
   });
+
+  describe("with an ad bonus", () => {
+    it("adds the bonus line to the total", () => {
+      expect(shiftPayoutLines(12, 30, 42)).toEqual({
+        lines: [
+          { label: "Cab Coins", amount: 12 },
+          { label: "shift bonus", amount: 30 },
+          { label: "ad bonus", amount: 42 },
+        ],
+        total: 84,
+      });
+    });
+  });
 });
