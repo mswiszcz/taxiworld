@@ -4,12 +4,15 @@ export function isTouchMode(): boolean {
   return document.documentElement.classList.contains(TOUCH_CLASS);
 }
 
+export function setTouchMode(touch: boolean): void {
+  document.documentElement.classList.toggle(TOUCH_CLASS, touch);
+}
+
 export function watchTouchMode(): void {
-  const enable = () => document.documentElement.classList.add(TOUCH_CLASS);
-  if (window.matchMedia("(pointer: coarse)").matches) enable();
+  if (window.matchMedia("(pointer: coarse)").matches) setTouchMode(true);
   const onPointer = (event: PointerEvent) => {
     if (event.pointerType !== "touch") return;
-    enable();
+    setTouchMode(true);
     window.removeEventListener("pointerdown", onPointer, true);
   };
   window.addEventListener("pointerdown", onPointer, true);

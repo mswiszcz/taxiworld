@@ -5,6 +5,7 @@ import {
   type ClientMessage,
   type HelloMessage,
   type PartyClientMessage,
+  type PartyStateMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { Loadout, Session } from "../app/storage.ts";
@@ -20,6 +21,7 @@ import {
   type WaitingView,
 } from "../ui/partyCards.ts";
 import { renderPartyRoom, type PartyRoomView } from "../ui/partyRoom.ts";
+import type { PlatformId } from "../platform/index.ts";
 import { PartyRounds, type RoundFactory } from "./partyRounds.ts";
 
 export interface PartySocket {
@@ -36,6 +38,7 @@ export interface PartyCallbacks {
   leave: () => void;
   fatal: (message: string) => void;
   unauthorized: () => void;
+  stateChanged: (state: PartyStateMessage) => void;
 }
 
 export interface PartySessionOptions {
@@ -43,6 +46,7 @@ export interface PartySessionOptions {
   link: string;
   session: Session;
   loadout: Loadout;
+  platform: PlatformId;
   host: PartyHost;
   connect: (handlers: GameSocketHandlers) => PartySocket;
   rounds: RoundFactory;
@@ -109,13 +113,14 @@ export class PartySession {
   }
 
   private hello(): HelloMessage {
-    const { session, code, loadout } = this.options;
+    const { session, code, loadout, platform } = this.options;
     return {
       t: "hello",
       token: session.token,
       party: code,
       car: loadout.car,
       driver: loadout.driver,
+      platform,
     };
   }
 
@@ -132,6 +137,7 @@ export class PartySession {
     }
     this.run(this.flow.receive(message, this.options.now()));
     if (this.closed) return;
+    if (message.t === "partyState") this.options.callbacks.stateChanged(message);
     if (
       message.t === "welcome" ||
       message.t === "snapshot" ||

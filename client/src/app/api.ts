@@ -71,6 +71,14 @@ export function createGuest(name: string, previousToken?: string): Promise<AuthR
   );
 }
 
+export function crazyGamesSignIn(token: string, guestToken?: string): Promise<AuthResponse> {
+  return request(
+    "/api/auth/crazygames",
+    { method: "POST", body: JSON.stringify({ token }) },
+    guestToken,
+  );
+}
+
 export function logout(token: string): Promise<void> {
   return request("/api/auth/logout", { method: "POST" }, token);
 }

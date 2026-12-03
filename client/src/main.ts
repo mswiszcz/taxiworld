@@ -1,5 +1,14 @@
-import { PARTY_ERRORS, type PartyLookupResponse } from "@taxiworld/shared";
-import { ApiError, createGuest, createParty, fetchMe, logout, lookupParty } from "./app/api.ts";
+import { PARTY_ERRORS, parsePartyCode, type PartyLookupResponse } from "@taxiworld/shared";
+import {
+  ApiError,
+  crazyGamesSignIn,
+  createGuest,
+  createParty,
+  fetchMe,
+  logout,
+  lookupParty,
+} from "./app/api.ts";
+import { bootDestination, portalGuestName, portalSession, roomJoinable } from "./app/portalFlow.ts";
 import {
   loadLoadout,
   loadName,
@@ -11,32 +20,37 @@ import {
   type Loadout,
   type Session,
 } from "./app/storage.ts";
-import { parseRoute, partyPath, rejoinSession } from "./game/partyRoute.ts";
-import { watchTouchMode } from "./input/touchMode.ts";
+import { parseRoute, partyPath, rejoinSession, type Route } from "./game/partyRoute.ts";
+import { setTouchMode, watchTouchMode } from "./input/touchMode.ts";
 import { gameSocketUrl } from "./net/serverUrl.ts";
 import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, GameSocket } from "./net/socket.ts";
 import { cities } from "./play/cityCache.ts";
 import { Match } from "./play/match.ts";
 import { PartyStage } from "./play/partyHost.ts";
 import { PartySession } from "./play/partySession.ts";
-import { initPlatform } from "./platform/index.ts";
+import { initPlatform, platform } from "./platform/index.ts";
 import { el } from "./ui/dom.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
+const pathRouting = import.meta.env.VITE_PLATFORM !== "crazygames";
 let teardown: (() => void) | undefined;
 let generation = 0;
+let refreshLanding: (() => void) | undefined;
+let signInPending = false;
+let activeParty: string | undefined;
 
 function mount(element: HTMLElement, dispose?: () => void): void {
   teardown?.();
   generation += 1;
   teardown = dispose;
+  refreshLanding = undefined;
   app.replaceChildren(element);
 }
 
 function navigate(path: string): void {
-  if (window.location.pathname !== path) history.pushState(null, "", path);
+  if (pathRouting && window.location.pathname !== path) history.pushState(null, "", path);
 }
 
 function accountSession(): Session | undefined {
@@ -59,6 +73,45 @@ async function sessionFor(name: string | undefined): Promise<Session> {
   return session;
 }
 
+function forgetSession(session: Session): void {
+  if (loadSession()?.token === session.token) saveSession(undefined);
+  if (!platform.allowsOwnAccounts && !session.user.guest) signInPending = true;
+}
+
+function cabName(): string {
+  return platform.allowsOwnAccounts ? loadName() : portalGuestName(loadSession(), loadName());
+}
+
+function portalPlaySession(): Promise<Session> {
+  return sessionFor(accountSession() ? undefined : cabName());
+}
+
+async function platformSignIn(): Promise<void> {
+  saveSession(
+    await portalSession({
+      token: () => platform.accountToken(),
+      exchange: crazyGamesSignIn,
+      stored: loadSession(),
+    }),
+  );
+}
+
+async function refreshSignIn(): Promise<void> {
+  signInPending = false;
+  await platformSignIn();
+  refreshLanding?.();
+}
+
+function landingShown(refresh: () => void): void {
+  refreshLanding = refresh;
+  if (signInPending) void refreshSignIn();
+}
+
+function loginAction(): (() => void) | undefined {
+  if (!platform.accountsAvailable || accountSession()) return undefined;
+  return () => void platform.promptLogin();
+}
+
 function expiredNotice(session: Session, again: string): string {
   return session.user.guest
     ? `Your guest pass expired. Press ${again} to get a new one.`
@@ -70,7 +123,7 @@ function showLanding(notice?: string): void {
     {
       account: accountSession(),
       session: loadSession(),
-      name: loadName(),
+      name: cabName(),
       loadout: loadLoadout(),
       notice,
     },
@@ -92,10 +145,12 @@ function showLanding(notice?: string): void {
         saveSession(undefined);
         showLanding();
       },
+      login: loginAction(),
     },
   );
   mount(landing.element, landing.dispose);
   landing.focus();
+  landingShown(() => showLanding());
 }
 
 function goHome(notice?: string): void {
@@ -108,7 +163,7 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
     {
       account: accountSession(),
       session: loadSession(),
-      name: loadName(),
+      name: cabName(),
       loadout: loadLoadout(),
       notice: notice ?? (party.locked ? PARTY_ERRORS.locked.message : undefined),
       party: { code, hostName: party.hostName },
@@ -125,10 +180,12 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
         saveSession(undefined);
         showPartyInvite(code, party);
       },
+      login: loginAction(),
     },
   );
   mount(invite.element, invite.dispose);
   invite.focus();
+  landingShown(() => showPartyInvite(code, party));
 }
 
 function showPartyError(message: string): void {
@@ -144,7 +201,7 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
     showPartyError(PARTY_ERRORS.notFound.message);
     return;
   }
-  if (window.location.pathname !== partyPath(code)) {
+  if (pathRouting && window.location.pathname !== partyPath(code)) {
     history.replaceState(null, "", partyPath(code));
   }
   const screen = new LoadingScreen({ kicker: "Party", name: code });
@@ -164,12 +221,10 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
     return;
   }
   if (opened !== generation) return;
-  const session = rejoinSession({
-    code,
-    session: loadSession(),
-    lastParty: loadPartyCode(),
-    notice,
-  });
+  const session =
+    rejoinSession({ code, session: loadSession(), lastParty: loadPartyCode(), notice }) ??
+    (notice === undefined ? await portalJoinSession() : undefined);
+  if (opened !== generation) return;
   if (session) {
     joinParty(code, party.ws, session, loadLoadout());
   } else {
@@ -177,19 +232,46 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
   }
 }
 
+async function portalJoinSession(): Promise<Session | undefined> {
+  if (platform.allowsOwnAccounts) return undefined;
+  try {
+    return await portalPlaySession();
+  } catch {
+    return undefined;
+  }
+}
+
+async function startInstantParty(): Promise<void> {
+  const screen = new LoadingScreen({ kicker: "Party", name: "New party" });
+  mount(screen.root, () => screen.dispose());
+  screen.progress(0, "Starting a party…");
+  const opened = generation;
+  try {
+    const session = await portalPlaySession();
+    const party = await createParty(session.token);
+    if (opened !== generation) return;
+    joinParty(party.code, party.ws, session, loadLoadout());
+  } catch (error) {
+    if (opened !== generation) return;
+    showLanding(error instanceof ApiError ? error.message : undefined);
+  }
+}
+
 function joinParty(code: string, ws: string, session: Session, loadout: Loadout): void {
   savePartyCode(code);
   const stage = new PartyStage(code);
   const url = gameSocketUrl(ws);
+  let joinable: boolean | undefined;
   const unauthorized = () => {
-    saveSession(undefined);
+    forgetSession(session);
     void openParty(code, expiredNotice(session, "Join"));
   };
   const party: PartySession = new PartySession({
     code,
-    link: new URL(partyPath(code), window.location.origin).toString(),
+    link: platform.inviteLink(code),
     session,
     loadout,
+    platform: platform.id,
     host: stage,
     connect: (handlers) => new GameSocket(url, handlers),
     rounds: (round, connect) =>
@@ -221,12 +303,21 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
         goHome(message);
       },
       unauthorized,
+      stateChanged: (state) => {
+        const next = roomJoinable(state);
+        if (next === joinable) return;
+        joinable = next;
+        platform.updateRoom({ code, joinable });
+      },
     },
   });
   mount(stage.root, () => {
     party.dispose();
     stage.dispose();
+    activeParty = undefined;
+    platform.leftRoom();
   });
+  activeParty = code;
 }
 
 async function renewGuest(session: Session, loadout: Loadout): Promise<void> {
@@ -247,8 +338,8 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
     {
       exit: () => showLanding(),
       unauthorized: () => {
-        saveSession(undefined);
-        if (session.user.guest && !renewed) {
+        forgetSession(session);
+        if (session.user.guest && !renewed && !accountSession()) {
           void renewGuest(session, loadout);
           return;
         }
@@ -269,6 +360,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
             city: "london",
             car: loadout.car,
             driver: loadout.driver,
+            platform: platform.id,
           }),
         }),
     },
@@ -277,25 +369,51 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
   void match.start();
 }
 
-function route(): void {
-  const current = parseRoute(window.location.pathname);
-  if (current.kind === "party") void openParty(current.code);
+function show(route: Route): void {
+  if (route.kind === "party") void openParty(route.code);
   else showLanding();
+}
+
+function route(): void {
+  show(parseRoute(window.location.pathname));
+}
+
+async function verifyAccount(): Promise<void> {
+  const session = accountSession();
+  if (!session) return;
+  try {
+    await fetchMe(session.token);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) saveSession(undefined);
+  }
+}
+
+function listenToPlatform(): void {
+  platform.onLogin(() => {
+    signInPending = true;
+    if (refreshLanding) void refreshSignIn();
+  });
+  platform.onJoinRoom((party) => {
+    const code = parsePartyCode(party);
+    if (code === null || code !== activeParty) void openParty(code);
+  });
 }
 
 async function boot(): Promise<void> {
   await initPlatform();
-  const session = accountSession();
-  if (session) {
-    try {
-      await fetchMe(session.token);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) saveSession(undefined);
-    }
-  }
-  route();
+  if (platform.id === "crazygames") setTouchMode(platform.touchDevice);
+  else watchTouchMode();
+  if (platform.allowsOwnAccounts) await verifyAccount();
+  else await platformSignIn();
+  listenToPlatform();
+  if (pathRouting) window.addEventListener("popstate", route);
+  const destination = bootDestination({
+    route: pathRouting ? parseRoute(window.location.pathname) : { kind: "landing" },
+    invite: platform.inviteParty,
+    instant: platform.instantMultiplayer,
+  });
+  if (destination.kind === "instant") void startInstantParty();
+  else show(destination);
 }
 
-watchTouchMode();
-window.addEventListener("popstate", route);
 void boot();
