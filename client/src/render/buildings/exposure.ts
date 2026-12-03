@@ -1,0 +1,186 @@
+import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
+import { direction, distanceToSegment, lerp } from "../cityMath.ts";
+import type { CityEnvelope, SliceEnvelope } from "./envelope.ts";
+import { insideStretches, type Solid, type SolidGrid } from "./solids.ts";
+
+export const PROBE_OUT = 0.3;
+export const STEP = 1;
+export const EXPOSED = 0.05;
+export const CONTACT_MIN = 1;
+export const FLUSH = 0.08;
+const SLIVER = 1e-3;
+const PROBES = [PROBE_OUT / 2, PROBE_OUT];
+
+export type Contact =
+  | { kind: "street" }
+  | { kind: "nothing" }
+  | { kind: "solid" | "corner"; slice?: number; sibling: boolean };
+
+export interface Stretch {
+  from: number;
+  to: number;
+  contact: Contact;
+  hiddenTo: number;
+  clearance: number;
+}
+
+export interface EdgeExposure {
+  length: number;
+  stretches: Stretch[];
+}
+
+export type CityExposure = ReadonlyMap<number, EdgeExposure[]>;
+
+interface Cover {
+  solid: Solid;
+  depth: number;
+  from: number;
+  to: number;
+}
+
+interface Piece {
+  from: number;
+  to: number;
+  solid?: Solid;
+  hiddenTo: number;
+}
+
+export function exposeCity(env: CityEnvelope, solids: SolidGrid): CityExposure {
+  return new Map(
+    env.slices.map((slice) => [
+      slice.id,
+      slice.ring.map((_, i) => exposeEdge(env, solids, slice, i)),
+    ]),
+  );
+}
+
+function exposeEdge(
+  env: CityEnvelope,
+  solids: SolidGrid,
+  slice: SliceEnvelope,
+  i: number,
+): EdgeExposure {
+  const a = slice.ring[i]!;
+  const b = slice.ring[(i + 1) % slice.ring.length]!;
+  const [dx, dy] = direction(a, b);
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const along = (t: number, reach: number): Vec2 => [
+    lerp(a[0], b[0], t) + dy * reach,
+    lerp(a[1], b[1], t) - dx * reach,
+  ];
+  const [mx, my] = along(0.5, PROBE_OUT);
+  const covers = [...solids.near(mx, my, length / 2 + PROBE_OUT)]
+    .filter((solid) => solid.slice !== slice.id)
+    .flatMap((solid) =>
+      PROBES.flatMap((depth) =>
+        insideStretches(along(0, depth), along(1, depth), solid.ring).map(([from, to]): Cover => ({
+          solid,
+          depth,
+          from,
+          to,
+        })),
+      ),
+    );
+  const steps = Math.max(1, Math.ceil(length / STEP));
+  const cuts = [
+    ...Array.from({ length: steps + 1 }, (_, k) => k / steps),
+    ...covers.flatMap(({ from, to }) => [from, to]),
+  ]
+    .sort((m, n) => m - n)
+    .reduce<number[]>((kept, t) => {
+      if (kept.length === 0 || (t - kept.at(-1)!) * length >= SLIVER) kept.push(t);
+      else if (t === 1) kept[kept.length - 1] = 1;
+      return kept;
+    }, []);
+  const slack = SLIVER / length;
+  const pieces = cuts.slice(1).map((to, k): Piece => {
+    const from = cuts[k]!;
+    let piece: Piece = { from, to, hiddenTo: -Infinity };
+    for (const cover of covers) {
+      if (cover.from > from + slack || cover.to < to - slack) continue;
+      const height = Math.max(
+        ...[from, (from + to) / 2, to].map(
+          (t) => cover.solid.heightAt(...along(t, cover.depth)) ?? -Infinity,
+        ),
+      );
+      if (!piece.solid || height > piece.hiddenTo)
+        piece = { from, to, solid: cover.solid, hiddenTo: height };
+    }
+    return piece;
+  });
+  const runs = pieces.reduce<Piece[][]>((groups, piece) => {
+    const last = groups.at(-1);
+    if (last && last[0]!.solid === piece.solid) last.push(piece);
+    else groups.push([piece]);
+    return groups;
+  }, []);
+  closeWedge(runs, "first", a, length);
+  closeWedge(runs, "last", b, length);
+  const street = slice.edges[i]!.street;
+  return {
+    length,
+    stretches: runs.flatMap((run) => {
+      const { solid } = run[0]!;
+      const level = run.reduce<Piece[]>((merged, piece) => {
+        const last = merged.at(-1);
+        if (
+          last &&
+          (last.hiddenTo === piece.hiddenTo || Math.abs(last.hiddenTo - piece.hiddenTo) < EXPOSED)
+        )
+          merged[merged.length - 1] = {
+            ...last,
+            to: piece.to,
+            hiddenTo: Math.max(last.hiddenTo, piece.hiddenTo),
+          };
+        else merged.push(piece);
+        return merged;
+      }, []);
+      if (!solid)
+        return level.map(({ from, to, hiddenTo }): Stretch => ({
+          from,
+          to,
+          contact: { kind: street ? "street" : "nothing" },
+          hiddenTo,
+          clearance: Infinity,
+        }));
+      const owner = solid.slice === undefined ? undefined : env.slices[solid.slice]!.building;
+      const extent = (run.at(-1)!.to - run[0]!.from) * length;
+      const contact: Contact = {
+        kind: extent >= Math.min(CONTACT_MIN, length / 4) ? "solid" : "corner",
+        slice: solid.slice,
+        sibling: owner === slice.building,
+      };
+      return level.map(({ from, to, hiddenTo }): Stretch => ({
+        from,
+        to,
+        contact,
+        hiddenTo,
+        clearance: Math.min(
+          ...[from, (from + to) / 2, to].map((t) => gap(along(t, 0), solid.ring)),
+        ),
+      }));
+    }),
+  };
+}
+
+function closeWedge(runs: Piece[][], end: "first" | "last", corner: Vec2, length: number): void {
+  const [at, beside] = end === "first" ? [0, 1] : [runs.length - 1, runs.length - 2];
+  const open = runs[at];
+  const covered = runs[beside];
+  const solid = covered?.[0]!.solid;
+  if (!open || !covered || !solid || open[0]!.solid) return;
+  if ((open.at(-1)!.to - open[0]!.from) * length > CONTACT_MIN) return;
+  if (gap(corner, solid.ring) > PROBE_OUT) return;
+  const { hiddenTo } = end === "first" ? covered[0]! : covered.at(-1)!;
+  const closed = open.map((piece) => ({ ...piece, solid, hiddenTo }));
+  runs.splice(
+    Math.min(at, beside),
+    2,
+    end === "first" ? [...closed, ...covered] : [...covered, ...closed],
+  );
+}
+
+function gap([x, y]: Vec2, ring: Vec2[]): number {
+  if (pointInPolygon(x, y, ring)) return 0;
+  return Math.min(...ring.map((p, k) => distanceToSegment(x, y, p, ring[(k + 1) % ring.length]!)));
+}
