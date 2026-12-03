@@ -1,6 +1,26 @@
-import { BoxGeometry, InstancedMesh, Matrix4, MeshBasicMaterial } from "three";
-import { describe, expect, it } from "vitest";
-import { setInstanceMatrix } from "./cityView.ts";
+import {
+  BoxGeometry,
+  CompressedTexture,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  MeshBasicMaterial,
+} from "three";
+import { describe, expect, it, vi } from "vitest";
+import { loadCityAssets, setInstanceMatrix } from "./cityView.ts";
+import { loadKtx2 } from "./ktx2.ts";
+import { selectQuality } from "./quality.ts";
+
+vi.mock(import("./assets.ts"), async (original) => ({
+  ...(await original()),
+  loadModel: () => Promise.resolve(new Group()),
+}));
+vi.mock(import("./ktx2.ts"), async (original) => ({
+  ...(await original()),
+  loadKtx2: vi.fn((url: string) =>
+    Promise.resolve(Object.assign(new CompressedTexture([], 1, 1), { name: url })),
+  ),
+}));
 
 describe("setInstanceMatrix", () => {
   describe("when one prop slot changes", () => {
@@ -9,6 +29,18 @@ describe("setInstanceMatrix", () => {
       setInstanceMatrix(mesh, 3, new Matrix4().makeScale(0, 0, 0));
       expect(mesh.instanceMatrix.updateRanges).toEqual([{ start: 48, count: 16 }]);
       expect(mesh.instanceMatrix.version).toBe(1);
+    });
+  });
+});
+
+describe("loadCityAssets", () => {
+  describe("with the phone profile", () => {
+    it("loads the roof pack at its size", async () => {
+      const assets = await loadCityAssets(
+        selectQuality({ coarsePointer: true, memoryGb: 8, cores: 8 }),
+      );
+      expect(vi.mocked(loadKtx2)).toHaveBeenCalledWith("/textures/surface/roofs-512.ktx2");
+      expect(assets.roofSurfaces.name).toBe("/textures/surface/roofs-512.ktx2");
     });
   });
 });

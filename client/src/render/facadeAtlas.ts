@@ -7,13 +7,31 @@ import {
   type Texture,
 } from "three";
 import { WALL_OCCLUSION } from "./occlusion.ts";
-import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS } from "./facades.ts";
+import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS, WALL_SURFACE } from "./facades.ts";
 
 const TILE = 128;
-const WALL_TEXTURE = {
-  metres: [2.0, 3.0, 3.0, 2.5],
-  strength: [0.35, 0.35, 0.35, 0.45],
+interface SurfaceTexture {
+  metres: number;
+  strength: number;
+  relief: number;
+}
+const SURFACE_TEXTURE: Record<Exclude<keyof typeof WALL_SURFACE, "plain">, SurfaceTexture> = {
+  brick: { metres: 1.8, strength: 0.55, relief: -0.9 },
+  stucco: { metres: 3.0, strength: 0.35, relief: 0.4 },
+  stone: { metres: 3.0, strength: 0.45, relief: 0.8 },
+  slate: { metres: 2.0, strength: 0.8, relief: 0.8 },
+  clay: { metres: 2.0, strength: 0.5, relief: 0.8 },
+  zinc: { metres: 2.0, strength: 0.6, relief: 0.5 },
 };
+const SURFACES = Object.entries(SURFACE_TEXTURE)
+  .map(([name, texture]) => ({
+    id: WALL_SURFACE[name as keyof typeof SURFACE_TEXTURE],
+    ...texture,
+  }))
+  .sort((a, b) => a.id - b.id);
+const WEATHERING = { metres: 12, strength: 0.35, rise: 6 };
+const RELIEF_FADE = [10, 40] as const;
+const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
 export const BAY_METRES = 4;
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
@@ -216,26 +234,32 @@ export function facadeAtlas(tile: number, anisotropy: number): Texture {
   return texture;
 }
 
-function vec4(values: readonly number[]): string {
-  return `vec4(${values.map((value) => value.toFixed(3)).join(", ")})`;
+function surfaceTable(field: keyof SurfaceTexture): string {
+  const values = SURFACES.map((surface) => surface[field].toFixed(3));
+  return `const float ${field}OfSurface[${SURFACES.length}] = float[](${values.join(", ")});`;
 }
 
-export function facadeMaterial(atlas: Texture, surfaces: Texture): MeshStandardMaterial {
+export function facadeMaterial(
+  atlas: Texture,
+  walls: Texture,
+  roofs: Texture,
+): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };
-    shader.uniforms.wallSurfaces = { value: surfaces };
+    shader.uniforms.wallSurfaces = { value: walls };
+    shader.uniforms.roofSurfaces = { value: roofs };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying vec2 vPlan;",
+        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvPlan = (modelMatrix * vec4(transformed, 1.0)).xz;",
+        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -243,22 +267,61 @@ export function facadeMaterial(atlas: Texture, surfaces: Texture): MeshStandardM
         `#include <common>
         uniform sampler2D facadeAtlas;
         uniform sampler2D wallSurfaces;
+        uniform sampler2D roofSurfaces;
         const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
+        ${surfaceTable("metres")}
+        ${surfaceTable("strength")}
+        ${surfaceTable("relief")}
         varying vec2 vFacade;
         varying vec2 vWall;
         varying float vPavement;
         varying float vWallSurface;
-        varying vec2 vPlan;
-        float glassMask = 0.0;`,
+        float glassMask = 0.0;
+        float surfaceHeight = 0.0;
+        vec3 reliefNormal(vec3 position, vec3 normal, vec2 slope, float facing) {
+          vec3 sigmaX = normalize(dFdx(position));
+          vec3 sigmaY = normalize(dFdy(position));
+          vec3 r1 = cross(sigmaY, normal);
+          vec3 r2 = cross(normal, sigmaX);
+          float det = dot(sigmaX, r1) * facing;
+          vec3 gradient = sign(det) * (slope.x * r1 + slope.y * r2);
+          return normalize(abs(det) * normal - gradient);
+        }`,
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        vec4 surfaceMask = step(abs(vec4(vWallSurface) - vec4(1.0, 2.0, 3.0, 4.0)), vec4(0.5));
-        float surfaceMetres = dot(surfaceMask, ${vec4(WALL_TEXTURE.metres)}) + 1.0 - dot(surfaceMask, vec4(1.0));
-        vec2 surfaceUv = mix(vWall, vPlan, surfaceMask.w) / surfaceMetres;
-        float surfaceGrain = dot(texture2D(wallSurfaces, surfaceUv), surfaceMask) - 0.5;
-        diffuseColor.rgb *= 1.0 + dot(surfaceMask, ${vec4(WALL_TEXTURE.strength)}) * surfaceGrain * 2.0;
+        int surface = int(vWallSurface + 0.5);
+        vec2 wallDx = dFdx(vWall);
+        vec2 wallDy = dFdy(vWall);
+        if (surface > 0) {
+          float metres = metresOfSurface[surface - 1];
+          vec2 surfaceUv = vWall / metres;
+          vec2 surfaceDx = wallDx / metres;
+          vec2 surfaceDy = wallDy / metres;
+          vec4 texel;
+          float texels;
+          if (surface > ${WALL_SURFACE.stone}) {
+            texel = textureGrad(roofSurfaces, surfaceUv, surfaceDx, surfaceDy);
+            texels = float(textureSize(roofSurfaces, 0).x);
+          } else {
+            texel = textureGrad(wallSurfaces, surfaceUv, surfaceDx, surfaceDy);
+            texels = float(textureSize(wallSurfaces, 0).x);
+          }
+          int channel = (surface - 1) % ${WALL_SURFACE.stone};
+          float mip = log2(max(length(surfaceDx), length(surfaceDy)) * texels);
+          float contrast = clamp(1.0 + (mip - ${DISTANT_CONTRAST.fromMip.toFixed(1)}) * ${DISTANT_CONTRAST.perMip.toFixed(2)}, 1.0, ${DISTANT_CONTRAST.max.toFixed(2)});
+          float grain = clamp(((channel == 0 ? texel.r : channel == 1 ? texel.g : texel.b) - 0.5) * contrast, -0.5, 0.5);
+          surfaceHeight = grain * reliefOfSurface[surface - 1];
+          float tint = 1.0 + strengthOfSurface[surface - 1] * grain * 2.0;
+          if (surface <= ${WALL_SURFACE.stone}) {
+            float span = ${WEATHERING.metres.toFixed(1)};
+            float grime = textureGrad(wallSurfaces, vWall / span, wallDx / span, wallDy / span).a - 0.5;
+            float rise = 1.0 - smoothstep(0.0, ${WEATHERING.rise.toFixed(1)}, vWall.y);
+            tint *= 1.0 + ${WEATHERING.strength.toFixed(2)} * (grime * mix(1.2, 2.0, rise) - 0.5 * rise);
+          }
+          diffuseColor.rgb *= tint;
+        }
         if (vFacade.x >= 0.0) {
           bool shop = vFacade.y >= 0.0;
           bool ground = shop && vWall.y < ${GROUND_FLOOR_METRES.toFixed(2)};
@@ -291,12 +354,20 @@ export function facadeMaterial(atlas: Texture, surfaces: Texture): MeshStandardM
             texel = vec4(mix(board, vec3(0.93, 0.9, 0.82), letters * 0.85), 1.0);
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
+          surfaceHeight *= 1.0 - texel.a;
         }
         bool body = (vFacade.x >= 0.0 || vPavement != 0.0) && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
         if (body) {
           float rise = clamp((vWall.y + vPavement) / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
           diffuseColor.rgb *= 1.0 - ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
         }`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        float relief = 1.0 - smoothstep(${RELIEF_FADE[0].toFixed(1)}, ${RELIEF_FADE[1].toFixed(1)}, length(vViewPosition));
+        vec2 heightSlope = vec2(dFdx(surfaceHeight), dFdy(surfaceHeight)) * relief;
+        normal = reliefNormal(-vViewPosition, normal, heightSlope, faceDirection);`,
       )
       .replace(
         "#include <emissivemap_fragment>",

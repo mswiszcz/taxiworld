@@ -26,7 +26,7 @@ import type { QualityProfile } from "./quality.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
 const EXPOSURE = 1;
-const SHADOW_EXTENT = 70;
+const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, phone: 70, low: 70 };
 const FAR_BEYOND_FOG = 150;
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
@@ -36,8 +36,8 @@ const ENVIRONMENT_INTENSITY = 0.15;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
-const SUN = { color: "#FFE0B8", intensity: 3.2 } as const;
-const FILL = { sky: "#E6E4DE", ground: "#9A8870", intensity: 2.2 } as const;
+const SUN = { color: "#FFE0B8", intensity: 3.4 } as const;
+const FILL = { sky: "#FFF4C8", ground: "#9A8870", intensity: 1.2 } as const;
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
@@ -113,10 +113,11 @@ export class Stage {
     this.sun.shadow.normalBias = 0.05;
     this.sun.shadow.radius = 2;
     const shadowCamera = this.sun.shadow.camera;
-    shadowCamera.left = -SHADOW_EXTENT;
-    shadowCamera.right = SHADOW_EXTENT;
-    shadowCamera.top = SHADOW_EXTENT;
-    shadowCamera.bottom = -SHADOW_EXTENT;
+    const extent = SHADOW_EXTENT[quality.name];
+    shadowCamera.left = -extent;
+    shadowCamera.right = extent;
+    shadowCamera.top = extent;
+    shadowCamera.bottom = -extent;
     shadowCamera.near = 1;
     shadowCamera.far = 400;
     this.scene.add(this.sun, this.sun.target);
@@ -150,7 +151,11 @@ export class Stage {
   focus(target: Vector3): void {
     this.camera.getWorldDirection(this.ahead).setY(0).normalize();
     this.focusPoint.copy(target).addScaledVector(this.ahead, SHADOW_LEAD);
-    snapToShadowTexels(this.focusPoint, SHADOW_EXTENT * 2, this.quality.shadowMapSize);
+    snapToShadowTexels(
+      this.focusPoint,
+      SHADOW_EXTENT[this.quality.name] * 2,
+      this.quality.shadowMapSize,
+    );
     this.sun.target.position.copy(this.focusPoint);
     this.sun.position.copy(this.focusPoint).addScaledVector(SUN_DIRECTION, SUN_DISTANCE);
   }
