@@ -1,4 +1,4 @@
-import { Group, Vector3, type Object3D } from "three";
+import { Group, Vector3 } from "three";
 import {
   AD_LOADED_MAX,
   CollisionWorld,
@@ -71,7 +71,7 @@ import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { CameraDirector } from "../render/cameraDirector.ts";
-import { CityView, loadCityModels } from "../render/cityView.ts";
+import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
 import { toScene } from "../render/coords.ts";
 import { faunaBudget } from "../render/fauna/budget.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
@@ -257,7 +257,7 @@ export class Match {
     this.container.replaceChildren(loading.root);
     this.sound.resume();
     let city: CityData;
-    let cityModels: Map<string, Object3D>;
+    let cityAssets: CityAssets;
     let ready = 0;
     const track = <T>(task: Promise<T>, status: string): Promise<T> =>
       task.then((value) => {
@@ -266,10 +266,11 @@ export class Match {
         return value;
       });
     loading.progress(LOAD_START, `Fetching the map of ${this.place}…`);
+    const quality = selectQuality(deviceTraits());
     try {
-      [city, cityModels] = await Promise.all([
+      [city, cityAssets] = await Promise.all([
         track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
-        track(loadCityModels(), "Landmarks polished"),
+        track(loadCityAssets(quality), "Landmarks polished"),
         track(loadLibrary(), "Cabs washed and waxed"),
       ]);
     } catch {
@@ -308,9 +309,8 @@ export class Match {
       ),
     );
 
-    const quality = selectQuality(deviceTraits());
     this.stage = new Stage(canvas, quality);
-    this.cityView = new CityView(city, world, cityModels, quality);
+    this.cityView = new CityView(city, world, cityAssets, quality);
     this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
     this.fauna = new Fauna({
       city,

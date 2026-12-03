@@ -1,12 +1,17 @@
 import {
   BatchedMesh,
+  Group,
   Matrix4,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
   Vector3,
   type BufferGeometry,
+  type Material,
+  type Texture,
 } from "three";
 import { hash2 } from "./cityMath.ts";
+import type { BakedModel } from "./modelBake.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
 
 const TREE_KINDS: ReadonlySet<ScatterKind> = new Set(["tree_round", "tree_tall", "tree_small"]);
@@ -16,7 +21,7 @@ const UP = new Vector3(0, 1, 0);
 export function batchFor(
   geometries: ReadonlyMap<string, BufferGeometry>,
   instances: number,
-  material: MeshStandardMaterial,
+  material: Material,
 ): { mesh: BatchedMesh; ids: Map<string, number> } {
   let vertices = 0;
   for (const geometry of geometries.values()) vertices += geometry.getAttribute("position").count;
@@ -32,9 +37,24 @@ interface Placement {
   size: number;
 }
 
+function parts(
+  models: ReadonlyMap<ScatterKind, BakedModel>,
+  part: keyof BakedModel,
+): Map<ScatterKind, BufferGeometry> {
+  const found = new Map<ScatterKind, BufferGeometry>();
+  for (const [kind, model] of models) {
+    const geometry = model[part];
+    if (geometry) found.set(kind, geometry);
+  }
+  return found;
+}
+
 export class StreetLife {
-  readonly mesh: BatchedMesh;
+  readonly root = new Group();
   readonly items: readonly ScatterItem[];
+  private readonly mesh: BatchedMesh;
+  private readonly glow: BatchedMesh;
+  private readonly glowIds = new Map<number, number>();
   private readonly placements: Placement[] = [];
   private readonly near: boolean[] = [];
   private readonly broken = new Set<number>();
@@ -46,32 +66,41 @@ export class StreetLife {
 
   constructor(
     items: readonly ScatterItem[],
-    geometries: ReadonlyMap<ScatterKind, BufferGeometry>,
+    models: ReadonlyMap<ScatterKind, BakedModel>,
+    atlas: Texture,
     groundAt: (x: number, y: number) => number,
     { radius, shadows }: { radius: number; shadows: boolean },
   ) {
-    const usable = items.filter((item) => geometries.has(item.kind));
+    const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
-    const material = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.8,
-      flatShading: true,
-    });
-    const { mesh, ids } = batchFor(geometries, usable.length, material);
-    this.mesh = mesh;
+    const solids = parts(models, "solid");
+    const glows = parts(models, "glow");
+    const solid = batchFor(
+      solids,
+      usable.length,
+      new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true }),
+    );
+    const lit = usable.filter((item) => glows.has(item.kind)).length;
+    const glow = batchFor(glows, lit, new MeshBasicMaterial({ map: atlas }));
+    this.mesh = solid.mesh;
+    this.glow = glow.mesh;
     this.mesh.castShadow = shadows;
     this.mesh.receiveShadow = shadows;
+    this.root.add(this.mesh, this.glow);
     this.radiusSq = radius * radius;
     for (const item of usable) {
       const [x, y] = item.position;
       const position = new Vector3(x, groundAt(x, y), -y);
       const size = TREE_KINDS.has(item.kind) ? 0.85 + hash2(x, y, 81) * 0.35 : 1;
-      const id = this.mesh.addInstance(ids.get(item.kind)!);
+      const id = this.mesh.addInstance(solid.ids.get(item.kind)!);
+      const glowGeometry = glow.ids.get(item.kind);
+      if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
       this.placements.push({ position, heading: item.heading, size });
       this.near.push(true);
       this.setGrowth(id, 1);
     }
     this.mesh.computeBoundingSphere();
+    this.glow.computeBoundingSphere();
   }
 
   setBroken(id: number, broken: boolean): void {
@@ -88,6 +117,8 @@ export class StreetLife {
       this.scale.setScalar(size * growth),
     );
     this.mesh.setMatrixAt(id, this.matrix);
+    const glowId = this.glowIds.get(id);
+    if (glowId !== undefined) this.glow.setMatrixAt(glowId, this.matrix);
   }
 
   update(camera: Vector3): void {
@@ -97,12 +128,20 @@ export class StreetLife {
       const dx = position.x - camera.x;
       const dz = position.z - camera.z;
       this.near[id] = dx * dx + dz * dz < this.radiusSq;
-      this.mesh.setVisibleAt(id, this.near[id] && !this.broken.has(id));
+      this.show(id, this.near[id] && !this.broken.has(id));
     });
   }
 
   dispose(): void {
-    this.mesh.dispose();
-    (this.mesh.material as MeshStandardMaterial).dispose();
+    for (const mesh of [this.mesh, this.glow]) {
+      mesh.dispose();
+      (mesh.material as Material).dispose();
+    }
+  }
+
+  private show(id: number, visible: boolean): void {
+    this.mesh.setVisibleAt(id, visible);
+    const glowId = this.glowIds.get(id);
+    if (glowId !== undefined) this.glow.setVisibleAt(glowId, visible);
   }
 }

@@ -7,11 +7,13 @@ export interface QualityProfile {
   post: PostLevel;
   vfx: number;
   facadeTile: number;
+  propAtlas: PropAtlasSize;
   groundTexture: number;
   anisotropy: number;
 }
 
 export type PostLevel = "full" | "light" | "off";
+export type PropAtlasSize = 1024 | 512 | 256;
 
 export interface DeviceTraits {
   coarsePointer: boolean;
@@ -29,6 +31,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     post: "full",
     vfx: 1,
     facadeTile: 512,
+    propAtlas: 1024,
     groundTexture: 1024,
     anisotropy: 16,
   },
@@ -41,6 +44,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     post: "light",
     vfx: 0.6,
     facadeTile: 256,
+    propAtlas: 512,
     groundTexture: 512,
     anisotropy: 4,
   },
@@ -53,6 +57,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     post: "off",
     vfx: 0.35,
     facadeTile: 128,
+    propAtlas: 256,
     groundTexture: 256,
     anisotropy: 2,
   },

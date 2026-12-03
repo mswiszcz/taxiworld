@@ -15,6 +15,7 @@ export interface BakedModel {
 }
 
 const GLOW_THRESHOLD = 0.05;
+const KEPT = new Set(["position", "normal", "uv"]);
 
 function glowing(material: Material): material is MeshStandardMaterial {
   return (
@@ -44,7 +45,7 @@ export function bakeModel(root: Object3D, { local = false, glowSplit = true } = 
     const input = object.geometry as BufferGeometry;
     const geometry = input.index ? input.toNonIndexed() : input.clone();
     for (const name of Object.keys(geometry.attributes)) {
-      if (name !== "position" && name !== "normal") geometry.deleteAttribute(name);
+      if (!KEPT.has(name)) geometry.deleteAttribute(name);
     }
     geometry.applyMatrix4(object.matrixWorld);
     const lit = glowSplit && glowing(material);
