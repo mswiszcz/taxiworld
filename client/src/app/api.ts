@@ -13,6 +13,7 @@ import type {
   ShopState,
   TuningSlot,
 } from "@taxiworld/shared";
+import { serverUrl } from "../net/serverUrl.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -34,7 +35,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   if (token) headers.set("Authorization", `Bearer ${token}`);
   let response: Response;
   try {
-    response = await fetch(path, { ...init, headers });
+    response = await fetch(serverUrl(path), { ...init, headers });
   } catch {
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
   }

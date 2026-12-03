@@ -85,8 +85,3 @@ export class GameSocket {
     this.retryTimer = setTimeout(() => this.connect(), delay);
   }
 }
-
-export function gameSocketUrl(location: Location): string {
-  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${location.host}/ws`;
-}

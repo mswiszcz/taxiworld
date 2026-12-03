@@ -13,11 +13,13 @@ import {
 } from "./app/storage.ts";
 import { parseRoute, partyPath, rejoinSession } from "./game/partyRoute.ts";
 import { watchTouchMode } from "./input/touchMode.ts";
-import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, GameSocket, gameSocketUrl } from "./net/socket.ts";
+import { gameSocketUrl } from "./net/serverUrl.ts";
+import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, GameSocket } from "./net/socket.ts";
 import { cities } from "./play/cityCache.ts";
 import { Match } from "./play/match.ts";
 import { PartyStage } from "./play/partyHost.ts";
 import { PartySession } from "./play/partySession.ts";
+import { initPlatform } from "./platform/index.ts";
 import { el } from "./ui/dom.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
@@ -178,7 +180,7 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
 function joinParty(code: string, ws: string, session: Session, loadout: Loadout): void {
   savePartyCode(code);
   const stage = new PartyStage(code);
-  const url = new URL(ws, gameSocketUrl(window.location)).toString();
+  const url = gameSocketUrl(ws);
   const unauthorized = () => {
     saveSession(undefined);
     void openParty(code, expiredNotice(session, "Join"));
@@ -256,7 +258,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
     {
       city: "london",
       connect: (handlers) =>
-        new GameSocket(gameSocketUrl(window.location), {
+        new GameSocket(gameSocketUrl(), {
           ...handlers,
           ended: (code) => {
             if (code === CLOSE_REPLACED) showLanding(ANOTHER_TAB_NOTICE);
@@ -282,6 +284,7 @@ function route(): void {
 }
 
 async function boot(): Promise<void> {
+  await initPlatform();
   const session = accountSession();
   if (session) {
     try {

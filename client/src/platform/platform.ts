@@ -1,0 +1,43 @@
+export type PlatformId = "web" | "crazygames";
+export type Unsubscribe = () => void;
+
+export interface Room {
+  code: string;
+  joinable: boolean;
+}
+
+export interface Platform {
+  readonly id: PlatformId;
+
+  loadingStart(): void;
+  loadingStop(): void;
+  gameplayStart(): void;
+  gameplayStop(): void;
+
+  readonly muted: boolean;
+  onMutedChange(listener: (muted: boolean) => void): Unsubscribe;
+
+  midgame(): Promise<void>;
+  rewarded(): Promise<boolean>;
+  onAdPlaying(listener: (playing: boolean) => void): Unsubscribe;
+
+  showBanner(containerId: string): void;
+  clearBanner(containerId: string): void;
+
+  readonly accountsAvailable: boolean;
+  readonly allowsOwnAccounts: boolean;
+  accountToken(): Promise<string | null>;
+  promptLogin(): Promise<void>;
+  onLogin(listener: () => void): Unsubscribe;
+
+  inviteLink(code: string): string;
+  readonly inviteParty: string | null;
+  onJoinRoom(listener: (party: string) => void): Unsubscribe;
+  readonly instantMultiplayer: boolean;
+  updateRoom(room: Room): void;
+  leftRoom(): void;
+
+  readonly touchDevice: boolean;
+  readonly ownsFullscreen: boolean;
+  readonly houseAdsOnly: boolean;
+}
