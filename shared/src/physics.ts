@@ -1,4 +1,4 @@
-import { AD_FRAMES } from "./ads.ts";
+import { AD_FACES, AD_FRAMES, adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { blockadeCorners } from "./perimeter.ts";
 import { DEEP_WATER_M2 } from "./constants.ts";
@@ -145,6 +145,7 @@ interface Smashable {
   x: number;
   y: number;
   radius: number;
+  clearance: number;
 }
 
 const CELL_SIZE = 32;
@@ -590,9 +591,9 @@ export class CollisionWorld {
     return hit;
   }
 
-  smashAt(x: number, y: number, radius: number, out: number[]): number[] {
+  smashAt(x: number, y: number, lift: number, radius: number, out: number[]): number[] {
     for (const prop of this.smashables.at(x, y)) {
-      if (this.broken.has(prop.index)) continue;
+      if (this.broken.has(prop.index) || lift >= prop.clearance) continue;
       if (Math.hypot(x - prop.x, y - prop.y) >= radius + prop.radius) continue;
       this.broken.add(prop.index);
       out.push(prop.index);
@@ -607,6 +608,9 @@ export class CollisionWorld {
   private addAdSlot(slot: AdSlot): void {
     if (slot.kind === "wall") return;
     const frame = AD_FRAMES[slot.kind];
+    const face = AD_FACES[slot.kind];
+    const index = adSlotProp(slot.id);
+    const clearance = face.elevation + face.height;
     const nx = Math.cos(slot.heading);
     const ny = Math.sin(slot.heading);
     const cx = slot.position[0] - nx * frame.setback;
@@ -614,7 +618,7 @@ export class CollisionWorld {
     for (const along of frame.legs) {
       const lx = cx - ny * along;
       const ly = cy + nx * along;
-      this.walls.addSegment({ ax: lx, ay: ly, bx: lx, by: ly, halfWidth: frame.legRadius });
+      this.addSmashable({ index, x: lx, y: ly, radius: frame.legRadius, clearance });
     }
   }
 
@@ -679,9 +683,19 @@ export class CollisionWorld {
       );
       return;
     }
-    const radius = SMASHABLE_RADIUS[prop.kind];
-    const reach = radius + MAX_CAR_RADIUS;
-    this.smashables.add({ index, x, y, radius }, x - reach, y - reach, x + reach, y + reach);
+    this.addSmashable({
+      index,
+      x,
+      y,
+      radius: SMASHABLE_RADIUS[prop.kind],
+      clearance: SMASH_CLEARANCE,
+    });
+  }
+
+  private addSmashable(smashable: Smashable): void {
+    const { x, y } = smashable;
+    const reach = smashable.radius + MAX_CAR_RADIUS;
+    this.smashables.add(smashable, x - reach, y - reach, x + reach, y + reach);
   }
 }
 
@@ -789,12 +803,10 @@ export function stepCar(
   }
 
   const smashed: number[] = [];
-  if (car.z - ground.height < SMASH_CLEARANCE) {
-    world.smashAt(car.x, car.y, spec.radius, smashed);
-    if (smashed.length > 0) {
-      car.vx *= SMASH_SLOWDOWN;
-      car.vy *= SMASH_SLOWDOWN;
-    }
+  world.smashAt(car.x, car.y, car.z - ground.height, spec.radius, smashed);
+  if (smashed.length > 0) {
+    car.vx *= SMASH_SLOWDOWN;
+    car.vy *= SMASH_SLOWDOWN;
   }
 
   if (!car.airborne && world.isWading(car.x, car.y, car.z)) {

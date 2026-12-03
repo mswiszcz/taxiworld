@@ -1,3 +1,4 @@
+import { AD_FACES } from "@taxiworld/shared";
 import type { CrunchKind } from "../audio/sound.ts";
 import { PROP_BODIES } from "./propHits.ts";
 import type { ScatterKind } from "./scatter.ts";
@@ -5,12 +6,15 @@ import type { ScatterKind } from "./scatter.ts";
 export const REGROW_SECONDS = 45;
 export const GROW_SECONDS = 0.6;
 
+export type ChunkDims = readonly [x: number, y: number, z: number];
+
 interface ChunkPart {
   color: string;
   share: number;
   from: number;
   to: number;
   size: number;
+  dims?: ChunkDims;
 }
 
 interface BreakRecipe {
@@ -97,6 +101,36 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
   },
 };
 
+const FRAME = "#2B2F3A";
+const SHARD: ChunkDims = [1, 0.67, 0.04];
+const BAR: ChunkDims = [1, 0.1, 0.1];
+const PAPER = "#F2E8CF";
+const INK = "#1F4FA8";
+
+export type AdBreakKind = "billboard" | "post";
+
+export const AD_BREAK_RECIPES: Record<AdBreakKind, BreakRecipe> = {
+  billboard: {
+    count: 48,
+    sound: "metal",
+    parts: [
+      { color: PAPER, share: 0.35, from: 0.62, to: 1, size: 1.2, dims: SHARD },
+      { color: RED, share: 0.15, from: 0.62, to: 1, size: 1.2, dims: SHARD },
+      { color: INK, share: 0.15, from: 0.62, to: 1, size: 1.2, dims: SHARD },
+      { color: FRAME, share: 0.35, from: 0, to: 1, size: 2.4, dims: BAR },
+    ],
+  },
+  post: {
+    count: 14,
+    sound: "metal",
+    parts: [
+      { color: PAPER, share: 0.4, from: 0.25, to: 1, size: 0.5, dims: SHARD },
+      { color: INK, share: 0.2, from: 0.25, to: 1, size: 0.5, dims: SHARD },
+      { color: FRAME, share: 0.4, from: 0, to: 1, size: 0.8, dims: BAR },
+    ],
+  },
+};
+
 export const MIN_CHUNKS = 4;
 const MAX_PUSH = 25;
 const PUSH_SHARE = 0.45;
@@ -111,6 +145,7 @@ export interface Chunk {
   color: string;
   size: number;
   life: number;
+  dims?: ChunkDims;
 }
 
 export interface Impact {
@@ -119,6 +154,16 @@ export interface Impact {
   base: number;
   vx: number;
   vy: number;
+}
+
+export interface AdImpact extends Impact {
+  heading: number;
+}
+
+interface Spread {
+  height: number;
+  halfSpan: number;
+  heading: number;
 }
 
 export function chunkCount(kind: ScatterKind, budget: number): number {
@@ -131,9 +176,38 @@ export function shatterChunks(
   budget: number,
   random: () => number,
 ): Chunk[] {
-  const { parts } = BREAK_RECIPES[kind];
-  const { height } = PROP_BODIES[kind];
-  const count = chunkCount(kind, budget);
+  const spread = { height: PROP_BODIES[kind].height, halfSpan: 0, heading: 0 };
+  return spray(BREAK_RECIPES[kind].parts, chunkCount(kind, budget), spread, impact, random);
+}
+
+export function adChunkCount(kind: AdBreakKind, budget: number): number {
+  return Math.max(MIN_CHUNKS, Math.round(AD_BREAK_RECIPES[kind].count * budget));
+}
+
+export function shatterAdChunks(
+  kind: AdBreakKind,
+  impact: AdImpact,
+  budget: number,
+  random: () => number,
+): Chunk[] {
+  const face = AD_FACES[kind];
+  const spread = {
+    height: face.elevation + face.height,
+    halfSpan: face.width / 2,
+    heading: impact.heading,
+  };
+  return spray(AD_BREAK_RECIPES[kind].parts, adChunkCount(kind, budget), spread, impact, random);
+}
+
+function spray(
+  parts: readonly ChunkPart[],
+  count: number,
+  { height, halfSpan, heading }: Spread,
+  impact: Impact,
+  random: () => number,
+): Chunk[] {
+  const alongX = -Math.sin(heading);
+  const alongY = Math.cos(heading);
   const speed = Math.hypot(impact.vx, impact.vy);
   const push = Math.min(speed, MAX_PUSH) * PUSH_SHARE;
   const dirX = speed > 0 ? impact.vx / speed : 0;
@@ -147,9 +221,10 @@ export function shatterChunks(
       const angle = random() * Math.PI * 2;
       const outward = 2 + random() * 4;
       const band = part.from + (part.to - part.from) * random();
+      const along = halfSpan > 0 ? (random() * 2 - 1) * halfSpan : 0;
       chunks.push({
-        x: impact.x + Math.cos(angle) * 0.4,
-        y: impact.y + Math.sin(angle) * 0.4,
+        x: impact.x + Math.cos(angle) * 0.4 + alongX * along,
+        y: impact.y + Math.sin(angle) * 0.4 + alongY * along,
         z: impact.base + height * band,
         vx: dirX * push * (0.6 + random() * 0.8) + Math.cos(angle) * outward,
         vy: dirY * push * (0.6 + random() * 0.8) + Math.sin(angle) * outward,
@@ -157,6 +232,7 @@ export function shatterChunks(
         color: part.color,
         size: part.size * (0.7 + random() * 0.6),
         life: 1.6 + random() * 0.8,
+        dims: part.dims,
       });
     }
   }

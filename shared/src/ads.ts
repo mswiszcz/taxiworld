@@ -26,6 +26,14 @@ export const AD_FRAMES: Readonly<Record<"billboard" | "post", AdFrame>> = {
   post: { legs: [0], legRadius: 0.08, setback: 0 },
 };
 
+export function adSlotProp(slotId: number): number {
+  return -1 - slotId;
+}
+
+export function propAdSlot(prop: number): number | undefined {
+  return prop < 0 ? -1 - prop : undefined;
+}
+
 export type AdAssignment = [slotId: number, creativeId: string];
 
 export type CreativeCatalog = Readonly<Record<AdSlotKind, readonly string[]>>;

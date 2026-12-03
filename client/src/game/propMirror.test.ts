@@ -44,12 +44,12 @@ describe("PropMirror", () => {
   it("keeps broken props out of physics", () => {
     const { world, mirror } = setup();
     mirror.broke(0);
-    expect(world.smashAt(0, 0, 2, [])).toEqual([]);
+    expect(world.smashAt(0, 0, 0, 2, [])).toEqual([]);
   });
 
   it("picks up props smashed by prediction", () => {
     const { world, mirror } = setup();
-    world.smashAt(10, 0, 2, []);
+    world.smashAt(10, 0, 0, 2, []);
     expect(mirror.changes().hidden).toEqual([1]);
   });
 

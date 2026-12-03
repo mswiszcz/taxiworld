@@ -6,6 +6,7 @@ import {
   MAX_PLAYERS_PER_WORLD,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
+  adSlotProp,
   decodeSnapshot,
   type AdSlot,
   type ServerMessage,
@@ -458,6 +459,28 @@ describe("World paid ads", () => {
     expect(recorded).toEqual([["a", "london", 0, "campaign-1"]]);
   });
 
+  it("records again once restored", () => {
+    const { ads, recorded } = serving();
+    const world = paidWorld(ads);
+    join(world);
+    reportLoaded(world);
+    world.simulation.world.breakProp(adSlotProp(0));
+    sampleAt(world, "a", inView);
+    world.simulation.world.restoreProp(adSlotProp(0));
+    sampleAt(world, "a", inView);
+    sampleAt(world, "a", inView);
+    expect(recorded).toEqual([["a", "london", 0, "campaign-1"]]);
+  });
+
+  it("welcomes a late joiner with it broken", () => {
+    const { ads } = serving();
+    const world = paidWorld(ads);
+    world.simulation.world.breakProp(adSlotProp(0));
+    const { messages } = join(world);
+    const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
+    expect(welcome.brokenProps).toEqual([adSlotProp(0)]);
+  });
+
   it("restarts the dwell after an impression", () => {
     const { ads, recorded } = serving();
     const world = paidWorld(ads);
@@ -499,6 +522,16 @@ describe("World paid ads", () => {
       sampleAt(world, id, inView);
       sampleAt(world, id, inView);
     }
+
+    it("with the billboard broken", () => {
+      const { ads, recorded } = serving();
+      const world = paidWorld(ads);
+      join(world);
+      reportLoaded(world);
+      world.simulation.world.breakProp(adSlotProp(0));
+      twoSamples(world);
+      expect(recorded).toEqual([]);
+    });
 
     it("without adsLoaded", () => {
       const { ads, recorded } = serving();

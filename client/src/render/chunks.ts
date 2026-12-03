@@ -1,4 +1,6 @@
 import {
+  BoxGeometry,
+  type BufferGeometry,
   Color,
   DodecahedronGeometry,
   type InstancedBufferAttribute,
@@ -31,7 +33,12 @@ const SY = 9;
 const LIFE = 10;
 const SIZE = 11;
 const FLOOR = 12;
-const STRIDE = 13;
+const DX = 13;
+const DY = 14;
+const DZ = 15;
+const STRIDE = 16;
+
+export type ChunkShape = "rock" | "slab";
 
 export class ChunkPool {
   readonly mesh: InstancedMesh;
@@ -40,7 +47,7 @@ export class ChunkPool {
   private readonly colors: Color[] = [];
   private alive = 0;
   private cursor = 0;
-  private readonly geometry = new DodecahedronGeometry(0.5, 0);
+  private readonly geometry: BufferGeometry;
   private readonly material = new MeshStandardMaterial({ roughness: 0.75, flatShading: true });
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
@@ -49,8 +56,9 @@ export class ChunkPool {
   private readonly scale = new Vector3();
   private readonly uploads: InstancedBufferAttribute[];
 
-  constructor(vfx: number, shadows: boolean) {
-    this.capacity = Math.ceil(BASE_CAPACITY * vfx);
+  constructor(vfx: number, shadows: boolean, shape: ChunkShape = "rock", capacity = BASE_CAPACITY) {
+    this.geometry = shape === "rock" ? new DodecahedronGeometry(0.5, 0) : new BoxGeometry(1, 1, 1);
+    this.capacity = Math.ceil(capacity * vfx);
     this.state = new Float32Array(this.capacity * STRIDE);
     this.mesh = new InstancedMesh(this.geometry, this.material, this.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -85,6 +93,9 @@ export class ChunkPool {
       s[k + LIFE] = chunk.life;
       s[k + SIZE] = chunk.size;
       s[k + FLOOR] = floor;
+      s[k + DX] = chunk.dims?.[0] ?? 1;
+      s[k + DY] = chunk.dims?.[1] ?? 1;
+      s[k + DZ] = chunk.dims?.[2] ?? 1;
       this.colors[slot]!.set(chunk.color);
     }
   }
@@ -104,7 +115,8 @@ export class ChunkPool {
       s[k + X]! += s[k + VX]! * dt;
       s[k + Y]! += s[k + VY]! * dt;
       s[k + Z]! += s[k + VZ]! * dt;
-      const rest = s[k + FLOOR]! + s[k + SIZE]! * 0.4;
+      const thinnest = Math.min(s[k + DX]!, s[k + DY]!, s[k + DZ]!);
+      const rest = s[k + FLOOR]! + s[k + SIZE]! * 0.4 * thinnest;
       if (s[k + Z]! < rest) {
         s[k + Z] = rest;
         s[k + VZ] = Math.abs(s[k + VZ]!) * BOUNCE;
@@ -118,7 +130,8 @@ export class ChunkPool {
       const shrink = Math.min(1, s[k + LIFE]! / SHRINK_SECONDS);
       this.position.set(s[k + X]!, s[k + Z]!, -s[k + Y]!);
       this.rotation.setFromEuler(this.euler.set(s[k + RX]!, s[k + RY]!, 0));
-      this.scale.setScalar(s[k + SIZE]! * shrink);
+      const scale = s[k + SIZE]! * shrink;
+      this.scale.set(scale * s[k + DX]!, scale * s[k + DY]!, scale * s[k + DZ]!);
       this.mesh.setMatrixAt(i, this.matrix.compose(this.position, this.rotation, this.scale));
       this.mesh.setColorAt(i, this.colors[i]!);
       i++;

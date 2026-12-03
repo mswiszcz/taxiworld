@@ -17,6 +17,7 @@ import {
 import {
   decodeHeights,
   isBlockade,
+  propAdSlot,
   type CityData,
   type CollisionWorld,
   type SmashableKind,
@@ -356,6 +357,11 @@ export class CityView {
   }
 
   setPropBroken(index: number, broken: boolean): void {
+    const slotId = propAdSlot(index);
+    if (slotId !== undefined) {
+      this.ads.setBroken(slotId, broken);
+      return;
+    }
     const prop = this.props.get(index);
     if (!prop) return;
     setInstanceMatrix(prop.mesh, prop.slot, broken ? HIDDEN : prop.matrix);

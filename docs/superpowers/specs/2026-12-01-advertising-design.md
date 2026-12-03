@@ -109,7 +109,8 @@ Every city file, including the party district maps (`PARTY_MAPS` in `shared/src/
 
 - Billboards and posts are instanced models (frame + face). Wall ads are a decal quad flush with the facade, slightly offset to avoid z-fighting.
 - Faces show a flat placeholder colour until the assigned creative loads. Textures are cached per creative id and loaded when first assigned; with a handful of creatives there is no distance-based streaming.
-- Slots are solid and not breakable in this version: cabs collide with billboard and post frames like other static obstacles. _call_
+- Billboards and posts are breakable like street smashables: a cab hitting a leg or pole breaks the slot, which pays the smash tip and comes back after `PROP_RESPAWN_SECONDS`. A broken slot is hidden, does not block and records no impressions. Wall murals never break. _call_ (2026-12-03, replaces "solid and not breakable")
+- Billboards are two-sided: the back of the panel shows the same creative, readable from behind. Impressions stay per slot.
 
 ### Server
 
