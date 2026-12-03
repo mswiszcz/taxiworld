@@ -1,5 +1,5 @@
 ---
-title: Facade kit
+title: Facade kit pilot
 tags:
   - spec
   - art
@@ -7,37 +7,71 @@ tags:
 date: 2026-12-03
 ---
 
-# Facade kit
+# Facade kit pilot
 
-Blender window and shopfront models baked into the facade atlas, so walls gain relief (frames, sills, lintels, keystones, cast shadows) at no geometry cost.
+Windows, doors and shopfronts modelled in Blender and baked into the facade atlas, replacing the hand-painted canvas rows. The models are the bake source only; nothing from the kit is drawn as geometry at runtime.
 
-The first plan placed the kit as runtime geometry near the camera. It was dropped the same day: the game targets mobile, and anything that can be baked, textured or UV-mapped is done that way instead of in 3D.
+> [!note] Why baked, not geometry
+> The first version of this spec placed the kit as real 3D pieces on walls near the camera (one `BatchedMesh`, desktop only, 140 m radius). The user changed course on 2026-12-03: Taxiworld targets mobile devices, so whatever can be done by baking, texturing and UV mapping is done that way. Baked tiles cost no triangles or draw calls, and phone and low profiles get them too.
 
-## Source: `tools/art/facade_kit.py`
+## Scope
 
-`tools/art/source/facade_kit.glb`, roots `kit_window`, `kit_window_arched`, `kit_door`, `kit_shopfront`, `kit_sign`. Each is one bay (4 m wide; 3.5 m storey or 4.2 m shop row), origin at the bottom centre on the wall plane, X out of the wall. The GLB is a bake source only, kept out of `client/public` so it never ships.
+- Atlas rows: `sash`, `arched` and `shopfront` (used by the `townhouse`, `brick` and `stucco` styles). Classical, curtain glass, gothic, awning and office rows stay drawn on the canvas.
+- Profiles: all three (desktop, phone, low), at each profile's `facadeTile` size.
+- Out of scope: a door row (the atlas has none; `kit_door` is modelled but not baked), the sign board (the shader paints it), cornices and awnings (already geometry), other cities' styles.
 
-## Bake: `tools/art/facade_bake.py`
+## Models: `client/public/models/facade_kit.glb`
 
-Front-on orthographic Cycles render of one bay per tile, wall as a shadow catcher, so wall pixels stay transparent and cast shadows become semi-transparent dark pixels the facade shader mixes over the wall colour.
+Built by `tools/art/facade_kit.py` (citykit conventions: metres, Blender X out of the wall, Z up; one joined, flat-shaded mesh per root, colour from materials only).
 
-| Atlas row | Root                | Tile                            |
-| --------- | ------------------- | ------------------------------- |
-| sash      | `kit_window`        | `textures/facade/sash.png`      |
-| arched    | `kit_window_arched` | `textures/facade/arched.png`    |
-| shopfront | `kit_shopfront`     | `textures/facade/shopfront.png` |
+| Root                | Bay (width × height) | Notes                                                                |
+| ------------------- | -------------------- | -------------------------------------------------------------------- |
+| `kit_window`        | 4 × 3.5              | sash window: frame, sill, lintel, glazing bars, recessed dark glass  |
+| `kit_window_arched` | 4 × 3.5              | as above with an arched head                                         |
+| `kit_door`          | 4 × 4.2              | front door with steps, fanlight and surround; not baked yet          |
+| `kit_shopfront`     | 4 × 4.2              | shop window, frame, stall riser, door; no sign board                 |
+| `kit_sign`          | 4 × 4.2              | sign board only, white; not baked (the shader colours the sign band) |
 
-The shop sign band stays transparent, so the shader still paints the building's sign colour. `kit_door` and `kit_sign` are not baked: the atlas has no door row, and the shader draws the sign.
+- Origin: bottom centre of the bay, on the wall plane (x = 0). Pieces stand out of the wall by at most 0.3 m and sink into it by at most 0.05 m.
+- Width along Blender Y from −2 to +2.
+- Budget: ≤ 150 triangles per root (`kit_sign` ≤ 20). The budget no longer matters at runtime, but it keeps the pieces in the low-poly style of the rest of the city.
+- Colours follow the old canvas painting (frame `#F7F5EE`, glass `#2E4A6E`, glint `#7FA8CF`, shop frame `#1F2A44`, shop glass `#8FC3E6`), so baked rows sit beside the canvas rows without a jump in palette.
+
+## Bake: `client/public/textures/facade/`
+
+`tools/art/facade_bake.py` renders one tile per row:
+
+| Tile            | Root                | Atlas row   | Bay       |
+| --------------- | ------------------- | ----------- | --------- |
+| `sash.png`      | `kit_window`        | `sash`      | 4 × 3.5 m |
+| `arched.png`    | `kit_window_arched` | `arched`    | 4 × 3.5 m |
+| `shopfront.png` | `kit_shopfront`     | `shopfront` | 4 × 4.2 m |
+
+- 512 × 512 px RGBA, an orthographic Cycles render straight at the wall that frames exactly one bay. Top of the image is the top of the storey; pixels are not square.
+- Light: a sun from the top left and a white sky, so relief, occlusion and shadows are in the pixels.
+- The wall is a shadow catcher: wall pixels are transparent (the shader shows the wall's vertex colour), and the shadows the pieces throw on the wall are semi-transparent black, which darkens the wall colour. Neighbour bays are rendered too, so shadows carry across bay edges.
+- Glass must stay blue-dominant (blue minus red above 0.16) so the shader's `glassMask` still adds curtains, blinds and sky reflections.
+- The shopfront tile leaves the sign band (pane y 0.81–0.955) transparent; the shader paints the sign colour there.
+- ImageMagick quantises each tile to 256 colours and keeps its 8-bit alpha.
+- `npm run art:facades` builds the kit and then the tiles.
 
 ## Client
 
-`loadFacadeTiles()` loads the three PNGs once during match loading, alongside `loadLibrary()`. `facadeAtlas` draws them into their rows at the profile's `facadeTile` size (512, 256 or 128 px). A tile that fails to load is logged once and leaves plain wall.
+- `loadFacadeTiles()` (`render/facadeAtlas.ts`) loads the three PNGs in the same loading step as the model library, so the city is never built without them. A tile that fails to load is logged once and stays blank (plain wall).
+- `facadeAtlas(tile, anisotropy)` draws the baked rows with `drawImage`, scaled to the profile's `facadeTile`, and the remaining rows with their canvas functions. The canvas painters the tiles replace are deleted.
+- The shader is unchanged.
 
-## Check
+## Measure
 
-- In the running game: glass tone under the shader's random tint, and shadows at each quality size.
-- Atlas memory per profile is unchanged: the same canvas size as before.
+Compare the facade texture's memory per quality profile before and after the bake, and record the numbers in [[City and Landmarks#Quality]]:
+
+- The atlas canvas: `facadeTile` × (`facadeTile` × 8 rows) × 4 bytes, plus a third for mipmaps — about 10.7 MB on desktop (512), 2.7 MB on phone (256), 0.7 MB on low (128). The bake does not change these sizes; check that in `renderer.info.memory` on London.
+- The decoded source tiles: 3 × 512 × 512 × 4 bytes = 3 MB, held after the atlas is built. Measure whether releasing them after `facadeAtlas` (or baking smaller tiles for phone and low) is worth it.
+- Download: the three PNGs (about 206 KB together) against the old cost of zero.
+
+Roll out more rows (door, classical, gothic) only if the cost is acceptable.
 
 ## Docs
 
-[[City and Landmarks]]: Facade atlas bullet and the Facade kit section.
+- [[City and Landmarks]]: Facade atlas bullet (baked rows, loader, failure path) and the Facade kit section (bake source, bake pipeline, sizes).
+- [[Tripo Reference Boards]]: Blender-or-Tripo line.
