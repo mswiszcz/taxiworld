@@ -6,7 +6,10 @@ import {
   SRGBColorSpace,
   type Texture,
 } from "three";
+import type { TextureLoad } from "./adView.ts";
+import { loadKtx2 } from "./ktx2.ts";
 import { WALL_OCCLUSION } from "./occlusion.ts";
+import type { QualityProfile } from "./quality.ts";
 import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS, WALL_SURFACE } from "./facades.ts";
 
 const TILE = 128;
@@ -34,6 +37,7 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
 const WEATHERING = { metres: 12, strength: 0.35, rise: 6, base: 0.5 };
 const RELIEF_FADE = [10, 40] as const;
 const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
+const KIT_DIRECT_OCCLUSION = 0.6;
 export const BAY_METRES = 4;
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
@@ -236,6 +240,15 @@ export function facadeAtlas(tile: number, anisotropy: number): Texture {
   return texture;
 }
 
+export async function loadFacadeMaps(
+  { facadeTile, anisotropy }: Pick<QualityProfile, "facadeTile" | "anisotropy">,
+  load: TextureLoad = loadKtx2,
+): Promise<Texture> {
+  const texture = await load(`${import.meta.env.BASE_URL}textures/facade/maps-${facadeTile}.ktx2`);
+  texture.anisotropy = anisotropy;
+  return texture;
+}
+
 function surfaceTable(field: Exclude<keyof SurfaceTexture, "channel">): string {
   const values = SURFACES.map((surface) => surface[field].toFixed(3));
   return `const float ${field}OfSurface[${SURFACES.length}] = float[](${values.join(", ")});`;
@@ -250,6 +263,7 @@ function channelMasks(): string {
 
 export function facadeMaterial(
   atlas: Texture,
+  maps: Texture,
   walls: Texture,
   roofs: Texture,
 ): MeshStandardMaterial {
@@ -259,6 +273,7 @@ export function facadeMaterial(
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };
+    shader.uniforms.facadeMaps = { value: maps };
     shader.uniforms.wallSurfaces = { value: walls };
     shader.uniforms.roofSurfaces = { value: roofs };
     shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
@@ -276,6 +291,7 @@ export function facadeMaterial(
         "#include <common>",
         `#include <common>
         uniform sampler2D facadeAtlas;
+        uniform sampler2D facadeMaps;
         uniform sampler2D wallSurfaces;
         uniform sampler2D roofSurfaces;
         uniform float surfaceAnisotropy;
@@ -293,6 +309,20 @@ export function facadeMaterial(
         float surfaceHeight = 0.0;
         float reliefMask = 1.0;
         float baseGrime = 0.0;
+        vec2 kitTilt = vec2(0.0);
+        float kitOcclusion = 1.0;
+        vec3 kitNormal(vec3 normal, vec3 dpdx, vec3 dpdy, float alongDx, float alongDy, vec2 tilt) {
+          vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+          vec3 across = cross(up, normal);
+          vec3 rise = up - normal * dot(normal, up);
+          if (dot(across, across) < 1e-6 || dot(rise, rise) < 1e-6) return normal;
+          across = normalize(across);
+          float hand = dot(across, dpdx) * alongDx + dot(across, dpdy) * alongDy;
+          vec3 tangent = hand < 0.0 ? -across : across;
+          float lean = sqrt(max(1.0 - dot(tilt, tilt), 0.0));
+          vec3 bent = tangent * tilt.x + normalize(rise) * tilt.y + normal * lean;
+          return dot(bent, bent) < 1e-12 ? normal : normalize(bent);
+        }
         vec3 reliefNormal(vec3 normal, vec3 dpdx, vec3 dpdy, vec2 slope, float facing) {
           if (dot(slope, slope) == 0.0 || dot(dpdx, dpdx) < 1e-12 || dot(dpdy, dpdy) < 1e-12) return normal;
           vec3 sigmaX = normalize(dpdx);
@@ -355,7 +385,12 @@ export function facadeMaterial(
             : vec2(vWall.x / ${BAY_METRES.toFixed(2)}, (vWall.y - lift) / storey);
           vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
           vec2 atlasUv = vec2(fract(cell.x), (row + fract(cell.y)) * scale.y);
-          vec4 texel = textureGrad(facadeAtlas, atlasUv, dFdx(cell) * scale, dFdy(cell) * scale);
+          vec2 atlasDx = dFdx(cell) * scale;
+          vec2 atlasDy = dFdy(cell) * scale;
+          vec4 texel = textureGrad(facadeAtlas, atlasUv, atlasDx, atlasDy);
+          vec4 kit = textureGrad(facadeMaps, atlasUv, atlasDx, atlasDy);
+          kitTilt = kit.rg * 2.0 - 1.0;
+          kitOcclusion = kit.b;
           glassMask = smoothstep(0.06, 0.16, texel.b - texel.r) * texel.a;
           vec2 pane = fract(cell);
           float seed = dot(vColor.rgb, vec3(17.3, 31.7, 11.1)) + row * 7.0;
@@ -392,7 +427,17 @@ export function facadeMaterial(
         `#include <normal_fragment_maps>
         float relief = 1.0 - smoothstep(${RELIEF_FADE[0].toFixed(1)}, ${RELIEF_FADE[1].toFixed(1)}, length(vViewPosition));
         vec2 heightSlope = vec2(dFdx(surfaceHeight), dFdy(surfaceHeight)) * relief * reliefMask;
-        normal = reliefNormal(normal, dFdx(-vViewPosition), dFdy(-vViewPosition), heightSlope, faceDirection);`,
+        vec3 viewDx = dFdx(-vViewPosition);
+        vec3 viewDy = dFdy(-vViewPosition);
+        if (dot(kitTilt, kitTilt) > 1e-4) normal = kitNormal(normal, viewDx, viewDy, wallDx.x, wallDy.x, kitTilt);
+        normal = reliefNormal(normal, viewDx, viewDy, heightSlope, faceDirection);`,
+      )
+      .replace(
+        "#include <aomap_fragment>",
+        `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= kitOcclusion;
+        reflectedLight.indirectSpecular *= kitOcclusion;
+        reflectedLight.directDiffuse *= mix(1.0, kitOcclusion, ${KIT_DIRECT_OCCLUSION.toFixed(2)});`,
       )
       .replace(
         "#include <emissivemap_fragment>",

@@ -44,7 +44,7 @@ import {
   type CityDetail,
   type CitySurface,
 } from "./cityGeometry.ts";
-import { facadeAtlas, facadeMaterial } from "./facadeAtlas.ts";
+import { facadeAtlas, facadeMaterial, loadFacadeMaps } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
@@ -81,6 +81,7 @@ export const CITY_MODELS: readonly string[] = [
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  facadeMaps: Texture;
   wallSurfaces: Texture;
   roofSurfaces: Texture;
   groundSurfaces: Texture;
@@ -88,15 +89,25 @@ export interface CityAssets {
 }
 
 export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
-  const [entries, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky] = await Promise.all([
-    Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
-    loadPropAtlas(quality),
-    loadSurfacePack("walls", quality),
-    loadSurfacePack("roofs", quality),
-    loadSurfacePack("ground", quality),
-    loadSky(quality),
-  ]);
-  return { models: new Map(entries), propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky };
+  const [entries, propAtlas, facadeMaps, wallSurfaces, roofSurfaces, groundSurfaces, sky] =
+    await Promise.all([
+      Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
+      loadPropAtlas(quality),
+      loadFacadeMaps(quality),
+      loadSurfacePack("walls", quality),
+      loadSurfacePack("roofs", quality),
+      loadSurfacePack("ground", quality),
+      loadSky(quality),
+    ]);
+  return {
+    models: new Map(entries),
+    propAtlas,
+    facadeMaps,
+    wallSurfaces,
+    roofSurfaces,
+    groundSurfaces,
+    sky,
+  };
 }
 
 interface CityQuality {
@@ -166,7 +177,7 @@ export class CityView {
   constructor(
     city: CityData,
     world: CollisionWorld,
-    { models, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky }: CityAssets,
+    { models, propAtlas, facadeMaps, wallSurfaces, roofSurfaces, groundSurfaces, sky }: CityAssets,
     quality: QualityProfile,
   ) {
     const settings = CITY_QUALITY[quality.name];
@@ -188,7 +199,16 @@ export class CityView {
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
     this.water = waterTexture();
-    this.owned.push(atlas, this.water, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky);
+    this.owned.push(
+      atlas,
+      facadeMaps,
+      this.water,
+      propAtlas,
+      wallSurfaces,
+      roofSurfaces,
+      groundSurfaces,
+      sky,
+    );
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     applyGroundDetail(terrainMaterial, groundSurfaces);
@@ -222,7 +242,7 @@ export class CityView {
       );
     }
 
-    const buildingMaterial = facadeMaterial(atlas, wallSurfaces, roofSurfaces);
+    const buildingMaterial = facadeMaterial(atlas, facadeMaps, wallSurfaces, roofSurfaces);
     for (const chunk of geometry.buildingChunks) {
       this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
     }
