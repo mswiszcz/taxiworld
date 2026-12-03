@@ -53,12 +53,14 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 | T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | merging main | feat/bld-t0           | 15d338f |
 | T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | merged       | feat/bld-t2           | 6638dfb |
 | T3     | opus   | solids.ts + exposure.ts                                                         | T2         | merged       | feat/bld-t3           | 28fda43 |
-| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | running      | feat/bld-t3           |         |
+| T4     | opus   | walls per stretch, whole bays from the uncovered end                            | T3         | running      | feat/bld-t4 (bld-t4)  |         |
+| T5     | opus   | crowns from exposure; band triangulation (I9); no parapet lattice (I10)         | T3         | running      | feat/bld-t5 (bld-t2)  |         |
+| T6     | opus   | gables + coping from exposure, pointwise (I3, I6)                               | T3         | running      | feat/bld-t6 (bld-t6)  |         |
 | T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting      |                       |         |
 | T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting      |                       |         |
 | strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting      |                       |         |
 
-Next action: main = `28fda43` (T3 merged; gate on the merge result: 228 files, 3,468 tests). Dispatch T4 (walls per stretch, whole bays counted from the uncovered end), T5 (crowns: band vs neighbour + PARAPET_RISE, parapet only where exposed, a non-degenerate band triangulation for the I9 hairlines) and T6 (gables from exposure) in parallel worktrees from `28fda43`, merged serially. T0b is merging `6638dfb`; it must also take `28fda43` (sliceRings) before its gate.
+Next action: main = `897101e`. Running in parallel from `897101e`: T4 (bld-t4), T5 (bld-t2 agent), T6 (bld-t6), plus T0b (bld-t0, merging `6638dfb`; it must also take `897101e` before its gate). Merge them serially as they report, each gated on its merge with the current main; checker counts may only fall.
 
 ## Worker runs
 
