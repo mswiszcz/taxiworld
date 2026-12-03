@@ -254,6 +254,53 @@ describe("CampaignCatalog#version", () => {
   });
 });
 
+describe("CampaignCatalog#onChange", () => {
+  describe("when a refresh changes the campaigns", () => {
+    it("tells the listener the new state", async () => {
+      const { id } = await seedCampaign();
+      const listener = vi.fn();
+      catalog.onChange(listener);
+      await catalog.refresh();
+      expect(listener).toHaveBeenCalledExactlyOnceWith({
+        version: 1,
+        campaigns: [expect.objectContaining({ id })],
+      });
+    });
+  });
+
+  describe("when a refresh changes nothing", () => {
+    it("stays quiet", async () => {
+      await seedCampaign();
+      await catalog.refresh();
+      const listener = vi.fn();
+      catalog.onChange(listener);
+      await catalog.refresh();
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the listener unsubscribed", () => {
+    it("stays quiet", async () => {
+      await seedCampaign();
+      const listener = vi.fn();
+      catalog.onChange(listener)();
+      await catalog.refresh();
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("CampaignCatalog#state", () => {
+  it("returns the version and campaigns", async () => {
+    const { id } = await seedCampaign();
+    await catalog.refresh();
+    expect(catalog.state()).toEqual({
+      version: 1,
+      campaigns: [expect.objectContaining({ id })],
+    });
+  });
+});
+
 describe("CampaignCatalog#refresh when the database fails", () => {
   it("keeps the previous list and throws", async () => {
     const { id } = await seedCampaign();

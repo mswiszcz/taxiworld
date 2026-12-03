@@ -1,10 +1,17 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { FastifyBaseLogger } from "fastify";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCityRuntime } from "../game/simulation.ts";
 import { buildTestCity } from "../test/fixtures.ts";
 import { CityStore } from "./cityStore.ts";
+
+vi.mock(import("../game/simulation.ts"), async (original) => {
+  const module = await original();
+  return { ...module, createCityRuntime: vi.fn(module.createCityRuntime) };
+});
+
+afterEach(() => vi.mocked(createCityRuntime).mockClear());
 
 async function directoryWithCity(city: object): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "taxiworld-city-store-"));
@@ -20,7 +27,7 @@ function cityWithoutAdSlots(): object {
 
 function silentLogger() {
   const warn = vi.fn();
-  return { log: { warn } as unknown as FastifyBaseLogger, warn };
+  return { log: { warn }, warn };
 }
 
 describe("CityStore", () => {
@@ -32,6 +39,22 @@ describe("CityStore", () => {
       );
       expect(city?.etag).toMatch(/^"[\w-]{22}"$/);
     });
+
+    it("does not build the runtime on load", async () => {
+      const { log } = silentLogger();
+      await new CityStore(await directoryWithCity(buildTestCity()), log).load("london");
+      expect(createCityRuntime).not.toHaveBeenCalled();
+    });
+
+    it("builds the runtime once and caches it", async () => {
+      const { log } = silentLogger();
+      const store = new CityStore(await directoryWithCity(buildTestCity()), log);
+      const [first, second] = await Promise.all([store.runtime("london"), store.runtime("london")]);
+      expect(await store.runtime("london")).toBe(first);
+      expect(second).toBe(first);
+      expect(first?.id).toBe("london");
+      expect(createCityRuntime).toHaveBeenCalledOnce();
+    });
   });
 
   describe("when the city file has no ad slots array", () => {
@@ -41,6 +64,12 @@ describe("CityStore", () => {
         "london",
       );
       expect(city).toBeNull();
+    });
+
+    it("has no runtime", async () => {
+      const { log } = silentLogger();
+      const store = new CityStore(await directoryWithCity(cityWithoutAdSlots()), log);
+      expect(await store.runtime("london")).toBeNull();
     });
 
     it("logs the failed load", async () => {
