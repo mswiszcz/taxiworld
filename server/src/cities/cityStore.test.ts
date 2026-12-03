@@ -78,4 +78,29 @@ describe("CityStore", () => {
       expect(warn).toHaveBeenCalledWith(expect.anything(), "city data unavailable");
     });
   });
+  describe("when the runtime cannot be built", () => {
+    async function brokenRuntime() {
+      vi.mocked(createCityRuntime).mockImplementationOnce(() => {
+        throw new Error("broken roads");
+      });
+      const { log, warn } = silentLogger();
+      const store = new CityStore(await directoryWithCity(buildTestCity()), log);
+      return { store, warn };
+    }
+
+    it("resolves null with a warning", async () => {
+      const { store, warn } = await brokenRuntime();
+      expect(await store.runtime("london")).toBeNull();
+      expect(warn).toHaveBeenCalledWith(
+        { err: expect.objectContaining({ message: "broken roads" }), city: "london" },
+        "city runtime unavailable",
+      );
+    });
+
+    it("builds it again on the next request", async () => {
+      const { store } = await brokenRuntime();
+      await store.runtime("london");
+      expect((await store.runtime("london"))?.id).toBe("london");
+    });
+  });
 });

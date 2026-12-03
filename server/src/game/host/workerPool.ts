@@ -121,6 +121,7 @@ export class WorkerPool implements WorldHost {
   private readonly heartbeat: NodeJS.Timeout;
   private readonly unsubscribe: () => void;
   private closing = false;
+  private lastCheck = Date.now();
 
   constructor(private readonly deps: WorkerPoolDeps) {
     this.slots = Array.from(
@@ -243,6 +244,12 @@ export class WorkerPool implements WorldHost {
 
   private checkHeartbeats(): void {
     const now = Date.now();
+    const late = now - this.lastCheck > 2 * HEARTBEAT_CHECK_MS;
+    this.lastCheck = now;
+    if (late) {
+      for (const slot of this.slots) slot.lastBeat = now;
+      return;
+    }
     for (const slot of this.slots) {
       const { worker } = slot;
       if (!worker || slot.worlds.size === 0) continue;

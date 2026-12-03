@@ -18,7 +18,7 @@ export interface InProcessWorldHostDeps {
 }
 
 export class InProcessWorldHost implements WorldHost {
-  private readonly running = new Set<InProcessWorld>();
+  private readonly hosted = new Set<InProcessWorld>();
 
   constructor(private readonly deps: InProcessWorldHostDeps) {}
 
@@ -36,13 +36,13 @@ export class InProcessWorldHost implements WorldHost {
       city,
       this.deps.loadCity(city),
       options,
-      this.running,
+      this.hosted,
       (runtime, handle) => this.build(id, runtime, options, handle),
     );
   }
 
   async close(): Promise<void> {
-    for (const world of [...this.running]) world.shutdown();
+    for (const world of [...this.hosted]) world.shutdown();
   }
 
   private build(
@@ -76,9 +76,10 @@ class InProcessWorld implements WorldHandle {
     readonly cityId: CityId,
     runtime: Promise<CityRuntime | null>,
     private readonly options: HostedWorldOptions,
-    private readonly running: Set<InProcessWorld>,
+    private readonly hosted: Set<InProcessWorld>,
     private readonly build: (runtime: CityRuntime, handle: WorldHandle) => World,
   ) {
+    hosted.add(this);
     this.ready = runtime.then(
       (loaded) => this.settle(loaded),
       () => this.settle(null),
@@ -129,12 +130,11 @@ class InProcessWorld implements WorldHandle {
   }
 
   start(): void {
-    this.running.add(this);
     this.run((world) => world.start());
   }
 
   stop(): void {
-    this.running.delete(this);
+    this.hosted.delete(this);
     this.run((world) => world.stop());
   }
 
@@ -156,7 +156,7 @@ class InProcessWorld implements WorldHandle {
     const pending = this.pending ?? [];
     this.pending = null;
     if (!runtime) {
-      this.running.delete(this);
+      this.hosted.delete(this);
       const clients = [...this.clients.values()];
       this.clients.clear();
       for (const client of clients) client.lost("unavailable");

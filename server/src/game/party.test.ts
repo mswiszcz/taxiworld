@@ -24,14 +24,16 @@ type Message<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 
 class Inbox implements HostClient {
   messages: ServerMessage[] = [];
+  sentAts: (number | undefined)[] = [];
   lostWith: LostReason | null = null;
 
   send(message: ServerMessage): void {
     this.messages.push(message);
   }
 
-  sendEncoded(json: string): void {
+  sendEncoded(json: string, _droppable: boolean, sentAt?: number): void {
     this.messages.push(JSON.parse(json) as ServerMessage);
+    this.sentAts.push(sentAt);
   }
 
   badMessage(): void {}
@@ -803,6 +805,18 @@ describe("Party round end", () => {
         "welcome",
       ]);
       expect(back.inbox.last("welcome")).toMatchObject({ resumed: true });
+    });
+  });
+
+  describe("when frames arrive during round start", () => {
+    it("keeps their send times", async () => {
+      const { guest, release } = await startingParty();
+      const client = worlds[0]!.clients.get("guest")!;
+      client.sendEncoded('{"t":"snapshot"}', true, 100);
+      release();
+      await settle();
+      client.sendEncoded('{"t":"snapshot"}', true, 200);
+      expect(guest.inbox.sentAts).toEqual([100, 200]);
     });
   });
 

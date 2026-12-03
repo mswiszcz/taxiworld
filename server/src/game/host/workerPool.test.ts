@@ -50,6 +50,7 @@ class ThreadlessWorker extends EventEmitter implements WorkerLike {
   });
   private readonly port: MessagePort;
   private hung = false;
+  private stalled: unknown[] | null = null;
 
   constructor(
     readonly init: WorkerInit,
@@ -60,7 +61,9 @@ class ThreadlessWorker extends EventEmitter implements WorkerLike {
     ports.push(port1, port2);
     runWorldWorker(port1, init);
     port2.on("message", (batch) => {
-      if (!this.hung) this.emit("message", batch);
+      if (this.hung) return;
+      if (this.stalled) this.stalled.push(batch);
+      else this.emit("message", batch);
     });
     this.port = port2;
   }
@@ -74,6 +77,16 @@ class ThreadlessWorker extends EventEmitter implements WorkerLike {
 
   hang(): void {
     this.hung = true;
+  }
+
+  stall(): void {
+    this.stalled = [];
+  }
+
+  resume(): void {
+    const batches = this.stalled ?? [];
+    this.stalled = null;
+    for (const batch of batches) this.emit("message", batch);
   }
 
   reply(...items: FromWorkerItem[]): void {
@@ -250,6 +263,15 @@ describe("WorkerPool", () => {
     });
   });
 
+  it("finds the round's cabs once it starts", async () => {
+    const { pool } = await startPool();
+    const party = { roundSeconds: 1, hardCapSeconds: 2, countdownSeconds: 0, sharedClock: false };
+    const world = pool.open("p", "london", { ...quiet, party });
+    await join(world);
+    await world.startRound(["a"]);
+    expect(world.find("a")).toEqual({ money: 0, onShift: false });
+  });
+
   it("rejects a round the worker failed to start", async () => {
     const { pool, current } = await startPool();
     const world = pool.open("w", "london", quiet);
@@ -400,6 +422,18 @@ describe("WorkerPool", () => {
         current().stats({ wid: "w", tickMeanMs: 1 });
         await vi.advanceTimersByTimeAsync(1_000);
       }
+      expect(current().terminate).not.toHaveBeenCalled();
+      expect(lost).toEqual([]);
+    });
+
+    it("keeps a live worker after a main-loop stall", async () => {
+      const { pool, current } = await startPool();
+      const { lost } = await join(pool.open("w", "london", quiet));
+      current().stall();
+      vi.setSystemTime(Date.now() + HEARTBEAT_TIMEOUT_MS * 2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      current().resume();
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(current().terminate).not.toHaveBeenCalled();
       expect(lost).toEqual([]);
     });
