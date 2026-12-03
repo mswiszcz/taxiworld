@@ -1,16 +1,17 @@
 """Bake facade kit pieces into facade atlas tiles.
 
 Run: Blender --background --factory-startup --python tools/art/facade_bake.py -- <facade_kit.glb> <out_dir> [size]
-Writes one square RGBA PNG per atlas row (default 512 px), each a front-on orthographic Cycles render of one 4 m bay:
+Writes one square RGBA lossless WebP per atlas row (default 512 px), each a front-on orthographic Cycles render of
+one 4 m bay:
 
-  sash.png       kit_window          atlas row `sash`      (4 x 3.5 m)
-  arched.png     kit_window_arched   atlas row `arched`    (4 x 3.5 m)
-  shopfront.png  kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
+  sash.webp      kit_window          atlas row `sash`      (4 x 3.5 m)
+  arched.webp    kit_window_arched   atlas row `arched`    (4 x 3.5 m)
+  shopfront.webp kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
 
 Top of the image is the top of the storey, left is -Y. The wall is a shadow catcher: wall pixels are transparent and
 the shadows and occlusion the relief throws onto the wall become semi-transparent black. Neighbour bays are rendered
 too, so shadows tile across bay edges. ImageMagick (`magick`) then quantises each tile to 256 colours, keeping its
-8-bit alpha, which cuts the files to about a quarter.
+8-bit alpha, and writes it as lossless WebP: 22, 22 and 42 KB at 512 px.
 """
 
 import math
@@ -73,11 +74,26 @@ def wall(height):
     bpy.context.scene.collection.objects.link(obj)
 
 
-def quantise(path):
+def quantise(render, webp):
     subprocess.run(
-        ["magick", path, "-dither", "None", "-colors", "256", "-define", "png:compression-level=9", f"PNG32:{path}"],
+        [
+            "magick",
+            render,
+            "-dither",
+            "None",
+            "-colors",
+            "256",
+            "-define",
+            "webp:lossless=true",
+            "-define",
+            "webp:exact=true",
+            "-define",
+            "webp:method=6",
+            webp,
+        ],
         check=True,
     )
+    os.remove(render)
 
 
 def bake(glb, row, root, height, out, size):
@@ -95,8 +111,8 @@ def bake(glb, row, root, height, out, size):
     wall(height)
     scene.render.filepath = os.path.join(out, f"{row}.png")
     bpy.ops.render.render(write_still=True)
-    quantise(scene.render.filepath)
-    print(f"[facade_bake] {row}.png from {root} ({size} px, {BAY:g} x {height:g} m)")
+    quantise(scene.render.filepath, os.path.join(out, f"{row}.webp"))
+    print(f"[facade_bake] {row}.webp from {root} ({size} px, {BAY:g} x {height:g} m)")
 
 
 def main():
