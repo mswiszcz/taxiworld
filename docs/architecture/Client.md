@@ -379,7 +379,7 @@ Under `html.touch` nothing sits under the thumbs:
 | Objective, combo   | centre column under the TIME / FARE panels                           |
 | Attribution        | bottom-left, under the stick hint                                    |
 
-All positions respect `env(safe-area-inset-*)`, HUD text scales with `clamp()` on viewport height, buttons in menus are at least 52 px tall. The landing screen stacks below 900 px wide with a sticky **Drive** button; below 500 px tall (phone landscape) preview and picks sit side by side and the preview sticks while the picks scroll.
+All positions respect `env(safe-area-inset-*)`, HUD text scales with `clamp()` on viewport height, buttons in menus are at least 52 px tall. The landing screen stacks with a sticky **Drive** button on portrait screens below 900 px wide and on any screen below 641 px wide. Landscape screens up to 720 px tall (the [[CrazyGames]] iframe sizes 1280×720 down to 800×450, and phones in landscape) keep the three columns in one viewport: the header stays on one row, sizes scale with `vh`, choice cards and buttons tighten, the leaderboard column is `clamp(220px, 24vw, 320px)`, and only the picks list scrolls, so **Drive** is always visible. Below 620 px tall the tagline and the cab-name hint are hidden.
 
 > [!note] Known overlap
 > The crown edge pointer can sit over the bottom-right buttons when the crown is behind and to the right. It takes no input, so touches still reach the buttons.

@@ -64,7 +64,7 @@ Spec: [[2026-12-03-crazygames-design]]. SDK reference: [[2026-12-03-crazygames-s
 
 ## Follow-ups (not in this plan)
 
-- Garage layout clips at the CrazyGames test size 907×510 (and smaller). It is pre-existing: the web build clips the same way. Needs a design pass before submission.
+- ~~Garage layout clips at 907×510~~ fixed after the plan (compact landscape tier, verified at all CrazyGames iframe sizes in both builds).
 - `.env.example`: add `CORS_ORIGINS=`, `CRAZYGAMES_GAME_ID=`, `TRUST_PROXY=` (the sandbox blocks the file).
 - Privacy notice for new players (CrazyGames asks when collecting data beyond SDK events).
 - Covers, preview videos and the Developer Portal submission (see [[CrazyGames#Upload checklist]]).
