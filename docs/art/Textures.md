@@ -102,6 +102,10 @@ On devices whose GPU has no BPTC or ASTC, UASTC transcodes to BC3 or ETC2-EAC. B
 
 Download added over `main` at `f057980` (seven WebP tiles instead of three, plus the maps file): phone 200,386 B, desktop 357,166 B, low 146,538 B.
 
+The atlas has ten rows (`ATLAS_ROWS` in `render/facades.ts`). Rows 8 (`dormer`) and 9 (`louvre`) are both 4 × 2.8 m tiles. Storey height per row (`storeyMetres` in `render/facadeAtlas.ts`) is 5.25 m for gothic, 2.8 m for dormer and louvre, and 3.5 m for the rest.
+
+The atlas and the maps share one tile size. `atlasTile` halves the wanted tile (`facadeTile`: 512, 256 or 128 px) while `tile × 10` is above the probed `MAX_TEXTURE_SIZE`, and it never goes below 128 px. `probeMaxTextureSize` (`play/match.ts`) reads the limit from a WebGL2 context, and a device without WebGL2 is treated as unlimited. The colour canvas (`facadeAtlas`) and the maps file (`loadFacadeMaps`, `maps-<tile>.ktx2`) both use the stepped-down tile.
+
 `tools/art/facade_bake.py` bakes the facade kit a second time, as surface maps, with the same bays as the colour tiles ([[City and Landmarks#Facade kit]]). Every surface is lit only by an emission override, so each channel holds one quantity:
 
 | Channel | Holds                                                                                         |
@@ -110,14 +114,24 @@ Download added over `main` at `f057980` (seven WebP tiles instead of three, plus
 | B       | ambient occlusion within 0.35 m (`AO_DISTANCE`)                                               |
 | A       | height from the recess (`RECESS` 0.15 m, value 0) to the proud limit (`PROUD` 0.3 m, value 1) |
 
-The wall plane sits at a height of 0.15 / 0.45 = one third (`WALL_LEVEL`). Glass sits at −0.13 m, 0.02 m in front of the −0.15 m recess limit (`-RECESS + 0.02` in `facade_kit.py`), so the window reveals run from the wall plane down to that limit. The eight rows are stacked in atlas order into `tools/art/source/facade_maps.png`, flipped vertically because compressed textures ignore `flipY`, and encoded with `ktx2.sh data` as `client/public/textures/facade/maps-{512,256,128}.ktx2`, one per quality profile. Each file is `<tile> × 8·<tile>` px, UASTC, with a full mip chain. Shipped sizes: 241.2 KB at 512, 84.4 KB at 256 and 30.6 KB at 128.
+The wall plane sits at a height of 0.15 / 0.45 = one third (`WALL_LEVEL`). Glass sits at −0.13 m, 0.02 m in front of the −0.15 m recess limit (`-RECESS + 0.02` in `facade_kit.py`), so the window reveals run from the wall plane down to that limit. The ten rows are stacked in atlas order into `tools/art/source/facade_maps.png`, flipped vertically because compressed textures ignore `flipY`, and encoded with `ktx2.sh data` as `client/public/textures/facade/maps-{512,256,128}.ktx2`, one per quality profile. Each file is `<tile> × 10·<tile>` px, UASTC, with a full mip chain. Shipped sizes: 329.6 KB at 512, 113.7 KB at 256 and 41.6 KB at 128 (241.2, 84.4 and 30.6 KB before the dormer and louvre rows).
 
 The shader (`facadeMaterial` in `render/facadeAtlas.ts`) reads the maps once per facade fragment, with the same `textureGrad` coordinates as the colour atlas, so that is one extra sample per facade fragment. Two effects use them:
 
 - **Parallax**: one step. The sampled height shifts the lookup along the view direction by up to ±0.15 m (`KIT.maxShift`, converted to bay cells in the shader), and the step fades out between 30 m and 70 m (`KIT.parallaxFade`).
 - **Occlusion**: the B channel darkens direct diffuse light, at 0.6 strength (`KIT.directOcclusion`). Its exponent rises from 1 at 10 m to 2 at 40 m (`KIT.distantOcclusion`), so distant walls darken more.
 
-GPU memory is 2.7 MiB for `maps-512` and 0.68 MiB for `maps-256`, from `<tile> × 8·<tile>` texels at 1 byte each with the mip chain. Desktop and phone assume BC7 and ETC2 at 1 byte per texel, as in the packs above.
+GPU memory is `<tile> × 10·<tile>` texels at 1 byte each with the mip chain (4/3 of the base level). Desktop and phone assume BC7 and ETC2 at 1 byte per texel, as in the packs above.
+
+The dormer and louvre rows add these GPU memory amounts, per quality profile (MB, decimal, mip chains included):
+
+| Profile | Colour canvas | Maps  | Tile bitmaps |
+| ------- | ------------- | ----- | ------------ |
+| Desktop | +2.80         | +0.70 | +2.10        |
+| Phone   | +0.70         | +0.17 | +0.52        |
+| Low     | +0.17         | +0.04 | +0.13        |
+
+The colour canvas is RGBA, so each new row costs `tile² × 4` bytes and the pair `2 × tile² × 4 × 4/3`. The maps cost `2 × tile² × 4/3`. Tile bitmaps are `2 × tile² × 4` bytes with no mip chain.
 
 ## Rebuild
 

@@ -13,6 +13,8 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 - User, 2026-12-03: **whole bays only.** A partly covered bay shows plain wall, and windows are never narrowed. The 159 strips are fixed by snapping bays per stretch from the uncovered end, so every whole uncovered bay keeps its window.
 - Lead (technical principles from the spec, §5.3–5.5): mapgen's party flag decides roof topology only, and exposure decides visibility; a GLB landmark model is a neighbour (`Solid`); the checker never reads exposure, and when they disagree the checker wins.
 - Spec: `docs/superpowers/specs/2026-12-03-building-restructure.md` (tasks T0–T13).
+- taxiworld-fb builds chimney pots, dormers and louvres in `client/src/render/roofKit/` as pure functions: `chimneyPots(tops, seed)` → instances; `dormerFace(SlopeFace with along0)` and `louvreFace(BoxFace)` → a `Quad` with a facade row (texture on the existing faces, no new geometry). It uses `import type { Quad }` from `buildings/quads.ts`. The roof and box decorations call them when the profile's piece set includes `dormer`/`louvre`; pots are an `instances` piece.
+- Main moved to `0db1925` (taxiworld-fb's roof-detail art): `ATLAS_ROWS.dormer` = 8 and `louvre` = 9, `storeyMetres(row)` in `facadeAtlas.ts` (already a per-row storey table that the shader uses), and `models/chimneyPot.ts`. T11 builds on `storeyMetres` (it moves to `facades.ts` if the cycle allows) instead of a new `ROW_STOREY`. `cityCheck.ts:215` and `cityGeometry.ts` `storeyHeight` still use the gothic ternary. T0 and T1 rebase onto `0db1925` before merging.
 - Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
 - Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
 - The low profile's +40 % building triangles is accepted (user).
@@ -35,7 +37,7 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 | T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting    |                       |     |
 | strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting    |                       |     |
 
-Next action: wait for `survey`, `T0` and `T1` reports. T1 merges first (moves only), then T0 rebases on it if needed.
+Next action: wait for `survey`, `T0` and `T1` reports. T1 merges first (moves only), then T0 rebases on it if needed. **When T1 merges, send its SHA to taxiworld-fb** (its roofKit worker waits for `buildings/quads.ts`).
 
 ## Worker runs
 
