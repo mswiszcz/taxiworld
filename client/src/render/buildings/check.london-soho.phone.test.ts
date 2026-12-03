@@ -1,3 +1,3 @@
 import { ratchet } from "./ratchet.ts";
 
-ratchet("london-covent-garden");
+ratchet("london-soho", ["phone"]);

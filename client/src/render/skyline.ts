@@ -235,7 +235,7 @@ function blockPieces(
   };
   const body = quadGeometry(line?.roof ? walls : [...walls, deck])!;
   const drawn = (piece: PieceKind, geometries: readonly BufferGeometry[]) => {
-    for (const geometry of geometries) record({ kind: "drawn", piece, geometry });
+    for (const geometry of geometries) record({ kind: piece, geometry });
   };
   drawn("body", [body]);
   if (!line) return [body];
@@ -244,11 +244,6 @@ function blockPieces(
   drawn("edge", line.edges);
   drawn("chimney", line.chimneys);
   drawn("roofBox", line.boxes);
-  const roof = line.roof?.geometry ?? body;
-  record({ kind: "roof", geometry: roof });
-  if (line.slab) record(line.slab);
-  for (const geometry of line.chimneys) record({ kind: "chimney", geometry });
-  for (const geometry of line.boxes) record({ kind: "roofBox", geometry });
   return [
     body,
     ...line.parapets,

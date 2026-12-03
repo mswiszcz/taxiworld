@@ -232,17 +232,16 @@ export type PieceKind =
   | "roofBox"
   | "awning";
 
-export type RecordedPiece =
-  | { kind: "roof" | "chimney" | "roofBox" | "walls" | "crown"; geometry: BufferGeometry }
-  | { kind: "drawn"; piece: PieceKind; geometry: BufferGeometry }
-  | {
-      kind: "slab";
-      ring: readonly Vec2[];
-      outer: readonly Vec2[];
-      spans: readonly Span[][];
-      overhang: number;
-      low: number;
-    };
+export interface SliceOutline {
+  id: number;
+  ring: readonly Vec2[];
+}
+
+export interface RecordedPiece {
+  kind: PieceKind;
+  geometry: BufferGeometry;
+  slice?: SliceOutline;
+}
 
 export type GeometryRecorder = (building: number, piece: RecordedPiece) => void;
 
@@ -734,10 +733,8 @@ function sliceParts(
   const copingSpans = edges.map((edge, i) => (edge.street ? spans[i]! : []));
   const record = context.record;
   const drawn = (piece: PieceKind, ...geometries: (BufferGeometry | undefined)[]) => {
-    for (const geometry of geometries) if (geometry) record?.({ kind: "drawn", piece, geometry });
+    for (const geometry of geometries) if (geometry) record?.({ kind: piece, geometry });
   };
-  record?.({ kind: "roof", geometry: body });
-  record?.({ kind: "walls", geometry: body });
   const plinthPart = plinth(ring, edges, slice.foot, grid, style, heightAt);
   const coped = context.detail.cornices && !slice.undercroft;
   const copingPart = coped ? coping(ring, copingSpans, start, style) : undefined;
@@ -750,14 +747,8 @@ function sliceParts(
     { ring, party, spans, style, start, top, attic, roof: slice.roof },
     detail.roofDetail && !slice.undercroft?.low,
   );
-  if (coped && record) {
-    const outer = slabRing(ring, copingSpans, COPING_OVERHANG);
-    const low = start - COPING_DEPTH;
-    record({ kind: "slab", ring, outer, spans: copingSpans, overhang: COPING_OVERHANG, low });
-  }
   parts.push(...line.parapets);
   drawn("parapet", ...line.parapets);
-  if (line.slab) record?.(line.slab);
   if (detail.awnings && style.shops && top - start >= 6) {
     const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
     const awnings = shopAwnings(ring, style, context.roads, bare, start);
@@ -776,16 +767,12 @@ function sliceParts(
   const { roof } = line;
   if (roof) {
     parts.push(roof.geometry);
-    record?.({ kind: "roof", geometry: roof.geometry });
     drawn("roof", roof.geometry);
   }
   parts.push(...line.edges, ...line.chimneys, ...line.boxes);
   drawn("edge", ...line.edges);
   drawn("chimney", ...line.chimneys);
   drawn("roofBox", ...line.boxes);
-  for (const geometry of [...line.parapets, ...line.edges]) record?.({ kind: "crown", geometry });
-  for (const geometry of line.chimneys) record?.({ kind: "chimney", geometry });
-  for (const geometry of line.boxes) record?.({ kind: "roofBox", geometry });
   const corniced = attic > 0;
   const edged = line.edges.length > 0;
   const crowned = corniced
@@ -898,7 +885,6 @@ function crownExposedWalls(
   ];
   for (const geometry of crown) {
     exposure.record?.({ kind: "crown", geometry });
-    exposure.record?.({ kind: "drawn", piece: "crown", geometry });
   }
   return crown;
 }
@@ -1077,7 +1063,6 @@ export interface RooflineFrame {
 
 export interface RooflineParts {
   parapets: BufferGeometry[];
-  slab?: Extract<RecordedPiece, { kind: "slab" }>;
   roof?: Roof;
   edges: BufferGeometry[];
   chimneys: BufferGeometry[];
@@ -1102,17 +1087,7 @@ export function roofline(
         band,
       })
     : [];
-  const slab = corniced
-    ? {
-        kind: "slab" as const,
-        ring,
-        outer: slabRing(ring, spans, PARAPET_OVERHANG),
-        spans,
-        overhang: PARAPET_OVERHANG,
-        low: top - attic,
-      }
-    : undefined;
-  const line = { parapets, slab, roof, edges: [], chimneys: [], boxes: [] };
+  const line = { parapets, roof, edges: [], chimneys: [], boxes: [] };
   if (!detail) return line;
   const deck: RoofDeck = { height: roof ? shape.crest : top, heightAt: shape.heightAt };
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
@@ -1528,17 +1503,20 @@ function buildBuildingChunks(
   });
   const chunks = new Map<string, BufferGeometry[]>();
   const outlines = new SpatialGrid<RoofLine>(32);
-  const gables: [Gable, RoofLine, BufferGeometry[], number][] = [];
+  const gables: [Gable, RoofLine, BufferGeometry[], number, SliceOutline][] = [];
   const exposures: [Exposure, RoofLine, BufferGeometry[]][] = [];
   const { record } = decor;
   for (const slice of env.slices) {
     const index = slice.building;
+    const outline: SliceOutline = { id: slice.id, ring: slice.ring };
     const { footprint } = buildings[index]!;
     const drawing = sliceParts(
       slice,
       env.styles[index]!,
       footprint,
-      record ? { ...context, record: (piece) => record(index, piece) } : context,
+      record
+        ? { ...context, record: (piece) => record(index, { ...piece, slice: outline }) }
+        : context,
     );
     drawing.parts.forEach(fillBlankAttributes);
     const key = chunkKey(footprint);
@@ -1546,10 +1524,10 @@ function buildBuildingChunks(
     list.push(...drawing.parts);
     chunks.set(key, list);
     outlines.insertBox(...drawing.outline.box, drawing.outline);
-    for (const gable of drawing.gables) gables.push([gable, drawing.outline, list, index]);
+    for (const gable of drawing.gables) gables.push([gable, drawing.outline, list, index, outline]);
     if (!slice.undercroft) exposures.push([drawing.exposure, drawing.outline, list]);
   }
-  for (const [gable, own, list, index] of gables) {
+  for (const [gable, own, list, index, slice] of gables) {
     const [px, py] = gable.probe;
     const neighbour = Math.max(
       -Infinity,
@@ -1561,7 +1539,7 @@ function buildBuildingChunks(
     const part = gableCoping(gable);
     if (!part) continue;
     list.push(part);
-    decor.record?.(index, { kind: "drawn", piece: "gableCoping", geometry: part });
+    decor.record?.(index, { kind: "gableCoping", geometry: part, slice });
   }
   for (const [exposure, outline, list] of exposures) {
     const crown = crownExposedWalls(exposure, outline, outlines);
