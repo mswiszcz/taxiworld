@@ -1532,38 +1532,24 @@ describe("roofFurniture", () => {
 });
 
 describe("chimney", () => {
-  const stack = (length: number) => faces(chimney([0, 0], 0, [length, 2, 0.6], 10, "#B5543F"));
-  const potFaces = (length: number) =>
-    stack(length).filter((face) => face.surface === WALL_SURFACE.plain);
+  const stack = faces(chimney([0, 0], 0, [0.9, 2, 0.6], 10, "#B5543F"));
 
   it("bricks its sides with metre uv", () => {
-    const sides = stack(0.9).filter(({ points }) => points.every((p) => p.y <= 12));
+    const sides = stack.filter(({ normal }) => Math.abs(normal.y) < 0.1);
     expect(new Set(sides.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.brick]));
     const uvs = sides.flatMap((face) => face.uvs);
     expect(Math.max(...uvs.map(([u]) => u))).toBeCloseTo(0.9);
     expect(Math.max(...uvs.map(([, v]) => v))).toBeCloseTo(2);
   });
 
-  it("tops it with a stone cap", () => {
-    const cap = stack(0.9).filter((face) => face.surface === WALL_SURFACE.stone);
-    const xs = cap.flatMap(({ points }) => points.map((p) => p.x));
-    expect(Math.max(...cap.flatMap(({ points }) => points.map((p) => p.y)))).toBeCloseTo(12.12);
-    expect(Math.max(...xs)).toBeCloseTo(0.55);
+  it("tops it in stone", () => {
+    const top = stack.filter(({ normal }) => normal.y > 0.99);
+    expect(top.length).toBeGreaterThan(0);
+    expect(new Set(top.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.stone]));
   });
 
-  it("stands a pot at each end", () => {
-    const xs = potFaces(0.9).flatMap(({ points }) => points.map((p) => p.x));
-    expect(Math.min(...xs)).toBeLessThan(-0.3);
-    expect(Math.max(...xs)).toBeGreaterThan(0.3);
-    expect(xs.some((x) => Math.abs(x) < 0.04)).toBe(false);
-  });
-
-  describe("when shorter than two pots", () => {
-    it("stands one pot in the middle", () => {
-      const points = potFaces(0.7).flatMap((face) => face.points);
-      expect(points.length).toBeGreaterThan(0);
-      for (const p of points) expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(0.18 + 1e-6);
-    });
+  it("adds no triangles over a plain box", () => {
+    expect(stack).toHaveLength(10);
   });
 });
 

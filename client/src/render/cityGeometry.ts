@@ -136,12 +136,6 @@ const CHIMNEY_STACK = 1.5;
 const GABLE_PROBE = 0.5;
 const GABLE_EXPOSURE = 1;
 const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
-const CHIMNEY_CAP: [overhang: number, height: number] = [0.1, 0.12];
-const POT_SIZE: [radius: number, height: number] = [0.18, 0.45];
-const POT_SIDES = 8;
-const POT_PAIR_LENGTH = 0.8;
-const POT_COLOR = new Color("#B5653E");
-const POT_MOUTH = POT_COLOR.clone().multiplyScalar(0.45);
 
 export const ROAD_LIFT: Record<RoadKind, number> = {
   pedestrian: 0.1,
@@ -1516,46 +1510,8 @@ export function chimney(
   base: number,
   color: string,
 ): BufferGeometry {
-  const [length, height, depth] = size;
-  const stack = boxQuads(at, angle, size, base, new Color(color), WALL_SURFACE.brick);
-  const capSize: [number, number, number] = [
-    length + CHIMNEY_CAP[0] * 2,
-    CHIMNEY_CAP[1],
-    depth + CHIMNEY_CAP[0] * 2,
-  ];
-  const cap = boxQuads(at, angle, capSize, base + height, PLINTH_STONE, WALL_SURFACE.stone);
-  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-  const offsets = length < POT_PAIR_LENGTH ? [0] : [-length / 4, length / 4];
-  const pots = offsets.flatMap((offset) =>
-    potQuads([at[0] + dx * offset, at[1] + dy * offset], base + height + CHIMNEY_CAP[1]),
-  );
-  return quadGeometry([...stack.sides, ...cap.sides, cap.top, ...pots])!;
-}
-
-function potQuads([x, y]: Vec2, base: number): Quad[] {
-  const [radius, height] = POT_SIZE;
-  const ring = Array.from({ length: POT_SIDES }, (_, k): Vec2 => {
-    const turn = ((k + 0.5) / POT_SIDES) * Math.PI * 2;
-    return [x + Math.cos(turn) * radius, y + Math.sin(turn) * radius];
-  });
-  const at = ([px, py]: Vec2, h: number): [number, number, number] => [px, h, -py];
-  const high = base + height;
-  const sides = ring.map((a, k): Quad => {
-    const b = ring[(k + 1) % ring.length]!;
-    return {
-      corners: [at(a, base), at(b, base), at(b, high), at(a, high)],
-      uv: FLAT_UV,
-      color: POT_COLOR,
-      facade: PLAIN,
-    };
-  });
-  const rim = ring.slice(1, -1).map((b, k): Quad => ({
-    corners: [at(ring[0]!, high), at(b, high), at(ring[k + 2]!, high)],
-    uv: FLAT_UV,
-    color: POT_MOUTH,
-    facade: PLAIN,
-  }));
-  return [...sides, ...rim];
+  const { sides, top } = boxQuads(at, angle, size, base, new Color(color), WALL_SURFACE.brick);
+  return quadGeometry([...sides, { ...top, color: PLINTH_STONE, surface: WALL_SURFACE.stone }])!;
 }
 
 function paint(geometry: BufferGeometry, wall: Color, roof: Color): void {
@@ -1660,38 +1616,27 @@ function gableCoping({ rake, outward: [nx, ny], stone }: Gable): BufferGeometry 
       [u1, high + depth],
       [u0, low + depth],
     ];
-    const face = (side: number): Quad => ({
-      corners:
-        side > 0
-          ? [
-              at(p, side, low),
-              at(q, side, high),
-              at(q, side, high + depth),
-              at(p, side, low + depth),
-            ]
-          : [
-              at(q, side, high),
-              at(p, side, low),
-              at(p, side, low + depth),
-              at(q, side, high + depth),
-            ],
-      uv: side > 0 ? uv : [uv[1]!, uv[0]!, uv[3]!, uv[2]!],
-      color: stone,
-      facade: PLAIN,
-      surface: WALL_SURFACE.stone,
-    });
-    quads.push(face(1), face(-1), {
-      corners: [
-        at(p, 1, low + depth),
-        at(q, 1, high + depth),
-        at(q, -1, high + depth),
-        at(p, -1, low + depth),
-      ],
-      uv: [uv[3]!, uv[2]!, uv[2]!, uv[3]!],
-      color: stone,
-      facade: PLAIN,
-      surface: WALL_SURFACE.stone,
-    });
+    quads.push(
+      {
+        corners: [at(p, 1, low), at(q, 1, high), at(q, 1, high + depth), at(p, 1, low + depth)],
+        uv,
+        color: stone,
+        facade: PLAIN,
+        surface: WALL_SURFACE.stone,
+      },
+      {
+        corners: [
+          at(p, 1, low + depth),
+          at(q, 1, high + depth),
+          at(q, -1, high + depth),
+          at(p, -1, low + depth),
+        ],
+        uv: [uv[3]!, uv[2]!, uv[2]!, uv[3]!],
+        color: stone,
+        facade: PLAIN,
+        surface: WALL_SURFACE.stone,
+      },
+    );
   }
   const geometry = quadGeometry(quads);
   if (geometry) fillBlankAttributes(geometry);
