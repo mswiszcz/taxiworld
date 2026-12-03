@@ -1,0 +1,41 @@
+# Ledger: buildings pass and painted sky
+
+Request (2026-12-03): "a thorough pass through the buildings, those look broken and unusually flat. Use Codex to generate proper good-looking textures. Fix the sky with a proper skybox texture, not those clouds." Integration branch `feat/buildings`, base `d9f8494`. Advisor: off.
+
+## Decisions
+
+- Sky:
+  - A Codex panorama (variant 1), composed to an equirect with two copies around 360° and clouds at 0–37°, at 4096 (desktop) and 2048 (phone, low). It is ETC1S KTX2, flipped vertically, because compressed textures ignore `flipY`.
+  - It is drawn on a camera-following sphere that samples the compressed texture (no cube target).
+  - The environment comes from `PMREM.fromScene` at 256.
+  - The 3D cloud models and all cloud code are removed. The pea-soup overlay stays.
+- Buildings, from the Opus diagnosis:
+  - **Geometry:** slope UVs in metres, textured gables with stone coping, chimneys in brick with a cap and pots, zinc decks and ridges, textured plant boxes, and `wallSurface` values 0–6. The constant is `WALL_SURFACE`: plain, brick, stucco, stone, slate, clay, zinc.
+  - **Textures:** Codex draws `brick_bold`, `stucco_aged`, `stone_ashlar`, `roof_slate_rows`, `roof_clay_tile`, `lead_zinc` and `weathering_macro`.
+  - **Packs:**
+    - walls: R brick, G stucco, B stone, A weathering
+    - roofs: R slate, G clay, B zinc
+  - **Shader, after art and geometry:** two packs, a weathering layer (one more sample on walls), a fine relief effect from the texture, and lighting (a lower sun, weaker fill). Phone gets pitched and mansard roofs; low stays flat.
+  - Dormer and louvre facade rows are deferred.
+
+## Tasks
+
+| ID      | Tier  | Task                                       | Status          | SHA     |
+| ------- | ----- | ------------------------------------------ | --------------- | ------- |
+| diag    | opus  | Building diagnosis (read-only)             | done            | —       |
+| sky-art | haiku | Sky panorama generator + compose           | merged          | b41b060 |
+| sky     | opus  | Skybox replaces dome and clouds            | merged          | 86a030e |
+| art     | haiku | Codex building textures + packs            | running         |         |
+| geo     | opus  | Roof UVs, gables, chimneys, surface tags   | running         |         |
+| shade   | opus  | Shader, lighting, phone roofs, visual pass | after art + geo |         |
+| R       | opus  | Final review                               | after shade     |         |
+| doc     | haiku | Docs                                       | after R         |         |
+
+## Worker runs
+
+| #   | Tier  | Kind  | Task               | Wall time         | Outcome  | Notes                                                                                                                                            |
+| --- | ----- | ----- | ------------------ | ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | haiku | recon | sky and cloud code | ~4 min            | accurate | report truncated by the harness                                                                                                                  |
+| 2   | opus  | diag  | buildings          | ~35 min           | accurate | found the clouds inside the city, roof UVs at 0, and roofs off on phone                                                                          |
+| 3   | haiku | impl  | sky art            | ~4 min + 1 round  | fixed    | brief gap: compose mapped clouds to 50–70° elevation                                                                                             |
+| 4   | opus  | impl  | sky                | ~20 min + 1 round | fixed    | lead asked for a compressed sphere instead of an RGBA cube: 25 → 5.6 MB desktop sky (9.8 MB with PMREM). The worker caught the PMREM size itself |
