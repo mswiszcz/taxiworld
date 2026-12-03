@@ -20,10 +20,10 @@ const SURFACE_TEXTURE: Record<Exclude<keyof typeof WALL_SURFACE, "plain">, Surfa
   brick: { channel: 0, metres: 1.8, strength: 0.55, relief: -0.9 },
   stucco: { channel: 1, metres: 3.0, strength: 0.35, relief: 0.4 },
   stone: { channel: 2, metres: 3.0, strength: 0.45, relief: 0.8 },
-  slate: { channel: 0, metres: 2.0, strength: 0.8, relief: 0.8 },
+  slate: { channel: 0, metres: 2.0, strength: 0.55, relief: 0.8 },
   clay: { channel: 1, metres: 2.0, strength: 0.5, relief: 0.8 },
   zinc: { channel: 2, metres: 2.0, strength: 0.6, relief: 0.5 },
-  felt: { channel: 3, metres: 3.0, strength: 0.5, relief: 0.5 },
+  felt: { channel: 3, metres: 3.0, strength: 0.65, relief: 0.5 },
 };
 const SURFACES = Object.entries(SURFACE_TEXTURE)
   .map(([name, texture]) => ({
