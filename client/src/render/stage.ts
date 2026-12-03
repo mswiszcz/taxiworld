@@ -131,7 +131,8 @@ export class Stage {
     this.sky.scale.multiplyScalar((this.camera.far - SKY_INSIDE_FAR) / SKY_RADIUS);
     this.scene.add(this.sky);
     const generator = new PMREMGenerator(this.renderer);
-    this.environment = generator.fromEquirectangular(panorama);
+    const capture = new Scene().add(this.sky.clone());
+    this.environment = generator.fromScene(capture, 0, 1, this.camera.far);
     generator.dispose();
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
