@@ -36,6 +36,27 @@ export const HOUSE_CREATIVES: CreativeCatalog = {
   wall: ["house-shop-mural", "house-drivers-mural", "house-advertise-mural"],
 };
 
+export const PARODY_CREATIVES: CreativeCatalog = {
+  billboard: [
+    "parody-thames-tea-wide",
+    "parody-double-decker-gym-wide",
+    "parody-fish-and-quips-wide",
+    "parody-knowledge-college-wide",
+  ],
+  post: [
+    "parody-pigeon-post-tall",
+    "parody-mind-the-gap-dental-tall",
+    "parody-brolly-good-tall",
+    "parody-queue-and-a-tall",
+  ],
+  wall: [
+    "parody-big-bens-watches-mural",
+    "parody-scone-with-the-wind-mural",
+    "parody-phone-box-hotel-mural",
+    "parody-puddle-jumpers-mural",
+  ],
+};
+
 export function isSellYourAd(creativeId: string): boolean {
   return creativeId.startsWith("house-advertise-");
 }

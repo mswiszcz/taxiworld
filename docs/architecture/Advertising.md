@@ -30,10 +30,11 @@ In-world ad surfaces: billboards, posts and wall murals in every city. Slots com
 | Selection         | `server/src/ads/rotation.ts`, `server/src/game/world.ts`                                                                      | Picks a creative per slot from the clock and the catalog, and broadcasts changes. See [[Server#Worlds and the tick loop]].                            |
 | Impressions       | `server/src/ads/visibility.ts`, `server/src/ads/impressions.ts`, `server/src/game/world.ts` `sampleAds`                       | Samples cabs, counts impressions in Redis, flushes them to Postgres.                                                                                  |
 | Ledger and money  | `server/src/ads/ledger.ts`, `server/src/http/adBilling.ts`, `server/src/ads/stripePayments.ts`                                | Balance, top-ups through Stripe Checkout, refunds.                                                                                                    |
-| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.png`                                                                          | Serves approved and house PNGs. See [[Server#HTTP API]].                                                                                              |
+| Creative files    | `server/src/http/adCreatives.ts`, `server/ads/*.png`                                                                          | Serves approved, house and parody PNGs. See [[Server#HTTP API]].                                                                                      |
 | Rendering         | `client/src/render/adView.ts`                                                                                                 | Builds frames and faces, swaps textures when `ads` arrives, reports shown creatives. See [[Client#Render pipeline]].                                  |
 | Advertiser portal | `portal/src/**`                                                                                                               | The web app advertisers use. See [[Portal]].                                                                                                          |
 | House art         | `tools/adart/*.html`, `tools/adart/render.sh`                                                                                 | Source HTML for the house creatives, rendered to PNG.                                                                                                 |
+| Parody art        | `tools/adart/parody-*.html`, `tools/adart/parody.css`                                                                         | Fictional pun brands (`PARODY_CREATIVES`) for builds that may not advertise. See [[Parody Ads]].                                                      |
 
 Messages: `welcome.ads` gives the full assignment on join, and `ads` carries changed slots during play. The client answers with `adsLoaded`. See [[Protocol]].
 
@@ -226,12 +227,13 @@ Sizes come from `AD_FACES` in `shared/src/ads.ts`. Every slot of one kind uses t
 - Every world of a city computes the same assignment, so no coordination is needed.
 - A change sends only the changed slots to all clients in the world.
 - Creative ids must match `^[a-z0-9][a-z0-9-]{0,63}$`. The server rejects anything else with a 404.
+- `PARODY_CREATIVES` (same file) is a second catalog of fictional pun brands, four per kind, served from `server/ads/` exactly like house files. The server never assigns them; see [[Parody Ads]].
 
 ## Adding a house creative
 
 1. Write `tools/adart/house-<name>-<kind>.html`, where `<kind>` is `wide` (billboard), `tall` (post) or `mural` (wall). `render.sh` picks the pixel size from that suffix and fails on any other.
 2. Make the page use the Lilita One font. `render.sh` waits for it and fails with "font not loaded" if it is missing.
 3. Open an `agent-browser` session named like `ADART_SESSION` (default `taxiworld-adart`) before running the script. Open it outside the Claude Code sandbox: `render.sh` does not start the session itself.
-4. Run `tools/adart/render.sh`. It renders every HTML file in `tools/adart/` to `server/ads/<file name>.png`, so one run re-renders them all.
+4. Run `tools/adart/render.sh`. It renders every HTML file in `tools/adart/` to `server/ads/<file name>.png`. Pass quoted globs to render a subset, e.g. `tools/adart/render.sh 'house-shop-*'`; a glob that matches nothing fails. The script closes the session when it ends.
 5. Add the id (`house-<name>-<kind>`) to `HOUSE_CREATIVES` in `shared/src/ads.ts`. A PNG that is not listed is served but never shown.
 6. Look at it from the cab against the reference art. The spec asks for this, and the render script does not check it.
