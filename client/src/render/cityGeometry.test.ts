@@ -16,6 +16,7 @@ import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facad
 import {
   CHUNK_SIZE,
   DRAPE_STEP,
+  KERB_BEVEL,
   KERB_FOOT,
   KERB_RISE,
   KERB_STEP,
@@ -33,6 +34,7 @@ import {
   WATER_LIFT,
   buildCityGeometry,
   drapeLine,
+  kerbProfiles,
   parapetRing,
   roofFurniture,
   roofPatches,
@@ -493,12 +495,17 @@ describe("buildCityGeometry", () => {
       const rows = Math.ceil(100 / DRAPE_STEP) + Math.ceil(50 / DRAPE_STEP);
       const kerbRows = Math.ceil(100 / KERB_STEP) + Math.ceil(50 / KERB_STEP);
       const asphalt = rows * Math.ceil(10 / ROAD_SPAN) * 2;
-      const kerbs = kerbRows * 4 * 2;
+      const kerbs = kerbRows * 6 * 2;
       expect(triangles(geometry.roads!)).toBe(asphalt + kerbs);
     });
 
     it("drapes every vertex on the ground", () => {
-      const lifts = [ROAD_LIFT.major, ROAD_LIFT.major + KERB_RISE, KERB_FOOT];
+      const lifts = [
+        ROAD_LIFT.major,
+        ROAD_LIFT.major + KERB_RISE - KERB_BEVEL,
+        ROAD_LIFT.major + KERB_RISE,
+        KERB_FOOT,
+      ];
       for (const [x, y] of vertices(geometry.roads!)) {
         expect(lifts.some((h) => Math.abs(y - x * 0.1 - h) < 1e-4)).toBe(true);
       }
@@ -512,6 +519,32 @@ describe("buildCityGeometry", () => {
     it("slopes kerbs down to the pavement", () => {
       const lifts = vertices(geometry.roads!).map(([x, y]) => y - x * 0.1);
       expect(Math.min(...lifts)).toBeCloseTo(KERB_FOOT, 4);
+    });
+
+    describe("with kerb profiles", () => {
+      const profiles = kerbProfiles(10, 1);
+      const plus = profiles[0]!;
+      const minus = profiles[1]!;
+
+      it("gives each side four points", () => {
+        expect(plus).toHaveLength(4);
+        expect(minus).toHaveLength(4);
+      });
+
+      it("tops each side at the raised kerb", () => {
+        expect(Math.max(...plus.map(([, h]) => h))).toBeCloseTo(1 + KERB_RISE, 4);
+        expect(Math.max(...minus.map(([, h]) => h))).toBeCloseTo(1 + KERB_RISE, 4);
+      });
+
+      it("bevels the kerb top away from the road", () => {
+        expect(plus[1]).toEqual([5 + KERB_BEVEL, 1 + KERB_RISE]);
+        expect(minus[2]).toEqual([-5 - KERB_BEVEL, 1 + KERB_RISE]);
+      });
+
+      it("drops the road edge below the bevel", () => {
+        expect(plus[2]![1]).toBeCloseTo(1 + KERB_RISE - KERB_BEVEL, 4);
+        expect(minus[1]![1]).toBeCloseTo(1 + KERB_RISE - KERB_BEVEL, 4);
+      });
     });
 
     it("paints markings above the road", () => {

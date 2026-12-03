@@ -126,7 +126,7 @@ describe("roadMarkings", () => {
 
     it("draws a double yellow centre", () => {
       const yellow = strips.filter((strip) => strip.color === "yellow");
-      expect(yellow.map((strip) => strip.points[0]![1]).sort()).toEqual([-0.2, 0.2]);
+      expect(yellow.map((strip) => strip.points[0]![1]).sort()).toEqual([-0.22, 0.22]);
     });
 
     it("dashes lane lines on both halves", () => {
