@@ -337,7 +337,7 @@ describe("AdView", () => {
       const view = new AdView(slots, flat, { loader: load, billboards: "parody" });
       view.apply([
         [1, "neon"],
-        [3, "house-shop-mural"],
+        [3, "acme-mural"],
       ]);
       expect(load).toHaveBeenCalledTimes(3);
       for (const [url] of load.mock.calls) expect(url).toMatch(/parody-/);

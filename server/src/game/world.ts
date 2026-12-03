@@ -1,8 +1,8 @@
 import {
   AD_ROTATION_MS,
   AD_SAMPLE_MS,
-  HOUSE_CREATIVES,
   MAX_PLAYERS_PER_WORLD,
+  PARODY_CREATIVES,
   SNAPSHOT_RATE,
   TICK_RATE,
   adSlotProp,
@@ -168,7 +168,7 @@ export class World {
     return selectAds(
       this.city.data.adSlots,
       this.options.ads?.catalog.campaigns() ?? [],
-      HOUSE_CREATIVES,
+      PARODY_CREATIVES,
       this.city.id,
       this.adRound,
     );

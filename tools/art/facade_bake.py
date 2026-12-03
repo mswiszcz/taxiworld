@@ -1,26 +1,29 @@
 """Bake facade kit pieces into facade atlas tiles.
 
 Run: Blender --background --factory-startup --python tools/art/facade_bake.py -- <facade_kit.glb> <out_dir> [size]
-Writes one square RGBA PNG per atlas row (default 512 px), each a front-on orthographic Cycles render of one 4 m bay:
+Writes one square RGBA lossless WebP per atlas row (default 512 px), each a front-on orthographic Cycles render of
+one 4 m bay:
 
-  sash.png       kit_window          atlas row `sash`      (4 x 3.5 m)
-  classical.png  kit_classical       atlas row `classical` (4 x 3.5 m)
-  glass.png      kit_curtain         atlas row `glass`     (4 x 3.5 m)
-  gothic.png     kit_gothic          atlas row `gothic`    (4 x 5.25 m)
-  shopfront.png  kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
-  office.png     kit_office          atlas row `office`    (4 x 3.5 m)
-  arched.png     kit_window_arched   atlas row `arched`    (4 x 3.5 m)
+  sash.webp      kit_window          atlas row `sash`      (4 x 3.5 m)
+  classical.webp kit_classical       atlas row `classical` (4 x 3.5 m)
+  glass.webp     kit_curtain         atlas row `glass`     (4 x 3.5 m)
+  gothic.webp    kit_gothic          atlas row `gothic`    (4 x 5.25 m)
+  shopfront.webp kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
+  office.webp    kit_office          atlas row `office`    (4 x 3.5 m)
+  arched.webp    kit_window_arched   atlas row `arched`    (4 x 3.5 m)
 
 Top of the image is the top of the storey, left is -Y. The kit's `wall` faces (the wall plane around the openings
 and the reveals) become a shadow catcher: wall pixels are transparent and the shadows and occlusion the relief throws
-onto the wall become semi-transparent black. Neighbour bays are rendered too, so shadows tile across bay edges. ImageMagick (`magick`) then quantises each tile to 256 colours, keeping its
-8-bit alpha, which cuts the files to about a quarter.
+onto the wall become semi-transparent black. Neighbour bays are rendered too, so shadows tile across bay edges.
+ImageMagick (`magick`) then quantises each tile to 256 colours, keeping its 8-bit alpha, and writes it as lossless
+WebP.
 
 The same bays are rendered a second time as surface maps, every surface lit only by an emission override:
 R, G = the tangent-space normal's right (+Y) and up (+Z) components mapped to 0..1, B = ambient occlusion within
 AO_DISTANCE, A = height, x from -RECESS (0) to PROUD (1), so the wall plane sits at WALL_LEVEL. The rows are stacked
-in atlas order (rows without kit pieces stay flat, unoccluded and at wall level) into facade_maps.png next to the kit, flipped vertically because compressed textures ignore flipY, then encoded with
-`ktx2.sh data` as <out_dir>/maps-<tile>.ktx2, <tile> x 8 <tile> px, for every facade tile size in MAP_TILES.
+in atlas order (rows without kit pieces stay flat, unoccluded and at wall level) into facade_maps.png next to the kit,
+flipped vertically because compressed textures ignore flipY, then encoded with `ktx2.sh data` as
+<out_dir>/maps-<tile>.ktx2, <tile> x 8 <tile> px, for every facade tile size in MAP_TILES.
 """
 
 import math
@@ -157,11 +160,26 @@ def maps_setup(scene):
     scene.cycles.use_denoising = False
 
 
-def quantise(path):
+def quantise(render, webp):
     subprocess.run(
-        ["magick", path, "-dither", "None", "-colors", "256", "-define", "png:compression-level=9", f"PNG32:{path}"],
+        [
+            "magick",
+            render,
+            "-dither",
+            "None",
+            "-colors",
+            "256",
+            "-define",
+            "webp:lossless=true",
+            "-define",
+            "webp:exact=true",
+            "-define",
+            "webp:method=6",
+            webp,
+        ],
         check=True,
     )
+    os.remove(render)
 
 
 def bay(glb, root, height, size, catcher):
@@ -185,8 +203,8 @@ def bake(glb, row, root, height, out, size):
     scene = bay(glb, root, height, size, catcher=True)
     scene.render.filepath = os.path.join(out, f"{row}.png")
     bpy.ops.render.render(write_still=True)
-    quantise(scene.render.filepath)
-    print(f"[facade_bake] {row}.png from {root} ({size} px, {BAY:g} x {height:g} m)")
+    quantise(scene.render.filepath, os.path.join(out, f"{row}.webp"))
+    print(f"[facade_bake] {row}.webp from {root} ({size} px, {BAY:g} x {height:g} m)")
 
 
 def bake_maps(glb, row, root, height, out, size):

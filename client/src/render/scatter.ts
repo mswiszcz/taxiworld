@@ -96,6 +96,7 @@ interface RoadSideRule {
   salt: number;
   dense: boolean;
   uniform?: number;
+  lined?: number;
 }
 
 const treeKind = (unit: number): ScatterKind =>
@@ -148,27 +149,29 @@ const ROAD_RULES: readonly RoadSideRule[] = [
   },
   {
     kinds: ["major"],
-    spacing: 9,
+    spacing: 14,
     start: 5,
     offset: 2.6,
-    keep: 0.85,
+    keep: 0.75,
     sides: "both",
     pick: treeKind,
     salt: 2,
     dense: true,
     uniform: 0.75,
+    lined: 0.35,
   },
   {
     kinds: ["minor"],
-    spacing: 11,
+    spacing: 16,
     start: 9,
     offset: 2.2,
-    keep: 0.8,
+    keep: 0.65,
     sides: "both",
     pick: treeKind,
     salt: 3,
     dense: true,
     uniform: 0.75,
+    lined: 0.2,
   },
   {
     kinds: ["pedestrian"],
@@ -193,7 +196,7 @@ interface EdgeRule {
 }
 
 const PARK_EDGE: readonly EdgeRule[] = [
-  { spacing: 11, inset: 3.5, keep: 0.85, pick: treeKind, facing: false, salt: 11 },
+  { spacing: 8, inset: 3.5, keep: 0.9, pick: treeKind, facing: false, salt: 11 },
   { spacing: 34, inset: 6, keep: 0.8, pick: () => "bench", facing: true, salt: 12 },
 ];
 
@@ -216,12 +219,13 @@ const SHOPFRONT_KEEP = 0.55;
 const MID_ROW_MIN = 11;
 const OPEN_ROW = 8;
 const MID_ROW_KEEP = 0.6;
+const MID_ROW_TREE_LINED = 0.25;
 
 const shopfrontKind = (unit: number): ScatterKind =>
   unit < 0.5 ? "planter" : unit < 0.85 ? "bench" : "post_box";
 
-const PARK_GRID = 16;
-const PARK_GRID_KEEP = 0.5;
+const PARK_GRID = 11;
+const PARK_GRID_KEEP = 0.75;
 const FLOWER_BED_AREA = 1500;
 
 class Placer {
@@ -339,6 +343,10 @@ export function scatterStreetLife(
   keepouts: readonly Keepout[] = [],
 ): ScatterItem[] {
   const placer = new Placer(city, world, keepouts);
+  for (const area of city.areas) {
+    if (area.kind === "park") placeInPark(placer, area, density);
+    if (area.kind === "plaza") placeInPlaza(placer, area, density);
+  }
   for (const rule of ROAD_RULES) {
     for (const road of city.roads) {
       if (road.bridge || !rule.kinds.includes(road.kind)) continue;
@@ -347,10 +355,6 @@ export function scatterStreetLife(
   }
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
-  }
-  for (const area of city.areas) {
-    if (area.kind === "park") placeInPark(placer, area, density);
-    if (area.kind === "plaza") placeInPlaza(placer, area, density);
   }
   return placer.placed;
 }
@@ -362,10 +366,13 @@ function keepRate(keep: number, dense: boolean, density: number): number {
 function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density: number): void {
   const line = dedupe(road.points);
   if (line.length < 2) return;
+  const species = hash2(line[0]![0], line[0]![1], rule.salt + 200);
+  if (rule.lined !== undefined && hash2(line[0]![0], line[0]![1], rule.salt + 300) >= rule.lined) {
+    return;
+  }
   const lengths = cumulativeLengths(line);
   const total = lengths.at(-1)!;
   const keep = keepRate(rule.keep, rule.dense, density);
-  const species = hash2(line[0]![0], line[0]![1], rule.salt + 200);
   let step = 0;
   for (let s = rule.start; s < total - 2; s += rule.spacing, step++) {
     const [px, py] = pointAlong(line, lengths, s);
@@ -396,6 +403,7 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
   const total = lengths.at(-1)!;
   const edge = road.width / 2;
   const species = hash2(line[0]![0], line[0]![1], 202);
+  const lined = hash2(line[0]![0], line[0]![1], 203) < MID_ROW_TREE_LINED;
   let step = 0;
   for (let s = FRONTAGE_STEP / 2; s < total - 2; s += FRONTAGE_STEP, step++) {
     const [px, py] = pointAlong(line, lengths, s);
@@ -419,6 +427,7 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
       const x = px + nx * d;
       const y = py + ny * d;
       if (hash2(x, y, 43) >= MID_ROW_KEEP * density) continue;
+      if (step % 2 === 0 && !lined) continue;
       const kind = step % 2 === 0 ? treeKind(species) : "bench";
       placer.place(kind, [x, y], toRoad);
     }

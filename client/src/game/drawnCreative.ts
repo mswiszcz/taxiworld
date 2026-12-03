@@ -1,6 +1,6 @@
 import {
   PARODY_CREATIVES,
-  houseCreativeFor,
+  parodyCreativeFor,
   type AdSlotKind,
   type CreativeCatalog,
 } from "@taxiworld/shared";
@@ -14,5 +14,5 @@ export function drawnCreative(
   parodies: CreativeCatalog = PARODY_CREATIVES,
 ): string {
   if (billboards === "paid") return assigned;
-  return houseCreativeFor(kind, slotId, parodies) ?? "";
+  return parodyCreativeFor(kind, slotId, parodies) ?? "";
 }

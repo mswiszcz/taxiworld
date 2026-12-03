@@ -99,7 +99,7 @@ If we **go with Poki**: apply first, ship only Poki on the open web, and add Dis
   - Newgrounds: `checkSession`
   - Armor Games: `authenticate`
   - Telegram: `initData` HMAC
-- **House billboards**: ask GameDistribution, Y8 and Poki whether our own promos count as "own ads". `houseAdsOnly` already removes paid creatives.
+- **House billboards**: dropped. Billboards show parody ads only ([[Parody Ads]]), so there are no own promos to clear with the portals.
 - **Privacy notice**: Poki asks for one in-game, and Newgrounds asks for a first-run notice with an opt-out for external servers. Build it once.
 - **Invite links** must point at a canonical page, never at whichever syndication site the player is on.
 - **One shared player pool across portals** is good for us. Kongregate's data rule is the exception to clear first.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_MESSAGE_BYTES } from "./constants.ts";
-import { HOUSE_CREATIVES, type AdAssignment } from "./ads.ts";
+import { PARODY_CREATIVES, type AdAssignment } from "./ads.ts";
 import {
   adsLoadedMessages,
   clientMessageSchema,
@@ -236,10 +236,10 @@ describe("adsLoadedMessages", () => {
   const worstId = `a${"-".repeat(63)}`;
   const worst = (count: number): AdAssignment[] =>
     Array.from({ length: count }, (_, i) => [Number.MAX_SAFE_INTEGER - i, worstId]);
-  const house = Object.values(HOUSE_CREATIVES).flat();
+  const parodies = Object.values(PARODY_CREATIVES).flat();
   const london: AdAssignment[] = Array.from({ length: 274 }, (_, id) => [
     id,
-    house[id % house.length]!,
+    parodies[id % parodies.length]!,
   ]);
   const withinLimit = (ads: readonly AdAssignment[]) =>
     adsLoadedMessages(ads).every((message) => JSON.stringify(message).length <= MAX_MESSAGE_BYTES);
@@ -259,7 +259,7 @@ describe("adsLoadedMessages", () => {
   });
 
   it("packs a London city into few messages", () => {
-    expect(adsLoadedMessages(london).length).toBeLessThanOrEqual(8);
+    expect(adsLoadedMessages(london).length).toBeLessThanOrEqual(10);
   });
 
   it("sends messages the server accepts", () => {

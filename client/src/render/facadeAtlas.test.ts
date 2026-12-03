@@ -44,8 +44,8 @@ describe("loadFacadeTiles", () => {
     it("still resolves and warns once", async () => {
       fetchTile.mockImplementation((url) =>
         Promise.resolve({
-          ok: !url.endsWith("arched.png"),
-          status: url.endsWith("arched.png") ? 404 : 200,
+          ok: !url.endsWith("arched.webp"),
+          status: url.endsWith("arched.webp") ? 404 : 200,
           blob: () => Promise.resolve(new Blob([url])),
         }),
       );

@@ -38,12 +38,6 @@ export type AdAssignment = [slotId: number, creativeId: string];
 
 export type CreativeCatalog = Readonly<Record<AdSlotKind, readonly string[]>>;
 
-export const HOUSE_CREATIVES: CreativeCatalog = {
-  billboard: ["house-parties-wide", "house-shop-wide", "house-advertise-wide"],
-  post: ["house-parties-tall", "house-drivers-tall", "house-advertise-tall"],
-  wall: ["house-shop-mural", "house-drivers-mural", "house-advertise-mural"],
-};
-
 export const PARODY_CREATIVES: CreativeCatalog = {
   billboard: [
     "parody-baker-st-crackers-wide",
@@ -72,16 +66,12 @@ export const PARODY_CREATIVES: CreativeCatalog = {
   ],
 };
 
-export function isSellYourAd(creativeId: string): boolean {
-  return creativeId.startsWith("house-advertise-");
-}
-
-export function houseCreativeFor(
+export function parodyCreativeFor(
   kind: AdSlotKind,
   slotId: number,
-  catalog: CreativeCatalog = HOUSE_CREATIVES,
+  catalog: CreativeCatalog = PARODY_CREATIVES,
 ): string | undefined {
-  const creatives = catalog[kind].filter((id) => !isSellYourAd(id));
+  const creatives = catalog[kind];
   return creatives[slotId % creatives.length];
 }
 

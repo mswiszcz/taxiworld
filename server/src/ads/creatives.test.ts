@@ -66,7 +66,7 @@ describe("AdCreativeRepository.setStatus", () => {
   });
 
   describe("when the id is malformed", () => {
-    it.each(["house-parties-wide", "ad-../x", "AD-ABC"])("answers missing for %s", async (id) => {
+    it.each(["parody-crack-on-wide", "ad-../x", "AD-ABC"])("answers missing for %s", async (id) => {
       expect(await creatives.setStatus(id, ["pending"], "approved", null)).toBe("missing");
     });
   });
