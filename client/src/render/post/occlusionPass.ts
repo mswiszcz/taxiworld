@@ -1,8 +1,25 @@
-import type { Camera, Scene, WebGLRenderer, WebGLRenderTarget } from "three";
+import {
+  Box3,
+  Vector3,
+  type Camera,
+  type Scene,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
+} from "three";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { FOG_NEAR } from "../sky.ts";
 import type { OcclusionSettings } from "./postSettings.ts";
 
+const FOG_CLEAR_SIZE = new Vector3().setScalar(FOG_NEAR * 2);
+
+export function fogClearBox(eye: Vector3, target: Box3): Box3 {
+  return target.setFromCenterAndSize(eye, FOG_CLEAR_SIZE);
+}
+
 export class OcclusionPass extends GTAOPass {
+  private readonly fogClear = new Box3();
+  private readonly eye = new Vector3();
+
   constructor(
     scene: Scene,
     camera: Camera,
@@ -36,6 +53,7 @@ export class OcclusionPass extends GTAOPass {
     const depth = readBuffer.depthTexture;
     this.gtaoMaterial.uniforms.tDepth!.value = depth;
     this.pdMaterial.uniforms.tDepth!.value = depth;
+    this.setSceneClipBox(fogClearBox(this.camera.getWorldPosition(this.eye), this.fogClear));
     super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   }
 }

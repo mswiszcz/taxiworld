@@ -11,7 +11,9 @@ import {
   EDGE_MARGIN,
   blocksGeometry,
   exitRects,
+  HAZE_BAND_RISE,
   horizonSilhouettes,
+  silhouetteGeometry,
   outskirtBlocks,
   setHaze,
   type Block,
@@ -74,6 +76,19 @@ describe("horizonSilhouettes", () => {
     const ring = horizonSilhouettes(40);
     expect(ring).toHaveLength(40);
     expect(Math.max(...ring.map((s) => s.angle))).toBeGreaterThan(Math.PI * 1.9);
+  });
+
+  describe("with any ring radius", () => {
+    it("keeps tops inside the haze band", () => {
+      for (const radius of [510, 660, 810]) {
+        const position = silhouetteGeometry(horizonSilhouettes(90), radius, 0).getAttribute(
+          "position",
+        );
+        for (let i = 0; i < position.count; i++) {
+          expect(position.getY(i) / radius).toBeLessThanOrEqual(HAZE_BAND_RISE);
+        }
+      }
+    });
   });
 });
 

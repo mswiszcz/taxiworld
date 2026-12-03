@@ -3,6 +3,7 @@ import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import type { PostLevel, QualityProfile } from "./quality.ts";
 
+export const FOG_NEAR = 300;
 const PANORAMA_HORIZON = "#8CD6FE";
 const COMPRESSION_START = 0.76;
 const DESATURATION = 0.15;

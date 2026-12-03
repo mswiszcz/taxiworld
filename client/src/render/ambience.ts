@@ -24,6 +24,7 @@ import { WATER_LIFT } from "./cityGeometry.ts";
 import { projectLatLon } from "./landmarks.ts";
 import type { RiverPath } from "./river.ts";
 import { batchFor } from "./streetLife.ts";
+import { wallHaze } from "./fogTint.ts";
 import { horizonSilhouettes, silhouetteGeometry } from "./skyline.ts";
 
 export interface AmbienceOptions {
@@ -42,7 +43,6 @@ const BOAT_KINDS = [
 ] as const;
 const GULLS_PER_FLOCK = 7;
 const SILHOUETTE_COUNT = 90;
-const HAZE_DARKEN = 0.86;
 const HAZE_RISE = 0.07;
 const BACKDROP_DEPTH = 0.99999;
 
@@ -196,7 +196,7 @@ export class Ambience {
           "#include <color_fragment>",
           [
             "#include <color_fragment>",
-            `diffuseColor.rgb *= mix(1.0, ${HAZE_DARKEN}, smoothstep(0.0, ${HAZE_RISE}, normalize(vSight).y));`,
+            `diffuseColor.rgb *= mix(1.0, ${wallHaze().toFixed(3)}, smoothstep(0.0, ${HAZE_RISE}, normalize(vSight).y));`,
           ].join("\n"),
         );
     };
