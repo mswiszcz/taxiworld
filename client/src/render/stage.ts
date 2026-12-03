@@ -1,18 +1,21 @@
 import {
+  BackSide,
   Camera,
   DirectionalLight,
   Fog,
   HalfFloatType,
   HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
   NeutralToneMapping,
   PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
   Scene,
+  SphereGeometry,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
-  WebGLCubeRenderTarget,
   WebGLRenderTarget,
   type Texture,
 } from "three";
@@ -30,9 +33,28 @@ const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
 const FOG_NEAR = 300;
 const ENVIRONMENT_INTENSITY = 0.15;
-const FACES_AROUND = 4;
+const SKY_RADIUS = 950;
+const SKY_INSIDE_FAR = 50;
+const SKY_SEGMENTS = { around: 64, up: 32 } as const;
 const SUN = { color: "#FFE0B8", intensity: 3.2 } as const;
 const FILL = { sky: "#E6E4DE", ground: "#9A8870", intensity: 2.2 } as const;
+
+function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
+  const sphere = new Mesh(
+    new SphereGeometry(SKY_RADIUS, SKY_SEGMENTS.around, SKY_SEGMENTS.up),
+    new MeshBasicMaterial({
+      map: panorama,
+      side: BackSide,
+      fog: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  sphere.scale.z = -1;
+  sphere.frustumCulled = false;
+  sphere.renderOrder = -1;
+  return sphere;
+}
 
 export async function warmRenderer(
   renderer: WebGLRenderer,
@@ -58,7 +80,7 @@ export class Stage {
   private readonly post: PostChain | undefined;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
-  private sky: WebGLCubeRenderTarget | undefined;
+  private sky: Mesh<SphereGeometry, MeshBasicMaterial> | undefined;
   private environment: WebGLRenderTarget | undefined;
 
   constructor(
@@ -104,17 +126,13 @@ export class Stage {
   }
 
   setSky(panorama: Texture): void {
-    const { width } = panorama.image as { width: number };
-    const sky = new WebGLCubeRenderTarget(width / FACES_AROUND);
-    sky.fromEquirectangularTexture(this.renderer, panorama);
-    panorama.dispose();
+    this.disposeSky();
+    this.sky = skySphere(panorama);
+    this.sky.scale.multiplyScalar((this.camera.far - SKY_INSIDE_FAR) / SKY_RADIUS);
+    this.scene.add(this.sky);
     const generator = new PMREMGenerator(this.renderer);
-    this.sky?.dispose();
-    this.environment?.dispose();
-    this.sky = sky;
-    this.environment = generator.fromCubemap(sky.texture);
+    this.environment = generator.fromEquirectangular(panorama);
     generator.dispose();
-    this.scene.background = sky.texture;
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
   }
@@ -147,16 +165,25 @@ export class Stage {
 
   render(): void {
     this.renderer.info.reset();
+    this.sky?.position.copy(this.camera.position);
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
     this.post?.dispose();
-    this.sky?.dispose();
-    this.environment?.dispose();
+    this.disposeSky();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
+  }
+
+  private disposeSky(): void {
+    this.environment?.dispose();
+    if (!this.sky) return;
+    this.sky.removeFromParent();
+    this.sky.geometry.dispose();
+    this.sky.material.map?.dispose();
+    this.sky.material.dispose();
   }
 }

@@ -1,4 +1,4 @@
-import { EquirectangularReflectionMapping, LinearFilter, SRGBColorSpace, Texture } from "three";
+import { EquirectangularReflectionMapping, SRGBColorSpace, Texture } from "three";
 import { describe, expect, it } from "vitest";
 import { loadSky } from "./sky.ts";
 
@@ -37,7 +37,6 @@ describe("loadSky", () => {
       expect(texture.mapping).toBe(EquirectangularReflectionMapping);
       expect(texture.colorSpace).toBe(SRGBColorSpace);
       expect(texture.flipY).toBe(false);
-      expect(texture.minFilter).toBe(LinearFilter);
     });
   });
 });

@@ -1,9 +1,4 @@
-import {
-  EquirectangularReflectionMapping,
-  LinearFilter,
-  SRGBColorSpace,
-  type Texture,
-} from "three";
+import { EquirectangularReflectionMapping, SRGBColorSpace, type Texture } from "three";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -16,6 +11,5 @@ export async function loadSky(
   texture.colorSpace = SRGBColorSpace;
   texture.mapping = EquirectangularReflectionMapping;
   texture.flipY = false;
-  texture.minFilter = LinearFilter;
   return texture;
 }
