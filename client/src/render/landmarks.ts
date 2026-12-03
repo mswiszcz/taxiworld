@@ -35,11 +35,6 @@ export interface Restyle {
   pinnacles: boolean;
 }
 
-export interface ExtraBuilding {
-  building: Building;
-  facade: FacadeKind;
-}
-
 export interface LandmarkPlan {
   models: ModelPlacement[];
   hidden: Set<number>;

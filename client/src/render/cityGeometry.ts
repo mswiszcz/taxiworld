@@ -56,7 +56,7 @@ import {
   wallSpan,
 } from "./facadeAtlas.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
-import type { ExtraBuilding, Restyle } from "./landmarks.ts";
+import type { Restyle } from "./landmarks.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { roadMarkings, type MarkingColor } from "./streetMarkings.ts";
 
@@ -222,7 +222,6 @@ export const FULL_DETAIL: CityDetail = {
 export interface BuildingDecor {
   hidden?: ReadonlySet<number>;
   restyled?: ReadonlyMap<number, Restyle>;
-  extras?: readonly ExtraBuilding[];
   detail?: CityDetail;
 }
 
@@ -1580,9 +1579,9 @@ function buildBuildingChunks(
   const drawnTops = new Map<number, number>();
   const outlines = new SpatialGrid<RoofLine>(32);
   const gables: [Gable, RoofLine, BufferGeometry[]][] = [];
-  const add = (building: Building, style: FacadeStyle, landmark = false, index?: number) => {
+  const add = (building: Building, style: FacadeStyle, landmark: boolean, index: number) => {
     const drawn = buildingParts(building, style, context, landmark);
-    if (index !== undefined && drawn.top !== undefined) drawnTops.set(index, drawn.top);
+    if (drawn.top !== undefined) drawnTops.set(index, drawn.top);
     if (drawn.parts.length === 0) return;
     const key = chunkKey(building.footprint);
     const list = chunks.get(key) ?? [];
@@ -1608,8 +1607,6 @@ function buildBuildingChunks(
     const shaped = { ...building, height: restyle.height };
     add(shaped, facadeStyle(shaped, restyle.facade), true, index);
   });
-  for (const extra of decor.extras ?? [])
-    add(extra.building, facadeStyle(extra.building, extra.facade));
   for (const [gable, own, list] of gables) {
     const [px, py] = gable.probe;
     const neighbour = Math.max(
