@@ -45,6 +45,7 @@ import {
   WALL_SURFACE,
   facadeStyle,
   groundRow,
+  roofSurface,
   type FacadeStyle,
   type WallSurface,
 } from "./facades.ts";
@@ -132,6 +133,15 @@ const MANSARD_INSET = 1.3;
 const ROOF_MAX_CORNERS = 12;
 const ROOF_TRIES = 3;
 const CHIMNEY_STACK = 1.5;
+const GABLE_PROBE = 0.5;
+const GABLE_EXPOSURE = 1;
+const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
+const CHIMNEY_CAP: [overhang: number, height: number] = [0.1, 0.12];
+const POT_SIZE: [radius: number, height: number] = [0.18, 0.45];
+const POT_SIDES = 8;
+const POT_PAIR_LENGTH = 0.8;
+const POT_COLOR = new Color("#B5653E");
+const POT_MOUTH = POT_COLOR.clone().multiplyScalar(0.45);
 
 export const ROAD_LIFT: Record<RoadKind, number> = {
   pedestrian: 0.1,
@@ -301,13 +311,6 @@ const wallUv = (lift: number): ExtrudeGeometryOptions["UVGenerator"] => ({
   },
 });
 
-function setFacade(geometry: BufferGeometry, wall: [number, number], roof: [number, number]): void {
-  const normals = geometry.getAttribute("normal");
-  const facade = new Float32Array(normals.count * 2);
-  for (let i = 0; i < normals.count; i++) facade.set(normals.getY(i) > 0.5 ? roof : wall, i * 2);
-  geometry.setAttribute("facade", new BufferAttribute(facade, 2));
-}
-
 const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
 function setWallSurface(geometry: BufferGeometry, wall: WallSurface): void {
@@ -394,6 +397,8 @@ interface SliceFrame {
 
 interface DrawnBuilding {
   parts: BufferGeometry[];
+  gables: [Gable, RoofLine][];
+  outlines: RoofLine[];
   top?: number;
 }
 
@@ -404,7 +409,7 @@ function buildingParts(
   landmark = false,
 ): DrawnBuilding {
   let ring = cleanRing(building.footprint);
-  if (ring.length < 3 || ringArea(ring) < 1) return { parts: [] };
+  if (ring.length < 3 || ringArea(ring) < 1) return { parts: [], gables: [], outlines: [] };
   const reversed = signedArea(ring) < 0;
   if (reversed) ring = ring.reverse();
   const n = ring.length;
@@ -421,7 +426,7 @@ function buildingParts(
   const body = bodyHeight(roof - Math.min(...fronts), style, landmark ? Math.floor : Math.round);
   const starts = landmark ? fronts.map((front) => Math.max(front, roof - body)) : fronts;
   const top = Math.max(...starts) + body;
-  const parts = slices.flatMap((slice, k) =>
+  const drawings = slices.map((slice, k) =>
     sliceParts(slice, {
       style,
       context,
@@ -432,16 +437,26 @@ function buildingParts(
       top: starts[k]! + body,
     }),
   );
-  for (const part of parts) {
-    for (const name of ["pavement", "wallSurface"]) {
-      if (!part.getAttribute(name))
-        part.setAttribute(
-          name,
-          new BufferAttribute(new Float32Array(part.getAttribute("position").count), 1),
-        );
-    }
+  const parts = drawings.flatMap((drawing) => drawing.parts);
+  parts.forEach(fillBlankAttributes);
+  return {
+    parts,
+    gables: drawings.flatMap(({ gables, outline }) =>
+      gables.map((gable): [Gable, RoofLine] => [gable, outline]),
+    ),
+    outlines: drawings.map((drawing) => drawing.outline),
+    top,
+  };
+}
+
+function fillBlankAttributes(part: BufferGeometry): void {
+  for (const name of ["pavement", "wallSurface"]) {
+    if (!part.getAttribute(name))
+      part.setAttribute(
+        name,
+        new BufferAttribute(new Float32Array(part.getAttribute("position").count), 1),
+      );
   }
-  return { parts, top };
 }
 
 function monumental(style: FacadeStyle): boolean {
@@ -463,7 +478,18 @@ function bodyHeight(span: number, style: FacadeStyle, snap: (storeys: number) =>
   return ground + storeys * storey + PARAPET_DROP;
 }
 
-function sliceParts(slice: TerraceSlice, frame: SliceFrame): BufferGeometry[] {
+interface RoofLine {
+  ring: Vec2[];
+  crest: number;
+}
+
+interface SliceDrawing {
+  parts: BufferGeometry[];
+  gables: Gable[];
+  outline: RoofLine;
+}
+
+function sliceParts(slice: TerraceSlice, frame: SliceFrame): SliceDrawing {
   const { style, context, start, top } = frame;
   const { ring, edges } = slice;
   const heightAt = context.surface.surfaceHeight;
@@ -499,19 +525,23 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): BufferGeometry[] {
   ].filter((part) => part !== undefined);
   const { detail } = context;
   const corniced = detail.cornices && style.cornice;
-  if (corniced) parts.push(...parapet(ring, top, style, party, detail.roofDetail));
+  const eaves = top + (corniced ? PARAPET_RISE : 0);
+  const roof = detail.roofDetail ? roofGeometry(ring, party, eaves, start, style) : undefined;
+  if (corniced) {
+    const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
+    parts.push(...parapet(ring, top, style, party, detail.roofDetail, band));
+  }
   if (detail.awnings && style.shops && top - start >= 6) {
     const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
     const awnings = shopAwnings(ring, style, context, bare, start);
     if (awnings) parts.push(awnings);
   }
-  if (!detail.roofDetail) return parts;
-  const eaves = top + (corniced ? PARAPET_RISE : 0);
-  const roof = roofGeometry(ring, party, eaves, style);
+  const outline = { ring, crest: eaves + (roof?.rise ?? 0) };
+  if (!detail.roofDetail) return { parts, gables: [], outline };
   if (roof) parts.push(roof.geometry);
   else if (!corniced) parts.push(...roofEdge(ring, top, style, party));
   parts.push(...roofDetail(ring, eaves, style, top - start, roof));
-  return parts;
+  return { parts, gables: roof?.gables ?? [], outline };
 }
 
 function wallSamples(a: Vec2, b: Vec2): Vec2[] {
@@ -742,12 +772,7 @@ function plinth(
     ) =>
       quads.push({
         corners: [at(a, from), at(b, from), at(b, to), at(a, to)],
-        uv: [
-          [0, from + lift],
-          [span, from + lift],
-          [span, to + lift],
-          [0, to + lift],
-        ],
+        uv: faceUv(span, from + lift, to + lift),
         color,
         facade,
         surface,
@@ -902,43 +927,104 @@ function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 }
 
+interface Gable {
+  crest: number;
+  rake: [Vec2, number][];
+  outward: Vec2;
+  probe: Vec2;
+  stone: Color;
+}
+
+interface Roof {
+  geometry: BufferGeometry;
+  rise: number;
+  top: Vec2[];
+  gables: Gable[];
+}
+
+const along = (from: Vec2, [dx, dy]: Vec2, [x, y]: Vec2) => (x - from[0]) * dx + (y - from[1]) * dy;
+
 function roofGeometry(
   ring: Vec2[],
   party: ReadonlySet<number>,
   eaves: number,
+  start: number,
   style: FacadeStyle,
-): { geometry: BufferGeometry; rise: number; top: Vec2[] } | undefined {
+): Roof | undefined {
   const outline = roofOutline(ring, party, style.roofShape);
   if (!outline) return undefined;
   const { ring: inner, rise } = outline;
   const ridge = eaves + rise;
-  const slate = new Color(style.roof);
+  const tiles = new Color(style.roof);
+  const tileSurface = roofSurface(style.roof);
   const gable = new Color(style.wall);
+  const wall = KIND_SURFACE[style.kind];
+  const stone = plinthStone(style);
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
+  const gables: Gable[] = [];
   const quads: Quad[] = ring.map((a, i) => {
     const j = (i + 1) % ring.length;
+    const b = ring[j]!;
+    const d = direction(a, b);
+    const corners: [Vec2, number][] = [
+      [a, eaves],
+      [b, eaves],
+      [inner[j]!, ridge],
+      [inner[i]!, ridge],
+    ];
+    if (party.has(i)) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const scale = wallSpan(length) / length;
+      const outward: Vec2 = [d[1], -d[0]];
+      gables.push({
+        crest: ridge,
+        rake: [corners[0]!, corners[3]!, corners[2]!, corners[1]!],
+        outward,
+        probe: [
+          (a[0] + b[0]) / 2 + outward[0] * GABLE_PROBE,
+          (a[1] + b[1]) / 2 + outward[1] * GABLE_PROBE,
+        ],
+        stone,
+      });
+      return {
+        corners: corners.map(([p, h]) => at(p, h)),
+        uv: corners.map(([p, h]) => [along(a, d, p) * scale, h - start]),
+        color: gable,
+        facade: PLAIN,
+        surface: wall,
+      };
+    }
+    const up: Vec2 = [-d[1], d[0]];
     return {
-      corners: [at(a, eaves), at(ring[j]!, eaves), at(inner[j]!, ridge), at(inner[i]!, ridge)],
-      uv: FLAT_UV,
-      color: party.has(i) ? gable : slate,
+      corners: corners.map(([p, h]) => at(p, h)),
+      uv: corners.map(([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)]),
+      color: tiles,
       facade: PLAIN,
-      surface: party.has(i) ? WALL_SURFACE.plain : WALL_SURFACE.slate,
+      surface: tileSurface,
     };
   });
   const cap = ShapeUtils.triangulateShape(
     inner.map(([x, y]) => new Vector2(x, y)),
     [],
   );
-  const top = slate.clone().multiplyScalar(0.9);
+  const top = tiles.clone().multiplyScalar(0.9);
   for (const triangle of cap) {
     const [a, b, c] = triangle.map((k) => inner[k]!) as [Vec2, Vec2, Vec2];
     const upward = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
-    const corners = (upward ? [a, b, c] : [a, c, b]).map((p) => at(p, ridge));
-    quads.push({ corners, uv: FLAT_UV, color: top, facade: PLAIN, surface: WALL_SURFACE.slate });
+    const points = upward ? [a, b, c] : [a, c, b];
+    quads.push({
+      corners: points.map((p) => at(p, ridge)),
+      uv: points.map(planUv),
+      color: top,
+      facade: PLAIN,
+      surface: WALL_SURFACE.zinc,
+    });
   }
   const geometry = quadGeometry(quads);
-  return geometry ? { geometry, rise, top: inner } : undefined;
+  return geometry ? { geometry, rise, top: inner, gables } : undefined;
 }
+
+const planUv = ([x, y]: Vec2): [number, number] => [x, -y];
 
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
   return offsetEdges(
@@ -953,6 +1039,7 @@ function parapet(
   style: FacadeStyle,
   party: ReadonlySet<number>,
   soffit: boolean,
+  band?: { surface: WallSurface; start: number },
 ): BufferGeometry[] {
   const outer = parapetRing(ring, party);
   if (signedArea(outer) <= signedArea(ring)) return [];
@@ -967,12 +1054,14 @@ function parapet(
     if (party.has(i)) continue;
     const j = (i + 1) % ring.length;
     const [oa, ob, ra, rb] = [outer[i]!, outer[j]!, ring[i]!, ring[j]!];
+    const span = wallSpan(Math.hypot(ob[0] - oa[0], ob[1] - oa[1]));
     quads.push(
       {
         corners: [at(oa, low), at(ob, low), at(ob, high), at(oa, high)],
-        uv: flat,
+        uv: band ? faceUv(span, low - band.start, high - band.start) : flat,
         color: trim,
         facade: PLAIN,
+        surface: band?.surface,
       },
       {
         corners: [at(oa, high), at(ob, high), at(rb, high), at(ra, high)],
@@ -993,6 +1082,13 @@ function parapet(
   const geometry = quadGeometry(quads);
   return geometry ? [geometry] : [];
 }
+
+const faceUv = (span: number, from: number, to: number): [number, number][] => [
+  [0, from],
+  [span, from],
+  [span, to],
+  [0, to],
+];
 
 const FLAT_UV: [number, number][] = [
   [0, 0],
@@ -1146,19 +1242,26 @@ function roofDetail(
       const x = px + (centre[0] - px) * 0.35;
       const y = py + (centre[1] - py) * 0.35;
       if (!pointInPolygon(x, y, ring)) continue;
-      parts.push(roofBox([x, y], angle, [0.9, rise + CHIMNEY_STACK, 0.6], roofTop, CHIMNEY_COLOR));
+      parts.push(chimney([x, y], angle, [0.9, rise + CHIMNEY_STACK, 0.6], roofTop, CHIMNEY_COLOR));
     }
   }
   const deck = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
   if (style.roofDetail === "none" || !deck || height <= 8) return parts;
   const furniture = roofFurniture(deck, style.roof);
   for (const box of [...roofPatches(deck, style.roof), ...furniture])
-    parts.push(roofBox(box.at, box.angle, box.size, roofTop + rise, box.color));
+    parts.push(roofBox(box, roofTop + rise));
   if (furniture.length === 0 && style.roofDetail === "plant") {
     const centre = ringCentroid(deck);
     if (pointInPolygon(centre[0], centre[1], deck) && ringArea(deck) > 150) {
       const size: [number, number, number] = [3, 1.4, 2.2];
-      parts.push(roofBox(centre, longestEdgeAngle(deck), size, roofTop + rise, PLANT_COLOR));
+      const plant: RoofBox = {
+        at: centre,
+        angle: longestEdgeAngle(deck),
+        size,
+        color: PLANT_COLOR,
+        surface: WALL_SURFACE.stucco,
+      };
+      parts.push(roofBox(plant, roofTop + rise));
     }
   }
   return parts;
@@ -1169,6 +1272,7 @@ export interface RoofBox {
   angle: number;
   size: [number, number, number];
   color: string;
+  surface: WallSurface;
 }
 
 interface Placed {
@@ -1248,6 +1352,7 @@ export function roofPatches(ring: Vec2[], roof: string): RoofBox[] {
       angle: frame.angle,
       size: [halfU * 2, PATCH_RISE, across * span],
       color: tone(roof, BAND_TONES[(k + shift) % BAND_TONES.length]!),
+      surface: WALL_SURFACE.plain,
     });
   }
   return patches;
@@ -1259,7 +1364,13 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
   if (area < BIG_ROOF_AREA) return [];
   const placed: Placed[] = [];
   const boxes: RoofBox[] = [];
-  const tryPlace = (u: number, v: number, size: [number, number, number], color: string) => {
+  const tryPlace = (
+    u: number,
+    v: number,
+    size: [number, number, number],
+    color: string,
+    surface: WallSurface = WALL_SURFACE.plain,
+  ) => {
     const halfU = size[0] / 2 + ROOF_MARGIN;
     const halfV = size[2] / 2 + ROOF_MARGIN;
     const clear = placed.every(
@@ -1269,7 +1380,7 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
     );
     if (!clear || !frame.inside(u, v, halfU, halfV)) return false;
     placed.push({ u, v, halfU, halfV });
-    boxes.push({ at: world(u, v), angle, size, color });
+    boxes.push({ at: world(u, v), angle, size, color, surface });
     return true;
   };
   const along = (t: number) => uMin + (uMax - uMin) * t;
@@ -1283,8 +1394,8 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
       tryPlace(u, across(0.5), [RIDGE_SIZE[0], RIDGE_SIZE[1], (vMax - vMin) * t - 2], ridge),
     );
   }
-  if (!tryPlace(along(0.2 + 0.6 * roll(21)), across(0.3 + 0.4 * roll(22)), LIFT_SIZE, LIFT_COLOR))
-    tryPlace(0, 0, LIFT_SIZE, LIFT_COLOR);
+  const lift = (u: number, v: number) => tryPlace(u, v, LIFT_SIZE, LIFT_COLOR, WALL_SURFACE.stucco);
+  if (!lift(along(0.2 + 0.6 * roll(21)), across(0.3 + 0.4 * roll(22)))) lift(0, 0);
   const strips =
     area < CROWDED_ROOF_AREA
       ? Number(roll(23) < 0.6)
@@ -1299,7 +1410,14 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
   }
   const plants = Math.min(MAX_PLANTS, 1 + Math.floor((area / PLANT_AREA) * (0.5 + roll(24))));
   for (let k = 0, count = 0; k < plants * 2 && count < plants; k++) {
-    if (tryPlace(along(roll(30 + k)), across(roll(50 + k)), PLANT_SIZE, PLANT_COLOR)) count++;
+    const plant = tryPlace(
+      along(roll(30 + k)),
+      across(roll(50 + k)),
+      PLANT_SIZE,
+      PLANT_COLOR,
+      WALL_SURFACE.stucco,
+    );
+    if (plant) count++;
   }
   return boxes;
 }
@@ -1350,21 +1468,94 @@ function roofEdge(
   return geometry ? [geometry] : [];
 }
 
-function roofBox(
+function boxQuads(
+  [x, y]: Vec2,
+  angle: number,
+  [width, height, depth]: [number, number, number],
+  base: number,
+  color: Color,
+  surface: WallSurface,
+): { sides: Quad[]; top: Quad } {
+  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+  const corner = (u: number, v: number): Vec2 => [
+    x + (dx * u * width - dy * v * depth) / 2,
+    y + (dy * u * width + dx * v * depth) / 2,
+  ];
+  const ring = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+  const at = ([px, py]: Vec2, h: number): [number, number, number] => [px, h, -py];
+  const high = base + height;
+  const sides = ring.map((a, i): Quad => {
+    const b = ring[(i + 1) % ring.length]!;
+    return {
+      corners: [at(a, base), at(b, base), at(b, high), at(a, high)],
+      uv: faceUv(Math.hypot(b[0] - a[0], b[1] - a[1]), 0, height),
+      color,
+      facade: PLAIN,
+      surface,
+    };
+  });
+  const top: Quad = {
+    corners: ring.map((p) => at(p, high)),
+    uv: ring.map(planUv),
+    color: color.clone().multiplyScalar(0.85),
+    facade: PLAIN,
+    surface,
+  };
+  return { sides, top };
+}
+
+function roofBox({ at, angle, size, color, surface }: RoofBox, base: number): BufferGeometry {
+  const { sides, top } = boxQuads(at, angle, size, base, new Color(color), surface);
+  return quadGeometry([...sides, top])!;
+}
+
+export function chimney(
   at: Vec2,
   angle: number,
   size: [number, number, number],
   base: number,
   color: string,
 ): BufferGeometry {
-  const geometry = new BoxGeometry(...size).toNonIndexed();
-  dropFaces(geometry, (y) => y > -0.5);
-  geometry.rotateY(angle);
-  geometry.translate(at[0], base + size[1] / 2, -at[1]);
-  const tint = new Color(color);
-  paint(geometry, tint, tint.clone().multiplyScalar(0.85));
-  setFacade(geometry, PLAIN, PLAIN);
-  return geometry;
+  const [length, height, depth] = size;
+  const stack = boxQuads(at, angle, size, base, new Color(color), WALL_SURFACE.brick);
+  const capSize: [number, number, number] = [
+    length + CHIMNEY_CAP[0] * 2,
+    CHIMNEY_CAP[1],
+    depth + CHIMNEY_CAP[0] * 2,
+  ];
+  const cap = boxQuads(at, angle, capSize, base + height, PLINTH_STONE, WALL_SURFACE.stone);
+  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+  const offsets = length < POT_PAIR_LENGTH ? [0] : [-length / 4, length / 4];
+  const pots = offsets.flatMap((offset) =>
+    potQuads([at[0] + dx * offset, at[1] + dy * offset], base + height + CHIMNEY_CAP[1]),
+  );
+  return quadGeometry([...stack.sides, ...cap.sides, cap.top, ...pots])!;
+}
+
+function potQuads([x, y]: Vec2, base: number): Quad[] {
+  const [radius, height] = POT_SIZE;
+  const ring = Array.from({ length: POT_SIDES }, (_, k): Vec2 => {
+    const turn = ((k + 0.5) / POT_SIDES) * Math.PI * 2;
+    return [x + Math.cos(turn) * radius, y + Math.sin(turn) * radius];
+  });
+  const at = ([px, py]: Vec2, h: number): [number, number, number] => [px, h, -py];
+  const high = base + height;
+  const sides = ring.map((a, k): Quad => {
+    const b = ring[(k + 1) % ring.length]!;
+    return {
+      corners: [at(a, base), at(b, base), at(b, high), at(a, high)],
+      uv: FLAT_UV,
+      color: POT_COLOR,
+      facade: PLAIN,
+    };
+  });
+  const rim = ring.slice(1, -1).map((b, k): Quad => ({
+    corners: [at(ring[0]!, high), at(b, high), at(ring[k + 2]!, high)],
+    uv: FLAT_UV,
+    color: POT_MOUTH,
+    facade: PLAIN,
+  }));
+  return [...sides, ...rim];
 }
 
 function paint(geometry: BufferGeometry, wall: Color, roof: Color): void {
@@ -1396,14 +1587,28 @@ function buildBuildingChunks(
   };
   const chunks = new Map<string, BufferGeometry[]>();
   const drawnTops = new Map<number, number>();
+  const outlines = new SpatialGrid<RoofLine>(32);
+  const gables: [Gable, RoofLine, BufferGeometry[]][] = [];
   const add = (building: Building, style: FacadeStyle, landmark = false, index?: number) => {
-    const { parts, top } = buildingParts(building, style, context, landmark);
-    if (index !== undefined && top !== undefined) drawnTops.set(index, top);
-    if (parts.length === 0) return;
+    const drawn = buildingParts(building, style, context, landmark);
+    if (index !== undefined && drawn.top !== undefined) drawnTops.set(index, drawn.top);
+    if (drawn.parts.length === 0) return;
     const key = chunkKey(building.footprint);
-    const list = chunks.get(key);
-    if (list) list.push(...parts);
-    else chunks.set(key, parts);
+    const list = chunks.get(key) ?? [];
+    list.push(...drawn.parts);
+    chunks.set(key, list);
+    for (const outline of drawn.outlines) {
+      const xs = outline.ring.map(([x]) => x);
+      const ys = outline.ring.map(([, y]) => y);
+      outlines.insertBox(
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+        outline,
+      );
+    }
+    for (const [gable, outline] of drawn.gables) gables.push([gable, outline, list]);
   };
   buildings.forEach((building, index) => {
     if (decor.hidden?.has(index)) return;
@@ -1414,10 +1619,83 @@ function buildBuildingChunks(
   });
   for (const extra of decor.extras ?? [])
     add(extra.building, facadeStyle(extra.building, extra.facade));
+  for (const [gable, own, list] of gables) {
+    const [px, py] = gable.probe;
+    const neighbour = Math.max(
+      -Infinity,
+      ...[...outlines.near(px, py, 0)]
+        .filter((outline) => outline !== own && pointInPolygon(px, py, outline.ring))
+        .map((outline) => outline.crest),
+    );
+    if (gable.crest - neighbour <= GABLE_EXPOSURE) continue;
+    const part = gableCoping(gable);
+    if (part) list.push(part);
+  }
   return {
     chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
     drawnTops,
   };
+}
+
+function gableCoping({ rake, outward: [nx, ny], stone }: Gable): BufferGeometry | undefined {
+  const [overhang, depth] = GABLE_COPING;
+  const at = ([x, y]: Vec2, side: number, h: number): [number, number, number] => [
+    x + nx * overhang * side,
+    h,
+    -(y + ny * overhang * side),
+  ];
+  const start = rake[0]![0];
+  const quads: Quad[] = [];
+  for (let k = 1; k < rake.length; k++) {
+    const [p, low] = rake[k - 1]!;
+    const [q, high] = rake[k]!;
+    if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-3) continue;
+    const [u0, u1] = [
+      Math.hypot(p[0] - start[0], p[1] - start[1]),
+      Math.hypot(q[0] - start[0], q[1] - start[1]),
+    ];
+    const uv: [number, number][] = [
+      [u0, low],
+      [u1, high],
+      [u1, high + depth],
+      [u0, low + depth],
+    ];
+    const face = (side: number): Quad => ({
+      corners:
+        side > 0
+          ? [
+              at(p, side, low),
+              at(q, side, high),
+              at(q, side, high + depth),
+              at(p, side, low + depth),
+            ]
+          : [
+              at(q, side, high),
+              at(p, side, low),
+              at(p, side, low + depth),
+              at(q, side, high + depth),
+            ],
+      uv: side > 0 ? uv : [uv[1]!, uv[0]!, uv[3]!, uv[2]!],
+      color: stone,
+      facade: PLAIN,
+      surface: WALL_SURFACE.stone,
+    });
+    quads.push(face(1), face(-1), {
+      corners: [
+        at(p, 1, low + depth),
+        at(q, 1, high + depth),
+        at(q, -1, high + depth),
+        at(p, -1, low + depth),
+      ],
+      uv: [uv[3]!, uv[2]!, uv[2]!, uv[3]!],
+      color: stone,
+      facade: PLAIN,
+      surface: WALL_SURFACE.stone,
+    });
+  }
+  const geometry = quadGeometry(quads);
+  if (geometry) fillBlankAttributes(geometry);
+  return geometry;
 }
 
 function mergeAndDispose(parts: BufferGeometry[]): BufferGeometry | undefined {

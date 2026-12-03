@@ -5,9 +5,11 @@ import {
   NO_ATLAS,
   SIGN_COLORS,
   TALL_GLASS_HEIGHT,
+  WALL_SURFACE,
   facadeStyle,
   flatRoof,
   groundRow,
+  roofSurface,
 } from "./facades.ts";
 
 function block(x: number, y: number, size: number, height: number): Building {
@@ -134,5 +136,15 @@ describe("groundRow", () => {
     it("leaves the ground floor plain", () => {
       expect(groundRow({ ...shop, shops: false })).toBe(NO_ATLAS);
     });
+  });
+});
+
+describe("roofSurface", () => {
+  it.each(["#9A4A3A", "#C8553D", "#B03050"])("tiles %s roofs in clay", (roof) => {
+    expect(roofSurface(roof)).toBe(WALL_SURFACE.clay);
+  });
+
+  it.each(["#5A6272", "#6B5E57", "#7D6B58", "#4E8A3A"])("slates %s roofs", (roof) => {
+    expect(roofSurface(roof)).toBe(WALL_SURFACE.slate);
   });
 });
