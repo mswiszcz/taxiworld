@@ -1,0 +1,76 @@
+---
+title: Tripo Queue
+tags:
+  - art
+  - tools
+date: 2026-12-03
+---
+
+# Tripo Queue
+
+The assets that go through Tripo image-to-3D, per the split in [[Tripo Reference Boards#Blender or Tripo]]: organic assets go to Tripo, and so does the player cab (decided 2026-12-03). Everything else is built in Blender against its board.
+
+Input for each asset: the multiview crops in `tools/art/tripo/out/<name>/{front,right,back,left}.png` (git-ignored). Every board is reviewed and in the gallery.
+
+## After Tripo, for every asset (mobile rule)
+
+Taxiworld targets phones, so whatever can be baked is baked:
+
+1. Decimate to the triangle budget below and keep only the silhouette as geometry.
+2. UV-unwrap and bake Tripo's texture, plus its relief, into a shared atlas: one for the character kit, one for animals, and the cab on its own.
+3. Rename nodes and materials to the client's contract ([[Vehicles and Characters]], [[Animals]]), set the origin, and fix the facing (+X forward).
+4. Clothing and hair must fit the base body of the same height (1.75 m male, 1.68 m female). Fit them in Blender against `body_base_*`.
+
+## 1. Player cab (1)
+
+| Asset    | Budget    | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cabbie` | ≤ 6k tris | Tripo gives one textured mesh. Blender has to split out the named nodes the client needs: `body`, `wheel_fl/fr/rl/rr`, `steer_fl/fr`, `driver_seat`, `steering_wheel` and `door_l` hinged at its front edge. It also needs the paint, glass and light material slots, both plates on one height, and a glass-bounded cabin. The current Blender cab (`tools/art/cabbie.py`) stays as the fallback until this one passes in the game. |
+
+> [!warning] Client change needed first
+> Cars are drawn with per-face colours and no texture today. A textured Tripo cab needs the car renderer to take a UV atlas, the way street props now do ([[City and Landmarks#Prop atlas]]).
+
+## 2. Character kit (36)
+
+Characters are fully customisable: face, skin, hair and clothing are separate pieces on a base body. The current pedestrian budget is ≤ 600 tris for a whole assembled figure. Suggested split: body 300, hair 80, top 100, bottom 70, shoes 30, one accessory 20.
+
+| Group            | Assets                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Bodies (2)       | `body_base_male`, `body_base_female`                                                                                |
+| Hair (8)         | `hair_neat`, `hair_spiky`, `hair_tousled`, `hair_ponytail`, `hair_bob`, `hair_buzz`, `hair_curly`, `hair_long_wavy` |
+| Hats (4)         | `hat_flat_cap`, `hat_cap_plain`, `hat_cap_checker`, `hat_beanie`                                                    |
+| Glasses (3)      | `glasses_sunglasses`, `glasses_rimmed`, `glasses_heart`                                                             |
+| Tops (7)         | `top_tshirt`, `top_open_shirt`, `top_crop_jacket`, `top_bomber`, `top_tank`, `top_hoodie`, `top_crop_star`          |
+| Bottoms (5)      | `bottom_jeans`, `bottom_cargo`, `bottom_chinos`, `bottom_denim_shorts`, `bottom_pleated_skirt`                      |
+| Shoes (4)        | `shoes_lightning`, `shoes_sneakers`, `shoes_dress`, `shoes_boots`                                                   |
+| Gloves, bags (3) | `gloves_fingerless`, `bag_backpack`, `bag_shopping`                                                                 |
+
+Not Tripo: `face_features` is a decal sheet for the face texture, and skin is a tint.
+
+> [!question] Gap: the driver's alternative outfits
+> The boards `driver_outfit_blazer`, `_tweed`, `_hivis` and `_oxford` show whole figures. Their tops (blazer, tweed jacket, hi-vis vest, oxford shirt) have no garment board of their own. Either draw four garment boards with Codex (cheap) or cut the tops out of whole-figure Tripo models (more Blender work).
+
+The 11 whole-character boards (`driver`, the four `driver_outfit_*`, six `ped_*`) are assembly references: they show which kit pieces make each named character. They are not Tripo inputs.
+
+## 3. Animals (9)
+
+| Assets                                                                     | Budget                                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `cat`, `dog`, `fox`, `squirrel`, `horse`, `duck`, `swan`, `pigeon`, `gull` | Each like a pedestrian, ≤ 600 tris; birds less. They need the rig and animation names from [[Animals]]. |
+
+## Not Tripo (Blender)
+
+- **Vehicles:** `blackcab`, `bus`, `compact`, `estate`, `hatch`, `hatchback`, `roadster`, `sedan`, `van`.
+- **Car parts:** all seven `part_*` boards.
+- **Props:**
+  - Done: the twelve street props on the atlas.
+  - Still to build or rebuild against their board: `banner_pole`, `barrel`, `boat_small`, `boat_tour`, `boost_pad`, `bush`, `chevron_sign`, `cloud`, `coin`, `crate_stack`, `crowd_barrier`, `guardrail`, `hoarding_panel`, `pickup_arch`, `pickup_marker`, `potted_plant`, `ramp`, `road_barrier`, `road_closed_sign`, `traffic_cone`, `traffic_light`, `tree_autumn`, `water_barrier`.
+- **Landmarks:** all eleven (`tools/art/landmarks.py`).
+- **Buildings:** `corner_shop`, `office_block`, `terrace_brick`, `townhouse_stucco`. These are references for the baked facade atlas ([[City and Landmarks#Facade kit]]), not models.
+
+## Related
+
+- [[Tripo Reference Boards]]
+- [[Art Direction]]
+- [[Vehicles and Characters]]
+- [[Animals]]
