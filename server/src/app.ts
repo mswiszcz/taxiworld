@@ -27,6 +27,7 @@ import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
 import { AdBonusStore, type AdBonusRedis } from "./game/adBonusStore.ts";
+import { InProcessWorldHost } from "./game/host/inProcessHost.ts";
 import { Lobby } from "./game/lobby.ts";
 import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
@@ -96,11 +97,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   const adServing = { catalog, impressions };
   const adBonus = new AdBonusStore(options.redis, app.log);
-  const lobby = new Lobby((id) => cities.runtime(id), shiftSink, {
+  const worldHost = new InProcessWorldHost({
+    loadCity: (id) => cities.runtime(id),
+    shifts: shiftSink,
     ads: adServing,
     log: app.log,
     adBonus,
   });
+  const lobby = new Lobby(worldHost);
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),
     random: Math.random,
@@ -123,7 +127,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     catalog.start();
     impressions.start();
   });
-  app.addHook("onClose", async () => lobby.close());
+  app.addHook("onClose", async () => worldHost.close());
   app.addHook("onClose", async () => parties.close());
   app.addHook("onClose", async () => shiftSink.flush());
   app.addHook("onClose", async () => {
