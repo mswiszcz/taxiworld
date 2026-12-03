@@ -140,12 +140,12 @@ Request: "Can you create multiple textures, overlay them on buildings, add some 
 
 Closed:
 
-- Walls no longer read as flat colour plus windows. Brick, stucco and stone walls carry a material normal map, a per-building mottle, the macro weathering with base grime, and drip streaks under the window sills ([[City and Landmarks#Buildings]]).
+- Walls no longer read as flat colour plus windows. Brick, stucco and stone walls carry a material normal map, a per-building mottle, soot patches from the macro weathering with base grime, and drips under the window sills that run down beside the window below ([[City and Landmarks#Buildings]]). Plain office and glass facade walls get the mottle, the weathering and the drips, without a normal map.
 - Normal maps for brick, stone and stucco, derived from their colour tiles ([[Textures#Wall normal maps]]). They replace the screen-space derivative bump on walls, which looked blocky and was gone by 40 m. Bricks and joints still catch the sun at 40 m.
-- Tiling repetition: the mottle repeats every 6.5 m against the material's 1.8 or 3 m, and the mottle and weathering are offset per building.
+- Tiling repetition: the mottle repeats every 9 m against the material's 1.8 or 3 m, and the mottle and weathering are offset per building.
 - The weathering tile was repainted with rain streaks and soot patches.
 
-Every quality profile gets the same layers. A brick, stucco or stone wall fragment reads three more texels than before. Download and GPU memory added, with GPU memory counted at 1 byte per texel (BC7 or ASTC) including the mip chain, as in step 1:
+Every quality profile gets the same layers. A brick, stucco or stone wall fragment reads three more texels than before; a plain facade wall fragment reads two more. Download and GPU memory added, with GPU memory counted at 1 byte per texel (BC7 or ASTC) including the mip chain, as in step 1:
 
 | Profile   | Packs                              | Download added | GPU added |
 | --------- | ---------------------------------- | -------------- | --------- |
@@ -158,9 +158,10 @@ The download figures include the repainted walls pack (−2.0 KB at 512, +0.6 KB
 Still open:
 
 - Frame time of the three extra samples is not measured on a real phone.
-- Plain walls (office and glass, surface 0) get no mottle, dirt or normal map.
-- No streaks run down from the top of the wall except under the parapet above the top window row. A wall-top attribute would be needed to anchor them on walls without windows.
-- The gothic drip centres follow the kit's lancet positions (−0.5 m and 0.9 m across the bay); they were not checked against Parliament from the street.
+- Plain walls (office and glass) have no normal map. Plain walls without a facade row (blank side walls) get no layers.
+- Round 1 of the dirt was invisible at 40 m (1.9 % RMSE over a whole frame). Round 2 made the soot darken and desaturate, moved the drips beside the window below, where the wall is visible, and raised the mottle. Office concrete now reads as clearly weathered; whether that is too grimy for the arcade look is a judgement call for the art review.
+- No streaks run down from the top of the wall except under the parapet above the top window row, and there is no extra darkening under cornices. Both need a wall-top attribute.
+- The gothic drip centres follow the kit's lancet positions (−0.5 m and 0.9 m across the bay). Checked at Parliament: the buttress strip sits at the left of each bay and the drips run under the lancets.
 - On BC3 and ETC2-EAC the normal map channels bleed into each other and into the mottle and drips, as for the other packs.
 
 ## How to judge progress
