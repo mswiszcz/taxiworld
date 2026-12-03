@@ -6,7 +6,7 @@ const BUDGET_MS = 1000 / TICK_RATE;
 
 export type TickSummary = Pick<
   WorldStats,
-  "tickMeanMs" | "tickP95Ms" | "tickMaxMs" | "overruns" | "ticksPerSecond"
+  "tickMeanMs" | "tickP50Ms" | "tickP95Ms" | "tickMaxMs" | "overruns" | "ticksPerSecond"
 >;
 
 export class TickStats {
@@ -33,6 +33,7 @@ export class TickStats {
     const durations = this.durations.slice(0, this.count).sort();
     return {
       tickMeanMs: this.meanMs,
+      tickP50Ms: durations[Math.ceil(this.count * 0.5) - 1] ?? 0,
       tickP95Ms: durations[Math.ceil(this.count * 0.95) - 1] ?? 0,
       tickMaxMs: durations[this.count - 1] ?? 0,
       overruns: durations.filter((duration) => duration > BUDGET_MS).length,

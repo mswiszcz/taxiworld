@@ -15,6 +15,7 @@ describe("TickStats", () => {
     it("reports zeros", () => {
       expect(new TickStats().summary()).toEqual({
         tickMeanMs: 0,
+        tickP50Ms: 0,
         tickP95Ms: 0,
         tickMaxMs: 0,
         overruns: 0,
@@ -29,6 +30,7 @@ describe("TickStats", () => {
     it("summarises the durations", () => {
       expect(recorded(durations).summary()).toMatchObject({
         tickMeanMs: 50.5,
+        tickP50Ms: 50,
         tickP95Ms: 95,
         tickMaxMs: 100,
       });
