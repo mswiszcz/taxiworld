@@ -28,7 +28,7 @@ MAX_SPREAD = 0.3
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 PACKS = {
     "walls": ("brick_bold", "stucco_aged", "stone_ashlar", "weathering_macro"),
-    "roofs": ("roof_slate_rows", "roof_clay_tile", "lead_zinc", "lead_zinc"),
+    "roofs": ("roof_slate_rows", "roof_clay_tile", "lead_zinc", "roof_felt"),
     "ground": ("asphalt", "paving_slabs", "stone_blocks", "foliage"),
 }
 CHANNELS = "RGBA"
