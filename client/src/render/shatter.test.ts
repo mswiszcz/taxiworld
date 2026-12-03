@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AD_FACES } from "@taxiworld/shared";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
 import {
@@ -9,6 +10,7 @@ import {
   ShatterClock,
   chunkCount,
   growScale,
+  shatterAdChunks,
   shatterChunks,
 } from "./shatter.ts";
 
@@ -103,6 +105,36 @@ describe("shatterChunks", () => {
       const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
       expect(Math.abs(meanVx)).toBeLessThan(2);
     });
+  });
+});
+
+describe("shatterAdChunks", () => {
+  const impact = { ...IMPACT, heading: 0 };
+
+  it("spreads along the billboard's width", () => {
+    const chunks = shatterAdChunks("billboard", impact, 1, seeded());
+    const ys = chunks.map((chunk) => chunk.y);
+    const half = AD_FACES.billboard.width / 2 + 0.5;
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(half);
+    expect(ys.every((y) => Math.abs(y) <= half)).toBe(true);
+  });
+
+  it("throws the poster from panel height", () => {
+    const chunks = shatterAdChunks("billboard", impact, 1, seeded());
+    const paper = chunks.filter((chunk) => chunk.color === "#F2E8CF");
+    const { elevation } = AD_FACES.billboard;
+    expect(paper.length).toBeGreaterThan(0);
+    expect(paper.every((chunk) => chunk.z - IMPACT.base >= elevation - 0.1)).toBe(true);
+  });
+
+  it("breaks a post into fewer chunks", () => {
+    const post = shatterAdChunks("post", impact, 1, seeded()).length;
+    expect(post).toBeLessThan(shatterAdChunks("billboard", impact, 1, seeded()).length);
+  });
+
+  it("scales the count with the budget", () => {
+    const full = shatterAdChunks("billboard", impact, 1, seeded()).length;
+    expect(shatterAdChunks("billboard", impact, 0.5, seeded())).toHaveLength(full / 2);
   });
 });
 

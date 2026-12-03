@@ -39,8 +39,18 @@ describe("adVisible", () => {
       expect(adVisible(slot, viewerAt(119.5, 0, Math.PI), clear)).toBe(true);
     });
 
-    it("hides a cab behind it heading east", () => {
-      expect(adVisible(slot, viewerAt(-50, 0, 0), clear)).toBe(false);
+    it("hides a cab behind it heading west", () => {
+      expect(adVisible(slot, viewerAt(-50, 0, Math.PI), clear)).toBe(false);
+    });
+
+    it("shows to a cab behind facing it", () => {
+      expect(adVisible(slot, viewerAt(-50.5, 0, 0), clear)).toBe(true);
+    });
+
+    it("checks sight line to the back face", () => {
+      const sightBlocked = vi.fn<SightCheck>(() => false);
+      adVisible(slot, viewerAt(-50.5, 0, 0), sightBlocked);
+      expect(sightBlocked).toHaveBeenCalledWith(-50.5, 0, -0.5, 0);
     });
 
     it("hides a cab 75° off the face normal", () => {
@@ -115,6 +125,10 @@ describe("adVisible", () => {
 
     it("hides at 81 m from the face", () => {
       expect(adVisible(slot, viewerAt(81.5, 0, Math.PI), clear)).toBe(false);
+    });
+
+    it("hides from a cab behind the wall", () => {
+      expect(adVisible(slot, viewerAt(-10, 0, 0), clear)).toBe(false);
     });
   });
 });

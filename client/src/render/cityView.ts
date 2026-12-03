@@ -15,7 +15,6 @@ import {
   type Texture,
 } from "three";
 import {
-  adSlotProp,
   decodeHeights,
   isBlockade,
   propAdSlot,
@@ -355,9 +354,6 @@ export class CityView {
       billboards: platform.billboards,
     });
     this.root.add(this.ads.group);
-    for (const [slotId, point] of this.ads.debrisPoints) {
-      this.propPositions.set(adSlotProp(slotId), point);
-    }
   }
 
   setPropBroken(index: number, broken: boolean): void {

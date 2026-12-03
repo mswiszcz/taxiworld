@@ -9,21 +9,21 @@ export interface Viewer {
 export type SightCheck = (ax: number, ay: number, bx: number, by: number) => boolean;
 
 export function adVisible(slot: AdSlot, viewer: Viewer, sightBlocked: SightCheck): boolean {
-  const nx = Math.cos(slot.heading);
-  const ny = Math.sin(slot.heading);
-  const isPost = slot.kind === "post";
-  const reach = isPost ? 0 : 0.5;
-  const fx = slot.position[0] + reach * nx;
-  const fy = slot.position[1] + reach * ny;
+  const [px, py] = slot.position;
+  const ahead = (viewer.x - px) * Math.cos(slot.heading) + (viewer.y - py) * Math.sin(slot.heading);
+  const side = slot.kind !== "wall" && ahead < 0 ? -1 : 1;
+  const nx = Math.cos(slot.heading) * side;
+  const ny = Math.sin(slot.heading) * side;
+  const reach = slot.kind === "post" ? 0 : 0.5;
+  const fx = px + reach * nx;
+  const fy = py + reach * ny;
   const dx = viewer.x - fx;
   const dy = viewer.y - fy;
   const distance = Math.hypot(dx, dy);
   if (distance === 0 || distance > AD_VIEW_DISTANCE[slot.kind]) return false;
   const ux = dx / distance;
   const uy = dy / distance;
-  const facing = angleBetween(nx, ny, ux, uy);
-  const faceAngle = isPost ? Math.min(facing, Math.PI - facing) : facing;
-  if (faceAngle >= AD_FACE_ANGLE) return false;
+  if (angleBetween(nx, ny, ux, uy) >= AD_FACE_ANGLE) return false;
   const headingAngle = angleBetween(Math.cos(viewer.heading), Math.sin(viewer.heading), -ux, -uy);
   if (headingAngle >= AD_HEADING_ANGLE) return false;
   return !sightBlocked(viewer.x, viewer.y, fx, fy);

@@ -193,7 +193,6 @@ function instancedMesh(
 export class AdView {
   readonly group = new Group();
   onShown: ((ads: AdAssignment[]) => void) | null = null;
-  readonly debrisPoints = new Map<number, Vector3>();
   private readonly plans = new Map<number, SlotPlan>();
   private readonly frameInstances = new Map<number, FrameInstance[]>();
   private readonly broken = new Set<number>();
@@ -228,9 +227,6 @@ export class AdView {
             ? postPlan(slot, ground, face, frames)
             : wallPlan(slot.position, slot.heading, ground, face);
       this.plans.set(slot.id, { kind: slot.kind, faces });
-      if (slot.kind !== "wall") {
-        this.debrisPoints.set(slot.id, new Vector3(slot.position[0], ground, -slot.position[1]));
-      }
     }
     this.faceGeometries = {
       billboard: this.own(new PlaneGeometry(AD_FACES.billboard.width, AD_FACES.billboard.height)),
