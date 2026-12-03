@@ -922,7 +922,7 @@ function roofGeometry(
       uv: FLAT_UV,
       color: party.has(i) ? gable : slate,
       facade: PLAIN,
-      surface: party.has(i) ? KIND_SURFACE[style.kind] : WALL_SURFACE.slate,
+      surface: party.has(i) ? WALL_SURFACE.plain : WALL_SURFACE.slate,
     };
   });
   const cap = ShapeUtils.triangulateShape(

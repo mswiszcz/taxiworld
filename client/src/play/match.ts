@@ -80,6 +80,7 @@ import { toScene } from "../render/coords.ts";
 import { faunaBudget } from "../render/fauna/budget.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { emptyGround, wheelGround, type HeightAt } from "../render/groundTilt.ts";
+import { releaseKtx2 } from "../render/ktx2.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { buildCar, type CarRig } from "../render/models/car.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
@@ -292,10 +293,13 @@ export class Match {
           "Cabs washed and waxed",
         ),
       ]);
-    } catch {
+    } catch (error) {
+      console.error(error);
       platform.loadingStop();
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());
       return;
+    } finally {
+      releaseKtx2();
     }
     if (this.disposed) return;
     loading.progress(LOAD_BUILD, "Building the streets…");

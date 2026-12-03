@@ -24,7 +24,11 @@ source_png=$input
 if [ -n "$size" ]; then
   source_png=$(mktemp "${TMPDIR:-/tmp}/ktx2-XXXXXX.png")
   trap 'rm -f "$source_png"' EXIT
-  magick "$input" -filter Lanczos -resize "${size}x${size}!" "PNG32:$source_png"
+  if [ "$mode" = data ]; then
+    magick "$input" -virtual-pixel tile -filter Lanczos -distort Resize "${size}x${size}!" "PNG32:$source_png"
+  else
+    magick "$input" -filter Lanczos -resize "${size}x${size}!" "PNG32:$source_png"
+  fi
 fi
 
 basisu "$source_png" \

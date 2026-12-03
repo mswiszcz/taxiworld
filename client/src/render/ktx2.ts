@@ -73,10 +73,20 @@ export function probeCompressionSupport(
 let loader: KTX2Loader | undefined;
 
 function createLoader(): KTX2Loader {
-  return new KTX2Loader().detectSupport(probeCompressionSupport() as never);
+  return new KTX2Loader().detectSupport(probeCompressionSupport() as never).setWorkerLimit(2);
 }
 
-export function loadKtx2(url: string): Promise<CompressedTexture> {
+export function releaseKtx2(): void {
+  loader?.dispose();
+  loader = undefined;
+}
+
+export async function loadKtx2(url: string): Promise<CompressedTexture> {
   loader ??= createLoader();
-  return loader.loadAsync(url);
+  try {
+    return await loader.loadAsync(url);
+  } catch (error) {
+    releaseKtx2();
+    throw error;
+  }
 }

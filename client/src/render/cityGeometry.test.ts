@@ -1055,6 +1055,25 @@ describe("buildCityGeometry", () => {
         const slopes = (normalY: number) => normalY > 0.2 && normalY < 0.95;
         expect(surfacesWhere(chunk, slopes)).toEqual([WALL_SURFACE.slate]);
       });
+
+      it("leaves the party gable plain on a brick building", () => {
+        const brickPitched = Array.from({ length: 200 }, (_, i) => square(i * 23, 7, 8)).find(
+          (footprint) =>
+            facadeStyle({ height: 12, base: 0, footprint }, "brick").roofShape === "pitched",
+        )!;
+        const chunk = buildCityGeometry(emptyCity, flat, {
+          detail: { cornices: true, awnings: true, roofDetail: true, roadSpan: ROAD_SPAN },
+          extras: [
+            {
+              building: { height: 12, base: 0, footprint: brickPitched, party: [0] },
+              facade: "brick",
+            },
+          ],
+        }).buildingChunks[0]!;
+        const gables = (normalY: number, facade: number, height: number) =>
+          Math.abs(normalY) < 0.5 && facade < 0 && height > 10;
+        expect(surfacesWhere(chunk, gables)).toEqual([WALL_SURFACE.plain]);
+      });
     });
   });
 

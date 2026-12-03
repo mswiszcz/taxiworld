@@ -58,7 +58,7 @@ export function applyGroundDetail(material: MeshStandardMaterial, detail: Textur
         "#include <color_fragment>",
         `#include <color_fragment>
         vec4 fine = texture2D(groundDetail, vGround / ${GROUND_TILE_METRES.toFixed(1)}) - 0.5;
-        float broad = texture2D(groundDetail, vGround / ${PATCH_METRES.toFixed(1)}).a - 0.5;
+        float broad = texture2D(groundDetail, vGround / ${PATCH_METRES.toFixed(1)}, 4.0).a - 0.5;
         vec4 strength = vec4(${STRENGTH.asphalt}, ${STRENGTH.slab}, ${STRENGTH.plaza}, ${STRENGTH.grass});
         float paving = (vSurface.y + vSurface.z) * broad;
         float detail = dot(fine * strength, vSurface) * 2.0 + broad * ${STRENGTH.patch} * vSurface.x + paving * ${STRENGTH.paving};
