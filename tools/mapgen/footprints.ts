@@ -6,6 +6,7 @@ export const PARTY_INSET = 0.1;
 export const MIN_PIECE_AREA = 4;
 export const MIN_PIECE_WIDTH = 1;
 export const MAX_OVERLAP = 0.5;
+export const MAX_SOLID_SHARE = 0.5;
 const CLEAN_TOLERANCE = 0.05;
 const SEAM_EPSILON = 1e-6;
 const MITER_LIMIT = 4;
@@ -331,18 +332,39 @@ export function partyWalls(footprints: readonly Vec2[][]): PartyFootprint[] {
   });
 }
 
+const polygonArea = (polygon: Polygon): number =>
+  polygon.reduce(
+    (area, ring, i) => area + (i === 0 ? 1 : -1) * Math.abs(signedArea(ring as Vec2[])),
+    0,
+  );
+
 export function overlapArea(a: readonly Vec2[], b: readonly Vec2[]): number {
   return polygonClipping
     .intersection([closed(a)], [closed(b)])
-    .reduce(
-      (sum, polygon) =>
-        sum +
-        polygon.reduce(
-          (area, ring, i) => area + (i === 0 ? 1 : -1) * Math.abs(signedArea(ring as Vec2[])),
-          0,
-        ),
-      0,
-    );
+    .reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+}
+
+export function clearSolids(
+  footprints: readonly Footprint[],
+  solids: readonly Vec2[][],
+): Footprint[] {
+  const boxes = solids.map(boxOf);
+  return footprints.flatMap((item) => {
+    const box = boxOf(item.footprint);
+    const blockers = solids
+      .filter((_, i) => boxesTouch(box, boxes[i]!))
+      .map((solid) => [closed(solid)] as Polygon);
+    if (blockers.length === 0) return [item];
+    const rest = polygonClipping.difference([closed(item.footprint)], ...blockers);
+    const area = Math.abs(signedArea(item.footprint));
+    const kept = rest.reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+    if (area - kept <= MAX_OVERLAP) return [item];
+    if (kept < area * (1 - MAX_SOLID_SHARE)) return [];
+    return rest
+      .flatMap((polygon) => withoutHoles(polygon))
+      .flatMap(({ ring }) => cleanRing(ring))
+      .map((footprint) => ({ ...item, footprint }));
+  });
 }
 
 export function overlappingPairs(

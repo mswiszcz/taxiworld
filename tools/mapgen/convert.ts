@@ -4,10 +4,12 @@ import type {
   Building,
   CityData,
   Landmark,
+  LatLon,
   Road,
   RoadKind,
   Vec2,
 } from "@taxiworld/shared";
+import { LANDMARK_SOLIDS, solidFootprint } from "@taxiworld/shared";
 import polygonClipping, { type Polygon } from "polygon-clipping";
 import type { CityConfig } from "./cities.ts";
 import {
@@ -24,12 +26,12 @@ import {
   samplePolyline,
   signedArea,
   simplifyRing,
-  type LatLon,
   type Rect,
 } from "./geometry.ts";
 import type { OsmElement, Tags } from "./osm.ts";
 import { ELEVATION_ATTRIBUTION, type ElevationSource } from "./elevation.ts";
 import {
+  clearSolids,
   insetPiece,
   overlappingPairs,
   partyWalls,
@@ -528,12 +530,25 @@ export function convertCity(
   const cityAreas = areas.map((a) => a.item);
   const water = cityAreas.filter((a) => a.kind === "water").map((a) => a.polygon);
   const rawOverlaps = overlappingPairs(footprints.map((f) => f.footprint));
+  const featured = new Set(config.featuredLandmarks.map(slugify));
+  const solids = LANDMARK_SOLIDS.flatMap((solid) => {
+    if (!featured.has(solid.landmark)) return [];
+    const footprint = toPolygon(solidFootprint(solid, project), bounds, MIN_BUILDING_AREA);
+    return footprint ? [{ osmId: 0, height: solid.height, footprint }] : [];
+  });
+  const carved = carveRoads(
+    footprints,
+    snapped.map((road) => road.item),
+    bounds,
+  );
   const resolved = resolveFootprints(
-    carveRoads(
-      footprints,
-      snapped.map((road) => road.item),
-      bounds,
-    ),
+    [
+      ...clearSolids(
+        carved,
+        solids.map((solid) => solid.footprint),
+      ),
+      ...solids,
+    ],
     (message) => warnings.push(message),
   );
   const roads = throughBuildings(
@@ -574,6 +589,7 @@ export function convertCity(
   const adSlots = generateAdSlots({
     roads: cityRoads,
     buildings,
+    solids: solids.map((solid) => solid.footprint),
     landmarks,
     spawnPoints,
     props,

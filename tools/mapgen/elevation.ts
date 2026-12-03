@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import type { BBox } from "./cities.ts";
-import type { LatLon } from "./geometry.ts";
+import type { LatLon } from "@taxiworld/shared";
 
 export const ELEVATION_ZOOM = 15;
 export const ELEVATION_ATTRIBUTION = [

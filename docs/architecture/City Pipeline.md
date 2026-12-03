@@ -165,6 +165,19 @@ OSM outlines overlap (duplicate outlines, multipolygon outers with buildings map
 
 London: 276 overlapping pairs (8934 m²) before, none after; 2050 exactly shared edges before; party walls on 2651 of 2942 buildings.
 
+#### Landmark solids
+
+`LANDMARK_SOLIDS` (`shared/src/landmarkSolids.ts`) lists the ground box of each solid landmark model, and of St Martin's nave block, with the model's lat/lon, heading and height. The client places the models from the same entries ([[City and Landmarks#Landmarks]]). Mapgen uses the solids of every featured landmark (`CityConfig.featuredLandmarks`, slugified) before resolving overlaps:
+
+1. `solidFootprint` turns each box to the heading and projects it; it is clipped to the bounds like any footprint.
+2. `clearSolids` cuts the solids out of every OSM footprint (`polygon-clipping` `difference`, holes split as in step 3 above). A footprint that loses more than half its area is the landmark's own outline and is dropped; one that loses 0.5 m² or less stays as it is.
+3. The solids join the footprints as buildings of the model's height, so physics walls cover the model and resolution never trims them.
+4. Wall ad slots skip buildings whose centre lies in a solid, so no poster hangs on a model.
+
+`landmarkSolids.test.ts` in the client checks each box against the model's `.glb` bounds, so a re-exported model that changes size fails the tests until the table follows.
+
+Before → after (2026-12-03): London landmark models overlapping a generated building 3 → 0 (St Martin's model inside its body block, 552 m²; the Abbey west front 4 m into College Hall, way 364238694, and 1.5 m into way 1182370162). St Martin's outline (way 30734422) is dropped in London, Covent Garden and Soho; College Hall loses its strip in front of the south tower in London and Westminster.
+
 > [!note] Landmarks still find their buildings
 > Landmark specs hide and restyle the footprints containing their anchor point. After resolution a point lies in exactly one footprint, the tallest one there, so Big Ben's tower, the Eye slab and the Palace restyle resolve to the same buildings as before.
 

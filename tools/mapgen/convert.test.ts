@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { TerrainSampler, pointInPolygon, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  TerrainSampler,
+  pointInPolygon,
+  type LatLon,
+  type Road,
+  type Vec2,
+} from "@taxiworld/shared";
 import {
   areaKind,
   buildingHeight,
@@ -12,7 +18,7 @@ import {
   snapToRoad,
   toRoads,
 } from "./convert.ts";
-import { signedArea, type LatLon } from "./geometry.ts";
+import { signedArea } from "./geometry.ts";
 import { MAX_SLOPE } from "./terrain.ts";
 import {
   METRES_PER_DEGREE,
@@ -652,5 +658,26 @@ describe("convertCity", () => {
       expect(y).toBe(0);
       expect(city.buildings.some((b) => pointInPolygon(x, y, b.footprint))).toBe(false);
     }
+  });
+});
+
+describe("convertCity with a landmark solid", () => {
+  const near = { south: 51.5083, west: -0.1276, north: 51.5093, east: -0.1262 };
+  const level = () => 10;
+  const heightsOf = (featuredLandmarks: string[]) =>
+    convertCity([], { ...buildConfig(0), bbox: near, featuredLandmarks }, level).city.buildings.map(
+      (building) => building.height,
+    );
+
+  describe("when the landmark is featured", () => {
+    it("adds its solids as buildings", () => {
+      expect(heightsOf(["St Martin-in-the-Fields"]).sort()).toEqual([16, 58]);
+    });
+  });
+
+  describe("without the landmark featured", () => {
+    it("adds nothing", () => {
+      expect(heightsOf([])).toEqual([]);
+    });
   });
 });

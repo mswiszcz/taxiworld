@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import {
   PARTY_INSET,
+  clearSolids,
   insetPiece,
   isSimple,
   isSliver,
@@ -259,5 +260,45 @@ describe("overlapArea", () => {
 
   it("is zero for touching rings", () => {
     expect(overlapArea(rect(0, 0, 10, 10), rect(10, 0, 20, 10))).toBe(0);
+  });
+});
+
+describe("clearSolids", () => {
+  const solid = rect(0, 0, 10, 10);
+
+  describe("with a building clear of the solid", () => {
+    it("keeps it as it is", () => {
+      const away = footprint(1, 9, rect(20, 0, 30, 10));
+      expect(clearSolids([away], [solid])).toEqual([away]);
+    });
+  });
+
+  describe("with a concave building wrapping the solid", () => {
+    const hall = footprint(2, 9, [
+      [-5, -5],
+      [15, -5],
+      [15, 15],
+      [8, 15],
+      [8, 5],
+      [2, 5],
+      [2, 15],
+      [-5, 15],
+    ]);
+    const pieces = clearSolids([hall], [solid]);
+
+    it("cuts the overlap out", () => {
+      expect(totalArea(pieces)).toBeCloseTo(area(hall.footprint) - 70);
+      for (const piece of pieces) expect(overlapArea(piece.footprint, solid)).toBeLessThan(1e-6);
+    });
+
+    it("keeps height and id", () => {
+      expect(pieces.every((piece) => piece.height === 9 && piece.osmId === 2)).toBe(true);
+    });
+  });
+
+  describe("with a building mostly inside", () => {
+    it("drops it", () => {
+      expect(clearSolids([footprint(3, 9, rect(1, 1, 12, 9))], [solid])).toEqual([]);
+    });
   });
 });
