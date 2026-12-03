@@ -96,7 +96,7 @@ Run each game world on its own CPU core, so the production server (an Intel Xeon
 
 - **`WORLD_WORKERS`:** default as above. Note in `.env.example` that a Coolify CPU limit (CFS quota) is not reflected by `availableParallelism()`.
 - **Placement:** the least-loaded live worker by the sum of its worlds' tick means from the last stats. Worlds never migrate. Saturation only logs a warning (user decision).
-- **Per-world stats:** tick mean, p95, max, overruns and achieved ticks per second, from a ring of 300.
+- **Per-world stats:** tick mean, p50, p95, max, overruns and achieved ticks per second, from a ring of 300.
 - **Per-worker:** event-loop utilisation.
 - **Main:** event-loop utilisation, `monitorEventLoopDelay` p99, stale drops.
 - **Logs:** a summary every 60 s, and a warning when a world's p95 > 25 ms, its rate < 29, or main's p99 > 20 ms.

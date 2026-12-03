@@ -43,6 +43,7 @@ export interface WorldStats extends WorldLoad {
   city: CityId;
   humans: number;
   bots: number;
+  tickP50Ms: number;
   tickP95Ms: number;
   tickMaxMs: number;
   overruns: number;

@@ -6,6 +6,7 @@
     "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../.env src/main.ts",
     "bench": "node --import tsx scripts/benchmark.ts",
+    "bench:workers": "node --import tsx scripts/benchmarkWorkers.ts",
     "metrics": "node --env-file-if-exists=../.env --import tsx scripts/metrics.ts"
   },
   "dependencies": {

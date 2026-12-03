@@ -451,6 +451,7 @@ describe("runWorldWorker", () => {
           humans: 1,
           bots: 0,
           tickMeanMs: expect.any(Number),
+          tickP50Ms: expect.any(Number),
           tickP95Ms: expect.any(Number),
           tickMaxMs: expect.any(Number),
           overruns: 0,

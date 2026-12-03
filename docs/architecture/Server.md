@@ -63,6 +63,7 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 | `src/http/*`                                                        | HTTP routes and the `/ws` connection handler.                                                                                                                                                                                                |
 | `src/game/*`                                                        | Simulation with no sockets or database: see [[#Game modules]]. The party modules are the exception, see [[#Parties]].                                                                                                                        |
 | `scripts/benchmark.ts`                                              | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                                                                                                                        |
+| `scripts/benchmarkWorkers.ts`                                       | Full worlds on worker threads (`npm run bench:workers -w server`), see [[#Benchmark on the server]].                                                                                                                                         |
 
 > [!note] Migration runner
 > Plain ordered `.sql` files plus a ~30 line runner instead of `node-pg-migrate`: one table, no down-migrations needed yet, and no extra dependency.
@@ -411,6 +412,42 @@ Started in `onReady` and stopped in `onClose` (`server/src/app.ts`):
 | Impression flush | 60 s     | Moves Redis impression counts into `ad_impressions_daily`, `advertiser_ledger` and the balances. Skips a tick while one runs. | Timer cleared, then one final flush. |
 
 Creative approvals and pulls refresh the catalog on the handling node only. See [[Advertising#Known limits]].
+
+## Benchmark on the server
+
+`npm run bench:workers -w server` (`scripts/benchmarkWorkers.ts`) measures how many full worlds a machine carries on worker threads. It builds a `WorkerPool` directly, without Fastify, Postgres or Redis, and opens the worlds on real threads. Shifts, impressions and ad bonuses go nowhere, and the ad catalog is empty.
+
+Each world gets `HUMANS` fake clients. They count every frame they receive and drop nothing. Main sends each human a pre-built input string through `handleRaw` 30 times a second, so main handles real inbound traffic. Measurement starts after a 5 s warm-up. If a world has not reported detailed stats by the end, the run waits up to 15 s longer for them.
+
+| Env       | Default                                   | Meaning                       |
+| --------- | ----------------------------------------- | ----------------------------- |
+| `WORLDS`  | 4                                         | Worlds to open.               |
+| `WORKERS` | `availableParallelism() - 1`, clamped 1–8 | Worker threads in the pool.   |
+| `HUMANS`  | 100                                       | Fake human clients per world. |
+| `BOTS`    | 20                                        | Bots per world on top.        |
+| `SECONDS` | 60                                        | Measured seconds.             |
+| `CITY`    | `london`                                  | City every world runs.        |
+
+```sh
+WORLDS=6 npm run bench:workers -w server
+```
+
+How to read the output:
+
+- **World table:** tick times in ms from the workers' 10 s stats windows. Mean and p50 are averaged over the windows. p95 and max are the worst window. ticks/s is the lowest window, and `>33ms` is the total of ticks over budget.
+- **Workers:** the event-loop utilisation of each worker and how many worlds it hosts.
+- **Main:** event-loop utilisation and the `monitorEventLoopDelay` p99, minus its 1 ms sampling interval.
+- **out / in:** frames and MB per second delivered to the fake clients, and inputs per second. Stale frames are snapshots that a real socket would drop because they are older than `STALE_FRAME_MS`.
+- **verdict:** `OK` when every world's tick p95 is under 25 ms, every world runs at least 29.5 ticks/s, and main's delay p99 is under 20 ms. Otherwise `OVER BUDGET`, followed by each limit that was missed. The script exits with 0 on `OK` and 1 on `OVER BUDGET`, after it closes the pool and prints the table. Raise `WORLDS` until the verdict flips. The last `OK` count is what the box carries, and it sets `WORLD_WORKERS`.
+
+> [!warning] Coolify
+> Run the benchmark when the game is quiet. It competes for the same cores as the live worlds. Open a terminal on the app's container in Coolify, or start a one-off container from the same image, and run:
+>
+> ```sh
+> npm ci && npm run bench:workers -w server
+> ```
+>
+> A CFS CPU limit on the container is not reflected by `availableParallelism()`. In that case, set `WORKERS` to match the limit.
 
 ## Tests
 
