@@ -1,4 +1,4 @@
-import { USERNAME_PATTERN } from "@taxiworld/shared";
+import { USERNAME_PATTERN, isOffensiveName } from "@taxiworld/shared";
 
 const USERNAME_MAX_LENGTH = 20;
 export const FALLBACK_USERNAME = "cabbie";
@@ -8,7 +8,7 @@ export function sanitizeUsername(raw: string): string | null {
     .replaceAll(".", "_")
     .replace(/[^A-Za-z0-9_]/g, "")
     .slice(0, USERNAME_MAX_LENGTH);
-  return USERNAME_PATTERN.test(name) ? name : null;
+  return USERNAME_PATTERN.test(name) && !isOffensiveName(name) ? name : null;
 }
 
 export function withSuffix(base: string, digits: number): string {

@@ -79,6 +79,16 @@ describe("POST /api/auth/register", () => {
     expect(response.statusCode).toBe(409);
   });
 
+  it("rejects an offensive username", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { username: "xX_sh1t_Xx", password: "long-enough" },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe("Pick a different name.");
+  });
+
   it.each([
     ["a short username", { username: "ab", password: "long-enough" }],
     ["a username with spaces", { username: "night owl", password: "long-enough" }],
@@ -265,6 +275,12 @@ describe("POST /api/auth/guest", () => {
     });
     const me = await app.inject({ url: "/api/me", headers: bearer(token) });
     expect(me.json()).toEqual({ user, best: [], wallet: 0 });
+  });
+
+  it("rejects an offensive name", async () => {
+    const response = await guest("TurboFuuuck");
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe("Pick a different name.");
   });
 
   it("allows names that are already taken", async () => {

@@ -18,6 +18,12 @@ describe("sanitizeUsername", () => {
     expect(sanitizeUsername("a".repeat(25))).toBe("a".repeat(20));
   });
 
+  describe("when the name is offensive", () => {
+    it("has no name", () => {
+      expect(sanitizeUsername("Big.Sh1t")).toBeNull();
+    });
+  });
+
   describe("when too little is left", () => {
     it("has no name", () => {
       expect(sanitizeUsername("ü-!")).toBeNull();
