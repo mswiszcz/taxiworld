@@ -1,8 +1,11 @@
-"""Taxiworld city props: street furniture, trees, boats, a gull and clouds.
+"""Taxiworld city props: street furniture, trees, closures, boats, a gull and clouds.
 
 Run: Blender --background --factory-startup --python tools/art/city_props.py -- <out_dir> [--turntables <dir>]
 Every prop is one joined, flat-shaded mesh named like its GLB, origin at ground centre
 (boats at the waterline, the gull at its body centre), +X front, Z up.
+
+`MODELS` are exported as they are. `HIGH` are the detailed street props and trees: they are
+only bake sources for the low-poly, atlas-textured GLBs that tools/art/prop_atlas.py writes.
 """
 
 import itertools
@@ -904,19 +907,22 @@ def cloud_c():
     )
 
 
+HIGH = {
+    "tree_round": tree_round,
+    "tree_tall": tree_tall,
+    "tree_small": tree_small,
+    "lamp_post": lamp_post,
+    "phone_box": phone_box,
+    "post_box": post_box,
+    "bench": bench,
+    "bus_stop": bus_stop,
+    "planter": planter,
+    "stall": stall,
+    "bin": bin_,
+    "bollard": bollard,
+}
+
 MODELS = {
-    "tree_round": (tree_round, (17, 6, 3.6)),
-    "tree_tall": (tree_tall, (21, 7, 4.8)),
-    "tree_small": (tree_small, (11, 4, 2.3)),
-    "lamp_post": (lamp_post, (9, 4, 2.4)),
-    "phone_box": (phone_box, (5.5, 2.4, 1.3)),
-    "post_box": (post_box, (3.8, 1.7, 0.8)),
-    "bench": (bench, (4.2, 2.0, 0.5)),
-    "bus_stop": (bus_stop, (8.5, 3.6, 1.3)),
-    "planter": (planter, (4.2, 2.3, 0.4)),
-    "stall": (stall, (6.5, 3.2, 1.2)),
-    "bin": (bin_, (2.6, 1.4, 0.45)),
-    "bollard": (bollard, (2.4, 1.2, 0.5)),
     "road_barrier": (road_barrier, (4.0, 1.8, 0.6)),
     "traffic_cone": (traffic_cone, (2.0, 0.9, 0.4)),
     "road_closed_sign": (road_closed_sign, (4.0, 1.8, 1.0)),
@@ -930,8 +936,6 @@ MODELS = {
 }
 
 SHEETS = {
-    "street": ["lamp_post", "phone_box", "post_box", "bench", "bus_stop", "planter", "stall", "bin", "bollard"],
-    "trees": ["tree_small", "tree_round", "tree_tall", "lamp_post", "phone_box", "bus_stop"],
     "water": ["gull", "boat_small", "boat_tour"],
     "closure": ["hoarding_panel", "road_barrier", "road_closed_sign", "traffic_cone"],
     "sky": ["cloud_a", "cloud_b", "cloud_c"],
@@ -973,4 +977,5 @@ def main():
             contact_sheet(os.path.join(renders, f"pr-sheet-{sheet}"), names)
 
 
-main()
+if __name__ == "__main__":
+    main()

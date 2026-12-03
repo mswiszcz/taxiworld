@@ -1,0 +1,559 @@
+"""Low-poly street props with their detail baked into one shared texture atlas, for mobile.
+
+Run: Blender --background --factory-startup --python tools/art/prop_atlas.py -- <models_dir> <textures_dir> [--preview <dir>]
+
+Every prop in `city_props.HIGH` is the bake source for a LOW silhouette built here. Each low prop is
+UV-unwrapped into its own square region of one 1024 px atlas, regions `GAP` px apart. Cycles bakes
+the high model's base colour times its own ambient occlusion onto it (selected-to-active, Emit pass,
+no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
+and keep a separate emissive material, so the client draws them unlit.
+
+Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`) and
+`props_atlas-1024/512/256.webp`; the client loads one WebP per quality profile (a PNG was 3.3x bigger).
+`--preview` also writes high and textured low GLBs for tools/art/board_render.py and a street sheet.
+"""
+
+import itertools
+import math
+import os
+import random
+import sys
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from city_props import (  # noqa: E402
+    HIGH,
+    M,
+    block,
+    canopy_arc,
+    lathe,
+    preview,
+    prism,
+    strut,
+    triangulate_ngons,
+    vault,
+)
+from citykit import _object, box, cylinder, join, reset, triangles  # noqa: E402
+
+ATLAS = 1024
+GAP = 12
+PAD = 4
+MARGIN = 6
+WEBP_SIZES = (1024, 512, 256)
+UNBAKED = (0.18, 0.18, 0.18, 1.0)
+AO_STRENGTH = 0.55
+GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower"}
+
+
+def drop_floor(obj):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    floor = [f for f in bm.faces if f.normal.z < -0.99 and all(v.co.z < 1e-3 for v in f.verts)]
+    bmesh.ops.delete(bm, geom=floor, context="FACES_ONLY")
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def turned(profile, segments, name="body"):
+    return drop_floor(lathe(name, [(r, z, "iron") for r, z in profile], segments, "iron", math.pi / segments))
+
+
+def blob(name, at, radii, seed, rings=4, segments=6, jitter=0.1):
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=rings, radius=1.0)
+    for v in bm.verts:
+        k = 1 + rng.uniform(-jitter, jitter)
+        v.co = Vector((v.co.x * radii[0] * k + at[0], v.co.y * radii[1] * k + at[1], v.co.z * radii[2] * k + at[2]))
+    return _object(name, bm, M("leaf"))
+
+
+def pane(name, corners, role="glass"):
+    """Two back-to-back quads through `corners` (counter-clockwise seen from the front)."""
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(c) for c in corners])
+    bm.faces.new([bm.verts.new(c) for c in reversed(corners)])
+    return _object(name, bm, M(role))
+
+
+def face_quad(name, corners, role):
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(c) for c in corners])
+    return _object(name, bm, M(role))
+
+
+def column(name, rings, seed, segments=8, jitter=0.1):
+    """Closed lumpy column through `rings` [(z, radius)], each vertex pushed in or out by `jitter`."""
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    loops = []
+    for i, (z, r) in enumerate(rings):
+        phase = (i % 2) * math.pi / segments
+        loops.append(
+            [
+                bm.verts.new((r * (1 + rng.uniform(-jitter, jitter)) * math.cos(phase + 2 * math.pi * j / segments), r * (1 + rng.uniform(-jitter, jitter)) * math.sin(phase + 2 * math.pi * j / segments), z))
+                for j in range(segments)
+            ]
+        )
+    for low, high in itertools.pairwise(loops):
+        for j in range(segments):
+            k = (j + 1) % segments
+            bm.faces.new((low[j], low[k], high[k], high[j]))
+    bm.faces.new(list(reversed(loops[0])))
+    bm.faces.new(loops[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _object(name, bm, M("leaf"))
+
+
+def lamp_post_low():
+    parts = [
+        turned([(0.36, 0.0), (0.36, 0.1), (0.13, 0.6), (0.135, 0.72), (0.075, 0.8), (0.065, 3.15), (0.13, 3.34), (0.08, 3.5)], 8),
+        block("lantern_base", (0.42, 0.42, 0.06), (0, 0, 3.53), "iron"),
+        box("glass", (0.36, 0.36, 0.56), (0, 0, 3.56), M("lamp_glow"), taper=1.35),
+        block("lantern_ring", (0.56, 0.56, 0.06), (0, 0, 4.15), "iron"),
+        box("cap", (0.58, 0.58, 0.24), (0, 0, 4.18), M("iron"), taper=0.3),
+        cylinder("spire", 0.07, 0.3, (0, 0, 4.42), M("iron"), segments=4, top_radius=0.0),
+    ]
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        out = Vector((math.cos(a), math.sin(a), 0))
+        parts.append(strut(f"bracket{i}", Vector((0, 0, 3.2)) + out * 0.06, Vector((0, 0, 3.46)) + out * 0.24, 0.03, "iron", 3))
+    return parts
+
+
+def phone_box_low():
+    parts = [
+        drop_floor(block("plinth", (1.0, 1.0, 0.16), (0, 0, 0.08), "pillar_red")),
+        block("body", (0.86, 0.86, 2.04), (0, 0, 1.18), "pillar_red"),
+        block("cornice", (0.98, 0.98, 0.12), (0, 0, 2.22), "pillar_red"),
+        prism("vault_x", vault(0.47, 0.2, steps=4, base=2.28), "XZ", 0.94, "pillar_red"),
+        prism("vault_y", vault(0.47, 0.2, steps=4, base=2.28), "YZ", 0.94, "pillar_red"),
+        cylinder("crown", 0.09, 0.18, (0, 0, 2.46), M("pillar_red"), segments=6, top_radius=0.03),
+    ]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            parts.append(block(f"post{sx}{sy}", (0.13, 0.13, 2.0), (0.44 * sx, 0.44 * sy, 1.16), "pillar_red"))
+    d, w, z0, z1 = 0.436, 0.3, 2.0, 2.1
+    parts += [
+        face_quad("sign_px", [(d, -w, z0), (d, w, z0), (d, w, z1), (d, -w, z1)], "glow"),
+        face_quad("sign_nx", [(-d, w, z0), (-d, -w, z0), (-d, -w, z1), (-d, w, z1)], "glow"),
+        face_quad("sign_py", [(w, d, z0), (-w, d, z0), (-w, d, z1), (w, d, z1)], "glow"),
+        face_quad("sign_ny", [(-w, -d, z0), (w, -d, z0), (w, -d, z1), (-w, -d, z1)], "glow"),
+    ]
+    return parts
+
+
+def post_box_low():
+    profile = [(0.33, 0.0), (0.33, 0.07), (0.29, 0.33), (0.28, 1.12), (0.32, 1.2), (0.32, 1.38), (0.24, 1.52), (0.06, 1.62)]
+    return [turned(profile, 10)]
+
+
+def bench_low():
+    end = [(0.34, 0.0), (0.33, 0.42), (0.3, 0.6), (0.3, 0.7), (-0.05, 0.73), (-0.42, 0.98), (-0.36, 0.42), (-0.34, 0.0), (-0.22, 0.0), (0.0, 0.25), (0.22, 0.0)]
+    parts = [
+        block("seat", (0.52, 1.84, 0.06), (0.03, 0, 0.45), "bench_wood"),
+        block("back", (0.07, 1.84, 0.46), (-0.33, 0, 0.73), "bench_wood", (0, -0.27, 0)),
+    ]
+    for y in (-0.95, 0.95):
+        parts.append(drop_floor(prism(f"end{y}", end, "XZ", 0.05, "iron", y)))
+    return parts
+
+
+def bus_stop_low():
+    parts = [
+        prism("roof", canopy_arc(0.95, 0.26, 0.15, steps=3), "XZ", 3.95, "shelter_roof"),
+        block("fascia", (1.8, 3.9, 0.12), (-0.05, 0, 2.42), "frame"),
+        block("bench", (0.36, 1.9, 0.06), (-0.42, 0.25, 0.5), "bench_wood"),
+        block("poster", (0.04, 0.78, 1.55), (-0.66, -1.32, 1.28), "frame"),
+        face_quad("poster_art", [(-0.635, -1.69, 0.53), (-0.635, -0.95, 0.53), (-0.635, -0.95, 2.03), (-0.635, -1.69, 2.03)], "poster_sky"),
+        pane("back_glass", [(-0.66, -0.92, 0.42), (-0.66, 1.85, 0.42), (-0.66, 1.85, 2.18), (-0.66, -0.92, 2.18)]),
+    ]
+    for y in (-0.45, 0.95):
+        parts.append(drop_floor(block(f"bench_leg{y}", (0.06, 0.06, 0.47), (-0.42, y, 0.235), "frame")))
+    for y in (-1.9, 1.9):
+        parts.append(pane(f"side_glass{y}", [(-0.62, y, 0.42), (0.5, y, 0.42), (0.5, y, 2.18), (-0.62, y, 2.18)]))
+        for x in (-0.66, 0.56):
+            parts.append(drop_floor(block(f"post{x}{y}", (0.12, 0.12, 2.36), (x, y, 1.18), "frame")))
+    return parts
+
+
+def bin_low():
+    profile = [(0.31, 0.0), (0.31, 0.07), (0.28, 0.1), (0.29, 0.98), (0.305, 1.02), (0.22, 1.08), (0.05, 1.12)]
+    return [turned(profile, 10)]
+
+
+def bollard_low():
+    profile = [(0.21, 0.0), (0.21, 0.06), (0.14, 0.13), (0.09, 0.68), (0.12, 0.72), (0.12, 0.87), (0.07, 0.95), (0.03, 0.97), (0.045, 1.03), (0.012, 1.065)]
+    return [turned(profile, 10)]
+
+
+def planter_low():
+    return [
+        drop_floor(block("box", (1.38, 1.38, 0.68), (0, 0, 0.34), "sandstone")),
+        block("rim", (1.4, 1.4, 0.1), (0, 0, 0.73), "sandstone_dark"),
+        blob("shrub", (0, 0, 0.74), (0.7, 0.7, 0.62), 60, rings=5, segments=8, jitter=0.06),
+    ]
+
+
+def stall_low():
+    parts = [
+        block("body", (0.78, 1.5, 0.5), (0, 0, 0.72), "cart_yellow"),
+        block("lip", (0.86, 1.58, 0.06), (0, 0, 0.98), "cart_yellow_dark"),
+        block("grill", (0.36, 0.42, 0.12), (-0.08, -0.45, 1.07), "chrome"),
+        box("bun_case", (0.34, 0.4, 0.2), (-0.08, 0.45, 1.01), M("glass"), taper=0.8),
+        strut("pole", (0, 0, 1.0), (0, 0, 2.27), 0.03, "chrome", 3),
+        strut("handle_a", (0.37, 0.55, 0.92), (0.86, 0.55, 0.92), 0.025, "iron", 3),
+        strut("handle_b", (0.37, -0.55, 0.92), (0.86, -0.55, 0.92), 0.025, "iron", 3),
+        strut("handle", (0.86, -0.57, 0.92), (0.86, 0.57, 0.92), 0.025, "iron", 3),
+        strut("stand", (0.3, 0, 0.0), (0.3, 0, 0.47), 0.025, "iron", 3),
+        umbrella_low(0.74, 2.27, 8),
+    ]
+    for y in (-0.84, 0.84):
+        parts.append(cylinder(f"wheel{y}", 0.33, 0.16, (0, y - 0.08, 0.33), M("black"), segments=8, axis="Y"))
+    return parts
+
+
+def umbrella_low(radius, top, segments):
+    bm = bmesh.new()
+    apex = bm.verts.new((0, 0, top))
+    under = bm.verts.new((0, 0, top - 0.22))
+    mid = [bm.verts.new((0.55 * radius * math.cos(2 * math.pi * i / segments), 0.55 * radius * math.sin(2 * math.pi * i / segments), top - 0.1)) for i in range(segments)]
+    rim = [bm.verts.new((radius * math.cos(2 * math.pi * i / segments), radius * math.sin(2 * math.pi * i / segments), top - 0.36)) for i in range(segments)]
+    for i in range(segments):
+        k = (i + 1) % segments
+        bm.faces.new((apex, mid[i], mid[k]))
+        bm.faces.new((mid[i], rim[i], rim[k], mid[k]))
+        bm.faces.new((under, rim[k], rim[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _object("umbrella", bm, M("red"))
+
+
+def tree_round_low():
+    return [
+        cylinder("trunk", 0.42, 3.4, (0, 0, 0), M("trunk"), segments=5, top_radius=0.16),
+        blob("crown", (0.0, 0.0, 4.55), (1.75, 1.75, 1.55), 11, rings=5, segments=8),
+        blob("lobe_a", (1.15, 0.95, 3.85), (1.15, 1.1, 1.05), 12),
+        blob("lobe_b", (-1.2, -0.9, 3.9), (1.15, 1.1, 1.05), 13),
+        blob("lobe_c", (-1.0, 1.05, 4.25), (1.05, 1.05, 0.95), 14),
+    ]
+
+
+def tree_tall_low():
+    rings = [(2.2, 0.35), (2.6, 1.0), (3.4, 1.25), (4.4, 1.2), (5.4, 1.1), (6.4, 0.95), (7.3, 0.75), (8.1, 0.5), (8.85, 0.12)]
+    return [
+        cylinder("trunk", 0.3, 2.6, (0, 0, 0), M("trunk"), segments=5, top_radius=0.13),
+        column("crown", rings, 23, segments=8, jitter=0.08),
+        blob("bump", (0.75, 0.35, 3.0), (0.6, 0.6, 0.62), 24),
+    ]
+
+
+def tree_small_low():
+    parts = [
+        cylinder("trunk", 0.36, 2.0, (0, 0, 0), M("trunk"), segments=5, top_radius=0.13),
+        blob("crown", (0.05, 0.0, 2.85), (1.4, 1.4, 0.75), 37, rings=5, segments=8),
+        blob("lobe_a", (0.55, 0.6, 3.25), (0.65, 0.65, 0.5), 38),
+        blob("lobe_b", (-0.6, -0.45, 3.2), (0.65, 0.65, 0.5), 39),
+    ]
+    for i in range(3):
+        a = i * 2 * math.pi / 3 + 0.3
+        parts.append(strut(f"branch{i}", (0.05, 0, 1.75), (1.0 * math.cos(a), 1.0 * math.sin(a), 2.45), 0.07, "trunk", 3, 0.035))
+    return parts
+
+
+LOW = {
+    "lamp_post": (lamp_post_low, 0.08, 1.0),
+    "phone_box": (phone_box_low, 0.1, 1.3),
+    "post_box": (post_box_low, 0.08, 1.2),
+    "bench": (bench_low, 0.1, 1.0),
+    "bus_stop": (bus_stop_low, 0.1, 1.0),
+    "planter": (planter_low, 0.15, 1.0),
+    "stall": (stall_low, 0.12, 1.3),
+    "bin": (bin_low, 0.06, 1.2),
+    "bollard": (bollard_low, 0.06, 1.2),
+    "tree_round": (tree_round_low, 0.35, 0.45),
+    "tree_tall": (tree_tall_low, 0.35, 0.45),
+    "tree_small": (tree_small_low, 0.3, 0.5),
+}
+"""name -> (low builder, cage extrusion in metres, texel density weight)."""
+
+
+def bake_materials(image):
+    mats = {}
+    for name, glow in (("props_atlas", False), ("props_glow", True)):
+        mat = bpy.data.materials.new(f"{name}_bake")
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        bsdf = nodes["Principled BSDF"]
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        tex.interpolation = "Closest"
+        links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        if glow:
+            links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = 1.0
+        nodes.active = tex
+        mats[glow] = mat
+    return mats
+
+
+def export_materials():
+    mats = {}
+    for name, glow in (("props_atlas", False), ("props_glow", True)):
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        bsdf = mat.node_tree.nodes["Principled BSDF"]
+        bsdf.inputs["Base Color"].default_value = (1, 1, 1, 1)
+        bsdf.inputs["Roughness"].default_value = 0.8
+        if glow:
+            bsdf.inputs["Emission Color"].default_value = (1, 1, 1, 1)
+            bsdf.inputs["Emission Strength"].default_value = 1.0
+        mats[glow] = mat
+    return mats
+
+
+def build_low(name):
+    build = LOW[name][0]
+    obj = join(name, build())
+    triangulate_ngons(obj)
+    glow = [m is not None and m.name in GLOW_ROLES for m in obj.data.materials]
+    flags = [glow[p.material_index] for p in obj.data.polygons]
+    obj.data.materials.clear()
+    obj.data.materials.append(M("iron"))
+    obj.data.materials.append(M("glow"))
+    for poly, lit in zip(obj.data.polygons, flags):
+        poly.material_index = 1 if lit else 0
+    return obj
+
+
+def set_materials(obj, mats):
+    obj.data.materials[0] = mats[False]
+    obj.data.materials[1] = mats[True]
+
+
+def surface_area(obj):
+    return sum(p.area for p in obj.data.polygons)
+
+
+def layout(weights):
+    """Square regions, side proportional to sqrt(weight), skyline-packed into the atlas. -> {name: (x, y, side)}"""
+    order = sorted(weights, key=weights.get, reverse=True)
+
+    def place(scale):
+        skyline, spots = [(0, ATLAS, 0)], {}
+        for name in order:
+            side = int(math.sqrt(weights[name]) * scale) + GAP
+            best = None
+            for i, (x, _, _) in enumerate(skyline):
+                if x + side > ATLAS:
+                    break
+                top = max(h for sx, w, h in skyline[i:] if sx < x + side)
+                if top + side <= ATLAS and (best is None or top < best[1]):
+                    best = (x, top)
+            if best is None:
+                return None
+            x, top = best
+            spots[name] = (x + GAP, top + GAP, side - GAP)
+            covered = [(sx, w, h) for sx, w, h in skyline if sx + w <= x or sx >= x + side]
+            for sx, w, h in skyline:
+                if sx < x < sx + w:
+                    covered.append((sx, x - sx, h))
+                if sx < x + side < sx + w:
+                    covered.append((x + side, sx + w - x - side, h))
+            skyline = sorted([*covered, (x, side, top + side)])
+        return spots
+
+    low, high = 1.0, 2000.0
+    while high - low > 0.25:
+        mid = (low + high) / 2
+        low, high = (mid, high) if place(mid) else (low, mid)
+    return place(low)
+
+
+def select_only(*objects, active=None):
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = active or objects[0]
+
+
+def unwrap(obj, region):
+    x, y, side = region
+    select_only(obj)
+    obj.data.uv_layers.new(name="UVMap")
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0, scale_to_bounds=False)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=PAD / side)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for loop in obj.data.uv_layers.active.data:
+        u, v = loop.uv
+        loop.uv = ((x + u * side) / ATLAS, (y + v * side) / ATLAS)
+
+
+def bake_source(high, ao_distance):
+    for slot in high.material_slots:
+        mat = slot.material
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        bsdf = nodes.get("Principled BSDF")
+        if bsdf is None:
+            for node in nodes:
+                if node.bl_idname == "ShaderNodeAmbientOcclusion":
+                    node.inputs["Distance"].default_value = ao_distance
+            continue
+        out = nodes["Material Output"]
+        emit = nodes.new("ShaderNodeEmission")
+        strength = bsdf.inputs["Emission Strength"].default_value
+        if strength > 0:
+            emit.inputs["Color"].default_value = bsdf.inputs["Emission Color"].default_value
+        else:
+            ao = nodes.new("ShaderNodeAmbientOcclusion")
+            ao.only_local = True
+            ao.samples = 16
+            ao.inputs["Distance"].default_value = ao_distance
+            shade = nodes.new("ShaderNodeMath")
+            shade.operation = "MULTIPLY_ADD"
+            links.new(ao.outputs["AO"], shade.inputs[0])
+            shade.inputs[1].default_value = AO_STRENGTH
+            shade.inputs[2].default_value = 1 - AO_STRENGTH
+            tint = nodes.new("ShaderNodeVectorMath")
+            tint.operation = "SCALE"
+            tint.inputs[0].default_value = bsdf.inputs["Base Color"].default_value[:3]
+            links.new(shade.outputs["Value"], tint.inputs["Scale"])
+            links.new(tint.outputs["Vector"], emit.inputs["Color"])
+        nodes.remove(bsdf)
+        links.new(emit.outputs["Emission"], out.inputs["Surface"])
+
+
+def bake(low, high, extrusion, ao_distance):
+    """Bake twice into the same pixels: a wide cage first, so rays the tight cage misses keep a colour."""
+    bake_source(high, ao_distance)
+    select_only(high, low, active=low)
+    for cage, reach in ((extrusion * 4, extrusion * 12), (extrusion, extrusion * 3)):
+        bpy.ops.object.bake(
+            type="EMIT",
+            use_selected_to_active=True,
+            cage_extrusion=cage,
+            max_ray_distance=reach,
+            margin=MARGIN,
+            margin_type="EXTEND",
+            use_clear=False,
+            target="IMAGE_TEXTURES",
+        )
+
+
+def export_glb(path, obj, texcoords=True):
+    select_only(obj)
+    bpy.ops.export_scene.gltf(
+        filepath=path,
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_yup=True,
+        export_texcoords=texcoords,
+        export_normals=True,
+        export_materials="EXPORT",
+        export_extras=False,
+        export_animations=False,
+        export_cameras=False,
+        export_lights=False,
+    )
+    return os.path.getsize(path)
+
+
+def save_atlas(image, folder):
+    scene = bpy.context.scene
+    scene.view_settings.view_transform = "Standard"
+    sizes = {}
+    settings = scene.render.image_settings
+    settings.file_format = "WEBP"
+    settings.color_mode = "RGB"
+    settings.quality = 90
+    pixels = [0.0] * (ATLAS * ATLAS * 4)
+    image.pixels.foreach_get(pixels)
+    for size in WEBP_SIZES:
+        copy = bpy.data.images.new(f"props_atlas_{size}", ATLAS, ATLAS, alpha=False)
+        copy.pixels.foreach_set(pixels)
+        copy.scale(size, size)
+        path = os.path.join(folder, f"props_atlas-{size}.webp")
+        copy.save_render(path, scene=scene)
+        sizes[os.path.basename(path)] = os.path.getsize(path)
+        bpy.data.images.remove(copy)
+    settings.file_format = "PNG"
+    return sizes
+
+
+def street_sheet(path, objects):
+    widths = [max(o.dimensions.x, o.dimensions.y) for o in objects]
+    gap = 0.6
+    total = sum(widths) + gap * (len(widths) - 1)
+    direction = Vector((-math.sin(math.radians(30)), math.cos(math.radians(30)), 0))
+    cursor = -total / 2
+    for obj, w in zip(objects, widths):
+        obj.location = direction * (cursor + w / 2)
+        cursor += w + gap
+    tallest = max(o.dimensions.z for o in objects)
+    distance = max(total * 1.4, tallest * 3)
+    bpy.context.scene.render.engine = "BLENDER_EEVEE"
+    preview(path, (distance, distance * 0.28, tallest * 0.45), 1, 1600)
+
+
+def main():
+    args = sys.argv[sys.argv.index("--") + 1 :]
+    models, textures = args[0], args[1]
+    previews = args[args.index("--preview") + 1] if "--preview" in args else None
+    for folder in (models, textures, previews):
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+    reset()
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 24
+    highs, lows = {}, {}
+    for name in LOW:
+        highs[name] = HIGH[name]()
+        highs[name].name = f"{name}_high"
+        lows[name] = build_low(name)
+        if previews:
+            export_glb(os.path.join(previews, f"high-{name}.glb"), highs[name], texcoords=False)
+    regions = layout({name: surface_area(low) * LOW[name][2] for name, low in lows.items()})
+    image = bpy.data.images.new("props_atlas", ATLAS, ATLAS, alpha=False)
+    image.generated_color = UNBAKED
+    bake_mats = bake_materials(image)
+    for name, low in lows.items():
+        unwrap(low, regions[name])
+        set_materials(low, bake_mats)
+    for name, low in lows.items():
+        extrusion = LOW[name][1]
+        bake(low, highs[name], extrusion, 0.6 if name.startswith("tree") else 0.25)
+    for name, low in lows.items():
+        x, y, side = regions[name]
+        print(f"[atlas] {name}: {triangles([highs[name]])} -> {triangles([low])} tris, region {side}px at {x},{y}")
+    for file, size in save_atlas(image, textures).items():
+        print(f"[atlas] {file} {size / 1024:.1f} KB")
+    if previews:
+        for name, low in lows.items():
+            export_glb(os.path.join(previews, f"low-{name}.glb"), low)
+    plain = export_materials()
+    for name, low in lows.items():
+        set_materials(low, plain)
+        size = export_glb(os.path.join(models, f"{name}.glb"), low)
+        print(f"[atlas] {name}.glb {size / 1024:.1f} KB")
+    if previews:
+        for name, low in lows.items():
+            set_materials(low, bake_mats)
+        for high in highs.values():
+            bpy.data.objects.remove(high)
+        street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
+
+
+SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall"]
+
+if __name__ == "__main__":
+    main()

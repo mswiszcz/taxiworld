@@ -19,7 +19,7 @@
     "metrics": "npm run metrics -w server --",
     "art:vehicles": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/vehicles.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/characters.py -- client/public/models",
     "art:landmarks": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/landmarks.py -- client/public/models",
-    "art:props": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/city_props.py -- client/public/models",
+    "art:props": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/city_props.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/prop_atlas.py -- client/public/models client/public/textures",
     "art:animals": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/animals.py -- client/public/models",
     "art:city": "npm run art:landmarks && npm run art:props"
   },
