@@ -194,6 +194,22 @@ describe("checkPieces", () => {
       });
     });
 
+    describe("over a taller slice of its own building", () => {
+      it("reports it inside the slice", () => {
+        const own = { ...house, slice: 0 };
+        const taller = { ...piece(0, "body", box(NEIGHBOUR, 0, 12)), slice: 1 };
+        const defects = checkPieces({
+          pieces: [own, { ...cornice, slice: 0 }, taller],
+          footprints: [ring([0, 0, 20, 10])],
+          slices: [ring(HOUSE), ring(NEIGHBOUR)],
+          terrainAt: () => 0,
+        }).filter(({ invariant }) => invariant === "I4");
+        expect(defects.map(({ kind, detail }) => ({ kind, detail }))).toEqual([
+          { kind: "parapet", detail: "inside slice 1 of its own building, 2.60 m below its top" },
+        ]);
+      });
+    });
+
     describe("over a lower neighbour", () => {
       it("finds nothing", () => {
         const neighbour = piece(1, "body", box(NEIGHBOUR, 0, 8));

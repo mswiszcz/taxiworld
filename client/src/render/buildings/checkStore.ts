@@ -3,19 +3,9 @@ import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../cityGeometry.ts";
 import { distanceToSegment } from "../cityMath.ts";
 
-export type Invariant = "I1" | "I2" | "I3" | "I4" | "I5" | "I6" | "I7" | "I9" | "I10" | "I11";
-export const INVARIANTS: readonly Invariant[] = [
-  "I1",
-  "I2",
-  "I3",
-  "I4",
-  "I5",
-  "I6",
-  "I7",
-  "I9",
-  "I10",
-  "I11",
-];
+export const INVARIANTS = ["I1", "I2", "I3", "I4", "I5", "I6", "I7", "I9", "I10", "I11"] as const;
+export type ProfileInvariant = (typeof INVARIANTS)[number];
+export type Invariant = ProfileInvariant | "I8";
 
 export type Point3 = [x: number, y: number, h: number];
 export type Box = [minX: number, minY: number, maxX: number, maxY: number];
@@ -24,11 +14,13 @@ export interface Piece {
   building: number;
   kind: PieceKind;
   geometry: BufferGeometry;
+  slice?: number;
 }
 
 export interface CheckInput {
   pieces: readonly Piece[];
   footprints: readonly (readonly Vec2[])[];
+  slices?: readonly (readonly Vec2[])[];
   terrainAt: (x: number, y: number) => number;
 }
 
@@ -52,6 +44,7 @@ export const NONE: readonly number[] = [];
 
 export interface Component {
   building: number;
+  slice?: number;
   kind: PieceKind;
   geometry: BufferGeometry;
   points: Point3[];
@@ -69,8 +62,14 @@ export class TriangleStore {
   readonly owner: number[] = [];
   readonly flat: boolean[] = [];
   private readonly buildings = new Map<number, number[]>();
+  private readonly slices = new Map<number, number[]>();
 
-  add(component: number, building: number, corners: readonly number[]): number {
+  add(
+    component: number,
+    building: number,
+    corners: readonly number[],
+    slice: number | undefined,
+  ): number {
     const index = this.owner.length;
     if ((index + 1) * 9 > this.coords.length) {
       this.coords = grow(this.coords);
@@ -85,14 +84,17 @@ export class TriangleStore {
       this.boxes[index * 6 + axis] = Math.min(a[axis]!, b[axis]!, c[axis]!);
       this.boxes[index * 6 + 3 + axis] = Math.max(a[axis]!, b[axis]!, c[axis]!);
     }
-    const list = this.buildings.get(building);
-    if (list) list.push(index);
-    else this.buildings.set(building, [index]);
+    push(this.buildings, building, index);
+    if (slice !== undefined) push(this.slices, slice, index);
     return index;
   }
 
   of(building: number): readonly number[] {
     return this.buildings.get(building) ?? NONE;
+  }
+
+  ofSlice(slice: number): readonly number[] {
+    return this.slices.get(slice) ?? NONE;
   }
 
   near(

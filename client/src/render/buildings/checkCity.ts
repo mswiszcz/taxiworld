@@ -47,24 +47,38 @@ export function drawCity(
   decor: BuildingDecor = {},
 ): CheckInput & { pieces: Piece[] } {
   const pieces: Piece[] = [];
+  const slices: (readonly Vec2[])[] = [];
   buildCityGeometry({ buildings: city.buildings, roads: city.roads, areas: [] }, surface, {
     ...decor,
-    record: (building, { kind, geometry }) => pieces.push({ building, kind, geometry }),
+    record: (building, { kind, geometry, slice }) => {
+      pieces.push({ building, kind, geometry, slice: slice?.id });
+      if (slice) slices[slice.id] = slice.ring;
+    },
   });
   const footprints = city.buildings.map(({ footprint }, index) =>
     decor.hidden?.has(index) ? [] : footprint,
   );
-  return { pieces, footprints, terrainAt: surface.surfaceHeight };
+  return {
+    pieces,
+    footprints,
+    slices: Array.from(slices, (ring) => ring ?? []),
+    terrainAt: surface.surfaceHeight,
+  };
 }
 
-export function drawProfile({ city, surface }: CityScene, profile: ProfileName): CheckInput {
-  const settings = CITY_QUALITY[profile];
+export function drawStreets({ city, surface }: CityScene, profile: ProfileName) {
   const plan = planLandmarks(city, LONDON_LANDMARKS, surface.surfaceHeight);
-  const { pieces, footprints } = drawCity(city, surface, {
+  return drawCity(city, surface, {
     hidden: plan.hidden,
     restyled: plan.restyled,
-    detail: settings.detail,
+    detail: CITY_QUALITY[profile].detail,
   });
+}
+
+export function drawProfile(scene: CityScene, profile: ProfileName): CheckInput {
+  const { city, surface } = scene;
+  const settings = CITY_QUALITY[profile];
+  const { pieces, footprints, slices } = drawStreets(scene, profile);
   const river = mainRiver(city.areas);
   const exits = river
     ? exitRects(waterExits(river.polygon, city.bounds), city.bounds, settings.outskirts)
@@ -83,7 +97,7 @@ export function drawProfile({ city, surface }: CityScene, profile: ProfileName):
       [minX, maxY],
     ]),
   ];
-  return { pieces, footprints: rings, terrainAt: surface.surfaceHeight };
+  return { pieces, footprints: rings, slices, terrainAt: surface.surfaceHeight };
 }
 
 export function checkProfile(scene: CityScene, profile: ProfileName): Defect[] {

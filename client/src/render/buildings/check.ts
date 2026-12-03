@@ -24,6 +24,7 @@ import { wallDefects } from "./checkWalls.ts";
 
 export {
   INVARIANTS,
+  type ProfileInvariant,
   type CheckInput,
   type Defect,
   type Invariant,
@@ -40,6 +41,12 @@ const HANGING: ReadonlySet<PieceKind> = new Set(["parapet", "crown", "coping", "
 const STREET_FURNITURE: ReadonlySet<PieceKind> = new Set(["awning"]);
 const TOPS: ReadonlySet<PieceKind> = new Set(["body", "roof"]);
 
+interface Solids {
+  grid: FootprintGrid;
+  triangles: (solid: number) => readonly number[];
+  name: (solid: number) => string;
+}
+
 export interface Scene {
   store: TriangleStore;
   components: readonly Component[];
@@ -48,7 +55,7 @@ export interface Scene {
   tops: TopIndex;
 }
 
-export function checkPieces({ pieces, footprints, terrainAt }: CheckInput): Defect[] {
+export function checkPieces({ pieces, footprints, slices = [], terrainAt }: CheckInput): Defect[] {
   const store = new TriangleStore();
   const components: Component[] = [];
   for (const piece of pieces) {
@@ -56,10 +63,13 @@ export function checkPieces({ pieces, footprints, terrainAt }: CheckInput): Defe
       const id = components.length;
       const component: Component = {
         building: piece.building,
+        slice: piece.slice,
         kind: piece.kind,
         geometry: piece.geometry,
         points,
-        triangles: triangles.map((triangle) => store.add(id, piece.building, triangle)),
+        triangles: triangles.map((triangle) =>
+          store.add(id, piece.building, triangle, piece.slice),
+        ),
         corners,
         faces,
         low: Infinity,
@@ -76,6 +86,21 @@ export function checkPieces({ pieces, footprints, terrainAt }: CheckInput): Defe
     }
   }
   const grid = new FootprintGrid(footprints);
+  const sliceGrid = new FootprintGrid(slices);
+  const buildingSolids: Solids = {
+    grid,
+    triangles: (other) => store.of(other),
+    name: (other) => `building ${other}`,
+  };
+  const sliceSolids: Solids = {
+    grid: sliceGrid,
+    triangles: (other) => store.ofSlice(other),
+    name: (other) => `slice ${other} of its own building`,
+  };
+  const siblings = new Map<number, number[]>();
+  for (const { building, slice } of components)
+    if (slice !== undefined && !siblings.get(building)?.includes(slice))
+      siblings.set(building, [...(siblings.get(building) ?? []), slice]);
   const reach = new Map<number, Box>();
   for (const { building, points } of components) {
     const [x0, y0, x1, y1] = boundsOf(points);
@@ -98,12 +123,20 @@ export function checkPieces({ pieces, footprints, terrainAt }: CheckInput): Defe
     const ring = footprints[component.building] ?? [];
     const supported = supportDefect(store, components, id, terrainAt, ring);
     if (supported) defects.push(supported);
-    const pierced = penetrationDefect(
-      store,
-      components,
-      id,
-      grid,
-      neighbours.get(component.building)!,
+    const pierced = [
+      penetrationDefect(store, components, id, buildingSolids, neighbours.get(component.building)!),
+      component.slice === undefined
+        ? undefined
+        : penetrationDefect(
+            store,
+            components,
+            id,
+            sliceSolids,
+            siblings.get(component.building)!.filter((slice) => slice !== component.slice),
+          ),
+    ].reduce<Defect | undefined>(
+      (worst, defect) => (defect && (!worst || defect.size > worst.size) ? defect : worst),
+      undefined,
     );
     if (pierced) defects.push(pierced);
     const overhang = overhangDefect(component, ring);
@@ -182,7 +215,7 @@ function penetrationDefect(
   store: TriangleStore,
   components: readonly Component[],
   id: number,
-  grid: FootprintGrid,
+  { grid, triangles, name }: Solids,
   neighbours: readonly number[],
 ): Defect | undefined {
   const component = components[id]!;
@@ -220,7 +253,7 @@ function penetrationDefect(
     for (const other of others) {
       if (!grid.inside(other, p[0], p[1], PIERCE)) continue;
       let top = -Infinity;
-      store.near(other, p[0], p[1], 0, (triangle) => {
+      store.nearIn(triangles(other), p[0], p[1], 0, (triangle) => {
         if (!store.flat[triangle]) return false;
         top = Math.max(top, store.heightAt(triangle, p[0], p[1]) ?? -Infinity);
         return false;
@@ -232,7 +265,7 @@ function penetrationDefect(
           building: component.building,
           kind: component.kind,
           at: p,
-          detail: `inside building ${other}, ${depth.toFixed(2)} m below its top`,
+          detail: `inside ${name(other)}, ${depth.toFixed(2)} m below its top`,
           size: depth,
         };
     }

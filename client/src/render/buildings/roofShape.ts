@@ -1,7 +1,7 @@
+import { ShapeUtils, Vector2 } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction } from "../cityMath.ts";
 import type { FacadeStyle } from "../facades.ts";
-import type { Quad } from "./quads.ts";
 
 export const PITCH_SLOPE = 0.75;
 
@@ -113,16 +113,55 @@ function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
 
 export type HeightOnRoof = (x: number, y: number) => number | undefined;
 
-export function surfaceUnder(quads: readonly Quad[]): HeightOnRoof {
-  const triangles = quads.flatMap(({ corners }) =>
-    (corners.length === 3 ? [0] : [0, 1]).map(
-      (k) => [corners[0]!, corners[k + 1]!, corners[k + 2]!] as const,
+export type RoofPoint = readonly [Vec2, number];
+
+export interface RoofFace {
+  edge: number;
+  points: RoofPoint[];
+}
+
+export function roofFaces(
+  ring: readonly Vec2[],
+  party: ReadonlySet<number>,
+  inner: readonly Vec2[],
+  eaves: number,
+  ridge: number,
+): RoofFace[] {
+  const slopes = ring.flatMap((a, i): RoofFace[] => {
+    if (party.has(i)) return [];
+    const j = (i + 1) % ring.length;
+    return [
+      {
+        edge: i,
+        points: [
+          [a, eaves],
+          [ring[j]!, eaves],
+          [inner[j]!, ridge],
+          [inner[i]!, ridge],
+        ],
+      },
+    ];
+  });
+  const cap = ShapeUtils.triangulateShape(
+    inner.map(([x, y]) => new Vector2(x, y)),
+    [],
+  ).map((triangle): RoofFace => {
+    const [a, b, c] = triangle.map((k) => inner[k]!) as [Vec2, Vec2, Vec2];
+    const upward = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
+    return { edge: -1, points: (upward ? [a, b, c] : [a, c, b]).map((p) => [p, ridge]) };
+  });
+  return [...slopes, ...cap];
+}
+
+export function surfaceUnder(faces: readonly RoofFace[]): HeightOnRoof {
+  const triangles = faces.flatMap(({ points }) =>
+    (points.length === 3 ? [0] : [0, 1]).map(
+      (k) => [points[0]!, points[k + 1]!, points[k + 2]!] as const,
     ),
   );
   return (x, y) => {
     let best: number | undefined;
-    for (const [[ax, ah, az], [bx, bh, bz], [cx, ch, cz]] of triangles) {
-      const [ay, by, cy] = [-az, -bz, -cz];
+    for (const [[[ax, ay], ah], [[bx, by], bh], [[cx, cy], ch]] of triangles) {
       const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       if (Math.abs(area) < 1e-9) continue;
       const u = ((cx - bx) * (y - by) - (cy - by) * (x - bx)) / area;

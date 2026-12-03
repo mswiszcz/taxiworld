@@ -2,14 +2,11 @@ import { BufferAttribute, BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
 import { checkPieces, type Piece } from "./buildings/check.ts";
-import {
-  PARAPET_DROP,
-  bodyHeight,
-  type RecordedPiece,
-  type RooflineDetail,
-} from "./cityGeometry.ts";
-import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
-import { ATLAS_ROWS, WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
+import type { RecordedPiece } from "./cityGeometry.ts";
+import { PARAPET_DROP } from "./buildings/envelope.ts";
+import { bodyHeight } from "./buildings/storeys.ts";
+import { GROUND_FLOOR_METRES, storeyMetres } from "./facadeAtlas.ts";
+import { WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
 import {
   EDGE_MARGIN,
   blocksGeometry,
@@ -19,6 +16,7 @@ import {
   setHaze,
   type Block,
   type Rect,
+  type RooflineDetail,
 } from "./skyline.ts";
 
 const bounds = { minX: -500, minY: -400, maxX: 500, maxY: 400 };
@@ -190,8 +188,11 @@ describe("blocksGeometry roofs", () => {
       it("finds nothing loose on the roofs", () => {
         const slope = (x: number, y: number) => x * 0.04 - y * 0.03;
         const pieces: Piece[] = [];
-        blocksGeometry(buildings, slope, { detail, reach: Infinity }, (building, piece) =>
-          pieces.push({ building, ...piece }),
+        blocksGeometry(
+          buildings,
+          slope,
+          { detail, reach: Infinity },
+          (building, { kind, geometry }) => pieces.push({ building, kind, geometry }),
         );
         const footprints = buildings.map((block) => ring(block.rect));
         const loose = checkPieces({ pieces, footprints, terrainAt: slope }).filter(
@@ -208,7 +209,7 @@ describe("outskirt wall tops", () => {
     const offStorey = buildings.filter((block) => {
       const style = styleOf(block);
       const ground = style.shops ? GROUND_FLOOR_METRES : 0;
-      const storey = style.windows === ATLAS_ROWS.gothic ? GOTHIC_STOREY_METRES : FLOOR_METRES;
+      const storey = storeyMetres(style.windows);
       const storeys = (wallTop(block) - ground) / storey;
       return Math.abs(storeys - Math.round(storeys)) > 1e-6;
     });

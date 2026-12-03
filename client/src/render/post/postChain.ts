@@ -9,7 +9,7 @@ import {
 } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { BloomPass } from "./bloomPass.ts";
 import { GradePass } from "./gradePass.ts";
 import { OcclusionPass } from "./occlusionPass.ts";
 import type { PostSettings } from "./postSettings.ts";
@@ -30,8 +30,7 @@ export class PostChain {
       this.composer.addPass(new OcclusionPass(scene, camera, settings.occlusion, target));
     }
     if (settings.bloom) {
-      const { strength, radius, threshold } = settings.bloom;
-      this.composer.addPass(new UnrealBloomPass(size.clone(), strength, radius, threshold));
+      this.composer.addPass(new BloomPass(size.clone(), settings.bloom));
     }
     this.composer.addPass(new GradePass(settings.grade));
   }

@@ -147,6 +147,14 @@ export function dedupe(points: readonly Vec2[]): Vec2[] {
   });
 }
 
+export function cleanRing(points: readonly Vec2[]): Vec2[] {
+  const ring = dedupe(points);
+  const first = ring[0];
+  const last = ring.at(-1);
+  if (ring.length > 1 && first && last && first[0] === last[0] && first[1] === last[1]) ring.pop();
+  return ring;
+}
+
 export function direction(a: Vec2, b: Vec2): Vec2 {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   return [(b[0] - a[0]) / length, (b[1] - a[1]) / length];

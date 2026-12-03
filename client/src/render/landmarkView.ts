@@ -14,7 +14,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityData } from "@taxiworld/shared";
 import type { CitySurface } from "./cityGeometry.ts";
-import { PARAPET_RISE } from "./cityGeometry.ts";
+import { PARAPET_RISE } from "./buildings/envelope.ts";
 import { fountainSpots, roofline, type LandmarkPlan } from "./landmarks.ts";
 import { bakeModel, type BakedModel } from "./modelBake.ts";
 

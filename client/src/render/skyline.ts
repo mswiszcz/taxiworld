@@ -2,14 +2,13 @@ import { BufferAttribute, BufferGeometry, Color, type Material } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityData, Vec2 } from "@taxiworld/shared";
 import {
-  bodyHeight,
-  PARAPET_DROP,
   roofline,
   type GeometryRecorder,
   type PieceKind,
   type RecordedPiece,
-  type RooflineDetail,
 } from "./cityGeometry.ts";
+import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.ts";
+import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
 import { hash2 } from "./cityMath.ts";
 import {
@@ -148,6 +147,12 @@ export function outskirtBlocks(bounds: Bounds, band: number, water: readonly Rec
 const PARK_COLOR = new Color("#6CC24A");
 const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
+export interface RooflineDetail {
+  cornices: boolean;
+  roofShapes: boolean;
+  roofDetail: boolean;
+}
+
 export interface OutskirtRoofs {
   detail: RooflineDetail;
   reach: number;
@@ -220,7 +225,25 @@ function blockPieces(
   const spans = ring.map((_, i): Span[] => (party.has(i) ? [] : [[0, 1]]));
   const line = block.park
     ? undefined
-    : roofline({ ring, party, spans, style, start: ground, top }, detail);
+    : roofline(
+        {
+          ring,
+          party,
+          spans,
+          style,
+          start: ground,
+          top,
+          attic,
+          roof: roofEnvelope(
+            ring,
+            party,
+            detail.roofShapes ? style.roofShape : "flat",
+            top,
+            top + (attic > 0 ? PARAPET_RISE : 0),
+          ),
+        },
+        detail.roofDetail,
+      );
   const deck: Quad = {
     corners: ring.map((p) => at(p, top)),
     uv: ring.map(planUv),
