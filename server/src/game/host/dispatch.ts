@@ -52,6 +52,7 @@ export function dispatchWorkerBatch(
       case "cabLeft":
       case "empty":
       case "roundStarted":
+      case "roundFailed":
       case "roundEnd":
       case "cabs":
         worlds.get(item.wid)?.receive(item);
