@@ -11,13 +11,15 @@ import {
   type ServerMessage,
   type SnapshotMessage,
 } from "@taxiworld/shared";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdServing, ServableCampaign } from "../ads/types.ts";
 import { buildTestCity, buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
+import { hostRecorder } from "../test/host.ts";
 import { park } from "../test/simulation.ts";
+import { InProcessWorldHost } from "./host/inProcessHost.ts";
 import { Lobby } from "./lobby.ts";
 import type { ShiftOutcome } from "./progress.ts";
-import { createCityRuntime } from "./simulation.ts";
+import { createCityRuntime, type CityRuntime } from "./simulation.ts";
 import { AD_SAMPLE_TICKS, TICKS_PER_SNAPSHOT, World } from "./world.ts";
 
 const runtime = buildTestRuntime();
@@ -49,19 +51,28 @@ function quietWorld(recorded: ShiftOutcome[] = []) {
 }
 
 describe("Lobby", () => {
+  let host: InProcessWorldHost;
   let lobby: Lobby;
-  afterEach(() => lobby.close());
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(async () => {
+    await host.close();
+    vi.useRealTimers();
+  });
 
-  function quietLobby() {
-    lobby = new Lobby(async () => runtime, noShifts, { botTarget: 0, random: seededRandom() });
+  function quietLobby(loadCity: () => Promise<CityRuntime | null> = async () => runtime) {
+    host = new InProcessWorldHost({ loadCity, shifts: noShifts, random: seededRandom() });
+    lobby = new Lobby(host, { botTarget: 0 });
     return lobby;
   }
 
   async function fill(count: number, prefix = "p") {
     for (let i = 0; i < count; i++) {
-      await lobby.join("london", profileFor(`${prefix}${i}`), recorder().client);
+      await lobby.join("london", profileFor(`${prefix}${i}`), hostRecorder().client);
     }
-    for (const world of lobby.worldsFor("london")) world.stop();
+  }
+
+  async function expireGrace() {
+    await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_SECONDS * 1000);
   }
 
   it("opens a new world when one is full", async () => {
@@ -78,7 +89,7 @@ describe("Lobby", () => {
     await fill(MAX_PLAYERS_PER_WORLD + 1);
     const [first, second] = lobby.worldsFor("london");
     for (let i = 0; i < 60; i++) first!.disconnect(`p${i}`);
-    steps(first!, RECONNECT_GRACE_SECONDS);
+    await expireGrace();
     await fill(1, "late");
     expect([first!.humans, second!.humans]).toEqual([41, 1]);
   });
@@ -88,7 +99,7 @@ describe("Lobby", () => {
     await fill(1);
     const [world] = lobby.worldsFor("london");
     world!.disconnect("p0");
-    steps(world!, RECONNECT_GRACE_SECONDS);
+    await expireGrace();
     expect(lobby.worldsFor("london")).toEqual([]);
   });
 
@@ -98,7 +109,7 @@ describe("Lobby", () => {
       await fill(MAX_PLAYERS_PER_WORLD + 1);
       const [, second] = lobby.worldsFor("london");
       second!.disconnect(`p${MAX_PLAYERS_PER_WORLD}`);
-      const { messages, client } = recorder();
+      const { messages, client } = hostRecorder();
       const world = await lobby.join("london", profileFor(`p${MAX_PLAYERS_PER_WORLD}`), client);
       expect(world).toBe(second);
       expect(messages[0]).toMatchObject({ t: "welcome", resumed: true });
@@ -107,8 +118,8 @@ describe("Lobby", () => {
 
   describe("without city data", () => {
     it("refuses to join", async () => {
-      lobby = new Lobby(async () => null, noShifts);
-      expect(await lobby.join("london", profileFor("a"), recorder().client)).toBeNull();
+      quietLobby(async () => null);
+      expect(await lobby.join("london", profileFor("a"), hostRecorder().client)).toBeNull();
     });
   });
 });

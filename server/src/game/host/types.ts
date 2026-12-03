@@ -1,0 +1,49 @@
+import type { CityId, GameplayMessage } from "@taxiworld/shared";
+import type { CabProfile } from "../cab.ts";
+import type { PartyMode, RoundResult } from "../simulation.ts";
+import type { WorldClient } from "../world.ts";
+
+export type LostReason = "unavailable" | "crashed";
+
+export interface HostClient extends WorldClient {
+  sendEncoded(json: string, droppable: boolean): void;
+  badMessage(text: string): void;
+  lost(reason: LostReason): void;
+}
+
+export interface HostedWorldOptions {
+  botTarget?: number;
+  party?: PartyMode;
+  adBonus: boolean;
+  onEmpty?(world: WorldHandle): void;
+  onRoundEnd?(world: WorldHandle, result: RoundResult): void;
+  onLost?(world: WorldHandle, reason: LostReason): void;
+}
+
+export interface HostedCab {
+  money: number;
+  onShift: boolean;
+}
+
+export interface WorldHandle {
+  readonly id: string;
+  readonly cityId: CityId;
+  readonly ready: Promise<boolean>;
+  readonly humans: number;
+  readonly isFull: boolean;
+  isParked(id: string): boolean;
+  add(profile: CabProfile, client: HostClient): void;
+  disconnect(id: string): void;
+  handle(id: string, message: GameplayMessage): void;
+  handleRaw(id: string, raw: string): void;
+  startRound(humans: readonly string[]): Promise<number>;
+  find(id: string): HostedCab | undefined;
+  start(): void;
+  stop(): void;
+}
+
+export interface WorldHost {
+  hasCity(id: CityId): Promise<boolean>;
+  open(id: string, city: CityId, options: HostedWorldOptions): WorldHandle;
+  close(): Promise<void>;
+}
