@@ -7,13 +7,15 @@ tags:
 
 # Textures
 
-Seamless tiling textures for the city and the Blender models: wood, brick, stucco, stone, paving, asphalt, roof slate, roof clay, roof felt, zinc, weathering, foliage and painted metal. They are drawn in neutral, almost grey tones, because the game multiplies them by each surface's own colour. So paint colours, tiers and per-building tints keep working.
+Seamless tiling textures for the city and the Blender models: wood, brick, stucco, stone, paving, asphalt, roof slate, roof clay, roof felt, zinc, weathering, wall mottle, drip streaks, foliage and painted metal. They are drawn in neutral, almost grey tones, because the game multiplies them by each surface's own colour. So paint colours, tiers and per-building tints keep working.
 
-The city's surface packs use twelve of them: brick, stucco, stone and weathering on walls; slate, clay, zinc and felt on roofs; and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Wood and painted metal are listed in `textures.tsv`, but no pack uses them and no accepted tile is tracked for them. Foliage is used for grass, not for tree canopies.
+The city's surface packs use fourteen of them: brick, stucco, stone, weathering, mottle and drip streaks on walls; slate, clay, zinc and felt on roofs; and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Brick, stucco and stone also give the walls their normal maps ([[#Wall normal maps]]). Wood and painted metal are listed in `textures.tsv`, but no pack uses them and no accepted tile is tracked for them. Foliage is used for grass, not for tree canopies.
 
 ## Tiles
 
-`tools/art/textures/tiles/` tracks the accepted tiles, twelve RGB PNGs: `asphalt`, `brick_bold`, `foliage`, `lead_zinc`, `paving_slabs`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged` and `weathering_macro`. `pack.py` resizes any tile that is not 512 px.
+`tools/art/textures/tiles/` tracks the accepted tiles, fourteen RGB PNGs: `asphalt`, `brick_bold`, `drip_streaks`, `foliage`, `lead_zinc`, `paving_slabs`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle` and `weathering_macro`. `pack.py` resizes any tile that is not 512 px.
+
+`weathering_macro`, `wall_mottle` and `drip_streaks` were painted by Codex on 2026-12-03 for the wall layers. The new `weathering_macro` has rain streaks and three or four soft soot patches, where the old one was an almost even grey. `wall_mottle` is soft blotches of mixed size with no direction. `drip_streaks` is dense vertical stains of varied width and length. Each was accepted on its first roll.
 
 ## Generate
 
@@ -24,12 +26,14 @@ tools/art/textures/generate.sh tools/art/textures/out brick wood_planks
 
 Needs the `codex` CLI (image generation) and `uv`, and runs outside the Claude Code sandbox. Each row of `textures.tsv` (name, description) becomes one Codex request with the two environment boards (`docs/gdd/reference/boards/env-*.png`) attached for style. `TEXTURE_JOBS` sets parallel requests (default 3). A texture whose `<name>.png` exists is skipped; a failed request (`FAIL <name>`, for example at the Codex usage limit) leaves nothing, so the same command resumes.
 
-| File                                   | What it does                                                                                                                  |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `textures.tsv`                         | the texture list                                                                                                              |
-| `generate.sh`                          | one Codex request per texture; takes the image from the session that drew it                                                  |
-| `tile.py`                              | makes the image tile: blends it with a copy shifted by half its size, the copy winning at the borders, then resizes to 512 px |
-| `out/<name>-raw.png`, `out/<name>.png` | Codex's image and the tiling 512 px texture (git-ignored)                                                                     |
+| File                                   | What it does                                                                 |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| `textures.tsv`                         | the texture list                                                             |
+| `generate.sh`                          | one Codex request per texture; takes the image from the session that drew it |
+| `tile.py`                              | makes the image tile, then resizes to 512 px (see below)                     |
+| `out/<name>-raw.png`, `out/<name>.png` | Codex's image and the tiling 512 px texture (git-ignored)                    |
+
+`tile.py` blends the image with three copies of itself, shifted by half its size across, down, and both ways. The weights are set per axis: the original wins in the middle and a shifted copy wins at the borders, where its content is the original's continuous centre. Each shifted copy has its own seam through the middle of the tile, and its weight there is zero, so no seam is left inside the tile. Before 2026-12-03 it blended a single diagonal copy, which left a faint seam across the middle. The tiles accepted before then (all but the three wall-layer tiles) still carry that seam.
 
 ## Surface packs
 
@@ -41,14 +45,45 @@ Four greyscale tiles share one RGBA texture per group, one tile per channel:
 | `roofs`  | `roof_slate_rows` | `roof_clay_tile` | `lead_zinc`    | `roof_felt`        |
 | `ground` | `asphalt`         | `paving_slabs`   | `stone_blocks` | `foliage`          |
 
+Two more packs hold the wall layers. A normal map takes two channels, its X and Y, so a pack holds two normal maps, or one plus two greyscale tiles:
+
+| Group        | R               | G               | B                | A                |
+| ------------ | --------------- | --------------- | ---------------- | ---------------- |
+| `wallrelief` | `brick_bold` X  | `brick_bold` Y  | `stone_ashlar` X | `stone_ashlar` Y |
+| `walldetail` | `stucco_aged` X | `stucco_aged` Y | `wall_mottle`    | `drip_streaks`   |
+
 `tools/art/textures/pack.py` builds them:
 
 - Each tile is converted to luminance (Rec. 709 weights) and resized to 512 px with Lanczos if needed.
 - Each channel is centred on a mean of 0.5. It is scaled so the larger of the 2nd and 98th percentile deviations from the mean lands 0.3 away from the mean, then clipped to 0 to 1.
+- A normal-map entry (`Normal(tile)` in `PACKS`) fills two channels, as described in [[#Wall normal maps]].
 - The group is written as `<group>_pack.png` in the output folder, and encoded as `<group>-512.ktx2` and `<group>-256.ktx2` in `client/public/textures/surface/`, unless `--no-encode` is given.
-- The shipped files are `walls-512` 248 KB, `roofs-512` 262 KB and `ground-512` 272 KB, and the 256 px files are 61, 71 and 75 KB.
+- The shipped files are `walls-512` 246 KB, `roofs-512` 262 KB, `ground-512` 272 KB, `wallrelief-512` 182 KB and `walldetail-512` 246 KB. The 256 px files are 62, 71, 75, 50 and 63 KB.
 
-The shaders read one sample per pixel and use it as a multiplier, `1 + strength × (sample − 0.5) × 2`, so a channel at 0.5 leaves the colour alone.
+The shaders read one sample per pixel and use it as a multiplier, `1 + strength × (sample − 0.5) × 2`, so a channel at 0.5 leaves the colour alone. How the walls use the two wall-layer packs is in [[City and Landmarks#Buildings]].
+
+## Wall normal maps
+
+`pack.py` derives a tangent-space normal map from each wall colour tile, so the relief lines up with the painted bricks and joints. The steps, all in texels of the 512 px tile:
+
+1. **Joints.** The tile's luminance minus an 8 px Gaussian blur of it (`JOINT_BLUR`) gives the local detail. A texel is joint where that detail passes the tile's threshold, on the joint side: lighter for brick, whose mortar is light, and darker for stone and stucco. The result is a soft mask, the body, that is 1 on the bricks or blocks and 0 in the joints.
+2. **Bevel.** The body mask blurred by the bevel radius and multiplied by the depth gives the joint profile: the joints are recessed and the brick and block edges are rounded.
+3. **Face.** Each texel's luminance, minus the average of the body texels around it, is blurred by 3 px (`FACE_BLUR`) and scaled. This adds a gentle undulation across each face, which follows the painted light and dark patches and ignores the joints.
+4. **Normal.** Central differences of the height give the slope. The normal is (−slope across, −slope down the rows, 1), normalised, and X and Y are stored as 0.5 + 0.5 × value.
+
+Every blur runs through an FFT and every difference uses `np.roll`, so the filters wrap around the edges and the normal map tiles exactly as the colour tile does. No scipy is needed. The values are in `RELIEF`:
+
+| Tile           | Joints  | Threshold | Depth  | Bevel  | Face |
+| -------------- | ------- | --------- | ------ | ------ | ---- |
+| `brick_bold`   | lighter | 0.08      | 4 px   | 2.5 px | 12   |
+| `stone_ashlar` | darker  | 0.05      | 2.5 px | 1.5 px | 8    |
+| `stucco_aged`  | darker  | 0.14      | 1.5 px | 2 px   | 4    |
+
+Brick reads as bevelled bricks in recessed mortar, stone as flat blocks with thin joints, and stucco as almost flat render with its rustication lines. The stucco threshold is high enough that the painted drip stains do not become grooves.
+
+Y follows the image rows. KTX2 textures are not flipped, so row 0 is at v = 0, which is the foot of the wall. The shader's tangent frame has Y pointing up the wall, along increasing v, so the stored Y matches it.
+
+`tools/art/textures/test_pack.py` tests the derivation: joints are recessed on both joint sides, a tile without joints stays flat, the height and the normal map are unchanged by a shift around the edges, and the tilt points away from a rising slope. Run it with `uv run --with pytest --with numpy --with pillow pytest tools/art/textures`.
 
 ## KTX2 encoding
 
@@ -86,7 +121,7 @@ GPU memory is 2.7 MiB for `maps-512` and 0.68 MiB for `maps-256`, from `<tile> �
 
 ## Rebuild
 
-1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `tools/art/source/walls_pack.png`, `roofs_pack.png` and `ground_pack.png`, then the six KTX2 files in `client/public/textures/surface/`.
+1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `walls_pack.png`, `roofs_pack.png`, `ground_pack.png`, `wallrelief_pack.png` and `walldetail_pack.png` in `tools/art/source/`, then the ten KTX2 files in `client/public/textures/surface/`. `basisu` output is not byte-for-byte stable between runs, so restore any pack whose tiles did not change (`git checkout -- client/public/textures/surface/<group>-*.ktx2`).
 2. Facade maps: `npm run art:facades` builds the kit, then `tools/art/facade_bake.py` renders the colour tiles and the maps through Blender in background mode.
 3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
 

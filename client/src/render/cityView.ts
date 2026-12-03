@@ -92,27 +92,42 @@ export interface CityAssets {
   propAtlas: Texture;
   facadeMaps: Texture;
   wallSurfaces: Texture;
+  wallRelief: Texture;
+  wallDetail: Texture;
   roofSurfaces: Texture;
   groundSurfaces: Texture;
   sky: Texture;
 }
 
 export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
-  const [entries, propAtlas, facadeMaps, wallSurfaces, roofSurfaces, groundSurfaces, sky] =
-    await Promise.all([
-      Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
-      loadPropAtlas(quality),
-      loadFacadeMaps(quality),
-      loadSurfacePack("walls", quality),
-      loadSurfacePack("roofs", quality),
-      loadSurfacePack("ground", quality),
-      loadSky(quality),
-    ]);
+  const [
+    entries,
+    propAtlas,
+    facadeMaps,
+    wallSurfaces,
+    wallRelief,
+    wallDetail,
+    roofSurfaces,
+    groundSurfaces,
+    sky,
+  ] = await Promise.all([
+    Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
+    loadPropAtlas(quality),
+    loadFacadeMaps(quality),
+    loadSurfacePack("walls", quality),
+    loadSurfacePack("wallrelief", quality),
+    loadSurfacePack("walldetail", quality),
+    loadSurfacePack("roofs", quality),
+    loadSurfacePack("ground", quality),
+    loadSky(quality),
+  ]);
   return {
     models: new Map(entries),
     propAtlas,
     facadeMaps,
     wallSurfaces,
+    wallRelief,
+    wallDetail,
     roofSurfaces,
     groundSurfaces,
     sky,
@@ -195,7 +210,17 @@ export class CityView {
   constructor(
     city: CityData,
     world: CollisionWorld,
-    { models, propAtlas, facadeMaps, wallSurfaces, roofSurfaces, groundSurfaces, sky }: CityAssets,
+    {
+      models,
+      propAtlas,
+      facadeMaps,
+      wallSurfaces,
+      wallRelief,
+      wallDetail,
+      roofSurfaces,
+      groundSurfaces,
+      sky,
+    }: CityAssets,
     quality: QualityProfile,
   ) {
     const settings = CITY_QUALITY[quality.name];
@@ -256,7 +281,14 @@ export class CityView {
       );
     }
 
-    const buildingMaterial = facadeMaterial(atlas, facadeMaps, wallSurfaces, roofSurfaces);
+    const buildingMaterial = facadeMaterial({
+      atlas,
+      maps: facadeMaps,
+      walls: wallSurfaces,
+      wallRelief,
+      wallDetail,
+      roofs: roofSurfaces,
+    });
     for (const chunk of geometry.buildingChunks) {
       this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
     }

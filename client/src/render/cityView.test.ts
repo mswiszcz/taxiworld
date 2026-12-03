@@ -50,4 +50,14 @@ describe("loadCityAssets", () => {
       expect(assets.facadeMaps.name).toBe("/textures/facade/maps-256.ktx2");
     });
   });
+
+  describe("with the low profile", () => {
+    it("loads the wall layers at 256", async () => {
+      const assets = await loadCityAssets(
+        selectQuality({ coarsePointer: true, memoryGb: 2, cores: 8 }),
+      );
+      expect(assets.wallRelief.name).toBe("/textures/surface/wallrelief-256.ktx2");
+      expect(assets.wallDetail.name).toBe("/textures/surface/walldetail-256.ktx2");
+    });
+  });
 });
