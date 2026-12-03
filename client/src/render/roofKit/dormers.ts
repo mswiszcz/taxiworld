@@ -1,7 +1,7 @@
 import type { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { BAY_METRES } from "../facadeAtlas.ts";
-import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
+import { ATLAS_ROWS, NO_ATLAS, type WallSurface } from "../facades.ts";
 import { PLAIN, type Quad } from "../buildings/quads.ts";
 
 const EPSILON = 1e-6;
@@ -15,6 +15,7 @@ export interface SlopeFace {
   street: boolean;
   along0: number;
   color: Color;
+  surface: WallSurface;
 }
 
 export function dormerFace(face: SlopeFace): Quad[] | undefined {
@@ -53,7 +54,7 @@ export function dormerFace(face: SlopeFace): Quad[] | undefined {
       uv: points.map((p, k) => uvOf(p, heights[k]!)),
       color: face.color,
       facade,
-      surface: WALL_SURFACE.slate,
+      surface: face.surface,
     };
   };
   const spread = ([p, q, r, s]: [Vec2, Vec2, Vec2, Vec2]) =>

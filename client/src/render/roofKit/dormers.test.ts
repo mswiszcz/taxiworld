@@ -1,7 +1,7 @@
 import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import type { Quad } from "../buildings/quads.ts";
-import { ATLAS_ROWS, NO_ATLAS } from "../facades.ts";
+import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
 import { dormerFace, type SlopeFace } from "./dormers.ts";
 
 const SLANT = Math.hypot(1.3, 2.4);
@@ -20,6 +20,7 @@ const slope = (overrides: Partial<SlopeFace> = {}): SlopeFace => ({
   street: true,
   along0: 1,
   color: new Color("#4A4F57"),
+  surface: WALL_SURFACE.slate,
   ...overrides,
 });
 
@@ -97,6 +98,17 @@ describe("dormerFace", () => {
     it("runs the uv on across the ends", () => {
       expect(left!.uv[1]).toEqual(middle!.uv[0]);
       expect(right!.uv[3]).toEqual(middle!.uv[2]);
+    });
+  });
+
+  describe("with a clay mansard", () => {
+    it("keeps clay on every piece", () => {
+      const quads = dormerFace(slope({ surface: WALL_SURFACE.clay }))!;
+      expect(quads.map(({ surface }) => surface)).toEqual([
+        WALL_SURFACE.clay,
+        WALL_SURFACE.clay,
+        WALL_SURFACE.clay,
+      ]);
     });
   });
 

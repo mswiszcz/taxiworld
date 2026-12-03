@@ -19,8 +19,8 @@ export function louvreFace({ a, b, base, top, color }: BoxFace): Quad | undefine
   const width = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const height = top - base;
   if (width < MIN_WIDTH || height < MIN_HEIGHT) return undefined;
-  const from = -(width - BAY_METRES) / 2;
-  const to = from + width;
+  const [from, to] =
+    width < BAY_METRES ? [0, BAY_METRES] : [-(width - BAY_METRES) / 2, (width + BAY_METRES) / 2];
   return {
     corners: [
       [a[0], base, -a[1]],

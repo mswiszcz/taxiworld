@@ -5,7 +5,7 @@ import { louvreFace, type BoxFace } from "./louvres.ts";
 
 const face = (overrides: Partial<BoxFace> = {}): BoxFace => ({
   a: [0, 0],
-  b: [0, 3],
+  b: [0, 3.6],
   base: 20,
   top: 22.8,
   color: new Color("#CFC8BB"),
@@ -31,18 +31,18 @@ describe("louvreFace", () => {
     it("spans the side from base to top", () => {
       expect(quad.corners).toEqual([
         [0, 20, -0],
-        [0, 20, -3],
-        [0, 22.8, -3],
+        [0, 20, -3.6],
+        [0, 22.8, -3.6],
         [0, 22.8, -0],
       ]);
     });
 
-    it("centres one bay on the side", () => {
+    it("stretches one bay over the side", () => {
       expect(quad.uv).toEqual([
-        [0.5, 0],
-        [3.5, 0],
-        [3.5, expect.closeTo(2.8)],
-        [0.5, expect.closeTo(2.8)],
+        [0, 0],
+        [4, 0],
+        [4, expect.closeTo(2.8)],
+        [0, expect.closeTo(2.8)],
       ]);
     });
 
