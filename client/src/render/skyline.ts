@@ -11,14 +11,8 @@ import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.t
 import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
 import { hash2 } from "./cityMath.ts";
-import {
-  KIND_SURFACE,
-  NO_ATLAS,
-  WALL_SURFACE,
-  facadeStyle,
-  feltColor,
-  groundRow,
-} from "./facades.ts";
+import { KIND_SURFACE, NO_ATLAS, WALL_SURFACE, feltColor, groundRow } from "./facades.ts";
+import { blockFrame } from "./buildings/outskirts.ts";
 import type { EdgeInterval } from "./river.ts";
 
 type Bounds = CityData["bounds"];
@@ -183,21 +177,8 @@ function blockPieces(
   detail: RooflineDetail,
   record: (piece: RecordedPiece) => void,
 ): BufferGeometry[] {
-  const { minX, minY, maxX, maxY } = block.rect;
-  const ground = Math.min(
-    groundAt(minX, minY),
-    groundAt(maxX, minY),
-    groundAt(minX, maxY),
-    groundAt(maxX, maxY),
-  );
-  const ring: Vec2[] = [
-    [minX, minY],
-    [maxX, minY],
-    [maxX, maxY],
-    [minX, maxY],
-  ];
+  const { ring, ground, style } = blockFrame(block, groundAt);
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
-  const style = facadeStyle({ height: block.height, base: ground, footprint: ring });
   const attic = detail.cornices && style.cornice ? PARAPET_DROP : 0;
   const height = block.park ? block.height : bodyHeight(block.height, style, attic, Math.round);
   const bottom = ground - (block.park ? 0 : 3);
