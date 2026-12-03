@@ -79,6 +79,12 @@ Some props have no GLB yet (`traffic_light`, `chevron_sign`, `pickup_arch` and t
 
 Roads and terrain are procedural (see [[City and Landmarks#Buildings]]) and get no board.
 
+## Blender or Tripo
+
+A board is a reference, not always a Tripo input. Hard-surface assets (vehicles, car parts, street props, buildings, landmarks) are modelled as Blender scripts in `tools/art/` against their board. The script controls named nodes, material slots, the triangle budget and parts that fit by construction, which Tripo output does not give. Organic assets (character bodies, hair, clothing, animals) go through Tripo and are cleaned up in Blender (decimated, split into pieces, rigged, renamed to the client's node and material names).
+
+The cab is the first asset built this way: `tools/art/cabbie.py`, checked with `tools/art/board_render.py` (see [[Vehicles and Characters#Regenerate]]).
+
 ## Related
 
 - [[Art Direction]]

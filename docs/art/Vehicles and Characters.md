@@ -15,7 +15,7 @@ Everything that moves or is alive: the three player taxis, the drivers, traffic,
 npm run art:vehicles
 ```
 
-Runs Blender headless (`--background --factory-startup`) on `tools/art/vehicles.py` and `tools/art/characters.py`, writing to `client/public/models/`. The scripts are the source of truth; the GLBs are committed build output. In the Claude Code sandbox Blender has to run outside the sandbox.
+Runs Blender headless (`--background --factory-startup`) on `tools/art/vehicles.py` (which also builds the cab from `tools/art/cabbie.py`) and `tools/art/characters.py`, writing to `client/public/models/`. The scripts are the source of truth; the GLBs are committed build output. In the Claude Code sandbox Blender has to run outside the sandbox.
 
 Turntables for judging a model (Eevee, four views each):
 
@@ -26,12 +26,21 @@ Turntables for judging a model (Eevee, four views each):
 
 `file` renders the first root in the file, `file:root` a named root.
 
+To compare a model with its [[Tripo Reference Boards|reference board]], render the same four orthographic views (front, right, back, left on light grey) and put them beside the board:
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python tools/art/board_render.py -- client/public/models/cabbie.glb cabbie <out-dir>
+```
+
 | Script          | Contents                                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `common.py`     | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, `Builder` (merges parts into one mesh with material slots), export with tri report |
-| `vehicles.py`   | `Shape` dataclass per vehicle, taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door), traffic variants, bus                                     |
+| `common.py`     | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report |
+| `cabbie.py`     | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: rounded wheel arches with flares and dark wells, tapered glasshouse, five-spoke wheels, grille, bumpers, spoiler, `TAXI` sign |
+| `vehicles.py`   | `Shape` dataclass per vehicle (roadster, hatch, traffic; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door), traffic variants, bus                                     |
 | `characters.py` | driver (seated, all headwear variants), six pedestrian `Look`s                                                                                                      |
 | `turntable.py`  | Eevee renders for review                                                                                                                                            |
+| `board_render.py` | four orthographic views in the reference-board layout, for side-by-side comparison                                                                                 |
 
 > [!note] Export settings
 > GLBs carry positions and indices only: no normals, no UVs. `GLTFLoader` turns on `flatShading` for meshes without normals, which is the look we want and keeps files about a third of the size. The plate UVs are generated on the client.
@@ -65,13 +74,14 @@ Material names are part of the contract:
 
 | Model                           | Triangles          | Budget |
 | ------------------------------- | ------------------ | ------ |
-| `cabbie` / `roadster` / `hatch` | 1760 / 2052 / 1664 | 3000   |
+| `cabbie`                        | 5406               | 6000   |
+| `roadster` / `hatch`            | 2124 / 1736        | 3000   |
 | traffic cars                    | 1384–1556          | 3000   |
 | bus                             | 1120               | 3000   |
 | driver (all headwear)           | 500                | —      |
 | pedestrians                     | 388–508            | 600    |
 
-All six GLBs together are about 344 KB (budget 1.5 MB). The export prints each root's triangle count and flags anything over budget.
+The cab's budget is raised because there is one per player and it is the model on screen the most. All six GLBs together are about 390 KB (budget 1.5 MB). The export prints each root's triangle count and flags anything over budget.
 
 ## Client side
 

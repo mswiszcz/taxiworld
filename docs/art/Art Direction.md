@@ -48,7 +48,7 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
 ## Assets pipeline
 
 - Models are authored as **Blender Python scripts** (`tools/art/*.py`), run headless (`Blender --background --factory-startup --python <script> -- <out.glb>`), exported to `client/public/models/*.glb`. Scripts are the source of truth; GLBs are committed build output.
-- Budget: each vehicle ≤ 3k tris, each pedestrian ≤ 600 tris, each landmark ≤ 15k tris, total models ≤ 3 MB.
+- Budget: the player cab ≤ 6k tris, every other vehicle ≤ 3k tris, each pedestrian ≤ 600 tris, each landmark ≤ 15k tris, total models ≤ 3 MB.
 - Named nodes for animation (`wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `steer_fl`, `steer_fr`, `driver_arm`, `door_l`, `eye_wheel`…).
 
 ## Related

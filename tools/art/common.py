@@ -193,3 +193,44 @@ def export(roots, filename, budget):
         export_animations=False,
     )
     print(f"wrote {path} ({os.path.getsize(path)} bytes)")
+
+
+def decal(origin, right, up, points):
+    origin, right, up = Vector(origin), Vector(right), Vector(up)
+    return quad([origin + right * u + up * v for u, v in points])
+
+
+def rect(u0, v0, u1, v1):
+    return [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+
+
+def stroke(a, b, width):
+    a, b = Vector(a), Vector(b)
+    side = (b - a).normalized()
+    normal = Vector((-side.y, side.x)) * width / 2
+    return [tuple(a - normal), tuple(b - normal), tuple(b + normal), tuple(a + normal)]
+
+
+LETTERS = {
+    "T": lambda w, h, t: [rect(0, h - t, w, h), rect(w / 2 - t / 2, 0, w / 2 + t / 2, h - t)],
+    "A": lambda w, h, t: [
+        rect(0, 0, t, h - t),
+        rect(w - t, 0, w, h - t),
+        rect(0, h - t, w, h),
+        rect(t, h * 0.42, w - t, h * 0.42 + t),
+    ],
+    "X": lambda w, h, t: [stroke((0, 0), (w, h), t * 1.1), stroke((0, h), (w, 0), t * 1.1)],
+    "I": lambda w, h, t: [rect(w / 2 - t / 2, 0, w / 2 + t / 2, h)],
+}
+
+
+def lettering(text, origin, right, up, height, builder, mat):
+    width, thick, gap = height * 0.7, height * 0.24, height * 0.22
+    widths = [thick * 2 if ch == "I" else width for ch in text]
+    total = sum(widths) + gap * (len(text) - 1)
+    cursor = -total / 2
+    for ch, w in zip(text, widths):
+        for poly in LETTERS[ch](w, height, thick):
+            shifted = [(u + cursor, v - height / 2) for u, v in poly]
+            builder.add(decal(origin, right, up, shifted), mat)
+        cursor += w + gap
