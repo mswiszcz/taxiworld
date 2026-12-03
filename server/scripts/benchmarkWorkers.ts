@@ -93,7 +93,7 @@ const pool = new WorkerPool({
     adBonus: { save: async () => undefined },
     impressions: { record: async () => undefined },
   },
-  log: { child: () => logger },
+  log: { ...logger, child: () => logger },
   spawn: (index, init) => {
     const worker = spawnWorldWorker(index, init);
     worker.on("message", (batch) => observe(index, batch as FromWorkerBatch));

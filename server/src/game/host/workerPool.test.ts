@@ -167,6 +167,7 @@ function worldStats(overrides: Partial<WorldStats> = {}): WorldStats {
     humans: 0,
     bots: 0,
     tickMeanMs: 4,
+    tickP50Ms: 4,
     tickP95Ms: 6,
     tickMaxMs: 9,
     overruns: 0,
