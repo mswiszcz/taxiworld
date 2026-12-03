@@ -40,7 +40,8 @@ import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
-const pathRouting = import.meta.env.VITE_PLATFORM !== "crazygames";
+const pathRouting =
+  import.meta.env.VITE_PLATFORM !== "crazygames" && import.meta.env.VITE_PLATFORM !== "poki";
 let teardown: (() => void) | undefined;
 let generation = 0;
 let refreshLanding: (() => void) | undefined;
@@ -410,7 +411,7 @@ function listenToPlatform(): void {
 
 async function boot(): Promise<void> {
   await initPlatform();
-  if (platform.id === "crazygames") setTouchMode(platform.touchDevice);
+  if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
   if (platform.allowsOwnAccounts) await verifyAccount();
   else await platformSignIn();

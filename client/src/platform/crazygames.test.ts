@@ -9,16 +9,16 @@ function sdk(environment: CrazyGamesSDK["environment"]): CrazyGamesSDK {
   } as unknown as CrazyGamesSDK;
 }
 
-function expectOffline(platform: Awaited<ReturnType<typeof portalPlatform>>): void {
+async function expectOffline(platform: Awaited<ReturnType<typeof portalPlatform>>): Promise<void> {
   expect(platform).toMatchObject({
     id: "web",
     allowsOwnAccounts: false,
     accountsAvailable: false,
     ownsFullscreen: true,
-    houseAdsOnly: true,
+    billboards: "house",
     adsAvailable: false,
   });
-  expect(platform.inviteLink("K7QX")).toBeNull();
+  await expect(platform.inviteLink("K7QX")).resolves.toBeNull();
 }
 
 describe("portalPlatform", () => {
@@ -34,14 +34,14 @@ describe("portalPlatform", () => {
 
   describe("with a disabled SDK", () => {
     it("runs as an offline portal", async () => {
-      expectOffline(await portalPlatform(() => Promise.resolve(sdk("disabled"))));
+      await expectOffline(await portalPlatform(() => Promise.resolve(sdk("disabled"))));
     });
   });
 
   describe("when the SDK fails to load", () => {
     it("runs as an offline portal", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      expectOffline(await portalPlatform(() => Promise.reject(new Error("blocked"))));
+      await expectOffline(await portalPlatform(() => Promise.reject(new Error("blocked"))));
     });
   });
 
@@ -51,7 +51,7 @@ describe("portalPlatform", () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const platform = portalPlatform(() => new Promise<never>(() => undefined));
       await vi.advanceTimersByTimeAsync(10_000);
-      expectOffline(await platform);
+      await expectOffline(await platform);
     });
   });
 });

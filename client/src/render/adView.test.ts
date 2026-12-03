@@ -234,7 +234,7 @@ describe("AdView", () => {
     });
   });
 
-  describe("with house-only billboards", () => {
+  describe("with house billboards", () => {
     beforeEach(() => {
       vi.useFakeTimers();
     });
@@ -245,7 +245,7 @@ describe("AdView", () => {
 
     it("never loads a paid creative", () => {
       const load = vi.fn(okLoad);
-      const view = new AdView(slots, flat, { loader: load, houseOnly: true });
+      const view = new AdView(slots, flat, { loader: load, billboards: "house" });
       view.apply([[1, "neon"]]);
       expect(load).toHaveBeenCalledOnce();
       expect(load.mock.calls[0]![0]).toMatch(/house-/);
@@ -253,19 +253,58 @@ describe("AdView", () => {
     });
 
     it("draws a house creative instead", () => {
-      const view = new AdView(slots, flat, { loader: okLoad, houseOnly: true });
+      const view = new AdView(slots, flat, { loader: okLoad, billboards: "house" });
       view.apply([[1, "neon"]]);
       expect(countOf(view, "billboard:house-shop-wide")).toBe(1);
     });
 
     it("never reports a slot", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad, houseOnly: true });
+      const view = new AdView(slots, flat, { loader: okLoad, billboards: "house" });
       view.onShown = onShown;
       view.apply([
         [1, "neon"],
         [3, "house-shop-mural"],
       ]);
+      await vi.advanceTimersByTimeAsync(1000);
+      view.resetReports();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("with parody billboards", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("loads only parody creatives", () => {
+      const load = vi.fn(okLoad);
+      const view = new AdView(slots, flat, { loader: load, billboards: "parody" });
+      view.apply([
+        [1, "neon"],
+        [3, "house-shop-mural"],
+      ]);
+      expect(load).toHaveBeenCalledTimes(3);
+      for (const [url] of load.mock.calls) expect(url).toMatch(/parody-/);
+    });
+
+    it("fills every slot before any assignment", () => {
+      const view = new AdView(slots, flat, { loader: okLoad, billboards: "parody" });
+      expect(countOf(view, "billboard:")).toBeUndefined();
+      expect(countOf(view, "post:")).toBeUndefined();
+      expect(countOf(view, "wall:")).toBeUndefined();
+    });
+
+    it("never reports a slot", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, { loader: okLoad, billboards: "parody" });
+      view.onShown = onShown;
+      view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
       view.resetReports();
       await vi.advanceTimersByTimeAsync(1000);

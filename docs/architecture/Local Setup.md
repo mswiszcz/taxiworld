@@ -12,9 +12,9 @@ tags:
    - Portal: `http://localhost:5174/advertise/`. Sign up there to create an advertiser account. See [[Portal]].
    - Stripe keys are optional. Without `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` the server starts (with them, `PUBLIC_URL` is required too), and top-ups and refunds answer 503. See [[Advertising#Environment]].
 4. Open `http://localhost:5173`, create an account, pick a car and driver, press **Drive**, then **Enter** to start a shift.
-5. Optional, for the CrazyGames build ([[CrazyGames]]): add these keys to `.env`. All are optional, and without them the server behaves as before.
-   - `CORS_ORIGINS`: allowed origins, e.g. `http://localhost:8080` to try the portal zip locally.
-   - `CRAZYGAMES_GAME_ID`: turns on `/api/auth/crazygames` and the ad bonus.
+5. Optional, for the portal builds ([[CrazyGames]], [[Poki]]): add these keys to `.env`. All are optional, and without them the server behaves as before.
+   - `CORS_ORIGINS`: allowed origins, e.g. `http://localhost:8080` to try a portal zip locally. A portal embed from an allowed origin also turns on the ad bonus.
+   - `CRAZYGAMES_GAME_ID`: turns on `/api/auth/crazygames`.
    - `TRUST_PROXY`: `true`, `false` or proxy IPs/CIDRs, only behind a reverse proxy.
    - `VITE_SERVER_URL` is not a server key: it is read when the client is built (`VITE_SERVER_URL=http://localhost:3000 npm run build:crazygames`).
 
@@ -31,5 +31,9 @@ tags:
 3. Unpack it and serve the folder on port 8080 with any static file server, then open `http://localhost:8080/`. The SDK treats `localhost` as its local environment (demo ads).
 
 The page and flags (`?useLocalSdk=true`, `?user_response=…`) are in [[CrazyGames#Local testing]]. `npm run dev -w client -- --mode crazygames` runs the same mode on `:5173` through the Vite proxy, without the double-coins offer.
+
+## The Poki build locally
+
+Same steps with `VITE_SERVER_URL=http://localhost:3000 npm run build:poki` (writes `dist/taxiworld-poki.zip`) and no game id. Details and the `?pokiLogging=1` flag: [[Poki#Local testing]].
 
 See [[Server]], [[Client]], [[City Pipeline]].

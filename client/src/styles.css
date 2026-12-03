@@ -2536,14 +2536,42 @@ h3 {
   outline-offset: 2px;
 }
 
-.auth-dialog {
+.auth-dialog,
+.notice-dialog {
   color: var(--ink);
   max-width: 420px;
   width: calc(100% - 32px);
 }
 
-.auth-dialog::backdrop {
+.auth-dialog::backdrop,
+.notice-dialog::backdrop {
   background: rgba(10, 6, 30, 0.7);
+}
+
+.notice-dialog {
+  max-height: calc(100% - 32px);
+  overflow: auto;
+}
+
+.notice-dialog h3 {
+  font-size: 15px;
+  margin: 14px 0 4px;
+}
+
+.notice-dialog p {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+
+.garage-footer {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.garage-footer .btn-link {
+  font-size: 13px;
+  padding: 0;
 }
 
 .auth-form {

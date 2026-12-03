@@ -1,4 +1,7 @@
-export type PlatformId = "web" | "crazygames";
+import type { MidgameAt } from "../game/midgame.ts";
+
+export type PlatformId = "web" | "crazygames" | "poki";
+export type Billboards = "paid" | "house" | "parody";
 export type Unsubscribe = () => void;
 
 export interface Room {
@@ -18,6 +21,7 @@ export interface Platform {
   onMutedChange(listener: (muted: boolean) => void): Unsubscribe;
 
   readonly adsAvailable: boolean;
+  readonly midgameAt: MidgameAt;
   midgame(): Promise<void>;
   rewarded(): Promise<boolean>;
   onAdPlaying(listener: (playing: boolean) => void): Unsubscribe;
@@ -31,7 +35,7 @@ export interface Platform {
   promptLogin(): Promise<void>;
   onLogin(listener: () => void): Unsubscribe;
 
-  inviteLink(code: string): string | null;
+  inviteLink(code: string): Promise<string | null>;
   readonly inviteParty: string | null;
   onJoinRoom(listener: (party: string) => void): Unsubscribe;
   readonly instantMultiplayer: boolean;
@@ -40,5 +44,5 @@ export interface Platform {
 
   readonly touchDevice: boolean;
   readonly ownsFullscreen: boolean;
-  readonly houseAdsOnly: boolean;
+  readonly billboards: Billboards;
 }

@@ -6,39 +6,7 @@ import type {
   CrazyGamesSDK,
 } from "./crazygamesSdk.d.ts";
 import type { Platform, Room, Unsubscribe } from "./platform.ts";
-
-function attempt<T>(call: () => T): T | undefined {
-  try {
-    return call();
-  } catch (error) {
-    console.warn("CrazyGames SDK call failed", error);
-    return undefined;
-  }
-}
-
-async function attemptAsync<T>(call: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await call();
-  } catch {
-    return fallback;
-  }
-}
-
-function toggle(start: () => void, stop: () => void): { start(): void; stop(): void } {
-  let active = false;
-  return {
-    start() {
-      if (active) return;
-      active = true;
-      attempt(start);
-    },
-    stop() {
-      if (!active) return;
-      active = false;
-      attempt(stop);
-    },
-  };
-}
+import { attempt, attemptAsync, toggle } from "./sdkCalls.ts";
 
 export const AD_TIMEOUT_MS = 60_000;
 export const BANNER_COOLDOWN_MS = 20_000;
@@ -187,6 +155,7 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
       return () => adListeners.delete(listener);
     },
 
+    midgameAt: "shiftEnd",
     get adsAvailable() {
       return adsAvailable;
     },
@@ -217,7 +186,7 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
         },
       ),
 
-    inviteLink: (code) => attempt(() => sdk.game.inviteLink({ party: code })) ?? null,
+    inviteLink: async (code) => attempt(() => sdk.game.inviteLink({ party: code })) ?? null,
     get inviteParty() {
       return attempt(() => sdk.game.inviteParams?.party) ?? null;
     },
@@ -243,6 +212,6 @@ export function sdkPlatform(sdk: CrazyGamesSDK, fallback: Platform): Platform {
       return type === undefined ? fallback.touchDevice : type !== "desktop";
     },
     ownsFullscreen: true,
-    houseAdsOnly: true,
+    billboards: "house",
   };
 }
