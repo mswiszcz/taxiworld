@@ -26,4 +26,5 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Protocol]] — WebSocket messages, party messages and HTTP, compact snapshot format, interest management, events.
 - [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
+- [[CrazyGames]] — the CrazyGames portal build: how it is built and tested, the SDK touch points, settings, upload checklist.
 - [[Local Setup]] — running the stack locally.

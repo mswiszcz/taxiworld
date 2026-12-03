@@ -21,7 +21,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Shifts
 
 - Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **135 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
 - `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
@@ -334,12 +334,13 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                 | Paid when                     | Reason in ledger |
-| ---------------------- | ----------------------------- | ---------------- |
-| Street coins, trails   | Collected during the shift    | `shift`          |
-| [[#Shift payout]]      | Shift banked                  | `shift`          |
-| [[#Missions]] reward   | Mission completed             | `shift`          |
-| [[#Challenges]] reward | Goal completed for the period | `challenge`      |
+| Source                 | Paid when                                                               | Reason in ledger |
+| ---------------------- | ----------------------------------------------------------------------- | ---------------- |
+| Street coins, trails   | Collected during the shift                                              | `shift`          |
+| [[#Shift payout]]      | Shift banked                                                            | `shift`          |
+| [[#Missions]] reward   | Mission completed                                                       | `shift`          |
+| [[#Challenges]] reward | Goal completed for the period                                           | `challenge`      |
+| [[#Ad bonus]]          | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -354,6 +355,16 @@ Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/ec
 - Grade pay from `WALLET.gradePayout`: S **40**, A **30**, B **20**, C **12**, D **8**, E **4** Cab Coins. The grade is the [[#Licence grade]] from the shift's money.
 - Placement: only when at least `minRankedForPlacement` = **5** cabs were ranked. Rank 1 adds **20**, ranks 2–3 add **10**, ranks 4–10 add **5**, below 10 adds nothing.
 - Placement needs a full shift: a cab that leaves mid-shift is banked with its grade pay only (passed as rank 0), so quitting while ahead never pays placement. Shifts that end on the clock keep placement.
+
+### Ad bonus
+
+The CrazyGames build offers "Double coins" on the results card of a **public** shift ([[CrazyGames#Double coins]]).
+
+- Only a cab that plays as `crazygames` (build and socket both say so, [[Protocol#Platform]]) is offered it, and only when the shift paid more than 0 Cab Coins.
+- The bonus equals the shift's whole payout: `walletEarned + payout`, so the shift pays twice. It is credited under reason `adBonus` with the shift's own ref (`<owner>:<played at ISO>`), so it cannot be claimed twice.
+- The client asks only after a rewarded ad finished. An ad error or an unfilled ad gives nothing.
+- A claim lasts 10 minutes, belongs to the player who earned it and is single-use.
+- Party shifts and web players never get it. The server cannot see whether the ad was really watched, see [[CrazyGames#Known limits]].
 
 ### Missions
 
