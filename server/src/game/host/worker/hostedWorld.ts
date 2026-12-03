@@ -122,7 +122,7 @@ export class HostedWorld extends World {
     this.services.outbox.push({ t: "empty", wid: this.id });
   }
 
-  private mirrorCabs(): void {
+  mirrorCabs(): void {
     const cabs = [];
     for (const id of this.members.keys()) {
       const cab = this.simulation.find(id);

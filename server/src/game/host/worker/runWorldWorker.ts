@@ -80,19 +80,17 @@ class WorldWorker {
   }
 
   private create(item: CreateItem): void {
-    this.creating.set(item.wid, []);
-    this.cities.runtime(item.city).then(
-      (runtime) => this.settle(item, runtime),
-      (err: unknown) => {
-        this.services.log.error({ err, wid: item.wid, city: item.city }, "city runtime failed");
-        this.settle(item, null);
-      },
-    );
+    const pending: WorldItem[] = [];
+    this.creating.set(item.wid, pending);
+    void this.cities.runtime(item.city).then((runtime) => this.settle(item, pending, runtime));
   }
 
-  private settle({ wid, options }: CreateItem, runtime: CityRuntime | null): void {
-    const pending = this.creating.get(wid);
-    if (!pending) return;
+  private settle(
+    { wid, options }: CreateItem,
+    pending: WorldItem[],
+    runtime: CityRuntime | null,
+  ): void {
+    if (this.creating.get(wid) !== pending) return;
     this.creating.delete(wid);
     if (!runtime) {
       this.services.outbox.push({ t: "lost", wid, reason: "unavailable" });
@@ -110,6 +108,7 @@ class WorldWorker {
   private startRound(world: HostedWorld, { rid, humans }: Extract<WorldItem, { t: "startRound" }>) {
     try {
       const startTick = world.simulation.startRound(humans);
+      world.mirrorCabs();
       this.services.outbox.push({ t: "roundStarted", wid: world.id, rid, startTick });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -137,9 +136,6 @@ class WorldWorker {
         break;
       case "start":
         world.start();
-        break;
-      case "stop":
-        world.stop();
         break;
       case "destroy":
         world.stop();

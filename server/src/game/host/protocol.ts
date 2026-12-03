@@ -25,7 +25,7 @@ export type ToWorkerItem =
   | { t: "raw"; wid: WorldId; id: string; raw: string }
   | { t: "msg"; wid: WorldId; id: string; message: GameplayMessage }
   | { t: "startRound"; wid: WorldId; rid: RoundRequestId; humans: readonly string[] }
-  | { t: "start" | "stop" | "destroy"; wid: WorldId }
+  | { t: "start" | "destroy"; wid: WorldId }
   | { t: "catalog"; catalog: CatalogState }
   | { t: "shutdown" };
 

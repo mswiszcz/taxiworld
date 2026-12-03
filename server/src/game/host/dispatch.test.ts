@@ -69,7 +69,7 @@ describe("dispatchWorkerBatch", () => {
     expect(bad).toEqual(["nope"]);
   });
 
-  it("saves an ad bonus before its shift-over frame", () => {
+  it("starts the bonus save before the frame", () => {
     const { calls, effects, cid, dispatch } = setup();
     const claim = { owner: "a", amount: 10, ref: "r" };
     dispatch(

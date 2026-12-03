@@ -168,5 +168,25 @@ describe("InProcessWorldHost", () => {
       expect(shifts.record).toHaveBeenCalledWith(expect.objectContaining({ ownerId: "a" }));
       expect(world.find("a")).toBeUndefined();
     });
+
+    it("banks a shift in a world never started", async () => {
+      const world = openWorld();
+      world.add(profileFor("a"), hostRecorder().client);
+      await world.ready;
+      await host.close();
+      expect(shifts.record).toHaveBeenCalledWith(expect.objectContaining({ ownerId: "a" }));
+    });
+
+    it("does not bank a finished round again", async () => {
+      const world = openWorld({ party });
+      world.add(profileFor("a"), hostRecorder().client);
+      await world.startRound(["a"]);
+      world.start();
+      await vi.advanceTimersByTimeAsync((party.hardCapSeconds + 1) * 1000);
+      const banked = shifts.record.mock.calls.length;
+      await host.close();
+      expect(banked).toBe(1);
+      expect(shifts.record).toHaveBeenCalledTimes(banked);
+    });
   });
 });

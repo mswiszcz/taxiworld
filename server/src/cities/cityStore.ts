@@ -26,8 +26,17 @@ export class CityStore {
   runtime(id: CityId): Promise<CityRuntime | null> {
     return memoised(this.runtimes, id, async () => {
       const city = await this.load(id);
-      return city && createCityRuntime(id, JSON.parse(city.json) as CityData);
+      return city && this.build(id, city);
     });
+  }
+
+  private build(id: CityId, city: LoadedCity): CityRuntime | null {
+    try {
+      return createCityRuntime(id, JSON.parse(city.json) as CityData);
+    } catch (error) {
+      this.log.warn({ err: error, city: id }, "city runtime unavailable");
+      return null;
+    }
   }
 
   private async read(id: CityId): Promise<LoadedCity | null> {

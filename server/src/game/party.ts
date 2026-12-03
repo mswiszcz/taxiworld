@@ -88,8 +88,8 @@ class MemberClient implements HostClient {
     this.current()?.send(message);
   }
 
-  sendEncoded(json: string, droppable: boolean): void {
-    this.current()?.sendEncoded(json, droppable);
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
+    this.current()?.sendEncoded(json, droppable, sentAt);
   }
 
   badMessage(text: string): void {
@@ -108,8 +108,8 @@ class HeldClient implements HostClient {
     this.hold((client) => client.send(message));
   }
 
-  sendEncoded(json: string, droppable: boolean): void {
-    this.hold((client) => client.sendEncoded(json, droppable));
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
+    this.hold((client) => client.sendEncoded(json, droppable, sentAt));
   }
 
   badMessage(text: string): void {

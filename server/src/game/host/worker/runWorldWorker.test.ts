@@ -155,6 +155,18 @@ describe("runWorldWorker", () => {
         });
       });
     });
+    describe("with a city that cannot be built", () => {
+      it("loses the world after the prewarm", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "taxiworld-worker-broken-"));
+        await writeFile(join(directory, "london.json"), JSON.stringify({ adSlots: [] }));
+        const worker = await startWorker(directory);
+        await worker.send({ t: "create", wid: "w", city: "london", options: quiet });
+        await worker.until((items) => items.some((item) => item.t === "lost"));
+        expect(ofKind(worker.received, "lost")).toEqual([
+          { t: "lost", wid: "w", reason: "unavailable" },
+        ]);
+      });
+    });
   });
 
   describe("with gameplay messages", () => {
@@ -264,6 +276,19 @@ describe("runWorldWorker", () => {
       ]);
     });
 
+    it("mirrors the cabs before the start tick", async () => {
+      const worker = await startWorker();
+      await worker.open("p", partyWorld);
+      await worker.join("a", 1, "p");
+      await worker.send({ t: "startRound", wid: "p", rid: 5, humans: ["a"] });
+      await worker.until((items) => items.some((item) => item.t === "roundStarted"));
+      const kinds = worker.received.map((item) => item.t);
+      expect(kinds.indexOf("cabs")).toBeLessThan(kinds.indexOf("roundStarted"));
+      expect(ofKind(worker.received, "cabs")).toEqual([
+        { t: "cabs", wid: "p", cabs: [{ id: "a", money: 0, onShift: false }] },
+      ]);
+    });
+
     it("mirrors the cabs while running", async () => {
       const worker = await startWorker();
       await worker.open("p", partyWorld);
@@ -273,7 +298,7 @@ describe("runWorldWorker", () => {
         { t: "start", wid: "p" },
       );
       await worker.run(1100);
-      const mirrors = ofKind(worker.received, "cabs");
+      const mirrors = ofKind(worker.received, "cabs").slice(1);
       expect(mirrors).toHaveLength(2);
       expect(mirrors[0]).toEqual({
         t: "cabs",
@@ -301,6 +326,23 @@ describe("runWorldWorker", () => {
       const frames = framesFor(worker.received, 1).length;
       await worker.run(1000);
       expect(framesFor(worker.received, 1)).toHaveLength(frames);
+    });
+  });
+
+  describe("when a world id is created again", () => {
+    it("builds only the latest world", async () => {
+      const worker = await startWorker();
+      await worker.send(
+        { t: "create", wid: "p", city: "london", options: quiet },
+        { t: "destroy", wid: "p" },
+        { t: "create", wid: "p", city: "london", options: { ...quiet, party } },
+        { t: "add", wid: "p", cid: 1, profile: profileFor("a") },
+        { t: "startRound", wid: "p", rid: 1, humans: ["a"] },
+      );
+      await worker.until((items) => items.some((item) => item.t.startsWith("round")));
+      await worker.settle();
+      expect(ofKind(worker.received, "ready")).toEqual([{ t: "ready", wid: "p" }]);
+      expect(ofKind(worker.received, "roundStarted")).toHaveLength(1);
     });
   });
 

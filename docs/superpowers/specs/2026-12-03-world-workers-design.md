@@ -40,7 +40,7 @@ Run each game world on its own CPU core, so the production server (an Intel Xeon
 ## Protocol (one ordered port per worker)
 
 - **Main → worker:** `batch` of items, flushed by `setImmediate` per worker:
-  - `create`, `add`, `disconnect`, `raw`, `msg`, `startRound`, `start`, `stop`, `destroy`
+  - `create`, `add`, `disconnect`, `raw`, `msg`, `startRound`, `start`, `destroy`
   - `catalog`, broadcast to every worker
   - `shutdown`
 
