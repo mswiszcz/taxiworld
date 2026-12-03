@@ -1,5 +1,6 @@
 import type { Road, RoadKind, Vec2 } from "@taxiworld/shared";
 import {
+  SpatialGrid,
   cumulativeLengths,
   dedupe,
   distanceToSegment,
@@ -32,8 +33,8 @@ export const ZEBRA_LENGTH = 3;
 export const ZEBRA_STRIPE = 0.6;
 export const ZEBRA_PITCH = 1.1;
 export const JUNCTION_MARGIN = 2;
-export const ZEBRA_SPACING = 20;
-const ZEBRA_CHANCE = 0.65;
+export const ZEBRA_SPACING = 28;
+const ZEBRA_CHANCE = 0.42;
 const ZEBRA_MIN_ROAD = 14;
 const ZEBRA_MAX_CURVE_DOT = 0.92;
 const STOP_LINE_WIDTH = 0.45;
@@ -45,6 +46,17 @@ const DOUBLE_WIDTH = 0.18;
 const LANE_WIDTH = 3.5;
 const MARKED: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 const JOINING: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
+const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
+
+interface JoiningSeg {
+  road: Road;
+  roadIdx: number;
+  rank: number;
+  bridge: boolean;
+  a: Vec2;
+  b: Vec2;
+  half: number;
+}
 
 const keyOf = (point: Vec2) => `${point[0]},${point[1]}`;
 
@@ -74,36 +86,101 @@ export function hasZebra(junction: Junction): boolean {
   return junction.arms >= 3 && hash2(junction.point[0], junction.point[1], 41) < ZEBRA_CHANCE;
 }
 
-function landsOnOtherRoad(roads: readonly Road[], road: Road, point: Vec2): boolean {
-  for (const other of roads) {
-    if (other === road || !JOINING.has(other.kind) || other.bridge !== road.bridge) continue;
-    const reach = other.width / 2 + ZEBRA_LENGTH;
-    const line = dedupe(other.points);
+function buildJoiningGrid(roads: readonly Road[]): SpatialGrid<JoiningSeg> {
+  const grid = new SpatialGrid<JoiningSeg>(32);
+  roads.forEach((road, roadIdx) => {
+    if (!JOINING.has(road.kind)) return;
+    const rank = ROAD_RANK[road.kind];
+    const half = road.width / 2;
+    const line = dedupe(road.points);
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1]!;
       const b = line[i]!;
-      if (
-        point[0] < Math.min(a[0], b[0]) - reach ||
-        point[0] > Math.max(a[0], b[0]) + reach ||
-        point[1] < Math.min(a[1], b[1]) - reach ||
-        point[1] > Math.max(a[1], b[1]) + reach
-      ) {
-        continue;
-      }
-      if (distanceToSegment(point[0], point[1], a, b) < reach) return true;
+      grid.insertBox(
+        Math.min(a[0], b[0]) - half,
+        Math.min(a[1], b[1]) - half,
+        Math.max(a[0], b[0]) + half,
+        Math.max(a[1], b[1]) + half,
+        { road, roadIdx, rank, bridge: road.bridge, a, b, half },
+      );
     }
+  });
+  return grid;
+}
+
+function landsOnOtherRoad(
+  segGrid: SpatialGrid<JoiningSeg>,
+  road: Road,
+  point: Vec2,
+  extra = ZEBRA_LENGTH,
+): boolean {
+  for (const seg of segGrid.near(point[0], point[1], extra + 2)) {
+    if (seg.road === road || seg.bridge !== road.bridge) continue;
+    if (distanceToSegment(point[0], point[1], seg.a, seg.b) < seg.half + extra) return true;
   }
   return false;
 }
 
+function polylineLength(points: readonly Vec2[]): number {
+  let sum = 0;
+  for (let i = 1; i < points.length; i++) {
+    sum += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+  }
+  return sum;
+}
+
+function clipStripToOwnRoad(
+  strip: MarkingStrip,
+  roadIdx: number,
+  segGrid: SpatialGrid<JoiningSeg>,
+): MarkingStrip[] {
+  const myRank = ROAD_RANK[strip.road.kind];
+  const sampled: Vec2[] = [];
+  const line = dedupe(strip.points);
+  if (line.length < 2) return [];
+  sampled.push(line[0]!);
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1]!;
+    const [bx, by] = line[i]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      sampled.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
+    }
+  }
+  const onOther = (p: Vec2): boolean => {
+    for (const seg of segGrid.near(p[0], p[1], 1)) {
+      if (seg.road === strip.road || seg.bridge !== strip.road.bridge) continue;
+      if (seg.rank < myRank || (seg.rank === myRank && seg.roadIdx > roadIdx)) continue;
+      if (distanceToSegment(p[0], p[1], seg.a, seg.b) < seg.half - 0.15) return true;
+    }
+    return false;
+  };
+  const kept: MarkingStrip[] = [];
+  let run: Vec2[] = [];
+  const flush = (): void => {
+    if (run.length >= 2 && polylineLength(run) >= 1.5) {
+      kept.push({ ...strip, points: run });
+    }
+    run = [];
+  };
+  for (const p of sampled) {
+    if (onOther(p)) flush();
+    else run.push(p);
+  }
+  flush();
+  return kept;
+}
+
 export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
   const junctions = findJunctions(roads);
+  const segGrid = buildJoiningGrid(roads);
   const strips: MarkingStrip[] = [];
   const crossings: { point: Vec2; junction: Junction }[] = [];
-  for (const road of roads) {
-    if (!MARKED.has(road.kind)) continue;
+  roads.forEach((road, roadIdx) => {
+    if (!MARKED.has(road.kind)) return;
     const line = dedupe(road.points);
-    if (line.length < 2) continue;
+    if (line.length < 2) return;
     const lengths = cumulativeLengths(line);
     const total = lengths.at(-1)!;
     const stops: { s: number; junction: Junction }[] = [];
@@ -112,14 +189,20 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       if (junction) stops.push({ s: lengths[i]!, junction });
     });
     const blocked = stops.map(({ s, junction }) => {
-      const reach = zebraReach(junction) + 1;
+      const reach = hasZebra(junction)
+        ? zebraReach(junction) + STOP_LINE_OFFSET + 2.5
+        : zebraReach(junction) + 1;
       return [s - reach, s + reach] as [number, number];
     });
     for (const [from, to] of freeIntervals(total, blocked)) {
-      strips.push(...lineMarkings(road, line, lengths, from, to));
+      for (const strip of lineMarkings(road, line, lengths, from, to)) {
+        strips.push(...clipStripToOwnRoad(strip, roadIdx, segGrid));
+      }
     }
     for (const { s, junction } of stops) {
-      if (!hasZebra(junction) || total < ZEBRA_MIN_ROAD) continue;
+      if (!hasZebra(junction) || total < ZEBRA_MIN_ROAD || (road.oneway && road.width < 5)) {
+        continue;
+      }
       for (const side of [-1, 1]) {
         const centre = s + side * (junction.clearance + JUNCTION_MARGIN + ZEBRA_LENGTH / 2);
         if (centre - ZEBRA_LENGTH / 2 < 0 || centre + ZEBRA_LENGTH / 2 > total) continue;
@@ -127,21 +210,52 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
         const [tx1, ty1] = tangentAt(line, lengths, Math.min(total, centre + ZEBRA_LENGTH));
         if (tx0 * tx1 + ty0 * ty1 < ZEBRA_MAX_CURVE_DOT) continue;
         const point = pointAlong(line, lengths, centre);
+        const [tx, ty] = tangentAt(line, lengths, centre);
+        const latHalf = Math.max(0, road.width / 2 - 0.5);
         const crowded = crossings.some(
           (other) =>
             other.junction !== junction &&
             Math.hypot(other.point[0] - point[0], other.point[1] - point[1]) < ZEBRA_SPACING,
         );
-        if (crowded || landsOnOtherRoad(roads, road, point)) continue;
+        const hitsOther =
+          landsOnOtherRoad(segGrid, road, point) ||
+          landsOnOtherRoad(
+            segGrid,
+            road,
+            pointAlong(line, lengths, centre - ZEBRA_LENGTH / 2),
+            0.5,
+          ) ||
+          landsOnOtherRoad(
+            segGrid,
+            road,
+            pointAlong(line, lengths, centre + ZEBRA_LENGTH / 2),
+            0.5,
+          ) ||
+          landsOnOtherRoad(
+            segGrid,
+            road,
+            [point[0] - ty * latHalf, point[1] + tx * latHalf],
+            0.5,
+          ) ||
+          landsOnOtherRoad(segGrid, road, [point[0] + ty * latHalf, point[1] - tx * latHalf], 0.5);
+        if (crowded || hitsOther) continue;
         crossings.push({ point, junction });
         strips.push(...zebra(road, line, lengths, centre));
         const stopS = centre + side * (ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET);
         if (stopS >= 0 && stopS <= total) {
-          strips.push(stopLine(road, line, lengths, stopS, side));
+          const stop = stopLine(road, line, lengths, stopS, side);
+          const stopPt = pointAlong(line, lengths, stopS);
+          if (
+            !landsOnOtherRoad(segGrid, road, stopPt, 0.5) &&
+            !landsOnOtherRoad(segGrid, road, stop.points[0]!, 0.5) &&
+            !landsOnOtherRoad(segGrid, road, stop.points[1]!, 0.5)
+          ) {
+            strips.push(stop);
+          }
         }
       }
     }
-  }
+  });
   return strips;
 }
 
