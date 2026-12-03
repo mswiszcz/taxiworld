@@ -7,7 +7,7 @@ import {
   type PublicCityId,
   type ServerMessage,
 } from "@taxiworld/shared";
-import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
 import type { UserRepository } from "../db/users.ts";
@@ -17,6 +17,7 @@ import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
 import type { LoadoutSource } from "../game/progress.ts";
 import type { World, WorldClient } from "../game/world.ts";
+import { socketOriginAllowed, type OriginMatcher } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
 export const MAX_MESSAGE_BYTES = 1024;
@@ -40,6 +41,7 @@ export interface GameSocketDeps {
   lobby: Lobby;
   loadouts: LoadoutSource;
   parties: PartyRegistry;
+  allowsOrigin: OriginMatcher | null;
 }
 
 export interface Player {
@@ -223,7 +225,16 @@ function parse(raw: string): ClientMessage | null {
 
 export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): void {
   const connections = new Map<string, GameConnection>();
-  app.get("/ws", { websocket: true }, (socket, request) => {
+  const { allowsOrigin } = deps;
+  const preValidation = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (
+      allowsOrigin &&
+      !socketOriginAllowed(request.headers.origin, request.headers.host, allowsOrigin)
+    ) {
+      await reply.code(403).send({ error: "Origin not allowed" });
+    }
+  };
+  app.get("/ws", { websocket: true, preValidation }, (socket, request) => {
     new GameConnection(socket, deps, connections, request.log);
   });
   app.addHook("preClose", async () => {

@@ -56,3 +56,27 @@ describe("PUBLIC_URL", () => {
     });
   });
 });
+
+describe("CORS_ORIGINS", () => {
+  it("reads comma-separated origins", () => {
+    const config = loadConfig({
+      ...BASE,
+      CORS_ORIGINS: " https://play.example.com ,, https://*.crazygames.com ",
+    });
+    expect(config.CORS_ORIGINS).toEqual(["https://play.example.com", "https://*.crazygames.com"]);
+  });
+
+  describe("without the key", () => {
+    it("allows no foreign origins", () => {
+      expect(loadConfig(BASE).CORS_ORIGINS).toEqual([]);
+    });
+  });
+
+  describe("with a path instead of an origin", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, CORS_ORIGINS: "https://play.example.com/game" })).toThrow(
+        "CORS_ORIGINS.0: CORS_ORIGINS must list origins",
+      );
+    });
+  });
+});

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { Redis } from "ioredis";
 import pg from "pg";
 import { createStripePayments } from "./ads/stripePayments.ts";
+import { crazyGamesKeys } from "./auth/crazyGames.ts";
 import { buildApp } from "./app.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { migrate } from "./db/migrate.ts";
@@ -37,6 +38,10 @@ async function main(): Promise<void> {
     adDirectory: AD_DIRECTORY,
     adAdmins: config.AD_ADMIN_IDS,
     payments,
+    corsOrigins: config.CORS_ORIGINS,
+    crazyGames: config.CRAZYGAMES_GAME_ID
+      ? { gameId: config.CRAZYGAMES_GAME_ID, keys: crazyGamesKeys() }
+      : undefined,
     clientDirectory,
     portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },

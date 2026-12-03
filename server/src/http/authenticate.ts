@@ -17,6 +17,15 @@ export function bearerToken(header: string | undefined): string | null {
   return match?.[1] ?? null;
 }
 
+export async function guestSessionOf(
+  sessions: SessionStore,
+  request: FastifyRequest,
+): Promise<{ token: string; id: string } | null> {
+  const token = bearerToken(request.headers.authorization);
+  const identity = token ? await sessions.resolve(token) : null;
+  return token && identity?.guest ? { token, id: identity.id } : null;
+}
+
 export function authenticate(sessions: SessionStore) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const token = bearerToken(request.headers.authorization);

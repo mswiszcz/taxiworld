@@ -139,3 +139,51 @@ describe("WebSocket /ws", () => {
     });
   });
 });
+
+describe("WebSocket /ws origin", () => {
+  let guarded: FastifyInstance;
+  let guardedUrl: string;
+  let host: string;
+
+  beforeEach(async () => {
+    guarded = (await buildTestApp(database, { corsOrigins: ["https://*.crazygames.com"] })).app;
+    const address = await guarded.listen({ port: 0, host: "127.0.0.1" });
+    guardedUrl = `${address.replace("http", "ws")}/ws`;
+    host = new URL(address).host;
+  });
+  afterEach(async () => guarded.close());
+
+  async function welcomed(target: string, origin?: string): Promise<boolean> {
+    const client = await connectSocket(target, origin ? { origin } : {});
+    client.send(hello(await guestToken()));
+    await client.next("welcome");
+    client.socket.close();
+    return true;
+  }
+
+  describe("with allowed origins", () => {
+    it("accepts a listed origin", async () => {
+      expect(await welcomed(guardedUrl, "https://www.crazygames.com")).toBe(true);
+    });
+
+    it("accepts its own host", async () => {
+      expect(await welcomed(guardedUrl, `http://${host}`)).toBe(true);
+    });
+
+    it("accepts a request without an Origin", async () => {
+      expect(await welcomed(guardedUrl)).toBe(true);
+    });
+
+    it("refuses a foreign origin", async () => {
+      await expect(
+        connectSocket(guardedUrl, { origin: "https://evil.example.com" }),
+      ).rejects.toThrow("403");
+    });
+  });
+
+  describe("without allowed origins", () => {
+    it("accepts any origin", async () => {
+      expect(await welcomed(url, "https://evil.example.com")).toBe(true);
+    });
+  });
+});
