@@ -9,6 +9,14 @@ Request (2026-12-03): "there are still issues with buildings - either intersecti
 
 Integration branch `feat/buildings-2`, base `ce634f7`. Advisor: on (asked; not confirmed).
 
+## Decisions
+
+- Ads (user, 2026-12-03: "ads should be breakable, and billboards should be both sided"):
+  - Billboards and post ads break like the smashables: server-authoritative, smash tip, 30 s restore, no impressions while broken.
+  - Wall murals stay solid.
+  - The billboard back shows the same creative, readable.
+  - No new ad slots; bus-stop posters are unchanged.
+
 ## Tasks
 
 | ID    | Tier | Task                                                          | Status  | SHA |
