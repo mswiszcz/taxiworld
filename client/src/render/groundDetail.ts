@@ -7,7 +7,7 @@ const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
 const SURFACE_PACK_MAX = 512;
 const STRENGTH = { asphalt: 0.25, slab: 0.4, plaza: 0.36, grass: 0.35, patch: 0.3, paving: 0.28 };
-const PAVING_WARMTH = 0.12;
+const PAVING_WARMTH = 0.06;
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
 export type SurfacePack = "walls" | "ground";

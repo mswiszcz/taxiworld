@@ -224,7 +224,6 @@ export function facadeMaterial(atlas: Texture, surfaces: Texture): MeshStandardM
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
-    flatShading: true,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };

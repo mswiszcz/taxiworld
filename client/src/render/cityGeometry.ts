@@ -142,14 +142,14 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
 const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
-  major: "#4C4A48",
-  minor: "#53504D",
-  service: "#5B5854",
-  pedestrian: "#DCD2BE",
+  major: "#5C5C60",
+  minor: "#636366",
+  service: "#6A6A6C",
+  pedestrian: "#D8D2C6",
 };
 const KERB_COLOR = "#9A9488";
 const MARKING_COLORS: Record<MarkingColor, string> = { white: "#F5F5F5", yellow: "#FFD23F" };
-const FOOTWAY = "#CFC6B4";
+const FOOTWAY = "#CBC6BC";
 const FASCIA = "#B8AC94";
 const PARAPET = "#D9CFB8";
 const PARAPET_TOP = "#EDE6D6";
