@@ -403,7 +403,7 @@ Cars, drivers, traffic and people are GLBs authored as Blender Python scripts in
 - **Drivers**: blocky figure with sunglasses; flat cap, beanie or spiky hair; skin, hair and jacket from the roster.
 - **Traffic**: sedan, hatchback, van, estate, compact (red, blue, white, teal, purple, orange), black cab and red double-decker.
 - **Pedestrians and customers**: six blocky variants with posable arms; shirt tinted per instance.
-- **Props**: GLB market stall, litter bin and bollard; ramps hazard-striped.
+- **Props**: GLB hot-dog cart (`stall`), litter bin and bollard; ramps hazard-striped.
 - **Animals** (`animals.glb`): dog, cat, fox, squirrel, pigeon, duck, swan, horse with rider, ball; see [[Animals]].
 - **Overlays** (procedural): red double-decker body, striped umbrella dome, pea-soup cloud, pigeon flock, royal glow.
 

@@ -28,10 +28,27 @@ Append `--turntables <dir>` after the output folder to also render Eevee preview
 | Script          | Models                                                                                                                                                                                                                                                           | Budget                                       |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `landmarks.py`  | `elizabeth_tower`, `london_eye` (`eye_frame`, `eye_wheel`, `eye_capsule`), `nelsons_column`, `fountain`, `abbey_west_front`, `gallery_portico`, `st_martin_steeple`, `cleopatras_needle`, `victoria_tower`, `palace_spire`, `palace_pinnacle`                    | ≤ 15k tris each (actual 36–3.7k), 1.15 MB    |
-| `city_props.py` | `tree_round`, `tree_tall`, `tree_small`, `lamp_post`, `phone_box`, `post_box`, `bench`, `bus_stop`, `planter`, `stall`, `bin`, `bollard`, `road_barrier`, `traffic_cone`, `road_closed_sign`, `hoarding_panel`, `boat_tour`, `boat_small`, `gull`, `cloud_a/b/c` | ≤ 800 tris per prop (actual 80–664), 0.48 MB |
+| `city_props.py` | `tree_round`, `tree_tall`, `tree_small`, `lamp_post`, `phone_box`, `post_box`, `bench`, `bus_stop`, `planter`, `stall`, `bin`, `bollard`, `road_barrier`, `traffic_cone`, `road_closed_sign`, `hoarding_panel`, `boat_tour`, `boat_small`, `gull`, `cloud_a/b/c` | ≤ 800 tris per prop (actual 80–728), 0.55 MB |
 
 > [!note] Props modelled against reference boards
-> `lamp_post`, `phone_box`, `post_box` and `bench` follow their [[Tripo Reference Boards|reference boards]] (`tools/art/tripo/out/<prop>/board.png`), checked side by side with `tools/art/board_render.py`. Two helpers in `city_props.py` carry them: `lathe` revolves a radius profile with a colour per band (lamp column and base, post box), and `rod` chains struts through points (the bench's cast-iron ends, the lamp's scroll brackets). Glazing bars and louvres are flat quads, not boxes, which keeps the phone box at 488 triangles. Triangles before → after: lamp post 362 → 598, phone box 340 → 488, post box 290 → 558, bench 204 → 636. Lamp posts are the most common prop (every 15 m on major and minor roads), so their extra triangles have not yet been measured in a live frame.
+> Every street prop and tree with a board follows it (`tools/art/tripo/out/<prop>/board.png`), checked side by side with `tools/art/board_render.py`. Helpers in `city_props.py`: `lathe` revolves a radius profile with a colour per band (lamp column and base, post box, bin, bollard), `rod` chains struts through points (bench ends, lamp scrolls), `trunk` and `leafy` build curved trunks with a root flare and faceted clusters, `curved_panel` lays a quad strip on a cylinder (the bin's dark slots), `umbrella` builds the stall's scalloped two-colour canopy and `canopy_arc` the bus shelter's arched roof. Glazing bars, louvres and poster art are flat quads, not boxes.
+>
+> | Prop | Triangles before → after | Now |
+> | ---- | ------------------------ | --- |
+> | `lamp_post` | 362 → 598 | bell base, ringed column, scroll brackets, amber lantern, spire |
+> | `phone_box` | 340 → 488 | glazing bars, glowing signs, pilasters, louvred panels, crown |
+> | `post_box` | 290 → 558 | black plinth, ribbed cap, framed slot |
+> | `bench` | 204 → 636 | cast-iron scroll ends, chunky slats |
+> | `bus_stop` | 292 → 364 | dark frame, purple arched roof, three-bay back with a glowing poster, bench (the red roundel sign pole is gone, as on the board) |
+> | `bin` | 266 → 538 | 1 m cylinder, gold band, dark slots front and back, ribbed body, domed lid |
+> | `bollard` | 222 → 496 | stepped base with bolts, tapered body, gold ring, domed head with bosses |
+> | `planter` | 356 → 600 | square 1.3 m sandstone box with framed panels, shrub mound with pink and yellow flowers |
+> | `stall` | 664 → 728 | yellow hot-dog cart on two wheels, striped umbrella, hot-dog picture, grill, buns, bottles (was a fruit stall) |
+> | `tree_round` | 460 → 520 | curved trunk with root flare, eight faceted clusters |
+> | `tree_tall` | 440 → 540 | poplar column of stacked clusters with side bumps |
+> | `tree_small` | 512 → 496 | pink cherry blossom on a twisting trunk with six branches (was a green tree in a guard) |
+>
+> Lamp posts are the most common prop (every 15 m on major and minor roads) and trees the next, so the extra triangles have not yet been measured in a live frame. Smashables keep their origin and stay inside their `SMASHABLE_RADIUS` (stall 1.6 m, bin 0.5 m, bollard 0.3 m).
 
 ## Buildings
 

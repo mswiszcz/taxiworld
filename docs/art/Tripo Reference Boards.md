@@ -83,7 +83,7 @@ Roads and terrain are procedural (see [[City and Landmarks#Buildings]]) and get 
 
 A board is a reference, not always a Tripo input. Hard-surface assets (vehicles, car parts, street props, buildings, landmarks) are modelled as Blender scripts in `tools/art/` against their board. The script controls named nodes, material slots, the triangle budget and parts that fit by construction, which Tripo output does not give. Organic assets (character bodies, hair, clothing, animals) go through Tripo and are cleaned up in Blender (decimated, split into pieces, rigged, renamed to the client's node and material names).
 
-Built this way so far: the cab (`tools/art/cabbie.py`, see [[Vehicles and Characters#Regenerate]]) and the lamp post, phone box, post box and bench (`tools/art/city_props.py`, see [[City and Landmarks#Models]]). `tools/art/board_render.py` renders a GLB in the board layout for side-by-side review.
+Built this way so far: the cab (`tools/art/cabbie.py`, see [[Vehicles and Characters#Regenerate]]) and every street prop and tree that has a board: lamp post, phone box, post box, bench, bus stop, bin, bollard, planter, stall and the three trees (`tools/art/city_props.py`, see [[City and Landmarks#Models]]). `tools/art/board_render.py` renders a GLB in the board layout for side-by-side review.
 
 ## Related
 
