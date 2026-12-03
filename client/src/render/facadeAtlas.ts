@@ -63,6 +63,7 @@ const DRIPS = {
   sill: 0.7,
 };
 const SOOT = { darken: 0.55, desaturate: 0.3 };
+const PLAIN_DIRT = 0.5;
 const SILLS: Partial<
   Record<keyof typeof ATLAS_ROWS, { sill: number; centres: [number, number]; half: number }>
 > = {
@@ -283,6 +284,7 @@ export function facadeMaterial({
         float reliefMask = 1.0;
         float baseGrime = 0.0;
         float soot = 0.0;
+        float dirtiness = 1.0;
         vec3 soiled(vec3 color, float amount) {
           float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
           return mix(color, vec3(grey), ${SOOT.desaturate.toFixed(2)} * amount) * (1.0 - ${SOOT.darken.toFixed(2)} * amount);
@@ -360,10 +362,11 @@ export function facadeMaterial({
         bool facadeWall = vFacade.x >= 0.0 && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
         bool plain = surface == 0 && facadeWall && vUpright > 0.5;
         if (wall || plain) {
+          dirtiness = wall ? 1.0 : ${PLAIN_DIRT.toFixed(2)};
           float span = ${WEATHERING.metres.toFixed(1)};
           float grime = textureGrad(wallSurfaces, vWall / span + buildingShift, wallDx / span, wallDy / span).a - 0.5;
           float rise = vUpright * (1.0 - smoothstep(0.0, ${WEATHERING.rise.toFixed(1)}, vWall.y));
-          soot = smoothstep(${WEATHERING.patch[0].toFixed(2)}, ${WEATHERING.patch[1].toFixed(2)}, -grime) * mix(${WEATHERING.soot.toFixed(2)}, ${(WEATHERING.soot + WEATHERING.foot).toFixed(2)}, rise);
+          soot = dirtiness * smoothstep(${WEATHERING.patch[0].toFixed(2)}, ${WEATHERING.patch[1].toFixed(2)}, -grime) * mix(${WEATHERING.soot.toFixed(2)}, ${(WEATHERING.soot + WEATHERING.foot).toFixed(2)}, rise);
           baseGrime = ${WEATHERING.base.toFixed(3)} * rise;
           float mottleSpan = ${MOTTLE.metres.toFixed(1)};
           float mottle = textureGrad(wallDetail, vWall / mottleSpan + buildingShift.yx, wallDx / mottleSpan, wallDy / mottleSpan).b - 0.5;
@@ -421,7 +424,7 @@ export function facadeMaterial({
               float column = floor(across / ${DRIPS.column.toFixed(2)} + roll * 13.0);
               streak = smoothstep(0.3, 1.0, fract(sin(column * 91.7 + seed) * 43758.5453));
             }
-            soot += hang * mix(${DRIPS.wash.toFixed(2)}, 1.0, streak);
+            soot += dirtiness * hang * mix(${DRIPS.wash.toFixed(2)}, 1.0, streak);
           }
           diffuseColor.rgb = soiled(diffuseColor.rgb, clamp(soot, 0.0, 1.0));
           vec3 curtain = roll < 0.07 ? vec3(0.95, 0.55, 0.45) : roll < 0.14 ? vec3(0.95, 0.85, 0.55) : vec3(0.55, 0.75, 0.6);
