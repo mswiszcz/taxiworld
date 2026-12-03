@@ -405,6 +405,29 @@ All positions respect `env(safe-area-inset-*)`, HUD text scales with `clamp()` o
 
 With post on, the canvas is created without antialiasing and the composer's render target carries the MSAA samples instead. Texture detail per profile: facade atlas tile 512 / 256 / 128 px, surface packs 512² / 512² / 256², anisotropy cap 16 / 4 / 2 (three clamps it to the GPU limit). `Stage` resets `renderer.info` once per frame, so `__taxiworld.stats()` counts every pass, not just the last one.
 
+## Dev camera
+
+`client/dev/camera.html` (script `src/dev/camera.ts`) renders a city through the real `CityView` and `Stage` from a camera set by the URL. It needs no server, database or Redis: Vite imports `shared/data/<city>.json` directly. It shows the static city only (buildings, roads, landmarks, street props, ambience), with no cabs, traffic or people.
+
+Open `http://localhost:5173/dev/camera.html?city=london-soho&profile=desktop&x=0&y=0&h=40&yaw=0&pitch=-20&fov=65` while `npm run dev` (or `npm run dev -w client`) runs.
+
+| Parameter | Meaning                                                | Default   | Range                |
+| --------- | ------------------------------------------------------ | --------- | -------------------- |
+| `city`    | a city id from `CITIES`                                | `london`  | unknown id → error   |
+| `profile` | `desktop`, `phone` or `low` (see [[#Quality profile]]) | `desktop` | unknown name → error |
+| `x`, `y`  | camera position in world metres (east, north)          | `0`, `0`  | not a number → error |
+| `h`       | camera height in metres above the terrain at `x`, `y`  | `40`      | clamped to 0.5–600   |
+| `yaw`     | look direction in degrees, 0 = east, counter-clockwise | `0`       | wrapped to −180..180 |
+| `pitch`   | degrees above the horizon; negative looks down         | `-20`     | clamped to −89..89   |
+| `fov`     | vertical field of view in degrees                      | `65`      | clamped to 15–120    |
+
+Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
+
+- **Agents** drive it by URL alone: open the URL, wait for `window.__camera.ready` (or `window.__camera.error`, which holds the parse or load error), then take the screenshot. Load each view fresh: headless Chrome drops to `about:blank` after a while.
+- **Humans** fly with WASD, Q/E down/up, Shift ×4, and drag with the mouse to look. The URL follows the camera (`history.replaceState`), so copying it shares the spot.
+
+Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
+
 ## Performance
 
 Measured on the generated London data (2949 buildings, 1995 roads, 400 smashables, 40 ramps):
