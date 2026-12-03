@@ -20,7 +20,6 @@ import type { World, WorldClient } from "../game/world.ts";
 import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
-export const MAX_MESSAGE_BYTES = 1024;
 export const MAX_MESSAGES_PER_SECOND = 90;
 export const MAX_BAD_MESSAGES = 10;
 export const MAX_BUFFERED_BYTES = 256 * 1024;

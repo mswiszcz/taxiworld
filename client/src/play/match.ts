@@ -1,6 +1,5 @@
 import { Group, Vector3, type Object3D } from "three";
 import {
-  AD_LOADED_MAX,
   CollisionWorld,
   DRIVERS,
   IDLE_INPUT,
@@ -9,6 +8,7 @@ import {
   POACH,
   RoadGraph,
   TICK_DT,
+  adsLoadedMessages,
   coinSites,
   dropoffPoints,
   nameFromSeed,
@@ -540,9 +540,7 @@ export class Match {
   }
 
   private sendAdsLoaded(ads: AdAssignment[]): void {
-    for (let start = 0; start < ads.length; start += AD_LOADED_MAX) {
-      this.link?.send({ t: "adsLoaded", ads: ads.slice(start, start + AD_LOADED_MAX) });
-    }
+    for (const message of adsLoadedMessages(ads)) this.link?.send(message);
   }
 
   private dressOwnCab(look: CabLook): void {
@@ -713,7 +711,7 @@ export class Match {
   private resultsExtras(bonus: string | undefined): ResultsExtras {
     const banner = bannerSlot("results-banner");
     if (import.meta.env.VITE_PLATFORM !== "crazygames") return { banner };
-    const claim = claimableBonus(bonus, platform.id);
+    const claim = claimableBonus(bonus, platform.adsAvailable);
     if (!claim) return { banner };
     const token = this.session.token;
     return {
@@ -929,6 +927,7 @@ export class Match {
 
   private syncGameplay(): void {
     const playing = inGameplay({
+      connection: this.status.kind,
       drivable: Boolean(this.predictor),
       onShift: this.snapshot?.self.onShift ?? false,
       paused: this.hud?.modalOpen ?? false,

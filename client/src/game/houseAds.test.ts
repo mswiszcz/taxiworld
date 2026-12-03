@@ -13,13 +13,32 @@ describe("drawnCreative", () => {
     it("draws the assigned creative", () => {
       expect(drawnCreative("billboard", 4, "acme-wide", false, catalog)).toBe("acme-wide");
     });
+
+    it("draws an assigned promo", () => {
+      expect(drawnCreative("billboard", 4, "house-advertise-wide", false, catalog)).toBe(
+        "house-advertise-wide",
+      );
+    });
   });
 
   describe("with house-only", () => {
     it("keeps an assigned house creative", () => {
-      expect(drawnCreative("billboard", 4, "house-advertise-wide", true, catalog)).toBe(
-        "house-advertise-wide",
+      expect(drawnCreative("billboard", 4, "house-shop-wide", true, catalog)).toBe(
+        "house-shop-wide",
       );
+    });
+
+    it("swaps a sell-your-ad promo for a house one", () => {
+      expect(drawnCreative("billboard", 0, "house-advertise-wide", true, catalog)).toBe(
+        "house-parties-wide",
+      );
+      expect(drawnCreative("billboard", 1, "house-advertise-wide", true, catalog)).toBe(
+        "house-shop-wide",
+      );
+    });
+
+    it("blanks a promo with no house swap", () => {
+      expect(drawnCreative("post", 3, "house-advertise-tall", true, catalog)).toBe("");
     });
 
     it("swaps a paid creative for a house one", () => {

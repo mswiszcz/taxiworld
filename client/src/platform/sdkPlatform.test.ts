@@ -7,9 +7,9 @@ import type {
   CrazyGamesSDK,
 } from "./crazygamesSdk.d.ts";
 import type { Platform } from "./platform.ts";
-import { AD_TIMEOUT_MS, sdkPlatform } from "./sdkPlatform.ts";
+import { AD_TIMEOUT_MS, BANNER_COOLDOWN_MS, sdkPlatform } from "./sdkPlatform.ts";
 
-const fallback = { inviteLink: (code: string) => `https://web.example/p/${code}` } as Platform;
+const fallback = { touchDevice: false } as Platform;
 
 const user: CGUser = {
   __dangerousUserId: "u1",
@@ -48,6 +48,7 @@ function fakeSdk() {
       requestAd: vi.fn((type: string, callbacks: CGAdCallbacks) => {
         ads.push({ type, callbacks });
       }),
+      hasAdblock: vi.fn(() => Promise.resolve(false)),
     },
     banner: {
       requestResponsiveBanner: vi.fn(() => Promise.resolve()),
@@ -191,15 +192,28 @@ describe("sdkPlatform", () => {
       vi.useRealTimers();
     });
 
-    it("settles a midgame request as not rewarded and ends playing", async () => {
+    it("settles a midgame request that never starts", async () => {
+      vi.useFakeTimers();
+      const { platform } = fakeSdk();
+      const playing: boolean[] = [];
+      platform.onAdPlaying((value) => playing.push(value));
+      const done = platform.midgame();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      await expect(done).resolves.toBeUndefined();
+      expect(playing).toEqual([]);
+    });
+
+    it("lets a started ad run past the timeout", async () => {
       vi.useFakeTimers();
       const { ads, platform } = fakeSdk();
       const playing: boolean[] = [];
       platform.onAdPlaying((value) => playing.push(value));
-      const done = platform.midgame();
+      const reward = platform.rewarded();
       ads[0]?.callbacks.adStarted?.();
-      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
-      await expect(done).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS * 2);
+      expect(playing).toEqual([true]);
+      ads[0]?.callbacks.adFinished?.();
+      await expect(reward).resolves.toBe(true);
       expect(playing).toEqual([true, false]);
     });
 
@@ -227,11 +241,11 @@ describe("sdkPlatform", () => {
       const playing: boolean[] = [];
       platform.onAdPlaying((value) => playing.push(value));
       const reward = platform.rewarded();
-      ads[0]?.callbacks.adStarted?.();
       await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS);
+      ads[0]?.callbacks.adStarted?.();
       ads[0]?.callbacks.adFinished?.();
       await expect(reward).resolves.toBe(false);
-      expect(playing).toEqual([true, false]);
+      expect(playing).toEqual([]);
     });
 
     it("does not time out a request that finished", async () => {
@@ -297,6 +311,57 @@ describe("sdkPlatform", () => {
     });
   });
 
+  describe("ads available", () => {
+    it("is available by default", () => {
+      const { platform } = fakeSdk();
+      expect(platform.adsAvailable).toBe(true);
+    });
+
+    describe("with an adblocker detected", () => {
+      it("is unavailable", async () => {
+        const { sdk } = fakeSdk();
+        sdk.ad.hasAdblock.mockReturnValue(Promise.resolve(true));
+        const platform = sdkPlatform(sdk as unknown as CrazyGamesSDK, fallback);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(platform.adsAvailable).toBe(false);
+      });
+    });
+
+    describe("when adblock detection fails", () => {
+      it("stays available", async () => {
+        const { sdk } = fakeSdk();
+        sdk.ad.hasAdblock.mockReturnValue(Promise.reject(new Error("offline")));
+        const platform = sdkPlatform(sdk as unknown as CrazyGamesSDK, fallback);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(platform.adsAvailable).toBe(true);
+      });
+    });
+
+    for (const code of ["adsDisabled", "adblock"]) {
+      describe(`after an ${code} error`, () => {
+        it("is unavailable", async () => {
+          const { ads, platform } = fakeSdk();
+          const reward = platform.rewarded();
+          ads[0]?.callbacks.adError?.({ code, message: "" });
+          await reward;
+          expect(platform.adsAvailable).toBe(false);
+        });
+      });
+    }
+
+    describe("after an unfilled error", () => {
+      it("stays available", async () => {
+        const { ads, platform } = fakeSdk();
+        const reward = platform.rewarded();
+        ads[0]?.callbacks.adError?.({ code: "unfilled", message: "" });
+        await reward;
+        expect(platform.adsAvailable).toBe(true);
+      });
+    });
+  });
+
   describe("muted", () => {
     it("reads muteAudio", () => {
       const { sdk, platform } = fakeSdk();
@@ -324,19 +389,67 @@ describe("sdkPlatform", () => {
   });
 
   describe("banners", () => {
-    it("requests a responsive banner", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("requests a responsive banner", async () => {
       const { sdk, platform } = fakeSdk();
-      platform.showBanner("garage-banner");
+      await expect(platform.showBanner("garage-banner")).resolves.toBe(true);
       expect(sdk.banner.requestResponsiveBanner).toHaveBeenCalledWith("garage-banner");
     });
 
     describe("when the banner request rejects", () => {
-      it("swallows the error", async () => {
+      it("reports no banner", async () => {
         const { sdk, platform } = fakeSdk();
-        const rejected = Promise.reject(new Error("bannersDisabled"));
-        sdk.banner.requestResponsiveBanner.mockReturnValue(rejected);
-        platform.showBanner("garage-banner");
-        await rejected.catch(() => undefined);
+        sdk.banner.requestResponsiveBanner.mockReturnValue(
+          Promise.reject({ code: "unfilled", message: "" }),
+        );
+        await expect(platform.showBanner("garage-banner")).resolves.toBe(false);
+      });
+    });
+
+    describe("when requesting throws", () => {
+      it("reports no banner", async () => {
+        const { sdk, platform } = fakeSdk();
+        sdk.banner.requestResponsiveBanner.mockImplementation(throwing);
+        await expect(platform.showBanner("garage-banner")).resolves.toBe(false);
+      });
+    });
+
+    describe("within the cooldown of a container", () => {
+      it("waits until the cooldown passes", async () => {
+        vi.useFakeTimers();
+        const { sdk, platform } = fakeSdk();
+        await platform.showBanner("garage-banner");
+        platform.clearBanner("garage-banner");
+        await vi.advanceTimersByTimeAsync(5_000);
+        const shown = platform.showBanner("garage-banner");
+        await vi.advanceTimersByTimeAsync(BANNER_COOLDOWN_MS - 5_001);
+        expect(sdk.banner.requestResponsiveBanner).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(sdk.banner.requestResponsiveBanner).toHaveBeenCalledTimes(2);
+        await expect(shown).resolves.toBe(true);
+      });
+
+      it("skips a banner cleared while waiting", async () => {
+        vi.useFakeTimers();
+        const { sdk, platform } = fakeSdk();
+        await platform.showBanner("garage-banner");
+        platform.clearBanner("garage-banner");
+        const shown = platform.showBanner("garage-banner");
+        platform.clearBanner("garage-banner");
+        await vi.advanceTimersByTimeAsync(BANNER_COOLDOWN_MS);
+        expect(sdk.banner.requestResponsiveBanner).toHaveBeenCalledOnce();
+        await expect(shown).resolves.toBe(true);
+      });
+
+      it("does not delay another container", async () => {
+        vi.useFakeTimers();
+        const { sdk, platform } = fakeSdk();
+        await platform.showBanner("garage-banner");
+        await platform.showBanner("results-banner");
+        expect(sdk.banner.requestResponsiveBanner).toHaveBeenCalledTimes(2);
       });
     });
 
@@ -402,10 +515,10 @@ describe("sdkPlatform", () => {
     });
 
     describe("when the invite link throws", () => {
-      it("falls back to the web link", () => {
+      it("has no link", () => {
         const { sdk, platform } = fakeSdk();
         sdk.game.inviteLink.mockImplementation(throwing);
-        expect(platform.inviteLink("K7QX")).toBe("https://web.example/p/K7QX");
+        expect(platform.inviteLink("K7QX")).toBeNull();
       });
     });
 

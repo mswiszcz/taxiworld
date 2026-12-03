@@ -258,7 +258,7 @@ describe("AdView", () => {
       expect(countOf(view, "billboard:house-shop-wide")).toBe(1);
     });
 
-    it("never reports a swapped slot", async () => {
+    it("never reports a slot", async () => {
       const onShown = vi.fn();
       const view = new AdView(slots, flat, { loader: okLoad, houseOnly: true });
       view.onShown = onShown;
@@ -267,7 +267,9 @@ describe("AdView", () => {
         [3, "house-shop-mural"],
       ]);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(onShown).toHaveBeenCalledExactlyOnceWith([[3, "house-shop-mural"]]);
+      view.resetReports();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).not.toHaveBeenCalled();
     });
   });
 });

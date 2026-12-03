@@ -1,10 +1,11 @@
 import { WALLET, type LicenceGrade } from "@taxiworld/shared";
-import { NO_AD_NOTICE, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
+import { doubleCoinsNotice, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
 import {
   formatCoins,
   formatMoney,
   formatRank,
   guestKeepPrompt,
+  guestLoginHint,
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
@@ -89,6 +90,8 @@ export function resultsView(
     { class: "results-wallet", "aria-hidden": "true" },
     ...walletLines(payout),
   );
+  const keepPrompt = guestKeepPrompt(platform, WALLET.currency);
+  const loginHint = guestLoginHint(platform);
   const notice = el("p", { class: "results-notice ink", role: "status" });
   let disposed = false;
   const double =
@@ -96,8 +99,8 @@ export function resultsView(
     doubleCoinsButton(payout.total, extras.doubleCoins, (outcome) => {
       if (disposed) return;
       primary?.focus();
-      if (outcome.kind === "unavailable") {
-        setText(notice, NO_AD_NOTICE);
+      if (outcome.kind !== "claimed") {
+        setText(notice, doubleCoinsNotice(outcome));
         return;
       }
       const doubled = shiftPayoutLines(results.walletEarned, results.payout, payout.total);
@@ -131,14 +134,9 @@ export function resultsView(
       el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
     ),
     wallet,
-    results.guest &&
-      el(
-        "p",
-        { class: "results-register ink" },
-        guestKeepPrompt(platform.allowsOwnAccounts, WALLET.currency),
-      ),
+    results.guest && keepPrompt && el("p", { class: "results-register ink" }, keepPrompt),
     results.guest
-      ? el("p", { class: "muted" }, "Playing as a guest. Log in from the garage to keep scores.")
+      ? loginHint && el("p", { class: "muted" }, loginHint)
       : el("p", { class: "muted" }, "Saved to your London leaderboard."),
     primary,
     double,
