@@ -1280,6 +1280,16 @@ describe("buildCityGeometry", () => {
           }
         });
 
+        it("closes the wall up to the gable", () => {
+          const wall = faces(chunk).filter(
+            (face) => Math.abs(face.normal.y) < 0.1 && near(face, 0),
+          );
+          const spans = wall.map(({ points }) => points.map((p) => p.y));
+          for (let y = 0.5; y < eaves; y += 0.05) {
+            expect(spans.some((ys) => Math.min(...ys) <= y && Math.max(...ys) >= y)).toBe(true);
+          }
+        });
+
         it("copes the gable top in stone", () => {
           const ridge = ridgeOf(chunk);
           const coping = faces(chunk).filter(
