@@ -20,6 +20,7 @@ import {
   type Texture,
 } from "three";
 import { outdoorSky } from "./environment.ts";
+import "./flatNormals.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
