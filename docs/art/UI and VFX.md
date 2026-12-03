@@ -79,13 +79,15 @@ Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap 
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
 
-| Level   | Profile | Passes                                                                                                                                     |
-| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → UnrealBloom (0.45, r 0.4, threshold 1.8) → Grade |
-| `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                       |
-| `off`   | low     | direct render, canvas MSAA on                                                                                                              |
+| Level   | Profile | Passes                                                                                                                                                 |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → `BloomPass` (0.45, r 0.4, threshold 1.8, ceiling 16) → Grade |
+| `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                                   |
+| `off`   | low     | direct render, canvas MSAA on                                                                                                                          |
 
 The bloom threshold sits above lit white (pavement, zebras, white stucco reach about 1.0–1.2 in linear HDR), so only emissive or additive things glow: TAXI sign, lamps, beacon, tips VFX. The old 0.92 threshold bloomed every sunlit white surface and caused the milky haze.
+
+`BloomPass` extends three's `UnrealBloomPass` and patches its high-pass shader (`sanitisedHighPass`): a NaN texel becomes black and every texel is capped at 16 before the threshold. Without the cap, a few broken pixels flood the whole frame. Three's derivative `flatShading` gives degenerate normals on far sliver triangles, and in one desktop view 8 such pixels on the flat-shaded perimeter hoarding reached about 32 000. The bloom mips spread them into a white blob over the middle of the screen (rooftop survey §13). `render/flatNormals.ts` now fixes the source (see [[Client]], "Tone mapping and facade shading"), and the cap stays as a backstop. In that view, with the hoarding smooth-shaded, no pixel went above 2, so the cap sits well clear of real glow. If three changes the shader and the patch cannot find its anchor, `sanitisedHighPass` throws at start-up instead of silently dropping the guard.
 
 `OcclusionPass` extends three's `GTAOPass`: it reads the composer's resolved MSAA depth (normals reconstructed from depth, no extra scene render), radius 1.6 m, 12 samples, 8-sample denoise, blend 0.85. The composer swaps buffers every frame, so the pass picks up the read buffer's depth texture each frame.
 

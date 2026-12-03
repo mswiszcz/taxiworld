@@ -1840,3 +1840,92 @@ describe("cornice beside an unmarked neighbour", () => {
     });
   });
 });
+
+describe("Pass 2 road, plaza, and bridge fixes", () => {
+  it("caps low undercroft buildings below bridge soffits and omits tall encroaching buildings", () => {
+    const bridgeRoad = {
+      kind: "major" as const,
+      width: 10,
+      bridge: true,
+      points: [
+        [-40, 220],
+        [40, 220],
+      ] as Vec2[],
+    };
+    const lowWorld = buildCityGeometry(
+      {
+        ...emptyCity,
+        roads: [bridgeRoad],
+        buildings: [{ base: 0, height: 15, footprint: square(-10, 210, 20) }],
+      },
+      slope,
+    );
+    expect(lowWorld.drawnTops.get(0)).toBeLessThanOrEqual(DECK - 1.8);
+
+    const tallWorld = buildCityGeometry(
+      {
+        ...emptyCity,
+        roads: [bridgeRoad],
+        buildings: [{ base: 0, height: 35, footprint: square(-10, 210, 20) }],
+      },
+      slope,
+    );
+    expect(tallWorld.drawnTops.get(0)).toBeUndefined();
+  });
+
+  it("fills parallel-lane sliver gaps and suppresses colliding inner kerbs", () => {
+    const parallel = buildCityGeometry(
+      {
+        ...emptyCity,
+        roads: [
+          {
+            kind: "major",
+            width: 10,
+            bridge: false,
+            points: [
+              [0, 0],
+              [60, 0],
+            ],
+          },
+          {
+            kind: "major",
+            width: 10,
+            bridge: false,
+            points: [
+              [0, 11.5],
+              [60, 11.5],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    const pts = vertices(parallel.roads!);
+    const inGap = pts.filter(([, , z]) => -z > 5.2 && -z < 6.3);
+    expect(inGap.length).toBeGreaterThan(0);
+    const kerbInGap = inGap.filter(([, y]) => y >= ROAD_LIFT.major + KERB_RISE - 0.01);
+    expect(kerbInGap).toEqual([]);
+  });
+
+  it("omits pedestrian walks inside plazas", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        areas: [{ kind: "plaza", polygon: square(0, 0, 40) }],
+        roads: [
+          {
+            kind: "pedestrian",
+            width: 6,
+            bridge: false,
+            points: [
+              [5, 20],
+              [35, 20],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    expect(geom.roads).toBeUndefined();
+  });
+});
