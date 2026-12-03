@@ -305,6 +305,17 @@ Smashable props are per world: each world owns its own `CollisionWorld`. A prop 
 - A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
 - A knocked car that slides into another traffic car knocks that one too; walls stop it.
 
+## Player names
+
+Every build shares one player pool, so a name typed anywhere shows above cabs and on leaderboards everywhere.
+
+- `isOffensiveName` (`shared/src/nameFilter.ts`) screens guest names, registrations and CrazyGames usernames. The server rejects with `400 "Pick a different name."`; the web client shows the same text before submitting. A CrazyGames name that fails falls back as an unusable one does ([[Server#CrazyGames sign-in]]).
+- Word list: `shared/src/badWords.ts`. `BAD_WORDS` is the [badwords](https://github.com/MauriceButler/badwords) list (MIT, © 2013 Maurice Butler, see `NOTICE`). `WHOLE_WORD_ONLY` holds the listed words that hide inside clean ones (`ass` in _Cassie_, `sex` in _Essex_, `cock` in _Hancock_). Extend either array to change the filter.
+- Matching ignores case, reads leetspeak (`0`→o, `1`→i or l, `3`→e, `4`→a, `5`→s, `7`→t, `@`→a, `$`→s, `!`→i, `+`→t), drops separators and accepts a letter stretched to three or more (`fuuuck`). A doubled letter is not a stretch, so `god` does not match _good_.
+- Most words match anywhere in the name (`xXfuckXx`). `WHOLE_WORD_ONLY` words match only the whole name or one of its parts split at underscores and camelCase (`Big_Ass`, `BigAss`, `SwiftDicks`).
+- Known gaps: an all-caps or digit-joined name hides a whole-word-only word (`BIGASS`, `Big4SS`); embedded words still catch some real words (_Scunthorpe_, _snigger_).
+- Generated names (bot drivers from `randomName`, cab names from `randomCabName`) are all clean; a test checks every combination.
+
 ## Bots
 
 Server-only tuning in `server/src/game/bots.ts`.

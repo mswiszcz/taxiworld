@@ -33,6 +33,12 @@ describe("validateCredentials", () => {
     });
   });
 
+  describe("with an offensive username", () => {
+    it("asks for a different name", () => {
+      expect(validateCredentials("B1g_Sh1t", goodPassword).username).toBe("Pick a different name.");
+    });
+  });
+
   describe("with a short password", () => {
     it("states the minimum", () => {
       const errors = validateCredentials("dex", "x".repeat(PASSWORD_MIN_LENGTH - 1));
@@ -55,6 +61,12 @@ describe("validateGuestName", () => {
   describe("with a too-long name", () => {
     it("states the maximum", () => {
       expect(validateGuestName("a".repeat(17))).toMatch(/16/);
+    });
+  });
+
+  describe("with an offensive name", () => {
+    it("asks for a different name", () => {
+      expect(validateGuestName("xXfuckXx")).toBe("Pick a different name.");
     });
   });
 

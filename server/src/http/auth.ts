@@ -1,7 +1,9 @@
 import {
   GUEST_NAME_PATTERN,
+  OFFENSIVE_NAME_ERROR,
   PASSWORD_MIN_LENGTH,
   USERNAME_PATTERN,
+  isOffensiveName,
   type AuthResponse,
 } from "@taxiworld/shared";
 import argon2 from "argon2";
@@ -24,7 +26,8 @@ const INVALID_CREDENTIALS = "Invalid username or password";
 const registerSchema = z.object({
   username: z
     .string()
-    .regex(USERNAME_PATTERN, "Username must be 3-20 letters, digits or underscores"),
+    .regex(USERNAME_PATTERN, "Username must be 3-20 letters, digits or underscores")
+    .refine((name) => !isOffensiveName(name), OFFENSIVE_NAME_ERROR),
   password: z
     .string()
     .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
@@ -32,7 +35,10 @@ const registerSchema = z.object({
 });
 
 const guestSchema = z.object({
-  name: z.string().regex(GUEST_NAME_PATTERN, "Name must be 3-16 letters, digits or underscores"),
+  name: z
+    .string()
+    .regex(GUEST_NAME_PATTERN, "Name must be 3-16 letters, digits or underscores")
+    .refine((name) => !isOffensiveName(name), OFFENSIVE_NAME_ERROR),
 });
 
 const loginSchema = z.object({

@@ -83,6 +83,11 @@ describe("POST /api/auth/crazygames", () => {
       expect(me.json().user).toEqual({ id: user.id, username: "RustyCake_ZU9H", guest: false });
     });
 
+    it("falls back from an offensive name", async () => {
+      const { user } = (await signInWith({ username: "Big.Sh1t" })).json();
+      expect(user.username).toBe("cabbie");
+    });
+
     it("suffixes a taken name", async () => {
       await registerUser(app, "rustycake_zu9h");
       const { user } = (await signInWith()).json();
@@ -131,6 +136,12 @@ describe("POST /api/auth/crazygames", () => {
     it("keeps the name when the new one is unusable", async () => {
       const first = (await signInWith()).json();
       const { user } = (await signInWith({ username: "ü-!" })).json();
+      expect(user).toEqual(first.user);
+    });
+
+    it("keeps the name when the new one is offensive", async () => {
+      const first = (await signInWith()).json();
+      const { user } = (await signInWith({ username: "xXfuckXx" })).json();
       expect(user).toEqual(first.user);
     });
 
