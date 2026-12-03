@@ -1,5 +1,31 @@
-import { describe, expect, it, vi } from "vitest";
-import { probeCompressionSupport } from "./ktx2.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { loadKtx2, probeCompressionSupport, releaseKtx2 } from "./ktx2.ts";
+
+const transcoder = vi.hoisted(() => ({
+  construct: vi.fn(),
+  loadAsync: vi.fn(),
+  dispose: vi.fn(),
+}));
+
+vi.mock("three/examples/jsm/loaders/KTX2Loader.js", () => ({
+  KTX2Loader: class {
+    constructor() {
+      transcoder.construct();
+    }
+    detectSupport() {
+      return this;
+    }
+    setWorkerLimit() {
+      return this;
+    }
+    loadAsync(url: string) {
+      return transcoder.loadAsync(url);
+    }
+    dispose() {
+      transcoder.dispose();
+    }
+  },
+}));
 
 interface Extensions {
   [name: string]: unknown;
@@ -68,6 +94,40 @@ describe("probeCompressionSupport", () => {
         throw new Error("no webgl");
       });
       expect(support.extensions.has("EXT_texture_compression_bptc")).toBe(false);
+    });
+  });
+});
+
+describe("loadKtx2", () => {
+  beforeEach(() => {
+    releaseKtx2();
+    vi.clearAllMocks();
+  });
+
+  describe("when a load fails", () => {
+    it("the next load uses a new loader", async () => {
+      transcoder.loadAsync.mockRejectedValueOnce(new Error("offline"));
+      await expect(loadKtx2("a.ktx2")).rejects.toThrow("offline");
+      transcoder.loadAsync.mockResolvedValueOnce({});
+      await loadKtx2("b.ktx2");
+      expect(transcoder.construct).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("when releaseKtx2 runs", () => {
+    it("disposes the loader", async () => {
+      transcoder.loadAsync.mockResolvedValue({});
+      await loadKtx2("a.ktx2");
+      releaseKtx2();
+      expect(transcoder.dispose).toHaveBeenCalledOnce();
+    });
+
+    it("the next load constructs again", async () => {
+      transcoder.loadAsync.mockResolvedValue({});
+      await loadKtx2("a.ktx2");
+      releaseKtx2();
+      await loadKtx2("b.ktx2");
+      expect(transcoder.construct).toHaveBeenCalledTimes(2);
     });
   });
 });
