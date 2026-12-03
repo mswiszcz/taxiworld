@@ -401,6 +401,7 @@ export class Match {
       this.effects.root,
       this.coinRun.view.root,
       this.smash.chunks.mesh,
+      this.smash.shards.mesh,
       this.words.root,
     );
     this.rebuildOwnRig("plain");

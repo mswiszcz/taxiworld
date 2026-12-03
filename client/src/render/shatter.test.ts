@@ -127,6 +127,26 @@ describe("shatterAdChunks", () => {
     expect(paper.every((chunk) => chunk.z - IMPACT.base >= elevation - 0.1)).toBe(true);
   });
 
+  it("cuts the poster into flat shards", () => {
+    const chunks = shatterAdChunks("billboard", impact, 1, seeded());
+    const poster = chunks.filter((chunk) => chunk.color !== "#2B2F3A");
+    for (const { size, dims } of poster) {
+      const [width, height, depth] = dims!.map((d) => d * size);
+      expect(depth).toBeLessThan(0.1);
+      expect(Math.min(width!, height!)).toBeGreaterThan(depth! * 8);
+    }
+  });
+
+  it("snaps the frame into long bars", () => {
+    const chunks = shatterAdChunks("billboard", impact, 1, seeded());
+    const frame = chunks.filter((chunk) => chunk.color === "#2B2F3A");
+    expect(frame.length).toBeGreaterThan(0);
+    for (const { dims } of frame) {
+      const [length, ...thickness] = dims!;
+      expect(Math.max(...thickness)).toBeLessThan(length! / 5);
+    }
+  });
+
   it("breaks a post into fewer chunks", () => {
     const post = shatterAdChunks("post", impact, 1, seeded()).length;
     expect(post).toBeLessThan(shatterAdChunks("billboard", impact, 1, seeded()).length);

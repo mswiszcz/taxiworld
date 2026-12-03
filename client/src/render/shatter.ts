@@ -6,12 +6,15 @@ import type { ScatterKind } from "./scatter.ts";
 export const REGROW_SECONDS = 45;
 export const GROW_SECONDS = 0.6;
 
+export type ChunkDims = readonly [x: number, y: number, z: number];
+
 interface ChunkPart {
   color: string;
   share: number;
   from: number;
   to: number;
   size: number;
+  dims?: ChunkDims;
 }
 
 interface BreakRecipe {
@@ -99,6 +102,8 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
 };
 
 const FRAME = "#2B2F3A";
+const SHARD: ChunkDims = [1, 0.67, 0.04];
+const BAR: ChunkDims = [1, 0.1, 0.1];
 const PAPER = "#F2E8CF";
 const INK = "#1F4FA8";
 
@@ -109,19 +114,19 @@ export const AD_BREAK_RECIPES: Record<AdBreakKind, BreakRecipe> = {
     count: 48,
     sound: "metal",
     parts: [
-      { color: PAPER, share: 0.35, from: 0.62, to: 1, size: 1.3 },
-      { color: RED, share: 0.15, from: 0.62, to: 1, size: 1.1 },
-      { color: INK, share: 0.15, from: 0.62, to: 1, size: 1.1 },
-      { color: FRAME, share: 0.35, from: 0, to: 1, size: 0.6 },
+      { color: PAPER, share: 0.35, from: 0.62, to: 1, size: 1.2, dims: SHARD },
+      { color: RED, share: 0.15, from: 0.62, to: 1, size: 1.2, dims: SHARD },
+      { color: INK, share: 0.15, from: 0.62, to: 1, size: 1.2, dims: SHARD },
+      { color: FRAME, share: 0.35, from: 0, to: 1, size: 2.4, dims: BAR },
     ],
   },
   post: {
     count: 14,
     sound: "metal",
     parts: [
-      { color: PAPER, share: 0.4, from: 0.25, to: 1, size: 0.45 },
-      { color: INK, share: 0.2, from: 0.25, to: 1, size: 0.4 },
-      { color: FRAME, share: 0.4, from: 0, to: 1, size: 0.25 },
+      { color: PAPER, share: 0.4, from: 0.25, to: 1, size: 0.5, dims: SHARD },
+      { color: INK, share: 0.2, from: 0.25, to: 1, size: 0.5, dims: SHARD },
+      { color: FRAME, share: 0.4, from: 0, to: 1, size: 0.8, dims: BAR },
     ],
   },
 };
@@ -140,6 +145,7 @@ export interface Chunk {
   color: string;
   size: number;
   life: number;
+  dims?: ChunkDims;
 }
 
 export interface Impact {
@@ -226,6 +232,7 @@ function spray(
         color: part.color,
         size: part.size * (0.7 + random() * 0.6),
         life: 1.6 + random() * 0.8,
+        dims: part.dims,
       });
     }
   }

@@ -23,6 +23,7 @@ const SMASH_SHAKE = 0.3;
 const TRAFFIC_RADIUS = 2.2;
 const TRAFFIC_SPEED = 11;
 const AD_CULPRIT_RANGE = 8;
+const SHARD_CAPACITY = 128;
 const AD_BURST: Record<AdBreakKind, { count: number; speed: number }> = {
   billboard: { count: 90, speed: 13 },
   post: { count: 30, speed: 8 },
@@ -87,6 +88,7 @@ export interface StreetSmashDeps {
 
 export class StreetSmash {
   readonly chunks: ChunkPool;
+  readonly shards: ChunkPool;
   private readonly grid: PropGrid;
   private readonly clock = new ShatterClock();
   private readonly bases: number[];
@@ -96,6 +98,7 @@ export class StreetSmash {
     this.grid = new PropGrid(streetLife.items, groundAt);
     this.bases = streetLife.items.map((item) => groundAt(item.position[0], item.position[1]));
     this.chunks = new ChunkPool(deps.vfx, deps.shadows);
+    this.shards = new ChunkPool(deps.vfx, deps.shadows, "slab", SHARD_CAPACITY);
   }
 
   update(time: number, dt: number, cabs: readonly SmashingCab[], listener: Vector3): void {
@@ -112,6 +115,7 @@ export class StreetSmash {
     }
     for (const index of restored) this.deps.streetLife.setGrowth(index, 1);
     this.chunks.update(dt);
+    this.shards.update(dt);
   }
 
   get broken(): number {
@@ -120,6 +124,7 @@ export class StreetSmash {
 
   dispose(): void {
     this.chunks.dispose();
+    this.shards.dispose();
   }
 
   shatterSlot(
@@ -143,7 +148,7 @@ export class StreetSmash {
       vy: culprit?.vy ?? 0,
       heading: slot.heading,
     };
-    this.chunks.emit(shatterAdChunks(slot.kind, impact, vfx, Math.random), base);
+    this.shards.emit(shatterAdChunks(slot.kind, impact, vfx, Math.random), base);
     const burst = AD_BURST[slot.kind];
     const middle = base + face.elevation + face.height / 2;
     particles.burst(x, middle, -y, Math.ceil(burst.count * vfx), DEBRIS, burst.speed, 1.3);

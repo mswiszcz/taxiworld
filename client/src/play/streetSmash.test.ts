@@ -39,7 +39,7 @@ describe("StreetSmash.shatterSlot", () => {
     it("throws chunks and a burst", () => {
       const { smash, burst } = smashRig();
       smash.shatterSlot(billboard, [cabAt(-1)], 0, listener);
-      expect(smash.chunks.count).toBeGreaterThan(20);
+      expect(smash.shards.count).toBeGreaterThan(20);
       expect(burst).toHaveBeenCalledOnce();
     });
 
@@ -64,7 +64,7 @@ describe("StreetSmash.shatterSlot", () => {
     it("breaks with no word", () => {
       const { smash, hit } = smashRig();
       smash.shatterSlot(billboard, [cabAt(200)], 0, listener);
-      expect(smash.chunks.count).toBeGreaterThan(0);
+      expect(smash.shards.count).toBeGreaterThan(0);
       expect(hit).not.toHaveBeenCalled();
     });
   });
@@ -73,7 +73,7 @@ describe("StreetSmash.shatterSlot", () => {
     it("does nothing", () => {
       const { smash, hit, burst } = smashRig();
       smash.shatterSlot(wall, [cabAt(-1)], 0, listener);
-      expect(smash.chunks.count).toBe(0);
+      expect(smash.shards.count).toBe(0);
       expect([hit, burst].every((spy) => spy.mock.calls.length === 0)).toBe(true);
     });
   });
