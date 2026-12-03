@@ -236,6 +236,23 @@ describe("stepCar", () => {
       expect(results.some((r) => r.smashed.includes(adSlotProp(1)))).toBe(true);
     });
 
+    describe("when the cab is between the legs", () => {
+      const smashedAt = (lift: number) =>
+        emptyCity({ adSlots: slots }).smashAt(30, 0, lift, spec.radius, []);
+
+      it("breaks the panel at panel height", () => {
+        expect(smashedAt(6)).toEqual([adSlotProp(1)]);
+      });
+
+      it("passes under the panel on the ground", () => {
+        expect(smashedAt(0)).toEqual([]);
+      });
+
+      it("clears the panel from above", () => {
+        expect(smashedAt(8.5)).toEqual([]);
+      });
+    });
+
     it("does not collide with a prop index", () => {
       const world = emptyCity({
         adSlots: slots,
@@ -254,6 +271,11 @@ describe("stepCar", () => {
     it("breaks when a car hits the post", () => {
       const { results } = drive(world, { throttle: 1 }, 4);
       expect(results.some((r) => r.smashed.includes(adSlotProp(2)))).toBe(true);
+    });
+
+    it("breaks at the panel edge", () => {
+      const post = emptyCity({ adSlots: [{ id: 2, kind: "post", position: [30, 0], heading: 0 }] });
+      expect(post.smashAt(30, spec.radius + 0.4, 1, spec.radius, [])).toEqual([adSlotProp(2)]);
     });
   });
 

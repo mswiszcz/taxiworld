@@ -307,8 +307,12 @@ function wallProblem(edges: WallEdge[]): string | null {
 
 function adSlotErrors(city: CityData, isClear: SiteChecks["isClear"]): string[] {
   const errors: string[] = [];
-  const ids = city.adSlots.map((slot) => slot.id).sort((a, b) => a - b);
-  if (ids.some((id, i) => id !== i)) errors.push("Ad slot ids are not exactly 0..n-1");
+  const ids = city.adSlots.map((slot) => slot.id);
+  if (new Set(ids).size !== ids.length) errors.push("Ad slot ids repeat");
+  const next = city.nextAdSlotId ?? 0;
+  if (ids.some((id) => !Number.isInteger(id) || id < 0 || id >= next)) {
+    errors.push(`Ad slot ids fall outside 0..${next - 1}`);
+  }
   const check = createAdSlotCheck({ ...city, isClear });
   for (const slot of city.adSlots) {
     const label = `Ad slot ${slot.id} (${slot.kind}) at ${slot.position}`;

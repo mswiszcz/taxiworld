@@ -39,7 +39,7 @@ import {
   withoutHoles,
   type Footprint,
 } from "./footprints.ts";
-import { advertisingNodes, generateAdSlots } from "./adSlots.ts";
+import { advertisingNodes, assignSlotIds, generateAdSlots, type SlotHistory } from "./adSlots.ts";
 import { hashUnit } from "./hash.ts";
 import { buildPerimeter } from "./perimeter.ts";
 import {
@@ -445,6 +445,7 @@ export function convertCity(
   config: CityConfig,
   elevation: ElevationSource,
   advertising: OsmElement[] = [],
+  history?: SlotHistory,
 ): ConversionResult {
   const warnings: string[] = [];
   const { south, west, north, east } = config.bbox;
@@ -534,7 +535,7 @@ export function convertCity(
   const solids = LANDMARK_SOLIDS.flatMap((solid) => {
     if (!featured.has(solid.landmark)) return [];
     const footprint = toPolygon(solidFootprint(solid, project), bounds, MIN_BUILDING_AREA);
-    return footprint ? [{ osmId: 0, height: solid.height, footprint }] : [];
+    return footprint ? [{ name: solid.landmark, osmId: 0, height: solid.height, footprint }] : [];
   });
   const carved = carveRoads(
     footprints,
@@ -543,11 +544,8 @@ export function convertCity(
   );
   const resolved = resolveFootprints(
     [
-      ...clearSolids(
-        carved,
-        solids.map((solid) => solid.footprint),
-      ),
-      ...solids,
+      ...clearSolids(carved, solids, (message) => warnings.push(message)),
+      ...solids.map(({ osmId, height, footprint }) => ({ osmId, height, footprint })),
     ],
     (message) => warnings.push(message),
   );
@@ -586,7 +584,7 @@ export function convertCity(
     ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
     ...perimeter.blockades,
   ];
-  const adSlots = generateAdSlots({
+  const placements = generateAdSlots({
     roads: cityRoads,
     buildings,
     solids: solids.map((solid) => solid.footprint),
@@ -596,6 +594,7 @@ export function convertCity(
     isClear,
     advertising: advertisingNodes(advertising, project),
   });
+  const { adSlots, nextAdSlotId } = assignSlotIds(placements, history);
 
   return {
     city: {
@@ -613,6 +612,7 @@ export function convertCity(
       props,
       perimeter: perimeter.lines,
       adSlots,
+      nextAdSlotId,
     },
     warnings,
     elevation: { rawMin, rawMax },

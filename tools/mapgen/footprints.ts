@@ -344,22 +344,33 @@ export function overlapArea(a: readonly Vec2[], b: readonly Vec2[]): number {
     .reduce((sum, polygon) => sum + polygonArea(polygon), 0);
 }
 
+export interface NamedSolid {
+  name: string;
+  footprint: Vec2[];
+}
+
 export function clearSolids(
   footprints: readonly Footprint[],
-  solids: readonly Vec2[][],
+  solids: readonly NamedSolid[],
+  warn: (message: string) => void,
 ): Footprint[] {
-  const boxes = solids.map(boxOf);
-  return footprints.flatMap((item) => {
+  const boxes = solids.map((solid) => boxOf(solid.footprint));
+  return footprints.flatMap((item, index) => {
     const box = boxOf(item.footprint);
-    const blockers = solids
-      .filter((_, i) => boxesTouch(box, boxes[i]!))
-      .map((solid) => [closed(solid)] as Polygon);
-    if (blockers.length === 0) return [item];
+    const touching = solids.filter((_, i) => boxesTouch(box, boxes[i]!));
+    if (touching.length === 0) return [item];
+    const blockers = touching.map((solid) => [closed(solid.footprint)] as Polygon);
     const rest = polygonClipping.difference([closed(item.footprint)], ...blockers);
     const area = Math.abs(signedArea(item.footprint));
     const kept = rest.reduce((sum, polygon) => sum + polygonArea(polygon), 0);
     if (area - kept <= MAX_OVERLAP) return [item];
-    if (kept < area * (1 - MAX_SOLID_SHARE)) return [];
+    if (kept < area * (1 - MAX_SOLID_SHARE)) {
+      const names = touching.map((solid) => solid.name).join(", ");
+      warn(
+        `outline ${index} (way ${item.osmId}, ${Math.round(area)} m²) dropped under solid ${names}`,
+      );
+      return [];
+    }
     return rest
       .flatMap((polygon) => withoutHoles(polygon))
       .flatMap(({ ring }) => cleanRing(ring))

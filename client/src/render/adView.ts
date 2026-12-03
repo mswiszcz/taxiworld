@@ -53,14 +53,14 @@ interface SlotPlan {
 
 type FramePart = (typeof FRAME_PARTS)[number];
 
-interface FramePiece {
+interface SlotPiece {
   slotId: number;
   matrix: Matrix4;
 }
 
-type Frames = Record<FramePart, FramePiece[]>;
+type Frames = Record<FramePart, SlotPiece[]>;
 
-interface FrameInstance {
+interface SlotInstance {
   mesh: InstancedMesh;
   index: number;
   matrix: Matrix4;
@@ -69,7 +69,7 @@ interface FrameInstance {
 interface FaceGroup {
   kind: AdSlotKind;
   creativeId: string;
-  matrices: Matrix4[];
+  pieces: SlotPiece[];
 }
 
 const loadCreative: TextureLoad = async (url) => {
@@ -194,7 +194,8 @@ export class AdView {
   readonly group = new Group();
   onShown: ((ads: AdAssignment[]) => void) | null = null;
   private readonly plans = new Map<number, SlotPlan>();
-  private readonly frameInstances = new Map<number, FrameInstance[]>();
+  private readonly frameInstances = new Map<number, SlotInstance[]>();
+  private readonly faceInstances = new Map<number, SlotInstance[]>();
   private readonly broken = new Set<number>();
   private readonly assigned = new Map<number, string>();
   private readonly loaded = new Set<string>();
@@ -251,11 +252,10 @@ export class AdView {
     if (!pieces || this.broken.has(slotId) === broken) return;
     if (broken) this.broken.add(slotId);
     else this.broken.delete(slotId);
-    for (const { mesh, index, matrix } of pieces) {
+    for (const { mesh, index, matrix } of [...pieces, ...(this.faceInstances.get(slotId) ?? [])]) {
       mesh.setMatrixAt(index, broken ? HIDDEN : matrix);
       mesh.instanceMatrix.needsUpdate = true;
     }
-    this.rebuildFaces();
   }
 
   resetReports(): void {
@@ -296,12 +296,21 @@ export class AdView {
       );
       mesh.castShadow = true;
       this.group.add(mesh);
-      pieces.forEach(({ slotId, matrix }, index) => {
-        const instances = this.frameInstances.get(slotId) ?? [];
-        instances.push({ mesh, index, matrix });
-        this.frameInstances.set(slotId, instances);
-      });
+      this.track(this.frameInstances, mesh, pieces);
     }
+  }
+
+  private track(
+    instances: Map<number, SlotInstance[]>,
+    mesh: InstancedMesh,
+    pieces: readonly SlotPiece[],
+  ): void {
+    pieces.forEach(({ slotId, matrix }, index) => {
+      const list = instances.get(slotId) ?? [];
+      list.push({ mesh, index, matrix });
+      instances.set(slotId, list);
+      if (this.broken.has(slotId)) mesh.setMatrixAt(index, HIDDEN);
+    });
   }
 
   private rebuildFaces(): void {
@@ -309,18 +318,26 @@ export class AdView {
       this.group.remove(mesh);
       mesh.dispose();
     }
+    this.faceInstances.clear();
     const groups = new Map<string, FaceGroup>();
     for (const [slotId, plan] of this.plans) {
-      if (this.broken.has(slotId)) continue;
       const creativeId = this.drawn(slotId, plan.kind);
       const key = `${plan.kind}:${creativeId}`;
-      const group = groups.get(key) ?? { kind: plan.kind, creativeId, matrices: [] };
-      group.matrices.push(...plan.faces);
+      const group = groups.get(key) ?? { kind: plan.kind, creativeId, pieces: [] };
+      group.pieces.push(...plan.faces.map((matrix) => ({ slotId, matrix })));
       groups.set(key, group);
     }
-    this.faceMeshes = [...groups].map(([key, { kind, creativeId, matrices }]) =>
-      instancedMesh(this.faceGeometries[kind], this.material(kind, creativeId), matrices, key),
-    );
+    this.faceMeshes = [...groups].map(([key, { kind, creativeId, pieces }]) => {
+      const matrices = pieces.map((piece) => piece.matrix);
+      const mesh = instancedMesh(
+        this.faceGeometries[kind],
+        this.material(kind, creativeId),
+        matrices,
+        key,
+      );
+      this.track(this.faceInstances, mesh, pieces);
+      return mesh;
+    });
     this.group.add(...this.faceMeshes);
   }
 

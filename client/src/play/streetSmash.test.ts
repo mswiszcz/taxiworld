@@ -4,6 +4,7 @@ import { adSlotProp, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import type { Particles } from "../render/particles.ts";
 import type { StreetLife } from "../render/streetLife.ts";
+import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { ComicWords } from "../render/vfx/comicWords.ts";
 import { StreetSmash, type SmashingCab } from "./streetSmash.ts";
 
@@ -15,23 +16,24 @@ function cabAt(x: number, own = true): SmashingCab {
   return { source: 3, x, y: 4.5, z: 0, vx: 20, vy: 0, radius: 1, own, traffic: false };
 }
 
-function smashRig() {
+function smashRig(groundAt: (x: number, y: number) => number = () => 0) {
   const hit = vi.fn();
   const burst = vi.fn();
   const crunch = vi.fn();
   const shake = vi.fn();
+  const debrisPuff = vi.fn();
   const smash = new StreetSmash({
     streetLife: { items: [] } as unknown as StreetLife,
-    groundAt: () => 0,
+    groundAt,
     sound: { crunch } as unknown as Sound,
     words: { hit } as unknown as ComicWords,
-    effects: () => undefined,
+    effects: () => ({ debrisPuff }) as unknown as CabEffects,
     particles: { burst } as unknown as Particles,
     shake,
     vfx: 1,
     shadows: false,
   });
-  return { smash, hit, burst, crunch, shake };
+  return { smash, hit, burst, crunch, shake, debrisPuff };
 }
 
 describe("StreetSmash.shatterSlot", () => {
@@ -57,6 +59,34 @@ describe("StreetSmash.shatterSlot", () => {
       smash.shatterSlot(billboard, [cabAt(-1)], 0, listener);
       expect(crunch).toHaveBeenCalledWith("metal", 1);
       expect(shake).toHaveBeenCalled();
+    });
+  });
+
+  describe("with a street sloping east", () => {
+    const slope = (x: number, y: number) => x * 0.5 + y * 0.1;
+
+    it("puffs at each set-back leg", () => {
+      const { smash, debrisPuff } = smashRig(slope);
+      smash.shatterSlot(billboard, [cabAt(-1)], 0, listener);
+      const legs = [-4.5, 4.5].map((y) => [-0.4, slope(-0.4, y) + 0.4, -y]);
+      for (const [x, height, z] of legs) {
+        expect(debrisPuff).toHaveBeenCalledWith(
+          expect.closeTo(x!, 6),
+          expect.closeTo(height!, 6),
+          expect.closeTo(z!, 6),
+        );
+      }
+    });
+
+    it("lands each shard on its own ground", () => {
+      const { smash } = smashRig(slope);
+      const emit = vi.spyOn(smash.shards, "emit");
+      smash.shatterSlot(billboard, [cabAt(-1)], 0, listener);
+      const landings = emit.mock.calls.flatMap(([chunks, floor]) =>
+        chunks.map((chunk) => floor - slope(chunk.x, chunk.y)),
+      );
+      expect(landings.length).toBeGreaterThan(20);
+      for (const gap of landings) expect(gap).toBeCloseTo(0, 6);
     });
   });
 
