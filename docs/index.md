@@ -27,4 +27,5 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
 - [[CrazyGames]] — the CrazyGames portal build: how it is built and tested, the SDK touch points, settings, upload checklist.
+- [[Distribution Platforms]] — where else to ship: ranked portals, the Poki exclusivity decision, and what each new portal needs.
 - [[Local Setup]] — running the stack locally.
