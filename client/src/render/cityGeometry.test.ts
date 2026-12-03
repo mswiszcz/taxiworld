@@ -23,6 +23,7 @@ import {
 } from "./facades.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
+import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { cityDefects } from "./cityCheck.ts";
 import {
   CHUNK_SIZE,
@@ -33,7 +34,6 @@ import {
   KERB_RISE,
   KERB_STEP,
   MARKING_LIFT,
-  AWNING_TOP,
   MIN_BUILDING_HEIGHT,
   BASEMENT_SILL,
   PLINTH_MIN,
@@ -48,7 +48,6 @@ import {
   drapeLine,
   kerbProfiles,
   parapetRing,
-  streetFacingEdges,
   type BuildingDecor,
   type CitySurface,
 } from "./cityGeometry.ts";
@@ -1607,30 +1606,6 @@ describe("buildCityGeometry", () => {
       expect(geometry.roads).toBeUndefined();
       expect(geometry.bridges).toBeUndefined();
       expect(geometry.ramps).toBeUndefined();
-    });
-  });
-});
-
-describe("streetFacingEdges", () => {
-  it("picks walls whose outside is a street", () => {
-    const edges = streetFacingEdges(square(0, 0, 10), (_x, y) => y < 0);
-    expect(edges).toEqual([
-      [
-        [0, 0],
-        [10, 0],
-      ],
-    ]);
-  });
-
-  describe("with short walls", () => {
-    it("skips them", () => {
-      expect(streetFacingEdges(square(0, 0, 3), () => true)).toEqual([]);
-    });
-  });
-
-  describe("with a party wall", () => {
-    it("skips it", () => {
-      expect(streetFacingEdges(square(0, 0, 10), (_x, y) => y < 0, new Set([0]))).toEqual([]);
     });
   });
 });
