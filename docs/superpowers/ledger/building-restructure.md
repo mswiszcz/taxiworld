@@ -23,24 +23,25 @@ Every building is generated alone. Each piece (parapet, slab, coping, gable, cro
 
 ## Tasks
 
-| ID     | Tier   | Task                                                                            | Depends    | Status     | Branch                | SHA |
-| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ---------- | --------------------- | --- |
-| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running    | feat/rooftop-survey   |     |
-| spec   | opus   | Restructure spec                                                                | —          | done       | docs/restructure-spec |     |
-| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | dispatched | feat/bld-t0           |     |
-| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | dispatched | feat/bld-t1           |     |
-| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | waiting    |                       |     |
-| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | waiting    |                       |     |
-| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting    |                       |     |
-| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting    |                       |     |
-| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting    |                       |     |
-| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting    |                       |     |
-| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting    |                       |     |
+| ID     | Tier   | Task                                                                            | Depends    | Status     | Branch                | SHA     |
+| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ---------- | --------------------- | ------- |
+| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running    | feat/rooftop-survey   |         |
+| spec   | opus   | Restructure spec                                                                | —          | done       | docs/restructure-spec |         |
+| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | dispatched | feat/bld-t0           |         |
+| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | gated      | feat/bld-t1           | bd6aabc |
+| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | waiting    |                       |         |
+| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | waiting    |                       |         |
+| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting    |                       |         |
+| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting    |                       |         |
+| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting    |                       |         |
+| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting    |                       |         |
+| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting    |                       |         |
 
-Next action: wait for `survey`, `T0` and `T1` reports. T1 merges first (moves only), then T0 rebases on it if needed. **When T1 merges, send its SHA to taxiworld-fb** (its roofKit worker waits for `buildings/quads.ts`).
+Next action: T1 is gated green at `bd6aabc` but NOT on main: the user has uncommitted edits in the main checkout (cityGeometry.ts +829, streetMarkings.ts, shared physics.ts: a roads/bridges pass). When they commit, merge `feat/bld-t1` into main, resolve against their roads edits, re-gate, then send the SHA to taxiworld-fb. Meanwhile wait for `survey` and `T0`.
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome  | Notes                                                                                                                                                                            |
-| --- | ---- | ---- | ---- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | opus | spec | spec | ~10 min   | accurate | confirmed the diagnosis and found three more envelope leaks (neighbour crests per profile, pinnacles, camera tops); its answer was truncated, so it was re-asked to write a file |
+| #   | Tier   | Kind | Task | Wall time | Outcome  | Notes                                                                                                                                                                                                                             |
+| --- | ------ | ---- | ---- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus   | spec | spec | ~10 min   | accurate | confirmed the diagnosis and found three more envelope leaks (neighbour crests per profile, pinnacles, camera tops); its answer was truncated, so it was re-asked to write a file                                                  |
+| 2   | sonnet | impl | T1   | ~25 min   | clean    | 5 moves, cityGeometry.ts 3,666 → 2,911 lines; attribute hashes for London and Soho × 3 profiles byte-identical; gate 213 files / 3,363 tests; one type-only import back into cityGeometry.ts (`BuildingContext`) for T2 to remove |
