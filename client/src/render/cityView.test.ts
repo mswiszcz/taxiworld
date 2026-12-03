@@ -38,6 +38,7 @@ describe("loadCityAssets", () => {
     it("loads the roof pack at its size", async () => {
       const assets = await loadCityAssets(
         selectQuality({ coarsePointer: true, memoryGb: 8, cores: 8 }),
+        Infinity,
       );
       expect(vi.mocked(loadKtx2)).toHaveBeenCalledWith("/textures/surface/roofs-512.ktx2");
       expect(assets.roofSurfaces.name).toBe("/textures/surface/roofs-512.ktx2");
@@ -46,6 +47,7 @@ describe("loadCityAssets", () => {
     it("loads the facade maps at its tile", async () => {
       const assets = await loadCityAssets(
         selectQuality({ coarsePointer: true, memoryGb: 8, cores: 8 }),
+        Infinity,
       );
       expect(assets.facadeMaps.name).toBe("/textures/facade/maps-256.ktx2");
     });
@@ -55,9 +57,20 @@ describe("loadCityAssets", () => {
     it("loads the wall layers at 256", async () => {
       const assets = await loadCityAssets(
         selectQuality({ coarsePointer: true, memoryGb: 2, cores: 8 }),
+        Infinity,
       );
       expect(assets.wallRelief.name).toBe("/textures/surface/wallrelief-256.ktx2");
       expect(assets.wallDetail.name).toBe("/textures/surface/walldetail-256.ktx2");
+    });
+  });
+
+  describe("with a 4096 limit on desktop", () => {
+    it("loads the 256 facade maps", async () => {
+      const assets = await loadCityAssets(
+        selectQuality({ coarsePointer: false, memoryGb: 8, cores: 8 }),
+        4096,
+      );
+      expect(assets.facadeMaps.name).toBe("/textures/facade/maps-256.ktx2");
     });
   });
 });

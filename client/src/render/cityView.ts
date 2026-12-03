@@ -99,7 +99,10 @@ export interface CityAssets {
   sky: Texture;
 }
 
-export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
+export async function loadCityAssets(
+  quality: QualityProfile,
+  maxTextureSize: number,
+): Promise<CityAssets> {
   const [
     entries,
     propAtlas,
@@ -113,7 +116,7 @@ export async function loadCityAssets(quality: QualityProfile): Promise<CityAsset
   ] = await Promise.all([
     Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
-    loadFacadeMaps(quality),
+    loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
     loadSurfacePack("wallrelief", quality),
     loadSurfacePack("walldetail", quality),
@@ -222,6 +225,7 @@ export class CityView {
       sky,
     }: CityAssets,
     quality: QualityProfile,
+    maxTextureSize: number,
   ) {
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
@@ -240,7 +244,7 @@ export class CityView {
       detail: settings.detail,
     });
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
-    const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy);
+    const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
     this.water = waterTexture();
     this.owned.push(
       atlas,
