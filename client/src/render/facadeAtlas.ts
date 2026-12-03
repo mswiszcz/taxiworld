@@ -1,7 +1,6 @@
 import {
   CanvasTexture,
   Color,
-  ImageLoader,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -25,14 +24,23 @@ const SHADE = "rgba(40,30,20,0.28)";
 const BAKED_TILES = ["sash", "arched", "shopfront"] as const;
 type BakedTile = (typeof BAKED_TILES)[number];
 
-const imageLoader = new ImageLoader();
-const bakedTiles = new Map<BakedTile, HTMLImageElement>();
+const bakedTiles = new Map<BakedTile, ImageBitmap>();
 let loadingTiles: Promise<void> | undefined;
 
-export function loadFacadeTiles(): Promise<void> {
+async function decodeTile(name: BakedTile, tile: number): Promise<ImageBitmap> {
+  const response = await fetch(`${import.meta.env.BASE_URL}textures/facade/${name}.png`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return createImageBitmap(await response.blob(), {
+    resizeWidth: tile,
+    resizeHeight: tile,
+    resizeQuality: "high",
+  });
+}
+
+export function loadFacadeTiles(tile: number): Promise<void> {
   loadingTiles ??= Promise.all(
     BAKED_TILES.map((name) =>
-      imageLoader.loadAsync(`${import.meta.env.BASE_URL}textures/facade/${name}.png`).then(
+      decodeTile(name, tile).then(
         (image) => void bakedTiles.set(name, image),
         (error: unknown) =>
           console.warn(`Facade tile "${name}" failed to load; drawing a plain tile`, error),

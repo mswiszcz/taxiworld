@@ -20,9 +20,9 @@ Windows, doors and shopfronts modelled in Blender and baked into the facade atla
 - Profiles: all three (desktop, phone, low), at each profile's `facadeTile` size.
 - Out of scope: a door row (the atlas has none; `kit_door` is modelled but not baked), the sign board (the shader paints it), cornices and awnings (already geometry), other cities' styles.
 
-## Models: `client/public/models/facade_kit.glb`
+## Models: `tools/art/source/facade_kit.glb`
 
-Built by `tools/art/facade_kit.py` (citykit conventions: metres, Blender X out of the wall, Z up; one joined, flat-shaded mesh per root, colour from materials only).
+Built by `tools/art/facade_kit.py`, kept next to the art scripts and not shipped with the client (citykit conventions: metres, Blender X out of the wall, Z up; one joined, flat-shaded mesh per root, colour from materials only).
 
 | Root                | Bay (width × height) | Notes                                                                |
 | ------------------- | -------------------- | -------------------------------------------------------------------- |
@@ -57,8 +57,8 @@ Built by `tools/art/facade_kit.py` (citykit conventions: metres, Blender X out o
 
 ## Client
 
-- `loadFacadeTiles()` (`render/facadeAtlas.ts`) loads the three PNGs in the same loading step as the model library, so the city is never built without them. A tile that fails to load is logged once and stays blank (plain wall).
-- `facadeAtlas(tile, anisotropy)` draws the baked rows with `drawImage`, scaled to the profile's `facadeTile`, and the remaining rows with their canvas functions. The canvas painters the tiles replace are deleted.
+- `loadFacadeTiles(tile)` (`render/facadeAtlas.ts`) loads the three PNGs once per session, in the same loading step as the model library, so the city is never built without them. The match picks its quality profile before loading, and each PNG is decoded straight to the profile's `facadeTile` with `createImageBitmap(blob, { resizeWidth, resizeHeight, resizeQuality: "high" })`. A tile that fails to load is logged once and stays blank (plain wall).
+- `facadeAtlas(tile, anisotropy)` draws the baked rows with `drawImage`, pixel for pixel at the profile's `facadeTile`, and the remaining rows with their canvas functions. The canvas painters the tiles replace are deleted.
 - The shader is unchanged.
 
 ## Measure
@@ -66,7 +66,7 @@ Built by `tools/art/facade_kit.py` (citykit conventions: metres, Blender X out o
 Compare the facade texture's memory per quality profile before and after the bake, and record the numbers in [[City and Landmarks#Quality]]:
 
 - The atlas canvas: `facadeTile` × (`facadeTile` × 8 rows) × 4 bytes, plus a third for mipmaps — about 10.7 MB on desktop (512), 2.7 MB on phone (256), 0.7 MB on low (128). The bake does not change these sizes; check that in `renderer.info.memory` on London.
-- The decoded source tiles: 3 × 512 × 512 × 4 bytes = 3 MB, held after the atlas is built. Measure whether releasing them after `facadeAtlas` (or baking smaller tiles for phone and low) is worth it.
+- The decoded source tiles stay loaded for the session, because the atlas is rebuilt for every match. Decoded at the tile size they take 3 × `facadeTile`² × 4 bytes: 3 MB on desktop, 0.75 MB on phone, 0.19 MB on low. The profile cannot change within a session in practice (it depends on pointer type, memory and cores); if a later match picked another profile, the atlas would still be right, as `drawImage` rescales the tiles.
 - Download: the three PNGs (about 206 KB together) against the old cost of zero.
 
 Roll out more rows (door, classical, gothic) only if the cost is acceptable.

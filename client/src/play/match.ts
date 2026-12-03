@@ -266,12 +266,16 @@ export class Match {
         loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / 3), status);
         return value;
       });
+    const quality = selectQuality(deviceTraits());
     loading.progress(LOAD_START, `Fetching the map of ${this.place}…`);
     try {
       [city, cityModels] = await Promise.all([
         track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
         track(loadCityModels(), "Landmarks polished"),
-        track(Promise.all([loadLibrary(), loadFacadeTiles()]), "Cabs washed and waxed"),
+        track(
+          Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
+          "Cabs washed and waxed",
+        ),
       ]);
     } catch {
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());
@@ -309,7 +313,6 @@ export class Match {
       ),
     );
 
-    const quality = selectQuality(deviceTraits());
     this.stage = new Stage(canvas, quality);
     this.cityView = new CityView(city, world, cityModels, quality);
     this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
