@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { Redis } from "ioredis";
 import pg from "pg";
@@ -16,6 +17,10 @@ const PORTAL_DIRECTORY = fileURLToPath(new URL("../../portal/dist", import.meta.
 function productionDirectory(config: Config, directory: string): string | undefined {
   if (config.NODE_ENV !== "production") return undefined;
   return existsSync(directory) ? directory : undefined;
+}
+
+function defaultWorldWorkers(): number {
+  return Math.min(Math.max(availableParallelism() - 1, 1), 8);
 }
 
 async function main(): Promise<void> {
@@ -47,6 +52,7 @@ async function main(): Promise<void> {
     clientDirectory,
     portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
+    worldWorkers: config.WORLD_WORKERS ?? defaultWorldWorkers(),
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
   redis.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));

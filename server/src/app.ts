@@ -27,10 +27,12 @@ import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
 import { AdBonusStore, type AdBonusRedis } from "./game/adBonusStore.ts";
+import { InProcessWorldHost } from "./game/host/inProcessHost.ts";
+import type { WorldHost } from "./game/host/types.ts";
+import { WorkerPool } from "./game/host/workerPool.ts";
 import { Lobby } from "./game/lobby.ts";
 import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
-import { World } from "./game/world.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
 import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
@@ -62,6 +64,7 @@ export interface AppOptions {
   clientDirectory?: string;
   portalDirectory?: string;
   logger?: FastifyServerOptions["logger"];
+  worldWorkers?: number;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -96,37 +99,45 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   const adServing = { catalog, impressions };
   const adBonus = new AdBonusStore(options.redis, app.log);
-  const lobby = new Lobby(async (id) => (await cities.load(id))?.runtime ?? null, shiftSink, {
-    ads: adServing,
-    log: app.log,
-    adBonus,
-  });
+  const worldWorkers = options.worldWorkers ?? 0;
+  const workerPool =
+    worldWorkers > 0
+      ? new WorkerPool({
+          size: worldWorkers,
+          cityDirectory: options.cityDirectory,
+          cities,
+          catalog,
+          effects: { shifts: shiftSink, adBonus, impressions },
+          log: app.log,
+        })
+      : null;
+  const worldHost: WorldHost =
+    workerPool ??
+    new InProcessWorldHost({
+      loadCity: (id) => cities.runtime(id),
+      shifts: shiftSink,
+      ads: adServing,
+      log: app.log,
+      adBonus,
+    });
+  const lobby = new Lobby(worldHost);
   const parties = new PartyRegistry(new PartyStore(options.redis), {
     node: hostname(),
     random: Math.random,
     log: app.log,
-    createWorld: async (id, map, { botTarget, party, onRoundEnd }) => {
-      const city = await cities.load(map);
-      return (
-        city &&
-        new World(id, city.runtime, shiftSink, {
-          botTarget,
-          party,
-          onRoundEnd: (_world, result) => onRoundEnd(result),
-          ads: adServing,
-          log: app.log,
-        })
-      );
+    createWorld: async (id, map, options) => {
+      const world = worldHost.open(id, map, { ...options, adBonus: false });
+      return (await world.ready) ? world : null;
     },
   });
   app.addHook("onReady", async () => {
     catalog.start();
     impressions.start();
   });
-  app.addHook("onClose", async () => lobby.close());
-  app.addHook("onClose", async () => parties.close());
-  app.addHook("onClose", async () => shiftSink.flush());
   app.addHook("onClose", async () => {
+    await worldHost.close();
+    parties.close();
+    await shiftSink.flush();
     catalog.stop();
     await impressions.stop();
   });
@@ -143,7 +154,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(fastifyRateLimit, { global: false });
   await app.register(fastifyWebsocket, { options: { maxPayload: MAX_MESSAGE_BYTES } });
 
-  registerPublicRoutes(app, { pool: options.pool, redis: options.redis, cities, shifts });
+  registerPublicRoutes(app, {
+    pool: options.pool,
+    redis: options.redis,
+    cities,
+    shifts,
+    worlds: worldHost,
+  });
   registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges });
   if (options.crazyGames) {
     registerCrazyGamesAuthRoutes(app, {
@@ -167,6 +184,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     lobby,
     loadouts,
     parties,
+    ...(workerPool && { frames: workerPool.metrics }),
     origins: {
       allows: allowsOrigin,
       ...(options.publicUrl && { publicOrigin: new URL(options.publicUrl).origin }),

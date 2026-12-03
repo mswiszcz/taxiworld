@@ -14,19 +14,32 @@ import RedisMock from "ioredis-mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { profileFor } from "../test/fixtures.ts";
 import type { CabProfile } from "./cab.ts";
-import type { Party, RoundCab, RoundWorld, RoundWorldOptions } from "./party.ts";
+import type { HostClient, HostedCab, LostReason } from "./host/types.ts";
+import type { Party, RoundWorld, RoundWorldOptions } from "./party.ts";
 import { PARTY_CODE_ATTEMPTS, PartyRegistry } from "./partyRegistry.ts";
 import { PARTY_TTL_REFRESH_SECONDS, PartyStore, type PartyRecord } from "./partyStore.ts";
 import type { RoundResult, RoundStanding } from "./simulation.ts";
-import type { WorldClient } from "./world.ts";
 
 type Message<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 
-class Inbox implements WorldClient {
+class Inbox implements HostClient {
   messages: ServerMessage[] = [];
+  sentAts: (number | undefined)[] = [];
+  lostWith: LostReason | null = null;
 
   send(message: ServerMessage): void {
     this.messages.push(message);
+  }
+
+  sendEncoded(json: string, _droppable: boolean, sentAt?: number): void {
+    this.messages.push(JSON.parse(json) as ServerMessage);
+    this.sentAts.push(sentAt);
+  }
+
+  badMessage(): void {}
+
+  lost(reason: LostReason): void {
+    this.lostWith = reason;
   }
 
   all<T extends ServerMessage["t"]>(t: T): Message<T>[] {
@@ -47,19 +60,12 @@ class Inbox implements WorldClient {
 }
 
 class FakeWorld implements RoundWorld {
-  readonly cabs = new Map<string, RoundCab>();
-  readonly clients = new Map<string, WorldClient>();
+  readonly cabs = new Map<string, HostedCab>();
+  readonly clients = new Map<string, HostClient>();
   readonly handled: [string, GameplayMessage][] = [];
   readonly disconnected: string[] = [];
   startedWith: string[] | null = null;
   running = false;
-  readonly simulation = {
-    startRound: (humans: readonly string[]) => {
-      this.startedWith = [...humans];
-      return PARTY.countdownSeconds * TICK_RATE;
-    },
-    find: (id: string) => this.cabs.get(id),
-  };
 
   constructor(
     readonly id: string,
@@ -67,7 +73,17 @@ class FakeWorld implements RoundWorld {
     readonly options: RoundWorldOptions,
   ) {}
 
-  add(profile: CabProfile, client: WorldClient): void {
+  async startRound(humans: readonly string[]): Promise<number> {
+    this.startedWith = [...humans];
+    await roundStartGate;
+    return PARTY.countdownSeconds * TICK_RATE;
+  }
+
+  find(id: string): HostedCab | undefined {
+    return this.cabs.get(id);
+  }
+
+  add(profile: CabProfile, client: HostClient): void {
     const resumed = this.cabs.has(profile.id);
     if (!resumed) this.cabs.set(profile.id, { money: 0, onShift: false });
     this.clients.set(profile.id, client);
@@ -106,13 +122,14 @@ class FakeWorld implements RoundWorld {
     const standings: RoundStanding[] = Object.entries(money)
       .map(([id, amount]) => ({ id, money: amount, fares: 1, grade: "C" as const }))
       .sort((a, b) => b.money - a.money);
-    this.options.onRoundEnd({ reason, standings });
+    this.options.onRoundEnd(this, { reason, standings });
   }
 }
 
 let redis: InstanceType<typeof RedisMock>;
 let store: PartyStore;
 let worlds: FakeWorld[];
+let roundStartGate: Promise<void>;
 let rolls: number[];
 let registry: PartyRegistry;
 const log = { error: vi.fn() };
@@ -137,6 +154,7 @@ beforeEach(async () => {
   await redis.flushall();
   store = new PartyStore(redis);
   worlds = [];
+  roundStartGate = Promise.resolve();
   rolls = [];
   registry = buildRegistry();
 });
@@ -192,6 +210,16 @@ async function startedParty(rounds = 2, overrides: Partial<PartySettings> = {}) 
   party.handle("host", { t: "startParty" });
   await settle();
   return { party, host, guest, world: worlds.at(-1)! };
+}
+
+async function startingParty() {
+  let release = () => {};
+  roundStartGate = new Promise((resolve) => (release = resolve));
+  const { party, host } = await hostParty();
+  const guest = seat(party, "guest");
+  party.handle("host", { t: "startParty" });
+  await settle();
+  return { party, host, guest, release };
 }
 
 function errorsOf(inbox: Inbox) {
@@ -722,6 +750,73 @@ describe("Party round end", () => {
       expect(worlds[0]!.running).toBe(false);
       expect(host.inbox.all("roundStart")).toHaveLength(0);
       expect(host.inbox.last("partyState")).toMatchObject({ phase: "room" });
+    });
+  });
+
+  describe("when the round world is lost", () => {
+    it("ends the round early", async () => {
+      const { host, world } = await startedParty();
+      world.options.onLost(world);
+      expect(world.running).toBe(false);
+      expect(host.inbox.last("partyState")).toMatchObject({ phase: "room", round: null });
+    });
+
+    it("keeps member connections open", async () => {
+      const { host, guest, world } = await startedParty();
+      await settle(PARTY.countdownSeconds * 1000);
+      for (const client of world.clients.values()) client.lost("crashed");
+      world.options.onLost(world);
+      for (const { inbox } of [host, guest]) {
+        expect(inbox.lostWith).toBeNull();
+        expect(inbox.last("partyState")).toMatchObject({ phase: "room" });
+      }
+    });
+  });
+
+  describe("when the party closes during round start", () => {
+    it("stops the world", async () => {
+      const { party, host, release } = await startingParty();
+      party.close();
+      release();
+      await settle();
+      expect(worlds[0]!.running).toBe(false);
+      expect(host.inbox.all("roundStart")).toHaveLength(0);
+    });
+  });
+
+  describe("when a player drops during round start", () => {
+    it("parks their cab", async () => {
+      const { party, guest, release } = await startingParty();
+      party.disconnect("guest", guest.inbox);
+      expect(worlds[0]!.disconnected).toEqual(["guest"]);
+      release();
+      await settle();
+      expect(worlds[0]!.running).toBe(true);
+    });
+
+    it("resumes them when they rejoin", async () => {
+      const { party, guest, release } = await startingParty();
+      party.disconnect("guest", guest.inbox);
+      const back = seat(party, "guest");
+      release();
+      await settle();
+      expect(back.inbox.kinds().filter((t) => t !== "partyState")).toEqual([
+        "roundStart",
+        "welcome",
+      ]);
+      expect(back.inbox.last("welcome")).toMatchObject({ resumed: true });
+    });
+  });
+
+  describe("when frames arrive during round start", () => {
+    it("keeps their send times", async () => {
+      const { guest, release } = await startingParty();
+      const client = worlds[0]!.clients.get("guest")!;
+      client.sendEncoded('{"t":"snapshot"}', true, 100);
+      release();
+      await settle();
+      client.sendEncoded('{"t":"snapshot"}', true, 200);
+      expect(guest.inbox.sentAts).toEqual([100, 200]);
     });
   });
 

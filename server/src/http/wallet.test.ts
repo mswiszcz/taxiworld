@@ -46,7 +46,7 @@ function shift(ownerId: string, guest = false): ShiftOutcome {
 }
 
 function issue(outcome: ShiftOutcome): string {
-  return new AdBonusStore(redis, app.log).issue(outcome);
+  return new AdBonusStore(redis, app.log).issue(outcome)!;
 }
 
 function claim(token: string | null, payload: unknown) {

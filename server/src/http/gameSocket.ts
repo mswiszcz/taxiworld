@@ -1,8 +1,5 @@
 import {
   PARTY_ERRORS,
-  clientMessageSchema,
-  isPartyMessage,
-  type ClientMessage,
   type HelloMessage,
   type PublicCityId,
   type ServerMessage,
@@ -12,17 +9,20 @@ import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { CabProfile } from "../game/cab.ts";
+import type { FrameMetrics } from "../game/host/poolMetrics.ts";
+import { BAD_PROTOCOL_MESSAGE, parseClientMessage } from "../game/host/rawMessages.ts";
+import type { HostClient, LostReason, WorldHandle } from "../game/host/types.ts";
 import type { Lobby } from "../game/lobby.ts";
 import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
 import type { LoadoutSource } from "../game/progress.ts";
-import type { World, WorldClient } from "../game/world.ts";
 import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
 export const MAX_MESSAGES_PER_SECOND = 90;
 export const MAX_BAD_MESSAGES = 10;
 export const MAX_BUFFERED_BYTES = 256 * 1024;
+export const STALE_FRAME_MS = 100;
 
 export const CLOSE_CODES = {
   policy: 1008,
@@ -41,6 +41,7 @@ export interface GameSocketDeps {
   loadouts: LoadoutSource;
   parties: PartyRegistry;
   origins: SocketOrigins;
+  frames?: FrameMetrics;
 }
 
 export interface Player {
@@ -57,11 +58,19 @@ export async function playerFor(identity: Identity, users: UserRepository): Prom
 
 type Phase = "awaitingHello" | "authenticating" | "playing" | "closed";
 
-class GameConnection {
+const LOST: Record<LostReason, { message: string; code: number; reason: string }> = {
+  unavailable: {
+    message: "City is not available",
+    code: CLOSE_CODES.unavailable,
+    reason: "city unavailable",
+  },
+  crashed: { message: "World stopped", code: CLOSE_CODES.internalError, reason: "world stopped" },
+};
+
+class GameConnection implements HostClient {
   private phase: Phase = "awaitingHello";
-  private world: World | null = null;
+  private world: WorldHandle | null = null;
   private party: Party | null = null;
-  private readonly client: WorldClient = { send: (message) => this.send(message) };
   private userId: string | null = null;
   private badMessages = 0;
   private windowStart = Date.now();
@@ -84,6 +93,10 @@ class GameConnection {
     socket.on("error", (error) => this.log.warn({ err: error }, "websocket error"));
   }
 
+  private get open(): boolean {
+    return this.socket.readyState === this.socket.OPEN;
+  }
+
   close(code: number, reason: string): void {
     this.dispose();
     this.socket.close(code, reason);
@@ -91,9 +104,13 @@ class GameConnection {
 
   private receive(raw: string, isBinary: boolean): void {
     if (this.phase === "closed" || this.exceedsRate()) return;
-    const message = isBinary ? null : parse(raw);
+    if (!isBinary && this.phase === "playing" && this.world && this.userId) {
+      this.world.handleRaw(this.userId, raw);
+      return;
+    }
+    const message = isBinary ? null : parseClientMessage(raw);
     if (!message) {
-      this.badMessage("Message does not match the protocol");
+      this.badMessage(BAD_PROTOCOL_MESSAGE);
       return;
     }
     if (this.phase === "awaitingHello") {
@@ -104,9 +121,6 @@ class GameConnection {
     if (this.phase !== "playing" || !this.userId) return;
     if (message.t === "hello") this.badMessage("Already joined");
     else if (this.party) this.party.handle(this.userId, message);
-    else if (!this.world) return;
-    else if (isPartyMessage(message)) this.badMessage("Not in a party");
-    else this.world.handle(this.userId, message);
   }
 
   private async hello(message: HelloMessage): Promise<void> {
@@ -138,7 +152,7 @@ class GameConnection {
   private async joinParty(code: string, profile: CabProfile): Promise<void> {
     const party = await this.deps.parties.open(code);
     if (this.phase !== "authenticating") return;
-    const error = party ? party.join(profile, this.client) : "notFound";
+    const error = party ? party.join(profile, this) : "notFound";
     if (error) {
       this.send(partyError(error));
       return;
@@ -148,14 +162,13 @@ class GameConnection {
   }
 
   private async joinCity(city: PublicCityId, profile: CabProfile): Promise<void> {
-    const world = await this.deps.lobby.join(city, profile, this.client);
+    const world = await this.deps.lobby.join(city, profile, this);
     if (this.phase !== "authenticating") {
       world?.disconnect(profile.id);
       return;
     }
     if (!world) {
-      this.send({ t: "error", code: "badMessage", message: "City is not available" });
-      this.close(CLOSE_CODES.unavailable, "city unavailable");
+      this.lost("unavailable");
       return;
     }
     this.world = world;
@@ -172,16 +185,31 @@ class GameConnection {
     this.close(CLOSE_CODES.internalError, "internal error");
   }
 
-  private send(message: ServerMessage): void {
-    if (this.socket.readyState !== this.socket.OPEN) return;
-    if (message.t === "snapshot" && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
-    this.socket.send(JSON.stringify(message));
+  send(message: ServerMessage): void {
+    if (!this.open) return;
+    this.sendEncoded(JSON.stringify(message), message.t === "snapshot");
     if (message.t === "partyError" && PARTY_ERRORS[message.code].fatal) {
       this.close(CLOSE_CODES.partyRejected, message.code);
     }
   }
 
-  private badMessage(text: string): void {
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
+    if (!this.open) return;
+    if (droppable && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
+    if (droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS) {
+      this.deps.frames?.staleFrame();
+      return;
+    }
+    this.socket.send(json);
+  }
+
+  lost(reason: LostReason): void {
+    const { message, code, reason: closeReason } = LOST[reason];
+    this.send({ t: "error", code: "badMessage", message });
+    this.close(code, closeReason);
+  }
+
+  badMessage(text: string): void {
     this.send({ t: "error", code: "badMessage", message: text });
     if (++this.badMessages > MAX_BAD_MESSAGES)
       this.close(CLOSE_CODES.policy, "too many bad messages");
@@ -213,20 +241,11 @@ class GameConnection {
     clearTimeout(this.helloTimer);
     this.world?.disconnect(this.userId!);
     this.world = null;
-    this.party?.disconnect(this.userId!, this.client);
+    this.party?.disconnect(this.userId!, this);
     this.party = null;
     if (this.userId && this.connections.get(this.userId) === this) {
       this.connections.delete(this.userId);
     }
-  }
-}
-
-function parse(raw: string): ClientMessage | null {
-  try {
-    const parsed = clientMessageSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
   }
 }
 

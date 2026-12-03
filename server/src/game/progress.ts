@@ -41,7 +41,7 @@ export interface ShiftSink {
 }
 
 export interface AdBonusIssuer {
-  issue(outcome: ShiftOutcome): string;
+  issue(outcome: ShiftOutcome): string | undefined;
 }
 
 export function shiftWalletRef({ ownerId, playedAt }: Pick<ShiftOutcome, "ownerId" | "playedAt">) {

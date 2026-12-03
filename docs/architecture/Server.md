@@ -22,47 +22,54 @@ Authoritative .io-style game server for Taxiworld. Node + TypeScript, [Fastify](
 
 ## Modules
 
-| Path                                                                | Responsibility                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`                                                       | Reads env, connects Postgres + Redis, runs migrations, listens, graceful shutdown on SIGINT/SIGTERM.                                                                                                                                         |
-| `src/config.ts`                                                     | Zod-validated env: `DATABASE_URL`, `REDIS_URL`, `PORT`, `NODE_ENV`, `PUBLIC_URL`, `AD_ADMIN_IDS`, `CORS_ORIGINS`, `TRUST_PROXY`, `CRAZYGAMES_GAME_ID`, the Stripe keys. Fails fast listing invalid keys, never values. See [[#Environment]]. |
-| `src/app.ts`                                                        | `buildApp()` wires repositories, sessions, city store, lobby and routes. Transport-free deps are injected so tests build the same app.                                                                                                       |
-| `src/db/migrate.ts`                                                 | Applies `server/migrations/*.sql` in name order, each in a transaction, tracked in `schema_migrations`.                                                                                                                                      |
-| `src/db/users.ts`, `src/db/shifts.ts`                               | Repositories: users and guest aliases, shift rows, leaderboard and personal bests.                                                                                                                                                           |
-| `src/db/wallet.ts`                                                  | `WalletRepository`: balance, idempotent credit, spend, guest → account transfer. See [[Game Rules#Wallet]].                                                                                                                                  |
-| `src/db/loadouts.ts`                                                | `LoadoutRepository`: inventory, purchases, equipped tuning per car and cosmetics, `ShopState`. Also the `LoadoutSource` for joins.                                                                                                           |
-| `src/db/challenges.ts`                                              | `ChallengeRepository`: progress per owner, period and goal; completion; guest → account transfer.                                                                                                                                            |
-| `src/db/metrics.ts`                                                 | `MetricsRepository`: `shift_metrics` and `client_metrics` rows.                                                                                                                                                                              |
-| `src/db/shiftSink.ts`                                               | `DatabaseShiftSink`: one transaction per banked shift, see [[#Shift sink]].                                                                                                                                                                  |
-| `src/http/shop.ts`, `src/http/challenges.ts`, `src/http/metrics.ts` | Shop, challenge and first-drive metric routes.                                                                                                                                                                                               |
-| `src/metrics/report.ts`                                             | Turns the metrics rows into the signals in [[Improvement Loop#What "better" means]].                                                                                                                                                         |
-| `scripts/metrics.ts`                                                | `npm run metrics -- --days N` (run from the repo root; `N` 1–365, default 7), needs `DATABASE_URL`.                                                                                                                                          |
-| `src/game/party.ts`                                                 | `Party`: one live party's state machine, members, kicks, lock and host handover. See [[#Parties]].                                                                                                                                           |
-| `src/game/partyRegistry.ts`                                         | `PartyRegistry`: the live parties on this node, code allocation, lookup and adoption from Redis.                                                                                                                                             |
-| `src/game/partyStore.ts`                                            | `PartyStore`: the `party:{code}` record in Redis, with TTL.                                                                                                                                                                                  |
-| `src/game/rounds.ts`                                                | `PartyRound`: one party round's standings and end reason.                                                                                                                                                                                    |
-| `src/http/parties.ts`                                               | `POST /api/parties` and `GET /api/parties/:code`.                                                                                                                                                                                            |
-| `src/auth/sessions.ts`                                              | Opaque session tokens in Redis for accounts and guests.                                                                                                                                                                                      |
-| `src/auth/crazyGames.ts`                                            | `verifyCrazyGamesToken`: verifies the CrazyGames JWT with `jose` against the CrazyGames JWKS. See [[#CrazyGames sign-in]].                                                                                                                   |
-| `src/auth/usernames.ts`, `src/auth/guestHandover.ts`                | Username sanitising (offensive names rejected) and suffixing for CrazyGames names; `handOverGuest`, the guest → account move shared by register and CrazyGames sign-in.                                                                      |
-| `src/http/crazyGamesAuth.ts`                                        | `POST /api/auth/crazygames`. Registered only when `CRAZYGAMES_GAME_ID` is set.                                                                                                                                                               |
-| `src/http/wallet.ts`, `src/game/adBonusStore.ts`                    | `POST /api/wallet/ad-bonus` and the Redis store of one-time ad-bonus claims. See [[#Ad bonus]].                                                                                                                                              |
-| `src/http/origins.ts`                                               | Origin patterns for `CORS_ORIGINS`, `originMatcher` and `classifySocketOrigin`. See [[#WebSocket origins]].                                                                                                                                  |
-| `src/cities/cityStore.ts`                                           | Loads `shared/data/<id>.json` once, caches the raw JSON (for HTTP) and the [[#City runtime]] (for worlds).                                                                                                                                   |
-| `src/ads/catalog.ts`                                                | `CampaignCatalog`: servable campaigns from Postgres with pacing, refreshed every 30 s, `version` bumps on change.                                                                                                                            |
-| `src/ads/impressions.ts`                                            | `ImpressionStore`: Redis counters per campaign, market and day, flushed to Postgres every 60 s and on shutdown.                                                                                                                              |
-| `src/ads/visibility.ts`                                             | `adVisible`: whether a cab can see a slot face (distance, face and heading angles, building sight lines).                                                                                                                                    |
-| `src/ads/ledger.ts`                                                 | `AdLedger`: balance reads, top-up credits, refund reservations and parts.                                                                                                                                                                    |
-| `src/ads/stripePayments.ts`                                         | `createStripePayments`: Checkout Sessions, webhook parsing and refunds through Stripe.                                                                                                                                                       |
-| `src/ads/advertisers.ts`, `campaigns.ts`, `creatives.ts`            | Postgres repositories for advertisers, campaigns and creatives.                                                                                                                                                                              |
-| `src/ads/advertiserSessions.ts`                                     | Redis sessions for advertiser Bearer tokens.                                                                                                                                                                                                 |
-| `src/http/adAuth.ts`                                                | Advertiser sign-up, login, the `advertiser` and `admin` preHandler guards.                                                                                                                                                                   |
-| `src/http/adCampaigns.ts`, `adBilling.ts`, `adModeration.ts`        | Campaign, billing and Stripe webhook routes, and admin review and refund routes. Table: [[Advertising#API]].                                                                                                                                 |
-| `src/ads/rotation.ts`                                               | `selectAds` (paid campaigns weighted by CPM, house ads from `HOUSE_CREATIVES` in `shared/src/ads.ts` as the fallback) and `changedAds` (only slots whose creative changed).                                                                  |
-| `src/http/adCreatives.ts`                                           | `GET /api/ads/creatives/:file`, serving PNGs from `server/ads/`.                                                                                                                                                                             |
-| `src/http/*`                                                        | HTTP routes and the `/ws` connection handler.                                                                                                                                                                                                |
-| `src/game/*`                                                        | Simulation with no sockets or database: see [[#Game modules]]. The party modules are the exception, see [[#Parties]].                                                                                                                        |
-| `scripts/benchmark.ts`                                              | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                                                                                                                        |
+| Path                                                                | Responsibility                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`                                                       | Reads env, connects Postgres + Redis, runs migrations, listens, graceful shutdown on SIGINT/SIGTERM. Picks the worker count: `WORLD_WORKERS`, else `clamp(availableParallelism() - 1, 1, 8)`.                                                                 |
+| `src/config.ts`                                                     | Zod-validated env: `DATABASE_URL`, `REDIS_URL`, `PORT`, `NODE_ENV`, `PUBLIC_URL`, `AD_ADMIN_IDS`, `CORS_ORIGINS`, `TRUST_PROXY`, `CRAZYGAMES_GAME_ID`, `WORLD_WORKERS`, the Stripe keys. Fails fast listing invalid keys, never values. See [[#Environment]]. |
+| `src/app.ts`                                                        | `buildApp()` wires repositories, sessions, city store, world host, lobby and routes. `AppOptions.worldWorkers` (default `0`) picks the host: a `WorkerPool` above 0, else the in-process host. Transport-free deps are injected so tests build the same app.  |
+| `src/db/migrate.ts`                                                 | Applies `server/migrations/*.sql` in name order, each in a transaction, tracked in `schema_migrations`.                                                                                                                                                       |
+| `src/db/users.ts`, `src/db/shifts.ts`                               | Repositories: users and guest aliases, shift rows, leaderboard and personal bests.                                                                                                                                                                            |
+| `src/db/wallet.ts`                                                  | `WalletRepository`: balance, idempotent credit, spend, guest → account transfer. See [[Game Rules#Wallet]].                                                                                                                                                   |
+| `src/db/loadouts.ts`                                                | `LoadoutRepository`: inventory, purchases, equipped tuning per car and cosmetics, `ShopState`. Also the `LoadoutSource` for joins.                                                                                                                            |
+| `src/db/challenges.ts`                                              | `ChallengeRepository`: progress per owner, period and goal; completion; guest → account transfer.                                                                                                                                                             |
+| `src/db/metrics.ts`                                                 | `MetricsRepository`: `shift_metrics` and `client_metrics` rows.                                                                                                                                                                                               |
+| `src/db/shiftSink.ts`                                               | `DatabaseShiftSink`: one transaction per banked shift, see [[#Shift sink]]. With workers it is called on main, from the worker's `shift` items.                                                                                                               |
+| `src/http/shop.ts`, `src/http/challenges.ts`, `src/http/metrics.ts` | Shop, challenge and first-drive metric routes.                                                                                                                                                                                                                |
+| `src/metrics/report.ts`                                             | Turns the metrics rows into the signals in [[Improvement Loop#What "better" means]].                                                                                                                                                                          |
+| `scripts/metrics.ts`                                                | `npm run metrics -- --days N` (run from the repo root; `N` 1–365, default 7), needs `DATABASE_URL`.                                                                                                                                                           |
+| `src/game/party.ts`                                                 | `Party`: one live party's state machine, members, kicks, lock and host handover. See [[#Parties]].                                                                                                                                                            |
+| `src/game/partyRegistry.ts`                                         | `PartyRegistry`: the live parties on this node, code allocation, lookup and adoption from Redis.                                                                                                                                                              |
+| `src/game/partyStore.ts`                                            | `PartyStore`: the `party:{code}` record in Redis, with TTL.                                                                                                                                                                                                   |
+| `src/game/host/types.ts`, `protocol.ts`, `rawMessages.ts`           | `WorldHost` and `WorldHandle` (what `Lobby` and `Party` see), `HostClient` (`WorldClient` plus `sendEncoded`, `badMessage`, `lost`), the main ↔ worker message types, and `routeRawGameplay`, the playing-phase rules for raw text. See [[#World hosts]].     |
+| `src/game/host/inProcessHost.ts`                                    | `InProcessWorldHost`: runs `World` on the main thread. Tests and `WORLD_WORKERS=0`.                                                                                                                                                                           |
+| `src/game/host/workerPool.ts`, `remoteWorld.ts`, `dispatch.ts`      | `WorkerPool`: spawns, places, watches and respawns the worker threads. `RemoteWorld`: main-side `WorldHandle` with membership mirrors. `dispatchWorkerBatch`: applies a worker's batch on main.                                                               |
+| `src/game/host/poolMetrics.ts`                                      | `PoolMetrics`: the 60 s pool summary, the warnings and the stale-frame counter. See [[#Observability]].                                                                                                                                                       |
+| `src/game/host/worker/*`                                            | Code that runs inside a worker thread: `worldWorker.ts` (entry), `runWorldWorker.ts`, `HostedWorld`, `Outbox`, the relays (shift sink, ad bonus, impressions, catalog mirror, logger) and `TickStats`.                                                        |
+| `scripts/benchmarkWorkers.ts`                                       | `npm run bench:workers -w server`: how many worlds a machine carries. See [[#Benchmark on the server]].                                                                                                                                                       |
+| `src/game/rounds.ts`                                                | `PartyRound`: one party round's standings and end reason.                                                                                                                                                                                                     |
+| `src/http/parties.ts`                                               | `POST /api/parties` and `GET /api/parties/:code`.                                                                                                                                                                                                             |
+| `src/auth/sessions.ts`                                              | Opaque session tokens in Redis for accounts and guests.                                                                                                                                                                                                       |
+| `src/auth/crazyGames.ts`                                            | `verifyCrazyGamesToken`: verifies the CrazyGames JWT with `jose` against the CrazyGames JWKS. See [[#CrazyGames sign-in]].                                                                                                                                    |
+| `src/auth/usernames.ts`, `src/auth/guestHandover.ts`                | Username sanitising (offensive names rejected) and suffixing for CrazyGames names; `handOverGuest`, the guest → account move shared by register and CrazyGames sign-in.                                                                                       |
+| `src/http/crazyGamesAuth.ts`                                        | `POST /api/auth/crazygames`. Registered only when `CRAZYGAMES_GAME_ID` is set.                                                                                                                                                                                |
+| `src/http/wallet.ts`, `src/game/adBonusStore.ts`                    | `POST /api/wallet/ad-bonus` and the Redis store of one-time ad-bonus claims. See [[#Ad bonus]].                                                                                                                                                               |
+| `src/http/origins.ts`                                               | Origin patterns for `CORS_ORIGINS`, `originMatcher` and `classifySocketOrigin`. See [[#WebSocket origins]].                                                                                                                                                   |
+| `src/cities/cityStore.ts`                                           | Loads `shared/data/<id>.json` once and caches the raw JSON (for HTTP) and, built on first `runtime(id)`, the [[#City runtime]] (for worlds).                                                                                                                  |
+| `src/ads/catalog.ts`                                                | `CampaignCatalog`: servable campaigns from Postgres with pacing, refreshed every 30 s, `version` bumps on change. `onChange` listeners get the new state; the pool uses it to push the catalog to workers.                                                    |
+| `src/ads/impressions.ts`                                            | `ImpressionStore`: Redis counters per campaign, market and day, flushed to Postgres every 60 s and on shutdown.                                                                                                                                               |
+| `src/ads/visibility.ts`                                             | `adVisible`: whether a cab can see a slot face (distance, face and heading angles, building sight lines).                                                                                                                                                     |
+| `src/ads/ledger.ts`                                                 | `AdLedger`: balance reads, top-up credits, refund reservations and parts.                                                                                                                                                                                     |
+| `src/ads/stripePayments.ts`                                         | `createStripePayments`: Checkout Sessions, webhook parsing and refunds through Stripe.                                                                                                                                                                        |
+| `src/ads/advertisers.ts`, `campaigns.ts`, `creatives.ts`            | Postgres repositories for advertisers, campaigns and creatives.                                                                                                                                                                                               |
+| `src/ads/advertiserSessions.ts`                                     | Redis sessions for advertiser Bearer tokens.                                                                                                                                                                                                                  |
+| `src/http/adAuth.ts`                                                | Advertiser sign-up, login, the `advertiser` and `admin` preHandler guards.                                                                                                                                                                                    |
+| `src/http/adCampaigns.ts`, `adBilling.ts`, `adModeration.ts`        | Campaign, billing and Stripe webhook routes, and admin review and refund routes. Table: [[Advertising#API]].                                                                                                                                                  |
+| `src/ads/rotation.ts`                                               | `selectAds` (paid campaigns weighted by CPM, house ads from `HOUSE_CREATIVES` in `shared/src/ads.ts` as the fallback) and `changedAds` (only slots whose creative changed).                                                                                   |
+| `src/http/adCreatives.ts`                                           | `GET /api/ads/creatives/:file`, serving PNGs from `server/ads/`.                                                                                                                                                                                              |
+| `src/http/*`                                                        | HTTP routes and the `/ws` connection handler.                                                                                                                                                                                                                 |
+| `src/game/*`                                                        | Simulation with no sockets or database: see [[#Game modules]]. The party modules are the exception, see [[#Parties]].                                                                                                                                         |
+| `scripts/benchmark.ts`                                              | London load benchmark (`npm run bench -w server`), see [[#Worlds and the tick loop]].                                                                                                                                                                         |
+| `scripts/benchmarkWorkers.ts`                                       | Full worlds on worker threads (`npm run bench:workers -w server`), see [[#Benchmark on the server]].                                                                                                                                                          |
 
 > [!note] Migration runner
 > Plain ordered `.sql` files plus a ~30 line runner instead of `node-pg-migrate`: one table, no down-migrations needed yet, and no extra dependency.
@@ -188,18 +195,26 @@ sequenceDiagram
   C->>S: startShift
 ```
 
-| Situation                                                       | Server reply                                              | Close code                                      |
-| --------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------- |
-| `Origin` not allowed by `CORS_ORIGINS` ([[#WebSocket origins]]) | HTTP `403 { error: "Origin not allowed" }` on the upgrade | – (no socket)                                   |
-| No `hello` within 20 s                                          | `error unauthorized`                                      | `4408`                                          |
-| First message is not `hello`                                    | `error unauthorized`                                      | `4401`                                          |
-| Unknown or expired token                                        | `error unauthorized`                                      | `4401`                                          |
-| Same identity connects again                                    | old socket closed, cab resumed by the new one             | `4409` (old socket)                             |
-| Message fails `clientMessageSchema` / bad JSON / second `hello` | `error badMessage`                                        | stays open; closes `1008` after 10 bad messages |
-| More than 90 messages in one second                             | –                                                         | `1008`                                          |
-| Message larger than 1 KiB                                       | –                                                         | `1009` (ws)                                     |
-| Fatal party error (`full`, `locked`, `notFound`, `kicked`)      | `partyError`, then close                                  | `4404` (reason is the error code)               |
-| City data missing                                               | `error badMessage`                                        | `1013`                                          |
+| Situation                                                       | Server reply                                              | Close code                                         |
+| --------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- |
+| `Origin` not allowed by `CORS_ORIGINS` ([[#WebSocket origins]]) | HTTP `403 { error: "Origin not allowed" }` on the upgrade | – (no socket)                                      |
+| No `hello` within 20 s                                          | `error unauthorized`                                      | `4408`                                             |
+| First message is not `hello`                                    | `error unauthorized`                                      | `4401`                                             |
+| Unknown or expired token                                        | `error unauthorized`                                      | `4401`                                             |
+| Same identity connects again                                    | old socket closed, cab resumed by the new one             | `4409` (old socket)                                |
+| Message fails `clientMessageSchema` / bad JSON / second `hello` | `error badMessage`                                        | stays open; closes `1008` after 10 bad messages    |
+| More than 90 messages in one second                             | –                                                         | `1008`                                             |
+| Message larger than 1 KiB                                       | –                                                         | `1009` (ws)                                        |
+| Fatal party error (`full`, `locked`, `notFound`, `kicked`)      | `partyError`, then close                                  | `4404` (reason is the error code)                  |
+| City data missing                                               | `error badMessage` (`City is not available`)              | `1013`                                             |
+| World's worker crashed or stopped answering                     | `error badMessage` (`World stopped`)                      | `1011`; the client reconnects and gets a fresh cab |
+| Server shutting down                                            | –                                                         | `1013` (`server shutting down`)                    |
+
+While a socket is `playing` and in a city world (not a party), main does not parse its text frames. `GameConnection` forwards the raw string to `WorldHandle.handleRaw`, and the world parses and validates it with `routeRawGameplay` (bad JSON or schema → `error badMessage`, a second `hello` → `Already joined`, a party message → `Not in a party`). Rate limiting, the binary check and the 1 KiB cap stay on main, and the in-process host applies the same rules. Party messages are parsed on main.
+
+Frames from a worker arrive as ready JSON strings and main writes them with `socket.send`, without encoding them again. Snapshots are droppable: `GameConnection.sendEncoded` skips one when more than 256 KiB is unsent, and also when its worker batch is older than `STALE_FRAME_MS` (100 ms) at the moment main handles it, which `PoolMetrics` counts. Events and other messages in the same batch are still sent.
+
+If a world is lost (`lost("crashed")`, or `lost("unavailable")` when no worker is alive or the worker could not build the city), `GameConnection` sends the `error` and closes the socket with `1011` or `1013`. The client reconnects, `Lobby` places the player in a new world, and the old cab is gone. Mid-shift progress of a crashed world is lost with it.
 
 Player id is the account's user id or the guest id; inside a world every cab is addressed by its numeric net id. Snapshots are skipped (events are not) for a socket with more than 256 KiB unsent, so slow clients cannot grow server memory.
 
@@ -247,6 +262,50 @@ stateDiagram-v2
   8. Live board and crown; once a second customers re-roll and top up around empty cabs; customers and parcels refilled to their scaled counts.
 - `World` sends each client only the tick's events it can see, and every `TICK_RATE / SNAPSHOT_RATE` ticks builds one `SnapshotFrame` (every entity encoded once) and filters it per client to 250 m. See [[Protocol]].
 - Banked shifts go through the `ShiftSink` interface (`game/progress.ts`); `DatabaseShiftSink` writes them, see [[#Shift sink]]. Failures are logged, so the simulation never awaits the database.
+
+### World hosts
+
+`Lobby` and `Party` talk to a `WorldHost` (`game/host/types.ts`), never to `World` directly. `host.open(id, city, options)` is synchronous: it returns a `WorldHandle` at once, so `Lobby.join` can place a player without awaiting, and `handle.ready` settles later (`false` when the city is missing or no worker is alive). Two hosts implement it, and both run the same `World` and `Simulation`:
+
+| Host                 | Runs worlds                       | Used when                                                                                                                               |
+| -------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `InProcessWorldHost` | On the main thread                | `WORLD_WORKERS=0` and every test that does not ask for workers (`buildApp` defaults `worldWorkers` to `0`).                             |
+| `WorkerPool`         | On `WORLD_WORKERS` worker threads | `main.ts` passes `WORLD_WORKERS`, default `clamp(availableParallelism() - 1, 1, 8)`, which is 7 on the 4-core, 8-thread production box. |
+
+`WORLD_WORKERS=0` is a supported kill switch in production.
+
+**Main thread** keeps Fastify, every WebSocket and `GameConnection`, auth, `Lobby` placement, parties, Postgres and Redis writes (`DatabaseShiftSink`, `ImpressionStore`, `AdBonusStore`), `CampaignCatalog`, rate limiting and the 256 KiB check. **A worker** hosts any number of worlds, each with its own `Simulation`, the per-client event and snapshot filtering and the per-client `JSON.stringify`.
+
+**Messages.** Each worker has one ordered `MessagePort`. Main batches its items per worker and flushes with `setImmediate` (`create`, `add`, `disconnect`, `raw`, `msg`, `startRound`, `start`, `destroy`, `catalog`, `shutdown`). A worker's `Outbox` flushes with `queueMicrotask` and sends `{ t: "batch", sentAt, items }` (`frame`, `bad`, `shift`, `adBonus`, `impression`, `log`, `ready`, `lost`, `cabLeft`, `empty`, `roundStarted`, `roundFailed`, `roundEnd`, `cabs`, `stats`, `drained`). The worker's start data (`workerData`) carries the city directory, the list of cities to prewarm and the catalog state. Main gives every `add` a connection id (`cid`) and keeps `cid → HostClient`; a frame for an unregistered `cid` is dropped, so a replaced (`4409`) socket never receives frames meant for its successor.
+
+**Side effects stay on main.** A worker's `RelayShiftSink` sends `shift` items and main calls `DatabaseShiftSink.record`. The worker makes the ad-bonus token itself (`newAdBonusToken`) and sends `adBonus` before the `shiftOver` frame, so main can save the claim to Redis ([[#Ad bonus]]). Impressions go to main as `impression` items. Worker logs arrive as `log` items and main writes them through `app.log.child({ worker })`. A party round is requested with `startRound` and answered with `roundStarted` or `roundFailed`; the worker stops a party world itself when its round ends and reports `roundEnd`. For standings, `RemoteWorld` mirrors member cabs from `cabs` items (right before `roundStarted`, then every 15 ticks in party worlds) and clears them on `cabLeft`, so `find` already sees the participants when `startRound` resolves. A `create` for a world id the worker is still creating replaces the earlier one: the earlier create and the items queued behind it are dropped.
+
+**Placement.** `WorkerPool.open` puts a new world on the live worker with the lowest load: the sum of its worlds' tick means from its last `stats`, plus 2 ms for each world opened since. Ties go to the worker with fewer worlds. Worlds never move between workers. When every worker is busy the player is still admitted; the only signal is the [[#Observability]] warnings. With no live worker, `open` returns a handle that reports `lost("unavailable")`.
+
+**Failures.**
+
+- A worker that exits, errors, or sends no `stats` for 5 s while it hosts worlds (heartbeat check every 1 s) is terminated. A check that itself runs more than 2 s late (main was blocked) resets every worker's last heartbeat and skips that round, because the workers' `stats` are still queued behind it. Every world on it is lost: clients get `lost("crashed")` (close `1011`), `Lobby` drops the world and `Party` ends its round early (`abandoned`).
+- The slot respawns after `500 ms × 2^n` (n = restarts in the last 60 s). After 3 restarts in 60 s the slot is left dead and logged (`world worker left dead`).
+- An exception in one world's `step` stops that world only: the worker reports `lost` for it and keeps the others.
+- A city whose runtime cannot be built (`createCityRuntime` throws) is logged (`city runtime unavailable`) and `CityStore.runtime` resolves `null`, which is not cached, so the next request retries. Prewarm survives it, and a `create` for that city answers `lost("unavailable")`.
+
+**Graceful shutdown.** Fastify's `preClose` closes every socket (`1013`), which parks the cabs. Then one `onClose` hook runs in order: `worldHost.close()`, `parties.close()`, `shiftSink.flush()`, `catalog.stop()`, `impressions.stop()`. Closing the host makes every hosted world (started or not, until its handle is stopped) stop and make each human cab leave, which banks partial shifts through the sink in both modes; a cab already off shift is not banked again. A worker then sends `drained`; the pool waits up to 3 s per worker (`world worker did not drain`) and terminates it. Because `worldHost.close()` runs before `shiftSink.flush()`, the banked shifts reach Postgres before the process exits.
+
+**Tick cost.** The server tick is the budget the pool is sized against. Measure what one machine carries with `npm run bench:workers -w server`, see [[#Benchmark on the server]].
+
+### Observability
+
+`PoolMetrics` (worker mode only) logs one `world pool summary` at `info` every 60 s: per worker `alive`, world and human counts and event-loop utilisation; per world tick mean, p50, p95, max, overruns and ticks per second over a ring of the last 300 ticks; and for main its event-loop utilisation, `monitorEventLoopDelay` p99 and the number of stale frames dropped since the last summary. A worker sends a `stats` heartbeat every 1 s (load and utilisation) and the per-world detail every 10 s, so warnings can lag by up to 10 s.
+
+Warnings at `warn`, at most once per 60 s per world and kind:
+
+| Message                      | When                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| `world tick p95 over budget` | A world's tick p95 is above 25 ms.                                      |
+| `world tick rate too low`    | A world runs below 29 ticks per second.                                 |
+| `main event loop delayed`    | Main's event-loop delay p99 is above 20 ms (checked with each summary). |
+
+`GET /health` answers `503 { ok: false }` when Postgres or Redis fails, or when no worker is alive (`WorldHost.healthy()`). The in-process host is always healthy.
 
 ### Input queue
 
@@ -298,7 +357,7 @@ The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.
 
 ### City runtime
 
-Built once per city and shared by all of its worlds: the parsed `CityData`, a `RoadNetwork` for traffic (major and minor roads split where another lane shares a point, endpoints within 2 m linked, lanes cut at blockades, and trap pockets dropped: a strongly connected set of lane directions — a U-turn at a two-way dead end counts as a move — that loops on itself, is not the main network and is under 10 % of its length, such as an island or a one-way road into a dead-end pocket; see [[Navigation#Road graph (`shared/src/roadGraph.ts`)|Navigation]]), a `RoadGraph` for bots (from `shared/src/roadGraph.ts`, the same graph the client uses for [[Navigation]]), and the city's hotspot landmark ids (`CITY_HOTSPOTS`).
+Built once per city and shared by all of its worlds on the same thread. With the in-process host that is main, built lazily on the first `CityStore.runtime(id)`, so `GET /api/cities/:id` never waits for a runtime build. With workers, each worker has its own `CityStore` and builds the runtime of every city at start (prewarm), in parallel, about 22 MB per worker. Main builds no runtime then, only the raw JSON for HTTP. Nothing is shared between threads. It holds: the parsed `CityData`, a `RoadNetwork` for traffic (major and minor roads split where another lane shares a point, endpoints within 2 m linked, lanes cut at blockades, and trap pockets dropped: a strongly connected set of lane directions — a U-turn at a two-way dead end counts as a move — that loops on itself, is not the main network and is under 10 % of its length, such as an island or a one-way road into a dead-end pocket; see [[Navigation#Road graph (`shared/src/roadGraph.ts`)|Navigation]]), a `RoadGraph` for bots (from `shared/src/roadGraph.ts`, the same graph the client uses for [[Navigation]]), and the city's hotspot landmark ids (`CITY_HOTSPOTS`).
 
 ### Traffic
 
@@ -398,8 +457,12 @@ When `CORS_ORIGINS` is non-empty, `@fastify/cors` is registered for every route 
 | `CRAZYGAMES_GAME_ID` | Enables `/api/auth/crazygames`. Unset by default.                                                                                                                                      |
 | `TRUST_PROXY`        | `true`, `false` or comma-separated proxy IPs and CIDRs, passed to Fastify `trustProxy`. Hop counts are refused. Unset means `false`. Affects `request.ip`, so every per-IP rate limit. |
 | `PUBLIC_URL`         | Also the server's own origin for [[#WebSocket origins]].                                                                                                                               |
+| `WORLD_WORKERS`      | Worker threads hosting worlds, integer 0–32. Unset means `clamp(availableParallelism() - 1, 1, 8)`. `0` runs worlds on the main thread.                                                |
 
-`AppOptions` gains `corsOrigins`, `publicUrl`, `trustProxy` and `crazyGames` (`{ gameId, keys }`); `main.ts` fills them from the config.
+> [!warning] CPU limits
+> `availableParallelism()` does not see a container CFS CPU limit (Coolify's CPU limit). With a limit, set `WORLD_WORKERS` to the number of cores you were given, and pick it with `npm run bench:workers -w server` ([[#Benchmark on the server]]).
+
+`AppOptions` gains `worldWorkers`, `corsOrigins`, `publicUrl`, `trustProxy` and `crazyGames` (`{ gameId, keys }`); `main.ts` fills them from the config.
 
 ## Background jobs
 
@@ -410,7 +473,43 @@ Started in `onReady` and stopped in `onClose` (`server/src/app.ts`):
 | Campaign catalog | 30 s     | Reloads servable campaigns from Postgres. Bumps `version` only when the serialized list changes.                              | Timer cleared.                       |
 | Impression flush | 60 s     | Moves Redis impression counts into `ad_impressions_daily`, `advertiser_ledger` and the balances. Skips a tick while one runs. | Timer cleared, then one final flush. |
 
-Creative approvals and pulls refresh the catalog on the handling node only. See [[Advertising#Known limits]].
+With workers, a catalog change is pushed to every live worker as a `catalog` item, and a worker started later gets the current state in its start data. Creative approvals and pulls refresh the catalog on the handling node only. See [[Advertising#Known limits]].
+
+## Benchmark on the server
+
+`npm run bench:workers -w server` (`scripts/benchmarkWorkers.ts`) measures how many full worlds a machine carries on worker threads. It builds a `WorkerPool` directly, without Fastify, Postgres or Redis, and opens the worlds on real threads. Shifts, impressions and ad bonuses go nowhere, and the ad catalog is empty.
+
+Each world gets `HUMANS` fake clients. They count every frame they receive and drop nothing. Main sends each human a pre-built input string through `handleRaw` 30 times a second, so main handles real inbound traffic. Measurement starts after a 5 s warm-up. If a world has not reported detailed stats by the end, the run waits up to 15 s longer for them.
+
+| Env       | Default                                   | Meaning                       |
+| --------- | ----------------------------------------- | ----------------------------- |
+| `WORLDS`  | 4                                         | Worlds to open.               |
+| `WORKERS` | `availableParallelism() - 1`, clamped 1–8 | Worker threads in the pool.   |
+| `HUMANS`  | 100                                       | Fake human clients per world. |
+| `BOTS`    | 20                                        | Bots per world on top.        |
+| `SECONDS` | 60                                        | Measured seconds.             |
+| `CITY`    | `london`                                  | City every world runs.        |
+
+```sh
+WORLDS=6 npm run bench:workers -w server
+```
+
+How to read the output:
+
+- **World table:** tick times in ms from the workers' 10 s stats windows. Mean and p50 are averaged over the windows. p95 and max are the worst window. ticks/s is the lowest window, and `>33ms` is the total of ticks over budget.
+- **Workers:** the event-loop utilisation of each worker and how many worlds it hosts.
+- **Main:** event-loop utilisation and the `monitorEventLoopDelay` p99, minus its 1 ms sampling interval.
+- **out / in:** frames and MB per second delivered to the fake clients, and inputs per second. Stale frames are snapshots that a real socket would drop because they are older than `STALE_FRAME_MS`.
+- **verdict:** `OK` when every world's tick p95 is under 25 ms, every world runs at least 29.5 ticks/s, and main's delay p99 is under 20 ms. Otherwise `OVER BUDGET`, followed by each limit that was missed. The script exits with 0 on `OK` and 1 on `OVER BUDGET`, after it closes the pool and prints the table. Raise `WORLDS` until the verdict flips. The last `OK` count is what the box carries, and it sets `WORLD_WORKERS`.
+
+> [!warning] Coolify
+> Run the benchmark when the game is quiet. It competes for the same cores as the live worlds. Open a terminal on the app's container in Coolify, or start a one-off container from the same image, and run:
+>
+> ```sh
+> npm ci && npm run bench:workers -w server
+> ```
+>
+> A CFS CPU limit on the container is not reflected by `availableParallelism()`. In that case, set `WORKERS` to match the limit.
 
 ## Tests
 
@@ -418,7 +517,9 @@ Creative approvals and pulls refresh the catalog on the handling node only. See 
 
 - `src/game/*.test.ts` — simulation rules on a synthetic city built in `src/test/fixtures.ts` (seeded RNG, no I/O; helpers in `src/test/simulation.ts`). Bots are off (`botTarget: 0`) unless a test is about them.
 - `src/http/api.test.ts` — HTTP API through `fastify.inject` against real Postgres SQL (PGlite served over `@electric-sql/pglite-socket`, so `pg` talks the wire protocol) and `ioredis-mock`.
-- `src/http/gameSocket.test.ts` — a listening server on an ephemeral port driven by a `ws` client.
+- `src/http/gameSocket.test.ts` — a listening server on an ephemeral port driven by a `ws` client. It runs on both hosts (`describe.each([0, 1])` world workers).
+- `src/game/host/**` — most tests need no thread: `runWorldWorker.test.ts` drives the worker core over a `MessageChannel`, `remoteWorld.test.ts` and `workerPool.test.ts` use fake ports and fake workers (`SpawnWorker`), `inProcessHost.test.ts` the in-process host. `workerPool.threads.test.ts` is the only one on real worker threads, which load the code through `tsx`; in the Claude Code sandbox it can fail with `EPERM` and needs to run outside it.
+- `scripts/workerBenchReport.test.ts` — the benchmark's verdict logic.
 
 ## Related
 

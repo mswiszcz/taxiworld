@@ -7,7 +7,6 @@ import {
   partyBotTarget,
   type CityId,
   type ClientMessage,
-  type GameplayMessage,
   type PartyClientMessage,
   type PartyErrorCode,
   type PartyMemberView,
@@ -19,6 +18,7 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
+import type { HostClient, WorldHandle } from "./host/types.ts";
 import {
   PARTY_TTL_REFRESH_SECONDS,
   type PartyMemberRecord,
@@ -26,7 +26,6 @@ import {
   type PartyStore,
 } from "./partyStore.ts";
 import type { PartyMode, RoundResult } from "./simulation.ts";
-import type { WorldClient } from "./world.ts";
 
 const GRACE_MS = RECONNECT_GRACE_SECONDS * 1000;
 
@@ -48,27 +47,16 @@ export function partyRoundMode({ sharedClock }: PartySettings): PartyMode {
   };
 }
 
-export interface RoundCab {
-  money: number;
-  onShift: boolean;
-}
-
-export interface RoundWorld {
-  readonly simulation: {
-    startRound(humans: readonly string[]): number;
-    find(id: string): RoundCab | undefined;
-  };
-  add(profile: CabProfile, client: WorldClient): void;
-  disconnect(id: string): void;
-  handle(id: string, message: GameplayMessage): void;
-  start(): void;
-  stop(): void;
-}
+export type RoundWorld = Pick<
+  WorldHandle,
+  "add" | "disconnect" | "handle" | "startRound" | "find" | "start" | "stop"
+>;
 
 export interface RoundWorldOptions {
   botTarget: number;
   party: PartyMode;
-  onRoundEnd(result: RoundResult): void;
+  onRoundEnd(world: RoundWorld, result: RoundResult): void;
+  onLost(world: RoundWorld): void;
 }
 
 export type RoundWorldFactory = (
@@ -87,26 +75,58 @@ export interface PartyDeps {
 
 interface Member extends PartyMemberRecord {
   profile: CabProfile | null;
-  client: WorldClient | null;
+  client: HostClient | null;
   arrived: boolean;
   disconnectedAt: number;
   graceTimer: NodeJS.Timeout | null;
 }
 
-class HeldClient implements WorldClient {
-  private held: ServerMessage[] | null = [];
-
-  constructor(private readonly deliver: (message: ServerMessage) => void) {}
+class MemberClient implements HostClient {
+  constructor(private readonly current: () => HostClient | null | undefined) {}
 
   send(message: ServerMessage): void {
-    if (this.held) this.held.push(message);
-    else this.deliver(message);
+    this.current()?.send(message);
   }
+
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
+    this.current()?.sendEncoded(json, droppable, sentAt);
+  }
+
+  badMessage(text: string): void {
+    this.current()?.badMessage(text);
+  }
+
+  lost(): void {}
+}
+
+class HeldClient implements HostClient {
+  private held: ((client: HostClient) => void)[] | null = [];
+
+  constructor(private readonly client: HostClient) {}
+
+  send(message: ServerMessage): void {
+    this.hold((client) => client.send(message));
+  }
+
+  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
+    this.hold((client) => client.sendEncoded(json, droppable, sentAt));
+  }
+
+  badMessage(text: string): void {
+    this.hold((client) => client.badMessage(text));
+  }
+
+  lost(): void {}
 
   release(): void {
     const held = this.held ?? [];
     this.held = null;
-    for (const message of held) this.deliver(message);
+    for (const operation of held) operation(this.client);
+  }
+
+  private hold(operation: (client: HostClient) => void): void {
+    if (this.held) this.held.push(operation);
+    else operation(this.client);
   }
 }
 
@@ -125,6 +145,7 @@ export class Party {
   private readonly kicked: Set<string>;
   private world: RoundWorld | null = null;
   private participants = new Set<string>();
+  private held: Map<string, HeldClient> | null = null;
   private roundStart: RoundStartMessage | null = null;
   private roundMode: PartyMode | null = null;
   private phaseTimer: NodeJS.Timeout | null = null;
@@ -168,7 +189,7 @@ export class Party {
     this.ttlTimer = setInterval(() => this.refreshTtl(), PARTY_TTL_REFRESH_SECONDS * 1000);
   }
 
-  join(profile: CabProfile, client: WorldClient): PartyErrorCode | null {
+  join(profile: CabProfile, client: HostClient): PartyErrorCode | null {
     if (this.kicked.has(profile.id)) return "kicked";
     let member = this.member(profile.id);
     if (!member) {
@@ -193,7 +214,7 @@ export class Party {
     return null;
   }
 
-  disconnect(id: string, client: WorldClient): void {
+  disconnect(id: string, client: HostClient): void {
     const member = this.member(id);
     if (!member || member.client !== client) return;
     member.client = null;
@@ -317,7 +338,8 @@ export class Party {
     const world = await this.deps.createWorld(`party-${this.code}-${round + 1}`, map, {
       botTarget: partyBotTarget(this.settings.bots, map),
       party: mode,
-      onRoundEnd: (result) => this.roundEnded(world, result),
+      onRoundEnd: (ended, result) => this.roundEnded(ended, result),
+      onLost: (lost) => this.worldLost(lost),
     });
     if (this.closed) {
       world?.stop();
@@ -330,15 +352,22 @@ export class Party {
       this.endEarly();
       return;
     }
-    const clients = players.map((member) => {
-      const client = new HeldClient((message) => this.deliver(member.id, message));
-      world.add(member.profile!, client);
-      return client;
-    });
-    const startTick = world.simulation.startRound(players.map((member) => member.id));
+    const ids = players.map((member) => member.id);
     this.world = world;
     this.roundMode = mode;
-    this.participants = new Set(players.map((member) => member.id));
+    this.participants = new Set(ids);
+    this.held = new Map();
+    for (const member of players) this.holdCab(world, member);
+    const startTick = await world.startRound(ids).catch((error: unknown) => {
+      if (this.world === world) throw error;
+      return null;
+    });
+    if (startTick === null || this.closed || this.world !== world) {
+      world.stop();
+      return;
+    }
+    const held = this.held;
+    this.held = null;
     this.roundStart = {
       t: "roundStart",
       round,
@@ -347,9 +376,9 @@ export class Party {
       roundSeconds: mode.roundSeconds,
     };
     world.start();
-    for (const [index, member] of players.entries()) {
+    for (const member of players) {
       member.client?.send(this.roundStart);
-      clients[index]!.release();
+      held.get(member.id)!.release();
     }
     this.phaseEndsAt = Date.now() + PARTY.countdownSeconds * 1000;
     this.phaseTimer = setTimeout(() => this.beginRound(), PARTY.countdownSeconds * 1000);
@@ -364,8 +393,18 @@ export class Party {
     this.changed();
   }
 
-  private roundEnded(world: RoundWorld | null, result: RoundResult): void {
-    if (!world || world !== this.world) return;
+  private holdCab(world: RoundWorld, member: Member): void {
+    const client = new HeldClient(this.memberClient(member.id));
+    this.held!.set(member.id, client);
+    world.add(member.profile!, client);
+  }
+
+  private worldLost(world: RoundWorld): void {
+    if (world === this.world) this.endEarly();
+  }
+
+  private roundEnded(world: RoundWorld, result: RoundResult): void {
+    if (world !== this.world) return;
     const round = this.round!;
     const map = this.map!;
     const money = new Map(result.standings.map((standing) => [standing.id, standing.money]));
@@ -457,9 +496,14 @@ export class Party {
   }
 
   private resumeRound(member: Member): void {
-    if (!this.world || !this.roundStart || !this.world.simulation.find(member.id)) return;
+    if (!this.world) return;
+    if (this.held) {
+      if (this.participants.has(member.id)) this.holdCab(this.world, member);
+      return;
+    }
+    if (!this.roundStart || !this.world.find(member.id)) return;
     member.client?.send(this.roundStart);
-    this.world.add(member.profile!, { send: (message) => this.deliver(member.id, message) });
+    this.world.add(member.profile!, this.memberClient(member.id));
   }
 
   private stopRound(): void {
@@ -467,6 +511,7 @@ export class Party {
     this.world = null;
     this.roundMode = null;
     this.participants = new Set();
+    this.held = null;
     this.roundStart = null;
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     this.refreshTimer = null;
@@ -612,9 +657,7 @@ export class Party {
 
   private memberViews(): PartyMemberView[] {
     return this.members.map((member) => {
-      const cab = this.participants.has(member.id)
-        ? this.world?.simulation.find(member.id)
-        : undefined;
+      const cab = this.participants.has(member.id) ? this.world?.find(member.id) : undefined;
       return {
         id: member.id,
         name: member.name,
@@ -637,6 +680,10 @@ export class Party {
 
   private deliver(id: string, message: ServerMessage): void {
     this.member(id)?.client?.send(message);
+  }
+
+  private memberClient(id: string): MemberClient {
+    return new MemberClient(() => this.member(id)?.client);
   }
 
   private sendError(id: string, code: PartyErrorCode): void {

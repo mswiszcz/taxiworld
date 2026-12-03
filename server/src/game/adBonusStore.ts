@@ -20,25 +20,36 @@ function claimKey(token: string): string {
   return `adbonus:${token}`;
 }
 
+export function newAdBonusToken(): string {
+  return randomBytes(18).toString("base64url");
+}
+
+export function adBonusClaim(outcome: ShiftOutcome): AdBonusClaim | undefined {
+  const amount = outcome.walletEarned + outcome.payout;
+  if (outcome.party || amount <= 0) return undefined;
+  return { owner: outcome.ownerId, amount, ref: shiftWalletRef(outcome) };
+}
+
 export class AdBonusStore implements AdBonusIssuer {
   constructor(
     private readonly redis: AdBonusRedis,
     private readonly log: AdBonusLogger,
   ) {}
 
-  issue(outcome: ShiftOutcome): string {
-    const token = randomBytes(18).toString("base64url");
-    const claim: AdBonusClaim = {
-      owner: outcome.ownerId,
-      amount: outcome.walletEarned + outcome.payout,
-      ref: shiftWalletRef(outcome),
-    };
-    this.redis
-      .set(claimKey(token), JSON.stringify(claim), "EX", AD_BONUS_TTL_SECONDS)
-      .catch((error: unknown) => {
-        this.log.error({ err: error, ownerId: outcome.ownerId }, "failed to store ad bonus");
-      });
+  issue(outcome: ShiftOutcome): string | undefined {
+    const claim = adBonusClaim(outcome);
+    if (!claim) return undefined;
+    const token = newAdBonusToken();
+    void this.save(token, claim);
     return token;
+  }
+
+  async save(token: string, claim: AdBonusClaim): Promise<void> {
+    try {
+      await this.restore(token, claim);
+    } catch (error) {
+      this.log.error({ err: error, ownerId: claim.owner }, "failed to store ad bonus");
+    }
   }
 
   async peek(token: string): Promise<AdBonusClaim | null> {

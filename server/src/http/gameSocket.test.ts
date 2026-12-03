@@ -6,7 +6,8 @@ import { buildTestApp, registerUser } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { Lobby } from "../game/lobby.ts";
 import { connectSocket } from "../test/socket.ts";
-import { CLOSE_CODES } from "./gameSocket.ts";
+import type { WorldHandle } from "../game/host/types.ts";
+import { CLOSE_CODES, MAX_BAD_MESSAGES, STALE_FRAME_MS } from "./gameSocket.ts";
 
 let database: TestDatabase;
 let app: FastifyInstance;
@@ -16,13 +17,14 @@ beforeAll(async () => {
   database = await startTestDatabase();
 });
 afterAll(async () => database.stop());
-beforeEach(async () => {
+afterEach(async () => app.close());
+
+async function serve(worldWorkers = 0): Promise<void> {
   await database.reset();
-  app = (await buildTestApp(database)).app;
+  app = (await buildTestApp(database, { worldWorkers })).app;
   const address = await app.listen({ port: 0, host: "127.0.0.1" });
   url = `${address.replace("http", "ws")}/ws`;
-});
-afterEach(async () => app.close());
+}
 
 async function guestToken(name = "Visitor"): Promise<string> {
   const response = await app.inject({ method: "POST", url: "/api/auth/guest", payload: { name } });
@@ -35,7 +37,21 @@ function hello(token: string) {
   return { t: "hello", token, city: "london", car: "hatch", driver: "pearl" };
 }
 
-describe("WebSocket /ws", () => {
+async function joinLobby() {
+  const join = vi.spyOn(Lobby.prototype, "join");
+  const client = await connectSocket(url);
+  client.send(hello(await guestToken()));
+  const welcome = await client.next("welcome");
+  const world = (await join.mock.results[0]!.value) as WorldHandle;
+  const connection = join.mock.calls[0]![2];
+  join.mockRestore();
+  const handleRaw = vi.spyOn(world, "handleRaw");
+  return { client, welcome, connection, handleRaw };
+}
+
+describe.each([0, 1])("WebSocket /ws on %i world workers", (worldWorkers) => {
+  beforeEach(() => serve(worldWorkers));
+
   describe("without a hello", () => {
     it("rejects gameplay messages", async () => {
       const client = await connectSocket(url);
@@ -134,6 +150,19 @@ describe("WebSocket /ws", () => {
     });
   });
 
+  describe("when the server closes", () => {
+    it("banks the shift in progress", async () => {
+      const { token, user } = await registerUser(app);
+      const client = await connectSocket(url);
+      client.send(hello(token));
+      await client.next("welcome");
+      await client.next("snapshot");
+      await app.close();
+      const { rows } = await database.pool.query("SELECT owner_id FROM shift_metrics");
+      expect(rows).toEqual([{ owner_id: user.id }]);
+    });
+  });
+
   describe("with an oversized message", () => {
     it("closes the connection", async () => {
       const client = await connectSocket(url);
@@ -143,11 +172,69 @@ describe("WebSocket /ws", () => {
   });
 });
 
+describe("WebSocket /ws", () => {
+  beforeEach(() => serve());
+
+  describe("with a lobby world", () => {
+    it("forwards raw input to the world", async () => {
+      const { client, welcome, handleRaw } = await joinLobby();
+      const input = JSON.stringify({
+        t: "input",
+        seq: 1,
+        throttle: 1,
+        steer: 0,
+        handbrake: false,
+        hop: false,
+        dash: false,
+      });
+      client.send(input);
+      await client.next("snapshot", (message) => decodeSnapshot(message).self.lastInputSeq === 1);
+      expect(handleRaw).toHaveBeenCalledWith(welcome.t === "welcome" && welcome.selfId, input);
+      client.socket.close();
+    });
+
+    it("closes after too many bad raw messages", async () => {
+      const { client, handleRaw } = await joinLobby();
+      for (let i = 0; i <= MAX_BAD_MESSAGES; i++) client.send("{not json");
+      expect(await client.closed).toBe(CLOSE_CODES.policy);
+      expect(handleRaw).toHaveBeenCalledTimes(MAX_BAD_MESSAGES + 1);
+    });
+
+    it("rejects binary frames on main", async () => {
+      const { client, handleRaw } = await joinLobby();
+      client.socket.send(Buffer.from("{}"), { binary: true });
+      expect(await client.next("error")).toMatchObject({ code: "badMessage" });
+      expect(handleRaw).not.toHaveBeenCalled();
+      client.socket.close();
+    });
+  });
+
+  describe("with frames from a worker batch", () => {
+    const frame = (message: string) => JSON.stringify({ t: "error", code: "badMessage", message });
+
+    it("drops stale droppable frames", async () => {
+      const { client, connection } = await joinLobby();
+      connection.sendEncoded(frame("stale"), true, Date.now() - STALE_FRAME_MS - 50);
+      connection.sendEncoded(frame("fresh"), true, Date.now());
+      expect(await client.next("error")).toMatchObject({ message: "fresh" });
+      client.socket.close();
+    });
+
+    it("never drops non-droppable frames", async () => {
+      const { client, connection } = await joinLobby();
+      connection.sendEncoded(frame("old"), false, Date.now() - STALE_FRAME_MS - 50);
+      expect(await client.next("error")).toMatchObject({ message: "old" });
+      client.socket.close();
+    });
+  });
+});
+
 describe("WebSocket /ws origin", () => {
   let guarded: FastifyInstance;
   let guardedUrl: string;
   let host: string;
 
+  beforeEach(() => serve());
   beforeEach(async () => {
     guarded = (
       await buildTestApp(database, {
