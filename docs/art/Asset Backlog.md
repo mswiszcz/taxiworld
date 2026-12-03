@@ -41,12 +41,12 @@ Built against a board, as scripts in `tools/art/`, with the low-poly game model 
 
 ## 4. Textures
 
-| Asset                                                                                            | State                                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Facade rows: `sash`, `arched`, `shopfront`                                                       | Done, baked from the Blender facade kit.                                                                                                                  |
-| Facade rows: classical, curtain wall, gothic, awning, office; a door row                         | Still painted on a canvas. Bake from new kit pieces, using the `corner_shop`, `office_block`, `townhouse_stucco` and `terrace_brick` boards as reference. |
-| Tiling surfaces: asphalt, paving, brick, stucco, stone, roof slate, wood, painted metal, foliage | Generated ([[Textures]]). Not used by the game yet; see [[Graphics Gap]] step 3.                                                                          |
-| Face decals (`face_features`)                                                                    | Board done. Cut into a face atlas (eyes, brows, mouths) for the character kit.                                                                            |
+| Asset                                                                                            | State                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Facade rows: `sash`, `arched`, `shopfront`                                                       | Done, baked from the Blender facade kit.                                                                                                                                                                                                         |
+| Facade rows: classical, curtain wall, gothic, awning, office; a door row                         | Still painted on a canvas. Bake from new kit pieces, using the `corner_shop`, `office_block`, `townhouse_stucco` and `terrace_brick` boards as reference.                                                                                        |
+| Tiling surfaces: asphalt, paving, brick, stucco, stone, roof slate, wood, painted metal, foliage | Generated ([[Textures]]). Used by the game: brick, stucco, stone and roof slate on walls and roofs; asphalt, paving, stone and foliage on the ground ([[Graphics Gap]] step 3). Still unused: wood, painted metal and foliage for tree canopies. |
+| Face decals (`face_features`)                                                                    | Board done. Cut into a face atlas (eyes, brows, mouths) for the character kit.                                                                                                                                                                   |
 
 ## 5. Code the assets need
 
@@ -54,7 +54,7 @@ Not assets themselves, but without them the assets above cannot be shown:
 
 - **Textured cars:** a UV atlas path for cars, as street props now have.
 - **Character kit:** body, clothing and hair assembly, skin tint and face decals, plus crowd animation that stays cheap on phones ([[Graphics Gap]] step 4).
-- **Compressed textures:** KTX2 before the atlases multiply ([[Graphics Gap]] step 1).
+- **Compressed textures:** done. The prop atlas and the surface packs ship as KTX2 ([[Graphics Gap]] step 1).
 
 ## Related
 
