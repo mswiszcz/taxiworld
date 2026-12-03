@@ -1,4 +1,6 @@
+import { Texture } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadFacadeMaps } from "./facadeAtlas.ts";
 
 const fetchTile =
   vi.fn<(url: string) => Promise<{ ok: boolean; status: number; blob: () => Promise<Blob> }>>();
@@ -25,7 +27,7 @@ describe("loadFacadeTiles", () => {
   it("decodes each tile at the tile size", async () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(256);
-    expect(decode).toHaveBeenCalledTimes(3);
+    expect(decode).toHaveBeenCalledTimes(7);
     for (const [, options] of decode.mock.calls) {
       expect(options).toMatchObject({ resizeWidth: 256, resizeHeight: 256 });
     }
@@ -35,7 +37,7 @@ describe("loadFacadeTiles", () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(512);
     await loadFacadeTiles(512);
-    expect(fetchTile).toHaveBeenCalledTimes(3);
+    expect(fetchTile).toHaveBeenCalledTimes(7);
   });
 
   describe("when a tile is missing", () => {
@@ -53,7 +55,29 @@ describe("loadFacadeTiles", () => {
       await loadFacadeTiles(128);
       expect(warn).toHaveBeenCalledOnce();
       expect(warn.mock.calls[0]?.[0]).toContain('"arched"');
-      expect(decode).toHaveBeenCalledTimes(2);
+      expect(decode).toHaveBeenCalledTimes(6);
+    });
+  });
+});
+
+describe("loadFacadeMaps", () => {
+  describe("with the phone tile size", () => {
+    it("fetches the 256 maps", async () => {
+      const load = vi.fn((url: string) =>
+        Promise.resolve(Object.assign(new Texture(), { name: url })),
+      );
+      const maps = await loadFacadeMaps({ facadeTile: 256, anisotropy: 4 }, load);
+      expect(load).toHaveBeenCalledExactlyOnceWith("/textures/facade/maps-256.ktx2");
+      expect(maps.name).toBe("/textures/facade/maps-256.ktx2");
+      expect(maps.anisotropy).toBe(4);
+    });
+  });
+
+  describe("with the desktop tile size", () => {
+    it("fetches the 512 maps", async () => {
+      const load = vi.fn(() => Promise.resolve(new Texture()));
+      await loadFacadeMaps({ facadeTile: 512, anisotropy: 16 }, load);
+      expect(load).toHaveBeenCalledExactlyOnceWith("/textures/facade/maps-512.ktx2");
     });
   });
 });
