@@ -7,9 +7,13 @@ tags:
 
 # Textures
 
-Seamless tiling textures for the Blender models and the city: wood, brick, stucco, stone, paving, asphalt, roof slate, foliage and painted metal. They close the last gap to the [[Tripo Reference Boards|reference boards]] after the shapes: the models are flat colour today.
+Seamless tiling textures for the city and the Blender models: wood, brick, stucco, stone, paving, asphalt, roof slate, foliage and painted metal. They are drawn in neutral, almost grey tones, because the game multiplies them by each surface's own colour. So paint colours, tiers and per-building tints keep working.
 
-They are drawn in neutral, almost grey tones, because the game multiplies them by each surface's own colour. So paint colours, tiers and per-building tints keep working.
+The city uses seven of them: brick, stucco, stone and roof slate on walls and roofs, and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Wood and painted metal are generated but unused. Foliage is used for grass, not for tree canopies.
+
+## Tiles
+
+`tools/art/textures/tiles/` tracks the accepted tiles: seven 512 px RGB PNGs, `asphalt`, `brick`, `foliage`, `paving_slabs`, `roof_slate`, `stone_blocks` and `stucco`.
 
 ## Generate
 
@@ -27,10 +31,45 @@ Needs the `codex` CLI (image generation) and `uv`, and runs outside the Claude C
 | `tile.py`                              | makes the image tile: blends it with a copy shifted by half its size, the copy winning at the borders, then resizes to 512 px |
 | `out/<name>-raw.png`, `out/<name>.png` | Codex's image and the tiling 512 px texture (git-ignored)                                                                     |
 
-> [!warning] Not in the game yet
-> The models carry no UVs and the client bakes props and buildings into vertex colours, so nothing samples these textures yet. Using them needs a client change (a tiling sampler keyed by material, in object or world space) and is a separate decision.
+## Surface packs
+
+Four greyscale tiles share one RGBA texture per group, one tile per channel:
+
+| Group    | R         | G              | B              | A            |
+| -------- | --------- | -------------- | -------------- | ------------ |
+| `walls`  | `brick`   | `stucco`       | `stone_blocks` | `roof_slate` |
+| `ground` | `asphalt` | `paving_slabs` | `stone_blocks` | `foliage`    |
+
+`tools/art/textures/pack.py` builds them:
+
+- Each tile is converted to luminance (Rec. 709 weights) and resized to 512 px with Lanczos if needed.
+- Each channel is centred on a mean of 0.5. It is scaled so the larger of the 2nd and 98th percentile deviations from the mean lands 0.3 away from the mean, then clipped to 0 to 1.
+- The group is written as `<group>_pack.png` in the output folder, and encoded as `<group>-512.ktx2` and `<group>-256.ktx2` in `client/public/textures/surface/`, unless `--no-encode` is given.
+
+The shaders read one sample per pixel and use it as a multiplier, `1 + strength × (sample − 0.5) × 2`, so a channel at 0.5 leaves the colour alone.
+
+## KTX2 encoding
+
+`tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE]` wraps `basisu` (Basis Universal, from Homebrew) and needs ImageMagick for `SIZE`:
+
+| Mode    | Used for                              | Encoding                                  |
+| ------- | ------------------------------------- | ----------------------------------------- |
+| `color` | colour atlases (the prop atlas)       | ETC1S, sRGB, quality 100, effort 4        |
+| `data`  | packed greyscale channels (the packs) | UASTC LDR level 2, RDO 3, linear transfer |
+
+Both write a full mip chain. With `SIZE`, the image is first resized to a square. `data` resizes with tiled edges, so the packs tile without a seam at the borders. `color` clamps the edges, which suits an atlas.
+
+On devices whose GPU has no BPTC or ASTC, UASTC transcodes to BC3 or ETC2-EAC. Both lose the channel separation in a pack, so the channels bleed into each other.
+
+## Rebuild
+
+1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `tools/art/source/walls_pack.png` and `ground_pack.png`, then the four KTX2 files.
+2. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
+
+The client loads these through `render/ktx2.ts`. See [[Client#Render pipeline]].
 
 ## Related
 
 - [[Art Direction]]
 - [[Tripo Reference Boards]]
+- [[Graphics Gap]]
