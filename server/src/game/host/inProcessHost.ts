@@ -38,7 +38,7 @@ export class InProcessWorldHost implements WorldHost {
   }
 
   async close(): Promise<void> {
-    for (const world of [...this.running]) world.stop();
+    for (const world of [...this.running]) world.shutdown();
   }
 
   private build(
@@ -132,6 +132,15 @@ class InProcessWorld implements WorldHandle {
   stop(): void {
     this.running.delete(this);
     this.run((world) => world.stop());
+  }
+
+  shutdown(): void {
+    this.stop();
+    const simulation = this.world?.simulation;
+    if (!simulation) return;
+    for (const cab of [...simulation.cabs()]) {
+      if (!cab.profile.bot) simulation.leave(cab.profile.id);
+    }
   }
 
   private run(operation: (world: World) => void): void {

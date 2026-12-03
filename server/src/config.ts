@@ -65,6 +65,12 @@ const envSchema = z
       .trim()
       .transform((value) => value || undefined)
       .optional(),
+    WORLD_WORKERS: z
+      .string()
+      .trim()
+      .transform((value) => (value ? Number(value) : undefined))
+      .pipe(z.number().int().min(0).max(32).optional())
+      .optional(),
     STRIPE_SECRET_KEY: z.string().min(1).optional(),
     STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   })
