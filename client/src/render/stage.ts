@@ -1,25 +1,21 @@
 import {
-  BackSide,
   Camera,
-  Color,
   DirectionalLight,
   Fog,
   HalfFloatType,
   HemisphereLight,
-  Mesh,
   NeutralToneMapping,
   PCFShadowMap,
   PerspectiveCamera,
+  PMREMGenerator,
   Scene,
-  ShaderMaterial,
-  SphereGeometry,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
+  Texture,
   WebGLRenderTarget,
-  type Texture,
 } from "three";
-import { applySkyEnvironment, outdoorSky, SKY_CURVE } from "./environment.ts";
+import { outdoorSky } from "./environment.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -27,9 +23,7 @@ import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
 const EXPOSURE = 1;
 const SHADOW_EXTENT = 70;
-const SKY_RADIUS = 950;
 const FAR_BEYOND_FOG = 150;
-const SKY_INSIDE_FAR = 50;
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
@@ -37,35 +31,6 @@ const FOG_NEAR = 300;
 const ENVIRONMENT_INTENSITY = 0.15;
 const SUN = { color: "#FFE0B8", intensity: 3.2 } as const;
 const FILL = { sky: "#E6E4DE", ground: "#9A8870", intensity: 2.2 } as const;
-
-function skyDome(top: Color, horizon: Color): Mesh<SphereGeometry, ShaderMaterial> {
-  const material = new ShaderMaterial({
-    side: BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: { top: { value: top }, horizon: { value: horizon } },
-    vertexShader: `
-      varying vec3 vDirection;
-      void main() {
-        vDirection = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: `
-      uniform vec3 top;
-      uniform vec3 horizon;
-      varying vec3 vDirection;
-      void main() {
-        float t = pow(clamp(vDirection.y, 0.0, 1.0), ${SKY_CURVE.toFixed(2)});
-        gl_FragColor = vec4(mix(horizon, top, t), 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  const dome = new Mesh(new SphereGeometry(SKY_RADIUS, 24, 12), material);
-  dome.frustumCulled = false;
-  dome.renderOrder = -1;
-  return dome;
-}
 
 export async function warmRenderer(
   renderer: WebGLRenderer,
@@ -87,11 +52,11 @@ export class Stage {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(65, 1, 1);
-  readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly post: PostChain | undefined;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
+  private environment: WebGLRenderTarget | undefined;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -112,12 +77,9 @@ export class Stage {
     this.renderer.shadowMap.type = PCFShadowMap;
 
     const palette = outdoorSky();
-    applySkyEnvironment(this.renderer, this.scene, palette, ENVIRONMENT_INTENSITY);
     this.scene.background = palette.horizon;
     this.scene.fog = new Fog(palette.horizon, FOG_NEAR, quality.fogFar);
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
-    this.sky = skyDome(palette.top, palette.horizon);
-    this.sky.scale.setScalar((this.camera.far - SKY_INSIDE_FAR) / SKY_RADIUS);
     this.scene.add(new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity));
 
     this.sun.castShadow = quality.shadowMapSize > 0;
@@ -132,10 +94,20 @@ export class Stage {
     shadowCamera.bottom = -SHADOW_EXTENT;
     shadowCamera.near = 1;
     shadowCamera.far = 400;
-    this.scene.add(this.sun, this.sun.target, this.sky);
+    this.scene.add(this.sun, this.sun.target);
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
     this.resize();
+  }
+
+  setSky(texture: Texture): void {
+    const generator = new PMREMGenerator(this.renderer);
+    this.environment?.dispose();
+    this.environment = generator.fromEquirectangular(texture);
+    generator.dispose();
+    this.scene.background = texture;
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
   }
 
   resize(): void {
@@ -153,7 +125,6 @@ export class Stage {
     snapToShadowTexels(this.focusPoint, SHADOW_EXTENT * 2, this.quality.shadowMapSize);
     this.sun.target.position.copy(this.focusPoint);
     this.sun.position.copy(this.focusPoint).addScaledVector(SUN_DIRECTION, SUN_DISTANCE);
-    this.sky.position.copy(this.camera.position);
   }
 
   async warm(textures: readonly Texture[]): Promise<void> {
@@ -173,8 +144,8 @@ export class Stage {
 
   dispose(): void {
     this.post?.dispose();
-    this.sky.geometry.dispose();
-    this.sky.material.dispose();
+    this.environment?.dispose();
+    if (this.scene.background instanceof Texture) this.scene.background.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();

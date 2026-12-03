@@ -53,6 +53,7 @@ import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { riverPath, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
+import { loadSky } from "./sky.ts";
 import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
 import { blocksGeometry, exitRects, outskirtBlocks, rectsGeometry } from "./skyline.ts";
 import { StreetLife } from "./streetLife.ts";
@@ -61,7 +62,7 @@ import { hazardTexture, waterTexture } from "./textures.ts";
 
 const TERRAIN_MARGIN = 900;
 const SMASHABLE_KINDS: readonly SmashableKind[] = ["stall", "bin", "bollard"];
-const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull", "cloud_a", "cloud_b", "cloud_c"];
+const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const UP = new Vector3(0, 1, 0);
 const BIG_LANDMARK_KEEPOUT = 16;
@@ -81,16 +82,18 @@ export interface CityAssets {
   propAtlas: Texture;
   wallSurfaces: Texture;
   groundSurfaces: Texture;
+  sky: Texture;
 }
 
 export async function loadCityAssets(quality: QualityProfile): Promise<CityAssets> {
-  const [entries, propAtlas, wallSurfaces, groundSurfaces] = await Promise.all([
+  const [entries, propAtlas, wallSurfaces, groundSurfaces, sky] = await Promise.all([
     Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
     loadSurfacePack("walls", quality),
     loadSurfacePack("ground", quality),
+    loadSky(quality),
   ]);
-  return { models: new Map(entries), propAtlas, wallSurfaces, groundSurfaces };
+  return { models: new Map(entries), propAtlas, wallSurfaces, groundSurfaces, sky };
 }
 
 interface CityQuality {
@@ -107,21 +110,21 @@ const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 1,
     scatterRadius: 300,
     outskirts: 650,
-    ambience: { clouds: 36, boats: 6, flocks: 5 },
+    ambience: { boats: 6, flocks: 5 },
   },
   phone: {
     detail: { cornices: true, awnings: true, roofDetail: false, roadSpan: 3.5 },
     density: 0.6,
     scatterRadius: 240,
     outskirts: 450,
-    ambience: { clouds: 24, boats: 4, flocks: 3 },
+    ambience: { boats: 4, flocks: 3 },
   },
   low: {
     detail: { cornices: false, awnings: false, roofDetail: false, roadSpan: 5 },
     density: 0.35,
     scatterRadius: 170,
     outskirts: 300,
-    ambience: { clouds: 14, boats: 3, flocks: 2 },
+    ambience: { boats: 3, flocks: 2 },
   },
 };
 
