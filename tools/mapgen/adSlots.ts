@@ -3,6 +3,7 @@ import {
   type AdSlot,
   type AdSlotKind,
   type Building,
+  type CityData,
   type LatLon,
   type Road,
   type Vec2,
@@ -33,10 +34,12 @@ export interface AdSite extends AdCheckSite {
   advertising: AdvertisingNode[];
 }
 
-type Candidate = Omit<AdSlot, "id">;
+export type AdPlacement = Omit<AdSlot, "id">;
+
+export type SlotHistory = Pick<CityData, "adSlots" | "nextAdSlotId">;
 
 interface Ranked {
-  slot: Candidate;
+  slot: AdPlacement;
   rank: number;
 }
 
@@ -44,6 +47,7 @@ const KIND_ORDER: AdSlotKind[] = ["billboard", "post", "wall"];
 const MAX_SLOTS: Record<AdSlotKind, number> = { billboard: 80, post: 120, wall: 150 };
 const SPACING: Record<AdSlotKind, number> = { billboard: 80, post: 60, wall: 100 };
 const POST_BILLBOARD_GAP = 10;
+const SLOT_MATCH_DISTANCE = 2;
 const BILLBOARD_STEP = 120;
 const BILLBOARD_SETBACK = 4;
 const BILLBOARD_TURN = (35 * Math.PI) / 180;
@@ -67,12 +71,12 @@ const roundAngle = (a: number): number =>
   Math.round(Math.atan2(Math.sin(a), Math.cos(a)) * 1000) / 1000;
 const pointKey = ([x, y]: Vec2): number =>
   Math.imul(Math.round(x * 10), 73856093) ^ Math.imul(Math.round(y * 10), 19349663);
-const candidate = (kind: AdSlotKind, position: Vec2, heading: number): Candidate => ({
+const candidate = (kind: AdSlotKind, position: Vec2, heading: number): AdPlacement => ({
   kind,
   position: roundVec(position),
   heading: roundAngle(heading),
 });
-const byPosition = (a: Candidate, b: Candidate): number =>
+const byPosition = (a: AdPlacement, b: AdPlacement): number =>
   a.position[0] - b.position[0] || a.position[1] - b.position[1];
 
 export function advertisingNodes(
@@ -101,7 +105,7 @@ function nearestRoad(point: Vec2, roads: Road[]): { point: Vec2; road: Road; alo
   return best;
 }
 
-function billboard(face: Vec2, normal: number, check: AdSlotCheck): Candidate | null {
+function billboard(face: Vec2, normal: number, check: AdSlotCheck): AdPlacement | null {
   const heading = normal - BILLBOARD_TURN;
   for (let back = 0; back <= BILLBOARD_MAX_PUSH; back++) {
     const position: Vec2 = [face[0] - back * Math.cos(normal), face[1] - back * Math.sin(normal)];
@@ -111,7 +115,7 @@ function billboard(face: Vec2, normal: number, check: AdSlotCheck): Candidate | 
   return null;
 }
 
-function osmCandidates(site: AdSite, check: AdSlotCheck): Candidate[] {
+function osmCandidates(site: AdSite, check: AdSlotCheck): AdPlacement[] {
   return site.advertising.flatMap(({ kind, position }) => {
     const road = nearestRoad(position, site.roads);
     if (!road) return [];
@@ -295,7 +299,7 @@ function wallCandidates(site: AdSite, check: AdSlotCheck): Ranked[] {
     if (site.solids.some((solid) => pointInPolygon(cx, cy, solid))) continue;
     const winding = signedArea(ring) > 0 ? 1 : -1;
     const party = new Set(building.party ?? []);
-    let best: { slot: Candidate; length: number } | null = null;
+    let best: { slot: AdPlacement; length: number } | null = null;
     for (let i = 0; i < ring.length; i++) {
       if (party.has(i)) continue;
       const a = ring[i]!;
@@ -317,13 +321,13 @@ function wallCandidates(site: AdSite, check: AdSlotCheck): Ranked[] {
 }
 
 const byRank = (a: Ranked, b: Ranked): number => a.rank - b.rank || byPosition(a.slot, b.slot);
-const ranked = (candidates: Ranked[]): Candidate[] =>
+const ranked = (candidates: Ranked[]): AdPlacement[] =>
   candidates.sort(byRank).map((candidate) => candidate.slot);
 
-export function generateAdSlots(site: AdSite): AdSlot[] {
+export function generateAdSlots(site: AdSite): AdPlacement[] {
   const check = createAdSlotCheck(site);
-  const chosen: Candidate[] = [];
-  const fits = (slot: Candidate): boolean => {
+  const chosen: AdPlacement[] = [];
+  const fits = (slot: AdPlacement): boolean => {
     const same = chosen.filter((c) => c.kind === slot.kind);
     if (same.length >= MAX_SLOTS[slot.kind]) return false;
     if (same.some((c) => distance(c.position, slot.position) < SPACING[slot.kind])) return false;
@@ -345,7 +349,33 @@ export function generateAdSlots(site: AdSite): AdSlot[] {
     ...ranked(wallCandidates(site, check)),
   ];
   for (const slot of ordered) if (fits(slot)) chosen.push(slot);
-  return KIND_ORDER.flatMap((kind) => chosen.filter((c) => c.kind === kind).sort(byPosition)).map(
-    (slot, id) => ({ id, ...slot }),
-  );
+  return KIND_ORDER.flatMap((kind) => chosen.filter((c) => c.kind === kind).sort(byPosition));
+}
+
+export function assignSlotIds(
+  placements: readonly AdPlacement[],
+  history: SlotHistory = { adSlots: [] },
+): { adSlots: AdSlot[]; nextAdSlotId: number } {
+  const matches = placements
+    .flatMap((placement, index) =>
+      history.adSlots
+        .filter((old) => old.kind === placement.kind)
+        .map((old) => ({ index, id: old.id, gap: distance(old.position, placement.position) })),
+    )
+    .filter((match) => match.gap <= SLOT_MATCH_DISTANCE)
+    .sort((a, b) => a.gap - b.gap);
+  const kept = new Map<number, number>();
+  const claimed = new Set<number>();
+  for (const { index, id } of matches) {
+    if (kept.has(index) || claimed.has(id)) continue;
+    kept.set(index, id);
+    claimed.add(id);
+  }
+  let nextAdSlotId =
+    history.nextAdSlotId ?? Math.max(-1, ...history.adSlots.map((slot) => slot.id)) + 1;
+  const adSlots = placements.map((placement, index) => ({
+    id: kept.get(index) ?? nextAdSlotId++,
+    ...placement,
+  }));
+  return { adSlots, nextAdSlotId };
 }

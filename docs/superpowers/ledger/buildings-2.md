@@ -16,6 +16,9 @@ Integration branch `feat/buildings-2`, base `ce634f7`. Advisor: on (asked; not c
   - Wall murals stay solid.
   - The billboard back shows the same creative, readable.
   - No new ad slots; bus-stop posters are unchanged.
+- OSM drift in the regenerated `london.json` is accepted as current OSM truth (review 2, finding 3): Monmouth, Tower, Surrey and Tweezers reshaped, Beak St split into two roads (1272 to 1273), and props, perimeter and spawn points rewritten. The old raw Overpass data is not kept.
+- St Martin mixed-deploy drift is accepted (review 2, finding 8): city JSON is served `no-cache` with an etag, so only stale tabs see old data with a new client or the reverse. Ship JS and data together.
+- Ad slot ids are stable across regenerations (review 2, finding 2): matched by kind within 2 m, unmatched ids retired, `nextAdSlotId` in the city file. Covent Garden wall slot 36 (moved 32 m) is retired; its new place is slot 63.
 
 ## Tasks
 

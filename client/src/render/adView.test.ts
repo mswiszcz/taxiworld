@@ -146,8 +146,25 @@ describe("AdView", () => {
       expect(visible(view, "legs")).toBe(0);
       expect(visible(view, "panels")).toBe(1);
       expect(visible(view, "poles")).toBe(1);
-      expect(countOf(view, "billboard:")).toBeUndefined();
-      expect(countOf(view, "post:")).toBe(2);
+      expect(visible(view, "billboard:")).toBe(0);
+      expect(visible(view, "post:")).toBe(2);
+    });
+
+    it("keeps every face mesh instance", () => {
+      const view = new AdView(slots, flat, { loader: okLoad });
+      const before = view.group.children.slice();
+      view.setBroken(1, true);
+      view.setBroken(2, true);
+      view.setBroken(1, false);
+      expect(view.group.children).toEqual(before);
+      for (const [i, mesh] of before.entries()) expect(view.group.children[i]).toBe(mesh);
+    });
+
+    it("stays hidden after ads are applied", () => {
+      const view = new AdView(slots, flat, { loader: okLoad });
+      view.setBroken(1, true);
+      view.apply([[1, "neon"]]);
+      expect(visible(view, "billboard:neon")).toBe(0);
     });
 
     it("shows it again on restore", () => {
@@ -156,7 +173,7 @@ describe("AdView", () => {
       view.setBroken(2, false);
       expect(visible(view, "poles")).toBe(1);
       expect(visible(view, "panels")).toBe(2);
-      expect(countOf(view, "post:")).toBe(2);
+      expect(visible(view, "post:")).toBe(2);
     });
 
     it("keeps a wall mural up", () => {

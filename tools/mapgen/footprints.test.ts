@@ -264,12 +264,16 @@ describe("overlapArea", () => {
 });
 
 describe("clearSolids", () => {
-  const solid = rect(0, 0, 10, 10);
+  const solid = { name: "abbey", footprint: rect(0, 0, 10, 10) };
+  const clear = (items: Footprint[]) => {
+    const warnings: string[] = [];
+    return { kept: clearSolids(items, [solid], (w) => warnings.push(w)), warnings };
+  };
 
   describe("with a building clear of the solid", () => {
     it("keeps it as it is", () => {
       const away = footprint(1, 9, rect(20, 0, 30, 10));
-      expect(clearSolids([away], [solid])).toEqual([away]);
+      expect(clear([away]).kept).toEqual([away]);
     });
   });
 
@@ -284,21 +288,34 @@ describe("clearSolids", () => {
       [2, 15],
       [-5, 15],
     ]);
-    const pieces = clearSolids([hall], [solid]);
+    const { kept: pieces, warnings } = clear([hall]);
 
     it("cuts the overlap out", () => {
       expect(totalArea(pieces)).toBeCloseTo(area(hall.footprint) - 70);
-      for (const piece of pieces) expect(overlapArea(piece.footprint, solid)).toBeLessThan(1e-6);
+      for (const piece of pieces) {
+        expect(overlapArea(piece.footprint, solid.footprint)).toBeLessThan(1e-6);
+      }
     });
 
     it("keeps height and id", () => {
       expect(pieces.every((piece) => piece.height === 9 && piece.osmId === 2)).toBe(true);
     });
+
+    it("warns about nothing", () => {
+      expect(warnings).toEqual([]);
+    });
   });
 
   describe("with a building mostly inside", () => {
+    const away = footprint(1, 9, rect(20, 0, 30, 10));
+    const { kept, warnings } = clear([away, footprint(3, 9, rect(1, 1, 12, 9))]);
+
     it("drops it", () => {
-      expect(clearSolids([footprint(3, 9, rect(1, 1, 12, 9))], [solid])).toEqual([]);
+      expect(kept).toEqual([away]);
+    });
+
+    it("warns with index, area and solid", () => {
+      expect(warnings).toEqual(["outline 1 (way 3, 88 m²) dropped under solid abbey"]);
     });
   });
 });

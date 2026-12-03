@@ -148,14 +148,19 @@ export class StreetSmash {
       vy: culprit?.vy ?? 0,
       heading: slot.heading,
     };
-    this.shards.emit(shatterAdChunks(slot.kind, impact, vfx, Math.random), base);
+    for (const shard of shatterAdChunks(slot.kind, impact, vfx, Math.random)) {
+      this.shards.emit([shard], groundAt(shard.x, shard.y));
+    }
     const burst = AD_BURST[slot.kind];
     const middle = base + face.elevation + face.height / 2;
     particles.burst(x, middle, -y, Math.ceil(burst.count * vfx), DEBRIS, burst.speed, 1.3);
     const effects = this.deps.effects();
-    for (const along of AD_FRAMES[slot.kind].legs) {
-      const legX = x - Math.sin(slot.heading) * along;
-      const legY = y + Math.cos(slot.heading) * along;
+    const { legs, setback } = AD_FRAMES[slot.kind];
+    const cos = Math.cos(slot.heading);
+    const sin = Math.sin(slot.heading);
+    for (const along of legs) {
+      const legX = x - cos * setback - sin * along;
+      const legY = y - sin * setback + cos * along;
       effects?.debrisPuff(legX, groundAt(legX, legY) + 0.4, -legY);
     }
     this.crunch(AD_BREAK_RECIPES[slot.kind].sound, culprit, x, y, listener);
