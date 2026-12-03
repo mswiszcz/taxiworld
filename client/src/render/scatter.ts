@@ -148,7 +148,7 @@ const ROAD_RULES: readonly RoadSideRule[] = [
   },
   {
     kinds: ["major"],
-    spacing: 12,
+    spacing: 9,
     start: 5,
     offset: 2.6,
     keep: 0.85,
@@ -160,10 +160,10 @@ const ROAD_RULES: readonly RoadSideRule[] = [
   },
   {
     kinds: ["minor"],
-    spacing: 15,
+    spacing: 11,
     start: 9,
     offset: 2.2,
-    keep: 0.7,
+    keep: 0.8,
     sides: "both",
     pick: treeKind,
     salt: 3,
@@ -172,7 +172,7 @@ const ROAD_RULES: readonly RoadSideRule[] = [
   },
   {
     kinds: ["pedestrian"],
-    spacing: 16,
+    spacing: 12,
     start: 6,
     offset: -1.2,
     keep: 0.7,
@@ -198,7 +198,7 @@ const PARK_EDGE: readonly EdgeRule[] = [
 ];
 
 const PLAZA_EDGE: readonly EdgeRule[] = [
-  { spacing: 22, inset: 2.5, keep: 0.6, pick: () => "planter", facing: true, salt: 21 },
+  { spacing: 14, inset: 2.5, keep: 0.75, pick: () => "planter", facing: true, salt: 21 },
   { spacing: 28, inset: 4, keep: 0.5, pick: () => "bench", facing: true, salt: 22 },
   { spacing: 30, inset: 4.5, keep: 0.4, pick: treeKind, facing: false, salt: 23 },
 ];

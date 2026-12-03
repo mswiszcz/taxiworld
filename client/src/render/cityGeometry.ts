@@ -54,7 +54,8 @@ export const CHUNK_SIZE = 256;
 export const MIN_BUILDING_HEIGHT = 3;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
-export const KERB_RISE = 0.06;
+export const KERB_RISE = 0.1;
+export const KERB_BEVEL = 0.03;
 export const KERB_WIDTH = 0.45;
 export const KERB_FOOT = 0.02;
 export const KERB_STEP = 6;
@@ -1406,12 +1407,14 @@ export function kerbProfiles(width: number, roadLift: number): Section[][] {
   return [
     [
       [outer, KERB_FOOT],
-      [inner, top],
+      [inner + KERB_BEVEL, top],
+      [inner, top - KERB_BEVEL],
       [inner, roadLift],
     ],
     [
       [-inner, roadLift],
-      [-inner, top],
+      [-inner, top - KERB_BEVEL],
+      [-inner - KERB_BEVEL, top],
       [-outer, KERB_FOOT],
     ],
   ];
