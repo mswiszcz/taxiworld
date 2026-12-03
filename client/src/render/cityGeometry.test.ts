@@ -1424,6 +1424,22 @@ describe("terraceSlices", () => {
 describe("parapetRing", () => {
   const ring = square(0, 0, 10);
 
+  describe("with an acute corner", () => {
+    it("bevels the corner", () => {
+      const wedge: Vec2[] = [
+        [0, 0],
+        [20, 0],
+        [20, 3],
+      ];
+      parapetRing(wedge, new Set()).forEach(([x, y], i) => {
+        const [rx, ry] = wedge[i]!;
+        expect(Math.hypot(x - rx, y - ry)).toBeLessThanOrEqual(
+          PARAPET_OVERHANG * Math.SQRT2 + 1e-9,
+        );
+      });
+    });
+  });
+
   it("overhangs every open wall", () => {
     const outer = parapetRing(ring, new Set());
     expect(outer[0]![0]).toBeCloseTo(-PARAPET_OVERHANG);
@@ -1642,6 +1658,31 @@ describe("roofFurniture", () => {
     ).toBe(true);
   });
 
+  describe("with a slit in the roof", () => {
+    it("keeps every box clear of it", () => {
+      const slit: Vec2[] = [
+        [0, 0],
+        [40, 0],
+        [40, 40],
+        [12.2, 40],
+        [12.2, 20],
+        [11.8, 20],
+        [11.8, 40],
+        [0, 40],
+      ];
+      for (const { at, angle, size } of roofFurniture(slit, ROOF)) {
+        const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+        const covered = slit.filter(([x, y]) => {
+          const [dx, dy] = [x - at[0], y - at[1]];
+          return (
+            Math.abs(dx * ux + dy * uy) < size[0] / 2 && Math.abs(-dx * uy + dy * ux) < size[2] / 2
+          );
+        });
+        expect(covered).toEqual([]);
+      }
+    });
+  });
+
   describe("with a banded roof", () => {
     it("adds a ridge between bands", () => {
       const ridges = roofFurniture(square(0, 0, 60), ROOF).filter((box) => box.size[0] < 1);
@@ -1687,6 +1728,93 @@ describe("buildCityGeometry chimneys", () => {
     const top = stack.filter(({ normal }) => normal.y > 0.99);
     expect(top.length).toBeGreaterThan(0);
     expect(new Set(top.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.stone]));
+  });
+});
+
+describe("roof furniture footing", () => {
+  const footing = (footprint: Vec2[]) => {
+    const all = faces(
+      buildCityGeometry(cityOf({ height: 12, base: 0, footprint }), flat).buildingChunks[0]!,
+    );
+    const crest = Math.max(...all.flatMap(({ points }) => points.map((p) => p.y)));
+    const stacks = all.filter(
+      ({ surface, points }) =>
+        surface === WALL_SURFACE.brick && points.some((p) => p.y > crest - 1e-3),
+    );
+    const roofs = all.filter((face) => face.surface !== WALL_SURFACE.stone && face.normal.y > 0.2);
+    const roofAt = (x: number, z: number) =>
+      Math.max(
+        -Infinity,
+        ...roofs.flatMap(({ points: [a, b, c] }) => {
+          const area = (b!.x - a!.x) * (c!.z - a!.z) - (b!.z - a!.z) * (c!.x - a!.x);
+          const u = ((c!.x - b!.x) * (z - b!.z) - (c!.z - b!.z) * (x - b!.x)) / area;
+          const v = ((a!.x - c!.x) * (z - c!.z) - (a!.z - c!.z) * (x - c!.x)) / area;
+          const w = 1 - u - v;
+          return Math.min(u, v, w) < -1e-6 ? [] : [u * a!.y + v * b!.y + w * c!.y];
+        }),
+      );
+    const feet = stacks.flatMap(({ points }) => points.filter((p) => p.y < crest - 1e-3));
+    return { stacks, feet, roofAt };
+  };
+  const brick = (keep: (style: FacadeStyle) => boolean) =>
+    styledFootprint("brick", 12, (i) => square(i * 37, 0, 12), keep);
+
+  describe("with a flat roof behind a parapet", () => {
+    const { feet, roofAt } = footing(brick((style) => style.roofShape === "flat"));
+
+    it("stands chimneys on the deck", () => {
+      expect(feet.length).toBeGreaterThan(0);
+      for (const p of feet) expect(p.y).toBeCloseTo(roofAt(p.x, p.z), 3);
+    });
+  });
+
+  describe("with a pitched roof", () => {
+    const { feet, roofAt } = footing(brick((style) => style.roofShape === "pitched"));
+
+    it("follows the slope at every corner", () => {
+      expect(feet.length).toBeGreaterThan(0);
+      for (const p of feet) expect(p.y).toBeCloseTo(roofAt(p.x, p.z), 3);
+    });
+  });
+
+  describe("with a roof narrower than a stack", () => {
+    const sliver = styledFootprint(
+      "brick",
+      12,
+      (i): Vec2[] => [
+        [i * 37, 0],
+        [i * 37 + 24, 0],
+        [i * 37 + 24, 0.5],
+        [i * 37, 0.5],
+      ],
+      (style) => style.roofShape === "flat",
+    );
+    const { stacks } = footing(sliver);
+
+    it("keeps chimneys inside the footprint", () => {
+      for (const p of stacks.flatMap(({ points }) => points))
+        expect(pointInPolygon(p.x, -p.z, sliver)).toBe(true);
+    });
+  });
+});
+
+describe("cornice beside an unmarked neighbour", () => {
+  const tall = styledFootprint(
+    "brick",
+    20,
+    (i) => square(i * 37, 0, 10),
+    (s) => s.cornice,
+  );
+  const [x0, y0] = tall[0]!;
+  const low = square(x0 + 10, y0, 10);
+  const chunk = buildCityGeometry(
+    cityOf({ height: 20, base: 0, footprint: tall }, { height: 6, base: 0, footprint: low }),
+    flat,
+  ).buildingChunks[0]!;
+
+  it("keeps the parapet off its roof", () => {
+    const over = vertices(chunk).filter(([x, y]) => y > 10 && x > x0 + 10.01);
+    expect(over).toEqual([]);
   });
 });
 
