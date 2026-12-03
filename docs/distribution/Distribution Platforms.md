@@ -15,6 +15,7 @@ Where Taxiworld can ship besides its own site, ranked for a multiplayer game tha
 - [[Portal Survey]]: Poki, GameDistribution, Y8, GamePix, itch.io, Facebook Instant Games, Discord Activities, YouTube Playables, Coolmath, Miniclip, Playgama, GameMonetize, Addicting Games, Lagged, MSN, Telegram, Steam.
 - [[Kongregate]]: the full Kongregate build requirements.
 - [[Armor Games and Newgrounds]]: both portals in depth.
+- [[Poki]]: process, exclusivity terms, conflicts with our features, and revenue benchmarks.
 
 Already shipped: [[CrazyGames]].
 
@@ -26,6 +27,26 @@ Already shipped: [[CrazyGames]].
 Poki has the largest web audience (it claims 100M+ monthly players). External WebSocket servers are allowed after Poki approves our URLs, and its login token can be verified on our server. It also asks for **web exclusivity**: 50/50 revenue on Poki players in exchange for not being on other open-web portals. That means CrazyGames, GameDistribution, Y8, Newgrounds, Kongregate, Armor Games and itch.io. Steam, app stores and consoles stay free. Discord and Telegram are probably outside "open web", but that is unverified.
 
 So it is **either Poki alone, or everyone else together**. Syndicating first closes the Poki door, so this decision comes before any other portal.
+
+### Poki in detail
+
+Full notes: [[Poki]].
+
+- **Process:**
+  1. Player Fit test: 500 players, about 5 hours. Average playtime must be over 3 minutes, with at least 25% of plays over 3 minutes.
+  2. Web Fit test: about 10,000 players over 3–7 days, scored on click-through, time on page and the share of visitors who start playing.
+  3. Review, contract, QA and a soft release. Poki puts this at 2–3 months after the tests pass.
+
+  Failed tests can be retried for free. Poki does not publish its acceptance rate.
+
+- **Our first shift is 135 s**, so passing the playtime test needs most players to start a second shift.
+- **Exclusivity** is 5 years on the open web, explicitly including Discord and YouTube Playables. It very likely covers our own website as well (unverified). Games already on other portals only get a flat fee.
+- **CrazyGames can keep the game up for a year** after we terminate (CrazyGames developer terms §9.2). We would need to negotiate an early removal before signing with Poki. Testing on Poki while on CrazyGames is fine, as long as we don't take CrazyGames' 2-month exclusivity bonus.
+- **Also not allowed on Poki:** links to our own site, our own email or Google login, advertiser billboards, in-game purchases, our own banners and text chat. Usernames need strict profanity filtering, and our WebSocket host needs Poki's approval and a privacy policy.
+- **What Poki provides instead:**
+  - Poki login (verifiable on our server).
+  - Invite links through `shareableURL` / `getURLParam`.
+  - Ads (Poki controls frequency).
 
 ## Ranking
 
