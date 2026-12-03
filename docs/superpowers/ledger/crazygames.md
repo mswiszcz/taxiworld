@@ -37,17 +37,24 @@ Spec: [[2026-12-03-crazygames-design]]. SDK reference: [[2026-12-03-crazygames-s
 
 ## Tasks
 
-| #   | Task                                                                                                 | Tier   | Depends  | Status | Next action |
-| --- | ---------------------------------------------------------------------------------------------------- | ------ | -------- | ------ | ----------- |
-| S1  | server accounts: migration 006, `/api/auth/crazygames`, CORS + WS origin, config                     | opus   | —        | todo   | dispatch    |
-| S2  | protocol `hello.platform`, ad-bonus claim token + `/api/wallet/ad-bonus`, `HOUSE_CREATIVES` → shared | opus   | —        | todo   | dispatch    |
-| C1  | client foundation: platform seam + SDK loader, `serverUrl`, vite mode, build+zip script              | opus   | —        | todo   | dispatch    |
-| C2  | client: gameplay events, mute, midgame/rewarded/banners, house-only billboards, ad blocker overlay   | opus   | S2, C1   | todo   | wait        |
-| C3  | client: CrazyGames accounts, rooms/invites/instant MP, touch/fullscreen, `KeyP`                      | opus   | S1, C1   | todo   | wait        |
-| DOC | docs per the spec                                                                                    | sonnet | all code | todo   | wait        |
-| R   | final review                                                                                         | opus   | all      | todo   | wait        |
+| #   | Task                                                                                                 | Tier   | Depends  | Status         | Next action     |
+| --- | ---------------------------------------------------------------------------------------------------- | ------ | -------- | -------------- | --------------- |
+| S1  | server accounts: migration 006, `/api/auth/crazygames`, CORS + WS origin, config                     | opus   | —        | merged f1e2384 | none            |
+| S2  | protocol `hello.platform`, ad-bonus claim token + `/api/wallet/ad-bonus`, `HOUSE_CREATIVES` → shared | opus   | —        | merged 3ae3143 | none            |
+| C1  | client foundation: platform seam + SDK loader, `serverUrl`, vite mode, build+zip script              | opus   | —        | merged ce7145c | none            |
+| C2  | client: gameplay events, mute, midgame/rewarded/banners, house-only billboards, ad blocker overlay   | opus   | S2, C1   | running        | wait for report |
+| C3  | client: CrazyGames accounts, rooms/invites/instant MP, touch/fullscreen, `KeyP`                      | opus   | S1, C1   | running        | wait for report |
+| DOC | docs per the spec                                                                                    | sonnet | all code | todo           | wait            |
+| R   | final review                                                                                         | opus   | all      | todo           | wait            |
+
+- Merge of S1+S2: the ad bonus is gated on `options.crazyGames` (set when `CRAZYGAMES_GAME_ID` is set); S2's `adBonus` flag was removed.
+- `.env.example` cannot be read or edited in the sandbox. Ask the user to add `CORS_ORIGINS=` and `CRAZYGAMES_GAME_ID=`.
+- Halfway review (opus) over `d1388a7..f1e2384` is running.
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier | Kind | Task          | Wall time | Outcome | Notes                                                                                                                              |
+| --- | ---- | ---- | ------------- | --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus | impl | S2 ad bonus   | ~6 min    | clean   | own: shiftOver now only to own cab (token leak); owner check before GETDEL; CRAZYGAMES_GAME_ID added to config (reconcile with S1) |
+| 2   | opus | impl | C1 foundation | ~6 min    | fix     | zip 820 KB / 47 files; asked: fail build without VITE_SERVER_URL                                                                   |
+| 3   | opus | impl | S1 accounts   | ~8 min    | clean   | deps @fastify/cors 11.4.3, jose 6.2.19; 201 new/200 known; key outage → 500                                                        |
