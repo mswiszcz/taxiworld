@@ -18,7 +18,7 @@ describe("loadPropAtlas", () => {
     it("fetches the full 1024 atlas", async () => {
       const { load, urls } = loader();
       await loadPropAtlas({ propAtlas: 1024, anisotropy: 16 }, load);
-      expect(urls).toEqual(["/textures/props_atlas-1024.webp"]);
+      expect(urls).toEqual(["/textures/props_atlas-1024.ktx2"]);
     });
   });
 
@@ -26,7 +26,7 @@ describe("loadPropAtlas", () => {
     it("fetches the downscaled atlas", async () => {
       const { load, urls } = loader();
       await loadPropAtlas({ propAtlas: 256, anisotropy: 2 }, load);
-      expect(urls).toEqual(["/textures/props_atlas-256.webp"]);
+      expect(urls).toEqual(["/textures/props_atlas-256.ktx2"]);
     });
   });
 
