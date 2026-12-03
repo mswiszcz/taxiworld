@@ -16,13 +16,22 @@ size() {
   esac
 }
 
-for html in "$here"/*.html; do
-  id="$(basename "$html" .html)"
-  read -r w h < <(size "$id") || { echo "unknown kind: $id" >&2; exit 1; }
-  agent-browser --session "$session" set viewport "$w" "$h" 1
-  agent-browser --session "$session" open "file://$html"
-  loaded="$(agent-browser --session "$session" eval 'document.fonts.ready.then(() => document.fonts.check("40px \"Lilita One\""))')"
-  [[ "$loaded" == *true* ]] || { echo "font not loaded: $id" >&2; exit 1; }
-  agent-browser --session "$session" screenshot "$out/$id.png"
-  echo "$id ${w}x${h}"
+patterns=("$@")
+[[ ${#patterns[@]} -gt 0 ]] || patterns=("*")
+
+for pattern in "${patterns[@]}"; do
+  matched=0
+  for html in "$here"/$pattern.html; do
+    [[ -e "$html" ]] || continue
+    matched=1
+    id="$(basename "$html" .html)"
+    read -r w h < <(size "$id") || { echo "unknown kind: $id" >&2; exit 1; }
+    agent-browser --session "$session" set viewport "$w" "$h" 1
+    agent-browser --session "$session" open "file://$html"
+    loaded="$(agent-browser --session "$session" eval 'document.fonts.ready.then(() => document.fonts.check("40px \"Lilita One\""))')"
+    [[ "$loaded" == *true* ]] || { echo "font not loaded: $id" >&2; exit 1; }
+    agent-browser --session "$session" screenshot "$out/$id.png"
+    echo "$id ${w}x${h}"
+  done
+  [[ $matched -eq 1 ]] || { echo "no creative matches: $pattern" >&2; exit 1; }
 done
