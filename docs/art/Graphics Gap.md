@@ -199,7 +199,10 @@ Remaining gaps, largest first:
 
 1. Landmarks are small or hidden at street level.
 2. Grainy speckle on the office curtain-wall blinds.
-3. Acid yellow-green grass.
+
+Closed by the map, roads & bridges pass (2026-12-03):
+
+- Acid yellow-green grass (`#7BD35A` → `#60A847`), jagged 8 m grid park/plaza edges (replaced with conformal adaptive vector areas + stone lawn edging), terrain road-bed cratering & pavement normal corruption (`sinkRoadBed` convexity-only + unsunk `normalHeights`), granite kerb shading + junction outer kerbs + gutter AO, micro-relief + roughness variation in `groundDetail.ts`, and textured cutwater/corniced/pilastered bridges.
 
 Known limits:
 

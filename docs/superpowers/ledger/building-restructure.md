@@ -1,0 +1,44 @@
+# Ledger: building restructure
+
+Request (2026-12-03): after five building passes ("still the same on the rooftops"), the user asked to step back and analyse why the bugs recur, then approved the restructure ("go"), and suggested: "free the camera for yourself and do a few screenshots around the map on the rooftop level".
+
+## Analysis (lead, 2026-12-03)
+
+Every building is generated alone. Each piece (parapet, slab, coping, gable, crown, chimney, roof box, facade rows) then reconciles with its neighbours by its own query and tolerance: `party` flags from mapgen, `slabSpans`/`openSpans` (footprint only, height-blind), the gable pass (outlines + crests), `crownExposedWalls` (roof-height probe), chimney seat checks, and mapgen solids. That is six answers to one question ("which stretch of this wall is visible, from what height?"), and they disagree at the edges. Quality flags (`cornices`, `roofShapes`, `roofDetail`) change the envelope (wall top, attic, crowns), so each profile is effectively a separate generator. The shader rebuilds the storey grid from constants by convention. The checks are per symptom, London only, added after the user finds each defect. `cityGeometry.ts` is 2,907 lines and 131 functions, mixing buildings with roads, bridges, water and ramps.
+
+## Decisions
+
+- Restructure approved by the user: 1) envelope (pure data for the whole city), 2) one wall-exposure stage (one function, one set of tolerances), 3) decorations read only from 1+2; quality flags only drop decorations and never move the envelope, 4) a general invariant checker over all four city files × three profiles, in the tests.
+- User, 2026-12-03: **the same shape on every device.** Profiles only drop optional decorations; low gets pitched and mansard roofs and the attic. T2 measures the triangles before merging.
+- User, 2026-12-03: **whole bays only.** A partly covered bay shows plain wall, and windows are never narrowed. The 159 strips are fixed by snapping bays per stretch from the uncovered end, so every whole uncovered bay keeps its window.
+- Lead (technical principles from the spec, §5.3–5.5): mapgen's party flag decides roof topology only, and exposure decides visibility; a GLB landmark model is a neighbour (`Solid`); the checker never reads exposure, and when they disagree the checker wins.
+- Spec: `docs/superpowers/specs/2026-12-03-building-restructure.md` (tasks T0–T13).
+- Checker first, so it measures the real defects before the refactor; the refactor runs behind it.
+- Deferred onto the new decoration stage: the 159 one-bay blank strips, soot under cornices, and the other session's chimney pots, dormers and louvres (taxiworld-fb holds `cityGeometry.ts` placement until the module boundary is given).
+- The low profile's +40 % building triangles is accepted (user).
+- The roads/terrain/bridges pass landed on main as `aa0155a` (the user's, made directly in the main checkout). The restructure is based on `aa0155a` or later, not on `40144cb`.
+- A reusable dev-only camera harness is committed (it was rebuilt and deleted by five workers already).
+
+## Tasks
+
+| ID     | Tier   | Task                                                                            | Depends    | Status     | Branch                | SHA |
+| ------ | ------ | ------------------------------------------------------------------------------- | ---------- | ---------- | --------------------- | --- |
+| survey | opus   | Dev camera harness + rooftop screenshot survey of all four cities               | —          | running    | feat/rooftop-survey   |     |
+| spec   | opus   | Restructure spec                                                                | —          | done       | docs/restructure-spec |     |
+| T0     | opus   | Checker I3–I5 + recorder for all pieces, ratchet test, 4 cities × 3 profiles    | —          | dispatched | feat/bld-t0           |     |
+| T1     | sonnet | Pure moves T1a–T1e (quads, terrace, roofShape, decor/roofDetail, decor/awnings) | —          | dispatched | feat/bld-t1           |     |
+| T0b    | opus   | Checker I1, I2, I6, I7 + survey rules; delete old cityCheck                     | T0, survey | waiting    |                       |     |
+| T2     | opus   | envelope.ts + storeys.ts; profile-independent shape; triangle measure           | T1         | waiting    |                       |     |
+| T3     | opus   | solids.ts + exposure.ts                                                         | T2         | waiting    |                       |     |
+| T4–T6  | opus   | walls per stretch (whole-bay snapping) / crowns / gables from exposure          | T3         | waiting    |                       |     |
+| T7–T8  | opus   | roof detail, plinth/coping/awnings as decorations                               | T2–T4      | waiting    |                       |     |
+| T9–T12 | opus   | profiles as piece sets / outskirts / shader storey table / pinnacles+camera     | T4–T8      | waiting    |                       |     |
+| strips | —      | soot under cornices (with T11)                                                  | T4, T11    | waiting    |                       |     |
+
+Next action: wait for `survey`, `T0` and `T1` reports. T1 merges first (moves only), then T0 rebases on it if needed.
+
+## Worker runs
+
+| #   | Tier | Kind | Task | Wall time | Outcome  | Notes                                                                                                                                                                            |
+| --- | ---- | ---- | ---- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | opus | spec | spec | ~10 min   | accurate | confirmed the diagnosis and found three more envelope leaks (neighbour crests per profile, pinnacles, camera tops); its answer was truncated, so it was re-asked to write a file |

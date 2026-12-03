@@ -30,6 +30,14 @@ describe("junctionPatches", () => {
     expect(junctionPatches(corner)[0]!.kind).toBe("major");
   });
 
+  it("identifies outer perimeter edges for junction kerbs", () => {
+    const [patch] = junctionPatches(corner);
+    expect(patch!.outerEdges.length).toBeGreaterThan(0);
+    expect(
+      patch!.outerEdges.some(([a, b]) => (a[0] > 0 && b[1] < 0) || (a[1] < 0 && b[0] > 0)),
+    ).toBe(true);
+  });
+
   describe("with a bridge", () => {
     it("adds no patch", () => {
       expect(junctionPatches([corner[0]!, { ...corner[1]!, bridge: true }])).toEqual([]);

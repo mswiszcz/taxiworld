@@ -259,10 +259,13 @@ export class CityView {
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     applyGroundDetail(terrainMaterial, groundSurfaces);
-    const terrain = buildTerrainGeometry(grid, sinkRoadBed(grid, heights, city.roads), city.areas, [
-      ...hazeRings(settings.outskirts),
-      TERRAIN_MARGIN,
-    ]);
+    const terrain = buildTerrainGeometry(
+      grid,
+      sinkRoadBed(grid, heights, city.roads),
+      city.areas.filter((area) => area.kind === "water"),
+      [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
+      heights,
+    );
     setHaze(terrain, city.bounds, settings.outskirts);
     this.add(terrain, hazed(terrainMaterial), { cast: false, receive: true });
     const occlusion = groundOcclusionGeometry(
@@ -298,6 +301,19 @@ export class CityView {
       this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
     }
 
+    if (geometry.areas) {
+      const areaMaterial = new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.95,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      applyGroundDetail(areaMaterial, groundSurfaces);
+      this.add(geometry.areas, areaMaterial, { cast: false, receive: true }, GROUND_LAYERS.areas);
+    }
+
     if (geometry.roads) {
       const roadMaterial = new MeshStandardMaterial({
         vertexColors: true,
@@ -326,7 +342,9 @@ export class CityView {
       );
     }
     if (geometry.bridges) {
-      this.add(geometry.bridges, new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), {
+      const bridgeMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+      applyGroundDetail(bridgeMaterial, groundSurfaces, { triplanar: true });
+      this.add(geometry.bridges, bridgeMaterial, {
         cast: shadows,
         receive: true,
       });

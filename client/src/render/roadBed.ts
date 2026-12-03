@@ -2,8 +2,14 @@ import type { Road } from "@taxiworld/shared";
 import { dedupe, distanceToSegment } from "./cityMath.ts";
 import { meshHeight, type TerrainGrid } from "./terrainGeometry.ts";
 
-export const ROAD_BED_CLEARANCE = 0.1;
-export const ROAD_BED_REACH = 4;
+export const ROAD_BED_CLEARANCE = 0.04;
+export const ROAD_BED_REACH = 3;
+const CHORD_DIRS: readonly (readonly [number, number])[] = [
+  [ROAD_BED_REACH, 0],
+  [0, ROAD_BED_REACH],
+  [2.5, 2.5],
+  [2.5, -2.5],
+];
 
 export function roadBedNodes(
   grid: TerrainGrid,
@@ -46,18 +52,25 @@ export function sinkRoadBed(
 ): Float32Array {
   const inside = roadBedNodes(grid, roads);
   const sunk = heights.slice();
+  const gridMaxX = grid.minX + (grid.cols - 1) * grid.cellSize;
+  const gridMaxY = grid.minY + (grid.rows - 1) * grid.cellSize;
   inside.forEach((flag, index) => {
     if (!flag) return;
     const col = index % grid.cols;
     const x = grid.minX + col * grid.cellSize;
     const y = grid.minY + ((index - col) / grid.cols) * grid.cellSize;
-    let lowest = heights[index]!;
-    for (const dx of [-ROAD_BED_REACH, 0, ROAD_BED_REACH]) {
-      for (const dy of [-ROAD_BED_REACH, 0, ROAD_BED_REACH]) {
-        lowest = Math.min(lowest, meshHeight(grid, heights, x + dx, y + dy));
+    let lowestChord = heights[index]!;
+    for (const [dx, dy] of CHORD_DIRS) {
+      if (x - dx < grid.minX || x + dx > gridMaxX || y - dy < grid.minY || y + dy > gridMaxY) {
+        continue;
       }
+      const a = meshHeight(grid, heights, x - dx, y - dy);
+      const b = meshHeight(grid, heights, x + dx, y + dy);
+      lowestChord = Math.min(lowestChord, (a + b) * 0.5);
     }
-    sunk[index] = lowest - ROAD_BED_CLEARANCE;
+    if (lowestChord < heights[index]! - ROAD_BED_CLEARANCE) {
+      sunk[index] = lowestChord - ROAD_BED_CLEARANCE;
+    }
   });
   return sunk;
 }

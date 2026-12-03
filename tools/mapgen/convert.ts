@@ -20,6 +20,7 @@ import {
   counterClockwise,
   createProjection,
   createUnprojection,
+  dedupeConsecutive,
   openRing,
   round1,
   roundPoints,
@@ -205,7 +206,9 @@ export function toRoads(
   junctions: ReadonlySet<string> = new Set(),
 ): Road[] {
   return clipPolyline(line, rect)
-    .map((piece) => roundPoints(simplifyKeeping(piece, SIMPLIFY_TOLERANCE, junctions)))
+    .map((piece) =>
+      dedupeConsecutive(roundPoints(simplifyKeeping(piece, SIMPLIFY_TOLERANCE, junctions))),
+    )
     .filter((points) => points.length >= 2)
     .map((points) => ({ ...road, points }));
 }

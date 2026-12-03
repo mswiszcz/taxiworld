@@ -16,14 +16,14 @@ const CLASS_OF: Record<Area["kind"], number> = {
 };
 
 const NODE_COLORS = [
-  new Color("#BBB3A4"),
-  new Color("#7BD35A"),
-  new Color("#CCBFA6"),
+  new Color("#C2BCB0"),
+  new Color("#60A847"),
+  new Color("#CFC8B8"),
   new Color("#2E7FB8"),
 ];
 const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "plaza", "none"];
-const BANK_COLOR = new Color("#6F6A60");
-const OUTSKIRTS_COLOR = new Color("#B3A893");
+const BANK_COLOR = new Color("#8A8378");
+const OUTSKIRTS_COLOR = new Color("#B8B0A0");
 const BANK_REACH = 3;
 
 export function forEachNodeInside(
@@ -104,8 +104,9 @@ export function waterSurfaceLevel(
 function nodeColor(classes: Uint8Array, banks: Uint8Array, index: number, out: Color): Color {
   out.copy(NODE_COLORS[classes[index]!]!);
   const reach = banks[index]!;
-  if (classes[index] !== NODE_WATER && reach <= BANK_REACH) {
-    out.lerp(BANK_COLOR, (BANK_REACH + 1 - reach) / (BANK_REACH + 2));
+  if (classes[index] !== NODE_WATER) {
+    const blend = reach === 1 ? 0.65 : reach === 2 ? 0.12 : 0;
+    if (blend > 0) out.lerp(BANK_COLOR, blend);
   }
   return out;
 }
@@ -115,6 +116,7 @@ export function buildTerrainGeometry(
   heights: Float32Array,
   areas: readonly Area[],
   skirt: readonly number[] = [],
+  normalHeights?: Float32Array,
 ): BufferGeometry {
   const classes = classifyNodes(grid, areas);
   const banks = bankDistance(grid, classes);
@@ -127,6 +129,7 @@ export function buildTerrainGeometry(
   const colors = new Float32Array(cols * rows * 3);
   const surfaces = new Uint8Array(cols * rows * 4);
   const color = new Color();
+  const normSource = normalHeights ?? heights;
 
   for (let row = 0; row < rows; row++) {
     const gridRow = Math.min(grid.rows - 1, Math.max(0, row - ring));
@@ -135,14 +138,18 @@ export function buildTerrainGeometry(
       const node = gridRow * grid.cols + gridCol;
       const vertex = row * cols + col;
       positions[vertex * 3] = xs[col]!;
-      positions[vertex * 3 + 1] = heights[node]!;
+      positions[vertex * 3 + 1] = normSource[node]!;
       positions[vertex * 3 + 2] = -ys[row]!;
       const edge = gridRow !== row - ring || gridCol !== col - ring;
       (edge ? color.copy(OUTSKIRTS_COLOR) : nodeColor(classes, banks, node, color)).toArray(
         colors,
         vertex * 3,
       );
-      const surface = edge ? "slab" : NODE_SURFACES[classes[node]!]!;
+      const surface = edge
+        ? "slab"
+        : classes[node] === NODE_GROUND && banks[node] === 1
+          ? "plaza"
+          : NODE_SURFACES[classes[node]!]!;
       surfaces.set(surfaceWeights(surface), vertex * 4);
     }
   }
@@ -166,6 +173,17 @@ export function buildTerrainGeometry(
   geometry.setAttribute("surface", new BufferAttribute(surfaces, 4, true));
   geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
+  if (normalHeights) {
+    for (let row = 0; row < rows; row++) {
+      const gridRow = Math.min(grid.rows - 1, Math.max(0, row - ring));
+      for (let col = 0; col < cols; col++) {
+        const gridCol = Math.min(grid.cols - 1, Math.max(0, col - ring));
+        const node = gridRow * grid.cols + gridCol;
+        const vertex = row * cols + col;
+        positions[vertex * 3 + 1] = heights[node]!;
+      }
+    }
+  }
   geometry.computeBoundingSphere();
   return geometry;
 }
