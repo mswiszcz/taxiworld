@@ -9,12 +9,17 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import { midgameThen } from "../ui/adBreak.ts";
 import { renderPartyResults, renderWaitingForOthers } from "../ui/partyCards.ts";
 import { renderPartyRoom, type PartyRoomActions } from "../ui/partyRoom.ts";
 import { PartySession, type PartySessionOptions } from "./partySession.ts";
 
 vi.mock("../ui/partyRoom.ts", () => ({
   renderPartyRoom: vi.fn(() => ({ element: { id: "room" }, update: vi.fn(), dispose: vi.fn() })),
+}));
+
+vi.mock("../ui/adBreak.ts", () => ({
+  midgameThen: vi.fn((show: () => void) => show()),
 }));
 
 vi.mock("../ui/partyCards.ts", () => {
@@ -174,6 +179,42 @@ describe("PartySession", () => {
       expect(match.dispose).toHaveBeenCalledTimes(1);
       expect(host.overlay).toHaveBeenLastCalledWith(undefined);
       expect(host.show).toHaveBeenLastCalledWith({ id: "room" });
+    });
+  });
+
+  describe("with an ad before the podium", () => {
+    const finishRound = (receive: (message: ServerMessage) => void) => {
+      receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
+      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive(state({ phase: "results", round: 0, map: "london-soho" }));
+      receive(results);
+    };
+
+    it("shows the podium after the ad", () => {
+      let finish: (() => void) | undefined;
+      vi.mocked(midgameThen).mockImplementationOnce((show) => (finish = show));
+      const { receive, host } = harness();
+      finishRound(receive);
+      expect(host.overlay).not.toHaveBeenCalledWith({ id: "results" });
+      finish!();
+      expect(host.overlay).toHaveBeenLastCalledWith({ id: "results" });
+    });
+
+    it("asks for one ad per podium", () => {
+      const { receive } = harness();
+      finishRound(receive);
+      receive(state());
+      expect(midgameThen).toHaveBeenCalledOnce();
+    });
+
+    it("drops the podium after leaving", () => {
+      let finish: (() => void) | undefined;
+      vi.mocked(midgameThen).mockImplementationOnce((show) => (finish = show));
+      const { receive, host, session } = harness();
+      finishRound(receive);
+      session.dispose();
+      finish!();
+      expect(host.overlay).not.toHaveBeenCalledWith({ id: "results" });
     });
   });
 

@@ -5,6 +5,7 @@ import {
   type ClientMessage,
   type HelloMessage,
   type PartyClientMessage,
+  type PartyResultsMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { Loadout, Session } from "../app/storage.ts";
@@ -12,6 +13,7 @@ import type { BoardRow } from "../game/board.ts";
 import { partyBoard } from "../game/partyBoard.ts";
 import { PartyFlow, type PartyEffect, type PartyScreen } from "../game/partyFlow.ts";
 import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import { midgameThen } from "../ui/adBreak.ts";
 import {
   renderInterlude,
   renderPartyResults,
@@ -63,6 +65,8 @@ export class PartySession {
   private room: PartyRoomView | undefined;
   private card: Card | undefined;
   private shown: PartyScreen["kind"] | undefined;
+  private adFor: PartyResultsMessage | undefined;
+  private adPending = false;
   private closed = false;
 
   constructor(private readonly options: PartySessionOptions) {
@@ -245,6 +249,8 @@ export class PartySession {
     }
     if (screen.kind === "results") {
       if (this.card?.kind === "results" && this.card.key === screen.results) return;
+      if (this.adFor !== screen.results) return this.adBreak(screen.results);
+      if (this.adPending) return;
       this.setCard({
         kind: "results",
         key: screen.results,
@@ -258,6 +264,15 @@ export class PartySession {
       return;
     }
     this.setCard(undefined);
+  }
+
+  private adBreak(results: PartyResultsMessage): void {
+    this.adFor = results;
+    this.adPending = true;
+    midgameThen(() => {
+      this.adPending = false;
+      if (!this.closed) this.render();
+    });
   }
 
   private setCard(card: Card | undefined): void {

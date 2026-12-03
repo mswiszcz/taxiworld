@@ -3,6 +3,8 @@ import type { ItemId } from "@taxiworld/shared";
 const SVG = "http://www.w3.org/2000/svg";
 
 const CROWN = "M3 18h18l-1.5-10-4.5 4-3-7-3 7-4.5-4z M3 20h18v2H3z";
+const VIDEO =
+  "M3 6h12a1 1 0 0 1 1 1v3l5-3v10l-5-3v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z";
 
 const ITEM_PATHS: Record<ItemId, string> = {
   turboTea:
@@ -52,4 +54,8 @@ export function itemIcon(item: ItemId, className: string): SVGSVGElement {
 
 export function controlIcon(control: ControlIcon, className: string): SVGSVGElement {
   return icon(CONTROL_PATHS[control], className);
+}
+
+export function videoIcon(className: string): SVGSVGElement {
+  return icon(VIDEO, className);
 }

@@ -24,6 +24,7 @@ import {
   type AdSlotKind,
   type Vec2,
 } from "@taxiworld/shared";
+import { drawnCreative } from "../game/houseAds.ts";
 import { serverUrl } from "../net/serverUrl.ts";
 
 export type TextureLoad = (url: string) => Promise<Texture>;
@@ -178,6 +179,7 @@ export class AdView {
     slots: readonly AdSlot[],
     groundHeight: GroundHeight,
     private readonly load: TextureLoad = loadCreative,
+    private readonly houseOnly = false,
   ) {
     const frames: Frames = { legs: [], panels: [], poles: [] };
     for (const slot of slots) {
@@ -250,7 +252,7 @@ export class AdView {
     }
     const groups = new Map<string, FaceGroup>();
     for (const [slotId, plan] of this.plans) {
-      const creativeId = this.assigned.get(slotId) ?? "";
+      const creativeId = this.drawn(slotId, plan.kind);
       const key = `${plan.kind}:${creativeId}`;
       const group = groups.get(key) ?? { kind: plan.kind, creativeId, matrices: [] };
       group.matrices.push(...plan.faces);
@@ -301,11 +303,17 @@ export class AdView {
     if (!this.onShown) return;
     const shown: AdAssignment[] = [];
     for (const [slotId, creativeId] of this.assigned) {
+      const kind = this.plans.get(slotId)?.kind;
+      if (!kind || this.drawn(slotId, kind) !== creativeId) continue;
       if (!this.loaded.has(creativeId) || this.reported.get(slotId) === creativeId) continue;
       shown.push([slotId, creativeId]);
       this.reported.set(slotId, creativeId);
     }
     if (shown.length > 0) this.onShown(shown);
+  }
+
+  private drawn(slotId: number, kind: AdSlotKind): string {
+    return drawnCreative(kind, slotId, this.assigned.get(slotId) ?? "", this.houseOnly);
   }
 
   private creativeTexture(creativeId: string): Promise<Texture | undefined> {

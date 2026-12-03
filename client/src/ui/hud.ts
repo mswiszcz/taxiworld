@@ -21,7 +21,12 @@ import { el, setText } from "./dom.ts";
 import { howToPlay } from "./howToPlay.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
 import { driverPortrait, passengerAvatar } from "./portrait.ts";
-import { resultsView, type ResultsCard, type ResultsCues } from "./resultsCard.ts";
+import {
+  resultsView,
+  type ResultsCard,
+  type ResultsCues,
+  type ResultsExtras,
+} from "./resultsCard.ts";
 import { TimedNotice } from "./notice.ts";
 import { Speedometer } from "./speedometer.ts";
 
@@ -476,7 +481,12 @@ export class Hud {
     this.syncSettings?.(settings);
   }
 
-  showResults(results: ResultsCard, actions: MenuActions, cues: ResultsCues): void {
+  showResults(
+    results: ResultsCard,
+    actions: MenuActions,
+    cues: ResultsCues,
+    extras: ResultsExtras = {},
+  ): void {
     const again = el(
       "button",
       { type: "button", class: "btn btn-primary" },
@@ -485,7 +495,7 @@ export class Hud {
     const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
     again.addEventListener("click", actions.resume);
     exit.addEventListener("click", actions.exit);
-    const view = resultsView(results, [again, exit], cues);
+    const view = resultsView(results, [again, exit], cues, extras);
     this.openModal(view.card, view.focus);
     this.closeView = view.dispose;
   }

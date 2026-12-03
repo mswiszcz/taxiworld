@@ -28,7 +28,7 @@ import {
   type Vec2,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { postFirstDrive } from "../app/api.ts";
+import { claimAdBonus, postFirstDrive } from "../app/api.ts";
 import {
   loadGuideArrow,
   loadMuted,
@@ -38,14 +38,17 @@ import {
   type Session,
 } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
+import { effectiveMute, muteNotice, type MuteSources } from "../audio/mute.ts";
 import { Sound } from "../audio/sound.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
+import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import { itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
+import { inGameplay } from "../game/gameplay.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -70,6 +73,7 @@ import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/i
 import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
+import { platform, type Unsubscribe } from "../platform/index.ts";
 import { CameraDirector } from "../render/cameraDirector.ts";
 import { CityView, loadCityModels } from "../render/cityView.ts";
 import { toScene } from "../render/coords.ts";
@@ -96,12 +100,15 @@ import {
 import { Riders } from "../render/passengers.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import { WorldView, type CabPose, type Jumper as JumperPose } from "../render/worldView.ts";
+import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
+import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
 import { Hud, type MenuSettings } from "../ui/hud.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
+import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { cities } from "./cityCache.ts";
 import { CoinRun } from "./coinRun.ts";
@@ -166,7 +173,13 @@ export class Match {
   private readonly touchPad = new TouchPad();
   private readonly controls = new Controls([this.touchPad]);
   private readonly sampler = new DriveInputSampler();
-  private readonly sound = new Sound(loadMuted(import.meta.env.DEV));
+  private readonly mute: MuteSources = {
+    player: loadMuted(import.meta.env.DEV),
+    platform: platform.muted,
+    ad: false,
+  };
+  private readonly sound = new Sound(effectiveMute(this.mute));
+  private readonly unsubscribes: Unsubscribe[] = [];
   private readonly roster = new Roster();
   private readonly cabBuffer = new InterpolationBuffer<number, RemoteCab>();
   private readonly trafficBuffer = new InterpolationBuffer<number, TrafficPose>();
@@ -255,6 +268,8 @@ export class Match {
     );
     this.loading = loading;
     this.container.replaceChildren(loading.root);
+    platform.loadingStart();
+    this.listenToPlatform();
     this.sound.resume();
     let city: CityData;
     let cityModels: Map<string, Object3D>;
@@ -273,6 +288,7 @@ export class Match {
         track(loadLibrary(), "Cabs washed and waxed"),
       ]);
     } catch {
+      platform.loadingStop();
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());
       return;
     }
@@ -378,6 +394,7 @@ export class Match {
       if (this.disposed) return;
       this.stage.render();
     } finally {
+      platform.loadingStop();
       loading.dispose();
       this.loading = undefined;
     }
@@ -407,6 +424,10 @@ export class Match {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.frame);
+    platform.loadingStop();
+    platform.gameplayStop();
+    for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
+    this.hud?.closeModal();
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onFirstGesture);
     window.removeEventListener("pointerdown", this.onFirstGesture);
@@ -431,6 +452,19 @@ export class Match {
     this.cityView?.dispose();
     this.stage?.dispose();
     this.container.replaceChildren();
+  }
+
+  private listenToPlatform(): void {
+    this.updateMute({ platform: platform.muted });
+    this.unsubscribes.push(
+      platform.onMutedChange((muted) => this.updateMute({ platform: muted })),
+      platform.onAdPlaying((ad) => this.updateMute({ ad })),
+    );
+  }
+
+  private updateMute(change: Partial<MuteSources>): void {
+    Object.assign(this.mute, change);
+    this.sound.setMuted(effectiveMute(this.mute));
   }
 
   private backButton(): HTMLButtonElement {
@@ -650,23 +684,46 @@ export class Match {
         return;
       case "shiftOver":
         if (this.setup.party) return;
-        hud.showResults(
-          {
-            money: event.money,
-            fares: event.fares,
-            poaches: event.poaches,
-            rank: event.rank,
-            ranked: event.ranked,
-            grade: event.grade,
-            payout: event.payout,
-            walletEarned: event.walletEarned,
-            guest: this.session.user.guest,
-          },
-          { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
-          { tick: () => this.sound.cue("tick"), slam: () => this.sound.cue("slam") },
-        );
+        midgameThen(() => {
+          if (!this.disposed) this.showResults(hud, event);
+        });
         return;
     }
+  }
+
+  private showResults(hud: Hud, event: Extract<GameEvent, { kind: "shiftOver" }>): void {
+    hud.showResults(
+      {
+        money: event.money,
+        fares: event.fares,
+        poaches: event.poaches,
+        rank: event.rank,
+        ranked: event.ranked,
+        grade: event.grade,
+        payout: event.payout,
+        walletEarned: event.walletEarned,
+        guest: this.session.user.guest,
+      },
+      { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
+      { tick: () => this.sound.cue("tick"), slam: () => this.sound.cue("slam") },
+      this.resultsExtras(event.bonus),
+    );
+  }
+
+  private resultsExtras(bonus: string | undefined): ResultsExtras {
+    const banner = bannerSlot("results-banner");
+    if (import.meta.env.VITE_PLATFORM !== "crazygames") return { banner };
+    const claim = claimableBonus(bonus, platform.id);
+    if (!claim) return { banner };
+    const token = this.session.token;
+    return {
+      banner,
+      doubleCoins: () =>
+        doubleCoins(
+          () => adBreak(() => platform.rewarded()),
+          () => claimAdBonus(token, claim).then((response) => response.wallet),
+        ),
+    };
   }
 
   private onPoach(event: Extract<GameEvent, { kind: "poach" }>): void {
@@ -802,7 +859,7 @@ export class Match {
     const hud = this.hud;
     if (!hud) return;
     if (command === "mute") {
-      this.setMuted(!this.sound.isMuted);
+      this.setMuted(!this.mute.player);
     } else if (command === "camera") {
       if (this.camera) this.setView(nextView(this.camera.view));
     } else if (command === "guideArrow") {
@@ -829,7 +886,7 @@ export class Match {
     return {
       view: this.camera?.view ?? loadView(),
       guideArrow: this.arrow.shown,
-      muted: this.sound.isMuted,
+      muted: this.mute.player,
     };
   }
 
@@ -849,9 +906,9 @@ export class Match {
   }
 
   private setMuted(muted: boolean): void {
-    this.sound.setMuted(muted);
+    this.updateMute({ player: muted });
     saveMuted(muted);
-    this.hud?.toast(muted ? "Sound off" : "Sound on");
+    this.hud?.toast(muteNotice(this.mute));
     this.hud?.syncMenu(this.settings());
   }
 
@@ -862,11 +919,25 @@ export class Match {
     this.time += dt;
 
     this.sampler.update(this.controls.poll());
-    for (const command of this.controls.takeCommands()) this.runCommand(command);
+    const commands = this.controls.takeCommands();
+    if (!adBreakActive()) for (const command of commands) this.runCommand(command);
+    this.syncGameplay();
     this.runCountdown(now);
     this.stepPrediction(dt, this.countingDown(now));
     this.render(now, dt);
   };
+
+  private syncGameplay(): void {
+    const playing = inGameplay({
+      drivable: Boolean(this.predictor),
+      onShift: this.snapshot?.self.onShift ?? false,
+      paused: this.hud?.modalOpen ?? false,
+      covered: this.setup.party?.covered() ?? false,
+      adBreak: adBreakActive(),
+    });
+    if (playing) platform.gameplayStart();
+    else platform.gameplayStop();
+  }
 
   private secondsToGo(now: number, tick = this.snapshot?.tick): number | undefined {
     const startTick = this.setup.party?.startTick;
@@ -903,7 +974,8 @@ export class Match {
     this.accumulator = Math.min(this.accumulator + dt, TICK_DT * MAX_STEPS_PER_FRAME);
     while (this.accumulator >= TICK_DT) {
       this.accumulator -= TICK_DT;
-      const held = locked || this.hud?.modalOpen || this.show?.inputLocked(this.time);
+      const held =
+        locked || this.hud?.modalOpen || adBreakActive() || this.show?.inputLocked(this.time);
       const input = held
         ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
         : this.sampler.sample();

@@ -233,4 +233,41 @@ describe("AdView", () => {
       expect(countOf(view, "billboard:neon")).toBe(1);
     });
   });
+
+  describe("with house-only billboards", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("never loads a paid creative", () => {
+      const load = vi.fn(okLoad);
+      const view = new AdView(slots, flat, load, true);
+      view.apply([[1, "neon"]]);
+      expect(load).toHaveBeenCalledOnce();
+      expect(load.mock.calls[0]![0]).toMatch(/house-/);
+      expect(countOf(view, "billboard:neon")).toBeUndefined();
+    });
+
+    it("draws a house creative instead", () => {
+      const view = new AdView(slots, flat, okLoad, true);
+      view.apply([[1, "neon"]]);
+      expect(countOf(view, "billboard:house-shop-wide")).toBe(1);
+    });
+
+    it("never reports a swapped slot", async () => {
+      const onShown = vi.fn();
+      const view = new AdView(slots, flat, okLoad, true);
+      view.onShown = onShown;
+      view.apply([
+        [1, "neon"],
+        [3, "house-shop-mural"],
+      ]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onShown).toHaveBeenCalledExactlyOnceWith([[3, "house-shop-mural"]]);
+    });
+  });
 });

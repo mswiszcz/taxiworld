@@ -1,4 +1,5 @@
 import type {
+  AdBonusResponse,
   AuthResponse,
   CarId,
   ChallengesResponse,
@@ -125,6 +126,10 @@ export function unequipCosmetic(token: string, kind: CosmeticKind): Promise<Shop
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
+}
+
+export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {
+  return post("/api/wallet/ad-bonus", token, { bonus });
 }
 
 export function postFirstDrive(token: string, ms: number): Promise<void> {
