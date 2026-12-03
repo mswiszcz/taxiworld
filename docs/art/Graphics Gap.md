@@ -118,7 +118,7 @@ Closed by the buildings run (`docs/superpowers/ledger/buildings.md`):
 Still open:
 
 - Sun-facing facades still look evenly lit.
-- Relief is subtle beyond 15 m. The code fades it from full at 10 m to none at 40 m (`RELIEF_FADE` in `render/facadeAtlas.ts`).
+- Relief is subtle beyond 15 m. The code fades it from full at 10 m to none at 40 m (`RELIEF_FADE` in `render/facadeAtlas.ts`). Closed for walls by the wall layers, see [[#Wall layers (2026-12-03)]]; roofs keep the fade.
 - The outskirt blocks (`render/skyline.ts`) still have untextured roofs.
 - Dormer and louvre facade rows are deferred.
 - Chimney pots are deferred, as instanced decoration. The geometry worker dropped them.
@@ -133,6 +133,35 @@ Still open after pass 3:
 - Frame time for the facade maps and the larger tile set is not measured on a real phone.
 - The awning row is still drawn on the canvas.
 - Beyond 40 m, facade depth comes mostly from occlusion. The parallax step is still fading out there, and it is gone by 70 m (`KIT.parallaxFade`).
+
+## Wall layers (2026-12-03)
+
+Request: "Can you create multiple textures, overlay them on buildings, add some dirt, and noise so those buildings dont look flat? Also we need normal maps for bricks on those buildings" (`docs/superpowers/ledger/wall-layers.md`).
+
+Closed:
+
+- Walls no longer read as flat colour plus windows. Brick, stucco and stone walls carry a material normal map, a per-building mottle, the macro weathering with base grime, and drip streaks under the window sills ([[City and Landmarks#Buildings]]).
+- Normal maps for brick, stone and stucco, derived from their colour tiles ([[Textures#Wall normal maps]]). They replace the screen-space derivative bump on walls, which looked blocky and was gone by 40 m. Bricks and joints still catch the sun at 40 m.
+- Tiling repetition: the mottle repeats every 6.5 m against the material's 1.8 or 3 m, and the mottle and weathering are offset per building.
+- The weathering tile was repainted with rain streaks and soot patches.
+
+Every quality profile gets the same layers. A brick, stucco or stone wall fragment reads three more texels than before. Download and GPU memory added, with GPU memory counted at 1 byte per texel (BC7 or ASTC) including the mip chain, as in step 1:
+
+| Profile   | Packs                              | Download added | GPU added |
+| --------- | ---------------------------------- | -------------- | --------- |
+| `desktop` | `wallrelief-512`, `walldetail-512` | 425.8 KB       | 0.67 MiB  |
+| `phone`   | `wallrelief-512`, `walldetail-512` | 425.8 KB       | 0.67 MiB  |
+| `low`     | `wallrelief-256`, `walldetail-256` | 113.4 KB       | 0.17 MiB  |
+
+The download figures include the repainted walls pack (−2.0 KB at 512, +0.6 KB at 256).
+
+Still open:
+
+- Frame time of the three extra samples is not measured on a real phone.
+- Plain walls (office and glass, surface 0) get no mottle, dirt or normal map.
+- No streaks run down from the top of the wall except under the parapet above the top window row. A wall-top attribute would be needed to anchor them on walls without windows.
+- The gothic drip centres follow the kit's lancet positions (−0.5 m and 0.9 m across the bay); they were not checked against Parliament from the street.
+- On BC3 and ETC2-EAC the normal map channels bleed into each other and into the mottle and drips, as for the other packs.
 
 ## How to judge progress
 
@@ -159,7 +188,7 @@ Known limits:
 - Bricks are squeezed on short walls. The wall UV snaps to 4 m bays, so a 2 m slice shows bricks at half width.
 - The outskirt blocks (`render/skyline.ts`) still have untextured roofs.
 - On BC3 and ETC2-EAC, the four channels in a surface pack bleed into each other. Desktops without BPTC and Android devices without ASTC use these formats. BC7 and ASTC are fine.
-- A mild wrap seam in the `tile.py` tiles.
+- A mild wrap seam in the `tile.py` tiles. `tile.py` no longer makes it, but the tiles accepted before 2026-12-03 still have it until they are re-tiled from their raw images.
 
 ## Related
 
