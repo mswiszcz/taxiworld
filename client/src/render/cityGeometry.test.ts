@@ -132,7 +132,13 @@ function wholeStoreys(building: Building, body: number): boolean {
 
 const emptyCity: CityFixture = { buildings: [], roads: [], areas: [] };
 const bare: BuildingDecor = {
-  detail: { cornices: false, awnings: false, roofDetail: false, roadSpan: ROAD_SPAN },
+  detail: {
+    cornices: false,
+    awnings: false,
+    roofShapes: false,
+    roofDetail: false,
+    roadSpan: ROAD_SPAN,
+  },
 };
 
 describe("buildCityGeometry", () => {
@@ -426,7 +432,13 @@ describe("buildCityGeometry", () => {
         },
       ],
     };
-    const detail = { cornices: false, awnings: true, roofDetail: false, roadSpan: ROAD_SPAN };
+    const detail = {
+      cornices: false,
+      awnings: true,
+      roofShapes: false,
+      roofDetail: false,
+      roadSpan: ROAD_SPAN,
+    };
     const chunk = buildCityGeometry(city, slope, { detail }).buildingChunks[0]!;
 
     it("hangs them from the facade floor", () => {
@@ -441,7 +453,13 @@ describe("buildCityGeometry", () => {
     const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 20)).find(
       (ring) => facadeStyle({ height: 15, base: 0, footprint: ring }).shops,
     )!;
-    const detail = { cornices: false, awnings: true, roofDetail: false, roadSpan: ROAD_SPAN };
+    const detail = {
+      cornices: false,
+      awnings: true,
+      roofShapes: false,
+      roofDetail: false,
+      roadSpan: ROAD_SPAN,
+    };
     const awningNorths = (kerb: number) => {
       const x = footprint[0]![0];
       const city: CityFixture = {
@@ -928,7 +946,13 @@ describe("buildCityGeometry", () => {
 
     it("caps walls with a parapet", () => {
       const geometry = buildCityGeometry(city, slope, {
-        detail: { cornices: true, awnings: false, roofDetail: false, roadSpan: ROAD_SPAN },
+        detail: {
+          cornices: true,
+          awnings: false,
+          roofShapes: false,
+          roofDetail: false,
+          roadSpan: ROAD_SPAN,
+        },
       });
       const top = Math.max(...vertices(geometry.buildingChunks[0]!).map(([, y]) => y));
       expect(wholeStoreys(city.buildings[0]!, top - PARAPET_RISE - 1 - PLINTH_MIN)).toBe(true);
@@ -955,7 +979,13 @@ describe("buildCityGeometry", () => {
 
     describe("without roof detail", () => {
       it("leaves the edge bare", () => {
-        const detail = { cornices: true, awnings: true, roofDetail: false, roadSpan: ROAD_SPAN };
+        const detail = {
+          cornices: true,
+          awnings: true,
+          roofShapes: false,
+          roofDetail: false,
+          roadSpan: ROAD_SPAN,
+        };
         expect(top({ ...glassy, detail })).toBeCloseTo(50);
       });
     });
@@ -977,7 +1007,13 @@ describe("buildCityGeometry", () => {
       it("stays flat", () => {
         const city = { ...emptyCity, buildings: [{ height: 12, base: 0, footprint: pitched }] };
         const geometry = buildCityGeometry(city, slope, {
-          detail: { cornices: true, awnings: true, roofDetail: false, roadSpan: ROAD_SPAN },
+          detail: {
+            cornices: true,
+            awnings: true,
+            roofShapes: false,
+            roofDetail: false,
+            roadSpan: ROAD_SPAN,
+          },
         });
         const top = Math.max(...vertices(geometry.buildingChunks[0]!).map(([, y]) => y));
         const start = (pitched[0]![0] + 8) * 0.1 + PLINTH_MIN;
@@ -1074,10 +1110,18 @@ describe("buildCityGeometry", () => {
       expect(surfacesWhere(building("brick"), plinth)).toEqual([WALL_SURFACE.stone]);
     });
 
-    it("leaves the flat roof plain", () => {
-      expect(surfacesWhere(building("brick"), (normalY) => normalY > 0.99)).toEqual([
-        WALL_SURFACE.plain,
-      ]);
+    describe("with a flat roof", () => {
+      it("decks it in felt with plan uv", () => {
+        const deck = faces(building("brick")).filter(({ normal }) => normal.y > 0.99);
+        expect(deck.length).toBeGreaterThan(0);
+        for (const { surface, points, uvs } of deck) {
+          expect(surface).toBe(WALL_SURFACE.felt);
+          points.forEach((p, k) => {
+            expect(uvs[k]![0]).toBeCloseTo(p.x);
+            expect(uvs[k]![1]).toBeCloseTo(p.z);
+          });
+        }
+      });
     });
 
     describe("with a roofed terrace house", () => {
@@ -1131,6 +1175,33 @@ describe("buildCityGeometry", () => {
           );
           expect(caps.length).toBeGreaterThan(0);
           expect(new Set(caps.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.slate]));
+        });
+      });
+
+      describe("with roof shapes only", () => {
+        const chunk = buildCityGeometry(emptyCity, flat, {
+          detail: {
+            cornices: true,
+            awnings: false,
+            roofShapes: true,
+            roofDetail: false,
+            roadSpan: ROAD_SPAN,
+          },
+          extras: [
+            {
+              building: { height: 7, base: 0, footprint: roofed("pitched", WALL_SURFACE.slate) },
+              facade: "brick",
+            },
+          ],
+        }).buildingChunks[0]!;
+
+        it("draws the slopes", () => {
+          expect(slopes(chunk).length).toBeGreaterThan(0);
+        });
+
+        it("leaves out the chimneys", () => {
+          const top = Math.max(...vertices(chunk).map(([, y]) => y));
+          expect(top).toBeCloseTo(ridgeOf(chunk));
         });
       });
 

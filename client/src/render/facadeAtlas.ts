@@ -11,17 +11,19 @@ import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS, WALL_SURFACE } from "./facade
 
 const TILE = 128;
 interface SurfaceTexture {
+  channel: number;
   metres: number;
   strength: number;
   relief: number;
 }
 const SURFACE_TEXTURE: Record<Exclude<keyof typeof WALL_SURFACE, "plain">, SurfaceTexture> = {
-  brick: { metres: 1.8, strength: 0.55, relief: -0.9 },
-  stucco: { metres: 3.0, strength: 0.35, relief: 0.4 },
-  stone: { metres: 3.0, strength: 0.45, relief: 0.8 },
-  slate: { metres: 2.0, strength: 0.8, relief: 0.8 },
-  clay: { metres: 2.0, strength: 0.5, relief: 0.8 },
-  zinc: { metres: 2.0, strength: 0.6, relief: 0.5 },
+  brick: { channel: 0, metres: 1.8, strength: 0.55, relief: -0.9 },
+  stucco: { channel: 1, metres: 3.0, strength: 0.35, relief: 0.4 },
+  stone: { channel: 2, metres: 3.0, strength: 0.45, relief: 0.8 },
+  slate: { channel: 0, metres: 2.0, strength: 0.8, relief: 0.8 },
+  clay: { channel: 1, metres: 2.0, strength: 0.5, relief: 0.8 },
+  zinc: { channel: 2, metres: 2.0, strength: 0.6, relief: 0.5 },
+  felt: { channel: 3, metres: 3.0, strength: 0.5, relief: 0.5 },
 };
 const SURFACES = Object.entries(SURFACE_TEXTURE)
   .map(([name, texture]) => ({
@@ -29,7 +31,7 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
     ...texture,
   }))
   .sort((a, b) => a.id - b.id);
-const WEATHERING = { metres: 12, strength: 0.35, rise: 6 };
+const WEATHERING = { metres: 12, strength: 0.35, rise: 6, base: 0.5 };
 const RELIEF_FADE = [10, 40] as const;
 const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
 export const BAY_METRES = 4;
@@ -269,6 +271,7 @@ export function facadeMaterial(
         uniform sampler2D wallSurfaces;
         uniform sampler2D roofSurfaces;
         const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
+        ${surfaceTable("channel")}
         ${surfaceTable("metres")}
         ${surfaceTable("strength")}
         ${surfaceTable("relief")}
@@ -278,6 +281,7 @@ export function facadeMaterial(
         varying float vWallSurface;
         float glassMask = 0.0;
         float surfaceHeight = 0.0;
+        float baseGrime = 0.0;
         vec3 reliefNormal(vec3 position, vec3 normal, vec2 slope, float facing) {
           vec3 sigmaX = normalize(dFdx(position));
           vec3 sigmaY = normalize(dFdy(position));
@@ -308,17 +312,17 @@ export function facadeMaterial(
             texel = textureGrad(wallSurfaces, surfaceUv, surfaceDx, surfaceDy);
             texels = float(textureSize(wallSurfaces, 0).x);
           }
-          int channel = (surface - 1) % ${WALL_SURFACE.stone};
           float mip = log2(max(length(surfaceDx), length(surfaceDy)) * texels);
           float contrast = clamp(1.0 + (mip - ${DISTANT_CONTRAST.fromMip.toFixed(1)}) * ${DISTANT_CONTRAST.perMip.toFixed(2)}, 1.0, ${DISTANT_CONTRAST.max.toFixed(2)});
-          float grain = clamp(((channel == 0 ? texel.r : channel == 1 ? texel.g : texel.b) - 0.5) * contrast, -0.5, 0.5);
+          float grain = clamp((texel[int(channelOfSurface[surface - 1])] - 0.5) * contrast, -0.5, 0.5);
           surfaceHeight = grain * reliefOfSurface[surface - 1];
           float tint = 1.0 + strengthOfSurface[surface - 1] * grain * 2.0;
           if (surface <= ${WALL_SURFACE.stone}) {
             float span = ${WEATHERING.metres.toFixed(1)};
             float grime = textureGrad(wallSurfaces, vWall / span, wallDx / span, wallDy / span).a - 0.5;
             float rise = 1.0 - smoothstep(0.0, ${WEATHERING.rise.toFixed(1)}, vWall.y);
-            tint *= 1.0 + ${WEATHERING.strength.toFixed(2)} * (grime * mix(1.2, 2.0, rise) - 0.5 * rise);
+            tint *= 1.0 + ${WEATHERING.strength.toFixed(2)} * grime * mix(1.2, 2.0, rise);
+            baseGrime = ${(WEATHERING.strength * WEATHERING.base).toFixed(3)} * rise;
           }
           diffuseColor.rgb *= tint;
         }
@@ -355,12 +359,15 @@ export function facadeMaterial(
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
           surfaceHeight *= 1.0 - texel.a;
+          baseGrime *= 1.0 - texel.a;
         }
         bool body = (vFacade.x >= 0.0 || vPavement != 0.0) && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
+        float baseShade = baseGrime;
         if (body) {
           float rise = clamp((vWall.y + vPavement) / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
-          diffuseColor.rgb *= 1.0 - ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
-        }`,
+          baseShade = max(baseShade, ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise)));
+        }
+        diffuseColor.rgb *= 1.0 - baseShade;`,
       )
       .replace(
         "#include <normal_fragment_maps>",

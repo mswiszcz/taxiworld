@@ -27,6 +27,7 @@ export const WALL_SURFACE = {
   slate: 4,
   clay: 5,
   zinc: 6,
+  felt: 7,
 } as const;
 export type WallSurface = (typeof WALL_SURFACE)[keyof typeof WALL_SURFACE];
 
