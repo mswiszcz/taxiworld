@@ -36,8 +36,8 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 ## Lighting & rendering (three.js)
 
-- `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.35 + environment map for a toy-glossy look.
-- Hemisphere light (sky blue / light cool ground, so shaded walls stay clean) + one warm directional sun (`#FFE4B8`) with soft shadows; ACES filmic tone mapping, exposure 1.0, sRGB output.
+- `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.18, metalness 0.2, reflecting the sky environment, for a toy-glossy look.
+- Hemisphere light (near-white sky, warm grey ground) + one warm directional sun (`#FFE0B8`) with soft shadows; Neutral tone mapping, exposure 1.0, sRGB output.
 - Post: desktop runs bloom on emissive/bright and the grade (saturation 1.3, contrast 1.08, vignette 0.2); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
 - Distance: light-blue exponential fog matching the horizon colour.
 

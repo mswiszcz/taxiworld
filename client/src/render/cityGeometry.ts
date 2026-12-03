@@ -38,7 +38,16 @@ import {
   ringCentroid,
   signedArea,
 } from "./cityMath.ts";
-import { ATLAS_ROWS, NO_ATLAS, facadeStyle, groundRow, type FacadeStyle } from "./facades.ts";
+import {
+  ATLAS_ROWS,
+  KIND_SURFACE,
+  NO_ATLAS,
+  WALL_SURFACE,
+  facadeStyle,
+  groundRow,
+  type FacadeStyle,
+  type WallSurface,
+} from "./facades.ts";
 import {
   FLOOR_METRES,
   GOTHIC_STOREY_METRES,
@@ -54,7 +63,8 @@ export const CHUNK_SIZE = 256;
 export const MIN_BUILDING_HEIGHT = 3;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
-export const KERB_RISE = 0.06;
+export const KERB_RISE = 0.1;
+export const KERB_BEVEL = 0.03;
 export const KERB_WIDTH = 0.45;
 export const KERB_FOOT = 0.02;
 export const KERB_STEP = 6;
@@ -132,14 +142,14 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
 const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
-  major: "#4A4E5A",
-  minor: "#525663",
-  service: "#5A5E6A",
-  pedestrian: "#DCD2BE",
+  major: "#5C5C60",
+  minor: "#636366",
+  service: "#6A6A6C",
+  pedestrian: "#D8D2C6",
 };
 const KERB_COLOR = "#9A9488";
 const MARKING_COLORS: Record<MarkingColor, string> = { white: "#F5F5F5", yellow: "#FFD23F" };
-const FOOTWAY = "#CFC6B4";
+const FOOTWAY = "#CBC6BC";
 const FASCIA = "#B8AC94";
 const PARAPET = "#D9CFB8";
 const PARAPET_TOP = "#EDE6D6";
@@ -300,6 +310,14 @@ function setFacade(geometry: BufferGeometry, wall: [number, number], roof: [numb
 
 const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
+function setWallSurface(geometry: BufferGeometry, wall: WallSurface): void {
+  const normals = geometry.getAttribute("normal");
+  const surface = new Float32Array(normals.count);
+  for (let i = 0; i < normals.count; i++)
+    surface[i] = Math.abs(normals.getY(i)) < 0.5 ? wall : WALL_SURFACE.plain;
+  geometry.setAttribute("wallSurface", new BufferAttribute(surface, 1));
+}
+
 function dropFaces(geometry: BufferGeometry, keepFace: (normalY: number) => boolean): void {
   const normal = geometry.getAttribute("normal");
   const keep: number[] = [];
@@ -415,11 +433,13 @@ function buildingParts(
     }),
   );
   for (const part of parts) {
-    if (!part.getAttribute("pavement"))
-      part.setAttribute(
-        "pavement",
-        new BufferAttribute(new Float32Array(part.getAttribute("position").count), 1),
-      );
+    for (const name of ["pavement", "wallSurface"]) {
+      if (!part.getAttribute(name))
+        part.setAttribute(
+          name,
+          new BufferAttribute(new Float32Array(part.getAttribute("position").count), 1),
+        );
+    }
   }
   return { parts, top };
 }
@@ -463,6 +483,7 @@ function sliceParts(slice: TerraceSlice, frame: SliceFrame): BufferGeometry[] {
     walls[i]!.cut ? PLAIN : [style.windows, shopfront[i] ? groundRow(style) : groundBand(style)],
   );
   setPavement(body, heightAt);
+  setWallSurface(body, KIND_SURFACE[style.kind]);
   const bottom = Math.min(...walls.map((wall) => wall.low), frame.base) - PLINTH_SINK;
   const parts = [
     body,
@@ -711,7 +732,14 @@ function plinth(
     const span = wallSpan(Math.hypot(b[0] - a[0], b[1] - a[1]));
     const storeys = Math.max(0, Math.floor((start - wall.high - BASEMENT_SILL) / storey));
     const sill = start - storeys * storey;
-    const face = (from: number, to: number, lift: number, color: Color, facade: [number, number]) =>
+    const face = (
+      from: number,
+      to: number,
+      lift: number,
+      color: Color,
+      facade: [number, number],
+      surface: WallSurface,
+    ) =>
       quads.push({
         corners: [at(a, from), at(b, from), at(b, to), at(a, to)],
         uv: [
@@ -722,10 +750,18 @@ function plinth(
         ],
         color,
         facade,
+        surface,
       });
-    face(bottom, sill, -start, stone, PLAIN);
+    face(bottom, sill, -start, stone, PLAIN, WALL_SURFACE.stone);
     if (storeys > 0)
-      face(sill, start, storeys * storey - start, wallColor, [style.windows, NO_ATLAS]);
+      face(
+        sill,
+        start,
+        storeys * storey - start,
+        wallColor,
+        [style.windows, NO_ATLAS],
+        KIND_SURFACE[style.kind],
+      );
   });
   const geometry = quadGeometry(quads);
   if (geometry) setPavement(geometry, heightAt);
@@ -886,6 +922,7 @@ function roofGeometry(
       uv: FLAT_UV,
       color: party.has(i) ? gable : slate,
       facade: PLAIN,
+      surface: party.has(i) ? WALL_SURFACE.plain : WALL_SURFACE.slate,
     };
   });
   const cap = ShapeUtils.triangulateShape(
@@ -897,7 +934,7 @@ function roofGeometry(
     const [a, b, c] = triangle.map((k) => inner[k]!) as [Vec2, Vec2, Vec2];
     const upward = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
     const corners = (upward ? [a, b, c] : [a, c, b]).map((p) => at(p, ridge));
-    quads.push({ corners, uv: FLAT_UV, color: top, facade: PLAIN });
+    quads.push({ corners, uv: FLAT_UV, color: top, facade: PLAIN, surface: WALL_SURFACE.slate });
   }
   const geometry = quadGeometry(quads);
   return geometry ? { geometry, rise, top: inner } : undefined;
@@ -969,6 +1006,7 @@ interface Quad {
   uv: [number, number][];
   color: Color;
   facade: [number, number];
+  surface?: WallSurface;
 }
 
 function quadGeometry(quads: readonly Quad[]): BufferGeometry | undefined {
@@ -977,12 +1015,14 @@ function quadGeometry(quads: readonly Quad[]): BufferGeometry | undefined {
   const uvs: number[] = [];
   const colors: number[] = [];
   const facades: number[] = [];
+  const surfaces: number[] = [];
   for (const quad of quads) {
     for (const k of quad.corners.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]) {
       positions.push(...quad.corners[k]!);
       uvs.push(...quad.uv[k]!);
       colors.push(quad.color.r, quad.color.g, quad.color.b);
       facades.push(...quad.facade);
+      surfaces.push(quad.surface ?? WALL_SURFACE.plain);
     }
   }
   const geometry = new BufferGeometry();
@@ -990,6 +1030,7 @@ function quadGeometry(quads: readonly Quad[]): BufferGeometry | undefined {
   geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
   geometry.setAttribute("facade", new BufferAttribute(new Float32Array(facades), 2));
+  geometry.setAttribute("wallSurface", new BufferAttribute(new Float32Array(surfaces), 1));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -1406,12 +1447,14 @@ export function kerbProfiles(width: number, roadLift: number): Section[][] {
   return [
     [
       [outer, KERB_FOOT],
-      [inner, top],
+      [inner + KERB_BEVEL, top],
+      [inner, top - KERB_BEVEL],
       [inner, roadLift],
     ],
     [
       [-inner, roadLift],
-      [-inner, top],
+      [-inner, top - KERB_BEVEL],
+      [-inner - KERB_BEVEL, top],
       [-outer, KERB_FOOT],
     ],
   ];

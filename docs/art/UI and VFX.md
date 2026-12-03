@@ -70,18 +70,18 @@ Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap 
 
 ## Lighting and post
 
-| Setting    | Value                                                                                                                                                      |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tone map   | ACES filmic, exposure 1.0, sRGB output                                                                                                                     |
-| Sun        | `#FFE4B8`, intensity 2.85, PCF shadows radius 2, box ±70 m centred 25 m ahead of the cab, snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl |
-| Hemisphere | sky `#B4DAFF`, ground `#C9CDD2` (light and cool so shaded walls keep their hue), 1.35; studio environment 0.4                                              |
-| Sky / fog  | gradient dome `#1F78F2` → `#86C9FA` (exponent 0.45, tone-mapped like the scene on every path), linear fog in the horizon colour from 220 m                 |
+| Setting    | Value                                                                                                                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                        |
+| Sun        | `#FFE0B8`, intensity 3.2, PCF shadows radius 2, box ±70 m centred 25 m ahead of the cab, snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl |
+| Hemisphere | sky `#E6E4DE`, ground `#9A8870`, 2.2; sky environment 0.15 (`render/environment.ts`)                                                                      |
+| Sky / fog  | gradient dome `#1463E6` → `#8DCBF6` (exponent 0.45, tone-mapped like the scene on every path), linear fog in the horizon colour from 300 m                |
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
 
 | Level   | Profile | Passes                                                                                                                                     |
 | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → UnrealBloom (0.45, r 0.4, threshold 1.6) → Grade |
+| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → UnrealBloom (0.45, r 0.4, threshold 1.8) → Grade |
 | `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                       |
 | `off`   | low     | direct render, canvas MSAA on                                                                                                              |
 
@@ -89,7 +89,7 @@ The bloom threshold sits above lit white (pavement, zebras, white stucco reach a
 
 `OcclusionPass` extends three's `GTAOPass`: it reads the composer's resolved MSAA depth (normals reconstructed from depth, no extra scene render), radius 1.6 m, 12 samples, 8-sample denoise, blend 0.85. The composer swaps buffers every frame, so the pass picks up the read buffer's depth texture each frame.
 
-`GradePass` extends three's `OutputPass`: it tone-maps and converts to sRGB like the original, then applies saturation 1.3, contrast 1.08 and a vignette 0.2 in the same draw, so grading costs no extra pass.
+`GradePass` extends three's `OutputPass`: it tone-maps and converts to sRGB like the original, then applies saturation 1.1, contrast 1.1 and a vignette 0.18 in the same draw, so grading costs no extra pass.
 
 ### Baked depth cues (every profile)
 
@@ -101,14 +101,14 @@ The bloom threshold sits above lit white (pavement, zebras, white stucco reach a
 
 ### Surface detail
 
-`groundDetail.ts` builds one tiling RGBA `DataTexture` at runtime (asphalt grain, pavement slabs, plaza setts and flagstones, grass clumps, one channel each). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m). The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
+`groundDetail.ts` loads the ground surface pack (asphalt, paving slabs, plaza stone blocks and foliage, one channel each; [[Textures#Surface packs]]). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m, from the foliage channel). Walls and roofs sample the walls pack in `facadeMaterial`; see [[City and Landmarks#Buildings]]. The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
 
 > [!info] Cost (headless Chrome, SwiftShader, 1280×720, DPR 1)
 > Plain render ~132–156 ms, `light` without MSAA ~157 ms (+19 %), `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen pass are the real cost (+14 draw calls). That is why phones get `light` without MSAA.
 
-### Atmosphere hook
+### Sky environment
 
-`Stage.setAtmosphere({ skyTop?, horizon?, fogNear?, fogFar? })` updates the dome uniforms, `scene.background` and the fog together (fog far is capped by the quality profile). City scenery can replace the dome: `stage.sky.visible = false`, add its own, then call `setAtmosphere({ horizon })` so the fog matches.
+`render/environment.ts` renders the sky gradient once into the scene's environment map, so car paint and glass reflect the sky. `Stage` sets its intensity to 0.15 and the garage preview to 0.6. The dome, background, fog and environment all read one palette (`outdoorSky()`), so nothing recolours them after load.
 
 ## VFX
 

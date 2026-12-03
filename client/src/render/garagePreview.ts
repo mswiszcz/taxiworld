@@ -1,18 +1,18 @@
 import {
-  ACESFilmicToneMapping,
   CircleGeometry,
   Color,
   DirectionalLight,
   HemisphereLight,
   Mesh,
   MeshStandardMaterial,
+  NeutralToneMapping,
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
   WebGLRenderer,
 } from "three";
 import type { CarId, DriverId } from "@taxiworld/shared";
-import { applyStudioEnvironment } from "./environment.ts";
+import { applySkyEnvironment, outdoorSky } from "./environment.ts";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
@@ -36,10 +36,10 @@ export class GaragePreview {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;
 
-    applyStudioEnvironment(this.renderer, this.scene, 0.6);
+    applySkyEnvironment(this.renderer, this.scene, outdoorSky(), 0.6);
     this.scene.add(new HemisphereLight("#fff6e0", "#5a5248", 1.2));
     const key = new DirectionalLight("#ffffff", 2.2);
     key.position.set(5, 8, 6);

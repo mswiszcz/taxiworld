@@ -10,6 +10,10 @@ import { WALL_OCCLUSION } from "./occlusion.ts";
 import { ATLAS_ROW_COUNT, ATLAS_ROWS, SIGN_COLORS } from "./facades.ts";
 
 const TILE = 128;
+const WALL_TEXTURE = {
+  metres: [2.0, 3.0, 3.0, 2.5],
+  strength: [0.35, 0.35, 0.35, 0.45],
+};
 export const BAY_METRES = 4;
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
@@ -212,37 +216,49 @@ export function facadeAtlas(tile: number, anisotropy: number): Texture {
   return texture;
 }
 
-export function facadeMaterial(atlas: Texture): MeshStandardMaterial {
+function vec4(values: readonly number[]): string {
+  return `vec4(${values.map((value) => value.toFixed(3)).join(", ")})`;
+}
+
+export function facadeMaterial(atlas: Texture, surfaces: Texture): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
-    flatShading: true,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };
+    shader.uniforms.wallSurfaces = { value: surfaces };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;",
+        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying vec2 vPlan;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;",
+        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvPlan = (modelMatrix * vec4(transformed, 1.0)).xz;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
         uniform sampler2D facadeAtlas;
+        uniform sampler2D wallSurfaces;
         const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
         varying vec2 vFacade;
         varying vec2 vWall;
         varying float vPavement;
+        varying float vWallSurface;
+        varying vec2 vPlan;
         float glassMask = 0.0;`,
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
+        vec4 surfaceMask = step(abs(vec4(vWallSurface) - vec4(1.0, 2.0, 3.0, 4.0)), vec4(0.5));
+        float surfaceMetres = dot(surfaceMask, ${vec4(WALL_TEXTURE.metres)}) + 1.0 - dot(surfaceMask, vec4(1.0));
+        vec2 surfaceUv = mix(vWall, vPlan, surfaceMask.w) / surfaceMetres;
+        float surfaceGrain = dot(texture2D(wallSurfaces, surfaceUv), surfaceMask) - 0.5;
+        diffuseColor.rgb *= 1.0 + dot(surfaceMask, ${vec4(WALL_TEXTURE.strength)}) * surfaceGrain * 2.0;
         if (vFacade.x >= 0.0) {
           bool shop = vFacade.y >= 0.0;
           bool ground = shop && vWall.y < ${GROUND_FLOOR_METRES.toFixed(2)};

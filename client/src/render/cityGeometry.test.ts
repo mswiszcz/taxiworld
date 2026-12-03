@@ -11,11 +11,12 @@ import {
   type RampProp,
   type Vec2,
 } from "@taxiworld/shared";
-import { ATLAS_ROWS, NO_ATLAS, facadeStyle } from "./facades.ts";
+import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE, facadeStyle, type FacadeKind } from "./facades.ts";
 import { FLOOR_METRES, GOTHIC_STOREY_METRES, GROUND_FLOOR_METRES } from "./facadeAtlas.ts";
 import {
   CHUNK_SIZE,
   DRAPE_STEP,
+  KERB_BEVEL,
   KERB_FOOT,
   KERB_RISE,
   KERB_STEP,
@@ -33,6 +34,7 @@ import {
   WATER_LIFT,
   buildCityGeometry,
   drapeLine,
+  kerbProfiles,
   parapetRing,
   roofFurniture,
   roofPatches,
@@ -493,12 +495,17 @@ describe("buildCityGeometry", () => {
       const rows = Math.ceil(100 / DRAPE_STEP) + Math.ceil(50 / DRAPE_STEP);
       const kerbRows = Math.ceil(100 / KERB_STEP) + Math.ceil(50 / KERB_STEP);
       const asphalt = rows * Math.ceil(10 / ROAD_SPAN) * 2;
-      const kerbs = kerbRows * 4 * 2;
+      const kerbs = kerbRows * 6 * 2;
       expect(triangles(geometry.roads!)).toBe(asphalt + kerbs);
     });
 
     it("drapes every vertex on the ground", () => {
-      const lifts = [ROAD_LIFT.major, ROAD_LIFT.major + KERB_RISE, KERB_FOOT];
+      const lifts = [
+        ROAD_LIFT.major,
+        ROAD_LIFT.major + KERB_RISE - KERB_BEVEL,
+        ROAD_LIFT.major + KERB_RISE,
+        KERB_FOOT,
+      ];
       for (const [x, y] of vertices(geometry.roads!)) {
         expect(lifts.some((h) => Math.abs(y - x * 0.1 - h) < 1e-4)).toBe(true);
       }
@@ -512,6 +519,32 @@ describe("buildCityGeometry", () => {
     it("slopes kerbs down to the pavement", () => {
       const lifts = vertices(geometry.roads!).map(([x, y]) => y - x * 0.1);
       expect(Math.min(...lifts)).toBeCloseTo(KERB_FOOT, 4);
+    });
+
+    describe("with kerb profiles", () => {
+      const profiles = kerbProfiles(10, 1);
+      const plus = profiles[0]!;
+      const minus = profiles[1]!;
+
+      it("gives each side four points", () => {
+        expect(plus).toHaveLength(4);
+        expect(minus).toHaveLength(4);
+      });
+
+      it("tops each side at the raised kerb", () => {
+        expect(Math.max(...plus.map(([, h]) => h))).toBeCloseTo(1 + KERB_RISE, 4);
+        expect(Math.max(...minus.map(([, h]) => h))).toBeCloseTo(1 + KERB_RISE, 4);
+      });
+
+      it("bevels the kerb top away from the road", () => {
+        expect(plus[1]).toEqual([5 + KERB_BEVEL, 1 + KERB_RISE]);
+        expect(minus[2]).toEqual([-5 - KERB_BEVEL, 1 + KERB_RISE]);
+      });
+
+      it("drops the road edge below the bevel", () => {
+        expect(plus[2]![1]).toBeCloseTo(1 + KERB_RISE - KERB_BEVEL, 4);
+        expect(minus[1]![1]).toBeCloseTo(1 + KERB_RISE - KERB_BEVEL, 4);
+      });
     });
 
     it("paints markings above the road", () => {
@@ -771,7 +804,7 @@ describe("buildCityGeometry", () => {
       const color = roads!.getAttribute("color");
       const last = roads!.index!.getX(roads!.index!.count - 1);
       const painted = new Color(color.getX(last), color.getY(last), color.getZ(last));
-      expect(painted.getHexString()).toBe("4a4e5a");
+      expect(painted.getHexString()).toBe("5c5c60");
     });
 
     it("draws kerbs before any asphalt", () => {
@@ -957,6 +990,90 @@ describe("buildCityGeometry", () => {
       ];
       const { buildingChunks } = buildCityGeometry(emptyCity, slope, { ...bare, extras });
       expect(buildingChunks).toHaveLength(1);
+    });
+  });
+
+  describe("with wall surfaces", () => {
+    const surfacesWhere = (
+      geometry: BufferGeometry,
+      keep: (normalY: number, facade: number, height: number) => boolean,
+    ): number[] => {
+      const normal = geometry.getAttribute("normal");
+      const facade = geometry.getAttribute("facade");
+      const position = geometry.getAttribute("position");
+      const surface = geometry.getAttribute("wallSurface");
+      const found = new Set<number>();
+      for (let i = 0; i < position.count; i++) {
+        if (keep(normal.getY(i), facade.getX(i), position.getY(i))) found.add(surface.getX(i));
+      }
+      return [...found];
+    };
+    const building = (facade: FacadeKind, height = 12) =>
+      buildCityGeometry(emptyCity, flat, {
+        ...bare,
+        extras: [{ building: { height, base: 0, footprint: square(0, 0, 12) }, facade }],
+      }).buildingChunks[0]!;
+    const sideWalls = (normalY: number, facade: number) => Math.abs(normalY) < 0.5 && facade >= 0;
+
+    describe.each([
+      ["brick", WALL_SURFACE.brick],
+      ["stucco", WALL_SURFACE.stucco],
+      ["townhouse", WALL_SURFACE.stucco],
+      ["civic", WALL_SURFACE.stone],
+    ] as const)("with a %s facade", (kind, surface) => {
+      it("textures its side walls", () => {
+        expect(surfacesWhere(building(kind), sideWalls)).toEqual([surface]);
+      });
+    });
+
+    describe("with a glass tower", () => {
+      it("leaves its walls plain", () => {
+        expect(surfacesWhere(building("glass", 50), sideWalls)).toEqual([WALL_SURFACE.plain]);
+      });
+    });
+
+    it("lays stone on the plinth", () => {
+      const plinth = (normalY: number, facade: number, height: number) =>
+        Math.abs(normalY) < 0.5 && facade < 0 && height < PLINTH_MIN;
+      expect(surfacesWhere(building("brick"), plinth)).toEqual([WALL_SURFACE.stone]);
+    });
+
+    it("leaves the flat roof plain", () => {
+      expect(surfacesWhere(building("brick"), (normalY) => normalY > 0.99)).toEqual([
+        WALL_SURFACE.plain,
+      ]);
+    });
+
+    describe("with a pitched roof", () => {
+      const pitched = Array.from({ length: 200 }, (_, i) => square(i * 23, 7, 8)).find(
+        (footprint) => facadeStyle({ height: 12, base: 0, footprint }).roofShape === "pitched",
+      )!;
+
+      it("slates its slopes", () => {
+        const city = { ...emptyCity, buildings: [{ height: 12, base: 0, footprint: pitched }] };
+        const chunk = buildCityGeometry(city, flat).buildingChunks[0]!;
+        const slopes = (normalY: number) => normalY > 0.2 && normalY < 0.95;
+        expect(surfacesWhere(chunk, slopes)).toEqual([WALL_SURFACE.slate]);
+      });
+
+      it("leaves the party gable plain on a brick building", () => {
+        const brickPitched = Array.from({ length: 200 }, (_, i) => square(i * 23, 7, 8)).find(
+          (footprint) =>
+            facadeStyle({ height: 12, base: 0, footprint }, "brick").roofShape === "pitched",
+        )!;
+        const chunk = buildCityGeometry(emptyCity, flat, {
+          detail: { cornices: true, awnings: true, roofDetail: true, roadSpan: ROAD_SPAN },
+          extras: [
+            {
+              building: { height: 12, base: 0, footprint: brickPitched, party: [0] },
+              facade: "brick",
+            },
+          ],
+        }).buildingChunks[0]!;
+        const gables = (normalY: number, facade: number, height: number) =>
+          Math.abs(normalY) < 0.5 && facade < 0 && height > 10;
+        expect(surfacesWhere(chunk, gables)).toEqual([WALL_SURFACE.plain]);
+      });
     });
   });
 
