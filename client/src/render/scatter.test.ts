@@ -17,10 +17,20 @@ const avenue: Road = {
   width: 12,
   bridge: false,
   points: [
+    [4, 0],
+    [600, 0],
+  ],
+};
+
+const bareAvenue: Road = {
+  ...avenue,
+  points: [
     [0, 0],
     [600, 0],
   ],
 };
+
+const isTree = (item: { kind: string }) => item.kind.startsWith("tree");
 
 const empty: ScatterCity = {
   roads: [],
@@ -118,6 +128,41 @@ describe("scatterStreetLife", () => {
       const inner = items.filter(({ position: [x, y] }) => x > 10 && x < 90 && y > 10 && y < 90);
       expect(inner.length).toBeGreaterThan(5);
       expect(new Set(inner.map((item) => item.kind)).has("bench")).toBe(true);
+    });
+  });
+
+  describe("with a street not picked as tree-lined", () => {
+    it("leaves its pavements without trees", () => {
+      const items = scatterStreetLife({ ...empty, roads: [bareAvenue] }, open);
+      expect(items.filter(isTree)).toEqual([]);
+    });
+  });
+
+  describe("with a park beside a tree-lined street", () => {
+    it("plants the park closer together", () => {
+      const park = square(0, 40, 600);
+      const trees = scatterStreetLife(
+        { ...empty, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
+        open,
+      ).filter(isTree);
+      const inPark = trees.filter(({ position: [x, y] }) => pointInPolygon(x, y, park));
+      const onStreet = trees.filter((tree) => !inPark.includes(tree));
+      const meanGap = (group: typeof trees) =>
+        group
+          .map((tree) =>
+            Math.min(
+              ...group
+                .filter((other) => other !== tree)
+                .map((other) =>
+                  Math.hypot(
+                    other.position[0] - tree.position[0],
+                    other.position[1] - tree.position[1],
+                  ),
+                ),
+            ),
+          )
+          .reduce((sum, gap) => sum + gap, 0) / group.length;
+      expect(meanGap(inPark)).toBeLessThan(meanGap(onStreet));
     });
   });
 
