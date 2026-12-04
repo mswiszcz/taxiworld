@@ -22,6 +22,7 @@ import {
   type BridgeStation,
   type Building,
   type CityData,
+  type Prop,
   type RampProp,
   type Road,
   type RoadKind,
@@ -344,6 +345,10 @@ export function buildCityGeometry(
       buildingPolys,
       roadWidths,
       avoidJunctionCluster,
+      (city.props ?? [])
+        .filter((p): p is Extract<Prop, { kind: "blockade" }> => p.kind === "blockade")
+        .map((p) => p.position),
+      city.bounds,
     ),
     markings: buildMarkings(snappedRoads, surface, plazas, buildingPolys),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
@@ -2403,6 +2408,70 @@ function addTrimmedKerb(
   flush();
 }
 
+interface LineRun {
+  pts: Vec2[];
+  halfs: number[] | undefined;
+}
+
+const MIN_ORPHAN_SERVICE_LEN = 25;
+
+function polylineLength(pts: readonly Vec2[]): number {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+  }
+  return len;
+}
+
+function serviceRoadRuns(
+  road: Road,
+  line: Vec2[],
+  halfs: number[] | undefined,
+  buildingPolys: PolygonGrid,
+  roadIndex: DrivableSegmentIndex,
+  junctionGrid: PolygonGrid,
+): LineRun[] {
+  const runs: LineRun[] = [];
+  let curPts: Vec2[] = [];
+  let curHalfs: number[] = [];
+  let wasClipped = false;
+  const flush = (): void => {
+    if (curPts.length >= 2) {
+      runs.push({ pts: curPts, halfs: halfs ? curHalfs : undefined });
+    }
+    curPts = [];
+    curHalfs = [];
+  };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]!;
+    const b = line[i]!;
+    const mx = (a[0] + b[0]) * 0.5;
+    const my = (a[1] + b[1]) * 0.5;
+    if (
+      buildingPolys.contains(a[0], a[1]) ||
+      buildingPolys.contains(mx, my) ||
+      buildingPolys.contains(b[0], b[1])
+    ) {
+      wasClipped = true;
+      flush();
+    } else {
+      if (curPts.length === 0) {
+        curPts.push(a);
+        if (halfs) curHalfs.push(halfs[i - 1]!);
+      }
+      curPts.push(b);
+      if (halfs) curHalfs.push(halfs[i]!);
+    }
+  }
+  flush();
+  if (!wasClipped) return runs;
+  return runs.filter(
+    ({ pts }) =>
+      polylineLength(pts) >= MIN_ORPHAN_SERVICE_LEN ||
+      pts.some(([x, y]) => roadIndex.insideOther(x, y, road, 1.5) || junctionGrid.contains(x, y)),
+  );
+}
+
 function buildRoads(
   roads: readonly Road[],
   surface: CitySurface,
@@ -2412,11 +2481,130 @@ function buildRoads(
   buildingPolys: PolygonGrid,
   roadWidths: RoadWidthPlan,
   avoidJunctionCluster: (x: number, y: number) => boolean,
+  blockades: readonly Vec2[] = [],
+  bounds?: CityData["bounds"],
 ): BufferGeometry | undefined {
   const builder = new RibbonBuilder(true);
   const filledGaps = fillLaneGaps(roads, roadWidths.effWidth, builder, surface);
   const patches = junctionPatches(roads, avoidJunctionCluster);
   const junctionGrid = new PolygonGrid(patches.map((p) => p.ring));
+
+  const drivableDeg = new Map<string, number>();
+  const pedGrid = new SpatialGrid<{ a: Vec2; b: Vec2; half: number }>(32);
+  for (const road of roads) {
+    const line = dedupe(road.points);
+    if (road.kind === "pedestrian") {
+      const half = road.width / 2;
+      for (let i = 1; i < line.length; i++) {
+        const a = line[i - 1]!;
+        const b = line[i]!;
+        pedGrid.insertBox(
+          Math.min(a[0], b[0]) - half,
+          Math.min(a[1], b[1]) - half,
+          Math.max(a[0], b[0]) + half,
+          Math.max(a[1], b[1]) + half,
+          { a, b, half },
+        );
+      }
+      continue;
+    }
+    const seen = new Set<string>();
+    for (const p of line) {
+      const k = `${p[0]},${p[1]}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      drivableDeg.set(k, (drivableDeg.get(k) ?? 0) + 1);
+    }
+  }
+  const onPedestrian = (x: number, y: number, margin: number): boolean => {
+    for (const seg of pedGrid.near(x, y, margin + 2)) {
+      if (distanceToSegment(x, y, seg.a, seg.b) < seg.half + margin) return true;
+    }
+    return false;
+  };
+  const endCapArc = (ep: Vec2, nb: Vec2, endHalf: number, road: Road): Vec2[] | undefined => {
+    if (road.kind !== "minor" && road.kind !== "service") return undefined;
+    if ((drivableDeg.get(`${ep[0]},${ep[1]}`) ?? 0) > 1) return undefined;
+    if (
+      roadIndex.insideOther(ep[0], ep[1], road, 0.5) ||
+      junctionGrid.contains(ep[0], ep[1]) ||
+      insideFilledGap(ep[0], ep[1], filledGaps) ||
+      buildingPolys.contains(ep[0], ep[1]) ||
+      blockades.some(([bx, by]) => Math.hypot(bx - ep[0], by - ep[1]) < 12) ||
+      (bounds &&
+        (ep[0] <= bounds.minX + 2 ||
+          ep[0] >= bounds.maxX - 2 ||
+          ep[1] <= bounds.minY + 2 ||
+          ep[1] >= bounds.maxY - 2))
+    ) {
+      return undefined;
+    }
+    const outAngle = Math.atan2(ep[1] - nb[1], ep[0] - nb[0]);
+    const tipX = ep[0] + Math.cos(outAngle) * endHalf;
+    const tipY = ep[1] + Math.sin(outAngle) * endHalf;
+    if (buildingPolys.contains(tipX, tipY)) return undefined;
+    const steps = 6;
+    const arc: Vec2[] = [];
+    for (let k = 0; k <= steps; k++) {
+      const a = outAngle - Math.PI / 2 + (Math.PI * k) / steps;
+      arc.push([ep[0] + Math.cos(a) * endHalf, ep[1] + Math.sin(a) * endHalf]);
+    }
+    return arc;
+  };
+  const emitEndCapKerb = (ep: Vec2, nb: Vec2, endHalf: number, road: Road): void => {
+    const arc = endCapArc(ep, nb, endHalf, road);
+    if (!arc) return;
+    const [profile] = kerbProfiles(0, ROAD_LIFT[road.kind]);
+    for (let k = 1; k < arc.length; k++) {
+      const a = arc[k - 1]!;
+      const b = arc[k]!;
+      const [ux, uy] = direction(a, b);
+      const mx = (a[0] + b[0]) * 0.5;
+      const my = (a[1] + b[1]) * 0.5;
+      const ox = mx + uy * (KERB_WIDTH * 0.6);
+      const oy = my - ux * (KERB_WIDTH * 0.6);
+      if (
+        roadIndex.insideOther(ox, oy, road, 0.15) ||
+        roadIndex.insideOther(mx, my, road, 0.15) ||
+        insideFilledGap(ox, oy, filledGaps) ||
+        insideFilledGap(mx, my, filledGaps) ||
+        junctionGrid.contains(ox, oy) ||
+        junctionGrid.contains(mx, my) ||
+        buildingPolys.contains(ox, oy) ||
+        buildingPolys.contains(mx, my) ||
+        onPedestrian(ox, oy, 0.6) ||
+        onPedestrian(mx, my, 0.6)
+      ) {
+        continue;
+      }
+      builder.add([b, a], profile!, surface.surfaceHeight, KERB_SHADE, "slab");
+    }
+  };
+  const emitEndCapAsphalt = (
+    ep: Vec2,
+    nb: Vec2,
+    endHalf: number,
+    road: Road,
+    color: Color,
+  ): void => {
+    const arc = endCapArc(ep, nb, endHalf, road);
+    if (!arc) return;
+    const faces = ShapeUtils.triangulateShape(
+      arc.map(([x, y]) => new Vector2(x, y)),
+      [],
+    );
+    for (const [i0, i1, i2] of faces) {
+      addAdaptiveTriangle(
+        builder,
+        [arc[i0!]!, arc[i1!]!, arc[i2!]!],
+        [],
+        ROAD_LIFT[road.kind],
+        surface.surfaceHeight,
+        color,
+        "asphalt",
+      );
+    }
+  };
 
   for (const road of roads) {
     if (road.kind === "pedestrian") continue;
@@ -2426,36 +2614,44 @@ function buildRoads(
     const halfs = vertexHalfWidths(road, line, roadWidths);
     const profiles = kerbProfiles(baseWidth, ROAD_LIFT[road.kind]);
     const half = baseWidth / 2;
-    addTrimmedKerb(
-      builder,
-      line,
-      profiles[0]!,
-      1,
-      half,
-      road,
-      roadIndex,
-      filledGaps,
-      junctionGrid,
-      buildingPolys,
-      surface,
-      KERB_SHADE,
-      halfs,
-    );
-    addTrimmedKerb(
-      builder,
-      line,
-      profiles[1]!,
-      -1,
-      half,
-      road,
-      roadIndex,
-      filledGaps,
-      junctionGrid,
-      buildingPolys,
-      surface,
-      KERB_SHADE_REV,
-      halfs,
-    );
+    const kerbRuns =
+      road.kind === "service"
+        ? serviceRoadRuns(road, line, halfs, buildingPolys, roadIndex, junctionGrid)
+        : [{ pts: line, halfs }];
+    for (const run of kerbRuns) {
+      addTrimmedKerb(
+        builder,
+        run.pts,
+        profiles[0]!,
+        1,
+        half,
+        road,
+        roadIndex,
+        filledGaps,
+        junctionGrid,
+        buildingPolys,
+        surface,
+        KERB_SHADE,
+        run.halfs,
+      );
+      addTrimmedKerb(
+        builder,
+        run.pts,
+        profiles[1]!,
+        -1,
+        half,
+        road,
+        roadIndex,
+        filledGaps,
+        junctionGrid,
+        buildingPolys,
+        surface,
+        KERB_SHADE_REV,
+        run.halfs,
+      );
+      emitEndCapKerb(run.pts[0]!, run.pts[1]!, run.halfs ? run.halfs[0]! : half, road);
+      emitEndCapKerb(run.pts.at(-1)!, run.pts.at(-2)!, run.halfs ? run.halfs.at(-1)! : half, road);
+    }
   }
   for (const patch of patches) {
     const attached = new Set(
@@ -2545,53 +2741,49 @@ function buildRoads(
         k === 0 || k === sections.length - 1 ? gutter : color,
       );
       if (kind === "service") {
-        let run: Vec2[] = [];
-        let runHalfs: number[] = [];
-        const flushSvc = (): void => {
-          if (run.length >= 2) {
-            const widthProfile = halfs
-              ? { halfs: runHalfs, base: baseWidth / 2, mode: "scale" as const }
-              : undefined;
-            builder.add(
-              run,
-              sections,
-              surface.surfaceHeight,
-              colors,
-              "asphalt",
-              true,
-              widthProfile,
-            );
-          }
-          run = [];
-          runHalfs = [];
-        };
-        for (let i = 1; i < line.length; i++) {
-          const a = line[i - 1]!;
-          const b = line[i]!;
-          const mx = (a[0] + b[0]) * 0.5;
-          const my = (a[1] + b[1]) * 0.5;
-          if (
-            buildingPolys.contains(a[0], a[1]) ||
-            buildingPolys.contains(mx, my) ||
-            buildingPolys.contains(b[0], b[1])
-          ) {
-            flushSvc();
-          } else {
-            if (run.length === 0) {
-              run.push(a);
-              if (halfs) runHalfs.push(halfs[i - 1]!);
-            }
-            run.push(b);
-            if (halfs) runHalfs.push(halfs[i]!);
-          }
+        const runs = serviceRoadRuns(road, line, halfs, buildingPolys, roadIndex, junctionGrid);
+        for (const run of runs) {
+          const widthProfile = run.halfs
+            ? { halfs: run.halfs, base: baseWidth / 2, mode: "scale" as const }
+            : undefined;
+          builder.add(
+            run.pts,
+            sections,
+            surface.surfaceHeight,
+            colors,
+            "asphalt",
+            true,
+            widthProfile,
+          );
+          emitEndCapAsphalt(
+            run.pts[0]!,
+            run.pts[1]!,
+            run.halfs ? run.halfs[0]! : baseWidth / 2,
+            road,
+            color,
+          );
+          emitEndCapAsphalt(
+            run.pts.at(-1)!,
+            run.pts.at(-2)!,
+            run.halfs ? run.halfs.at(-1)! : baseWidth / 2,
+            road,
+            color,
+          );
         }
-        flushSvc();
         continue;
       }
       const widthProfile = halfs
         ? { halfs, base: baseWidth / 2, mode: "scale" as const }
         : undefined;
       builder.add(line, sections, surface.surfaceHeight, colors, "asphalt", true, widthProfile);
+      emitEndCapAsphalt(line[0]!, line[1]!, halfs ? halfs[0]! : baseWidth / 2, road, color);
+      emitEndCapAsphalt(
+        line.at(-1)!,
+        line.at(-2)!,
+        halfs ? halfs.at(-1)! : baseWidth / 2,
+        road,
+        color,
+      );
     }
     for (const patch of patches) {
       if (patch.kind !== kind) continue;

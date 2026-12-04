@@ -1,5 +1,6 @@
 import {
   SMASHABLE_RADIUS,
+  drivableJunctionKeepouts,
   pointInPolygon,
   type Area,
   type Landmark,
@@ -300,9 +301,17 @@ function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
 
 function selectSmashables(site: PropSite, ramps: RampProp[]): SmashableProp[] {
   const chosen: SmashableProp[] = [];
+  const junctionKeepouts = drivableJunctionKeepouts(site.roads.map((r) => r.item));
   for (const { prop } of smashableCandidates(site).sort(byRank)) {
     if (chosen.length >= MAX_SMASHABLES) break;
     const radius = SMASHABLE_RADIUS[prop.kind];
+    if (
+      junctionKeepouts.some(
+        ([kx, ky, kr]) => Math.hypot(prop.position[0] - kx, prop.position[1] - ky) < kr,
+      )
+    ) {
+      continue;
+    }
     if (chosen.some((c) => distance(c.position, prop.position) < SMASHABLE_SPACING + radius))
       continue;
     if (ramps.some((r) => distance(r.position, prop.position) < propReach(r) + radius + 2))

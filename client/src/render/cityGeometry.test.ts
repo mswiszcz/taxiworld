@@ -1925,10 +1925,71 @@ describe("Pass 2 road, plaza, and bridge fixes", () => {
       },
       flat,
     );
-    const roadVerts = vertices(geom.roads!).filter(
+    const roadVerts = (geom.roads ? vertices(geom.roads) : []).filter(
       ([, y]) => Math.abs(y - ROAD_LIFT.service) < 0.005,
     );
     const inside = roadVerts.filter(([x, , z]) => x > 11 && x < 29 && Math.abs(-z) < 2.6);
     expect(inside).toEqual([]);
+  });
+
+  it("drops short orphaned clipped service fragments while keeping connected approaches", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ base: 0, height: 12, footprint: square(20, -10, 20) }],
+        roads: [
+          {
+            kind: "minor",
+            width: 8,
+            bridge: false,
+            points: [
+              [0, -30],
+              [0, 0],
+              [0, 30],
+            ],
+          },
+          {
+            kind: "service",
+            width: 5,
+            bridge: false,
+            points: [
+              [0, 0],
+              [40, 0],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    const svcVerts = vertices(geom.roads!).filter(
+      ([, y]) => Math.abs(y - ROAD_LIFT.service) < 0.005,
+    );
+    expect(svcVerts.some(([x]) => x > 5 && x < 19)).toBe(true);
+    expect(svcVerts.some(([x]) => x > 30)).toBe(false);
+  });
+
+  it("adds rounded asphalt end-caps to dead-end streets", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        roads: [
+          {
+            kind: "minor",
+            width: 8,
+            bridge: false,
+            points: [
+              [0, 0],
+              [40, 0],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    const roadVerts = vertices(geom.roads!).filter(
+      ([, y]) => Math.abs(y - ROAD_LIFT.minor) < 0.005,
+    );
+    expect(roadVerts.some(([x]) => x > 42)).toBe(true);
+    expect(roadVerts.some(([x]) => x < -2)).toBe(true);
   });
 });

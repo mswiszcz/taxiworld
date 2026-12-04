@@ -898,6 +898,41 @@ describe("stepCar on terrain", () => {
       expect(results.every((r) => r.smashed.length === 0)).toBe(true);
     });
   });
+
+  describe("with a bin inside a drivable road junction", () => {
+    it("excludes junction smashables while keeping roadside smashables", () => {
+      const world = emptyCity({
+        roads: [
+          {
+            kind: "major",
+            width: 10,
+            bridge: false,
+            points: [
+              [-50, 0],
+              [30, 0],
+              [80, 0],
+            ],
+          },
+          {
+            kind: "minor",
+            width: 8,
+            bridge: false,
+            points: [
+              [30, -40],
+              [30, 0],
+              [30, 40],
+            ],
+          },
+        ],
+        props: [
+          { kind: "bin", position: [30, 1], heading: 0 },
+          { kind: "bin", position: [65, 6], heading: 0 },
+        ],
+      });
+      expect(world.hasSmashable(0)).toBe(false);
+      expect(world.hasSmashable(1)).toBe(true);
+    });
+  });
 });
 
 describe("keepOutside", () => {

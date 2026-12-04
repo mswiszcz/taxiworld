@@ -446,6 +446,7 @@ export class CityView {
     const byKind = new Map<SmashableKind, [number, SmashableProp][]>();
     props.forEach((prop, index) => {
       if (prop.kind === "ramp" || prop.kind === "blockade") return;
+      if (!world.hasSmashable(index)) return;
       const list = byKind.get(prop.kind) ?? [];
       list.push([index, prop]);
       byKind.set(prop.kind, list);

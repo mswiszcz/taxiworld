@@ -239,7 +239,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     model: "gallery_portico",
     at: { lat: 51.50855, lon: -0.128608 },
     heading: -85,
-    cutout: { min: [-7.8, -20.3], max: [3.2, 20.3] },
+    cutout: { min: [-7.8, -19.2], max: [3.2, 19.2] },
   },
   solidSpec("st_martin_steeple"),
   {

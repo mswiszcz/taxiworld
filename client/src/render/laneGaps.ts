@@ -178,37 +178,34 @@ export function findLaneGapStrips(
 
       let runStartS = 0;
       let runEndS = 0;
+      let hitOtherStart = false;
 
-      const flush = (): void => {
+      const extendRunEnd = (pts: Vec2[], atStart: boolean, dist: number): void => {
+        const n = pts.length;
+        if (n < 2) return;
+        const a = atStart ? pts[0]! : pts[n - 1]!;
+        const b = atStart ? pts[1]! : pts[n - 2]!;
+        const dx = a[0] - b[0];
+        const dy = a[1] - b[1];
+        const len = Math.hypot(dx, dy);
+        if (len <= 0.2) return;
+        const ext = dist / len;
+        const p: Vec2 = [a[0] + dx * ext, a[1] + dy * ext];
+        if (atStart) pts.unshift(p);
+        else pts.push(p);
+      };
+
+      const flush = (hitOtherEnd = false): void => {
         if (leftRun.length >= 2 && midStart && midEnd && runGapMax > 0.02) {
-          if (Math.abs(runStartS) < 0.5) {
-            const dx = leftRun[0]![0] - leftRun[1]![0];
-            const dy = leftRun[0]![1] - leftRun[1]![1];
-            const len = Math.hypot(dx, dy);
-            if (len > 0.2) {
-              const ext = 0.75 / len;
-              leftRun.unshift([leftRun[0]![0] + dx * ext, leftRun[0]![1] + dy * ext]);
-              const rx = rightRun[0]![0] - rightRun[1]![0];
-              const ry = rightRun[0]![1] - rightRun[1]![1];
-              const rlen = Math.hypot(rx, ry) || len;
-              const rext = 0.75 / rlen;
-              rightRun.unshift([rightRun[0]![0] + rx * rext, rightRun[0]![1] + ry * rext]);
-            }
+          if (hitOtherStart || Math.abs(runStartS) < 0.5) {
+            const ext = hitOtherStart ? 2.8 : 0.75;
+            extendRunEnd(leftRun, true, ext);
+            extendRunEnd(rightRun, true, ext);
           }
-          if (Math.abs(runEndS - segA.len) < 0.5) {
-            const n = leftRun.length;
-            const dx = leftRun[n - 1]![0] - leftRun[n - 2]![0];
-            const dy = leftRun[n - 1]![1] - leftRun[n - 2]![1];
-            const len = Math.hypot(dx, dy);
-            if (len > 0.2) {
-              const ext = 0.75 / len;
-              leftRun.push([leftRun[n - 1]![0] + dx * ext, leftRun[n - 1]![1] + dy * ext]);
-              const rx = rightRun[n - 1]![0] - rightRun[n - 2]![0];
-              const ry = rightRun[n - 1]![1] - rightRun[n - 2]![1];
-              const rlen = Math.hypot(rx, ry) || len;
-              const rext = 0.75 / rlen;
-              rightRun.push([rightRun[n - 1]![0] + rx * rext, rightRun[n - 1]![1] + ry * rext]);
-            }
+          if (hitOtherEnd || Math.abs(runEndS - segA.len) < 0.5) {
+            const ext = hitOtherEnd ? 2.8 : 0.75;
+            extendRunEnd(leftRun, false, ext);
+            extendRunEnd(rightRun, false, ext);
           }
           strips.push({
             leftRun,
@@ -234,6 +231,7 @@ export function findLaneGapStrips(
         runGapMax = 0;
         runStartS = 0;
         runEndS = 0;
+        hitOtherStart = false;
       };
 
       for (let i = 0; i <= steps; i++) {
@@ -241,7 +239,7 @@ export function findLaneGapStrips(
         const absD = Math.abs(dAt(s));
         const gap = absD - segA.half - segB.half;
         if (gap < -0.5 || gap > 3.4) {
-          flush();
+          flush(false);
           continue;
         }
         const offA = sign * Math.max(0, segA.half - 0.35);
@@ -250,7 +248,8 @@ export function findLaneGapStrips(
         const ptB: Vec2 = [ax + ux * s + nx * offB, ay + uy * s + ny * offB];
         const mid: Vec2 = [(ptA[0] + ptB[0]) * 0.5, (ptA[1] + ptB[1]) * 0.5];
         if (insideOther(mid[0], mid[1], pair, -0.2)) {
-          flush();
+          flush(true);
+          hitOtherStart = true;
           continue;
         }
         if (sign > 0) {

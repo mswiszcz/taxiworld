@@ -281,6 +281,61 @@ interface WaterBody {
   maxY: number;
 }
 
+const DRIVABLE_JUNCTION_KINDS = new Set(["major", "minor", "service"]);
+
+/**
+ * Returns `[x, y, radius]` keepout discs around true drivable intersections (skipping 2-arm
+ * collinear continuations) so smashable props are kept clear of junction asphalt.
+ */
+export function drivableJunctionKeepouts(
+  roads: readonly Road[],
+): [x: number, y: number, radius: number][] {
+  interface Node {
+    point: Vec2;
+    roads: Set<Road>;
+    dirs: [number, number][];
+    clearance: number;
+  }
+  const nodes = new Map<string, Node>();
+  for (const road of roads) {
+    if (road.bridge || !DRIVABLE_JUNCTION_KINDS.has(road.kind)) continue;
+    const pts = road.points.filter(
+      (p, i, arr) => i === 0 || p[0] !== arr[i - 1]![0] || p[1] !== arr[i - 1]![1],
+    );
+    for (let i = 0; i < pts.length; i++) {
+      const point = pts[i]!;
+      const key = `${point[0]},${point[1]}`;
+      let node = nodes.get(key);
+      if (!node) {
+        node = { point, roads: new Set(), dirs: [], clearance: 0 };
+        nodes.set(key, node);
+      }
+      node.roads.add(road);
+      node.clearance = Math.max(node.clearance, road.width / 2);
+      for (const nb of [pts[i - 1], pts[i + 1]]) {
+        if (!nb) continue;
+        const dx = nb[0] - point[0];
+        const dy = nb[1] - point[1];
+        const len = Math.hypot(dx, dy);
+        if (len > 1e-6) node.dirs.push([dx / len, dy / len]);
+      }
+    }
+  }
+  const keepouts: [number, number, number][] = [];
+  for (const node of nodes.values()) {
+    if (node.roads.size < 2) continue;
+    if (
+      node.roads.size === 2 &&
+      node.dirs.length === 2 &&
+      node.dirs[0]![0] * node.dirs[1]![0] + node.dirs[0]![1] * node.dirs[1]![1] <= -0.82
+    ) {
+      continue;
+    }
+    keepouts.push([node.point[0], node.point[1], node.clearance + 2.5]);
+  }
+  return keepouts;
+}
+
 export class CollisionWorld {
   readonly bounds: CityData["bounds"];
   readonly terrain: TerrainSampler;
@@ -291,6 +346,8 @@ export class CollisionWorld {
   private rails = new SpatialGrid<Deck>();
   private ramps = new SpatialGrid<Ramp>();
   private smashables = new SpatialGrid<Smashable>();
+  private junctionKeepouts = new SpatialGrid<[number, number, number]>();
+  private activeSmashables = new Set<number>();
   private water: WaterBody[] = [];
   private broken = new Set<number>();
   private scratch: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
@@ -298,6 +355,9 @@ export class CollisionWorld {
   constructor(city: WorldSource) {
     this.bounds = city.bounds;
     this.terrain = city.terrain ? TerrainSampler.fromCity(city.terrain) : TerrainSampler.flat();
+    for (const [kx, ky, kr] of drivableJunctionKeepouts(city.roads)) {
+      this.junctionKeepouts.add([kx, ky, kr], kx - kr, ky - kr, kx + kr, ky + kr);
+    }
     const terrain = this.terrain;
     const drivableDecks = new SpatialGrid<Deck>();
     for (const span of bridgeSpans(
@@ -336,6 +396,10 @@ export class CollisionWorld {
     }
     (city.props ?? []).forEach((prop, index) => this.addProp(prop, index));
     for (const slot of city.adSlots ?? []) this.addAdSlot(slot);
+  }
+
+  hasSmashable(index: number): boolean {
+    return this.activeSmashables.has(index);
   }
 
   get brokenProps(): ReadonlySet<number> {
@@ -741,6 +805,10 @@ export class CollisionWorld {
       );
       return;
     }
+    for (const [kx, ky, kr] of this.junctionKeepouts.at(x, y)) {
+      if (Math.hypot(x - kx, y - ky) < kr) return;
+    }
+    this.activeSmashables.add(index);
     this.addSmashable({
       index,
       ax: x,
