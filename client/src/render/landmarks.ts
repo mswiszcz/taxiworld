@@ -18,8 +18,17 @@ export interface LandmarkSpec {
   hide?: boolean;
   centre?: boolean;
   onRoof?: boolean;
+  cutout?: { min: Vec2; max: Vec2 };
   restyle?: { facade: FacadeKind; height: number; pinnacles?: boolean; cap?: boolean };
   estate?: LatLon[];
+}
+
+export interface LandmarkCutout {
+  origin: Vec2;
+  fx: number;
+  fy: number;
+  min: Vec2;
+  max: Vec2;
 }
 
 export interface ModelPlacement {
@@ -39,6 +48,7 @@ export interface LandmarkPlan {
   models: ModelPlacement[];
   hidden: Set<number>;
   restyled: Map<number, Restyle>;
+  cutouts: LandmarkCutout[];
 }
 
 type PlanCity = Pick<CityData, "origin" | "landmarks" | "buildings">;
@@ -59,7 +69,7 @@ export function planLandmarks(
 ): LandmarkPlan {
   const ids = new Set(city.landmarks.map((landmark) => landmark.id));
   const index = new FootprintIndex(city.buildings.map((building) => building.footprint));
-  const plan: LandmarkPlan = { models: [], hidden: new Set(), restyled: new Map() };
+  const plan: LandmarkPlan = { models: [], hidden: new Set(), restyled: new Map(), cutouts: [] };
   const active = specs.filter((spec) => ids.has(spec.landmark));
   const anchorsOf = (spec: LandmarkSpec) => {
     const [ax, ay] = projectLatLon(city.origin, spec.anchor ?? spec.at);
@@ -97,6 +107,16 @@ export function planLandmarks(
     const heading = headingOf(spec, building);
     const roof = building ? (plan.restyled.get(anchor!)?.height ?? building.height) : 0;
     const ground = building ? building.base : groundAt(...position);
+    if (spec.cutout) {
+      const origin = projectLatLon(city.origin, spec.at);
+      plan.cutouts.push({
+        origin,
+        fx: Math.cos(heading),
+        fy: Math.sin(heading),
+        min: spec.cutout.min,
+        max: spec.cutout.max,
+      });
+    }
     plan.models.push({
       model: spec.model,
       position,
@@ -219,6 +239,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     model: "gallery_portico",
     at: { lat: 51.50855, lon: -0.128608 },
     heading: -85,
+    cutout: { min: [-7.8, -20.3], max: [3.2, 20.3] },
   },
   solidSpec("st_martin_steeple"),
   {

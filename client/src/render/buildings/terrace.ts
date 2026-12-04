@@ -36,7 +36,7 @@ export function terraceSlices(
   return splitTerrace({ ring: [...ring], edges: ring.map((_, i) => i) }, street, heightAt, 0);
 }
 
-function splitTerrace(
+export function splitTerrace(
   slice: TerraceSlice,
   street: readonly boolean[],
   heightAt: (x: number, y: number) => number,
@@ -89,7 +89,7 @@ interface CutNode {
   crossing: "enter" | "exit" | undefined;
 }
 
-function clipSlice(slice: TerraceSlice, [dx, dy]: Vec2, limit: number): TerraceSlice[] {
+export function clipSlice(slice: TerraceSlice, [dx, dy]: Vec2, limit: number): TerraceSlice[] {
   const { ring, edges } = slice;
   const n = ring.length;
   const side = ring.map(([x, y]) => x * dx + y * dy - limit);

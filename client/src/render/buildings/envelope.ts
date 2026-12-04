@@ -11,10 +11,10 @@ import {
 } from "../cityMath.ts";
 import { FLOOR_METRES } from "../facadeAtlas.ts";
 import { facadeStyle, type FacadeStyle } from "../facades.ts";
-import type { Restyle } from "../landmarks.ts";
+import type { LandmarkCutout, Restyle } from "../landmarks.ts";
 import { roofFaces, roofOutline, surfaceUnder, type HeightOnRoof } from "./roofShape.ts";
 import { gridTop, storeyGrid, type StoreyGrid } from "./storeys.ts";
-import { CUT, terraceSlices, wallSamples } from "./terrace.ts";
+import { CUT, clipSlice, splitTerrace, wallSamples, type TerraceSlice } from "./terrace.ts";
 
 export const MIN_BUILDING_HEIGHT = 3;
 export const PARAPET_DROP = 0.6;
@@ -73,6 +73,7 @@ export interface EnvelopeInput {
   hidden?: ReadonlySet<number>;
   restyled?: ReadonlyMap<number, Restyle>;
   ceilings?: ReadonlyMap<number, number>;
+  cutouts?: readonly LandmarkCutout[];
 }
 
 export class RoadIndex {
@@ -111,6 +112,7 @@ export function buildEnvelope({
   hidden,
   restyled,
   ceilings,
+  cutouts,
 }: EnvelopeInput): CityEnvelope {
   const env: CityEnvelope = { slices: [], styles: [], tops: new Map() };
   buildings.forEach((building, index) => {
@@ -122,6 +124,7 @@ export function buildEnvelope({
     const slices = buildingSlices(shaped, style, {
       landmark: restyle !== undefined,
       ceiling: ceilings?.get(index),
+      cutouts,
       roads,
       heightAt,
     });
@@ -135,14 +138,54 @@ export function buildEnvelope({
 interface SliceInput {
   landmark: boolean;
   ceiling: number | undefined;
+  cutouts: readonly LandmarkCutout[] | undefined;
   roads: RoadIndex;
   heightAt: HeightAt;
+}
+
+function subtractCutout(slice: TerraceSlice, cutout: LandmarkCutout): TerraceSlice[] {
+  const [ox, oy] = cutout.origin;
+  const { fx, fy } = cutout;
+  const lx = -fy;
+  const ly = fx;
+  const u0 = ox * fx + oy * fy;
+  const v0 = ox * lx + oy * ly;
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const [x, y] of slice.ring) {
+    const u = x * fx + y * fy - u0;
+    const v = x * lx + y * ly - v0;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  if (
+    maxU <= cutout.min[0] + 0.05 ||
+    minU >= cutout.max[0] - 0.05 ||
+    maxV <= cutout.min[1] + 0.05 ||
+    minV >= cutout.max[1] - 0.05
+  ) {
+    return [slice];
+  }
+  const rightSide = clipSlice(slice, [-lx, -ly], -(v0 + cutout.min[1]));
+  const leftSide = clipSlice(slice, [lx, ly], v0 + cutout.max[1]);
+  const midBand = clipSlice(slice, [lx, ly], v0 + cutout.min[1]).flatMap((s) =>
+    clipSlice(s, [-lx, -ly], -(v0 + cutout.max[1])),
+  );
+  const backSide = midBand.flatMap((s) => clipSlice(s, [-fx, -fy], -(u0 + cutout.min[0])));
+  const frontSide = midBand.flatMap((s) => clipSlice(s, [fx, fy], u0 + cutout.max[0]));
+  return [...rightSide, ...leftSide, ...backSide, ...frontSide].filter(
+    (s) => s.ring.length >= 3 && ringArea(s.ring) >= 1,
+  );
 }
 
 function buildingSlices(
   building: Building,
   style: FacadeStyle,
-  { landmark, ceiling, roads, heightAt }: SliceInput,
+  { landmark, ceiling, cutouts, roads, heightAt }: SliceInput,
 ): Omit<SliceEnvelope, "id" | "building">[] {
   let ring = cleanRing(building.footprint);
   if (ring.length < 3 || ringArea(ring) < 1) return [];
@@ -152,10 +195,17 @@ function buildingSlices(
   const party = new Set((building.party ?? []).map((i) => (reversed ? (2 * n - 2 - i) % n : i)));
   const isStreet = (x: number, y: number) => roads.near(x, y, STREET_REACH);
   const street = ring.map((a, i) => !party.has(i) && facesStreet(a, ring[(i + 1) % n]!, isStreet));
+  let baseSlices: TerraceSlice[] = [{ ring, edges: ring.map((_, i) => i) }];
+  if (cutouts && cutouts.length > 0) {
+    for (const cutout of cutouts) {
+      baseSlices = baseSlices.flatMap((slice) => subtractCutout(slice, cutout));
+    }
+    if (baseSlices.length === 0) return [];
+  }
   const pieces =
     landmark || style.kind === "civic" || style.kind === "gothic"
-      ? [{ ring, edges: ring.map((_, i) => i) }]
-      : terraceSlices(ring, street, heightAt);
+      ? baseSlices
+      : baseSlices.flatMap((slice) => splitTerrace(slice, street, heightAt, 0));
   const edges = pieces.map((piece) =>
     piece.ring.map((a, i): Edge => {
       const source = piece.edges[i]!;

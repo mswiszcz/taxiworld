@@ -53,7 +53,7 @@ import {
 import { BAY_METRES, wallSpan } from "./facadeAtlas.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import { grassGeometry } from "./grass.ts";
-import type { Restyle } from "./landmarks.ts";
+import type { LandmarkCutout, Restyle } from "./landmarks.ts";
 import {
   MIN_BUILDING_HEIGHT,
   PARAPET_DROP,
@@ -89,7 +89,13 @@ import {
   type Quad,
   type Span,
 } from "./buildings/quads.ts";
-import { roadMarkings, type MarkingColor } from "./streetMarkings.ts";
+import {
+  findJunctions,
+  isContinuation,
+  outgoingArms,
+  roadMarkings,
+  type MarkingColor,
+} from "./streetMarkings.ts";
 import { mountWallAds, type WallAdMount } from "./buildings/wallAds.ts";
 import { mainRiver, waterExits } from "./river.ts";
 
@@ -218,6 +224,7 @@ export const FULL_DETAIL: CityDetail = {
 export interface BuildingDecor {
   hidden?: ReadonlySet<number>;
   restyled?: ReadonlyMap<number, Restyle>;
+  cutouts?: readonly LandmarkCutout[];
   detail?: CityDetail;
   record?: GeometryRecorder;
 }
@@ -292,15 +299,24 @@ export function buildCityGeometry(
     ceilings,
     city.adSlots,
   );
-  const roadIndex = new DrivableRoadIndex(city.roads);
+  const roadWidths = buildRoadWidths(city.roads);
+  const roadIndex = new DrivableRoadIndex(city.roads, roadWidths.effWidth);
   const plazas = new PolygonGrid(
     city.areas.filter((area) => area.kind === "plaza").map((area) => area.polygon),
+  );
+  const parks = new PolygonGrid(
+    city.areas.filter((area) => area.kind === "park").map((area) => area.polygon),
   );
   const buildingPolys = new PolygonGrid(
     city.buildings.flatMap((b, i) => (skipped.has(i) ? [] : [b.footprint])),
   );
   const water = city.areas.filter((area) => area.kind === "water");
   const wet = waterBoxes(water);
+  const avoidJunctionCluster = (x: number, y: number): boolean =>
+    plazas.contains(x, y) ||
+    parks.contains(x, y) ||
+    buildingPolys.contains(x, y) ||
+    insideWaterBoxes(x, y, wet);
   return {
     buildingChunks: buildings.chunks,
     wallAdMounts: buildings.wallAdMounts,
@@ -324,6 +340,8 @@ export function buildCityGeometry(
       roadIndex,
       plazas,
       buildingPolys,
+      roadWidths,
+      avoidJunctionCluster,
     ),
     markings: buildMarkings(city.roads, surface, plazas, buildingPolys),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
@@ -410,11 +428,11 @@ class DrivableSegmentIndex {
   }[] = [];
   readonly grid = new SpatialGrid<(typeof this.segments)[number]>(32);
 
-  constructor(roads: readonly Road[]) {
+  constructor(roads: readonly Road[], effWidth?: ReadonlyMap<Road, number>) {
     for (const road of roads) {
       if (road.bridge || road.kind === "pedestrian") continue;
       const line = dedupe(road.points);
-      const half = road.width / 2;
+      const half = (effWidth?.get(road) ?? road.width) / 2;
       for (let i = 1; i < line.length; i++) {
         const a = line[i - 1]!;
         const b = line[i]!;
@@ -1524,6 +1542,7 @@ function buildBuildingChunks(
     hidden: skipped,
     restyled: decor.restyled,
     ceilings,
+    cutouts: decor.cutouts,
   });
   const chunks = new Map<string, BufferGeometry[]>();
   const outlines = new SpatialGrid<RoofLine>(32);
@@ -1683,6 +1702,7 @@ class RibbonBuilder {
     color: Color | readonly Color[],
     surface: Surface = "none",
     drape: boolean | ((station: number, section: number) => number) = true,
+    widthProfile?: { halfs: readonly number[]; base: number; mode: "scale" | "shift" },
   ): void {
     const line = dedupe(points);
     if (line.length < 2 || sections.length < 2) return;
@@ -1693,8 +1713,16 @@ class RibbonBuilder {
       const [x, y] = line[i]!;
       const centre = drape ? 0 : heightAt(x, y);
       sections.forEach(([offset, lift], k) => {
-        const px = x + nx * offset * scale;
-        const py = y + ny * offset * scale;
+        let eff = offset;
+        if (widthProfile) {
+          const h = widthProfile.halfs[i] ?? widthProfile.base;
+          eff =
+            widthProfile.mode === "scale"
+              ? offset * (h / widthProfile.base)
+              : offset + Math.sign(offset) * (h - widthProfile.base);
+        }
+        const px = x + nx * eff * scale;
+        const py = y + ny * eff * scale;
         const c = Array.isArray(color) ? color[k]! : color;
         const level = typeof drape === "function" ? drape(i, k) : drape ? heightAt(px, py) : centre;
         this.positions.push(px, level + lift, -py);
@@ -2281,6 +2309,97 @@ function fillLaneGaps(
   return gaps;
 }
 
+const WIDTH_TAPER_LEN = 8;
+const OUTLIER_MAX_LEN = 40;
+const OUTLIER_MAX_JUMP = 8;
+
+interface RoadWidthPlan {
+  effWidth: Map<Road, number>;
+  contStart: Map<Road, Road>;
+  contEnd: Map<Road, Road>;
+}
+
+function buildRoadWidths(roads: readonly Road[]): RoadWidthPlan {
+  const nonBridge = roads.filter((r) => !r.bridge && r.kind !== "pedestrian");
+  const effWidth = new Map<Road, number>();
+  for (const r of nonBridge) effWidth.set(r, r.width);
+
+  const contStart = new Map<Road, Road>();
+  const contEnd = new Map<Road, Road>();
+  const junctions = findJunctions(nonBridge);
+  for (const j of junctions.values()) {
+    if (!isContinuation(j)) continue;
+    const arms = outgoingArms(j);
+    if (arms.length !== 2) continue;
+    const [a, b] = [arms[0]!.road, arms[1]!.road];
+    const [jx, jy] = j.point;
+    const attach = (r: Road, other: Road) => {
+      const line = dedupe(r.points);
+      if (line.length < 2) return;
+      if (line[0]![0] === jx && line[0]![1] === jy) contStart.set(r, other);
+      else if (line.at(-1)![0] === jx && line.at(-1)![1] === jy) contEnd.set(r, other);
+    };
+    attach(a, b);
+    attach(b, a);
+  }
+
+  for (const r of nonBridge) {
+    const s = contStart.get(r);
+    const e = contEnd.get(r);
+    if (!s || !e || s.kind !== r.kind || e.kind !== r.kind) continue;
+    if (r.name && (s.name !== r.name || e.name !== r.name)) continue;
+    const line = dedupe(r.points);
+    let len = 0;
+    for (let i = 1; i < line.length; i++) {
+      len += Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]);
+    }
+    if (len >= OUTLIER_MAX_LEN) continue;
+    const neighbourMin = Math.min(s.width, e.width);
+    if (neighbourMin > r.width && neighbourMin - r.width <= OUTLIER_MAX_JUMP) {
+      effWidth.set(r, neighbourMin);
+    }
+  }
+  return { effWidth, contStart, contEnd };
+}
+
+function vertexHalfWidths(
+  road: Road,
+  line: readonly Vec2[],
+  plan: RoadWidthPlan,
+): number[] | undefined {
+  const baseWidth = plan.effWidth.get(road) ?? road.width;
+  const baseHalf = baseWidth / 2;
+  const sRoad = plan.contStart.get(road);
+  const eRoad = plan.contEnd.get(road);
+  const wStart = sRoad ? (plan.effWidth.get(sRoad) ?? sRoad.width) : baseWidth;
+  const wEnd = eRoad ? (plan.effWidth.get(eRoad) ?? eRoad.width) : baseWidth;
+  if (Math.abs(wStart - baseWidth) <= 0.05 && Math.abs(wEnd - baseWidth) <= 0.05) {
+    return undefined;
+  }
+  const cum: number[] = [0];
+  for (let i = 1; i < line.length; i++) {
+    cum.push(
+      cum[i - 1]! + Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]),
+    );
+  }
+  const total = cum.at(-1)!;
+  const taper = Math.min(WIDTH_TAPER_LEN, total * 0.45);
+  if (taper <= 0.5) return undefined;
+  return cum.map((s) => {
+    let h = baseHalf;
+    if (Math.abs(wStart - baseWidth) > 0.05 && s < taper) {
+      const mid = (baseWidth + wStart) / 4;
+      h = mid + (baseHalf - mid) * (s / taper);
+    }
+    if (Math.abs(wEnd - baseWidth) > 0.05 && total - s < taper) {
+      const mid = (baseWidth + wEnd) / 4;
+      const d = total - s;
+      h = h + (mid - h) * (1 - d / taper);
+    }
+    return h;
+  });
+}
+
 function addTrimmedKerb(
   builder: RibbonBuilder,
   line: readonly Vec2[],
@@ -2290,16 +2409,22 @@ function addTrimmedKerb(
   road: Road,
   roadIndex: DrivableSegmentIndex,
   filledGaps: SpatialGrid<FilledGap>,
+  junctionGrid: PolygonGrid,
   surface: CitySurface,
   colors: readonly Color[],
+  halfs?: readonly number[],
 ): void {
-  const probeOffset = (halfWidth + KERB_WIDTH * 0.6) * sideSign;
   let run: Vec2[] = [];
+  let runHalfs: number[] = [];
   const flush = (): void => {
     if (run.length >= 2) {
-      builder.add(run, profile, surface.surfaceHeight, colors, "slab");
+      const widthProfile = halfs
+        ? { halfs: runHalfs, base: halfWidth, mode: "shift" as const }
+        : undefined;
+      builder.add(run, profile, surface.surfaceHeight, colors, "slab", true, widthProfile);
     }
     run = [];
+    runHalfs = [];
   };
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1]!;
@@ -2310,16 +2435,28 @@ function addTrimmedKerb(
     if (len < 1e-6) continue;
     const nx = -dy / len;
     const ny = dx / len;
+    const ha = halfs ? halfs[i - 1]! : halfWidth;
+    const hb = halfs ? halfs[i]! : halfWidth;
+    const hm = (ha + hb) * 0.5;
+    const probeOffset = (hm + KERB_WIDTH * 0.6) * sideSign;
     const blockedAt = (t: number): boolean => {
       const px = a[0] + dx * t + nx * probeOffset;
       const py = a[1] + dy * t + ny * probeOffset;
-      return roadIndex.insideOther(px, py, road, 0.15) || insideFilledGap(px, py, filledGaps);
+      return (
+        roadIndex.insideOther(px, py, road, 0.15) ||
+        insideFilledGap(px, py, filledGaps) ||
+        junctionGrid.contains(px, py)
+      );
     };
     if (blockedAt(0.5) || (blockedAt(0.25) && blockedAt(0.75))) {
       flush();
     } else {
-      if (run.length === 0) run.push(a);
+      if (run.length === 0) {
+        run.push(a);
+        if (halfs) runHalfs.push(ha);
+      }
       run.push(b);
+      if (halfs) runHalfs.push(hb);
     }
   }
   flush();
@@ -2332,15 +2469,22 @@ function buildRoads(
   roadIndex: DrivableSegmentIndex,
   plazas: PolygonGrid,
   buildingPolys: PolygonGrid,
+  roadWidths: RoadWidthPlan,
+  avoidJunctionCluster: (x: number, y: number) => boolean,
 ): BufferGeometry | undefined {
   const builder = new RibbonBuilder(true);
   const filledGaps = fillLaneGaps(roadIndex, builder, surface);
+  const patches = junctionPatches(roads, avoidJunctionCluster);
+  const junctionGrid = new PolygonGrid(patches.map((p) => p.ring));
+
   for (const road of roads) {
     if (road.kind === "pedestrian") continue;
     const line = drapeLine(road.points, KERB_STEP);
     if (line.length < 2) continue;
-    const profiles = kerbProfiles(road.width, ROAD_LIFT[road.kind]);
-    const half = road.width / 2;
+    const baseWidth = roadWidths.effWidth.get(road) ?? road.width;
+    const halfs = vertexHalfWidths(road, line, roadWidths);
+    const profiles = kerbProfiles(baseWidth, ROAD_LIFT[road.kind]);
+    const half = baseWidth / 2;
     addTrimmedKerb(
       builder,
       line,
@@ -2350,8 +2494,10 @@ function buildRoads(
       road,
       roadIndex,
       filledGaps,
+      junctionGrid,
       surface,
       KERB_SHADE,
+      halfs,
     );
     addTrimmedKerb(
       builder,
@@ -2362,17 +2508,22 @@ function buildRoads(
       road,
       roadIndex,
       filledGaps,
+      junctionGrid,
       surface,
       KERB_SHADE_REV,
+      halfs,
     );
   }
-  const patches = junctionPatches(roads);
   for (const patch of patches) {
     const attached = new Set(
       roads.filter(
         (r) =>
           r.kind !== "pedestrian" &&
-          r.points.some((p) => p[0] === patch.centre[0] && p[1] === patch.centre[1]),
+          r.points.some(
+            (p) =>
+              pointInPolygon(p[0], p[1], patch.ring) ||
+              Math.hypot(p[0] - patch.centre[0], p[1] - patch.centre[1]) < 1,
+          ),
       ),
     );
     const [profile] = kerbProfiles(0, ROAD_LIFT[patch.kind]);
@@ -2444,11 +2595,16 @@ function buildRoads(
         flushPed();
         continue;
       }
-      const sections = carriageway(road.width, ROAD_LIFT[kind], span);
+      const baseWidth = roadWidths.effWidth.get(road) ?? road.width;
+      const halfs = vertexHalfWidths(road, line, roadWidths);
+      const sections = carriageway(baseWidth, ROAD_LIFT[kind], span);
       const colors = sections.map((_, k) =>
         k === 0 || k === sections.length - 1 ? gutter : color,
       );
-      builder.add(line, sections, surface.surfaceHeight, colors, "asphalt");
+      const widthProfile = halfs
+        ? { halfs, base: baseWidth / 2, mode: "scale" as const }
+        : undefined;
+      builder.add(line, sections, surface.surfaceHeight, colors, "asphalt", true, widthProfile);
     }
     for (const patch of patches) {
       if (patch.kind !== kind) continue;

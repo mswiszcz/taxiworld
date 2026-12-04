@@ -1781,4 +1781,65 @@ describe("Pass 2 road, plaza, and bridge fixes", () => {
     );
     expect(geom.roads).toBeUndefined();
   });
+
+  it("cuts landmark cutout boxes out of overlapping procedural buildings", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ base: 0, height: 16, footprint: square(-20, -30, 60) }],
+      },
+      flat,
+      {
+        cutouts: [{ origin: [10, 0], fx: 1, fy: 0, min: [-8, -15], max: [4, 15] }],
+      },
+    );
+    const pts = geom.buildingChunks.flatMap(vertices);
+    expect(pts.length).toBeGreaterThan(0);
+    const inside = pts.filter(([x, , z]) => x > 2.2 && x < 13.8 && -z > -14.8 && -z < 14.8);
+    expect(inside).toEqual([]);
+  });
+
+  it("tapers collinear width transitions and smooths short outlier dips", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        roads: [
+          {
+            kind: "major",
+            name: "Strand",
+            width: 12,
+            bridge: false,
+            points: [
+              [-60, 0],
+              [0, 0],
+            ],
+          },
+          {
+            kind: "major",
+            name: "Strand",
+            width: 7,
+            bridge: false,
+            points: [
+              [0, 0],
+              [15, 0],
+            ],
+          },
+          {
+            kind: "major",
+            name: "Strand",
+            width: 12,
+            bridge: false,
+            points: [
+              [15, 0],
+              [80, 0],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    const pts = vertices(geom.roads!).filter(([, y]) => Math.abs(y - ROAD_LIFT.major) < 0.005);
+    const midDip = pts.filter(([x]) => x >= 2 && x <= 13);
+    expect(Math.max(...midDip.map(([, , z]) => Math.abs(z)))).toBeCloseTo(6, 1);
+  });
 });

@@ -3,6 +3,7 @@ import {
   SpatialGrid,
   cumulativeLengths,
   dedupe,
+  direction,
   distanceToSegment,
   hash2,
   offsetLine,
@@ -78,12 +79,59 @@ export function findJunctions(roads: readonly Road[]): Map<string, Junction> {
   return nodes;
 }
 
+export interface OutgoingArm {
+  road: Road;
+  ux: number;
+  uy: number;
+  length: number;
+  half: number;
+  angle: number;
+}
+
+export function outgoingArms(junction: Junction): OutgoingArm[] {
+  const arms: OutgoingArm[] = [];
+  const [jx, jy] = junction.point;
+  for (const road of junction.roads) {
+    const line = dedupe(road.points);
+    const half = road.width / 2;
+    line.forEach((vertex, i) => {
+      if (vertex[0] !== jx || vertex[1] !== jy) return;
+      for (const nb of [line[i - 1], line[i + 1]]) {
+        if (!nb) continue;
+        const length = Math.hypot(nb[0] - jx, nb[1] - jy);
+        if (length < 1e-6) continue;
+        const [ux, uy] = direction(junction.point, nb);
+        arms.push({ road, ux, uy, length, half, angle: Math.atan2(uy, ux) });
+      }
+    });
+  }
+  return arms.sort((a, b) => a.angle - b.angle);
+}
+
+export function isContinuation(junction: Junction): boolean {
+  if (junction.arms !== 2 || junction.roads.size !== 2) return false;
+  const arms = outgoingArms(junction);
+  if (arms.length !== 2) return false;
+  return arms[0]!.ux * arms[1]!.ux + arms[0]!.uy * arms[1]!.uy <= -0.82;
+}
+
+function isTrueCrossing(junction: Junction): boolean {
+  if (junction.arms < 3) return false;
+  const arms = outgoingArms(junction);
+  for (let i = 0; i < arms.length; i++) {
+    for (let j = i + 1; j < arms.length; j++) {
+      if (Math.abs(arms[i]!.ux * arms[j]!.ux + arms[i]!.uy * arms[j]!.uy) < 0.78) return true;
+    }
+  }
+  return false;
+}
+
 function zebraReach(junction: Junction): number {
   return junction.clearance + JUNCTION_MARGIN + ZEBRA_LENGTH;
 }
 
 export function hasZebra(junction: Junction): boolean {
-  return junction.arms >= 3 && hash2(junction.point[0], junction.point[1], 41) < ZEBRA_CHANCE;
+  return isTrueCrossing(junction) && hash2(junction.point[0], junction.point[1], 41) < ZEBRA_CHANCE;
 }
 
 function buildJoiningGrid(roads: readonly Road[]): SpatialGrid<JoiningSeg> {
@@ -113,12 +161,64 @@ function landsOnOtherRoad(
   road: Road,
   point: Vec2,
   extra = ZEBRA_LENGTH,
+  exclude?: Road,
 ): boolean {
   for (const seg of segGrid.near(point[0], point[1], extra + 2)) {
-    if (seg.road === road || seg.bridge !== road.bridge) continue;
+    if (seg.road === road || seg.road === exclude || seg.bridge !== road.bridge) continue;
     if (distanceToSegment(point[0], point[1], seg.a, seg.b) < seg.half + extra) return true;
   }
   return false;
+}
+
+interface ParallelSibling {
+  road: Road;
+  dot: number;
+  offset: number;
+}
+
+function findParallelSibling(
+  segGrid: SpatialGrid<JoiningSeg>,
+  road: Road,
+  point: Vec2,
+  tx: number,
+  ty: number,
+): ParallelSibling | undefined {
+  if (!road.oneway) return undefined;
+  let best: (ParallelSibling & { dist: number }) | undefined;
+  for (const seg of segGrid.near(point[0], point[1], road.width + 8)) {
+    if (
+      seg.road === road ||
+      !seg.road.oneway ||
+      !MARKED.has(seg.road.kind) ||
+      seg.bridge !== road.bridge
+    ) {
+      continue;
+    }
+    const dx = seg.b[0] - seg.a[0];
+    const dy = seg.b[1] - seg.a[1];
+    const len2 = dx * dx + dy * dy;
+    if (len2 < 1e-6) continue;
+    const len = Math.sqrt(len2);
+    const sx = dx / len;
+    const sy = dy / len;
+    const dot = tx * sx + ty * sy;
+    if (Math.abs(dot) < 0.88) continue;
+    const u = Math.max(
+      0,
+      Math.min(1, ((point[0] - seg.a[0]) * dx + (point[1] - seg.a[1]) * dy) / len2),
+    );
+    const cx = seg.a[0] + dx * u;
+    const cy = seg.a[1] + dy * u;
+    const alongDiff = Math.abs((cx - point[0]) * tx + (cy - point[1]) * ty);
+    if (alongDiff > 3.5) continue;
+    const dist = Math.hypot(cx - point[0], cy - point[1]);
+    const gap = dist - road.width / 2 - seg.road.width / 2;
+    if (dist > 1.0 && gap <= 4.5 && (!best || dist < best.dist)) {
+      const offset = -(cx - point[0]) * ty + (cy - point[1]) * tx;
+      best = { road: seg.road, dot, offset, dist };
+    }
+  }
+  return best ? { road: best.road, dot: best.dot, offset: best.offset } : undefined;
 }
 
 function polylineLength(points: readonly Vec2[]): number {
@@ -186,7 +286,7 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
     const stops: { s: number; junction: Junction }[] = [];
     line.forEach((point, i) => {
       const junction = junctions.get(keyOf(point));
-      if (junction) stops.push({ s: lengths[i]!, junction });
+      if (junction && !isContinuation(junction)) stops.push({ s: lengths[i]!, junction });
     });
     const blocked = stops.map(({ s, junction }) => {
       const reach = hasZebra(junction)
@@ -211,47 +311,96 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
         if (tx0 * tx1 + ty0 * ty1 < ZEBRA_MAX_CURVE_DOT) continue;
         const point = pointAlong(line, lengths, centre);
         const [tx, ty] = tangentAt(line, lengths, centre);
-        const latHalf = Math.max(0, road.width / 2 - 0.5);
+        const sib = findParallelSibling(segGrid, road, point, tx, ty);
+        const vMin = sib
+          ? Math.min(-road.width / 2, sib.offset - sib.road.width / 2)
+          : -road.width / 2;
+        const vMax = sib
+          ? Math.max(road.width / 2, sib.offset + sib.road.width / 2)
+          : road.width / 2;
+        const midOff = (vMin + vMax) / 2;
+        const checkPt: Vec2 = [point[0] - ty * midOff, point[1] + tx * midOff];
+        const edgeLo = vMin + 0.5;
+        const edgeHi = vMax - 0.5;
         const crowded = crossings.some(
           (other) =>
             other.junction !== junction &&
-            Math.hypot(other.point[0] - point[0], other.point[1] - point[1]) < ZEBRA_SPACING,
+            Math.hypot(other.point[0] - checkPt[0], other.point[1] - checkPt[1]) < ZEBRA_SPACING,
         );
+        const exclude = sib?.road;
+        const fore = pointAlong(line, lengths, centre - ZEBRA_LENGTH / 2);
+        const aft = pointAlong(line, lengths, centre + ZEBRA_LENGTH / 2);
         const hitsOther =
-          landsOnOtherRoad(segGrid, road, point) ||
+          landsOnOtherRoad(segGrid, road, checkPt, ZEBRA_LENGTH, exclude) ||
           landsOnOtherRoad(
             segGrid,
             road,
-            pointAlong(line, lengths, centre - ZEBRA_LENGTH / 2),
+            [fore[0] - ty * midOff, fore[1] + tx * midOff],
             0.5,
+            exclude,
           ) ||
           landsOnOtherRoad(
             segGrid,
             road,
-            pointAlong(line, lengths, centre + ZEBRA_LENGTH / 2),
+            [aft[0] - ty * midOff, aft[1] + tx * midOff],
             0.5,
+            exclude,
           ) ||
           landsOnOtherRoad(
             segGrid,
             road,
-            [point[0] - ty * latHalf, point[1] + tx * latHalf],
+            [point[0] - ty * edgeLo, point[1] + tx * edgeLo],
             0.5,
+            exclude,
           ) ||
-          landsOnOtherRoad(segGrid, road, [point[0] + ty * latHalf, point[1] - tx * latHalf], 0.5);
+          landsOnOtherRoad(
+            segGrid,
+            road,
+            [point[0] - ty * edgeHi, point[1] + tx * edgeHi],
+            0.5,
+            exclude,
+          );
         if (crowded || hitsOther) continue;
-        crossings.push({ point, junction });
-        strips.push(...zebra(road, line, lengths, centre));
-        const stopS = centre + side * (ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET);
-        if (stopS >= 0 && stopS <= total) {
-          const stop = stopLine(road, line, lengths, stopS, side);
-          const stopPt = pointAlong(line, lengths, stopS);
+        crossings.push({ point: checkPt, junction });
+        const { strips: zStrips, spanMin, spanMax } = zebraSpan(road, point, tx, ty, vMin, vMax);
+        strips.push(...zStrips);
+
+        const emitStop = (atS: number, stopSide: number, rangeMin: number, rangeMax: number) => {
+          if (atS < 0 || atS > total) return;
+          const stop = stopLine(road, line, lengths, atS, stopSide, rangeMin, rangeMax);
+          if (!stop) return;
+          const stopPt = pointAlong(line, lengths, atS);
+          const stopCheck: Vec2 = [
+            stopPt[0] - ty * ((rangeMin + rangeMax) / 2),
+            stopPt[1] + tx * ((rangeMin + rangeMax) / 2),
+          ];
           if (
-            !landsOnOtherRoad(segGrid, road, stopPt, 0.5) &&
-            !landsOnOtherRoad(segGrid, road, stop.points[0]!, 0.5) &&
-            !landsOnOtherRoad(segGrid, road, stop.points[1]!, 0.5)
+            !landsOnOtherRoad(segGrid, road, stopCheck, 0.5, exclude) &&
+            !landsOnOtherRoad(segGrid, road, stop.points[0]!, 0.5, exclude) &&
+            !landsOnOtherRoad(segGrid, road, stop.points[1]!, 0.5, exclude)
           ) {
             strips.push(stop);
           }
+        };
+
+        const stopOffset = ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET;
+        if (!sib) {
+          emitStop(centre + side * stopOffset, side, spanMin, spanMax);
+        } else if (sib.dot > 0) {
+          emitStop(centre + side * stopOffset, side, spanMin, spanMax);
+        } else {
+          emitStop(
+            centre + side * stopOffset,
+            side,
+            Math.max(-road.width / 2 + 0.3, spanMin),
+            Math.min(road.width / 2 - 0.3, spanMax),
+          );
+          emitStop(
+            centre - side * stopOffset,
+            side,
+            Math.max(sib.offset - sib.road.width / 2 + 0.3, spanMin),
+            Math.min(sib.offset + sib.road.width / 2 - 0.3, spanMax),
+          );
         }
       }
     }
@@ -325,13 +474,21 @@ function dashes(
   });
 }
 
-function zebra(road: Road, line: Vec2[], lengths: number[], s: number): MarkingStrip[] {
-  const [cx, cy] = pointAlong(line, lengths, s);
-  const [tx, ty] = tangentAt(line, lengths, s);
-  const count = Math.max(1, Math.floor((road.width - 1) / ZEBRA_PITCH));
+function zebraSpan(
+  road: Road,
+  [cx, cy]: Vec2,
+  tx: number,
+  ty: number,
+  vMin: number,
+  vMax: number,
+): { strips: MarkingStrip[]; spanMin: number; spanMax: number } {
+  const usable = Math.max(0, vMax - vMin - 1);
+  const count = Math.max(1, Math.floor(usable / ZEBRA_PITCH));
+  const mid = (vMin + vMax) / 2;
   const half = ZEBRA_LENGTH / 2;
-  return Array.from({ length: count }, (_, i) => {
-    const offset = (i - (count - 1) / 2) * ZEBRA_PITCH;
+  const spanHalf = ((count - 1) * ZEBRA_PITCH) / 2 + ZEBRA_STRIPE / 2;
+  const strips = Array.from({ length: count }, (_, i) => {
+    const offset = mid + (i - (count - 1) / 2) * ZEBRA_PITCH;
     const ox = cx - ty * offset;
     const oy = cy + tx * offset;
     return {
@@ -344,6 +501,7 @@ function zebra(road: Road, line: Vec2[], lengths: number[], s: number): MarkingS
       road,
     };
   });
+  return { strips, spanMin: mid - spanHalf, spanMax: mid + spanHalf };
 }
 
 function stopLine(
@@ -352,12 +510,17 @@ function stopLine(
   lengths: number[],
   s: number,
   side: number,
-): MarkingStrip {
+  clampMin: number,
+  clampMax: number,
+): MarkingStrip | undefined {
   const [cx, cy] = pointAlong(line, lengths, s);
   const [tx, ty] = tangentAt(line, lengths, s);
   const half = road.width / 2 - 0.3;
-  const from = road.oneway ? -half : side < 0 ? 0.25 : -half;
-  const to = road.oneway ? half : side < 0 ? half : -0.25;
+  const rawFrom = road.oneway ? -Infinity : side < 0 ? 0.25 : -half;
+  const rawTo = road.oneway ? Infinity : side < 0 ? half : -0.25;
+  const from = Math.max(rawFrom, clampMin);
+  const to = Math.min(rawTo, clampMax);
+  if (to - from < 0.8) return undefined;
   return {
     points: [
       [cx - ty * from, cy + tx * from],

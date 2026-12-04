@@ -19,6 +19,7 @@ import {
   tangentAt,
 } from "./cityMath.ts";
 import { findJunctions } from "./streetMarkings.ts";
+import { junctionPatches } from "./junctionPatches.ts";
 
 export const SCATTER_KINDS = [
   "tree_round",
@@ -233,6 +234,7 @@ class Placer {
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
   private readonly roads = new SpatialGrid<[Vec2, Vec2, number]>(32);
   private readonly footprints: FootprintIndex;
+  private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
   private readonly ramps: RampProp[];
 
@@ -256,6 +258,13 @@ class Placer {
       }
     }
     this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
+    const areas = new FootprintIndex(city.areas.map((area) => area.polygon));
+    this.junctions = new FootprintIndex(
+      junctionPatches(
+        city.roads.filter((r) => !r.bridge),
+        (x, y) => this.footprints.containing(x, y).length > 0 || areas.containing(x, y).length > 0,
+      ).map((patch) => patch.ring),
+    );
     for (const junction of findJunctions(city.roads).values()) {
       this.addKeepout({ position: junction.point, radius: JUNCTION_KEEPOUT });
     }
@@ -290,6 +299,7 @@ class Placer {
     const radius = RADIUS[kind];
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + radius * 0.5)) return false;
     if (this.footprints.containing(x, y).length > 0) return false;
+    if (this.junctions.containing(x, y).length > 0) return false;
     if (!this.world.isFree(x, y, radius)) return false;
     for (const keepout of this.keepouts.near(x, y, radius)) {
       if (Math.hypot(keepout.position[0] - x, keepout.position[1] - y) < keepout.radius + radius) {

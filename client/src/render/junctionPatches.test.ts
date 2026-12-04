@@ -43,4 +43,63 @@ describe("junctionPatches", () => {
       expect(junctionPatches([corner[0]!, { ...corner[1]!, bridge: true }])).toEqual([]);
     });
   });
+
+  it("skips collinear two-arm continuations", () => {
+    const line = [
+      road("major", [
+        [-40, 0],
+        [0, 0],
+      ]),
+      {
+        ...road("minor", [
+          [0, 0],
+          [40, 0],
+        ]),
+        width: 6,
+      },
+    ];
+    expect(junctionPatches(line)).toEqual([]);
+  });
+
+  it("adds curved inner-corner fillets at a T-junction", () => {
+    const tJunc = [
+      road("minor", [
+        [-40, 0],
+        [0, 0],
+        [40, 0],
+      ]),
+      road("minor", [
+        [0, 0],
+        [0, 40],
+      ]),
+    ];
+    const [patch] = junctionPatches(tJunc);
+    expect(patch!.outerEdges.length).toBeGreaterThan(2);
+    expect(patch!.ring.some(([x, y]) => x < -4.2 && y > 4.2)).toBe(true);
+  });
+
+  it("clusters closely spaced junctions unless avoided", () => {
+    const cross = [
+      road("minor", [
+        [-40, 0],
+        [0, 0],
+        [10, 0],
+        [50, 0],
+      ]),
+      road("minor", [
+        [0, -40],
+        [0, 0],
+      ]),
+      road("minor", [
+        [10, 0],
+        [10, 40],
+      ]),
+    ];
+    const clustered = junctionPatches(cross);
+    expect(clustered).toHaveLength(1);
+    expect(pointInPolygon(5, 0, clustered[0]!.ring)).toBe(true);
+
+    const separated = junctionPatches(cross, (x) => Math.abs(x - 5) < 2);
+    expect(separated).toHaveLength(2);
+  });
 });

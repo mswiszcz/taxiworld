@@ -362,5 +362,55 @@ describe("roadMarkings", () => {
       );
       expect(minorLines).toEqual([]);
     });
+
+    it("continues lines seamlessly across a collinear continuation node", () => {
+      const a = road(
+        "minor",
+        [
+          [-60, 0],
+          [0, 0],
+        ],
+        8,
+      );
+      const b = road(
+        "minor",
+        [
+          [0, 0],
+          [60, 0],
+        ],
+        6,
+      );
+      const dashes = roadMarkings([a, b]).filter((s) => s.width < 0.4);
+      const nearJoin = dashes.filter((s) => s.points.some(([x]) => Math.abs(x) < 4));
+      expect(nearJoin.length).toBeGreaterThan(0);
+    });
+
+    it("unifies a crossing across parallel dual carriageways without half-zebras or protruding stop lines", () => {
+      const nb = {
+        ...oneway("major", 7),
+        points: [
+          [zebraAt - 100, 0],
+          [zebraAt, 0],
+          [zebraAt + 100, 0],
+        ] as Vec2[],
+      };
+      const sb = {
+        ...oneway("major", 7),
+        points: [
+          [zebraAt + 100, 10],
+          [zebraAt, 10],
+          [zebraAt - 100, 10],
+        ] as Vec2[],
+      };
+      const side = road("minor", [
+        [zebraAt, -80],
+        [zebraAt, 0],
+      ]);
+      const strips = roadMarkings([nb, sb, side]);
+      const zebras = strips.filter((s) => s.width > 0.5);
+      const ys = zebras.map((s) => s.points[0]![1]);
+      expect(Math.min(...ys)).toBeLessThan(-1);
+      expect(Math.max(...ys)).toBeGreaterThan(11);
+    });
   });
 });

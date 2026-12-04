@@ -170,6 +170,23 @@ describe("planLandmarks", () => {
       expect(plan.models[0]!.position).toEqual([0, 100]);
     });
   });
+
+  describe("with a cutout", () => {
+    it("emits world-oriented cutout regions", () => {
+      const porticoSpec: LandmarkSpec = {
+        landmark: "tower",
+        model: "gallery_portico",
+        at: at(100),
+        heading: 90,
+        cutout: { min: [-8, -20], max: [3, 20] },
+      };
+      const plan = planLandmarks(city([tower]), [porticoSpec], flat);
+      expect(plan.cutouts).toHaveLength(1);
+      expect(plan.cutouts[0]!.fx).toBeCloseTo(0);
+      expect(plan.cutouts[0]!.fy).toBeCloseTo(1);
+      expect(plan.cutouts[0]!.min).toEqual([-8, -20]);
+    });
+  });
 });
 
 describe("fountainSpots", () => {

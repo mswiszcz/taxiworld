@@ -187,6 +187,7 @@ export class CityView {
     const geometry = buildCityGeometry(city, this.surface, {
       hidden: plan.hidden,
       restyled: plan.restyled,
+      cutouts: plan.cutouts,
       detail: settings.detail,
     });
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
