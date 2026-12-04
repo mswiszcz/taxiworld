@@ -257,3 +257,7 @@ Billboards and posts break like street props: the server decides, the client sho
 - Every world of a city computes the same assignment, so no coordination is needed.
 - A change sends only the changed slots to all clients in the world.
 - Creative ids must match `^[a-z0-9][a-z0-9-]{0,63}$`. The server rejects anything else with a 404.
+
+### Facade placement
+
+Each mural is mounted against an exposed edge of the rendered building slice. The facade must contain the entire panel above ground and below the cornice. A slot that cannot fit on its edge is skipped in the client. The geometry test casts a ray from each mural corner back into the rendered facade.

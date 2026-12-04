@@ -1,3 +1,4 @@
+import { DataTexture, RedFormat } from "three";
 import type { Area, CityData, Vec2 } from "@taxiworld/shared";
 import { signedArea } from "./cityMath.ts";
 
@@ -44,6 +45,18 @@ function rasterise(
     }
   }
   return inside;
+}
+
+export function riverTerrainMask(polygon: readonly Vec2[], bounds: Bounds) {
+  const width = bounds.maxX - bounds.minX;
+  const height = bounds.maxY - bounds.minY;
+  const cell = Math.max(0.75, Math.max(width, height) / 2048);
+  const cols = Math.ceil(width / cell);
+  const rows = Math.ceil(height / cell);
+  const inside = rasterise(polygon, bounds.minX, bounds.minY, cols, rows, cell);
+  const texture = new DataTexture(inside, cols, rows, RedFormat);
+  texture.needsUpdate = true;
+  return { texture, origin: [bounds.minX, bounds.minY], size: [cols * cell, rows * cell] };
 }
 
 function distanceField(inside: Uint8Array, cols: number, rows: number): Float32Array {

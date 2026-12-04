@@ -14,6 +14,8 @@ const RELIEF_FAR = 45;
 
 export interface GroundDetailOptions {
   triplanar?: boolean;
+  riverMask?: { texture: Texture; origin: number[]; size: number[] };
+  stoneCourses?: boolean;
 }
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
@@ -49,10 +51,16 @@ export function applyGroundDetail(
   detail: Texture,
   options: GroundDetailOptions = {},
 ): void {
-  const triplanar = options.triplanar === true;
-  material.customProgramCacheKey = () => (triplanar ? "ground-detail-triplanar" : "ground-detail");
+  const { triplanar, riverMask, stoneCourses } = options;
+  material.customProgramCacheKey = () =>
+    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(stoneCourses)}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.groundDetail = { value: detail };
+    if (riverMask) {
+      shader.uniforms.riverMask = { value: riverMask.texture };
+      shader.uniforms.riverOrigin = { value: riverMask.origin };
+      shader.uniforms.riverSize = { value: riverMask.size };
+    }
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -74,6 +82,7 @@ export function applyGroundDetail(
         "#include <common>",
         `#include <common>
         uniform sampler2D groundDetail;
+        ${riverMask ? "uniform sampler2D riverMask; uniform vec2 riverOrigin; uniform vec2 riverSize;" : ""}
         varying vec4 vSurface;
         varying vec3 vGroundPos;
         ${triplanar ? "varying vec3 vGroundNormal;" : ""}
@@ -96,6 +105,13 @@ export function applyGroundDetail(
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
+        ${
+          riverMask
+            ? `vec2 riverUv = (vec2(vGroundPos.x, -vGroundPos.z) - riverOrigin) / riverSize;
+        if (all(greaterThan(riverUv, vec2(0.0))) && all(lessThan(riverUv, vec2(1.0))) &&
+            texture2D(riverMask, riverUv).r > 0.001) discard;`
+            : ""
+        }
         vec2 groundUv = vGroundPos.xz;
         ${
           triplanar
@@ -111,6 +127,15 @@ export function applyGroundDetail(
         float paving = (vSurface.y + vSurface.z) * broad;
         float detail = dot(fine * strength, vSurface) * 2.0 + broad * ${STRENGTH.patch} * vSurface.x + paving * ${STRENGTH.paving};
         vec3 warmth = vec3(1.0 + paving * ${PAVING_WARMTH}, 1.0, 1.0 - paving * ${PAVING_WARMTH});
+        ${
+          stoneCourses
+            ? `float courseY = vGroundPos.y / 0.55;
+        float bedJoint = 1.0 - smoothstep(0.0, 0.07, abs(fract(courseY) - 0.5));
+        float blockX = groundUv.x / 1.4 + 0.5 * mod(floor(courseY + 0.5), 2.0);
+        float headJoint = 1.0 - smoothstep(0.0, 0.04, abs(fract(blockX) - 0.5));
+        detail -= max(bedJoint, headJoint) * vSurface.y * 0.18;`
+            : ""
+        }
         diffuseColor.rgb *= (1.0 + detail) * warmth;`,
       )
       .replace(

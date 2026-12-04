@@ -46,7 +46,7 @@ import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
-import { mainRiver, riverPath, waterExits } from "./river.ts";
+import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { loadSky } from "./sky.ts";
 import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
@@ -204,7 +204,12 @@ export class CityView {
     );
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    applyGroundDetail(terrainMaterial, groundSurfaces);
+    const river = mainRiver(city.areas);
+    const riverEdges = river ? waterExits(river.polygon, city.bounds) : [];
+    const riverMask =
+      river && geometry.banks ? riverTerrainMask(river.polygon, city.bounds) : undefined;
+    if (riverMask) this.owned.push(riverMask.texture);
+    applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask });
     const terrain = buildTerrainGeometry(
       grid,
       sinkRoadBed(grid, heights, city.roads),
@@ -260,6 +265,18 @@ export class CityView {
       this.add(geometry.areas, areaMaterial, { cast: false, receive: true }, GROUND_LAYERS.areas);
     }
 
+    if (geometry.grass) {
+      this.add(geometry.grass, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), {
+        cast: false,
+        receive: false,
+      });
+    }
+    if (geometry.banks) {
+      const bankMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.94 });
+      applyGroundDetail(bankMaterial, groundSurfaces, { triplanar: true, stoneCourses: true });
+      this.add(geometry.banks, bankMaterial, { cast: false, receive: true });
+    }
+
     if (geometry.roads) {
       const roadMaterial = new MeshStandardMaterial({
         vertexColors: true,
@@ -304,10 +321,7 @@ export class CityView {
     });
     if (geometry.water) this.add(geometry.water, waterMaterial, { cast: false, receive: false });
 
-    const river = mainRiver(city.areas);
-    const exits = river
-      ? exitRects(waterExits(river.polygon, city.bounds), city.bounds, settings.outskirts)
-      : [];
+    const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
     const outerWater = rectsGeometry(exits, grid.waterLevel + WATER_LIFT);
     if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
     const outskirts = blocksGeometry(
@@ -388,6 +402,7 @@ export class CityView {
     this.addSmashables(city.props, world, models, propAtlas, shadows);
     this.addClosures(city, world, models, shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
+      wallMounts: geometry.wallAdMounts,
       billboards: platform.billboards,
     });
     this.root.add(this.ads.group);

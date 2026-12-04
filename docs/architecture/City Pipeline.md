@@ -96,7 +96,7 @@ Buildings do not change the terrain. Each one sits at `base`, the lowest ground 
 > Flattened like deep water and left out of the slope limit, fountain basins on a slope became pits: steps of up to 5.5 m per 8 m cell from the square into the water, so a wading cab dropped into a hole. Levelled to the rim, with the land graded down to it by the slope limit and settled again after the second blur (step 8), a pool is entered over ground that meets the limit.
 
 > [!note] No flattened bank margin
-> A bank margin flattened to river level would also flatten roads running along the river wall (Victoria Embankment) and the bridge abutments. The masked blur keeps banks sharp instead; the river wall is the one-cell slope between the last land node and the first water node.
+> A bank margin flattened to river level would also flatten roads running along the river wall (Victoria Embankment) and the bridge abutments. The masked blur keeps banks sharp instead; The renderer drapes a masonry embankment over the shoreline, from the waterline to the coping and paved path, using the existing road and bridge elevations.
 
 Physics, bridge decks and ramp surfaces built on this grid are described in [[Terrain and Physics]].
 
@@ -133,6 +133,8 @@ Physics, bridge decks and ramp surfaces built on this grid are described in [[Te
 Roads crossing a building footprint for 6 m or more (before steps 3–4 and the carriageway carve → after): London 49 → 1, Westminster 24 → 1, Covent Garden 7 → 0, Soho 2 → 0; each leftover is a service road right at the 6 m threshold. Road count: London 1342 → 1272, Westminster 274 → 248, Covent Garden 345 → 325, Soho 480 → 461.
 
 ### Buildings
+
+Before footprint resolution, mapgen subtracts water polygons from building outlines. Buildings entirely in water are dropped. Landward fragments with an effective width of at least 2.2 m continue through overlap and party-wall resolution. The checked-in maps apply water clearance and ad placement to the existing data so roads, spawns and terrain retain their previous geometry.
 
 - `building` ways and multipolygon relations (outer rings only); `building=no` and `building=roof` (canopies cars drive under) are skipped.
 - Height: `height` tag → `building:levels` × 3.2 m → deterministic pseudo-random 12–24 m seeded by the OSM id, so regenerating never reshuffles the skyline.
@@ -256,11 +258,11 @@ Candidates are then placed in this order, and each one is kept only when it pass
 
 | Kind      | Where                                                                                                                                              | Max | Min gap to same kind |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --- | -------------------- |
-| billboard | Every 120 m along non-bridge major-road chains, 4 m beyond the carriageway edge on a hash-chosen side. Not near a chain end.                       | 80  | 80 m                 |
-| post      | 12 m along each arm of a junction with at least 3 major or minor arms, 2 m beyond the carriageway edge on a hash-chosen side.                      | 120 | 60 m                 |
-| wall      | One per building at least 14 m tall: its longest edge that is at least 8 m long, is not a party wall, and faces a major or minor road within 25 m. | 150 | 100 m                |
+| billboard | Every 40 m along non-bridge major roads and minor roads at least 10 m wide, 4 m beyond the carriageway edge and away from chain ends.              | 120 | 80 m                 |
+| post      | 12 m along each arm of a junction with at least 3 major or minor arms, 2 m beyond the carriageway edge on a hash-chosen side.                      | 200 | 34 m                 |
+| wall      | One per building at least 14 m tall: its longest edge that is at least 8 m long, is not a party wall, and faces a major or minor road within 25 m. | 240 | 62 m                 |
 
-- Every billboard, OSM or procedural, is turned 35° from facing straight across the road towards the traffic approaching on its side. London drives on the left, so that lane has the billboard on its left and the turn is always clockwise (`heading = normal − 35°`). The face centre stays put; if the turned face now reaches the road, the centre moves back from the road in 1 m steps, up to 4 m, and the billboard is dropped if it still reaches it.
+- Billboards first try a 35° turn toward oncoming traffic and up to 4 m of additional setback. If that cannot fit, they try the opposite turn and then face straight across the road. Previously published billboards and posts are kept where they still pass placement checks.
 - Billboards and posts must stay at least 10 m from a slot of the other kind.
 - Ranking uses `hashUnit`, so the same map always gets the same slots.
 - Ids are kept across regenerations: `assignSlotIds` gives each new slot the id of an old slot of the same kind within 2 m, retires the unmatched old ids and takes fresh ids from `nextAdSlotId` (see [[Advertising#Slot ids]]). Ids are unique within a file but not dense.
@@ -329,4 +331,4 @@ The command writes `shared/data/london-soho.json`.
 | ------ | ---------------------------------- | ------------- | ------------- | ----------- | ----- | ---------- | ------- |
 | london | 51.4985, −0.1420, 51.5135, −0.1100 | 2215 × 1668 m | −2.6–26.2 m   | 0–85.1 m    | 40    | 400        | 1.04 MB |
 
-London's hills: the Thames is the floor (0 m); the Embankment sits at ~21 m (20–27 m along Victoria Embankment), Whitehall 19–29 m, Trafalgar Square ~39 m, Strand 31–48 m, and the ground keeps climbing north-west to Covent Garden Market (~60 m), Piccadilly Circus (~66 m), Chinatown (~77 m) and Charing Cross Road (up to 78 m). Haymarket climbs ~27 m from Pall Mall to Piccadilly; Villiers Street and Savoy Street climb ~14 m off the Embankment. Road grades (4 m steps, bridges excluded): median 2 %, 90th percentile 8 %, 99th 12 %.
+London's hills: the Thames is the floor (0 m); the Embankment sits at ~21 m (20–27 m along Victoria Embankment), Whitehall 19–29 m, Trafalgar Square ~39 m, Strand 31–48 m, and the ground keeps climbing north-west to Covent Garden Market (~34 m), Piccadilly Circus (~66 m), Chinatown (~77 m) and Charing Cross Road (up to 78 m). Haymarket climbs ~27 m from Pall Mall to Piccadilly; Villiers Street and Savoy Street climb ~14 m off the Embankment. Road grades (4 m steps, bridges excluded): median 2 %, 90th percentile 8 %, 99th 12 %.

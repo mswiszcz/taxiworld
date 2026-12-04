@@ -27,6 +27,7 @@ import {
 import { drawnCreative } from "../game/drawnCreative.ts";
 import type { Billboards } from "../platform/platform.ts";
 import { serverUrl } from "../net/serverUrl.ts";
+import { WALL_AD_OFFSET, type WallAdMount } from "./buildings/wallAds.ts";
 
 export type TextureLoad = (url: string) => Promise<Texture>;
 export type GroundHeight = (x: number, y: number) => number;
@@ -34,6 +35,7 @@ export type GroundHeight = (x: number, y: number) => number;
 export interface AdViewOptions {
   loader?: TextureLoad;
   billboards?: Billboards;
+  wallMounts?: ReadonlyMap<number, WallAdMount>;
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -172,9 +174,9 @@ function postPlan(
   ];
 }
 
-function wallPlan(position: Vec2, heading: number, ground: number, face: AdFace): Matrix4[] {
-  const y = ground + face.elevation + face.height / 2;
-  return [place(offset(position, heading, 0.06, 0), y, heading, UNIT)];
+function wallPlan({ position, heading, bottom }: WallAdMount, face: AdFace): Matrix4[] {
+  const y = bottom + face.height / 2;
+  return [place(offset(position, heading, WALL_AD_OFFSET, 0), y, heading, UNIT)];
 }
 
 function instancedMesh(
@@ -213,20 +215,23 @@ export class AdView {
   constructor(
     slots: readonly AdSlot[],
     groundHeight: GroundHeight,
-    { loader = loadCreative, billboards = "paid" }: AdViewOptions = {},
+    { loader = loadCreative, billboards = "paid", wallMounts }: AdViewOptions = {},
   ) {
     this.load = loader;
     this.billboards = billboards;
     const frames: Frames = { legs: [], panels: [], poles: [] };
     for (const slot of slots) {
-      const ground = groundHeight(slot.position[0], slot.position[1]);
       const face = AD_FACES[slot.kind];
+      if (slot.kind === "wall") {
+        const mount = wallMounts?.get(slot.id);
+        if (mount) this.plans.set(slot.id, { kind: slot.kind, faces: wallPlan(mount, face) });
+        continue;
+      }
+      const ground = groundHeight(slot.position[0], slot.position[1]);
       const faces =
         slot.kind === "billboard"
           ? billboardPlan(slot, ground, face, frames, groundHeight)
-          : slot.kind === "post"
-            ? postPlan(slot, ground, face, frames)
-            : wallPlan(slot.position, slot.heading, ground, face);
+          : postPlan(slot, ground, face, frames);
       this.plans.set(slot.id, { kind: slot.kind, faces });
     }
     this.faceGeometries = {

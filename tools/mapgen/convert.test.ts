@@ -410,6 +410,20 @@ describe("selectLandmarks", () => {
 });
 
 describe("convertCity", () => {
+  it("keeps buildings out of water", () => {
+    const { city } = convertCity(
+      [
+        buildWay(1, { natural: "water" }, square(0, 0, 25)),
+        buildWay(2, { building: "yes" }, square(0, 0, 8)),
+        buildWay(3, { building: "yes" }, square(25, 0, 8)),
+      ],
+      buildConfig(100),
+      () => 0,
+    );
+    expect(city.buildings).toHaveLength(1);
+    expect(city.buildings[0]!.footprint.every(([x]) => x >= 25)).toBe(true);
+  });
+
   const river = buildRelation(1, { natural: "water", water: "river" }, [
     {
       role: "outer",

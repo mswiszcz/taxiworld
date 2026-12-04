@@ -13,7 +13,6 @@ import { hashUnit } from "./hash.ts";
 import type { OsmElement } from "./osm.ts";
 import { JUNCTION_CLEARANCE, alongRoad } from "./props.ts";
 import {
-  AD_ON_ROAD,
   WALL_MIN_HEIGHT,
   createAdSlotCheck,
   createSegmentGrid,
@@ -44,11 +43,11 @@ interface Ranked {
 }
 
 const KIND_ORDER: AdSlotKind[] = ["billboard", "post", "wall"];
-const MAX_SLOTS: Record<AdSlotKind, number> = { billboard: 80, post: 120, wall: 150 };
-const SPACING: Record<AdSlotKind, number> = { billboard: 80, post: 60, wall: 100 };
+const MAX_SLOTS: Record<AdSlotKind, number> = { billboard: 120, post: 200, wall: 240 };
+const SPACING: Record<AdSlotKind, number> = { billboard: 80, post: 34, wall: 62 };
 const POST_BILLBOARD_GAP = 10;
 const SLOT_MATCH_DISTANCE = 2;
-const BILLBOARD_STEP = 120;
+const BILLBOARD_STEP = 40;
 const BILLBOARD_SETBACK = 4;
 const BILLBOARD_TURN = (35 * Math.PI) / 180;
 const BILLBOARD_MAX_PUSH = 4;
@@ -106,11 +105,12 @@ function nearestRoad(point: Vec2, roads: Road[]): { point: Vec2; road: Road; alo
 }
 
 function billboard(face: Vec2, normal: number, check: AdSlotCheck): AdPlacement | null {
-  const heading = normal - BILLBOARD_TURN;
-  for (let back = 0; back <= BILLBOARD_MAX_PUSH; back++) {
-    const position: Vec2 = [face[0] - back * Math.cos(normal), face[1] - back * Math.sin(normal)];
-    const slot = candidate("billboard", position, heading);
-    if (check(slot) !== AD_ON_ROAD) return slot;
+  for (const turn of [-BILLBOARD_TURN, BILLBOARD_TURN, 0]) {
+    for (let back = 0; back <= BILLBOARD_MAX_PUSH; back++) {
+      const position: Vec2 = [face[0] - back * Math.cos(normal), face[1] - back * Math.sin(normal)];
+      const slot = candidate("billboard", position, normal + turn);
+      if (check(slot) === null) return slot;
+    }
   }
   return null;
 }
@@ -146,8 +146,10 @@ function endCounts(roads: Road[]): Map<string, number> {
   return counts;
 }
 
-function majorChains(roads: Road[], counts: Map<string, number>): Road[] {
-  const pieces = roads.filter((r) => r.kind === "major" && !r.bridge);
+function billboardRoadChains(roads: Road[], counts: Map<string, number>): Road[] {
+  const pieces = roads.filter(
+    (r) => !r.bridge && (r.kind === "major" || (r.kind === "minor" && r.width >= 10)),
+  );
   const byEnd = new Map<string, Road[]>();
   for (const piece of pieces) {
     for (const end of [piece.points[0]!, piece.points[piece.points.length - 1]!]) {
@@ -197,7 +199,7 @@ function billboardCandidates(site: AdSite, check: AdSlotCheck): Ranked[] {
     count === 2 ? [] : [key.split(",").map(Number) as Vec2],
   );
   const candidates: Ranked[] = [];
-  for (const road of majorChains(site.roads, counts)) {
+  for (const road of billboardRoadChains(site.roads, counts)) {
     alongRoad(road.points, BILLBOARD_STEP, (point, angle) => {
       if (ends.some((end) => distance(end, point) < JUNCTION_CLEARANCE)) return;
       const rank = hashUnit(pointKey(point), 2);
@@ -324,7 +326,7 @@ const byRank = (a: Ranked, b: Ranked): number => a.rank - b.rank || byPosition(a
 const ranked = (candidates: Ranked[]): AdPlacement[] =>
   candidates.sort(byRank).map((candidate) => candidate.slot);
 
-export function generateAdSlots(site: AdSite): AdPlacement[] {
+export function generateAdSlots(site: AdSite, previous: readonly AdSlot[] = []): AdPlacement[] {
   const check = createAdSlotCheck(site);
   const chosen: AdPlacement[] = [];
   const fits = (slot: AdPlacement): boolean => {
@@ -344,6 +346,9 @@ export function generateAdSlots(site: AdSite): AdPlacement[] {
   };
   const ordered = [
     ...osmCandidates(site, check).sort(byPosition),
+    ...previous
+      .filter(({ kind }) => kind !== "wall")
+      .map(({ kind, position, heading }) => ({ kind, position, heading })),
     ...ranked(billboardCandidates(site, check)),
     ...ranked(postCandidates(site)),
     ...ranked(wallCandidates(site, check)),

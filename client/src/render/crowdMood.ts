@@ -53,8 +53,7 @@ export const LEG_SWING = 0.45;
 
 export const CAR_HALF_LENGTH = 2.2;
 export const CAR_HALF_WIDTH = 1;
-const SLIP_WIDTH = 2.2;
-const DANGER_MARGIN = 0.5;
+const DANGER_MARGIN = 0.25;
 const PUSH_MARGIN = 0.4;
 const PUSH_HALF_LENGTH = CAR_HALF_LENGTH + PUSH_MARGIN;
 const PUSH_HALF_WIDTH = CAR_HALF_WIDTH + PUSH_MARGIN;
@@ -87,20 +86,35 @@ export function lookaheadSeconds(speed: number): number {
   return Math.max(DODGE_LOOKAHEAD, (3 + 0.15 * speed) / speed);
 }
 
-export function dangerHalfWidth(car: Mover): number {
-  const slip = Math.atan2(car.vy, car.vx) - car.heading;
-  return CAR_HALF_WIDTH + Math.abs(Math.sin(slip)) * SLIP_WIDTH + DANGER_MARGIN;
-}
-
 export function impactSeconds(x: number, y: number, car: Mover): number {
   const speed = Math.hypot(car.vx, car.vy);
   if (speed < MOVING_SPEED) return Infinity;
   const dx = x - car.x;
   const dy = y - car.y;
-  const ahead = (dx * car.vx + dy * car.vy) / speed;
-  const lateral = Math.abs(dx * car.vy - dy * car.vx) / speed;
-  if (ahead <= 0 || lateral >= dangerHalfWidth(car)) return Infinity;
-  return Math.max(0, ahead - CAR_HALF_LENGTH) / speed;
+  const cos = Math.cos(car.heading);
+  const sin = Math.sin(car.heading);
+  const along = dx * cos + dy * sin;
+  const across = dy * cos - dx * sin;
+  const forward = car.vx * cos + car.vy * sin;
+  const sideways = car.vy * cos - car.vx * sin;
+  const nose = CAR_HALF_LENGTH + DANGER_MARGIN;
+  const side = CAR_HALF_WIDTH + DANGER_MARGIN;
+  let enter = 0;
+  let exit = Infinity;
+  for (const [offset, velocity, extent] of [
+    [along, forward, nose],
+    [across, sideways, side],
+  ] as const) {
+    if (Math.abs(velocity) < 1e-6) {
+      if (Math.abs(offset) >= extent) return Infinity;
+      continue;
+    }
+    const first = (offset - extent) / velocity;
+    const last = (offset + extent) / velocity;
+    enter = Math.max(enter, Math.min(first, last));
+    exit = Math.min(exit, Math.max(first, last));
+  }
+  return enter < exit ? enter : Infinity;
 }
 
 export function carsNear(

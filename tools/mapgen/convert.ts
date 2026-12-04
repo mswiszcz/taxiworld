@@ -33,6 +33,7 @@ import type { OsmElement, Tags } from "./osm.ts";
 import { ELEVATION_ATTRIBUTION, type ElevationSource } from "./elevation.ts";
 import {
   clearSolids,
+  clearWater,
   insetPiece,
   overlappingPairs,
   partyWalls,
@@ -546,10 +547,13 @@ export function convertCity(
     bounds,
   );
   const resolved = resolveFootprints(
-    [
-      ...clearSolids(carved, solids, (message) => warnings.push(message)),
-      ...solids.map(({ osmId, height, footprint }) => ({ osmId, height, footprint })),
-    ],
+    clearWater(
+      [
+        ...clearSolids(carved, solids, (message) => warnings.push(message)),
+        ...solids.map(({ osmId, height, footprint }) => ({ osmId, height, footprint })),
+      ],
+      water,
+    ),
     (message) => warnings.push(message),
   );
   const roads = throughBuildings(
@@ -587,16 +591,19 @@ export function convertCity(
     ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
     ...perimeter.blockades,
   ];
-  const placements = generateAdSlots({
-    roads: cityRoads,
-    buildings,
-    solids: solids.map((solid) => solid.footprint),
-    landmarks,
-    spawnPoints,
-    props,
-    isClear,
-    advertising: advertisingNodes(advertising, project),
-  });
+  const placements = generateAdSlots(
+    {
+      roads: cityRoads,
+      buildings,
+      solids: solids.map((solid) => solid.footprint),
+      landmarks,
+      spawnPoints,
+      props,
+      isClear,
+      advertising: advertisingNodes(advertising, project),
+    },
+    history?.adSlots,
+  );
   const { adSlots, nextAdSlotId } = assignSlotIds(placements, history);
 
   return {

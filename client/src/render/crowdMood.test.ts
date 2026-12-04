@@ -138,6 +138,11 @@ describe("Reactions", () => {
   });
 
   describe("with a car passing at distance", () => {
+    it("clears a person at the kerb", () => {
+      const car = { ...speeding, y: -0.4 };
+      expect(react([car]).mood).toBe("idle");
+    });
+
     it("stays put", () => {
       const beside = { ...speeding, y: -2.5 };
       expect(react([beside]).mood).toBe("idle");

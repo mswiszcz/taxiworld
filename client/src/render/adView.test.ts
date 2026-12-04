@@ -10,6 +10,7 @@ const slots: AdSlot[] = [
 ];
 
 const flat = () => 0;
+const wallMounts = new Map([[3, { position: [40, 0] as [number, number], heading: 0, bottom: 4 }]]);
 const okLoad: TextureLoad = () => Promise.resolve(new Texture());
 
 const countOf = (view: AdView, key: string): number | undefined => {
@@ -26,7 +27,7 @@ describe("AdView", () => {
 
   describe("with no assignments", () => {
     it("shows every slot on the placeholder face", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       expect(countOf(view, "billboard:")).toBe(2);
       expect(countOf(view, "post:")).toBe(2);
       expect(countOf(view, "wall:")).toBe(1);
@@ -35,7 +36,7 @@ describe("AdView", () => {
 
   describe("when ads are applied", () => {
     it("puts each slot on its creative face", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([
         [1, "neon"],
         [2, "neon"],
@@ -48,7 +49,7 @@ describe("AdView", () => {
     });
 
     it("keeps slots missing from a partial update", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([
         [1, "neon"],
         [3, "bank"],
@@ -60,14 +61,14 @@ describe("AdView", () => {
     });
 
     it("ignores unknown slot ids", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([[99, "neon"]]);
       expect(countOf(view, "billboard:neon")).toBeUndefined();
       expect(countOf(view, "billboard:")).toBe(2);
     });
 
     it("ignores malformed creative ids", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([[1, "Not A Creative"]]);
       expect(countOf(view, "billboard:Not A Creative")).toBeUndefined();
       expect(countOf(view, "billboard:")).toBe(2);
@@ -75,7 +76,7 @@ describe("AdView", () => {
 
     it("loads each creative once across applies", () => {
       const load = vi.fn(okLoad);
-      const view = new AdView(slots, flat, { loader: load });
+      const view = new AdView(slots, flat, { wallMounts, loader: load });
       view.apply([[1, "neon"]]);
       view.apply([[2, "neon"]]);
       view.apply([[1, "neon"]]);
@@ -87,7 +88,7 @@ describe("AdView", () => {
     it("keeps the placeholder face without throwing", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const failing: TextureLoad = () => Promise.reject(new Error("offline"));
-      const view = new AdView(slots, flat, { loader: failing });
+      const view = new AdView(slots, flat, { wallMounts, loader: failing });
       expect(() => view.apply([[1, "neon"]])).not.toThrow();
       await flush();
       expect(countOf(view, "billboard:neon")).toBe(2);
@@ -98,7 +99,7 @@ describe("AdView", () => {
     const facing = [0, Math.PI / 3, 2];
 
     function faceBases(heading: number) {
-      const view = new AdView([{ ...slots[0]!, heading }], flat, { loader: okLoad });
+      const view = new AdView([{ ...slots[0]!, heading }], flat, { wallMounts, loader: okLoad });
       const mesh = view.group.getObjectByName("billboard:") as InstancedMesh;
       const matrix = new Matrix4();
       return Array.from({ length: mesh.count }, (_, index) => {
@@ -141,7 +142,7 @@ describe("AdView", () => {
     };
 
     it("hides its frame and faces", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(1, true);
       expect(visible(view, "legs")).toBe(0);
       expect(visible(view, "panels")).toBe(1);
@@ -151,7 +152,7 @@ describe("AdView", () => {
     });
 
     it("keeps every face mesh instance", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       const before = view.group.children.slice();
       view.setBroken(1, true);
       view.setBroken(2, true);
@@ -161,14 +162,14 @@ describe("AdView", () => {
     });
 
     it("stays hidden after ads are applied", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(1, true);
       view.apply([[1, "neon"]]);
       expect(visible(view, "billboard:neon")).toBe(0);
     });
 
     it("shows it again on restore", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(2, true);
       view.setBroken(2, false);
       expect(visible(view, "poles")).toBe(1);
@@ -177,7 +178,7 @@ describe("AdView", () => {
     });
 
     it("keeps a wall mural up", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(3, true);
       expect(countOf(view, "wall:")).toBe(1);
     });
@@ -186,7 +187,7 @@ describe("AdView", () => {
   describe("with a sloped street under a billboard", () => {
     it("runs each leg from its ground to the top", () => {
       const slope: GroundHeight = (_x, y) => y * 0.1;
-      const view = new AdView([slots[0]!], slope, { loader: okLoad });
+      const view = new AdView([slots[0]!], slope, { wallMounts, loader: okLoad });
       const legs = view.group.getObjectByName("legs");
       expect(legs).toBeInstanceOf(InstancedMesh);
       const matrix = new Matrix4();
@@ -208,7 +209,7 @@ describe("AdView", () => {
 
   describe("when disposed", () => {
     it("empties the group", () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([[1, "neon"]]);
       view.dispose();
       expect(view.group.children).toHaveLength(0);
@@ -228,7 +229,7 @@ describe("AdView", () => {
 
     it("reports a loaded creative after 500 ms", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await settle();
@@ -238,7 +239,7 @@ describe("AdView", () => {
 
     it("does not report before 500 ms", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await settle();
@@ -250,7 +251,7 @@ describe("AdView", () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const onShown = vi.fn();
       const failing: TextureLoad = () => Promise.reject(new Error("offline"));
-      const view = new AdView(slots, flat, { loader: failing });
+      const view = new AdView(slots, flat, { wallMounts, loader: failing });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
@@ -259,7 +260,7 @@ describe("AdView", () => {
 
     it("reports a reassigned slot again", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
@@ -270,7 +271,7 @@ describe("AdView", () => {
 
     it("skips an assignment already reported", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
@@ -281,7 +282,7 @@ describe("AdView", () => {
 
     it("reports once per coalesced window", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(200);
@@ -295,7 +296,7 @@ describe("AdView", () => {
 
     it("resetReports re-reports loaded slots", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
@@ -306,7 +307,7 @@ describe("AdView", () => {
 
     it("stays silent after dispose", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await settle();
@@ -316,7 +317,7 @@ describe("AdView", () => {
     });
 
     it("tolerates a missing onShown listener", async () => {
-      const view = new AdView(slots, flat, { loader: okLoad });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
       expect(countOf(view, "billboard:neon")).toBe(2);
@@ -334,7 +335,7 @@ describe("AdView", () => {
 
     it("loads only parody creatives", () => {
       const load = vi.fn(okLoad);
-      const view = new AdView(slots, flat, { loader: load, billboards: "parody" });
+      const view = new AdView(slots, flat, { wallMounts, loader: load, billboards: "parody" });
       view.apply([
         [1, "neon"],
         [3, "acme-mural"],
@@ -344,7 +345,7 @@ describe("AdView", () => {
     });
 
     it("fills every slot before any assignment", () => {
-      const view = new AdView(slots, flat, { loader: okLoad, billboards: "parody" });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad, billboards: "parody" });
       expect(countOf(view, "billboard:")).toBeUndefined();
       expect(countOf(view, "post:")).toBeUndefined();
       expect(countOf(view, "wall:")).toBeUndefined();
@@ -352,7 +353,7 @@ describe("AdView", () => {
 
     it("never reports a slot", async () => {
       const onShown = vi.fn();
-      const view = new AdView(slots, flat, { loader: okLoad, billboards: "parody" });
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad, billboards: "parody" });
       view.onShown = onShown;
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);

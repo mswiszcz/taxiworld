@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Color, Vector3, type BufferGeometry } from "three";
+import {
+  Color,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  Raycaster,
+  Vector3,
+  type BufferGeometry,
+} from "three";
 import {
   CollisionWorld,
   bridgeSpans,
@@ -47,6 +55,7 @@ import {
   type CitySurface,
 } from "./cityGeometry.ts";
 import { PARAPET_RISE, PLINTH_MIN } from "./buildings/envelope.ts";
+import { AdView } from "./adView.ts";
 
 type CityFixture = Pick<CityData, "buildings" | "roads" | "areas"> &
   Partial<Pick<CityData, "props">>;
@@ -125,6 +134,75 @@ function heightsWhere(geometry: BufferGeometry, keep: (facade: number) => boolea
 }
 
 const emptyCity: CityFixture = { buildings: [], roads: [], areas: [] };
+
+it("keeps all mural corners on a facade", () => {
+  const adSlots: CityData["adSlots"] = [
+    { id: 8, kind: "wall", position: [10, 0], heading: -Math.PI / 2 },
+  ];
+  const geometry = buildCityGeometry(
+    { ...emptyCity, buildings: [{ footprint: square(0, 0, 20), height: 11, base: 0 }], adSlots },
+    flat,
+  );
+  const ads = new AdView(adSlots, flat.surfaceHeight, { wallMounts: geometry.wallAdMounts });
+  const mural = ads.group.getObjectByName("wall:") as InstancedMesh;
+  expect(mural.count).toBe(1);
+  const matrix = new Matrix4();
+  mural.getMatrixAt(0, matrix);
+  const city = geometry.buildingChunks.map((chunk) => new Mesh(chunk));
+  const corners = mural.geometry.getAttribute("position");
+  for (let i = 0; i < corners.count; i++) {
+    const corner = new Vector3().fromBufferAttribute(corners, i).applyMatrix4(matrix);
+    const ray = new Raycaster(corner, new Vector3(0, 0, -1), 0, 0.15);
+    expect(ray.intersectObjects(city).length).toBeGreaterThan(0);
+  }
+  ads.dispose();
+});
+
+it.each([
+  { footprint: square(8, -5.2, 5) },
+  {
+    footprint: [
+      [-12, -0.12],
+      [33, -0.12],
+      [33, -0.075],
+      [-12, -0.075],
+    ] as Vec2[],
+  },
+])("omits a mural behind a neighbour", ({ footprint }) => {
+  const adSlots: CityData["adSlots"] = [
+    { id: 8, kind: "wall", position: [10, 0], heading: -Math.PI / 2 },
+  ];
+  const buildings: Building[] = [
+    { footprint: square(0, 0, 20), height: 11, base: 0 },
+    { footprint, height: 7, base: 0 },
+  ];
+  const geometry = buildCityGeometry({ ...emptyCity, buildings, adSlots }, flat);
+  const ads = new AdView(adSlots, flat.surfaceHeight, { wallMounts: geometry.wallAdMounts });
+  expect(ads.group.getObjectByName("wall:")).toBeUndefined();
+  ads.dispose();
+});
+
+it("levels the paving across the bank", () => {
+  const surface: CitySurface = {
+    ...flat,
+    surfaceHeight: (_x, y) => Math.max(0, y - 37) * 0.75,
+    waterLevel: () => 0,
+  };
+  const geometry = buildCityGeometry(
+    {
+      ...emptyCity,
+      bounds: { minX: 0, maxX: 40, minY: -10, maxY: 60 },
+      areas: [{ kind: "water", polygon: square(0, 0, 40) }],
+    },
+    surface,
+  );
+  expect(geometry.banks).toBeDefined();
+  const bank = new Mesh(geometry.banks);
+  const topAt = (y: number) =>
+    new Raycaster(new Vector3(20, 50, -y), new Vector3(0, -1, 0)).intersectObject(bank)[0]?.point.y;
+  expect(topAt(39.2)).toBeGreaterThan(surface.surfaceHeight(20, 39.2));
+  expect(topAt(41)).toBeCloseTo(topAt(39.2)!, 4);
+});
 
 function styledFootprint(
   kind: FacadeKind,

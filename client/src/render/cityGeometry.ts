@@ -52,6 +52,7 @@ import {
 } from "./facades.ts";
 import { BAY_METRES, wallSpan } from "./facadeAtlas.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
+import { grassGeometry } from "./grass.ts";
 import type { Restyle } from "./landmarks.ts";
 import {
   MIN_BUILDING_HEIGHT,
@@ -89,6 +90,8 @@ import {
   type Span,
 } from "./buildings/quads.ts";
 import { roadMarkings, type MarkingColor } from "./streetMarkings.ts";
+import { mountWallAds, type WallAdMount } from "./buildings/wallAds.ts";
+import { mainRiver, waterExits } from "./river.ts";
 
 export const CHUNK_SIZE = 256;
 export const DRAPE_STEP = 3;
@@ -252,9 +255,12 @@ export interface SliceRing {
 
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
+  wallAdMounts: ReadonlyMap<number, WallAdMount>;
   drawnTops: ReadonlyMap<number, number>;
   sliceRings: readonly SliceRing[];
   areas: BufferGeometry | undefined;
+  grass: BufferGeometry | undefined;
+  banks: BufferGeometry | undefined;
   roads: BufferGeometry | undefined;
   markings: BufferGeometry | undefined;
   bridges: BufferGeometry | undefined;
@@ -263,7 +269,8 @@ export interface CityGeometry {
 }
 
 export function buildCityGeometry(
-  city: Pick<CityData, "buildings" | "roads" | "areas"> & Partial<Pick<CityData, "props">>,
+  city: Pick<CityData, "buildings" | "roads" | "areas"> &
+    Partial<Pick<CityData, "props" | "adSlots" | "bounds">>,
   surface: CitySurface,
   decor: BuildingDecor = {},
 ): CityGeometry {
@@ -283,6 +290,7 @@ export function buildCityGeometry(
     decor,
     skipped,
     ceilings,
+    city.adSlots,
   );
   const roadIndex = new DrivableRoadIndex(city.roads);
   const plazas = new PolygonGrid(
@@ -291,11 +299,24 @@ export function buildCityGeometry(
   const buildingPolys = new PolygonGrid(
     city.buildings.flatMap((b, i) => (skipped.has(i) ? [] : [b.footprint])),
   );
+  const water = city.areas.filter((area) => area.kind === "water");
+  const wet = waterBoxes(water);
   return {
     buildingChunks: buildings.chunks,
+    wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
     sliceRings: buildings.sliceRings,
     areas: buildAreas(city.areas, surface, roadIndex, plazas),
+    grass: grassGeometry(
+      city.areas,
+      (x, y) => surface.surfaceHeight(x, y) + AREA_LIFT,
+      (x, y) =>
+        !insideWaterBoxes(x, y, wet) &&
+        !plazas.contains(x, y) &&
+        !buildingPolys.contains(x, y) &&
+        !roadIndex.insideOther(x, y, undefined, 2.2),
+    ),
+    banks: city.bounds ? buildBanks(water, city.bounds, surface, roadIndex) : undefined,
     roads: buildRoads(
       city.roads.filter((road) => !road.bridge),
       surface,
@@ -306,10 +327,7 @@ export function buildCityGeometry(
     ),
     markings: buildMarkings(city.roads, surface, plazas, buildingPolys),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
-    water: buildWater(
-      city.areas.filter((area) => area.kind === "water"),
-      surface,
-    ),
+    water: buildWater(water, surface),
     ramps: buildRamps(ramps, surface),
   };
 }
@@ -1473,7 +1491,13 @@ function buildBuildingChunks(
   decor: BuildingDecor,
   skipped: ReadonlySet<number> = new Set(decor.hidden),
   ceilings: ReadonlyMap<number, number> = new Map(),
-): { chunks: BufferGeometry[]; drawnTops: Map<number, number>; sliceRings: SliceRing[] } {
+  adSlots: CityData["adSlots"] = [],
+): {
+  chunks: BufferGeometry[];
+  drawnTops: Map<number, number>;
+  sliceRings: SliceRing[];
+  wallAdMounts: ReadonlyMap<number, WallAdMount>;
+} {
   const footprints = new SpatialGrid<Vec2[]>(32);
   buildings.forEach(({ footprint }, index) => {
     if (skipped.has(index) || footprint.length === 0) return;
@@ -1549,6 +1573,7 @@ function buildBuildingChunks(
   return {
     chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
     drawnTops: env.tops,
+    wallAdMounts: mountWallAds(adSlots, env.slices),
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
   };
 }
@@ -1657,7 +1682,7 @@ class RibbonBuilder {
     heightAt: HeightAt,
     color: Color | readonly Color[],
     surface: Surface = "none",
-    drape = true,
+    drape: boolean | ((station: number, section: number) => number) = true,
   ): void {
     const line = dedupe(points);
     if (line.length < 2 || sections.length < 2) return;
@@ -1671,7 +1696,8 @@ class RibbonBuilder {
         const px = x + nx * offset * scale;
         const py = y + ny * offset * scale;
         const c = Array.isArray(color) ? color[k]! : color;
-        this.positions.push(px, (drape ? heightAt(px, py) : centre) + lift, -py);
+        const level = typeof drape === "function" ? drape(i, k) : drape ? heightAt(px, py) : centre;
+        this.positions.push(px, level + lift, -py);
         this.colors.push(c.r, c.g, c.b);
         if (this.textured) this.surfaces.push(...weights);
       });
@@ -1858,6 +1884,98 @@ function insideWaterBoxes(x: number, y: number, boxes: readonly WaterBox[]): boo
     if (inside) return true;
   }
   return false;
+}
+
+function buildBanks(
+  waters: readonly Area[],
+  bounds: CityData["bounds"],
+  surface: CitySurface,
+  roads: DrivableSegmentIndex,
+): BufferGeometry | undefined {
+  const river = mainRiver(waters);
+  if (!river || waterExits(river.polygon, bounds).length === 0) return undefined;
+  const ring = cleanRing(river.polygon);
+  if (signedArea(ring) < 0) ring.reverse();
+  const builder = new RibbonBuilder(true);
+  const level = surface.waterLevel(river.polygon) + WATER_LIFT;
+  // Positive offsets point into the Thames. The stone face sits over the coarse terrain bank.
+  const stone: Section[] = [
+    [5.4, 0],
+    [4.6, 0],
+    [3.7, 0],
+    [2, 0],
+  ];
+  const limestone = [0x62584a, 0x8c7c67, 0x9e8e78, 0xaa9980].map((c) => new Color(c));
+  const coping: Section[] = [
+    [2, 0.02],
+    [1.75, 0.2],
+    [1.25, 0.2],
+    [1, 0.02],
+  ];
+  const cap = new Color(0xc0ad90);
+  const promenade: Section[] = [
+    [1, 0.03],
+    [-0.5, 0.03],
+    [-2.7, 0.03],
+  ];
+  const paving = new Color(0x9f9a8d);
+  const line = drapeLine([...ring, ring[0]!], 1.5);
+  let run: Vec2[] = [];
+  const flush = () => {
+    if (run.length < 2) {
+      run = [];
+      return;
+    }
+    const heights = run.map(([x, y], i) => {
+      const [nx, ny, scale] = miterNormal(run, i);
+      const ground = (offset: number) =>
+        surface.surfaceHeight(x + nx * scale * offset, y + ny * scale * offset);
+      return Math.max(level + 0.6, ground(-8), ground(-11), ground(-14)) + 0.06;
+    });
+    const deck = (i: number) => {
+      const first = Math.max(0, i - 4);
+      const last = Math.min(heights.length, i + 5);
+      return heights.slice(first, last).reduce((sum, h) => sum + h, 0) / (last - first);
+    };
+    const face = (i: number, k: number) => {
+      const top = deck(i);
+      const fraction = (5.4 - stone[k]![0]) / 3.4;
+      return level - 0.12 + (top - level + 0.12) * fraction;
+    };
+    builder.add(run, stone, surface.surfaceHeight, limestone, "slab", face);
+    builder.add(run, coping, surface.surfaceHeight, cap, "plaza", deck);
+    const nearRoad = run.some(([x, y]) => roads.insideOther(x, y, undefined, 2.4));
+    builder.add(
+      run,
+      nearRoad
+        ? [
+            [1, 0.03],
+            [-0.15, 0.03],
+          ]
+        : promenade,
+      surface.surfaceHeight,
+      paving,
+      "plaza",
+      deck,
+    );
+    run = [];
+  };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]!;
+    const b = line[i]!;
+    const x = (a[0] + b[0]) / 2;
+    const y = (a[1] + b[1]) / 2;
+    const atMapEdge =
+      Math.min(x - bounds.minX, bounds.maxX - x, y - bounds.minY, bounds.maxY - y) < 0.3;
+    if (atMapEdge) {
+      flush();
+    } else {
+      if (run.length === 0) run.push(a);
+      run.push(b);
+    }
+  }
+  flush();
+  return builder.build();
 }
 
 function addAdaptiveTriangle(

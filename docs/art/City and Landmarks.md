@@ -383,3 +383,7 @@ Measured on London (desktop profile, headless Chrome) before the visual-quality 
 - [[Art Direction]]
 - [[Client]]
 - [[City Pipeline]]
+
+### Thames embankments and park grass
+
+The Thames shoreline has limestone facing, coping and a paved strip level across its width, with a stone face that slopes outward toward the water. The paving narrows next to carriageways, and the embankment stops at map cuts. The terrain material clips the submerged bank so the coarser terrain mesh stays behind the stonework. Green areas have two-triangle grass tufts over the existing grass texture. All tufts share a mesh, with up to 9,000 per city and no shadow pass. Water, buildings, paved plazas and roads are excluded.
