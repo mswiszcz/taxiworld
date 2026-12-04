@@ -202,6 +202,8 @@ it("levels the paving across the bank", () => {
     new Raycaster(new Vector3(20, 50, -y), new Vector3(0, -1, 0)).intersectObject(bank)[0]?.point.y;
   expect(topAt(39.2)).toBeGreaterThan(surface.surfaceHeight(20, 39.2));
   expect(topAt(41)).toBeCloseTo(topAt(39.2)!, 4);
+  expect(topAt(46)).toBeGreaterThanOrEqual(surface.surfaceHeight(20, 46));
+  expect(topAt(51.8)).toBeCloseTo(surface.surfaceHeight(20, 51.8), 0);
 });
 
 function styledFootprint(

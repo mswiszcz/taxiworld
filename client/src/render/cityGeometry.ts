@@ -1697,22 +1697,25 @@ class RibbonBuilder {
 
   add(
     points: readonly Vec2[],
-    sections: readonly Section[],
+    sections: readonly Section[] | ((station: number) => readonly Section[]),
     heightAt: HeightAt,
     color: Color | readonly Color[],
     surface: Surface = "none",
-    drape: boolean | ((station: number, section: number) => number) = true,
+    drape = true,
     widthProfile?: { halfs: readonly number[]; base: number; mode: "scale" | "shift" },
   ): void {
     const line = dedupe(points);
-    if (line.length < 2 || sections.length < 2) return;
+    if (line.length < 2) return;
+    const stride = typeof sections === "function" ? sections(0).length : sections.length;
+    if (stride < 2) return;
     const base = this.positions.length / 3;
     const weights = surfaceWeights(surface);
     for (let i = 0; i < line.length; i++) {
       const [nx, ny, scale] = miterNormal(line, i);
       const [x, y] = line[i]!;
       const centre = drape ? 0 : heightAt(x, y);
-      sections.forEach(([offset, lift], k) => {
+      const profile = typeof sections === "function" ? sections(i) : sections;
+      profile.forEach(([offset, lift], k) => {
         let eff = offset;
         if (widthProfile) {
           const h = widthProfile.halfs[i] ?? widthProfile.base;
@@ -1724,13 +1727,12 @@ class RibbonBuilder {
         const px = x + nx * eff * scale;
         const py = y + ny * eff * scale;
         const c = Array.isArray(color) ? color[k]! : color;
-        const level = typeof drape === "function" ? drape(i, k) : drape ? heightAt(px, py) : centre;
+        const level = drape ? heightAt(px, py) : centre;
         this.positions.push(px, level + lift, -py);
         this.colors.push(c.r, c.g, c.b);
         if (this.textured) this.surfaces.push(...weights);
       });
     }
-    const stride = sections.length;
     for (let i = 0; i < line.length - 1; i++) {
       for (let k = 0; k < stride - 1; k++) {
         const a = base + i * stride + k;
@@ -1926,66 +1928,145 @@ function buildBanks(
   if (signedArea(ring) < 0) ring.reverse();
   const builder = new RibbonBuilder(true);
   const level = surface.waterLevel(river.polygon) + WATER_LIFT;
-  // Positive offsets point into the Thames. The stone face sits over the coarse terrain bank.
-  const stone: Section[] = [
-    [5.4, 0],
-    [4.6, 0],
-    [3.7, 0],
-    [2, 0],
-  ];
+  const buriedLevel = level - 0.5;
+  const stone = [3.25, 2.8, 2.3, 1.8] as const;
   const limestone = [0x62584a, 0x8c7c67, 0x9e8e78, 0xaa9980].map((c) => new Color(c));
-  const coping: Section[] = [
-    [2, 0.02],
-    [1.75, 0.2],
-    [1.25, 0.2],
-    [1, 0.02],
-  ];
   const cap = new Color(0xc0ad90);
-  const promenade: Section[] = [
-    [1, 0.03],
-    [-0.5, 0.03],
-    [-2.7, 0.03],
-  ];
   const paving = new Color(0x9f9a8d);
+  const datum = () => 0;
+  const wet = waterBoxes([river]);
+  const shore = new SpatialGrid<[Vec2, Vec2]>(16);
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    shore.insertBox(
+      Math.min(a[0], b[0]),
+      Math.min(a[1], b[1]),
+      Math.max(a[0], b[0]),
+      Math.max(a[1], b[1]),
+      [a, b],
+    );
+  });
   const line = drapeLine([...ring, ring[0]!], 1.5);
   let run: Vec2[] = [];
   const flush = () => {
-    if (run.length < 2) {
-      run = [];
-      return;
+    if (run.length >= 2) {
+      const stations = run.map(([x, y], i) => {
+        const [nx, ny, scale] = miterNormal(run, i);
+        const point = (landward: number): Vec2 => [
+          x - nx * scale * landward,
+          y - ny * scale * landward,
+        ];
+        let waterRoom: number = stone[0];
+        // An offset must leave room for the neighboring station on short, sharp bends.
+        for (const neighbor of [run[i - 1], run[i + 1]]) {
+          if (!neighbor) continue;
+          const dx = neighbor[0] - x;
+          const dy = neighbor[1] - y;
+          const projection = (dx * nx + dy * ny) * scale;
+          const halfSpan = (dx * dx + dy * dy) * 0.49;
+          if (projection > 0) waterRoom = Math.min(waterRoom, halfSpan / projection);
+        }
+        const outside = ([px, py]: Vec2): boolean =>
+          px < bounds.minX || px > bounds.maxX || py < bounds.minY || py > bounds.maxY;
+        const meetsAnotherBank = ([px, py]: Vec2, offset: number): boolean =>
+          [...shore.near(px, py, offset)].some(
+            ([a, b]) => distanceToSegment(px, py, a, b) < offset - 0.08,
+          );
+        const edgeDistance = Math.min(
+          x - bounds.minX,
+          bounds.maxX - x,
+          y - bounds.minY,
+          bounds.maxY - y,
+        );
+        const apronDepth = 9 + Math.min(3, Math.max(0, edgeDistance) * 1.5);
+        let reach = 0;
+        for (let next = 0.25; next <= apronDepth; next += 0.25) {
+          const at = point(next);
+          if (
+            outside(at) ||
+            insideWaterBoxes(...at, wet) ||
+            roads.insideOther(...at, undefined, 0.3)
+          ) {
+            break;
+          }
+          reach = next;
+        }
+        let toe = 0;
+        for (let next = 0.125; next <= waterRoom; next += 0.125) {
+          const at = point(-next);
+          if (outside(at) || meetsAnotherBank(at, next) || !insideWaterBoxes(...at, wet)) break;
+          toe = next;
+        }
+        const ground = surface.surfaceHeight(...point(reach));
+        return {
+          reach,
+          ground,
+          scale: toe / stone[0],
+          top: Math.max(level + 0.6, ground + AREA_LIFT),
+        };
+      });
+      // Carry the crest through tight bends where the apron has to meet the slope early.
+      const crest = stations.map(({ top }) => top);
+      for (let i = 1; i < crest.length; i++) {
+        const runLength = Math.hypot(run[i]![0] - run[i - 1]![0], run[i]![1] - run[i - 1]![1]);
+        crest[i] = Math.max(crest[i]!, crest[i - 1]! - 0.18 * runLength);
+      }
+      for (let i = crest.length - 2; i >= 0; i--) {
+        const runLength = Math.hypot(run[i + 1]![0] - run[i]![0], run[i + 1]![1] - run[i]![1]);
+        crest[i] = Math.max(crest[i]!, crest[i + 1]! - 0.18 * runLength);
+      }
+      // Consecutive strips share the same crest, coping edges and paved deck.
+      builder.add(
+        run,
+        (i) => {
+          const { scale } = stations[i]!;
+          const top = crest[i]!;
+          return stone.map((offset): Section => [
+            offset * scale,
+            lerp(top, buriedLevel, (offset - stone[3]!) / (stone[0]! - stone[3]!)),
+          ]);
+        },
+        datum,
+        limestone,
+        "slab",
+        false,
+      );
+      builder.add(
+        run,
+        (i) => {
+          const { scale } = stations[i]!;
+          const top = crest[i]!;
+          return [
+            [1.8 * scale, top],
+            [1.6 * scale, top + 0.18],
+            [1.2 * scale, top + 0.18],
+            [scale, top],
+          ];
+        },
+        datum,
+        cap,
+        "plaza",
+        false,
+      );
+      builder.add(
+        run,
+        (i) => {
+          const { reach, ground, scale } = stations[i]!;
+          const top = crest[i]!;
+          const pavedReach = reach * Math.max(0, 0.72 - (top - ground) / 4);
+          return [
+            [scale, top],
+            [-pavedReach, top],
+            [-reach, ground],
+            [-reach, Math.min(ground - 0.25, buriedLevel)],
+          ];
+        },
+        datum,
+        paving,
+        "plaza",
+        false,
+      );
     }
-    const heights = run.map(([x, y], i) => {
-      const [nx, ny, scale] = miterNormal(run, i);
-      const ground = (offset: number) =>
-        surface.surfaceHeight(x + nx * scale * offset, y + ny * scale * offset);
-      return Math.max(level + 0.6, ground(-8), ground(-11), ground(-14)) + 0.06;
-    });
-    const deck = (i: number) => {
-      const first = Math.max(0, i - 4);
-      const last = Math.min(heights.length, i + 5);
-      return heights.slice(first, last).reduce((sum, h) => sum + h, 0) / (last - first);
-    };
-    const face = (i: number, k: number) => {
-      const top = deck(i);
-      const fraction = (5.4 - stone[k]![0]) / 3.4;
-      return level - 0.12 + (top - level + 0.12) * fraction;
-    };
-    builder.add(run, stone, surface.surfaceHeight, limestone, "slab", face);
-    builder.add(run, coping, surface.surfaceHeight, cap, "plaza", deck);
-    const nearRoad = run.some(([x, y]) => roads.insideOther(x, y, undefined, 2.4));
-    builder.add(
-      run,
-      nearRoad
-        ? [
-            [1, 0.03],
-            [-0.15, 0.03],
-          ]
-        : promenade,
-      surface.surfaceHeight,
-      paving,
-      "plaza",
-      deck,
-    );
     run = [];
   };
   for (let i = 1; i < line.length; i++) {
