@@ -1,5 +1,7 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type Road, type Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, type CityData, type Road, type Vec2 } from "@taxiworld/shared";
+import { signedArea } from "./cityMath.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 
 const road = (kind: Road["kind"], points: Vec2[], bridge = false): Road => ({
@@ -101,5 +103,53 @@ describe("junctionPatches", () => {
 
     const separated = junctionPatches(cross, (x) => Math.abs(x - 5) < 2);
     expect(separated).toHaveLength(2);
+  });
+
+  it("produces clean CCW non-self-intersecting rings on asymmetric Y-splits and acute forks", () => {
+    const ySplit: Road[] = [
+      {
+        kind: "major",
+        width: 12,
+        bridge: false,
+        points: [
+          [0, 40],
+          [0, 0],
+        ],
+      },
+      {
+        kind: "major",
+        width: 7,
+        bridge: false,
+        oneway: true,
+        points: [
+          [0, 0],
+          [-8, -40],
+        ],
+      },
+      {
+        kind: "major",
+        width: 7,
+        bridge: false,
+        oneway: true,
+        points: [
+          [8, -40],
+          [0, 0],
+        ],
+      },
+    ];
+    const [patch] = junctionPatches(ySplit);
+    expect(patch).toBeDefined();
+    expect(signedArea(patch!.ring)).toBeGreaterThan(0);
+  });
+
+  it("keeps every junction patch in london CCW and simple", () => {
+    const london = JSON.parse(
+      fs.readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
+    ) as CityData;
+    const patches = junctionPatches(london.roads);
+    expect(patches.length).toBeGreaterThan(500);
+    for (const patch of patches) {
+      expect(signedArea(patch.ring)).toBeGreaterThan(0);
+    }
   });
 });

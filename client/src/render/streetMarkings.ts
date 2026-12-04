@@ -365,9 +365,15 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
         const { strips: zStrips, spanMin, spanMax } = zebraSpan(road, point, tx, ty, vMin, vMax);
         strips.push(...zStrips);
 
-        const emitStop = (atS: number, stopSide: number, rangeMin: number, rangeMax: number) => {
+        const emitStop = (
+          atS: number,
+          stopSide: number,
+          rangeMin: number,
+          rangeMax: number,
+          fullWidth: boolean,
+        ) => {
           if (atS < 0 || atS > total) return;
-          const stop = stopLine(road, line, lengths, atS, stopSide, rangeMin, rangeMax);
+          const stop = stopLine(road, line, lengths, atS, stopSide, rangeMin, rangeMax, fullWidth);
           if (!stop) return;
           const stopPt = pointAlong(line, lengths, atS);
           const stopCheck: Vec2 = [
@@ -384,23 +390,34 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
         };
 
         const stopOffset = ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET;
+        const stopS = centre + side * stopOffset;
+        const roadApproaching = !road.oneway || side < 0;
+        const sibApproaching = sib
+          ? !sib.road.oneway || (sib.dot > 0 ? side < 0 : side > 0)
+          : false;
         if (!sib) {
-          emitStop(centre + side * stopOffset, side, spanMin, spanMax);
-        } else if (sib.dot > 0) {
-          emitStop(centre + side * stopOffset, side, spanMin, spanMax);
+          if (roadApproaching) emitStop(stopS, side, spanMin, spanMax, Boolean(road.oneway));
+        } else if (roadApproaching && sibApproaching) {
+          emitStop(stopS, side, spanMin, spanMax, Boolean(road.oneway) && Boolean(sib.road.oneway));
         } else {
-          emitStop(
-            centre + side * stopOffset,
-            side,
-            Math.max(-road.width / 2 + 0.3, spanMin),
-            Math.min(road.width / 2 - 0.3, spanMax),
-          );
-          emitStop(
-            centre - side * stopOffset,
-            side,
-            Math.max(sib.offset - sib.road.width / 2 + 0.3, spanMin),
-            Math.min(sib.offset + sib.road.width / 2 - 0.3, spanMax),
-          );
+          if (roadApproaching) {
+            emitStop(
+              stopS,
+              side,
+              Math.max(-road.width / 2 + 0.3, spanMin),
+              Math.min(road.width / 2 - 0.3, spanMax),
+              Boolean(road.oneway),
+            );
+          }
+          if (sibApproaching) {
+            emitStop(
+              stopS,
+              side,
+              Math.max(sib.offset - sib.road.width / 2 + 0.3, spanMin),
+              Math.min(sib.offset + sib.road.width / 2 - 0.3, spanMax),
+              Boolean(sib.road.oneway),
+            );
+          }
         }
       }
     }
@@ -512,12 +529,13 @@ function stopLine(
   side: number,
   clampMin: number,
   clampMax: number,
+  fullWidth = Boolean(road.oneway),
 ): MarkingStrip | undefined {
   const [cx, cy] = pointAlong(line, lengths, s);
   const [tx, ty] = tangentAt(line, lengths, s);
   const half = road.width / 2 - 0.3;
-  const rawFrom = road.oneway ? -Infinity : side < 0 ? 0.25 : -half;
-  const rawTo = road.oneway ? Infinity : side < 0 ? half : -0.25;
+  const rawFrom = fullWidth ? -Infinity : side < 0 ? 0.25 : -half;
+  const rawTo = fullWidth ? Infinity : side < 0 ? half : -0.25;
   const from = Math.max(rawFrom, clampMin);
   const to = Math.min(rawTo, clampMax);
   if (to - from < 0.8) return undefined;

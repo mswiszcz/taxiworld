@@ -1,5 +1,5 @@
 import { type Road, type RoadKind, type Vec2 } from "@taxiworld/shared";
-import { dedupe, ringCentroid, signedArea } from "./cityMath.ts";
+import { dedupe, lerp, ringCentroid, signedArea } from "./cityMath.ts";
 import { findJunctions, isContinuation, outgoingArms, type OutgoingArm } from "./streetMarkings.ts";
 
 export interface JunctionPatch {
@@ -46,52 +46,171 @@ function quadBezier(p0: Vec2, c: Vec2, p1: Vec2, steps: number): Vec2[] {
 }
 
 function cornerArc(jx: number, jy: number, curr: OutgoingArm, next: OutgoingArm): Vec2[] {
+  const centre: Vec2 = [jx, jy];
   const leftCurr: Vec2 = [jx - curr.uy * curr.half, jy + curr.ux * curr.half];
   const rightNext: Vec2 = [jx + next.uy * next.half, jy - next.ux * next.half];
   const sweep = (((next.angle - curr.angle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  if (sweep < 1e-4) return [leftCurr, rightNext];
+  if (sweep < 1e-4) return [];
 
-  if (sweep < Math.PI - 0.15) {
+  if (sweep < Math.PI - 0.05) {
+    const midAngle = curr.angle + sweep * 0.5;
+    const maxT1 = Math.min(curr.length * 0.45, Math.max(curr.half, next.half) * 2.2);
+    const maxT2 = Math.min(next.length * 0.45, Math.max(curr.half, next.half) * 2.2);
+    const bisector = (radius: number): Vec2 => [
+      jx + Math.cos(midAngle) * radius,
+      jy + Math.sin(midAngle) * radius,
+    ];
     const det = curr.uy * next.ux - curr.ux * next.uy;
-    if (Math.abs(det) <= 0.12) return [leftCurr, rightNext];
+    if (Math.abs(det) <= 0.12) {
+      return [bisector((curr.half + next.half) * 0.5)];
+    }
+
     const dx = rightNext[0] - leftCurr[0];
     const dy = rightNext[1] - leftCurr[1];
     const t1 = (dy * next.ux - dx * next.uy) / det;
     const t2 = (curr.ux * dy - curr.uy * dx) / det;
-    if (!Number.isFinite(t1) || !Number.isFinite(t2) || t1 < -curr.half || t2 < -next.half) {
-      return [leftCurr, rightNext];
+    if (!Number.isFinite(t1) || !Number.isFinite(t2)) {
+      return [bisector((curr.half + next.half) * 0.5)];
     }
-    const maxT1 = Math.min(curr.length * 0.45, Math.max(curr.half, next.half) * 2.2);
-    const maxT2 = Math.min(next.length * 0.45, Math.max(curr.half, next.half) * 2.2);
-    const c1 = Math.max(0, Math.min(t1, maxT1));
-    const c2 = Math.max(0, Math.min(t2, maxT2));
-    const p1: Vec2 = [leftCurr[0] + curr.ux * c1, leftCurr[1] + curr.uy * c1];
-    const p2: Vec2 = [rightNext[0] + next.ux * c2, rightNext[1] + next.uy * c2];
-    const ctrl: Vec2 = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
-    const fillet = Math.min(
-      2.5,
-      Math.max(0, curr.length * 0.45 - c1),
-      Math.max(0, next.length * 0.45 - c2),
-    );
-    if (fillet < 0.35) {
-      return t1 === c1 && t2 === c2 ? [ctrl] : [p1, ctrl, p2];
+
+    const ix: Vec2 = [leftCurr[0] + curr.ux * t1, leftCurr[1] + curr.uy * t1];
+    if (t1 >= 0 && t2 >= 0) {
+      if (t1 <= maxT1 && t2 <= maxT2) {
+        const fillet = Math.min(2.5, maxT1 - t1, maxT2 - t2);
+        if (fillet >= 0.35) {
+          const f0: Vec2 = [
+            leftCurr[0] + curr.ux * (t1 + fillet),
+            leftCurr[1] + curr.uy * (t1 + fillet),
+          ];
+          const f1: Vec2 = [
+            rightNext[0] + next.ux * (t2 + fillet),
+            rightNext[1] + next.uy * (t2 + fillet),
+          ];
+          if (cross(centre, f0, f1) > 0) return quadBezier(f0, ix, f1, 4);
+        }
+        return [ix];
+      }
+      const maxR = Math.min(maxT1, maxT2) + (curr.half + next.half) * 0.5;
+      const distI = Math.hypot(ix[0] - jx, ix[1] - jy);
+      return [bisector(Math.min(distI, maxR))];
     }
-    const f0: Vec2 = [leftCurr[0] + curr.ux * (c1 + fillet), leftCurr[1] + curr.uy * (c1 + fillet)];
-    const f1: Vec2 = [
-      rightNext[0] + next.ux * (c2 + fillet),
-      rightNext[1] + next.uy * (c2 + fillet),
-    ];
-    return quadBezier(f0, ctrl, f1, 4);
+
+    // Asymmetric width step or obtuse interior bend where raw rays cross behind an edge:
+    // advance along the two road edges only if that order stays strictly CCW around the node.
+    const s1 =
+      t1 >= 0 && t2 < 0
+        ? Math.min(curr.length * 0.9, t1 + 5.5)
+        : t2 >= 0 && t1 < 0
+          ? 0
+          : Math.max(0, Math.min(curr.length * 0.45, Math.max(0, t1) + 2.0));
+    const s2 =
+      t2 >= 0 && t1 < 0
+        ? Math.min(next.length * 0.9, t2 + 5.5)
+        : t1 >= 0 && t2 < 0
+          ? 0
+          : Math.max(0, Math.min(next.length * 0.45, Math.max(0, t2) + 2.0));
+    const p0: Vec2 = [leftCurr[0] + curr.ux * s1, leftCurr[1] + curr.uy * s1];
+    const p1: Vec2 = [rightNext[0] + next.ux * s2, rightNext[1] + next.uy * s2];
+    const inSector = (p: Vec2): boolean =>
+      cross(centre, [jx + curr.ux, jy + curr.uy], p) >= -1e-4 &&
+      cross(centre, p, [jx + next.ux, jy + next.uy]) >= -1e-4;
+    if (inSector(p0) && inSector(p1) && cross(centre, p0, p1) > 0.05) {
+      return [p0, p1];
+    }
+    if (inSector(ix)) return [ix];
+    return [bisector((curr.half + next.half) * 0.5)];
   }
 
-  if (sweep > Math.PI + 0.15) {
+  if (sweep > Math.PI + 0.05) {
+    const a0 = Math.atan2(leftCurr[1] - jy, leftCurr[0] - jx);
+    const a1 = Math.atan2(rightNext[1] - jy, rightNext[0] - jx);
+    const da = (((a1 - a0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    if (da > 0.05 && da <= Math.PI + 0.25) {
+      const steps = 4;
+      const pts: Vec2[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const angle = a0 + da * t;
+        const r = lerp(curr.half, next.half, t);
+        pts.push([jx + Math.cos(angle) * r, jy + Math.sin(angle) * r]);
+      }
+      return pts;
+    }
     const midAngle = curr.angle + sweep * 0.5;
     const radius = (curr.half + next.half) * 0.5;
     const midPt: Vec2 = [jx + Math.cos(midAngle) * radius, jy + Math.sin(midAngle) * radius];
-    return [leftCurr, midPt, rightNext];
+    if (cross(centre, leftCurr, rightNext) > 0.05) return [leftCurr, midPt, rightNext];
+    return [midPt];
   }
 
-  return [leftCurr, rightNext];
+  // Straight ~180° opposite side between two collinear arms: keep radial width step if CCW/collinear
+  if (cross(centre, leftCurr, rightNext) >= -0.05) return [leftCurr, rightNext];
+  return [[(leftCurr[0] + rightNext[0]) * 0.5, (leftCurr[1] + rightNext[1]) * 0.5]];
+}
+
+function segsIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const c1 = cross(a, b, c);
+  const c2 = cross(a, b, d);
+  const c3 = cross(c, d, a);
+  const c4 = cross(c, d, b);
+  return (
+    ((c1 > 1e-6 && c2 < -1e-6) || (c1 < -1e-6 && c2 > 1e-6)) &&
+    ((c3 > 1e-6 && c4 < -1e-6) || (c3 < -1e-6 && c4 > 1e-6))
+  );
+}
+
+function hasSelfIntersection(ring: readonly Vec2[]): boolean {
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segsIntersect(a, b, ring[j]!, ring[(j + 1) % n]!)) return true;
+    }
+  }
+  return false;
+}
+
+function cleanPolygonRing(raw: readonly Vec2[]): Vec2[] {
+  const ring: Vec2[] = [];
+  for (const p of raw) {
+    const prev = ring.at(-1);
+    if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 0.15) ring.push(p);
+  }
+  if (
+    ring.length >= 2 &&
+    Math.hypot(ring[0]![0] - ring.at(-1)![0], ring[0]![1] - ring.at(-1)![1]) <= 0.15
+  ) {
+    ring.pop();
+  }
+  if (ring.length < 3) return [];
+  if (signedArea(ring) <= 0.05 || hasSelfIntersection(ring)) {
+    const hull = convexHull(ring);
+    if (hull.length < 3 || signedArea(hull) <= 0.05) return [];
+    return hull;
+  }
+  return ring;
+}
+
+function buildOuterEdges(ring: readonly Vec2[], arms: readonly PositionedArm[]): [Vec2, Vec2][] {
+  const outerEdges: [Vec2, Vec2][] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 0.2) continue;
+    const mx = (a[0] + b[0]) * 0.5;
+    const my = (a[1] + b[1]) * 0.5;
+    const onArm = arms.some(({ origin, ux, uy, length, half }) => {
+      const dx = mx - origin[0];
+      const dy = my - origin[1];
+      const along = dx * ux + dy * uy;
+      const perp = Math.abs(-dx * uy + dy * ux);
+      return along > 0.15 && along < length && perp <= half - 0.15;
+    });
+    if (!onArm) outerEdges.push([a, b]);
+  }
+  return outerEdges;
 }
 
 interface PositionedArm extends OutgoingArm {
@@ -111,47 +230,30 @@ export function junctionPatches(
 
   for (const junction of findJunctions(nonBridge).values()) {
     if (isContinuation(junction)) continue;
-    const arms = outgoingArms(junction);
-    if (arms.length < 2) continue;
+    const rawArms = outgoingArms(junction);
+    if (rawArms.length < 2) continue;
     const [jx, jy] = junction.point;
-    const ring: Vec2[] = [];
-    const outerEdges: [Vec2, Vec2][] = [];
-    const pushPoint = (p: Vec2): Vec2 => {
-      const prev = ring.at(-1);
-      if (prev && Math.hypot(p[0] - prev[0], p[1] - prev[1]) <= 0.15) return prev;
-      ring.push(p);
-      return p;
-    };
-
-    for (let i = 0; i < arms.length; i++) {
-      const curr = arms[i]!;
-      const next = arms[(i + 1) % arms.length]!;
-      const arc = cornerArc(jx, jy, curr, next);
-      let prevPt = pushPoint(arc[0]!);
-      for (let k = 1; k < arc.length; k++) {
-        const curPt = pushPoint(arc[k]!);
-        if (curPt !== prevPt) outerEdges.push([prevPt, curPt]);
-        prevPt = curPt;
-      }
+    const rawRing: Vec2[] = [];
+    for (let i = 0; i < rawArms.length; i++) {
+      rawRing.push(...cornerArc(jx, jy, rawArms[i]!, rawArms[(i + 1) % rawArms.length]!));
     }
-    if (
-      ring.length >= 2 &&
-      Math.hypot(ring[0]![0] - ring.at(-1)![0], ring[0]![1] - ring.at(-1)![1]) <= 0.15
-    ) {
-      ring.pop();
-    }
+    const ring = cleanPolygonRing(rawRing);
     if (ring.length < 3) continue;
 
+    const positionedArms: PositionedArm[] = rawArms.map((arm) => ({
+      ...arm,
+      origin: junction.point,
+    }));
     const kind = [...junction.roads].reduce(
       (best, road) => (RANK[road.kind] > RANK[best] ? road.kind : best),
-      arms[0]!.road.kind,
+      rawArms[0]!.road.kind,
     );
     singles.push({
-      centre: junction.point,
+      centre: ringCentroid(ring),
       ring,
-      outerEdges: outerEdges.filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.2),
+      outerEdges: buildOuterEdges(ring, positionedArms),
       kind,
-      arms: arms.map((arm) => ({ ...arm, origin: junction.point })),
+      arms: positionedArms,
     });
   }
 
@@ -180,9 +282,11 @@ export function junctionPatches(
       if (Math.hypot(a[0] - b[0], a[1] - b[1]) <= CLUSTER_DIST) unite(i, j);
     }
   }
-  const indexByKey = new Map<string, number>(
-    singles.map((s, i) => [`${s.centre[0]},${s.centre[1]}`, i]),
-  );
+  const indexByKey = new Map<string, number>();
+  singles.forEach((s, i) => {
+    const origin = s.arms[0]?.origin ?? s.centre;
+    indexByKey.set(`${origin[0]},${origin[1]}`, i);
+  });
   for (const road of nonBridge) {
     if (road.kind === "pedestrian") continue;
     const line = dedupe(road.points);
@@ -230,23 +334,10 @@ export function junctionPatches(
       }
       continue;
     }
-    const allArms = group.flatMap((s) => s.arms);
-    const outerEdges: [Vec2, Vec2][] = [];
-    for (let i = 0; i < hull.length; i++) {
-      const a = hull[i]!;
-      const b = hull[(i + 1) % hull.length]!;
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.2) continue;
-      const mx = (a[0] + b[0]) * 0.5;
-      const my = (a[1] + b[1]) * 0.5;
-      const onArm = allArms.some(({ origin, ux, uy, length, half }) => {
-        const dx = mx - origin[0];
-        const dy = my - origin[1];
-        const along = dx * ux + dy * uy;
-        const perp = Math.abs(-dx * uy + dy * ux);
-        return along > 0.15 && along < length && perp <= half - 0.15;
-      });
-      if (!onArm) outerEdges.push([a, b]);
-    }
+    const outerEdges = buildOuterEdges(
+      hull,
+      group.flatMap((s) => s.arms),
+    );
     const kind = group.reduce(
       (best, s) => (RANK[s.kind] > RANK[best] ? s.kind : best),
       group[0]!.kind,

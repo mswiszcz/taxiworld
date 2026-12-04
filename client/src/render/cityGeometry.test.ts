@@ -1844,4 +1844,91 @@ describe("Pass 2 road, plaza, and bridge fixes", () => {
     const midDip = pts.filter(([x]) => x >= 2 && x <= 13);
     expect(Math.max(...midDip.map(([, , z]) => Math.abs(z)))).toBeCloseTo(6, 1);
   });
+
+  it("triangulates junction patches upward with zero downward-facing large triangles", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        roads: [
+          {
+            kind: "major",
+            width: 12,
+            bridge: false,
+            points: [
+              [0, 40],
+              [0, 0],
+            ],
+          },
+          {
+            kind: "major",
+            width: 7,
+            bridge: false,
+            oneway: true,
+            points: [
+              [0, 0],
+              [-10, -40],
+            ],
+          },
+          {
+            kind: "major",
+            width: 7,
+            bridge: false,
+            oneway: true,
+            points: [
+              [10, -40],
+              [0, 0],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    const roads = geom.roads!;
+    const pos = roads.getAttribute("position");
+    const idx = roads.getIndex()!;
+    let downCount = 0;
+    for (let f = 0; f < idx.count / 3; f++) {
+      const a = idx.getX(f * 3);
+      const b = idx.getX(f * 3 + 1);
+      const c = idx.getX(f * 3 + 2);
+      const ux = pos.getX(b) - pos.getX(a);
+      const uy = pos.getY(b) - pos.getY(a);
+      const uz = pos.getZ(b) - pos.getZ(a);
+      const vx = pos.getX(c) - pos.getX(a);
+      const vy = pos.getY(c) - pos.getY(a);
+      const vz = pos.getZ(c) - pos.getZ(a);
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz);
+      if (len > 0.2 && ny / len < -0.5) downCount++;
+    }
+    expect(downCount).toBe(0);
+  });
+
+  it("clips service roads out of overlapping building footprints", () => {
+    const geom = buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ base: 0, height: 12, footprint: square(10, -10, 20) }],
+        roads: [
+          {
+            kind: "service",
+            width: 5,
+            bridge: false,
+            points: [
+              [0, 0],
+              [40, 0],
+            ],
+          },
+        ],
+      },
+      flat,
+    );
+    const roadVerts = vertices(geom.roads!).filter(
+      ([, y]) => Math.abs(y - ROAD_LIFT.service) < 0.005,
+    );
+    const inside = roadVerts.filter(([x, , z]) => x > 11 && x < 29 && Math.abs(-z) < 2.6);
+    expect(inside).toEqual([]);
+  });
 });

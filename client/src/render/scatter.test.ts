@@ -1,6 +1,8 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type Road, type Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, type CityData, type Road, type Vec2 } from "@taxiworld/shared";
 import { distanceToSegment } from "./cityMath.ts";
+import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { scatterStreetLife, type ScatterCity } from "./scatter.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
@@ -240,6 +242,44 @@ describe("scatterStreetLife", () => {
         ({ position }) => Math.abs(position[1] - 60) < 6 && position[0] > 15 && position[0] < 85,
       );
       expect(inLane).toEqual([]);
+    });
+  });
+
+  describe("with parallel dual carriageways", () => {
+    it("places nothing on filled lane gaps or narrow central medians", () => {
+      const nb: Road = {
+        kind: "major",
+        width: 7,
+        oneway: true,
+        bridge: false,
+        points: [
+          [0, 0],
+          [300, 0],
+        ],
+      };
+      const sb: Road = {
+        kind: "major",
+        width: 7,
+        oneway: true,
+        bridge: false,
+        points: [
+          [300, 10],
+          [0, 10],
+        ],
+      };
+      const items = scatterStreetLife({ ...empty, roads: [nb, sb] }, open);
+      const inMedian = items.filter(({ position: [, y] }) => y > -3.5 && y < 13.5);
+      expect(inMedian).toEqual([]);
+    });
+
+    it("keeps every prop in london clear of filled lane gaps", () => {
+      const london = JSON.parse(
+        fs.readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
+      ) as CityData;
+      const items = scatterStreetLife(london, open, 1);
+      const { gaps } = findLaneGapStrips(london.roads);
+      const onGap = items.filter(({ position: [x, y] }) => insideFilledGap(x, y, gaps, 0.25));
+      expect(onGap).toEqual([]);
     });
   });
 });

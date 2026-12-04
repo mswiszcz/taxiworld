@@ -411,6 +411,18 @@ describe("roadMarkings", () => {
       const ys = zebras.map((s) => s.points[0]![1]);
       expect(Math.min(...ys)).toBeLessThan(-1);
       expect(Math.max(...ys)).toBeGreaterThan(11);
+
+      // Stop lines on opposite-direction one-way dual carriageways must sit outside the zebra on the
+      // approaching carriageway, never between the zebra and the junction
+      const stops = strips.filter((s) => Math.abs(s.width - 0.45) < 0.01 && s.road !== side);
+      expect(stops.length).toBe(2);
+      for (const stop of stops) {
+        const sx = (stop.points[0]![0] + stop.points[1]![0]) * 0.5;
+        const sy = (stop.points[0]![1] + stop.points[1]![1]) * 0.5;
+        expect(Math.abs(sx - zebraAt)).toBeGreaterThan(9);
+        if (sx < zebraAt) expect(sy).toBeLessThan(4);
+        else expect(sy).toBeGreaterThan(6);
+      }
     });
   });
 });

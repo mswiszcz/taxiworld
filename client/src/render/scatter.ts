@@ -20,6 +20,8 @@ import {
 } from "./cityMath.ts";
 import { findJunctions } from "./streetMarkings.ts";
 import { junctionPatches } from "./junctionPatches.ts";
+import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
+import { snapRoadEndpoints } from "./roadSnap.ts";
 
 export const SCATTER_KINDS = [
   "tree_round",
@@ -232,7 +234,8 @@ const FLOWER_BED_AREA = 1500;
 class Placer {
   private readonly items: ScatterItem[] = [];
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
-  private readonly roads = new SpatialGrid<[Vec2, Vec2, number]>(32);
+  private readonly roads = new SpatialGrid<[Vec2, Vec2, number, Road]>(32);
+  private readonly filledGaps: SpatialGrid<FilledGap>;
   private readonly footprints: FootprintIndex;
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
@@ -243,7 +246,12 @@ class Placer {
     private readonly world: ScatterWorld,
     keepouts: readonly Keepout[],
   ) {
-    for (const road of city.roads) {
+    this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
+    const snappedRoads = snapRoadEndpoints(
+      city.roads,
+      (x, y) => this.footprints.containing(x, y).length > 0,
+    );
+    for (const road of snappedRoads) {
       const line = dedupe(road.points);
       for (let i = 1; i < line.length; i++) {
         const a = line[i - 1]!;
@@ -253,19 +261,19 @@ class Placer {
           Math.min(a[1], b[1]),
           Math.max(a[0], b[0]),
           Math.max(a[1], b[1]),
-          [a, b, road.width / 2],
+          [a, b, road.width / 2, road],
         );
       }
     }
-    this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
+    this.filledGaps = findLaneGapStrips(snappedRoads).gaps;
     const areas = new FootprintIndex(city.areas.map((area) => area.polygon));
     this.junctions = new FootprintIndex(
       junctionPatches(
-        city.roads.filter((r) => !r.bridge),
+        snappedRoads.filter((r) => !r.bridge),
         (x, y) => this.footprints.containing(x, y).length > 0 || areas.containing(x, y).length > 0,
       ).map((patch) => patch.ring),
     );
-    for (const junction of findJunctions(city.roads).values()) {
+    for (const junction of findJunctions(snappedRoads).values()) {
       this.addKeepout({ position: junction.point, radius: JUNCTION_KEEPOUT });
     }
     for (const landmark of city.landmarks) {
@@ -298,6 +306,8 @@ class Placer {
     const [x, y] = position;
     const radius = RADIUS[kind];
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + radius * 0.5)) return false;
+    if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
+    if (this.inNarrowMedian(x, y)) return false;
     if (this.footprints.containing(x, y).length > 0) return false;
     if (this.junctions.containing(x, y).length > 0) return false;
     if (!this.world.isFree(x, y, radius)) return false;
@@ -328,6 +338,35 @@ class Placer {
       if (distanceToSegment(x, y, a, b) < half + clearance) return false;
     }
     return true;
+  }
+
+  private inNarrowMedian(x: number, y: number): boolean {
+    const closest = new Map<Road, { ux: number; uy: number; edgeDist: number }>();
+    for (const [a, b, half, road] of this.roads.near(x, y, 12)) {
+      if (road.bridge || road.kind === "pedestrian") continue;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy;
+      const t =
+        len2 > 1e-6 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len2)) : 0;
+      const vx = a[0] + dx * t - x;
+      const vy = a[1] + dy * t - y;
+      const dist = Math.hypot(vx, vy);
+      const edgeDist = dist - half;
+      if (edgeDist >= 2.2 || dist < 1e-4) continue;
+      const prev = closest.get(road);
+      if (!prev || edgeDist < prev.edgeDist) {
+        closest.set(road, { ux: vx / dist, uy: vy / dist, edgeDist });
+      }
+    }
+    if (closest.size < 2) return false;
+    const dirs = [...closest.values()];
+    for (let i = 0; i < dirs.length; i++) {
+      for (let j = i + 1; j < dirs.length; j++) {
+        if (dirs[i]!.ux * dirs[j]!.ux + dirs[i]!.uy * dirs[j]!.uy < -0.3) return true;
+      }
+    }
+    return false;
   }
 
   private inRampCorridor(x: number, y: number, radius: number): boolean {
