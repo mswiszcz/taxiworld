@@ -150,7 +150,9 @@ export class CarPredictor {
     this.effects = tickEffects(this.effects, TICK_DT);
     this.forgetKnocks();
     const body = applyEffects(this.spec, input, this.effects).spec;
+    const { x, y } = this.car;
     this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead));
+    this.world.resolveShore(this.car, x, y, body.radius);
     return result;
   }
 

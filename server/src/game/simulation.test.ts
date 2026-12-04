@@ -94,6 +94,31 @@ describe("Simulation", () => {
     });
   });
 
+  it("keeps a cab rammed at the bank dry", () => {
+    const city = buildTestCity();
+    city.areas.push({
+      kind: "water",
+      polygon: [
+        [40, -1000],
+        [90, -1000],
+        [90, 1000],
+        [40, 1000],
+      ],
+    });
+    const runtime = createCityRuntime("london", city);
+    const { sim } = setup({ city: runtime });
+    const attacker = join(sim, "a");
+    const victim = join(sim, "b");
+    park(attacker, [37, 45]);
+    park(victim, [39.75, 45]);
+    attacker.car.vx = 35;
+
+    const events = run(sim, 0.1);
+
+    expect(victim.car.x).toBeLessThan(40);
+    expect(ofKind(events, "splash")).toEqual([]);
+  });
+
   describe("with inputs", () => {
     const pose = (cab: Cab) => [cab.car.x, cab.car.y, cab.car.heading];
     const acked = (sim: Simulation, cab: Cab) => sim.selfState(cab).lastInputSeq;

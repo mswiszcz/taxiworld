@@ -178,6 +178,7 @@ export class CityView {
     const heights = decodeHeights(city.terrain.heights);
     const grid = city.terrain;
     this.surface = {
+      waterfront: world.waterfront,
       surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
       terrainHeight: (x, y) => world.terrainHeight(x, y),
       deckHeight: (x, y) => world.groundHeight(x, y),
@@ -207,10 +208,10 @@ export class CityView {
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     const river = mainRiver(city.areas);
     const riverEdges = river ? waterExits(river.polygon, city.bounds) : [];
-    const riverMask =
-      river && geometry.banks ? riverTerrainMask(river.polygon, city.bounds) : undefined;
-    if (riverMask) this.owned.push(riverMask.texture);
-    applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask });
+    const terrainMask =
+      river && geometry.banks ? riverTerrainMask(river.polygon, city.bounds, true) : undefined;
+    if (terrainMask) this.owned.push(terrainMask.texture);
+    applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask: terrainMask });
     const terrain = buildTerrainGeometry(
       grid,
       sinkRoadBed(grid, heights, city.roads),
@@ -272,8 +273,23 @@ export class CityView {
         receive: false,
       });
     }
+    if (geometry.bankPaving) {
+      const paving = new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.95,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      applyGroundDetail(paving, groundSurfaces);
+      this.add(geometry.bankPaving, paving, { cast: false, receive: true });
+    }
     if (geometry.banks) {
-      const bankMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.94 });
+      const bankMaterial = new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.94,
+        side: DoubleSide,
+      });
       applyGroundDetail(bankMaterial, groundSurfaces, { triplanar: true, stoneCourses: true });
       this.add(geometry.banks, bankMaterial, { cast: false, receive: true });
     }
@@ -375,7 +391,12 @@ export class CityView {
       const model = models.get(kind);
       if (model) scatterModels.set(kind, bakeModel(model));
     }
-    this.streetLife = new StreetLife(items, scatterModels, propAtlas, this.surface.surfaceHeight, {
+    const streetGround = { height: 0, gx: 0, gy: 0 };
+    const streetHeight = (x: number, y: number) =>
+      world.waterfront?.sample(x, y, streetGround)
+        ? streetGround.height
+        : this.surface.surfaceHeight(x, y);
+    this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
     });

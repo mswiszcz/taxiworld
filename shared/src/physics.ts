@@ -4,6 +4,7 @@ import { blockadeCorners } from "./perimeter.ts";
 import { DEEP_WATER_M2 } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
+import { Waterfront, throughRiver } from "./waterfront.ts";
 
 export interface CarState {
   x: number;
@@ -339,6 +340,8 @@ export function drivableJunctionKeepouts(
 export class CollisionWorld {
   readonly bounds: CityData["bounds"];
   readonly terrain: TerrainSampler;
+  readonly waterfront: Waterfront | undefined;
+  private shoreWalls = new SpatialGrid<Segment & { nx: number; ny: number }>();
   private walls = new SpatialGrid<Segment>();
   private buildingPolygons: Vec2[][] = [];
   private footprintGrid: SpatialGrid<Footprint> | undefined;
@@ -359,6 +362,24 @@ export class CollisionWorld {
       this.junctionKeepouts.add([kx, ky, kr], kx - kr, ky - kr, kx + kr, ky + kr);
     }
     const terrain = this.terrain;
+    const river = throughRiver(city.areas, city.bounds);
+    if (river) {
+      this.waterfront = new Waterfront(river, city.bounds, city.roads, (x, y) =>
+        terrain.meshHeightAt(x, y),
+      );
+      for (const { a, b, nx, ny } of this.waterfront.edges) {
+        this.shoreWalls.addSegment({
+          ax: a[0],
+          ay: a[1],
+          bx: b[0],
+          by: b[1],
+          halfWidth: 0,
+          nx,
+          ny,
+        });
+      }
+    }
+
     const drivableDecks = new SpatialGrid<Deck>();
     for (const span of bridgeSpans(
       city.roads.filter((r) => r.bridge),
@@ -428,7 +449,7 @@ export class CollisionWorld {
     fromZ = Infinity,
     out: Ground = { height: 0, gx: 0, gy: 0, onDeck: false },
   ): Ground {
-    this.terrain.sample(x, y, out);
+    if (!this.waterfront?.sample(x, y, out)) this.terrain.sample(x, y, out);
     out.onDeck = false;
     for (const ramp of this.ramps.at(x, y)) {
       const dx = x - ramp.cx;
@@ -683,6 +704,72 @@ export class CollisionWorld {
     }
   };
 
+  resolveShore(car: CarState, x: number, y: number, radius: number): boolean {
+    const river = this.waterfront?.river.polygon;
+    if (!river || this.waterAt(x, y)?.polygon === river) return false;
+    const dx = car.x - x;
+    const dy = car.y - y;
+    const distance = Math.hypot(dx, dy);
+    if (distance === 0) return false;
+    let first = Infinity;
+    let normalX = 0;
+    let normalY = 0;
+    let separation = 0;
+    for (const edge of this.shoreWalls.near(x + dx / 2, y + dy / 2, radius + distance / 2)) {
+      const { ax, ay, bx, by, nx, ny } = edge;
+      const approach = dx * nx + dy * ny;
+      if (approach >= 0) continue;
+      const before = (x - ax) * nx + (y - ay) * ny;
+      if (before + approach >= radius || before < -radius) continue;
+      let t = Math.max(0, (radius - before) / approach);
+      let push = Math.max(0, radius - before);
+      const length = Math.hypot(bx - ax, by - ay);
+      const onSegment = (t: number, margin: number) => {
+        const along = ((x + dx * t - ax) * (bx - ax) + (y + dy * t - ay) * (by - ay)) / length;
+        return along >= -margin && along <= length + margin;
+      };
+      if (!onSegment(t, radius * 0.3)) {
+        t = -before / approach;
+        if (t < 0 || t > 1 || !onSegment(t, 0)) continue;
+        push = radius;
+      }
+      if (t >= first) continue;
+      const cx = x + dx * t;
+      const cy = y + dy * t;
+      if (
+        this.groundAt(cx, cy, car.z, this.scratch).onDeck ||
+        this.groundAt(car.x, car.y, car.z, this.scratch).onDeck
+      )
+        continue;
+      first = t;
+      normalX = nx;
+      normalY = ny;
+      separation = push + 0.02;
+    }
+    if (Number.isFinite(first)) {
+      car.x = x + dx * first + normalX * separation;
+      car.y = y + dy * first + normalY * separation;
+    } else {
+      if (
+        this.waterAt(car.x, car.y)?.polygon !== river ||
+        this.groundAt(car.x, car.y, car.z, this.scratch).onDeck
+      )
+        return false;
+      normalX = -dx / distance;
+      normalY = -dy / distance;
+    }
+    if (this.waterAt(car.x, car.y)?.polygon === river) {
+      car.x = x;
+      car.y = y;
+    }
+    const intoBank = car.vx * normalX + car.vy * normalY;
+    if (intoBank < 0) {
+      car.vx -= normalX * intoBank * 1.2;
+      car.vy -= normalY * intoBank * 1.2;
+    }
+    return true;
+  }
+
   resolveWalls(car: CarState, radius: number): boolean {
     const onDeck = this.groundAt(car.x, car.y, car.z, this.scratch).onDeck;
     let hit = false;
@@ -902,7 +989,10 @@ export function stepCar(
   const previousY = car.y;
   car.x += car.vx * dt;
   car.y += car.vy * dt;
-  const hitWall = world.resolveWalls(car, spec.radius);
+  let hitWall = world.resolveShore(car, previousX, previousY, spec.radius);
+  const beforeWallsX = car.x;
+  const beforeWallsY = car.y;
+  hitWall = world.resolveWalls(car, spec.radius) || hitWall;
   if (world.isBlocked(car.x, car.y, spec.radius * 0.5, car.z)) {
     car.x = previousX;
     car.y = previousY;
@@ -910,6 +1000,9 @@ export function stepCar(
     car.vy *= -0.2;
   }
   clampToBounds(car, world.bounds, spec.radius);
+  if (car.x !== beforeWallsX || car.y !== beforeWallsY) {
+    hitWall = world.resolveShore(car, previousX, previousY, spec.radius) || hitWall;
+  }
 
   const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
   let launched = false;

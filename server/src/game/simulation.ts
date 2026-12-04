@@ -767,14 +767,21 @@ export class Simulation implements ItemContext {
         const reach = a.spec.radius + b.spec.radius;
         if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) continue;
         const closing = closingSpeed(a.car, b.car);
+        const { x: ax, y: ay } = a.car;
+        const { x: bx, y: by } = b.car;
         if (!this.bump(a, b, masses)) continue;
+        this.world.resolveShore(a.car, ax, ay, masses.get(a.net)!.radius);
+        this.world.resolveShore(b.car, bx, by, masses.get(b.net)!.radius);
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
         const { attacker, victim } = rammer(a, b);
         if (ramPoaches(attacker, victim, closing, this.now)) this.poach(attacker, victim, "ram");
       }
       for (const trafficCar of this.traffic.cars) {
-        if (this.traffic.hit(trafficCar, a.car, masses.get(a.net)!)) {
+        const { x, y } = a.car;
+        const body = masses.get(a.net)!;
+        if (this.traffic.hit(trafficCar, a.car, body)) {
+          this.world.resolveShore(a.car, x, y, body.radius);
           collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
         }
       }

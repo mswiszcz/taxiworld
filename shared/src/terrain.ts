@@ -59,7 +59,11 @@ export class TerrainSampler {
     return this.sample(x, y, this.scratch).height;
   }
 
-  sample(x: number, y: number, out: SurfacePoint): SurfacePoint {
+  meshHeightAt(x: number, y: number): number {
+    return this.sample(x, y, this.scratch, true).height;
+  }
+
+  sample(x: number, y: number, out: SurfacePoint, triangular = false): SurfacePoint {
     const { cellSize, cols, rows, minX, minY } = this.terrain;
     const fx = clamp((x - minX) / cellSize, 0, cols - 1);
     const fy = clamp((y - minY) / cellSize, 0, rows - 1);
@@ -73,6 +77,14 @@ export class TerrainSampler {
     const h10 = this.heights[row * cols + col1]!;
     const h01 = this.heights[row1 * cols + col]!;
     const h11 = this.heights[row1 * cols + col1]!;
+    if (triangular) {
+      const dx = ty <= tx ? h10 - h00 : h11 - h01;
+      const dy = ty <= tx ? h11 - h10 : h01 - h00;
+      out.height = h00 + tx * dx + ty * dy;
+      out.gx = dx / cellSize;
+      out.gy = dy / cellSize;
+      return out;
+    }
     const bottom = h00 + (h10 - h00) * tx;
     const top = h01 + (h11 - h01) * tx;
     out.height = bottom + (top - bottom) * ty;

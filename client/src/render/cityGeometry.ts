@@ -15,6 +15,8 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BRIDGE,
+  Waterfront,
+  throughRiver,
   bridgeSpans,
   pointInPolygon,
   type Area,
@@ -100,7 +102,7 @@ import {
   type MarkingColor,
 } from "./streetMarkings.ts";
 import { mountWallAds, type WallAdMount } from "./buildings/wallAds.ts";
-import { mainRiver, waterExits } from "./river.ts";
+import { waterfrontGeometry } from "./waterfrontGeometry.ts";
 
 export const CHUNK_SIZE = 256;
 export const DRAPE_STEP = 3;
@@ -203,6 +205,7 @@ const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
 const CORNER_CONTACT = 1;
 export interface CitySurface {
+  waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
   terrainHeight(x: number, y: number): number;
   deckHeight(x: number, y: number): number;
@@ -270,6 +273,7 @@ export interface CityGeometry {
   areas: BufferGeometry | undefined;
   grass: BufferGeometry | undefined;
   banks: BufferGeometry | undefined;
+  bankPaving: BufferGeometry | undefined;
   roads: BufferGeometry | undefined;
   markings: BufferGeometry | undefined;
   bridges: BufferGeometry | undefined;
@@ -315,11 +319,40 @@ export function buildCityGeometry(
   );
   const water = city.areas.filter((area) => area.kind === "water");
   const wet = waterBoxes(water);
+  const river = city.bounds ? throughRiver(water, city.bounds) : undefined;
+  const shore =
+    river && city.bounds
+      ? (surface.waterfront ??
+        new Waterfront(river, city.bounds, city.roads, surface.surfaceHeight))
+      : undefined;
   const avoidJunctionCluster = (x: number, y: number): boolean =>
     plazas.contains(x, y) ||
     parks.contains(x, y) ||
     buildingPolys.contains(x, y) ||
     insideWaterBoxes(x, y, wet);
+  const roads = buildRoads(
+    snappedRoads.filter((road) => !road.bridge),
+    surface,
+    (decor.detail ?? FULL_DETAIL).roadSpan,
+    roadIndex,
+    plazas,
+    buildingPolys,
+    roadWidths,
+    avoidJunctionCluster,
+    (city.props ?? [])
+      .filter((p): p is Extract<Prop, { kind: "blockade" }> => p.kind === "blockade")
+      .map((p) => p.position),
+    city.bounds,
+  );
+  const banks =
+    shore && river
+      ? waterfrontGeometry(
+          shore,
+          surface.waterLevel(river.polygon) + WATER_LIFT,
+          surface.surfaceHeight,
+          roads,
+        )
+      : { banks: undefined, bankPaving: undefined };
   return {
     buildingChunks: buildings.chunks,
     wallAdMounts: buildings.wallAdMounts,
@@ -335,21 +368,8 @@ export function buildCityGeometry(
         !buildingPolys.contains(x, y) &&
         !roadIndex.insideOther(x, y, undefined, 2.2),
     ),
-    banks: city.bounds ? buildBanks(water, city.bounds, surface, roadIndex) : undefined,
-    roads: buildRoads(
-      snappedRoads.filter((road) => !road.bridge),
-      surface,
-      (decor.detail ?? FULL_DETAIL).roadSpan,
-      roadIndex,
-      plazas,
-      buildingPolys,
-      roadWidths,
-      avoidJunctionCluster,
-      (city.props ?? [])
-        .filter((p): p is Extract<Prop, { kind: "blockade" }> => p.kind === "blockade")
-        .map((p) => p.position),
-      city.bounds,
-    ),
+    ...banks,
+    roads,
     markings: buildMarkings(snappedRoads, surface, plazas, buildingPolys),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     water: buildWater(water, surface),
@@ -1704,7 +1724,7 @@ class RibbonBuilder {
 
   add(
     points: readonly Vec2[],
-    sections: readonly Section[] | ((station: number) => readonly Section[]),
+    sections: readonly Section[],
     heightAt: HeightAt,
     color: Color | readonly Color[],
     surface: Surface = "none",
@@ -1712,17 +1732,14 @@ class RibbonBuilder {
     widthProfile?: { halfs: readonly number[]; base: number; mode: "scale" | "shift" },
   ): void {
     const line = dedupe(points);
-    if (line.length < 2) return;
-    const stride = typeof sections === "function" ? sections(0).length : sections.length;
-    if (stride < 2) return;
+    if (line.length < 2 || sections.length < 2) return;
     const base = this.positions.length / 3;
     const weights = surfaceWeights(surface);
     for (let i = 0; i < line.length; i++) {
       const [nx, ny, scale] = miterNormal(line, i);
       const [x, y] = line[i]!;
       const centre = drape ? 0 : heightAt(x, y);
-      const profile = typeof sections === "function" ? sections(i) : sections;
-      profile.forEach(([offset, lift], k) => {
+      sections.forEach(([offset, lift], k) => {
         let eff = offset;
         if (widthProfile) {
           const h = widthProfile.halfs[i] ?? widthProfile.base;
@@ -1740,6 +1757,7 @@ class RibbonBuilder {
         if (this.textured) this.surfaces.push(...weights);
       });
     }
+    const stride = sections.length;
     for (let i = 0; i < line.length - 1; i++) {
       for (let k = 0; k < stride - 1; k++) {
         const a = base + i * stride + k;
@@ -1880,177 +1898,6 @@ function insideWaterBoxes(x: number, y: number, boxes: readonly WaterBox[]): boo
     if (inside) return true;
   }
   return false;
-}
-
-function buildBanks(
-  waters: readonly Area[],
-  bounds: CityData["bounds"],
-  surface: CitySurface,
-  roads: DrivableSegmentIndex,
-): BufferGeometry | undefined {
-  const river = mainRiver(waters);
-  if (!river || waterExits(river.polygon, bounds).length === 0) return undefined;
-  const ring = cleanRing(river.polygon);
-  if (signedArea(ring) < 0) ring.reverse();
-  const builder = new RibbonBuilder(true);
-  const level = surface.waterLevel(river.polygon) + WATER_LIFT;
-  const buriedLevel = level - 0.5;
-  const stone = [3.25, 2.8, 2.3, 1.8] as const;
-  const limestone = [0x62584a, 0x8c7c67, 0x9e8e78, 0xaa9980].map((c) => new Color(c));
-  const cap = new Color(0xc0ad90);
-  const paving = new Color(0x9f9a8d);
-  const datum = () => 0;
-  const wet = waterBoxes([river]);
-  const shore = new SpatialGrid<[Vec2, Vec2]>(16);
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    shore.insertBox(
-      Math.min(a[0], b[0]),
-      Math.min(a[1], b[1]),
-      Math.max(a[0], b[0]),
-      Math.max(a[1], b[1]),
-      [a, b],
-    );
-  });
-  const line = drapeLine([...ring, ring[0]!], 1.5);
-  let run: Vec2[] = [];
-  const flush = () => {
-    if (run.length >= 2) {
-      const stations = run.map(([x, y], i) => {
-        const [nx, ny, scale] = miterNormal(run, i);
-        const point = (landward: number): Vec2 => [
-          x - nx * scale * landward,
-          y - ny * scale * landward,
-        ];
-        let waterRoom: number = stone[0];
-        // An offset must leave room for the neighboring station on short, sharp bends.
-        for (const neighbor of [run[i - 1], run[i + 1]]) {
-          if (!neighbor) continue;
-          const dx = neighbor[0] - x;
-          const dy = neighbor[1] - y;
-          const projection = (dx * nx + dy * ny) * scale;
-          const halfSpan = (dx * dx + dy * dy) * 0.49;
-          if (projection > 0) waterRoom = Math.min(waterRoom, halfSpan / projection);
-        }
-        const outside = ([px, py]: Vec2): boolean =>
-          px < bounds.minX || px > bounds.maxX || py < bounds.minY || py > bounds.maxY;
-        const meetsAnotherBank = ([px, py]: Vec2, offset: number): boolean =>
-          [...shore.near(px, py, offset)].some(
-            ([a, b]) => distanceToSegment(px, py, a, b) < offset - 0.08,
-          );
-        const edgeDistance = Math.min(
-          x - bounds.minX,
-          bounds.maxX - x,
-          y - bounds.minY,
-          bounds.maxY - y,
-        );
-        const apronDepth = 9 + Math.min(3, Math.max(0, edgeDistance) * 1.5);
-        let reach = 0;
-        for (let next = 0.25; next <= apronDepth; next += 0.25) {
-          const at = point(next);
-          if (
-            outside(at) ||
-            insideWaterBoxes(...at, wet) ||
-            roads.insideOther(...at, undefined, 0.3)
-          ) {
-            break;
-          }
-          reach = next;
-        }
-        let toe = 0;
-        for (let next = 0.125; next <= waterRoom; next += 0.125) {
-          const at = point(-next);
-          if (outside(at) || meetsAnotherBank(at, next) || !insideWaterBoxes(...at, wet)) break;
-          toe = next;
-        }
-        const ground = surface.surfaceHeight(...point(reach));
-        return {
-          reach,
-          ground,
-          scale: toe / stone[0],
-          top: Math.max(level + 0.6, ground + AREA_LIFT),
-        };
-      });
-      // Carry the crest through tight bends where the apron has to meet the slope early.
-      const crest = stations.map(({ top }) => top);
-      for (let i = 1; i < crest.length; i++) {
-        const runLength = Math.hypot(run[i]![0] - run[i - 1]![0], run[i]![1] - run[i - 1]![1]);
-        crest[i] = Math.max(crest[i]!, crest[i - 1]! - 0.18 * runLength);
-      }
-      for (let i = crest.length - 2; i >= 0; i--) {
-        const runLength = Math.hypot(run[i + 1]![0] - run[i]![0], run[i + 1]![1] - run[i]![1]);
-        crest[i] = Math.max(crest[i]!, crest[i + 1]! - 0.18 * runLength);
-      }
-      // Consecutive strips share the same crest, coping edges and paved deck.
-      builder.add(
-        run,
-        (i) => {
-          const { scale } = stations[i]!;
-          const top = crest[i]!;
-          return stone.map((offset): Section => [
-            offset * scale,
-            lerp(top, buriedLevel, (offset - stone[3]!) / (stone[0]! - stone[3]!)),
-          ]);
-        },
-        datum,
-        limestone,
-        "slab",
-        false,
-      );
-      builder.add(
-        run,
-        (i) => {
-          const { scale } = stations[i]!;
-          const top = crest[i]!;
-          return [
-            [1.8 * scale, top],
-            [1.6 * scale, top + 0.18],
-            [1.2 * scale, top + 0.18],
-            [scale, top],
-          ];
-        },
-        datum,
-        cap,
-        "plaza",
-        false,
-      );
-      builder.add(
-        run,
-        (i) => {
-          const { reach, ground, scale } = stations[i]!;
-          const top = crest[i]!;
-          const pavedReach = reach * Math.max(0, 0.72 - (top - ground) / 4);
-          return [
-            [scale, top],
-            [-pavedReach, top],
-            [-reach, ground],
-            [-reach, Math.min(ground - 0.25, buriedLevel)],
-          ];
-        },
-        datum,
-        paving,
-        "plaza",
-        false,
-      );
-    }
-    run = [];
-  };
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1]!;
-    const b = line[i]!;
-    const x = (a[0] + b[0]) / 2;
-    const y = (a[1] + b[1]) / 2;
-    const atMapEdge =
-      Math.min(x - bounds.minX, bounds.maxX - x, y - bounds.minY, bounds.maxY - y) < 0.3;
-    if (atMapEdge) {
-      flush();
-    } else {
-      if (run.length === 0) run.push(a);
-      run.push(b);
-    }
-  }
-  flush();
-  return builder.build();
 }
 
 function addAdaptiveTriangle(

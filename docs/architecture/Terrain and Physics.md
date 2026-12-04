@@ -115,6 +115,7 @@ stateDiagram-v2
 - **Ramps** are surfaces, not walls: hitting one from the side or the high end lifts the car onto it.
 - **Deep and shallow water**: each water area's polygon area is computed once when the `CollisionWorld` is built. At least `DEEP_WATER_M2` (**2000 m²**) is deep, anything smaller is shallow. Where a deep and a shallow area overlap, deep wins.
 - **Splash**: `!airborne && isSubmerged(x, y, z)` (deep water only), independent of each water body's level (St James's Park lake sits higher than the Thames).
+- **Thames embankment**: the server and client sample the same triangular paving surface at the Thames banks. A swept shoreline contact stops or deflects cabs approaching the retaining wall, including while airborne. Shoreline checks also cover displacement from walls, map bounds, cab collisions and traffic contacts. A bridge deck at the cab's elevation takes precedence at crossings. Closed water bodies keep their existing water behavior.
 - **Wading**: grounded in shallow water (fountains, ornamental pools) the car keeps driving, its horizontal speed decays by `exp(−0.8·dt)` per tick. Full throttle still crosses a fountain; no splash, no event.
 
 > [!note] Why 2000 m²

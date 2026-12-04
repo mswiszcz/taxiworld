@@ -338,6 +338,58 @@ describe("stepCar", () => {
     });
   });
 
+  describe("with a river through the map", () => {
+    const bounds = { minX: -60, minY: -60, maxX: 60, maxY: 60 };
+    const river: CityData["areas"] = [
+      {
+        kind: "water",
+        polygon: [
+          [0, -60],
+          [40, -60],
+          [40, 60],
+          [0, 60],
+        ],
+      },
+    ];
+    const terrain = terrainOf((x) => (x < 0 || x > 40 ? 12 : 0), 4, 60);
+
+    it.each([false, true])("blocks a fast shoreline crossing (airborne: %s)", (airborne) => {
+      const world = emptyCity({ bounds, areas: river, terrain });
+      const car = createCarState([-2, 0]);
+      car.vx = 48;
+      car.z = world.groundHeight(car.x, car.y) + (airborne ? 5 : 0);
+      car.airborne = airborne;
+      const result = stepCar(car, IDLE_INPUT, spec, world, 0.1);
+      expect(result.hitWall).toBe(true);
+      expect(car.x).toBeLessThanOrEqual(-spec.radius);
+      expect(result.splashed).toBe(false);
+    });
+
+    it("allows driving across the deck", () => {
+      const world = emptyCity({
+        bounds,
+        areas: river,
+        terrain,
+        roads: [
+          {
+            kind: "major",
+            bridge: true,
+            width: 8,
+            points: [
+              [-8, 0],
+              [48, 0],
+            ],
+          },
+        ],
+      });
+      const car = createCarState([-20, 0]);
+      car.z = world.groundHeight(car.x, car.y);
+      const { results } = drive(world, { throttle: 1 }, 5, car);
+      expect(car.x).toBeGreaterThan(40);
+      expect(results.some((step) => step.splashed || step.hitWall)).toBe(false);
+    });
+  });
+
   describe("with water and a bridge", () => {
     const world = emptyCity({
       areas: [
