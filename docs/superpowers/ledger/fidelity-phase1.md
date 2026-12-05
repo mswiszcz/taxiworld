@@ -28,7 +28,7 @@ Spec: [[Low-Poly Fidelity Plan#Phase 1 · Light, value and framing (about 1.5 we
 | L   | opus   | dark-road bug, 1.1 rig, 1.2 grade in tone curve, 1.3 reflections/glass, 1.4 aerial, 1.8 glow | `stage.ts`, `post/*`, `quality.ts`, `sky.ts`, `fogTint.ts`, `environment.ts`, `models/car.ts`, `models/parts.ts`, colour constants in `cityGeometry.ts`/`groundDetail.ts` | `p1-light`    | running |     | await report   |
 | G   | sonnet | 5.2 cullable ground: roads, kerbs, markings, terrain into the 256 m chunk grid | `cityGeometry.ts` (mesh building, not colours), `cityView.ts`, `streetMarkings.ts`, `terrainGeometry.ts`, `chunks.ts` | `p1-ground`   | running |     | await report   |
 | S   | sonnet | 1.5 clean walls (not flat), 1.6 shimmer, 1.9 ribbon contrast, awnings/roofs/ads | `facadeAtlas.ts`, `facades.ts`, `decor/*`, `buildings/wallAds.ts`, `routeRibbon.ts`, anisotropy in `groundDetail.ts`/`quality.ts` | `p1-surfaces` | running |     | await report   |
-| C   | haiku  | camera roll ≤ 3°, countdown ends behind the cab                          | `chaseCamera.ts`, `game/ceremony.ts`, `cameraDirector.ts`                                                                 | `p1-camera`   | running |     | await report   |
+| C   | haiku  | camera roll ≤ 3°, countdown ends behind the cab                          | `chaseCamera.ts`, `game/ceremony.ts`, `cameraDirector.ts`                                                                 | `p1-camera`   | merged  | 203b081 | —              |
 | V   | opus   | integrated visual pass: tune values against the scorecard on all profiles, review pack | constants only                                                                                                    | `p1-visual`   | todo   |     | after L,G,S,C  |
 | R   | opus   | final review of the merged range                                        | read-only                                                                                                                 | —             | todo   |     | after V        |
 
@@ -36,3 +36,4 @@ Spec: [[Low-Poly Fidelity Plan#Phase 1 · Light, value and framing (about 1.5 we
 
 | # | Task | Model | Outcome | Notes |
 | --- | --- | --- | --- | --- |
+| 1 | C | haiku | clean | Roll from yaw rate × forward speed (new `forwardSpeedOf` in shared physics), ≤ 3°, leans with the body (horizon tilts against the turn). Swoop handover window 55–100 % → 55–80 % so GO! lands on the Close pose; end pose reads `CHASE_FRAMINGS.close`. Verified by unit tests only. |
