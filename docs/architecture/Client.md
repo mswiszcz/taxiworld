@@ -428,6 +428,21 @@ Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 - **Agents** drive it by URL alone: open the URL, wait for `window.__camera.ready` (or `window.__camera.error`, which holds the parse or load error), then take the screenshot. Load each view fresh: headless Chrome drops to `about:blank` after a while.
 - **Humans** fly with WASD, Q/E down/up, Shift ×4, and drag with the mouse to look. The URL follows the camera (`history.replaceState`), so copying it shares the spot.
 
+### Look metrics
+
+`window.__camera.look()` renders one frame and measures it the way the art director does ([[Fidelity Gap - Art Direction]]). The values are on the **central crop**: the middle 80 % of the width, below the top 12 % of the height.
+
+| Field            | Meaning                                                               |
+| ---------------- | --------------------------------------------------------------------- |
+| `medianLuma`     | median Rec. 709 luma of the 8-bit sRGB output, 0–1                    |
+| `p95Luma`        | 95th percentile luma                                                  |
+| `darkShare`      | share of crop pixels with luma < 0.15                                 |
+| `brightShare`    | share with luma > 0.85                                                |
+| `saturatedShare` | share with HSV saturation > 0.5                                       |
+| `cab`            | capture presets only: `{left, top, width, height}` as frame fractions |
+
+The cab box comes from a second render of the preset cab alone: its meshes sit on an extra layer (31), drawn with a flat override material into a transparent target, and the box bounds the opaque pixels. Sprites such as the lamp halos are left out. The maths lives in `src/dev/lookMetrics.ts` with tests; `src/dev/cameraLook.ts` reads the pixels. On the 2026-12-05 `?shot=corner` desktop frame it returns median 0.25, p95 0.63 and a cab of 23 % × 20 % of the frame, matching the art director's measurements.
+
 Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
 
 ## Performance

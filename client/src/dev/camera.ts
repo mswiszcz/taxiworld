@@ -14,6 +14,8 @@ import {
   type CameraParams,
   type ProfileName,
 } from "./cameraParams.ts";
+import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
+import { lookStats, screenBox, type LookStats, type ScreenBox } from "./lookMetrics.ts";
 
 const CITY_FILES = import.meta.glob<CityData>("../../../shared/data/*.json", { import: "default" });
 const DEVICES: Record<ProfileName, DeviceTraits> = {
@@ -27,10 +29,15 @@ const DRAG_DEGREES_PER_PIXEL = 0.2;
 const SHADOW_FOCUS_AHEAD = 40;
 const SETTLE_FRAMES = 3;
 
+interface Look extends LookStats {
+  cab?: ScreenBox;
+}
+
 interface CameraState {
   ready: boolean;
   error?: string;
   params?: CameraParams;
+  look?: () => Look;
 }
 
 declare global {
@@ -103,7 +110,10 @@ async function start(): Promise<void> {
   stage.scene.add(cityView.root);
   const capture = shot && (await import("./cameraActors.ts"));
   const actors = shot && capture && capture.cameraActors(shot, world, city.roads);
-  if (actors) stage.scene.add(actors.root);
+  if (actors) {
+    stage.scene.add(actors.root);
+    maskLayer(actors.cab);
+  }
 
   const direction = new Vector3();
   const focus = new Vector3();
@@ -140,6 +150,18 @@ async function start(): Promise<void> {
   });
   window.addEventListener("resize", () => stage.resize());
 
+  const draw = (now: number): void => {
+    place();
+    cityView.animate(capture ? capture.CAPTURE_TIME : now / 1000, stage.camera.position);
+    stage.render();
+  };
+  window.__camera.look = (): Look => {
+    draw(performance.now());
+    const look: Look = lookStats(readFrame(stage.renderer));
+    if (actors) look.cab = screenBox(readMask(stage));
+    return look;
+  };
+
   place();
   await stage.warm([]);
   let frames = 0;
@@ -153,9 +175,7 @@ async function start(): Promise<void> {
     const right = axis(held, "KeyD", "KeyA");
     const up = axis(held, "KeyE", "KeyQ");
     if (forward || right || up) params = fly(params, forward * speed, right * speed, up * speed);
-    place();
-    cityView.animate(capture ? capture.CAPTURE_TIME : now / 1000, stage.camera.position);
-    stage.render();
+    draw(now);
     const search = cameraSearch(params);
     if (search !== shown) {
       shown = search;

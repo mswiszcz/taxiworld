@@ -123,5 +123,5 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
     pigeons: [],
   });
   const root = new Group().add(rig.root, actors.root);
-  return { root, focus: new Vector3(cab.x, cab.z, -cab.y) };
+  return { root, cab: rig.root, focus: new Vector3(cab.x, cab.z, -cab.y) };
 }
