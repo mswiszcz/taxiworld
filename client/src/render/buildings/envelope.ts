@@ -177,7 +177,7 @@ function unnamedStreetGroups(roads: readonly Road[]): number[] {
     return i;
   };
   for (const [i, road] of roads.entries()) {
-    if (road.bridge || road.name?.trim()) continue;
+    if (road.bridge) continue;
     const points = dedupe(road.points);
     if (points.length < 2) continue;
     for (const [end, inner] of [
@@ -186,14 +186,22 @@ function unnamedStreetGroups(roads: readonly Road[]): number[] {
     ] as const) {
       const point = points[end]!;
       const vector = direction(point, points[inner]!);
-      const key = `${road.kind}:${point.join(",")}`;
+      const key = point.join(",");
       const incident = links.get(key) ?? [];
-      for (const link of incident) {
-        const dot = vector[0] * link.direction[0] + vector[1] * link.direction[1];
-        if (dot < -0.85) groups[root(link.road)] = root(i);
-      }
       incident.push({ road: i, direction: vector });
       links.set(key, incident);
+    }
+  }
+  for (const incident of links.values()) {
+    for (const [i, first] of incident.entries()) {
+      if (roads[first.road]!.name?.trim()) continue;
+      for (const next of incident.slice(i + 1)) {
+        if (roads[next.road]!.name?.trim() || first.road === next.road) continue;
+        const dot = first.direction[0] * next.direction[0] + first.direction[1] * next.direction[1];
+        const sameKind = roads[first.road]!.kind === roads[next.road]!.kind;
+        const connects = incident.length === 2 ? dot <= 0 : sameKind && dot < -0.85;
+        if (connects) groups[root(first.road)] = root(next.road);
+      }
     }
   }
   return groups.map((_, i) => root(i));

@@ -74,6 +74,38 @@ function wholeStoreys(slice: SliceEnvelope): boolean {
   return Math.abs(slice.start + gridTop(slice.grid) + slice.attic - slice.wallTop) < 1e-6;
 }
 
+describe("street frontage", () => {
+  it("keeps the same side around a bend", () => {
+    const roads = new RoadIndex([
+      {
+        kind: "minor",
+        width: 8,
+        bridge: false,
+        points: [
+          [-60, 0],
+          [0, 0],
+        ],
+      },
+      {
+        kind: "service",
+        width: 8,
+        bridge: false,
+        points: [
+          [60, 60],
+          [0, 0],
+        ],
+      },
+    ]);
+    const before = roads.frontage([-40, 5], [-30, 5]);
+    const after = roads.frontage([29, 36], [39, 46]);
+    const opposite = roads.frontage([40, 33], [30, 23]);
+    expect(before).toBeDefined();
+    expect(after).toBe(before);
+    expect(opposite).toBeDefined();
+    expect(opposite).not.toBe(before);
+  });
+});
+
 describe("buildEnvelope", () => {
   describe("with a building on a slope", () => {
     const [slice] = slices({ height: 10, base: 0, footprint: square(0, 0, 20) }, slope);
