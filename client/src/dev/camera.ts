@@ -48,6 +48,7 @@ interface Look extends LookStats {
 interface CameraStats {
   calls: number;
   triangles: number;
+  fxInstances: number;
   gpu: PassTimes | undefined;
 }
 
@@ -192,6 +193,19 @@ async function start(): Promise<void> {
   };
 
   place();
+  const staged =
+    actors && params.fx && capture
+      ? (await import("./cameraFx.ts")).stageFx(params.fx, {
+          quality,
+          world,
+          city,
+          cab: actors.pose,
+          camera: stage.camera,
+          height: stage.canvas.clientHeight,
+          time: capture.CAPTURE_TIME,
+        })
+      : undefined;
+  if (staged) stage.scene.add(staged.root);
   await stage.warm([]);
   let frames = 0;
   let last = performance.now();
@@ -208,6 +222,7 @@ async function start(): Promise<void> {
     window.__camera.stats = {
       calls: stage.renderer.info.render.calls,
       triangles: stage.renderer.info.render.triangles,
+      fxInstances: staged?.count() ?? 0,
       gpu: timer?.times,
     };
     const search = cameraSearch(params);

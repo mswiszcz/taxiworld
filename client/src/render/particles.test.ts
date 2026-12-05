@@ -1,3 +1,4 @@
+import { mulberry32 } from "@taxiworld/shared";
 import { Texture, type BufferAttribute } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { Particles } from "./particles.ts";
@@ -67,6 +68,27 @@ describe("Particles uploads", () => {
       particles.update(STEP);
       expect(particles.points.geometry.getAttribute("color").getX(0)).toBe(0);
       expect(versions(particles)).toEqual([1, 1]);
+    });
+  });
+});
+
+describe("Particles bursts", () => {
+  function burstPositions(seed: number): number[] {
+    const particles = new Particles(16, mulberry32(seed));
+    particles.burst(0, 0, 0, 8, ["#ffffff"], 6, 1);
+    particles.update(STEP);
+    return [...(particles.points.geometry.getAttribute("position").array as Float32Array)];
+  }
+
+  describe("with the same seed", () => {
+    it("repeats exactly", () => {
+      expect(burstPositions(7)).toEqual(burstPositions(7));
+    });
+  });
+
+  describe("with another seed", () => {
+    it("scatters differently", () => {
+      expect(burstPositions(7)).not.toEqual(burstPositions(8));
     });
   });
 });

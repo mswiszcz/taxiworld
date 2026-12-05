@@ -1,0 +1,201 @@
+import {
+  CARS,
+  coinSites,
+  fullMask,
+  mulberry32,
+  RoadGraph,
+  type CityData,
+  type CollisionWorld,
+  type Vec2,
+} from "@taxiworld/shared";
+import { Group, type Object3D, type PerspectiveCamera } from "three";
+import type { Pose } from "../net/interpolation.ts";
+import { CoinView } from "../render/coinView.ts";
+import { DestinationBeacon, PickupRing } from "../render/markers.ts";
+import { Particles } from "../render/particles.ts";
+import type { QualityProfile } from "../render/quality.ts";
+import { RouteRibbon } from "../render/routeRibbon.ts";
+import { CabEffects } from "../render/vfx/cabEffects.ts";
+import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
+import type { FxStage } from "./cameraParams.ts";
+
+const STEP = 1 / 60;
+const SEED = 1;
+const DRIFT = { seconds: 1.2, speed: 18 };
+const BOOST = { seconds: 0.6, speed: 30 };
+const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
+const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
+const KERB_OFFSET = 3;
+const ROUTE_AHEAD = 220;
+
+const PARKED: CabFxInput = {
+  speed: 0,
+  topSpeed: CARS.cabbie.maxSpeed,
+  drifting: false,
+  handbrake: false,
+  airborne: false,
+  airTime: 0,
+  dashCooldown: 0,
+  turbo: false,
+};
+
+interface Beat {
+  input: CabFxInput;
+  back: number;
+}
+
+export interface FxContext {
+  quality: QualityProfile;
+  world: CollisionWorld;
+  city: CityData;
+  cab: Pose;
+  camera: PerspectiveCamera;
+  height: number;
+  time: number;
+}
+
+export interface StagedFx {
+  root: Group;
+  count(): number;
+}
+
+function frames(seconds: number): number {
+  return Math.round(seconds / STEP);
+}
+
+function approach(seconds: number, speed: number, input: (i: number) => CabFxInput): Beat[] {
+  const count = frames(seconds);
+  return Array.from({ length: count }, (_, i) => ({
+    input: input(i),
+    back: speed * (count - 1 - i) * STEP,
+  }));
+}
+
+function parked(seconds: number): Beat[] {
+  return Array.from({ length: frames(seconds) }, () => ({ input: PARKED, back: 0 }));
+}
+
+function beats(fx: FxStage): Beat[] {
+  switch (fx) {
+    case "drift":
+      return approach(DRIFT.seconds, DRIFT.speed, () => ({
+        ...PARKED,
+        speed: DRIFT.speed,
+        drifting: true,
+      }));
+    case "boost":
+      return approach(BOOST.seconds, BOOST.speed, (i) => ({
+        ...PARKED,
+        speed: BOOST.speed,
+        turbo: true,
+        dashCooldown: Math.max(0, 1 - i * STEP),
+      }));
+    case "landing":
+      return [
+        ...Array.from({ length: frames(LANDING.airSeconds) }, (_, i) => ({
+          input: { ...PARKED, airborne: true, airTime: (i + 1) * STEP },
+          back: 0,
+        })),
+        ...parked(LANDING.afterSeconds),
+      ];
+    default:
+      return parked(BURST_SECONDS[fx]);
+  }
+}
+
+function behind(cab: Pose, back: number): Pose {
+  return {
+    ...cab,
+    x: cab.x - Math.cos(cab.heading) * back,
+    y: cab.y - Math.sin(cab.heading) * back,
+  };
+}
+
+function nearest<T>(items: readonly T[], at: Vec2, position: (item: T) => Vec2): T | undefined {
+  let best: T | undefined;
+  let distance = Infinity;
+  for (const item of items) {
+    const [x, y] = position(item);
+    const d = Math.hypot(x - at[0], y - at[1]);
+    if (d < distance) [best, distance] = [item, d];
+  }
+  return best;
+}
+
+function routePoints({ world, city, cab }: FxContext): Vec2[] | undefined {
+  const graph = new RoadGraph(
+    city.roads,
+    (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+  );
+  const from: Vec2 = [cab.x, cab.y];
+  const ahead: Vec2 = [
+    cab.x + Math.cos(cab.heading) * ROUTE_AHEAD,
+    cab.y + Math.sin(cab.heading) * ROUTE_AHEAD,
+  ];
+  const path = graph.path(from, ahead);
+  return path ? [from, ...path] : undefined;
+}
+
+function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[] {
+  const { world, city, cab, time } = context;
+  const at: Vec2 = [cab.x, cab.y];
+  switch (fx) {
+    case "pickup": {
+      const ring = new PickupRing();
+      const kx = cab.x - Math.sin(cab.heading) * KERB_OFFSET;
+      const ky = cab.y + Math.cos(cab.heading) * KERB_OFFSET;
+      ring.show(kx, ky, world.groundHeight(kx, ky), time);
+      effects.pickupBurst(cab.x, cab.z, -cab.y);
+      return [ring.root];
+    }
+    case "dropoff": {
+      const beacon = new DestinationBeacon();
+      const landmark = nearest(city.landmarks, at, (mark) => mark.position);
+      beacon.show(cab.x, cab.y, cab.z, landmark?.name ?? "");
+      beacon.animate(time);
+      effects.dropoffBurst(cab.x, cab.z, -cab.y);
+      effects.confetti(cab.x, cab.z, -cab.y, 1);
+      return [beacon.root];
+    }
+    case "coins": {
+      const sites = coinSites(city, world);
+      const site = nearest(sites, at, (candidate) => candidate.anchor);
+      if (!site) return [];
+      const view = new CoinView(sites);
+      view.update({
+        time,
+        groups: [{ site: site.index, mask: fullMask(site) }],
+        hidden: () => false,
+      });
+      const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
+      if (coin) effects.coinPop(coin.x, coin.z, -coin.y);
+      return [view.root];
+    }
+    case "route": {
+      const ribbon = new RouteRibbon(
+        context.quality.name,
+        (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+        false,
+      );
+      ribbon.setRoute(routePoints(context), cab.z);
+      ribbon.update(time, 0, false);
+      return [ribbon.mesh];
+    }
+    default:
+      return [];
+  }
+}
+
+export function stageFx(fx: FxStage, context: FxContext): StagedFx {
+  const random = mulberry32(SEED);
+  const particles = new Particles(undefined, random);
+  const effects = new CabEffects(context.quality, particles, random);
+  const root = new Group().add(effects.root, particles.points, ...props(fx, context, effects));
+  const tracker = new CabFxTracker();
+  const { camera, height, cab } = context;
+  for (const { input, back } of beats(fx)) {
+    effects.update(behind(cab, back), tracker.update(input, STEP), STEP, camera, height);
+    particles.update(STEP, camera.position);
+  }
+  return { root, count: () => effects.count + particles.count };
+}

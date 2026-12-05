@@ -8,8 +8,21 @@ const SHOTS = {
   corner: { x: -67, y: -421, h: 2.4, yaw: -151, pitch: -6, fov: 49 },
   pickup: { x: 43, y: -493, h: 2.1, yaw: -122, pitch: -4, fov: 51 },
   traffic: { x: 244, y: -573, h: 2.4, yaw: 164, pitch: 7, fov: 55 },
+  air: { x: -53, y: -630, h: 2.5, yaw: 95, pitch: 7, fov: 45 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
+const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
+
+export const FX_STAGES = [
+  "drift",
+  "boost",
+  "landing",
+  "pickup",
+  "dropoff",
+  "coins",
+  "route",
+] as const;
+export type FxStage = (typeof FX_STAGES)[number];
 
 export type ProbeName =
   | "sunlitAsphalt"
@@ -51,11 +64,18 @@ export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = 
     cabRoof: [1000, 616, 40, 12],
     cabSide: [905, 708, 20, 20],
   },
+  air: {
+    sunlitPavement: [150, 610, 20, 20],
+    sunlitWall: [994, 408, 20, 20],
+    skyZenith: [264, 0, 20, 20],
+    cabSide: [690, 468, 20, 16],
+  },
 };
 
 export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
+  fx?: FxStage;
   profile: ProfileName;
   x: number;
   y: number;
@@ -115,7 +135,11 @@ function wrapDegrees(degrees: number): number {
 
 export function parseCameraParams(search: string): CameraParams {
   const query = new URLSearchParams(search);
-  const shot = choice(query, "shot", ["free", "corner", "pickup", "traffic"], "free");
+  const shot = choice(query, "shot", ["free", ...SHOT_NAMES], "free");
+  const fx = choice(query, "fx", ["none", ...FX_STAGES], "none");
+  if (fx !== "none" && shot === "free") {
+    throw new Error(`Camera fx "${fx}" needs a capture shot`);
+  }
   const city = choice(query, "city", CITIES, CAMERA_DEFAULTS.city);
   if (shot !== "free" && city !== "london") {
     throw new Error(`Camera shot "${shot}" uses the full "london" city`);
@@ -124,6 +148,7 @@ export function parseCameraParams(search: string): CameraParams {
   return {
     city,
     ...(shot === "free" ? {} : { shot }),
+    ...(fx === "none" ? {} : { fx }),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
     x: numberParam(query, "x", view.x),
     y: numberParam(query, "y", view.y),
@@ -147,6 +172,7 @@ export function cameraSearch(params: CameraParams): string {
     fov: round(params.fov),
   });
   if (params.shot) query.set("shot", params.shot);
+  if (params.fx) query.set("fx", params.fx);
   return query.toString();
 }
 

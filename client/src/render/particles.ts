@@ -29,7 +29,10 @@ export class Particles {
   private alive = 0;
   private pending = false;
 
-  constructor(private readonly capacity = 4096) {
+  constructor(
+    private readonly capacity = 4096,
+    private readonly random: () => number = Math.random,
+  ) {
     this.positions = new Float32Array(capacity * 3);
     this.colors = new Float32Array(capacity * 3);
     this.base = new Float32Array(capacity * 3);
@@ -96,9 +99,9 @@ export class Particles {
     weight = 1,
   ): void {
     for (let n = 0; n < count; n++) {
-      const angle = Math.random() * Math.PI * 2;
-      const lift = 0.4 + Math.random() * 0.8;
-      const pace = speed * (0.4 + Math.random() * 0.6);
+      const angle = this.random() * Math.PI * 2;
+      const lift = 0.4 + this.random() * 0.8;
+      const pace = speed * (0.4 + this.random() * 0.6);
       this.emit(
         x,
         y,
@@ -107,7 +110,7 @@ export class Particles {
         lift * speed,
         Math.sin(angle) * pace,
         colors[n % colors.length]!,
-        life * (0.6 + Math.random() * 0.4),
+        life * (0.6 + this.random() * 0.4),
         weight,
       );
     }

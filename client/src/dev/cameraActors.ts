@@ -12,6 +12,7 @@ type Placement = readonly [x: number, y: number, heading: number];
 
 interface Tableau {
   cab: Placement;
+  lift?: number;
   passenger?: Pick<Jumper, "id" | "tint"> & { kerb: [number, number] };
   rival?: Placement;
   traffic: readonly (readonly [id: number, placement: Placement])[];
@@ -43,6 +44,11 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
       [16, [173, -563, 176]],
     ],
   },
+  air: {
+    cab: [-57, -604.9, 175],
+    lift: 3.6,
+    traffic: [],
+  },
 };
 
 function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
@@ -51,7 +57,8 @@ function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
 
 export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: readonly Road[]) {
   const tableau = TABLEAUX[shot];
-  const cab = placed(world, tableau.cab);
+  const parked = placed(world, tableau.cab);
+  const cab = { ...parked, z: parked.z + (tableau.lift ?? 0) };
   const door = riderDoor(cab, 1);
   const passenger = tableau.passenger;
   const rig = buildCar("cabbie", "ruby");
@@ -63,6 +70,7 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
     heading: cab.heading,
     z: cab.z,
     braking: shot === "pickup",
+    airborne: tableau.lift !== undefined,
     ground: wheelGround(
       (x, y) => world.groundHeight(x, y, cab.z),
       cab.x,
@@ -123,5 +131,5 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
     pigeons: [],
   });
   const root = new Group().add(rig.root, actors.root);
-  return { root, cab: rig.root, focus: new Vector3(cab.x, cab.z, -cab.y) };
+  return { root, cab: rig.root, pose: cab, focus: new Vector3(cab.x, cab.z, -cab.y) };
 }

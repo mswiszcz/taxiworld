@@ -47,6 +47,7 @@ export class CabEffects {
   constructor(
     quality: QualityProfile,
     private readonly sparks: Particles,
+    private readonly random: () => number = Math.random,
   ) {
     this.scale = quality.vfx;
     const puff = puffTexture();
@@ -75,6 +76,10 @@ export class CabEffects {
     );
   }
 
+  get count(): number {
+    return this.smoke.count + this.coins.count + this.confettiBits.count;
+  }
+
   update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
@@ -93,17 +98,17 @@ export class CabEffects {
     this.smokeDebt += fx.smokeRate * this.scale * dt;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
-      const wheel = Math.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
+      const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
       const point = at(REAR_AXLE + 0.3, wheel * 1.1, 0.3, this.anchors[0]!);
       this.smoke.emit({
         x: point.x,
         y: point.y,
         z: point.z,
-        vx: (Math.random() - 0.5) * 2 - cos * 1.5,
-        vy: 0.6 + Math.random() * 0.8,
-        vz: (Math.random() - 0.5) * 2 + sin * 1.5,
+        vx: (this.random() - 0.5) * 2 - cos * 1.5,
+        vy: 0.6 + this.random() * 0.8,
+        vz: (this.random() - 0.5) * 2 + sin * 1.5,
         color: SMOKE,
-        life: 0.7 + Math.random() * 0.4,
+        life: 0.7 + this.random() * 0.4,
         size: 0.55,
         grow: 1.7,
         opacity: 0.75,
@@ -113,16 +118,16 @@ export class CabEffects {
     this.flameDebt += (fx.boost ? 90 : 0) * this.scale * dt;
     while (this.flameDebt >= 1) {
       this.flameDebt -= 1;
-      const point = at(TAIL_BACK, (Math.random() - 0.5) * 0.5, EXHAUST_HEIGHT, this.anchors[0]!);
+      const point = at(TAIL_BACK, (this.random() - 0.5) * 0.5, EXHAUST_HEIGHT, this.anchors[0]!);
       this.sparks.emit(
         point.x,
         point.y,
         point.z,
-        -cos * 7 + (Math.random() - 0.5) * 1.5,
-        0.6 + Math.random(),
-        sin * 7 + (Math.random() - 0.5) * 1.5,
-        FLAME[Math.floor(Math.random() * FLAME.length)]!,
-        0.25 + Math.random() * 0.15,
+        -cos * 7 + (this.random() - 0.5) * 1.5,
+        0.6 + this.random(),
+        sin * 7 + (this.random() - 0.5) * 1.5,
+        FLAME[Math.floor(this.random() * FLAME.length)]!,
+        0.25 + this.random() * 0.15,
       );
     }
     if (fx.dashed) this.flameBurst(pose, at);
@@ -183,17 +188,17 @@ export class CabEffects {
   dropoffBurst(x: number, y: number, z: number): void {
     const count = Math.max(8, Math.ceil(24 * this.scale));
     for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const pace = 2 + Math.random() * 3;
+      const angle = this.random() * Math.PI * 2;
+      const pace = 2 + this.random() * 3;
       this.coins.emit({
         x,
         y: y + 1.4,
         z,
         vx: Math.cos(angle) * pace,
-        vy: 7 + Math.random() * 4,
+        vy: 7 + this.random() * 4,
         vz: Math.sin(angle) * pace,
         color: "#ffffff",
-        life: 1.1 + Math.random() * 0.4,
+        life: 1.1 + this.random() * 0.4,
         size: 0.5,
         grow: 0,
       });
@@ -204,18 +209,18 @@ export class CabEffects {
   confetti(x: number, y: number, z: number, strength: number): void {
     const count = Math.ceil(90 * strength * this.scale);
     for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const pace = 2 + Math.random() * 5;
+      const angle = this.random() * Math.PI * 2;
+      const pace = 2 + this.random() * 5;
       this.confettiBits.emit({
         x,
         y: y + 1.6,
         z,
         vx: Math.cos(angle) * pace,
-        vy: 6 + Math.random() * 6,
+        vy: 6 + this.random() * 6,
         vz: Math.sin(angle) * pace,
         color: CONFETTI[i % CONFETTI.length]!,
-        life: 1.4 + Math.random() * 0.8,
-        size: 0.32 + Math.random() * 0.12,
+        life: 1.4 + this.random() * 0.8,
+        size: 0.32 + this.random() * 0.12,
         grow: 0,
       });
     }
@@ -240,12 +245,12 @@ export class CabEffects {
   debrisPuff(x: number, y: number, z: number): void {
     for (let i = 0; i < 6 * this.scale; i++) {
       this.smoke.emit({
-        x: x + (Math.random() - 0.5),
+        x: x + (this.random() - 0.5),
         y,
-        z: z + (Math.random() - 0.5),
-        vx: (Math.random() - 0.5) * 3,
-        vy: 1 + Math.random(),
-        vz: (Math.random() - 0.5) * 3,
+        z: z + (this.random() - 0.5),
+        vx: (this.random() - 0.5) * 3,
+        vy: 1 + this.random(),
+        vz: (this.random() - 0.5) * 3,
         color: DUST,
         life: 0.8,
         size: 0.8,
@@ -277,11 +282,11 @@ export class CabEffects {
         point.x,
         point.y,
         point.z,
-        -cos * (8 + Math.random() * 5) + (Math.random() - 0.5) * 3,
-        Math.random() * 2,
-        sin * (8 + Math.random() * 5) + (Math.random() - 0.5) * 3,
+        -cos * (8 + this.random() * 5) + (this.random() - 0.5) * 3,
+        this.random() * 2,
+        sin * (8 + this.random() * 5) + (this.random() - 0.5) * 3,
         FLAME[i % FLAME.length]!,
-        0.35 + Math.random() * 0.2,
+        0.35 + this.random() * 0.2,
       );
     }
   }
@@ -296,10 +301,10 @@ export class CabEffects {
         y: pose.z + 0.2,
         z: -pose.y + Math.sin(angle) * 1.2,
         vx: Math.cos(angle) * pace,
-        vy: 0.4 + Math.random() * 0.6,
+        vy: 0.4 + this.random() * 0.6,
         vz: Math.sin(angle) * pace,
         color: DUST,
-        life: 0.8 + Math.random() * 0.4,
+        life: 0.8 + this.random() * 0.4,
         size: 1,
         grow: 2.4 + strength * 2,
         opacity: 0.9,

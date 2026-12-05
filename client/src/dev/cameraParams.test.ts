@@ -52,6 +52,30 @@ describe("parseCameraParams", () => {
     expect(() => parseCameraParams("?shot=nonexistent")).toThrow(/"shot"/);
   });
 
+  describe("with an fx stage", () => {
+    it("keeps it when shared", () => {
+      const staged = parseCameraParams("?shot=corner&fx=drift");
+      expect(staged.fx).toBe("drift");
+      expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
+    });
+
+    it("rejects an unknown stage", () => {
+      expect(() => parseCameraParams("?shot=corner&fx=lasers")).toThrow(/"fx"/);
+    });
+
+    describe("without a capture shot", () => {
+      it("rejects it", () => {
+        expect(() => parseCameraParams("?fx=drift")).toThrow(/needs a capture shot/);
+      });
+    });
+  });
+
+  describe("without an fx stage", () => {
+    it("omits fx from the URL", () => {
+      expect(cameraSearch(parseCameraParams("?shot=air"))).not.toContain("fx");
+    });
+  });
+
   describe("when a parameter is malformed", () => {
     it("rejects a non-numeric number", () => {
       expect(() => parseCameraParams("?x=abc")).toThrow(/"x"/);

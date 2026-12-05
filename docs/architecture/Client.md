@@ -411,7 +411,7 @@ With post on, the canvas is created without antialiasing and the composer's rend
 
 Open `http://localhost:5173/dev/camera.html?city=london-soho&profile=desktop&x=0&y=0&h=40&yaw=0&pitch=-20&fov=65` while `npm run dev` (or `npm run dev -w client`) runs.
 
-Use `?shot=corner`, `?shot=pickup` or `?shot=traffic` for the internal photo references. Each uses the full London city, fixed actor poses and ambience time, and the same lighting and quality profile as gameplay. Add `&profile=phone` or `&profile=low` to compare profiles. Camera query parameters override the preset framing and are carried forward when the camera moves. In a capture preset, camera height is relative to the upper driveable surface so the traffic shot can sit above the bridge deck. See [[Production Quality Backlog#First graphics deliverable]].
+Use `?shot=corner`, `?shot=pickup` or `?shot=traffic` for the internal photo references, and `?shot=air` for a cab in the air off the big ramp at (−49, −606), framed from the side with the building behind. Each uses the full London city, fixed actor poses and ambience time, and the same lighting and quality profile as gameplay. Add `&profile=phone` or `&profile=low` to compare profiles. Camera query parameters override the preset framing and are carried forward when the camera moves. In a capture preset, camera height is relative to the upper driveable surface so the traffic shot can sit above the bridge deck. See [[Production Quality Backlog#First graphics deliverable]].
 
 | Parameter | Meaning                                                | Default   | Range                |
 | --------- | ------------------------------------------------------ | --------- | -------------------- |
@@ -422,11 +422,28 @@ Use `?shot=corner`, `?shot=pickup` or `?shot=traffic` for the internal photo ref
 | `yaw`     | look direction in degrees, 0 = east, counter-clockwise | `0`       | wrapped to −180..180 |
 | `pitch`   | degrees above the horizon; negative looks down         | `-20`     | clamped to −89..89   |
 | `fov`     | vertical field of view in degrees                      | `65`      | clamped to 15–120    |
+| `fx`      | a staged effect, see [[#Staged effects]]               | none      | needs a `shot`       |
 
 Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 
 - **Agents** drive it by URL alone: open the URL, wait for `window.__camera.ready` (or `window.__camera.error`, which holds the parse or load error), then take the screenshot. Load each view fresh: headless Chrome drops to `about:blank` after a while.
 - **Humans** fly with WASD, Q/E down/up, Shift ×4, and drag with the mouse to look. The URL follows the camera (`history.replaceState`), so copying it shares the spot.
+
+### Staged effects
+
+`&fx=<stage>` adds one production effect around the preset cab. `src/dev/cameraFx.ts` builds the same classes gameplay uses, steps a scripted input through them at a fixed 1/60 s, then freezes, so the frame never moves. The emitters get a seeded `mulberry32` (from `@taxiworld/shared`) instead of `Math.random`, which stays the gameplay default of `CabEffects` and `Particles`. Two loads of `?shot=corner&fx=drift` differ in 0.03 % of pixels (SwiftShader noise).
+
+| Stage     | Classes                           | Script                                                                                   |
+| --------- | --------------------------------- | ---------------------------------------------------------------------------------------- |
+| `drift`   | `CabFxTracker`, `CabEffects`      | 1.2 s of drift at 18 m/s ending at the parked cab: tyre smoke and skid marks behind it   |
+| `boost`   | `CabFxTracker`, `CabEffects`      | a dash, then 0.6 s of turbo at 30 m/s: flame burst, exhaust flames and streaks           |
+| `landing` | `CabFxTracker`, `CabEffects`      | 0.75 s airborne, then 0.2 s on the ground: landing dust                                  |
+| `pickup`  | `PickupRing`, `CabEffects`        | the ring 3 m to the cab's left, a pickup burst at the cab, 0.25 s                        |
+| `dropoff` | `DestinationBeacon`, `CabEffects` | the beacon (nearest landmark's name) on the cab, coin fountain and full confetti, 0.35 s |
+| `coins`   | `CoinView`, `CabEffects`          | the nearest real coin site with every coin, a coin pop on its nearest coin, 0.2 s        |
+| `route`   | `RouteRibbon`, `RoadGraph`        | the road-graph route to a point 220 m ahead of the cab                                   |
+
+`ChunkPool` (prop debris) still uses `Math.random`: none of these stages emits chunks.
 
 ### Look metrics
 
@@ -441,9 +458,9 @@ Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 | `saturatedShare` | share with HSV saturation > 0.5                                       |
 | `cab`            | capture presets only: `{left, top, width, height}` as frame fractions |
 
-In a capture preset `look()` also returns `probes`: the mean colour (`hex`, `luma`) of fixed boxes for `sunlitAsphalt`, `shadedAsphalt`, `sunlitPavement`, `sunlitWall`, `shadedWall`, `skyZenith`, `cabRoof` and `cabSide`. The boxes are `PROBES` in `src/dev/cameraParams.ts`, next to the presets, in pixels of a 1600 × 900 frame and scaled to the actual frame. A preset lists only the probes its frame shows (corner and pickup have no wall in shade, traffic no shaded asphalt). Probes and luma are what the [[Improvement Loop#Phase 0 baseline scorecard]] records.
+In a capture preset `look()` also returns `probes`: the mean colour (`hex`, `luma`) of fixed boxes for `sunlitAsphalt`, `shadedAsphalt`, `sunlitPavement`, `sunlitWall`, `shadedWall`, `skyZenith`, `cabRoof` and `cabSide`. The boxes are `PROBES` in `src/dev/cameraParams.ts`, next to the presets, in pixels of a 1600 × 900 frame and scaled to the actual frame. A preset lists only the probes its frame shows (corner and pickup have no wall in shade, traffic no shaded asphalt; air stands on grass and sees the cab from below, so it has no asphalt and no roof). Probes and luma are what the [[Improvement Loop#Phase 0 baseline scorecard]] records.
 
-`window.__camera.stats` is refreshed after every frame: `{ calls, triangles, gpu }` with the same meaning as `__taxiworld.stats()`.
+`window.__camera.stats` is refreshed after every frame: `{ calls, triangles, fxInstances, gpu }`. `calls`, `triangles` and `gpu` mean the same as in `__taxiworld.stats()`; `fxInstances` counts the live particles of the staged effect (0 without `fx`).
 
 The cab box comes from a second render of the preset cab alone: its meshes sit on an extra layer (31), drawn with a flat override material into a transparent target, and the box bounds the opaque pixels. Sprites such as the lamp halos are left out. The maths lives in `src/dev/lookMetrics.ts` with tests; `src/dev/cameraLook.ts` reads the pixels. On the 2026-12-05 `?shot=corner` desktop frame it returns median 0.25, p95 0.63 and a cab of 23 % × 20 % of the frame, matching the art director's measurements.
 

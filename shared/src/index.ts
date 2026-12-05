@@ -11,6 +11,7 @@ export * from "./perimeter.ts";
 export * from "./dropoff.ts";
 export * from "./tuning.ts";
 export * from "./names.ts";
+export * from "./random.ts";
 export * from "./nameFilter.ts";
 export * from "./cosmetics.ts";
 export * from "./economy.ts";
