@@ -240,6 +240,31 @@ describe("CameraDirector mounted views", () => {
     expect(forwardOf(cockpit.camera).y).toBeLessThan(forwardOf(hood.camera).y - 0.05);
   });
 
+  describe("when the cab turns at speed", () => {
+    function turn(view: CameraView) {
+      const rig = buildRig();
+      const { camera, director: cameraDirector } = director(view);
+      for (let i = 0; i < 120; i++) {
+        cameraDirector.update(
+          rig.root,
+          { ...pose, heading: pose.heading + 0.02 * i },
+          15,
+          FRAME,
+          false,
+        );
+      }
+      return rollOf(camera);
+    }
+
+    it("leans a chase view out of the turn", () => {
+      expect(Math.abs(turn("close"))).toBeGreaterThan(0.02);
+    });
+
+    it("keeps the mounted hood level", () => {
+      expect(Math.abs(turn("hood"))).toBeLessThan(1e-6);
+    });
+  });
+
   it("widens the view a little with speed", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");

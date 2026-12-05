@@ -215,6 +215,10 @@ export function speedOf(car: CarState): number {
   return Math.hypot(car.vx, car.vy);
 }
 
+export function forwardSpeedOf(car: CarState): number {
+  return car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
+}
+
 const CELL_OFFSET = 1 << 20;
 const CELL_STRIDE = 1 << 21;
 const NO_ITEMS: readonly never[] = [];
