@@ -10,6 +10,7 @@ import {
   type BridgeStation,
   NITRO,
   createCarState,
+  forwardSpeedOf,
   resolveCarPair,
   speedOf,
   stepCar,
@@ -438,6 +439,23 @@ describe("stepCar", () => {
     });
     const { car } = drive(world, { throttle: 1 }, 3);
     expect(car.x).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("forwardSpeedOf", () => {
+  it("reads negative when the cab moves backwards", () => {
+    const car = { ...createCarState([0, 0], 0), vx: -4, vy: 0 };
+    expect(forwardSpeedOf(car)).toBeCloseTo(-4);
+  });
+
+  it("ignores sideways slide", () => {
+    const car = { ...createCarState([0, 0], Math.PI / 2), vx: 3, vy: 0 };
+    expect(forwardSpeedOf(car)).toBeCloseTo(0);
+  });
+
+  it("matches speed when driving straight ahead", () => {
+    const car = { ...createCarState([0, 0], 0.6), vx: 5 * Math.cos(0.6), vy: 5 * Math.sin(0.6) };
+    expect(forwardSpeedOf(car)).toBeCloseTo(speedOf(car));
   });
 });
 

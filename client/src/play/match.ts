@@ -13,6 +13,7 @@ import {
   dropoffPoints,
   nameFromSeed,
   propAdSlot,
+  forwardSpeedOf,
   speedOf,
   type CabTier,
   type CarSpec,
@@ -1152,7 +1153,8 @@ export class Match {
       Boolean(self?.fare),
     );
     const fx = this.cabFx(pose, speed, dt, turbo);
-    camera.update(ownRig.root, pose, speed, dt, this.predictor?.state.airborne ?? false);
+    const forwardSpeed = this.predictor ? forwardSpeedOf(this.predictor.state) : 0;
+    camera.update(ownRig.root, pose, forwardSpeed, dt, this.predictor?.state.airborne ?? false);
     if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
     worldView.particles.update(dt, stage.camera.position);

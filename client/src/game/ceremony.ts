@@ -1,3 +1,5 @@
+import { CHASE_FRAMINGS } from "../render/chaseCamera.ts";
+
 export type CeremonyKind = "first" | "next";
 
 export interface CeremonyPlan {
@@ -37,9 +39,11 @@ const NEXT_SWOOP = 0.9;
 const START_ANGLE = 1.9;
 const END_ANGLE = Math.PI;
 const START_HEIGHT = 24;
-const END_HEIGHT = 3.2;
+const END_HEIGHT = CHASE_FRAMINGS.close.height;
 const START_DISTANCE = 6;
-const END_DISTANCE = 9;
+const END_DISTANCE = CHASE_FRAMINGS.close.distance;
+const HANDOVER_START = 0.55;
+const HANDOVER_END = 0.8;
 
 export function ceremonyPlan(kind: CeremonyKind, reducedMotion: boolean): CeremonyPlan {
   const first = kind === "first";
@@ -92,7 +96,7 @@ export function swoopPose(progress: number): SwoopPose {
     angle: lerp(START_ANGLE, END_ANGLE, eased),
     height: lerp(START_HEIGHT, END_HEIGHT, eased),
     distance: lerp(START_DISTANCE, END_DISTANCE, eased),
-    blend: smoothstep((progress - 0.55) / 0.45),
+    blend: smoothstep((progress - HANDOVER_START) / (HANDOVER_END - HANDOVER_START)),
   };
 }
 

@@ -71,8 +71,12 @@ gantt
 - Triggered when `self.onShift` turns true (join or `startShift`), not on a resumed session.
 - **First shift**: full 3 · 2 · 1 · GO! at 0.4 s per beat; throttle and steering are zeroed until GO! (1.2 s). The server clock runs regardless, so the hold stays short.
 - **Next shifts**: only GO! with a shorter swoop and no hold. The player just pressed Enter and wants to drive; the swoop still helps orientation at the fresh spawn.
-- **Swoop**: starts 24 m above the cab (a crane shot, safe in narrow streets), orbits from beside to behind and blends into the chase camera over the last 45 %.
+- **Swoop**: starts 24 m above the cab (a crane shot, safe in narrow streets), orbits from beside to behind and ends on the Close chase pose (9 m behind, 3.2 m up, `CHASE_FRAMINGS.close`). It hands over to the chase camera between 55 % and 80 % of its length, so the first shift's GO! (at 80 %) starts on the gameplay framing.
 - Beeps on 3 · 2 · 1, a bright chord on GO!.
+
+## Chase camera roll
+
+Close, Far and Further lean with the cab's lateral acceleration (forward speed × yaw rate): 0.004 rad per m/s², capped at 3°, faded in between 4 and 10 m/s so walking pace does not jitter, and spring-smoothed (stiffness 40, damping 10). The camera rolls with the body, so the horizon tilts against the turn. The roll is zero when airborne, when reversing and with reduced motion. Hood and Cockpit are mounted and do not roll. The rule is `chaseRollTarget` in `render/chaseCamera.ts`.
 
 ## Pickup and drop-off moments
 
@@ -163,10 +167,10 @@ The music sequencer schedules 0.25 s ahead from the render loop and skips ahead 
 
 ## Reduced motion and quality
 
-| Setting                  | Effect                                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `prefers-reduced-motion` | no swoop, no punch-in, no shake; CSS animations off so callouts and GO! appear static; results shown at once |
-| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                         |
+| Setting                  | Effect                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll; CSS animations off so callouts and GO! appear static; results shown at once |
+| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                        |
 
 > [!note] Cost
 > Own cab: +4 halo sprites, +4 blur discs (only drawn above ~16 rad/s), +1 confetti `Points` buffer. Remote cabs: one spring set and matrix compose per cab per frame, no extra draw calls. Callouts and bubbles are a handful of DOM nodes updated only when their text or position changes.

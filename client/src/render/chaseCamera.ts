@@ -3,6 +3,7 @@ import { wrapAngle } from "../game/angles.ts";
 import { CameraBoom, type GroundAt } from "./cameraBoom.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 import { toScene } from "./coords.ts";
+import { Spring, type SpringSettings } from "./suspension.ts";
 
 const AIR_LOOK_LIFT = 1.4;
 const BASE_FOV = 50;
@@ -16,6 +17,11 @@ const SMOOTH_RATE = 6;
 const AIR_RATE = 3;
 const YAW_RATE = 4;
 const PIVOT_HEIGHT = 1.5;
+const ROLL_PER_ACCEL = 0.004;
+const MAX_ROLL = MathUtils.degToRad(3);
+const ROLL_FADE_IN = 4;
+const ROLL_FULL = 10;
+const ROLL_SPRING: SpringSettings = { stiffness: 40, damping: 10 };
 
 export interface ChaseFraming {
   distance: number;
@@ -39,8 +45,24 @@ export interface ChasePose {
   heading: number;
 }
 
+export interface RollInput {
+  forward: number;
+  yawRate: number;
+  airborne: boolean;
+  calm: boolean;
+}
+
+export function chaseRollTarget({ forward, yawRate, airborne, calm }: RollInput): number {
+  if (calm || airborne || forward <= 0) return 0;
+  const lateral = forward * yawRate;
+  const fade = MathUtils.smoothstep(forward, ROLL_FADE_IN, ROLL_FULL);
+  return MathUtils.clamp(lateral * ROLL_PER_ACCEL, -MAX_ROLL, MAX_ROLL) * fade;
+}
+
 export class ChaseCamera {
   private yaw: number | undefined;
+  private lastHeading: number | undefined;
+  private readonly roll = new Spring(ROLL_SPRING);
   private speedRatio = 0;
   private air = 0;
   private fovKick = 0;
@@ -71,13 +93,19 @@ export class ChaseCamera {
     if (!this.calm.matches) this.shake = Math.max(this.shake, shake);
   }
 
-  update(pose: ChasePose, speed: number, dt: number, airborne = false): void {
+  update(pose: ChasePose, forward: number, dt: number, airborne = false): void {
     const blend = 1 - Math.exp(-SMOOTH_RATE * dt);
     this.yaw =
       this.yaw === undefined ? pose.heading : approachAngle(this.yaw, pose.heading, YAW_RATE, dt);
+    const yawRate =
+      this.lastHeading === undefined || !(dt > 0)
+        ? 0
+        : wrapAngle(pose.heading - this.lastHeading) / dt;
+    this.lastHeading = pose.heading;
+    this.roll.step(chaseRollTarget({ forward, yawRate, airborne, calm: this.calm.matches }), dt);
     this.speedRatio = MathUtils.lerp(
       this.speedRatio,
-      Math.min(Math.abs(speed) / TOP_SPEED, 1),
+      Math.min(Math.abs(forward) / TOP_SPEED, 1),
       blend,
     );
     this.air = MathUtils.lerp(this.air, airborne ? 1 : 0, 1 - Math.exp(-AIR_RATE * dt));
@@ -108,12 +136,15 @@ export class ChaseCamera {
       this.camera.position.y += (Math.random() - 0.5) * jitter;
     }
     this.camera.lookAt(this.target);
+    this.camera.rotateZ(-this.roll.value);
     this.camera.fov = MathUtils.lerp(BASE_FOV, MAX_FOV, this.speedRatio) + KICK_FOV * this.fovKick;
     this.camera.updateProjectionMatrix();
   }
 
   reset(): void {
     this.yaw = undefined;
+    this.lastHeading = undefined;
+    this.roll.reset();
     this.boom.reset();
     this.fovKick = 0;
     this.shake = 0;

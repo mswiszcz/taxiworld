@@ -48,17 +48,17 @@ export class CameraDirector {
     if (!isMounted(this.current)) this.chase.kick(fov, shake);
   }
 
-  update(cab: Object3D, pose: ChasePose, speed: number, dt: number, airborne: boolean): void {
+  update(cab: Object3D, pose: ChasePose, forward: number, dt: number, airborne: boolean): void {
     const view = this.current;
     if (isMounted(view)) {
       const mounts = this.mountsOf(cab);
       if (mounts) {
-        this.mounted.update(mounts, view, pose.heading, speed, dt);
+        this.mounted.update(mounts, view, pose.heading, forward, dt);
         return;
       }
     }
     this.camera.near = this.chaseNear;
-    this.chase.update(pose, speed, dt, airborne);
+    this.chase.update(pose, forward, dt, airborne);
   }
 
   settle(): void {
