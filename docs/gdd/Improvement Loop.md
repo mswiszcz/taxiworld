@@ -124,7 +124,8 @@ The look baseline for the [[Low-Poly Fidelity Plan]], captured on 2026-12-05 at 
 - Corner and pickup fail on key, highlights and road: the asphalt is navy at L 0.19–0.21 against the 0.38–0.48 target.
 - Traffic is closest to the target (17/21). Its cab is the only hero problem.
 - The cab is 23–25 % of frame height in every preset against 45–55 %: row 6 fails everywhere. Air frames the cab at 10 % on purpose, to show the ramp.
-- Low, which has no post chain, renders the asphalt lilac-grey (`#615D63`, L 0.37) and scores 3–4 points higher on corner and pickup. So the navy road appears with the post chain; which pass or setting causes it is still to find.
+- Low, which has no post chain, renders the asphalt lilac-grey (`#615D63`, L 0.37) and scores 3–4 points higher on corner and pickup.
+- **Root cause of the navy road (found in Phase 1):** not the post chain. The corner and pickup cameras look almost into the south-west sun, and the "sunlit" asphalt and pavement probes sat in real building shadow. `low` has no shadow map, so it lights the same ground with the full sun. Evidence on the same frames: desktop with the composer bypassed (direct render) still reads `#2A3349` 0.20; desktop with `castShadow` off reads `#5F5C62` 0.36; phone pickup goes 0.21 → 0.40 with `castShadow` off. The post chain moves road probes by ≤ 0.02 (the vignette darkens the sky corner probe). The navy hue and the crush come from the shade light: a near-white hemisphere fill at 1.6, the blue sky environment at 0.26, a dark road albedo and Neutral's toe. The Phase 1 rig fixes that. The corner and pickup probe boxes now sit on ground that is lit or shaded as named (see [[Client#Look metrics]]), so their Phase 0 `sunlitAsphalt` and `sunlitPavement` values are shade values.
 
 ## Loop log
 

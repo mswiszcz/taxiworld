@@ -28,6 +28,7 @@ export type ProbeName =
   | "sunlitAsphalt"
   | "shadedAsphalt"
   | "sunlitPavement"
+  | "shadedPavement"
   | "sunlitWall"
   | "shadedWall"
   | "skyZenith"
@@ -38,18 +39,18 @@ export const PROBE_FRAME = { width: 1600, height: 900 } as const;
 
 export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = {
   corner: {
-    sunlitAsphalt: [474, 790, 20, 20],
+    sunlitAsphalt: [1270, 460, 20, 20],
     shadedAsphalt: [1300, 560, 20, 20],
-    sunlitPavement: [150, 566, 20, 20],
+    sunlitPavement: [1450, 460, 20, 20],
+    shadedPavement: [150, 566, 20, 20],
     sunlitWall: [578, 308, 20, 20],
     skyZenith: [1522, 90, 20, 20],
     cabRoof: [870, 392, 40, 10],
     cabSide: [1015, 485, 20, 20],
   },
   pickup: {
-    sunlitAsphalt: [1100, 820, 20, 20],
     shadedAsphalt: [1039, 591, 20, 20],
-    sunlitPavement: [311, 689, 20, 20],
+    shadedPavement: [311, 689, 20, 20],
     sunlitWall: [839, 194, 20, 20],
     skyZenith: [514, 64, 20, 20],
     cabRoof: [740, 401, 40, 10],
