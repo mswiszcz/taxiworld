@@ -1,0 +1,127 @@
+import type { CollisionWorld, Road } from "@taxiworld/shared";
+import { Group, Vector3 } from "three";
+import { DEFAULT_LOOK } from "../game/cabLook.ts";
+import { riderArc, riderDoor } from "../game/riderMotion.ts";
+import type { Pose } from "../net/interpolation.ts";
+import { wheelGround } from "../render/groundTilt.ts";
+import { buildCar, PARKED } from "../render/models/car.ts";
+import { WorldView, type Jumper } from "../render/worldView.ts";
+import type { CameraShot } from "./cameraParams.ts";
+
+type Placement = readonly [x: number, y: number, heading: number];
+
+interface Tableau {
+  cab: Placement;
+  passenger?: Pick<Jumper, "id" | "tint"> & { kerb: [number, number] };
+  rival?: Placement;
+  traffic: readonly (readonly [id: number, placement: Placement])[];
+}
+
+export const CAPTURE_TIME = 12;
+
+const TABLEAUX: Record<CameraShot, Tableau> = {
+  corner: {
+    cab: [-78, -425, 174],
+    traffic: [[4, [-97, -423, -6]]],
+  },
+  pickup: {
+    cab: [38, -502, -92],
+    passenger: {
+      id: 2,
+      kerb: [41.3, -502.2],
+      tint: "#ed762a",
+    },
+    traffic: [],
+  },
+  traffic: {
+    cab: [235, -568, 177],
+    rival: [226, -573, -4],
+    traffic: [
+      [4, [214, -573, -4]],
+      [8, [197, -566, 176]],
+      [11, [186, -571, -4]],
+      [16, [173, -563, 176]],
+    ],
+  },
+};
+
+function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
+  return { x, y, z: world.groundHeight(x, y), heading: (degrees * Math.PI) / 180 };
+}
+
+export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: readonly Road[]) {
+  const tableau = TABLEAUX[shot];
+  const cab = placed(world, tableau.cab);
+  const door = riderDoor(cab, 1);
+  const passenger = tableau.passenger;
+  const rig = buildCar("cabbie", "ruby");
+  rig.root.position.set(cab.x, cab.z, -cab.y);
+  rig.root.rotation.y = cab.heading;
+  if (tableau.passenger) rig.swingDoor();
+  rig.update(0.35, {
+    ...PARKED,
+    heading: cab.heading,
+    z: cab.z,
+    braking: shot === "pickup",
+    ground: wheelGround(
+      (x, y) => world.groundHeight(x, y, cab.z),
+      cab.x,
+      cab.y,
+      cab.z,
+      cab.heading,
+      rig.axles,
+    ),
+  });
+
+  const actors = new WorldView(world, roads, 0);
+  actors.update({
+    time: CAPTURE_TIME,
+    dt: 0,
+    own: {
+      ...cab,
+      net: 0,
+      vx: 0,
+      vy: 0,
+      car: "cabbie",
+      driver: "ruby",
+      tier: "plain",
+      effects: [],
+      look: DEFAULT_LOOK,
+    },
+    remotes: tableau.rival
+      ? [
+          {
+            ...placed(world, tableau.rival),
+            net: 1,
+            vx: 0,
+            vy: 0,
+            car: "cabbie",
+            driver: "dex",
+            tier: "plain",
+            effects: [],
+            look: { ...DEFAULT_LOOK, paint: "#395D8B" },
+          },
+        ]
+      : [],
+    traffic: new Map(tableau.traffic.map(([id, placement]) => [id, placed(world, placement)])),
+    customers: [],
+    hiddenCustomers: new Set(),
+    carrying: false,
+    jumpers: passenger
+      ? [
+          {
+            ...riderArc(passenger.kerb, door, 0.58, 0.9, "board"),
+            id: passenger.id,
+            tint: passenger.tint,
+            yaw: Math.atan2(door[1] - passenger.kerb[1], door[0] - passenger.kerb[0]),
+            mood: "leap",
+          },
+        ]
+      : [],
+    parcels: [],
+    slicks: [],
+    pigeons: [],
+  });
+  const root = new Group().add(rig.root, actors.root);
+  return { root, focus: new Vector3(cab.x, cab.z, -cab.y) };
+}

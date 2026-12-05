@@ -104,6 +104,7 @@ import {
 import { Riders } from "../render/passengers.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import { WorldView, type CabPose, type Jumper as JumperPose } from "../render/worldView.ts";
+import { riderArc, riderDoor, riderSide, type RiderTransfer } from "../game/riderMotion.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
@@ -133,10 +134,10 @@ const JUMP_SECONDS = 0.6;
 const JUMP_HEIGHT = 3;
 const POACH_JUMP_DISTANCE = 4;
 const BOARD_SECONDS = 0.55;
-const BOARD_HEIGHT = 2.2;
+const BOARD_HEIGHT = 0.9;
 const ALIGHT_SECONDS = 0.45;
-const ALIGHT_HEIGHT = 1.3;
-const ALIGHT_DISTANCE = 3;
+const ALIGHT_HEIGHT = 0.75;
+const ALIGHT_DISTANCE = 2.3;
 const ALIGHT_CHEER = 1.5;
 const RIDER_TINT = "#ffd23f";
 const DOUBLE_DECKER_SCALE = 1.2;
@@ -173,6 +174,7 @@ interface Jumper {
   height: number;
   linger: number;
   tint: string;
+  transfer?: RiderTransfer;
 }
 
 const firstDrive = new FirstDrive();
@@ -794,7 +796,6 @@ export class Match {
     if (event.kind === "fareFailed") this.riders.leave(event.net);
     if (event.kind === "pickup") this.board(event.net, event.customerId);
     if (event.kind === "dropoff") this.alight(event.net);
-    if (mine && (event.kind === "pickup" || event.kind === "dropoff")) this.ownRig?.swingDoor();
     if (mine && event.kind === "dropoff") this.worldView?.cheer(this.time);
   }
 
@@ -802,16 +803,24 @@ export class Match {
     const customer = this.snapshot?.customers.find((c) => c.id === customerId);
     const tint = customer ? CUSTOMER_HEX[customer.color] : RIDER_TINT;
     this.riders.board(net, { customerId, tint });
-    if (!customer) return;
+    const cab = this.cabPose(net);
+    if (!customer || !cab) return;
+    const kerb = this.worldView?.kerbPoint(customer) ?? [customer.x, customer.y];
+    const side = riderSide(cab, kerb);
+    if (net === this.selfNet && side === 1) this.ownRig?.swingDoor();
     this.jumpers.push({
       customerId,
-      from: this.worldView?.kerbPoint(customer) ?? [customer.x, customer.y],
-      to: () => this.cabPosition(net),
+      from: kerb,
+      to: () => {
+        const moving = this.cabPose(net);
+        return moving && riderDoor(moving, side);
+      },
       started: this.time,
       seconds: BOARD_SECONDS,
       height: BOARD_HEIGHT,
       linger: 0,
       tint,
+      transfer: "board",
     });
   }
 
@@ -819,19 +828,25 @@ export class Match {
     const rider = this.riders.leave(net) ?? { customerId: net, tint: RIDER_TINT };
     const cab = this.cabPose(net);
     if (!cab) return;
-    const landing: Vec2 = [
-      cab.x - Math.sin(cab.heading) * ALIGHT_DISTANCE,
-      cab.y + Math.cos(cab.heading) * ALIGHT_DISTANCE,
-    ];
+    const clear = ([x, y]: Vec2) =>
+      !this.world?.isInWater(x, y) &&
+      !this.world?.insideBuilding(x, y) &&
+      !this.world?.isBlocked(x, y, 0.35);
+    const port = riderDoor(cab, 1, ALIGHT_DISTANCE);
+    const side = clear(port) ? 1 : -1;
+    const landing = side === 1 ? port : riderDoor(cab, side, ALIGHT_DISTANCE);
+    if (side === -1 && !clear(landing)) return;
+    if (net === this.selfNet && side === 1) this.ownRig?.swingDoor();
     this.jumpers.push({
       customerId: rider.customerId,
-      from: [cab.x, cab.y],
+      from: riderDoor(cab, side),
       to: () => landing,
       started: this.time,
       seconds: ALIGHT_SECONDS,
       height: ALIGHT_HEIGHT,
       linger: ALIGHT_CHEER,
       tint: rider.tint,
+      transfer: "alight",
     });
   }
 
@@ -1295,9 +1310,7 @@ export class Match {
       return [
         {
           id: jumper.customerId,
-          x: fromX + (target[0] - fromX) * t,
-          y: fromY + (target[1] - fromY) * t,
-          lift: Math.sin(t * Math.PI) * jumper.height,
+          ...riderArc(jumper.from, target, t, jumper.height, jumper.transfer),
           yaw: Math.atan2(target[1] - fromY, target[0] - fromX),
           mood: t < 1 ? "leap" : "cheer",
           tint: jumper.tint,

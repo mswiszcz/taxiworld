@@ -17,7 +17,7 @@ const CLASS_OF: Record<Area["kind"], number> = {
 
 const NODE_COLORS = [
   new Color("#C2BCB0"),
-  new Color("#60A847"),
+  new Color("#698C4E"),
   new Color("#CFC8B8"),
   new Color("#2E7FB8"),
 ];

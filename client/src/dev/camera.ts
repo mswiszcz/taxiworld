@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { CityView, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
+import { loadLibrary } from "../render/models/library.ts";
 import { selectQuality, type DeviceTraits, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
 import {
@@ -72,6 +73,7 @@ async function start(): Promise<void> {
   let params = parseCameraParams(window.location.search);
   window.__camera.params = params;
   const quality: QualityProfile = selectQuality(DEVICES[params.profile]);
+  const shot = params.shot;
   let city: CityData;
   let assets: Awaited<ReturnType<typeof loadCityAssets>>;
   try {
@@ -79,6 +81,7 @@ async function start(): Promise<void> {
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
+      shot && loadLibrary(),
     ]);
   } finally {
     releaseKtx2();
@@ -98,11 +101,16 @@ async function start(): Promise<void> {
     stage.renderer.capabilities.maxTextureSize,
   );
   stage.scene.add(cityView.root);
+  const capture = shot && (await import("./cameraActors.ts"));
+  const actors = shot && capture && capture.cameraActors(shot, world, city.roads);
+  if (actors) stage.scene.add(actors.root);
 
   const direction = new Vector3();
   const focus = new Vector3();
   const place = (): void => {
-    const ground = cityView.surface.surfaceHeight(params.x, params.y);
+    const ground = shot
+      ? world.groundHeight(params.x, params.y)
+      : cityView.surface.surfaceHeight(params.x, params.y);
     stage.camera.fov = params.fov;
     stage.camera.updateProjectionMatrix();
     stage.camera.position.set(params.x, ground + params.h, -params.y);
@@ -112,7 +120,7 @@ async function start(): Promise<void> {
       ground,
       -(params.y + Math.sin((params.yaw * Math.PI) / 180) * SHADOW_FOCUS_AHEAD),
     );
-    stage.focus(focus);
+    stage.focus(actors ? actors.focus : focus);
   };
 
   const held = keyboard();
@@ -146,7 +154,7 @@ async function start(): Promise<void> {
     const up = axis(held, "KeyE", "KeyQ");
     if (forward || right || up) params = fly(params, forward * speed, right * speed, up * speed);
     place();
-    cityView.animate(now / 1000, stage.camera.position);
+    cityView.animate(capture ? capture.CAPTURE_TIME : now / 1000, stage.camera.position);
     stage.render();
     const search = cameraSearch(params);
     if (search !== shown) {

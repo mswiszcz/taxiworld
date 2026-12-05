@@ -2,6 +2,32 @@ import { Color, SRGBColorSpace } from "three";
 import type { Building } from "@taxiworld/shared";
 import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
+export const SHOP_FASCIA = -10;
+export const SHOP_FACE = -11;
+interface ShopPack {
+  tile: string;
+  fascia: readonly [number, number, number, number];
+  topMargin?: readonly [number, number, number, number];
+}
+export const SHOP_PACKS: readonly ShopPack[] = [
+  { tile: "london-shopfronts", fascia: [0.25, 0.25, 0.25, 0.25] },
+  { tile: "london-shopfronts-2", fascia: [0.3, 0.3, 0.29, 0.29] },
+  { tile: "london-shopfronts-3", fascia: [0.31, 0.31, 0.29, 0.29] },
+  { tile: "london-shopfronts-4", fascia: [0.29, 0.3, 0.27, 0.27] },
+  { tile: "london-shopfronts-5", fascia: [0.265, 0.265, 0.27, 0.27] },
+  { tile: "london-shopfronts-6", fascia: [0.23, 0.23, 0.24, 0.24] },
+  {
+    tile: "london-shopfronts-7",
+    fascia: [0.33, 0.33, 0.28, 0.28],
+    topMargin: [0.075, 0.075, 0.04, 0.04],
+  },
+  { tile: "london-shopfronts-8", fascia: [0.28, 0.28, 0.28, 0.28] },
+  { tile: "london-shopfronts-9", fascia: [0.26, 0.26, 0.25, 0.25] },
+];
+export const SHOP_VARIANTS = SHOP_PACKS.length * 4;
+export const SHOP_SIGN_LINE = 0.75;
+export const SHOP_MASONRY_PERIOD = 5;
+
 export type FacadeKind = "townhouse" | "brick" | "stucco" | "civic" | "glass" | "office" | "gothic";
 
 export const ATLAS_ROWS = {
@@ -107,14 +133,14 @@ const STONE = ["#ECE6D6", "#F1DDB0", "#D9B77E", "#E4D3AE"];
 const GLASS = ["#BFD8E6", "#C9DDE8", "#AFC9DA"];
 const OFFICE = ["#E8E2D4", "#D9D2C3", "#CFD6DA", "#E9DCC4"];
 export const SIGN_COLORS = [
-  "#E2231A",
-  "#2E9E45",
-  "#1D7FD8",
-  "#FF8A00",
-  "#5B2BC2",
-  "#1B1B1F",
-  "#0F7B6C",
-  "#C2185B",
+  "#A44636",
+  "#407555",
+  "#365D81",
+  "#A26D37",
+  "#655779",
+  "#31383D",
+  "#3A6B6A",
+  "#93435B",
 ] as const;
 const ROOFS = ["#5A6272", "#4F5868", "#6B5E57", "#596273"];
 const TILE_ROOFS = ["#5A6272", "#4F5868", "#9A4A3A", "#6B5E57"];

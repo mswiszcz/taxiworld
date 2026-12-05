@@ -38,7 +38,7 @@ import {
 } from "./closures.ts";
 import { WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
-import { facadeAtlas, facadeMaterial, loadFacadeMaps } from "./facadeAtlas.ts";
+import { facadeAtlas, facadeMaterial, loadFacadeMaps, shopfrontAtlas } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
@@ -193,9 +193,11 @@ export class CityView {
     });
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
+    const shops = shopfrontAtlas(quality.facadeTile, quality.anisotropy);
     this.water = waterTexture();
     this.owned.push(
       atlas,
+      shops,
       facadeMaps,
       this.water,
       propAtlas,
@@ -243,6 +245,7 @@ export class CityView {
 
     const facadeTextures = {
       atlas,
+      shops,
       maps: facadeMaps,
       walls: wallSurfaces,
       wallRelief,
@@ -332,7 +335,7 @@ export class CityView {
 
     const waterMaterial = new MeshStandardMaterial({
       map: this.water,
-      roughness: 0.12,
+      roughness: 0.38,
       metalness: 0.05,
       color: "#ffffff",
     });
@@ -442,7 +445,7 @@ export class CityView {
   }
 
   animate(time: number, camera: Vector3): void {
-    this.water.offset.set(time * 0.012, time * 0.02);
+    this.water.offset.set(time * 0.022, time * 0.008);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
     this.ambience.update(time);

@@ -4,6 +4,7 @@ import {
   STREET_REACH,
   cleanRing,
   dedupe,
+  direction,
   distanceToSegment,
   facesStreet,
   ringArea,
@@ -76,33 +77,126 @@ export interface EnvelopeInput {
   cutouts?: readonly LandmarkCutout[];
 }
 
+interface StreetSegment {
+  a: Vec2;
+  b: Vec2;
+  half: number;
+  street: Street;
+}
+
+interface Street {
+  id: string;
+  axis: Vec2;
+  span: number;
+  winding: boolean;
+  segments: StreetSegment[];
+}
+
 export class RoadIndex {
-  private readonly grid = new SpatialGrid<[Vec2, Vec2, number]>(32);
+  private readonly grid = new SpatialGrid<StreetSegment>(32);
 
   constructor(roads: readonly Road[]) {
-    for (const road of roads) {
+    const streets = new Map<string, Street>();
+    const unnamed = unnamedStreetGroups(roads);
+    for (const [index, road] of roads.entries()) {
       if (road.bridge) continue;
+      const name = road.name?.trim().toLowerCase();
+      const id = name ? `named:${name}` : `way:${unnamed[index]}`;
+      const street = streets.get(id) ?? { id, axis: [1, 0], span: 0, winding: false, segments: [] };
+      streets.set(id, street);
       const line = dedupe(road.points);
       for (let i = 1; i < line.length; i++) {
         const a = line[i - 1]!;
         const b = line[i]!;
+        if (a[0] === b[0] && a[1] === b[1]) continue;
+        const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (span > street.span) {
+          street.axis = direction(a, b);
+          street.span = span;
+        }
+        const segment = { a, b, half: road.width / 2, street };
+        street.segments.push(segment);
         this.grid.insertBox(
           Math.min(a[0], b[0]),
           Math.min(a[1], b[1]),
           Math.max(a[0], b[0]),
           Math.max(a[1], b[1]),
-          [a, b, road.width / 2],
+          segment,
         );
       }
+    }
+    for (const street of streets.values()) {
+      const [x, y] = street.axis;
+      street.winding = street.segments.some(({ a, b }) => {
+        const [dx, dy] = direction(a, b);
+        return Math.abs(x * dx + y * dy) < 0.55;
+      });
     }
   }
 
   near(x: number, y: number, reach: number): boolean {
-    for (const [a, b, half] of this.grid.near(x, y, reach + 8)) {
+    for (const { a, b, half } of this.grid.near(x, y, reach + 8)) {
       if (distanceToSegment(x, y, a, b) < half + reach) return true;
     }
     return false;
   }
+
+  frontage(a: Vec2, b: Vec2): string | undefined {
+    const [dx, dy] = direction(a, b);
+    const x = (a[0] + b[0]) / 2;
+    const y = (a[1] + b[1]) / 2;
+    const px = x + dy * STREET_REACH;
+    const py = y - dx * STREET_REACH;
+    let closest: StreetSegment | undefined;
+    let score = Infinity;
+    for (const segment of this.grid.near(px, py, 2 * STREET_REACH + 8)) {
+      const kerb = distanceToSegment(px, py, segment.a, segment.b) - segment.half;
+      if (kerb >= STREET_REACH) continue;
+      const [ux, uy] = direction(segment.a, segment.b);
+      const alignment = Math.abs(dx * ux + dy * uy);
+      const distance = Math.max(0, kerb) + (1 - alignment) * 5;
+      if (distance >= score) continue;
+      closest = segment;
+      score = distance;
+    }
+    if (!closest) return undefined;
+    const { street, a: start, b: end } = closest;
+    if (street.winding) return street.id;
+    const [ux, uy] = direction(start, end);
+    const forward = Math.sign(ux * street.axis[0] + uy * street.axis[1]);
+    const side = Math.sign(forward * (ux * (y - start[1]) - uy * (x - start[0])));
+    return `${street.id}:${side}`;
+  }
+}
+
+function unnamedStreetGroups(roads: readonly Road[]): number[] {
+  const groups = roads.map((_, i) => i);
+  const links = new Map<string, { road: number; direction: Vec2 }[]>();
+  const root = (i: number): number => {
+    while (groups[i] !== i) i = groups[i]!;
+    return i;
+  };
+  for (const [i, road] of roads.entries()) {
+    if (road.bridge || road.name?.trim()) continue;
+    const points = dedupe(road.points);
+    if (points.length < 2) continue;
+    for (const [end, inner] of [
+      [0, 1],
+      [points.length - 1, points.length - 2],
+    ] as const) {
+      const point = points[end]!;
+      const vector = direction(point, points[inner]!);
+      const key = `${road.kind}:${point.join(",")}`;
+      const incident = links.get(key) ?? [];
+      for (const link of incident) {
+        const dot = vector[0] * link.direction[0] + vector[1] * link.direction[1];
+        if (dot < -0.85) groups[root(link.road)] = root(i);
+      }
+      incident.push({ road: i, direction: vector });
+      links.set(key, incident);
+    }
+  }
+  return groups.map((_, i) => root(i));
 }
 
 export function buildEnvelope({

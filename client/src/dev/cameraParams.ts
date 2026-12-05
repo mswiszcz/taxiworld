@@ -3,8 +3,16 @@ import type { QualityProfile } from "../render/quality.ts";
 
 export type ProfileName = QualityProfile["name"];
 
+const SHOTS = {
+  corner: { x: -67, y: -421, h: 2.4, yaw: -151, pitch: -6, fov: 49 },
+  pickup: { x: 43, y: -493, h: 2.1, yaw: -122, pitch: -4, fov: 51 },
+  traffic: { x: 244, y: -573, h: 2.4, yaw: 164, pitch: 7, fov: 55 },
+} as const;
+export type CameraShot = keyof typeof SHOTS;
+
 export interface CameraParams {
   city: CityId;
+  shot?: CameraShot;
   profile: ProfileName;
   x: number;
   y: number;
@@ -64,21 +72,28 @@ function wrapDegrees(degrees: number): number {
 
 export function parseCameraParams(search: string): CameraParams {
   const query = new URLSearchParams(search);
+  const shot = choice(query, "shot", ["free", "corner", "pickup", "traffic"], "free");
+  const city = choice(query, "city", CITIES, CAMERA_DEFAULTS.city);
+  if (shot !== "free" && city !== "london") {
+    throw new Error(`Camera shot "${shot}" uses the full "london" city`);
+  }
+  const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
   return {
-    city: choice(query, "city", CITIES, CAMERA_DEFAULTS.city),
+    city,
+    ...(shot === "free" ? {} : { shot }),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
-    x: numberParam(query, "x", CAMERA_DEFAULTS.x),
-    y: numberParam(query, "y", CAMERA_DEFAULTS.y),
-    h: clamp(numberParam(query, "h", CAMERA_DEFAULTS.h), LIMITS.h),
-    yaw: wrapDegrees(numberParam(query, "yaw", CAMERA_DEFAULTS.yaw)),
-    pitch: clamp(numberParam(query, "pitch", CAMERA_DEFAULTS.pitch), LIMITS.pitch),
-    fov: clamp(numberParam(query, "fov", CAMERA_DEFAULTS.fov), LIMITS.fov),
+    x: numberParam(query, "x", view.x),
+    y: numberParam(query, "y", view.y),
+    h: clamp(numberParam(query, "h", view.h), LIMITS.h),
+    yaw: wrapDegrees(numberParam(query, "yaw", view.yaw)),
+    pitch: clamp(numberParam(query, "pitch", view.pitch), LIMITS.pitch),
+    fov: clamp(numberParam(query, "fov", view.fov), LIMITS.fov),
   };
 }
 
 export function cameraSearch(params: CameraParams): string {
   const round = (value: number): string => String(Math.round(value * 10) / 10);
-  return new URLSearchParams({
+  const query = new URLSearchParams({
     city: params.city,
     profile: params.profile,
     x: round(params.x),
@@ -87,7 +102,9 @@ export function cameraSearch(params: CameraParams): string {
     yaw: round(params.yaw),
     pitch: round(params.pitch),
     fov: round(params.fov),
-  }).toString();
+  });
+  if (params.shot) query.set("shot", params.shot);
+  return query.toString();
 }
 
 export function steer(params: CameraParams, dyaw: number, dpitch: number): CameraParams {

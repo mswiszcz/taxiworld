@@ -35,6 +35,23 @@ describe("parseCameraParams", () => {
     expect(parseCameraParams("?x=").x).toBe(CAMERA_DEFAULTS.x);
   });
 
+  it("keeps a shot when reframed and shared", () => {
+    const shot = parseCameraParams("?shot=pickup&profile=low");
+    const reframed = { ...shot, yaw: -42 };
+    expect(shot.city).toBe("london");
+    expect(shot.profile).toBe("low");
+    expect(shot.h).toBeLessThan(5);
+    expect(parseCameraParams(cameraSearch(reframed))).toEqual(reframed);
+  });
+
+  it("rejects a shot in a different city", () => {
+    expect(() => parseCameraParams("?shot=pickup&city=london-soho")).toThrow(/pickup.*london/);
+  });
+
+  it("rejects an unknown shot", () => {
+    expect(() => parseCameraParams("?shot=nonexistent")).toThrow(/"shot"/);
+  });
+
   describe("when a parameter is malformed", () => {
     it("rejects a non-numeric number", () => {
       expect(() => parseCameraParams("?x=abc")).toThrow(/"x"/);

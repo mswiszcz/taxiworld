@@ -22,6 +22,9 @@ import {
 import {
   ATLAS_ROWS,
   NO_ATLAS,
+  SHOP_FASCIA,
+  SHOP_FACE,
+  SHOP_VARIANTS,
   WALL_SURFACE,
   facadeStyle,
   readGroundBand,
@@ -329,6 +332,15 @@ describe("buildCityGeometry", () => {
             [x + 50, 5],
           ],
         },
+        {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          points: [
+            [x + 11, 6],
+            [x + 11, 25],
+          ],
+        },
       ],
     };
     const chunk = buildCityGeometry(city, steep, bare).buildingChunks[0]!;
@@ -337,9 +349,7 @@ describe("buildCityGeometry", () => {
     const shopfront = (nx: number, nz: number) =>
       vertices(chunk).filter(
         (_, i) =>
-          Math.floor(facade.getY(i)) === ATLAS_ROWS.shopfront &&
-          normal.getX(i) > nx - 0.1 &&
-          normal.getZ(i) > nz - 0.1,
+          facade.getX(i) === SHOP_FACE && normal.getX(i) > nx - 0.1 && normal.getZ(i) > nz - 0.1,
       );
 
     it("drops the shopfront over it", () => {
@@ -435,6 +445,95 @@ describe("buildCityGeometry", () => {
 
     it("drops awnings with no pavement", () => {
       expect(awningNorths(9.6)).toHaveLength(0);
+    });
+
+    it("leaves the courtyard side residential", () => {
+      const x = footprint[0]![0];
+      const road = {
+        kind: "minor" as const,
+        width: 8,
+        bridge: false,
+        points: [
+          [x - 30, 5],
+          [x + 50, 5],
+        ] as Vec2[],
+      };
+      const chunk = buildCityGeometry(
+        { ...emptyCity, buildings: [{ height: 15, base: 0, footprint }], roads: [road] },
+        flat,
+        { detail },
+      ).buildingChunks[0]!;
+      const { count } = chunk.getAttribute("position");
+      const facade = chunk.getAttribute("facade");
+      const normal = chunk.getAttribute("normal");
+      const shopDirections = Array.from({ length: count }, (_, i) => i)
+        .filter((i) => facade.getX(i) === SHOP_FACE)
+        .map((i) => normal.getZ(i));
+      expect(shopDirections.length).toBeGreaterThan(0);
+      expect(shopDirections.every((z) => z > 0.9)).toBe(true);
+    });
+  });
+
+  describe("with a street split into two map ways", () => {
+    it.each(["named", "unnamed"])("keeps shops unique on a %s side", (street) => {
+      const name = street === "named" ? { name: "Market Street" } : {};
+      const wall = 10;
+      const roadY = 5;
+      const buildings = [wall, roadY - 5 - 16].flatMap((y) =>
+        Array.from({ length: 14 }, (_, i) => {
+          const x = i * 40;
+          const footprint: Vec2[] = [
+            [x, y],
+            [x + 36, y],
+            [x + 36, y + 16],
+            [x, y + 16],
+          ];
+          return { height: 15, base: 0, footprint };
+        }),
+      );
+      const roads = [
+        {
+          kind: "minor",
+          ...name,
+          width: 8,
+          bridge: false,
+          points: [
+            [-5, roadY],
+            [278, roadY],
+          ],
+        },
+        {
+          kind: "minor",
+          ...name,
+          width: 8,
+          bridge: false,
+          points: [
+            [560, roadY],
+            [278, roadY],
+          ],
+        },
+      ] satisfies CityFixture["roads"];
+      const signs = [new Map<number, number>(), new Map<number, number>()];
+      const depths = new Set<number>();
+      for (const chunk of buildCityGeometry({ ...emptyCity, buildings, roads }, flat)
+        .buildingChunks) {
+        const position = chunk.getAttribute("position");
+        const facade = chunk.getAttribute("facade");
+        for (let i = 0; i < position.count; i++) {
+          if (facade.getX(i) !== SHOP_FASCIA) continue;
+          const north = -position.getZ(i) > roadY;
+          const side = signs[north ? 0 : 1]!;
+          const variant = facade.getY(i);
+          expect(north ? -position.getZ(i) < wall : -position.getZ(i) > 0).toBe(true);
+          side.set(variant, (side.get(variant) ?? 0) + 1);
+          depths.add(Math.round((north ? wall + position.getZ(i) : -position.getZ(i)) * 100));
+        }
+      }
+      for (const side of signs) {
+        expect(side.size).toBe(SHOP_VARIANTS);
+        expect([...side.values()].every((count) => count === 6)).toBe(true);
+      }
+      expect(depths.size).toBeGreaterThan(1);
     });
   });
 
@@ -669,6 +768,14 @@ describe("buildCityGeometry", () => {
       }
     });
 
+    it("leaves Westminster open above deck", () => {
+      const westminster = { ...roads[0]!, name: "Westminster Bridge" };
+      const bridge = buildCityGeometry({ ...emptyCity, roads: [westminster] }, surface).bridges!;
+      const points = vertices(bridge).filter(([x]) => x > 30 && x < 170);
+      expect(points.length).toBeGreaterThan(0);
+      expect(Math.max(...points.map(([x, y]) => y - surface.deckHeight(x, 0)))).toBeLessThan(2);
+    });
+
     it("clears the road under the frame", () => {
       for (let i = 0; i < above.length; i += 3) {
         const corners = above.slice(i, i + 3);
@@ -775,10 +882,12 @@ describe("buildCityGeometry", () => {
     );
 
     it("draws major asphalt last", () => {
-      const color = roads!.getAttribute("color");
+      const positions = roads!.getAttribute("position");
+      const surfaces = roads!.getAttribute("surface");
       const last = roads!.index!.getX(roads!.index!.count - 1);
-      const painted = new Color(color.getX(last), color.getY(last), color.getZ(last));
-      expect(painted.getHexString()).toBe("525358");
+      const ground = slope.surfaceHeight(positions.getX(last), -positions.getZ(last));
+      expect(surfaces.getX(last)).toBe(1);
+      expect(positions.getY(last) - ground).toBeCloseTo(ROAD_LIFT.major, 4);
     });
 
     it("draws kerbs before any asphalt", () => {

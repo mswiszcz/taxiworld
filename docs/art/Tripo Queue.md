@@ -27,8 +27,8 @@ Taxiworld targets phones, so whatever can be baked is baked:
 | -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cabbie` | ≤ 6k tris | Tripo gives one textured mesh. Blender has to split out the named nodes the client needs: `body`, `wheel_fl/fr/rl/rr`, `steer_fl/fr`, `driver_seat`, `steering_wheel` and `door_l` hinged at its front edge. It also needs the paint, glass and light material slots, both plates on one height, and a glass-bounded cabin. The current Blender cab (`tools/art/cabbie.py`) stays as the fallback until this one passes in the game. |
 
-> [!warning] Client change needed first
-> Cars are drawn with per-face colours and no texture today. A textured Tripo cab needs the car renderer to take a UV atlas, the way street props now do ([[City and Landmarks#Prop atlas]]).
+> [!info] Cab atlas import
+> Export a neutral base-colour atlas on UV0 for paint surfaces. The selected paint colour multiplies the atlas. Use a single shared atlas for remote instancing. Authored roughness and normal maps are used on the close rig; remote batches carry the base-colour atlas and tint. The current Hackney uses a temporary projected finish until the authored UVs and maps arrive.
 
 ## 2. Character kit (36)
 

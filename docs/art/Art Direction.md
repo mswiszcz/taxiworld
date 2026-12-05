@@ -24,21 +24,21 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 ## Palette
 
-| Role              | Colours                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                            |
-| Sky               | painted panorama with white clouds (`tools/art/sky/`); fog and background `#A8D1FD` (`render/environment.ts`) |
-| London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                                      |
-| Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`              |
-| Street            | asphalt `#4A4E5A`, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#BCAF98`, kerb `#9A9488`            |
-| Nature            | grass `#7BD35A`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                                      |
-| Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`                          |
+| Role              | Colours                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                                |
+| Sky               | painted panorama with white clouds (`tools/art/sky/`); fog and background `#A8D1FD` (`render/environment.ts`)     |
+| London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                                          |
+| Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`                  |
+| Street            | asphalt `#626366` on major roads, lane yellow `#FFD23F`, lane white `#F5F5F5`, pavement `#BCAF98`, kerb `#9A9488` |
+| Nature            | grass `#698C4E`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                                          |
+| Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`                              |
 
 ## Lighting & rendering (three.js)
 
-- `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.18, metalness 0.2, reflecting the sky environment, for a toy-glossy look.
-- Hemisphere light (`#FFF4C8` sky, warm grey `#9A8870` ground, intensity 1.2) + one warm directional sun (`#FFE0B8`, intensity 3.4, about 38° elevation) with soft shadows; Neutral tone mapping, exposure 1.0, sRGB output.
-- Post: desktop runs bloom on emissive/bright and the grade (saturation 1.1, contrast 1.1, vignette 0.18); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
+- `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.37, metalness 0.12, reflecting the sky environment, for a toy-glossy look.
+- Hemisphere light (`#EEF1F7` sky, warm grey `#B7AEA2` ground, intensity 1.6) + one warm directional sun (`#FFE8CD`, intensity 3.15, about 38° elevation) with soft shadows; Neutral tone mapping, exposure 1.0, sRGB output.
+- Post: desktop runs bloom on emissive/bright and the grade (saturation 1.04, contrast 1.02, vignette 0.09); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
 - Distance: light-blue linear fog from 300 m, matching the horizon colour.
 
 ## Characters

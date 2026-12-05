@@ -12,6 +12,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 - [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, private parties, weekly city rotation, districts, economy and cosmetic metaprogression.
 - [[Improvement Loop]] — how an improvement loop runs, what "better" means, the ranked backlog and loop log.
+- [[Production Quality Backlog]] — reference-board audit, London quality milestones, and acceptance gates for city expansion.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.
 
 > [!note]
@@ -40,3 +41,4 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Tripo Queue]] — which boards go through Tripo, budgets and the cleanup each needs.
 - [[Asset Backlog]] — every asset still missing, by pipeline (Tripo, Codex, Blender, textures).
 - [[Graphics Gap]] — what separates the game from the concept frames, and the plan to close it on phones.
+- [[London 3D Art Brief]] — first model, rig and environment deliveries for the London reference scenes.

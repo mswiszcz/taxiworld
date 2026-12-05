@@ -10,6 +10,7 @@ import {
   type Object3D,
   type ColorRepresentation,
   type Material,
+  type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -71,29 +72,68 @@ export const bakedMaterial = new MeshStandardMaterial({
 });
 
 export function bakeGeometry(group: Object3D): BufferGeometry {
+  const [part] = bakeParts(group, false);
+  if (!part) throw new Error("Nothing to bake");
+  return part.geometry;
+}
+
+interface CabPart {
+  geometry: BufferGeometry;
+  map: Texture | null;
+}
+
+export function bakeCabParts(group: Object3D): CabPart[] {
+  return bakeParts(group, true);
+}
+
+function bakeParts(group: Object3D, retainMaps: boolean): CabPart[] {
   group.updateMatrixWorld(true);
-  const parts: BufferGeometry[] = [];
+  const batches = new Map<Texture | null, BufferGeometry[]>();
   const color = new Color();
+  const tinted = new Color();
   group.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     const material = Array.isArray(object.material) ? object.material[0] : object.material;
     if (!(material instanceof MeshStandardMaterial)) return;
     const source = object.geometry as BufferGeometry;
+    const map =
+      retainMaps &&
+      material.name !== "plate" &&
+      material.map?.channel === 0 &&
+      source.getAttribute("uv")
+        ? material.map
+        : null;
     const geometry = source.index ? source.toNonIndexed() : source.clone();
     geometry.applyMatrix4(object.matrixWorld);
-    geometry.deleteAttribute("uv");
+    const vertexTint = material.vertexColors ? geometry.getAttribute("color") : undefined;
+    for (const name of Object.keys(geometry.attributes)) {
+      if (name !== "position" && name !== "normal" && !(name === "uv" && map)) {
+        geometry.deleteAttribute(name);
+      }
+    }
     if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
     color
       .copy(material.color)
       .add(material.emissive.clone().multiplyScalar(material.emissiveIntensity * 0.5));
     const colors = new Float32Array(geometry.getAttribute("position").count * 3);
-    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    for (let i = 0; i < colors.length; i += 3) {
+      if (vertexTint)
+        tinted
+          .fromBufferAttribute(vertexTint, i / 3)
+          .multiply(color)
+          .toArray(colors, i);
+      else color.toArray(colors, i);
+    }
     geometry.setAttribute("color", new BufferAttribute(colors, 3));
+    const parts = batches.get(map) ?? [];
     parts.push(geometry);
+    batches.set(map, parts);
   });
-  const merged = mergeGeometries(parts, false);
-  for (const part of parts) part.dispose();
-  if (!merged) throw new Error("Nothing to bake");
-  merged.computeBoundingSphere();
-  return merged;
+  return Array.from(batches, ([map, parts]) => {
+    const geometry = mergeGeometries(parts, false);
+    for (const part of parts) part.dispose();
+    if (!geometry) throw new Error("Could not merge model geometry");
+    geometry.computeBoundingSphere();
+    return { geometry, map };
+  });
 }

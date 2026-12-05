@@ -1,0 +1,118 @@
+import { pointInPolygon, type Building, type Vec2 } from "@taxiworld/shared";
+import { BAY_METRES, GROUND_FLOOR_METRES, wallSpan } from "../../facadeAtlas.ts";
+import { direction, hash2, lerp, type SpatialGrid } from "../../cityMath.ts";
+import { SHOP_VARIANTS } from "../../facades.ts";
+import { insideStretches } from "../solids.ts";
+import type { CityEnvelope, RoadIndex } from "../envelope.ts";
+
+const SHOP_PLINTH = 1.2;
+const MIN_SHOP_WIDTH = 1.8;
+const RETAIL_COVERAGE = 0.9;
+export const SHOP_MAX_PROJECTION = 0.31;
+export const AWNING_REACHES = [1.4, 1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6] as const;
+
+export interface ShopBay {
+  variant: number;
+  form: number;
+  awningReach: number;
+}
+
+export type ShopFrontage = (ShopBay | undefined)[];
+
+export function planShopfronts(
+  { slices, styles }: CityEnvelope,
+  roads: RoadIndex,
+  buildings: readonly Building[],
+  footprints: SpatialGrid<Vec2[]>,
+): Map<number, ShopFrontage[]> {
+  const plan = new Map<number, ShopFrontage[]>();
+  const streets = new Map<
+    string,
+    {
+      frontage: ShopFrontage;
+      bay: number;
+      x: number;
+      y: number;
+      priority: number;
+      awningReach: number;
+    }[]
+  >();
+  for (const { id, building, ring, edges, start, wallTop } of slices) {
+    if (!styles[building]?.shops || wallTop - start < GROUND_FLOOR_METRES) continue;
+    const frontages = edges.map((edge, i): ShopFrontage => {
+      if (edge.kind !== "open" || !edge.street || start - edge.low > SHOP_PLINTH) return [];
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length < MIN_SHOP_WIDTH) return [];
+      const street = roads.frontage(a, b);
+      if (!street) return [];
+      const bays = wallSpan(length) / BAY_METRES;
+      const [dx, dy] = direction(a, b);
+      const width = length / bays;
+      const own = buildings[building]?.footprint;
+      const frontage: ShopFrontage = Array.from({ length: bays });
+      const candidates = streets.get(street) ?? [];
+      for (let bay = 0; bay < bays; bay++) {
+        const t = (bay + 0.5) / bays;
+        const x = lerp(a[0], b[0], t);
+        const y = lerp(a[1], b[1], t);
+        const priority = hash2(x, y, 111);
+        if (priority >= RETAIL_COVERAGE) continue;
+        const neighbours = [...footprints.near(x, y, width / 2 + AWNING_REACHES[0])].filter(
+          (ring) => ring !== own,
+        );
+        const clear = (depth: number) =>
+          hasFrontageClearance(x, y, dx, dy, width, depth, neighbours);
+        if (!clear(SHOP_MAX_PROJECTION)) continue;
+        const awningReach = AWNING_REACHES.find(clear) ?? 0;
+        candidates.push({ frontage, bay, x, y, priority, awningReach });
+      }
+      streets.set(street, candidates);
+      return frontage;
+    });
+    plan.set(id, frontages);
+  }
+  for (const candidates of streets.values()) {
+    const variants = Array.from({ length: SHOP_VARIANTS }, (_, i) => i);
+    candidates.sort((a, b) => a.priority - b.priority || a.x - b.x || a.y - b.y);
+    for (const { x, y, frontage, bay, awningReach } of candidates.slice(0, variants.length)) {
+      const index = Math.floor(hash2(x, y, 593) * variants.length);
+      frontage[bay] = {
+        variant: variants.splice(index, 1)[0]!,
+        form: Math.floor(hash2(x, y, 947) * 3),
+        awningReach,
+      };
+    }
+  }
+  return plan;
+}
+
+function hasFrontageClearance(
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  width: number,
+  depth: number,
+  neighbours: readonly Vec2[][],
+): boolean {
+  const at = (u: number, reach: number): Vec2 => [x + dx * u + dy * reach, y + dy * u - dx * reach];
+  const half = width / 2 - 0.02;
+  const corners = [at(-half, 0), at(half, 0), at(half, depth), at(-half, depth)];
+  const minX = Math.min(...corners.map(([px]) => px));
+  const maxX = Math.max(...corners.map(([px]) => px));
+  const minY = Math.min(...corners.map(([, py]) => py));
+  const maxY = Math.max(...corners.map(([, py]) => py));
+  return !neighbours.some(
+    (ring) =>
+      ring.some(([px]) => px >= minX) &&
+      ring.some(([px]) => px <= maxX) &&
+      ring.some(([, py]) => py >= minY) &&
+      ring.some(([, py]) => py <= maxY) &&
+      (ring.some(([px, py]) => pointInPolygon(px, py, corners)) ||
+        corners.some(
+          (point, i) => insideStretches(point, corners[(i + 1) % corners.length]!, ring).length > 0,
+        )),
+  );
+}

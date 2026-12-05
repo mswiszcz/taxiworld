@@ -38,16 +38,16 @@ The licence ships next to the font as `client/public/fonts/OFL-LilitaOne.txt`. L
 ```mermaid
 flowchart TB
   subgraph Desktop
-    TL[Driver badge + fare bar] --- TC[TIME / FARE panels + rank chip] --- TR[Objective chip, COMBO ×N, live board]
+    TL[Shift clock, earned, rank and wallet] --- TC[Objective and current fare timer] --- TR[Live board, mission and combo]
     L[Tip stack: slanted purple panels]
-    BL[Round minimap] --- BC[Item slot, toasts] --- BR[Speedometer dial]
+    BL[Round minimap] --- BC[Held item and toasts] --- BR[Speedometer and nitro]
   end
 ```
 
 | Element        | Behaviour                                                                                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Driver badge   | SVG portrait drawn from the driver's roster colours (skin, hair, jacket, hat) in `ui/portrait.ts`; no WebGL context needed. Under it the fare bar: share of `timeLeft / timeLimit`, coloured by rating                                                                                                                    |
-| TIME / FARE    | shift clock (red pulse under 10 s) and money                                                                                                                                                                                                                                                                              |
+| Driver badge   | SVG portrait drawn from the driver's roster colours (skin, hair, jacket, hat) in `ui/portrait.ts`; no WebGL context needed. Sits beside the shift clock. The current fare time and rating sit inside the objective chip                                                                                                   |
+| Time / Earned  | shift clock (red pulse under 10 s) and shift earnings in pounds                                                                                                                                                                                                                                                           |
 | Objective chip | `objective()` in `game/objective.ts`: "Find a fare · N waiting nearby · see the minimap", "Take your fare to <landmark>" with a passenger avatar in the fare colour and the passenger's name above the title (`nameFromSeed(customerId)` in `shared/src/names.ts`, derived on the client, no protocol field), "Off shift" |
 | Tip stack      | `TipStack` (`game/tipStack.ts`): up to 4 panels, 2.4 s each, a repeat of the newest tip updates it in place (bump animation). Air and hop tips add the measured air time ("AIR TIME 1.6 s")                                                                                                                               |
 | COMBO ×N       | `ComboMeter`: shown while the last tip's combo > 1 and less than 3 s old ([[Game Rules#Combo]]); cleared on dropoff, fare failure, splash and being poached                                                                                                                                                               |
@@ -66,32 +66,32 @@ One `.panel.modal-card.menu-card` (max 600 px wide, 90 % of the screen tall) ove
 
 ### Touch layout
 
-Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap top-right next to pause, dial bottom-centre between stick and buttons, objective and combo in the centre column under the panels, live board collapsed under the badge, tips below it, attribution bottom-left under the stick hint.
+Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap top-right next to pause. The live board starts collapsed below pause. Speed and nitro sit side by side near the bottom centre between the stick and buttons. The objective and fare timer sit between the shift meter and the map. Mission and tips sit under the shift meter, with attribution below the stick hint.
 
 ## Lighting and post
 
-| Setting    | Value                                                                                                                                                                                                                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                                                                                                                                                                      |
-| Sun        | `#FFE0B8`, intensity 3.4, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map |
-| Hemisphere | sky `#FFF4C8`, ground `#9A8870`, 1.2; sky environment 0.15 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                        |
-| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#A8D1FD` from 300 m                                                                                                                      |
+| Setting    | Value                                                                                                                                                                                                                                                                                                    |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                                                                                                                                                                       |
+| Sun        | `#FFE8CD`, intensity 3.15, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map |
+| Hemisphere | sky `#EEF1F7`, ground `#B7AEA2`, 1.6; sky environment 0.26 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                         |
+| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#A8D1FD` from 300 m                                                                                                                       |
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
 
-| Level   | Profile | Passes                                                                                                                                                 |
-| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → `BloomPass` (0.45, r 0.4, threshold 1.8, ceiling 16) → Grade |
-| `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                                   |
-| `off`   | low     | direct render, canvas MSAA on                                                                                                                          |
+| Level   | Profile | Passes                                                                                                                                                  |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → `BloomPass` (0.32, r 0.35, threshold 2.4, ceiling 16) → Grade |
+| `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                                    |
+| `off`   | low     | direct render, canvas MSAA on                                                                                                                           |
 
-The bloom threshold sits above lit white (pavement, zebras, white stucco reach about 1.0–1.2 in linear HDR), so only emissive or additive things glow: TAXI sign, lamps, beacon, tips VFX. The old 0.92 threshold bloomed every sunlit white surface and caused the milky haze.
+Bloom starts above the broad daylight values and is strongest on emissive lamps, beacons and effects. The cab also uses view-dependent lamp halos that fade out from the side and opposite end.
 
 `BloomPass` extends three's `UnrealBloomPass` and patches its high-pass shader (`sanitisedHighPass`): a NaN texel becomes black and every texel is capped at 16 before the threshold. Without the cap, a few broken pixels flood the whole frame. Three's derivative `flatShading` gives degenerate normals on far sliver triangles, and in one desktop view 8 such pixels on the flat-shaded perimeter hoarding reached about 32 000. The bloom mips spread them into a white blob over the middle of the screen (rooftop survey §13). `render/flatNormals.ts` now fixes the source (see [[Client]], "Tone mapping and facade shading"), and the cap stays as a backstop. In that view, with the hoarding smooth-shaded, no pixel went above 2, so the cap sits well clear of real glow. If three changes the shader and the patch cannot find its anchor, `sanitisedHighPass` throws at start-up instead of silently dropping the guard.
 
 `OcclusionPass` extends three's `GTAOPass`: it reads the composer's resolved MSAA depth (normals reconstructed from depth, no extra scene render), radius 1.6 m, 12 samples, 8-sample denoise, blend 0.85. The composer swaps buffers every frame, so the pass picks up the read buffer's depth texture each frame. Each frame it also sets GTAO's scene clip box to a cube of ± `FOG_NEAR` (300 m) around the camera (`fogClearBox`): nothing past where fog starts gets occlusion, so fogged far towers stay smooth instead of turning dark, grainy and stair-stepped. Within 300 m the look is unchanged.
 
-`GradePass` extends three's `OutputPass`: it tone-maps and converts to sRGB like the original, then applies saturation 1.1, contrast 1.1 and a vignette 0.18 in the same draw, so grading costs no extra pass.
+`GradePass` extends three's `OutputPass`: it tone-maps and converts to sRGB like the original, then applies saturation 1.04, contrast 1.02 and a vignette 0.09 in the same draw, so grading costs no extra pass.
 
 ### Baked depth cues (every profile)
 
@@ -110,7 +110,7 @@ The bloom threshold sits above lit white (pavement, zebras, white stucco reach a
 
 ### Sky environment
 
-`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.15. The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the palette's horizon colour, `#A8D1FD`.
+`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.26. The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the palette's horizon colour, `#A8D1FD`.
 
 ## VFX
 

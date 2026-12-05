@@ -122,6 +122,8 @@ export class Hud {
   private readonly missionSpoken = el("span", { class: "sr-only", "aria-live": "polite" });
   private missionProgress = -1;
   private readonly stats = el("div", { class: "hud-stats" });
+  private readonly rank = el("span", { class: "hud-rank" });
+  private readonly record = el("span", { class: "hud-record" });
   private readonly fareMeter = el("div", { class: "hud-fare", hidden: true });
   private readonly fareFill = el("span", { class: "hud-fare-fill" });
   private readonly fareTime = outlined("hud-fare-time");
@@ -146,7 +148,7 @@ export class Hud {
   private boardOpen = true;
   private readonly boardWrap = el("div", { class: "hud-board-wrap" }, this.boardToggle, this.board);
   private readonly speedometer: Speedometer;
-  private readonly item = el("div", { class: "hud-item is-empty", "aria-live": "polite" });
+  private readonly item = el("div", { class: "hud-item", "aria-live": "polite", hidden: true });
   private itemShown: ItemId | null | undefined;
   private readonly prompt = el("button", { type: "button", class: "hud-prompt", hidden: true });
   private readonly toasts = el("div", { class: "hud-toasts", "aria-live": "polite" });
@@ -190,6 +192,7 @@ export class Hud {
       this.missionSpoken,
     );
     this.prompt.addEventListener("click", options.onPrompt);
+    this.stats.append(this.rank, this.record);
     this.setBoardOpen(!isTouchMode());
     this.boardToggle.addEventListener("click", () => this.setBoardOpen(!this.boardOpen));
     this.fareMeter.append(
@@ -204,6 +207,7 @@ export class Hud {
         this.passengerName,
         this.objectiveTitle,
         this.objectiveDetail,
+        this.fareMeter,
       ),
     );
     this.combo.append(
@@ -229,44 +233,28 @@ export class Hud {
       options.tags,
       this.fog,
       this.banner,
-      el(
-        "div",
-        { class: "hud-driver" },
-        el("div", { class: "hud-badge" }, driverPortrait(options.driver, "hud-portrait")),
-        el(
-          "div",
-          { class: "hud-driver-info" },
-          el("span", { class: "hud-driver-name ink" }, options.driver.name.split(" ")[0]!),
-          this.fareMeter,
-        ),
-      ),
       this.tipList,
       el(
         "div",
         { class: "hud-top" },
+        el("div", { class: "hud-badge" }, driverPortrait(options.driver, "hud-portrait")),
         this.timerPanel,
         el(
           "div",
           { class: "hud-panel hud-money", "aria-label": "Money" },
-          el("span", { class: "hud-panel-label ink" }, "Fare"),
+          el("span", { class: "hud-panel-label ink" }, "Earned"),
           this.money,
         ),
         el(
           "div",
-          { class: "hud-panel hud-coins", "aria-label": "Cab Coins earned this shift" },
-          el("span", { class: "hud-panel-label ink" }, "Cab Coins"),
+          { class: "hud-coins" },
+          el("span", { class: "sr-only" }, "Cab Coins"),
           this.coins,
         ),
         this.stats,
       ),
-      el(
-        "div",
-        { class: "hud-right" },
-        this.objectiveChip,
-        this.mission,
-        this.combo,
-        this.boardWrap,
-      ),
+      this.objectiveChip,
+      el("div", { class: "hud-right" }, this.boardWrap, this.mission, this.combo),
       this.speedometer.root,
       this.nitro,
       this.item,
@@ -293,9 +281,10 @@ export class Hud {
     this.shownCoins = tickToward(this.shownCoins, frame.wallet, dt);
     setText(this.coins, formatCoins(Math.floor(this.shownCoins)));
     this.coins.classList.toggle("is-ticking", this.shownCoins < frame.wallet);
+    setText(this.rank, frame.onShift ? formatRank(frame.rank, frame.ranked) : "Off shift");
     setText(
-      this.stats,
-      `${frame.onShift ? formatRank(frame.rank, frame.ranked) : "Off shift"} · ${frame.fares} fare${frame.fares === 1 ? "" : "s"} · ${frame.poaches} poach${frame.poaches === 1 ? "" : "es"}`,
+      this.record,
+      `${frame.fares} fare${frame.fares === 1 ? "" : "s"} · ${frame.poaches} poach${frame.poaches === 1 ? "" : "es"}`,
     );
     this.speedometer.update(frame.mph, frame.boost);
     this.renderNitro(frame.nitro);
@@ -332,7 +321,8 @@ export class Hud {
   pointCrown(pointer: EdgePointer | undefined, distance: number, width: number, height: number) {
     this.crown.hidden = !pointer || pointer.onScreen;
     if (!pointer || pointer.onScreen) return;
-    this.crown.style.transform = `translate(${(pointer.x * width).toFixed(0)}px, ${(pointer.y * height).toFixed(0)}px) translate(-50%, -50%)`;
+    this.crown.style.setProperty("--crown-x", `${(pointer.x * width).toFixed(0)}px`);
+    this.crown.style.setProperty("--crown-y", `${(pointer.y * height).toFixed(0)}px`);
     this.crown.style.setProperty("--angle", `${pointer.angle}rad`);
     setText(this.crownDistance, `${Math.round(distance)} m`);
   }
@@ -642,7 +632,7 @@ export class Hud {
   private renderItem(item: ItemId | null): void {
     if (item === this.itemShown) return;
     this.itemShown = item;
-    this.item.classList.toggle("is-empty", !item);
+    this.item.hidden = !item;
     this.item.replaceChildren(
       ...(item
         ? [
@@ -650,7 +640,7 @@ export class Hud {
             el("span", { class: "hud-item-name ink" }, itemName(item)),
             el("kbd", { class: "hud-item-key" }, "Q / Y"),
           ]
-        : [el("span", { class: "hud-item-name" }, "No item · grab a parcel")]),
+        : []),
     );
   }
 

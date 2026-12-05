@@ -26,19 +26,27 @@ function repeating(texture: Texture, metresX: number, metresY: number): Texture 
 }
 
 export function waterTexture(): Texture {
-  const [element, context] = canvas(128, 128);
-  const gradient = context.createLinearGradient(0, 0, 128, 128);
-  gradient.addColorStop(0, "#3FA9F5");
-  gradient.addColorStop(1, "#1D7FD8");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 70; i++) {
-    const x = (i * 53) % 128;
-    const y = (i * 29) % 128;
-    context.fillStyle = i % 4 === 0 ? "rgba(255,255,255,0.85)" : "rgba(160,220,255,0.55)";
-    context.fillRect(x, y, 6 + (i % 5) * 3, 2);
+  const size = 128;
+  const [element, context] = canvas(size, size);
+  const pixels = context.createImageData(size, size);
+  const turn = (Math.PI * 2) / size;
+  for (let y = 0; y < size; y++) {
+    const v = (y + 0.5) * turn;
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) * turn;
+      const swell = Math.sin(2 * u + v + Math.cos(2 * v - u)) * 0.6 + Math.sin(3 * v - u) * 0.4;
+      const wave = Math.sin(9 * v + 3 * u + 1.8 * Math.sin(2 * u + v) + Math.cos(5 * u - 2 * v));
+      const crest = Math.pow(Math.max(0, wave), 4) * (0.5 + 0.5 * Math.sin(5 * u + 3 * v));
+      const shade = 0.4 + swell * 0.18 + wave * 0.08 + crest * 0.32;
+      const i = (y * size + x) * 4;
+      pixels.data[i] = 37 + shade * 100;
+      pixels.data[i + 1] = 91 + shade * 96;
+      pixels.data[i + 2] = 106 + shade * 95;
+      pixels.data[i + 3] = 255;
+    }
   }
-  return repeating(new CanvasTexture(element), 18, 18);
+  context.putImageData(pixels, 0, 0);
+  return repeating(new CanvasTexture(element), 38, 30);
 }
 
 export function labelSprite(text: string, color = "#ffffff", background = "rgba(10,14,20,0.8)") {

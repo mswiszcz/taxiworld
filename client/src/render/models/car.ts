@@ -53,8 +53,8 @@ const BLUR_FROM = 16;
 const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
-const HALO_HEAD = { color: "#fff1c4", size: 1.1, opacity: 0.5 };
-const HALO_TAIL = { color: "#ff2a2a", size: 0.8, opacity: 0.25, braking: 0.95, grow: 1.5 };
+const HALO_HEAD = { color: "#fff1c4", size: 0.85, opacity: 0.38 };
+const HALO_TAIL = { color: "#ff2a2a", size: 0.7, opacity: 0.22, braking: 0.72, grow: 1.35 };
 const REVERSE_LIGHT = new Color("#ffffff").multiplyScalar(3);
 const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
 const WHEELS = [
@@ -66,8 +66,8 @@ const WHEELS = [
 const RUNNING_GEAR = /^(wheel|steer)_/;
 const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
-const PAINT_ROUGHNESS = 0.18;
-const PAINT_METALNESS = 0.2;
+const PAINT_ROUGHNESS = 0.37;
+const PAINT_METALNESS = 0.12;
 const GOLD_PAINT = paint("#d9a930", 0.25, 0.85);
 const CHROME = paint("#e3e7ec", 0.2, 0.9);
 const ROYAL_TRIM = new MeshStandardMaterial({
@@ -133,9 +133,11 @@ export interface CarRig {
 }
 
 const plates = new Map<CarId, MeshStandardMaterial>();
+const plateUvs = new WeakSet<BufferGeometry>();
 const signs = new Map<string, MeshStandardMaterial>();
 let haloMap: Texture | undefined;
 let blurMap: Texture | undefined;
+let hackneyMap: Texture | undefined;
 
 function canvasTexture(size: number, draw: (context: CanvasRenderingContext2D) => void): Texture {
   const canvas = document.createElement("canvas");
@@ -214,6 +216,7 @@ function plateMaterial(carId: CarId): MeshStandardMaterial {
   let material = plates.get(carId);
   if (!material) {
     material = new MeshStandardMaterial({
+      name: "plate",
       map: plateTexture(PLATES[carId]),
       roughness: 0.5,
       flatShading: true,
@@ -224,7 +227,7 @@ function plateMaterial(carId: CarId): MeshStandardMaterial {
 }
 
 function mapPlate(geometry: BufferGeometry): void {
-  if (geometry.getAttribute("uv")) return;
+  if (plateUvs.has(geometry)) return;
   geometry.computeBoundingBox();
   const { min, max } = geometry.boundingBox!;
   const width = max.z - min.z || 1;
@@ -237,6 +240,7 @@ function mapPlate(geometry: BufferGeometry): void {
     uv[i * 2 + 1] = (position.getY(i) - min.y) / height;
   }
   geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+  plateUvs.add(geometry);
 }
 
 function trimMaterial(tier: CabTier): Material | undefined {
@@ -244,9 +248,46 @@ function trimMaterial(tier: CabTier): Material | undefined {
   return tier === "plain" ? undefined : CHROME;
 }
 
-function bodyPaint(carId: CarId, tier: CabTier, color: string | undefined): Material {
+function bodyPaint(carId: CarId, tier: CabTier, color: string | undefined): MeshStandardMaterial {
   if (tier === "gold" || tier === "royal") return GOLD_PAINT;
   return paint(color ?? CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS);
+}
+
+function hackneyFinish(): Texture {
+  hackneyMap ??= canvasTexture(128, (context) => {
+    const tile = context.createImageData(128, 128);
+    for (let y = 0; y < tile.height; y++) {
+      const height = 1 - (y + 0.5) / tile.height;
+      const sill = Math.max(0, 1 - height / 0.43) ** 2;
+      for (let x = 0; x < tile.width; x++) {
+        const u = (x + 0.5) / tile.width;
+        const streak =
+          (0.5 + 0.5 * Math.sin(Math.PI * 2 * (u * 9 + Math.sin(height * 18) * 0.3))) ** 5;
+        const shade = Math.round(255 * (0.99 - sill * (0.26 + 0.1 * streak) - 0.02 * (1 - height)));
+        const i = (y * tile.width + x) * 4;
+        tile.data[i] = shade;
+        tile.data[i + 1] = shade;
+        tile.data[i + 2] = shade;
+        tile.data[i + 3] = 255;
+      }
+    }
+    context.putImageData(tile, 0, 0);
+  });
+  return hackneyMap;
+}
+
+function projectHackneyPaint(object: Mesh): void {
+  const geometry = object.geometry as BufferGeometry;
+  if (geometry.getAttribute("uv")) return;
+  const position = geometry.getAttribute("position");
+  const uv = new Float32Array(position.count * 2);
+  const point = new Vector3();
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
+    uv[i * 2] = ramp(point.x + point.z * 0.28, -2.6, 2.6);
+    uv[i * 2 + 1] = ramp(point.y, 0.3, 1.72);
+  }
+  geometry.setAttribute("uv", new BufferAttribute(uv, 2));
 }
 
 function signMaterial(color: string): MeshStandardMaterial {
@@ -310,9 +351,10 @@ function lightBounds(model: Object3D, material: Material): Box3 | undefined {
 interface Lamp {
   sprite: Sprite;
   material: SpriteMaterial;
+  strength: number;
 }
 
-function halo(color: string, size: number, opacity: number, at: Vector3): Lamp {
+function halo(color: string, size: number, opacity: number, at: Vector3, direction: 1 | -1): Lamp {
   const material = new SpriteMaterial({
     map: haloTexture(),
     color,
@@ -325,7 +367,17 @@ function halo(color: string, size: number, opacity: number, at: Vector3): Lamp {
   sprite.position.copy(at);
   sprite.scale.setScalar(size);
   sprite.renderOrder = 4;
-  return { sprite, material };
+  const lamp = { sprite, material, strength: opacity };
+  const toEye = new Vector3();
+  const front = new Vector3();
+  sprite.onBeforeRender = (_renderer, _scene, camera) => {
+    toEye.setFromMatrixPosition(camera.matrixWorld);
+    front.setFromMatrixPosition(sprite.matrixWorld);
+    toEye.sub(front).normalize();
+    front.setFromMatrixColumn(sprite.matrixWorld, 0).normalize();
+    material.opacity = lamp.strength * ramp(direction * front.dot(toEye), 0.05, 0.65);
+  };
+  return lamp;
 }
 
 function pairAcross(bounds: Box3, x: number, inset: number, lift = 0): Vector3[] {
@@ -364,6 +416,7 @@ export function buildCar(
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
   root.add(model);
+  root.updateMatrixWorld(true);
 
   const owned: { dispose(): void }[] = [];
   const brake = new MeshStandardMaterial({
@@ -374,8 +427,27 @@ export function buildCar(
     flatShading: true,
   });
   owned.push(brake);
-  const swaps = (name: string): Material | undefined => {
-    if (name.startsWith("paint")) return bodyPaint(carId, tier, look.paint);
+  const painted = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+  const swaps = (material: Material, object: Mesh): Material | undefined => {
+    const { name } = material;
+    if (name.startsWith("paint")) {
+      const color = bodyPaint(carId, tier, look.paint);
+      const authored = material instanceof MeshStandardMaterial && material.map;
+      const preview = source && carId === "cabbie" && typeof document !== "undefined" && !authored;
+      if (!(material instanceof MeshStandardMaterial) || (!authored && !preview)) return color;
+      if (preview) projectHackneyPaint(object);
+      let finish = painted.get(material);
+      if (!finish) {
+        finish = material.clone();
+        if (preview) finish.map = hackneyFinish();
+        finish.color.copy(color.color);
+        if (!finish.roughnessMap) finish.roughness = color.roughness;
+        if (!finish.metalnessMap) finish.metalness = color.metalness;
+        painted.set(material, finish);
+        owned.push(finish);
+      }
+      return finish;
+    }
     if (name.startsWith("sign_#") && look.roofSign) return signMaterial(look.roofSign);
     if (name === "trim") return trimMaterial(tier);
     if (name === "light_brake") return brake;
@@ -388,10 +460,11 @@ export function buildCar(
   const rims: Mesh[] = [];
   model.traverse((object) => {
     if (!(object instanceof Mesh)) return;
-    const name = (object.material as Material).name;
+    const material = object.material as Material;
+    const { name } = material;
     if (name === "plate") mapPlate(object.geometry as BufferGeometry);
     if (RIM_MATERIALS.has(name)) rims.push(object);
-    object.material = swaps(name) ?? object.material;
+    object.material = swaps(material, object) ?? object.material;
     object.castShadow = name !== "glass";
   });
 
@@ -429,12 +502,12 @@ export function buildCar(
     const tail = lightBounds(chassis, brake);
     const heads = head
       ? pairAcross(head, head.max.x + 0.05, 0.15).map((at) =>
-          halo(HALO_HEAD.color, HALO_HEAD.size, HALO_HEAD.opacity, at),
+          halo(HALO_HEAD.color, HALO_HEAD.size, HALO_HEAD.opacity, at, 1),
         )
       : [];
     const tails = tail
       ? pairAcross(tail, tail.min.x - 0.05, 0.15).map((at) =>
-          halo(HALO_TAIL.color, HALO_TAIL.size, HALO_TAIL.opacity, at),
+          halo(HALO_TAIL.color, HALO_TAIL.size, HALO_TAIL.opacity, at, -1),
         )
       : [];
     const reverseMaterial = new MeshBasicMaterial({ color: REVERSE_LIGHT });
@@ -527,7 +600,7 @@ export function buildCar(
       brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
       if (lamps) {
         for (const lamp of lamps.tails) {
-          lamp.material.opacity = frame.braking ? HALO_TAIL.braking : HALO_TAIL.opacity;
+          lamp.strength = frame.braking ? HALO_TAIL.braking : HALO_TAIL.opacity;
           lamp.sprite.scale.setScalar(HALO_TAIL.size * (frame.braking ? HALO_TAIL.grow : 1));
         }
         lamps.reverse.visible = frame.reversing;

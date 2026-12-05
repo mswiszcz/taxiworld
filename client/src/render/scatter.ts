@@ -103,7 +103,7 @@ interface RoadSideRule {
 }
 
 const treeKind = (unit: number): ScatterKind =>
-  unit < 0.45 ? "tree_round" : unit < 0.8 ? "tree_small" : "tree_tall";
+  unit < 0.62 ? "tree_round" : unit < 0.76 ? "tree_small" : "tree_tall";
 
 const ROAD_RULES: readonly RoadSideRule[] = [
   {

@@ -42,12 +42,13 @@ describe("loadFacadeTiles", () => {
     expect(fetched).toEqual(SHIPPED_TILES);
   });
 
-  it("decodes each tile at the tile size", async () => {
+  it("preserves the tile size per bay", async () => {
     const { loadFacadeTiles } = await import("./facadeAtlas.ts");
     await loadFacadeTiles(256);
     expect(decode).toHaveBeenCalledTimes(SHIPPED_TILES.length);
-    for (const [, options] of decode.mock.calls) {
-      expect(options).toMatchObject({ resizeWidth: 256, resizeHeight: 256 });
+    for (const [image, options] of decode.mock.calls) {
+      const size = (await image.text()).includes("/london-shopfronts") ? 384 : 256;
+      expect(options).toMatchObject({ resizeWidth: size, resizeHeight: size });
     }
   });
 

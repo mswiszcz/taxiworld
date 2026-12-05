@@ -1,6 +1,5 @@
 import {
   CanvasTexture,
-  Color,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -13,12 +12,17 @@ import type { QualityProfile } from "./quality.ts";
 import {
   ATLAS_ROW_COUNT,
   ATLAS_ROWS,
-  SIGN_COLORS,
+  SHOP_FASCIA,
+  SHOP_FACE,
+  SHOP_MASONRY_PERIOD,
+  SHOP_PACKS,
+  SHOP_SIGN_LINE,
   WALL_SURFACE,
   blankLineGlsl,
 } from "./facades.ts";
 
 const TILE = 128;
+const SHOP_CELL_LIMIT = 192;
 interface SurfaceTexture {
   channel: number;
   metres: number;
@@ -113,9 +117,13 @@ const BAKED_TILES = [
 type BakedTile = (typeof BAKED_TILES)[number];
 
 const bakedTiles = new Map<BakedTile, ImageBitmap>();
+const storefronts = new Map<string, ImageBitmap>();
 let loadingTiles: Promise<void> | undefined;
 
-async function decodeTile(name: BakedTile, tile: number): Promise<ImageBitmap> {
+async function decodeTile(
+  name: BakedTile | (typeof SHOP_PACKS)[number]["tile"],
+  tile: number,
+): Promise<ImageBitmap> {
   const response = await fetch(`${import.meta.env.BASE_URL}textures/facade/${name}.webp`);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return createImageBitmap(await response.blob(), {
@@ -126,15 +134,22 @@ async function decodeTile(name: BakedTile, tile: number): Promise<ImageBitmap> {
 }
 
 export function loadFacadeTiles(tile: number): Promise<void> {
-  loadingTiles ??= Promise.all(
-    BAKED_TILES.map((name) =>
+  loadingTiles ??= Promise.all([
+    ...BAKED_TILES.map((name) =>
       decodeTile(name, tile).then(
         (image) => void bakedTiles.set(name, image),
         (error: unknown) =>
           console.warn(`Facade tile "${name}" failed to load; drawing a plain tile`, error),
       ),
     ),
-  ).then(() => undefined);
+    ...SHOP_PACKS.map(({ tile: name }) =>
+      decodeTile(name, Math.min(tile, SHOP_CELL_LIMIT) * 2).then(
+        (image) => void storefronts.set(name, image),
+        (error: unknown) =>
+          console.warn(`Storefront pack "${name}" failed to load; using the baked shop bay`, error),
+      ),
+    ),
+  ]).then(() => undefined);
   return loadingTiles;
 }
 
@@ -155,13 +170,43 @@ const ROWS: Record<number, Draw> = {
   [ATLAS_ROWS.awning]: awningStripes,
 };
 
-const SIGN_BAND = [0.81, 0.955] as const;
-
-function signPalette(): string {
-  return SIGN_COLORS.map((hex) => {
-    const { r, g, b } = new Color(hex);
-    return `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
-  }).join(", ");
+export function shopfrontAtlas(tile: number, anisotropy: number): CanvasTexture {
+  const cell = Math.min(tile, SHOP_CELL_LIMIT);
+  const canvas = document.createElement("canvas");
+  canvas.width = cell * 4;
+  canvas.height = cell * SHOP_PACKS.length;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas 2D is not available for the shopfront atlas");
+  const signHeight = cell * (1 - SHOP_SIGN_LINE);
+  for (const [row, pack] of SHOP_PACKS.entries()) {
+    const image = storefronts.get(pack.tile);
+    if (!image) continue;
+    const source = image.width / 2;
+    for (const [column, fascia] of pack.fascia.entries()) {
+      const x = (column % 2) * source;
+      const y = Math.floor(column / 2) * source;
+      const top = Math.round(source * fascia);
+      const margin = Math.round(source * (pack.topMargin?.[column] ?? 0));
+      const left = column * cell;
+      const upper = row * cell;
+      context.drawImage(image, x, y + margin, source, top - margin, left, upper, cell, signHeight);
+      context.drawImage(
+        image,
+        x,
+        y + top,
+        source,
+        source - top,
+        left,
+        upper + signHeight,
+        cell,
+        cell - signHeight,
+      );
+    }
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return texture;
 }
 
 export function wallSpan(length: number): number {
@@ -250,6 +295,7 @@ function channelMasks(): string {
 
 export interface FacadeTextures {
   atlas: Texture;
+  shops: Texture;
   maps: Texture;
   walls: Texture;
   wallRelief: Texture;
@@ -259,6 +305,7 @@ export interface FacadeTextures {
 
 export function facadeMaterial({
   atlas,
+  shops,
   maps,
   walls,
   wallRelief,
@@ -271,6 +318,7 @@ export function facadeMaterial({
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };
+    shader.uniforms.shopfrontAtlas = { value: shops };
     shader.uniforms.facadeMaps = { value: maps };
     shader.uniforms.wallSurfaces = { value: walls };
     shader.uniforms.wallRelief = { value: wallRelief };
@@ -291,13 +339,19 @@ export function facadeMaterial({
         "#include <common>",
         `#include <common>
         uniform sampler2D facadeAtlas;
+        uniform sampler2D shopfrontAtlas;
         uniform sampler2D facadeMaps;
         uniform sampler2D wallSurfaces;
         uniform sampler2D wallRelief;
         uniform sampler2D wallDetail;
         uniform sampler2D roofSurfaces;
         uniform float surfaceAnisotropy;
-        const vec3 signColors[${SIGN_COLORS.length}] = vec3[](${signPalette()});
+        vec4 shopArt(float variant, vec2 uv, vec2 dx, vec2 dy) {
+          vec2 scale = vec2(0.25, 1.0 / ${SHOP_PACKS.length.toFixed(1)});
+          vec2 offset = vec2(mod(variant, 4.0), ${(SHOP_PACKS.length - 1).toFixed(1)} - floor(variant / 4.0)) * scale;
+          vec2 insideTile = mix(vec2(0.005), vec2(0.995), clamp(uv, 0.0, 1.0));
+          return textureGrad(shopfrontAtlas, offset + insideTile * scale, dx * scale * 0.99, dy * scale * 0.99);
+        }
         ${channelMasks()}
         ${surfaceTable("metres")}
         ${surfaceTable("strength")}
@@ -409,6 +463,12 @@ export function facadeMaterial({
           bool shop = vFacade.y >= 0.0;
           bool ground = shop && vWall.y < ${GROUND_FLOOR_METRES.toFixed(2)};
           float row = floor((ground ? vFacade.y : vFacade.x) + 0.01);
+          float streetBay = floor(vWall.x / ${BAY_METRES.toFixed(2)});
+          bool shopRow = ground && row == ${ATLAS_ROWS.shopfront.toFixed(1)};
+          bool retail = shopRow && mod(streetBay, ${SHOP_MASONRY_PERIOD.toFixed(1)}) < ${(SHOP_MASONRY_PERIOD - 1).toFixed(1)};
+          if (shopRow && !retail) {
+            row = ${ATLAS_ROWS.sash.toFixed(1)};
+          }
           float lift = shop ? ${GROUND_FLOOR_METRES.toFixed(2)} : blank;
           float storey = storeyOfRow[int(row + 0.5)];
           float storeyHeight = ground ? ${GROUND_FLOOR_METRES.toFixed(2)} : storey;
@@ -468,13 +528,6 @@ export function facadeMaterial({
           tinted = mix(tinted, curtain, drape * 0.8);
           tinted = mix(tinted, vec3(0.92, 0.88, 0.78), blind * 0.85);
           texel.rgb = mix(texel.rgb, tinted, glassMask);
-          bool sign = ground && abs(row - ${ATLAS_ROWS.shopfront.toFixed(1)}) < 0.5;
-          if (sign && pane.y > ${SIGN_BAND[0].toFixed(3)} && pane.y < ${SIGN_BAND[1].toFixed(3)}) {
-            vec3 board = signColors[int(fract(vFacade.y + 0.01) * ${SIGN_COLORS.length.toFixed(1)})];
-            float letters = step(0.3, roll) * step(0.22, pane.x) * step(pane.x, 0.78)
-              * step(0.855, pane.y) * step(pane.y, 0.905);
-            texel = vec4(mix(board, vec3(0.93, 0.9, 0.82), letters * 0.85), 1.0);
-          }
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
           reliefMask = 1.0 - texel.a;
           baseGrime *= 1.0 - texel.a;
@@ -487,7 +540,16 @@ export function facadeMaterial({
           float rise = clamp((vWall.y + vPavement) / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
           baseShade = max(baseShade, ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise)));
         }
-        diffuseColor.rgb *= 1.0 - baseShade;`,
+        diffuseColor.rgb *= 1.0 - baseShade;
+        if (vFacade.x == ${SHOP_FASCIA.toFixed(1)} || vFacade.x == ${SHOP_FACE.toFixed(1)}) {
+          vec4 art = shopArt(vFacade.y, vWall, wallDx, wallDy);
+          if (vFacade.x == ${SHOP_FACE.toFixed(1)} && art.a < 0.01) {
+            vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
+            vec2 uv = vec2(vWall.x, ${ATLAS_ROWS.shopfront.toFixed(1)} + vWall.y) * scale;
+            art = textureGrad(facadeAtlas, uv, wallDx * scale, wallDy * scale);
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, art.rgb, art.a);
+        }`,
       )
       .replace(
         "#include <normal_fragment_maps>",

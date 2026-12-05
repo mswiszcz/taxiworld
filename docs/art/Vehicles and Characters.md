@@ -43,7 +43,7 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
 | `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                                                           |
 
 > [!note] Export settings
-> GLBs carry positions and indices only: no normals, no UVs. `GLTFLoader` turns on `flatShading` for meshes without normals, which is the look we want and keeps files about a third of the size. The plate UVs are generated on the client.
+> The procedural GLBs ship without normals or UVs. The client projects plate UVs and a temporary neutral paint finish onto the existing Hackney. An authored cab can ship normals and a neutral base-colour atlas on UV0. The game retains that atlas when replacing the paint colour and uses the same atlas in the remote cab instances.
 
 ## Files and nodes
 
@@ -60,15 +60,15 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 
 Material names are part of the contract:
 
-| Material                 | Client behaviour                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------- |
-| `paint*`                 | taxis: roster `color`, or gold for gold/royal tiers; traffic: tinted per instance        |
-| `trim`                   | bumpers and belt strip; chrome for chrome/gold, glowing purple for royal                 |
-| `light_brake`            | per-rig copy, glows when braking                                                         |
-| `plate`                  | own cab and garage: canvas texture `TXW-01` / `02` / `03`                                |
-| `glass`                  | casts no shadow                                                                          |
-| `skin`, `hair`, `jacket` | driver: recoloured from the roster `DriverSpec`                                          |
-| `shirt`                  | pedestrians: tinted per instance (crowd shirt palette, or the fare colour for customers) |
+| Material                 | Client behaviour                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `paint*`                 | Taxis use the selected paint or gold for gold/royal tiers, multiplied by an authored neutral atlas when present. Traffic is tinted per instance. |
+| `trim`                   | bumpers and belt strip; chrome for chrome/gold, glowing purple for royal                                                                         |
+| `light_brake`            | per-rig copy, glows when braking                                                                                                                 |
+| `plate`                  | own cab and garage: canvas texture `TXW-01` / `02` / `03`                                                                                        |
+| `glass`                  | casts no shadow                                                                                                                                  |
+| `skin`, `hair`, `jacket` | driver: recoloured from the roster `DriverSpec`                                                                                                  |
+| `shirt`                  | pedestrians: tinted per instance (crowd shirt palette, or the fare colour for customers)                                                         |
 
 ## Budgets
 

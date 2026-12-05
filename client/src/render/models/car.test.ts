@@ -1,6 +1,40 @@
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from "three";
-import { describe, expect, it } from "vitest";
-import { CAB_GLASS, takeGlass } from "./car.ts";
+import { BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Texture } from "three";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_LOOK } from "../../game/cabLook.ts";
+import { buildCar, CAB_GLASS, takeGlass } from "./car.ts";
+import { modelNode } from "./library.ts";
+import { bakeCabParts } from "./parts.ts";
+
+vi.mock("./library.ts", () => ({ modelNode: vi.fn() }));
+
+describe("textured cabs", () => {
+  it("keeps the atlas through a paint swap and bake", () => {
+    const root = new Group();
+    const atlas = new Texture();
+    const source = new MeshStandardMaterial({ name: "paint", map: atlas, color: "#ffffff" });
+    const body = new Mesh(new BoxGeometry(1, 1, 1), source);
+    body.name = "body";
+    root.add(body, new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
+    vi.mocked(modelNode).mockReturnValueOnce(root);
+    const color = "#cc2280";
+    const rig = buildCar("cabbie", undefined, "plain", { ...DEFAULT_LOOK, paint: color });
+    const mesh = rig.root.getObjectByName("body") as Mesh<BoxGeometry, MeshStandardMaterial>;
+    expect(mesh.material.map).toBe(atlas);
+    expect(mesh.material.color.getHexString()).toBe(color.slice(1));
+    expect(source.color.getHexString()).toBe("ffffff");
+
+    const baked = bakeCabParts(rig.root);
+    const paint = baked.find((part) => part.map === atlas)!;
+    expect(baked).toHaveLength(2);
+    expect(paint.geometry.getAttribute("uv").count).toBe(
+      paint.geometry.getAttribute("position").count,
+    );
+    const tint = paint.geometry.getAttribute("color");
+    expect(new Color().fromBufferAttribute(tint, 0).getHexString()).toBe(color.slice(1));
+    for (const part of baked) part.geometry.dispose();
+    rig.dispose();
+  });
+});
 
 function cab() {
   const root = new Group();

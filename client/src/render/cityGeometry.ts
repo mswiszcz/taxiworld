@@ -48,7 +48,6 @@ import {
   WALL_SURFACE,
   encodeBlankLine,
   feltColor,
-  groundRow,
   roofSurface,
   type FacadeStyle,
   type WallSurface,
@@ -74,6 +73,8 @@ import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { shopAwnings } from "./buildings/decor/awnings.ts";
+import { shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
+import { planShopfronts, type ShopFrontage } from "./buildings/decor/shopLayout.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
 import {
   type RoofDeck,
@@ -116,7 +117,6 @@ export const ROAD_SPAN = 2.5;
 export const MARKING_LIFT = 0.03;
 export const PARAPET_OVERHANG = 0.35;
 export const BASEMENT_SILL = 0.6;
-const SHOP_PLINTH = 1.2;
 const COPING_OVERHANG = 0.12;
 const COPING_DEPTH = 0.18;
 const COPING_TONE = 1.15;
@@ -159,6 +159,8 @@ const CHORD = 0.6;
 const MEMBER = 0.35;
 const BRACE_EVERY = 2;
 const STEEL_COLORS = ["#4E7A62", "#5E7C8C", "#9C4A35"] as const;
+const WESTMINSTER_IRON = new Color("#52755F");
+const WESTMINSTER_BAY_BOUNDARIES = [0, 0.125, 0.263, 0.413, 0.587, 0.737, 0.875, 1];
 const GABLE_PROBE = 0.5;
 const ABUT_MIN_SPAN = 0.5;
 const ZINC = new Color("#8E949A");
@@ -174,9 +176,9 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
 const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
-  major: "#525358",
-  minor: "#5B5C61",
-  service: "#65666B",
+  major: "#626366",
+  minor: "#696A6D",
+  service: "#737477",
   pedestrian: "#CFC8B8",
 };
 const PAVEMENT_BLEND = new Color("#C2BCB0");
@@ -245,7 +247,8 @@ export type PieceKind =
   | "gableCoping"
   | "chimney"
   | "roofBox"
-  | "awning";
+  | "awning"
+  | "shopSign";
 
 export interface SliceOutline {
   id: number;
@@ -775,20 +778,18 @@ function sliceParts(
   style: FacadeStyle,
   own: Vec2[],
   context: BuildingContext,
+  shopfronts: readonly ShopFrontage[],
 ): SliceDrawing {
   const { ring, edges, start, wallTop: top, attic, grid } = slice;
   const heightAt = context.surface.surfaceHeight;
   const party = new Set(edges.flatMap((edge, i) => (edge.kind === "open" ? [] : [i])));
   const spans = slabSpans(ring, party, own, context.footprints);
-  const shopfront = edges.map((edge) => style.shops && start - edge.low <= SHOP_PLINTH);
   const body = extrude(ring, start, top, 0);
   const capped = slice.roof.inner === undefined;
   dropFaces(body, (y) => y > -0.5 && (capped || y < 0.5));
   paint(body, new Color(style.wall), feltColor(style.roof));
-  const facades = edges.map((edge, i): [number, number] =>
-    edge.kind === "cut"
-      ? PLAIN
-      : [style.windows, shopfront[i] ? groundRow(style) : groundBand(style)],
+  const facades = edges.map((edge): [number, number] =>
+    edge.kind === "cut" ? PLAIN : [style.windows, groundBand(style)],
   );
   setWallFacades(body, ring, (i) => facades[i]!);
   setPavement(body, heightAt);
@@ -805,6 +806,9 @@ function sliceParts(
   drawn("plinth", plinthPart);
   drawn("coping", copingPart);
   const parts = [body, plinthPart, copingPart].filter((part) => part !== undefined);
+  const shops = shopfrontMeshes(ring, shopfronts, start);
+  if (shops) parts.push(shops);
+  drawn("shopSign", shops);
   const { detail } = context;
   const line = roofline(
     { ring, party, spans, style, start, top, attic, roof: slice.roof },
@@ -813,8 +817,7 @@ function sliceParts(
   parts.push(...line.parapets);
   drawn("parapet", ...line.parapets);
   if (detail.awnings && style.shops && top - start >= 6) {
-    const bare = new Set([...party, ...shopfront.flatMap((shop, i) => (shop ? [] : [i]))]);
-    const awnings = shopAwnings(ring, style, context.roads, bare, start);
+    const awnings = shopAwnings(ring, style, context.roads, shopfronts, start);
     if (awnings) parts.push(awnings);
     drawn("awning", awnings);
   }
@@ -1576,6 +1579,7 @@ function buildBuildingChunks(
   const gables: [Gable, RoofLine, BufferGeometry[], number, SliceOutline][] = [];
   const exposures: [Exposure, RoofLine, BufferGeometry[]][] = [];
   const { record } = decor;
+  const shopfronts = planShopfronts(env, context.roads, buildings, footprints);
   for (const slice of env.slices) {
     const index = slice.building;
     const outline: SliceOutline = { id: slice.id, ring: slice.ring };
@@ -1587,6 +1591,7 @@ function buildBuildingChunks(
       record
         ? { ...context, record: (piece) => record(index, { ...piece, slice: outline }) }
         : context,
+      shopfronts.get(slice.id) ?? [],
     );
     drawing.parts.forEach(fillBlankAttributes);
     const key = chunkKey(footprint);
@@ -1834,7 +1839,7 @@ class RibbonBuilder {
 }
 
 export const AREA_LIFT = 0.03;
-const AREA_COLORS = { plaza: "#CFC8B8", park: "#60A847", parkEdge: "#B3ACA0" } as const;
+const AREA_COLORS = { plaza: "#CFC8B8", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
 const AREA_MAX_EDGE = 32;
 const AREA_MIN_EDGE = 6;
 const AREA_ERR = 0.04;
@@ -2865,6 +2870,7 @@ function buildBridges(
 
   const solids: BufferGeometry[] = [];
   for (const span of spans) {
+    const westminster = span.roads.some((road) => road.name === "Westminster Bridge");
     const level = (station: Pick<BridgeStation, "left" | "right">): number =>
       surface.deckHeight(...midpoint(station.left, station.right));
     const drivable = span.roads.some((r) => r.kind !== "pedestrian");
@@ -2956,7 +2962,7 @@ function buildBridges(
       solids.push(deckSlab(sections, surfaceColor, false));
     }
     const builtPiers: BridgeStation[] = [];
-    for (const station of pierStations(stations)) {
+    for (const station of pierStations(stations, westminster)) {
       const centre = midpoint(station.left, station.right);
       const ground = Math.min(
         surface.surfaceHeight(...station.left),
@@ -2990,7 +2996,7 @@ function buildBridges(
       }
       flushRail();
     }
-    solids.push(...superstructure(stations, level, surface.surfaceHeight));
+    solids.push(...bridgeFraming(stations, level, surface.surfaceHeight, westminster));
   }
   for (const part of solids) part.deleteAttribute("uv");
   return mergeAndDispose(solids);
@@ -3264,10 +3270,11 @@ function deckSlab(
 
 type Point3 = readonly [x: number, y: number, height: number];
 
-function superstructure(
+function bridgeFraming(
   stations: readonly BridgeStation[],
   level: (station: BridgeStation) => number,
   groundAt: HeightAt,
+  westminster: boolean,
 ): BufferGeometry[] {
   const first = stations[0]!;
   const last = stations.at(-1)!;
@@ -3280,7 +3287,7 @@ function superstructure(
   const seed = Math.abs(Math.round(first.left[0]) * 7 + Math.round(first.left[1]) * 13);
   const color = new Color(STEEL_COLORS[seed % STEEL_COLORS.length]!);
   const build = seed % 2 === 0 ? trussBay : archBay;
-  const bounds = bayBounds(stations.length);
+  const bounds = bayBounds(stations.length, westminster);
   return bounds.slice(1).flatMap((to, n) => {
     const bay = stations.slice(bounds[n]!, to + 1);
     const mid = bay[Math.floor(bay.length / 2)]!;
@@ -3302,11 +3309,40 @@ function superstructure(
       bay.at(-1)!.left[0] - bay[0]!.left[0],
       bay.at(-1)!.left[1] - bay[0]!.left[1],
     );
-    return build(edge, bayLength, color);
+    return westminster ? [deckArchBay(edge, bayLength)] : build(edge, bayLength, color);
   });
 }
 
 type EdgeAt = (key: "left" | "right", f: number, lift: number) => Point3;
+
+function deckArchBay(edge: EdgeAt, bayLength: number): BufferGeometry {
+  const builder = new BridgeMeshBuilder();
+  const spring = Math.min(5.2, bayLength * 0.16);
+  const lower = (f: number): number => -DECK_DEPTH - 0.24 - spring * (2 * f - 1) ** 2;
+  const scenePoint = ([x, y, height]: Point3): Vector3 => new Vector3(x, height, -y);
+  for (let k = 0; k < ARCH_SEGMENTS; k++) {
+    const a = k / ARCH_SEGMENTS;
+    const b = (k + 1) / ARCH_SEGMENTS;
+    const leftA = scenePoint(edge("left", a, lower(a)));
+    const leftB = scenePoint(edge("left", b, lower(b)));
+    const rightA = scenePoint(edge("right", a, lower(a)));
+    const rightB = scenePoint(edge("right", b, lower(b)));
+    const leftTopA = scenePoint(edge("left", a, -DECK_DEPTH + 0.1));
+    const leftTopB = scenePoint(edge("left", b, -DECK_DEPTH + 0.1));
+    const rightTopA = scenePoint(edge("right", a, -DECK_DEPTH + 0.1));
+    const rightTopB = scenePoint(edge("right", b, -DECK_DEPTH + 0.1));
+    const outward = leftA.clone().sub(rightA);
+    builder.quad([leftTopA, leftA, leftB, leftTopB], outward, WESTMINSTER_IRON, "none");
+    builder.quad(
+      [rightTopA, rightA, rightB, rightTopB],
+      outward.negate(),
+      WESTMINSTER_IRON,
+      "none",
+    );
+    builder.quad([leftA, rightA, rightB, leftB], builder.downDir, WESTMINSTER_IRON, "none");
+  }
+  return builder.build();
+}
 
 function trussBay(edge: EdgeAt, bayLength: number, color: Color): BufferGeometry[] {
   const panels = Math.max(4, Math.round(bayLength / TRUSS_PANEL));
@@ -3378,7 +3414,10 @@ function beam(a: Point3, b: Point3, size: number, color: Color): BufferGeometry 
   return setSurface(geometry, "none");
 }
 
-function bayBounds(count: number): number[] {
+function bayBounds(count: number, westminster: boolean): number[] {
+  if (westminster && count >= WESTMINSTER_BAY_BOUNDARIES.length * 2) {
+    return WESTMINSTER_BAY_BOUNDARIES.map((fraction) => Math.round(fraction * (count - 1)));
+  }
   const bays = Math.max(1, Math.round((count - 1) / PIER_STATIONS));
   return Array.from({ length: bays + 1 }, (_, i) => Math.round((i * (count - 1)) / bays));
 }
@@ -3387,8 +3426,8 @@ function midpoint(a: Vec2, b: Vec2): Vec2 {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
-function pierStations(stations: readonly BridgeStation[]): BridgeStation[] {
-  return bayBounds(stations.length)
+function pierStations(stations: readonly BridgeStation[], westminster: boolean): BridgeStation[] {
+  return bayBounds(stations.length, westminster)
     .slice(1, -1)
     .map((index) => stations[index]!);
 }
