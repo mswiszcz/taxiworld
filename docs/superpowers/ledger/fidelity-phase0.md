@@ -22,15 +22,15 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 
 ## Tasks
 
-| ID   | Task                                                                                | Depends | Status | SHA | Next action |
-| ---- | ----------------------------------------------------------------------------------- | ------- | ------ | --- | ----------- |
-| 0.1  | `__camera.look()` look metrics + cab screen box                                     | —       | todo   |     | dispatch    |
-| 0.2  | probe boxes per preset + GPU pass timers in `__taxiworld.stats()`                   | —       | todo   |     | dispatch    |
-| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | todo   |     | dispatch    |
-| 0.4  | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test`               | —       | done   |     | review      |
-| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | todo   |     | dispatch    |
-| 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting)                          | —       | todo   |     | dispatch    |
-| G    | lead: full suite on clean detached checkout, review                                 | all     | todo   |     | —           |
+| ID   | Task                                                                                | Depends | Status | SHA     | Next action |
+| ---- | ----------------------------------------------------------------------------------- | ------- | ------ | ------- | ----------- |
+| 0.1  | `__camera.look()` look metrics + cab screen box                                     | —       | todo   |         | dispatch    |
+| 0.2  | probe boxes per preset + GPU pass timers in `__taxiworld.stats()`                   | —       | todo   |         | dispatch    |
+| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | todo   |         | dispatch    |
+| 0.4  | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test`               | —       | done   | 601b9ac | review      |
+| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | todo   |         | dispatch    |
+| 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting)                          | —       | done   |         | review      |
+| G    | lead: full suite on clean detached checkout, review                                 | all     | todo   |         | —           |
 
 ## Measurements
 

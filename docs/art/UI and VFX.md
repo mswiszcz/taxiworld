@@ -75,7 +75,7 @@ Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap 
 | Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                                                                                                                                                                       |
 | Sun        | `#FFE8CD`, intensity 3.15, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map |
 | Hemisphere | sky `#EEF1F7`, ground `#B7AEA2`, 1.6; sky environment 0.26 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                         |
-| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#A8D1FD` from 300 m                                                                                                                       |
+| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#8CD6FE` from 300 m (on low, which has no output pass, the colour is pre-tone-mapped by `horizonFog`)                                     |
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
 
@@ -106,11 +106,11 @@ Bloom starts above the broad daylight values and is strongest on emissive lamps,
 `groundDetail.ts` loads the ground surface pack (asphalt, paving slabs, plaza stone blocks and foliage, one channel each; [[Textures#Surface packs]]). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m, from the foliage channel). Walls and roofs sample the walls and roofs packs in `facadeMaterial`; see [[City and Landmarks#Buildings]]. The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
 
 > [!info] Cost (headless Chrome, SwiftShader, 1280×720, DPR 1)
-> Plain render ~132–156 ms, `light` without MSAA ~157 ms (+19 %), `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen pass are the real cost (+14 draw calls). That is why phones get `light` without MSAA.
+> Plain render ~132–156 ms, `light` without MSAA ~157 ms (+19 %), `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen pass are the real cost (+14 draw calls). Phones still render `light` into a 4× MSAA target (`MSAA_SAMPLES` in `postSettings.ts`); when a post chain runs, the canvas itself has no antialiasing. No phone cost has been measured on a device.
 
 ### Sky environment
 
-`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.26. The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the palette's horizon colour, `#A8D1FD`.
+`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.26 (`scene.environmentIntensity`, which also sets paint and glass reflections, as no material has its own `envMap`). Car paint is roughness 0.37, metalness 0.12 (`models/car.ts`). The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the panorama's horizon colour, `#8CD6FE` (`PANORAMA_HORIZON` in `sky.ts`).
 
 ## VFX
 
