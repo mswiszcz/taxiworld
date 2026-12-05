@@ -22,15 +22,15 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 
 ## Tasks
 
-| ID   | Task                                                                                | Depends | Status | SHA     | Next action |
-| ---- | ----------------------------------------------------------------------------------- | ------- | ------ | ------- | ----------- |
-| 0.1  | `__camera.look()` look metrics + cab screen box                                     | —       | done   | 9e1a430 | review      |
-| 0.2  | probe boxes per preset + GPU pass timers in `__taxiworld.stats()`                   | —       | done   | 3ec46ae | review      |
-| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | done   | d2884c5 | review      |
-| 0.4  | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test`               | —       | done   | 601b9ac | review      |
-| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | done   | 8fbe7d8 | review      |
-| 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting)                          | —       | done   | fdae721 | review      |
-| G    | lead: full suite on clean detached checkout, review                                 | all     | todo   |         | —           |
+| ID   | Task                                                                                | Depends | Status | SHA     | Next action         |
+| ---- | ----------------------------------------------------------------------------------- | ------- | ------ | ------- | ------------------- |
+| 0.1  | `__camera.look()` look metrics + cab screen box                                     | —       | done   | 9e1a430 | —                   |
+| 0.2  | probe boxes per preset + GPU pass timers in `__taxiworld.stats()`                   | —       | done   | 3ec46ae | —                   |
+| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | done   | d2884c5 | —                   |
+| 0.4  | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test`               | —       | done   | 601b9ac | —                   |
+| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | done   | 8fbe7d8 | —                   |
+| 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting)                          | —       | done   | fdae721 | —                   |
+| G    | lead: full suite on clean detached checkout, review                                 | all     | passed | 7867a91 | user: merge to main |
 
 ## Measurements
 
@@ -38,5 +38,12 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 
 ## Worker runs
 
-| #   | Task | Outcome | Notes |
-| --- | ---- | ------- | ----- |
+| #   | Task     | Outcome | Notes                                                                                                                                                                                    |
+| --- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 0.1–0.6d | clean   | ~70 min, one opus run. Gate on 7867a91: 246 files / 3616 tests, lint, typecheck green. Lead untracked `tools/art/__pycache__`. |
+
+## Findings for Phase 1
+
+- **Navy road comes from the post chain.** Low (no composer) renders asphalt `#615D63` L 0.37; desktop and phone (composer) render `#273047` L 0.19 on the same preset. Find the pass or render-target setting before retuning the light (task 1.1).
+- **Desktop is already over the proposed budget.** 223–248 calls and 1.8–1.9 M tris, against ≤ 220 and ≤ 1.2 M in the plan. Phone draws 1.6 M against ≤ 600 k. Phase 5.2 (cullable ground) becomes urgent, or the budgets need revisiting with D14 devices.
+- **Open from the worker:** seed `ChunkPool` (no fx stage emits chunks yet; do it with task 4.1); gate `citykit.py` exports at export time; air preset frames the cab at 10 % on purpose.
