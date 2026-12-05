@@ -11,6 +11,13 @@ export interface ScreenBox {
   height: number;
 }
 
+export type ProbeBox = readonly [x: number, y: number, width: number, height: number];
+
+export interface ProbeColour {
+  hex: string;
+  luma: number;
+}
+
 export interface LookStats {
   medianLuma: number;
   p95Luma: number;
@@ -99,4 +106,27 @@ export function screenBox({ data, width, height }: Frame): ScreenBox | undefined
     width: (right - left + 1) / width,
     height: (bottom - top + 1) / height,
   };
+}
+
+export function probeColour(
+  { data, width, height }: Frame,
+  [x, y, w, h]: ProbeBox,
+  reference: { width: number; height: number },
+): ProbeColour {
+  const [x0, x1] = pixelRange(width, x / reference.width, w / reference.width);
+  const [y0, y1] = pixelRange(height, y / reference.height, h / reference.height);
+  if (x0 < 0 || y0 < 0 || x1 > width || y1 > height || x1 <= x0 || y1 <= y0) {
+    throw new Error(`probe ${x},${y} ${w}×${h} is outside the frame`);
+  }
+  const sum = [0, 0, 0];
+  for (let row = y0; row < y1; row++) {
+    for (let column = x0; column < x1; column++) {
+      const k = (row * width + column) * 4;
+      for (let channel = 0; channel < 3; channel++) sum[channel]! += data[k + channel]!;
+    }
+  }
+  const count = (x1 - x0) * (y1 - y0);
+  const [r, g, b] = sum.map((total) => Math.round(total / count)) as [number, number, number];
+  const hex = `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+  return { hex: hex.toUpperCase(), luma: luma(r, g, b) };
 }

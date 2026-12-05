@@ -8,13 +8,16 @@ import {
   type WebGLRenderer,
 } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import type { Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UNTIMED, type PassName, type PassTiming } from "../passTimer.ts";
 import { BloomPass } from "./bloomPass.ts";
 import { GradePass } from "./gradePass.ts";
 import { OcclusionPass } from "./occlusionPass.ts";
 import type { PostSettings } from "./postSettings.ts";
 
 export class PostChain {
+  timing: PassTiming = UNTIMED;
   private readonly composer: EffectComposer;
 
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, settings: PostSettings) {
@@ -25,14 +28,14 @@ export class PostChain {
       depthTexture: settings.occlusion ? new DepthTexture(size.x, size.y) : null,
     });
     this.composer = new EffectComposer(renderer, target);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.add("scene", new RenderPass(scene, camera));
     if (settings.occlusion) {
-      this.composer.addPass(new OcclusionPass(scene, camera, settings.occlusion, target));
+      this.add("gtao", new OcclusionPass(scene, camera, settings.occlusion, target));
     }
     if (settings.bloom) {
-      this.composer.addPass(new BloomPass(size.clone(), settings.bloom));
+      this.add("bloom", new BloomPass(size.clone(), settings.bloom));
     }
-    this.composer.addPass(new GradePass(settings.grade));
+    this.add("grade", new GradePass(settings.grade));
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
@@ -42,6 +45,12 @@ export class PostChain {
 
   render(): void {
     this.composer.render();
+  }
+
+  private add(name: PassName, pass: Pass): void {
+    const render = pass.render.bind(pass);
+    pass.render = (...args) => this.timing.time(name, () => render(...args));
+    this.composer.addPass(pass);
   }
 
   dispose(): void {

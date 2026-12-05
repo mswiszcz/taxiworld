@@ -88,6 +88,7 @@ import { buildCar, type CarRig } from "../render/models/car.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
+import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
@@ -1580,6 +1581,8 @@ function nextPaint(): Promise<void> {
 
 function exposeStats(stage: Stage, worldView: WorldView): void {
   if (!import.meta.env.DEV) return;
+  const timer = PassTimer.create(stage.renderer);
+  if (timer) stage.measurePasses(timer);
   Object.assign(window, {
     __taxiworld: {
       stats: () => ({
@@ -1590,6 +1593,7 @@ function exposeStats(stage: Stage, worldView: WorldView): void {
         peopleDrawn: worldView.drawnPeople,
         customerCues: worldView.drawnCustomerCues,
         particles: worldView.particles.count,
+        gpu: timer?.times,
       }),
     },
   });

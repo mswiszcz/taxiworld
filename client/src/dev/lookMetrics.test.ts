@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { lookStats, luma, saturation, screenBox, topDown, type Frame } from "./lookMetrics.ts";
+import {
+  lookStats,
+  luma,
+  probeColour,
+  saturation,
+  screenBox,
+  topDown,
+  type Frame,
+} from "./lookMetrics.ts";
 
 type Rgba = readonly [number, number, number, number?];
 
@@ -103,5 +111,36 @@ describe("topDown", () => {
     const bottomUp = frame(2, 3, (_, y) => [y, 0, 0]);
     const flipped = topDown(bottomUp);
     expect([flipped.data[0], flipped.data[8], flipped.data[16]]).toEqual([2, 1, 0]);
+  });
+});
+
+describe("probeColour", () => {
+  const reference = { width: 100, height: 50 };
+  const split = frame(100, 50, (x) => (x < 50 ? [255, 0, 0] : [0, 0, 255]));
+
+  it("averages the box", () => {
+    expect(probeColour(split, [40, 10, 20, 10], reference)).toEqual({
+      hex: "#800080",
+      luma: luma(128, 0, 128),
+    });
+  });
+
+  describe("with a larger frame", () => {
+    it("scales the box", () => {
+      const double = frame(200, 100, (x) => (x < 100 ? [255, 0, 0] : [0, 0, 255]));
+      expect(probeColour(double, [0, 0, 50, 50], reference).hex).toBe("#FF0000");
+    });
+  });
+
+  describe("with a box outside the frame", () => {
+    it("throws", () => {
+      expect(() => probeColour(split, [90, 40, 20, 20], reference)).toThrow("outside the frame");
+    });
+  });
+
+  describe("with an empty box", () => {
+    it("throws", () => {
+      expect(() => probeColour(split, [10, 10, 0, 10], reference)).toThrow("outside the frame");
+    });
   });
 });

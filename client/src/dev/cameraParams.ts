@@ -1,5 +1,6 @@
 import { CITIES, type CityId } from "@taxiworld/shared";
 import type { QualityProfile } from "../render/quality.ts";
+import type { ProbeBox } from "./lookMetrics.ts";
 
 export type ProfileName = QualityProfile["name"];
 
@@ -9,6 +10,48 @@ const SHOTS = {
   traffic: { x: 244, y: -573, h: 2.4, yaw: 164, pitch: 7, fov: 55 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
+
+export type ProbeName =
+  | "sunlitAsphalt"
+  | "shadedAsphalt"
+  | "sunlitPavement"
+  | "sunlitWall"
+  | "shadedWall"
+  | "skyZenith"
+  | "cabRoof"
+  | "cabSide";
+
+export const PROBE_FRAME = { width: 1600, height: 900 } as const;
+
+export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = {
+  corner: {
+    sunlitAsphalt: [474, 790, 20, 20],
+    shadedAsphalt: [1300, 560, 20, 20],
+    sunlitPavement: [150, 566, 20, 20],
+    sunlitWall: [578, 308, 20, 20],
+    skyZenith: [1522, 90, 20, 20],
+    cabRoof: [870, 392, 40, 10],
+    cabSide: [1015, 485, 20, 20],
+  },
+  pickup: {
+    sunlitAsphalt: [1100, 820, 20, 20],
+    shadedAsphalt: [1039, 591, 20, 20],
+    sunlitPavement: [311, 689, 20, 20],
+    sunlitWall: [839, 194, 20, 20],
+    skyZenith: [514, 64, 20, 20],
+    cabRoof: [740, 401, 40, 10],
+    cabSide: [735, 515, 20, 20],
+  },
+  traffic: {
+    sunlitAsphalt: [500, 850, 20, 20],
+    sunlitPavement: [1441, 697, 20, 20],
+    sunlitWall: [390, 288, 20, 20],
+    shadedWall: [163, 590, 20, 20],
+    skyZenith: [810, 20, 20, 20],
+    cabRoof: [1000, 616, 40, 12],
+    cabSide: [905, 708, 20, 20],
+  },
+};
 
 export interface CameraParams {
   city: CityId;

@@ -20,6 +20,7 @@ import {
   type Texture,
 } from "three";
 import "./flatNormals.ts";
+import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -84,6 +85,7 @@ export class Stage {
   readonly camera = new PerspectiveCamera(65, 1, 1);
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly post: PostChain | undefined;
+  private timing: PassTiming = UNTIMED;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
   private sky: Mesh<SphereGeometry, MeshBasicMaterial> | undefined;
@@ -180,7 +182,12 @@ export class Stage {
     this.renderer.info.reset();
     this.sky?.position.copy(this.camera.position);
     if (this.post) this.post.render();
-    else this.renderer.render(this.scene, this.camera);
+    else this.timing.time("scene", () => this.renderer.render(this.scene, this.camera));
+  }
+
+  measurePasses(timing: PassTiming): void {
+    this.timing = timing;
+    if (this.post) this.post.timing = timing;
   }
 
   dispose(): void {

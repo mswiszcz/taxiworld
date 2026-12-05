@@ -4,18 +4,29 @@ import { CityView, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
+import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { selectQuality, type DeviceTraits, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
 import {
   cameraSearch,
   fly,
   parseCameraParams,
+  PROBE_FRAME,
+  PROBES,
   steer,
   type CameraParams,
+  type ProbeName,
   type ProfileName,
 } from "./cameraParams.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
-import { lookStats, screenBox, type LookStats, type ScreenBox } from "./lookMetrics.ts";
+import {
+  lookStats,
+  probeColour,
+  screenBox,
+  type LookStats,
+  type ProbeColour,
+  type ScreenBox,
+} from "./lookMetrics.ts";
 
 const CITY_FILES = import.meta.glob<CityData>("../../../shared/data/*.json", { import: "default" });
 const DEVICES: Record<ProfileName, DeviceTraits> = {
@@ -31,6 +42,13 @@ const SETTLE_FRAMES = 3;
 
 interface Look extends LookStats {
   cab?: ScreenBox;
+  probes?: Partial<Record<ProbeName, ProbeColour>>;
+}
+
+interface CameraStats {
+  calls: number;
+  triangles: number;
+  gpu: PassTimes | undefined;
 }
 
 interface CameraState {
@@ -38,6 +56,7 @@ interface CameraState {
   error?: string;
   params?: CameraParams;
   look?: () => Look;
+  stats?: CameraStats;
 }
 
 declare global {
@@ -99,6 +118,8 @@ async function start(): Promise<void> {
   document.body.replaceChildren(canvas);
   const world = new CollisionWorld(city);
   const stage = new Stage(canvas, quality);
+  const timer = PassTimer.create(stage.renderer);
+  if (timer) stage.measurePasses(timer);
   stage.setSky(assets.sky);
   const cityView = new CityView(
     city,
@@ -157,8 +178,16 @@ async function start(): Promise<void> {
   };
   window.__camera.look = (): Look => {
     draw(performance.now());
-    const look: Look = lookStats(readFrame(stage.renderer));
-    if (actors) look.cab = screenBox(readMask(stage));
+    const frame = readFrame(stage.renderer);
+    const look: Look = lookStats(frame);
+    if (!shot || !actors) return look;
+    look.probes = Object.fromEntries(
+      Object.entries(PROBES[shot]).map(([name, box]) => [
+        name,
+        probeColour(frame, box, PROBE_FRAME),
+      ]),
+    );
+    look.cab = screenBox(readMask(stage));
     return look;
   };
 
@@ -176,6 +205,11 @@ async function start(): Promise<void> {
     const up = axis(held, "KeyE", "KeyQ");
     if (forward || right || up) params = fly(params, forward * speed, right * speed, up * speed);
     draw(now);
+    window.__camera.stats = {
+      calls: stage.renderer.info.render.calls,
+      triangles: stage.renderer.info.render.triangles,
+      gpu: timer?.times,
+    };
     const search = cameraSearch(params);
     if (search !== shown) {
       shown = search;

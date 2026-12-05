@@ -441,6 +441,10 @@ Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 | `saturatedShare` | share with HSV saturation > 0.5                                       |
 | `cab`            | capture presets only: `{left, top, width, height}` as frame fractions |
 
+In a capture preset `look()` also returns `probes`: the mean colour (`hex`, `luma`) of fixed boxes for `sunlitAsphalt`, `shadedAsphalt`, `sunlitPavement`, `sunlitWall`, `shadedWall`, `skyZenith`, `cabRoof` and `cabSide`. The boxes are `PROBES` in `src/dev/cameraParams.ts`, next to the presets, in pixels of a 1600 × 900 frame and scaled to the actual frame. A preset lists only the probes its frame shows (corner and pickup have no wall in shade, traffic no shaded asphalt). Probes and luma are what the [[Improvement Loop#Phase 0 baseline scorecard]] records.
+
+`window.__camera.stats` is refreshed after every frame: `{ calls, triangles, gpu }` with the same meaning as `__taxiworld.stats()`.
+
 The cab box comes from a second render of the preset cab alone: its meshes sit on an extra layer (31), drawn with a flat override material into a transparent target, and the box bounds the opaque pixels. Sprites such as the lamp halos are left out. The maths lives in `src/dev/lookMetrics.ts` with tests; `src/dev/cameraLook.ts` reads the pixels. On the 2026-12-05 `?shot=corner` desktop frame it returns median 0.25, p95 0.63 and a cab of 23 % × 20 % of the frame, matching the art director's measurements.
 
 Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
@@ -464,7 +468,7 @@ The busy-scene browser figures are in [[#Busy scene]].
 
 ### Busy scene
 
-See the table filled from a live run (draw calls include the shadow pass). In development builds `window.__taxiworld.stats()` returns `{ calls, triangles, geometries, cabsDrawn, peopleDrawn, customerCues, particles }` for the last frame. With 90–140 pedestrians and customers drawn the frame took 141–155 calls (people add at most 24 layers plus 6 shadow casters, whatever the crowd size).
+See the table filled from a live run (draw calls include the shadow pass). In development builds `window.__taxiworld.stats()` returns `{ calls, triangles, geometries, cabsDrawn, peopleDrawn, customerCues, particles, gpu }` for the last frame. `gpu` holds the GPU milliseconds of each post pass, `{ scene, gtao, bloom, grade }` (only the passes the profile runs; `scene` includes the shadow map), measured with `EXT_disjoint_timer_query_webgl2` by `render/passTimer.ts`. Results arrive a frame or more late. It is `undefined` when the browser lacks the extension, as headless Chrome on SwiftShader does. `PostChain` wraps each pass's `render` in the timer; without a timer (production) the wrapper only calls through. With 90–140 pedestrians and customers drawn the frame took 141–155 calls (people add at most 24 layers plus 6 shadow casters, whatever the crowd size).
 
 > [!note] Headless numbers
 > The fps measured in headless Chrome uses SwiftShader (software GL) and says nothing about a laptop GPU. The draw call and triangle counts are the useful figures.
