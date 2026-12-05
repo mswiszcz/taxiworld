@@ -1,0 +1,112 @@
+{
+  "totalBytes": 3145728,
+  "families": {
+    "cab": {
+      "assets": ["cabbie.glb"],
+      "trisPerRoot": 6000,
+      "nodes": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "steer_fl",
+        "steer_fr",
+        "door_l",
+        "driver_seat",
+        "steering_wheel"
+      ],
+      "materials": ["paint_*", "glass", "light_head", "light_brake", "rim"]
+    },
+    "car": {
+      "assets": ["roadster.glb", "hatch.glb"],
+      "trisPerRoot": 3000,
+      "nodes": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "steer_fl",
+        "steer_fr",
+        "door_l",
+        "driver_seat",
+        "steering_wheel"
+      ],
+      "materials": ["paint_*", "glass", "light_head", "light_brake", "rim"]
+    },
+    "traffic": {
+      "assets": ["traffic.glb"],
+      "trisPerRoot": 3000,
+      "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
+      "materials": ["paint_*", "interior", "light_head", "light_brake"]
+    },
+    "driver": {
+      "assets": ["driver.glb"],
+      "trisPerRoot": 900,
+      "nodes": ["driver_arm"]
+    },
+    "pedestrian": {
+      "assets": ["pedestrians.glb"],
+      "trisPerRoot": 600
+    },
+    "animal": {
+      "assets": ["animals.glb"],
+      "trisPerRoot": 400
+    },
+    "landmark": {
+      "assets": [
+        "abbey_west_front.glb",
+        "cleopatras_needle.glb",
+        "elizabeth_tower.glb",
+        "fountain.glb",
+        "gallery_portico.glb",
+        "london_eye.glb",
+        "nelsons_column.glb",
+        "palace_pinnacle.glb",
+        "palace_spire.glb",
+        "st_martin_steeple.glb",
+        "victoria_tower.glb"
+      ],
+      "trisPerRoot": 15000
+    },
+    "street prop": {
+      "assets": [
+        "boat_small.glb",
+        "boat_tour.glb",
+        "gull.glb",
+        "hoarding_panel.glb",
+        "road_barrier.glb",
+        "road_closed_sign.glb",
+        "traffic_cone.glb"
+      ],
+      "trisPerRoot": 800
+    },
+    "atlas prop": {
+      "assets": [
+        "bench.glb",
+        "bin.glb",
+        "bollard.glb",
+        "bus_stop.glb",
+        "lamp_post.glb",
+        "phone_box.glb",
+        "planter.glb",
+        "post_box.glb",
+        "stall.glb"
+      ],
+      "trisPerRoot": 250
+    },
+    "tree": {
+      "assets": ["tree_round.glb", "tree_small.glb", "tree_tall.glb"],
+      "trisPerRoot": 200
+    }
+  },
+  "groups": {
+    "vehicles and characters": {
+      "families": ["cab", "car", "traffic", "driver", "pedestrian"],
+      "maxBytes": 1572864
+    }
+  },
+  "textures": {
+    "profiles": { "desktop": 4096, "phone": 2048, "low": 2048 },
+    "strips": { "textures/facade/maps": 10 }
+  }
+}

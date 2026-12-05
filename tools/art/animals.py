@@ -24,8 +24,6 @@ from common import (  # noqa: E402
     reset_scene,
 )
 
-ANIMAL_BUDGET = 400
-
 
 def mats():
     return {
@@ -407,7 +405,7 @@ def build():
     reset_scene()
     clear_materials()
     roots = [dog(), cat(), fox(), squirrel(), pigeon(), duck(), swan(), horse(), ball()]
-    export(roots, "animals.glb", ANIMAL_BUDGET)
+    export(roots, "animals.glb")
 
 
 if __name__ == "__main__":

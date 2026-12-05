@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import sys
@@ -170,11 +171,28 @@ def triangles(root):
     return total
 
 
-def export(roots, filename, budget):
+BUDGETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "budgets.json")
+
+
+def tris_budget(filename):
+    with open(BUDGETS) as file:
+        families = json.load(file)["families"]
+    for family, budget in families.items():
+        if filename in budget["assets"]:
+            return family, budget.get("trisPerRoot")
+    sys.exit(f"{filename} is not listed in any family of {BUDGETS}")
+
+
+def export(roots, filename):
+    family, budget = tris_budget(filename)
+    over = False
     for root in roots:
         count = triangles(root)
-        flag = "" if count <= budget else f"  OVER BUDGET ({budget})"
+        flag = "" if budget is None or count <= budget else f"  OVER BUDGET ({family} {budget})"
+        over = over or bool(flag)
         print(f"{filename}: {root.name} {count} tris{flag}")
+    if over:
+        sys.exit(f"{filename} is over the {family} budget in {BUDGETS}; not exported")
     bpy.ops.object.select_all(action="DESELECT")
     for root in roots:
         for obj in descendants(root):

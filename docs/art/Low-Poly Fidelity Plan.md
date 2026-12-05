@@ -191,7 +191,7 @@ This is P0-04, P0-14 and P0-18. Global VFX budget: ≤ 14 / 10 / 8 draw calls an
 - [ ] **4.3 Boost flame cone and drift sparks.** Nested additive and opaque cones that read without bloom, plus a velocity-stretched spark streak pool (VFX-04, 05; VFX T6; needs D12).
 - [ ] **4.4 Trails and speed lines.** Tapered, gradient, ground-hugging trails, earned only on boost, dash or air. Remote cabs get ribbons, not dots. CSS speed lines become thin white streaks (VFX-07…09; VFX T7).
 - [ ] **4.5 Desktop radial speed blur.** Folded into the output pass: 6 taps, centre 40 % untouched, only above 70 % of top speed. Off on phone, on low and under reduced motion (GFX-13; Rendering T11).
-- [ ] **4.6 Collectibles.** Bevelled lathe coins with an embossed face; hoops with bulbs. Reuse the dead `sparkleTexture` for glints, or delete it (VFX-10, 11, 27; VFX T8).
+- [ ] **4.6 Collectibles.** Bevelled lathe coins with an embossed face; hoops with bulbs. Glints need a new star sprite: the unused `sparkleTexture` was deleted in 0.4 (VFX-10, 11, 27; VFX T8).
 - [ ] **4.7 Objective markers.**
   - A chunky bevelled customer pin replaces the 0.45 m cone.
   - The pickup ring gets light shafts and glints.

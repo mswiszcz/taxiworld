@@ -23,8 +23,6 @@ from common import (  # noqa: E402
     rect,
 )
 
-CAB_BUDGET = 6000
-
 HALF_LENGTH = 2.25
 HALF_WIDTH = 0.9
 WHEEL_RADIUS = 0.4

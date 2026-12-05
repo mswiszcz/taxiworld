@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from cabbie import CAB_BUDGET, cabbie  # noqa: E402
+from cabbie import cabbie  # noqa: E402
 from common import (  # noqa: E402
     Builder,
     beam,
@@ -21,8 +21,6 @@ from common import (  # noqa: E402
     rect,
     reset_scene,
 )
-
-VEHICLE_BUDGET = 3000
 
 TAXI_YELLOW = "#FFC21A"
 CHECKER_SIZE = 0.09
@@ -491,17 +489,17 @@ def bus():
 def build():
     reset_scene()
     clear_materials()
-    export([cabbie()], "cabbie.glb", CAB_BUDGET)
+    export([cabbie()], "cabbie.glb")
     for name, shape in TAXIS.items():
         reset_scene()
         clear_materials()
-        export([vehicle(name, shape)], f"{name}.glb", VEHICLE_BUDGET)
+        export([vehicle(name, shape)], f"{name}.glb")
     reset_scene()
     clear_materials()
     traffic = [vehicle(name, shape, f"{name}_") for name, shape in TRAFFIC.items()]
     traffic.append(vehicle("blackcab", blackcab(), "blackcab_"))
     traffic.append(bus())
-    export(traffic, "traffic.glb", VEHICLE_BUDGET)
+    export(traffic, "traffic.glb")
 
 
 if __name__ == "__main__":

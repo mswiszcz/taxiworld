@@ -6,14 +6,15 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 
 - **D7 model budget:** these are the per-asset budgets from [[Art Direction#Assets pipeline]]:
 
-  | Asset | Max tris |
-  | --- | --- |
-  | Player cab | 6k |
-  | Other vehicle | 3k |
-  | Pedestrian | 600 |
-  | Landmark | 15k |
+  | Asset         | Max tris |
+  | ------------- | -------- |
+  | Player cab    | 6k       |
+  | Other vehicle | 3k       |
+  | Pedestrian    | 600      |
+  | Landmark      | 15k      |
 
   The total cap is 3 MB, because the shipped models are already 1.9 MB. The 1.5 MB figure in [[Vehicles and Characters#Budgets]] becomes a per-family sub-budget only if it matches what it measures. Otherwise drop it and fix the doc. Any asset that is over budget today is recorded in the ledger. Raising a budget to hide an asset that is over it is not allowed.
+
 - **D13 CI:** no CI workflow in this run. That needs the user's approval. `art:check` runs inside `npm test`.
 - **D13 captures:** capture PNGs go to a gitignored output folder outside `docs/`. Only scorecard tables, metrics and costs are committed (to [[Improvement Loop]]).
 - **0.6 decision lock (D1–D14):** stays with the user. In this run only the doc-drift fixes are in scope: [[Graphics Gap]] step 2 and [[UI and VFX#Lighting and post]] are brought in line with the code.
@@ -21,17 +22,21 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 
 ## Tasks
 
-| ID  | Task | Depends | Status | SHA | Next action |
-| --- | --- | --- | --- | --- | --- |
-| 0.1 | `__camera.look()` look metrics + cab screen box | — | todo | | dispatch |
-| 0.2 | probe boxes per preset + GPU pass timers in `__taxiworld.stats()` | — | todo | | dispatch |
-| 0.3 | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats` | — | todo | | dispatch |
-| 0.4 | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test` | — | todo | | dispatch |
-| 0.5 | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | todo | | dispatch |
-| 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting) | — | todo | | dispatch |
-| G | lead: full suite on clean detached checkout, review | all | todo | | — |
+| ID   | Task                                                                                | Depends | Status | SHA | Next action |
+| ---- | ----------------------------------------------------------------------------------- | ------- | ------ | --- | ----------- |
+| 0.1  | `__camera.look()` look metrics + cab screen box                                     | —       | todo   |     | dispatch    |
+| 0.2  | probe boxes per preset + GPU pass timers in `__taxiworld.stats()`                   | —       | todo   |     | dispatch    |
+| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | todo   |     | dispatch    |
+| 0.4  | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test`               | —       | done   |     | review      |
+| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | todo   |     | dispatch    |
+| 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting)                          | —       | todo   |     | dispatch    |
+| G    | lead: full suite on clean detached checkout, review                                 | all     | todo   |     | —           |
+
+## Measurements
+
+- **0.4 asset audit (2026-12-05):** no asset is over budget. 37 GLBs, 1.81 MiB (1.9 MB) of the 3 MB total. Vehicles and characters (cabbie, roadster, hatch, traffic, driver, pedestrians) are 381 KiB of their 1.5 MB group. Heaviest roots against their family budget: `cabbie` 5406/6000, `roadster` 2124/3000, `blackcab` 1628/3000, `ped1` 508/600, `horse` 396/400, `elizabeth_tower` 3698/15000, `boat_tour` 630/800, `lamp_post` 204/250, `tree_tall` 192/200. All 18 KTX2 files are power of two with full mip chains; `textures/facade/maps-*` are 1×10 tile strips (`<tile> × 10·<tile>`), declared as such in `budgets.json`.
 
 ## Worker runs
 
-| # | Task | Outcome | Notes |
-| --- | --- | --- | --- |
+| #   | Task | Outcome | Notes |
+| --- | ---- | ------- | ----- |

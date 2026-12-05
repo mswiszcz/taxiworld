@@ -51,6 +51,19 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
 - **Mobile rule**: the silhouette is geometry, detail is texture. Anything that can be done with baking, texturing and UV mapping instead of polygons is (street props: [[City and Landmarks#Prop atlas]]).
 - Budget: the player cab ≤ 6k tris, every other vehicle ≤ 3k tris, each pedestrian ≤ 600 tris, each landmark ≤ 15k tris, total models ≤ 3 MB.
 - Named nodes for animation (`wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `steer_fl`, `steer_fr`, `driver_arm`, `door_l`, `eye_wheel`…).
+- **Budgets and contract:** `tools/art/budgets.json` is the single source of every model and texture budget. Nothing else holds a number.
+  - `totalBytes`: all `client/public/models/*.glb` together (3 MB).
+  - `families`: each GLB belongs to exactly one family, which sets `trisPerRoot` (each top-level node of the scene), the `nodes` every root must contain and the `materials` the file must use. Patterns take `*` as a wildcard (`paint_*`, `*_wheel_fl` for the prefixed traffic roots).
+  - `groups`: byte sub-budgets over several families (vehicles and characters ≤ 1.5 MB).
+  - `textures`: the largest width each quality profile loads (4096 / 2048 / 2048) and the vertical strips (`textures/facade/maps` stacks 10 square tiles).
+- **`npm run art:check`** (`tools/art/check.ts`) parses every GLB with `GLTFLoader.parseAsync` and every `client/public/**/*.ktx2` header. It fails on:
+  - a root over its family's tris, a family group or the total over its bytes;
+  - a missing node or material, a GLB that no family lists, or a listed GLB that is missing;
+  - a KTX2 whose width disagrees with its `-<size>` name, that is not a power of two (per tile for strips), lacks a full mip chain, is wider than every profile, or has no variant within some profile's maximum.
+
+  `tools/art/check.test.ts` runs the same check, so `npm test` fails on a regression. The pure rules live in `tools/art/budget.ts`.
+
+- **Export gate:** `export(roots, filename)` in `tools/art/common.py` reads the family's `trisPerRoot` from `budgets.json`, prints each root's count and exits non-zero without writing the file when a root is over budget, or when no family lists the file. `citykit.py` exports (landmarks, street props) are only covered by `art:check`.
 
 ## Related
 

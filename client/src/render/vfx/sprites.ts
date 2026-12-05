@@ -57,25 +57,6 @@ export function coinTexture(): Texture {
   });
 }
 
-export function sparkleTexture(): Texture {
-  return paint((context) => {
-    const glow = context.createRadialGradient(32, 32, 0, 32, 32, 30);
-    glow.addColorStop(0, "rgba(255,255,255,1)");
-    glow.addColorStop(0.25, "rgba(255,255,255,0.6)");
-    glow.addColorStop(1, "rgba(255,255,255,0)");
-    context.fillStyle = glow;
-    context.fillRect(0, 0, SIZE, SIZE);
-    context.fillStyle = "#ffffff";
-    context.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const angle = (i * Math.PI) / 4;
-      const radius = i % 2 === 0 ? 31 : 6;
-      context.lineTo(32 + Math.cos(angle) * radius, 32 + Math.sin(angle) * radius);
-    }
-    context.fill();
-  });
-}
-
 export function confettiTexture(): Texture {
   return paint((context) => {
     context.translate(32, 32);

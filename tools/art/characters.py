@@ -15,8 +15,6 @@ from common import (  # noqa: E402
     reset_scene,
 )
 
-PEDESTRIAN_BUDGET = 600
-DRIVER_BUDGET = 900
 SHOULDER = 1.36
 
 
@@ -175,10 +173,10 @@ def pedestrian(index, look):
 def build():
     reset_scene()
     clear_materials()
-    export([driver()], "driver.glb", DRIVER_BUDGET)
+    export([driver()], "driver.glb")
     reset_scene()
     clear_materials()
-    export([pedestrian(i, look) for i, look in enumerate(LOOKS)], "pedestrians.glb", PEDESTRIAN_BUDGET)
+    export([pedestrian(i, look) for i, look in enumerate(LOOKS)], "pedestrians.glb")
 
 
 if __name__ == "__main__":

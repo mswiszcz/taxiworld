@@ -1,0 +1,195 @@
+import type { BufferGeometry, Material, Mesh, Object3D } from "three";
+
+export type ProfileName = "desktop" | "phone" | "low";
+
+export interface FamilyBudget {
+  assets: string[];
+  trisPerRoot?: number;
+  nodes?: string[];
+  materials?: string[];
+}
+
+export interface Budgets {
+  totalBytes: number;
+  families: Record<string, FamilyBudget>;
+  groups: Record<string, { families: string[]; maxBytes: number }>;
+  textures: { profiles: Record<ProfileName, number>; strips: Record<string, number> };
+}
+
+export interface RootReport {
+  name: string;
+  tris: number;
+  nodes: string[];
+}
+
+export interface ModelReport {
+  file: string;
+  bytes: number;
+  roots: RootReport[];
+  materials: string[];
+}
+
+export interface Ktx2Header {
+  width: number;
+  height: number;
+  levels: number;
+}
+
+export interface TextureReport {
+  file: string;
+  header: Ktx2Header;
+}
+
+const KTX2_IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+const KTX2_HEADER_BYTES = 48;
+const TEXTURE_NAME = /^(.+)-(\d+)\.ktx2$/;
+
+export function ktx2Header(bytes: Uint8Array): Ktx2Header {
+  if (bytes.length < KTX2_HEADER_BYTES || KTX2_IDENTIFIER.some((byte, i) => bytes[i] !== byte)) {
+    throw new Error("not a KTX2 file");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return {
+    width: view.getUint32(20, true),
+    height: view.getUint32(24, true),
+    levels: view.getUint32(40, true),
+  };
+}
+
+function geometryTriangles(geometry: BufferGeometry): number {
+  const count = geometry.index ? geometry.index.count : geometry.getAttribute("position").count;
+  return count / 3;
+}
+
+export function describeModel(file: string, bytes: number, scene: Object3D): ModelReport {
+  const materials = new Set<string>();
+  const roots = scene.children.map((root) => {
+    let tris = 0;
+    const nodes: string[] = [];
+    root.traverse((node) => {
+      nodes.push(node.name);
+      const mesh = node as Mesh;
+      if (!mesh.isMesh) return;
+      tris += geometryTriangles(mesh.geometry);
+      for (const material of [mesh.material].flat() as Material[]) materials.add(material.name);
+    });
+    return { name: root.name, tris, nodes };
+  });
+  return { file, bytes, roots, materials: [...materials] };
+}
+
+function matcher(pattern: string): RegExp {
+  const escaped = pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${escaped.join(".*")}$`);
+}
+
+function missing(patterns: readonly string[] | undefined, names: readonly string[]): string[] {
+  return (patterns ?? []).filter((pattern) => !names.some((name) => matcher(pattern).test(name)));
+}
+
+function kilobytes(bytes: number): string {
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+function familyOf(budgets: Budgets, file: string): string | undefined {
+  return Object.keys(budgets.families).find((family) =>
+    budgets.families[family]!.assets.includes(file),
+  );
+}
+
+function modelProblems(model: ModelReport, family: string, budget: FamilyBudget): string[] {
+  const problems: string[] = [];
+  for (const root of model.roots) {
+    if (budget.trisPerRoot !== undefined && root.tris > budget.trisPerRoot) {
+      problems.push(
+        `${model.file}: root "${root.name}" has ${root.tris} tris, over the ${family} budget of ${budget.trisPerRoot}`,
+      );
+    }
+    for (const node of missing(budget.nodes, root.nodes)) {
+      problems.push(`${model.file}: root "${root.name}" lacks node "${node}"`);
+    }
+  }
+  for (const material of missing(budget.materials, model.materials)) {
+    problems.push(`${model.file}: lacks material "${material}"`);
+  }
+  return problems;
+}
+
+export function checkModels(models: readonly ModelReport[], budgets: Budgets): string[] {
+  const problems: string[] = [];
+  const bytesByFamily = new Map<string, number>();
+  for (const model of models) {
+    const family = familyOf(budgets, model.file);
+    if (!family) {
+      problems.push(`${model.file}: not listed in any family of tools/art/budgets.json`);
+      continue;
+    }
+    bytesByFamily.set(family, (bytesByFamily.get(family) ?? 0) + model.bytes);
+    problems.push(...modelProblems(model, family, budgets.families[family]!));
+  }
+  const shipped = new Set(models.map((model) => model.file));
+  for (const [family, budget] of Object.entries(budgets.families)) {
+    for (const asset of budget.assets.filter((file) => !shipped.has(file))) {
+      problems.push(`${asset}: listed in the ${family} family but missing`);
+    }
+  }
+  for (const [group, { families, maxBytes }] of Object.entries(budgets.groups)) {
+    const bytes = families.reduce((sum, family) => sum + (bytesByFamily.get(family) ?? 0), 0);
+    if (bytes > maxBytes) {
+      problems.push(`${group}: ${kilobytes(bytes)} of models, over ${kilobytes(maxBytes)}`);
+    }
+  }
+  const total = models.reduce((sum, model) => sum + model.bytes, 0);
+  if (total > budgets.totalBytes) {
+    problems.push(`models: ${kilobytes(total)} in total, over ${kilobytes(budgets.totalBytes)}`);
+  }
+  return problems;
+}
+
+function powerOfTwo(value: number): boolean {
+  return Number.isInteger(value) && value > 0 && (value & (value - 1)) === 0;
+}
+
+function textureProblems(
+  file: string,
+  size: number,
+  rows: number,
+  { width, height, levels }: Ktx2Header,
+  largest: number,
+): string[] {
+  const problems: string[] = [];
+  if (width !== size) problems.push(`${file}: ${width} px wide, but its name says ${size}`);
+  if (!powerOfTwo(width) || !powerOfTwo(height / rows)) {
+    problems.push(`${file}: ${width}×${height} is not a power of two`);
+  }
+  const chain = Math.floor(Math.log2(Math.max(width, height))) + 1;
+  if (levels !== chain) problems.push(`${file}: ${levels} mip levels, a full chain is ${chain}`);
+  if (width > largest) problems.push(`${file}: ${width} px, over the largest profile's ${largest}`);
+  return problems;
+}
+
+export function checkTextures(textures: readonly TextureReport[], budgets: Budgets): string[] {
+  const { profiles, strips } = budgets.textures;
+  const largest = Math.max(...Object.values(profiles));
+  const problems: string[] = [];
+  const sizes = new Map<string, number[]>();
+  for (const { file, header } of textures) {
+    const match = TEXTURE_NAME.exec(file);
+    if (!match) {
+      problems.push(`${file}: name must end in -<size>.ktx2`);
+      continue;
+    }
+    const family = match[1]!;
+    const size = Number(match[2]);
+    sizes.set(family, [...(sizes.get(family) ?? []), size]);
+    problems.push(...textureProblems(file, size, strips[family] ?? 1, header, largest));
+  }
+  for (const [family, variants] of sizes) {
+    for (const [profile, cap] of Object.entries(profiles)) {
+      if (!variants.some((size) => size <= cap)) {
+        problems.push(`${family}: no variant within the ${profile} maximum of ${cap} px`);
+      }
+    }
+  }
+  return problems;
+}
