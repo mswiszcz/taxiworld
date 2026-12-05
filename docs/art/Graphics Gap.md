@@ -213,6 +213,8 @@ Known limits:
 
 ## Related
 
+- [[Low-Poly Fidelity Plan]] — the 2026-12-05 full gap analysis and phased plan that supersedes the open items here.
+
 - [[Asset Backlog]]
 - [[Tripo Queue]]
 - [[Art Direction]]

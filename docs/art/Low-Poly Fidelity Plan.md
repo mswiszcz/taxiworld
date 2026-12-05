@@ -1,0 +1,283 @@
+---
+title: Low-Poly Fidelity Plan
+tags:
+  - art
+  - production
+  - plan
+status: proposed
+updated: 2026-12-05
+baseline: main @ 3d0ca11
+---
+
+# Low-Poly Fidelity Plan
+
+This plan covers what it takes to make the live build look like the reference frames and model boards in `docs/gdd/reference/`. It merges five discipline reports, written from the same reference images and the same baseline captures:
+
+| Discipline                      | Report                                     | Gap IDs     |
+| ------------------------------- | ------------------------------------------ | ----------- |
+| Art direction                   | [[Fidelity Gap - Art Direction]]           | `AD-01…24`  |
+| Environment                     | [[Fidelity Gap - Environment]]             | `ENV-01…26` |
+| Vehicles, characters, animation | [[Fidelity Gap - Vehicles and Characters]] | `VC-01…32`  |
+| Rendering                       | [[Fidelity Gap - Rendering]]               | `GFX-01…21` |
+| VFX and tech art                | [[Fidelity Gap - VFX and Tech Art]]        | `VFX-01…27` |
+
+Each item below cites those IDs. The file refs, values, budgets and acceptance criteria live in the reports. This note covers what to do, in what order, and what must be decided first. It builds on the [[Production Quality Backlog]] (`P0-xx` / `P1-xx`) and does not replace it. It extends the in-flight `feat/mobile-london-facades` plan ([[2026-12-05-mobile-london-facades]]) and does not fork it.
+
+## Verdict
+
+The build is closer than it looks. The sky, the trees, the Elizabeth Tower silhouette, the pastel palette, flat shading and the cab's feature set already match. Many systems the frames need are already built: crowds with moods, boarding arcs, markers, ribbon, hit words and camera moments. Measured on the baseline captures, the gap falls into five root causes, in order of impact:
+
+1. **Light and value.** The shaded road is near-black navy (L ≈ 0.20, references 0.36–0.47 lilac-grey), and nothing reaches white (p95 0.63 against 0.86–0.89). Three things cause it: dark road albedo, a weak near-white fill, and the Neutral tone-map toe. The grade is too mild (saturation 1.04), and paint reflects the sky at only 0.26, because `scene.environmentIntensity` overrides the material's `envMapIntensity` while `envMap` is null. This is cheap to fix: constants and shader chunks, with no assets.
+2. **Surface language.** The references are texture-light: colour blocks with detail in the silhouette. The build adds soot, mottle, drips and brick normals (stucco reads olive `#8B8963` against `#D9AD79`). Its storefronts are high-frequency painted art that shimmers. Long frontages repeat one bay, one colour and one window row for 60–120 m.
+3. **Characters.** They are 2.06 m faceless "Minecraft boxes" with joints only at the shoulder and hip. The driver is invisible at chase distance. The references use faceted chunky toys with painted faces, a full skeleton and expressive poses. This is the largest asset gap and the one with the longest lead time.
+4. **Hero framing and finish.** The Close chase camera shows the cab at 31 % of frame height, from straight behind. The references show it at 42–52 %, in rear three-quarter view. The cab lacks wide bevels, proud tyres, wraparound lamps and dark glass.
+5. **Motion and dressing.** No capture shows smoke, sparks, flames or trails. The current smoke is soft sprites; the references use faceted clumps. Pavements show 3–6 people against 15–30 in the references. Trees line only 35 % of major roads. There are no traffic lights, railings, café sets or roof clutter.
+
+Baseline evidence: `fidelity/baseline/2026-12-05-{corner,pickup,traffic,drive-start,chase-close-now,chase-close-proposed}.jpg`, captured from the dev camera presets at 1600×900 on the desktop profile.
+
+## Decisions to lock before production
+
+These gate everything below. Each one is cheap to decide and expensive to reverse once assets exist. Recommendations come from the discipline leads.
+
+| #   | Decision                                                                                                                                        | Recommendation                                                                                                                                         | Blocks           |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| D1  | **Surface language:** a clean, texture-light "sunny postcard", or keep the weathered London of the wall-layers run                              | Clean. Weathering only at wall feet and under sills, ≤ 15 % darkening. Brick normals fade out by 20 m.                                                 | Phases 1 and 3   |
+| D2  | **Character style:** faceted toy with painted face decals and an 18-bone rig, or the current box figures                                        | Faceted toy. Hero ≤ 3.2k tris, near crowd ≤ 600, far crowd ≤ 200                                                                                       | Phase 2          |
+| D3  | **Close chase framing:** retune to 6.5–7 m back, 2.0–2.3 m up, FOV 54–62, roll ≤ 3° (cab 38–42 % of frame height)                               | Retune. This is readability, not cinema, and it amends the backlog's "drop the cinematic gameplay camera" line. Larger dutch angles stay capture-only. | Phase 1          |
+| D4  | **Hero cab:** keep `cabbie.py` (Blender) as the source, with Tripo as reference only? Is the London hero the sedan or the Hackney (`blackcab`)? | Keep Blender (node contract, door, cabin). Producer to pick the silhouette.                                                                            | Phase 2          |
+| D5  | **Toy scale:** compress the storey from 3.5 m to about 3.0 m? A 4 m to 3 m bay change is XL and collides with the façades work.                 | Storey height only, decided before the ledges and plot splits land                                                                                     | Phase 3          |
+| D6  | **Pedestrian height:** 2.06 m to 1.75–1.8 m                                                                                                     | Yes, together with D2. This touches passenger, dodge and ring constants.                                                                               | Phase 2          |
+| D7  | **Model budget:** 1.5 MB ([[Vehicles and Characters]]) or 3 MB ([[Art Direction]]) in total                                                     | One number in `tools/art/budgets.json`                                                                                                                 | Phase 0          |
+| D8  | **Render options to delete:** the phone `light` post level (the grade moves into the tone curve), and GTAO if baked AO matches it               | Delete both, per "replace, don't deprecate"                                                                                                            | Phase 1, Phase 5 |
+| D9  | **Low-profile shadows:** a static baked sun map only (soft, about 1.2 m texels), or add a small dynamic map near the cab                        | Static only                                                                                                                                            | Phase 5          |
+| D10 | **Fixed sun:** no day/night cycle planned? (Static shadows and baked AO assume this.)                                                           | Confirm fixed midday                                                                                                                                   | Phase 5          |
+| D11 | **New street furniture:** smashable, solid or visual only (traffic lights, rails, café sets)                                                    | Smashable or visual, keeping Crazy Taxi flow                                                                                                           | Phase 3          |
+| D12 | **Nitro colour and drop-off column:** reference blue vs the current orange Turbo Tea. Keep the tall drop-off column?                            | Design call. Keep the column for navigation.                                                                                                           | Phase 4          |
+| D13 | **CI and capture storage:** add a CI workflow (none exists; this is new external surface)? Where do capture sets live?                          | CI yes, running `npm test` plus `art:check`. Captures outside git, with only the scorecard tables in docs                                              | Phase 0          |
+| D14 | **Test devices** for the phone and low budgets (one iPhone, one mid-range Android, one ≤ 3 GB device)                                           | Name them now. No phone number in this plan has been measured on a device.                                                                             | Phases 1–5 gates |
+
+## Phased plan
+
+Each phase ends with a scorecard review: three presets plus a 30 s Close-chase clip, on the desktop, phone and low profiles, scored with the [[Fidelity Gap - Art Direction#Look scorecard]]. A capture passes at ≥ 24/30 with no criterion at 0. Do not start a phase's asset batches before the previous phase's light and budget gates pass.
+
+### Phase 0 · Measure (enabler, about 1 week, parallel)
+
+Without measurement, every later review is taste. The capture tool cannot stage effects today, and no budget is enforced: `common.py` only prints `OVER BUDGET`.
+
+- [ ] **0.1 Look metrics in the dev camera.** `window.__camera.look()` returns median and p95 luma, dark and bright shares, saturation share, and the cab's screen box (AD-03; [[Fidelity Gap - Art Direction#7. Implementation tasks (ordered)]] T2).
+- [ ] **0.2 Colour probes and GPU pass timers.** Fixed probe boxes per preset. Add `EXT_disjoint_timer_query_webgl2` timings to `__taxiworld.stats()`. Record the baseline per profile in [[Improvement Loop]] (GFX-17; Rendering T1).
+- [ ] **0.3 Effect staging.** `&fx=drift|boost|landing|pickup|dropoff|coins|route`, an `air` preset, and seeded RNG so captures can be reproduced pixel for pixel (VFX-01, VFX-26; VFX T1).
+- [ ] **0.4 Asset budget and contract checker.** `tools/art/budgets.json` and `tools/art/check.ts`. They check tris, file size, required nodes (`wheel_*`, `steer_*`, `door_l`, `fx_*`), material names and KTX2 headers. Export fails when over budget, and `npm test` runs the check (VFX-22…24; VFX T2; needs D7).
+- [ ] **0.5 Scorecard tooling.** A capture matrix script and a reference | before | after contact sheet with pixel diffs, using pngjs, which is already a dependency (VFX-25; VFX T3; needs D13).
+- [ ] **0.6 Lock D1–D14** and rewrite [[Art Direction]] as the style bible. It holds the master palette, the value script, the scorecard, and one shared palette source (JSON in `shared/`, read by the client and `tools/art/common.py`). Fix the doc drift in [[Graphics Gap]] step 2 and [[UI and VFX#Lighting and post]] (AD-01, AD-02, AD-24, GFX-21).
+
+### Phase 1 · Light, value and framing (about 1.5 weeks; biggest win per hour)
+
+All constants and shader chunks, zero assets, zero phone cost or a phone saving. Approve this light before judging any later art batch. This is P0-02.
+
+- [ ] **1.1 Daylight rig.**
+  - Sun about `#FFD9A8` at 3.4; hemisphere `#9FC4FF`/`#C9A988` at 1.8; environment 0.45; exposure about 1.1.
+  - Road albedo to lilac-grey (major about `#77727C`). Asphalt pack strength 0.34 to 0.22.
+  - Pavement warmer and lighter; kerb with a dark riser and a light top.
+  - Targets: lit road L 0.40–0.47, shaded road ≥ 0.26 and blue-violet, sunlit stone about L 0.70.
+  - (GFX-01, 02, 15; AD-07…09; ENV-10, 12; Rendering T2.)
+- [ ] **1.2 Grade inside the tone curve.**
+  - A `CustomToneMapping` chunk: Neutral, then saturation about 1.18, contrast 1.06, and a split-tone with cool shadows and warm highlights.
+  - It applies identically on all profiles, so low finally gets a grade.
+  - The vignette moves to CSS.
+  - Delete the phone `light` composer (D8), which saves about 35 MB and a full-screen pass.
+  - (GFX-03, 04; AD-22; Rendering T3.)
+- [ ] **1.3 Real reflections.** Assign the PMREM sky as `material.envMap` on paint (1.0), chrome (1.3), glass (1.4) and water. Glass opacity 0.16 to 0.5, dark navy with a fresnel sheen (GFX-05; AD-15, 23; VC-17; Rendering T4).
+- [ ] **1.4 Aerial perspective.** A lavender-cyan shift from 150 to 650 m in `fogTint.ts`. Leave `FOG_NEAR` alone (GFX-06; AD-20; Rendering T5).
+- [ ] **1.5 De-grime (D1).** In `facadeAtlas.ts`:
+  - `WEATHERING.soot` 0.6 to about 0.2, `base` 0.175 to about 0.06;
+  - `MOTTLE.strength` 0.35 to about 0.15;
+  - `DRIPS.weight` 1.6 to about 0.6;
+  - brick normals fade out by 20 m.
+
+  Flat roofs about 10 % lighter. Awning share 0.48 to 0.75. Brightness floor on wall ads. (ENV-01, 06, 09, 24; AD-10; GFX-12.)
+
+- [ ] **1.6 Shimmer.**
+  - Shopfront mip bias ×1.6 and façade ×1.25.
+  - Derivative-based fade of normal strength.
+  - Phone ground anisotropy 4 to 8.
+  - No new AA pass: MSAA already covers edges. TAA and SMAA do not fix texture shimmer.
+  - (GFX-10, 11, 19; Rendering T6.)
+- [ ] **1.7 Close chase framing (D3).**
+  - `CHASE_FRAMINGS.close` at about 6.5–7 m / 2.0–2.3 m, look-ahead 8; FOV 54/62; yaw rate about 3.
+  - Roll ≤ 3° from the lateral acceleration `suspension.ts` already computes. Off under reduced motion.
+  - The countdown ends on the Close framing instead of the 24 m overhead shot. The connecting screen shows the cab.
+  - Check `CameraBoom` in narrow streets, and touch-zone coverage on phone.
+  - (AD-04…06; P0-15 playtest.)
+- [ ] **1.8 Daylight glow.** Bloom threshold 2.4 to 1.7 and strength 0.45 on desktop. Lamp halos move to one instanced additive layer for every cab and car within 120 m, so phone and low glow without bloom (GFX-09; Rendering T7).
+- [ ] **1.9 Route ribbon contrast.** Solid chevrons with a dark outline and a bright core. No brown mixing on asphalt (VFX-15; AD-21).
+
+**Gate:** scorecard rows 1–4 and 10 score 3 on the corner and pickup presets on all three profiles, and phone pass count = 1.
+
+### Phase 2 · Hero cab, driver and fare (about 5–6 weeks; start the character spike on day 1 of phase 1)
+
+This is P0-05…P0-08. Characters have the longest lead time, so the spike runs in parallel with Phase 1.
+
+- [ ] **2.1 Cab finish pass** (`cabbie.py`, node contract kept, ≤ 6k tris).
+  - 6–8 cm chamfers on every mass, so paint shows 3–4 value bands.
+  - Wheels r 0.45 / w 0.32 with sidewall chamfer, dark hub, standing proud of the body.
+  - Wraparound rear clusters with an always-on inner core and a white reverse cell, replacing the client reverse cubes.
+  - Twin square headlamps with bezels.
+  - Two-row checker along the full belt and boot.
+  - Door with frame, glass and inner card; mirrors on stalks; dark underside.
+  - Add `fx_*` anchor nodes (VFX-06).
+  - (VC-12…19, 21; AD-14; vehicles T1.)
+- [ ] **2.2 Character pipeline spike.** One figure end to end:
+  - Tripo `body_base` cleaned to 1.75 m;
+  - 1024² atlas with a face island;
+  - 18-bone armature with rigid-segment weights;
+  - mitten hands with shape keys;
+  - glTF with skin and actions, passing `art:check`.
+
+  Adopt the tiers: H0 hero ≤ 3.2k (skinned), H1 rival ≤ 1.6k, C1 near crowd ≤ 600 (instanced morph poses), C2 far crowd ≤ 200 (frozen poses). (VC-06, 29, 30; vehicles T2; D2, D6.)
+
+- [ ] **2.3 Spike: instanced morph targets and shadows on phones.** Test `InstancedMesh.setMorphAt` on real iOS and Android before committing the crowd path. Vertex animation textures are the fallback; neither needs a dependency (vehicles risk 3).
+- [ ] **2.4 Face decals.** A 512² sheet of 8×8 expression cells (neutral, excited, wink, surprised, determined, laugh, scared, cheer, plus a blank C2 cell). The cell is chosen per instance by a UV offset. Sunglasses stay geometry (VC-01; vehicles T3).
+- [ ] **2.5 Hero animation set** on an `AnimationMixer`, H0 only. Each clip carries a face track. Clips:
+  - `drive_idle` with steer blend, `drive_arm_out`, `thumbs_up` (pickup), `fist_out` (replaces `armRaise`), `celebrate_seat`;
+  - `hail`, `call`, `run_to_cab`;
+  - `leap_board` / `leap_exit` with anticipation, knee drive, torso pitch along the `riderArc` and seat squash;
+  - `seated_ride` with excited and scared additive layers, and `cheer`.
+
+  The driver's head and shoulders clear the belt line by ≥ 0.25 m. (VC-06…11; vehicles T6; P0-08.)
+
+- [ ] **2.6 Vertex AO bake.** A Cycles AO bake into an `ao` vertex attribute for the cab, characters, traffic, props and trees. A `USE_VERTEX_AO` patch in `aomap_fragment` makes it work on every profile (GFX-08; Rendering T8). Then A/B test GTAO and delete it if the bake matches (D8).
+- [ ] **2.7 Traffic lamps emit and brake.** Write a `glow` attribute instead of folding emissive into vertex colour at ×0.5, and add a per-instance brake flag (VC-22; vehicles T7).
+
+**Gate:** the pickup preset reads like `london-pickup`: thumbs up, leap with feet to the sill, no clipping. Driver, hailing fare and bystander are told apart at 48 px tall on phone. Scorecard rows 6–7 score 3.
+
+### Phase 3 · A street worth driving (about 5–7 weeks; London reference route first)
+
+This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the 256 m chunks, and props go into the existing two scatter `BatchedMesh`es. No new draw call per kind. Gate the dense items (3.6–3.8) on the P0-21 performance trace (D14), and land LODs before densities.
+
+- [ ] **3.1 Storey ledges and stepped cornices.** A new procedural `ledge` piece: 0.12 m string courses on every exposed storey line, a ground-band shelf, and a 2-step cornice. Phone and low get fewer lines. About 60–90k tris on desktop, merged (ENV-03, 25; environment T2; needs D5).
+- [ ] **3.2 Plot subdivision of long frontages.** Exposed stretches over 24 m split into 8–16 m plots. Each plot rolls its own colour, window row, cornice step and roof break, with full-height pilasters at the joints. Civic buildings vary per storey band instead. Reuse the façades-plan Phase 4 rhythm rules. Target: ≤ 5 identical bays in frame, ≥ 3 building colours per street view (ENV-02, 22; AD-12; environment T3).
+- [ ] **3.3 Bold storefront signs.**
+  - Re-brief [[London Storefront Artwork]] to flat colour blocks, 1–2 word names in heavy lettering, and 2–3 big merchandise silhouettes.
+  - Signs move to their own 1024² KTX2 page.
+  - Approve 3 samples before all 36.
+  - Sequence after the façades-plan Phase 3 locks slots.
+  - (ENV-05; AD-11; environment T6.)
+- [ ] **3.4 Upper-floor depth kit.** Bay windows, balconies, 3D window frames and canted corners, each ≤ 150 tris. Driven by the façades-plan Phase 2 detail cells, with a baked far row (ENV-04, 23; environment T5).
+- [ ] **3.5 Street markings and decal atlas.**
+  - Thicker centre and double-yellow lines; longer dashes.
+  - Zebras on 80 % of eligible junctions from 9 m roads.
+  - A 512² ground-decal atlas: arrows, LOOK RIGHT, zig-zags, manholes, gullies, tactile pads, box hatching.
+  - (ENV-11, 13; environment T7.)
+- [ ] **3.6 Junction and kerbside furniture.** Original traffic lights at every major junction, guard rails at zebras, street name plates, banner poles, bike racks. The prop atlas grows to 2048 on desktop, or gets a second page (ENV-14; environment T8; needs D11).
+- [ ] **3.7 Vegetation.**
+  - Tree LOWs rebuilt at 320–420 tris with two-tone bakes and 5–6 m canopies, plus a 90-tri far LOD.
+  - New props: autumn tree, bush, hedge, window box, flower planter.
+  - Lined-street share 0.35 to 0.6 on major roads.
+  - Per-instance scale and hue; lime-top and blossom accents.
+  - (ENV-15, 16; AD-18; environment T9.)
+- [ ] **3.8 Block dressing clusters.** Café sets, parasols, A-boards, crates and flower carts by shop trade. Plaza clusters; embankment rhythm of lamp, bench and bin. Keep 2 m walking lines and hail kerbs clear (ENV-17; AD-17; environment T10).
+- [ ] **3.9 Roof clutter.** Wire the built-but-unused `roofKit/dormers.ts`, `louvres.ts` and `pots.ts`. Add AC units, roof huts, aerials and vent stacks as atlas props. Chimneys also on phone (ENV-08; environment T4).
+- [ ] **3.10 Pedestrian density per Close-chase frame on major roads:** ≥ 8 people, ≥ 2 trees, ≥ 1 vehicle and one accent prop in ≥ 70 % of frames (AD-17; P1-07).
+
+**Gate:** scorecard rows 5, 8 and 9 score 3. A 30 s Whitehall drive shows signals, a rail, a name plate and dressed shops. The P0-21 frame-time trace stays within budget on the D14 devices.
+
+### Phase 4 · Motion and arcade effects (about 3 weeks; can overlap phase 3)
+
+This is P0-04, P0-14 and P0-18. Global VFX budget: ≤ 14 / 10 / 8 draw calls and ≤ 12k / 6k / 3k live tris on desktop / phone / low. No effect casts shadows.
+
+- [ ] **4.1 Faceted smoke.** `ChunkPool` puff profile: lit flat-shaded icosahedron clumps with buoyancy and drag, fading by scale, not alpha, so there's no sorting. Tyre smoke, landing dust, debris puffs and the pickup ring all move onto it. Delete `puffTexture` and those `SoftPoints` uses (VFX-02, 03; AD-16; VFX T4).
+- [ ] **4.2 Model-driven effect anchors.** `fx_*` nodes replace the hard-coded `REAR_AXLE`/`TAIL_BACK` constants, which are wrong on 2 of 3 cabs (VFX-06; VFX T5).
+- [ ] **4.3 Boost flame cone and drift sparks.** Nested additive and opaque cones that read without bloom, plus a velocity-stretched spark streak pool (VFX-04, 05; VFX T6; needs D12).
+- [ ] **4.4 Trails and speed lines.** Tapered, gradient, ground-hugging trails, earned only on boost, dash or air. Remote cabs get ribbons, not dots. CSS speed lines become thin white streaks (VFX-07…09; VFX T7).
+- [ ] **4.5 Desktop radial speed blur.** Folded into the output pass: 6 taps, centre 40 % untouched, only above 70 % of top speed. Off on phone, on low and under reduced motion (GFX-13; Rendering T11).
+- [ ] **4.6 Collectibles.** Bevelled lathe coins with an embossed face; hoops with bulbs. Reuse the dead `sparkleTexture` for glints, or delete it (VFX-10, 11, 27; VFX T8).
+- [ ] **4.7 Objective markers.**
+  - A chunky bevelled customer pin replaces the 0.45 m cone.
+  - The pickup ring gets light shafts and glints.
+  - The drop-off gets a checkered post fence and a gold ground glow, and keeps its column (VFX-12…14; VFX T9).
+- [ ] **4.8 3D chevron turn signs** at route turns over 35°, pooled at 3 (VFX-16; VFX T10).
+- [ ] **4.9 Effect director.** An `FxBudget` that applies priority (delivery > pickup > boost > drift > ambient), distance LOD and a screen-coverage cap (VFX-21; VFX T11).
+- [ ] **4.10 Secondary beats.** Landing shockwave and chunks, water splash, cheer pops, and world-anchored PICK UP / DROP-OFF plates if UX (P0-18) moves them into the world (VFX-17…20; VFX T12).
+
+**Gate:** `fx=drift|boost|air|pickup` captures read like `sf-dropoff`, `ny-downtown-rush` and `london-pickup` on all profiles. A real-GPU live clip is required for sign-off, because SwiftShader cannot play a live shift.
+
+### Phase 5 · Scale it: performance and production kits (about 6–8 weeks)
+
+This is P0-09, P0-21, P1-09…P1-11 and P1-19.
+
+- [ ] **5.1 Static baked sun shadow map.** One render at load over the city bounds: 2048² on desktop and phone, 1024² on low. It blends in past the dynamic box and is low's only shadow (GFX-07; Rendering T9; D9, D10).
+- [ ] **5.2 Cullable ground.** Split roads, markings and terrain (about 490k tris that are never culled) into the 256 m chunk grid. Target −40 % chase-view tris (GFX-16; Rendering T10).
+- [ ] **5.3 Crowd renderer migration.**
+  - One `InstancedMesh` per variant with baked pose morphs replaces the 5-layer split.
+  - Add `crowd: {near, far, limit, variants}` to `QualityProfile`, with limits 160 / 100 / 60.
+  - About 12 variants come to about 36 draws.
+  - Delete `splitLegs` and `pedestrianParts`.
+  - (VC-27, 28; vehicles T5; after 2.3.)
+- [ ] **5.4 Character kit production.** 8 hair, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes and accessories, with a second tint mask. For P0: the driver plus 6 crowd mixes; the remaining pieces go to P1-11 (VC-02…05; vehicles T4).
+- [ ] **5.5 Traffic roster rebuild.**
+  - 7 shapes at 2.0–2.4k tris with the cab's chamfer, lamp and wheel functions.
+  - A double-decker ≤ 2.9k with pane rows.
+  - A shared 512² vehicle atlas.
+  - Spinning, steering instanced wheels within 40 m.
+  - (VC-23…25; vehicles T8.)
+- [ ] **5.6 Cab atlas and decals.** A 1024² neutral atlas with paint and decal masks, and checker as texture (saves about 600 tris). An optional original livery slot (VC-20, 32; vehicles T9).
+- [ ] **5.7 Rival driver gestures.** Remote drivers become H1 instanced figures, no longer baked into the remote cab geometry (VC-26; vehicles T10).
+- [ ] **5.8 Texture residency.** Façade and shopfront canvases baked offline to KTX2. Adaptive DPR on phone (GFX-18; Rendering T13).
+
+**Gate:** the [[Fidelity Gap - Rendering#Proposed budgets (to confirm on devices in P0-21)]] hold on the D14 devices:
+
+| Profile | Draw calls | Tris    | Full-screen passes | Texture memory | Frame target          |
+| ------- | ---------- | ------- | ------------------ | -------------- | --------------------- |
+| desktop | ≤ 220      | ≤ 1.2 M | ≤ 3                | ≤ 64 MB        | 60 fps, p95 ≤ 16.7 ms |
+| phone   | ≤ 140      | ≤ 600 k | 0                  | ≤ 40 MB        | 30 fps, p95 ≤ 33 ms   |
+| low     | ≤ 110      | ≤ 400 k | 0                  | ≤ 24 MB        | 30 fps                |
+
+### Phase 6 · Distance, water and landmarks (about 3–4 weeks)
+
+This is P1-04 and P1-08.
+
+- [ ] **6.1 Skyline.** Far towers as clean bands with hashed crowns. Outskirt height and colour variety. 2–3 stylised towers on the City bearing (ENV-20; environment T12).
+- [ ] **6.2 Waterfront.** River-wall parapet and coping, embankment lamps every 18 m, piers. Water colour moves to saturated blue `#3FA9F5` → `#1D7FD8` with a brighter crest. Physics must agree on the parapet (ENV-18, 19; environment T11).
+- [ ] **6.3 Landmarks.**
+  - Elizabeth Tower: panel-grid shaft, chunkier belfry, clock bezel.
+  - Parliament: turrets every 30–40 m, pinnacles twice as thick.
+  - Eye: rim and spokes ×2–2.5 thicker.
+  - Each ≤ 15k tris.
+  - Plus 3 gameplay viewpoints where a landmark fills ≥ 8 % of frame height, fed to fare routes.
+  - (ENV-21; AD-19; environment T13.)
+
+### Later (P2, after London passes P1)
+
+- SF kit: painted ladies with bays, stoops and garages; grade-aware kerbs; cable-car rails and the cable car; pier; palms. NY kit: fire escapes, water towers, hydrants, subway entrance, box truck, NY bus. (ENV-26, VC-31.)
+- NY glossy road as a per-city ground preset: low roughness plus an explicit sky envMap, with stretched light quads under tail lights. No SSR or planar reflections (GFX-14).
+- Not building: DOF and tilt-shift (GFX-20), SMAA/TAA, SSR, planar reflections, `MeshPhysicalMaterial` clearcoat.
+
+## Workstreams and critical path
+
+| Workstream               | Owner                       | Phases                           | Starts                                                       |
+| ------------------------ | --------------------------- | -------------------------------- | ------------------------------------------------------------ |
+| Measurement and pipeline | Tech art                    | 0.1–0.5, 2.6 bake, 4.9           | day 1                                                        |
+| Lighting and post        | Rendering                   | 0.2, phase 1, 4.5, 5.1, 5.2, 5.8 | day 1                                                        |
+| Style bible and reviews  | Art director                | 0.6, every gate                  | day 1                                                        |
+| Cab and traffic          | Vehicle art                 | 2.1, 2.7, 5.5, 5.6               | after 1.1–1.3 (judge under the new light)                    |
+| Characters and animation | Character art and animation | 2.2–2.5, 5.3, 5.4, 5.7           | day 1 (spike)                                                |
+| Buildings and streets    | Environment art             | 1.5, phase 3, phase 6            | 1.5 on day 1; phase 3 after the façades-plan Phase 2/4 merge |
+| Effects and markers      | VFX                         | 1.9, phase 4                     | after 0.3                                                    |
+
+Critical path: **D1–D3 → Phase 1 light → cab and character approval in the same daylight → street kit → scale**. Characters (2.2 → 2.3 → 2.5 → 5.3/5.4) are the longest chain at about 8–10 weeks, so they start immediately. Rough total with parallel teams: about 14–18 weeks to London P1 quality. That is an estimate, not a commitment.
+
+## Risks
+
+- **The light changes everything at once.** Approve Phase 1 before judging any asset batch, or batches get tuned against the wrong light.
+- **Triangle growth.** Phase 3 adds an estimated 0.6–0.9M desktop tris on a frame of about 0.8M, and no phone frame time has ever been measured. LODs, the 3.6–3.8 gate and Phase 5.2 culling exist for this.
+- **D1 partly reverts shipped work** (wall layers, facade parallax), and the sunk cost grows with every new texture pack.
+- **Overlap with in-flight façade work.** Items 3.1, 3.2 and 3.4 must reuse the façades-plan detail cells and rhythm rules. The façades-plan owner reviews them before work starts.
+- **AI references overstate density and effects.** The scorecard caps clutter (rows 5 and 8). The backlog's "reduce on screen" rules still apply. Opaque smoke must not hide traffic: keep it short-lived, with a near-camera fade.
+- **No CI.** `art:check` only protects local `npm test` runs until D13 is decided.
+- **The metrics are proxies.** The central-crop statistics still include some HUD. Cab screen % was estimated by eye until 0.1 makes it exact.
+
+## Related
+
+- [[Production Quality Backlog]], [[Graphics Gap]], [[Art Direction]], [[London 3D Art Brief]]
+- [[Vehicles and Characters]], [[City and Landmarks]], [[Textures]], [[UI and VFX]], [[Game Feel]], [[Client]]

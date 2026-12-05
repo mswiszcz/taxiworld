@@ -12,6 +12,9 @@ updated: 2026-12-04
 
 **Make one London block reach the reference quality using the game's own graphics.** The boards set the art bar and serve as photo-mode references. Use composed shots to judge the models, materials, lighting, animation poses and street composition. Judge the graphics in motion as well, from the normal gameplay views. The UI rework has its own acceptance criteria for information hierarchy and readability.
 
+> [!info] Graphics plan
+> [[Low-Poly Fidelity Plan]] breaks the graphics side of P0/P1 into phased, measurable tasks with decisions to lock first.
+
 ## Evidence and scope
 
 Reviewed the [[Game Design Document]], [[Improvement Loop]], [[Crazy Taxi Analysis]], all five reference frames and all four model boards, the current art and architecture notes, and the corresponding asset, render, input, city and platform code. Source baseline is `main` at `cd77cf3`. In a desktop browser at 1280 × 577, the local app reached the London landing screen, joined a guest shift with **Drive**, and responded to throttle. The chase capture showed a small, square-backed cab, a near-black road beside bright grass, close-up box figures, long repeating façade bands, and large persistent HUD panels. Traffic and landmark framing are production checks across routes. Neither appeared in that initial drive frame.
