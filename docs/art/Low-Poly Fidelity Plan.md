@@ -64,11 +64,11 @@ Each phase ends with a scorecard review: three presets plus a 30 s Close-chase c
 
 Without measurement, every later review is taste. The capture tool cannot stage effects today, and no budget is enforced: `common.py` only prints `OVER BUDGET`.
 
-- [ ] **0.1 Look metrics in the dev camera.** `window.__camera.look()` returns median and p95 luma, dark and bright shares, saturation share, and the cab's screen box (AD-03; [[Fidelity Gap - Art Direction#7. Implementation tasks (ordered)]] T2).
-- [ ] **0.2 Colour probes and GPU pass timers.** Fixed probe boxes per preset. Add `EXT_disjoint_timer_query_webgl2` timings to `__taxiworld.stats()`. Record the baseline per profile in [[Improvement Loop]] (GFX-17; Rendering T1).
-- [ ] **0.3 Effect staging.** `&fx=drift|boost|landing|pickup|dropoff|coins|route`, an `air` preset, and seeded RNG so captures can be reproduced pixel for pixel (VFX-01, VFX-26; VFX T1).
-- [ ] **0.4 Asset budget and contract checker.** `tools/art/budgets.json` and `tools/art/check.ts`. They check tris, file size, required nodes (`wheel_*`, `steer_*`, `door_l`, `fx_*`), material names and KTX2 headers. Export fails when over budget, and `npm test` runs the check (VFX-22…24; VFX T2; needs D7).
-- [ ] **0.5 Scorecard tooling.** A capture matrix script and a reference | before | after contact sheet with pixel diffs, using pngjs, which is already a dependency (VFX-25; VFX T3; needs D13).
+- [x] **0.1 Look metrics in the dev camera.** `window.__camera.look()` returns median and p95 luma, dark and bright shares, saturation share, and the cab's screen box (AD-03; [[Fidelity Gap - Art Direction#7. Implementation tasks (ordered)]] T2).
+- [x] **0.2 Colour probes and GPU pass timers.** Fixed probe boxes per preset. Add `EXT_disjoint_timer_query_webgl2` timings to `__taxiworld.stats()`. Record the baseline per profile in [[Improvement Loop]] (GFX-17; Rendering T1).
+- [x] **0.3 Effect staging.** `&fx=drift|boost|landing|pickup|dropoff|coins|route`, an `air` preset, and seeded RNG so captures can be reproduced pixel for pixel (VFX-01, VFX-26; VFX T1).
+- [x] **0.4 Asset budget and contract checker.** `tools/art/budgets.json` and `tools/art/check.ts`. They check tris, file size, required nodes (`wheel_*`, `steer_*`, `door_l`, `fx_*`), material names and KTX2 headers. Export fails when over budget, and `npm test` runs the check (VFX-22…24; VFX T2; needs D7).
+- [x] **0.5 Scorecard tooling.** A capture matrix script and a reference | before | after contact sheet with pixel diffs, using pngjs, which is already a dependency (VFX-25; VFX T3; needs D13).
 - [ ] **0.6 Lock D1–D14** and rewrite [[Art Direction]] as the style bible. It holds the master palette, the value script, the scorecard, and one shared palette source (JSON in `shared/`, read by the client and `tools/art/common.py`). Fix the doc drift in [[Graphics Gap]] step 2 and [[UI and VFX#Lighting and post]] (AD-01, AD-02, AD-24, GFX-21).
 
 ### Phase 1 · Light, value and framing (about 1.5 weeks; biggest win per hour)

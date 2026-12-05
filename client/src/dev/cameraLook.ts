@@ -39,6 +39,8 @@ export function readMask({ renderer, scene, camera }: Stage): Frame {
   const clearAlpha = renderer.getClearAlpha();
   const { background, overrideMaterial } = scene;
   const layers = camera.layers.mask;
+  const shadows = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
   scene.background = null;
   scene.overrideMaterial = MASK_MATERIAL;
   camera.layers.set(MASK_LAYER);
@@ -49,6 +51,7 @@ export function readMask({ renderer, scene, camera }: Stage): Frame {
   const data = new Uint8Array(width * height * 4);
   renderer.readRenderTargetPixels(target, 0, 0, width, height, data);
   camera.layers.mask = layers;
+  renderer.shadowMap.autoUpdate = shadows;
   scene.background = background;
   scene.overrideMaterial = overrideMaterial;
   renderer.setClearColor(clearColor, clearAlpha);

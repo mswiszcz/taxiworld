@@ -26,9 +26,9 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 | ---- | ----------------------------------------------------------------------------------- | ------- | ------ | ------- | ----------- |
 | 0.1  | `__camera.look()` look metrics + cab screen box                                     | —       | done   | 9e1a430 | review      |
 | 0.2  | probe boxes per preset + GPU pass timers in `__taxiworld.stats()`                   | —       | done   | 3ec46ae | review      |
-| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | done   |         | review      |
+| 0.3  | `&fx=` effect staging, `air` preset, seeded RNG, `__camera.stats`                   | —       | done   | d2884c5 | review      |
 | 0.4  | `tools/art/budgets.json` + `check.ts` + failing export, in `npm test`               | —       | done   | 601b9ac | review      |
-| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | todo   |         | dispatch    |
+| 0.5  | capture matrix script + diff/contact sheet + baseline scorecard in Improvement Loop | 0.1–0.3 | done   |         | review      |
 | 0.6d | doc drift fixes (Graphics Gap step 2, UI and VFX lighting)                          | —       | done   | fdae721 | review      |
 | G    | lead: full suite on clean detached checkout, review                                 | all     | todo   |         | —           |
 

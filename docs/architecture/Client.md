@@ -426,6 +426,7 @@ Use `?shot=corner`, `?shot=pickup` or `?shot=traffic` for the internal photo ref
 
 Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 
+- **Captures**: `npm run art:capture` and `npm run art:diff` script the whole preset × fx × profile matrix and compare runs, see [[Improvement Loop#Phase 0 baseline scorecard]].
 - **Agents** drive it by URL alone: open the URL, wait for `window.__camera.ready` (or `window.__camera.error`, which holds the parse or load error), then take the screenshot. Load each view fresh: headless Chrome drops to `about:blank` after a while.
 - **Humans** fly with WASD, Q/E down/up, Shift ×4, and drag with the mouse to look. The URL follows the camera (`history.replaceState`), so copying it shares the spot.
 

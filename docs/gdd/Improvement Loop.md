@@ -59,12 +59,80 @@ This note is what every improvement loop reads and updates. [[Game Design Docume
 - Currency rates, shop prices and challenge reward sizes. They are tuning values in code; change them with a balance check.
 - Vote shortlist size and how a city qualifies.
 
+## Phase 0 baseline scorecard
+
+The look baseline for the [[Low-Poly Fidelity Plan]], captured on 2026-12-05 at commit `07f67b3` (branch `feat/fidelity-phase0`). Every later fidelity phase re-runs it and records the change here.
+
+**How to re-run.** With `npm run dev` up, `npm run art:capture` drives agent-browser through every preset × fx × profile at 1600 × 900 and writes `<shot>[-<fx>]-<profile>.png` plus `metrics.json` (the `__camera.look()` metrics, probes and `__camera.stats` of each frame) to `tools/art/captures/<time>-<sha>/` (gitignored). Options: `--url`, `--shots corner,pickup,traffic`, `--fx none,drift`, `--profiles desktop,phone,low`, `--session`, `--out`. `npm run art:diff -- <before> <after> [--reference <dir>]` prints per-image RMSE (0–1) and the changed-pixel share, writes `diff.json` and one 3-up contact sheet per image (reference | before | after, 800 × 450 panels) to `<after>/diff/`. The reference panel is `<dir>/<shot>.png`, grey when missing; this run used `docs/gdd/reference/london-pickup.png` for corner and pickup, `ny-downtown-rush.png` for traffic and `sf-big-air.png` for air. A pixel counts as changed when a channel moves by more than 3 levels: separate SwiftShader browser sessions differ by 1–3 levels on about 8 % of the desktop frame (GTAO), which is noise. Two loads in one session differ in 0.03–0.04 % of pixels.
+
+**Scoring.** Rows 1–6 and 10 of the [[Fidelity Gap - Art Direction#Look scorecard]], scored 3 = target, 1 = fail line, 2 = between. Rows 1, 2 and 5 come from the crop metrics; row 5 ignores the accent-hue count. Row 3 is 1 when a road or wall probe is under L 0.15, 3 when 3–10 % of the crop is dark and every road and wall probe is ≥ 0.30, else 2. Row 4 is 1 when lit asphalt is under 0.30 or navy (blue channel 20 levels over red). Row 6 uses the cab box height (photo-preset target 45–55 %) and cab side minus lit asphalt for ΔL. Row 10 is scored by eye. Air has no road, so row 4 is left out. GPU pass times are `—`: headless Chrome on SwiftShader has no `EXT_disjoint_timer_query_webgl2`, so the costs here are draw calls and triangles only. Measure GPU time on a real browser with `__camera.stats.gpu`.
+
+### Metrics and cost
+
+| Preset  | Profile | Median L | p95 L | L > 0.85 | L < 0.15 | Sat > 0.5 | Cab h × w   | Calls | Triangles | GPU ms |
+| ------- | ------- | -------- | ----- | -------- | -------- | --------- | ----------- | ----- | --------- | ------ |
+| corner  | desktop | 0.25     | 0.63  | 0.0 %    | 4.7 %    | 14.3 %    | 23 % × 20 % | 239   | 1.82 M    | —      |
+| corner  | phone   | 0.26     | 0.64  | 0.0 %    | 4.1 %    | 14.7 %    | 23 % × 20 % | 219   | 1.61 M    | —      |
+| corner  | low     | 0.40     | 0.73  | 0.8 %    | 3.2 %    | 10.4 %    | 23 % × 20 % | 140   | 1.27 M    | —      |
+| pickup  | desktop | 0.39     | 0.63  | 0.1 %    | 13.4 %   | 27.6 %    | 25 % × 22 % | 228   | 1.83 M    | —      |
+| pickup  | phone   | 0.39     | 0.63  | 0.0 %    | 12.7 %   | 26.3 %    | 25 % × 22 % | 209   | 1.65 M    | —      |
+| pickup  | low     | 0.44     | 0.75  | 0.1 %    | 11.9 %   | 25.7 %    | 25 % × 22 % | 137   | 1.33 M    | —      |
+| traffic | desktop | 0.49     | 0.84  | 4.0 %    | 4.7 %    | 31.4 %    | 25 % × 22 % | 223   | 1.84 M    | —      |
+| traffic | phone   | 0.50     | 0.84  | 4.0 %    | 4.1 %    | 30.7 %    | 25 % × 22 % | 199   | 1.58 M    | —      |
+| traffic | low     | 0.52     | 0.85  | 4.5 %    | 3.7 %    | 27.9 %    | 25 % × 22 % | 135   | 1.30 M    | —      |
+| air     | desktop | 0.53     | 0.86  | 6.3 %    | 0.9 %    | 49.6 %    | 10 % × 13 % | 248   | 1.94 M    | —      |
+| air     | phone   | 0.59     | 0.86  | 6.6 %    | 0.7 %    | 42.2 %    | 10 % × 13 % | 222   | 1.62 M    | —      |
+| air     | low     | 0.62     | 0.86  | 6.6 %    | 0.5 %    | 20.1 %    | 10 % × 13 % | 146   | 1.26 M    | —      |
+
+### Probes (`hex` and luma)
+
+| Preset  | Profile | Asphalt lit    | Asphalt shade  | Pavement lit   | Wall sun       | Wall shade     | Sky zenith     | Cab roof       | Cab side       |
+| ------- | ------- | -------------- | -------------- | -------------- | -------------- | -------------- | -------------- | -------------- | -------------- |
+| corner  | desktop | `#273047` 0.19 | `#222C44` 0.17 | `#727682` 0.46 | `#A3A276` 0.62 | —              | `#7E9EDF` 0.61 | `#655615` 0.33 | `#856D0B` 0.42 |
+| corner  | phone   | `#273047` 0.19 | `#222C44` 0.17 | `#727682` 0.46 | `#A3A276` 0.62 | —              | `#7E9EDF` 0.61 | `#665A16` 0.34 | `#856D0B` 0.42 |
+| corner  | low     | `#615D63` 0.37 | `#605C63` 0.37 | `#C3B7B0` 0.73 | `#A2A177` 0.62 | —              | `#8CACF0` 0.67 | `#655A1A` 0.34 | `#836C11` 0.42 |
+| pickup  | desktop | `#2D364D` 0.21 | `#303A52` 0.23 | `#7B7E8A` 0.50 | `#6886A4` 0.51 | —              | `#C5D6ED` 0.83 | `#836A2F` 0.42 | `#66530D` 0.32 |
+| pickup  | phone   | `#2D364D` 0.21 | `#2F3952` 0.22 | `#7B7E8A` 0.50 | `#6886A4` 0.51 | —              | `#C5D6ED` 0.83 | `#836C31` 0.43 | `#69550E` 0.33 |
+| pickup  | low     | `#6B676D` 0.41 | `#6D696E` 0.42 | `#CABDB4` 0.75 | `#6986A2` 0.51 | —              | `#C9D9F0` 0.84 | `#7C6835` 0.41 | `#675513` 0.33 |
+| traffic | desktop | `#5D5960` 0.35 | —              | `#B0A591` 0.65 | `#80704A` 0.44 | `#413C2D` 0.24 | `#1B7EF5` 0.45 | `#8E7222` 0.45 | `#CC960F` 0.60 |
+| traffic | phone   | `#5D5960` 0.35 | —              | `#B3A893` 0.66 | `#82734D` 0.45 | `#423C2E` 0.24 | `#1B7EF5` 0.45 | `#907323` 0.45 | `#CC970F` 0.60 |
+| traffic | low     | `#615D63` 0.37 | —              | `#C4B8A3` 0.73 | `#837451` 0.46 | `#474233` 0.26 | `#217FF1` 0.45 | `#897028` 0.44 | `#C89616` 0.59 |
+| air     | desktop | —              | —              | `#BFB3A9` 0.71 | `#F0DA94` 0.85 | —              | `#1981E3` 0.45 | —              | `#E0A400` 0.65 |
+| air     | phone   | —              | —              | `#C0B3A9` 0.71 | `#F0DA94` 0.85 | —              | `#1981E3` 0.45 | —              | `#E0A400` 0.65 |
+| air     | low     | —              | —              | `#CFC2B7` 0.77 | `#EDD896` 0.85 | —              | `#218CF1` 0.49 | —              | `#DCA408` 0.65 |
+
+### Scores (rows 1–6 and 10)
+
+| Preset  | Profile | 1 Key | 2 Highlights | 3 Darks | 4 Road | 5 Saturation | 6 Hero cab | 10 Depth | Sum (of 21) |
+| ------- | ------- | ----- | ------------ | ------- | ------ | ------------ | ---------- | -------- | ----------- |
+| corner  | desktop | 1     | 1            | 2       | 1      | 1            | 1          | 2        | 9 / 21      |
+| corner  | phone   | 1     | 1            | 2       | 1      | 1            | 1          | 2        | 9 / 21      |
+| corner  | low     | 2     | 2            | 3       | 2      | 1            | 1          | 2        | 13 / 21     |
+| pickup  | desktop | 2     | 1            | 2       | 1      | 2            | 1          | 2        | 11 / 21     |
+| pickup  | phone   | 2     | 1            | 2       | 1      | 2            | 1          | 2        | 11 / 21     |
+| pickup  | low     | 3     | 2            | 2       | 2      | 2            | 1          | 2        | 14 / 21     |
+| traffic | desktop | 3     | 3            | 2       | 2      | 3            | 1          | 3        | 17 / 21     |
+| traffic | phone   | 3     | 3            | 2       | 2      | 3            | 1          | 3        | 17 / 21     |
+| traffic | low     | 3     | 3            | 2       | 2      | 2            | 1          | 3        | 16 / 21     |
+| air     | desktop | 3     | 3            | 2       | —      | 2            | 1          | 2        | 13 / 18     |
+| air     | phone   | 2     | 3            | 2       | —      | 2            | 1          | 2        | 12 / 18     |
+| air     | low     | 2     | 3            | 2       | —      | 1            | 1          | 2        | 11 / 18     |
+
+**What the baseline says.**
+
+- Desktop and phone score the same. Phone draws about 10 % fewer triangles and skips GTAO and bloom.
+- Corner and pickup fail on key, highlights and road: the asphalt is navy at L 0.19–0.21 against the 0.38–0.48 target.
+- Traffic is closest to the target (17/21). Its cab is the only hero problem.
+- The cab is 23–25 % of frame height in every preset against 45–55 %: row 6 fails everywhere. Air frames the cab at 10 % on purpose, to show the ramp.
+- Low, which has no post chain, renders the asphalt lilac-grey (`#615D63`, L 0.37) and scores 3–4 points higher on corner and pickup. So the navy road appears with the post chain; which pass or setting causes it is still to find.
+
 ## Loop log
 
-| Date       | Branch         | Item                                                                        | Before | After                 | Notes                         |
-| ---------- | -------------- | --------------------------------------------------------------------------- | ------ | --------------------- | ----------------------------- |
-| 2026-11-23 | docs/gdd-merge | GDD merge (v1 + IO v2 → one GDD) and this note                              | —      | —                     | baseline not yet instrumented |
-| 2026-11-23 | feat/economy   | Measurement, wallet, tuning, shop + cosmetics, challenges + missions, nitro | —      | baseline instrumented | —                             |
+| Date       | Branch               | Item                                                                        | Before | After                           | Notes                           |
+| ---------- | -------------------- | --------------------------------------------------------------------------- | ------ | ------------------------------- | ------------------------------- |
+| 2026-11-23 | docs/gdd-merge       | GDD merge (v1 + IO v2 → one GDD) and this note                              | —      | —                               | baseline not yet instrumented   |
+| 2026-11-23 | feat/economy         | Measurement, wallet, tuning, shop + cosmetics, challenges + missions, nitro | —      | baseline instrumented           | —                               |
+| 2026-12-05 | feat/fidelity-phase0 | Fidelity Phase 0: look metrics, probes, fx staging, budgets, capture + diff | —      | [[#Phase 0 baseline scorecard]] | look baseline, no visual change |
 
 ## Related
 

@@ -26,7 +26,9 @@
     "art:facades": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/facade_kit.py -- tools/art/source && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/facade_bake.py -- tools/art/source/facade_kit.glb client/public/textures/facade",
     "art:animals": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/animals.py -- client/public/models",
     "art:city": "npm run art:landmarks && npm run art:props && npm run art:facades",
-    "art:check": "node tools/art/check.ts"
+    "art:check": "node tools/art/check.ts",
+    "art:capture": "node tools/art/capture.ts",
+    "art:diff": "node tools/art/diff.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
