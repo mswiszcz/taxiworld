@@ -61,7 +61,7 @@ This note is what every improvement loop reads and updates. [[Game Design Docume
 
 ## Phase 0 baseline scorecard
 
-The look baseline for the [[Low-Poly Fidelity Plan]], captured on 2026-12-05 at commit `07f67b3` (branch `feat/fidelity-phase0`). Every later fidelity phase re-runs it and records the change here.
+The look baseline for the [[Low-Poly Fidelity Plan]], captured on 2026-12-05 at commit `d2884c5` (branch `feat/fidelity-phase0`). Every later fidelity phase re-runs it and records the change here.
 
 **How to re-run.** With `npm run dev` up, `npm run art:capture` drives agent-browser through every preset × fx × profile at 1600 × 900 and writes `<shot>[-<fx>]-<profile>.png` plus `metrics.json` (the `__camera.look()` metrics, probes and `__camera.stats` of each frame) to `tools/art/captures/<time>-<sha>/` (gitignored). Options: `--url`, `--shots corner,pickup,traffic`, `--fx none,drift`, `--profiles desktop,phone,low`, `--session`, `--out`. `npm run art:diff -- <before> <after> [--reference <dir>]` prints per-image RMSE (0–1) and the changed-pixel share, writes `diff.json` and one 3-up contact sheet per image (reference | before | after, 800 × 450 panels) to `<after>/diff/`. The reference panel is `<dir>/<shot>.png`, grey when missing; this run used `docs/gdd/reference/london-pickup.png` for corner and pickup, `ny-downtown-rush.png` for traffic and `sf-big-air.png` for air. A pixel counts as changed when a channel moves by more than 3 levels: separate SwiftShader browser sessions differ by 1–3 levels on about 8 % of the desktop frame (GTAO), which is noise. Two loads in one session differ in 0.03–0.04 % of pixels.
 
