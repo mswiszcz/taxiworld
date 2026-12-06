@@ -16,9 +16,9 @@ const CLASS_OF: Record<Area["kind"], number> = {
 };
 
 const NODE_COLORS = [
-  new Color("#C6BFB5"),
+  new Color("#C2BBB1"),
   new Color("#698C4E"),
-  new Color("#CFC8B8"),
+  new Color("#CBC4B4"),
   new Color("#2E7FB8"),
 ];
 const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "plaza", "none"];
