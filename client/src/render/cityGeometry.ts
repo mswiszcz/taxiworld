@@ -181,7 +181,7 @@ const ROAD_COLORS: Record<RoadKind, string> = {
   service: "#827F88",
   pedestrian: "#CFC8B8",
 };
-const PAVEMENT_BLEND = new Color("#C9BFB1");
+const PAVEMENT_BLEND = new Color("#C6BFB5");
 const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
 const KERB_SHADE = [
   new Color("#CFC5B6"),

@@ -34,13 +34,13 @@ const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, pho
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
-const ENVIRONMENT_INTENSITY = 0.25;
+const ENVIRONMENT_INTENSITY = 0.12;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
-const SUN = { color: "#FFD9A8", intensity: 3.2 } as const;
-const FILL = { sky: "#D8D2E6", ground: "#C9A988", intensity: 2.6 } as const;
+const SUN = { color: "#FFD9A8", intensity: 3 } as const;
+const FILL = { sky: "#DCD6E2", ground: "#C9A988", intensity: 2.8 } as const;
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
