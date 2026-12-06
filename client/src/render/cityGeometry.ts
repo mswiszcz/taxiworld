@@ -103,7 +103,7 @@ import {
   type MarkingColor,
 } from "./streetMarkings.ts";
 import { mountWallAds, type WallAdMount } from "./buildings/wallAds.ts";
-import { waterfrontGeometry } from "./waterfrontGeometry.ts";
+import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
 
 export const CHUNK_SIZE = 256;
 export const DRAPE_STEP = 3;
@@ -219,6 +219,7 @@ export interface CityDetail {
   awnings: boolean;
   roofDetail: boolean;
   roadSpan: number;
+  waterfront: WaterfrontStyle;
 }
 
 export const FULL_DETAIL: CityDetail = {
@@ -226,6 +227,7 @@ export const FULL_DETAIL: CityDetail = {
   awnings: true,
   roofDetail: true,
   roadSpan: ROAD_SPAN,
+  waterfront: "full",
 };
 
 export interface BuildingDecor {
@@ -277,6 +279,7 @@ export interface CityGeometry {
   grass: BufferGeometry | undefined;
   banks: BufferGeometry | undefined;
   bankPaving: BufferGeometry | undefined;
+  parapetRuns: readonly ParapetRun[];
   roads: BufferGeometry | undefined;
   markings: BufferGeometry | undefined;
   bridges: BufferGeometry | undefined;
@@ -353,9 +356,9 @@ export function buildCityGeometry(
           shore,
           surface.waterLevel(river.polygon) + WATER_LIFT,
           surface.surfaceHeight,
-          roads,
+          { roads, spans, style: (decor.detail ?? FULL_DETAIL).waterfront },
         )
-      : { banks: undefined, bankPaving: undefined };
+      : { banks: undefined, bankPaving: undefined, parapetRuns: [] };
   return {
     buildingChunks: buildings.chunks,
     wallAdMounts: buildings.wallAdMounts,

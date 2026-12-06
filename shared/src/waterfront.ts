@@ -1,5 +1,6 @@
 import type { Area, CityData, Road, Vec2 } from "./city.ts";
 import { distanceToSegment } from "./perimeter.ts";
+import type { BridgeSpan, BridgeStation } from "./physics.ts";
 import type { SurfacePoint } from "./terrain.ts";
 
 const CELL = 2;
@@ -8,6 +9,12 @@ const APRON_DEPTH = 14;
 const FLAT_PAVING = 3;
 const WATER_MARGIN = 4;
 const MAP_CUT = 0.3;
+const OPEN_STEP = 0.1;
+const OPEN_MARGIN = 0.5;
+const JOINT = 1e-6;
+
+export const SHORE_PARAPET = 1.1;
+export const PARAPET_CLEARANCE = 0.2;
 
 type Bounds = CityData["bounds"];
 type HeightAt = (x: number, y: number) => number;
@@ -16,6 +23,10 @@ export interface BankEdge {
   b: Vec2;
   nx: number;
   ny: number;
+}
+
+export interface ShoreEdge extends BankEdge {
+  open: boolean;
 }
 
 export type BankTile = readonly [
@@ -128,6 +139,140 @@ function roadClearance(roads: readonly Road[]): HeightAt {
 }
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
+
+interface DeckLine {
+  a: Vec2;
+  b: Vec2;
+  halfWidth: number;
+  ha: number;
+  hb: number;
+}
+
+const middle = ({ left, right }: BridgeStation): Vec2 => [
+  (left[0] + right[0]) / 2,
+  (left[1] + right[1]) / 2,
+];
+const halfWidthOf = ({ left, right }: BridgeStation): number =>
+  Math.hypot(right[0] - left[0], right[1] - left[1]) / 2;
+
+function deckLines(spans: readonly BridgeSpan[]): DeckLine[] {
+  return spans.flatMap((span) =>
+    [span.stations, ...span.abutments].flatMap((line) =>
+      line.slice(1).map((b, k) => {
+        const a = line[k]!;
+        return {
+          a: middle(a),
+          b: middle(b),
+          halfWidth: Math.max(halfWidthOf(a), halfWidthOf(b)),
+          ha: a.height,
+          hb: b.height,
+        };
+      }),
+    ),
+  );
+}
+
+export function shoreChains<T extends BankEdge>(edges: readonly T[]): T[][] {
+  const chains: T[][] = [];
+  for (const edge of edges) {
+    const last = chains.at(-1)?.at(-1);
+    if (last && joined(last.b, edge.a)) chains.at(-1)!.push(edge);
+    else chains.push([edge]);
+  }
+  const first = chains[0];
+  const tail = chains.at(-1);
+  if (chains.length > 1 && first && tail && joined(tail.at(-1)!.b, first[0]!.a)) {
+    chains[0] = [...chains.pop()!, ...first];
+  }
+  return chains;
+}
+
+const joined = (p: Vec2, q: Vec2): boolean =>
+  Math.abs(p[0] - q[0]) <= JOINT && Math.abs(p[1] - q[1]) <= JOINT;
+
+export function openShore(
+  edges: readonly BankEdge[],
+  spans: readonly BridgeSpan[],
+  floorAt: HeightAt,
+): ShoreEdge[] {
+  const decks = deckLines(spans).map((deck) => ({
+    ...deck,
+    minX: Math.min(deck.a[0], deck.b[0]) - deck.halfWidth,
+    maxX: Math.max(deck.a[0], deck.b[0]) + deck.halfWidth,
+    minY: Math.min(deck.a[1], deck.b[1]) - deck.halfWidth,
+    maxY: Math.max(deck.a[1], deck.b[1]) + deck.halfWidth,
+  }));
+  const crossable = (x: number, y: number, near: typeof decks): boolean => {
+    let floor: number | undefined;
+    for (const { a, b, halfWidth, ha, hb } of near) {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const length2 = dx * dx + dy * dy;
+      const t =
+        length2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / length2));
+      if (Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) > halfWidth) continue;
+      floor ??= floorAt(x, y);
+      const height = ha + (hb - ha) * t;
+      if (height >= floor && height < floor + SHORE_PARAPET + PARAPET_CLEARANCE) return true;
+    }
+    return false;
+  };
+  return shoreChains(edges).flatMap((chain) => {
+    const gaps: [number, number][] = [];
+    let start = 0;
+    for (const { a, b } of chain) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const near = decks.filter(
+        (deck) =>
+          deck.minX <= Math.max(a[0], b[0]) &&
+          deck.maxX >= Math.min(a[0], b[0]) &&
+          deck.minY <= Math.max(a[1], b[1]) &&
+          deck.maxY >= Math.min(a[1], b[1]),
+      );
+      const steps = near.length === 0 ? 0 : Math.max(1, Math.ceil(length / OPEN_STEP));
+      for (let k = 0; k <= steps && near.length > 0; k++) {
+        const t = k / steps;
+        if (!crossable(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near)) continue;
+        const at = start + length * t;
+        const from = at - length / steps - OPEN_MARGIN;
+        const to = at + length / steps + OPEN_MARGIN;
+        const last = gaps.at(-1);
+        if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+        else gaps.push([from, to]);
+      }
+      start += length;
+    }
+    start = 0;
+    return chain.flatMap((edge) => {
+      const { a, b } = edge;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const end = start + length;
+      const cuts = [0, 1];
+      for (const [from, to] of gaps) {
+        for (const s of [from, to]) {
+          if (s > start && s < end) cuts.push((s - start) / length);
+        }
+      }
+      cuts.sort((p, q) => p - q);
+      const at = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const pieces = cuts.slice(1).flatMap((t, i) => {
+        const from = cuts[i]!;
+        if (t - from <= 1e-9) return [];
+        const centre = start + length * ((from + t) / 2);
+        return [
+          {
+            ...edge,
+            a: from === 0 ? a : at(from),
+            b: t === 1 ? b : at(t),
+            open: gaps.some(([g0, g1]) => centre > g0 && centre < g1),
+          },
+        ];
+      });
+      start = end;
+      return pieces;
+    });
+  });
+}
 
 export class Waterfront {
   readonly edges: readonly BankEdge[];
