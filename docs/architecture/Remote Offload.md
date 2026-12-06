@@ -71,11 +71,13 @@ tools/remote/stack.sh up [ref]
 tools/remote/stack.sh exec <id> <cmd...>
 tools/remote/stack.sh fetch <id> <path> <local dir>
 tools/remote/stack.sh down <id>
+tools/remote/stack.sh list
 ```
 
 - `up` ships the commit, builds the browser image if needed, starts the services and prints the id. The id has the form `stack-<12 hex of the sha>-<epoch>-<pid>`. Warm, `up` takes about 10 s. The first run also builds the browser image (about 70 s) and pulls `postgres:18` and `redis:8`. The image is 3.15 GB. `up` waits for Postgres for up to 60 s, then waits up to 120 probes, 5 s apart, for the server on `:3000` and the client on `:5173`. If the app container stops, `up` prints its last log lines and fails.
 - The image tag is `tw-browser:<first 12 hex of the Dockerfile's sha256>`. A changed Dockerfile rebuilds the image.
 - Several stacks can run at once. Each has its own id, network and containers.
+- `list` prints the ids of the stacks on the box, one per line.
 - If `up` fails, it tears its stack down. On exit 75 `up` still tries the teardown once.
 - `up` fails on a box without `/dev/dri/card0` and `/dev/dri/renderD128`.
 
@@ -100,7 +102,19 @@ npm run remote:capture -- [ref] [-- <art:capture options>]
 
 `capture.sh` brings up a stack for the ref, runs `tools/art/capture.ts` inside it with the options you pass, and fetches the result. The default capture is 3 shots × 3 profiles. Measured: about 90 s, 9 PNGs plus `metrics.json` and `renderer.txt`.
 
-The files land in `tools/art/captures/<UTC time>-<short sha>/` on the Mac. That directory is gitignored. The stack is torn down when the capture ends.
+The files land in `tools/art/captures/<UTC time>-<short sha>/` on the Mac. That directory is gitignored. The stack is torn down when the capture ends. `capture.sh` sets `--out` itself and refuses one from the caller (exit 2).
+
+### Before and after
+
+Capture the base commit and the head commit, then diff the two directories:
+
+```sh
+npm run remote:capture -- <base sha>
+npm run remote:capture -- <head sha>
+npm run art:diff -- <before dir> <after dir>
+```
+
+There is no stored baseline: a before-set for any commit takes about 90 s. Two runs of one commit in separate stacks were identical (12 frames, 0.00 % changed pixels, RMSE 0.0000, measured 2026-12-06 on `9e27da6`), so a changed pixel comes from the code. The software renderer on the Mac differs between sessions on about 8 % of a desktop frame ([[Improvement Loop]]).
 
 > [!warning] Renderer
 > Never diff a capture against one made by another renderer. Check `renderer.txt` first. See [[Improvement Loop]].
@@ -113,7 +127,7 @@ The files land in `tools/art/captures/<UTC time>-<short sha>/` on the Mac. That 
 - Debian bookworm's Mesa 22.3 cannot drive this GPU (RDNA4, gfx1201). The browser image is based on `node:24.22.2-trixie` and takes Mesa from trixie itself (25.0.7 when measured). The gate image stays on bookworm.
 - On the GPU, `EXT_disjoint_timer_query_webgl2` is present and `__camera.stats.gpu` is defined. Example, desktop profile: scene 0.73 ms, bloom 0.16 ms, output 0.03 ms.
 - On SwiftShader that timer is undefined. See [[Client]], "Headless numbers".
-- `agent-browser` is pinned to 0.39.0 in the image.
+- `agent-browser` is pinned to 0.39.0 and Chrome for Testing to 158.0.8127.107 in the image, so a rebuild cannot change the renderer by itself. Raise the two versions together, then take new before-captures.
 
 > [!warning] Compare captures from one renderer only
 > The SwiftShader noise figures in [[Improvement Loop]] do not apply to GPU runs. Runs from different renderers are not comparable.
@@ -126,8 +140,12 @@ The files land in `tools/art/captures/<UTC time>-<short sha>/` on the Mac. That 
 - `capture.ts` calls git. So `up` makes the snapshot a minimal git repository whose `HEAD` is the SHA.
 - A command run through `exec` that itself exits 255 is reported as 75.
 - There is no SwiftShader switch. `up` fails on a box without the DRI devices.
-- A stack whose agent was killed, or one that lost its connection during `up`, keeps running. List stacks with `homelab 'docker ps --filter name=^tw-stack- --format "{{.Names}}"'` and remove one with `tools/remote/stack.sh down <id>`. The id is the container name without the `tw-` prefix and the `-app`, `-pg` or `-redis` suffix.
+- A stack whose agent was killed, or one that lost its connection during `up`, keeps running. `tools/remote/stack.sh list` prints the running ids; remove one with `tools/remote/stack.sh down <id>`.
 - A running stack still shares the CPU with a gate. If a gate goes red only on test timeouts while a capture or e2e run is busy, run it again.
+
+## Agent briefs
+
+`docs/superpowers/ledger/briefs/remote-browser.md` is the section to point e2e, preview and visual-pass workers at. It holds the rules (no local dev server or browser, one stack per worker, always `down`) and the command sequence.
 
 ## In the Claude Code sandbox
 
