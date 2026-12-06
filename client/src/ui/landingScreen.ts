@@ -212,7 +212,7 @@ export function renderLandingScreen(
   const ownAccounts = platform.allowsOwnAccounts;
   const canvas = el("canvas", {
     class: "preview-canvas",
-    "aria-label": "Rotating preview of your car and driver",
+    "aria-label": "Rotating preview of your car and persona",
     role: "img",
   });
   const carDetails = el("div", { class: "details", "aria-live": "polite" });

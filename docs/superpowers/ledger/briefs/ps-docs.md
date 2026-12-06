@@ -28,7 +28,7 @@ A parallel task is changing these client rules right now; document them as state
    - `docs/art/Vehicles and Characters.md` (57, 73, 93, 121), `docs/art/Art Direction.md` (53, 70), the Fidelity Gap page for vehicles and characters (58, 163, 165, 201), `docs/art/Asset Backlog.md` (27), `docs/art/Tripo Queue.md` (54 and the kit table: the four carried-over tops `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` need boards and models), `docs/art/Tripo Reference Boards.md`, the Low-Poly Fidelity Plan.
    - `docs/architecture/Protocol.md` (49), `Client.md` (568), `Server.md`, `Cab Customisation.md` (91), `Improvement Loop.md` (45), `docs/gdd/Game Rules.md` (430, 433), the GDD section "Cars and drivers" and around line 236.
    - Root `CLAUDE.md`, Layout: "car/driver roster" → "car roster, persona".
-   Find the real paths with `rg --files docs | rg -i '<name>'`.
+     Find the real paths with `rg --files docs | rg -i '<name>'`.
 3. `rg -n -i "ruby|\bdex\b|pearl|driver\.glb|outfit|driverPortrait" docs CLAUDE.md --glob '!docs/superpowers/**'` afterwards: every remaining hit is either unrelated (say why) or fixed.
 
 ## Fence
