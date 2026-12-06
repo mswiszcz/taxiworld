@@ -30,7 +30,8 @@ const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
 const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
 const KERB_OFFSET = 3;
 const ROUTE_AHEAD = 220;
-const ROUTE_BEARINGS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, Math.PI];
+const ROUTE_TURN_FROM = 15;
+const ROUTE_BEARINGS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, Math.PI];
 
 const PARKED: CabFxInput = {
   speed: 0,
@@ -61,6 +62,7 @@ export interface FxContext {
 export interface StagedFx {
   root: Group;
   count(): number;
+  dispose(): void;
 }
 
 function frames(seconds: number): number {
@@ -126,28 +128,38 @@ function nearest<T>(items: readonly T[], at: Vec2, position: (item: T) => Vec2):
   return best;
 }
 
-function routePoints({ world, city, cab }: FxContext): Vec2[] | undefined {
+function routePoints({ world, city, cab }: FxContext): Vec2[] {
   const graph = new RoadGraph(
     city.roads,
     (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
   );
   const from: Vec2 = [cab.x, cab.y];
-  let fallback: Vec2[] | undefined;
   for (const turn of ROUTE_BEARINGS) {
     const heading = cab.heading + turn;
     const path = graph.path(from, [
       cab.x + Math.cos(heading) * ROUTE_AHEAD,
       cab.y + Math.sin(heading) * ROUTE_AHEAD,
     ]);
-    if (!path) continue;
-    const points: Vec2[] = [from, ...path];
-    fallback ??= points;
-    if (routeTurns(points).some((corner) => corner.along <= SIGN_RANGE)) return points;
+    const points: Vec2[] = [from, ...(path ?? [])];
+    if (
+      routeTurns(points).some(
+        (corner) => corner.along >= ROUTE_TURN_FROM && corner.along <= SIGN_RANGE,
+      )
+    ) {
+      return points;
+    }
   }
-  return fallback;
+  throw new Error(
+    `route fx: no route from the cab turns ${ROUTE_TURN_FROM}-${SIGN_RANGE} m ahead on any of ${ROUTE_BEARINGS.length} bearings`,
+  );
 }
 
-function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[] {
+function props(
+  fx: FxStage,
+  context: FxContext,
+  effects: CabEffects,
+  disposers: (() => void)[],
+): Object3D[] {
   const { world, city, cab, time } = context;
   const at: Vec2 = [cab.x, cab.y];
   switch (fx) {
@@ -196,8 +208,12 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
         (x, y, radius) => !world.isBlocked(x, y, radius),
         false,
       );
-      signs.setRoute(points);
+      signs.setRoute(points, cab.z);
       signs.update(time, 0);
+      disposers.push(
+        () => ribbon.dispose(),
+        () => signs.dispose(),
+      );
       return [ribbon.mesh, signs.mesh];
     }
     default:
@@ -209,12 +225,21 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const random = mulberry32(SEED);
   const particles = new Particles(undefined, random);
   const effects = new CabEffects(context.quality, particles, random);
-  const root = new Group().add(effects.root, particles.points, ...props(fx, context, effects));
+  const disposers: (() => void)[] = [];
+  const root = new Group().add(
+    effects.root,
+    particles.points,
+    ...props(fx, context, effects, disposers),
+  );
   const tracker = new CabFxTracker();
   const { camera, height, cab } = context;
   for (const { input, back } of beats(fx)) {
     effects.update(behind(cab, back), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
   }
-  return { root, count: () => effects.count + particles.count };
+  return {
+    root,
+    count: () => effects.count + particles.count,
+    dispose: () => disposers.forEach((dispose) => dispose()),
+  };
 }

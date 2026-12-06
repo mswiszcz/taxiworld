@@ -1301,13 +1301,13 @@ export class Match {
     if (!ribbon || !signs) return;
     if (along === undefined) {
       this.routeRevision = -1;
-      signs.setRoute(undefined);
+      signs.setRoute(undefined, z);
       return ribbon.hide();
     }
     if (this.navigator.revision !== this.routeRevision) {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
-      signs.setRoute(this.navigator.route?.points);
+      signs.setRoute(this.navigator.route?.points, z);
     }
     ribbon.update(this.time, along, carrying);
     signs.update(this.time, along);

@@ -16,6 +16,8 @@ export const LOOK_AHEAD = 32;
 export const CLOSE_RANGE = 40;
 export const TURN_MIN_ANGLE = (35 * Math.PI) / 180;
 export const TURN_BLEND = 8;
+export const TURN_SPAN = 22;
+export const TURN_JITTER = (5 * Math.PI) / 180;
 export const SIGN_RANGE = 40;
 export const SIGN_COUNT = 3;
 export const SIGN_OFFSETS: readonly number[] = [6, 9, 12];
@@ -253,14 +255,15 @@ export function routeTurns(points: readonly Vec2[]): Turn[] {
     blended.push({ ...sharpest, heading: first.heading, angle });
   };
   for (const bend of bends) {
-    if (
+    const joins =
       cluster &&
-      cluster.first.direction === bend.direction &&
-      bend.along - cluster.lastAlong <= TURN_BLEND
-    ) {
-      cluster.angle += bend.angle;
+      bend.along - cluster.lastAlong <= TURN_BLEND &&
+      bend.along - cluster.first.along <= TURN_SPAN;
+    const sameWay = cluster?.first.direction === bend.direction;
+    if (cluster && joins && (sameWay || bend.angle < TURN_JITTER)) {
+      cluster.angle += sameWay ? bend.angle : -bend.angle;
       cluster.lastAlong = bend.along;
-      if (bend.angle > cluster.sharpest.angle) cluster.sharpest = bend;
+      if (sameWay && bend.angle > cluster.sharpest.angle) cluster.sharpest = bend;
     } else {
       flush();
       cluster = { first: bend, sharpest: bend, angle: bend.angle, lastAlong: bend.along };
@@ -302,6 +305,13 @@ export function turnSignSpot(
     }
   }
   return undefined;
+}
+
+export function turnSignSpots(
+  points: readonly Vec2[],
+  isClear: (x: number, y: number, radius: number) => boolean,
+): TurnSignSpot[] {
+  return routeTurns(points).flatMap((turn) => turnSignSpot(turn, isClear) ?? []);
 }
 
 export function signsAhead(

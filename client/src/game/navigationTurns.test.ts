@@ -4,6 +4,7 @@ import {
   routeTurns,
   signsAhead,
   turnSignSpot,
+  turnSignSpots,
   type Turn,
   type TurnSignSpot,
 } from "./navigation.ts";
@@ -17,6 +18,22 @@ function bend(angle: number, leg = 30): Vec2[] {
     [leg, 0],
     [leg + Math.cos(turned) * leg, Math.sin(turned) * leg],
   ];
+}
+
+function trace(lead: number, bends: readonly number[], leg: number, tail: number): Vec2[] {
+  const points: Vec2[] = [[0, 0]];
+  let heading = 0;
+  const step = (length: number): void => {
+    const [x, y] = points.at(-1)!;
+    points.push([x + Math.cos(heading) * length, y + Math.sin(heading) * length]);
+  };
+  step(lead);
+  for (const bend of bends) {
+    heading += degrees(bend);
+    step(leg);
+  }
+  step(tail);
+  return points;
 }
 
 describe("routeTurns", () => {
@@ -82,6 +99,23 @@ describe("routeTurns", () => {
     expect(turns).toHaveLength(1);
   });
 
+  it("does not sum a long gentle arc into a turn", () => {
+    expect(routeTurns(trace(20, Array<number>(20).fill(2), 5, 20))).toEqual([]);
+  });
+
+  it("reports a smooth corner of small segments once", () => {
+    const turns = routeTurns(trace(30, Array<number>(10).fill(9), 2, 30));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.angle).toBeCloseTo(degrees(90), 1);
+    expect(turns[0]?.direction).toBe("left");
+  });
+
+  it("keeps a corner whole around a small counter bend", () => {
+    const turns = routeTurns(trace(30, [45, -2, 47], 3, 30));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.angle).toBeCloseTo(degrees(90), 1);
+  });
+
   it("keeps far apart bends separate", () => {
     const turns = routeTurns([
       [0, 0],
@@ -117,6 +151,18 @@ describe("turnSignSpot", () => {
 
   it("gives up when every spot is blocked", () => {
     expect(turnSignSpot(rightAngle, () => false)).toBeUndefined();
+  });
+});
+
+describe("turnSignSpots", () => {
+  const corner = bend(90);
+
+  it("places a sign for each turn with a clear spot", () => {
+    expect(turnSignSpots(corner, () => true)).toHaveLength(1);
+  });
+
+  it("places none when every spot is blocked", () => {
+    expect(turnSignSpots(corner, () => false)).toEqual([]);
   });
 });
 
