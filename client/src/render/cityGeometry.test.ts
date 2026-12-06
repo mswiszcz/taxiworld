@@ -594,6 +594,59 @@ describe("buildCityGeometry", () => {
       expect(Math.min(...lifts)).toBeCloseTo(KERB_FOOT, 4);
     });
 
+    describe("with a major and a minor road", () => {
+      const mixed = buildCityGeometry(
+        {
+          ...emptyCity,
+          roads: [
+            {
+              kind: "major",
+              width: 10,
+              bridge: false,
+              points: [
+                [0, 0],
+                [100, 0],
+              ],
+            },
+            {
+              kind: "minor",
+              width: 8,
+              bridge: false,
+              points: [
+                [0, 400],
+                [100, 400],
+              ],
+            },
+          ],
+        },
+        flat,
+      ).roads!;
+      const tierLifts = mixed.groups.map(({ start, count }) => {
+        const lifts = new Set<number>();
+        const index = mixed.index!;
+        for (let i = start; i < start + count; i++) {
+          lifts.add(Math.round(mixed.getAttribute("position").getY(index.getX(i)) * 1000));
+        }
+        return lifts;
+      });
+
+      it("tiers kerbs, minor, then major", () => {
+        expect(mixed.groups.length).toBe(3);
+        expect(tierLifts[0]!.has(Math.round(KERB_FOOT * 1000))).toBe(true);
+        expect([...tierLifts[1]!]).toEqual([Math.round(ROAD_LIFT.minor * 1000)]);
+        expect([...tierLifts[2]!]).toEqual([Math.round(ROAD_LIFT.major * 1000)]);
+      });
+
+      it("covers every triangle exactly once", () => {
+        const spans = mixed.groups.map(({ start, count }) => [start, start + count]);
+        expect(spans[0]![0]).toBe(0);
+        expect(spans.slice(1).map(([from]) => from)).toEqual(
+          spans.slice(0, -1).map(([, to]) => to),
+        );
+        expect(spans.at(-1)![1]).toBe(mixed.index!.count);
+      });
+    });
+
     describe("with kerb profiles", () => {
       const profiles = kerbProfiles(10, 1);
       const plus = profiles[0]!;

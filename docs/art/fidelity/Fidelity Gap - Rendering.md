@@ -228,6 +228,7 @@ Dependency: texture artist. Repaint or saturate the sky panorama only if the gra
 ### T10 · Cullable ground meshes (M) — GFX-16; P1-19
 
 - Split roads plus kerbs, markings and terrain into the existing 256 m chunk grid used for buildings (`cityView.ts`, `cityGeometry.ts`). Keep the per-layer `renderOrder` (`GROUND_LAYERS`) so the depth-free layering still holds.
+- **Built (Phase 1):** one `BatchedMesh` per ground layer with an instance per chunk and draw tier, so the cost is +0 draw calls and the chase-view triangles drop 36–60 % (see [[Client#Performance]]). The plan below proposed one mesh per chunk, which cost +60–140 calls when measured.
 - Cost: about +15–25 visible draw calls; submitted triangles drop from about 490k (always) to the visible set, roughly 40–60 % in a chase view.
 - Acceptance via `__taxiworld.stats()`:
   - chase-view triangles −40 %
