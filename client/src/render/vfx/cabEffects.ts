@@ -19,12 +19,13 @@ const FLAME = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
 const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
 const STREAK_TURBO = "#ff7a2f";
 const STREAK_FAST = "#9ef0ff";
-const DUST = "#efe6d2";
+const DUST = "#f3efe6";
 const SMOKE = "#f1eff6";
 const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
 const SMOKE_DENSITY_FLOOR = 0.6;
+const LANDING_MIN_CLUMPS = 24;
 const LANDING_ALONG = 2.7;
 const LANDING_ACROSS = 1.6;
 const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
@@ -340,7 +341,7 @@ export class CabEffects {
   }
 
   private dust(pose: CabPoseFx, strength: number): void {
-    const count = Math.ceil((22 + 18 * strength) * this.smokeScale);
+    const count = Math.max(LANDING_MIN_CLUMPS, Math.ceil((22 + 18 * strength) * this.smokeScale));
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
     for (let i = 0; i < count; i++) {
