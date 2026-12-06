@@ -8,7 +8,7 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { bakedAo } from "./vertexAo.ts";
+import { bakedAo, bakedTintMask } from "./vertexAo.ts";
 
 export interface BakedModel {
   solid: BufferGeometry | undefined;
@@ -46,10 +46,12 @@ export function bakeModel(root: Object3D, { local = false, glowSplit = true } = 
     const input = object.geometry as BufferGeometry;
     const geometry = input.index ? input.toNonIndexed() : input.clone();
     const ao = bakedAo(geometry);
+    const tintMask = bakedTintMask(geometry);
     for (const name of Object.keys(geometry.attributes)) {
       if (!KEPT.has(name)) geometry.deleteAttribute(name);
     }
     geometry.setAttribute("ao", ao);
+    geometry.setAttribute("tintMask", tintMask);
     geometry.applyMatrix4(object.matrixWorld);
     const lit = glowSplit && glowing(material);
     color.copy(material.color);

@@ -62,4 +62,25 @@ describe("bakeModel", () => {
       expect(solid?.getAttribute("ao").getX(7)).toBe(1);
     });
   });
+
+  describe("with a baked tint mask", () => {
+    it("keeps it as tintMask", () => {
+      const geometry = new BoxGeometry().toNonIndexed();
+      const count = geometry.getAttribute("position").count;
+      const mask = new Float32Array(count).fill(1).fill(0, 0, 6);
+      geometry.setAttribute("_tint", new BufferAttribute(mask, 1));
+      const { solid } = bakeModel(new Mesh(geometry, new MeshStandardMaterial()));
+      expect([
+        solid?.getAttribute("tintMask").getX(5),
+        solid?.getAttribute("tintMask").getX(6),
+      ]).toEqual([0, 1]);
+    });
+  });
+
+  describe("without a baked tint mask", () => {
+    it("lets every vertex take the instance tint", () => {
+      const { solid } = bakeModel(new Mesh(new BoxGeometry(), new MeshStandardMaterial()));
+      expect(solid?.getAttribute("tintMask").getX(7)).toBe(1);
+    });
+  });
 });

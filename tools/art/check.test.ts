@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkArt, checkFiles } from "./check.ts";
+import { checkArt, checkFiles, checkTreeTrunks } from "./check.ts";
 
 const CAB = fileURLToPath(new URL("../../client/public/models/cabbie.glb", import.meta.url));
 
@@ -29,5 +29,11 @@ describe("checkFiles", () => {
         "cabbie.glb: not listed in any family of tools/art/budgets.json",
       ]);
     });
+  });
+});
+
+describe("checkTreeTrunks", () => {
+  it("finds every shipped tree's crown joined to its trunk", async () => {
+    expect(await checkTreeTrunks()).toEqual([]);
   });
 });

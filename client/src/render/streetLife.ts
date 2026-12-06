@@ -14,9 +14,10 @@ import type { BakedModel } from "./modelBake.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
 import { propVariation } from "./vegetation.ts";
-import { withVertexAo } from "./vertexAo.ts";
+import { withTintMask, withVertexAo } from "./vertexAo.ts";
 
 const RECULL_DISTANCE = 8;
+const LOD_HYSTERESIS = RECULL_DISTANCE;
 const SIGNAL_TICKS_PER_SECOND = 4;
 const UP = new Vector3(0, 1, 0);
 
@@ -75,6 +76,7 @@ export class StreetLife {
   private readonly lastCull = new Vector3(Infinity, 0, 0);
   private readonly radiusSq: number;
   private readonly lodSq: number;
+  private readonly farSq: number;
   private readonly matrix = new Matrix4();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
@@ -93,7 +95,9 @@ export class StreetLife {
     const solid = batchFor(
       solids,
       usable.length,
-      withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      withTintMask(
+        withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      ),
     );
     const glow = batchFor(
       glows,
@@ -110,6 +114,7 @@ export class StreetLife {
     this.root.add(this.mesh, this.glow);
     this.radiusSq = radius * radius;
     this.lodSq = lodDistance * lodDistance;
+    this.farSq = (lodDistance + LOD_HYSTERESIS) ** 2;
     for (const item of usable) {
       const [x, y] = item.position;
       const position = new Vector3(x, groundAt(x, y), -y);
@@ -178,10 +183,11 @@ export class StreetLife {
       const distanceSq = dx * dx + dz * dz;
       this.near[id] = distanceSq < this.radiusSq;
       this.show(id, this.near[id] && !this.broken.has(id));
-      const far = farGeometry !== undefined && distanceSq > this.lodSq;
+      if (farGeometry === undefined) return;
+      const far = this.far[id] ? distanceSq >= this.lodSq : distanceSq > this.farSq;
       if (far === this.far[id]) return;
       this.far[id] = far;
-      this.mesh.setGeometryIdAt(id, far ? farGeometry! : nearGeometry);
+      this.mesh.setGeometryIdAt(id, far ? farGeometry : nearGeometry);
     });
   }
 
