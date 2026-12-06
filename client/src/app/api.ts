@@ -5,7 +5,10 @@ import type {
   ChallengesResponse,
   CityData,
   CityId,
+  LessonId,
+  LessonResultResponse,
   PartSlot,
+  SchoolState,
   StyleKind,
   CreatePartyResponse,
   LeaderboardEntry,
@@ -143,6 +146,18 @@ export function savePlate(token: string, plate: string): Promise<ShopState> {
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
+}
+
+export function fetchSchool(token: string): Promise<SchoolState> {
+  return request("/api/school", {}, token);
+}
+
+export function postLessonResult(
+  token: string,
+  lesson: LessonId,
+  score: number,
+): Promise<LessonResultResponse> {
+  return post("/api/school/results", token, { lesson, score });
 }
 
 export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {
