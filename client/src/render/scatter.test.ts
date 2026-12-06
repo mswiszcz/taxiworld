@@ -304,6 +304,57 @@ describe("scatterStreetLife", () => {
     });
   });
 
+  describe("with a shortcut beside a street tree", () => {
+    const city = { ...empty, roads: [avenue] };
+    const tree = scatterStreetLife(city, open).find(
+      (item) => isTree(item) && item.position[1] > 0,
+    )!;
+    const [tx, ty] = tree.position;
+    const shortcut = (path: Vec2[], gates: Shortcut["gates"]): Shortcut => ({
+      id: "tree-lane",
+      name: "Tree Lane",
+      path,
+      gates,
+      maxSeconds: 20,
+    });
+    const survives = (item: { position: Vec2 }) =>
+      item.position[0] === tx && item.position[1] === ty;
+
+    it("removes a tree whose trunk reaches into the 4 m lane", () => {
+      const path: Vec2[] = [
+        [tx + 4.2, ty - 30],
+        [tx + 4.2, ty + 30],
+      ];
+      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [])] }, open);
+      expect(items.some(survives)).toBe(false);
+    });
+
+    it("keeps a tree whose trunk is clear of the lane", () => {
+      const path: Vec2[] = [
+        [tx + 4.6, ty - 30],
+        [tx + 4.6, ty + 30],
+      ];
+      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [])] }, open);
+      expect(items.some(survives)).toBe(true);
+    });
+
+    it("keeps a tree off a gate cone beside the lane", () => {
+      const path: Vec2[] = [
+        [tx + 6, ty - 30],
+        [tx + 6, ty + 30],
+      ];
+      const gate = { left: [tx + 2.5, ty] as Vec2, right: [tx + 9.5, ty] as Vec2 };
+      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [gate])] }, open);
+      expect(items.some(survives)).toBe(false);
+      for (const end of [gate.left, gate.right]) {
+        for (const item of items.filter(isTree)) {
+          const gap = Math.hypot(item.position[0] - end[0], item.position[1] - end[1]);
+          expect(gap).toBeGreaterThanOrEqual(RADIUS[item.kind]);
+        }
+      }
+    });
+  });
+
   describe("with parallel dual carriageways", () => {
     it("places nothing on filled lane gaps or narrow central medians", () => {
       const nb: Road = {

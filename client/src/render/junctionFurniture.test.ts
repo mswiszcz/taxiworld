@@ -460,6 +460,45 @@ describe("zebra guard rails", () => {
       expect(kept[0]!.position[0]).toBeLessThan(blocker[0]);
     });
 
+    describe("with a shortcut mouth near a rail end", () => {
+      const eastRun = items
+        .filter((item) => item.position[0] > at + 5 && item.position[1] > 0)
+        .sort((a, b) => a.position[0] - b.position[0]);
+      const mouthX = eastRun[1]!.position[0] + 4.5;
+      const shortcuts = [
+        {
+          id: "mouth",
+          name: "Mouth",
+          path: [
+            [mouthX, -60],
+            [mouthX, 60],
+          ] as Vec2[],
+          gates: [],
+          maxSeconds: 20,
+        },
+      ];
+      const kept = rails(furnish(roads(at), { shortcuts }, [], BARE));
+
+      it("keeps every rail end 4 m off the path", () => {
+        expect(kept.length).toBeGreaterThan(0);
+        for (const item of kept) {
+          const { from, to } = rail(item.position, item.heading);
+          for (const end of [from, to]) {
+            expect(
+              distanceToSegment(end[0], end[1], [mouthX, -60], [mouthX, 60]),
+            ).toBeGreaterThanOrEqual(4);
+          }
+        }
+      });
+
+      it("drops the rail whose centre is clear but whose end is not", () => {
+        const clear = eastRun[1]!.position;
+        expect(
+          kept.some((item) => item.position[0] === clear[0] && item.position[1] === clear[1]),
+        ).toBe(false);
+      });
+    });
+
     it("stays off a zebra on a bridge", () => {
       const onBridge = layout.crossings.map((crossing) => ({ ...crossing, bridge: true }));
       const placed = scatterStreetLife({ ...empty, roads: roads(at) }, open, 1, [], onBridge);

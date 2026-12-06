@@ -199,6 +199,7 @@ const PROP_KEEPOUT = 1.5;
 const BLOCKADE_MARGIN = 4;
 const JUNCTION_KEEPOUT = 7;
 const SHORTCUT_KEEPOUT = 4;
+const GATE_POST_KEEPOUT = 0.8;
 const RAMP_RUN_UP = 40;
 const RAMP_LANDING = 20;
 
@@ -490,7 +491,11 @@ class Placer implements FurnitureSite, DressingSite {
       } else this.addKeepout({ position: prop.position, radius: PROP_KEEPOUT });
     }
     for (const keepout of keepouts) this.addKeepout(keepout);
-    for (const { path } of city.shortcuts ?? []) {
+    for (const { path, gates } of city.shortcuts ?? []) {
+      for (const { left, right } of gates) {
+        this.addKeepout({ position: left, radius: GATE_POST_KEEPOUT });
+        this.addKeepout({ position: right, radius: GATE_POST_KEEPOUT });
+      }
       for (let i = 1; i < path.length; i++) {
         const [a, b] = [path[i - 1]!, path[i]!];
         this.shortcuts.insertBox(
@@ -615,7 +620,7 @@ class Placer implements FurnitureSite, DressingSite {
     for (const keepout of this.keepouts.near(x, y, radius + reach)) {
       if (shapeGap(shape, disc(keepout.position, 0)) < keepout.radius + radius) return false;
     }
-    if (this.onShortcut(x, y)) return false;
+    if (this.onShortcut(shape, position, reach)) return false;
     if (this.crownTouchesWall(kind, position)) return false;
     return !this.inRampCorridor(x, y, radius);
   }
@@ -692,9 +697,10 @@ class Placer implements FurnitureSite, DressingSite {
     return true;
   }
 
-  private onShortcut(x: number, y: number): boolean {
-    for (const [a, b] of this.shortcuts.near(x, y, SHORTCUT_KEEPOUT)) {
-      if (distanceToSegment(x, y, a, b) < SHORTCUT_KEEPOUT) return true;
+  private onShortcut(shape: GroundShape, [x, y]: Vec2, reach: number): boolean {
+    const lane = SHORTCUT_KEEPOUT + shape.radius;
+    for (const [a, b] of this.shortcuts.near(x, y, lane + reach)) {
+      if (shapeGap(shape, { from: a, to: b, radius: 0 }) < lane) return true;
     }
     return false;
   }
