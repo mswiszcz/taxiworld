@@ -1,12 +1,27 @@
-import { PARTY_ERRORS, parsePartyCode, type PartyLookupResponse } from "@taxiworld/shared";
+import {
+  CARS,
+  LESSONS,
+  LESSON_IDS,
+  PARTY_ERRORS,
+  cabBuild,
+  parsePartyCode,
+  tunedSpec,
+  type LessonId,
+  type LessonStars,
+  type PartyLookupResponse,
+  type ShopState,
+} from "@taxiworld/shared";
 import {
   ApiError,
   crazyGamesSignIn,
   createGuest,
   createParty,
   fetchMe,
+  fetchSchool,
+  fetchShop,
   logout,
   lookupParty,
+  postLessonResult,
 } from "./app/api.ts";
 import {
   bootDestination,
@@ -26,18 +41,23 @@ import {
   type Loadout,
   type Session,
 } from "./app/storage.ts";
+import { cabLook } from "./game/cabLook.ts";
+import { shopBuild } from "./game/garage.ts";
 import { parseRoute, partyPath, rejoinSession, type Route } from "./game/partyRoute.ts";
 import { setTouchMode, watchTouchMode } from "./input/touchMode.ts";
 import { gameSocketUrl } from "./net/serverUrl.ts";
 import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, GameSocket } from "./net/socket.ts";
 import { cities } from "./play/cityCache.ts";
+import { LessonSaver } from "./play/lessonSaver.ts";
 import { Match } from "./play/match.ts";
 import { PartyStage } from "./play/partyHost.ts";
 import { PartySession } from "./play/partySession.ts";
+import { SchoolRun } from "./play/schoolRun.ts";
 import { initPlatform, platform } from "./platform/index.ts";
 import { el } from "./ui/dom.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
+import { renderSchoolScreen, type SchoolScreen } from "./ui/schoolScreen.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const pathRouting =
@@ -128,6 +148,24 @@ function expiredNotice(session: Session, again: string): string {
     : "Your session ended. Log in again.";
 }
 
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
+
+function sessionExpired(
+  session: Session,
+  renewed: boolean,
+  again: string,
+  resume: (fresh: Session) => void,
+): void {
+  forgetSession(session);
+  if (session.user.guest && !renewed && !accountSession()) {
+    void renewGuest(session, again, resume);
+    return;
+  }
+  showLanding(expiredNotice(session, again));
+}
+
 function showLanding(notice?: string): void {
   const landing = renderLandingScreen(
     {
@@ -139,6 +177,7 @@ function showLanding(notice?: string): void {
     },
     {
       drive: async (name, loadout) => play(await sessionFor(name), loadout),
+      school: async (name, loadout) => openSchool(await sessionFor(name), loadout),
       friends: async (name, loadout) => {
         const session = await sessionFor(name);
         const party = await createParty(session.token);
@@ -330,11 +369,15 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
   activeParty = code;
 }
 
-async function renewGuest(session: Session, loadout: Loadout): Promise<void> {
+async function renewGuest(
+  session: Session,
+  again: string,
+  resume: (fresh: Session) => void,
+): Promise<void> {
   try {
-    play(await guestSession(session.user.username), loadout, true);
+    resume(await guestSession(session.user.username));
   } catch {
-    showLanding("Couldn't get a new guest pass. Press Drive to try again.");
+    showLanding(`Couldn't get a new guest pass. Press ${again} to try again.`);
   }
 }
 
@@ -347,14 +390,8 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
     loadout,
     {
       exit: () => showLanding(),
-      unauthorized: () => {
-        forgetSession(session);
-        if (session.user.guest && !renewed && !accountSession()) {
-          void renewGuest(session, loadout);
-          return;
-        }
-        showLanding(expiredNotice(session, "Drive"));
-      },
+      unauthorized: () =>
+        sessionExpired(session, renewed, "Drive", (fresh) => play(fresh, loadout, true)),
     },
     {
       city: "london",
@@ -378,6 +415,84 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
   );
   mount(container, () => match.dispose());
   void match.start();
+}
+
+const NO_STARS = Object.fromEntries(LESSON_IDS.map((id) => [id, 0])) as LessonStars;
+
+function openSchool(session: Session, loadout: Loadout, renewed = false): void {
+  const expired = () =>
+    sessionExpired(session, renewed, "Driving School", (fresh) => openSchool(fresh, loadout, true));
+  let stars: LessonStars | null = null;
+  let shop: ShopState | undefined;
+  let screen: SchoolScreen | undefined;
+  let screenGeneration = -1;
+  const showing = () => (screenGeneration === generation ? screen : undefined);
+  const saver = new LessonSaver({
+    post: (lesson, score) => postLessonResult(session.token, lesson, score),
+    saved: (response) => {
+      stars = response.stars;
+      showing()?.setStars(stars);
+    },
+    sessionExpired: (error) => {
+      if (!isUnauthorized(error)) return false;
+      expired();
+      return true;
+    },
+  });
+
+  const runLesson = (id: LessonId) => {
+    if (!showing()) return;
+    const container = el("div", { class: "match" });
+    const run = new SchoolRun(
+      container,
+      {
+        lesson: LESSONS[id],
+        loadout,
+        spec: tunedSpec(CARS[loadout.car], shop?.tuning[loadout.car] ?? {}),
+        look: cabLook(
+          shop
+            ? shopBuild(shop, loadout.car, loadout.body)
+            : cabBuild(loadout.car, loadout.body, {}, undefined),
+        ),
+        saver,
+      },
+      { back: showScreen },
+    );
+    mount(container, () => run.dispose());
+    void run.start();
+  };
+
+  function showScreen(): void {
+    screen = renderSchoolScreen(stars, { drive: runLesson, back: () => goHome() });
+    mount(screen.element);
+    screenGeneration = generation;
+  }
+
+  showScreen();
+  void fetchShop(session.token).then(
+    (state) => (shop = state),
+    () => undefined,
+  );
+  fetchSchool(session.token).then(
+    (state) => {
+      stars ??= state.stars;
+      showing()?.setStars(stars);
+    },
+    (error: unknown) => {
+      const view = showing();
+      if (!view) return;
+      if (isUnauthorized(error)) return expired();
+      stars ??= NO_STARS;
+      view.setStars(stars);
+      view.element.append(
+        el(
+          "p",
+          { class: "form-error", role: "alert" },
+          error instanceof ApiError ? error.message : "Couldn't load your stars.",
+        ),
+      );
+    },
+  );
 }
 
 function show(route: Route): void {

@@ -6,6 +6,7 @@ import type {
   CityData,
   CityId,
   LessonId,
+  LevelId,
   LessonResultResponse,
   PartSlot,
   SchoolState,
@@ -92,8 +93,8 @@ export function fetchMe(token: string): Promise<unknown> {
   return request("/api/me", {}, token);
 }
 
-export function fetchCity(city: CityId): Promise<CityData> {
-  return request(`/api/cities/${city}`);
+export function fetchCity(level: LevelId): Promise<CityData> {
+  return request(`/api/cities/${level}`);
 }
 
 export function fetchLeaderboard(

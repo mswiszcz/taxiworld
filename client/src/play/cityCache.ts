@@ -1,17 +1,17 @@
-import type { CityData, CityId } from "@taxiworld/shared";
+import type { CityData, LevelId } from "@taxiworld/shared";
 import { fetchCity } from "../app/api.ts";
 
 const KEPT_CITIES = 2;
 
 export class CityCache {
-  private readonly requests = new Map<CityId, Promise<CityData>>();
+  private readonly requests = new Map<LevelId, Promise<CityData>>();
 
   constructor(
-    private readonly fetch: (city: CityId) => Promise<CityData>,
+    private readonly fetch: (level: LevelId) => Promise<CityData>,
     private readonly limit: number,
   ) {}
 
-  load(city: CityId): Promise<CityData> {
+  load(city: LevelId): Promise<CityData> {
     const cached = this.requests.get(city);
     if (cached) {
       this.requests.delete(city);
