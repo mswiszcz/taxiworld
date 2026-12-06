@@ -6,7 +6,7 @@ import { PLAIN, type Quad } from "../buildings/quads.ts";
 import type { RoofPoint } from "../buildings/roofShape.ts";
 
 const EPSILON = 1e-6;
-const MIN_PIECE = 1e-3;
+const MIN_PIECE = 0.05;
 
 export interface SlopeFace {
   eave: [Vec2, Vec2];
@@ -39,35 +39,58 @@ export function dormerFace(face: SlopeFace): Quad[] | undefined {
   const stretch = BAY_METRES / face.bay;
 
   const eaveAt = (s: number): Vec2 => [e0[0] + dx * s, e0[1] + dy * s];
-  const breakAt = (s: number): Vec2 => {
-    const t = (s - t0) / (t1 - t0);
-    return [b0[0] + (b1[0] - b0[0]) * t, b0[1] + (b1[1] - b0[1]) * t];
-  };
   const corner = (p: Vec2, h: number): [number, number, number] => [p[0], h, -p[1]];
   const uvOf = (p: Vec2, h: number): [number, number] => [
     (along(p) - face.along0) * stretch,
     Math.hypot(across(p), h - face.eaveHeight),
   ];
-  const piece = (points: [Vec2, Vec2, Vec2, Vec2], facade: [number, number]): Quad => {
-    const heights = [face.eaveHeight, face.eaveHeight, face.breakHeight, face.breakHeight];
-    return {
-      corners: points.map((p, k) => corner(p, heights[k]!)),
-      uv: points.map((p, k) => uvOf(p, heights[k]!)),
-      color: face.color,
-      facade,
-      surface: face.surface,
-    };
+  const piece = (points: readonly [Vec2, number][], facade: [number, number]): Quad => ({
+    corners: points.map(([p, h]) => corner(p, h)),
+    uv: points.map(([p, h]) => uvOf(p, h)),
+    color: face.color,
+    facade,
+    surface: face.surface,
+  });
+  const [eaveH, breakH] = [face.eaveHeight, face.breakHeight];
+  const snap = (s: number, end: Vec2): Vec2 => {
+    const m = eaveAt(s);
+    return Math.hypot(end[0] - m[0], end[1] - m[1]) <= MIN_PIECE ? end : m;
   };
-  const spread = ([p, q, r, s]: [Vec2, Vec2, Vec2, Vec2]) =>
-    Math.max(Math.hypot(q[0] - p[0], q[1] - p[1]), Math.hypot(r[0] - s[0], r[1] - s[1]));
-
-  const left: [Vec2, Vec2, Vec2, Vec2] = [e0, eaveAt(s0), breakAt(s0), b0];
-  const middle: [Vec2, Vec2, Vec2, Vec2] = [eaveAt(s0), eaveAt(s1), breakAt(s1), breakAt(s0)];
-  const right: [Vec2, Vec2, Vec2, Vec2] = [eaveAt(s1), e1, b1, breakAt(s1)];
+  const [m0, m1] = [snap(s0, e0), snap(s1, e1)];
   return [
-    ...(spread(left) > MIN_PIECE ? [piece(left, PLAIN)] : []),
-    piece(middle, [ATLAS_ROWS.dormer, NO_ATLAS]),
-    ...(spread(right) > MIN_PIECE ? [piece(right, PLAIN)] : []),
+    ...(m0 !== e0
+      ? [
+          piece(
+            [
+              [e0, eaveH],
+              [m0, eaveH],
+              [b0, breakH],
+            ],
+            PLAIN,
+          ),
+        ]
+      : []),
+    piece(
+      [
+        [m0, eaveH],
+        [m1, eaveH],
+        [b1, breakH],
+        [b0, breakH],
+      ],
+      [ATLAS_ROWS.dormer, NO_ATLAS],
+    ),
+    ...(m1 !== e1
+      ? [
+          piece(
+            [
+              [m1, eaveH],
+              [e1, eaveH],
+              [b1, breakH],
+            ],
+            PLAIN,
+          ),
+        ]
+      : []),
   ];
 }
 

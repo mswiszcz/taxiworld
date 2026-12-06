@@ -4,6 +4,7 @@ import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import type { FacadeStyle } from "../../facades.ts";
 import type { RoofEnvelope } from "../envelope.ts";
 import { roofFaces, roofOutline, surfaceUnder } from "../roofShape.ts";
+import { boxRing, roofBoxes } from "./roofDetail.ts";
 import {
   OVERLOOKED_RISE,
   VISIBLE_RISE,
@@ -117,6 +118,26 @@ describe("roofClutter", () => {
 
     it("is the same on every call", () => {
       expect(centres(roofClutter(roof(), FULL).roofUnit)).toEqual(centres(parts.roofUnit));
+    });
+  });
+
+  describe("with plant and a lift on a big roof", () => {
+    it("keeps every chimney off the boxes", () => {
+      for (let i = 0; i < 40; i++) {
+        const ring: Vec2[] = [
+          [i * 97, 0],
+          [i * 97 + 32, 0],
+          [i * 97 + 32, 24],
+          [i * 97, 24],
+        ];
+        const blocks = roofBoxes(ring, style(), 14, undefined)
+          .filter((box) => box.size[1] > 0.1)
+          .map((box) => boxRing(box.at, box.angle, box.size));
+        const parts = roofClutter(roof({ ring }), FULL);
+        for (const chimney of points(parts.chimney))
+          for (const block of blocks)
+            expect(pointInPolygon(chimney[0], chimney[1], block)).toBe(false);
+      }
     });
   });
 

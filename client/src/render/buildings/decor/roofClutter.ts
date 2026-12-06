@@ -2,7 +2,13 @@ import { BufferGeometry, Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, hash2, lerp, longestEdgeAngle, ringCentroid } from "../../cityMath.ts";
 import { PLINTH_STONE, WALL_SURFACE, type FacadeStyle } from "../../facades.ts";
-import { roofUnits, unitQuads, type JointLine, type UnitKind } from "../../roofKit/clutter.ts";
+import {
+  apart,
+  roofUnits,
+  unitQuads,
+  type JointLine,
+  type UnitKind,
+} from "../../roofKit/clutter.ts";
 import { chimneyPots, potQuads, type ChimneyTop } from "../../roofKit/pots.ts";
 import type { RoofEnvelope } from "../envelope.ts";
 import type { Joint } from "../plots.ts";
@@ -62,7 +68,13 @@ export function roofClutter(
   const rise = deck.height - start;
   const seen = !covered && rise <= VISIBLE_RISE;
   const overlooked = rise <= OVERLOOKED_RISE;
-  const stacks = style.roofDetail === "chimneys" ? chimneyStacks(ring, deck, start) : [];
+  const boxes = roofBoxes(ring, style, top - start, inner && { rise: roof.rise, top: inner });
+  const blocks = boxes
+    .filter((box) => box.size[1] > LOW_BOX)
+    .map((box) => boxRing(box.at, box.angle, box.size));
+  const stacks = (style.roofDetail === "chimneys" ? chimneyStacks(ring, deck, start) : []).filter(
+    (stack) => blocks.every((block) => apart(stack.ring, block, 0)),
+  );
   for (const stack of stacks) {
     if (hash2(...stack.top.at, CHIMNEY_SALT) >= kit.chimneys) continue;
     parts.chimney.push(quadGeometry(stack.quads)!);
@@ -73,17 +85,11 @@ export function roofClutter(
   }
   const floor = !inner ? ring : roof.shape === "mansard" ? inner : undefined;
   if (!seen || !floor || style.kind === "gothic") return parts;
-  const boxes = roofBoxes(ring, style, top - start, inner && { rise: roof.rise, top: inner });
   const units = roofUnits({
     ring: floor,
     margin: inner ? DECK_MARGIN : FLAT_MARGIN,
     base: deck.height,
-    keepOuts: [
-      ...stacks.map((stack) => stack.ring),
-      ...boxes
-        .filter((box) => box.size[1] > LOW_BOX)
-        .map((box) => boxRing(box.at, box.angle, box.size)),
-    ],
+    keepOuts: [...stacks.map((stack) => stack.ring), ...blocks],
     joints: joints.map(({ edge, at }): JointLine => {
       const [a, b] = [ring[edge]!, ring[(edge + 1) % ring.length]!];
       return { through: [lerp(a[0], b[0], at), lerp(a[1], b[1], at)], along: direction(a, b) };
