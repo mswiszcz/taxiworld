@@ -57,14 +57,14 @@ Plates (`PLATES` in `client/src/render/models/car.ts`): the bus's `TXW-04` goes 
 
 Four GLBs in `client/public/models/`: `ecar.glb`, `cabrio.glb`, `limo.glb`, `pickup.glb`. `bus.glb` is deleted. Root node named after the id, +X forward, origin on the ground at the centre. Every cab is a taxi: roof sign (`sign_#…`), checker band, plate, `paint_*` slots over the main body, the kit nodes (`rims_0..3_<corner>`, `spoiler_1`, `spoiler_3`, `exhaust_0`, `exhaust_1`).
 
-| id     | look                                                                                                                                                                                                          | length × width × height (m) |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| ecar   | angular electric saloon: a low wedge of flat brushed-steel panels with sharp creases, no grille, a full-width light bar front and rear, a dark glass roof, flush door handles, smooth disc wheels, no exhaust | 4.6 × 2.0 × 1.5             |
-| cabrio | two-door convertible, roof down, folded soft top behind the rear seats, low windscreen with a frame, open cabin with driver and rear passenger in view; the taxi sign sits on the windscreen frame            | 4.4 × 1.9 × 1.35            |
-| limo   | stretched saloon, long row of dark side windows, long bonnet, chrome trim, boot aerial; the taxi sign on the roof                                                                                             | 6.0 × 2.0 × 1.5             |
-| pickup | full-size American pickup: tall square bonnet, chrome bull bar and grille, big wheels, crew cab, open load bed with a toolbox; the taxi sign on the cab roof                                                  | 5.4 × 2.2 × 2.1             |
+| id     | look                                                                                                                                                                                                                                 | length × width × height (m) |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| ecar   | angular electric saloon: a low wedge of flat brushed-steel panels with sharp creases, no grille, a full-width light bar front and rear, a dark glass roof, flush door handles, smooth disc wheels, empty stock exhaust (`exhaust_0`) | 4.6 × 2.0 × 1.5             |
+| cabrio | two-door convertible, roof down, folded soft top behind the rear seats, low windscreen with a frame, open cabin with driver and rear passenger in view; the taxi sign sits on the windscreen frame                                   | 4.4 × 1.9 × 1.35            |
+| limo   | stretched saloon, long row of dark side windows, long bonnet, chrome trim, boot aerial; the taxi sign on the roof                                                                                                                    | 6.0 × 2.0 × 1.5             |
+| pickup | full-size American pickup: tall square bonnet, chrome bull bar, big wheels, crew cab, open load bed with a toolbox; the taxi sign on the cab roof                                                                                    | 5.4 × 2.2 × 2.1             |
 
-All four are in the `car` family in `tools/art/budgets.json`. The electric car's `exhaust_0` is an empty node and its `exhaust_1` is the oval tip, as on the Dawn Float. The vehicles-and-characters group limit rises from 1,572,864 to 1,835,008 bytes (seven cabs become ten).
+All four are in the `car` family in `tools/art/budgets.json`. The electric car's `exhaust_0` is an empty node and its `exhaust_1` is the oval tip, as on the Dawn Float. The vehicles-and-characters group limit rises from 1,572,864 to 2,097,152 bytes (seven cabs become ten), and the total model limit from 3,145,728 to 3,670,016 bytes.
 
 ### Open cabs
 
@@ -80,4 +80,4 @@ The cabrio shows its driver and its fare. The pickup's fare rides in the cab, no
 - Ids, names, taglines, colours, prices and starting stats above.
 - "Tesla-like" is read as a look (angular, steel, electric), not a brand. The user corrected an early reading: it is a car, not a bike.
 - The limo is 6 m, not a real limo's 8 m: the collision shape is a circle of radius 2.5 m at most.
-- The group byte limit goes up by 256 KiB.
+- The group byte limit goes up by 512 KiB.
