@@ -10,7 +10,15 @@ import {
   type PartSlot,
 } from "@taxiworld/shared";
 
-export const HORN_VARIANTS = ["classic", "bugle", "duck", "bus", "foghorn"] as const;
+export const HORN_VARIANTS = [
+  "classic",
+  "bugle",
+  "duck",
+  "bus",
+  "foghorn",
+  "chime",
+  "tuk",
+] as const;
 export type HornVariant = (typeof HORN_VARIANTS)[number];
 
 export const DECAL_DESIGNS = [
@@ -21,6 +29,11 @@ export const DECAL_DESIGNS = [
   "flames",
   "number",
   "bolt",
+  "chevron",
+  "sweep",
+  "flag",
+  "finish",
+  "stars",
 ] as const;
 export type DecalDesign = (typeof DECAL_DESIGNS)[number];
 
@@ -48,6 +61,7 @@ const STOCK_PARTS = Object.fromEntries(PART_SLOTS.map((slot) => [slot, 0])) as R
   number
 >;
 const STOCK_BAND: Decal = { design: "checker", color: "#1b1b1f" };
+const BAND_DESIGNS = ["checker", "racing", "chevron"] as const satisfies readonly DecalDesign[];
 const DECAL_KINDS = ["decalStripe", "decalGraphic"] as const;
 const UNBAKED = new Set(["trail", "horn", "plate", "windowTint"]);
 export const LONDON_PAINT = "#1b1b1f";
@@ -84,7 +98,7 @@ function decal(value: string | undefined): Decal | undefined {
 
 function bandOf(value: string | undefined): Decal | undefined {
   if (value === "off") return undefined;
-  return value === "racing" ? { design: "racing", color: STOCK_BAND.color } : STOCK_BAND;
+  return { design: oneOf(BAND_DESIGNS, value) ?? STOCK_BAND.design, color: STOCK_BAND.color };
 }
 
 export function cabLook(build: CabBuild | undefined): CabLook {

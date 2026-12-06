@@ -99,6 +99,12 @@ describe("encodeBuild", () => {
     expect(cabBuildSchema.parse(encodeBuild(build))).toEqual(build);
   });
 
+  it("round-trips a new paint and decal", () => {
+    const cosmetics: CosmeticLoadout = { paint: "paintMint", decalGraphic: "graphicStars" };
+    const build = cabBuild("cabbie", "hackney", cosmetics, undefined);
+    expect(cabBuildSchema.parse(encodeBuild(build)).cosmetics).toEqual(cosmetics);
+  });
+
   it("leaves the plate off the wire", () => {
     const build = cabBuild("cabbie", "hackney", FULL, "CAB 42");
     expect(cabBuildSchema.parse(encodeBuild(build)).plate).toBeUndefined();
