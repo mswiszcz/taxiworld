@@ -3,7 +3,7 @@ import {
   COSMETICS,
   TUNING_PARTS,
   isCar,
-  isPersonaPiece,
+  isPersonaItem,
   isShopItemId,
   isTuningPart,
   plateError,
@@ -43,7 +43,7 @@ function tuningPartFor(slot: string, item: string): TuningPartId | null {
 function cosmeticFor(kind: CosmeticKind, item: string): CosmeticId | null {
   return isShopItemId(item) &&
     !isTuningPart(item) &&
-    !isPersonaPiece(item) &&
+    !isPersonaItem(item) &&
     !isCar(item) &&
     COSMETICS[item].kind === kind
     ? item

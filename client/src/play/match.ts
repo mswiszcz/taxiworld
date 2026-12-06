@@ -72,7 +72,8 @@ import { MINIMAP_LABELS, nextMinimapMode } from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
-import { missionCard, shiftPayoutLines } from "../game/wallet.ts";
+import { missionCard } from "../game/wallet.ts";
+import { resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -166,8 +167,7 @@ export class Match {
   private shiftFresh = 0;
   private shiftGold = 0;
   private shiftCoins = 0;
-  private balance: number;
-  private readonly owned: ReadonlySet<string>;
+  private readonly shop: { balance: number; owned: ReadonlySet<string> } | undefined;
   private page: string[] | null = null;
   private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
@@ -227,8 +227,9 @@ export class Match {
     private readonly callbacks: MatchCallbacks,
     private readonly setup: MatchSetup,
   ) {
-    this.balance = setup.shop?.balance ?? 0;
-    this.owned = new Set(setup.shop?.owned ?? []);
+    this.shop = setup.party
+      ? undefined
+      : { balance: setup.shop?.balance ?? 0, owned: new Set(setup.shop?.owned ?? []) };
   }
 
   private get place(): string {
@@ -679,7 +680,9 @@ export class Match {
   }
 
   private showResults(hud: Hud, event: Extract<GameEvent, { kind: "shiftOver" }>): void {
-    this.balance += shiftPayoutLines(event.walletEarned, event.payout).total + this.shiftCoins;
+    const shop = this.shop;
+    if (!shop) return;
+    shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
     hud.showResults(
       {
         money: event.money,
@@ -700,7 +703,7 @@ export class Match {
               coins: this.shiftCoins,
             }
           : undefined,
-        shop: { balance: this.balance, owned: this.owned },
+        shop,
       },
       { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
       { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
@@ -723,7 +726,7 @@ export class Match {
           () => adBreak(() => platform.rewarded()),
           () =>
             claimAdBonus(token, claim).then((response) => {
-              this.balance = response.wallet;
+              if (this.shop) this.shop.balance = response.wallet;
               return response.wallet;
             }),
         ),

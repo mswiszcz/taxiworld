@@ -10,7 +10,11 @@ import argon2 from "argon2";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { handOverGuest, type GuestHandoverRepositories } from "../auth/guestHandover.ts";
+import {
+  handOverGuest,
+  revokeGuestSession,
+  type GuestHandoverRepositories,
+} from "../auth/guestHandover.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { User } from "../db/users.ts";
@@ -75,11 +79,6 @@ export function registerAuthRoutes(
     });
   }
 
-  async function adoptGuest(guest: { token: string; id: string }, userId: string): Promise<void> {
-    await inTransaction(pool, (client) => handOverGuest(client, repositories, guest.id, userId));
-    await sessions.destroy(guest.token);
-  }
-
   app.post("/api/auth/register", rateLimited, async (request, reply) => {
     const parsed = registerSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -89,7 +88,7 @@ export function registerAuthRoutes(
     const guest = await guestSessionOf(sessions, request);
     const user = await createAccount(username, await argon2.hash(password), guest?.id);
     if (!user) return reply.code(409).send({ error: "Username is already taken" });
-    if (guest) await sessions.destroy(guest.token);
+    if (guest) await revokeGuestSession(sessions, guest.token, request.log);
     const response: AuthResponse = {
       token: await sessions.create(user.id),
       user: { ...user, guest: false },
@@ -125,7 +124,10 @@ export function registerAuthRoutes(
       return reply.code(401).send({ error: INVALID_CREDENTIALS });
     }
     const guest = await guestSessionOf(sessions, request);
-    if (guest) await adoptGuest(guest, user.id);
+    if (guest) {
+      await inTransaction(pool, (client) => handOverGuest(client, repositories, guest.id, user.id));
+      await revokeGuestSession(sessions, guest.token, request.log);
+    }
     const response: AuthResponse = {
       token: await sessions.create(user.id),
       user: { id: user.id, username: user.username, guest: false },

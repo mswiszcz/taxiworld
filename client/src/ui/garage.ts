@@ -71,7 +71,7 @@ export interface GarageOptions {
 export interface Garage {
   entry: HTMLButtonElement;
   dialog: HTMLDialogElement;
-  /** Takes a shop state answered elsewhere (a persona piece bought in the editor). */
+  /** Takes a shop state answered elsewhere (a persona item bought in the editor). */
   receive(state: ShopState): void;
 }
 
@@ -429,7 +429,7 @@ export function garage({
         "p",
         { class: "field-hint", id: "garage-plate-hint" },
         !token
-          ? "Register to set your own plate."
+          ? "Drive once to set your own plate."
           : "2–8 letters, digits, spaces or hyphens. Free. The current UK plate format is refused.",
       ),
     );

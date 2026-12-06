@@ -56,12 +56,14 @@ export class WalletRepository {
   async transferOwner(client: Queryable, fromOwner: string, toOwner: string): Promise<void> {
     const { rows } = await client.query<{ coins: string }>(
       `WITH moved AS (
-         UPDATE wallet_ledger moved SET owner_id = $2
-         WHERE moved.owner_id = $1 AND NOT EXISTS (
-           SELECT 1 FROM wallet_ledger kept
-           WHERE kept.owner_id = $2 AND kept.reason = moved.reason AND kept.ref = moved.ref
-         )
-         RETURNING delta
+         UPDATE wallet_ledger moved
+         SET owner_id = $2, ref = CASE WHEN kept.id IS NULL THEN moved.ref ELSE moved.ref || '#' || moved.id END
+         FROM wallet_ledger guest
+         LEFT JOIN wallet_ledger kept
+           ON kept.owner_id = $2 AND kept.reason = guest.reason AND kept.ref = guest.ref
+         WHERE moved.id = guest.id AND guest.owner_id = $1
+           AND (kept.id IS NULL OR guest.reason = 'buy')
+         RETURNING moved.delta
        )
        SELECT COALESCE(SUM(delta), 0) AS coins FROM moved`,
       [fromOwner, toOwner],

@@ -125,6 +125,18 @@ describe("handing over a guest's loadout", () => {
     expect(new Set(await loadouts.owned(userId))).toEqual(new Set(["hornDuck", "bus"]));
   });
 
+  describe("when both bought the same cab", () => {
+    it("refunds nothing", async () => {
+      for (const ownerId of [userId, GUEST]) {
+        await wallet.credit(database.pool, ownerId, 900, "shift", `shift-${ownerId}`);
+        await loadouts.buy(ownerId, "bus");
+      }
+      await handOver();
+      expect(await wallet.balance(userId)).toBe(0);
+      expect(await loadouts.owned(userId)).toEqual(["bus"]);
+    });
+  });
+
   it("fills the account's gaps from the guest", async () => {
     await dress(GUEST, guestLook);
     await handOver();

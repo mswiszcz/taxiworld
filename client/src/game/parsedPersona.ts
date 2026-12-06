@@ -1,12 +1,12 @@
 import {
-  PERSONA_PIECE_IDS,
+  PERSONA_ITEM_IDS,
   defaultPersona,
   personaSchema,
   sanitisePersona,
   type Persona,
 } from "@taxiworld/shared";
 
-const ANY_PIECE: ReadonlySet<string> = new Set(PERSONA_PIECE_IDS);
+const ANY_ITEM: ReadonlySet<string> = new Set(PERSONA_ITEM_IDS);
 const decoded = new Map<string, Persona>();
 
 /**
@@ -17,7 +17,7 @@ export function parsedPersona(text: string): Persona {
   let persona = decoded.get(text);
   if (!persona) {
     const parsed = personaSchema.safeParse(text);
-    persona = parsed.success ? sanitisePersona(parsed.data, ANY_PIECE) : defaultPersona("male");
+    persona = parsed.success ? sanitisePersona(parsed.data, ANY_ITEM) : defaultPersona("male");
     decoded.set(text, persona);
   }
   return persona;

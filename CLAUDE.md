@@ -2,6 +2,10 @@
 
 3D multiplayer arcade taxi game in the browser, set in real cities generated from OpenStreetMap. Inspired by Crazy Taxi 1 and 3 — see `docs/gdd/` for the game design.
 
+## Status
+
+In development, not released: there are no real players and no production data. Change data models, wire formats and stored data freely; a migration may reset or drop data rather than carry it over. Revisit this section at launch.
+
 ## Layout
 
 - `shared/` — code and types used by both sides: constants, car roster, persona, city data format, WebSocket protocol (zod schemas for client→server), arcade car physics. Server tick rate and message formats live here only.
