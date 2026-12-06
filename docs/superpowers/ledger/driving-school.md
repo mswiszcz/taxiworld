@@ -18,20 +18,20 @@ Spec: [[2026-12-06-driving-school-design]]. Integration branch: `driving-school`
 
 ## Tasks
 
-| #   | Task                                                  | Tier  | Depends on      | Branch         | Status  | Verified SHA | Next action                                                       |
-| --- | ----------------------------------------------------- | ----- | --------------- | -------------- | ------- | ------------ | ----------------------------------------------------------------- |
-| C   | Contract: shared types, stubs, API shapes             | lead  | recon           | driving-school | done    | 1d64b3a      |                                                                   |
-| T1  | Remove hop                                            | haiku | recon R1        | ds-hop         | merged  | cc771ca      |                                                                   |
-| T2  | Lesson rules and scoring in `shared/src/school.ts`    | haiku | C               | ds-rules       | merged  | 9df6086      |                                                                   |
-| T3  | Server: stars table, endpoints, guest handover        | opus  | C               | ds-server      | merged  | 2ad419c      |                                                                   |
-| T4  | Client: school screen, HUD, results card, API client  | haiku | C               | ds-ui          | merged  | 1653637      |                                                                   |
-| T5  | School level, lesson data, level served by the server | opus  | T2              | ds-level       | merged  | 0db0b8c      |                                                                   |
-| T6  | Client: connectionless run, landing entry, wiring     | opus  | T2, T4, T5      | ds-run         | running |              | verify report and screenshots, merge, then T9 review and T10 docs |
-| T7  | Browser preview with screenshots                      | haiku | T6              |                | waiting |              |                                                                   |
-| T8  | Visual pass                                           | opus  | T7              |                | waiting |              |                                                                   |
-| T9  | Review of the merged range                            | opus  | T6              |                | waiting |              |                                                                   |
-| T10 | Docs                                                  | haiku | last code merge | ds-docs        | waiting |              |                                                                   |
-| G   | Gate: full suite on the final SHA merged with main    | lead  | all             |                | waiting |              |                                                                   |
+| #   | Task                                                  | Tier  | Depends on      | Branch         | Status        | Verified SHA | Next action                                                   |
+| --- | ----------------------------------------------------- | ----- | --------------- | -------------- | ------------- | ------------ | ------------------------------------------------------------- |
+| C   | Contract: shared types, stubs, API shapes             | lead  | recon           | driving-school | done          | 1d64b3a      |                                                               |
+| T1  | Remove hop                                            | haiku | recon R1        | ds-hop         | merged        | cc771ca      |                                                               |
+| T2  | Lesson rules and scoring in `shared/src/school.ts`    | haiku | C               | ds-rules       | merged        | 9df6086      |                                                               |
+| T3  | Server: stars table, endpoints, guest handover        | opus  | C               | ds-server      | merged        | 2ad419c      |                                                               |
+| T4  | Client: school screen, HUD, results card, API client  | haiku | C               | ds-ui          | merged        | 1653637      |                                                               |
+| T5  | School level, lesson data, level served by the server | opus  | T2              | ds-level       | merged        | 0db0b8c      |                                                               |
+| T6  | Client: connectionless run, landing entry, wiring     | opus  | T2, T4, T5      | ds-run         | fix round 1   | aa96ddf      | verify round 1 (decor off courses, touch HUD, readout), merge |
+| T7  | Browser preview with screenshots                      | haiku | T6              |                | done by T6    |              | browser check was part of T6                                  |
+| T8  | Visual pass                                           | opus  | T7              |                | waiting       |              | lead visual pass on round 1 screenshots                       |
+| T9  | Review of the merged range                            | opus  | T6              |                | running       |              | sort findings, one numbered fix round                         |
+| T10 | Docs                                                  | haiku | last code merge | ds-docs        | part A merged | c0d462a      | Client.md school section after T6 round 1                     |
+| G   | Gate: full suite on the final SHA merged with main    | lead  | all             |                | waiting       |              |                                                               |
 
 ## Pitfalls
 
@@ -45,12 +45,14 @@ Spec: [[2026-12-06-driving-school-design]]. Integration branch: `driving-school`
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                               | Wall time     | Outcome  | Notes                                                                                               |
-| --- | ----- | ----- | ---------------------------------- | ------------- | -------- | --------------------------------------------------------------------------------------------------- |
-| 1   | haiku | recon | hop touch points                   | 2 min         | accurate |                                                                                                     |
-| 2   | haiku | recon | client and server conventions      | 2 min         | accurate |                                                                                                     |
-| 3   | haiku | impl  | T2 lesson rules                    | 5 min         | clean    |                                                                                                     |
-| 4   | haiku | impl  | T4 school UI                       | 5 min + 3 min | fixed    | brief gap: asked for a clock formatter that `formatClock` already provides; worker flagged it       |
-| 5   | opus  | impl  | T3 server                          | 8 min         | clean    | noted that handover only happens on account creation                                                |
-| 6   | haiku | impl  | T1 hop removal                     | 10 min        | clean    | changed one unrelated copy line ("hop in"), lead restored it; brief gap: the grep rule caught prose |
-| 7   | opus  | impl  | T5 level, lesson data, level route | 9 min         | clean    | tuned fares thresholds to 27 and 37 s left after measuring; flagged `tsx` cannot run in the sandbox |
+| #   | Tier  | Kind  | Task                               | Wall time     | Outcome     | Notes                                                                                                                                                     |
+| --- | ----- | ----- | ---------------------------------- | ------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | recon | hop touch points                   | 2 min         | accurate    |                                                                                                                                                           |
+| 2   | haiku | recon | client and server conventions      | 2 min         | accurate    |                                                                                                                                                           |
+| 3   | haiku | impl  | T2 lesson rules                    | 5 min         | clean       |                                                                                                                                                           |
+| 4   | haiku | impl  | T4 school UI                       | 5 min + 3 min | fixed       | brief gap: asked for a clock formatter that `formatClock` already provides; worker flagged it                                                             |
+| 5   | opus  | impl  | T3 server                          | 8 min         | clean       | noted that handover only happens on account creation                                                                                                      |
+| 6   | haiku | impl  | T1 hop removal                     | 10 min        | clean       | changed one unrelated copy line ("hop in"), lead restored it; brief gap: the grep rule caught prose                                                       |
+| 7   | opus  | impl  | T5 level, lesson data, level route | 9 min         | clean       | tuned fares thresholds to 27 and 37 s left after measuring; flagged `tsx` cannot run in the sandbox                                                       |
+| 8   | haiku | docs  | T10 part A                         | 7 min         | clean       | listed 5 code observations, one dead constant claim to check in review                                                                                    |
+| 9   | opus  | impl  | T6 run, entry, extraction          | 50 min        | fix round 1 | brief gap: plaza scatter puts a fountain and decor on the courses, not foreseen in T5 or T6 briefs; brief gap: touch pause and item buttons not specified |
