@@ -42,5 +42,12 @@ Ubuntu 24.04, x86_64, Ryzen 5 5600 (12 threads), 62 GB RAM, 64 GB free disk, Doc
 ## Findings
 
 - `server/src/http/parties.test.ts` › "plays through results and back to room" is load-sensitive on `main`: it passed twice on the idle box (trial, T1's run) and failed twice ("nothing arrived within 11s of game time") while T2 held the box at load 10 of 12 threads. `driveUntil` mixes fake timers with real I/O turns. Not caused by this branch. A gate that shares the box with a running stack can go red on it.
-- The same test failed in 4 of 8 gate runs on the box today, once with nothing else running there. The remote gate is only as stable as that test. Open: fix `driveUntil` so it waits for real I/O instead of one `setImmediate` turn per 500 ms of fake time.
+- The same test failed in 4 of 8 gate runs on the box today, once with nothing else running there. The remote gate is only as stable as that test. Fixed in `3dabead`: `driveUntil` now keeps turning the real event loop for up to 10 s after the game-time budget (12 runs under load on `main`: 2 failed; 30 runs with the fix: 0 failed).
 - Left on the box for the user to remove: `~/taxiworld-trial/` (the lead's first trial), `~/taxiworld-remote/spike/` (T2's probes; the Mac's rm guard blocked the cleanup), images `node:24.22.2-trixie` and `tw-browser:e7c5d92117ee` (superseded).
+- Gates that overlapped starved each other (five client tests timed out at load 21). `9e27da6` puts the gate behind a lock on the box: one gate at a time.
+
+## Follow-ups (2026-12-06)
+
+- `stack.sh list`; `capture.sh` refuses a caller's `--out`; Chrome for Testing pinned to 158.0.8127.107 in the image.
+- GPU captures are repeatable: two runs of `9e27da6` in separate stacks, 12 frames, 0.00 % changed. Before-sets are taken by capturing the base commit. Kept locally (gitignored): `tools/art/captures/2026-12-06T15-21-00-9e27da6` (4 shots × 3 profiles) and `2026-12-06T15-25-27-9e27da6` (corner × 7 fx, desktop).
+- `briefs/remote-browser.md` is the reusable section for e2e and visual-pass workers; `CLAUDE.md` points at it.

@@ -1,6 +1,12 @@
-import { Vector3, type BufferGeometry, type Mesh, type MeshStandardMaterial } from "three";
+import {
+  Vector3,
+  type BufferGeometry,
+  type Mesh,
+  type MeshStandardMaterial,
+  type RingGeometry,
+} from "three";
 import { describe, expect, it } from "vitest";
-import { GuideArrow } from "./markers.ts";
+import { GuideArrow, PickupRing } from "./markers.ts";
 
 const HEADING = 0.7;
 const cab = { x: 10, y: 20, z: 2 };
@@ -84,5 +90,14 @@ describe("GuideArrow", () => {
       expect(body.material.opacity).toBeGreaterThan(0);
       expect(body.material.opacity).toBeLessThan(1);
     });
+  });
+});
+
+describe("PickupRing", () => {
+  const outerRadius = (ring: PickupRing) =>
+    ((ring.root.children[0] as Mesh).geometry as RingGeometry).parameters.outerRadius;
+
+  it("draws the radius it is given", () => {
+    expect(outerRadius(new PickupRing(6))).toBe(6);
   });
 });

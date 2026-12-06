@@ -39,14 +39,17 @@ function state(overrides: Partial<PartyStateMessage> = {}): PartyStateMessage {
     members: [member("me"), member("ann")],
     round: null,
     map: null,
+    day: null,
     nextMap: null,
     endsInMs: null,
     ...overrides,
   };
 }
 
+const DAY = "2026-12-06";
+
 function roundStart(round: number, map: RoundStartMessage["map"]): RoundStartMessage {
-  return { t: "roundStart", round, map, startTick: 300, roundSeconds: 90 };
+  return { t: "roundStart", round, map, day: DAY, startTick: 300, roundSeconds: 90 };
 }
 
 const welcome = { t: "welcome" } as WelcomeMessage;
@@ -109,9 +112,21 @@ describe("PartyFlow", () => {
       const flow = new PartyFlow("me");
       flow.receive(state({ phase: "countdown", round: 0, map: "london-soho" }), 0);
       expect(flow.receive(roundStart(0, "london-soho"), 0)).toEqual([
-        { kind: "mount", round: { round: 0, map: "london-soho", startTick: 300 } },
+        { kind: "mount", round: { round: 0, map: "london-soho", day: DAY, startTick: 300 } },
       ]);
       expect(flow.screen()).toEqual({ kind: "round", waiting: undefined });
+    });
+
+    it("mounts the round on the day it carries", () => {
+      const flow = new PartyFlow("me");
+      flow.receive(state({ phase: "countdown", round: 0, map: "london-soho" }), 0);
+      const later = { ...roundStart(0, "london-soho"), day: "2026-12-07" };
+      expect(flow.receive(later, 0)).toEqual([
+        {
+          kind: "mount",
+          round: { round: 0, map: "london-soho", day: "2026-12-07", startTick: 300 },
+        },
+      ]);
     });
 
     it("unmounts the last map first", () => {
@@ -119,7 +134,7 @@ describe("PartyFlow", () => {
       playing(flow);
       expect(flow.receive(roundStart(1, "london"), 0)).toEqual([
         { kind: "unmount" },
-        { kind: "mount", round: { round: 1, map: "london", startTick: 300 } },
+        { kind: "mount", round: { round: 1, map: "london", day: DAY, startTick: 300 } },
       ]);
     });
 
@@ -140,10 +155,16 @@ describe("PartyFlow", () => {
   describe("when a welcome comes without roundStart", () => {
     it("mounts the map of the state", () => {
       const flow = new PartyFlow("me");
-      flow.receive(state({ phase: "round", round: 2, map: "london" }), 0);
+      flow.receive(state({ phase: "round", round: 2, map: "london", day: DAY }), 0);
       expect(flow.receive(welcome, 0)).toEqual([
-        { kind: "mount", round: { round: 2, map: "london", startTick: null } },
+        { kind: "mount", round: { round: 2, map: "london", day: DAY, startTick: null } },
       ]);
+    });
+
+    it("does not mount when the state carries no day", () => {
+      const flow = new PartyFlow("me");
+      flow.receive(state({ phase: "round", round: 2, map: "london" }), 0);
+      expect(flow.receive(welcome, 0)).toEqual([]);
     });
 
     it("ignores it in the room", () => {
@@ -338,7 +359,7 @@ describe("PartyFlow", () => {
       const flow = new PartyFlow("me");
       expect(replayed(flow)).toEqual([
         { kind: "unmount" },
-        { kind: "mount", round: { round: 0, map: "london-soho", startTick: 300 } },
+        { kind: "mount", round: { round: 0, map: "london-soho", day: DAY, startTick: 300 } },
       ]);
       expect(flow.screen()).toEqual({ kind: "round", waiting: undefined });
     });
@@ -359,7 +380,7 @@ describe("PartyFlow", () => {
       flow.backToRoom();
       flow.receive(state(), 0);
       expect(flow.receive(roundStart(0, "london-soho"), 0)).toEqual([
-        { kind: "mount", round: { round: 0, map: "london-soho", startTick: 300 } },
+        { kind: "mount", round: { round: 0, map: "london-soho", day: DAY, startTick: 300 } },
       ]);
     });
   });

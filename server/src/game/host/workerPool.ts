@@ -5,6 +5,7 @@ import { CITIES, type CityId } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { CampaignCatalog } from "../../ads/catalog.ts";
 import type { CityStore } from "../../cities/cityStore.ts";
+import type { Today } from "../../cities/days.ts";
 import { dispatchWorkerBatch, type WorkerEffects } from "./dispatch.ts";
 import { PoolMetrics, type MainLoopProbe, type WorkerSnapshot } from "./poolMetrics.ts";
 import type {
@@ -44,7 +45,8 @@ export interface WorkerPoolLogger extends Pick<FastifyBaseLogger, "info" | "warn
 export interface WorkerPoolDeps {
   size: number;
   cityDirectory: string;
-  cities: Pick<CityStore, "load">;
+  cities: Pick<CityStore, "load" | "events">;
+  today: Today;
   catalog: Pick<CampaignCatalog, "state" | "onChange">;
   effects: Omit<WorkerEffects, "log">;
   log: WorkerPoolLogger;
@@ -153,17 +155,16 @@ export class WorkerPool implements WorldHost {
   open(id: string, city: CityId, options: HostedWorldOptions): WorldHandle {
     const slot = this.place();
     if (!slot) {
-      const world = new RemoteWorld(id, city, options, {
+      return new RemoteWorld(id, city, options, Promise.resolve(null), {
         enqueue: () => undefined,
         connections: this.connections,
         release: () => undefined,
       });
-      queueMicrotask(() => world.lost("unavailable"));
-      return world;
     }
     if (slot.worlds.size === 0) slot.lastBeat = Date.now();
     slot.openedSinceStats++;
-    const world = new RemoteWorld(id, city, options, {
+    const events = this.deps.cities.events(city, options.day).then((day) => day?.events ?? null);
+    const world = new RemoteWorld(id, city, options, events, {
       enqueue: (item) => this.enqueue(slot, item),
       connections: this.connections,
       release: (released) => {
@@ -202,7 +203,6 @@ export class WorkerPool implements WorldHost {
   private start(slot: WorkerSlot): void {
     const init: WorkerInit = {
       cityDirectory: this.deps.cityDirectory,
-      prewarm: CITIES,
       catalog: this.deps.catalog.state(),
     };
     let worker: WorkerLike;
@@ -218,6 +218,18 @@ export class WorkerPool implements WorldHost {
     worker.on("message", (batch) => this.receive(slot, worker, batch as FromWorkerBatch));
     worker.on("error", (err) => this.crashed(slot, worker, { err }));
     worker.on("exit", (code) => this.crashed(slot, worker, { code }));
+    this.prewarm(slot, worker);
+  }
+
+  private prewarm(slot: WorkerSlot, worker: WorkerLike): void {
+    const day = this.deps.today();
+    for (const city of CITIES) {
+      void this.deps.cities.events(city, day).then((resolved) => {
+        if (resolved && slot.worker === worker) {
+          this.enqueue(slot, { t: "prewarm", city, day, events: resolved.events });
+        }
+      });
+    }
   }
 
   private receive(slot: WorkerSlot, worker: WorkerLike, batch: FromWorkerBatch): void {

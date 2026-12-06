@@ -13,8 +13,15 @@ import {
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ServableCampaign } from "../../../ads/types.ts";
 import { cityDirectoryWithFixture } from "../../../test/app.ts";
-import { buildTestCity, profileFor } from "../../../test/fixtures.ts";
-import { Simulation } from "../../simulation.ts";
+import {
+  SOUTH_ROAD_Y,
+  TEST_DAY,
+  TEST_YESTERDAY,
+  buildTestCity,
+  profileFor,
+  stretchEvent,
+} from "../../../test/fixtures.ts";
+import { Simulation, createCityRuntime } from "../../simulation.ts";
 import type {
   ConnectionId,
   FromWorkerBatch,
@@ -24,15 +31,22 @@ import type {
 } from "../protocol.ts";
 import { runWorldWorker } from "./runWorldWorker.ts";
 
-const quiet: WorkerWorldOptions = { botTarget: 0, adBonus: false };
+const quiet: WorkerWorldOptions = { day: TEST_DAY, botTarget: 0, adBonus: false };
+const yesterday: WorkerWorldOptions = { ...quiet, day: TEST_YESTERDAY };
 const party = { roundSeconds: 1, hardCapSeconds: 2, countdownSeconds: 0, sharedClock: false };
 const input = { t: "input", throttle: 1, steer: 0, handbrake: false, dash: false };
 const BARRIER = -1;
 
 let ports: MessagePort[] = [];
 
+vi.mock(import("../../simulation.ts"), async (original) => {
+  const module = await original();
+  return { ...module, createCityRuntime: vi.fn(module.createCityRuntime) };
+});
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
+  vi.mocked(createCityRuntime).mockClear();
   for (const port of ports) port.close();
   ports = [];
   vi.useRealTimers();
@@ -43,7 +57,6 @@ async function startWorker(cityDirectory?: string) {
   ports = [port1, port2];
   runWorldWorker(port1, {
     cityDirectory: cityDirectory ?? (await cityDirectoryWithFixture()),
-    prewarm: ["london"],
     catalog: { version: 0, campaigns: [] },
   });
   const received: FromWorkerItem[] = [];
@@ -51,6 +64,10 @@ async function startWorker(cityDirectory?: string) {
   port2.on("message", (batch: FromWorkerBatch) => {
     if (batch.sentAt === BARRIER) barriers++;
     else received.push(...batch.items);
+  });
+  port2.postMessage({
+    t: "batch",
+    items: [{ t: "prewarm", city: "london", day: TEST_DAY, events: [] }],
   });
 
   async function send(...items: ToWorkerItem[]) {
@@ -75,7 +92,7 @@ async function startWorker(cityDirectory?: string) {
   }
 
   async function open(wid = "w", options: WorkerWorldOptions = quiet) {
-    await send({ t: "create", wid, city: "london", options });
+    await send({ t: "create", wid, city: "london", options, events: [] });
     await until((items) => items.some((item) => item.t === "ready" && item.wid === wid));
   }
 
@@ -114,7 +131,7 @@ describe("runWorldWorker", () => {
     it("welcomes a cab added before ready", async () => {
       const worker = await startWorker();
       await worker.send(
-        { t: "create", wid: "w", city: "london", options: quiet },
+        { t: "create", wid: "w", city: "london", options: quiet, events: [] },
         { t: "add", wid: "w", cid: 4, profile: profileFor("a") },
       );
       await worker.until((items) => framesFor(items, 4).length > 0);
@@ -124,11 +141,42 @@ describe("runWorldWorker", () => {
       expect(framesFor(worker.received, 4)[0]).toMatchObject({ t: "welcome", selfId: "a" });
     });
 
+    it("welcomes with the world's day", async () => {
+      const worker = await startWorker();
+      await worker.open("w", { ...quiet, day: TEST_YESTERDAY });
+      await worker.join("a", 2);
+      expect(framesFor(worker.received, 2)[0]).toMatchObject({
+        t: "welcome",
+        day: TEST_YESTERDAY,
+      });
+    });
+
+    it("builds from the events it is given", async () => {
+      const shut = stretchEvent("protest", [-14, SOUTH_ROAD_Y], [14, SOUTH_ROAD_Y]);
+      const worker = await startWorker();
+      await worker.send(
+        { t: "create", wid: "a", city: "london", options: yesterday, events: [shut] },
+        { t: "create", wid: "b", city: "london", options: yesterday, events: [shut] },
+      );
+      await worker.until((items) => ofKind(items, "ready").length === 2);
+      const builds = vi.mocked(createCityRuntime).mock.calls;
+      expect(builds.filter(([, , events]) => events?.length === 1)).toHaveLength(1);
+      expect(createCityRuntime).toHaveBeenCalledWith("london", expect.anything(), [shut]);
+      expect(ofKind(worker.received, "lost")).toEqual([]);
+    });
+
+    it("builds the prewarmed day once", async () => {
+      const worker = await startWorker();
+      await worker.open();
+      expect(vi.mocked(createCityRuntime)).toHaveBeenCalledOnce();
+      expect(vi.mocked(createCityRuntime)).toHaveBeenCalledWith("london", expect.anything(), []);
+    });
+
     describe("without city data", () => {
       it("loses the world", async () => {
         const worker = await startWorker();
         await worker.send(
-          { t: "create", wid: "w", city: "london-westminster", options: quiet },
+          { t: "create", wid: "w", city: "london-westminster", options: quiet, events: [] },
           { t: "add", wid: "w", cid: 1, profile: profileFor("a") },
         );
         await worker.until((items) => items.some((item) => item.t === "lost"));
@@ -141,7 +189,13 @@ describe("runWorldWorker", () => {
 
       it("logs the serialised error", async () => {
         const worker = await startWorker();
-        await worker.send({ t: "create", wid: "w", city: "london-westminster", options: quiet });
+        await worker.send({
+          t: "create",
+          wid: "w",
+          city: "london-westminster",
+          options: quiet,
+          events: [],
+        });
         await worker.until((items) => items.some((item) => item.t === "lost"));
         expect(ofKind(worker.received, "log")).toContainEqual({
           t: "log",
@@ -160,7 +214,7 @@ describe("runWorldWorker", () => {
         const directory = await mkdtemp(join(tmpdir(), "taxiworld-worker-broken-"));
         await writeFile(join(directory, "london.json"), JSON.stringify({ adSlots: [] }));
         const worker = await startWorker(directory);
-        await worker.send({ t: "create", wid: "w", city: "london", options: quiet });
+        await worker.send({ t: "create", wid: "w", city: "london", options: quiet, events: [] });
         await worker.until((items) => items.some((item) => item.t === "lost"));
         expect(ofKind(worker.received, "lost")).toEqual([
           { t: "lost", wid: "w", reason: "unavailable" },
@@ -204,7 +258,14 @@ describe("runWorldWorker", () => {
       ["broken JSON", "{", "Message does not match the protocol"],
       [
         "a second hello",
-        JSON.stringify({ t: "hello", token: "t", city: "london", car: "hatch", driver: "pearl" }),
+        JSON.stringify({
+          t: "hello",
+          token: "t",
+          city: "london",
+          day: TEST_DAY,
+          car: "hatch",
+          driver: "pearl",
+        }),
         "Already joined",
       ],
       ["a party message", JSON.stringify({ t: "startParty" }), "Not in a party"],
@@ -333,9 +394,9 @@ describe("runWorldWorker", () => {
     it("builds only the latest world", async () => {
       const worker = await startWorker();
       await worker.send(
-        { t: "create", wid: "p", city: "london", options: quiet },
+        { t: "create", wid: "p", city: "london", options: quiet, events: [] },
         { t: "destroy", wid: "p" },
-        { t: "create", wid: "p", city: "london", options: { ...quiet, party } },
+        { t: "create", wid: "p", city: "london", options: { ...quiet, party }, events: [] },
         { t: "add", wid: "p", cid: 1, profile: profileFor("a") },
         { t: "startRound", wid: "p", rid: 1, humans: ["a"] },
       );

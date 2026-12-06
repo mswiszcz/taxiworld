@@ -64,6 +64,7 @@ function party(overrides: Partial<PartyStateMessage> = {}): PartyStateMessage {
     members: [member(), member({ id: GUEST_ID, name: "Bea", isHost: false })],
     round: null,
     map: null,
+    day: null,
     nextMap: null,
     endsInMs: null,
     ...overrides,

@@ -218,7 +218,7 @@ export class DestinationBeacon {
   private readonly flag: Group;
   private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
 
-  constructor() {
+  constructor(radius = DROPOFF_RADIUS) {
     const glow = new MeshBasicMaterial({
       color: "#3be37a",
       transparent: true,
@@ -229,8 +229,8 @@ export class DestinationBeacon {
       fog: false,
     });
     const columnGeometry = new CylinderGeometry(
-      DROPOFF_RADIUS * 0.55,
-      DROPOFF_RADIUS * 0.75,
+      radius * 0.55,
+      radius * 0.75,
       COLUMN_HEIGHT,
       24,
       1,
@@ -245,8 +245,8 @@ export class DestinationBeacon {
       depthWrite: false,
       side: DoubleSide,
     });
-    const ringGeometry = new RingGeometry(DROPOFF_RADIUS - 1.1, DROPOFF_RADIUS, 64);
-    const innerGeometry = new RingGeometry(DROPOFF_RADIUS * 0.5, DROPOFF_RADIUS * 0.58, 48);
+    const ringGeometry = new RingGeometry(radius - 1.1, radius, 64);
+    const innerGeometry = new RingGeometry(radius * 0.5, radius * 0.58, 48);
     this.rings = [ringGeometry, innerGeometry].map((geometry) => {
       const ring = new Mesh(geometry, ringMaterial);
       ring.rotation.x = -Math.PI / 2;
@@ -269,7 +269,7 @@ export class DestinationBeacon {
     const cloth = new Mesh(clothGeometry, flagMaterial);
     cloth.position.set(FLAG_SIZE[0] / 2 + 0.1, POLE_HEIGHT - FLAG_SIZE[1] / 2, 0);
     this.flag.add(pole, cloth);
-    this.flag.position.set(DROPOFF_RADIUS * 0.6, 0, 0);
+    this.flag.position.set(radius * 0.6, 0, 0);
     this.owned.push(
       glow,
       columnGeometry,
@@ -331,7 +331,7 @@ export class PickupRing {
   private readonly halo: Mesh;
   private readonly resources: { dispose: () => void }[];
 
-  constructor() {
+  constructor(radius = PICKUP_RADIUS) {
     const ringMaterial = new MeshBasicMaterial({
       color: "#b6ff3b",
       transparent: true,
@@ -349,8 +349,8 @@ export class PickupRing {
       side: DoubleSide,
       fog: false,
     });
-    const ringGeometry = new RingGeometry(PICKUP_RADIUS - 0.35, PICKUP_RADIUS, 48);
-    const haloGeometry = new CylinderGeometry(PICKUP_RADIUS, PICKUP_RADIUS, 1.6, 32, 1, true);
+    const ringGeometry = new RingGeometry(radius - 0.35, radius, 48);
+    const haloGeometry = new CylinderGeometry(radius, radius, 1.6, 32, 1, true);
     this.ring = new Mesh(ringGeometry, ringMaterial);
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.25;

@@ -349,6 +349,12 @@ export class ShatterClock {
     return this.brokenAt.size;
   }
 
+  clear(): number[] {
+    const broken = [...this.brokenAt.keys()];
+    this.brokenAt.clear();
+    return broken;
+  }
+
   tick(now: number): ShatterTick {
     const tick: ShatterTick = { growing: [], restored: [] };
     for (const [index, at] of this.brokenAt) {

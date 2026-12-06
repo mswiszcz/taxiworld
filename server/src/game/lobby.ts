@@ -13,15 +13,16 @@ export class Lobby {
 
   async join(
     cityId: PublicCityId,
+    day: string,
     profile: CabProfile,
     client: HostClient,
   ): Promise<WorldHandle | null> {
-    if (!(await this.host.hasCity(cityId))) return null;
-    const worlds = this.worldsFor(cityId);
+    if (!(await this.host.hasCity(cityId, day))) return null;
+    const worlds = this.worldsFor(cityId).filter((candidate) => candidate.day === day);
     const world =
       worlds.find((candidate) => candidate.isParked(profile.id)) ??
       worlds.filter((candidate) => !candidate.isFull).sort((a, b) => b.humans - a.humans)[0] ??
-      this.openWorld(cityId);
+      this.openWorld(cityId, day);
     world.add(profile, client);
     return world;
   }
@@ -30,9 +31,10 @@ export class Lobby {
     return [...this.worlds.values()].filter((world) => world.cityId === cityId);
   }
 
-  private openWorld(cityId: CityId): WorldHandle {
+  private openWorld(cityId: CityId, day: string): WorldHandle {
     const world = this.host.open(`${cityId}-${this.nextWorldId++}`, cityId, {
       ...this.worldOptions,
+      day,
       adBonus: true,
       onEmpty: (empty) => this.closeWorld(empty),
       onLost: (lost) => this.worlds.delete(lost.id),

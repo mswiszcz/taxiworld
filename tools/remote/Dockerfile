@@ -12,11 +12,10 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g agent-browser@0.39.0 \
-  && HOME=/opt/agent-browser agent-browser install \
-  && chmod -R a+rX /opt/agent-browser \
-  && set -- /opt/agent-browser/.agent-browser/browsers/chrome-*/chrome \
-  && [ "$#" -eq 1 ] && [ -x "$1" ] \
-  && ln -s "$1" /usr/local/bin/chrome \
+  && curl -fsSL -o /tmp/chrome.zip \
+    https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip \
+  && unzip -q /tmp/chrome.zip -d /opt \
+  && rm /tmp/chrome.zip \
   && rm -rf /root/.npm
 
-ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chrome
+ENV AGENT_BROWSER_EXECUTABLE_PATH=/opt/chrome-linux64/chrome

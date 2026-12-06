@@ -1,4 +1,12 @@
-import type { CityData, CustomerView, ParcelView, Vec2 } from "@taxiworld/shared";
+import {
+  blockadeSpan,
+  isShutEvent,
+  type CityData,
+  type CityEvent,
+  type CustomerView,
+  type ParcelView,
+  type Vec2,
+} from "@taxiworld/shared";
 import { clampToDisc, routeOnMap, toMapPoint, type MapView } from "../game/minimapRoute.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 
@@ -8,6 +16,8 @@ const EDGE_MARGIN = 12;
 const INK = "#1b1b1f";
 const HUNTING = "#ffc21a";
 const CARRYING = "#3be37a";
+const EVENT_RED = "#e5484d";
+const EVENT_AMBER = "#f5a524";
 const ROAD_COLORS = {
   major: "#ffffff",
   minor: "#d6dbe6",
@@ -39,7 +49,7 @@ export class Minimap {
   private readonly roads: HTMLCanvasElement;
   private readonly bounds: CityData["bounds"];
 
-  constructor(city: CityData, size = 256) {
+  constructor(city: CityData, events: readonly CityEvent[], size = 256) {
     this.bounds = city.bounds;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "minimap";
@@ -48,7 +58,7 @@ export class Minimap {
     this.canvas.setAttribute("role", "img");
     this.canvas.setAttribute("aria-label", "Minimap");
     this.context = this.canvas.getContext("2d")!;
-    this.roads = this.paintCity(city);
+    this.roads = this.paintCity(city, events);
   }
 
   draw(state: MinimapState): void {
@@ -101,7 +111,7 @@ export class Minimap {
     context.restore();
   }
 
-  private paintCity(city: CityData): HTMLCanvasElement {
+  private paintCity(city: CityData, events: readonly CityEvent[]): HTMLCanvasElement {
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil((city.bounds.maxX - city.bounds.minX) * PIXELS_PER_METRE);
     canvas.height = Math.ceil((city.bounds.maxY - city.bounds.minY) * PIXELS_PER_METRE);
@@ -131,7 +141,33 @@ export class Minimap {
       for (const point of road.points) context.lineTo(...project(point));
       context.stroke();
     }
+    for (const event of events) {
+      const shut = isShutEvent(event);
+      context.strokeStyle = shut ? EVENT_RED : EVENT_AMBER;
+      context.lineWidth = event.roadWidth * PIXELS_PER_METRE;
+      context.lineCap = shut ? "round" : "butt";
+      context.setLineDash(shut ? [] : [3, 3]);
+      context.beginPath();
+      for (const point of event.path) context.lineTo(...project(point));
+      context.stroke();
+      context.setLineDash([]);
+      if (shut) this.strokeEnds(context, event, project);
+    }
     return canvas;
+  }
+
+  private strokeEnds(
+    context: CanvasRenderingContext2D,
+    event: CityEvent,
+    project: (point: Vec2) => Vec2,
+  ): void {
+    context.lineWidth = 2;
+    context.strokeStyle = EVENT_RED;
+    for (const end of event.ends) {
+      context.beginPath();
+      for (const point of blockadeSpan(end)) context.lineTo(...project(point));
+      context.stroke();
+    }
   }
 
   private dot([x, y]: Vec2, radius: number, color: string, outline = false): void {

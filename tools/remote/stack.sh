@@ -16,6 +16,7 @@ usage() {
   log "       stack.sh exec <id> <cmd...>"
   log "       stack.sh fetch <id> <path> <local dir>"
   log "       stack.sh down <id>"
+  log "       stack.sh list"
   exit 2
 }
 
@@ -161,6 +162,11 @@ rm -rf "$HOME/taxiworld-remote/runs/$stack"
 REMOTE_SCRIPT
 }
 
+list() {
+  [ $# -eq 0 ] || usage
+  remote "docker ps -a --filter name=^tw-stack- --format '{{.Names}}'" | sed -n 's/^tw-\(stack-.*\)-app$/\1/p'
+}
+
 command=${1:-}
 [ $# -gt 0 ] && shift
 case "$command" in
@@ -168,5 +174,6 @@ case "$command" in
   exec) exec_in "$@" ;;
   fetch) fetch "$@" ;;
   down) down "$@" ;;
+  list) list "$@" ;;
   *) usage ;;
 esac

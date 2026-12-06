@@ -1,0 +1,194 @@
+{
+  "day": "2026-12-06",
+  "events": [
+    {
+      "kind": "protest",
+      "street": "Winnett Street",
+      "path": [
+        [-504.2, 680.4],
+        [-489.8, 694.6]
+      ],
+      "roadWidth": 8,
+      "ends": [
+        { "kind": "blockade", "position": [-504, 680.2], "heading": 0.779, "width": 11.5 },
+        { "kind": "blockade", "position": [-489.6, 694.4], "heading": 0.779, "width": 10.5 }
+      ],
+      "obstacles": []
+    },
+    {
+      "kind": "collapse",
+      "street": "Romilly Street",
+      "path": [
+        [-334.7, 768.9],
+        [-333.4, 769.1],
+        [-317, 778.8]
+      ],
+      "roadWidth": 4.5,
+      "ends": [
+        { "kind": "blockade", "position": [-334.7, 768.7], "heading": 0.172, "width": 12 },
+        { "kind": "blockade", "position": [-317.3, 779.2], "heading": 0.537, "width": 11.5 }
+      ],
+      "obstacles": []
+    },
+    {
+      "kind": "protest",
+      "street": "Little Sanctuary",
+      "path": [
+        [-168.8, -636.7],
+        [-169, -635.1],
+        [-169, -621.9],
+        [-168.3, -609.5]
+      ],
+      "roadWidth": 8,
+      "ends": [
+        { "kind": "blockade", "position": [-169.3, -636.8], "heading": 1.722, "width": 16 },
+        { "kind": "blockade", "position": [-169, -609.5], "heading": 1.513, "width": 12.5 }
+      ],
+      "obstacles": []
+    },
+    {
+      "kind": "collapse",
+      "street": "Cockspur Street",
+      "path": [
+        [-237.2, 172.4],
+        [-257.7, 176.3]
+      ],
+      "roadWidth": 12,
+      "ends": [
+        { "kind": "blockade", "position": [-236.9, 174.1], "heading": 2.954, "width": 26.5 },
+        { "kind": "blockade", "position": [-257.7, 176.3], "heading": 2.954, "width": 30 }
+      ],
+      "obstacles": []
+    },
+    {
+      "kind": "roadworks",
+      "street": "Marlborough Road",
+      "path": [
+        [-714.4, -217.9],
+        [-726, -196.8],
+        [-735.3, -180.8]
+      ],
+      "roadWidth": 8,
+      "ends": [
+        { "kind": "blockade", "position": [-714.4, -217.9], "heading": 2.075, "width": 8 },
+        { "kind": "blockade", "position": [-735.3, -180.8], "heading": 2.094, "width": 8 }
+      ],
+      "obstacles": [
+        { "kind": "barrier", "position": [-718.8, -210.7], "heading": 3.644 },
+        { "kind": "barrier", "position": [-720, -208.6], "heading": 3.644 },
+        { "kind": "barrier", "position": [-721.1, -206.5], "heading": 3.644 },
+        { "kind": "barrier", "position": [-722.3, -204.4], "heading": 3.644 },
+        { "kind": "barrier", "position": [-723.4, -202.3], "heading": 3.644 },
+        { "kind": "barrier", "position": [-724.6, -200.2], "heading": 3.644 },
+        { "kind": "barrier", "position": [-725.7, -198.1], "heading": 3.644 },
+        { "kind": "barrier", "position": [-726.9, -196], "heading": 3.668 },
+        { "kind": "barrier", "position": [-728.1, -194], "heading": 3.668 },
+        { "kind": "barrier", "position": [-729.3, -191.9], "heading": 3.668 },
+        { "kind": "barrier", "position": [-730.5, -189.8], "heading": 3.668 },
+        { "kind": "cone", "position": [-717.9, -219.8], "heading": 2.073 },
+        { "kind": "cone", "position": [-738.8, -182.8], "heading": 2.097 },
+        { "kind": "cone", "position": [-736.7, -183.9], "heading": 2.097 },
+        { "kind": "barrier", "position": [-723, -206.4], "heading": 2.073 },
+        { "kind": "barrier", "position": [-729.9, -194.1], "heading": 2.097 }
+      ]
+    },
+    {
+      "kind": "roadworks",
+      "street": "Aldwych",
+      "path": [
+        [486, 620],
+        [486, 623.9],
+        [484.9, 633.3],
+        [486.1, 658.3],
+        [487.3, 666]
+      ],
+      "roadWidth": 12,
+      "ends": [
+        { "kind": "blockade", "position": [486, 620], "heading": 1.578, "width": 12 },
+        { "kind": "blockade", "position": [487.3, 666], "heading": 1.416, "width": 12 }
+      ],
+      "obstacles": [
+        { "kind": "barrier", "position": [485.3, 633.2], "heading": 3.258 },
+        { "kind": "barrier", "position": [485.4, 635.5], "heading": 3.094 },
+        { "kind": "barrier", "position": [485.5, 637.9], "heading": 3.094 },
+        { "kind": "barrier", "position": [485.6, 640.3], "heading": 3.094 },
+        { "kind": "barrier", "position": [485.8, 642.7], "heading": 3.094 },
+        { "kind": "barrier", "position": [485.9, 645.1], "heading": 3.094 },
+        { "kind": "barrier", "position": [486, 647.5], "heading": 3.094 },
+        { "kind": "barrier", "position": [486.1, 649.9], "heading": 3.094 },
+        { "kind": "barrier", "position": [486.2, 652.3], "heading": 3.094 },
+        { "kind": "barrier", "position": [486.3, 654.7], "heading": 3.094 },
+        { "kind": "barrier", "position": [486.4, 657.1], "heading": 3.094 },
+        { "kind": "cone", "position": [492, 620], "heading": 1.571 },
+        { "kind": "cone", "position": [493.2, 665.1], "heading": 1.416 },
+        { "kind": "cone", "position": [490.1, 622], "heading": 1.571 },
+        { "kind": "cone", "position": [491.1, 663.4], "heading": 1.416 },
+        { "kind": "cone", "position": [488.2, 624.3], "heading": 1.687 },
+        { "kind": "barrier", "position": [488, 635.2], "heading": 1.523 },
+        { "kind": "barrier", "position": [488.7, 650.6], "heading": 1.523 }
+      ]
+    },
+    {
+      "kind": "roadworks",
+      "street": "Queens Gardens",
+      "path": [
+        [-998.5, -528.6],
+        [-997.7, -524.2],
+        [-993.2, -512.2],
+        [-980.9, -489.5]
+      ],
+      "roadWidth": 7,
+      "ends": [
+        { "kind": "blockade", "position": [-998.5, -528.6], "heading": 1.401, "width": 7 },
+        { "kind": "blockade", "position": [-980.9, -489.5], "heading": 1.074, "width": 7 }
+      ],
+      "obstacles": [
+        { "kind": "barrier", "position": [-994.3, -516.2], "heading": 2.783 },
+        { "kind": "barrier", "position": [-993.4, -513.9], "heading": 2.783 },
+        { "kind": "barrier", "position": [-992.5, -511.8], "heading": 2.645 },
+        { "kind": "barrier", "position": [-991.4, -509.7], "heading": 2.645 },
+        { "kind": "barrier", "position": [-990.2, -507.5], "heading": 2.645 },
+        { "kind": "barrier", "position": [-989.1, -505.4], "heading": 2.645 },
+        { "kind": "barrier", "position": [-987.9, -503.3], "heading": 2.645 },
+        { "kind": "barrier", "position": [-986.8, -501.2], "heading": 2.645 },
+        { "kind": "barrier", "position": [-985.6, -499.1], "heading": 2.645 },
+        { "kind": "barrier", "position": [-984.5, -497], "heading": 2.645 },
+        { "kind": "cone", "position": [-995.1, -529.2], "heading": 1.391 },
+        { "kind": "cone", "position": [-995.7, -527.1], "heading": 1.391 },
+        { "kind": "cone", "position": [-983.4, -495], "heading": 1.074 },
+        { "kind": "barrier", "position": [-992.6, -515.5], "heading": 1.212 },
+        { "kind": "barrier", "position": [-986.2, -503], "heading": 1.074 }
+      ]
+    },
+    {
+      "kind": "roadworks",
+      "street": "Charles II Street",
+      "path": [
+        [-411.5, 267.8],
+        [-437.7, 252.2]
+      ],
+      "roadWidth": 7,
+      "ends": [
+        { "kind": "blockade", "position": [-411.5, 267.8], "heading": -2.602, "width": 7 },
+        { "kind": "blockade", "position": [-437.7, 252.2], "heading": -2.602, "width": 7 }
+      ],
+      "obstacles": [
+        { "kind": "barrier", "position": [-416.5, 264.4], "heading": -1.034 },
+        { "kind": "barrier", "position": [-418.5, 263.2], "heading": -1.034 },
+        { "kind": "barrier", "position": [-420.6, 261.9], "heading": -1.034 },
+        { "kind": "barrier", "position": [-422.6, 260.7], "heading": -1.034 },
+        { "kind": "barrier", "position": [-424.7, 259.5], "heading": -1.034 },
+        { "kind": "barrier", "position": [-426.8, 258.2], "heading": -1.034 },
+        { "kind": "barrier", "position": [-428.8, 257], "heading": -1.034 },
+        { "kind": "barrier", "position": [-430.9, 255.8], "heading": -1.034 },
+        { "kind": "cone", "position": [-435.9, 249.2], "heading": -2.605 },
+        { "kind": "cone", "position": [-434.7, 251.1], "heading": -2.605 },
+        { "kind": "cone", "position": [-433.5, 253], "heading": -2.605 },
+        { "kind": "cone", "position": [-416.5, 264.4], "heading": -2.605 },
+        { "kind": "cone", "position": [-432.3, 254.9], "heading": -2.605 },
+        { "kind": "barrier", "position": [-419.3, 261.1], "heading": -2.605 },
+        { "kind": "barrier", "position": [-428.1, 255.9], "heading": -2.605 }
+      ]
+    }
+  ]
+}

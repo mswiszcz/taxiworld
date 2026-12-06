@@ -216,3 +216,14 @@ describe("ShatterClock", () => {
     expect(clock.break(4, 50)).toBe(true);
   });
 });
+
+describe("ShatterClock.clear", () => {
+  it("returns and forgets every broken prop", () => {
+    const clock = new ShatterClock();
+    clock.break(4, 0);
+    clock.break(9, 1);
+    expect(clock.clear()).toEqual([4, 9]);
+    expect(clock.count).toBe(0);
+    expect(clock.break(4, 2)).toBe(true);
+  });
+});

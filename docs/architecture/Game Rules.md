@@ -403,6 +403,13 @@ Smashable props are per world: each world owns its own `CollisionWorld`. A prop 
 
 Billboards and posts ([[Advertising]]) break the same way: hitting a billboard leg or a post breaks the whole slot. They share the prop key space: a slot's key is `adSlotProp(id)` = `-1 - id`, so it never collides with a prop index (≥ 0). A broken slot stops blocking, is hidden on every client and records no impressions until restored. Wall murals never break.
 
+## Daily events
+
+- A shut street (protest, collapsed road) is closed across its full width. Customers, parcels and fare-time stops never spawn within 14 m of it (`SHUT_SPAWN_KEEPOUT`).
+- A fare's time limit comes from the day's road graph (`FareTimes` in `createCityRuntime`), so a detour around a closure raises the limit.
+- Roadworks never block a route. Their cones and barriers break like other street props (below).
+- AI traffic lanes are dropped where any point lies inside an event stretch, roadworks included, and cut at blockades and roadworks ends (`RoadNetwork`, `server/src/game/roadNetwork.ts`).
+
 ## Traffic
 
 - One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
@@ -704,8 +711,13 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 
 - The cab starts at (−140 m, −50 m), heading north.
 - Fares alternate pickup and dropoff: (−140 m, 30 m) to (−60 m, 50 m), then (−40 m, −10 m) to (40 m, −50 m), then (60 m, 30 m) to (−20 m, 50 m).
-- A stop counts when the car is within 6 m of the target, at 1.5 m/s or less, and not airborne.
+- A stop counts when the car is within 6 m (`SCHOOL.ringRadius`) of the target, at 1.5 m/s or less, and not airborne. The lesson draws the pickup ring and the drop-off ground ring with that radius, so the drawn ring is the stop zone.
 - The run ends at the last dropoff. Its score is the seconds left, to 0.1 s, never below 0.
+- Each fare shows a customer at the pickup who boards on the pickup and gets out at the drop-off. The customer is presentation only: it has no collision, and the stop rule above is the only thing that counts.
+
+### Breaking things
+
+Smashable props and plaza furniture break in a lesson as in public play. A break slows the car as `stepCar` does everywhere, pays nothing and changes neither the score nor the gate hits. Every lesson start, including a retry, begins with everything whole.
 
 ### Stars and payout
 

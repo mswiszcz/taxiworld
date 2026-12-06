@@ -9,6 +9,7 @@ import {
   type CityData,
   type RampProp,
   type Road,
+  type SmashableProp,
   type Vec2,
 } from "@taxiworld/shared";
 import { counterClockwise, type Rect } from "../mapgen/geometry.ts";
@@ -33,6 +34,30 @@ const SHEDS: readonly [minX: number, minY: number, maxX: number, maxY: number, h
   [-190, -60, -165, -30, 8],
   [-190, 30, -165, 60, 11],
 ];
+
+const SMASHABLES: readonly [kind: SmashableProp["kind"], x: number, y: number][] = [
+  ["bollard", -88, -125.5],
+  ["bin", -66, -94.5],
+  ["bollard", -44, -125.5],
+  ["bin", -22, -94.5],
+  ["bollard", 0, -125.5],
+  ["bin", 22, -94.5],
+  ["bin", -98, 117],
+  ["bollard", -92, 102.5],
+  ["stall", -78, 118.5],
+  ["bin", -66, 102.5],
+  ["stall", -147.5, 57.5],
+  ["bin", -133, 43],
+  ["bin", -47, -43],
+  ["stall", 67.5, -57.5],
+  ["bin", 53, -43],
+  ["bollard", 53, 43],
+  ["bin", -33, 43],
+];
+
+function smashables(): SmashableProp[] {
+  return SMASHABLES.map(([kind, x, y]) => ({ kind, position: [x, y], heading: 0 }));
+}
 
 function rectangle(minX: number, minY: number, maxX: number, maxY: number): Vec2[] {
   return counterClockwise([
@@ -185,7 +210,7 @@ export function buildSchoolLevel(): CityData {
     landmarks: [],
     spawnPoints: LESSON_ORDER.map((lesson) => lesson.start.position),
     terrain,
-    props: [jump.ramp],
+    props: [jump.ramp, ...smashables()],
     perimeter: perimeterLines(yard, [], []),
     adSlots: [],
   };

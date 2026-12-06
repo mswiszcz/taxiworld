@@ -122,6 +122,15 @@ export class StreetSmash {
     return this.clock.count;
   }
 
+  reset(): void {
+    for (const index of this.clock.clear()) {
+      this.deps.streetLife.setGrowth(index, 1);
+      this.deps.streetLife.setBroken(index, false);
+    }
+    this.chunks.expire();
+    this.shards.expire();
+  }
+
   dispose(): void {
     this.chunks.dispose();
     this.shards.dispose();

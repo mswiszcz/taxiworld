@@ -2,7 +2,8 @@ import { availableParallelism } from "node:os";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { CAR_IDS, CITIES, DRIVER_IDS, TICK_RATE, type CityId } from "@taxiworld/shared";
+import { CAR_IDS, CITIES, DRIVER_IDS, TICK_RATE, dayKey, type CityId } from "@taxiworld/shared";
+import { CityStore } from "../src/cities/cityStore.ts";
 import type { FromWorkerBatch, WorldStats } from "../src/game/host/protocol.ts";
 import type { HostClient, WorldHandle } from "../src/game/host/types.ts";
 import { WorkerPool, spawnWorldWorker } from "../src/game/host/workerPool.ts";
@@ -83,10 +84,12 @@ const logger = {
   info: () => undefined,
 };
 
+const cityDirectory = fileURLToPath(new URL("../../shared/data", import.meta.url));
 const pool = new WorkerPool({
   size: WORKERS,
-  cityDirectory: fileURLToPath(new URL("../../shared/data", import.meta.url)),
-  cities: { load: async () => null },
+  cityDirectory,
+  cities: new CityStore(cityDirectory, logger),
+  today: () => dayKey(new Date()),
   catalog: { state: () => ({ version: 0, campaigns: [] }), onChange: () => () => undefined },
   effects: {
     shifts: { record: () => undefined },
@@ -113,6 +116,7 @@ const openedAt = performance.now();
 const drivers: Driver[] = [];
 const worlds = Array.from({ length: WORLDS }, (_, w) => {
   const world = pool.open(`bench-${w}`, CITY, {
+    day: dayKey(new Date()),
     botTarget: HUMANS + BOTS,
     adBonus: false,
     onLost: (lost, reason) => console.error(`world ${lost.id} lost: ${reason}`),

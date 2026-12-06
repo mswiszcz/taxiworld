@@ -9,7 +9,17 @@ import {
 } from "three";
 import { toScene } from "../coords.ts";
 
-export type HitKind = "smash" | "soft" | "bump" | "poach" | "wall" | "landing" | "slick" | "pigeon";
+export type HitKind =
+  | "smash"
+  | "soft"
+  | "bump"
+  | "poach"
+  | "wall"
+  | "landing"
+  | "slick"
+  | "pigeon"
+  | "cone"
+  | "barrier";
 
 export interface ComicWord {
   text: string;
@@ -34,19 +44,23 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
   slick: { texts: ["SKRRT!"], fill: WHITE, burst: PURPLE },
   pigeon: { texts: ["SPLAT!"], fill: WHITE, burst: ORANGE },
+  cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
+  barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
 };
 
-const SOFT_PROPS: ReadonlySet<string> = new Set([
-  "planter",
-  "flower_planter",
-  "tree_small",
-  "bush",
-  "hedge",
-  "stall",
-]);
+const PROP_HITS: Readonly<Record<string, HitKind>> = {
+  planter: "soft",
+  flower_planter: "soft",
+  tree_small: "soft",
+  bush: "soft",
+  hedge: "soft",
+  stall: "soft",
+  cone: "cone",
+  barrier: "barrier",
+};
 
 export function propHitKind(kind: string): HitKind {
-  return SOFT_PROPS.has(kind) ? "soft" : "smash";
+  return PROP_HITS[kind] ?? "smash";
 }
 
 function hash(seed: number): number {
@@ -189,6 +203,11 @@ export class WordPool {
     wordFrame(time - slot.born, this.reducedMotion, out);
     if (!out.alive) slot.active = false;
     return out;
+  }
+
+  expire(): void {
+    for (const slot of this.slots) slot.active = false;
+    this.last.clear();
   }
 
   private freeSlot(): number {
@@ -406,6 +425,10 @@ export class ComicWords {
     const index = this.pool.spawn(request, time, distance);
     if (index === undefined) return;
     this.sprites[index]!.material.map = this.texture(this.pool.slots[index]!.word);
+  }
+
+  expire(): void {
+    this.pool.expire();
   }
 
   update(time: number, camera: PerspectiveCamera): void {

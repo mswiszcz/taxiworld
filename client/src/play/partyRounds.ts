@@ -12,7 +12,7 @@ export interface MatchLink {
   close: () => void;
 }
 
-export type MatchConnector = (handlers: MatchLinkHandlers) => MatchLink;
+export type MatchConnector = (handlers: MatchLinkHandlers, day: string) => MatchLink;
 
 export interface RoundMatch {
   start: () => Promise<void>;

@@ -4,6 +4,7 @@ import type {
   CarId,
   ChallengesResponse,
   CityData,
+  CityEventsResponse,
   CityId,
   LessonId,
   LevelId,
@@ -97,6 +98,11 @@ export function fetchMe(token: string): Promise<unknown> {
 
 export function fetchCity(level: LevelId): Promise<CityData> {
   return request(`/api/cities/${level}`);
+}
+
+export function fetchCityEvents(city: CityId, day?: string): Promise<CityEventsResponse> {
+  const query = day ? `?day=${day}` : "";
+  return request(`/api/cities/${city}/events${query}`);
 }
 
 export function fetchLeaderboard(

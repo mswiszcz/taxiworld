@@ -6,6 +6,7 @@ import pg from "pg";
 import { createStripePayments } from "./ads/stripePayments.ts";
 import { crazyGamesKeys } from "./auth/crazyGames.ts";
 import { buildApp } from "./app.ts";
+import { todayFrom } from "./cities/days.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { migrate } from "./db/migrate.ts";
 
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
     portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
     worldWorkers: config.WORLD_WORKERS ?? defaultWorldWorkers(),
+    today: todayFrom(config.CITY_EVENTS_DAY),
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
   redis.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));

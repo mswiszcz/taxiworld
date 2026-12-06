@@ -17,6 +17,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdServing, ServableCampaign } from "../ads/types.ts";
 import {
+  TEST_DAY,
+  TEST_YESTERDAY,
   buildTestCity,
   buildTestRuntime,
   profileFor,
@@ -51,6 +53,7 @@ function quietWorld(recorded: ShiftOutcome[] = []) {
   return new World(
     "w",
     runtime,
+    TEST_DAY,
     { record: (shift) => recorded.push(shift) },
     {
       botTarget: 0,
@@ -74,9 +77,9 @@ describe("Lobby", () => {
     return lobby;
   }
 
-  async function fill(count: number, prefix = "p") {
+  async function fill(count: number, prefix = "p", day = TEST_DAY) {
     for (let i = 0; i < count; i++) {
-      await lobby.join("london", profileFor(`${prefix}${i}`), hostRecorder().client);
+      await lobby.join("london", day, profileFor(`${prefix}${i}`), hostRecorder().client);
     }
   }
 
@@ -119,16 +122,63 @@ describe("Lobby", () => {
       const [, second] = lobby.worldsFor("london");
       second!.disconnect(`p${MAX_PLAYERS_PER_WORLD}`);
       const { messages, client } = hostRecorder();
-      const world = await lobby.join("london", profileFor(`p${MAX_PLAYERS_PER_WORLD}`), client);
+      const world = await lobby.join(
+        "london",
+        TEST_DAY,
+        profileFor(`p${MAX_PLAYERS_PER_WORLD}`),
+        client,
+      );
       expect(world).toBe(second);
-      expect(messages[0]).toMatchObject({ t: "welcome", resumed: true });
+      expect(messages[0]).toMatchObject({ t: "welcome", resumed: true, day: TEST_DAY });
+    });
+  });
+
+  describe("with days", () => {
+    it("welcomes with the world's day", async () => {
+      quietLobby();
+      const { messages, client } = hostRecorder();
+      const world = await lobby.join("london", TEST_YESTERDAY, profileFor("a"), client);
+      expect(world?.day).toBe(TEST_YESTERDAY);
+      expect(messages[0]).toMatchObject({ t: "welcome", day: TEST_YESTERDAY });
+    });
+
+    it("opens a world for another day", async () => {
+      quietLobby();
+      await fill(1, "old", TEST_YESTERDAY);
+      await fill(1, "new", TEST_DAY);
+      expect(lobby.worldsFor("london").map((world) => [world.day, world.humans])).toEqual([
+        [TEST_YESTERDAY, 1],
+        [TEST_DAY, 1],
+      ]);
+    });
+
+    it("never resumes a cab from another day", async () => {
+      quietLobby();
+      await fill(1, "p", TEST_YESTERDAY);
+      const [old] = lobby.worldsFor("london");
+      old!.disconnect("p0");
+      const world = await lobby.join("london", TEST_DAY, profileFor("p0"), hostRecorder().client);
+      expect(world).not.toBe(old);
+      expect(world?.day).toBe(TEST_DAY);
+    });
+
+    it("closes an old day's world when empty", async () => {
+      quietLobby();
+      await fill(1, "p", TEST_YESTERDAY);
+      await fill(1, "q", TEST_DAY);
+      const [old] = lobby.worldsFor("london");
+      old!.disconnect("p0");
+      await expireGrace();
+      expect(lobby.worldsFor("london").map((world) => world.day)).toEqual([TEST_DAY]);
     });
   });
 
   describe("without city data", () => {
     it("refuses to join", async () => {
       quietLobby(async () => null);
-      expect(await lobby.join("london", profileFor("a"), hostRecorder().client)).toBeNull();
+      expect(
+        await lobby.join("london", TEST_DAY, profileFor("a"), hostRecorder().client),
+      ).toBeNull();
     });
   });
 });
@@ -145,6 +195,7 @@ describe("World", () => {
       selfId: "a",
       net: 1,
       city: "london",
+      day: TEST_DAY,
       tickRate: TICK_RATE,
       resumed: false,
       roster: [
@@ -335,7 +386,7 @@ describe("World passport", () => {
 
   describe("in a party world", () => {
     it("welcomes without a passport", () => {
-      const world = new World("w", runtime, noShifts, {
+      const world = new World("w", runtime, TEST_DAY, noShifts, {
         botTarget: 0,
         random: seededRandom(),
         party: { roundSeconds: 60, hardCapSeconds: 120, countdownSeconds: 1, sharedClock: false },
@@ -352,7 +403,7 @@ describe("World parody ads", () => {
   const post: AdSlot = { id: 1, kind: "post", position: [40, 0], heading: 0 };
 
   function adWorld(clock: { ms: number }, adSlots: AdSlot[]) {
-    return new World("w", buildTestRuntime([], [], adSlots), noShifts, {
+    return new World("w", buildTestRuntime([], [], adSlots), TEST_DAY, noShifts, {
       botTarget: 0,
       random: seededRandom(),
       clock: () => clock.ms,
@@ -464,13 +515,19 @@ describe("World paid ads", () => {
         },
       ];
     }
-    return new World("w", { ...createCityRuntime("london", city), hotspots: [] }, noShifts, {
-      botTarget: 0,
-      random: seededRandom(),
-      clock: () => 0,
-      ads,
-      log: options.log,
-    });
+    return new World(
+      "w",
+      { ...createCityRuntime("london", city), hotspots: [] },
+      TEST_DAY,
+      noShifts,
+      {
+        botTarget: 0,
+        random: seededRandom(),
+        clock: () => 0,
+        ads,
+        log: options.log,
+      },
+    );
   }
 
   function join(world: World, id = "a", bot = false) {

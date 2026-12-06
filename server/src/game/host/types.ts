@@ -12,6 +12,7 @@ export interface HostClient extends WorldClient {
 }
 
 export interface HostedWorldOptions {
+  day: string;
   botTarget?: number;
   party?: PartyMode;
   adBonus: boolean;
@@ -28,6 +29,7 @@ export interface HostedCab {
 export interface WorldHandle {
   readonly id: string;
   readonly cityId: CityId;
+  readonly day: string;
   readonly ready: Promise<boolean>;
   readonly humans: number;
   readonly isFull: boolean;
@@ -43,7 +45,7 @@ export interface WorldHandle {
 }
 
 export interface WorldHost {
-  hasCity(id: CityId): Promise<boolean>;
+  hasCity(id: CityId, day: string): Promise<boolean>;
   healthy(): boolean;
   open(id: string, city: CityId, options: HostedWorldOptions): WorldHandle;
   close(): Promise<void>;

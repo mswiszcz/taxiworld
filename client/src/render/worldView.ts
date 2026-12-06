@@ -16,6 +16,7 @@ import {
   forwardSpeedOf,
   type CabTier,
   type CarId,
+  type CityEvent,
   type CollisionWorld,
   type CustomerView,
   type DriverId,
@@ -71,8 +72,14 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
+import {
+  CUSTOMER_HEX,
+  SHIRT_HEX,
+  customerMarkerGeometry,
+  customerRingGeometry,
+} from "./models/people.ts";
 import { tintMaterial } from "./models/tint.ts";
+import { ShutZones } from "./eventLayout.ts";
 import {
   TRAFFIC_VARIANTS,
   trafficGeometry,
@@ -177,17 +184,6 @@ const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
-const SHIRTS = [
-  "#ff8a00",
-  "#3ba3ff",
-  "#f29bb4",
-  "#3be37a",
-  "#ffd23f",
-  "#9b6bff",
-  "#ff4d4d",
-  "#f5f5f5",
-  "#19b5a5",
-];
 
 function tintedMaterial(options: ConstructorParameters<typeof MeshStandardMaterial>[0]) {
   return new MeshStandardMaterial({ vertexColors: true, ...options });
@@ -306,6 +302,7 @@ export class WorldView {
     private readonly roads: readonly Road[],
     leashRate: number,
     private readonly fullBuildLimit: number,
+    events: readonly CityEvent[],
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
@@ -326,8 +323,10 @@ export class WorldView {
     this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
+    const shut = new ShutZones(events);
     const crowd = new CrowdSpots(roads, {
-      isFree: (x, y) => !world.isBlocked(x, y, 0.5) && !world.isInWater(x, y),
+      isFree: (x, y) =>
+        !world.isBlocked(x, y, 0.5) && !world.isInWater(x, y) && !shut.contains(x, y),
       heightAt: (x, y) => world.groundHeight(x, y),
     });
     this.walkers = new Walkers(crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
@@ -894,7 +893,7 @@ export class WorldView {
         const member = members[k]!;
         this.walkers.place(walker, k, placement);
         figure.variant = member.variant;
-        figure.tint = SHIRTS[member.look % SHIRTS.length]!;
+        figure.tint = SHIRT_HEX[member.look % SHIRT_HEX.length]!;
         if (far) {
           const clear = escapeCars(placement.x, placement.y, this.nearCars, this.escaped);
           this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);

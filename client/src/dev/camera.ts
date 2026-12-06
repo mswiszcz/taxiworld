@@ -1,6 +1,12 @@
-import { CollisionWorld, type CityData, type CityId } from "@taxiworld/shared";
-import { Vector3 } from "three";
-import { CityView, loadCityAssets } from "../render/cityView.ts";
+import {
+  CollisionWorld,
+  applyCityEvents,
+  pickCityEvents,
+  type CityData,
+  type CityId,
+} from "@taxiworld/shared";
+import { Mesh, Vector3, type Object3D } from "three";
+import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
@@ -40,9 +46,16 @@ interface Look extends LookStats {
   probes?: Partial<Record<ProbeName, ProbeColour>>;
 }
 
+interface DressingStats {
+  meshes: number;
+  triangles: number;
+  shadowCasters: number;
+}
+
 interface CameraStats {
   calls: number;
   triangles: number;
+  dressing: DressingStats;
   fxInstances: number;
   gpu: PassTimes | undefined;
 }
@@ -79,6 +92,17 @@ function lookDirection(params: CameraParams, out: Vector3): Vector3 {
   );
 }
 
+function dressingStats(root: Object3D): DressingStats {
+  const stats = { meshes: 0, triangles: 0, shadowCasters: 0 };
+  root.traverse((object) => {
+    if (!(object instanceof Mesh) || object.name !== EVENT_DRESSING) return;
+    stats.meshes += 1;
+    stats.triangles += object.geometry.getAttribute("position").count / 3;
+    if (object.castShadow) stats.shadowCasters += 1;
+  });
+  return stats;
+}
+
 function keyboard(): Set<string> {
   const held = new Set<string>();
   window.addEventListener("keydown", (event) => held.add(event.code));
@@ -96,18 +120,20 @@ async function start(): Promise<void> {
   window.__camera.params = params;
   const quality: QualityProfile = selectQuality(PROFILE_DEVICES[params.profile]);
   const shot = params.shot;
-  let city: CityData;
+  let base: CityData;
   let assets: Awaited<ReturnType<typeof loadCityAssets>>;
   try {
-    [city, assets] = await Promise.all([
+    [base, assets] = await Promise.all([
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
-      shot && loadLibrary(),
+      (shot || params.day) && loadLibrary(),
     ]);
   } finally {
     releaseKtx2();
   }
+  const events = params.day ? pickCityEvents(base, params.day) : [];
+  const city = applyCityEvents(base, events);
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";
@@ -125,11 +151,13 @@ async function start(): Promise<void> {
     assets,
     quality,
     stage.renderer.capabilities.maxTextureSize,
+    events,
   );
   stage.scene.add(cityView.root);
+  const dressing = dressingStats(cityView.root);
   const capture = shot && (await import("./cameraActors.ts"));
   const actors =
-    shot && capture && capture.cameraActors(shot, world, city.roads, quality.fullCabBuilds);
+    shot && capture && capture.cameraActors(shot, world, city.roads, quality.fullCabBuilds, events);
   if (actors) {
     stage.scene.add(actors.root);
     maskLayer(actors.cab);
@@ -220,6 +248,7 @@ async function start(): Promise<void> {
     window.__camera.stats = {
       calls: stage.renderer.info.render.calls,
       triangles: stage.renderer.info.render.triangles,
+      dressing,
       fxInstances: staged?.count() ?? 0,
       gpu: timer?.times,
     };

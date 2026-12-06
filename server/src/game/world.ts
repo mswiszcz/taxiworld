@@ -65,6 +65,7 @@ export class World {
   constructor(
     readonly id: string,
     readonly city: CityRuntime,
+    readonly day: string,
     shifts: ShiftSink,
     private readonly options: WorldOptions = {},
   ) {
@@ -99,6 +100,7 @@ export class World {
       selfId: profile.id,
       net: cab.net,
       city: this.city.id,
+      day: this.day,
       tickRate: TICK_RATE,
       resumed: resumed !== null,
       roster: this.simulation.roster(),

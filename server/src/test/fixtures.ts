@@ -1,7 +1,10 @@
 import {
   encodeHeights,
   type AdSlot,
+  type BlockadeProp,
   type CityData,
+  type CityEvent,
+  type CityEventKind,
   type Prop,
   type Road,
   type Vec2,
@@ -11,6 +14,9 @@ import { tierColor } from "../game/customers.ts";
 import { createCityRuntime, type CityRuntime, type Simulation } from "../game/simulation.ts";
 
 const SQUARE = 400;
+
+export const TEST_DAY = "2026-12-06";
+export const TEST_YESTERDAY = "2026-12-05";
 
 function road(kind: Road["kind"], points: Vec2[]): Road {
   return { kind, width: 10, bridge: false, points };
@@ -96,6 +102,31 @@ export function buildTestCity(props: Prop[] = [], adSlots: AdSlot[] = []): CityD
     props,
     perimeter: [],
     adSlots,
+  };
+}
+
+export const SOUTH_ROAD_Y = -SQUARE;
+
+export function stretchEvent(kind: CityEventKind, from: Vec2, to: Vec2, roadWidth = 10): CityEvent {
+  const heading = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const end = (position: Vec2): BlockadeProp => ({
+    kind: "blockade",
+    position,
+    heading,
+    width: roadWidth + 2,
+  });
+  const aside = roadWidth / 4;
+  const middle: Vec2 = [
+    (from[0] + to[0]) / 2 - Math.sin(heading) * aside,
+    (from[1] + to[1]) / 2 + Math.cos(heading) * aside,
+  ];
+  return {
+    kind,
+    street: null,
+    path: [from, to],
+    roadWidth,
+    ends: [end(from), end(to)],
+    obstacles: kind === "roadworks" ? [{ kind: "cone", position: middle, heading }] : [],
   };
 }
 

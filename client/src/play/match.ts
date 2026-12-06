@@ -13,13 +13,12 @@ import {
   dropoffPoints,
   nameFromSeed,
   passportPage,
-  propAdSlot,
   forwardSpeedOf,
   speedOf,
   type CarSpec,
   type CityData,
+  type CityEventsResponse,
   type AdAssignment,
-  type AdSlot,
   type CityId,
   type CustomerView,
   type DriveInput,
@@ -33,10 +32,11 @@ import {
   type RosterEntry,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdBonus, postFirstDrive } from "../app/api.ts";
+import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
 import { loadGuideArrow, saveGuideArrow, type Loadout, type Session } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
+import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import { ratingWindow } from "../game/fare.ts";
@@ -66,7 +66,6 @@ import { objective } from "../game/objective.ts";
 import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
-import { PropMirror } from "../game/propMirror.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
@@ -88,11 +87,9 @@ import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import type { CabFx } from "../render/vfx/cabFx.ts";
-import { BumpWatch, propHitKind, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
-import { Riders } from "../render/passengers.ts";
+import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
-import type { CabPose, Jumper as JumperPose } from "../render/worldView.ts";
-import { riderArc, riderDoor, riderSide, type RiderTransfer } from "../game/riderMotion.ts";
+import type { CabPose } from "../render/worldView.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
@@ -103,6 +100,7 @@ import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
 import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
+import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
@@ -111,32 +109,14 @@ import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
 import { Presentation } from "./presentation.ts";
-import {
-  DEBRIS,
-  StreetSmash,
-  nearestSmasher,
-  smashersFrom,
-  type SmashingCab,
-} from "./streetSmash.ts";
+import { PropBreaks } from "./propBreaks.ts";
+import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
-const JUMP_SECONDS = 0.6;
-const JUMP_HEIGHT = 3;
-const POACH_JUMP_DISTANCE = 4;
-const BOARD_SECONDS = 0.55;
-const BOARD_HEIGHT = 0.9;
-const ALIGHT_SECONDS = 0.45;
-const ALIGHT_HEIGHT = 0.75;
-const ALIGHT_DISTANCE = 2.3;
-const ALIGHT_CHEER = 1.5;
-const STAYING_JUMPER_ID_OFFSET = 1_000_000;
-const RIDER_TINT = "#ffd23f";
 const DOUBLE_DECKER_SCALE = 1.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
-const SMASH_SHAKE = 0.25;
-const PROP_CULPRIT_RANGE = 8;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
 
@@ -147,20 +127,9 @@ export interface MatchCallbacks {
 
 export interface MatchSetup {
   city: CityId;
+  day?: string;
   connect: MatchConnector;
   party?: { startTick: number | null; board: () => BoardRow[]; covered: () => boolean };
-}
-
-interface Jumper {
-  customerId: number;
-  from: Vec2;
-  to: () => Vec2 | undefined;
-  started: number;
-  seconds: number;
-  height: number;
-  linger: number;
-  tint: string;
-  transfer?: RiderTransfer;
 }
 
 const firstDrive = new FirstDrive();
@@ -179,7 +148,6 @@ export class Match {
   private readonly popups = new WorldPopups();
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
-  private adSlots = new Map<number, AdSlot>();
   private passport: Passport | null = null;
   private readonly marked = new Set<number>();
   private shiftFresh = 0;
@@ -193,8 +161,10 @@ export class Match {
   private feel: CabFeel | undefined;
   private fauna: Fauna | undefined;
   private world: CollisionWorld | undefined;
-  private props: PropMirror | undefined;
+  private props: PropBreaks | undefined;
   private city: CityData | undefined;
+  private loaded: CityEventsResponse | undefined;
+  private eventsAnnounced = false;
   private dropoffs: Vec2[] = [];
   private hud: Hud | undefined;
   private show: Presentation | undefined;
@@ -219,9 +189,8 @@ export class Match {
   private selfNet = 0;
   private snapshot: Snapshot | undefined;
   private remotes = new Map<number, RemoteCab>();
-  private jumpers: Jumper[] = [];
   private readonly poachHolds = new Map<number, number>();
-  private readonly riders = new Riders();
+  private boarding: Boarding | undefined;
   private seq = 0;
   private tickRate = 0;
   private snapshotAt = 0;
@@ -231,7 +200,6 @@ export class Match {
   private lastFrame = 0;
   private frame = 0;
   private time = 0;
-  private quietProps = true;
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
 
@@ -256,8 +224,11 @@ export class Match {
     platform.loadingStart();
     this.audio.start();
     let level: LoadedLevel;
+    let loaded: CityEventsResponse;
+    const dayEvents = fetchCityEvents(this.setup.city, this.setup.day);
     try {
-      level = await loadLevel(this.setup.city, loading, this.place);
+      level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
+      loaded = await dayEvents;
     } catch (error) {
       console.error(error);
       platform.loadingStop();
@@ -267,16 +238,15 @@ export class Match {
     if (this.disposed) return;
     const { city, quality } = level;
     this.city = city;
+    this.loaded = loaded;
     const world = new CollisionWorld(city);
     this.world = world;
     this.trafficTrack = new TrafficTrack(world);
-    this.props = new PropMirror(world);
-    this.adSlots = new Map(city.adSlots.map((slot) => [slot.id, slot]));
 
     const scene = new LevelScene(level, world);
     this.scene = scene;
     this.feel = new CabFeel(scene, this.audio.sound);
-    this.minimap = new Minimap(city);
+    this.minimap = new Minimap(city, level.events);
     this.hud = new Hud({
       minimap: this.minimap.canvas,
       tags: this.tags.root,
@@ -327,6 +297,15 @@ export class Match {
       vfx: quality.vfx,
       shadows: quality.shadowMapSize > 0,
     });
+    this.props = new PropBreaks(city, world, scene, this.smash);
+    this.boarding = new Boarding({
+      world,
+      kerbPoint: (customer) => scene.worldView.kerbPoint(customer),
+      cabPose: (net) => this.cabPose(net),
+      swingDoor: (net) => {
+        if (net === this.selfNet) this.ownCab?.rig.swingDoor();
+      },
+    });
     this.routeRibbon = new RouteRibbon(
       quality.name,
       (x, y, fromZ) => world.groundHeight(x, y, fromZ),
@@ -355,10 +334,13 @@ export class Match {
     if (this.disposed) return;
 
     this.audio.listen(this.container);
-    this.link = this.setup.connect({
-      message: (message) => this.onMessage(message),
-      status: (status) => (this.status = status),
-    });
+    this.link = this.setup.connect(
+      {
+        message: (message) => this.onMessage(message),
+        status: (status) => (this.status = status),
+      },
+      loaded.day,
+    );
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
     await nextPaint();
@@ -428,7 +410,20 @@ export class Match {
     }
   }
 
+  private announceEvents(): void {
+    if (this.eventsAnnounced || !this.loaded) return;
+    this.eventsAnnounced = true;
+    const line = cityEventsLine(this.place, this.loaded.events);
+    if (line) this.hud?.toast(line);
+  }
+
   private onWelcome(message: WelcomeMessage): void {
+    if (message.day !== this.loaded?.day) {
+      console.error(`Welcome for day ${message.day} arrived while ${this.loaded?.day} is loaded.`);
+      this.callbacks.exit();
+      return;
+    }
+    if (this.setup.party) this.announceEvents();
     this.selfNet = message.net;
     this.tickRate = message.tickRate;
     this.roster.reset(message.roster);
@@ -446,7 +441,6 @@ export class Match {
     this.scene?.cityView.ads.resetReports();
     this.scene?.cityView.ads.apply(message.ads);
     this.coinRun?.reset();
-    this.quietProps = true;
     this.show?.welcome(message.resumed);
     if (message.resumed) return;
     this.hud?.closeModal();
@@ -495,7 +489,8 @@ export class Match {
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
     this.coinRun?.snapshot(snapshot.coins, this.time);
-    this.show?.shift(snapshot.self.onShift, this.time);
+    const began = this.show?.shift(snapshot.self.onShift, this.time);
+    if (began === "first") this.announceEvents();
     if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
       this.ownCab.rebuild(snapshot.self.tier);
     }
@@ -509,11 +504,11 @@ export class Match {
     this.roster.apply(event);
     if (event.kind === "joined") this.prepareCab(event.player);
     if (event.kind === "propRestored") {
-      this.props?.restored(event.prop);
+      this.props?.mirror.restored(event.prop);
       return;
     }
     if (event.kind === "propBroken") {
-      this.props?.broke(event.prop);
+      this.props?.mirror.broke(event.prop);
       return;
     }
     const hud = this.hud;
@@ -699,91 +694,17 @@ export class Match {
     if (event.victim === this.selfNet) {
       this.poachHolds.set(event.customerId, this.time + POACH.prioritySeconds);
     }
-    const rider = this.riders.poach(event.victim, event.net, {
-      customerId: event.customerId,
-      tint: RIDER_TINT,
-    });
-    const victim = this.cabPosition(event.victim);
-    const attacker = this.cabPosition(event.net);
-    if (!victim) return;
-    const dx = (attacker?.[0] ?? victim[0] + 1) - victim[0];
-    const dy = (attacker?.[1] ?? victim[1]) - victim[1];
-    const length = Math.hypot(dx, dy) || 1;
-    const landing: Vec2 = [
-      victim[0] + (dx / length) * POACH_JUMP_DISTANCE,
-      victim[1] + (dy / length) * POACH_JUMP_DISTANCE,
-    ];
-    this.jumpers.push({
-      customerId: event.customerId,
-      from: victim,
-      to: () => landing,
-      started: this.time,
-      seconds: JUMP_SECONDS,
-      height: JUMP_HEIGHT,
-      linger: 0,
-      tint: rider.tint,
-    });
+    this.boarding?.poach(event.victim, event.net, event.customerId, this.time);
   }
 
   private animateRiders(event: GameEvent, mine: boolean): void {
-    if (event.kind === "fareFailed") this.riders.leave(event.net);
-    if (event.kind === "pickup") this.board(event.net, event.customerId);
-    if (event.kind === "dropoff") this.alight(event.net, event.stopsLeft > 0);
+    if (event.kind === "fareFailed") this.boarding?.riders.leave(event.net);
+    if (event.kind === "pickup") {
+      const customer = this.snapshot?.customers.find((c) => c.id === event.customerId);
+      this.boarding?.board(event.net, event.customerId, customer, this.time);
+    }
+    if (event.kind === "dropoff") this.boarding?.alight(event.net, this.time, event.stopsLeft > 0);
     if (mine && event.kind === "dropoff") this.scene?.worldView.cheer(this.time);
-  }
-
-  private board(net: number, customerId: number): void {
-    const customer = this.snapshot?.customers.find((c) => c.id === customerId);
-    const tint = customer ? CUSTOMER_HEX[customer.color] : RIDER_TINT;
-    this.riders.board(net, { customerId, tint });
-    const cab = this.cabPose(net);
-    if (!customer || !cab) return;
-    const kerb = this.scene?.worldView.kerbPoint(customer) ?? [customer.x, customer.y];
-    const side = riderSide(cab, kerb);
-    if (net === this.selfNet && side === 1) this.ownCab?.rig.swingDoor();
-    this.jumpers.push({
-      customerId,
-      from: kerb,
-      to: () => {
-        const moving = this.cabPose(net);
-        return moving && riderDoor(moving, side);
-      },
-      started: this.time,
-      seconds: BOARD_SECONDS,
-      height: BOARD_HEIGHT,
-      linger: 0,
-      tint,
-      transfer: "board",
-    });
-  }
-
-  private alight(net: number, stays: boolean): void {
-    const rider = (stays ? this.riders.peek(net) : this.riders.leave(net)) ?? {
-      customerId: net,
-      tint: RIDER_TINT,
-    };
-    const cab = this.cabPose(net);
-    if (!cab) return;
-    const clear = ([x, y]: Vec2) =>
-      !this.world?.isInWater(x, y) &&
-      !this.world?.insideBuilding(x, y) &&
-      !this.world?.isBlocked(x, y, 0.35);
-    const port = riderDoor(cab, 1, ALIGHT_DISTANCE);
-    const side = clear(port) ? 1 : -1;
-    const landing = side === 1 ? port : riderDoor(cab, side, ALIGHT_DISTANCE);
-    if (side === -1 && !clear(landing)) return;
-    if (net === this.selfNet && side === 1) this.ownCab?.rig.swingDoor();
-    this.jumpers.push({
-      customerId: stays ? rider.customerId + STAYING_JUMPER_ID_OFFSET : rider.customerId,
-      from: riderDoor(cab, side),
-      to: () => landing,
-      started: this.time,
-      seconds: ALIGHT_SECONDS,
-      height: ALIGHT_HEIGHT,
-      linger: ALIGHT_CHEER,
-      tint: rider.tint,
-      transfer: "alight",
-    });
   }
 
   private cabPose(net: number): { x: number; y: number; heading: number } | undefined {
@@ -987,8 +908,8 @@ export class Match {
   }
 
   private render(now: number, dt: number): void {
-    const { scene, feel, hud, minimap, city, ownCab, world } = this;
-    if (!scene || !feel || !hud || !minimap || !city || !ownCab || !world) return;
+    const { scene, feel, hud, minimap, city, ownCab, world, boarding } = this;
+    if (!scene || !feel || !hud || !minimap || !city || !ownCab || !world || !boarding) return;
     const { stage, camera, worldView } = scene;
     const self = this.snapshot?.self;
     const snapshot = this.snapshot;
@@ -1039,8 +960,8 @@ export class Match {
           frame: ownRig.body.matrixWorld,
         }
       : undefined;
-    const jumping = this.animateJumpers();
-    ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
+    const jumping = boarding.animate(this.time);
+    ownRig.seat(boarding.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
     stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
     worldView.update({
       eye: stage.camera.position,
@@ -1050,7 +971,7 @@ export class Match {
       remotes: [...remotes.values()].map((cab) => ({
         ...cab,
         vip: cab.vip,
-        passenger: this.riders.seated(cab.net, cab.hasFare, jumping.hidden),
+        passenger: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       })),
       traffic,
       customers: snapshot?.customers ?? [],
@@ -1069,7 +990,7 @@ export class Match {
       world.groundHeight.bind(world),
     );
     this.scene?.words.focus(pose.x, pose.y);
-    this.syncProps(smashers, stage.camera.position);
+    this.props?.sync(smashers, this.time, stage.camera.position);
     this.wordBumps(smashers);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
     this.coinRun?.predict(
@@ -1189,51 +1110,6 @@ export class Match {
     });
   }
 
-  private syncProps(smashers: readonly SmashingCab[], listener: Vector3): void {
-    const { props, scene } = this;
-    if (!props || !scene) return;
-    const { cityView, worldView } = scene;
-    const { hidden, shown } = props.changes();
-    for (const index of shown) cityView.setPropBroken(index, false);
-    for (const index of hidden) {
-      cityView.setPropBroken(index, true);
-      const slot = this.adSlotOf(index);
-      if (slot) {
-        if (!this.quietProps) this.smash?.shatterSlot(slot, smashers, this.time, listener);
-        continue;
-      }
-      const at = cityView.propPositions.get(index);
-      if (at && !this.quietProps) {
-        worldView.particles.burst(at.x, at.y + 0.6, at.z, 26, DEBRIS, 7, 1.1);
-        scene.effects.debrisPuff(at.x, at.y + 0.3, at.z);
-        scene.camera.kick(0, SMASH_SHAKE);
-        this.wordAtProp(index, at.x, -at.z, at.y, smashers);
-      }
-    }
-    this.quietProps = false;
-  }
-
-  private adSlotOf(index: number): AdSlot | undefined {
-    const slotId = propAdSlot(index);
-    return slotId === undefined ? undefined : this.adSlots.get(slotId);
-  }
-
-  private wordAtProp(
-    index: number,
-    x: number,
-    y: number,
-    z: number,
-    smashers: readonly SmashingCab[],
-  ): void {
-    const culprit = nearestSmasher(smashers, x, y, PROP_CULPRIT_RANGE);
-    const kind = this.city?.props[index]?.kind;
-    if (!culprit || !kind) return;
-    this.scene?.words.hit(
-      { kind: propHitKind(kind), seed: index, source: culprit.source, own: culprit.own, x, y, z },
-      this.time,
-    );
-  }
-
   private wordBumps(smashers: readonly SmashingCab[]): void {
     for (const bump of this.bumps.update(smashers, this.bumpHits)) {
       this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
@@ -1247,29 +1123,6 @@ export class Match {
       { kind, seed: net, source, own: net === this.selfNet, x: cab.x, y: cab.y, z: cab.z },
       this.time,
     );
-  }
-
-  private animateJumpers(): { figures: JumperPose[]; hidden: Set<number> } {
-    this.jumpers = this.jumpers.filter(
-      (jumper) => this.time - jumper.started < jumper.seconds + jumper.linger,
-    );
-    const hidden = new Set(this.jumpers.map((jumper) => jumper.customerId));
-    const figures = this.jumpers.flatMap((jumper): JumperPose[] => {
-      const target = jumper.to();
-      if (!target) return [];
-      const t = Math.min(1, (this.time - jumper.started) / jumper.seconds);
-      const [fromX, fromY] = jumper.from;
-      return [
-        {
-          id: jumper.customerId,
-          ...riderArc(jumper.from, target, t, jumper.height, jumper.transfer),
-          yaw: Math.atan2(target[1] - fromY, target[0] - fromX),
-          mood: t < 1 ? "leap" : "cheer",
-          tint: jumper.tint,
-        },
-      ];
-    });
-    return { figures, hidden };
   }
 
   private tagStates(remotes: ReadonlyMap<number, RemoteCab>, stage: Stage): TagState[] {

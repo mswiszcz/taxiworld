@@ -1,6 +1,6 @@
 import { PROP_RESPAWN_SECONDS, TIPS, adSlotProp, type AdSlot, type Prop } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
+import { TEST_DAY, buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
 import { join, ofKind, park, pickUp, run, send, setup } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Simulation } from "./simulation.ts";
@@ -91,8 +91,8 @@ describe("stunts", () => {
     it("keeps broken props per world", () => {
       const city = buildTestRuntime([], [bin]);
       const options = { botTarget: 0, random: seededRandom() };
-      const first = new World("one", city, { record: () => undefined }, options);
-      const second = new World("two", city, { record: () => undefined }, options);
+      const first = new World("one", city, TEST_DAY, { record: () => undefined }, options);
+      const second = new World("two", city, TEST_DAY, { record: () => undefined }, options);
       first.simulation.world.breakProp(0);
       const messages: unknown[] = [];
       first.add(profileFor("a"), { send: (m) => messages.push(m) });

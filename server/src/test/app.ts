@@ -5,7 +5,7 @@ import type { FastifyInstance } from "fastify";
 import RedisMock from "ioredis-mock";
 import { buildApp, type AppOptions } from "../app.ts";
 import type { TestDatabase } from "./database.ts";
-import { buildTestCity } from "./fixtures.ts";
+import { TEST_DAY, buildTestCity } from "./fixtures.ts";
 
 let fixtureDirectory: Promise<string> | null = null;
 let emptyAdDirectory: Promise<string> | null = null;
@@ -42,6 +42,7 @@ export async function buildTestApp(
     redis,
     cityDirectory: await cityDirectoryWithFixture(),
     adDirectory: await adDirectoryForTests(),
+    today: () => TEST_DAY,
     ...overrides,
   });
   app.addHook("onClose", async () => redis.disconnect());

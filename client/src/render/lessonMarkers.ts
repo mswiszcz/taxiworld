@@ -12,6 +12,7 @@ import {
   type Vector3,
 } from "three";
 import {
+  SCHOOL,
   lessonTarget,
   type CollisionWorld,
   type JumpLesson,
@@ -90,8 +91,8 @@ export class LessonMarkers {
   readonly root = new Group();
   private readonly course = new Group();
   private readonly arrow = new GuideArrow(true);
-  private readonly beacon = new DestinationBeacon();
-  private readonly ring = new PickupRing();
+  private readonly beacon = new DestinationBeacon(SCHOOL.ringRadius);
+  private readonly ring = new PickupRing(SCHOOL.ringRadius);
   private readonly cones: Cones;
   private readonly owned: (Material | Texture | PlaneGeometry)[] = [];
 

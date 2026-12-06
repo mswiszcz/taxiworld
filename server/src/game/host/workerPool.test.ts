@@ -1,10 +1,16 @@
 import { EventEmitter } from "node:events";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
-import type { ServerMessage } from "@taxiworld/shared";
+import type { CityEvent, CityId, ServerMessage } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogState } from "../../ads/catalog.ts";
 import { cityDirectoryWithFixture } from "../../test/app.ts";
-import { profileFor } from "../../test/fixtures.ts";
+import {
+  SOUTH_ROAD_Y,
+  TEST_DAY,
+  TEST_YESTERDAY,
+  profileFor,
+  stretchEvent,
+} from "../../test/fixtures.ts";
 import { hostRecorder } from "../../test/host.ts";
 import type { ShiftOutcome } from "../progress.ts";
 import type {
@@ -35,7 +41,7 @@ import {
   type WorkerLike,
 } from "./workerPool.ts";
 
-const quiet: HostedWorldOptions = { botTarget: 0, adBonus: false };
+const quiet: HostedWorldOptions = { day: TEST_DAY, botTarget: 0, adBonus: false };
 const EMPTY_CATALOG: CatalogState = { version: 0, campaigns: [] };
 
 let ports: MessagePort[] = [];
@@ -101,6 +107,10 @@ class ThreadlessWorker extends EventEmitter implements WorkerLike {
     this.reply({ t: "stats", eventLoopUtilization, worlds: details, details });
   }
 
+  sent(): ToWorkerItem["t"][] {
+    return this.items.map((item) => item.t).filter((t) => t !== "prewarm");
+  }
+
   created(): string[] {
     return this.items.flatMap((item) => (item.t === "create" ? [item.wid] : []));
   }
@@ -140,10 +150,17 @@ async function startPool({
     adBonus: { save: vi.fn(async () => undefined) },
     impressions: { record: vi.fn(async () => undefined) },
   };
+  const cities = {
+    load: async (id: CityId) => (id === "london" ? { json: "{}", etag: '"x"' } : null),
+    events: vi.fn(async (id: CityId, day: string) =>
+      id === "london" ? { day, events: [] as CityEvent[] } : null,
+    ),
+  };
   const pool = new WorkerPool({
     size,
     cityDirectory: await cityDirectoryWithFixture(),
-    cities: { load: async (id) => (id === "london" ? { json: "{}", etag: '"x"' } : null) },
+    cities,
+    today: () => TEST_DAY,
     catalog: {
       state: () => catalogState,
       onChange: (listener) => {
@@ -166,7 +183,7 @@ async function startPool({
     catalogState = state;
     catalogListener?.(state);
   }
-  return { pool, spawned, current, log, poolLog, mainLoop, effects, changeCatalog };
+  return { pool, spawned, current, cities, log, poolLog, mainLoop, effects, changeCatalog };
 }
 
 function flushed() {
@@ -229,10 +246,54 @@ describe("WorkerPool", () => {
 
     it("passes the city directory and catalog", async () => {
       const { current } = await startPool();
-      expect(current().init).toMatchObject({
+      expect(current().init).toEqual({
         cityDirectory: await cityDirectoryWithFixture(),
         catalog: EMPTY_CATALOG,
       });
+    });
+
+    it("sends the day's events with the create", async () => {
+      const { pool, current, cities } = await startPool();
+      const events = [stretchEvent("protest", [-14, SOUTH_ROAD_Y], [14, SOUTH_ROAD_Y])];
+      cities.events.mockResolvedValueOnce({ day: TEST_YESTERDAY, events });
+      pool.open("w", "london", { ...quiet, day: TEST_YESTERDAY });
+      await vi.waitFor(() => expect(current().created()).toEqual(["w"]));
+      expect(current().items).toContainEqual(expect.objectContaining({ t: "create", events }));
+      expect(cities.events).toHaveBeenCalledWith("london", TEST_YESTERDAY);
+    });
+
+    it("prewarms today's cities with their events", async () => {
+      const { current } = await startPool();
+      await vi.waitFor(() =>
+        expect(current().items).toContainEqual({
+          t: "prewarm",
+          city: "london",
+          day: TEST_DAY,
+          events: [],
+        }),
+      );
+      expect(current().items.filter((item) => item.t === "prewarm")).toHaveLength(1);
+    });
+
+    describe("without the day's events", () => {
+      it("loses the world as unavailable", async () => {
+        const { pool, current, cities } = await startPool();
+        cities.events.mockResolvedValueOnce(null);
+        const onLost = vi.fn();
+        const world = pool.open("w", "london", { ...quiet, onLost });
+        expect(await world.ready).toBe(false);
+        expect(onLost).toHaveBeenCalledWith(world, "unavailable");
+        await flushed();
+        expect(current().created()).toEqual([]);
+      });
+    });
+
+    it("welcomes with the world's day", async () => {
+      const { pool } = await startPool();
+      const world = pool.open("w", "london", { ...quiet, day: TEST_YESTERDAY });
+      const recorder = await join(world);
+      expect(world.day).toBe(TEST_YESTERDAY);
+      expect(recorder.messages[0]).toMatchObject({ t: "welcome", day: TEST_YESTERDAY });
     });
   });
 
@@ -246,9 +307,10 @@ describe("WorkerPool", () => {
     it("destroys it on its worker", async () => {
       const { pool, current } = await startPool();
       const world = pool.open("w", "london", quiet);
+      await vi.waitFor(() => expect(current().created()).toEqual(["w"]));
       world.stop();
       await flushed();
-      expect(current().items.map((item) => item.t)).toEqual(["create", "destroy"]);
+      expect(current().sent()).toEqual(["create", "destroy"]);
     });
 
     it("frees its worker for placement", async () => {
@@ -259,7 +321,7 @@ describe("WorkerPool", () => {
       current(1).stats({ wid: "b", tickMeanMs: 1 });
       pool.open("c", "london", quiet);
       await flushed();
-      expect(current(0).created()).toEqual(["a", "c"]);
+      expect(current(0).created()).toEqual(["c"]);
     });
   });
 
@@ -289,8 +351,8 @@ describe("WorkerPool", () => {
       const catalog = { version: 3, campaigns: [] };
       changeCatalog(catalog);
       await flushed();
-      expect(current(0).items).toEqual([{ t: "catalog", catalog }]);
-      expect(current(1).items).toEqual([{ t: "catalog", catalog }]);
+      expect(current(0).items).toContainEqual({ t: "catalog", catalog });
+      expect(current(1).items).toContainEqual({ t: "catalog", catalog });
     });
 
     it("hands a respawned worker the current catalog", async () => {
@@ -333,8 +395,8 @@ describe("WorkerPool", () => {
       await vi.advanceTimersByTimeAsync(RESTART_BACKOFF_MS);
       await flushed();
       expect(spawned[0]).toHaveLength(2);
-      expect(crashed.items).toEqual([]);
-      expect(current().items).toEqual([]);
+      expect(crashed.sent()).toEqual([]);
+      expect(current().sent()).toEqual([]);
     });
 
     it("turns clients away until the slot respawns", async () => {

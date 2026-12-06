@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
 import { TICK_RATE, type ServerMessage } from "@taxiworld/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildTestRuntime, profileFor, seededRandom } from "../../../test/fixtures.ts";
+import { TEST_DAY, buildTestRuntime, profileFor, seededRandom } from "../../../test/fixtures.ts";
 import type { FromWorkerBatch, FromWorkerItem } from "../protocol.ts";
 import { HostedWorld } from "./hostedWorld.ts";
 import { Outbox } from "./outbox.ts";
@@ -19,7 +19,7 @@ function hostedWorld() {
   const { port1, port2 } = new MessageChannel();
   ports = [port1, port2];
   const services = workerServices(new Outbox(port1), { version: 0, campaigns: [] });
-  const options = { botTarget: 0, adBonus: true };
+  const options = { day: TEST_DAY, botTarget: 0, adBonus: true };
   const random = seededRandom();
   const world = new HostedWorld("w", buildTestRuntime(), options, { ...services, random });
   const nextBatch = async () => ((await once(port2, "message")) as [FromWorkerBatch])[0];

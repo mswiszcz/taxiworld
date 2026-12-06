@@ -16,6 +16,7 @@ async function request(url: string, { healthy = true, cities = {} as CityStore }
     cities,
     shifts: {} as ShiftRepository,
     worlds: { healthy: () => healthy },
+    today: () => "2026-12-06",
   });
   const response = await app.inject(url);
   await app.close();

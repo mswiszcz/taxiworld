@@ -71,3 +71,11 @@ describe("Riders.seated", () => {
     });
   });
 });
+
+describe("Riders.clear", () => {
+  it("empties every seat", () => {
+    const riders = boarded();
+    riders.clear();
+    expect(riders.seated(CAB, true, NOBODY_JUMPING)).toBeUndefined();
+  });
+});

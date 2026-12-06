@@ -3,7 +3,7 @@ import type { Vec2 } from "@taxiworld/shared";
 type DoorSide = -1 | 1;
 export type RiderTransfer = "board" | "alight";
 
-interface CabHeading {
+export interface CabHeading {
   x: number;
   y: number;
   heading: number;

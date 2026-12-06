@@ -21,6 +21,15 @@ if [ $# -gt 0 ]; then
   shift
 fi
 
+for option in "$@"; do
+  case "$option" in
+    --out | --out=*)
+      log "capture.sh sets --out itself: the files land in tools/art/captures/"
+      exit 2
+      ;;
+  esac
+done
+
 sha=$(resolve_ref "$ref") || exit 2
 stamp="$(date -u +%Y-%m-%dT%H-%M-%S)-$(git -C "$REPO" rev-parse --short "$sha")"
 captures="$REPO/tools/art/captures"

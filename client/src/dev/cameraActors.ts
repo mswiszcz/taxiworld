@@ -1,4 +1,4 @@
-import type { CollisionWorld, CustomerView, Road } from "@taxiworld/shared";
+import type { CityEvent, CollisionWorld, CustomerView, Road } from "@taxiworld/shared";
 import { Group, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { riderArc, riderDoor } from "../game/riderMotion.ts";
@@ -73,6 +73,7 @@ export function cameraActors(
   world: CollisionWorld,
   roads: readonly Road[],
   fullCabBuilds: number,
+  events: readonly CityEvent[],
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -100,7 +101,7 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds);
+  const actors = new WorldView(world, roads, 0, fullCabBuilds, events);
   actors.update({
     time: CAPTURE_TIME,
     dt: 0,

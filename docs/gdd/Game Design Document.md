@@ -41,7 +41,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 2. **Show-off driving pays.** Drifts, close shaves, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
 3. **Spectacle and joy.** Every action should look and sound bigger than real life: passengers leap into the cab, crowds cheer, the camera kicks, tips pop in loud type. A player who earns nothing should still grin.
 4. **Crowded, not lonely.** The city is full of rivals going for the same customers. You race them to a fare, ram them to steal it, and chase the crown. Other players are the replay value the single-player genre never had.
-5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". A new city every week keeps that skill fresh.
+5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". The day's events change which streets work, so the skill is never finished ([[#Daily city events]]).
 
 ## Anti-goals
 
@@ -190,7 +190,8 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
   - Three Fares: drop three passengers in 60 seconds.
 - **Stars.** Each lesson keeps its best result as up to three stars. A star is a record. It is not a score and ranks nobody.
 - **Pay.** Cab Coins are the only currency. Each new star pays 10 Cab Coins once. A replay that earns no new star pays nothing. There are no leaderboards.
-- **Empty streets, simple fares.** A lesson has no other cabs. The fares in Three Fares are fixed stops, not generated customers. Lessons pay no tips and no fare money.
+- **Empty streets, simple fares.** A lesson has no other cabs. Three Fares shows a customer waiting at each pickup, riding in the cab and getting out at the drop-off. The three customers are fixed, the same on every run, not generated. Lessons pay no tips and no fare money.
+- **Breakable yard.** Bins, bollards, stalls and the plaza furniture break in a lesson as they do in public play. Breaking them pays nothing and changes no score.
 - **Optional.** Nothing in public play or shifts depends on stars, and no lesson is needed to start a shift.
 - **Anti-goals.** Driving School respects both rules in [[#Anti-goals]]. It is opt-in, so it is not a forced tutorial. Its stars add no second score beside £, because a star only pays Cab Coins once.
 
@@ -201,6 +202,15 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
 - Everyone plays the **same live city**. It rotates **weekly**, and the **community votes** on the next one.
 - A new city every week keeps "know the real city" fresh and gives returning players a reason to come back.
 - Candidate cities from the references: New York, San Francisco, Tokyo, Rio, Paris. London exists today; it is the only city the public worlds play. Its districts exist for private parties ([[#Districts]]).
+
+### Daily city events
+
+- Each UTC day the server closes or clogs a few streets. The count follows the city's area, from 2 to 10 events. The picks are automatic and the same for everyone.
+- Three kinds. **Protest** and **collapsed road** are shut: the street is closed across its full width with a barricade at each end. A protest has a crowd standing behind the barricades; a collapse has rubble between them. **Roadworks** clog one side with cones and barriers. Routes do not change; a cab can weave through or smash them.
+- Everyone on the server shares the day. A world keeps the day it opened with. A player joins a world of the day their client loaded, and the server accepts today and yesterday. A party round uses the day current when the round opens.
+- The player sees a `Today in <place>` line at shift start, shut streets on the minimap, a GPS route that avoids them, and no customers on a closed street that day.
+- No weather: the day changes only the streets.
+- Rules and numbers: [[City Pipeline#Daily events]], [[Server#City events]]. Design rationale: [[2026-12-06-daily-city-events-design]].
 
 ### Districts
 

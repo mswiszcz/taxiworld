@@ -8,12 +8,13 @@ import {
   type MatchLinkHandlers,
 } from "./partyRounds.ts";
 
+const DAY = "2026-12-06";
 const welcome = { t: "welcome", selfId: "me" } as WelcomeMessage;
 const snapshot = { t: "snapshot", k: 1 } as Extract<ServerMessage, { t: "snapshot" }>;
 const events: Extract<ServerMessage, { t: "events" }> = { t: "events", events: [] };
 
 function round(map: PartyRound["map"], index = 0): PartyRound {
-  return { round: index, map, startTick: 300 };
+  return { round: index, map, day: DAY, startTick: 300 };
 }
 
 interface FakeMatch {
@@ -39,7 +40,7 @@ function harness() {
           message: (message) => fake.received.push(message),
           status: (status) => log.push(`status ${status.kind}`),
         },
-        open: () => (fake.link = connect(fake.handlers)),
+        open: () => (fake.link = connect(fake.handlers, DAY)),
       };
       matches.push(fake);
       return {
@@ -194,7 +195,7 @@ describe("PartyRounds", () => {
     rounds.mount(round("london-soho"));
     rounds.mount(round("london", 1));
     const status = vi.fn();
-    matches[0]!.connect({ message: vi.fn(), status });
+    matches[0]!.connect({ message: vi.fn(), status }, DAY);
     expect(status).not.toHaveBeenCalled();
   });
 });
