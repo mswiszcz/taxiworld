@@ -1115,7 +1115,7 @@ def parasol_parts(detailed=True):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     parts = [
         _object("canopy", bm, M("white")),
-        strut("pole", (0, 0, 0.06), (0, 0, 2.55), 0.035, "chrome", 4 if detailed else 3),
+        strut("pole", (0, 0, 0.06), (0, 0, 2.55), 0.035, "iron", 4 if detailed else 3),
         block("base", (0.5, 0.5, 0.06), (0, 0, 0.03), "iron"),
     ]
     if detailed:
