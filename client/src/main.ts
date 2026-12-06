@@ -425,6 +425,7 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
   let stars: LessonStars | null = null;
   let screen: SchoolScreen | undefined;
   let screenGeneration = -1;
+  let schoolGeneration = -1;
   const showing = () => (screenGeneration === generation ? screen : undefined);
   const saver = new LessonSaver({
     post: (lesson, score) => postLessonResult(session.token, lesson, score),
@@ -434,7 +435,8 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
     },
     sessionExpired: (error) => {
       if (!isUnauthorized(error)) return false;
-      expired();
+      if (schoolGeneration === generation) expired();
+      else forgetSession(session);
       return true;
     },
   });
@@ -462,6 +464,7 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
       { back: showScreen },
     );
     mount(container, () => run.dispose());
+    schoolGeneration = generation;
     void run.start();
   };
 
@@ -469,6 +472,7 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
     screen = renderSchoolScreen(stars, { drive: runLesson, back: () => goHome() });
     mount(screen.element);
     screenGeneration = generation;
+    schoolGeneration = generation;
   }
 
   showScreen();

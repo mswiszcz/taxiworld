@@ -194,7 +194,8 @@ The keys come from `keyboardControls` in `input/mapping.ts`. **W** or **↑** th
 
 - **R** retries (window `keydown`). It does nothing while the results card is open or focus is in a text field.
 - **Esc** or **P** leaves for the school screen, the `menu` command. It does nothing while the results card is open.
-- **Q**, **Enter**, **M**, **C** and **G** are read by `Controls`, but the run only checks for the `menu` command. They do nothing in a run.
+- **M** mutes and unmutes, as in the main game.
+- **Q**, **Enter**, **C** and **G** are read by `Controls`, but the run only checks for the `menu` command. They do nothing in a run.
 - The HUD has **Retry (R)** (the label is **Retry** in touch mode) and **Quit**, which goes to the school screen. The results card has **Retry** (focused when it opens), **Next** and **Back to school**.
 
 On touch, `TouchControls` is built with `{ items: false, pause: false }`. The run shows the floating stick, **DRIFT** and **DASH**. It hides the ITEM button and the pause button. **DASH** is dimmed while there is no nitro charge (`setDashReady` from `NitroGauge`). The rotate-phone overlay is mounted too.
@@ -239,7 +240,7 @@ On touch, `TouchControls` is built with `{ items: false, pause: false }`. The ru
 - A 401 goes through the school's `sessionExpired` callback, as on the school screen. The run's result is not posted again. If the guest pass renews, the school screen reopens with the server's stars. Otherwise the landing screen opens with the expired notice.
 - A successful reply updates the school screen's stars, which the screen uses if the player goes back to it.
 
-Leaving a run detaches the saver. That happens on Back, Quit, Esc, Retry, Next and dispose. The card is removed and the pending result is cleared. A request already in flight is not cancelled, so the server still records it. Its reply still updates the stars the school screen shows when the player returns to it. A failure after the player has left shows nothing and offers no retry. A 401 after the player has left still runs the expired-session path, which can move the player to the landing screen.
+Leaving a run detaches the saver. That happens on Back, Quit, Esc, Retry, Next and dispose. The card is removed and the pending result is cleared. A request already in flight is not cancelled, so the server still records it. Its reply still updates the stars the school screen shows when the player returns to it. A failure after the player has left shows nothing and offers no retry. A 401 after the player has left only forgets the session and changes no screen. A 401 while the school is still on screen runs the expired-session path, which can move the player to the landing screen.
 
 ### Dispose
 

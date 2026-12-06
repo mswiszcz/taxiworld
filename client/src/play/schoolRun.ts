@@ -317,7 +317,9 @@ export class SchoolRun {
     this.lastFrame = now;
     this.time += dt;
     this.sampler.update(this.controls.poll());
-    const quit = this.controls.takeCommands().includes("menu");
+    const commands = this.controls.takeCommands();
+    const quit = commands.includes("menu");
+    if (commands.includes("mute")) this.audio.setPlayerMuted(!this.audio.playerMuted);
     if (quit && !this.results && !isTextField(document.activeElement)) {
       this.callbacks.back();
       return;
