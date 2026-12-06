@@ -148,12 +148,12 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 - **Do:**
   - Add a new `ledge` piece kind:
     - a string course 0.12 m out and 0.18 m tall on every storey line of exposed street stretches;
-    - a 0.2 m fascia shelf on the ground-band line;
+    - a 0.2 m fascia shelf on the ground-band line, 0.36 m over shop sign boards so it clears them;
     - the flat 0.35 m cornice band becomes a 2-step bevelled profile.
   - Inputs are the `StoreyGrid` (`buildings/storeys.ts`) and the exposure `Stretch`es (`buildings/exposure.ts`), so ledges stop at neighbours.
   - Record ledges to the checker and extend I3/I4 to them.
 - **Pipeline:** procedural TS, like `coping`.
-- **Budget:** measured on London: ledges 205k tris on desktop (36k of them end caps), 110k on phone, 49k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
+- **Budget:** measured on London: ledges 223k tris on desktop (36k of them end caps), 128k on phone, 67k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
 - **Accept:**
   - The corner and drive-start framings show a shadow line at every floor on desktop.
   - Low (no shadow map) still shows the ledges by flat shading.

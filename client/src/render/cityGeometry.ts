@@ -71,7 +71,7 @@ import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { shopAwnings } from "./buildings/decor/awnings.ts";
-import { shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
+import { fasciaSpans, shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
 import {
   planShopfronts,
   shopSites,
@@ -787,6 +787,7 @@ function sliceParts(
         ledgeLines(grid, context.detail.ledges),
         context.slices,
         context.keepOuts.get(slice.id) ?? [],
+        fasciaSpans(shopfronts),
         new Color(style.trim),
       ),
     );
