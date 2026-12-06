@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from cabbie import cabbie  # noqa: E402
+from cabbie import export_cabbie  # noqa: E402
 from common import (  # noqa: E402
     Builder,
     bake_vertex_ao,
@@ -488,9 +488,7 @@ def bus():
 
 
 def build():
-    reset_scene()
-    clear_materials()
-    export([cabbie()], "cabbie.glb")
+    export_cabbie()
     for name, shape in TAXIS.items():
         reset_scene()
         clear_materials()

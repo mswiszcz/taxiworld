@@ -14,6 +14,7 @@ export * from "./names.ts";
 export * from "./random.ts";
 export * from "./nameFilter.ts";
 export * from "./cosmetics.ts";
+export * from "./cabBuild.ts";
 export * from "./economy.ts";
 export * from "./challenges.ts";
 export * from "./shopApi.ts";

@@ -14,7 +14,12 @@ import {
   TICK_RATE,
   CARS,
   CAR_IDS,
+  COSMETIC_IDS,
+  COSMETICS,
+  cabBuildSchema,
+  encodeBuild,
   type CarId,
+  type CosmeticLoadout,
   type GameEvent,
   type InputMessage,
   type Prop,
@@ -87,10 +92,31 @@ describe("Simulation", () => {
             car: "hatch",
             driver: "ruby",
             bot: false,
-            cosmetics: {},
+            build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
           },
         },
       ]);
+    });
+
+    it("announces the effective build", () => {
+      const { sim } = setup();
+      const cosmetics = { paint: "paintThamesTeal", hood: "hoodScoop", horn: "hornBus" } as const;
+      join(sim, "a", { body: "london", loadout: { tuning: {}, cosmetics, plate: "CAB 9" } });
+      const [joined] = ofKind(sim.step(), "joined");
+      expect(cabBuildSchema.parse(joined!.player.build)).toEqual({
+        body: "london",
+        cosmetics: { horn: "hornBus" },
+        plate: "CAB 9",
+      });
+    });
+
+    it("gives visual parts no handling effect", () => {
+      const { sim } = setup();
+      const cosmetics = Object.fromEntries(
+        COSMETIC_IDS.map((id) => [COSMETICS[id].kind, id]),
+      ) as CosmeticLoadout;
+      const cab = join(sim, "a", { loadout: { tuning: {}, cosmetics, plate: "CAB 9" } });
+      expect(cab.spec).toEqual(CARS.cabbie);
     });
   });
 

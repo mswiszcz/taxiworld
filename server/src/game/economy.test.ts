@@ -1,4 +1,5 @@
 import {
+  encodeBuild,
   CARS,
   COSMETICS,
   MISSIONS,
@@ -65,8 +66,9 @@ describe("shift economy", () => {
       const { sim } = setup();
       const cosmetics = { paint: COSMETICS.paintRacingGreen.id, horn: COSMETICS.hornDuck.id };
       const cab = join(sim, "a", { loadout: { tuning: {}, cosmetics } });
-      expect(ofKind(sim.step(), "joined")[0]!.player).toMatchObject({ net: cab.net, cosmetics });
-      expect(sim.roster()[0]).toMatchObject({ cosmetics });
+      const build = encodeBuild({ body: "hackney", cosmetics, plate: undefined });
+      expect(ofKind(sim.step(), "joined")[0]!.player).toMatchObject({ net: cab.net, build });
+      expect(sim.roster()[0]).toMatchObject({ build });
     });
   });
 

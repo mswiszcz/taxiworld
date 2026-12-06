@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { encodeSnapshot, type CarView, type RosterEntry, type SelfState } from "@taxiworld/shared";
+import {
+  encodeBuild,
+  encodeSnapshot,
+  type CarView,
+  type CosmeticLoadout,
+  type RosterEntry,
+  type SelfState,
+} from "@taxiworld/shared";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { Roster, readSnapshot } from "./worldModel.ts";
 
@@ -59,8 +66,14 @@ function message(cars: CarView[]) {
   });
 }
 
-function entry(net: number, name: string, bot = false, cosmetics = {}): RosterEntry {
-  return { net, name, car: "hatch", driver: "dex", bot, cosmetics };
+function entry(
+  net: number,
+  name: string,
+  bot = false,
+  cosmetics: CosmeticLoadout = {},
+): RosterEntry {
+  const build = encodeBuild({ body: "hackney", cosmetics, plate: undefined });
+  return { net, name, car: "hatch", driver: "dex", bot, build };
 }
 
 describe("readSnapshot", () => {
@@ -137,6 +150,14 @@ describe("Roster", () => {
       player: entry(5, "Flash", false, { horn: "hornFoghorn" }),
     });
     expect(roster.look(5).horn).toBe("foghorn");
+  });
+
+  describe("with a malformed build", () => {
+    it("shows the stock look", () => {
+      const roster = new Roster();
+      roster.reset([{ ...entry(5, "Odd"), build: "<script>" }]);
+      expect(roster.look(5)).toEqual(DEFAULT_LOOK);
+    });
   });
 
   it("replaces everything on reset", () => {

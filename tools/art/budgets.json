@@ -4,6 +4,18 @@
     "cab": {
       "assets": ["cabbie.glb"],
       "trisPerRoot": 6000,
+      "heaviestTris": 7500,
+      "slots": [
+        "frontBumper",
+        "rearBumper",
+        "skirts",
+        "hood",
+        "spoiler",
+        "rims",
+        "tyres",
+        "mirrors",
+        "exhaust"
+      ],
       "nodes": [
         "wheel_fl",
         "wheel_fr",

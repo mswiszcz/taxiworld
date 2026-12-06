@@ -43,6 +43,7 @@ for (let i = 0; i < HUMANS; i++) {
       guest: true,
       bot: false,
       platform: "web",
+      body: "hackney",
       loadout: { tuning: {}, cosmetics: {} },
     },
     {

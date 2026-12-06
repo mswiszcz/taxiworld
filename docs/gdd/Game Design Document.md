@@ -233,8 +233,9 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### What the wallet buys
 
-- **Cosmetics:** paint, roof signs, trails, horns and driver outfits. Emotes are not built. Bought with the wallet only.
-- **Tuning parts:** body kit, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
+- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, driver outfits, window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
+- **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
+- **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
 ### Real money and guests
 

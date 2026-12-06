@@ -1,18 +1,24 @@
 import {
+  CAB_BODIES,
   CAR_IDS,
   CARS,
+  cabBuild,
   DRIVER_IDS,
   DRIVERS,
   randomCabName,
+  type CabBody,
   type CarId,
+  type CosmeticLoadout,
   type DriverId,
+  type ShopState,
 } from "@taxiworld/shared";
 import { ApiError, type AuthMode } from "../app/api.ts";
 import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
-import { cabLook, DEFAULT_LOOK } from "../game/cabLook.ts";
+import { cabLook, LONDON_PAINT } from "../game/cabLook.ts";
 import { carStats } from "../game/carStats.ts";
+import { shopCosmetics } from "../game/garage.ts";
 import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { renderAuthForm } from "./authForm.ts";
@@ -72,14 +78,20 @@ function statBar(label: string, value: number): HTMLElement {
 
 const SVG = "http://www.w3.org/2000/svg";
 
-function carBadge(id: CarId): SVGSVGElement {
+const BODY_LABELS: Record<CabBody, string> = {
+  hackney: "Hackney livery",
+  london: "London black cab",
+};
+const BODY_COLORS: Record<CabBody, string> = { hackney: CARS.cabbie.color, london: LONDON_PAINT };
+
+function carBadge(color: string): SVGSVGElement {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 64 40");
   svg.setAttribute("class", "choice-art");
   svg.setAttribute("aria-hidden", "true");
   const body = document.createElementNS(SVG, "path");
   body.setAttribute("d", "M4 30V22l8-2 8-10h22l10 10 8 2v8z");
-  body.setAttribute("fill", CARS[id].color);
+  body.setAttribute("fill", color);
   const glass = document.createElementNS(SVG, "path");
   glass.setAttribute("d", "M22 13h9v7H16zM34 13h7l7 7H34z");
   glass.setAttribute("fill", "#9ed8ff");
@@ -198,6 +210,15 @@ export function renderLandingScreen(
   const formError = el("p", { class: "form-error", role: "alert", "aria-live": "assertive" });
   if (options.notice) formError.textContent = options.notice;
   let preview: GaragePreview | undefined;
+  let shopState: ShopState | undefined;
+  let trying: CosmeticLoadout | undefined;
+  const previewBox = el("div", { class: "preview" }, canvas);
+
+  function showLook(): void {
+    const owned = account && shopState ? shopCosmetics(shopState, loadout.car) : {};
+    const plate = account ? (shopState?.plate ?? undefined) : undefined;
+    preview?.setLook(cabLook(cabBuild(loadout.car, loadout.body, trying ?? owned, plate)));
+  }
 
   const nameInput = el("input", {
     id: "cab-name",
@@ -266,8 +287,24 @@ export function renderLandingScreen(
     renderCar(loadout.car);
     renderDriver(loadout.driver);
     preview?.show(loadout.car, loadout.driver);
+    showLook();
+    bodyGroup.hidden = loadout.car !== "cabbie";
     saveLoadout(loadout);
   }
+
+  const bodyGroup = optionGroup(
+    "Body",
+    "body",
+    CAB_BODIES,
+    (id) => BODY_LABELS[id],
+    (id) => carBadge(BODY_COLORS[id]),
+    loadout.body,
+    (id) => {
+      loadout.body = id;
+      update();
+    },
+  );
+  bodyGroup.hidden = loadout.car !== "cabbie";
 
   const drive = el(
     "button",
@@ -291,13 +328,14 @@ export function renderLandingScreen(
         "car",
         CAR_IDS,
         (id) => CARS[id].name,
-        carBadge,
+        (id) => carBadge(CARS[id].color),
         loadout.car,
         (id) => {
           loadout.car = id;
           update();
         },
       ),
+      bodyGroup,
       optionGroup(
         "Driver",
         "driver",
@@ -354,8 +392,17 @@ export function renderLandingScreen(
   const shop = garage({
     session: options.session,
     car: () => loadout.car,
+    body: () => loadout.body,
     register: auth ? () => auth.open("register") : callbacks.login,
-    onShopState: (state) => preview?.setLook(account ? cabLook(state.cosmetics) : DEFAULT_LOOK),
+    onShopState: (state) => {
+      shopState = state;
+      showLook();
+    },
+    onTryOn: (cosmetics) => {
+      trying = cosmetics;
+      showLook();
+    },
+    preview: previewBox,
   });
   const accountArea = !ownAccounts
     ? platformAccountArea(shop.entry, account, callbacks.login)
@@ -414,12 +461,7 @@ export function renderLandingScreen(
       ),
       accountArea,
     ),
-    el(
-      "section",
-      { class: "garage-main", "aria-label": "Choose your ride" },
-      el("div", { class: "preview" }, canvas),
-      form,
-    ),
+    el("section", { class: "garage-main", "aria-label": "Choose your ride" }, previewBox, form),
     !options.party && leaderboardPanel(account?.user.username),
     bannerArea,
     el("footer", { class: "garage-footer" }, privacy.button),

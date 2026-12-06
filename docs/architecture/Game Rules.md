@@ -427,20 +427,24 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 
 ## Cosmetics
 
-- Five kinds: `COSMETIC_KINDS` = paint, roof sign, trail, horn, outfit. Each kind has four items in `COSMETICS`. Emotes are not built.
-- Cosmetics are per account. One item per kind is equipped at a time and is visible to every player through `RosterEntry.cosmetics`.
-- Cosmetics change looks only; they never change physics or tips.
+- `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, outfit, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
+- Style is per account: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`; only the Hackney Classic today). Equipping a part on a car it doesn't fit is refused.
+- The number plate is free text per account (`plateError`: 2–8 of A–Z, 0–9, space, hyphen; the real UK format and offensive words are refused).
+- The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail, horn and outfit; `cabBuild` drops the rest.
+- Every player sees the effective build through `RosterEntry.build` ([[Protocol#Net ids and the roster]]).
+- Cosmetics change looks only; they never change physics or tips. Visual parts are cosmetics, not tuning: the cab's spec ignores them (test-enforced).
 
 ## Shop
 
 Buying and equipping need an account. Guests can read the shop but get `403` on every write.
 
-| Route                    | Body                          | Result                                                                                      |
-| ------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET /api/shop`          | –                             | `ShopState`: balance, owned items, tuning per car, equipped cosmetics. Guests get no items. |
-| `POST /api/shop/buy`     | `{ item }`                    | `200` new state. `400` unknown item, `402` not enough Cab Coins, `409` already owned.       |
-| `POST /api/shop/equip`   | `{ item, car? }`              | `200` new state. Tuning parts need `car`. `403` not owned.                                  |
-| `POST /api/shop/unequip` | `{ slot, car }` or `{ kind }` | `200` new state.                                                                            |
+| Route                    | Body                                           | Result                                                                                                                 |
+| ------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/shop`          | –                                              | `ShopState`: balance, owned items, tuning per car, equipped style, body-kit parts per car, plate. Guests get no items. |
+| `POST /api/shop/buy`     | `{ item }`                                     | `200` new state. `400` unknown item, `402` not enough Cab Coins, `409` already owned.                                  |
+| `POST /api/shop/equip`   | `{ item, car? }`                               | `200` new state. Tuning and body-kit parts need `car`; a part that doesn't fit the car is `400`. `403` not owned.      |
+| `POST /api/shop/unequip` | `{ slot, car }`, `{ part, car }` or `{ kind }` | `200` new state.                                                                                                       |
+| `POST /api/shop/plate`   | `{ plate }`                                    | `200` new state. Trimmed and upper-cased; `400` with the reason when `plateError` refuses it.                          |
 
 - Every write returns `403` for guests (`Register to use the shop`). Writes are rate-limited to **30 per minute**.
 - Prices come from `shopPrice`, in Cab Coins only. There is no premium currency and no real-money checkout.

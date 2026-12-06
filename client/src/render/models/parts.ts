@@ -134,14 +134,10 @@ function bakeParts(group: Object3D, retainMaps: boolean): CabPart[] {
     const material = Array.isArray(object.material) ? object.material[0] : object.material;
     if (!(material instanceof MeshStandardMaterial)) return;
     const source = object.geometry as BufferGeometry;
-    const map =
-      retainMaps &&
-      material.name !== "plate" &&
-      material.map?.channel === 0 &&
-      source.getAttribute("uv")
-        ? material.map
-        : null;
+    const mapped = material.map ? source.getAttribute(material.map.channel ? "uv1" : "uv") : null;
+    const map = retainMaps && material.name !== "plate" && mapped ? material.map : null;
     const geometry = source.index ? source.toNonIndexed() : source.clone();
+    if (map?.channel) geometry.setAttribute("uv", geometry.getAttribute("uv1"));
     geometry.applyMatrix4(object.matrixWorld);
     const vertexTint = material.vertexColors ? geometry.getAttribute("color") : undefined;
     for (const name of Object.keys(geometry.attributes)) {

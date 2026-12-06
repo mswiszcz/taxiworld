@@ -18,7 +18,7 @@ import {
   ADS_LOADED_ENVELOPE_BYTES,
   type AdAssignment,
 } from "./ads.ts";
-import type { CosmeticLoadout } from "./cosmetics.ts";
+import { CAB_BODIES } from "./cabBuild.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import {
   PARTY,
@@ -75,6 +75,7 @@ const helloFields = {
   token: z.string().min(1).max(200),
   car: z.enum(CAR_IDS),
   driver: z.enum(DRIVER_IDS),
+  body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
 };
 
@@ -145,7 +146,7 @@ export interface RosterEntry {
   car: CarId;
   driver: DriverId;
   bot: boolean;
-  cosmetics: CosmeticLoadout;
+  build: string;
 }
 
 export interface CarView {

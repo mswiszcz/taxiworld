@@ -1,11 +1,9 @@
 import {
   Box3,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
-  Color,
   DoubleSide,
   Group,
   InstancedMesh,
@@ -20,7 +18,16 @@ import {
   type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CARS, DRIVERS, type CabTier, type CarId, type DriverId } from "@taxiworld/shared";
+import {
+  CARS,
+  DRIVERS,
+  PART_SLOTS,
+  type CabTier,
+  type CarId,
+  type DriverId,
+  type PaintFinish,
+  type PartSlot,
+} from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { armRaise, doorSwing, DOOR_SECONDS, PUMP_SECONDS } from "../carMotion.ts";
 import {
@@ -35,7 +42,7 @@ import { BodyDynamics } from "../suspension.ts";
 import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
-import { carLamps } from "../lampHalos.ts";
+import { liveryTexture } from "./livery.ts";
 import { box, canvasTexture, paint, REFLECTION, reflectSky } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
@@ -51,9 +58,12 @@ const BLUR_FROM = 16;
 const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
-const REVERSE_LIGHT = new Color("#ffffff").multiplyScalar(3);
-const REVERSE_DROP = 0.17;
+const REVERSE_GLOW = 3;
 const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
+const PART_NODE = /^([a-z][A-Za-z]*)_(\d+)(?:_[a-z]+)?$/;
+const RIM_SCALES = [1, 1.15, 0.86] as const;
+const GLASS_OPACITY = 0.5;
+const TINTED_OPACITY = 0.72;
 const WHEELS = [
   ["wheel_fl", "steer_fl"],
   ["wheel_fr", "steer_fr"],
@@ -63,8 +73,12 @@ const WHEELS = [
 const RUNNING_GEAR = /^(wheel|steer)_/;
 const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
-const PAINT_ROUGHNESS = 0.37;
-const PAINT_METALNESS = 0.12;
+const FINISHES: Record<PaintFinish, { roughness: number; metalness: number; sheen: number }> = {
+  gloss: { roughness: 0.37, metalness: 0.12, sheen: 0 },
+  metallic: { roughness: 0.3, metalness: 0.55, sheen: 0 },
+  pearl: { roughness: 0.24, metalness: 0.3, sheen: 0.08 },
+  matte: { roughness: 0.85, metalness: 0, sheen: 0 },
+};
 const GOLD_PAINT = reflectSky(paint("#d9a930", 0.25, 0.85), REFLECTION.paint);
 const CHROME = reflectSky(paint("#e3e7ec", 0.2, 0.9), REFLECTION.chrome);
 const ROYAL_TRIM = new MeshStandardMaterial({
@@ -75,27 +89,47 @@ const ROYAL_TRIM = new MeshStandardMaterial({
   metalness: 0.6,
   flatShading: true,
 });
-export const CAB_GLASS = reflectSky(
-  new MeshStandardMaterial({
-    name: "glass",
-    color: "#0d1820",
-    transparent: true,
-    opacity: 0.5,
-    roughness: 0.05,
-    metalness: 0,
-    depthWrite: false,
-    side: DoubleSide,
-  }),
-  REFLECTION.glass,
-);
-const HEADLIGHT = new MeshStandardMaterial({
-  name: "light_head",
-  color: "#fff6d8",
-  emissive: "#fff0c0",
-  emissiveIntensity: HEADLIGHT_GLOW,
-  roughness: 0.3,
-  flatShading: true,
-});
+const glasses = new Map<string, MeshStandardMaterial>();
+const headlights = new Map<string, MeshStandardMaterial>();
+
+export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
+  const key = tint ?? "";
+  let material = glasses.get(key);
+  if (!material) {
+    material = reflectSky(
+      new MeshStandardMaterial({
+        name: "glass",
+        color: tint ?? "#0d1820",
+        transparent: true,
+        opacity: tint ? TINTED_OPACITY : GLASS_OPACITY,
+        roughness: 0.05,
+        metalness: 0,
+        depthWrite: false,
+        side: DoubleSide,
+      }),
+      REFLECTION.glass,
+    );
+    glasses.set(key, material);
+  }
+  return material;
+}
+
+function headlight(tint: string | undefined): MeshStandardMaterial {
+  const key = tint ?? "";
+  let material = headlights.get(key);
+  if (!material) {
+    material = new MeshStandardMaterial({
+      name: "light_head",
+      color: tint ?? "#fff6d8",
+      emissive: tint ?? "#fff0c0",
+      emissiveIntensity: HEADLIGHT_GLOW,
+      roughness: 0.3,
+      flatShading: true,
+    });
+    headlights.set(key, material);
+  }
+  return material;
+}
 
 export interface CarFrame {
   forward: number;
@@ -134,11 +168,10 @@ export interface CarRig {
   dispose(): void;
 }
 
-const plates = new Map<CarId, MeshStandardMaterial>();
+const plates = new Map<string, MeshStandardMaterial>();
 const plateUvs = new WeakSet<BufferGeometry>();
 const signs = new Map<string, MeshStandardMaterial>();
 let blurMap: Texture | undefined;
-let hackneyMap: Texture | undefined;
 
 function blurTexture(): Texture {
   blurMap ??= canvasTexture(128, (context) => {
@@ -189,16 +222,16 @@ function plateTexture(text: string): CanvasTexture {
   return texture;
 }
 
-function plateMaterial(carId: CarId): MeshStandardMaterial {
-  let material = plates.get(carId);
+function plateMaterial(text: string): MeshStandardMaterial {
+  let material = plates.get(text);
   if (!material) {
     material = new MeshStandardMaterial({
       name: "plate",
-      map: plateTexture(PLATES[carId]),
+      map: plateTexture(text),
       roughness: 0.5,
       flatShading: true,
     });
-    plates.set(carId, material);
+    plates.set(text, material);
   }
   return material;
 }
@@ -225,49 +258,80 @@ function trimMaterial(tier: CabTier): Material | undefined {
   return tier === "plain" ? undefined : CHROME;
 }
 
-function bodyPaint(carId: CarId, tier: CabTier, color: string | undefined): MeshStandardMaterial {
+function bodyPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMaterial {
   if (tier === "gold" || tier === "royal") return GOLD_PAINT;
-  return reflectSky(
-    paint(color ?? CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS),
-    REFLECTION.paint,
-  );
+  const { roughness, metalness } = FINISHES[look.finish];
+  return reflectSky(paint(look.paint ?? CARS[carId].color, roughness, metalness), REFLECTION.paint);
 }
 
-function hackneyFinish(): Texture {
-  hackneyMap ??= canvasTexture(128, (context) => {
-    const tile = context.createImageData(128, 128);
-    for (let y = 0; y < tile.height; y++) {
-      const height = 1 - (y + 0.5) / tile.height;
-      const sill = Math.max(0, 1 - height / 0.43) ** 2;
-      for (let x = 0; x < tile.width; x++) {
-        const u = (x + 0.5) / tile.width;
-        const streak =
-          (0.5 + 0.5 * Math.sin(Math.PI * 2 * (u * 9 + Math.sin(height * 18) * 0.3))) ** 5;
-        const shade = Math.round(255 * (0.99 - sill * (0.26 + 0.1 * streak) - 0.02 * (1 - height)));
-        const i = (y * tile.width + x) * 4;
-        tile.data[i] = shade;
-        tile.data[i + 1] = shade;
-        tile.data[i + 2] = shade;
-        tile.data[i + 3] = 255;
+function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMaterial {
+  const base = bodyPaint(carId, tier, look);
+  const finish = FINISHES[look.finish];
+  const material = reflectSky(base.clone(), REFLECTION.paint);
+  material.name = "paint_livery";
+  material.map = liveryTexture(`#${base.color.getHexString()}`, look.decals);
+  material.color.set("#ffffff");
+  material.emissive.copy(base.color).multiplyScalar(finish.sheen);
+  return material;
+}
+
+function partOf(node: Object3D): [PartSlot, number] | undefined {
+  const match = PART_NODE.exec(node.name);
+  const slot = PART_SLOTS.find((name) => name === match?.[1]);
+  return slot && [slot, Number(match![2])];
+}
+
+function fitParts(model: Object3D, parts: Readonly<Record<PartSlot, number>>): void {
+  const spares: Object3D[] = [];
+  model.traverse((node) => {
+    const [slot, variant] = partOf(node) ?? [];
+    if (!slot) return;
+    if (variant !== parts[slot]) spares.push(node);
+    else if (slot === "rims")
+      node.scale.set(RIM_SCALES[parts.tyres] ?? 1, RIM_SCALES[parts.tyres] ?? 1, 1);
+  });
+  for (const node of spares) node.removeFromParent();
+}
+
+function mergeParts(model: Object3D): BufferGeometry[] {
+  const body = model.getObjectByName("body");
+  if (!body) return [];
+  model.updateMatrixWorld(true);
+  const parts: Object3D[] = [];
+  model.traverse((node) => {
+    if (partOf(node)) parts.push(node);
+  });
+  const pieces = new Map<Mesh, BufferGeometry[]>();
+  const merged: Mesh[] = [];
+  for (const part of parts) {
+    const host = part.parent === model ? body : part.parent!;
+    const targets = new Map<string, Mesh>();
+    for (const node of [host, ...host.children]) {
+      if (node instanceof Mesh && !partOf(node)) {
+        targets.set((node.material as Material).name, node);
       }
     }
-    context.putImageData(tile, 0, 0);
-  });
-  return hackneyMap;
-}
-
-function projectHackneyPaint(object: Mesh): void {
-  const geometry = object.geometry as BufferGeometry;
-  if (geometry.getAttribute("uv")) return;
-  const position = geometry.getAttribute("position");
-  const uv = new Float32Array(position.count * 2);
-  const point = new Vector3();
-  for (let i = 0; i < position.count; i++) {
-    point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
-    uv[i * 2] = ramp(point.x + point.z * 0.28, -2.6, 2.6);
-    uv[i * 2 + 1] = ramp(point.y, 0.3, 1.72);
+    part.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
+      const name = (node.material as Material).name;
+      const target = targets.get(name);
+      if (!target || name === "plate") return;
+      const relative = target.matrixWorld.clone().invert().multiply(node.matrixWorld);
+      const piece = (node.geometry as BufferGeometry).clone().applyMatrix4(relative);
+      pieces.set(target, [...(pieces.get(target) ?? [target.geometry as BufferGeometry]), piece]);
+      merged.push(node);
+    });
   }
-  geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+  const owned: BufferGeometry[] = [];
+  for (const [target, geometries] of pieces) {
+    const geometry = mergeGeometries(geometries);
+    for (const piece of geometries.slice(1)) piece.dispose();
+    if (!geometry) continue;
+    target.geometry = geometry;
+    owned.push(geometry);
+  }
+  for (const node of merged) node.removeFromParent();
+  return owned;
 }
 
 function signMaterial(color: string): MeshStandardMaterial {
@@ -288,7 +352,7 @@ function signMaterial(color: string): MeshStandardMaterial {
 
 function standIn(carId: CarId): Object3D {
   const model = new Group();
-  model.add(box([4, 1.1, 1.9], bodyPaint(carId, "plain", undefined), [0, 0.85, 0]));
+  model.add(box([4, 1.1, 1.9], bodyPaint(carId, "plain", DEFAULT_LOOK), [0, 0.85, 0]));
   return model;
 }
 
@@ -319,7 +383,8 @@ export function takeGlass(root: Object3D): BufferGeometry | undefined {
   root.updateMatrixWorld(true);
   const panes: Mesh[] = [];
   root.traverse((object) => {
-    if (object instanceof Mesh && object.material === CAB_GLASS) panes.push(object);
+    if (object instanceof Mesh && (object.material as Material).name === "glass")
+      panes.push(object);
   });
   const parts = panes.map((pane) => {
     const source = pane.geometry as BufferGeometry;
@@ -345,10 +410,11 @@ export function buildCar(
   root.name = `car:${carId}`;
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
+  fitParts(model, look.parts);
+  const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
   root.updateMatrixWorld(true);
 
-  const owned: { dispose(): void }[] = [];
   const brake = new MeshStandardMaterial({
     name: "light_brake",
     color: "#7a0d0d",
@@ -356,38 +422,54 @@ export function buildCar(
     emissiveIntensity: BRAKE_IDLE,
     flatShading: true,
   });
-  owned.push(brake);
+  const reverse = new MeshStandardMaterial({
+    name: "light_reverse",
+    color: "#f4f1e6",
+    emissive: "#ffffff",
+    emissiveIntensity: 0,
+    roughness: 0.3,
+    flatShading: true,
+  });
+  owned.push(brake, reverse);
+  let livery: MeshStandardMaterial | undefined;
   const painted = new Map<MeshStandardMaterial, MeshStandardMaterial>();
   const swaps = (material: Material, object: Mesh): Material | undefined => {
     const { name } = material;
     if (name.startsWith("paint")) {
-      const color = bodyPaint(carId, tier, look.paint);
-      const authored = material instanceof MeshStandardMaterial && material.map;
-      const preview = source && carId === "cabbie" && typeof document !== "undefined" && !authored;
-      if (!(material instanceof MeshStandardMaterial) || (!authored && !preview)) return color;
-      if (preview) projectHackneyPaint(object);
-      let finish = painted.get(material);
-      if (!finish) {
-        finish = reflectSky(material.clone(), REFLECTION.paint);
-        if (preview) finish.map = hackneyFinish();
-        finish.color.copy(color.color);
-        if (!finish.roughnessMap) finish.roughness = color.roughness;
-        if (!finish.metalnessMap) finish.metalness = color.metalness;
-        painted.set(material, finish);
-        owned.push(finish);
+      const color = bodyPaint(carId, tier, look);
+      if (material instanceof MeshStandardMaterial && material.map) {
+        let finish = painted.get(material);
+        if (!finish) {
+          finish = reflectSky(material.clone(), REFLECTION.paint);
+          finish.color.copy(color.color);
+          if (!finish.roughnessMap) finish.roughness = color.roughness;
+          if (!finish.metalnessMap) finish.metalness = color.metalness;
+          painted.set(material, finish);
+          owned.push(finish);
+        }
+        return finish;
       }
-      return finish;
+      const decalSpace = (object.geometry as BufferGeometry).getAttribute("uv1");
+      if (!decalSpace || typeof document === "undefined") return color;
+      if (!livery) {
+        livery = liveryPaint(carId, tier, look);
+        owned.push(livery);
+      }
+      return livery;
     }
     if (name.startsWith("sign_#") && look.roofSign) return signMaterial(look.roofSign);
     if (name === "trim") return trimMaterial(tier);
     if (name === "light_brake") return brake;
-    if (name === "light_head") return HEADLIGHT;
-    if (name === "glass") return CAB_GLASS;
+    if (name === "light_reverse") return reverse;
+    if (name === "light_head") return headlight(look.lightTint);
+    if (name === "glass") return glassMaterial(look.windowTint);
     if (name === "chrome" && material instanceof MeshStandardMaterial) {
       return reflectSky(material, REFLECTION.chrome);
     }
     if (name === "interior") return CAB_INTERIOR;
-    if (name === "plate" && typeof document !== "undefined") return plateMaterial(carId);
+    if (name === "plate" && typeof document !== "undefined") {
+      return plateMaterial(look.plate ?? PLATES[carId]);
+    }
     return undefined;
   };
   const rims: Mesh[] = [];
@@ -424,31 +506,10 @@ export function buildCar(
   let figure: InstancedMesh | undefined;
   const suspension = new BodyDynamics();
   const tilt = new TiltFollower();
-  const lamps = typeof document === "undefined" ? undefined : buildLamps();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
   let pumpTime = PUMP_SECONDS;
   let doorTime = DOOR_SECONDS;
   let steerShown = 0;
-
-  function buildLamps() {
-    const reverseMaterial = new MeshBasicMaterial({ color: REVERSE_LIGHT });
-    const reverseGeometry = new BoxGeometry(0.05, 0.1, 0.16);
-    owned.push(reverseMaterial, reverseGeometry);
-    const reverse = new Group();
-    reverse.visible = false;
-    const frame = chassis.children[0]!;
-    for (const { kind, at } of carLamps(frame)) {
-      if (kind !== "tail") continue;
-      const lamp = new Mesh(reverseGeometry, reverseMaterial);
-      lamp.position.copy(at).y -= REVERSE_DROP;
-      reverse.add(lamp);
-    }
-    const lights = new Group();
-    lights.name = "lights";
-    lights.add(reverse);
-    frame.add(lights);
-    return { reverse };
-  }
 
   function buildDiscs() {
     const geometry = new CircleGeometry(radius * 0.98, 20);
@@ -513,7 +574,7 @@ export function buildCar(
       chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);
 
       brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
-      if (lamps) lamps.reverse.visible = frame.reversing;
+      reverse.emissiveIntensity = frame.reversing ? REVERSE_GLOW : 0;
 
       pumpTime += dt;
       doorTime += dt;

@@ -1,7 +1,9 @@
 import {
+  CAB_BODIES,
   CAR_IDS,
   DRIVER_IDS,
   type AuthResponse,
+  type CabBody,
   type CarId,
   type DriverId,
 } from "@taxiworld/shared";
@@ -18,9 +20,10 @@ export type Session = AuthResponse;
 export interface Loadout {
   car: CarId;
   driver: DriverId;
+  body: CabBody;
 }
 
-const DEFAULT_LOADOUT: Loadout = { car: "cabbie", driver: "pearl" };
+const DEFAULT_LOADOUT: Loadout = { car: "cabbie", driver: "pearl", body: "hackney" };
 
 function read(key: string): unknown {
   try {
@@ -64,7 +67,8 @@ export function loadLoadout(): Loadout {
   const value = read(LOADOUT_KEY) as Partial<Loadout> | undefined;
   const car = CAR_IDS.find((id) => id === value?.car) ?? DEFAULT_LOADOUT.car;
   const driver = DRIVER_IDS.find((id) => id === value?.driver) ?? DEFAULT_LOADOUT.driver;
-  return { car, driver };
+  const body = CAB_BODIES.find((id) => id === value?.body) ?? DEFAULT_LOADOUT.body;
+  return { car, driver, body };
 }
 
 export function saveLoadout(loadout: Loadout): void {

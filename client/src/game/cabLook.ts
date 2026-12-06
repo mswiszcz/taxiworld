@@ -1,22 +1,71 @@
-import { COSMETICS, type CosmeticKind, type CosmeticLoadout } from "@taxiworld/shared";
+import {
+  COSMETICS,
+  PAINT_FINISHES,
+  PART_SLOTS,
+  type CabBody,
+  type CabBuild,
+  type CosmeticKind,
+  type CosmeticLoadout,
+  type PaintFinish,
+  type PartSlot,
+} from "@taxiworld/shared";
 
 export const HORN_VARIANTS = ["classic", "bugle", "duck", "bus", "foghorn"] as const;
 export type HornVariant = (typeof HORN_VARIANTS)[number];
 
+export const DECAL_DESIGNS = [
+  "checker",
+  "racing",
+  "twin",
+  "speed",
+  "flames",
+  "number",
+  "bolt",
+] as const;
+export type DecalDesign = (typeof DECAL_DESIGNS)[number];
+
+export interface Decal {
+  design: DecalDesign;
+  color: string;
+}
+
 export interface CabLook {
+  body: CabBody;
   paint: string | undefined;
+  finish: PaintFinish;
   roofSign: string | undefined;
   trail: string | undefined;
   outfit: string | undefined;
   horn: HornVariant;
+  windowTint: string | undefined;
+  lightTint: string | undefined;
+  decals: readonly Decal[];
+  parts: Readonly<Record<PartSlot, number>>;
+  plate: string | undefined;
 }
 
+const STOCK_PARTS = Object.fromEntries(PART_SLOTS.map((slot) => [slot, 0])) as Record<
+  PartSlot,
+  number
+>;
+const STOCK_BAND: Decal = { design: "checker", color: "#1b1b1f" };
+const DECAL_KINDS = ["decalStripe", "decalGraphic"] as const;
+const UNBAKED = new Set(["trail", "horn", "plate"]);
+export const LONDON_PAINT = "#1b1b1f";
+
 export const DEFAULT_LOOK: CabLook = {
+  body: "hackney",
   paint: undefined,
+  finish: "gloss",
   roofSign: undefined,
   trail: undefined,
   outfit: undefined,
   horn: "classic",
+  windowTint: undefined,
+  lightTint: undefined,
+  decals: [STOCK_BAND],
+  parts: STOCK_PARTS,
+  plate: undefined,
 };
 
 function equipped(loadout: CosmeticLoadout, kind: CosmeticKind): string | undefined {
@@ -25,21 +74,47 @@ function equipped(loadout: CosmeticLoadout, kind: CosmeticKind): string | undefi
   return cosmetic?.kind === kind ? cosmetic.value : undefined;
 }
 
-function hornVariant(value: string | undefined): HornVariant {
-  return HORN_VARIANTS.find((variant) => variant === value) ?? "classic";
+function oneOf<T extends string>(options: readonly T[], value: string | undefined): T | undefined {
+  return options.find((option) => option === value);
 }
 
-export function cabLook(loadout: CosmeticLoadout | undefined): CabLook {
-  if (!loadout) return DEFAULT_LOOK;
+function decal(value: string | undefined): Decal | undefined {
+  const [design, color = STOCK_BAND.color] = value?.split(":") ?? [];
+  const known = oneOf(DECAL_DESIGNS, design);
+  return known && { design: known, color };
+}
+
+function bandOf(value: string | undefined): Decal | undefined {
+  if (value === "off") return undefined;
+  return value === "racing" ? { design: "racing", color: STOCK_BAND.color } : STOCK_BAND;
+}
+
+export function cabLook(build: CabBuild | undefined): CabLook {
+  if (!build) return DEFAULT_LOOK;
+  const { cosmetics } = build;
+  const london = build.body === "london";
+  const parts = { ...STOCK_PARTS };
+  for (const slot of PART_SLOTS) parts[slot] = Number(equipped(cosmetics, slot) ?? 0);
+  const decals = [
+    bandOf(equipped(cosmetics, "decalBand")),
+    ...DECAL_KINDS.map((kind) => decal(equipped(cosmetics, kind))),
+  ].filter((item): item is Decal => item !== undefined);
   return {
-    paint: equipped(loadout, "paint"),
-    roofSign: equipped(loadout, "roofSign"),
-    trail: equipped(loadout, "trail"),
-    outfit: equipped(loadout, "outfit"),
-    horn: hornVariant(equipped(loadout, "horn")),
+    body: build.body,
+    paint: london ? LONDON_PAINT : equipped(cosmetics, "paint"),
+    finish: oneOf(PAINT_FINISHES, equipped(cosmetics, "finish")) ?? "gloss",
+    roofSign: equipped(cosmetics, "roofSign"),
+    trail: equipped(cosmetics, "trail"),
+    outfit: equipped(cosmetics, "outfit"),
+    horn: oneOf(HORN_VARIANTS, equipped(cosmetics, "horn")) ?? "classic",
+    windowTint: equipped(cosmetics, "windowTint"),
+    lightTint: equipped(cosmetics, "lightTint"),
+    decals: london ? [] : decals,
+    parts,
+    plate: build.plate,
   };
 }
 
 export function bodyLookKey(look: CabLook): string {
-  return [look.paint, look.roofSign, look.outfit].map((value) => value ?? "").join("|");
+  return JSON.stringify(look, (key, value: unknown) => (UNBAKED.has(key) ? undefined : value));
 }
