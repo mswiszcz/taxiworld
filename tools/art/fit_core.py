@@ -119,13 +119,14 @@ class Legs:
 
 @dataclass(frozen=True)
 class Fit:
+    """What the solver proposes for a raw piece on the reference body: the facing it is turned by, the split (turned
+    raw y) between the shoes of a pair, the `Placement`s, and whether the one shoe is mirrored onto the other foot."""
+
     facing: str
     cue: str
     split: float
     placements: tuple
     mirror: bool = False
-    sleeve: Sleeve | None = None
-    legs: Legs | None = None
 
 
 def turned(points, facing):
@@ -170,7 +171,7 @@ def decided(lead, depth):
     return None if abs(lead) <= CUE_MIN * depth else (1 if lead > 0 else -1)
 
 
-def front_cue(kind, name, points):
+def front_cue(kind, anchor, points):
     """+1 when the front of a piece already turned with its left-right axis on Y lies at +X, -1 at -X, None when the
     kind has no reliable cue. Cues: hair hangs behind its face opening; a cap's peak reaches further than its back; a
     top's neckline dips at the front; a shoe's collar is behind its toes; glasses carry their frame at the front and
@@ -197,7 +198,7 @@ def front_cue(kind, name, points):
         return decided(cx - core.mean(collar), depth)
     if kind == "glasses":
         return decided(core.mean([p[0] for p in points]) - cx, depth)
-    if name == "bag_backpack":
+    if anchor == "back":
         cells = {
             (
                 min(MIRROR_BINS - 1, int((p[0] - lows[0]) / depth * MIRROR_BINS)),
@@ -210,18 +211,18 @@ def front_cue(kind, name, points):
     return None
 
 
-def facing(kind, name, points):
+def facing(kind, anchor, points):
     """(facing, cue): the direction the raw piece looks to in Blender, as a key of `intake_core.FACING_TURN`.
 
     The mirror plane gives the left-right axis, the kind's cue (`front_cue`) the sign along the other one. Without a cue
-    the delivered facing (+X) is trusted. The shopping bag has no front: it is turned so its narrow side faces the leg
-    it hangs beside."""
-    if name == "bag_shopping":
+    the delivered facing (+X) is trusted. A bag held in a hand has no front: it is turned so its narrow side faces the
+    leg it hangs beside."""
+    if anchor in HANDS:
         lows, highs = core.bounds(points)
         wide_on_y = highs[1] - lows[1] > highs[0] - lows[0]
         return ("+Y" if wide_on_y else "+X"), "narrow side to the leg"
     primary, opposite = ("+X", "-X") if side_axis(points) == 1 else ("+Y", "-Y")
-    sign = front_cue(kind, name, turned(points, primary))
+    sign = front_cue(kind, anchor, turned(points, primary))
     if sign is None:
         return "+X", "no cue: delivered facing"
     return (primary if sign > 0 else opposite), f"{kind} cue"
@@ -288,7 +289,12 @@ def cranium(body):
     if not widths:
         raise ValueError("no head above the eyes")
     deepest = depths.index(max(depths))
-    return max(widths), max(depths), middles[deepest], middles[deepest] - max(depths) / 2
+    return (
+        max(widths),
+        max(depths),
+        middles[deepest],
+        middles[deepest] - max(depths) / 2,
+    )
 
 
 @dataclass(frozen=True)
@@ -361,7 +367,13 @@ def cavity(name, points, normals):
     inner = [p for _, p in nearest.values()]
     if len(inner) < 10:
         raise ValueError(f"{name}: no inner side walls under the crown")
-    spans = [(percentile([p[i] for p in inner], 0.02), percentile([p[i] for p in inner], 0.98)) for i in (0, 1)]
+    spans = [
+        (
+            percentile([p[i] for p in inner], 0.02),
+            percentile([p[i] for p in inner], 0.98),
+        )
+        for i in (0, 1)
+    ]
     return Cavity(apex, floor, tuple(lo for lo, _ in spans), tuple(hi for _, hi in spans))
 
 
@@ -423,11 +435,17 @@ def head_profile(body):
     lm = body.lm
     head = [p for p in body.points if p[2] > lm.neck_top]
     lows, highs = core.bounds([p for p in head if p[2] >= body.eyes[2]])
-    profile = Profile((centre(lows, highs, 0), centre(lows, highs, 1)), lm.neck_top, PROFILE_STEP * lm.height, {})
+    profile = Profile(
+        (centre(lows, highs, 0), centre(lows, highs, 1)),
+        lm.neck_top,
+        PROFILE_STEP * lm.height,
+        {},
+    )
     for p in head:
         key = (math.floor((p[2] - profile.floor) / profile.step), profile.direction(p))
         profile.reach[key] = max(
-            profile.reach.get(key, 0.0), math.hypot(p[0] - profile.axis[0], p[1] - profile.axis[1])
+            profile.reach.get(key, 0.0),
+            math.hypot(p[0] - profile.axis[0], p[1] - profile.axis[1]),
         )
     return profile
 
@@ -655,11 +673,7 @@ def sleeve_angle(points, sleeve):
 def fit_top(points, normals, body):
     """The torso to the trunk: side to side and in height by its width, front to back by the deepest trunk slab up to
     the shoulders (the chest; never less), and the garment's shoulders on the body's; the hem lands where the garment's
-    own proportions put it. Sleeves are laid onto the arms (`Sleeve`): turned rigidly when they hang more than
-    `SLEEVE_TOLERANCE` degrees off the arm, and a long sleeve (its cuff past the elbow) stretched along the arm to the
-    wrist; a short sleeve keeps its length. Each sleeve is then centred on the arm (`arm_middle` of both over the upper
-    arm, `UPPER_ARM`), the way trouser legs are centred on the legs; a move changes which points lie wholly on the
-    sleeve, so it is measured again, `CENTRING_ROUNDS` times."""
+    own proportions put it."""
     lm = body.lm
     lows, highs = core.bounds(points)
     cy = centre(lows, highs, 1)
@@ -670,18 +684,37 @@ def fit_top(points, normals, body):
     sx = max(s, chest * EASE / torso[2])
     band = shoulder_line(body)
     depth = highs[0] - lows[0]
-    garment = shoulder_top(points, normals, cy, (band[0] / s, band[1] / s), highs[2] + 1, torso[1] - 0.25 * depth)
+    garment = shoulder_top(
+        points,
+        normals,
+        cy,
+        (band[0] / s, band[1] / s),
+        highs[2] + 1,
+        torso[1] - 0.25 * depth,
+    )
     skin = shoulder_top(body.points, body.normals, lm.cy, band, lm.neck_top)
     if garment is None or skin is None:
         raise ValueError("no shoulders found on the top or the body")
-    placement = Placement((sx, s, s), (trunk_x - sx * torso[1], lm.cy - s * cy, skin + GAP * lm.height - s * garment))
-    moved = [tuple(p[i] * placement.scale[i] + placement.offset[i] for i in range(3)) for p in points]
+    return Placement(
+        (sx, s, s),
+        (trunk_x - sx * torso[1], lm.cy - s * cy, skin + GAP * lm.height - s * garment),
+    )
+
+
+def sleeves(moved, body):
+    """The `Sleeve` laying the sleeves of a placed top (`moved`: its surface samples) onto the arms of `body`, or None
+    for a top without sleeves: turned rigidly when they hang more than `SLEEVE_TOLERANCE` degrees off the arm, and a
+    long sleeve (its cuff past the elbow) stretched along the arm to the wrist; a short sleeve keeps its length. Each
+    sleeve is then centred on the arm (`arm_middle` of both over the upper arm, `UPPER_ARM`), the way trouser legs are
+    centred on the legs; a move changes which points lie wholly on the sleeve, so it is measured again,
+    `CENTRING_ROUNDS` times."""
+    lm = body.lm
     step = ARMPIT_BAND * lm.height
     floor, sides = torso_sides(moved, body, step)
     sleeve = Sleeve(lm.cy, (lm.shoulder_y, lm.shoulder), 0.0, 0.0, floor, step, sides, step)
     raw = sleeve_angle(moved, sleeve)
     if raw is None:
-        return placement, None
+        return None
     delta = arm_angle(lm) - raw
     turn = delta if abs(delta) > SLEEVE_TOLERANCE else 0.0
     sleeve = replace(sleeve, raw=raw, delta=turn)
@@ -697,9 +730,12 @@ def fit_top(points, normals, body):
         garment = arm_middle([sleeve_point(p, sleeve) for p in moved], sleeve, span)
         if garment is None or skin is None:
             break
-        shift = (sleeve.shift[0] + skin[0] - garment[0], sleeve.shift[1] + skin[1] - garment[1])
+        shift = (
+            sleeve.shift[0] + skin[0] - garment[0],
+            sleeve.shift[1] + skin[1] - garment[1],
+        )
         sleeve = replace(sleeve, shift=shift)
-    return placement, sleeve
+    return sleeve
 
 
 def arm_middle(points, sleeve, span):
@@ -721,7 +757,11 @@ def sleeve_frame(point, sleeve):
     """(side, u, v): the point's side of the centre line, its distance out from the shoulder joint and its height
     above it."""
     side = 1.0 if point[1] >= sleeve.cy else -1.0
-    return side, side * (point[1] - sleeve.cy) - sleeve.pivot[0], point[2] - sleeve.pivot[1]
+    return (
+        side,
+        side * (point[1] - sleeve.cy) - sleeve.pivot[0],
+        point[2] - sleeve.pivot[1],
+    )
 
 
 def sleeve_share(point, sleeve):
@@ -755,7 +795,11 @@ def sleeve_point(point, sleeve):
     across = sleeve.shift[1] * share
     u = u + along * math.sin(axis) + across * math.cos(axis)
     v = v - along * math.cos(axis) + across * math.sin(axis)
-    return (point[0] + sleeve.shift[0] * share, sleeve.cy + side * (u + sleeve.pivot[0]), v + sleeve.pivot[1])
+    return (
+        point[0] + sleeve.shift[0] * share,
+        sleeve.cy + side * (u + sleeve.pivot[0]),
+        v + sleeve.pivot[1],
+    )
 
 
 def waist(body):
@@ -768,11 +812,15 @@ def waist(body):
 def fit_bottom(points, body):
     """Waistband top at the body's waist, width (and depth, never less) to it. Trousers (a hem that lands below the
     knee) are stretched or shrunk in height only, so the hem meets the ankle; shorts and skirts keep their own
-    length. Garments with two legs then have each leg moved onto the body's leg (`Legs`)."""
+    length. Garments with two legs are then shaped per body (`legs`)."""
     lm = body.lm
     lows, highs = core.bounds(points)
     cy = centre(lows, highs, 1)
-    band = slab(points, highs[2] - 0.05 * (highs[2] - lows[2]), 0.05 * (highs[2] - lows[2]) + 1e-9)
+    band = slab(
+        points,
+        highs[2] - 0.05 * (highs[2] - lows[2]),
+        0.05 * (highs[2] - lows[2]) + 1e-9,
+    )
     blo, bhi = core.bounds(band)
     z, waist_width, x, waist_depth = waist(body)
     s = waist_width * EASE / (bhi[1] - blo[1])
@@ -781,9 +829,7 @@ def fit_bottom(points, body):
     sz = s
     if z - s * (highs[2] - lows[2]) < knee:
         sz = (z - lm.ankle) / (highs[2] - lows[2])
-    placement = Placement((sx, s, sz), (x - sx * centre(blo, bhi, 0), lm.cy - s * cy, z - sz * highs[2]))
-    moved = [tuple(p[i] * placement.scale[i] + placement.offset[i] for i in range(3)) for p in points]
-    return placement, legs(moved, body)
+    return Placement((sx, s, sz), (x - sx * centre(blo, bhi, 0), lm.cy - s * cy, z - sz * highs[2]))
 
 
 def leg_middles(points, z, thickness, cy):
@@ -827,7 +873,10 @@ def leg_point(point, legs):
 
 
 def halves(points, split):
-    return {1: [p for p in points if p[1] > split], -1: [p for p in points if p[1] <= split]}
+    return {
+        1: [p for p in points if p[1] > split],
+        -1: [p for p in points if p[1] <= split],
+    }
 
 
 def is_pair(points):
@@ -860,7 +909,10 @@ def fit_shoes(points, body):
         sx = span(foot, 0) * SHOE_EASE / span(shoe, 0)
         sy = span(foot, 1) * SHOE_EASE / span(shoe, 1)
         sz = toe_height(foot) * SHOE_EASE / toe_height(shoe)
-        scale = (sx, *(min(max(v, sx * (1 - SHOE_SPREAD)), sx * (1 + SHOE_SPREAD)) for v in (sy, sz)))
+        scale = (
+            sx,
+            *(min(max(v, sx * (1 - SHOE_SPREAD)), sx * (1 + SHOE_SPREAD)) for v in (sy, sz)),
+        )
         offset = (
             centre(flo, fhi, 0) - scale[0] * centre(slo, shi, 0),
             centre(flo, fhi, 1) - scale[1] * centre(slo, shi, 1),
@@ -881,28 +933,38 @@ def span(points, axis):
     return max(p[axis] for p in points) - min(p[axis] for p in points)
 
 
-def fit_bag(name, points, body):
-    """The backpack between the shoulders (as wide as the shoulder joints are apart), its strap side on the back of the
-    chest, its top at the shoulders. The shopping bag hangs from the right hand: handles at the middle of the hand,
-    bottom at the knee."""
+def fit_bag(anchor, points, body):
+    """A bag on the `back` anchor sits between the shoulders (as wide as the shoulder joints are apart), its strap side
+    on the back of the chest, its top at the shoulders. A bag on a hand anchor hangs from that hand: handles at the
+    middle of the hand, bottom at the knee."""
     lm = body.lm
     lows, highs = core.bounds(points)
     cx, cy = centre(lows, highs, 0), centre(lows, highs, 1)
-    if name == "bag_backpack":
+    if anchor == "back":
         s = 2 * lm.shoulder_y / (highs[1] - lows[1])
         chest = [
             p[0]
-            for p in slab(body.points, (lm.hip + lm.shoulder) / 2, lm.shoulder - (lm.hip + lm.shoulder) / 2)
+            for p in slab(
+                body.points,
+                (lm.hip + lm.shoulder) / 2,
+                lm.shoulder - (lm.hip + lm.shoulder) / 2,
+            )
             if abs(p[1] - lm.cy) < lm.shoulder_y
         ]
         back = min(chest)
         return Placement(
-            uniform(s), (back - GAP * lm.height - s * highs[0], lm.cy - s * cy, lm.shoulder - s * highs[2])
+            uniform(s),
+            (
+                back - GAP * lm.height - s * highs[0],
+                lm.cy - s * cy,
+                lm.shoulder - s * highs[2],
+            ),
         )
     bones = {bone.name: bone for bone in core.skeleton(lm)}
-    hand = bones["hand_r"]
+    side = anchor[-1]
+    hand = bones[f"hand_{side}"]
     grip = core.lerp(hand.head, hand.tail, 0.5)
-    knee = bones["thigh_r"].tail[2]
+    knee = bones[f"thigh_{side}"].tail[2]
     s = (grip[2] - knee) / (highs[2] - lows[2])
     return Placement(uniform(s), (grip[0] - s * cx, grip[1] - s * cy, grip[2] - s * highs[2]))
 
@@ -925,47 +987,31 @@ def on_glove(point, wrist, tip):
     return -WRIST_CUFF <= reach <= FINGER_JOINT
 
 
-def fit(kind, name, points, normals, body):
-    """The `Fit` of a raw piece onto `body`: `points` and `normals` are its surface samples as delivered."""
+def fit(kind, name, anchor, points, normals, body):
+    """The solver: the `Fit` of a raw piece onto `body` (`points` and `normals` are its surface samples as delivered).
+    Only `propose` calls it, on the reference body; `anchor` picks the bag rule."""
     if kind not in core.PIECE_KINDS:
         raise ValueError(f"{name}: a {kind} is not a kit piece")
-    look, cue = facing(kind, name, points)
+    if kind == "gloves":
+        raise ValueError(f"{name}: gloves are built from the body's hands (`hand_side`, `on_glove`), not fitted")
+    look, cue = facing(kind, anchor, points)
     points, normals = turned(points, look), turned(normals, look)
     lows, highs = core.bounds(points)
     split = centre(lows, highs, 1)
-    sleeve, trousers, mirror = None, None, False
+    mirror = False
     if kind in ("hair", "hat"):
         placements = (fit_head(name, kind, points, normals, body),)
     elif kind == "glasses":
         placements = (fit_glasses(points, body),)
     elif kind == "top":
-        placement, sleeve = fit_top(points, normals, body)
-        placements = (placement,)
+        placements = (fit_top(points, normals, body),)
     elif kind == "bottom":
-        placement, trousers = fit_bottom(points, body)
-        placements = (placement,)
+        placements = (fit_bottom(points, body),)
     elif kind == "shoes":
         split, placements, mirror = fit_shoes(points, body)
-    elif kind == "gloves":
-        raise ValueError(f"{name}: gloves are built from the body's hands (`hand_side`, `on_glove`), not fitted")
     else:
-        placements = (fit_bag(name, points, body),)
-    return Fit(look, cue, split, placements, mirror, sleeve, trousers)
-
-
-def placed(point, fitted):
-    """A raw `point` (already turned by `fitted.facing`) moved by the placement that owns it."""
-    for placement in fitted.placements:
-        if placement.side == 0 or (point[1] > fitted.split) == (placement.side > 0):
-            moved = tuple(point[i] * placement.scale[i] + placement.offset[i] for i in range(3))
-            if fitted.sleeve:
-                moved = sleeve_point(moved, fitted.sleeve)
-            return leg_point(moved, fitted.legs) if fitted.legs else moved
-    raise ValueError("no placement owns the point")
-
-
-def mirrored(point, cy):
-    return (point[0], 2 * cy - point[1], point[2])
+        placements = (fit_bag(anchor, points, body),)
+    return Fit(look, cue, split, placements, mirror)
 
 
 def glasses_scale(front, head, height):
@@ -987,7 +1033,11 @@ def ears(body):
 
 def head_width(body):
     """The skull's width at eye height (`EYE_SLAB` of the body height thick), the ears (`ears`) left out."""
-    layer = slab(body.points, body.eyes[2] - EYE_SLAB * body.lm.height / 2, EYE_SLAB * body.lm.height)
+    layer = slab(
+        body.points,
+        body.eyes[2] - EYE_SLAB * body.lm.height / 2,
+        EYE_SLAB * body.lm.height,
+    )
     side = set(ears(body))
     lows, highs = core.bounds([p for p in layer if p not in side] or layer)
     return highs[1] - lows[1]
@@ -1092,7 +1142,11 @@ def simplified(polygon, count):
     while len(corners) > max(3, count):
 
         def area(k):
-            (ax, ay), (bx, by), (cx, cy) = corners[k - 1], corners[k], corners[(k + 1) % len(corners)]
+            (ax, ay), (bx, by), (cx, cy) = (
+                corners[k - 1],
+                corners[k],
+                corners[(k + 1) % len(corners)],
+            )
             return abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
 
         corners.pop(min(range(len(corners)), key=area))
@@ -1131,6 +1185,276 @@ def pushes(depths, near, height):
     return moves
 
 
+REFERENCE = "male"
+KIND_ANCHOR = {
+    "hair": "skull",
+    "hat": "skull",
+    "glasses": "eyes",
+    "top": "torso",
+    "bottom": "pelvis",
+    "shoes": "foot_l",
+    "bag": "hand_r",
+}
+SIDE_ANCHOR = {1: "foot_l", -1: "foot_r"}
+TWIN = {"foot_l": "foot_r", "hand_l": "hand_r"}
+HANDS = ("hand_l", "hand_r")
+ORTHOGONAL = 1e-6
+X_AXIS, Y_AXIS, Z_AXIS = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+
+
+@dataclass(frozen=True)
+class Frame:
+    """An anchor on one body: an `origin`, three orthonormal `axes` (the anchor's forward, left and up, in body
+    coordinates; a right-side anchor's left axis points right, so it is the mirror of the left one) and a `size` along
+    each. Anchor units are those sizes: a point at local (0, 0, 1) is one `size[2]` up the third axis."""
+
+    origin: core.Vec
+    axes: tuple
+    size: core.Vec
+
+
+def to_world(frame, point):
+    return core.add(
+        frame.origin,
+        tuple(sum(frame.axes[i][k] * frame.size[i] * point[i] for i in range(3)) for k in range(3)),
+    )
+
+
+def to_local(frame, point):
+    away = core.sub(point, frame.origin)
+    return tuple(core.dot(away, frame.axes[i]) / frame.size[i] for i in range(3))
+
+
+def anchors(body):
+    """The named anchors (`Frame`) of `body`, each from its landmarks, bones and measured head, trunk and feet:
+
+    - `skull`: from the forehead line (`HAT_BAND` over the eyes) at the middle of the cranium's deepest slab; sizes the
+      cranium's depth and width and the forehead line to the top of the head.
+    - `eyes`: the midpoint of the eye centres on the front of the eyes; uniform, the head's width at eye height (ears
+      left out, `head_width`).
+    - `torso`: the waist (`waist`) on the centre line; sizes the chest's depth, the shoulder joints' span and the waist
+      to the neck's base.
+    - `pelvis`: the floor under the waist; sizes the waist's depth and width and the floor to the waist.
+    - `foot_l`, `foot_r`: the heel on the floor in the middle of the foot (the body below the ankle on that side);
+      sizes the foot's length, width and toe height (`toe_height`).
+    - `hand_l`, `hand_r`: the grip, halfway along the hand bone; up is back along the bone, forward is world forward
+      square to it; uniform, the hand bone's length.
+    - `back`: the back of the chest (its rearmost point between the shoulder joints, from the trunk's middle to the
+      shoulders) at shoulder height; uniform, the shoulder joints' span."""
+    lm = body.lm
+    world = (X_AXIS, Y_AXIS, Z_AXIS)
+    width, depth, middle, _ = cranium(body)
+    forehead = body.eyes[2] + HAT_BAND * lm.height
+    frames = {
+        "skull": Frame((middle, lm.cy, forehead), world, (depth, width, lm.top - forehead)),
+        "eyes": Frame((body.eye_front, body.eyes[1], body.eyes[2]), world, (head_width(body),) * 3),
+    }
+    waist_z, waist_width, waist_x, waist_depth = waist(body)
+    chest = max(cut[3] for cut in body_cuts(body, lm.hip, lm.shoulder))
+    frames["torso"] = Frame(
+        (waist_x, lm.cy, waist_z),
+        world,
+        (chest, 2 * lm.shoulder_y, lm.neck_bottom - waist_z),
+    )
+    frames["pelvis"] = Frame(
+        (waist_x, lm.cy, lm.floor),
+        world,
+        (waist_depth, waist_width, waist_z - lm.floor),
+    )
+    feet = halves([p for p in body.points if p[2] < lm.ankle], lm.cy)
+    for sign, name in SIDE_ANCHOR.items():
+        lows, highs = core.bounds(feet[sign])
+        frames[name] = Frame(
+            (lows[0], centre(lows, highs, 1), lm.floor),
+            (X_AXIS, (0.0, float(sign), 0.0), Z_AXIS),
+            (highs[0] - lows[0], highs[1] - lows[1], toe_height(feet[sign])),
+        )
+    bones = {bone.name: bone for bone in core.skeleton(lm)}
+    for name in HANDS:
+        hand = bones[name]
+        up = core.unit(core.sub(hand.head, hand.tail))
+        ahead = core.unit(core.sub(X_AXIS, core.mul(up, core.dot(X_AXIS, up))))
+        length = core.length(core.sub(hand.tail, hand.head))
+        frames[name] = Frame(
+            core.lerp(hand.head, hand.tail, 0.5),
+            (ahead, core.cross(up, ahead), up),
+            (length,) * 3,
+        )
+    mid = (lm.hip + lm.shoulder) / 2
+    chest_back = min(p[0] for p in slab(body.points, mid, lm.shoulder - mid) if abs(p[1] - lm.cy) < lm.shoulder_y)
+    frames["back"] = Frame((chest_back, lm.cy, lm.shoulder), world, (2 * lm.shoulder_y,) * 3)
+    return frames
+
+
+def matmul(a, b):
+    return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+
+
+def transposed(m):
+    return tuple(tuple(m[j][i] for j in range(3)) for i in range(3))
+
+
+def determinant(m):
+    return core.dot(m[0], core.cross(m[1], m[2]))
+
+
+def rotation(degrees):
+    """The rotation turning by `degrees` about x, then y, then z."""
+    rx, ry, rz = (math.radians(d) for d in degrees)
+    cx, sx, cy, sy, cz, sz = (
+        math.cos(rx),
+        math.sin(rx),
+        math.cos(ry),
+        math.sin(ry),
+        math.cos(rz),
+        math.sin(rz),
+    )
+    turn_x = ((1.0, 0.0, 0.0), (0.0, cx, -sx), (0.0, sx, cx))
+    turn_y = ((cy, 0.0, sy), (0.0, 1.0, 0.0), (-sy, 0.0, cy))
+    turn_z = ((cz, -sz, 0.0), (sz, cz, 0.0), (0.0, 0.0, 1.0))
+    return matmul(turn_z, matmul(turn_y, turn_x))
+
+
+def euler(m):
+    """The (x, y, z) degrees of `rotation` that give the rotation matrix `m`."""
+    ry = math.asin(max(-1.0, min(1.0, -m[2][0])))
+    if abs(m[2][0]) < 1 - 1e-12:
+        rx, rz = math.atan2(m[2][1], m[2][2]), math.atan2(m[1][0], m[0][0])
+    else:
+        rx, rz = math.atan2(-m[1][2], m[1][1]), 0.0
+    return tuple(math.degrees(a) for a in (rx, ry, rz))
+
+
+@dataclass(frozen=True)
+class Part:
+    """Where (some of) a raw piece goes, in anchor space: a raw point (turned by its entry's facing) is scaled by
+    `scale` along its own axes, turned by `rotation` (degrees about the anchor's x, y, z, in that order) and moved by
+    `offset` (anchor units), then carried onto the body by the `anchor`. `side` +1 / -1 takes only the raw points left
+    / right of the entry's split (one shoe of a pair); 0 takes them all."""
+
+    anchor: str
+    rotation: core.Vec
+    scale: core.Vec
+    offset: core.Vec
+    side: int = 0
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A piece's saved placement (`placements.json`): the first 12 hex digits of the raw GLB's sha256, the facing the
+    raw is turned by first, the split between the shoes of a pair (turned raw y), its `Part`s, and its ordered `steps`
+    (each {"step": name, parameter: value, ...}). A `built` piece is made from the body by its steps; the raw only
+    lends its colour."""
+
+    raw: str
+    facing: str = "+X"
+    split: float = 0.0
+    parts: tuple = ()
+    steps: tuple = ()
+    built: bool = False
+
+
+def frame_matrix(frame):
+    """The linear map from anchor units to body metres: columns are the axes times their sizes."""
+    return tuple(tuple(frame.axes[j][i] * frame.size[j] for j in range(3)) for i in range(3))
+
+
+def part_matrix(part, frame):
+    """(linear, offset) taking a turned raw point to body coordinates through `frame`."""
+    local = matmul(
+        rotation(part.rotation),
+        tuple(tuple(part.scale[j] if i == j else 0.0 for j in range(3)) for i in range(3)),
+    )
+    return matmul(frame_matrix(frame), local), to_world(frame, part.offset)
+
+
+def to_part(linear, offset, anchor, frame, side=0):
+    """The `Part` on `frame` equal to the body-space map `linear` · point + `offset`. Its scale is the length of each
+    column of the map in anchor space (the second negative when the map mirrors), its rotation what remains; a map
+    that shears in anchor space (a per-axis scale under a turned anchor) has no such part."""
+    inverse = tuple(tuple(frame.axes[i][k] / frame.size[i] for k in range(3)) for i in range(3))
+    local = matmul(inverse, linear)
+    columns = transposed(local)
+    scale = [core.length(c) for c in columns]
+    if determinant(local) < 0:
+        scale[1] = -scale[1]
+    turn = tuple(tuple(local[i][j] / scale[j] for j in range(3)) for i in range(3))
+    square = matmul(transposed(turn), turn)
+    if any(abs(square[i][j] - (i == j)) > ORTHOGONAL for i in range(3) for j in range(3)):
+        raise ValueError(f"the placement shears on the {anchor} anchor: make that anchor uniform")
+    return Part(anchor, euler(turn), tuple(scale), to_local(frame, offset), side)
+
+
+def entry_from_fit(fitted, anchor, frames, cy, raw, steps):
+    """The `Entry` saving the solver's `fitted` on the reference body (`frames`, centre line `cy`): each placement as a
+    `Part` on `anchor` (a shoe of a pair on its own foot), and a mirrored one copied across the centre line onto the
+    twin anchor."""
+    parts = []
+    for placement in fitted.placements:
+        name = SIDE_ANCHOR[placement.side] if placement.side else anchor
+        linear = tuple(tuple(placement.scale[i] if i == j else 0.0 for j in range(3)) for i in range(3))
+        parts.append(to_part(linear, placement.offset, name, frames[name], placement.side))
+        if fitted.mirror:
+            mirror = ((1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0))
+            twin = (
+                placement.offset[0],
+                2 * cy - placement.offset[1],
+                placement.offset[2],
+            )
+            parts.append(to_part(matmul(mirror, linear), twin, TWIN[name], frames[TWIN[name]]))
+    return Entry(raw, fitted.facing, fitted.split, tuple(parts), tuple(steps))
+
+
+def copies(entry):
+    """The parts of `entry` grouped by copy of the raw piece: the sided parts share one copy (a pair), each unsided
+    part is a copy of its own (a shoe mirrored onto the other foot)."""
+    sided = [p for p in entry.parts if p.side]
+    return ([tuple(sided)] if sided else []) + [(p,) for p in entry.parts if not p.side]
+
+
+def placed(point, parts, split, frames):
+    """A turned raw `point` carried onto the body by the part of `parts` that owns it."""
+    for part in parts:
+        if part.side == 0 or (point[1] > split) == (part.side > 0):
+            linear, offset = part_matrix(part, frames[part.anchor])
+            return core.add(tuple(core.dot(row, point) for row in linear), offset)
+    raise ValueError("no part owns the point")
+
+
+def mirrors(parts, frames):
+    """True when a copy placed by `parts` is mirrored (its faces must be turned)."""
+    return determinant(part_matrix(parts[0], frames[parts[0].anchor])[0]) < 0
+
+
+def apply(entry, frames, points):
+    """`points` of the raw piece (as delivered) placed by `entry` on the body whose anchors are `frames`, copy by copy.
+    It depends on the body only through `frames`."""
+    turned_points = turned(points, entry.facing)
+    return [[placed(p, parts, entry.split, frames) for p in turned_points] for parts in copies(entry)]
+
+
+def nudged(entry, reference, up=0.0, forward=0.0, left=0.0, scale=0.0, turn=0.0, tilt=0.0):
+    """`entry` moved `up`, `forward` and `left` (millimetres on the reference body, whose anchors are `reference`),
+    grown by `scale` percent and turned by `turn` and tilted by `tilt` degrees about its anchor's up and left axes
+    through the raw piece's centre (Tripo centres a piece on its bounds). Moves are in the body's directions on every
+    part; a turn on a right-side anchor, being a mirror, is mirrored (a pair of shoes turns toes out together)."""
+    move = (forward / 1000, left / 1000, up / 1000)
+    parts = []
+    for part in entry.parts:
+        frame = reference[part.anchor]
+        shift = tuple(core.dot(move, frame.axes[i]) / frame.size[i] for i in range(3))
+        turned_part = matmul(rotation((0.0, tilt, turn)), rotation(part.rotation))
+        parts.append(
+            replace(
+                part,
+                rotation=euler(turned_part),
+                scale=tuple(v * (1 + scale / 100) for v in part.scale),
+                offset=core.add(part.offset, shift),
+            )
+        )
+    return replace(entry, parts=tuple(parts))
+
+
 def patched(radii):
     """A column of ray hits (`None` where the ray found nothing) with every gap between two hits filled by straight
     interpolation between them; misses below the lowest hit or above the highest stay `None`."""
@@ -1160,3 +1484,80 @@ def panel_floor(texels):
         sectors.setdefault(int((angle % (2 * math.pi)) / (2 * math.pi) * PANEL_BINS), []).append(z)
     lows = [min(zs) for zs in sectors.values() if len(zs) >= PANEL_SHARE * len(texels)]
     return max(lows, default=None)
+
+
+def nudge_saved(pieces, name, reference, **moves):
+    """`pieces` (the `pieces` of `placements.json`) with only `name`'s entry `nudged` by `moves` on the reference
+    body's anchors `reference`; refused for a piece without a placement or one built from the body."""
+    if name not in pieces:
+        raise ValueError(f"{name}: no placement saved: run art:fit:propose")
+    entry = entry_of(pieces[name])
+    if entry.built:
+        raise ValueError(f"{name}: is built from the body, it has no placement to nudge")
+    return {**pieces, name: entry_json(nudged(entry, reference, **moves))}
+
+
+def entry_json(entry):
+    """`entry` as the JSON object `placements.json` keeps: parts as lists, defaults left out."""
+    data = {"raw": entry.raw}
+    if entry.built:
+        data["built"] = True
+    else:
+        data["facing"] = entry.facing
+        if any(part.side for part in entry.parts):
+            data["split"] = entry.split
+        data["parts"] = [
+            {
+                "anchor": p.anchor,
+                "rotation": list(p.rotation),
+                "scale": list(p.scale),
+                "offset": list(p.offset),
+            }
+            | ({"side": p.side} if p.side else {})
+            for p in entry.parts
+        ]
+    data["steps"] = [dict(step) for step in entry.steps]
+    return data
+
+
+def entry_of(data):
+    parts = tuple(
+        Part(
+            p["anchor"],
+            tuple(p["rotation"]),
+            tuple(p["scale"]),
+            tuple(p["offset"]),
+            p.get("side", 0),
+        )
+        for p in data.get("parts", ())
+    )
+    steps = tuple(dict(step) for step in data.get("steps", ()))
+    return Entry(
+        data["raw"],
+        data.get("facing", "+X"),
+        data.get("split", 0.0),
+        parts,
+        steps,
+        data.get("built", False),
+    )
+
+
+def saved(placements, name, raw):
+    """The saved `Entry` of piece `name` in `placements` (the `pieces` of `placements.json`), refused when there is
+    none or when it was made from another raw model than the one whose hash is `raw`."""
+    if name not in placements:
+        raise ValueError(f"{name}: no placement saved: run art:fit:propose")
+    entry = entry_of(placements[name])
+    if entry.raw != raw:
+        raise ValueError(f"{name}: raw model changed: run art:fit:propose")
+    return entry
+
+
+def proposed(placements, name, entry, overwrite):
+    """`placements` with `entry` saved for `name`. An existing entry is replaced only when `overwrite`; it then keeps its
+    steps, which were chosen for the piece, not by the solver."""
+    if name in placements and not overwrite:
+        raise ValueError(f"{name}: a placement is already saved: pass --replace to overwrite it")
+    if name in placements:
+        entry = replace(entry, steps=entry_of(placements[name]).steps)
+    return {**placements, name: entry_json(entry)}

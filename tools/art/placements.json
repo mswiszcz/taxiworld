@@ -1,0 +1,792 @@
+{
+  "reference": {
+    "body": "male",
+    "anchors": {
+      "skull": {
+        "origin": [-0.013563, 0.002015, 1.640565],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.319438, 0.240207, 0.109733]
+      },
+      "eyes": {
+        "origin": [0.136672, 0.001085, 1.596768],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.22968, 0.22968, 0.22968]
+      },
+      "torso": {
+        "origin": [-0.001797, 0.002015, 0.961955],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.278563, 0.289632, 0.455487]
+      },
+      "pelvis": {
+        "origin": [-0.001797, 0.002015, -0.001576],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.223519, 0.291346, 0.963531]
+      },
+      "foot_l": {
+        "origin": [-0.130972, 0.157055, -0.001576],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.295192, 0.130518, 0.087313]
+      },
+      "foot_r": {
+        "origin": [-0.132483, -0.155834, -0.001576],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, -1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.297909, 0.12879, 0.087416]
+      },
+      "hand_l": {
+        "origin": [0.003286, 0.451974, 0.779845],
+        "axes": [
+          [0.99997, 0.003559, -0.006824],
+          [0.0, 0.886644, 0.462453],
+          [0.007696, -0.462439, 0.886618]
+        ],
+        "size": [0.146635, 0.146635, 0.146635]
+      },
+      "hand_r": {
+        "origin": [0.003286, -0.447945, 0.779845],
+        "axes": [
+          [0.99997, -0.003559, -0.006824],
+          [0.0, 0.886644, -0.462453],
+          [0.007696, 0.462439, 0.886618]
+        ],
+        "size": [0.146635, 0.146635, 0.146635]
+      },
+      "back": {
+        "origin": [-0.165331, 0.002015, 1.364886],
+        "axes": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "size": [0.289632, 0.289632, 0.289632]
+      }
+    }
+  },
+  "pieces": {
+    "bag_backpack": {
+      "raw": "6cdf0adeff67",
+      "facing": "-X",
+      "parts": [
+        {
+          "anchor": "back",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.366692, 1.366692, 1.366692],
+          "offset": [-0.713227, -2.7e-5, -0.654871]
+        }
+      ],
+      "steps": []
+    },
+    "bag_shopping": {
+      "raw": "86d60f8cfbe3",
+      "facing": "+Y",
+      "parts": [
+        {
+          "anchor": "hand_r",
+          "rotation": [27.545484, -0.440952, 0.0],
+          "scale": [2.405543, 2.405543, 2.405543],
+          "offset": [0.008809, 0.555573, -1.063371]
+        }
+      ],
+      "steps": []
+    },
+    "bottom_cargo": {
+      "raw": "2ab670a2e669",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "pelvis",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.29198, 2.525591, 0.910333],
+          "offset": [-0.052586, 0.000344, 0.545287]
+        }
+      ],
+      "steps": [
+        {
+          "step": "legs"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "bottom_chinos": {
+      "raw": "87be8075196a",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "pelvis",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.105144, 2.382251, 0.909565],
+          "offset": [-0.011593, -0.000248, 0.54547]
+        }
+      ],
+      "steps": [
+        {
+          "step": "legs"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "bottom_denim_shorts": {
+      "raw": "00c703ef37f3",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "pelvis",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.361712, 1.542192, 0.466318],
+          "offset": [0.041884, 0.000285, 0.794051]
+        }
+      ],
+      "steps": [
+        {
+          "step": "legs"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "bottom_jeans": {
+      "raw": "c3ed59fd9509",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "pelvis",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.102214, 2.380003, 0.909764],
+          "offset": [0.021225, -0.00048, 0.545569]
+        }
+      ],
+      "steps": [
+        {
+          "step": "legs"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "bottom_pleated_skirt": {
+      "raw": "4927a111a669",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "pelvis",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.524645, 1.936895, 0.585665],
+          "offset": [-0.153799, 0.000318, 0.800324]
+        }
+      ],
+      "steps": [
+        {
+          "step": "legs"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "glasses_heart": {
+      "raw": "b67cf395eb8b",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "eyes",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.900663, 0.900663, 0.900663],
+          "offset": [-0.399092, -0.003373, 0.01665]
+        }
+      ],
+      "steps": [
+        {
+          "step": "glasses"
+        }
+      ]
+    },
+    "glasses_rimmed": {
+      "raw": "982423488954",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "eyes",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.093935, 1.093935, 1.093935],
+          "offset": [-0.495427, -0.004736, -8.6e-5]
+        }
+      ],
+      "steps": [
+        {
+          "step": "glasses"
+        }
+      ]
+    },
+    "glasses_sunglasses": {
+      "raw": "dfceef1664cc",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "eyes",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.904785, 0.904785, 0.904785],
+          "offset": [-0.39952, -0.0054, -0.009429]
+        }
+      ],
+      "steps": [
+        {
+          "step": "glasses"
+        }
+      ]
+    },
+    "gloves_fingerless": {
+      "raw": "da724fe37804",
+      "built": true,
+      "steps": [
+        {
+          "step": "hands"
+        }
+      ]
+    },
+    "hair_bob": {
+      "raw": "28046f2e615c",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.067645, 1.419804, 3.107958],
+          "offset": [-0.09817, -0.000282, 0.339318]
+        }
+      ],
+      "steps": [
+        {
+          "step": "lining"
+        },
+        {
+          "step": "closed_back"
+        },
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hair_buzz": {
+      "raw": "0589d1c704f1",
+      "built": true,
+      "steps": [
+        {
+          "step": "scalp",
+          "lower": 0.15,
+          "offset": 0.005
+        }
+      ]
+    },
+    "hair_curly": {
+      "raw": "5265e53c521a",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.037151, 1.379251, 3.019187],
+          "offset": [-0.110883, 0.001623, 0.522344]
+        }
+      ],
+      "steps": [
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hair_long_wavy": {
+      "raw": "65998d7387fa",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.276366, 3.027217, 6.626593],
+          "offset": [-0.087372, -0.001592, -1.540948]
+        }
+      ],
+      "steps": [
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hair_neat": {
+      "raw": "7d5e23fb4935",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.997456, 1.326463, 2.903635],
+          "offset": [-0.143261, -0.001948, 0.809933]
+        }
+      ],
+      "steps": [
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hair_ponytail": {
+      "raw": "68176b5cbe73",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.629638, 2.167168, 4.743941],
+          "offset": [-0.355043, 0.049691, 0.316837]
+        }
+      ],
+      "steps": [
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hair_spiky": {
+      "raw": "d0a3ea31fd26",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.224688, 1.628647, 3.565116],
+          "offset": [-0.102275, -0.026954, 1.412804]
+        }
+      ],
+      "steps": [
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hair_tousled": {
+      "raw": "f1a358de2db2",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.25304, 1.66635, 3.647648],
+          "offset": [-0.005094, -0.008263, 0.602825]
+        }
+      ],
+      "steps": [
+        {
+          "step": "scalp"
+        }
+      ]
+    },
+    "hat_beanie": {
+      "raw": "7c54739293b4",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.268728, 1.458826, 3.193377],
+          "offset": [0.008596, -0.001181, 0.515429]
+        }
+      ],
+      "steps": [
+        {
+          "step": "dome",
+          "cuff": true
+        }
+      ]
+    },
+    "hat_cap_checker": {
+      "raw": "00df78ef8d3a",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.580891, 1.715334, 3.754874],
+          "offset": [0.210933, 0.000267, 0.395634]
+        }
+      ],
+      "steps": [
+        {
+          "step": "dome",
+          "brim": true,
+          "panel": true
+        }
+      ]
+    },
+    "hat_cap_plain": {
+      "raw": "5d1f414a851a",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.61821, 1.755642, 3.84311],
+          "offset": [0.215026, 0.000841, 0.376018]
+        }
+      ],
+      "steps": [
+        {
+          "step": "dome",
+          "brim": true
+        }
+      ]
+    },
+    "hat_flat_cap": {
+      "raw": "419d76d7f0e1",
+      "facing": "-Y",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.589662, 1.873436, 4.10096],
+          "offset": [0.085068, -8.2e-5, 0.590102]
+        }
+      ],
+      "steps": [
+        {
+          "step": "dome"
+        }
+      ]
+    },
+    "shoes_boots": {
+      "raw": "5d69184f6474",
+      "facing": "+X",
+      "split": 0.000382,
+      "parts": [
+        {
+          "anchor": "foot_l",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.225617, 2.610295, 3.52206],
+          "offset": [0.499783, -0.744322, 1.092905],
+          "side": 1
+        },
+        {
+          "anchor": "foot_r",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.225471, -2.569554, 3.549885],
+          "offset": [0.499105, -0.722004, 1.104216],
+          "side": -1
+        }
+      ],
+      "steps": []
+    },
+    "shoes_dress": {
+      "raw": "f33883e10191",
+      "facing": "+X",
+      "split": -5.8e-5,
+      "parts": [
+        {
+          "anchor": "foot_l",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.193591, 3.104461, 3.430026],
+          "offset": [0.535769, -0.715664, 0.627208],
+          "side": 1
+        },
+        {
+          "anchor": "foot_r",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.173472, -3.121254, 3.399256],
+          "offset": [0.473709, -0.716392, 0.664418],
+          "side": -1
+        }
+      ],
+      "steps": []
+    },
+    "shoes_lightning": {
+      "raw": "82f77b83e08e",
+      "facing": "+X",
+      "split": 3.2e-5,
+      "parts": [
+        {
+          "anchor": "foot_l",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.19725, 2.547035, 3.440542],
+          "offset": [0.500081, -0.712819, 1.04241],
+          "side": 1
+        },
+        {
+          "anchor": "foot_r",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.216671, -2.528972, 3.524392],
+          "offset": [0.500021, -0.703632, 1.050374],
+          "side": -1
+        }
+      ],
+      "steps": []
+    },
+    "shoes_sneakers": {
+      "raw": "7aa7926703ee",
+      "facing": "+X",
+      "split": -0.000152,
+      "parts": [
+        {
+          "anchor": "foot_l",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.161227, 2.772018, 3.337022],
+          "offset": [0.520087, -0.626416, 0.745453],
+          "side": 1
+        },
+        {
+          "anchor": "foot_r",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.146364, -2.726889, 3.32073],
+          "offset": [0.487343, -0.607932, 0.741814],
+          "side": -1
+        }
+      ],
+      "steps": []
+    },
+    "top_blazer": {
+      "raw": "e349f7a5f9a2",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.888325, 2.284444, 1.452619],
+          "offset": [0.037595, 2.8e-5, 0.492107]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_bomber": {
+      "raw": "813966b63b32",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.100879, 2.454581, 1.560804],
+          "offset": [0.01046, -0.001082, 0.457109]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_crop_jacket": {
+      "raw": "0f0afe7ef3a0",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.641651, 2.649236, 1.68458],
+          "offset": [0.031482, -0.001908, 0.437159]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_crop_star": {
+      "raw": "7d6b45056d92",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.978017, 2.154362, 1.369903],
+          "offset": [-0.06452, 0.000111, 0.533453]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_hivis": {
+      "raw": "362f27b48651",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.924198, 2.222057, 1.412948],
+          "offset": [-0.120233, -9e-6, 0.560938]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_hoodie": {
+      "raw": "9465ccd3a344",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.951454, 2.465582, 1.5678],
+          "offset": [-0.097349, -0.001289, 0.411615]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_open_shirt": {
+      "raw": "915707e99bb4",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.613145, 1.988104, 1.264184],
+          "offset": [-0.027595, -0.000495, 0.435147]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_oxford": {
+      "raw": "cf40fd264325",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.158389, 2.428917, 1.544485],
+          "offset": [0.011474, -0.000509, 0.487572]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_tank": {
+      "raw": "d040eca06a26",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.931995, 1.697034, 1.0791],
+          "offset": [-0.015258, 0.000333, 0.397353]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_tshirt": {
+      "raw": "481cfc915cec",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.496398, 2.034553, 1.293719],
+          "offset": [-0.013196, 0.0, 0.383382]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    },
+    "top_tweed_jacket": {
+      "raw": "26e2347947db",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.954442, 2.15386, 1.369584],
+          "offset": [0.011702, 0.000513, 0.502829]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push"
+        }
+      ]
+    }
+  }
+}

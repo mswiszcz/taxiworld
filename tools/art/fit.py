@@ -1,16 +1,21 @@
-"""Automatic fit: one raw Tripo kit piece in, the same piece sitting on the base body out, ready for intake.
+"""Automatic fit: a raw Tripo kit piece placed on a base body from its saved placement, ready for intake.
 
 Run: npm run art:fit -- <raw.glb> --body <body.glb> [--kind-body male|female] --out <dir>
-     npm run art:fit -- tools/art/tripo/models/hair_neat.glb --body client/public/models/body_base_male.glb --out <dir>
+     npm run art:fit:propose -- <raw.glb> --body <body_base_male.glb> [--anchor NAME] [--replace]
+     npm run art:fit:nudge -- <name> [--up mm] [--forward mm] [--left mm] [--scale pct] [--turn deg] [--tilt deg]
 
 The asset name is the file name and must be in the Tripo Queue. The body is an intake output (mesh `body`, eye parts
-in material `eye`, contract frame). The rules are pure Python in `fit_core.py`; this script measures, applies the
-transform, pushes the piece out of the body where the skin pokes through, checks the result against the regions of
-`intake_core` and exports `<out>/<name>.glb` holding only the piece, textures kept. A piece outside its region goes to
-`<out>/_rejected/<name>.glb` instead, and the run exits non-zero. See docs/art/Model Delivery.md#Automatic fit.
+in material `eye`, contract frame). Each piece's placement is data in `placements.json` (`fit_core.Entry`): apply
+carries the raw piece onto the body through the body's anchors (`fit_core.anchors`), runs the entry's steps, checks the
+result against the regions of `intake_core` and exports `<out>/<name>.glb` holding only the piece, textures kept. A
+piece outside its region goes to `<out>/_rejected/<name>.glb` instead, and the run exits non-zero. propose runs the
+solver (`fit_core.fit`) on the reference body and saves the entry; nudge edits one entry. See docs/art/Model
+Delivery.md#Automatic fit.
 """
 
 import argparse
+import dataclasses
+import hashlib
 import json
 import math
 import os
@@ -56,8 +61,6 @@ BRIM_REACH = 0.015
 BRIM_MIN = 0.08
 BRIM_SPAN = 3
 BRIM_DISTANCE = 0.1
-CUFFED = ("hat_beanie",)
-PANELLED = ("hat_cap_checker",)
 CUFF_AROUND = 14
 CUFF_RINGS = 3
 CUFF_DEPTH = 0.006
@@ -71,6 +74,18 @@ BACK_ROW = 0.01
 BACK_INSET = 0.002
 HEIGHT_TOLERANCE = 0.02
 REJECTED = "_rejected"
+PLACEMENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "placements.json")
+HASH_DIGITS = 12
+PRINT_WIDTH = 100
+PLACE_DIGITS = 6
+DEFAULT_STEPS = {
+    "hair": ({"step": "scalp"},),
+    "hat": ({"step": "dome"},),
+    "glasses": ({"step": "glasses"},),
+    "top": ({"step": "sleeves"}, {"step": "push"}),
+    "bottom": ({"step": "legs"}, {"step": "push"}),
+    "gloves": ({"step": "hands"},),
+}
 
 
 def fail(message):
@@ -80,10 +95,37 @@ def fail(message):
 def parse():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(prog="fit")
-    parser.add_argument("input", help="the raw Tripo GLB; its file name is the asset name")
-    parser.add_argument("--body", required=True, help="the base body GLB (an intake output) to fit on")
-    parser.add_argument("--kind-body", default="male", choices=("male", "female"), help="which base body that is")
-    parser.add_argument("--out", required=True, help="directory for <name>.glb")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command in ("apply", "propose"):
+        sub = commands.add_parser(command)
+        sub.add_argument("input", help="the raw Tripo GLB; its file name is the asset name")
+        sub.add_argument("--body", required=True, help="the base body GLB (an intake output)")
+        sub.add_argument(
+            "--kind-body",
+            default="male",
+            choices=("male", "female"),
+            help="which base body that is",
+        )
+    commands.choices["apply"].add_argument("--out", required=True, help="directory for <name>.glb")
+    propose = commands.choices["propose"]
+    propose.add_argument("--anchor", help="the anchor, when not the kind's (`fit_core.KIND_ANCHOR`)")
+    propose.add_argument(
+        "--replace",
+        action="store_true",
+        help="overwrite a saved placement (its steps are kept)",
+    )
+    nudge = commands.add_parser("nudge")
+    nudge.add_argument("name", help="the piece whose placement to edit")
+    for move in ("up", "forward", "left"):
+        nudge.add_argument(
+            f"--{move}",
+            type=float,
+            default=0.0,
+            help="millimetres on the reference body",
+        )
+    nudge.add_argument("--scale", type=float, default=0.0, help="percent")
+    nudge.add_argument("--turn", type=float, default=0.0, help="degrees about the anchor's up axis")
+    nudge.add_argument("--tilt", type=float, default=0.0, help="degrees about the anchor's left axis")
     return parser.parse_args(argv)
 
 
@@ -150,7 +192,13 @@ def load_body(path, kind_body):
     ]
     middle = sum(eyes, Vector()) / len(eyes)
     step = max(1, POINT_LIMIT // MEASURE_LIMIT)
-    measured = fit_core.Body(lm, tuple(points[::step]), tuple(normals[::step]), tuple(middle), max(v.x for v in eyes))
+    measured = fit_core.Body(
+        lm,
+        tuple(points[::step]),
+        tuple(normals[::step]),
+        tuple(middle),
+        max(v.x for v in eyes),
+    )
     return body, measured
 
 
@@ -166,26 +214,31 @@ def join(name, objects):
     return obj
 
 
-def apply_fit(piece, fitted, cy):
-    piece.data.transform(Matrix.Rotation(math.radians(core.FACING_TURN[fitted.facing]), 4, "Z"))
-    for vertex in piece.data.vertices:
-        vertex.co = fit_core.placed(tuple(vertex.co), fitted)
-    if fitted.mirror:
+def place_piece(piece, entry, frames):
+    """The raw `piece` carried onto the body by `entry` (`fit_core.placed`), one copy per `fit_core.copies`; a mirrored
+    copy has its faces turned."""
+    piece.data.transform(Matrix.Rotation(math.radians(core.FACING_TURN[entry.facing]), 4, "Z"))
+    groups = fit_core.copies(entry)
+    copies = [piece]
+    for _ in groups[1:]:
         twin = piece.copy()
         twin.data = piece.data.copy()
         bpy.context.scene.collection.objects.link(twin)
-        twin.data.transform(
-            Matrix.Translation((0, cy, 0)) @ Matrix.Scale(-1, 4, (0, 1, 0)) @ Matrix.Translation((0, -cy, 0))
-        )
-        twin.data.flip_normals()
-        piece = join(piece.name, [piece, twin])
-    piece.data.update()
-    return piece
+        copies.append(twin)
+    for obj, parts in zip(copies, groups, strict=True):
+        moved = [fit_core.placed(tuple(v.co), parts, entry.split, frames) for v in obj.data.vertices]
+        for vertex, co in zip(obj.data.vertices, moved, strict=True):
+            vertex.co = co
+        if fit_core.mirrors(parts, frames):
+            obj.data.flip_normals()
+        obj.data.update()
+    return join(piece.name, copies) if len(copies) > 1 else piece
 
 
 def bvh(obj):
     return BVHTree.FromPolygons(
-        [v.co.copy() for v in obj.data.vertices], [tuple(p.vertices) for p in obj.data.polygons]
+        [v.co.copy() for v in obj.data.vertices],
+        [tuple(p.vertices) for p in obj.data.polygons],
     )
 
 
@@ -242,7 +295,11 @@ def push_out(piece, body, height, front):
         index.insert(v.co, v.index)
     index.balance()
     radius = fit_core.PUSH_RADIUS * height
-    moves = fit_core.pushes(depths, lambda i: [(j, d) for _, j, d in index.find_range(vertices[i].co, radius)], height)
+    moves = fit_core.pushes(
+        depths,
+        lambda i: [(j, d) for _, j, d in index.find_range(vertices[i].co, radius)],
+        height,
+    )
     for vertex, hit, move in zip(vertices, nearest, moves, strict=True):
         if move <= 0 or hit[0] is None or vertex.co.x > front:
             continue
@@ -261,7 +318,12 @@ def face_colours(obj):
     sources = []
     for mat in obj.data.materials:
         bsdf = (
-            next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None) if mat else None
+            next(
+                (n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"),
+                None,
+            )
+            if mat
+            else None
         )
         links = bsdf.inputs["Base Color"].links if bsdf else ()
         image = getattr(links[0].from_node, "image", None) if links else None
@@ -292,21 +354,28 @@ def median_colour(obj, polygons):
 
 def flat_material(name, colour):
     mat = bpy.data.materials.new(name)
-    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*colour, 1.0)
+    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (
+        *colour,
+        1.0,
+    )
     return mat
 
 
-def build_gloves(name, raw, body_obj, lm):
-    """A pair of fingerless gloves cut from the body's own hands, so they fit any body exactly. The body is welded where
+def hands(raw, ctx):
+    """Step `hands`, for a built piece: a pair of fingerless gloves cut from the body's own hands, so they fit any body exactly. The body is welded where
     it is split along UV seams (so the shell stays closed); only faces whose every corner is weighted to the same hand
     are kept (`fit_core.hand_side`); they are cut across each hand (wrist to fingertip) at the cuff and the finger joints (a low-poly
     hand's faces run from the wrist to the fingertips; the cut's new corners carry no weights, hence the order); the
     faces whose every corner lies along the nearer hand between the cuts stay (`fit_core.on_glove`). They are pushed
     out along their normals by `GLOVE_OFFSET` of the height, the cuff and finger openings closed, in the material
     `gloves` coloured flat with the median texture colour of the raw Tripo glove `raw` (whose shape is not used)."""
+    name, body_obj, lm = ctx.name, ctx.body_obj, ctx.body.lm
     colour = median_colour(raw, raw.data.polygons)
     bones = {bone.name: bone for bone in core.skeleton(lm)}
-    hands = {"l": (bones["hand_l"].head, lm.tip_l), "r": (bones["hand_r"].head, lm.tip_r)}
+    hands = {
+        "l": (bones["hand_l"].head, lm.tip_l),
+        "r": (bones["hand_r"].head, lm.tip_r),
+    }
     middles = {side: Vector(core.lerp(wrist, tip, 0.5)) for side, (wrist, tip) in hands.items()}
     groups = {group.index: group.name for group in body_obj.vertex_groups}
     mesh = bmesh.new()
@@ -328,7 +397,11 @@ def build_gloves(name, raw, body_obj, lm):
         side = min(middles, key=lambda s: (v.co - middles[s]).length)
         return fit_core.on_glove(tuple(v.co), *hands[side])
 
-    bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if not all(covered(v) for v in f.verts)], context="FACES")
+    bmesh.ops.delete(
+        mesh,
+        geom=[f for f in mesh.faces if not all(covered(v) for v in f.verts)],
+        context="FACES",
+    )
     bmesh.ops.delete(mesh, geom=[v for v in mesh.verts if not v.link_faces], context="VERTS")
     if not mesh.faces:
         fail(f"{name}: no hand faces found on the body")
@@ -346,12 +419,14 @@ def build_gloves(name, raw, body_obj, lm):
     data.materials.append(flat_material("gloves", colour))
     gloves = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(gloves)
+    bpy.data.objects.remove(raw)
+    ctx.notes.append(f"built from the body's hands, {1000 * fit_core.GLOVE_OFFSET * lm.height:.0f} mm off the skin")
     return gloves
 
 
-def recolour_lining(piece, body):
-    """Faces painted far off the piece's own colour (`LINING_DISTANCE` in linear RGB from its median face colour) get
-    that colour, flat: `hair_bob` arrives with the inside of its side curtains painted teal, showing round the face."""
+def lining(piece, ctx):
+    """Step `lining`: faces painted far off the piece's own colour (`LINING_DISTANCE` in linear RGB from its median face
+    colour) get that colour, flat (a lining painted another colour that shows round the face)."""
     colours = face_colours(piece)
     hair = np.median(colours, axis=0)
     piece.data.materials.append(flat_material(f"{piece.name}_lining", tuple(hair.tolist())))
@@ -359,15 +434,17 @@ def recolour_lining(piece, body):
     for polygon, colour in zip(piece.data.polygons, colours, strict=True):
         if np.linalg.norm(np.array(colour) - hair) > LINING_DISTANCE:
             polygon.material_index = slot
+    return piece
 
 
-def closed_back(piece, body):
-    """Closes the back of a hair shell that is open there (`hair_bob` arrives with a second face opening at the back,
-    under a second fringe): rays from the head's vertical axis (at the forehead's middle) go out backwards in the
+def closed_back(piece, ctx):
+    """Step `closed_back`: closes the back of a hair shell that is open there (a second face opening at the back, under
+    a second fringe): rays from the head's vertical axis (at the forehead's middle) go out backwards in the
     `BACK_AROUND` directions behind the ears, every `BACK_ROW` of the height from the hair's lowest point behind
     that axis to its top. Where a ray finds no hair between two rows that do (`fit_core.patched`), a patch in the
     hair's median colour, flat, spans the gap at the interpolated distance less `BACK_INSET` of the height, so its
     edges tuck under the hair around it."""
+    body = ctx.body
     lm = body.lm
     _, _, x_middle, _ = fit_core.band(body)
     vertices = [v.co.copy() for v in piece.data.vertices]
@@ -409,9 +486,7 @@ def closed_back(piece, body):
                 face.material_index = len(piece.data.materials) - 1
     mesh.to_mesh(piece.data)
     mesh.free()
-
-
-REPAIRS = {"hair_bob": (recolour_lining, closed_back)}
+    return piece
 
 
 def export(piece, path):
@@ -436,47 +511,80 @@ def export(piece, path):
     )
 
 
-def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
-    """The raw `piece` placed by `fit_core.fit`, refined and pushed clear of the skin up to `PUSH_ROUNDS` times, then
-    repaired (`REPAIRS`), so a built part is not crumpled by the push. Hair gets a scalp (`add_scalp`); a hat is rebuilt
-    low-poly (`rebuilt_hat`). Glasses are rigid instead: never refined or pushed, only rebuilt low-poly (`rebuilt_glasses`). Returns (piece, fit, poke before, largest move or for glasses their
-    measures, poke after)."""
-    lm = body.lm
-    points, normals = samples(piece, PIECE_SAMPLES)
-    try:
-        fitted = fit_core.fit(kind, name, points, normals, body)
-    except ValueError as error:
-        fail(f"{name}: cannot be fitted: {error}")
-    piece = apply_fit(piece, fitted, lm.cy)
-    before = worst_poke(*pokes, piece, reach)
-    if kind == "glasses":
-        piece, measures = rebuilt_glasses(piece, body_obj, body)
-        return piece, fitted, before, measures, worst_poke(*pokes, piece, reach)
+@dataclasses.dataclass
+class Context:
+    """What the steps of one piece share: the piece's name and kind, the body (`body_obj` and its measures `body`),
+    whether the piece is built, the placed surface samples of the raw piece (`moved`, None for a built piece), and the
+    notes each step adds to the run's line."""
+
+    name: str
+    kind: str
+    body_obj: object
+    body: fit_core.Body
+    built: bool
+    moved: list | None
+    notes: list = dataclasses.field(default_factory=list)
+
+
+def push(piece, ctx):
+    """Step `push`: the piece refined and pushed clear of the skin (`push_out`) up to `PUSH_ROUNDS` times."""
+    lm = ctx.body.lm
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
         refine(piece, LONGEST_EDGE * lm.height)
-        move = push_out(piece, body_obj, lm.height, fit_core.held_front(kind, body))
+        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body))
         margin = max(margin, move)
         if move == 0.0:
             break
-    for repair in REPAIRS.get(name, ()):
-        repair(piece, body)
-    if kind == "hair":
-        piece = add_scalp(piece, body_obj, body)
-    if kind == "hat":
-        piece = rebuilt_hat(piece, body)
-    return piece, fitted, before, margin, worst_poke(*pokes, piece, reach)
+    ctx.notes.append(f"pushed up to {1000 * margin:.0f} mm")
+    return piece
+
+
+def sleeves(piece, ctx):
+    """Step `sleeves`: a top's sleeves laid onto this body's arms (`fit_core.sleeves`, measured on the placed
+    samples)."""
+    sleeve = fit_core.sleeves(ctx.moved, ctx.body)
+    if sleeve is None:
+        ctx.notes.append("no sleeves")
+        return piece
+    for vertex in piece.data.vertices:
+        vertex.co = fit_core.sleeve_point(tuple(vertex.co), sleeve)
+    piece.data.update()
+    ctx.notes.append(
+        f"sleeves {sleeve.raw:.0f} deg turned by {sleeve.delta:+.0f}, stretched x{sleeve.stretch:.2f}, moved "
+        f"{1000 * sleeve.shift[0]:+.0f},{1000 * sleeve.shift[1]:+.0f} mm"
+    )
+    return piece
+
+
+def legs(piece, ctx):
+    """Step `legs`: trouser legs moved onto this body's legs (`fit_core.legs`, measured on the placed samples); a skirt
+    has none."""
+    shape = fit_core.legs(ctx.moved, ctx.body)
+    if shape is None:
+        ctx.notes.append("no legs")
+        return piece
+    for vertex in piece.data.vertices:
+        vertex.co = fit_core.leg_point(tuple(vertex.co), shape)
+    piece.data.update()
+    ctx.notes.append(
+        "legs moved " + " / ".join(f"{1000 * dx:+.0f},{1000 * dy:+.0f} mm" for dx, dy in shape.shifts.values())
+    )
+    return piece
 
 
 def scalp(body_obj, body, colour, lower=0.0, offset=fit_core.SCALP_OFFSET):
     """A scalp: the body's own skin faces weighted to the head (welded where the body is split along UV seams), cut
     along `fit_core.hairline` (its front and nape heights and the slope between, the front `lower` down; the cut's new
     corners carry no weights, hence the order), those above it moved out along their normals by `offset` of the
-    height, in the material `hair_scalp` coloured flat `colour`."""
+    height, in the material `scalp` coloured flat `colour`."""
     lm = body.lm
     line = fit_core.hairline(body, lower)
     head = next((g.index for g in body_obj.vertex_groups if g.name == "head"), None)
-    skin = next((i for i, m in enumerate(body_obj.data.materials) if m and m.name.split(".")[0] == "skin"), None)
+    skin = next(
+        (i for i, m in enumerate(body_obj.data.materials) if m and m.name.split(".")[0] == "skin"),
+        None,
+    )
     if head is None or skin is None:
         fail("the body has no head weights or skin material to build a scalp from")
     mesh = bmesh.new()
@@ -509,26 +617,23 @@ def scalp(body_obj, body, colour, lower=0.0, offset=fit_core.SCALP_OFFSET):
     data = bpy.data.meshes.new("scalp")
     mesh.to_mesh(data)
     mesh.free()
-    data.materials.append(flat_material("hair_scalp", colour))
+    data.materials.append(flat_material("scalp", colour))
     obj = bpy.data.objects.new("scalp", data)
     bpy.context.scene.collection.objects.link(obj)
     return obj
 
 
-def add_scalp(piece, body_obj, body):
-    """Merges a `scalp` in the hair's median face colour into hair, so no bare head shows wherever the raw hair is
-    open."""
-    return join(piece.name, [piece, scalp(body_obj, body, median_colour(piece, piece.data.polygons))])
-
-
-def buzz_cut(name, raw, body_obj, body):
-    """A buzz cut is a `scalp` alone, its hairline `fit_core.BUZZ_LOWER` lower on the forehead and
-    `fit_core.BUZZ_OFFSET` of the height off the skin, in the raw Tripo cut's median colour: its own shell (a fringe
-    ledge and a strap at the back) reads as a helmet."""
-    colour = median_colour(raw, raw.data.polygons)
-    cut = scalp(body_obj, body, colour, fit_core.BUZZ_LOWER, fit_core.BUZZ_OFFSET)
-    cut.name = cut.data.name = name
-    return cut
+def scalped(piece, ctx, lower=0.0, offset=fit_core.SCALP_OFFSET):
+    """Step `scalp`: a `scalp` in the piece's median face colour, `lower` and `offset` as there. Hair gets it under its
+    shell, so no bare head shows wherever the raw hair is open; a built piece is the scalp alone (a buzz cut whose raw
+    shell reads as a helmet)."""
+    cap = scalp(ctx.body_obj, ctx.body, median_colour(piece, piece.data.polygons), lower, offset)
+    if not ctx.built:
+        return join(piece.name, [piece, cap])
+    bpy.data.objects.remove(piece)
+    cap.name = cap.data.name = ctx.name
+    ctx.notes.append(f"the scalp alone, {1000 * offset * ctx.body.lm.height:.0f} mm off the skin")
+    return cap
 
 
 def budget(kind):
@@ -557,25 +662,36 @@ def eye_centres(body_obj):
         body_obj.data.vertices[v].co for p in body_obj.data.polygons if p.material_index == eye for v in p.vertices
     ]
     middle = sum((c.y for c in corners)) / len(corners)
-    sides = ([c for c in corners if c.y > middle], [c for c in corners if c.y <= middle])
+    sides = (
+        [c for c in corners if c.y > middle],
+        [c for c in corners if c.y <= middle],
+    )
     return [sum(side, Vector()) / len(side) for side in sides]
 
 
-def rebuilt_glasses(piece, body_obj, body):
-    """Glasses rebuilt for their budget from simple shapes, in flat colours: a flat frame front with the silhouette of
-    the raw front, two flat lenses just ahead of it, two straight arms. The raw front is sampled by rays from ahead
-    on a grid `GLASSES_GRID` apart; a hit on a face whose colour lies more than `LENS_DISTANCE` (linear RGB) from the
-    arms' median colour is lens, and the empty cells the frame encloses are lens too (pale `CLEAR_LENS` when the raw
-    has no lens faces). The front's outline keeps `PLATE_CORNERS` corners, each lens's `LENS_CORNERS`
-    (`fit_core.outline`, `fit_core.simplified`). The front stands `fit_core.FRAME_GAP` of the height ahead of the face
-    behind it (`fit_core.face_plane`), moved so the middle of its lenses (of its two halves, when it has no lens of its
-    own) is the middle of the body's eyes. Each arm runs straight from the front's side, a quarter of its height over
-    the eyes, back to the top of the ear (the ear's middle front to back, the forehead's side), its section the raw
-    arm's height in its middle third, within `ARM_SECTION` of the body height. Returns the glasses and a line of
-    measures: frame width over head width, the gap to the face, the worst eye-centre error. The face behind the front
-    is measured on the body's own surface, by rays from ahead across the front's box, the nose (`fit_core.NOSE` either
-    side of the centre line) left out."""
-    lm = body.lm
+@dataclasses.dataclass
+class Front:
+    """A placed raw frame front sampled by rays from ahead on a grid `GLASSES_GRID` apart: the cells of the `plate`
+    (the frame), of up to two `lenses` and the two `halves` (the lenses, or the plate split down the middle when it
+    has no lens of its own); cell (0, 0) sits at (y, z) `low`, the grid is `size` (columns, rows); `foremost` is the
+    front's x, `depth` how far behind it the front reaches; `vertices` the raw glasses' corners."""
+
+    plate: set
+    lenses: list
+    halves: list
+    low: Vector
+    size: tuple
+    foremost: float
+    depth: float
+    frame_colour: np.ndarray
+    lens_colour: np.ndarray
+    vertices: list
+
+
+def glasses_front(piece, lm):
+    """The `Front` of the placed raw glasses `piece`: a ray hit on a face whose colour lies more than `LENS_DISTANCE`
+    (linear RGB) from the arms' median colour is lens, and the empty cells the frame encloses are lens too (pale
+    `CLEAR_LENS` when the raw has no lens faces)."""
     vertices = [v.co.copy() for v in piece.data.vertices]
     colours = face_colours(piece)
     centres = [p.center for p in piece.data.polygons]
@@ -591,7 +707,13 @@ def rebuilt_glasses(piece, body_obj, body):
     hits, glass, lens_faces = set(), set(), []
     for i in range(columns):
         for j in range(rows):
-            origin = Vector((foremost + depth, ylo + (i + 0.5) * GLASSES_GRID, zlo + (j + 0.5) * GLASSES_GRID))
+            origin = Vector(
+                (
+                    foremost + depth,
+                    ylo + (i + 0.5) * GLASSES_GRID,
+                    zlo + (j + 0.5) * GLASSES_GRID,
+                )
+            )
             location, _, index, _ = tree.ray_cast(origin, Vector((-1.0, 0.0, 0.0)), 3 * depth)
             if location is None:
                 continue
@@ -607,56 +729,129 @@ def rebuilt_glasses(piece, body_obj, body):
     lenses = [g for g in fit_core.grid_components(lens_cells) if len(g) >= LENS_MIN][:2]
     split = (min(c[0] for c in plate) + max(c[0] for c in plate) + 1) / 2
     halves = lenses if len(lenses) == 2 else [{c for c in plate if c[0] >= split}, {c for c in plate if c[0] < split}]
-    eyes = eye_centres(body_obj)
-    cell_middles = sorted(
-        (Vector(((sum(c[0] for c in g) / len(g) + 0.5), (sum(c[1] for c in g) / len(g) + 0.5))) for g in halves),
-        key=lambda m: -m.x,
+    return Front(
+        plate,
+        lenses,
+        halves,
+        Vector((ylo, zlo)),
+        (columns, rows),
+        foremost,
+        depth,
+        frame_colour,
+        lens_colour,
+        vertices,
     )
+
+
+def lens_middles(front):
+    """(y, z) of the middle of each lens (or half) of `front`, the left one first."""
+    middles = [
+        Vector(
+            (
+                (sum(c[0] for c in g) / len(g) + 0.5),
+                (sum(c[1] for c in g) / len(g) + 0.5),
+            )
+        )
+        for g in front.halves
+    ]
+    return [front.low + m * GLASSES_GRID for m in sorted(middles, key=lambda m: -m.x)]
+
+
+def plate_half(front):
+    """(half width, half height) of the frame's plate."""
+    return tuple(
+        (max(c[k] for c in front.plate) - min(c[k] for c in front.plate) + 1) * GLASSES_GRID / 2 for k in (0, 1)
+    )
+
+
+def face_behind(front, body_obj, body, shift):
+    """The foremost x of the body's own surface behind `front` moved by `shift` (y, z): rays from ahead across the
+    front's box, the nose (`fit_core.NOSE` either side of the centre line) left out."""
+    lm = body.lm
+    half_width, half_height = plate_half(front)
+    columns, rows = front.size
+    skin = bvh(body_obj)
+    middle = front.low + Vector((columns, rows)) * GLASSES_GRID / 2 + shift
+    behind = []
+    for i in range(columns):
+        for j in range(rows):
+            y, z = (
+                middle.x + (i + 0.5) * GLASSES_GRID - half_width,
+                middle.y + (j + 0.5) * GLASSES_GRID - half_height,
+            )
+            if abs(y - body.eyes[1]) > fit_core.NOSE * lm.height:
+                origin = Vector((front.foremost + lm.height, y, z))
+                hit = skin.ray_cast(origin, Vector((-1.0, 0.0, 0.0)), 2 * lm.height)[0]
+                behind += [hit.x] if hit else []
+    return max(behind, default=fit_core.face_plane(body, half_width, half_height))
+
+
+def glasses_snap(piece, body_obj, body):
+    """For propose: how far (x, y, z) the placed raw glasses `piece` move so that the middle of their lenses (`Front`)
+    is the middle of the body's eyes and the front stands `fit_core.FRAME_GAP` of the height ahead of the face behind
+    it (`face_behind`). The solver centres the frame's bounds; this centres its lenses."""
+    front = glasses_front(piece, body.lm)
+    eyes = eye_centres(body_obj)
     shift = (
         sum(
-            ((Vector((e.y, e.z)) - (Vector((ylo, zlo)) + m * GLASSES_GRID)) for e, m in zip(eyes, cell_middles)),
+            (Vector((e.y, e.z)) - m for e, m in zip(eyes, lens_middles(front), strict=True)),
             Vector((0.0, 0.0)),
         )
         / 2
     )
-    half_width = (max(c[0] for c in plate) - min(c[0] for c in plate) + 1) * GLASSES_GRID / 2
-    half_height = (max(c[1] for c in plate) - min(c[1] for c in plate) + 1) * GLASSES_GRID / 2
-    skin = bvh(body_obj)
-    middle = Vector((0.0, ylo + columns * GLASSES_GRID / 2 + shift.x, zlo + rows * GLASSES_GRID / 2 + shift.y))
-    behind = []
-    for i in range(columns):
-        for j in range(rows):
-            y, z = middle.y + (i + 0.5) * GLASSES_GRID - half_width, middle.z + (j + 0.5) * GLASSES_GRID - half_height
-            if abs(y - body.eyes[1]) > fit_core.NOSE * lm.height:
-                hit = skin.ray_cast(Vector((foremost + lm.height, y, z)), Vector((-1.0, 0.0, 0.0)), 2 * lm.height)[0]
-                behind += [hit.x] if hit else []
-    face = max(behind, default=fit_core.face_plane(body, half_width, half_height))
-    x = face + fit_core.FRAME_GAP * lm.height
+    face = face_behind(front, body_obj, body, shift)
+    return Vector((face + fit_core.FRAME_GAP * body.lm.height - front.foremost, shift.x, shift.y))
+
+
+def rebuilt_glasses(piece, ctx):
+    """Step `glasses`: glasses rebuilt for their budget from simple shapes, in flat colours, where the placement put
+    them: a flat frame front at the raw front's foremost x with the silhouette of the raw front (`Front`), two flat
+    lenses `LENS_GAP` ahead of it, two straight arms. The front's outline keeps `PLATE_CORNERS` corners, each lens's
+    `LENS_CORNERS` (`fit_core.outline`, `fit_core.simplified`). Each arm runs straight from the front's side, a quarter
+    of its height over the eyes, back to the top of this body's ear (the ear's middle front to back, the forehead's
+    side), its section the raw arm's height in its middle third, within `ARM_SECTION` of the body height. The run's
+    line gets the frame's width over the head's, its gap to the face (`face_behind`) and the worst eye-centre error."""
+    body_obj, body = ctx.body_obj, ctx.body
+    lm = body.lm
+    front = glasses_front(piece, lm)
+    x = front.foremost
 
     def corner(c, ahead=0.0):
-        return Vector((x + ahead, ylo + c[0] * GLASSES_GRID + shift.x, zlo + c[1] * GLASSES_GRID + shift.y))
+        return Vector(
+            (
+                x + ahead,
+                front.low.x + c[0] * GLASSES_GRID,
+                front.low.y + c[1] * GLASSES_GRID,
+            )
+        )
 
     mesh = bmesh.new()
-    outline = [corner(c) for c in fit_core.simplified(fit_core.outline(plate), PLATE_CORNERS)]
+    outline = [corner(c) for c in fit_core.simplified(fit_core.outline(front.plate), PLATE_CORNERS)]
     mesh.faces.new([mesh.verts.new(p) for p in outline])
-    for cells in lenses:
+    for cells in front.lenses:
         lens = fit_core.simplified(fit_core.outline(cells), LENS_CORNERS)
         mesh.faces.new([mesh.verts.new(corner(c, LENS_GAP)) for c in lens]).material_index = 1
     ears = fit_core.ears(body)
     forehead = fit_core.band(body)[0] / 2
     section = ARM_SECTION[0] * lm.height
-    arms = [v for v in vertices if v.x < foremost - depth]
+    arms = [v for v in front.vertices if v.x < front.foremost - front.depth]
     if arms:
-        length = foremost - min(v.x for v in arms)
-        third = [v.z for v in arms if foremost - 2 * length / 3 <= v.x <= foremost - length / 3]
+        length = front.foremost - min(v.x for v in arms)
+        third = [v.z for v in arms if front.foremost - 2 * length / 3 <= v.x <= front.foremost - length / 3]
         if third:
             section = min(ARM_SECTION[1] * lm.height, max(section, max(third) - min(third)))
-    hinge_z = body.eyes[2] + half_height / 2
+    hinge_z = body.eyes[2] + plate_half(front)[1] / 2
     for side in (1, -1):
         edge = max(outline, key=lambda p: side * p.y)
         ear = [p for p in ears if side * (p[1] - body.eyes[1]) > 0] or [(edge.x - 0.1 * lm.height, 0.0, hinge_z)]
         start = Vector((x, edge.y - side * section / 2, hinge_z))
-        end = Vector((sum(p[0] for p in ear) / len(ear), body.eyes[1] + side * forehead, max(p[2] for p in ear)))
+        end = Vector(
+            (
+                sum(p[0] for p in ear) / len(ear),
+                body.eyes[1] + side * forehead,
+                max(p[2] for p in ear),
+            )
+        )
         half = Vector((0.0, section / 4, 0.0)), Vector((0.0, 0.0, section / 2))
         ring = [lambda p, a=a, b=b: p + a * half[0] + b * half[1] for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
         near = [mesh.verts.new(f(start)) for f in ring]
@@ -665,23 +860,21 @@ def rebuilt_glasses(piece, body_obj, body):
             mesh.faces.new((near[k - 1], near[k], far[k], far[k - 1]))
         mesh.faces.new(far)
     width = max(p.y for p in outline) - min(p.y for p in outline)
-    lens_centres = [
-        Vector((x, ylo + m.x * GLASSES_GRID + shift.x, zlo + m.y * GLASSES_GRID + shift.y)) for m in cell_middles
-    ]
-    error = max((Vector((0.0, e.y - c.y, e.z - c.z))).length for e, c in zip(eyes, lens_centres))
-    measures = (
+    eyes = eye_centres(body_obj)
+    error = max((Vector((e.y, e.z)) - m).length for e, m in zip(eyes, lens_middles(front), strict=True))
+    face = face_behind(front, body_obj, body, Vector((0.0, 0.0)))
+    ctx.notes.append(
         f"frame {width / fit_core.head_width(body):.2f} of the head wide, {1000 * (x - face):.1f} mm off "
         f"the face, eye centres off by {1000 * error:.1f} mm"
     )
-    glasses = replaced(
+    return replaced(
         piece,
         mesh,
         [
-            flat_material("glasses", tuple(frame_colour.tolist())),
-            flat_material("glasses_lens", tuple(lens_colour.tolist())),
+            flat_material("glasses", tuple(front.frame_colour.tolist())),
+            flat_material("lens", tuple(front.lens_colour.tolist())),
         ],
     )
-    return glasses, measures
 
 
 def outermost(tree, origin, direction, reach):
@@ -696,8 +889,8 @@ def outermost(tree, origin, direction, reach):
     return found
 
 
-def rebuilt_hat(piece, body):
-    """A hat rebuilt for its budget: a dome of `DOME_AROUND` columns and `DOME_RINGS` rings over the crown, each column
+def rebuilt_hat(piece, ctx, brim=False, cuff=False, panel=False):
+    """Step `dome`: a hat rebuilt for its budget: a dome of `DOME_AROUND` columns and `DOME_RINGS` rings over the crown, each column
     starting at the crown's lowest point in its direction and climbing to the top in rings set on the crown's
     outermost surface along rays from the middle of the head at the forehead. The raw crown's colours, texture panels
     included, are baked onto it (`baked`); a brimmed hat's raw brim (and, when the brim's colour is its own, faces no more
@@ -705,16 +898,17 @@ def rebuilt_hat(piece, body):
     (faces turned toward the middle of the head) are dropped first, so the dome's front does not take the colour of
     the brim or of a darker lining.
 
-    A hat that reaches `BRIM_MIN` of the height ahead of the forehead (`fit_core.held_front`: a cap's peak, not a flat
-    cap's short one) gets a brim (`brim`), the dome's front rim lowered or raised to its root; a hat in `CUFFED` gets a cuff (`cuff`) on a dome of `CUFF_AROUND` columns
-    and `CUFF_RINGS` rings."""
+    With `brim` (propose sets it when the placed hat reaches `BRIM_MIN` of the height ahead of the forehead,
+    `fit_core.held_front`: a cap's peak, not a flat cap's short one) the hat gets a brim (`brimmed`), the dome's front
+    rim lowered or raised to its root; with `cuff` a cuff (`cuffed`) on a dome of `CUFF_AROUND` columns and `CUFF_RINGS`
+    rings; with `panel` its texture keeps a black and white panel (`cleaned`)."""
+    body = ctx.body
     lm = body.lm
     name = piece.name
-    around, rings = (CUFF_AROUND, CUFF_RINGS) if name in CUFFED else (DOME_AROUND, DOME_RINGS)
+    around, rings = (CUFF_AROUND, CUFF_RINGS) if cuff else (DOME_AROUND, DOME_RINGS)
     vertices = [v.co.copy() for v in piece.data.vertices]
     reach_x = fit_core.held_front("hat", body) + BRIM_REACH * lm.height
-    peaked = max(v.x for v in vertices) - fit_core.held_front("hat", body) >= BRIM_MIN * lm.height
-    raw_brim = [p for p in piece.data.polygons if peaked and p.center.x > reach_x]
+    raw_brim = [p for p in piece.data.polygons if brim and p.center.x > reach_x]
     crown = [p for p in piece.data.polygons if p.center.x <= reach_x]
     tree = BVHTree.FromPolygons(vertices, [tuple(p.vertices) for p in crown])
     _, _, x_middle, _ = fit_core.band(body)
@@ -746,8 +940,8 @@ def rebuilt_hat(piece, body):
         for r in range(rings):
             mesh.faces.new((a[r], b[r], b[r + 1], a[r + 1]))
         mesh.faces.new((a[-1], b[-1], apex))
-    if name in CUFFED:
-        cuff(mesh, columns, middle, apex.co.z, lm)
+    if cuff:
+        cuffed(mesh, columns, middle, apex.co.z, lm)
     flat = None
     if raw_brim:
         crown_colour = np.array(median_colour(piece, crown))
@@ -758,7 +952,7 @@ def rebuilt_hat(piece, body):
         root = [v.z for v in vertices if front < v.x <= reach_x] or [columns[0][0].co.z]
         for k in range(-BRIM_SPAN, BRIM_SPAN + 1):
             columns[k][0].co.z = max(min(root), fit_core.brim_floor(lm))
-        brim(mesh, [c[0].co for c in columns], far, lm)
+        brimmed(mesh, [c[0].co for c in columns], far, lm)
         cut = bmesh.new()
         cut.from_mesh(piece.data)
 
@@ -779,15 +973,15 @@ def rebuilt_hat(piece, body):
     low = bpy.data.objects.new(f"{name}_low", bpy.data.meshes.new(f"{name}_low"))
     bpy.context.scene.collection.objects.link(low)
     replaced(low, mesh, [])
-    baked(low, piece, "hat", lm.height, name in PANELLED, middle)
+    baked(low, piece, "hat", lm.height, panel, middle)
     if flat is not None:
-        low.data.materials.append(flat_material("hat_brim", tuple(flat.tolist())))
+        low.data.materials.append(flat_material("brim", tuple(flat.tolist())))
     bpy.data.objects.remove(piece)
     low.name = low.data.name = name
     return low
 
 
-def brim(mesh, rim, far, lm):
+def brimmed(mesh, rim, far, lm):
     """A brim on the dome of `mesh` whose bottom ring is `rim` (from straight ahead, counter-clockwise): one convex
     slab `BRIM_THICKNESS` of the height thick in material 1, its back edge the rim's `BRIM_SPAN` points either side of
     straight ahead (`rebuilt_hat` sets them all to the bottom of the raw brim's root, so the slab stays level instead of
@@ -807,7 +1001,13 @@ def brim(mesh, rim, far, lm):
     for k, root in enumerate(span):
         a = angle * (k - BRIM_SPAN) / BRIM_SPAN
         back = root
-        outer = Vector((centre.x + reach_x * math.cos(a), centre.y + reach_y * math.sin(a), rim[0].z + drop))
+        outer = Vector(
+            (
+                centre.x + reach_x * math.cos(a),
+                centre.y + reach_y * math.sin(a),
+                rim[0].z + drop,
+            )
+        )
         edges.append([Vector((p.x, p.y, max(p.z, floor))) for p in (back, outer)])
     bottom = [[mesh.verts.new(p) for p in pair] for pair in edges]
     top = [[mesh.verts.new(p + Vector((0.0, 0.0, thick))) for p in pair] for pair in edges]
@@ -822,7 +1022,7 @@ def brim(mesh, rim, far, lm):
         face.material_index = 1
 
 
-def cuff(mesh, columns, middle, apex, lm):
+def cuffed(mesh, columns, middle, apex, lm):
     """A folded cuff round the dome of `mesh` (`columns` from its rim up): its rim ring copied `CUFF_DEPTH` of the
     height outward, a wall up `CUFF_HEIGHT` of the way from the rim to the top (`apex`), and a lip back in to the
     dome's first ring."""
@@ -832,7 +1032,10 @@ def cuff(mesh, columns, middle, apex, lm):
         away = (vertex.co.xy - middle.xy).normalized() * CUFF_DEPTH * lm.height
         base = vertex.co + Vector((away.x, away.y, 0.0))
         out.append(
-            (mesh.verts.new(base), mesh.verts.new(base + Vector((0.0, 0.0, CUFF_HEIGHT * (apex - vertex.co.z)))))
+            (
+                mesh.verts.new(base),
+                mesh.verts.new(base + Vector((0.0, 0.0, CUFF_HEIGHT * (apex - vertex.co.z)))),
+            )
         )
     for k in range(len(columns)):
         (a_low, a_high), (b_low, b_high) = out[k - 1], out[k]
@@ -923,7 +1126,10 @@ def baked(low, high, material, height, panelled, middle):
     mat = bpy.data.materials.new(material)
     texture = mat.node_tree.nodes.new("ShaderNodeTexImage")
     texture.image = image
-    mat.node_tree.links.new(texture.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    mat.node_tree.links.new(
+        texture.outputs["Color"],
+        mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"],
+    )
     mat.node_tree.nodes.active = texture
     low.data.materials.append(mat)
     low.data.uv_layers.new(name="UVMap")
@@ -948,76 +1154,237 @@ def baked(low, high, material, height, panelled, middle):
     image.pack()
 
 
-def describe(fitted):
-    placement = fitted.placements[0]
-    scale = (
-        "x".join(f"{v:.3f}" for v in placement.scale) if len(set(placement.scale)) > 1 else f"{placement.scale[0]:.3f}"
-    )
-    sleeve = (
-        f", sleeves {fitted.sleeve.raw:.0f} deg turned by {fitted.sleeve.delta:+.0f}"
-        f", stretched x{fitted.sleeve.stretch:.2f}, moved {1000 * fitted.sleeve.shift[0]:+.0f},"
-        f"{1000 * fitted.sleeve.shift[1]:+.0f} mm"
-        if fitted.sleeve
-        else ""
-    )
-    legs = (
-        ", legs moved " + " / ".join(f"{1000 * dx:+.0f},{1000 * dy:+.0f} mm" for dx, dy in fitted.legs.shifts.values())
-        if fitted.legs
-        else ""
-    )
-    pair = (
-        f", {len(fitted.placements)} parts" if len(fitted.placements) > 1 else (", mirrored" if fitted.mirror else "")
-    )
-    return f"facing {fitted.facing} ({fitted.cue}), scale {scale}{pair}{sleeve}{legs}"
+STEPS = {
+    "scalp": scalped,
+    "lining": lining,
+    "closed_back": closed_back,
+    "dome": rebuilt_hat,
+    "glasses": rebuilt_glasses,
+    "sleeves": sleeves,
+    "legs": legs,
+    "push": push,
+    "hands": hands,
+}
 
 
-def main():
-    args = parse()
-    name = os.path.splitext(os.path.basename(args.input))[0]
+def digest(path):
+    with open(path, "rb") as file:
+        return hashlib.sha256(file.read()).hexdigest()[:HASH_DIGITS]
+
+
+def load_placements():
+    if not os.path.exists(PLACEMENTS):
+        return {"reference": {}, "pieces": {}}
+    with open(PLACEMENTS) as file:
+        return json.load(file)
+
+
+def scalar(value):
+    """A JSON scalar as Prettier writes it; a float rounded to `PLACE_DIGITS` decimals (under a micrometre on any
+    anchor)."""
+    text = json.dumps(round(value, PLACE_DIGITS) + 0.0 if isinstance(value, float) else value)
+    if isinstance(value, float) and "e" in text:
+        mantissa, exponent = text.split("e")
+        return f"{mantissa}e{int(exponent)}"
+    return text
+
+
+def pretty(value, indent=0, room=PRINT_WIDTH):
+    """`value` as JSON laid out the way Prettier lays it out at `PRINT_WIDTH`: objects one key a line; an array of
+    arrays or objects one item a line; an array of numbers on one line when it fits in `room` (what is left of the
+    line), else filled across lines."""
+    pad = "  " * (indent + 1)
+    end = "  " * indent
+    if isinstance(value, dict):
+        last = len(value) - 1
+        lines = [
+            f"{pad}{json.dumps(k)}: {pretty(v, indent + 1, PRINT_WIDTH - len(pad) - len(json.dumps(k)) - 2 - (i < last))}"
+            for i, (k, v) in enumerate(value.items())
+        ]
+        return "{\n" + ",\n".join(lines) + f"\n{end}}}" if lines else "{}"
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        if any(isinstance(v, (dict, list)) for v in value):
+            last = len(value) - 1
+            lines = [f"{pad}{pretty(v, indent + 1, PRINT_WIDTH - len(pad) - (i < last))}" for i, v in enumerate(value)]
+            return "[\n" + ",\n".join(lines) + f"\n{end}]"
+        items = [scalar(v) for v in value]
+        if len(", ".join(items)) + 2 <= room:
+            return "[" + ", ".join(items) + "]"
+        lines = [items[0]]
+        for item in items[1:]:
+            if len(pad) + len(lines[-1]) + 2 + len(item) <= PRINT_WIDTH:
+                lines[-1] += ", " + item
+            else:
+                lines[-1] += ","
+                lines.append(item)
+        return "[\n" + "\n".join(pad + line for line in lines) + f"\n{end}]"
+    return scalar(value)
+
+
+def save_placements(placements):
+    with open(PLACEMENTS, "w") as file:
+        file.write(pretty(placements) + "\n")
+
+
+def frame_json(frame):
+    return {
+        "origin": list(frame.origin),
+        "axes": [list(a) for a in frame.axes],
+        "size": list(frame.size),
+    }
+
+
+def frame_of(data):
+    return fit_core.Frame(
+        tuple(data["origin"]),
+        tuple(tuple(a) for a in data["axes"]),
+        tuple(data["size"]),
+    )
+
+
+def named(path):
+    name = os.path.splitext(os.path.basename(path))[0]
     try:
         kind = core.kind_of(name)
     except ValueError as error:
         fail(str(error))
     if kind not in core.PIECE_KINDS:
         fail(f"{name}: a {kind} is not a kit piece; only pieces are fitted")
+    return name, kind
 
+
+def setup(args, name):
+    """A fresh scene holding the body and the raw piece: (body object, body measures, raw piece)."""
     reset_scene()
     body_obj, body = load_body(os.path.abspath(args.body), args.kind_body)
-    lm = body.lm
     piece = join(name, import_meshes(os.path.abspath(args.input)))
     for obj in [o for o in bpy.data.objects if o not in (piece, body_obj)]:
         bpy.data.objects.remove(obj)
+    return body_obj, body, piece
+
+
+def propose(args):
+    """The solver (`fit_core.fit`) run on the reference body, its result saved as the piece's `fit_core.Entry`, with the
+    kind's steps (`DEFAULT_STEPS`); a glasses placement takes the move that seats its lenses (`glasses_snap`), a hat
+    reaching `BRIM_MIN` ahead of the forehead gets a brim. Gloves are built, not placed."""
+    name, kind = named(args.input)
+    if args.kind_body != fit_core.REFERENCE:
+        fail(f"{name}: placements are proposed on the reference body, body_base_{fit_core.REFERENCE}")
+    body_obj, body, piece = setup(args, name)
+    lm = body.lm
+    frames = fit_core.anchors(body)
+    raw = digest(args.input)
+    steps = DEFAULT_STEPS.get(kind, ())
+    if kind == "gloves":
+        entry = fit_core.Entry(raw, steps=steps, built=True)
+        summary = "built from the body's hands"
+    else:
+        anchor = args.anchor or fit_core.KIND_ANCHOR[kind]
+        if anchor not in frames:
+            fail(f"{name}: no anchor {anchor}; the anchors are {', '.join(frames)}")
+        points, normals = samples(piece, PIECE_SAMPLES)
+        try:
+            fitted = fit_core.fit(kind, name, anchor, points, normals, body)
+        except ValueError as error:
+            fail(f"{name}: cannot be fitted: {error}")
+        entry = fit_core.entry_from_fit(fitted, anchor, frames, lm.cy, raw, steps)
+        summary = f"facing {fitted.facing} ({fitted.cue}) on {anchor}, {len(entry.parts)} part(s)"
+        placed = place_piece(piece, entry, frames)
+        if kind == "glasses":
+            move = glasses_snap(placed, body_obj, body)
+            part = entry.parts[0]
+            frame = frames[part.anchor]
+            entry = dataclasses.replace(
+                entry,
+                parts=(
+                    dataclasses.replace(
+                        part,
+                        offset=fit_core.to_local(
+                            frame,
+                            core.add(fit_core.to_world(frame, part.offset), tuple(move)),
+                        ),
+                    ),
+                ),
+            )
+            summary += f", lenses seated by {1000 * move.length:.1f} mm"
+        if (
+            kind == "hat"
+            and max(v.co.x for v in placed.data.vertices) - fit_core.held_front(kind, body) >= BRIM_MIN * lm.height
+        ):
+            entry = dataclasses.replace(entry, steps=({"step": "dome", "brim": True},))
+            summary += ", brimmed"
+    placements = load_placements()
+    try:
+        pieces = fit_core.proposed(placements.get("pieces", {}), name, entry, args.replace)
+    except ValueError as error:
+        fail(str(error))
+    reference = {
+        "body": fit_core.REFERENCE,
+        "anchors": {k: frame_json(f) for k, f in frames.items()},
+    }
+    save_placements({"reference": reference, "pieces": dict(sorted(pieces.items()))})
+    print(f"fit: proposed {name}: {summary}")
+
+
+def nudge(args):
+    """One entry moved, grown or turned (`fit_core.nudge_saved`), millimetres on the reference body."""
+    placements = load_placements()
+    reference = {k: frame_of(v) for k, v in placements["reference"]["anchors"].items()}
+    moves = {k: getattr(args, k) for k in ("up", "forward", "left", "scale", "turn", "tilt")}
+    try:
+        placements["pieces"] = fit_core.nudge_saved(placements.get("pieces", {}), args.name, reference, **moves)
+    except ValueError as error:
+        fail(str(error))
+    save_placements(placements)
+    print(f"fit: nudged {args.name}")
+
+
+def apply(args):
+    """The saved entry applied on the body: the raw piece carried through the body's anchors (`place_piece`), then the
+    entry's steps in order. It never runs the solver."""
+    name, kind = named(args.input)
+    try:
+        entry = fit_core.saved(load_placements().get("pieces", {}), name, digest(args.input))
+    except ValueError as error:
+        fail(str(error))
+    body_obj, body, piece = setup(args, name)
+    lm = body.lm
     step = max(1, len(body.points) // POKE_SAMPLES)
     pokes = body.points[::step], body.normals[::step]
     reach = POKE_REACH * lm.height
-    if kind == "gloves":
-        raw, piece = piece, build_gloves(name, piece, body_obj, lm)
-        bpy.data.objects.remove(raw)
-        after = worst_poke(*pokes, piece, reach)
-        summary = f"built from the body's hands, {1000 * fit_core.GLOVE_OFFSET * lm.height:.0f} mm off the skin"
-    elif name == "hair_buzz":
-        raw, piece = piece, buzz_cut(name, piece, body_obj, body)
-        bpy.data.objects.remove(raw)
-        after = worst_poke(*pokes, piece, reach)
-        summary = f"the scalp alone, {1000 * fit_core.BUZZ_OFFSET * lm.height:.0f} mm off the skin"
-    else:
-        piece, fitted, before, margin, after = fit_and_push(name, kind, piece, body_obj, body, pokes, reach)
-        move = margin if kind == "glasses" else f"pushed up to {1000 * margin:.0f} mm"
-        summary = f"{describe(fitted)}; poke {1000 * before[0]:.0f} mm, {move}"
+    ctx = Context(name, kind, body_obj, body, entry.built, None)
+    if not entry.built:
+        frames = fit_core.anchors(body)
+        points, _ = samples(piece, PIECE_SAMPLES)
+        ctx.moved = fit_core.apply(entry, frames, points)[0]
+        piece = place_piece(piece, entry, frames)
+        ctx.notes.append(
+            f"on {', '.join(sorted({p.anchor for p in entry.parts}))}; poke {1000 * worst_poke(*pokes, piece, reach)[0]:.0f} mm"
+        )
+    for item in entry.steps:
+        run = STEPS.get(item["step"])
+        if run is None:
+            fail(f"{name}: unknown step {item['step']}; the steps are {', '.join(STEPS)}")
+        piece = run(piece, ctx, **{k: v for k, v in item.items() if k != "step"})
     if kind in ("hat", "glasses"):
         tris = sum(len(p.vertices) - 2 for p in piece.data.polygons)
         if tris > budget(kind):
             fail(f"{name}: rebuilt with {tris} triangles, over the {kind} budget of {budget(kind)}")
-        summary += f", {tris} triangles"
+        ctx.notes.append(f"{tris} triangles")
+    after = worst_poke(*pokes, piece, reach)
     print(
-        f"fit: {name} {summary}, worst left {1000 * after[0]:.0f} mm "
+        f"fit: {name} {', '.join(ctx.notes)}, worst left {1000 * after[0]:.0f} mm "
         f"({after[1]} of {len(pokes[0])} skin samples under the piece)"
     )
-
     final, _ = samples(piece, POINT_LIMIT)
     problems = core.fit_problems(name, kind, final, lm)
     bpy.data.objects.remove(body_obj)
-    good, rejected = os.path.join(args.out, f"{name}.glb"), os.path.join(args.out, REJECTED, f"{name}.glb")
+    good, rejected = (
+        os.path.join(args.out, f"{name}.glb"),
+        os.path.join(args.out, REJECTED, f"{name}.glb"),
+    )
     path, stale = (rejected, good) if problems else (good, rejected)
     if os.path.exists(stale):
         os.remove(stale)
@@ -1025,6 +1392,11 @@ def main():
     if problems:
         fail("\n".join(problems) + f"\n{name}: outside its region, written to {path} for the sheet only")
     print(f"fit: wrote {path}")
+
+
+def main():
+    args = parse()
+    {"apply": apply, "propose": propose, "nudge": nudge}[args.command](args)
 
 
 if __name__ == "__main__":
