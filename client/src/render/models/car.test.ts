@@ -533,6 +533,33 @@ describe("kit on a non-Hackney cab", () => {
 const KIT_SLOTS: readonly PartSlot[] = ["rims", "spoiler", "exhaust"];
 const SPOILER_DELETE = "2";
 
+describe("plates", () => {
+  describe("with the rear plate higher than the front", () => {
+    it("fills the texture on each plate", async () => {
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("pickup"));
+      const rig = buildCar("pickup", undefined);
+      const mesh = findByMaterial(rig.root, "plate");
+      const position = mesh.geometry.getAttribute("position");
+      const uv = mesh.geometry.getAttribute("uv");
+      for (const front of [true, false]) {
+        const v = [...Array(position.count).keys()]
+          .filter((i) => position.getX(i) > 0 === front)
+          .map((i) => uv.getY(i));
+        expect([Math.min(...v), Math.max(...v)]).toEqual([0, 1]);
+      }
+      rig.dispose();
+    });
+  });
+});
+
+function findByMaterial(root: Object3D, name: string): Mesh {
+  let found: Mesh | undefined;
+  root.traverse((node) => {
+    if (node instanceof Mesh && (node.material as MeshStandardMaterial).name === name) found = node;
+  });
+  return found!;
+}
+
 describe("kit nodes in the real models", () => {
   for (const id of CAR_IDS) {
     describe(`with the ${id}`, async () => {

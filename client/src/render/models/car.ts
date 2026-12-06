@@ -262,16 +262,20 @@ function plateMaterial(text: string): MeshStandardMaterial {
 
 function mapPlate(geometry: BufferGeometry): void {
   if (plateUvs.has(geometry)) return;
-  geometry.computeBoundingBox();
-  const { min, max } = geometry.boundingBox!;
-  const width = max.z - min.z || 1;
-  const height = max.y - min.y || 1;
   const position = geometry.getAttribute("position");
+  const point = new Vector3();
+  const plates = { front: new Box3(), rear: new Box3() };
+  const sideOf = (i: number) => (position.getX(i) > 0 ? plates.front : plates.rear);
+  for (let i = 0; i < position.count; i++) {
+    sideOf(i).expandByPoint(point.fromBufferAttribute(position, i));
+  }
   const uv = new Float32Array(position.count * 2);
   for (let i = 0; i < position.count; i++) {
+    const { min, max } = sideOf(i);
     const z = position.getZ(i);
+    const width = max.z - min.z || 1;
     uv[i * 2] = position.getX(i) > 0 ? (max.z - z) / width : (z - min.z) / width;
-    uv[i * 2 + 1] = (position.getY(i) - min.y) / height;
+    uv[i * 2 + 1] = (position.getY(i) - min.y) / (max.y - min.y || 1);
   }
   geometry.setAttribute("uv", new BufferAttribute(uv, 2));
   plateUvs.add(geometry);
