@@ -41,6 +41,15 @@ export const SHELF: Profile = [
   [0, 0.18],
 ];
 
+export const CORNICE: Profile = [
+  [0, 0],
+  [0.15, 0],
+  [0.15, 0.45],
+  [0.35, 0.6],
+  [0.35, 1.05],
+  [0, 1.05],
+];
+
 const STEPS: Record<LedgeSet, number> = { every: 1, alternate: 2, shelf: 0 };
 const MIN_RUN = BAY_METRES;
 const DEGENERATE = 1e-3;

@@ -11,7 +11,14 @@ import type { EdgeExposure, Stretch } from "../exposure.ts";
 import type { Quad } from "../quads.ts";
 import { lineAbove, type StoreyGrid } from "../storeys.ts";
 import { AWNING_TOP } from "./awnings.ts";
-import { ledgeLines, ledgeQuads, type KeepOut, type LedgeLine } from "./ledges.ts";
+import {
+  CORNICE,
+  ledgeLines,
+  ledgeQuads,
+  profileQuads,
+  type KeepOut,
+  type LedgeLine,
+} from "./ledges.ts";
 
 type Point = [number, number, number];
 
@@ -256,6 +263,35 @@ describe("ledgeQuads", () => {
     it("caps both cut ends", () => {
       const ends = caps(quads).map(({ corners: [apex] }) => apex![0].toFixed(2));
       expect([...new Set(ends)].sort()).toEqual(["14.00", "6.00"]);
+    });
+  });
+});
+
+describe("profileQuads", () => {
+  describe("with the cornice profile", () => {
+    const quads = profileQuads(
+      RECT,
+      RECT.map(() => [[0, 1]]),
+      10,
+      CORNICE,
+      { color: TRIM },
+    );
+    const faces = quads.filter((_, k) => k < CORNICE.length - 1);
+
+    it("steps out twice", () => {
+      const reach = faces
+        .filter(({ corners }) => corners[0]![1] !== corners[2]![1])
+        .map(({ corners }) => -corners[0]![2]);
+      expect(reach.filter((z) => z < 0).map((z) => -z)).toEqual([
+        expect.closeTo(0.15),
+        expect.closeTo(0.15),
+        expect.closeTo(0.35),
+      ]);
+    });
+
+    it("tops out at the parapet rise", () => {
+      const tops = quads.flatMap(({ corners }) => corners.map(([, h]) => h));
+      expect(Math.max(...tops)).toBeCloseTo(11.05);
     });
   });
 });

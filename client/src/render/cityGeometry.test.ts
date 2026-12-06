@@ -229,6 +229,7 @@ const cityOf = (...buildings: Building[]): CityFixture => ({ ...emptyCity, build
 const bare: BuildingDecor = {
   detail: {
     cornices: false,
+    ledges: "shelf" as const,
     awnings: false,
     roofDetail: false,
     roadSpan: ROAD_SPAN,
@@ -253,7 +254,7 @@ describe("buildCityGeometry", () => {
 
     it("emits walls, roof and edge, no floor", () => {
       const total = buildingChunks.reduce((sum, chunk) => sum + triangles(chunk), 0);
-      expect(total).toBe(110);
+      expect(total).toBe(158);
     });
 
     it("maps north to negative z", () => {
@@ -390,6 +391,7 @@ describe("buildCityGeometry", () => {
     };
     const detail = {
       cornices: false,
+      ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
       roadSpan: ROAD_SPAN,
@@ -410,6 +412,7 @@ describe("buildCityGeometry", () => {
     )!;
     const detail = {
       cornices: false,
+      ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
       roadSpan: ROAD_SPAN,
@@ -1176,6 +1179,7 @@ describe("buildCityGeometry", () => {
       it("still trims the roof edge", () => {
         const detail = {
           cornices: true,
+          ledges: "shelf" as const,
           awnings: true,
           roofDetail: false,
           roadSpan: ROAD_SPAN,
@@ -1376,6 +1380,7 @@ describe("buildCityGeometry", () => {
           {
             detail: {
               cornices: true,
+              ledges: "shelf" as const,
               awnings: false,
               roofDetail: false,
               roadSpan: ROAD_SPAN,
