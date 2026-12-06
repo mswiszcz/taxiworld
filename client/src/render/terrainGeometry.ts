@@ -19,7 +19,7 @@ const NODE_COLORS = [
   new Color("#C2BBB1"),
   new Color("#698C4E"),
   new Color("#CBC4B4"),
-  new Color("#2E7FB8"),
+  new Color("#2A8CE0"),
 ];
 const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "plaza", "none"];
 const BANK_COLOR = new Color("#8A8378");
