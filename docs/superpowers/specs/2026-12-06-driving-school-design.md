@@ -16,15 +16,15 @@ It exists for three reasons, in the user's words:
 
 ## Decisions made with the user
 
-| Decision | Outcome |
-| --- | --- |
-| What stars do | Stars are a record. The only currency stays Cab Coins. Each first-time star pays coins once. |
-| Where lessons run | In the browser, with no game server involved. The server only stores the result. |
-| Cheating | Accepted. Payouts are one-time and capped, so a forged result is worth a small fixed pile of cosmetic coins. |
-| Streets | Empty. No traffic, no other cabs, no bots. |
-| Fares in school | Simplified: stop in a pickup ring, then stop in a drop-off ring. No fare timer, tips or customer behaviour. |
-| Level | A dedicated school level, not the London map. |
-| Hop | Removed from the whole game. The user's words: "it's useless for the game". |
+| Decision          | Outcome                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| What stars do     | Stars are a record. The only currency stays Cab Coins. Each first-time star pays coins once.                 |
+| Where lessons run | In the browser, with no game server involved. The server only stores the result.                             |
+| Cheating          | Accepted. Payouts are one-time and capped, so a forged result is worth a small fixed pile of cosmetic coins. |
+| Streets           | Empty. No traffic, no other cabs, no bots.                                                                   |
+| Fares in school   | Simplified: stop in a pickup ring, then stop in a drop-off ring. No fare timer, tips or customer behaviour.  |
+| Level             | A dedicated school level, not the London map.                                                                |
+| Hop               | Removed from the whole game. The user's words: "it's useless for the game".                                  |
 
 ## Goals
 
@@ -113,11 +113,11 @@ A test checks every definition against the school level: the start pose and ever
 
 All numbers below are starting values. They are the builder's to tune by driving, and the final values go in [[Game Rules]].
 
-| Lesson | Teaches | Limit | Score | ★ | ★★ | ★★★ |
-| --- | --- | --- | --- | --- | --- | --- |
-| Drift Slalom | Drifting | 40 s | Gates crossed while drifting, out of 10 | 4 | 7 | 10 |
-| Bridge Jump | Speed and ramp approach | 30 s | Landing distance past the ramp lip | Clears the channel | Second line | Third line |
-| Three Fares | Braking and stopping on a mark | 60 s | Seconds left after the third drop-off | Finished | 8 s | 15 s |
+| Lesson       | Teaches                        | Limit | Score                                   | ★                  | ★★          | ★★★        |
+| ------------ | ------------------------------ | ----- | --------------------------------------- | ------------------ | ----------- | ---------- |
+| Drift Slalom | Drifting                       | 40 s  | Gates crossed while drifting, out of 10 | 4                  | 7           | 10         |
+| Bridge Jump  | Speed and ramp approach        | 30 s  | Landing distance past the ramp lip      | Clears the channel | Second line | Third line |
+| Three Fares  | Braking and stopping on a mark | 60 s  | Seconds left after the third drop-off   | Finished           | 8 s         | 15 s       |
 
 **Drift Slalom.** Ten cone gates in a weaving line. Gates are crossed in order. A gate scores only if the car is drifting as it crosses, using the drift state physics already reports. A gate crossed without drifting, or missed, scores nothing and the run continues. The run ends at the last gate or when time runs out.
 

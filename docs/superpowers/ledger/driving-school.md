@@ -1,0 +1,47 @@
+# Driving School ledger
+
+Spec: [[2026-12-06-driving-school-design]]. Integration branch: `driving-school` (worktree `.claude/worktrees/driving-school`). No plan document: the user asked to go from the spec straight to workers.
+
+## Decisions
+
+- Stars are a record; Cab Coins stay the only currency. 10 coins per new star (lead's proposal, not objected to).
+- Lessons run in the browser with no socket. The server stores the result and pays.
+- Three lessons: Drift Slalom, Bridge Jump, Three Fares. No dash lesson.
+- A separate `school` level, not in `CITIES`.
+- Hop is removed from the whole game.
+- School courses are called lessons in code and interface. "Challenge" stays the daily and weekly goals.
+- Advisor: off for this session.
+
+## Contract
+
+`shared/src/school.ts` (types, rules, scoring), `shared/src/schoolLessons.ts` (lesson data), `shared/src/schoolApi.ts` (HTTP shapes). Committed on the integration branch before worktrees are cut.
+
+## Tasks
+
+| #   | Task                                                  | Tier  | Depends on      | Branch         | Status      | Verified SHA | Next action             |
+| --- | ----------------------------------------------------- | ----- | --------------- | -------------- | ----------- | ------------ | ----------------------- |
+| C   | Contract: shared types, stubs, API shapes             | lead  | recon           | driving-school | in progress |              | commit, cut worktrees   |
+| T1  | Remove hop                                            | haiku | recon R1        | ds-hop         | waiting     |              | dispatch after C        |
+| T2  | Lesson rules and scoring in `shared/src/school.ts`    | haiku | C               | ds-rules       | waiting     |              | dispatch after C        |
+| T3  | Server: stars table, endpoints, guest handover        | opus  | C               | ds-server      | waiting     |              | dispatch after C        |
+| T4  | Client: school screen, HUD, results card, API client  | haiku | C               | ds-ui          | waiting     |              | dispatch after C        |
+| T5  | School level, lesson data, level served by the server | opus  | T2              | ds-level       | waiting     |              | dispatch when T2 merges |
+| T6  | Client: connectionless run, landing entry, wiring     | opus  | T2, T4, T5      | ds-run         | waiting     |              | dispatch when T5 merges |
+| T7  | Browser preview with screenshots                      | haiku | T6              |                | waiting     |              |                         |
+| T8  | Visual pass                                           | opus  | T7              |                | waiting     |              |                         |
+| T9  | Review of the merged range                            | opus  | T6              |                | waiting     |              |                         |
+| T10 | Docs                                                  | haiku | last code merge | ds-docs        | waiting     |              |                         |
+| G   | Gate: full suite on the final SHA merged with main    | lead  | all             |                | waiting     |              |                         |
+
+## Pitfalls
+
+- Searching for "hop" also matches "shop". Use whole-word patterns.
+- `challenge` in code means daily and weekly goals. School code says `lesson`.
+- A water polygon touching the level bounds becomes a river with walls that block airborne cars. One of 2000 m² or more needs the server-only splash respawn.
+- `git commit` in a worktree needs the sandbox off.
+- npm in the sandbox needs `npm_config_cache=$TMPDIR/npm-cache`.
+
+## Worker runs
+
+| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
+| --- | ---- | ---- | ---- | --------- | ------- | ----- |
