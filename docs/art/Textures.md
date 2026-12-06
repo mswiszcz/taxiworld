@@ -15,6 +15,8 @@ The city's surface packs use fourteen of them: brick, stucco, stone, weathering,
 
 `tools/art/textures/tiles/` tracks the accepted tiles, fourteen RGB PNGs: `asphalt`, `brick_bold`, `drip_streaks`, `foliage`, `lead_zinc`, `paving_slabs`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle` and `weathering_macro`. `pack.py` resizes any tile that is not 512 px.
 
+After the clean-walls pass ([[Graphics Gap#Clean walls (2026-12-06)]]) the shader samples only `wall_mottle` (`walldetail` B, as large soft tone) and the normal maps. The A channels of the walls pack (`weathering_macro`) and of `walldetail` (`drip_streaks`) are shipped but unread, until the packs are rebuilt without them.
+
 `weathering_macro`, `wall_mottle` and `drip_streaks` were painted by Codex on 2026-12-03 for the wall layers. The new `weathering_macro` has rain streaks and three or four soft soot patches, where the old one was an almost even grey. `wall_mottle` is soft blotches of mixed size with no direction. `drip_streaks` is dense vertical stains of varied width and length. Each was accepted on its first roll.
 
 ## Generate

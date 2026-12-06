@@ -165,6 +165,23 @@ Still open:
 - The gothic drip centres follow the kit's lancet positions (−0.5 m and 0.9 m across the bay). Checked at Parliament: the buttress strip sits at the left of each bay and the drips run under the lancets.
 - On BC3 and ETC2-EAC the normal map channels bleed into each other and into the mottle and drips, as for the other packs.
 
+## Clean walls (2026-12-06)
+
+Decision D1 of [[Low-Poly Fidelity Plan]] Phase 1: clean it all up, but not flat. Replaces the dirt of [[#Wall layers (2026-12-03)]] (`facadeAtlas.ts`, `facades.ts`).
+
+Closed:
+
+- Soot, drips, the weathering wash, base grime and the plain-wall dirt factor are deleted, with `SILLS`, `DRIPS`, `SOOT`, `WEATHERING` and `PLAIN_DIRT`. The only foot darkening is the contact shade (`WALL_OCCLUSION`, 12 % over 0.6 m, was 42 % over 2.4 m).
+- Variation is colour: a large soft hue and value tone (`TONE`, 16 m, no darkening bias), a gentle top gradient (`GRADIENT`), and a per-building jitter of the wall colour inside its palette (`jitterWall`).
+- Wall relief fades by the UV derivative (full under 1 texel per pixel, none at 4) and by range (full to 20 m, none at 45 m), with roughness rising as it fades. The distance contrast no longer boosts it.
+- Mip bias: shopfront ×1.6 and facade atlas ×1.25. Phone ground pack anisotropy 4 → 8.
+- Flat roofs 10 % lighter in L, green-roof share 0.22 → 0.35, awnings kept at 75 % (was 48 %), wall ads have an emissive floor (`WALL_AD_FLOOR`, 0.25 of the creative), route ribbon with outlined solid chevrons.
+
+Still open:
+
+- The `weathering_macro` and `drip_streaks` channels still ship in the packs, unread ([[Textures#Tiles]]).
+- Hue of sunlit cream is set by the light and grade, not by the wall pass.
+
 ## Building crowns (2026-12-03)
 
 Request: "there are still buildings with missing rooftops or crowns which have like 1px of a window" (`docs/superpowers/ledger/building-crowns.md`).
