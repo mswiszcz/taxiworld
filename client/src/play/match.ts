@@ -336,7 +336,6 @@ export class Match {
       particles: scene.worldView.particles,
       shake: (amount) => this.scene?.camera.kick(0, amount),
       vfx: quality.vfx,
-      shadows: quality.shadowMapSize > 0,
     });
     this.props = new PropBreaks(city, world, scene, this.smash);
     this.boarding = new Boarding({

@@ -14,27 +14,6 @@ function paint(draw: (context: CanvasRenderingContext2D) => void): Texture {
   return texture;
 }
 
-export function puffTexture(): Texture {
-  return paint((context) => {
-    const blobs: [number, number, number][] = [
-      [32, 34, 20],
-      [22, 30, 13],
-      [42, 28, 14],
-      [30, 22, 12],
-    ];
-    for (const [x, y, r] of blobs) {
-      const gradient = context.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
-      gradient.addColorStop(0, "rgba(255,255,255,1)");
-      gradient.addColorStop(0.6, "rgba(236,240,246,0.9)");
-      gradient.addColorStop(1, "rgba(220,228,238,0)");
-      context.fillStyle = gradient;
-      context.beginPath();
-      context.arc(x, y, r, 0, Math.PI * 2);
-      context.fill();
-    }
-  });
-}
-
 export function coinTexture(): Texture {
   return paint((context) => {
     context.fillStyle = "#b86a00";

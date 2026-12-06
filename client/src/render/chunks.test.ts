@@ -1,6 +1,7 @@
-import { Matrix4, Vector3 } from "three";
+import { mulberry32 } from "@taxiworld/shared";
+import { Color, Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { ChunkPool } from "./chunks.ts";
+import { cameraFade, ChunkPool, puffScale } from "./chunks.ts";
 import type { Chunk } from "./shatter.ts";
 
 const STEP = 1 / 60;
@@ -26,14 +27,14 @@ const uploads = (pool: ChunkPool): number[] => [
 describe("ChunkPool", () => {
   describe("when freshly built", () => {
     it("draws one invisible primer instance", () => {
-      const pool = new ChunkPool(1, false);
+      const pool = new ChunkPool(1, mulberry32(1));
       const scale = new Vector3().setFromMatrixScale(pool.mesh.getMatrixAt(0, new Matrix4()));
       expect(pool.mesh.count).toBe(1);
       expect(scale.length()).toBe(0);
     });
 
     it("drops the primer on the first update", () => {
-      const pool = new ChunkPool(1, false);
+      const pool = new ChunkPool(1, mulberry32(1));
       pool.update(STEP);
       expect(pool.mesh.count).toBe(0);
       expect(pool.mesh.visible).toBe(true);
@@ -42,7 +43,7 @@ describe("ChunkPool", () => {
 
   describe("with a slab chunk", () => {
     it("draws it at its own proportions", () => {
-      const pool = new ChunkPool(1, false, "slab", 8);
+      const pool = new ChunkPool(1, mulberry32(1), "slab", 8);
       pool.emit([chunk({ size: 2, dims: [1, 0.5, 0.05] })], 0);
       pool.update(STEP);
       const scale = new Vector3().setFromMatrixScale(pool.mesh.getMatrixAt(0, new Matrix4()));
@@ -54,7 +55,7 @@ describe("ChunkPool", () => {
 
   describe("without live chunks", () => {
     it("uploads nothing", () => {
-      const pool = new ChunkPool(1, false);
+      const pool = new ChunkPool(1, mulberry32(1));
       const before = uploads(pool);
       pool.update(STEP);
       pool.update(STEP);
@@ -64,7 +65,7 @@ describe("ChunkPool", () => {
 
   describe("with live chunks", () => {
     it("uploads only the live range", () => {
-      const pool = new ChunkPool(1, false);
+      const pool = new ChunkPool(1, mulberry32(1));
       pool.emit([chunk(), chunk({ x: 2 })], 0);
       pool.update(STEP);
       expect(pool.mesh.count).toBe(2);
@@ -75,7 +76,7 @@ describe("ChunkPool", () => {
 
   describe("when the last chunk dies", () => {
     it("stays renderable with zero count", () => {
-      const pool = new ChunkPool(1, false);
+      const pool = new ChunkPool(1, mulberry32(1));
       pool.emit([chunk({ life: STEP / 2 })], 0);
       pool.update(STEP);
       expect(pool.mesh.count).toBe(0);
@@ -86,11 +87,175 @@ describe("ChunkPool", () => {
 
 describe("ChunkPool.expire", () => {
   it("drops every live chunk next update", () => {
-    const pool = new ChunkPool(1, false);
+    const pool = new ChunkPool(1, mulberry32(1));
     pool.emit([chunk(), chunk({ x: 2 })], 0);
     pool.update(STEP);
     pool.expire();
     pool.update(STEP);
     expect(pool.mesh.count).toBe(0);
+  });
+});
+
+const puff = (overrides: Partial<Chunk> = {}): Chunk =>
+  chunk({ z: 1, size: 1, life: 1, color: "#eeeae4", ...overrides });
+
+const puffPool = (seed = 1, capacity = 8): ChunkPool =>
+  new ChunkPool(1, mulberry32(seed), "puff", capacity);
+
+const matrixOf = (pool: ChunkPool, slot = 0): Matrix4 => pool.mesh.getMatrixAt(slot, new Matrix4());
+
+const heightOf = (pool: ChunkPool, slot = 0): number =>
+  new Vector3().setFromMatrixPosition(matrixOf(pool, slot)).y;
+
+const sizeOf = (pool: ChunkPool, slot = 0): number =>
+  new Vector3().setFromMatrixScale(matrixOf(pool, slot)).length();
+
+function run(pool: ChunkPool, seconds: number): void {
+  for (let t = 0; t < seconds; t += STEP) pool.update(STEP);
+}
+
+describe("ChunkPool puffs", () => {
+  describe("when emitted at rest", () => {
+    it("rises without gravity", () => {
+      const pool = puffPool();
+      pool.emit([puff()], 0);
+      pool.update(STEP);
+      const start = heightOf(pool);
+      run(pool, 0.3);
+      expect(heightOf(pool)).toBeGreaterThan(start);
+    });
+  });
+
+  describe("when thrown sideways", () => {
+    it("slows down under drag", () => {
+      const pool = puffPool();
+      pool.emit([puff({ vx: 4 })], 0);
+      const travelled = (seconds: number): number => {
+        const before = new Vector3().setFromMatrixPosition(matrixOf(pool)).x;
+        run(pool, seconds);
+        return new Vector3().setFromMatrixPosition(matrixOf(pool)).x - before;
+      };
+      pool.update(STEP);
+      const early = travelled(0.2);
+      const late = travelled(0.2);
+      expect(late).toBeLessThan(early);
+    });
+  });
+
+  describe("over its life", () => {
+    it("grows, then shrinks to nothing", () => {
+      const pool = puffPool();
+      pool.emit([puff({ life: 1 })], 0);
+      pool.update(STEP);
+      const young = sizeOf(pool);
+      run(pool, 0.25);
+      const peak = sizeOf(pool);
+      run(pool, 0.6);
+      const old = sizeOf(pool);
+      expect(peak).toBeGreaterThan(young);
+      expect(old).toBeLessThan(peak / 2);
+    });
+
+    it("frees its slot when it ends", () => {
+      const pool = puffPool();
+      pool.emit([puff({ life: 0.5 })], 0);
+      run(pool, 0.6);
+      expect(pool.count).toBe(0);
+      expect(pool.mesh.count).toBe(0);
+    });
+
+    it("keeps its colour as set", () => {
+      const pool = puffPool();
+      pool.emit([puff({ color: "#e8dcc2" })], 0);
+      pool.update(STEP);
+      const color = new Color();
+      pool.mesh.getColorAt(0, color);
+      expect(color.getHexString()).toBe("e8dcc2");
+    });
+  });
+
+  describe("when full", () => {
+    it("recycles slots instead of growing", () => {
+      const pool = puffPool(1, 3);
+      pool.emit(Array.from({ length: 10 }, () => puff()), 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(3);
+    });
+  });
+
+  describe("when full of longer-lived puffs", () => {
+    it("replaces the one with the least life left", () => {
+      const pool = puffPool(1, 2);
+      pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
+      pool.emit([puff({ life: 5 })], 0);
+      run(pool, 0.2);
+      expect(pool.count).toBe(2);
+    });
+  });
+
+  describe("when calm", () => {
+    it("swells less than a lively puff", () => {
+      const peak = (calm: boolean): number => {
+        const pool = new ChunkPool(1, mulberry32(1), "puff", 8, calm);
+        pool.emit([puff({ life: 1 })], 0);
+        run(pool, 0.5);
+        return sizeOf(pool);
+      };
+      expect(peak(true)).toBeLessThan(peak(false));
+    });
+  });
+
+  describe("with the same seed", () => {
+    it("repeats pixel for pixel", () => {
+      const frames = (seed: number): Float32Array => {
+        const pool = puffPool(seed);
+        pool.emit([puff({ vx: 1 }), puff({ x: 2 })], 0);
+        run(pool, 0.3);
+        return Float32Array.from(pool.mesh.instanceMatrix.array.slice(0, 32));
+      };
+      expect(frames(7)).toEqual(frames(7));
+      expect(frames(7)).not.toEqual(frames(8));
+    });
+  });
+
+  describe("near the camera", () => {
+    it("shrinks to nothing", () => {
+      const pool = puffPool();
+      pool.emit([puff({ x: 0, y: 0, z: 1 })], 0);
+      pool.fadeNearEye(new Vector3(0, 1.2, 0));
+      pool.update(STEP);
+      expect(sizeOf(pool)).toBe(0);
+    });
+
+    it("keeps full size when far away", () => {
+      const pool = puffPool();
+      pool.emit([puff()], 0);
+      pool.fadeNearEye(new Vector3(0, 1, 30));
+      pool.update(STEP);
+      expect(sizeOf(pool)).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe("puffScale", () => {
+  it("swells from small to a peak, then to zero", () => {
+    expect(puffScale(0.5)).toBeGreaterThan(puffScale(0));
+    expect(puffScale(0.5)).toBeGreaterThan(puffScale(0.9));
+    expect(puffScale(1)).toBe(0);
+    expect(puffScale(1.5)).toBe(0);
+  });
+
+  it("starts larger and swells less when calm", () => {
+    expect(puffScale(0, true)).toBeGreaterThan(puffScale(0));
+    expect(puffScale(0.5, true)).toBeLessThan(puffScale(0.5));
+  });
+});
+
+describe("cameraFade", () => {
+  it("fades from hidden to visible with distance", () => {
+    expect(cameraFade(0)).toBe(0);
+    expect(cameraFade(2.75)).toBeGreaterThan(0);
+    expect(cameraFade(2.75)).toBeLessThan(1);
+    expect(cameraFade(10)).toBe(1);
   });
 });

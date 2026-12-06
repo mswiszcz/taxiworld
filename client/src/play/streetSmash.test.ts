@@ -34,7 +34,6 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
     particles: { burst } as unknown as Particles,
     shake,
     vfx: 1,
-    shadows: false,
   });
   return { smash, hit, burst, crunch, shake, debrisPuff, setBroken, setGrowth };
 }

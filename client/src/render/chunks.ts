@@ -6,8 +6,10 @@ import {
   type InstancedBufferAttribute,
   DynamicDrawUsage,
   Euler,
+  IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   Quaternion,
   Vector3,
@@ -36,9 +38,79 @@ const FLOOR = 12;
 const DX = 13;
 const DY = 14;
 const DZ = 15;
-const STRIDE = 16;
+const TOTAL = 16;
+const STRIDE = 17;
 
-export type ChunkShape = "rock" | "slab";
+const PUFF_BUOYANCY = 2.2;
+const PUFF_DRAG = 1.8;
+const PUFF_SPIN = 1;
+const PUFF_JITTER = 0.07;
+const PUFF_SIZE_SPREAD = [0.6, 1.4] as const;
+const PUFF_SQUASH = {
+  x: [0.9, 1.2],
+  y: [0.7, 1],
+  z: [0.9, 1.2],
+} as const;
+const PUFF_BASE_SCALE = 0.45;
+const PUFF_PEAK_SCALE = 1.15;
+const PUFF_PEAK = 0.3;
+const CALM_BASE_SCALE = 0.8;
+const CALM_PEAK_SCALE = 0.95;
+const CAMERA_HIDES = 2.5;
+const CAMERA_SHOWS = 6;
+const SELF_LIT = 0.8;
+const SELF_TONE = "vec3(0.88, 0.87, 0.97)";
+
+export type ChunkShape = "rock" | "slab" | "puff";
+
+export function puffScale(age: number, calm = false): number {
+  if (age >= 1) return 0;
+  const base = calm ? CALM_BASE_SCALE : PUFF_BASE_SCALE;
+  const peak = calm ? CALM_PEAK_SCALE : PUFF_PEAK_SCALE;
+  if (age < PUFF_PEAK) return base + (peak - base) * (age / PUFF_PEAK);
+  return peak * (1 - (age - PUFF_PEAK) / (1 - PUFF_PEAK));
+}
+
+export function cameraFade(distance: number): number {
+  return Math.min(1, Math.max(0, (distance - CAMERA_HIDES) / (CAMERA_SHOWS - CAMERA_HIDES)));
+}
+
+function roundedPuff(random: () => number): BufferGeometry {
+  const geometry = new IcosahedronGeometry(0.5, 1);
+  const position = geometry.getAttribute("position");
+  const moved = new Map<string, Vector3>();
+  for (let i = 0; i < position.count; i++) {
+    const key = `${position.getX(i).toFixed(4)},${position.getY(i).toFixed(4)},${position.getZ(i).toFixed(4)}`;
+    let offset = moved.get(key);
+    if (!offset) {
+      offset = new Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(
+        PUFF_JITTER,
+      );
+      moved.set(key, offset);
+    }
+    position.setXYZ(
+      i,
+      position.getX(i) + offset.x,
+      position.getY(i) + offset.y,
+      position.getZ(i) + offset.z,
+    );
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function selfLit(material: MeshLambertMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `outgoingLight = mix(outgoingLight, diffuseColor.rgb * ${SELF_TONE}, ${SELF_LIT.toFixed(2)});\n#include <opaque_fragment>`,
+    );
+  };
+  material.customProgramCacheKey = () => "self-lit-puff";
+}
+
+const between = (range: readonly [number, number], t: number): number =>
+  range[0] + (range[1] - range[0]) * t;
 
 export class ChunkPool {
   readonly mesh: InstancedMesh;
@@ -48,7 +120,10 @@ export class ChunkPool {
   private alive = 0;
   private cursor = 0;
   private readonly geometry: BufferGeometry;
-  private readonly material = new MeshStandardMaterial({ roughness: 0.75, flatShading: true });
+  private readonly material: MeshStandardMaterial | MeshLambertMaterial;
+  private readonly puff: boolean;
+  private readonly eye = new Vector3();
+  private eyeKnown = false;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -56,13 +131,28 @@ export class ChunkPool {
   private readonly scale = new Vector3();
   private readonly uploads: InstancedBufferAttribute[];
 
-  constructor(vfx: number, shadows: boolean, shape: ChunkShape = "rock", capacity = BASE_CAPACITY) {
-    this.geometry = shape === "rock" ? new DodecahedronGeometry(0.5, 0) : new BoxGeometry(1, 1, 1);
+  constructor(
+    vfx: number,
+    private readonly random: () => number,
+    shape: ChunkShape = "rock",
+    capacity = BASE_CAPACITY,
+    private readonly calm = false,
+  ) {
+    this.puff = shape === "puff";
+    this.material = this.puff
+      ? new MeshLambertMaterial({ flatShading: true })
+      : new MeshStandardMaterial({ roughness: 0.75, flatShading: true });
+    if (this.material instanceof MeshLambertMaterial) selfLit(this.material);
+    this.geometry = {
+      rock: () => new DodecahedronGeometry(0.5, 0),
+      slab: () => new BoxGeometry(1, 1, 1),
+      puff: () => roundedPuff(random),
+    }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
     this.state = new Float32Array(this.capacity * STRIDE);
     this.mesh = new InstancedMesh(this.geometry, this.material, this.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.mesh.castShadow = shadows;
+    this.mesh.castShadow = false;
     this.mesh.frustumCulled = false;
     this.mesh.setMatrixAt(0, this.matrix.makeScale(0, 0, 0));
     this.mesh.count = 1;
@@ -86,18 +176,24 @@ export class ChunkPool {
       s[k + VX] = chunk.vx;
       s[k + VY] = chunk.vy;
       s[k + VZ] = chunk.vz;
-      s[k + RX] = Math.random() * Math.PI;
-      s[k + RY] = Math.random() * Math.PI;
-      s[k + SX] = (Math.random() - 0.5) * SPIN;
-      s[k + SY] = (Math.random() - 0.5) * SPIN;
+      s[k + RX] = this.random() * Math.PI;
+      s[k + RY] = this.random() * Math.PI;
+      s[k + SX] = (this.random() - 0.5) * (this.puff ? PUFF_SPIN : SPIN);
+      s[k + SY] = (this.random() - 0.5) * (this.puff ? PUFF_SPIN : SPIN);
       s[k + LIFE] = chunk.life;
-      s[k + SIZE] = chunk.size;
+      s[k + TOTAL] = chunk.life;
+      s[k + SIZE] = this.puff ? chunk.size * between(PUFF_SIZE_SPREAD, this.random()) : chunk.size;
       s[k + FLOOR] = floor;
-      s[k + DX] = chunk.dims?.[0] ?? 1;
-      s[k + DY] = chunk.dims?.[1] ?? 1;
-      s[k + DZ] = chunk.dims?.[2] ?? 1;
+      s[k + DX] = chunk.dims?.[0] ?? (this.puff ? between(PUFF_SQUASH.x, this.random()) : 1);
+      s[k + DY] = chunk.dims?.[1] ?? (this.puff ? between(PUFF_SQUASH.y, this.random()) : 1);
+      s[k + DZ] = chunk.dims?.[2] ?? (this.puff ? between(PUFF_SQUASH.z, this.random()) : 1);
       this.colors[slot]!.set(chunk.color);
     }
+  }
+
+  fadeNearEye(position: Vector3): void {
+    this.eye.copy(position);
+    this.eyeKnown = true;
   }
 
   update(dt: number): void {
@@ -109,6 +205,12 @@ export class ChunkPool {
       s[k + LIFE]! -= dt;
       if (s[k + LIFE]! <= 0) {
         this.kill(i);
+        continue;
+      }
+      if (this.puff) {
+        this.driftPuff(k, dt);
+        this.place(i, k, puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) * this.nearEye(k));
+        i++;
         continue;
       }
       s[k + VZ]! -= GRAVITY * dt;
@@ -127,13 +229,7 @@ export class ChunkPool {
       }
       s[k + RX]! += s[k + SX]! * dt;
       s[k + RY]! += s[k + SY]! * dt;
-      const shrink = Math.min(1, s[k + LIFE]! / SHRINK_SECONDS);
-      this.position.set(s[k + X]!, s[k + Z]!, -s[k + Y]!);
-      this.rotation.setFromEuler(this.euler.set(s[k + RX]!, s[k + RY]!, 0));
-      const scale = s[k + SIZE]! * shrink;
-      this.scale.set(scale * s[k + DX]!, scale * s[k + DY]!, scale * s[k + DZ]!);
-      this.mesh.setMatrixAt(i, this.matrix.compose(this.position, this.rotation, this.scale));
-      this.mesh.setColorAt(i, this.colors[i]!);
+      this.place(i, k, Math.min(1, s[k + LIFE]! / SHRINK_SECONDS));
       i++;
     }
     this.mesh.count = this.alive;
@@ -155,9 +251,48 @@ export class ChunkPool {
     for (let i = 0; i < this.alive; i++) this.state[i * STRIDE + LIFE] = 0;
   }
 
+  private driftPuff(k: number, dt: number): void {
+    const s = this.state;
+    const slow = Math.exp(-PUFF_DRAG * dt);
+    s[k + VX]! *= slow;
+    s[k + VY]! *= slow;
+    s[k + VZ] = s[k + VZ]! * slow + PUFF_BUOYANCY * dt;
+    s[k + X]! += s[k + VX]! * dt;
+    s[k + Y]! += s[k + VY]! * dt;
+    s[k + Z]! += s[k + VZ]! * dt;
+    s[k + RX]! += s[k + SX]! * dt;
+    s[k + RY]! += s[k + SY]! * dt;
+  }
+
+  private nearEye(k: number): number {
+    if (!this.eyeKnown) return 1;
+    const s = this.state;
+    const { x, y, z } = this.eye;
+    return cameraFade(Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z));
+  }
+
+  private place(slot: number, k: number, shrink: number): void {
+    const s = this.state;
+    this.position.set(s[k + X]!, s[k + Z]!, -s[k + Y]!);
+    this.rotation.setFromEuler(this.euler.set(s[k + RX]!, s[k + RY]!, 0));
+    const scale = s[k + SIZE]! * shrink;
+    this.scale.set(scale * s[k + DX]!, scale * s[k + DY]!, scale * s[k + DZ]!);
+    this.mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.rotation, this.scale));
+    this.mesh.setColorAt(slot, this.colors[slot]!);
+  }
+
   private recycle(): number {
+    if (this.puff) return this.shortestLived();
     this.cursor = (this.cursor + 1) % this.capacity;
     return this.cursor;
+  }
+
+  private shortestLived(): number {
+    let shortest = 0;
+    for (let i = 1; i < this.capacity; i++) {
+      if (this.state[i * STRIDE + LIFE]! < this.state[shortest * STRIDE + LIFE]!) shortest = i;
+    }
+    return shortest;
   }
 
   private kill(index: number): void {
