@@ -2,7 +2,8 @@
 the real intake into client/public (bodies first) and then `art:check`.
 
 Run: python3 tools/art/intake_kit.py   (npm run art:kit:standin; outside the Claude Code sandbox: Blender, basisu,
-ImageMagick). A Tripo delivery later replaces one stand-in with `npm run art:intake -- <name>.glb`.
+ImageMagick). A Tripo delivery later replaces one stand-in with `npm run art:intake -- <name>.glb`. Every stand-in female piece is
+removed first and refit, hand-fitted or not: the kit replaces deliveries too.
 """
 
 import os
@@ -16,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 WORK = os.path.join(REPO, "tools", "art", "tripo", "models", "_kit")
+MODELS = os.path.join(REPO, "client", "public", "models")
 
 
 def blender(script, *args):
@@ -31,6 +33,10 @@ def main():
     blender("intake_standin.py", WORK)
     for kind in ("body", *core.PIECE_KINDS):
         for name in core.QUEUE[kind]:
+            if kind != "body":
+                female = os.path.join(MODELS, f"{name}_f.glb")
+                if os.path.exists(female):
+                    os.remove(female)
             output = blender("intake.py", os.path.join(WORK, f"{name}.glb"))
             print("\n".join(line for line in output.splitlines() if line.startswith("intake:")), flush=True)
     subprocess.run(["node", os.path.join(HERE, "check.ts")], check=True)

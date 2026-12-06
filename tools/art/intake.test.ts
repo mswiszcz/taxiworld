@@ -221,6 +221,11 @@ describe("intake output", () => {
       expect(female.min.y).toBeGreaterThan(1.25);
     });
 
+    it("with the female refit, is marked auto", async () => {
+      const { gltf } = await load("hair_neat_f.glb");
+      expect(gltf.asset.extras).toEqual(expect.objectContaining({ fit: "auto" }));
+    });
+
     it("with long sleeves, weights both arms", async () => {
       const top = skinned((await load("top_bomber.glb")).gltf.scene);
       const joints = top.geometry.getAttribute("skinIndex");

@@ -5,7 +5,9 @@ feet on z = 0 (the contract of [[Vehicles and Characters]]).
 """
 
 import fnmatch
+import json
 import math
+import struct
 from dataclasses import dataclass
 
 ATLAS_SIZE = 1024
@@ -120,6 +122,49 @@ def body_height(name):
 
 def reference_body(body):
     return f"body_base_{body}"
+
+
+GLB_HEADER = struct.Struct("<4sII")
+GLB_CHUNK = struct.Struct("<I4s")
+FIT_AUTO = "auto"
+FIT_HAND = "hand"
+
+
+def glb_json(data):
+    magic, _, _ = GLB_HEADER.unpack_from(data)
+    if magic != b"glTF":
+        raise ValueError("not a GLB file")
+    size, kind = GLB_CHUNK.unpack_from(data, GLB_HEADER.size)
+    if kind != b"JSON":
+        raise ValueError("the first GLB chunk is not JSON")
+    start = GLB_HEADER.size + GLB_CHUNK.size
+    return json.loads(data[start : start + size])
+
+
+def with_fit(data, fit):
+    """The GLB `data` with `asset.extras.fit` set to `fit`; the binary chunk is copied untouched."""
+    document = glb_json(data)
+    document["asset"].setdefault("extras", {})["fit"] = fit
+    magic, version, _ = GLB_HEADER.unpack_from(data)
+    size, _ = GLB_CHUNK.unpack_from(data, GLB_HEADER.size)
+    rest = data[GLB_HEADER.size + GLB_CHUNK.size + size :]
+    text = json.dumps(document, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    body = GLB_CHUNK.pack(len(text), b"JSON") + text + rest
+    return GLB_HEADER.pack(magic, version, GLB_HEADER.size + len(body)) + body
+
+
+def fit_of(data):
+    """How a female piece file was made: `auto` (refit from the male one) or `hand` (a `--body female` delivery). A
+    file without the marker counts as hand-fitted, so nothing we cannot identify is replaced."""
+    extras = glb_json(data)["asset"].get("extras") or {}
+    return FIT_AUTO if extras.get("fit") == FIT_AUTO else FIT_HAND
+
+
+def refit_replaces(existing):
+    """Whether a male delivery may write its automatic female refit over `existing` (the bytes of the current
+    `<name>_f.glb`, or None when there is none)."""
+    return existing is None or fit_of(existing) == FIT_AUTO
 
 
 def family_of(budgets, filename):

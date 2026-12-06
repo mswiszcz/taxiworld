@@ -504,6 +504,39 @@ class TestRefit(unittest.TestCase):
         self.assertClose(core.refit_point((0.0, 0.0, 1.0), {"shin_l": 0.5, "thigh_l": 0.5}, source, target), (0.0, 0.0, 1.1))
 
 
+def glb(asset, binary=b"\x01\x02\x03\x04"):
+    text = json.dumps({"asset": asset, "buffers": [{"byteLength": len(binary)}]}).encode()
+    text += b" " * (-len(text) % 4)
+    body = core.GLB_CHUNK.pack(len(text), b"JSON") + text + core.GLB_CHUNK.pack(len(binary), b"BIN\x00") + binary
+    return core.GLB_HEADER.pack(b"glTF", 2, core.GLB_HEADER.size + len(body)) + body
+
+
+class TestFemaleFit(unittest.TestCase):
+    def test_without_a_file_the_refit_writes(self):
+        self.assertTrue(core.refit_replaces(None))
+
+    def test_an_automatic_refit_is_replaced(self):
+        self.assertTrue(core.refit_replaces(core.with_fit(glb({"version": "2.0"}), core.FIT_AUTO)))
+
+    def test_a_hand_fit_is_kept(self):
+        self.assertFalse(core.refit_replaces(core.with_fit(glb({"version": "2.0"}), core.FIT_HAND)))
+
+    def test_an_unmarked_file_is_kept(self):
+        self.assertFalse(core.refit_replaces(glb({"version": "2.0", "extras": {"other": 1}})))
+
+    def test_marking_keeps_the_rest_of_the_file(self):
+        marked = core.with_fit(glb({"version": "2.0", "extras": {"other": 1}}), core.FIT_HAND)
+        document = core.glb_json(marked)
+        self.assertEqual(document["asset"]["extras"], {"other": 1, "fit": "hand"})
+        self.assertEqual(core.GLB_HEADER.unpack_from(marked)[2], len(marked))
+        self.assertTrue(marked.endswith(b"\x01\x02\x03\x04"))
+        self.assertEqual(len(marked) % 4, 0)
+
+    def test_a_file_that_is_not_glb_fails(self):
+        with self.assertRaises(ValueError):
+            core.refit_replaces(b"PK\x03\x04" + bytes(20))
+
+
 class TestHatFront(unittest.TestCase):
     lm = core.fit_landmarks(mannequin())
 
