@@ -91,7 +91,9 @@ import {
 } from "./buildings/decor/ledges.ts";
 import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
-import { roofDetail } from "./buildings/decor/roofDetail.ts";
+import { roofBox, roofBoxes } from "./buildings/decor/roofDetail.ts";
+import { roofClutter, type RoofKit } from "./buildings/decor/roofClutter.ts";
+import { slopeDormers } from "./roofKit/dormers.ts";
 import {
   baseLook,
   besideWalls,
@@ -102,7 +104,6 @@ import {
 } from "./buildings/plots.ts";
 import { plotRoof } from "./buildings/roofPlots.ts";
 import {
-  type RoofDeck,
   insetRing,
   roofFaces,
   sameShape,
@@ -247,6 +248,7 @@ export interface CityDetail {
   ledges: LedgeSet;
   awnings: boolean;
   roofDetail: boolean;
+  roofKit: RoofKit;
   roadSpan: number;
 }
 
@@ -255,6 +257,7 @@ export const FULL_DETAIL: CityDetail = {
   ledges: "every",
   awnings: true,
   roofDetail: true,
+  roofKit: { chimneys: 1, pots: 0.35, units: 1 },
   roadSpan: ROAD_SPAN,
 };
 
@@ -276,7 +279,10 @@ export type PieceKind =
   | "roof"
   | "gableCoping"
   | "chimney"
+  | "pot"
+  | "aerial"
   | "roofBox"
+  | "roofUnit"
   | "awning"
   | "shopSign"
   | "ledge"
@@ -812,8 +818,20 @@ function sliceParts(
   const { detail } = context;
   const corniceSpans =
     attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
+  const dormers = new Set(fronts.edges.flatMap((edge, i) => (edge.street ? [i] : [])));
   const line = roofline(
-    { ring, party, spans: corniceSpans, style, start, top, attic, roof: slice.roof, plots },
+    {
+      ring,
+      party,
+      spans: corniceSpans,
+      style,
+      start,
+      top,
+      attic,
+      roof: slice.roof,
+      plots,
+      dormers,
+    },
     detail.roofDetail && !slice.undercroft?.low,
   );
   parts.push(...line.parapets);
@@ -836,10 +854,27 @@ function sliceParts(
     parts.push(...roof.geometries);
     drawn("roof", ...roof.geometries);
   }
-  parts.push(...line.edges, ...line.chimneys, ...line.boxes);
+  parts.push(...line.edges, ...line.boxes);
   drawn("edge", ...line.edges);
-  drawn("chimney", ...line.chimneys);
   drawn("roofBox", ...line.boxes);
+  if (slice.owner === "city" && !slice.undercroft?.low) {
+    const clutter = roofClutter(
+      {
+        ring,
+        style,
+        start,
+        top,
+        roof: slice.roof,
+        joints: plots.joints,
+        covered: slice.undercroft !== undefined,
+      },
+      detail.roofKit,
+    );
+    for (const [kind, geometries] of Object.entries(clutter) as [PieceKind, BufferGeometry[]][]) {
+      parts.push(...geometries);
+      drawn(kind, ...geometries);
+    }
+  }
   const corniced = attic > 0;
   const edged = line.edges.length > 0;
   const crowned = corniced
@@ -967,23 +1002,23 @@ export interface RooflineFrame {
   attic: number;
   roof: RoofEnvelope;
   plots: SlicePlots;
+  dormers: ReadonlySet<number>;
 }
 
 export interface RooflineParts {
   parapets: BufferGeometry[];
   roof?: Roof;
   edges: BufferGeometry[];
-  chimneys: BufferGeometry[];
   boxes: BufferGeometry[];
 }
 
 export function roofline(
-  { ring, party, spans, style, start, top, attic, roof: shape, plots }: RooflineFrame,
+  { ring, party, spans, style, start, top, attic, roof: shape, plots, dormers }: RooflineFrame,
   detail: boolean,
   profile: Profile = CORNICE,
 ): RooflineParts {
   const roof = shape.inner
-    ? roofGeometry(ring, party, shape, shape.inner, [top, start], style, plots)
+    ? roofGeometry(ring, party, shape, shape.inner, [top, start], style, plots, dormers)
     : undefined;
   const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const corniced = attic > 0;
@@ -1000,11 +1035,12 @@ export function roofline(
       )
     : undefined;
   const parapets = cornice ? [cornice] : [];
-  const line = { parapets, roof, edges: [], chimneys: [], boxes: [] };
+  const line = { parapets, roof, edges: [], boxes: [] };
   if (!detail) return line;
-  const deck: RoofDeck = { height: roof ? shape.crest : top, heightAt: shape.heightAt };
+  const deck = roof ? shape.crest : top;
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
-  return { ...line, edges, ...roofDetail(ring, deck, style, start, top - start, roof) };
+  const boxes = roofBoxes(ring, style, top - start, roof).map((box) => roofBox(box, deck, start));
+  return { ...line, edges, boxes };
 }
 
 function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {
@@ -1125,6 +1161,7 @@ function roofGeometry(
   [foot, start]: [foot: number, start: number],
   style: FacadeStyle,
   plots: SlicePlots,
+  dormers: ReadonlySet<number>,
 ): Roof | undefined {
   const tiles = new Color(style.roof);
   const tileSurface = roofSurface(style.roof);
@@ -1184,13 +1221,19 @@ function roofGeometry(
     const d = direction(a, ring[(edge + 1) % ring.length]!);
     const up: Vec2 = [-d[1], d[0]];
     const roof = look?.roof ?? style.roof;
+    const [color, surface] = [new Color(roof), roofSurface(roof)];
+    const dormered =
+      style.roofShape === "mansard" && dormers.has(edge)
+        ? slopeDormers(points, [a, ring[(edge + 1) % ring.length]!], color, surface)
+        : undefined;
     (split ? cut : quads).push(
-      ...fan(
-        points,
-        ([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)],
-        new Color(roof),
-        roofSurface(roof),
-      ),
+      ...(dormered ??
+        fan(
+          points,
+          ([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)],
+          color,
+          surface,
+        )),
     );
   }
   const geometries = [quadGeometry(quads), quadGeometry(cut)].filter((part) => part !== undefined);

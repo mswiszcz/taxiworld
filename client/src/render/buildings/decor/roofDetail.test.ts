@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
-import { WALL_SURFACE } from "../../facades.ts";
-import { roofFurniture, roofPatches } from "./roofDetail.ts";
+import { ATLAS_ROWS, WALL_SURFACE } from "../../facades.ts";
+import { roofBox, roofFurniture, roofPatches, type RoofBox } from "./roofDetail.ts";
 
 const ROOF = "#7C7770";
 
@@ -167,6 +167,31 @@ describe("roofPatches", () => {
   describe("with a small roof", () => {
     it("adds nothing", () => {
       expect(roofPatches(square(0, 0, 20), ROOF)).toEqual([]);
+    });
+  });
+});
+
+describe("roofBox", () => {
+  const facades = (box: RoofBox) => {
+    const facade = roofBox(box, 20, 0).getAttribute("facade");
+    return new Set(Array.from({ length: facade.count }, (_, i) => facade.getX(i)));
+  };
+
+  describe("with the lift housing", () => {
+    const lift = roofFurniture(square(100, 40, 40), ROOF).find((box) => box.louvred)!;
+
+    it("shows the louvre row", () => {
+      expect(facades(lift)).toContain(ATLAS_ROWS.louvre);
+    });
+  });
+
+  describe("with a plant box", () => {
+    const plant = roofFurniture(square(100, 40, 40), ROOF).find(
+      (box) => !box.louvred && box.size[1] > 1,
+    )!;
+
+    it("stays plain", () => {
+      expect(facades(plant)).not.toContain(ATLAS_ROWS.louvre);
     });
   });
 });

@@ -224,6 +224,7 @@ function blockPieces(
             top + (attic > 0 ? PARAPET_RISE : 0),
           ),
           plots: { plots: [], joints: [] },
+          dormers: new Set(),
         },
         detail.roofDetail,
         BAND,
@@ -245,16 +246,8 @@ function blockPieces(
   drawn("parapet", line.parapets);
   drawn("roof", line.roof?.geometries ?? []);
   drawn("edge", line.edges);
-  drawn("chimney", line.chimneys);
   drawn("roofBox", line.boxes);
-  return [
-    body,
-    ...line.parapets,
-    ...(line.roof?.geometries ?? []),
-    ...line.edges,
-    ...line.chimneys,
-    ...line.boxes,
-  ];
+  return [body, ...line.parapets, ...(line.roof?.geometries ?? []), ...line.edges, ...line.boxes];
 }
 
 const HAZE_START = 40;

@@ -17,8 +17,8 @@ const slope = (overrides: Partial<SlopeFace> = {}): SlopeFace => ({
     [10, 1.3],
   ],
   breakHeight: 14.4,
-  street: true,
   along0: 1,
+  bay: 4,
   color: new Color("#4A4F57"),
   surface: WALL_SURFACE.slate,
   ...overrides,
@@ -35,12 +35,6 @@ const planArea = ({ corners }: Quad) =>
 const dormer = (quads: Quad[]) => quads.find(({ facade }) => facade[0] === ATLAS_ROWS.dormer)!;
 
 describe("dormerFace", () => {
-  describe("when the slope faces a back yard", () => {
-    it("gives no dormers", () => {
-      expect(dormerFace(slope({ street: false }))).toBeUndefined();
-    });
-  });
-
   describe("when no whole bay fits", () => {
     it("gives no dormers", () => {
       const eave: SlopeFace["eave"] = [
@@ -117,6 +111,20 @@ describe("dormerFace", () => {
       const middle = dormer(dormerFace(slope({ along0: -3 }))!);
       expect(middle.uv[0]![0]).toBe(4);
       expect(middle.corners[0]![0]).toBe(1);
+    });
+  });
+
+  describe("with bays stretched to a 10 m wall", () => {
+    const quads = dormerFace(slope({ along0: 0, bay: 10 / 3 }))!;
+
+    it("puts a dormer in every window bay", () => {
+      expect(dormer(quads).corners.map(([x]) => x)).toEqual([0, 10, 10, 0]);
+    });
+
+    it("scales u to whole atlas bays", () => {
+      expect(dormer(quads).uv.map(([u]) => u)).toEqual(
+        [0, 12, 12, 0].map((u) => expect.closeTo(u)),
+      );
     });
   });
 

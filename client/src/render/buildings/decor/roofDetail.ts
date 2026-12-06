@@ -1,19 +1,10 @@
 import { BufferGeometry, Color } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { hash2, longestEdgeAngle, ringArea, ringCentroid } from "../../cityMath.ts";
-import {
-  PLINTH_STONE,
-  WALL_SURFACE,
-  feltColor,
-  type FacadeStyle,
-  type WallSurface,
-} from "../../facades.ts";
+import { WALL_SURFACE, feltColor, type FacadeStyle, type WallSurface } from "../../facades.ts";
 import { boxQuads, quadGeometry } from "../quads.ts";
-import { type RoofDeck } from "../roofShape.ts";
+import { louvreFace } from "../../roofKit/louvres.ts";
 
-const CHIMNEY_STACK = 1.5;
-const CHIMNEY_SIZE: [number, number, number] = [0.9, CHIMNEY_STACK, 0.6];
-const CHIMNEY_COLOR = new Color("#B5543F");
 const PLANT_COLOR = "#A9AFB7";
 const LIFT_COLOR = "#CFC8BB";
 const SKYLIGHT_COLOR = "#9FC0D6";
@@ -47,60 +38,32 @@ const PATCH_RISE = 0.06;
 const RIDGE_SIZE: [number, number] = [0.4, 0.45];
 const RIDGE_TONE = 1.55;
 
-export function roofDetail(
+export function roofBoxes(
   ring: Vec2[],
-  deck: RoofDeck,
   style: FacadeStyle,
-  start: number,
   height: number,
   roof: { rise: number; top: Vec2[] } | undefined,
-): { chimneys: BufferGeometry[]; boxes: BufferGeometry[] } {
-  const chimneys: BufferGeometry[] = [];
-  const boxes: BufferGeometry[] = [];
+): RoofBox[] {
   const rise = roof?.rise ?? 0;
-  if (style.roofDetail === "chimneys") {
-    const angle = longestEdgeAngle(ring);
-    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-    const back = ring.reduce((best, point) => {
-      const along = point[0] * dx + point[1] * dy;
-      return along < best[0] * dx + best[1] * dy ? point : best;
-    }, ring[0]!);
-    const centre = ringCentroid(ring);
-    const span = ring.reduce(
-      (max, p) => Math.max(max, (p[0] - back[0]) * dx + (p[1] - back[1]) * dy),
-      0,
-    );
-    for (const t of [0.2, 0.8]) {
-      const along = span * t;
-      const px = back[0] + dx * along;
-      const py = back[1] + dy * along;
-      const x = px + (centre[0] - px) * 0.35;
-      const y = py + (centre[1] - py) * 0.35;
-      const stack = chimney(boxRing([x, y], angle, CHIMNEY_SIZE), deck, start);
-      if (stack) chimneys.push(stack);
-    }
-  }
   const flatTop = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
-  if (style.roofDetail === "none" || !flatTop || height <= 8) return { chimneys, boxes };
+  if (style.roofDetail === "none" || !flatTop || height <= 8) return [];
   const deckColor = rise === 0 ? `#${feltColor(style.roof).getHexString()}` : style.roof;
   const furniture = roofFurniture(flatTop, deckColor);
-  for (const box of [...roofPatches(flatTop, deckColor), ...furniture])
-    boxes.push(roofBox(box, deck.height, start));
-  if (furniture.length === 0 && style.roofDetail === "plant") {
-    const frame = roofFrame(flatTop);
-    const size: [number, number, number] = [3, 1.4, 2.2];
-    if (frame.inside(0, 0, size[0] / 2, size[2] / 2) && frame.area > 150) {
-      const plant: RoofBox = {
-        at: frame.world(0, 0),
-        angle: frame.angle,
-        size,
-        color: PLANT_COLOR,
-        surface: WALL_SURFACE.stucco,
-      };
-      boxes.push(roofBox(plant, deck.height, start));
-    }
-  }
-  return { chimneys, boxes };
+  const boxes = [...roofPatches(flatTop, deckColor), ...furniture];
+  if (furniture.length > 0 || style.roofDetail !== "plant") return boxes;
+  const frame = roofFrame(flatTop);
+  const size: [number, number, number] = [3, 1.4, 2.2];
+  if (!frame.inside(0, 0, size[0] / 2, size[2] / 2) || frame.area <= 150) return boxes;
+  return [
+    ...boxes,
+    {
+      at: frame.world(0, 0),
+      angle: frame.angle,
+      size,
+      color: PLANT_COLOR,
+      surface: WALL_SURFACE.stucco,
+    },
+  ];
 }
 
 export interface RoofBox {
@@ -109,6 +72,7 @@ export interface RoofBox {
   size: [number, number, number];
   color: string;
   surface: WallSurface;
+  louvred?: boolean;
 }
 
 interface Placed {
@@ -118,7 +82,7 @@ interface Placed {
   halfV: number;
 }
 
-interface RoofFrame {
+export interface RoofFrame {
   area: number;
   angle: number;
   uMin: number;
@@ -130,7 +94,7 @@ interface RoofFrame {
   inside: (u: number, v: number, halfU: number, halfV: number) => boolean;
 }
 
-function roofFrame(ring: Vec2[]): RoofFrame {
+export function roofFrame(ring: Vec2[]): RoofFrame {
   const angle = longestEdgeAngle(ring);
   const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
   const [cx, cy] = ringCentroid(ring);
@@ -207,6 +171,7 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
     size: [number, number, number],
     color: string,
     surface: WallSurface = WALL_SURFACE.plain,
+    louvred = false,
   ) => {
     const halfU = size[0] / 2 + ROOF_MARGIN;
     const halfV = size[2] / 2 + ROOF_MARGIN;
@@ -217,7 +182,7 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
     );
     if (!clear || !frame.inside(u, v, halfU, halfV)) return false;
     placed.push({ u, v, halfU, halfV });
-    boxes.push({ at: world(u, v), angle, size, color, surface });
+    boxes.push({ at: world(u, v), angle, size, color, surface, ...(louvred && { louvred }) });
     return true;
   };
   const along = (t: number) => uMin + (uMax - uMin) * t;
@@ -231,7 +196,8 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
       tryPlace(u, across(0.5), [RIDGE_SIZE[0], RIDGE_SIZE[1], (vMax - vMin) * t - 2], ridge),
     );
   }
-  const lift = (u: number, v: number) => tryPlace(u, v, LIFT_SIZE, LIFT_COLOR, WALL_SURFACE.stucco);
+  const lift = (u: number, v: number) =>
+    tryPlace(u, v, LIFT_SIZE, LIFT_COLOR, WALL_SURFACE.stucco, true);
   if (!lift(along(0.2 + 0.6 * roll(21)), across(0.3 + 0.4 * roll(22)))) lift(0, 0);
   const strips =
     area < CROWDED_ROOF_AREA
@@ -259,7 +225,7 @@ export function roofFurniture(ring: Vec2[], roof: string): RoofBox[] {
   return boxes;
 }
 
-function boxRing(
+export function boxRing(
   [x, y]: Vec2,
   angle: number,
   [width, , depth]: readonly [number, number, number],
@@ -272,21 +238,28 @@ function boxRing(
   return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
 }
 
-function roofBox(
-  { at, angle, size, color, surface }: RoofBox,
+export function roofBox(
+  { at, angle, size, color, surface, louvred }: RoofBox,
   base: number,
   start: number,
 ): BufferGeometry {
   const ring = boxRing(at, angle, size);
   const feet = ring.map(() => base);
-  const { sides, top } = boxQuads(ring, feet, base + size[1], start, new Color(color), surface);
-  return quadGeometry([...sides, top])!;
-}
-
-function chimney(ring: Vec2[], deck: RoofDeck, start: number): BufferGeometry | undefined {
-  const feet = ring.map(([x, y]) => deck.heightAt(x, y));
-  if (!feet.every((foot) => foot !== undefined)) return undefined;
-  const high = deck.height + CHIMNEY_STACK;
-  const { sides, top } = boxQuads(ring, feet, high, start, CHIMNEY_COLOR, WALL_SURFACE.brick);
-  return quadGeometry([...sides, { ...top, color: PLINTH_STONE, surface: WALL_SURFACE.stone }]);
+  const tint = new Color(color);
+  const high = base + size[1];
+  const { sides, top } = boxQuads(ring, feet, high, start, tint, surface);
+  const faces = sides.map(
+    (side, i) =>
+      (louvred &&
+        i % 2 === 0 &&
+        louvreFace({
+          a: ring[i]!,
+          b: ring[(i + 1) % ring.length]!,
+          base,
+          top: high,
+          color: tint,
+        })) ||
+      side,
+  );
+  return quadGeometry([...faces, top])!;
 }
