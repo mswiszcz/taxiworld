@@ -38,19 +38,17 @@ import {
   customerCue,
   escapeCars,
   facesCab,
-  figurePose,
+  LEAP_SECONDS,
   PERSON_WALL_RADIUS,
   idleReaction,
-  strideAngle,
-  STRIDE_CYCLE,
   trackMover,
-  type FigurePose,
   type Mood,
   type Mover,
   PUSH_RADIUS,
   type Point,
   type Reaction,
 } from "./crowdMood.ts";
+import { STRIDE_METRES, figureMotion, idleMotion, strollMotion } from "./crowdMotion.ts";
 import { Figures, type Figure } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
@@ -136,6 +134,7 @@ export interface Jumper {
   lift: number;
   yaw: number;
   mood: Extract<Mood, "leap" | "cheer">;
+  progress: number;
   tint: string;
 }
 
@@ -259,7 +258,7 @@ export class WorldView {
   private readonly reactions = new Reactions((x, y) => this.isFree(x, y));
   private readonly customerReactions = new Reactions((x, y) => this.isFree(x, y));
   private readonly reaction: Reaction = idleReaction();
-  private readonly customerPose: FigurePose = { lift: 0, armLeft: 0, armRight: 0, stride: 0 };
+  private readonly motion = idleMotion();
   private readonly placement: Placement = { x: 0, y: 0, yaw: 0 };
   private readonly figure: Figure = {
     variant: 0,
@@ -268,10 +267,6 @@ export class WorldView {
     z: 0,
     yaw: 0,
     look: 0,
-    lift: 0,
-    armLeft: 0,
-    armRight: 0,
-    stride: 0,
   };
   private readonly threats: Mover[] = [];
   private readonly nearCars: Mover[] = [];
@@ -826,28 +821,19 @@ export class WorldView {
       this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
       const { x, y } = clear;
       const z = this.world.groundHeight(x, y);
-      const dodging = reaction.remaining > 0;
-      const pose = dodging
-        ? figurePose(
-            reaction.mood,
-            frame.time,
-            waiting.id,
-            reaction.age,
-            this.customerPose,
-            reaction.stride,
-          )
-        : figurePose(cue.mood, frame.time, waiting.id, 0, this.customerPose);
-      this.figures.push({
-        variant: waiting.id,
-        look: waiting.id,
-        top: tint,
-        x,
-        y,
-        z,
-        yaw: reaction.facing ?? yaw,
-        ...pose,
-        lift: pose.lift + reaction.lift,
-      });
+      const mood = reaction.remaining > 0 ? reaction.mood : cue.mood;
+      this.figures.push(
+        { variant: waiting.id, look: waiting.id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
+        figureMotion(
+          this.figures.table,
+          mood,
+          frame.time + waiting.id,
+          reaction.age,
+          reaction.walked,
+          this.motion,
+        ),
+        reaction.lift,
+      );
       this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
@@ -862,20 +848,28 @@ export class WorldView {
     }
     this.forgetCustomers(frame);
     for (const jumper of frame.jumpers) {
-      const pose = figurePose(jumper.mood, frame.time, jumper.id);
       const ground = this.world.groundHeight(jumper.x, jumper.y);
       this.shadows.push(jumper.x, jumper.y, ground + jumper.lift, 0, PERSON_FOOTPRINT);
-      this.figures.push({
-        variant: jumper.id,
-        look: jumper.id,
-        top: jumper.tint,
-        x: jumper.x,
-        y: jumper.y,
-        z: ground,
-        yaw: jumper.yaw,
-        ...pose,
-        lift: pose.lift + jumper.lift,
-      });
+      this.figures.push(
+        {
+          variant: jumper.id,
+          look: jumper.id,
+          top: jumper.tint,
+          x: jumper.x,
+          y: jumper.y,
+          z: ground,
+          yaw: jumper.yaw,
+        },
+        figureMotion(
+          this.figures.table,
+          jumper.mood,
+          frame.time + jumper.id,
+          jumper.progress * LEAP_SECONDS,
+          0,
+          this.motion,
+        ),
+        jumper.lift,
+      );
     }
   }
 
@@ -922,6 +916,9 @@ export class WorldView {
         this.walkers.place(walker, k, placement);
         figure.variant = member.variant;
         figure.look = member.look;
+        const standing = chatting ? "chat" : "idle";
+        const stepped = walker.travelled + (member.phase / (Math.PI * 2)) * STRIDE_METRES;
+        const time = frame.time + member.phase;
         if (far) {
           const clear = escapeCars(placement.x, placement.y, this.nearCars, this.escaped);
           this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
@@ -929,7 +926,12 @@ export class WorldView {
           figure.y = clear.y;
           figure.z = this.world.groundHeight(clear.x, clear.y);
           figure.yaw = placement.yaw;
-          this.figures.pushStill(figure);
+          this.figures.push(
+            figure,
+            strollMotion(this.figures.table, standing, time, stepped, walker.gait, this.motion),
+            0,
+            "far",
+          );
           continue;
         }
         this.reactions.react(
@@ -959,18 +961,13 @@ export class WorldView {
           (facesCab(reaction.mood)
             ? Math.atan2(cab.y - placement.y, cab.x - placement.x)
             : placement.yaw);
-        let { mood, stride } = reaction;
-        if (mood === "idle") {
-          stride = strideAngle(
-            walker.travelled + (member.phase / (Math.PI * 2)) * STRIDE_CYCLE,
-            walker.gait,
-          );
-          mood = walker.gait > 0.05 ? "walk" : chatting ? "chat" : "idle";
-        }
-        figurePose(mood, frame.time, member.phase, reaction.age, figure, stride);
-        figure.lift += reaction.lift;
+        const { table } = this.figures;
+        const motion =
+          reaction.mood === "idle"
+            ? strollMotion(table, standing, time, stepped, walker.gait, this.motion)
+            : figureMotion(table, reaction.mood, time, reaction.age, reaction.walked, this.motion);
         this.shadows.push(figure.x, figure.y, z, 0, PERSON_FOOTPRINT);
-        this.figures.push(figure);
+        this.figures.push(figure, motion, reaction.lift);
       }
     }
   }

@@ -172,6 +172,7 @@ export function cameraActors(
             tint: passenger.tint,
             yaw: Math.atan2(door[1] - passenger.kerb[1], door[0] - passenger.kerb[0]),
             mood: "leap",
+            progress: 0.58,
           },
         ]
       : [],

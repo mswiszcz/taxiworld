@@ -21,16 +21,9 @@ export interface Reaction {
   dx: number;
   dy: number;
   lift: number;
-  stride: number;
+  walked: number;
   remaining: number;
   facing: number | undefined;
-}
-
-export interface FigurePose {
-  lift: number;
-  armLeft: number;
-  armRight: number;
-  stride: number;
 }
 
 export interface CustomerCue {
@@ -48,8 +41,6 @@ export const RECOVER_SECONDS = 0.6;
 export const LEAP_MIN = 2;
 export const LEAP_MAX = 4;
 export const PERSON_WALL_RADIUS = 0.35;
-export const STRIDE_CYCLE = 1.4;
-export const LEG_SWING = 0.45;
 
 export const CAR_HALF_LENGTH = 2.2;
 export const CAR_HALF_WIDTH = 1;
@@ -62,11 +53,7 @@ const PUSH_EXIT = 0.05;
 const CLEAR_LATERAL = 3.4;
 const SHORT_LEAPS = [4, 3, 2, 1];
 const LEAP_HEIGHT = 1.1;
-const LEAP_SPLIT = 0.6;
 const RETURN_SPEED = 1.6;
-const HOP_SECONDS = 0.5;
-const HAIL_CYCLE = 1.6;
-const WALK_BOB = 0.05;
 const HAILING: CustomerCue = { mood: "hail", facesCab: true, ring: true, marker: true };
 const STANDING: CustomerCue = { mood: "idle", facesCab: false, ring: false, marker: false };
 
@@ -76,10 +63,6 @@ export function customerCue(carrying: boolean): CustomerCue {
 
 export function moodFor(x: number, y: number, cab: Mover, cheering: boolean): Mood {
   return cheering && Math.hypot(x - cab.x, y - cab.y) < CHEER_RADIUS ? "cheer" : "idle";
-}
-
-export function strideAngle(distance: number, gait: number): number {
-  return LEG_SWING * gait * Math.sin((distance / STRIDE_CYCLE) * Math.PI * 2);
 }
 
 export function lookaheadSeconds(speed: number): number {
@@ -314,7 +297,7 @@ export class Reactions {
       out.dx = dodge.fromX + dodge.dirX * reach;
       out.dy = dodge.fromY + dodge.dirY * reach;
       out.lift = LEAP_HEIGHT * Math.sin(Math.PI * t);
-      out.stride = LEAP_SPLIT;
+      out.walked = 0;
       out.facing = Math.atan2(dodge.dirY, dodge.dirX);
       return;
     }
@@ -323,7 +306,7 @@ export class Reactions {
       out.mood = "scatter";
       out.dx = landX;
       out.dy = landY;
-      out.stride = 0;
+      out.walked = 0;
       out.facing = Math.atan2(dodge.dirY, dodge.dirX);
       return;
     }
@@ -332,7 +315,7 @@ export class Reactions {
     out.mood = "walk";
     out.dx = landX * left;
     out.dy = landY * left;
-    out.stride = strideAngle(walked, 1);
+    out.walked = walked;
     out.facing = Math.atan2(-landY, -landX);
   }
 }
@@ -356,7 +339,7 @@ export function idleReaction(): Reaction {
     dx: 0,
     dy: 0,
     lift: 0,
-    stride: 0,
+    walked: 0,
     remaining: 0,
     facing: undefined,
   };
@@ -368,70 +351,11 @@ function rest(out: Reaction, mood: Mood): void {
   out.dx = 0;
   out.dy = 0;
   out.lift = 0;
-  out.stride = 0;
+  out.walked = 0;
   out.remaining = 0;
   out.facing = undefined;
 }
 
-function hop(cycle: number, height: number): number {
-  return cycle < HOP_SECONDS ? Math.sin((Math.PI * cycle) / HOP_SECONDS) * height : 0;
-}
-
 export function facesCab(mood: Mood): boolean {
   return mood === "cheer";
-}
-
-export function figurePose(
-  mood: Mood,
-  time: number,
-  phase: number,
-  age = 0,
-  out: FigurePose = { lift: 0, armLeft: 0, armRight: 0, stride: 0 },
-  stride = 0,
-): FigurePose {
-  const t = time + phase;
-  switch (mood) {
-    case "cheer":
-      return pose(
-        out,
-        Math.abs(Math.sin(t * 6)) * 0.3,
-        2.7 + 0.25 * Math.sin(t * 12),
-        2.7 + 0.25 * Math.sin(t * 12 + 1),
-        0,
-      );
-    case "hail":
-      return pose(out, hop(t % HAIL_CYCLE, 0.45), 0.15, 2.7 + 0.4 * Math.sin(t * 10), 0);
-    case "scatter":
-      return age < LEAP_SECONDS
-        ? pose(out, 0, 2.5, 2.5, LEAP_SPLIT)
-        : pose(out, 0, 0.7 + 0.15 * Math.sin(t * 14), 0.7 + 0.15 * Math.sin(t * 14 + 2), 0);
-    case "leap":
-      return pose(out, 0, 2.4, 2.4, LEAP_SPLIT);
-    case "walk":
-      return pose(out, (WALK_BOB * Math.abs(stride)) / LEG_SWING, 0.1, 0.1, stride);
-    case "chat":
-      return pose(
-        out,
-        0,
-        0.1 + 0.04 * Math.sin(t * 1.1),
-        0.12 + 0.55 * Math.max(0, Math.sin(t * 2.3)) * Math.max(0, Math.sin(t * 0.6)),
-        0,
-      );
-    case "idle":
-      return pose(out, 0, 0.08 + 0.05 * Math.sin(t * 1.3), 0.08, 0);
-  }
-}
-
-function pose(
-  out: FigurePose,
-  lift: number,
-  armLeft: number,
-  armRight: number,
-  stride: number,
-): FigurePose {
-  out.lift = lift;
-  out.armLeft = armLeft;
-  out.armRight = armRight;
-  out.stride = stride;
-  return out;
 }

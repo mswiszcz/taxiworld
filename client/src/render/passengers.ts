@@ -5,15 +5,12 @@ import {
   Matrix4,
   type Object3D,
 } from "three";
-import { dressed } from "./figures.ts";
-import { InstanceLayer, type ZoneColours } from "./instanceLayer.ts";
-import { crowdMaterial } from "./models/crowdMaterial.ts";
-import {
-  PEDESTRIAN_VARIANTS,
-  figureGeometries,
-  pedestrianParts,
-  wholeFigure,
-} from "./models/people.ts";
+import { idleMotion, motionRows } from "./crowdMotion.ts";
+import { dressed, figureLayer } from "./figures.ts";
+import type { InstanceLayer, PoseRows, ZoneColours } from "./instanceLayer.ts";
+import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
+import { crowdRig } from "./models/crowdRig.ts";
+import { PEDESTRIAN_VARIANTS, figureGeometry } from "./models/people.ts";
 
 export interface Passenger {
   customerId: number;
@@ -58,31 +55,24 @@ export const PASSENGER_HEIGHT = 1.75;
 
 const figures = new Map<number, BufferGeometry>();
 
-function seatedGeometry(variant: number): BufferGeometry {
-  const parts = pedestrianParts(variant);
-  const seated = wholeFigure(parts);
-  for (const part of figureGeometries(parts)) part.dispose();
-  const position = seated.getAttribute("position");
-  for (let i = 0; i < position.count; i++) {
-    position.setY(i, Math.max(position.getY(i), parts.hipLeft.y));
-  }
-  seated.computeBoundingSphere();
-  return seated;
-}
-
 function seatedView(customerId: number): BufferGeometry {
   const variant = customerId % PEDESTRIAN_VARIANTS;
   let geometry = figures.get(variant);
   if (!geometry) {
-    geometry = seatedGeometry(variant);
+    geometry = figureGeometry(variant);
     figures.set(variant, geometry);
   }
   const view = new BufferGeometry();
   for (const [name, attribute] of Object.entries(geometry.attributes)) {
     view.setAttribute(name, attribute);
   }
+  view.setIndex(geometry.getIndex());
   view.boundingSphere = geometry.boundingSphere;
   return view;
+}
+
+function seatedRows(): PoseRows {
+  return motionRows(crowdRig().table, { ...idleMotion(), clip: "sit" });
 }
 
 function colours(passenger: Passenger): ZoneColours {
@@ -97,13 +87,16 @@ function colours(passenger: Passenger): ZoneColours {
 export function passengerFigure(passenger: Passenger): InstancedMesh {
   const geometry = seatedView(passenger.customerId);
   const { skin, hair, top, bottom } = colours(passenger);
+  const { a, b, mix } = seatedRows();
   geometry.setAttribute(
     "zones",
     new InstancedBufferAttribute(new Float32Array([skin, hair, top, bottom]), 4),
   );
+  geometry.setAttribute("motion", new InstancedBufferAttribute(new Float32Array([a, b, mix]), 3));
   const figure = new InstancedMesh(geometry, crowdMaterial, 1);
   figure.name = "passenger";
   figure.castShadow = true;
+  figure.customDepthMaterial = crowdDepthMaterial;
   figure.addEventListener("dispose", () => geometry.dispose());
   return figure;
 }
@@ -116,6 +109,7 @@ interface SeatLayer {
 export class SeatedPassengers {
   private readonly seats = new Map<number, SeatLayer>();
   private readonly matrix = new Matrix4();
+  private readonly rows = seatedRows();
 
   constructor(private readonly parent: Object3D) {}
 
@@ -128,15 +122,12 @@ export class SeatedPassengers {
     let seated = this.seats.get(variant);
     if (!seated) {
       const geometry = seatedView(variant);
-      const layer = new InstanceLayer(this.parent, geometry, crowdMaterial, {
-        zoned: true,
-        castShadow: true,
-      });
+      const layer = figureLayer(this.parent, geometry, { cast: true });
       layer.begin();
       seated = { geometry, layer };
       this.seats.set(variant, seated);
     }
-    seated.layer.pushZoned(this.matrix.multiplyMatrices(cab, seat), colours(passenger));
+    seated.layer.pushZoned(this.matrix.multiplyMatrices(cab, seat), colours(passenger), this.rows);
   }
 
   end(): void {

@@ -7,15 +7,12 @@ import {
   LEAP_SECONDS,
   RECOVER_SECONDS,
   Reactions,
-  STRIDE_CYCLE,
   carsNear,
   customerCue,
   escapeCars,
-  figurePose,
   impactSeconds,
   PERSON_WALL_RADIUS,
   moodFor,
-  strideAngle,
   trackMover,
   type Mover,
 } from "./crowdMood.ts";
@@ -82,21 +79,6 @@ describe("customerCue", () => {
     it("hails the cab", () => {
       expect(customerCue(false).mood).toBe("hail");
     });
-  });
-});
-
-describe("strideAngle", () => {
-  it("is zero when standing", () => {
-    expect(strideAngle(0.3, 0)).toBe(0);
-  });
-
-  it("repeats every stride cycle", () => {
-    expect(strideAngle(0.3 + STRIDE_CYCLE, 1)).toBeCloseTo(strideAngle(0.3, 1));
-  });
-
-  it("swings opposite half a cycle later", () => {
-    const quarter = STRIDE_CYCLE / 4;
-    expect(strideAngle(quarter, 1)).toBeCloseTo(-strideAngle(quarter + STRIDE_CYCLE / 2, 1));
   });
 });
 
@@ -271,26 +253,6 @@ describe("Reactions", () => {
           along < CAB_HALF_LENGTH + PERSON_RADIUS && across < CAB_HALF_WIDTH + PERSON_RADIUS;
         expect(hit && person.lift < 1.4).toBe(false);
       }
-    });
-  });
-});
-
-describe("figurePose", () => {
-  describe("when hailing", () => {
-    it("raises an arm overhead", () => {
-      expect(figurePose("hail", 0, 0).armRight).toBeGreaterThan(Math.PI / 2);
-    });
-  });
-
-  describe("when idle", () => {
-    it("keeps the legs together", () => {
-      expect(figurePose("idle", 1, 0).stride).toBe(0);
-    });
-  });
-
-  describe("when walking", () => {
-    it("swings the legs with the stride", () => {
-      expect(figurePose("walk", 0, 0, 0, undefined, 0.3).stride).toBe(0.3);
     });
   });
 });
