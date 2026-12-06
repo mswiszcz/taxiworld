@@ -27,18 +27,20 @@ Read `docs/superpowers/ledger/briefs/tr-common.md` and `docs/superpowers/ledger/
    export async function loadVehicleAtlas(
      { vehicleAtlas, anisotropy }: Pick<QualityProfile, "vehicleAtlas" | "anisotropy">,
      load: TextureLoad = loadKtx2,
-   ): Promise<Texture>
+   ): Promise<Texture>;
    ```
 
    URL `${import.meta.env.BASE_URL}textures/vehicles-${vehicleAtlas}.ktx2`, `colorSpace = SRGBColorSpace`, `flipY = false`, `anisotropy` from the profile.
+
 3. `tint.ts`: turn the module-level material construction into one factory and keep the shared instance:
 
    ```ts
-   export function createTintMaterial(map?: Texture): MeshStandardMaterial
+   export function createTintMaterial(map?: Texture): MeshStandardMaterial;
    export const tintMaterial = createTintMaterial();
    ```
 
    The factory builds the material with the same options, the same `withVertexAo(reflectSky(...))` wrapping and the same `onBeforeCompile` patch as today, plus `map` when given. `tintMaterial` (no map) stays what rivals use. Check that the wrappers and the patch still compose when `map` is set: three.js multiplies `map` into `diffuseColor` before vertex colour, so tint, glow and AO keep working without shader edits. If the existing `onBeforeCompile` is overwritten or chained by the wrappers, keep the same order as today.
+
 4. `bakeTinted`: keep the `uv` attribute when EVERY mesh under the root has one; when any mesh lacks it, no part keeps it (so `mergeGeometries` never sees mixed attribute sets, and rivals stay without UVs). `standIn()` stays without `uv`.
 5. `worldView.ts`: `WorldView` takes the loaded atlas as a new constructor argument `vehicleAtlas: Texture`, placed right after `wheelRange`. It builds ONE `createTintMaterial(vehicleAtlas)` and uses it for all seven traffic layers and for `this.wheels`. Rivals are untouched.
 6. Callers: load the atlas with `loadVehicleAtlas(quality)` wherever each caller already awaits its other assets before constructing `WorldView` (follow `loadPropAtlas` / `loadLibrary` in that caller), and pass it in. Test callers pass a `new Texture()`.
