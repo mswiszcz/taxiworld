@@ -82,6 +82,7 @@ import { bodyQuads } from "./buildings/decor/walls.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
   CORNICE,
+  steppedCornice,
   ledgeLines,
   ledgeQuads,
   profileQuads,
@@ -90,13 +91,17 @@ import {
   type LedgeSet,
   type Profile,
 } from "./buildings/decor/ledges.ts";
+import { pilasterQuads } from "./buildings/decor/pilasters.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
+import { baseLook, planPlots, plotAt, type PlotLook, type SlicePlots } from "./buildings/plots.ts";
 import {
   type RoofDeck,
   insetRing,
   roofFaces,
   sameShape,
+  splitFace,
   type HeightOnRoof,
+  type RoofPoint,
 } from "./buildings/roofShape.ts";
 import {
   FLAT_UV,
@@ -267,7 +272,8 @@ export type PieceKind =
   | "roofBox"
   | "awning"
   | "shopSign"
-  | "ledge";
+  | "ledge"
+  | "pilaster";
 
 export interface SliceOutline {
   id: number;
@@ -687,6 +693,17 @@ function clipSpans(current: readonly Span[], allowed: readonly Span[]): Span[] {
   );
 }
 
+function withoutSpans(current: readonly Span[], removed: readonly Span[]): Span[] {
+  return removed.reduce<Span[]>(
+    (kept, [low, high]) =>
+      clipSpans(kept, [
+        [0, low],
+        [high, 1],
+      ]),
+    [...current],
+  );
+}
+
 function openSpans(
   [a, b]: [Vec2, Vec2],
   [oa, ob]: [Vec2, Vec2],
@@ -757,6 +774,8 @@ function sliceParts(
   own: Vec2[],
   context: BuildingContext,
   shopfronts: readonly ShopFrontage[],
+  fronts: SliceEnvelope,
+  plots: SlicePlots,
 ): SliceDrawing {
   const { ring, edges, start, wallTop: top, attic, grid } = slice;
   const heightAt = context.surface.surfaceHeight;
@@ -765,7 +784,8 @@ function sliceParts(
   const facades = edges.map((edge): [number, number] =>
     edge.kind === "cut" ? PLAIN : [style.windows, groundBand(style)],
   );
-  const body = quadGeometry(bodyQuads(slice, exposed, facades, style))!;
+  const keepOuts = context.keepOuts.get(slice.id) ?? [];
+  const body = quadGeometry(bodyQuads(fronts, exposed, facades, style, plots))!;
   setPavement(body, heightAt);
   const copingSpans = edges.map((edge, i) => (edge.street ? spans[i]! : []));
   const record = context.record;
@@ -782,11 +802,11 @@ function sliceParts(
   if (!slice.undercroft && style.kind !== "glass") {
     const ledges = quadGeometry(
       ledgeQuads(
-        frontages(slice, context.roads),
+        fronts,
         exposed,
         ledgeLines(grid, context.detail.ledges),
         context.slices,
-        context.keepOuts.get(slice.id) ?? [],
+        keepOuts,
         fasciaSpans(shopfronts),
         new Color(style.trim),
       ),
@@ -794,6 +814,9 @@ function sliceParts(
     if (ledges) parts.push(ledges);
     drawn("ledge", ledges);
   }
+  const pilasters = quadGeometry(pilasterQuads(slice, plots.joints, new Color(style.trim)));
+  if (pilasters) parts.push(pilasters);
+  drawn("pilaster", pilasters);
   const shops = shopfrontMeshes(ring, shopfronts, start);
   if (shops) parts.push(shops);
   drawn("shopSign", shops);
@@ -801,7 +824,7 @@ function sliceParts(
   const corniceSpans =
     attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
   const line = roofline(
-    { ring, party, spans: corniceSpans, style, start, top, attic, roof: slice.roof },
+    { ring, party, spans: corniceSpans, style, start, top, attic, roof: slice.roof, plots },
     detail.roofDetail && !slice.undercroft?.low,
   );
   parts.push(...line.parapets);
@@ -821,8 +844,8 @@ function sliceParts(
   };
   const { roof } = line;
   if (roof) {
-    parts.push(roof.geometry);
-    drawn("roof", roof.geometry);
+    parts.push(...roof.geometries);
+    drawn("roof", ...roof.geometries);
   }
   parts.push(...line.edges, ...line.chimneys, ...line.boxes);
   drawn("edge", ...line.edges);
@@ -954,6 +977,7 @@ export interface RooflineFrame {
   top: number;
   attic: number;
   roof: RoofEnvelope;
+  plots: SlicePlots;
 }
 
 export interface RooflineParts {
@@ -965,22 +989,40 @@ export interface RooflineParts {
 }
 
 export function roofline(
-  { ring, party, spans, style, start, top, attic, roof: shape }: RooflineFrame,
+  { ring, party, spans, style, start, top, attic, roof: shape, plots }: RooflineFrame,
   detail: boolean,
   profile: Profile = CORNICE,
 ): RooflineParts {
   const roof = shape.inner
-    ? roofGeometry(ring, party, shape, shape.inner, [top, start], style)
+    ? roofGeometry(ring, party, shape, shape.inner, [top, start], style, plots)
     : undefined;
   const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const corniced = attic > 0;
+  const section = detail ? profile : profile.slice(1);
+  const finish = { color: new Color(style.trim), band };
+  const raised = plots.plots.flatMap(({ look, spans: own }) =>
+    look.course > 0
+      ? [{ height: look.course, spans: spans.map((open, i) => clipSpans(open, own[i]!)) }]
+      : [],
+  );
+  const level = spans.map((open, i) =>
+    raised.reduce((kept, { spans: steps }) => withoutSpans(kept, steps[i]!), [...open]),
+  );
   const cornice = corniced
-    ? quadGeometry(
-        profileQuads(ring, spans, top - attic, detail ? profile : profile.slice(1), {
-          color: new Color(style.trim),
-          band,
-        }),
-      )
+    ? quadGeometry([
+        ...profileQuads(ring, level, top - attic, section, finish),
+        ...raised.flatMap(({ height, spans: steps }) =>
+          profileQuads(
+            ring,
+            steps,
+            top - attic,
+            steppedCornice(section, height),
+            finish,
+            undefined,
+            () => true,
+          ),
+        ),
+      ])
     : undefined;
   const parapets = cornice ? [cornice] : [];
   const line = { parapets, roof, edges: [], chimneys: [], boxes: [] };
@@ -1092,7 +1134,7 @@ function coping(
 }
 
 interface Roof {
-  geometry: BufferGeometry;
+  geometries: BufferGeometry[];
   rise: number;
   top: Vec2[];
   gables: Gable[];
@@ -1107,6 +1149,7 @@ function roofGeometry(
   inner: Vec2[],
   [foot, start]: [foot: number, start: number],
   style: FacadeStyle,
+  plots: SlicePlots,
 ): Roof | undefined {
   const tiles = new Color(style.roof);
   const tileSurface = roofSurface(style.roof);
@@ -1116,6 +1159,7 @@ function roofGeometry(
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const gables: Gable[] = [];
   const quads: Quad[] = [];
+  const strips: BufferGeometry[] = [];
   for (const i of party) {
     const j = (i + 1) % ring.length;
     const [a, b] = [ring[i]!, ring[j]!];
@@ -1159,18 +1203,38 @@ function roofGeometry(
       continue;
     }
     const a = ring[edge]!;
-    const d = direction(a, ring[(edge + 1) % ring.length]!);
+    const b = ring[(edge + 1) % ring.length]!;
+    const d = direction(a, b);
     const up: Vec2 = [-d[1], d[0]];
-    quads.push({
-      corners,
-      uv: points.map(([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)]),
-      color: tiles,
-      facade: PLAIN,
-      surface: tileSurface,
+    const joints = plots.joints.flatMap(({ edge: other, at }) =>
+      other === edge && at > 0 && at < 1 ? [at] : [],
+    );
+    const split = splitFace(points, [a, b], joints);
+    const bounds = split.length > 1 ? [0, ...joints.sort((p, q) => p - q), 1] : [0, 1];
+    const pieces = split.flatMap((piece, k): Quad[] => {
+      const roofColour = plotAt(plots, edge, (bounds[k]! + bounds[k + 1]!) / 2)?.look.roof;
+      const color = roofColour ? new Color(roofColour) : tiles;
+      const surface = roofColour ? roofSurface(roofColour) : tileSurface;
+      const uv = ([p, h]: RoofPoint): [number, number] => [
+        along(a, d, p),
+        Math.hypot(along(a, up, p), h - eaves),
+      ];
+      return piece.slice(2).map((_, m) => {
+        const fan = [piece[0]!, piece[m + 1]!, piece[m + 2]!];
+        return {
+          corners: fan.map(([p, h]) => at(p, h)),
+          uv: fan.map(uv),
+          color,
+          facade: PLAIN,
+          surface,
+        };
+      });
     });
+    if (split.length === 1) quads.push(...pieces);
+    else strips.push(...[quadGeometry(pieces)].filter((strip) => strip !== undefined));
   }
-  const geometry = quadGeometry(quads);
-  return geometry && { geometry, rise, top: inner, gables };
+  const geometries = [quadGeometry(quads), ...strips].filter((part) => part !== undefined);
+  return geometries.length > 0 ? { geometries, rise, top: inner, gables } : undefined;
 }
 
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
@@ -1364,19 +1428,27 @@ function buildBuildingChunks(
   const exposures: [Exposure, RoofLine, BufferGeometry[]][] = [];
   const { record } = decor;
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints);
+  const looks = new Map<number, PlotLook>();
   for (const slice of env.slices) {
     const index = slice.building;
     const outline: SliceOutline = { id: slice.id, ring: slice.ring };
     const { footprint } = buildings[index]!;
+    const style = env.styles[index]!;
+    const fronts = frontages(slice, context.roads);
+    const keepOuts = context.keepOuts.get(slice.id) ?? [];
+    const plots = planPlots(fronts, exposed.get(slice.id)!, keepOuts, style, looks.get(index));
+    looks.set(index, plots.plots.at(-1)?.look ?? baseLook(style));
     const drawing = sliceParts(
       slice,
       exposed.get(slice.id)!,
-      env.styles[index]!,
+      style,
       footprint,
       record
         ? { ...context, record: (piece) => record(index, { ...piece, slice: outline }) }
         : context,
       shopfronts.get(slice.id) ?? [],
+      fronts,
+      plots,
     );
     const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
     for (const geometry of copings)

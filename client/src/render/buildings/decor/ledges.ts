@@ -56,6 +56,19 @@ export const CORNICE: Profile = [
   [0, 1.05],
 ];
 
+const COURSE_OUT = 0.2;
+
+export function steppedCornice(profile: Profile, height: number): Profile {
+  const [, top] = profile.at(-1)!;
+  return [
+    ...profile.slice(0, -1),
+    [COURSE_OUT, top],
+    [COURSE_OUT, top + height],
+    [0, top + height],
+    [0, top],
+  ];
+}
+
 export const BAND: Profile = [
   [0, 0],
   [0.35, 0],
