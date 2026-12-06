@@ -61,6 +61,7 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
   - a missing node or material, a GLB that no family lists, or a listed GLB that is missing;
   - a body-kit part mesh whose attribute set (names, indexed or not) differs from its host mesh of the same material, which the client could not merge;
   - a KTX2 whose width disagrees with its `-<size>` name, that is not a power of two (per tile for strips), lacks a full mip chain, is wider than every profile, or has no variant within some profile's maximum.
+  - a prop atlas cell (`tools/art/source/props_atlas.json`) that holds only the fill colour, a prop GLB with more than 10 % of its vertices on unbaked texels, or UVs outside the GLB's own cell (`tools/art/atlasCells.ts`); `node tools/art/check.ts --atlas PNG` checks another atlas image against the shipped GLBs.
 
   `tools/art/check.test.ts` runs the same check, so `npm test` fails on a regression. The pure rules live in `tools/art/budget.ts`.
 

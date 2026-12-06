@@ -29,3 +29,8 @@ Run at the repo root:
 - `npm run mapgen -- london` — regenerate a city from OSM.
 
 In the Claude Code sandbox `~/.npm` is not writable: prefix npm commands with `npm_config_cache=$TMPDIR/npm-cache`.
+
+## Pitfalls
+
+- After any atlas bake, check that every cell holds baked texels and not the fill colour (`npm run art:check` enforces it).
+- Any new placement rule keyed on area or road kind must be checked against `shared/data/school.json`, which is made entirely of plazas and service roads.
