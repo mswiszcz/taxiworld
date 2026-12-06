@@ -2,10 +2,12 @@ import {
   BufferAttribute,
   Color,
   BoxGeometry,
+  CanvasTexture,
   CylinderGeometry,
   Mesh,
   MeshStandardMaterial,
   SphereGeometry,
+  SRGBColorSpace,
   type BufferGeometry,
   type Object3D,
   type ColorRepresentation,
@@ -43,6 +45,20 @@ export function reflectSky<T extends MeshStandardMaterial>(material: T, intensit
 export function setSkyReflection(map: Texture | null): void {
   skyReflection = map;
   for (const material of skyReflective) material.envMap = map;
+}
+
+export function canvasTexture(
+  size: number,
+  draw: (context: CanvasRenderingContext2D) => void,
+): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) draw(context);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
 }
 
 export function mesh(

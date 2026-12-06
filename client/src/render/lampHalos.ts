@@ -1,8 +1,8 @@
+import { canvasTexture } from "./models/parts.ts";
 import {
   AdditiveBlending,
   Box3,
   type BufferAttribute,
-  CanvasTexture,
   Color,
   DynamicDrawUsage,
   InstancedMesh,
@@ -10,7 +10,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
-  SRGBColorSpace,
   Vector3,
   type Material,
   type Object3D,
@@ -71,12 +70,7 @@ export function carLamps(model: Object3D): CarLamp[] {
 let haloMap: Texture | undefined;
 
 function haloTexture(): Texture {
-  if (haloMap) return haloMap;
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const context = canvas.getContext("2d");
-  if (context) {
+  haloMap ??= canvasTexture(64, (context) => {
     const glow = context.createRadialGradient(32, 32, 0, 32, 32, 32);
     glow.addColorStop(0, "rgba(255,255,255,1)");
     glow.addColorStop(0.2, "rgba(255,255,255,0.75)");
@@ -84,9 +78,7 @@ function haloTexture(): Texture {
     glow.addColorStop(1, "rgba(255,255,255,0)");
     context.fillStyle = glow;
     context.fillRect(0, 0, 64, 64);
-  }
-  haloMap = new CanvasTexture(canvas);
-  haloMap.colorSpace = SRGBColorSpace;
+  });
   return haloMap;
 }
 

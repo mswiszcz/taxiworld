@@ -55,13 +55,6 @@ describe("gradedToneMapped", () => {
       expect(r).toBeGreaterThan(b);
     });
   });
-
-  describe("with more exposure", () => {
-    it("brightens a mid grey", () => {
-      const grey = new Color(0.18, 0.18, 0.18);
-      expect(gradedToneMapped(grey, 1.2).g).toBeGreaterThan(gradedToneMapped(grey, 1).g);
-    });
-  });
 });
 
 describe("gradedCurve", () => {

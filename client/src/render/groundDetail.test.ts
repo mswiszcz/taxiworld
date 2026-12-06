@@ -13,7 +13,7 @@ function loader(): { load: (url: string) => Promise<Texture>; urls: string[] } {
   };
 }
 
-const PHONE = { name: "phone", groundTexture: 512, anisotropy: 4 } as const;
+const PHONE = { groundTexture: 512, anisotropy: 4, groundAnisotropy: 8 } as const;
 
 describe("loadSurfacePack", () => {
   describe("with a desktop ground size", () => {
@@ -21,7 +21,7 @@ describe("loadSurfacePack", () => {
       const { load, urls } = loader();
       await loadSurfacePack(
         "walls",
-        { name: "desktop", groundTexture: 1024, anisotropy: 16 },
+        { groundTexture: 1024, anisotropy: 16, groundAnisotropy: 16 },
         load,
       );
       expect(urls).toEqual(["/textures/surface/walls-512.ktx2"]);
@@ -31,7 +31,11 @@ describe("loadSurfacePack", () => {
   describe("with the low ground size", () => {
     it("fetches the 256 pack", async () => {
       const { load, urls } = loader();
-      await loadSurfacePack("ground", { name: "low", groundTexture: 256, anisotropy: 2 }, load);
+      await loadSurfacePack(
+        "ground",
+        { groundTexture: 256, anisotropy: 2, groundAnisotropy: 2 },
+        load,
+      );
       expect(urls).toEqual(["/textures/surface/ground-256.ktx2"]);
     });
   });
@@ -44,21 +48,14 @@ describe("loadSurfacePack", () => {
       expect(texture.wrapT).toBe(RepeatWrapping);
     });
 
-    it("sharpens the phone ground only", async () => {
+    it("sharpens the ground by its own setting", async () => {
       const { load } = loader();
       const ground = await loadSurfacePack("ground", PHONE, load);
       const walls = await loadSurfacePack("walls", PHONE, load);
-      expect([ground.anisotropy, walls.anisotropy]).toEqual([8, 4]);
-    });
-
-    it("keeps the low anisotropy", async () => {
-      const { load } = loader();
-      const ground = await loadSurfacePack(
-        "ground",
-        { name: "low", groundTexture: 256, anisotropy: 2 },
-        load,
-      );
-      expect(ground.anisotropy).toBe(2);
+      expect([ground.anisotropy, walls.anisotropy]).toEqual([
+        PHONE.groundAnisotropy,
+        PHONE.anisotropy,
+      ]);
     });
   });
 });
