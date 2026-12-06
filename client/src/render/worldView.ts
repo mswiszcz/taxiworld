@@ -344,10 +344,8 @@ export class WorldView {
     const shut = new ShutZones(events);
     this.crowd = new CrowdSpots(roads, {
       isFree: (x, y) =>
-        !world.isBlocked(x, y, LANE_CLEARANCE) &&
-        !world.isInWater(x, y) &&
-        !shut.contains(x, y) &&
-        !this.obstructed(x, y, LANE_CLEARANCE),
+        !world.isBlocked(x, y, LANE_CLEARANCE) && !world.isInWater(x, y) && !shut.contains(x, y),
+      isObstructed: (x, y) => this.obstructed(x, y, LANE_CLEARANCE),
       heightAt: (x, y) => world.groundHeight(x, y),
     });
     this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);

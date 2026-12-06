@@ -22,6 +22,7 @@ export interface CrowdSpot {
 
 export interface CrowdSite {
   isFree(x: number, y: number): boolean;
+  isObstructed(x: number, y: number): boolean;
   heightAt(x: number, y: number): number;
 }
 
@@ -202,7 +203,7 @@ export class CrowdSpots {
     for (const along of [s - GROUP_HALF_WIDTH, s, s + GROUP_HALF_WIDTH]) {
       for (let offset = -lane.out; offset <= lane.out; offset += LANE_STEP) {
         const { x, y } = this.point(lane.segment, along, offset, this.probe);
-        if (this.onRoad(x, y, seg.road) || !this.site.isFree(x, y)) return false;
+        if (this.onRoad(x, y, seg.road) || this.site.isObstructed(x, y)) return false;
       }
     }
     return true;
@@ -241,8 +242,8 @@ export class CrowdSpots {
   }
 
   private walkable(segment: number, s: number, offset: number): boolean {
-    this.point(segment, s, offset, this.probe);
-    return !this.onRoad(this.probe.x, this.probe.y) && this.site.isFree(this.probe.x, this.probe.y);
+    const { x, y } = this.point(segment, s, offset, this.probe);
+    return !this.onRoad(x, y) && this.site.isFree(x, y) && !this.site.isObstructed(x, y);
   }
 
   private buildRuns(segment: number, side: 1 | -1, band: number): Lane[] {
