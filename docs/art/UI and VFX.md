@@ -72,9 +72,9 @@ Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap 
 
 | Setting    | Value                                                                                                                                                                                                                                                                                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Tone map   | `CustomToneMapping` from `render/toneCurve.ts`: Neutral, then the grade (see below); exposure 1.0, sRGB output                                                                                                                                                                                                                 |
-| Sun        | `#FFE8CD`, intensity 3.15, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map                       |
-| Hemisphere | sky `#EEF1F7`, ground `#B7AEA2`, 1.6; sky environment 0.26 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                                               |
+| Tone map   | `CustomToneMapping` from `render/toneCurve.ts`: Neutral, then the grade (see below); exposure 1.1, sRGB output                                                                                                                                                                                                                 |
+| Sun        | `#FFD9A8`, intensity 3.2, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map                        |
+| Hemisphere | sky `#D8D2E6` (pale lilac), ground `#C9A988` (warm), 2.6; sky environment 0.25 from the painted sky (`Stage.setSky`). Shade stays lifted and turns blue-violet through the curve's split-tone; a saturated blue fill would be crushed to navy by Neutral's toe, which subtracts an offset set by the darkest channel           |
 | Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#8CD6FE` from 300 m (phone and low have no output pass and three fogs after tone mapping, so `horizonFog` runs the colour through the same curve in TypeScript) |
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
@@ -101,7 +101,7 @@ The grade lives in the tone curve, so every profile gets the same one from one f
 | Shadows    | 8 % × (1 − luma)² towards `#5C6BFF` at the same luma (cool blue-violet) |
 | Highlights | 6 % × luma² towards `#FFC98A` at the same luma (warm)                   |
 
-Phone and low render straight to the canvas, so every material applies the curve per fragment. Desktop renders into the half-float target and three's own `OutputPass` applies `CUSTOM_TONE_MAPPING` once. `gradedToneMapped` is the TypeScript mirror for colours three never tone-maps (the background clear colour and the fog colour on direct profiles). Measured: the horizon `#8CD6FE` shows as `#77CEFC` through the desktop composer and as `#77CEFC` from the mirror on low.
+Phone and low render straight to the canvas, so every material applies the curve per fragment. Desktop renders into the half-float target and three's own `OutputPass` applies `CUSTOM_TONE_MAPPING` once. `gradedToneMapped` is the TypeScript mirror for colours three never tone-maps (the background clear colour and the fog colour on direct profiles). Measured: the horizon `#8CD6FE` shows as `#7CD1FF` through the desktop composer and as `#7CD1FF` from the mirror on low.
 
 The vignette is a CSS overlay (`.game-vignette` over the game canvas, `.camera-vignette` in the dev camera): black at 9 % from 36 to 84 % of the viewport height out from the centre. It costs no GPU time, and `__camera.look()` does not see it.
 
@@ -122,7 +122,7 @@ The vignette is a CSS overlay (`.game-vignette` over the game canvas, `.camera-v
 
 ### Sky environment
 
-`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.26 (`scene.environmentIntensity`, which also sets paint and glass reflections, as no material has its own `envMap`). Car paint is roughness 0.37, metalness 0.12 (`models/car.ts`). The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the panorama's horizon colour, `#8CD6FE` (`PANORAMA_HORIZON` in `sky.ts`).
+`Stage.setSky` renders the painted sky once into the scene's environment map (`PMREMGenerator.fromScene`, 256), so car paint and glass reflect it. The environment intensity is 0.25 (`scene.environmentIntensity`, which also sets paint and glass reflections, as no material has its own `envMap`). Car paint is roughness 0.37, metalness 0.12 (`models/car.ts`). The garage preview renders the gradient from `render/environment.ts` (`applySkyEnvironment`) at 0.6. The background and fog use the panorama's horizon colour, `#8CD6FE` (`PANORAMA_HORIZON` in `sky.ts`).
 
 ## VFX
 

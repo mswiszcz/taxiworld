@@ -1,6 +1,6 @@
 import { Color, ShaderChunk, SRGBColorSpace } from "three";
 
-export const EXPOSURE = 1;
+export const EXPOSURE = 1.1;
 
 const CUSTOM_STUB = "vec3 CustomToneMapping( vec3 color ) { return color; }";
 const NEUTRAL_START = 0.76;

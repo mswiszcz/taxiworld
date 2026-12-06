@@ -40,7 +40,7 @@ describe("loadSky", () => {
   });
 });
 
-const SCREEN_SKY_AT_HORIZON = new Color("#77CEFC");
+const SCREEN_SKY_AT_HORIZON = new Color("#7CD1FF");
 const SCREEN_TOLERANCE = 4 / 255;
 
 function srgb(color: Color): number[] {
