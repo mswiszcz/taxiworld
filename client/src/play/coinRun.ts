@@ -35,6 +35,8 @@ export interface CoinRunDeps {
   popups: WorldPopups;
   particles: Particles;
   effects: () => CabEffects | undefined;
+  reducedMotion: boolean;
+  vfx: number;
 }
 
 type CoinEvent = Extract<GameEvent, { kind: "coin" | "coinTrail" }>;
@@ -48,7 +50,7 @@ export class CoinRun {
   private lastCoinAt = -Infinity;
 
   constructor(private readonly deps: CoinRunDeps) {
-    this.view = new CoinView(deps.sites);
+    this.view = new CoinView(deps.sites, deps.reducedMotion, deps.vfx);
   }
 
   reset(): void {

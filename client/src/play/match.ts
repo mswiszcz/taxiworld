@@ -321,6 +321,8 @@ export class Match {
       popups: this.popups,
       particles: scene.worldView.particles,
       effects: () => this.scene?.effects,
+      reducedMotion: scene.reducedMotion,
+      vfx: quality.vfx,
     });
     this.smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,

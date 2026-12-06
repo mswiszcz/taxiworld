@@ -396,7 +396,7 @@ The decorative street life is separate: `StreetSmash` breaks it locally for any 
 
 ### Coins
 
-`CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (two instanced layers: coins and ring hoops). Own-cab collection is predicted; see [[Game Feel#Coins]].
+`CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (three draw calls: instanced bevelled lathe coins with a rim and an embossed £ face (`coinViewGeometry.ts`), instanced hoops with 12 bulbs, and one `Glints` point cloud (`vfx/glint.ts`)). About one coin in six, and about a quarter of the hoop bulbs, twinkle a procedural four-point star at a fixed per-coin phase; the share scales with `QualityProfile.vfx`, and reduced motion holds each star at one size. The glint cloud and the instance layers start hidden, so the group is marked `userData.warmHidden` and `warmRenderer` shows it while compiling. Own-cab collection is predicted; see [[Game Feel#Coins]].
 
 ### Daily events
 

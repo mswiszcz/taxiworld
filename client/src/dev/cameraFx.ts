@@ -162,7 +162,7 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
       const sites = coinSites(city, world);
       const site = nearest(sites, at, (candidate) => candidate.anchor);
       if (!site) return [];
-      const view = new CoinView(sites);
+      const view = new CoinView(sites, false, context.quality.vfx);
       view.update({
         time,
         groups: [{ site: site.index, mask: fullMask(site) }],

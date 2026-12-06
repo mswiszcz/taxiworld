@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, type WebGLRenderer } from "three";
+import { Group, Mesh, PerspectiveCamera, Scene, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { warmRenderer } from "./stage.ts";
 
@@ -39,5 +39,26 @@ describe("warmRenderer", () => {
       await vi.advanceTimersByTimeAsync(WARM_WAIT_MS);
       await expect(pending).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("warmRenderer with hidden effects", () => {
+  it("shows a marked hidden mesh while compiling, then hides it again", async () => {
+    const { renderer, compileAsync } = fakeRenderer(false);
+    const scene = new Scene();
+    const group = new Group();
+    group.userData.warmHidden = true;
+    const mesh = new Mesh();
+    mesh.visible = false;
+    group.add(mesh);
+    scene.add(group);
+    const seen: boolean[] = [];
+    compileAsync.mockImplementation(() => {
+      seen.push(mesh.visible);
+      return Promise.resolve();
+    });
+    await warmRenderer(renderer, scene, new PerspectiveCamera(), [], undefined);
+    expect(seen).toEqual([true]);
+    expect(mesh.visible).toBe(false);
   });
 });
