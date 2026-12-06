@@ -325,6 +325,20 @@ The command writes `shared/data/london-soho.json`.
 > [!warning] Stale district downloads
 > `london-covent-garden` and `london-soho` were built from an older OSM download than the cache now holds. Re-running `npm run mapgen -- london-covent-garden` or `london-soho` reads the newer cached download (`fetchOverpass` keys its cache by query), so their streets change, and their ad slots change with them.
 
+## Driving School level
+
+The `school` level is hand-authored. It is not built from OpenStreetMap. `tools/schoolgen/layout.ts` builds it, and `npm run schoolgen` (`tools/schoolgen/index.ts`) writes `shared/data/school.json` in the `CityData` format, so the server and client load it like any city. Its id is `SCHOOL_LEVEL_ID` (`shared/src/school.ts`). It is in `LEVEL_IDS` but not in `CITIES`, so it is never a public city, a party district or a `random` party map. `GET /api/cities/school` serves it ([[Server#HTTP API]]).
+
+Layout, in metres (`x` east, `y` north):
+
+- Bounds: x −200 to 200, y −150 to 150. The plaza covers the bounds inset by 5 m (`PERIMETER_INSET`). The ground is flat at 0 m.
+- Drift Slalom: a 24 m wide service road along y −110 from x −185 to x 168, which runs 80 m past the last gate. The gates come from the lesson data.
+- Bridge Jump: a 24 m wide run-up road ends at the ramp. The ramp is 9 m long, 8 m wide and 2.2 m high, ending at the lip (−126, 110). The water channel runs from 3 m to 17 m past the lip and is 36 m wide. A 24 m wide landing road starts at the channel's far edge and runs 100 m on.
+- Three Fares: 10 m wide minor roads along y −50 and y 50 from x −140 to 60, and along x −140, −40 and 60 from y −50 to 50.
+- Nine sheds, 6 to 14 m tall, as building footprints.
+
+What the channel meets in code: `throughRiver` (`shared/src/waterfront.ts`) picks a river only when its polygon has an edge on the map cut, 0.3 m inside the bounds. The channel stays well inside the bounds, so it is not a through river. Its area is 14 m × 36 m = 504 m², below `DEEP_WATER_M2` (2000 m², `shared/src/constants.ts`), so `shared/src/physics.ts` treats it as shallow water.
+
 ## Current cities
 
 | id     | bbox (S, W, N, E)                  | size          | raw elevation | relief (×3) | ramps | smashables | file    |

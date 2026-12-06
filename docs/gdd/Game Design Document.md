@@ -38,7 +38,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 ## Pillars
 
 1. **Every fare is a sprint.** A trip lasts from about 20 seconds to a couple of minutes, scaling with the driving route ([[Game Rules#Fare timer]]), and has a start, a route choice and a finish. Failure is cheap; the next customer is seconds away.
-2. **Show-off driving pays.** Drifts, close shaves, hops over cars, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
+2. **Show-off driving pays.** Drifts, close shaves, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
 3. **Spectacle and joy.** Every action should look and sound bigger than real life: passengers leap into the cab, crowds cheer, the camera kicks, tips pop in loud type. A player who earns nothing should still grin.
 4. **Crowded, not lonely.** The city is full of rivals going for the same customers. You race them to a fare, ram them to steal it, and chase the crown. Other players are the replay value the single-player genre never had.
 5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". A new city every week keeps that skill fresh.
@@ -122,13 +122,12 @@ Tips are the style reward. They pay only while carrying (except Poach), build up
 | ----------- | --------------------------------------------------------- |
 | Drift       | Holding a drift                                           |
 | Close Shave | Passing very close to a car at speed without touching     |
-| Hop Over    | Hopping clean over another car                            |
 | Air Time    | Real air off a crest or ramp                              |
 | Smash       | Breaking a food cart, bin or bollard                      |
 | Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
-- Air only pays when it comes from the world or clears a car. A hop on flat ground pays nothing, so the hop button is never a money button.
+- Air only pays when it comes from the world: a terrain crest or a ramp.
 - **Combos:** tips close together raise a combo that multiplies each tip, capped. Hitting traffic, splashing, or the fare ending resets it. Walls and other cabs do not, so rivals cannot break your combo by bumping you.
 - Style must be **visible**: every tip pops in loud type with its amount, the combo counter grows, the driver fist-pumps and crowds cheer. A bigger combo should look and sound bigger.
 
@@ -163,6 +162,21 @@ A group of friends on a call, or in the same room, can play a private game toget
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
 - **Two players minimum.** A party needs at least two humans to start. A solo party would be a way to farm Cab Coins, so a round that drops below two humans ends the game early.
 - **Economy.** Party shifts pay the grade payout and street coins, as in public. They pay no placement bonus and stay off the public boards and personal bests.
+
+## Driving School
+
+Driving School is a solo mode that teaches the moves. It runs in the browser, so it needs nobody online and no server round trip per run. Rules and numbers: [[Game Rules#Driving School]].
+
+- **Who it's for.** Players who want to learn the controls before a shift, with no other cabs on the road.
+- **Lessons.** Three lessons, each rated in stars:
+  - Drift Slalom: drift through ten gates in 40 seconds.
+  - Bridge Jump: clear the water channel with a ramp jump in 30 seconds.
+  - Three Fares: drop three passengers in 60 seconds.
+- **Stars.** Each lesson keeps its best result as up to three stars. A star is a record. It is not a score and ranks nobody.
+- **Pay.** Cab Coins are the only currency. Each new star pays 10 Cab Coins once. A replay that earns no new star pays nothing. There are no leaderboards.
+- **Empty streets, simple fares.** A lesson has no other cabs. The fares in Three Fares are fixed stops, not generated customers. Lessons pay no tips and no fare money.
+- **Optional.** Nothing in public play or shifts depends on stars, and no lesson is needed to start a shift.
+- **Anti-goals.** Driving School respects both rules in [[#Anti-goals]]. It is opt-in, so it is not a forced tutorial. Its stars add no second score beside £, because a star only pays Cab Coins once.
 
 ## Cities
 
@@ -230,6 +244,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 - **Shift placement**: rank and licence grade pay out at shift end (S best). Payouts were raised by half when shifts got longer, so shop progress per minute of play stays about the same. See [[Game Rules#Shift payout]].
 - **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
 - **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
+- **Driving School**: each new star pays 10 Cab Coins once. See [[Game Rules#Driving School]].
 
 ### What the wallet buys
 
@@ -273,13 +288,12 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 | Steer            | Analogue on gamepad and touch                                                                                                       |
 | Handbrake        | Starts drifts                                                                                                                       |
 | Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]).                      |
-| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip                                                                          |
 | Use item         | Fires the held parcel item                                                                                                          |
 | Next shift       | Enter / Start / tap                                                                                                                 |
 | Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]). |
 
-- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash, drift and hop.
-- **Touch:** a floating stick on the left, DRIFT, DASH, HOP and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
+- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
+- **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
 - **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
 
 ## HUD and feel

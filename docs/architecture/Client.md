@@ -69,7 +69,7 @@ Pure modules (no DOM, no WebGL) carry the logic and have unit tests. Glue module
 |             | `speedometer.ts`, `portrait.ts`, `cityCard.ts`                                                                                    | glue      | SVG speed dial, driver/passenger portraits, London world card.                                                                                                                                                                                                                                                                                               |
 |             | `callouts.ts`, `speechBubbles.ts`, `resultsCard.ts`, `loadingScreen.ts`                                                           | glue      | Countdown and pickup/drop-off callouts, world speech bubbles, staged results card, loading screen.                                                                                                                                                                                                                                                           |
 |             | `popups.ts`                                                                                                                       | glue      | World-anchored "+£0.20" and "TRAIL BONUS" popups.                                                                                                                                                                                                                                                                                                            |
-|             | `touchControls.ts`                                                                                                                | glue      | Touch overlay: stick zone, DRIFT/HOP/DASH/ITEM, pause, rotate overlay; Pointer Events → `TouchPad`. DASH is disabled without a nitro charge.                                                                                                                                                                                                                 |
+|             | `touchControls.ts`                                                                                                                | glue      | Touch overlay: stick zone, DRIFT/DASH/ITEM, pause, rotate overlay; Pointer Events → `TouchPad`. DASH is disabled without a nitro charge.                                                                                                                                                                                                                     |
 |             | `garage.ts`, `garage.css`                                                                                                         | glue      | Garage dialog: Tuning / Paint / Decals / Body kit / Extras / Challenges tabs, live preview stage, shop calls, guest register CTA ([[#Garage]]).                                                                                                                                                                                                              |
 | `game/`     | `partyRoute.ts`, `partyFlow.ts`                                                                                                   | pure      | `parseRoute` for `/p/:code`, `rejoinSession`, and `PartyFlow`: turns server messages into screens and effects (mount, unmount, prefetch, send, fatal).                                                                                                                                                                                                       |
 |             | `partyRoomModel.ts`, `partyCardsModel.ts`, `partyBoard.ts`, `partyCountdown.ts`                                                   | pure      | Room settings edits and the start rule, card rows and podium, the party board rows, countdown beats and benched cabs.                                                                                                                                                                                                                                        |
@@ -192,7 +192,7 @@ Everything that moves is drawn through `InstanceLayer` (an `InstancedMesh` that 
 | Double-Decker / Brolly / Pea-Souper / Royal | bus overlay (cab scaled ×1.2), striped umbrella dome, fog cloud on rivals, additive glow                                                     |
 | Particles                                   | one `Points` buffer: gold/royal trails, Turbo Tea exhaust flame, smash debris, parcel pop, dash flames and pickup sparkles from `CabEffects` |
 
-Your own cab keeps the full rig (spinning wheels with a motion-blur disc at speed, smoothed steering, body on springs with roll, pitch, bounce and landing squash, glowing head/brake/reverse lights, seated driver, fist-pump on tips, door swing on pickup and dropoff) and is rebuilt when its tier changes. Remote cabs lean through their instance matrix ([[Game Feel#Cab body dynamics]]). Every cab levels to the ground from its wheel contacts ([[Vehicles and Characters#Ground levelling]]). Spin-outs add a fast visual yaw on top of the physics heading. Customers leap into the cab on pickup, hop out and cheer on dropoff, and arc 4 m towards the attacker when poached, while the real customer is hidden. Pavement crowds within 35 m of your cab cheer for 2.2 s after a tip or dropoff, leap clear when a car bears down on them and are pushed out of any car footprint, then kept outside buildings and 0.35 m off walls (`CollisionWorld.keepOutside`). A leap tries its full distance on the preferred side, then on the other side, then 1 to 4 m on either side, and does not leap when all of those land inside a building or a wall; only customers hail the cab. See [[Vehicles and Characters#Crowds and customers]].
+Your own cab keeps the full rig (spinning wheels with a motion-blur disc at speed, smoothed steering, body on springs with roll, pitch, bounce and landing squash, glowing head/brake/reverse lights, seated driver, fist-pump on tips, door swing on pickup and dropoff) and is rebuilt when its tier changes. Remote cabs lean through their instance matrix ([[Game Feel#Cab body dynamics]]). Every cab levels to the ground from its wheel contacts ([[Vehicles and Characters#Ground levelling]]). Spin-outs add a fast visual yaw on top of the physics heading. Customers leap into the cab on pickup, jump out and cheer on dropoff, and arc 4 m towards the attacker when poached, while the real customer is hidden. Pavement crowds within 35 m of your cab cheer for 2.2 s after a tip or dropoff, leap clear when a car bears down on them and are pushed out of any car footprint, then kept outside buildings and 0.35 m off walls (`CollisionWorld.keepOutside`). A leap tries its full distance on the preferred side, then on the other side, then 1 to 4 m on either side, and does not leap when all of those land inside a building or a wall; only customers hail the cab. See [[Vehicles and Characters#Crowds and customers]].
 
 ### Effects warm-up
 
@@ -272,7 +272,7 @@ sequenceDiagram
 
 ### Interpolation (remote cabs, traffic)
 
-Snapshots are stamped with their arrival time and server tick and buffered (32 frames; a frame whose tick is not newer than the last is dropped); rendering samples at `now − 100 ms` (linear position, shortest-arc heading, snap over 30 m). When the newest snapshot is older than the render time, each entity keeps moving along its last step for up to `EXTRAPOLATION_MS` (100 ms), then holds. The velocity and heading rate come from the last two frames divided by their server tick gap (not their arrival gap, so a burst of snapshots arriving together does not fling anything), with the speed capped at `MAX_EXTRAPOLATED_SPEED` (70 m/s); teleported and new entities hold. Traffic tuples carry no ground height: each car follows `groundHeight(x, y, previous z)` so it stays on the road it is on (under or over a viaduct). A car drawn for the first time starts on the top surface when its snapshot `deck` flag is set (`TrafficPose.deck`, pushed by `play/match.ts`) and on the ground below every deck otherwise. Their `Pose.z` carries the knock lift from the snapshot (`car.lift`, `play/match.ts`), and when a hop lands `TrafficPoses` starts a damped wobble that plays for 1.5 s. `TrafficPoses` (`render/trafficPoses.ts`) then pitches and rolls each car to the ground under its four wheels with the cab's `TiltFollower` (`render/groundTilt.ts`; axles from the body footprint, `trafficAxles`), smoothed over time, and the car is drawn with `InstanceLayer.pushMatrix` (still one draw call per body style).
+Snapshots are stamped with their arrival time and server tick and buffered (32 frames; a frame whose tick is not newer than the last is dropped); rendering samples at `now − 100 ms` (linear position, shortest-arc heading, snap over 30 m). When the newest snapshot is older than the render time, each entity keeps moving along its last step for up to `EXTRAPOLATION_MS` (100 ms), then holds. The velocity and heading rate come from the last two frames divided by their server tick gap (not their arrival gap, so a burst of snapshots arriving together does not fling anything), with the speed capped at `MAX_EXTRAPOLATED_SPEED` (70 m/s); teleported and new entities hold. Traffic tuples carry no ground height: each car follows `groundHeight(x, y, previous z)` so it stays on the road it is on (under or over a viaduct). A car drawn for the first time starts on the top surface when its snapshot `deck` flag is set (`TrafficPose.deck`, pushed by `play/match.ts`) and on the ground below every deck otherwise. Their `Pose.z` carries the knock lift from the snapshot (`car.lift`, `play/match.ts`), and when a knocked car lands `TrafficPoses` starts a damped wobble that plays for 1.5 s. `TrafficPoses` (`render/trafficPoses.ts`) then pitches and rolls each car to the ground under its four wheels with the cab's `TiltFollower` (`render/groundTilt.ts`; axles from the body footprint, `trafficAxles`), smoothed over time, and the car is drawn with `InstanceLayer.pushMatrix` (still one draw call per body style).
 
 Traffic is drawn about 100 ms plus half a round trip behind the server, while the own cab is predicted ahead, so a car the cab is touching would be drawn inside it. `drawTraffic` therefore pushes each car within 1.2 m of the cab's height out of the drawn cab along the line between the centres (`clearance`, `render/trafficClearance.ts`): the push is the oriented-box overlap of the two footprints along that line (cab `CAB_FOOTPRINT`, ×1.2 as a Double-Decker; car from its model), starting 1.5 m before contact and blending into the full overlap by 1.5 m of overlap (`CLEARANCE_FADE`), so the drawn car never overlaps the cab and nothing pops. The push is scaled by `1 - lift / 0.5 m` (`SHOVE_LIFT`), so a knocked car eases in as it lands. Pedestrians and customers are cleared from the drawn car (the threat mover takes the pushed position, with velocity from the sampled motion), and the crowd's dodge reads only the cars within reach. Only the drawing and the crowd move; prop smashing and other systems use the sampled pose.
 
@@ -332,7 +332,6 @@ Speed pulls each view back by its lag (1, 1.5 or 2 m). Position is locked to the
 | Steer                    | A / D or ← / → | Left stick (dead zone 0.15) |
 | Handbrake                | Space          | B                           |
 | Dash                     | Shift          | X                           |
-| Hop                      | E or Ctrl      | A                           |
 | Use item                 | Q              | Y                           |
 | Next shift               | Enter          | Start                       |
 | Menu                     | Esc or P       | –                           |
@@ -340,7 +339,7 @@ Speed pulls each view back by its lag (1, 1.5 or 2 m). Position is locked to the
 | Guide arrow              | G              | –                           |
 | Mute                     | M              | –                           |
 
-Hop and dash are edge-triggered and latch until the next tick; Q / Y, Enter, Esc or P, M, C and G are commands. Keys aimed at a focused button or input are left to the browser, except Esc. `KeyP` is a physical key code like the others, so it needs no AZERTY handling.
+Dash is edge-triggered and latches until the next tick; Q / Y, Enter, Esc or P, M, C and G are commands. Keys aimed at a focused button or input are left to the browser, except Esc. `KeyP` is a physical key code like the others, so it needs no AZERTY handling.
 
 ### Pause menu
 
@@ -356,15 +355,15 @@ Hop and dash are edge-triggered and latch until the next tick; Q / Y, Enter, Esc
 
 `Controls` merges keyboard, gamepad and every `ControlSource` (today: the `TouchPad`) with `mergeControls`, so all of them drive at once and prediction and input sending are unchanged.
 
-| Action                   | Touch                                                                             |
-| ------------------------ | --------------------------------------------------------------------------------- |
-| Steer                    | Floating stick: touch anywhere in the left 45 %, drag left/right                  |
-| Throttle / brake-reverse | Same stick, up / down (analog)                                                    |
-| Handbrake                | Hold **DRIFT**                                                                    |
-| Hop / Dash               | Tap **HOP** / **DASH** (a tap shorter than a frame still fires: taps are latched) |
-| Use item                 | Tap **ITEM** (shows the held item, dimmed when empty); one `useItem` per tap      |
-| Menu                     | Pause button, top right                                                           |
-| Next shift               | Tap the prompt or the results card button                                         |
+| Action                   | Touch                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| Steer                    | Floating stick: touch anywhere in the left 45 %, drag left/right             |
+| Throttle / brake-reverse | Same stick, up / down (analog)                                               |
+| Handbrake                | Hold **DRIFT**                                                               |
+| Dash                     | Tap **DASH** (a tap shorter than a frame still fires: taps are latched)      |
+| Use item                 | Tap **ITEM** (shows the held item, dimmed when empty); one `useItem` per tap |
+| Menu                     | Pause button, top right                                                      |
+| Next shift               | Tap the prompt or the results card button                                    |
 
 Stick math (`joystickAxes`): the drag vector is clamped to a 60 CSS px radius and normalised, a radial dead zone of 0.12 is cut and the rest rescaled from zero, then steer = −sign(x)·|x|^1.4 (left positive, finer near centre) and throttle = −y (up = throttle, down = brake).
 
@@ -380,17 +379,17 @@ Stick math (`joystickAxes`): the drag vector is clamped to a 60 CSS px radius an
 
 Under `html.touch` nothing sits under the thumbs:
 
-| Element            | Where                                                                |
-| ------------------ | -------------------------------------------------------------------- |
-| Stick hint ring    | bottom-left; the live stick appears under the thumb                  |
-| Buttons            | thumb arc bottom-right: DRIFT (88 px) in the corner, DASH, HOP, ITEM |
-| Pause              | top-right corner, 48 px                                              |
-| Minimap            | top-right, left of pause, 80–120 px                                  |
-| Toasts             | right edge, below the minimap                                        |
-| Badge, board, tips | top-left; board collapsed behind its title, tips under it            |
-| Speedometer        | bottom centre                                                        |
-| Objective, combo   | centre column under the TIME / FARE panels                           |
-| Attribution        | bottom-left, under the stick hint                                    |
+| Element            | Where                                                           |
+| ------------------ | --------------------------------------------------------------- |
+| Stick hint ring    | bottom-left; the live stick appears under the thumb             |
+| Buttons            | thumb arc bottom-right: DRIFT (88 px) in the corner, DASH, ITEM |
+| Pause              | top-right corner, 48 px                                         |
+| Minimap            | top-right, left of pause, 80–120 px                             |
+| Toasts             | right edge, below the minimap                                   |
+| Badge, board, tips | top-left; board collapsed behind its title, tips under it       |
+| Speedometer        | bottom centre                                                   |
+| Objective, combo   | centre column under the TIME / FARE panels                      |
+| Attribution        | bottom-left, under the stick hint                               |
 
 All positions respect `env(safe-area-inset-*)`, HUD text scales with `clamp()` on viewport height, buttons in menus are at least 52 px tall. The landing screen stacks with a sticky **Drive** button on portrait screens below 900 px wide and on any screen below 641 px wide. Landscape screens up to 720 px tall (the [[CrazyGames]] iframe sizes 1280×720 down to 800×450, and phones in landscape) keep the three columns in one viewport: the header stays on one row, sizes scale with `vh`, choice cards and buttons tighten, the leaderboard column is `clamp(220px, 24vw, 320px)`, and only the picks list scrolls, so **Drive** is always visible. Below 620 px tall the tagline and the cab-name hint are hidden.
 

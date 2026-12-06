@@ -235,8 +235,7 @@ Tips are paid only while carrying a fare (except the Poach tip, above). They acc
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | Drift (`drift`)          | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                 | 1.5  |
 | Close Shave (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
-| Hop Over (`hop`)         | While airborne the cab passes over another cab or traffic car (horizontal centre distance < both radii, and its height above that car > 1 m `HOP_CLEARANCE`); paid on landing, once per hop, if airborne ≥ 0.5 s.                                     | 1    |
-| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp, never a hop) lands after ≥ 0.5 s airborne.                                                                                                                                      | 1.5  |
+| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                   | 1.5  |
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
 
@@ -251,7 +250,7 @@ amount     = base × multiplier   (rounded to pennies)
 
 The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
 
-Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS`, `HOP_CLEARANCE` in `server/src/game/tips.ts`.
+Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS` in `server/src/game/tips.ts`.
 
 ## Coins
 
@@ -305,7 +304,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 - One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
 - Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
 - At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
-- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, hops and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
+- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
 - The cab takes the other share: a glancing hit costs it far less speed than the old immovable traffic did, a head-on at speed still stops it hard.
 - A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
 - A knocked car that slides into another traffic car knocks that one too; walls stop it.
@@ -343,20 +342,20 @@ Server-only tuning in `server/src/game/bots.ts`.
 ## Inputs
 
 - The newest input is used every tick until the next one arrives; inputs with a lower `seq` than the last one are ignored. `lastInputSeq` is echoed in `self` and resets to 0 on resume.
-- `hop` and `dash` are edge-triggered: applied on the next tick only.
-- Hop has a **1 s cooldown** from takeoff (`HOP_COOLDOWN` in shared physics).
+- `dash` is edge-triggered: applied on the next tick only.
 
 ## Wallet
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                 | Paid when                                                               | Reason in ledger |
-| ---------------------- | ----------------------------------------------------------------------- | ---------------- |
-| Street coins, trails   | Collected during the shift                                              | `shift`          |
-| [[#Shift payout]]      | Shift banked                                                            | `shift`          |
-| [[#Missions]] reward   | Mission completed                                                       | `shift`          |
-| [[#Challenges]] reward | Goal completed for the period                                           | `challenge`      |
-| [[#Ad bonus]]          | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
+| Source                    | Paid when                                                               | Reason in ledger |
+| ------------------------- | ----------------------------------------------------------------------- | ---------------- |
+| Street coins, trails      | Collected during the shift                                              | `shift`          |
+| [[#Shift payout]]         | Shift banked                                                            | `shift`          |
+| [[#Missions]] reward      | Mission completed                                                       | `shift`          |
+| [[#Challenges]] reward    | Goal completed for the period                                           | `challenge`      |
+| [[#Driving School]] stars | A lesson reaches a star it has not paid before                          | `school`         |
+| [[#Ad bonus]]             | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -414,7 +413,7 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 | Dash cooldown    | 0.5 s                                     |
 
 - A dash needs `nitro ≥ dashCost` and the cooldown at 0. It spends `dashCost` and starts the cooldown. Without enough nitro the dash input is ignored.
-- Every tip paid during a fare (drift, close shave, hop, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
+- Every tip paid during a fare (drift, close shave, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
 - The meter is sent to the owner as `self.nitro`.
 
 ## Tuning parts
@@ -531,6 +530,57 @@ Party shifts are banked like public shifts, with `party = true` ([[Server#Postgr
 | Leaderboard, personal bests      | Excluded (`party = false` filters in `server/src/db/shifts.ts`).          |
 | Metrics (`npm run metrics`)      | Reported as a separate party count, excluded from the public signals.     |
 | Party total and place            | Sum of round money. Results sort by total, and tied totals share a place. |
+
+## Driving School
+
+Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and thresholds are in `shared/src/schoolLessons.ts`. A lesson runs in the browser. The server receives only the result ([[Protocol#Driving School]]).
+
+### Run rules
+
+- A run ends when its score is set or its time limit runs out.
+- A Drift Slalom run that times out scores the gates hit so far.
+- A Three Fares run that times out has no score.
+- A Bridge Jump run that times out before a launch has no score. A run in the air does not time out: it continues until it lands.
+
+### Lessons
+
+| Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
+| ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
+| Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 40 m    |
+| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 37 s    |
+
+### Drift Slalom
+
+- Ten gates, 9 m wide. Gate `i` sits at `x = −110 m + 22 m × i`. Even gates are centred at `y = −110 m + 3.5 m`, odd gates at `y = −110 m − 3.5 m`.
+- The run starts at (−175 m, −110 m), heading east.
+- A gate is crossed when the car's path over one tick crosses the gate line between its ends.
+- Gates are taken in order. A crossing takes the first untaken gate the path crosses, and gates passed on the way are not counted.
+- A crossing is a hit when the car is drifting on that tick, otherwise a miss.
+- The run ends after the tenth gate. Its score is the hit count.
+
+### Bridge Jump
+
+- The lip is at (−126 m, 110 m), heading east. A ramp 9 m long, 8 m wide and 2.2 m high ends at the lip.
+- The water channel starts 3 m past the lip, is 14 m long and 36 m wide.
+- The run arms on the first physics launch. Its score is set on the next landing.
+- Distance is the car's centre measured along the heading from the lip, to 0.1 m, capped at 200 m.
+- A landing less than 1 m past the lip does not end the run. The run waits for another launch.
+- The 1-star threshold is the channel's far edge (17 m past the lip) plus the 5 m car length.
+
+### Three Fares
+
+- The cab starts at (−140 m, −50 m), heading north.
+- Fares alternate pickup and dropoff: (−140 m, 30 m) to (−60 m, 50 m), then (−40 m, −10 m) to (40 m, −50 m), then (60 m, 30 m) to (−20 m, 50 m).
+- A stop counts when the car is within 6 m of the target, at 1.5 m/s or less, and not airborne.
+- The run ends at the last dropoff. Its score is the seconds left, to 0.1 s, never below 0.
+
+### Stars and payout
+
+- Stars are the number of thresholds the score reaches. A score equal to a threshold earns it. Three Fares has a 0 s threshold, so any finished run earns one star.
+- Each star pays `SCHOOL.coinsPerStar` = 10 Cab Coins, once per owner and lesson star: [[Server#Driving School]].
+- The server checks the score with `isPossibleScore`: it must be finite, from 0 up to the lesson maximum, and a Drift Slalom score must be a whole number. The check does not prove the run was real. The browser measures the score, so the server only rejects impossible values.
+- `POST /api/school/results` accepts 30 requests per minute per IP.
 
 ## Related
 
