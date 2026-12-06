@@ -36,7 +36,7 @@ const LATER_GATE = { scale: 1.1, tint: "#d8d0c8" };
 const PASSED_GATE = { scale: 0.8, tint: "#4a4a4a" };
 const STRIPE_DEPTH = 1.4;
 const STRIPE_SPAN = 24;
-const STRIPE_LIFT = 0.04;
+const STRIPE_LIFT = 0.12;
 const STRIPE_COLORS = ["#ffffff", "#ffd23f", "#3dff7a"] as const;
 const SIGN_HEIGHT = 3.2;
 const SIGN_SCALE: [number, number] = [5, 2.2];
@@ -178,7 +178,6 @@ export class LessonMarkers {
         side: DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -4,
-        depthWrite: false,
       });
       const stripe = new Mesh(geometry, material);
       toScene(x, y, z + STRIPE_LIFT, stripe.position);
