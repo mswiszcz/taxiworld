@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonStars } from "@taxiworld/shared";
-import { formatLessonClock, nextLessonId, saveLine, totalStars } from "./school.ts";
+import { nextLessonId, saveLine, totalStars } from "./school.ts";
 
 describe("when totalling stars", () => {
   it("sums zero stars across lessons", () => {
@@ -21,28 +21,6 @@ describe("when finding the next lesson", () => {
 
   it("returns null after the last lesson", () => {
     expect(nextLessonId("three-fares")).toBeNull();
-  });
-});
-
-describe("when formatting the lesson clock", () => {
-  it("rounds fractions up to the next second", () => {
-    expect(formatLessonClock(26.2)).toBe("0:27");
-  });
-
-  it("formats whole minutes", () => {
-    expect(formatLessonClock(60)).toBe("1:00");
-  });
-
-  it("shows zero at the limit", () => {
-    expect(formatLessonClock(0)).toBe("0:00");
-  });
-
-  it("clamps negative time to zero", () => {
-    expect(formatLessonClock(-1)).toBe("0:00");
-  });
-
-  it("rounds 59.01 up to a full minute", () => {
-    expect(formatLessonClock(59.01)).toBe("1:00");
   });
 });
 

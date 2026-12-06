@@ -15,13 +15,6 @@ export function nextLessonId(id: LessonId): LessonId | null {
   return LESSON_ORDER[index + 1]?.id ?? null;
 }
 
-export function formatLessonClock(seconds: number): string {
-  const whole = Math.max(0, Math.ceil(seconds));
-  const minutes = Math.floor(whole / 60);
-  const rest = whole % 60;
-  return `${minutes}:${rest.toString().padStart(2, "0")}`;
-}
-
 export function saveLine(save: LessonSave): string {
   switch (save.status) {
     case "none":

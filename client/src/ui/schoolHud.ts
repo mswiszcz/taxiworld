@@ -1,5 +1,5 @@
 import type { Lesson } from "@taxiworld/shared";
-import { formatLessonClock } from "../game/school.ts";
+import { formatClock } from "../game/format.ts";
 import { el, setText } from "./dom.ts";
 import "./school.css";
 
@@ -53,7 +53,7 @@ export class SchoolHud {
   }
 
   update(timeLeft: number, readout: string): void {
-    setText(this.clock, formatLessonClock(timeLeft));
+    setText(this.clock, formatClock(timeLeft));
     setText(this.readout, readout);
     this.readout.hidden = readout === "";
   }
