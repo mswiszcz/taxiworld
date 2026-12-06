@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { parseViews } from "./captureViews.ts";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SIZE = { width: 1600, height: 900 };
@@ -73,25 +74,16 @@ try {
       })),
     ),
   );
-  const views = values.views
-    .split(";")
-    .filter(Boolean)
-    .map((view) => {
-      const [name, camera] = view.split(":");
-      const [x, y, h, yaw, pitch, fov] = (camera ?? "").split("/");
-      if (!name || fov === undefined)
-        throw new Error(`View "${view}" must be name:x/y/h/yaw/pitch/fov`);
-      return {
-        name,
-        shot: "free",
-        fx: "none",
-        profile: "desktop",
-        query: new URLSearchParams({ profile: "desktop", x, y, h, yaw, pitch, fov } as Record<
-          string,
-          string
-        >),
-      };
-    });
+  const views = parseViews(values.views).map(({ name, ...camera }) => ({
+    name,
+    shot: "free",
+    fx: "none",
+    profile: "desktop",
+    query: new URLSearchParams({
+      profile: "desktop",
+      ...Object.fromEntries(Object.entries(camera).map(([key, value]) => [key, String(value)])),
+    }),
+  }));
   for (const { query, ...target } of [...targets, ...views]) {
     browser("open", `${values.url}/dev/camera.html?${query}`);
     await waitForCamera();

@@ -555,7 +555,7 @@ class Placer implements FurnitureSite, DressingSite {
       ? DRESSING_FREE_RADIUS
       : kind === "guard_rail"
         ? RAIL_SIDE_CLEARANCE
-        : shape.radius;
+        : RADIUS[kind];
     const walkable = DRESSING.has(kind);
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5, walkable)) return false;
     if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
@@ -605,7 +605,7 @@ class Placer implements FurnitureSite, DressingSite {
 
   private clearOfRoads(x: number, y: number, clearance: number, walkable = false): boolean {
     for (const [a, b, half, road] of this.roads.near(x, y, clearance + 10)) {
-      const reach = walkable && road.kind === "pedestrian" ? Math.min(half, CAB_LANE_HALF) : half;
+      const reach = walkable && road.kind === "pedestrian" ? CAB_LANE_HALF : half;
       if (distanceToSegment(x, y, a, b) < reach + clearance) return false;
     }
     return true;

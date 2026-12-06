@@ -381,4 +381,23 @@ describe("dressing on a pedestrian street", () => {
   it("leaves a street narrower than the cab lane bare", () => {
     expect(dressed({ ...mall, width: 2 * laneHalf })).toEqual([]);
   });
+
+  describe("on a 4 m wide street with wide paving beside it", () => {
+    const narrow: Road = { ...mall, width: 4 };
+    const farWall = (x: number): ShopSite => shop(x, 8);
+    const stand = (shops: ShopSite[]) =>
+      dressing(scatterStreetLife({ ...empty, roads: [narrow] }, open, 1, [], [], shops));
+
+    it("dresses nothing against the street itself", () => {
+      expect(dressed(narrow)).toEqual([]);
+    });
+
+    it("keeps every piece out of the cab lane", () => {
+      const pieces = stand(along.map(farWall));
+      expect(pieces.length).toBeGreaterThan(0);
+      for (const { position } of pieces) {
+        expect(Math.abs(position[1])).toBeGreaterThanOrEqual(laneHalf);
+      }
+    });
+  });
 });

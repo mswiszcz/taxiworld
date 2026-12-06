@@ -1073,12 +1073,12 @@ def cafe_chair(name, y, facing, detailed):
         block(f"{name}_back", (0.42, 0.05, 0.4), (0, back_y, 0.7), "bench_wood"),
     ]
     if detailed:
-        parts += [block(f"{name}_leg{sx}{sy}", (0.04, 0.04, 0.43), (0.18 * sx, y + 0.18 * sy, 0.215), "iron") for sx in (-1, 1) for sy in (-1, 1)]
+        parts += [block(f"{name}_leg{sx}{sy}", (0.04, 0.04, 0.43), (0.18 * sx, y + 0.18 * sy, 0.215), "wood") for sx in (-1, 1) for sy in (-1, 1)]
         parts.append(block(f"{name}_rail", (0.36, 0.03, 0.05), (0, back_y, 0.56), "iron"))
     else:
         for sy in (-1, 1):
             side = [(-0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.43), (-0.21, y + 0.18 * sy, 0.43)]
-            parts += [face_quad(f"{name}_leg{sy}", side, "iron"), face_quad(f"{name}_leg_back{sy}", list(reversed(side)), "iron")]
+            parts += [face_quad(f"{name}_leg{sy}", side, "wood"), face_quad(f"{name}_leg_back{sy}", list(reversed(side)), "wood")]
     return parts
 
 
