@@ -6,6 +6,7 @@ import {
   speedOf,
   startLessonRun,
   stepCar,
+  wrapAngle,
   type CarSpec,
   type CarState,
   type CollisionWorld,
@@ -15,7 +16,6 @@ import {
   type LessonRun,
   type StepResult,
 } from "@taxiworld/shared";
-import { wrapAngle } from "../game/angles.ts";
 import type { Pose } from "../net/interpolation.ts";
 
 export const MAX_STEPS_PER_FRAME = 5;
