@@ -409,7 +409,7 @@ describe("Simulation", () => {
       const customer = waitingCustomer(sim);
       park(cab, [customer.position[0] + 3, customer.position[1]]);
       expect(ofKind(sim.step(), "pickup")).toEqual([
-        { kind: "pickup", net: cab.net, customerId: customer.id },
+        { kind: "pickup", net: cab.net, customerId: customer.id, passenger: "regular", stops: 1 },
       ]);
       expect(sim.customers.all).not.toContain(customer);
       expect(sim.selfState(cab).fare).toMatchObject({ customerId: customer.id, tips: 0 });
@@ -449,7 +449,9 @@ describe("Simulation", () => {
       park(b, [customer.position[0], customer.position[1] - 4.5]);
       a.car.vx = 2;
       const pickups = ofKind(sim.step(), "pickup");
-      expect(pickups).toEqual([{ kind: "pickup", net: b.net, customerId: customer.id }]);
+      expect(pickups).toEqual([
+        { kind: "pickup", net: b.net, customerId: customer.id, passenger: "regular", stops: 1 },
+      ]);
     });
   });
 
@@ -470,6 +472,11 @@ describe("Simulation", () => {
         earned,
         timeBonus: TIME_BONUS.speedy,
         overtimeCut: 0,
+        passenger: "regular",
+        tips: 0,
+        bonus: 0,
+        stopsLeft: 0,
+        next: null,
       });
       expect(cab.timeLeft).toBeCloseTo(timeBefore + TIME_BONUS.speedy - TICK_DT);
       expect(sim.selfState(cab)).toMatchObject({ money: earned, fares: 1, fare: null });

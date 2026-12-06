@@ -238,6 +238,8 @@ export class CustomerPool {
       y: customer.position[1],
       color: customer.color,
       destination: customer.destinationIndex,
+      passenger: "regular",
+      stops: 1,
     };
   }
 

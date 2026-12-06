@@ -4,8 +4,11 @@ import { PARODY_CREATIVES, type AdAssignment } from "./ads.ts";
 import {
   adsLoadedMessages,
   clientMessageSchema,
+  decodeCar,
   decodeSnapshot,
   effectBits,
+  encodeCar,
+  encodeCustomer,
   effectsFromBits,
   encodeSnapshot,
   isPartyMessage,
@@ -29,6 +32,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         onShift: true,
         parked: false,
         airborne: true,
+        vip: false,
         tier: "gold",
         effects: ["turbo", "shield"],
       },
@@ -41,8 +45,8 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       { id: 11, x: 9, y: 1, heading: 0, lift: 0.5, knocked: true, deck: true },
     ],
     customers: [
-      { id: 9, x: 100, y: 200, color: "lime", destination: 4 },
-      { id: 10, x: 1, y: 2, color: "red", destination: 0 },
+      { id: 9, x: 100, y: 200, color: "lime", destination: 4, passenger: "regular", stops: 1 },
+      { id: 10, x: 1, y: 2, color: "red", destination: 0, passenger: "group", stops: 3 },
     ],
     parcels: [{ id: 2, x: -4, y: 8.5 }],
     slicks: [{ id: 1, x: 3, y: 4, remaining: 12.5 }],
@@ -60,7 +64,16 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       fares: 4,
       poaches: 1,
       onShift: true,
-      fare: { customerId: 9, destination: 4, timeLeft: 10.25, timeLimit: 30, tips: 2.5 },
+      fare: {
+        customerId: 9,
+        destination: 4,
+        timeLeft: 10.25,
+        timeLimit: 30,
+        tips: 2.5,
+        passenger: "nervous",
+        bonus: 7.5,
+        stopsLeft: 0,
+      },
       item: "oilSlick",
       effects: [{ kind: "turbo", remaining: 1.5 }],
       streak: 4,
@@ -126,6 +139,53 @@ describe("snapshot encoding", () => {
       [12, 45],
       [0, 1],
     ]);
+  });
+
+  it("encodes a regular one-stop customer as five elements", () => {
+    const customer = snapshot().customers[0]!;
+    expect(encodeSnapshot(snapshot({ customers: [customer] })).u[0]).toEqual([9, 100, 200, 3, 4]);
+  });
+
+  it("round-trips a regular one-stop customer", () => {
+    const original = snapshot({
+      customers: [
+        { id: 1, x: 5, y: 6, color: "red", destination: 2, passenger: "regular", stops: 1 },
+      ],
+    });
+    expect(decodeSnapshot(encodeSnapshot(original)).customers).toEqual(original.customers);
+  });
+
+  it("round-trips a group customer with three stops", () => {
+    const group = {
+      id: 1,
+      x: 5,
+      y: 6,
+      color: "orange" as const,
+      destination: 2,
+      passenger: "group" as const,
+      stops: 3,
+    };
+    expect(encodeCustomer(group)).toHaveLength(7);
+    expect(decodeSnapshot(encodeSnapshot(snapshot({ customers: [group] }))).customers).toEqual([
+      group,
+    ]);
+  });
+
+  it("decodes an unknown passenger index as regular", () => {
+    const wire = JSON.parse(JSON.stringify(encodeSnapshot(snapshot())));
+    wire.u = [[1, 5, 6, 0, 2, 99, 2]];
+    expect(decodeSnapshot(wire).customers[0]).toMatchObject({ passenger: "regular", stops: 2 });
+  });
+
+  it("decodes a missing passenger index as regular with one stop", () => {
+    const wire = JSON.parse(JSON.stringify(encodeSnapshot(snapshot())));
+    wire.u = [[1, 5, 6, 0, 2]];
+    expect(decodeSnapshot(wire).customers[0]).toMatchObject({ passenger: "regular", stops: 1 });
+  });
+
+  it.each([true, false])("round-trips a car with vip %s", (vip) => {
+    const car = { ...snapshot().cars[0]!, vip };
+    expect(decodeCar(encodeCar(car))).toEqual(car);
   });
 
   it("packs cars into flat arrays", () => {

@@ -130,7 +130,7 @@ describe("poaching", () => {
       park(rival, [customer.position[0], customer.position[1] + PICKUP_RADIUS - 1]);
       expect(ofKind(run(sim, POACH.prioritySeconds - 0.2), "pickup")).toEqual([]);
       expect(ofKind(run(sim, 0.4), "pickup")).toEqual([
-        { kind: "pickup", net: rival.net, customerId: customer.id },
+        { kind: "pickup", net: rival.net, customerId: customer.id, passenger: "regular", stops: 1 },
       ]);
     });
 

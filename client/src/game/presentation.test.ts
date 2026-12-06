@@ -60,7 +60,17 @@ describe("fareQuote", () => {
 describe("dropoffBreakdown", () => {
   it("splits style tips out of the fare", () => {
     const breakdown = dropoffBreakdown(
-      { rating: "speedy", earned: 14, timeBonus: 5, overtimeCut: 0 },
+      {
+        rating: "speedy",
+        earned: 14,
+        timeBonus: 5,
+        overtimeCut: 0,
+        passenger: "regular",
+        tips: 0,
+        bonus: 0,
+        stopsLeft: 0,
+        next: null,
+      },
       4,
     );
     expect(breakdown.rows).toEqual([
@@ -74,7 +84,20 @@ describe("dropoffBreakdown", () => {
   describe("without tips or bonus", () => {
     it("lists only the fare", () => {
       expect(
-        dropoffBreakdown({ rating: "slow", earned: 9, timeBonus: 0, overtimeCut: 0 }, 0).rows,
+        dropoffBreakdown(
+          {
+            rating: "slow",
+            earned: 9,
+            timeBonus: 0,
+            overtimeCut: 0,
+            passenger: "regular",
+            tips: 0,
+            bonus: 0,
+            stopsLeft: 0,
+            next: null,
+          },
+          0,
+        ).rows,
       ).toHaveLength(1);
     });
   });
@@ -82,7 +105,17 @@ describe("dropoffBreakdown", () => {
   describe("with an overtime cut", () => {
     it("shows the fare before the cut", () => {
       const breakdown = dropoffBreakdown(
-        { rating: "normal", earned: 9, timeBonus: 0, overtimeCut: 3 },
+        {
+          rating: "normal",
+          earned: 9,
+          timeBonus: 0,
+          overtimeCut: 3,
+          passenger: "regular",
+          tips: 0,
+          bonus: 0,
+          stopsLeft: 0,
+          next: null,
+        },
         2,
       );
       expect(breakdown.rows).toEqual([
@@ -97,7 +130,17 @@ describe("dropoffBreakdown", () => {
   describe("with stale tips above the total", () => {
     it("never shows a negative fare", () => {
       const [fare] = dropoffBreakdown(
-        { rating: "normal", earned: 6, timeBonus: 2, overtimeCut: 0 },
+        {
+          rating: "normal",
+          earned: 6,
+          timeBonus: 2,
+          overtimeCut: 0,
+          passenger: "regular",
+          tips: 0,
+          bonus: 0,
+          stopsLeft: 0,
+          next: null,
+        },
         9,
       ).rows;
       expect(fare!.amount).toBe(0);
