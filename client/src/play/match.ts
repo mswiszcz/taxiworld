@@ -29,6 +29,7 @@ import {
   type StampView,
   type Vec2,
   type RosterEntry,
+  type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
 import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
@@ -71,7 +72,7 @@ import { MINIMAP_LABELS, nextMinimapMode } from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
-import { missionCard } from "../game/wallet.ts";
+import { missionCard, shiftPayoutLines } from "../game/wallet.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -131,12 +132,14 @@ const BUZZ_LONG = 60;
 export interface MatchCallbacks {
   exit: () => void;
   unauthorized: () => void;
+  carLocked: (message: string) => void;
 }
 
 export interface MatchSetup {
   city: CityId;
   day?: string;
   connect: MatchConnector;
+  shop?: ShopState | null;
   party?: { startTick: number | null; board: () => BoardRow[]; covered: () => boolean };
 }
 
@@ -162,6 +165,8 @@ export class Match {
   private shiftFresh = 0;
   private shiftGold = 0;
   private shiftCoins = 0;
+  private balance: number;
+  private readonly owned: ReadonlySet<string>;
   private page: string[] | null = null;
   private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
@@ -220,7 +225,10 @@ export class Match {
     private readonly kit: PersonaKit,
     private readonly callbacks: MatchCallbacks,
     private readonly setup: MatchSetup,
-  ) {}
+  ) {
+    this.balance = setup.shop?.balance ?? 0;
+    this.owned = new Set(setup.shop?.owned ?? []);
+  }
 
   private get place(): string {
     return this.setup.party ? PARTY_MAPS[this.setup.city].name : PUBLIC_PLACE;
@@ -421,6 +429,7 @@ export class Match {
         return;
       case "error":
         if (message.code === "unauthorized") this.callbacks.unauthorized();
+        else if (message.code === "carLocked") this.callbacks.carLocked(message.message);
         else console.warn("Server rejected a message:", message.message);
         return;
     }
@@ -669,6 +678,7 @@ export class Match {
   }
 
   private showResults(hud: Hud, event: Extract<GameEvent, { kind: "shiftOver" }>): void {
+    this.balance += shiftPayoutLines(event.walletEarned, event.payout).total + this.shiftCoins;
     hud.showResults(
       {
         money: event.money,
@@ -689,6 +699,7 @@ export class Match {
               coins: this.shiftCoins,
             }
           : undefined,
+        shop: { balance: this.balance, owned: this.owned },
       },
       { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
       { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
@@ -709,7 +720,11 @@ export class Match {
       doubleCoins: () =>
         doubleCoins(
           () => adBreak(() => platform.rewarded()),
-          () => claimAdBonus(token, claim).then((response) => response.wallet),
+          () =>
+            claimAdBonus(token, claim).then((response) => {
+              this.balance = response.wallet;
+              return response.wallet;
+            }),
         ),
     };
   }

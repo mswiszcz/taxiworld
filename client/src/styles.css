@@ -343,6 +343,10 @@ h3 {
   padding: 0;
 }
 
+.choices-cars {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+
 .choices legend {
   color: var(--taxi);
   font: 400 14px var(--display);
@@ -396,6 +400,29 @@ h3 {
 .choice-name {
   font: 400 14px/1.1 var(--display);
   letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.choice-price {
+  font: 700 12px var(--body);
+  white-space: nowrap;
+}
+
+.choice-price:empty {
+  display: none;
+}
+
+.choice.is-locked .choice-card {
+  background: linear-gradient(180deg, #3a3550, #1d1a2e);
+}
+
+.choice.is-locked .choice-art {
+  opacity: 0.55;
+}
+
+.buy-row .btn {
+  overflow-wrap: anywhere;
+  width: 100%;
 }
 
 .choice:hover .choice-card {
@@ -483,9 +510,14 @@ h3 {
 
 .btn-drive {
   --stroke: 0.12em;
+  overflow-wrap: anywhere;
   font-size: 30px;
   letter-spacing: 0.06em;
   padding: 10px;
+}
+
+.btn-drive.is-standin {
+  font-size: 20px;
 }
 
 .leaderboard-panel {
@@ -2500,7 +2532,17 @@ h3 {
   transition: opacity 0.25s ease-out;
 }
 
-.is-staged .results-wallet:not(.is-shown) + .results-passport {
+.results-next-cab {
+  --stroke: 0.2em;
+  color: #ffe58a;
+  font: 400 16px var(--display);
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+  transition: opacity 0.25s ease-out;
+}
+
+.is-staged .results-wallet:not(.is-shown) ~ :is(.results-passport, .results-next-cab) {
   opacity: 0;
 }
 
