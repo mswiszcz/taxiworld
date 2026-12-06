@@ -4,6 +4,7 @@ set -euo pipefail
 REMOTE="${TAXIWORLD_REMOTE:-homelab}"
 IMAGE="node:24.22.2-bookworm"
 ROOT="taxiworld-remote"
+LOCK="$ROOT/gate.lock"
 UNREACHABLE=75
 
 ref="${1:-HEAD}"
@@ -36,9 +37,10 @@ fi
 [ "$status" -eq 0 ] || exit 1
 
 echo "gate: $sha on $REMOTE ($run)"
-"$REMOTE" "docker run --rm -i --name tw-$run -u \$(id -u):\$(id -g) \
+"$REMOTE" "flock -n $LOCK true || echo 'gate: waiting for another gate on the box' >&2
+  flock $LOCK sh -c '[ -d $dir ] && docker run --rm -i --name tw-$run -u \$(id -u):\$(id -g) \
   -e HOME=/tmp -e CI=1 -e npm_config_cache=/npm-cache \
   -v \$HOME/$dir:/app -v \$HOME/$ROOT/npm-cache:/npm-cache -w /app \
-  $IMAGE bash -s" <"$here/gate-steps.sh" || status=$?
+  $IMAGE bash -s'" <"$here/gate-steps.sh" || status=$?
 [ "$status" -eq 255 ] && unreachable
 [ "$status" -eq 0 ] || exit 1

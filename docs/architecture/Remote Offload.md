@@ -51,6 +51,8 @@ Each step prints a `::: <name>` header. At the end it prints `:::` and one line 
 
 On exit the gate removes its run directory and any container it started. The npm cache stays.
 
+One gate runs on the box at a time. A second gate ships its commit, prints `gate: waiting for another gate on the box` and waits for the lock `~/taxiworld-remote/gate.lock`. Gates that ran side by side each started a full set of test workers, and the heavy client tests (`check.london.*`, `riverBank`) timed out.
+
 Measured on an idle box: about 1 min 40 s in total (install 3 s, tests 59 s, typecheck 14 s, lint 15 s).
 
 | Exit | Meaning                                 | What an agent does                                              |
@@ -125,7 +127,7 @@ The files land in `tools/art/captures/<UTC time>-<short sha>/` on the Mac. That 
 - A command run through `exec` that itself exits 255 is reported as 75.
 - There is no SwiftShader switch. `up` fails on a box without the DRI devices.
 - A stack whose agent was killed, or one that lost its connection during `up`, keeps running. List stacks with `homelab 'docker ps --filter name=^tw-stack- --format "{{.Names}}"'` and remove one with `tools/remote/stack.sh down <id>`. The id is the container name without the `tw-` prefix and the `-app`, `-pg` or `-redis` suffix.
-- `server/src/http/parties.test.ts`, "plays through results and back to room", is load-sensitive. It failed twice when the gate ran while a stack kept the box at load 10 of 12 threads, and passed on the idle box. If only that test is red, run the gate again when the box is quieter.
+- A running stack still shares the CPU with a gate. If a gate goes red only on test timeouts while a capture or e2e run is busy, run it again.
 
 ## In the Claude Code sandbox
 
