@@ -270,8 +270,13 @@ Plan item 3.10, measured with `npm run density` ([[Client#Street density measure
 | After, 75 m cars   | desktop | 86.2 %      | 78.3 %     | 67.9 %       | 86.6 %      | 68.5 %          | 49.1 %   |
 | After, 75 m cars   | phone   | 86.2 %      | 65.5 %     | 67.9 %       | 83.6 %      | 56.7 %          | 40.1 %   |
 | After, 75 m cars   | low     | 86.2 %      | 48.8 %     | 67.9 %       | 71.8 %      | 35.7 %          | 25.1 %   |
-| After (`56eaea8`)  | phone   | 86.2 %      | 65.5 %     | 43.3 %       | 83.6 %      | 56.7 %          | 26.4 %   |
-| After (`56eaea8`)  | low     | 86.2 %      | 48.8 %     | 43.3 %       | 71.8 %      | 35.7 %          | 16.6 %   |
+| After merge        | desktop | 86.2 %      | 73.3 %     | 67.9 %       | 86.0 %      | 63.8 %          | 45.8 %   |
+| After merge        | phone   | 86.2 %      | 60.5 %     | 67.9 %       | 82.8 %      | 51.6 %          | 36.5 %   |
+| After merge        | low     | 86.2 %      | 46.0 %     | 67.9 %       | 71.2 %      | 32.9 %          | 22.9 %   |
+
+"After merge" is with the review fixes of `fbbc1e0` (tree crowns kept out of façades and off poles, which removed 322 trees in London). Signal poles are now placed before the tree and lamp rules, so denser major-road trees cannot take a traffic light's spot (238 lights, was 233); banner poles fell from 40 to 27 and bike racks from 91 to 65. London has 4,663 trees on desktop: round 2,064, tall 1,490, small 696, autumn 413 (the merged base without this change: 4,184).
+| After (`56eaea8`) | phone | 86.2 % | 65.5 % | 43.3 % | 83.6 % | 56.7 % | 26.4 % |
+| After (`56eaea8`) | low | 86.2 % | 48.8 % | 43.3 % | 71.8 % | 35.7 % | 16.6 % |
 
 What changed: major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`, [[Vehicles and Characters#Crowds and customers]]) and every major road is tree-lined every 14 m at full keep rate (was 60 % of roads at 0.75). The crowd limit and radius are unchanged, so people drawn stay at 160 at most. London has 4,788 trees on desktop (was 4,232, +13 %); bus stops (56) and phone boxes (99) did not move.
 

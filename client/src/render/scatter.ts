@@ -763,12 +763,12 @@ export function scatterStreetLife(
     if (area.kind === "park") placeInPark(placer, area, density);
     if (area.kind === "plaza") placeInPlaza(placer, area, density);
   }
+  placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, CIVIC_RULES, density);
   placeRoadRules(placer, city.roads, ROAD_RULES, density);
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
   }
-  placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
   if (dressed) {
