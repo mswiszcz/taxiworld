@@ -1,4 +1,5 @@
 import { CAR_IDS, CARS, ownsCar, type CarId } from "@taxiworld/shared";
+import { shiftPayoutLines } from "./wallet.ts";
 
 export interface NextCab {
   car: CarId;
@@ -21,4 +22,12 @@ export function nextCabLine(next: NextCab): string {
   return next.short > 0
     ? `${next.short} Cab Coins to the ${next.name}`
     : `You can afford the ${next.name}!`;
+}
+
+export function resultsBalance(
+  start: number,
+  shift: { walletEarned: number; payout: number },
+  stampCoins: number,
+): number {
+  return start + shiftPayoutLines(shift.walletEarned, shift.payout).total + stampCoins;
 }

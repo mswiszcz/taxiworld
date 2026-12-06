@@ -215,7 +215,7 @@ export function renderLandingScreen(
   callbacks: LandingCallbacks,
 ): LandingScreen {
   const loadout = { ...options.loadout };
-  const account = options.account;
+  const { account, session } = options;
   const ownAccounts = platform.allowsOwnAccounts;
   const canvas = el("canvas", {
     class: "preview-canvas",
@@ -302,9 +302,9 @@ export function renderLandingScreen(
   const sync = new PersonaSync({
     persona: loadout.persona,
     unsaved: loadout.personaUnsaved ?? false,
-    account: account && {
-      id: account.user.id,
-      put: (persona) => savePersona(account.token, persona),
+    owner: session && {
+      id: session.user.id,
+      put: (persona) => savePersona(session.token, persona),
     },
     session: options.personaSession,
     store: (persona, unsaved) => {
@@ -517,7 +517,7 @@ export function renderLandingScreen(
   const editor = personaEditor({
     owned: () => new Set(shopState?.owned ?? []),
     balance: () => (shopSettled ? (shopState?.balance ?? 0) : undefined),
-    guest: !options.session,
+    guest: !account,
     preview: () => new PersonaStage(options.kit),
     buy: async (piece) => {
       if (options.session) shop.receive(await buyItem(options.session.token, piece));

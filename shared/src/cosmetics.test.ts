@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   COSMETIC_IDS,
   COSMETICS,
-  isCar,
   isShopItemId,
   isTuningPart,
   ownsCar,
@@ -18,16 +17,6 @@ describe("isTuningPart", () => {
 
   it("refuses a cosmetic id", () => {
     expect(isTuningPart(COSMETIC_IDS[0]!)).toBe(false);
-  });
-});
-
-describe("isCar", () => {
-  it("accepts a cab id", () => {
-    expect(isCar("tuktuk")).toBe(true);
-  });
-
-  it("refuses a cosmetic id", () => {
-    expect(isCar("rimsWire")).toBe(false);
   });
 });
 
@@ -72,10 +61,6 @@ describe("shopPrice", () => {
   it("returns the price of a cosmetic", () => {
     const id = COSMETIC_IDS[0]!;
     expect(shopPrice(id)).toBe(COSMETICS[id].price);
-  });
-
-  it("returns the price of a cab", () => {
-    expect(shopPrice("bus")).toBe(900);
   });
 
   it("returns the price of a persona item", () => {

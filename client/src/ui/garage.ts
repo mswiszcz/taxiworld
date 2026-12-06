@@ -429,7 +429,7 @@ export function garage({
         "p",
         { class: "field-hint", id: "garage-plate-hint" },
         !token
-          ? "Register to set your own plate."
+          ? "Drive once to set your own plate."
           : "2–8 letters, digits, spaces or hyphens. Free. The current UK plate format is refused.",
       ),
     );

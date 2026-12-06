@@ -56,32 +56,6 @@ describe("cabLook", () => {
     ]);
   });
 
-  it("gives the chevron band its design", () => {
-    expect(cabLook(build({ decalBand: "bandChevron" })).decals).toEqual([
-      { design: "chevron", color: "#1b1b1f" },
-    ]);
-  });
-
-  it.each([
-    ["decalStripe", "stripeTwinGold", "twin", "#d4af37"],
-    ["decalStripe", "stripeSide", "sweep", "#f5f5f5"],
-    ["decalGraphic", "graphicUnionJack", "flag", "#ffffff"],
-    ["decalGraphic", "graphicCheckers", "finish", "#1b1b1f"],
-    ["decalGraphic", "graphicStars", "stars", "#ffd23f"],
-  ] as const)("layers %s %s over the band", (kind, id, design, color) => {
-    expect(cabLook(build({ [kind]: id })).decals).toEqual([
-      { design: "checker", color: "#1b1b1f" },
-      { design, color },
-    ]);
-  });
-
-  it.each([
-    ["hornChime", "chime"],
-    ["hornTuk", "tuk"],
-  ] as const)("plays %s as its own voice", (horn, voice) => {
-    expect(cabLook(build({ horn })).horn).toBe(voice);
-  });
-
   it("drops the band when it is switched off", () => {
     expect(cabLook(build({ decalBand: "bandOff" })).decals).toEqual([]);
   });

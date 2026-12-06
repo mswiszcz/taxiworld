@@ -9,7 +9,11 @@ import {
   type CrazyGamesAuth,
   type CrazyGamesPlayer,
 } from "../auth/crazyGames.ts";
-import { handOverGuest, type GuestHandoverRepositories } from "../auth/guestHandover.ts";
+import {
+  handOverGuest,
+  revokeGuestSession,
+  type GuestHandoverRepositories,
+} from "../auth/guestHandover.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import {
   FALLBACK_USERNAME,
@@ -98,7 +102,7 @@ export function registerCrazyGamesAuthRoutes(
         desired ?? FALLBACK_USERNAME,
         guest?.id,
       );
-      if (guest) await sessions.destroy(guest.token);
+      if (guest) await revokeGuestSession(sessions, guest.token, request.log);
       const username = created ? user.username : await followRename(user, desired);
       const response: AuthResponse = {
         token: await sessions.create(user.id),

@@ -10,6 +10,7 @@ import { LoadoutRepository } from "../db/loadouts.ts";
 import { DatabaseShiftSink } from "../db/shiftSink.ts";
 import { PassportRepository } from "../db/passport.ts";
 import { ShiftRepository, type ShiftRecord } from "../db/shifts.ts";
+import { SessionStore } from "../auth/sessions.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { migrate } from "../db/migrate.ts";
 import { createCityRuntime } from "../game/simulation.ts";
@@ -328,6 +329,18 @@ describe("POST /api/auth/login", () => {
       }
       const { rows } = await database.pool.query("SELECT 1 FROM owner_aliases");
       expect(rows).toHaveLength(0);
+    });
+
+    describe("when revoking the guest token fails", () => {
+      afterEach(() => vi.restoreAllMocks());
+
+      it("still logs in", async () => {
+        const guest = await guestWithCab();
+        vi.spyOn(SessionStore.prototype, "destroy").mockRejectedValueOnce(new Error("redis down"));
+        const response = await login("night_owl", "correct-horse", guest.token);
+        expect(response.statusCode).toBe(200);
+        expect(await loadouts().owned(response.json().user.id)).toEqual(["float"]);
+      });
     });
   });
 });
