@@ -653,7 +653,8 @@ h3 {
     padding: 6px;
   }
 
-  .btn-friends {
+  .btn-friends,
+  .btn-school {
     font-size: 14px;
     padding: 7px 12px;
   }
