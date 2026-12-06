@@ -135,7 +135,7 @@ export class Callouts {
           el("span", { class: "callout-to ink" }, `to ${callout.destination}`),
         ),
         callout.passengerLine
-          ? el("div", { class: "callout-passenger" }, callout.passengerLine)
+          ? el("div", { class: "callout-passenger ink" }, callout.passengerLine)
           : undefined,
       );
     }

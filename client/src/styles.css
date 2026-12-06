@@ -932,8 +932,10 @@ h3 {
 }
 
 .callout-passenger {
-  color: var(--muted);
-  font: 700 14px var(--body);
+  --stroke: 0.2em;
+  animation: slide-up 0.3s 0.2s ease-out both;
+  font: italic 400 clamp(16px, 2vw, 22px) var(--display);
+  transform: rotate(-5deg);
 }
 
 .callout-rating {
@@ -1203,28 +1205,30 @@ h3 {
 }
 
 .hud-fare .hud-fare-passenger {
-  align-items: center;
+  align-items: flex-start;
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  white-space: nowrap;
 }
 
 .hud-fare .hud-fare-kind {
   border-radius: 3px;
-  flex: none;
   font: 700 11px var(--body);
   letter-spacing: 0.04em;
   padding: 1px 5px;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .hud-fare .hud-fare-readout {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--muted);
-  font: 700 11px var(--body);
-  min-width: 0;
+  display: -webkit-box;
+  font: 700 11px / 1.2 var(--body);
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hud-fare[data-passenger="impatient"] .hud-fare-kind {
@@ -1234,7 +1238,7 @@ h3 {
 
 .hud-fare[data-passenger="thrill"] .hud-fare-kind {
   background: #b04cff;
-  color: #ffffff;
+  color: #000000;
 }
 
 .hud-fare[data-passenger="nervous"] .hud-fare-kind {
