@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["mapgen", "crazygames", "art"]
+  "include": ["mapgen", "schoolgen", "crazygames", "art"]
 }

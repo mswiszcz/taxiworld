@@ -4,7 +4,14 @@ import { cleanRing, offsetRing, signedArea } from "./cityMath.ts";
 import { GROUND_OCCLUSION, contactOcclusion } from "./occlusion.ts";
 
 export const SKIRT_LIFT = 0.05;
-export const GROUND_LAYERS = { areas: 1, occlusion: 2, roads: 3, markings: 4, route: 5 } as const;
+export const GROUND_LAYERS = {
+  areas: 1,
+  occlusion: 2,
+  roads: 3,
+  markings: 4,
+  contact: 5,
+  route: 6,
+} as const;
 const STEP = 6;
 const RINGS = [0, 0.4, 1].map((t) => t * GROUND_OCCLUSION.reach);
 const ALPHAS = RINGS.map((distance) => 1 - contactOcclusion(distance, GROUND_OCCLUSION));

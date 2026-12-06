@@ -14,6 +14,7 @@ import {
   ktx2Header,
   type Budgets,
   type ModelReport,
+  type RootReport,
   type TextureReport,
 } from "./budget.ts";
 
@@ -39,7 +40,15 @@ function cab(overrides: Partial<ModelReport> = {}): ModelReport {
   return {
     file: "cab.glb",
     bytes: 300,
-    roots: [{ name: "cabbie", tris: 5400, nodes: ["cabbie", "wheel_fl", "door_l"] }],
+    roots: [
+      {
+        name: "cabbie",
+        tris: 5400,
+        nodes: ["cabbie", "wheel_fl", "door_l"],
+        parts: {},
+        unmergeable: [],
+      },
+    ],
     materials: ["paint_#FFC21A", "glass"],
     ...overrides,
   };
@@ -49,7 +58,7 @@ function traffic(nodes = ["sedan", "sedan_wheel_fl"]): ModelReport {
   return {
     file: "traffic.glb",
     bytes: 300,
-    roots: [{ name: "sedan", tris: 1456, nodes }],
+    roots: [{ name: "sedan", tris: 1456, nodes, parts: {}, unmergeable: [] }],
     materials: [],
   };
 }
@@ -122,6 +131,70 @@ describe("describeModel", () => {
     expect(report.materials).toEqual(["tyre"]);
   });
 
+  describe("with part variants", () => {
+    function named<T extends { name: string }>(node: T, name: string): T {
+      node.name = name;
+      return node;
+    }
+
+    function kitScene() {
+      const root = named(new Group(), "cabbie");
+      root.add(named(new Mesh(new BoxGeometry()), "body"));
+      root.add(named(new Mesh(new BoxGeometry()), "hood_0"));
+      root.add(
+        named(new Group().add(new Mesh(new BoxGeometry()), new Mesh(new BoxGeometry())), "hood_1"),
+      );
+      for (const tag of ["fl", "fr"]) {
+        const wheel = named(new Group(), `wheel_${tag}`);
+        wheel.add(named(new Mesh(new BoxGeometry()), `rims_0_${tag}`));
+        wheel.add(named(new Mesh(new BoxGeometry()), `rims_2_${tag}`));
+        root.add(wheel);
+      }
+      return new Group().add(root);
+    }
+
+    it("groups part tris by slot and variant", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.parts).toEqual({
+        hood: { 0: 12, 1: 24 },
+        rims: { 0: 24, 2: 24 },
+      });
+    });
+
+    it("still reports every triangle", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.tris).toBe(96);
+    });
+
+    it("ignores names outside the part slots", () => {
+      const scene = kitScene();
+      scene.children[0]!.add(named(new Mesh(new BoxGeometry()), "body_1"));
+      expect(Object.keys(describeModel("cab.glb", 10, scene).roots[0]!.parts)).toEqual([
+        "hood",
+        "rims",
+      ]);
+    });
+
+    it("finds no merge problem in a uniform kit", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.unmergeable).toEqual([]);
+    });
+
+    describe("with a part unlike its host", () => {
+      function oddScene() {
+        const scene = kitScene();
+        (scene.getObjectByName("hood_0") as Mesh).geometry.deleteAttribute("uv");
+        return scene;
+      }
+
+      it("fails the check", () => {
+        const report = describeModel("cab.glb", 10, oddScene());
+        expect(
+          checkModels([report], budgets({ families: { cab: { assets: ["cab.glb"] } } })),
+        ).toEqual([
+          'cab.glb: root "cabbie" cannot merge part "hood_0" () has normal, position, indexed, its host "body" has normal, position, uv, indexed',
+        ]);
+      });
+    });
+  });
+
   describe("with an empty scene", () => {
     it("has no roots", () => {
       expect(describeModel("cab.glb", 0, new Group()).roots).toEqual([]);
@@ -148,9 +221,47 @@ describe("checkModels", () => {
     expect(checkModels([exact, traffic()], budgets())).toEqual([]);
   });
 
+  describe("with a kit budget", () => {
+    const kitBudgets = () => {
+      const base = budgets();
+      Object.assign(base.families.cab!, { heaviestTris: 7500, slots: ["hood", "rims"] });
+      return base;
+    };
+    const kitCab = (tris: number, parts: RootReport["parts"]) =>
+      cab({ roots: [{ ...cab().roots[0]!, tris, parts }] });
+    const parts = { hood: { 0: 400, 1: 900 }, rims: { 0: 800, 1: 1200 }, body: { 1: 500 } };
+
+    it("judges the default kit, not every variant", () => {
+      expect(checkModels([kitCab(8000, parts), traffic()], kitBudgets())).toEqual([]);
+    });
+
+    it("names an over-budget default kit", () => {
+      expect(checkModels([kitCab(8200, parts), traffic()], kitBudgets())).toEqual([
+        'cab.glb: root "cabbie" has 6100 tris with the default kit, over the cab budget of 6000',
+      ]);
+    });
+
+    it("names an over-budget heaviest kit", () => {
+      const heavy = { ...parts, rims: { 0: 800, 1: 2600 } };
+      expect(checkModels([kitCab(8800, heavy), traffic()], kitBudgets())).toEqual([
+        'cab.glb: root "cabbie" has 7600 tris with the heaviest kit, over the cab budget of 7500',
+      ]);
+    });
+
+    describe("without part nodes", () => {
+      it("judges every triangle", () => {
+        expect(checkModels([kitCab(6100, {}), traffic()], kitBudgets())).toEqual([
+          'cab.glb: root "cabbie" has 6100 tris with the default kit, over the cab budget of 6000',
+        ]);
+      });
+    });
+  });
+
   describe("without a required node", () => {
     it("names the root and the node", () => {
-      const doorless = cab({ roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"] }] });
+      const doorless = cab({
+        roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"], parts: {}, unmergeable: [] }],
+      });
       expect(checkModels([doorless, traffic()], budgets())).toEqual([
         'cab.glb: root "cabbie" lacks node "door_l"',
       ]);
@@ -190,6 +301,36 @@ describe("checkModels", () => {
     it("reports it missing", () => {
       expect(checkModels([cab()], budgets())).toEqual([
         "traffic.glb: listed in the traffic family but missing",
+      ]);
+    });
+  });
+
+  describe("with a wildcard family", () => {
+    const kit = (): Budgets => {
+      const base = budgets();
+      base.families.hair = { assets: ["hair_*"], trisPerRoot: 400 };
+      return base;
+    };
+    const hair = (file: string, tris: number): ModelReport => ({
+      file,
+      bytes: 10,
+      roots: [{ name: file, tris, nodes: [], parts: {}, unmergeable: [] }],
+      materials: [],
+    });
+
+    it("takes any matching file without it being shipped", () => {
+      expect(checkModels([cab(), traffic()], kit())).toEqual([]);
+    });
+
+    it("holds a matching file to the budget", () => {
+      expect(checkModels([cab(), traffic(), hair("hair_neat.glb", 401)], kit())).toEqual([
+        'hair_neat.glb: root "hair_neat.glb" has 401 tris, over the hair budget of 400',
+      ]);
+    });
+
+    it("still refuses a file that matches nothing", () => {
+      expect(checkModels([cab(), traffic(), hair("hat_neat.glb", 10)], kit())).toEqual([
+        "hat_neat.glb: not listed in any family of tools/art/budgets.json",
       ]);
     });
   });

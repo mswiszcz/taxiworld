@@ -1,0 +1,135 @@
+---
+title: Cab Customisation
+tags:
+  - art
+  - client
+  - server
+  - economy
+---
+
+# Cab Customisation
+
+Visual customisation of the hero cab (Hackney Classic) at the level of NFS: Most Wanted (2005): swappable body-kit parts, paint with a finish, tints, layered decals and a vanity plate. Visual parts are cosmetics, never tuning: they change nothing about handling (see [[Game Rules#Shop]]). The London black cab is a separate body for the same handling with a fixed livery.
+
+The mesh source today is the Blender placeholder (`tools/art/cabbie.py`). The user's Tripo cab later replaces the mesh source; the slots, data model, protocol and renderer stay. Related: [[Vehicles and Characters]], [[Tripo Queue#1. Player cab (1)]], [[Fidelity Gap - Vehicles and Characters]] (T1, T9, VC-12…21, VC-32).
+
+## Slots
+
+| Slot         | Kind id                                    | What changes                                    | Variants now                              | Mesh?                  |
+| ------------ | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------- | ---------------------- |
+| Front bumper | `frontBumper`                              | nose bumper and valance                         | 0 stock, 1 sport splitter                 | part node              |
+| Rear bumper  | `rearBumper`                               | tail bumper and valance                         | 0 stock, 1 diffuser                       | part node              |
+| Side skirts  | `skirts`                                   | sill trim between the arches                    | 0 stock rubbing strip, 1 deep sport skirt | part node              |
+| Hood         | `hood`                                     | bonnet panel                                    | 0 plain, 1 scoop                          | part node              |
+| Spoiler      | `spoiler`                                  | boot spoiler                                    | 0 wing (stock), 1 lip, 2 none             | part node (2 has none) |
+| Roof         | `roofSign`                                 | roof sign colour (sign shape stays in the body) | sign colours                              | material               |
+| Rims         | `rims`                                     | wheel face                                      | 0 five-spoke, 1 dish, 2 split six-spoke   | part node per wheel    |
+| Tyre profile | `tyres`                                    | rim scale inside the tyre                       | 0 stock, 1 low profile, 2 balloon         | client scale           |
+| Mirrors      | `mirrors`                                  | mirror head on a stalk                          | 0 only (no shop items yet)                | part node              |
+| Exhaust tips | `exhaust`                                  | tail pipes                                      | 0 twin round, 1 single oval               | part node              |
+| Lights       | `lightTint`                                | headlamp lens colour                            | tints                                     | material               |
+| Window tint  | `windowTint`                               | glass colour and opacity                        | tints                                     | material               |
+| Paint        | `paint`                                    | body colour                                     | colours                                   | livery texture         |
+| Paint finish | `finish`                                   | roughness and metalness                         | gloss (stock), metallic, pearl, matte     | material               |
+| Decals       | `decalBand`, `decalStripe`, `decalGraphic` | three layers, painted in that order             | see below                                 | livery texture         |
+| Number plate | (free text)                                | plate text on both plates of your own cab only  | any original text                         | plate texture          |
+
+No item equipped means variant 0, the stock paint, gloss and the stock checker band. A missing node (spoiler 2) means the slot is empty.
+
+Decals are original procedural canvas shapes, drawn in code (no image files):
+
+- `decalBand` (stock: the two-row checker along the belt and across the boot): `bandOff` (no band), `bandRacing` (three-row chequer).
+- `decalStripe`: twin bonnet-to-boot racing stripes (white, black), a side speed stripe.
+- `decalGraphic`: side flames, race number 07, lightning bolt.
+
+## Part contract
+
+The contract binds the placeholder and the Tripo cab alike. `npm run art:check` enforces the node list and the triangle budgets (`tools/art/budgets.json`, family `cab`).
+
+- **Root:** one root node `cabbie`, metres, +X forward, Z up in Blender (glTF Y up).
+- **Fixed nodes (unchanged):** `body`, `wheel_fl/fr/rl/rr`, `steer_fl/fr` (empties, front wheels are their children), `door_l` (hinged at its front edge), `driver_seat` (empty), `steering_wheel`.
+- **Part nodes:** `<slot>_<variant>` children of the root, for example `frontBumper_1`, `hood_0`, `spoiler_1`. Rims are children of each wheel and carry the wheel suffix: `rims_2_fl`. Every part shares the cab origin: it is modelled in place, so attaching it is just adding it. No socket empties are needed while parts share the origin; a socket (`socket_<slot>`) is only worth adding when one part has to fit several bodies.
+- **Seams:** a part's open edge sits on the body's seam line. The body under a part is closed, so swapping a part never shows a hole.
+- **Materials** (by name; the client swaps them): `paint_*` (painted panels, carry the livery), `trim`, `chrome`, `glass`, `light_head`, `light_brake`, `light_reverse`, `light_indicator`, `rim`, `tyre`, `interior`, `plate`, `sign_*`, `sign_text`.
+- **UVs:** UV0 is the neutral base-colour atlas (the placeholder writes the decal projection there too, until the Tripo atlas exists). UV1 is the decal space below; every `paint_*` face needs it.
+- **Triangles:** the whole cab with the default kit is ≤ 6,000; the heaviest legal combination (heaviest variant per slot) is ≤ 7,500. `art:check` builds both kits from the slots listed in the `cab` family of `budgets.json` (`slots`, `heaviestTris`), counting rims once per wheel; `cabbie.py` exports into a staging directory, runs `tools/art/check.ts` on that file and only moves it into place when the check passes, so the kit rule lives in `budget.ts` alone. Part node names come from `shared/src/partNode.json`, which `partNode` and the Blender scripts (`tools/art/contract.py`) both read. Today: 5,402 default, 5,922 heaviest.
+
+### Decal space (UV1)
+
+One square, sampled by the livery texture. Each face goes to the region of its dominant normal:
+
+| Region          | v range              | u                                                  |
+| --------------- | -------------------- | -------------------------------------------------- |
+| Left side (+Y)  | 0 – 0.375            | 0 at the nose, 1 at the tail (reads left to right) |
+| Right side (−Y) | 0.375 – 0.75         | 0 at the tail, 1 at the nose                       |
+| Top             | 0.75 – 0.875         | 0 at the nose, 1 at the tail; v across the width   |
+| Rear face       | 0.875 – 1, u 0 – 0.5 | across the width                                   |
+| Front face      | 0.875 – 1, u 0.5 – 1 | across the width                                   |
+
+Sides map height 0 – 2 m and length ±2.4 m. Text drawn upright in canvas reads correctly on both sides.
+
+The 512² livery canvases (`liveryTexture` in `render/models/livery.ts`) are cached per paint and decal set in an LRU of 24 (`render/lruCache.ts`); the least recently used one is disposed and re-painted if it comes back.
+
+Only meshes that can take paint carry the UV sets: painted meshes, plus the body and the parts that merge into it (they must share the body's attribute set, see [[#Rendering]]). Their unpainted faces sit at (0, 0). Wheels, rims and tyres carry none. UV0 is a copy of UV1 that holds the slot for a future atlas. This took `cabbie.glb` from 460,600 to 265,528 bytes.
+
+## Cutting the Tripo cab
+
+**Recommended:** one Tripo generation of the whole cab, cut in Blender by a script.
+
+- The script holds named cut planes per slot (bumper planes 0.35 m in from each end below the belt, skirt band below the rocker line between the arches, bonnet faces ahead of the windscreen above the wing line, spoiler as everything behind the rear screen above the boot) and assigns faces to vertex groups, then separates each group into its `<slot>_0` node.
+- It caps the body behind each cut (fill the seam loop) so swaps never show holes, and writes UV1 by the projection above.
+- Variants 1+ are generated in Tripo separately, using the cut stock part as the image prompt. The same script conforms them: scale to the stock part's bounds and snap the open boundary to the seam loop.
+
+Why not generate every part separately: separate generations never share a surface, so seams, curvature and texel density drift. One cut whole guarantees the stock kit matches; only the variants need conforming.
+
+## Data model
+
+Shared, in `shared/src/cosmetics.ts`:
+
+- `COSMETIC_KINDS` covers every slot. `PART_SLOTS` (body-kit kinds: bumpers, skirts, hood, spoiler, rims, tyres, mirrors, exhaust) are equipped per car; the rest (paint, finish, tints, decals, roof sign, trail, horn, outfit) are global.
+- A `Cosmetic` has `id`, `kind`, `name`, `price`, `value` (colour, variant index, finish or decal design) and, for parts, `cars` (compatible cars; only `cabbie` today).
+- `CAB_BODIES = ["hackney", "london"]`. The London body takes only `roofSign`, `trail`, `horn` and `outfit`.
+- `effectiveCosmetics(car, body, cosmetics, parts)` returns what is drawn: incompatible parts and London-forbidden kinds are dropped.
+- `encodeBuild` / `cabBuildSchema` (zod) pack a build into a short string for the roster.
+- **Append-only ids:** the build string stores each kind by its position in `COSMETIC_KINDS` and each item by its position within its kind in `COSMETIC_IDS`, and portal builds can lag the server. So kinds and ids are never removed or reordered: a new id goes at the end of `COSMETIC_IDS`, a new kind at the end of `COSMETIC_KINDS` (after `PART_SLOTS`, since growing `STYLE_KINDS` would shift every part slot). A kind holds at most 35 items (one base-36 character); `shared/src/cabBuild.ts` throws at load past that.
+- Plate text: `PLATE_PATTERN`, 2–8 characters of A–Z, 0–9, space or hyphen; the current UK format (`AB12 CDE`) is rejected. Older formats (prefix `A123 BCD`, suffix `ABC 123D`, dateless, Northern Irish) are not checked. The plate form sits in the garage's Extras tab, so the London body keeps it.
+
+### Persistence
+
+- Livery kinds stay in `equipped_cosmetics (user_id, kind)`.
+- Body-kit parts go in `equipped_parts (user_id, car, slot, item)`, mirroring `equipped_tuning` (migration `007_cab_parts.sql`).
+- The plate goes in `cab_plates (user_id, plate)`.
+- Buying uses the shared `inventory` and wallet. The body choice is not stored server-side: like the car, the client keeps it in its saved loadout and sends it in `hello`.
+
+### Shop API
+
+- `POST /api/shop/equip { item, car }`: parts need `car` and must list it in `cars`; otherwise 400.
+- `POST /api/shop/unequip { part, car }` clears a body-kit slot; `{ kind }` still clears a livery kind.
+- `POST /api/shop/plate { plate }` sets the plate (400 on a bad pattern).
+- `GET /api/shop` returns `parts` (per car) and `plate` next to `cosmetics`.
+
+## How others see your build
+
+- `hello` gains `body`.
+- The server builds the effective build when the cab joins and sends it in the roster entry as `build`: the version `1`, the body letter (`h` hackney, `l` london), then one base-36 character per `COSMETIC_KINDS` entry (`0` = stock, else the item's index in its kind plus one). About 25 bytes per cab, sent with the roster only.
+- **Forward tolerant:** a client reads the slots it knows and ignores extra trailing ones from a newer server; missing trailing slots are stock. An unknown version shows the stock look.
+- **Plates stay private:** the roster carries no plate, so other players see a blank plate. Your own plate comes back to you alone in `welcome.plate`.
+- Snapshots (`CarView`) are unchanged, so snapshot size does not grow.
+- The client decodes with `cabBuildSchema`; an unknown index falls back to stock.
+
+## Rendering
+
+- **Own cab and garage:** `buildCar` keeps the equipped part node per slot and removes the rest, scales the rims for the tyre profile, then merges each fitted part into its host's mesh of the same material (body for body-kit parts, the wheel for the rim hub; plates stay separate), so the kit costs no extra draw calls. A part whose attributes differ from its host (another attribute set, or indexed against non-indexed) cannot merge and stays a mesh of its own; `npm run art:check` fails on such a part, so a shipped cab never relies on that fallback. Part nodes are recognised by `partNode` in `shared/src/cosmetics.ts` (`<slot>_<variant>[_<tag>]` with a known slot), which the client and the checker share. It swaps glass and headlamp materials for the tints and paints the livery. Measured on the dev camera (desktop, own cab + one rival): pickup 219 → 215 draw calls, corner 230 → 226.
+- **Livery:** one 512² canvas per distinct paint + decal set (`models/livery.ts`), in UV1 space: paint colour, the sill shading of the old projected finish, then the decal layers. The paint material samples it on channel 1 with a white base colour. Finish sets roughness and metalness (pearl adds a faint emissive sheen). The own rig is built before `Stage.warm`, so its livery program is warmed; remote bakes copy UV1 into UV0 and sample a channel-0 clone of the texture, the same program as any textured remote cab. An authored atlas on UV0 (the future Tripo cab) keeps the old atlas × paint path without decals until the livery is composited into the atlas.
+- **Remote cabs** are baked per distinct build: the rig is merged into one vertex-coloured mesh per texture (the livery and the untextured rest), drawn as instanced layers. Identical builds (all stock cabs and every bot) share one batch. The batch key (`bodyLookKey` in `game/cabLook.ts`) leaves out what the bake throws away: trail, horn, plate, window tint (the glass is its own layer per car and tint) and every finish but pearl (the bake keeps only the vertex colour, and only pearl's sheen brightens it).
+  - **Bound:** a room holds up to 100 players, and almost every customised build is unique, so only the `fullCabBuilds` nearest distinct builds (10 desktop, 6 phone, 4 low, from `QualityProfile`) draw fully baked. The rest draw with their paint-only look (`paintOnlyLook`: body, paint and finish on stock parts and the stock band), shared by every cab of that paint. Stock builds never use up the limit. The selection (`fullBuilds`) and eviction (`staleBuilds`) live in `render/cabBuilds.ts`.
+  - **No mid-frame bakes for full builds:** a roster entry (welcome or `joined`) pre-bakes its paint-only and full batches in an idle callback (`requestIdleCallback`, or a 1 ms timeout where it is missing). A full build that is chosen but not baked yet draws paint-only and is baked in the next idle callback. A batch not drawn for 30 s is disposed.
+  - **Cost:** 2 draw calls per batch in view plus 1 glass layer per car and tint, doubled in the shadow pass. Measured on the dev camera corner preset with 20 distinct remote builds in view: desktop 222 → 308 calls before the bound, 222 → 252 with it; low 132 → 148.
+- Per-part-variant batching (one layer per part variant shared across builds) was rejected: the livery is per build anyway, so it would add draw calls (one per slot variant in view) without saving any.
+
+## London black cab
+
+- A body option on the landing screen for the Hackney Classic's handling. It uses the cab mesh in the existing black-cab traffic look: black gloss paint, no checker band, stock kit, amber sign.
+- The garage disables the paint, decal and body-kit tabs with an explanation. Roof sign, trail, horn and the plate (Extras tab) still apply.
+- Decals and body-kit parts list only the cab in `cars` (roadster and hatch have no UV1 decal space), so their tabs are locked on other cars and `cabBuild` drops them there.
+- The server drops everything else from the effective build, so other players see the same.

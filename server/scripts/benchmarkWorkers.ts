@@ -35,7 +35,7 @@ const inputTails = Array.from(
   { length: INPUT_VARIANTS },
   () =>
     `,"throttle":${random() < 0.85 ? 1 : -1},"steer":${(random() * 2 - 1).toFixed(3)},` +
-    `"handbrake":${random() < 0.1},"hop":${random() < 0.05},"dash":${random() < 0.1}}`,
+    `"handbrake":${random() < 0.1},"dash":${random() < 0.1}}`,
 );
 const USE_ITEM = '{"t":"useItem"}';
 
@@ -129,6 +129,7 @@ const worlds = Array.from({ length: WORLDS }, (_, w) => {
         guest: true,
         bot: false,
         platform: "web",
+        body: "hackney",
         loadout: { tuning: {}, cosmetics: {} },
       },
       benchClient(),

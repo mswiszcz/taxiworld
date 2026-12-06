@@ -12,6 +12,7 @@ export interface QualityProfile {
   anisotropy: number;
   groundAnisotropy: number;
   skyTexture: SkyTextureSize;
+  fullCabBuilds: number;
 }
 
 export type PostLevel = "full" | "off";
@@ -39,6 +40,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     anisotropy: 16,
     groundAnisotropy: 16,
     skyTexture: 4096,
+    fullCabBuilds: 10,
   },
   phone: {
     name: "phone",
@@ -54,6 +56,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     anisotropy: 4,
     groundAnisotropy: 8,
     skyTexture: 2048,
+    fullCabBuilds: 6,
   },
   low: {
     name: "low",
@@ -69,6 +72,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     anisotropy: 2,
     groundAnisotropy: 2,
     skyTexture: 2048,
+    fullCabBuilds: 4,
   },
 };
 

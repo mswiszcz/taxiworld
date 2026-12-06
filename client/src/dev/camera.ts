@@ -5,7 +5,7 @@ import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { PassTimer, type PassTimes } from "../render/passTimer.ts";
-import { selectQuality, type DeviceTraits, type QualityProfile } from "../render/quality.ts";
+import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
 import {
   cameraSearch,
@@ -13,10 +13,10 @@ import {
   parseCameraParams,
   PROBE_FRAME,
   PROBES,
+  PROFILE_DEVICES,
   steer,
   type CameraParams,
   type ProbeName,
-  type ProfileName,
 } from "./cameraParams.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
 import {
@@ -29,11 +29,6 @@ import {
 } from "./lookMetrics.ts";
 
 const CITY_FILES = import.meta.glob<CityData>("../../../shared/data/*.json", { import: "default" });
-const DEVICES: Record<ProfileName, DeviceTraits> = {
-  desktop: { coarsePointer: false, memoryGb: undefined, cores: undefined },
-  phone: { coarsePointer: true, memoryGb: 8, cores: 8 },
-  low: { coarsePointer: true, memoryGb: 2, cores: 2 },
-};
 const FLY_SPEED = 30;
 const BOOST = 4;
 const DRAG_DEGREES_PER_PIXEL = 0.2;
@@ -99,7 +94,7 @@ function axis(held: Set<string>, positive: string, negative: string): number {
 async function start(): Promise<void> {
   let params = parseCameraParams(window.location.search);
   window.__camera.params = params;
-  const quality: QualityProfile = selectQuality(DEVICES[params.profile]);
+  const quality: QualityProfile = selectQuality(PROFILE_DEVICES[params.profile]);
   const shot = params.shot;
   let city: CityData;
   let assets: Awaited<ReturnType<typeof loadCityAssets>>;
@@ -133,7 +128,8 @@ async function start(): Promise<void> {
   );
   stage.scene.add(cityView.root);
   const capture = shot && (await import("./cameraActors.ts"));
-  const actors = shot && capture && capture.cameraActors(shot, world, city.roads);
+  const actors =
+    shot && capture && capture.cameraActors(shot, world, city.roads, quality.fullCabBuilds);
   if (actors) {
     stage.scene.add(actors.root);
     maskLayer(actors.cab);

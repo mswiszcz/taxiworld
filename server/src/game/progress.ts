@@ -51,6 +51,7 @@ export function shiftWalletRef({ ownerId, playedAt }: Pick<ShiftOutcome, "ownerI
 export interface Loadout {
   tuning: TuningLoadout;
   cosmetics: CosmeticLoadout;
+  plate?: string;
 }
 
 export interface LoadoutSource {

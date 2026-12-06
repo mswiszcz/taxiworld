@@ -24,6 +24,7 @@ import { WATER_LIFT } from "./cityGeometry.ts";
 import { projectLatLon } from "./landmarks.ts";
 import type { RiverPath } from "./river.ts";
 import { batchFor } from "./streetLife.ts";
+import { withVertexAo } from "./vertexAo.ts";
 import { wallHaze } from "./fogTint.ts";
 import { horizonSilhouettes, silhouetteGeometry } from "./skyline.ts";
 
@@ -134,11 +135,13 @@ export class Ambience {
     this.waterLevel = city.terrain.waterLevel + WATER_LIFT;
     const boats = river.points.length > 1 ? options.boats : 0;
     const total = boats + options.flocks * GULLS_PER_FLOCK;
-    const material = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.9,
-      flatShading: true,
-    });
+    const material = withVertexAo(
+      new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.9,
+        flatShading: true,
+      }),
+    );
     const { mesh, ids } = batchFor(models, total, material);
     this.mesh = mesh;
     this.mesh.frustumCulled = false;

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <title>Taxiworld crowd test</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        color: #fff;
+        font:
+          16px system-ui,
+          sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      .crowd-canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        touch-action: none;
+      }
+      .crowd-readout {
+        background: rgb(0 0 0 / 62%);
+        border-radius: 12px;
+        left: 8px;
+        max-width: min(62vw, 560px);
+        padding: 8px 12px;
+        pointer-events: none;
+        position: absolute;
+        top: 8px;
+        font-family: ui-monospace, monospace;
+      }
+      .crowd-fps {
+        font-size: 34px;
+        font-weight: 700;
+        line-height: 1.1;
+      }
+      .crowd-line {
+        font-size: 18px;
+        line-height: 1.35;
+      }
+      .crowd-details {
+        pointer-events: auto;
+      }
+      .crowd-details summary {
+        font-size: 18px;
+        padding: 8px 0;
+      }
+      .crowd-caps {
+        font-size: 14px;
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .crowd-controls {
+        bottom: 8px;
+        display: grid;
+        gap: 8px;
+        grid-template-columns: repeat(4, 1fr);
+        left: 8px;
+        position: absolute;
+        right: 8px;
+      }
+      .crowd-controls button {
+        background: rgb(30 30 30 / 82%);
+        border: 2px solid #777;
+        border-radius: 12px;
+        color: #fff;
+        font-size: 20px;
+        min-height: 60px;
+        touch-action: manipulation;
+      }
+      .crowd-controls button[aria-pressed="true"] {
+        background: #1d6fe0;
+        border-color: #9cc4ff;
+      }
+      .crowd-controls button:disabled {
+        opacity: 0.4;
+      }
+      .crowd-summary {
+        background: rgb(0 0 0 / 85%);
+        border: 2px solid #9cc4ff;
+        border-radius: 12px;
+        bottom: 148px;
+        box-sizing: border-box;
+        color: #fff;
+        font:
+          15px ui-monospace,
+          monospace;
+        height: 96px;
+        left: 8px;
+        padding: 8px;
+        position: absolute;
+        right: 8px;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .crowd-summary[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    Loading crowd…
+    <script type="module" src="/src/dev/crowd.ts"></script>
+  </body>
+</html>

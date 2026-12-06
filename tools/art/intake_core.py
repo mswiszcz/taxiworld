@@ -1,0 +1,498 @@
+"""Pure rules of the model intake (`intake.py`): names, budgets, atlas slots, skeleton fitting, weights, face and hand shapes.
+
+No Blender here, so `python3 -m unittest intake_test` runs anywhere. Frame: metres, Z up, +X forward, +Y left,
+feet on z = 0 (the contract of [[Vehicles and Characters]]).
+"""
+
+import fnmatch
+import math
+from dataclasses import dataclass
+
+ATLAS_SIZE = 1024
+MALE_HEIGHT = 1.75
+FEMALE_HEIGHT = 1.68
+
+FACE_PARTS = ("eye_l", "eye_r", "brow_l", "brow_r", "mouth")
+FACING_TURN = {"+X": 0, "+Y": -90, "-X": 180, "-Y": 90}
+HAND_SHAPES = ("fist", "thumbs_up", "point")
+SIDES = ("l", "r")
+
+NECK_SEARCH = (0.74, 0.92)
+NECK_FALLBACK = 0.80
+CROTCH_SEARCH = (0.20, 0.60)
+CROTCH_FALLBACK = 0.46
+ANKLE = 0.05
+ELBOW = 0.4
+WRIST = 0.8
+BLEND = 0.03
+
+
+@dataclass(frozen=True)
+class Kind:
+    prefix: str
+    material: str
+    mesh: str
+    atlas: str
+    cell: int
+
+
+KINDS = {
+    "body": Kind("body_base_", "skin", "body", "character_kit", 256),
+    "hair": Kind("hair_", "hair", "piece", "character_kit", 128),
+    "hat": Kind("hat_", "hat", "piece", "character_kit", 128),
+    "glasses": Kind("glasses_", "glasses", "piece", "character_kit", 64),
+    "top": Kind("top_", "top", "piece", "character_kit", 192),
+    "bottom": Kind("bottom_", "bottom", "piece", "character_kit", 192),
+    "shoes": Kind("shoes_", "shoes", "piece", "character_kit", 128),
+    "gloves": Kind("gloves_", "gloves", "piece", "character_kit", 64),
+    "bag": Kind("bag_", "bag", "piece", "character_kit", 128),
+    "animal": Kind("", "coat", "body", "animals", 256),
+}
+
+QUEUE = {
+    "body": ["body_base_male", "body_base_female"],
+    "hair": [
+        "hair_neat",
+        "hair_spiky",
+        "hair_tousled",
+        "hair_ponytail",
+        "hair_bob",
+        "hair_buzz",
+        "hair_curly",
+        "hair_long_wavy",
+    ],
+    "hat": ["hat_flat_cap", "hat_cap_plain", "hat_cap_checker", "hat_beanie"],
+    "glasses": ["glasses_sunglasses", "glasses_rimmed", "glasses_heart"],
+    "top": ["top_tshirt", "top_open_shirt", "top_crop_jacket", "top_bomber", "top_tank", "top_hoodie", "top_crop_star"],
+    "bottom": ["bottom_jeans", "bottom_cargo", "bottom_chinos", "bottom_denim_shorts", "bottom_pleated_skirt"],
+    "shoes": ["shoes_lightning", "shoes_sneakers", "shoes_dress", "shoes_boots"],
+    "gloves": ["gloves_fingerless"],
+    "bag": ["bag_backpack", "bag_shopping"],
+    "animal": ["cat", "dog", "fox", "squirrel", "horse", "duck", "swan", "pigeon", "gull"],
+}
+
+FAMILY_OF_KIND = {
+    "body": "character body",
+    "hair": "character hair",
+    "hat": "character hat",
+    "glasses": "character glasses",
+    "top": "character top",
+    "bottom": "character bottom",
+    "shoes": "character shoes",
+    "gloves": "character gloves",
+    "bag": "character bag",
+    "animal": "animal",
+}
+
+PIECE_KINDS = tuple(kind for kind in KINDS if kind not in ("body", "animal"))
+
+
+def kind_of(name):
+    """The kind of a Tripo Queue asset name."""
+    for kind, names in QUEUE.items():
+        if name in names:
+            return kind
+    if name.startswith("cabbie"):
+        raise ValueError(f"{name}: the cab is cut by the cab pipeline, see [[Cab Customisation]], not by intake")
+    raise ValueError(f"{name}: not in the Tripo Queue; add it to QUEUE in intake_core.py and to docs/art/Tripo Queue.md")
+
+
+def body_height(name):
+    return FEMALE_HEIGHT if name.endswith("female") else MALE_HEIGHT
+
+
+def reference_body(body):
+    return f"body_base_{body}"
+
+
+def family_of(budgets, filename):
+    for family, budget in budgets["families"].items():
+        if any(fnmatch.fnmatchcase(filename, pattern) for pattern in budget["assets"]):
+            return family, budget
+    raise ValueError(f"{filename} is not listed in any family of tools/art/budgets.json")
+
+
+def family_for_kind(budgets, kind):
+    family = FAMILY_OF_KIND[kind]
+    return family, budgets["families"][family]
+
+
+@dataclass(frozen=True)
+class Slot:
+    x: int
+    y: int
+    size: int
+
+
+def atlas_slots(atlas):
+    """name -> Slot for every asset of `atlas`, packed in shelves of descending cell size."""
+    entries = [(KINDS[kind].cell, name) for kind, names in QUEUE.items() if KINDS[kind].atlas == atlas for name in names]
+    slots, x, y, shelf = {}, 0, 0, 0
+    for size, name in sorted(entries, key=lambda entry: -entry[0]):
+        if x + size > ATLAS_SIZE:
+            x, y, shelf = 0, y + shelf, 0
+        if y + size > ATLAS_SIZE:
+            raise ValueError(f"{atlas}: {name} does not fit the {ATLAS_SIZE} px atlas; shrink a cell in KINDS")
+        shelf = max(shelf, size)
+        slots[name] = Slot(x, y, size)
+        x += size
+    return slots
+
+
+def slot_for(name):
+    return atlas_slots(KINDS[kind_of(name)].atlas)[name]
+
+
+Vec = tuple
+
+
+def sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def add(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def mul(a, k):
+    return (a[0] * k, a[1] * k, a[2] * k)
+
+
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def length(a):
+    return math.sqrt(dot(a, a))
+
+
+def lerp(a, b, t):
+    return add(a, mul(sub(b, a), t))
+
+
+def unit(a):
+    size = length(a)
+    return (0.0, 0.0, 1.0) if size < 1e-12 else mul(a, 1 / size)
+
+
+def bounds(points):
+    lows = tuple(min(p[i] for p in points) for i in range(3))
+    highs = tuple(max(p[i] for p in points) for i in range(3))
+    return lows, highs
+
+
+def band(points, floor, height, lo, hi):
+    return [p for p in points if lo <= (p[2] - floor) / height < hi]
+
+
+def mean(values):
+    return sum(values) / len(values)
+
+
+@dataclass(frozen=True)
+class Landmarks:
+    height: float
+    floor: float
+    cx: float
+    cy: float
+    crotch: float
+    leg_x: float
+    hip_y: float
+    toe_x: float
+    neck_bottom: float
+    neck_top: float
+    shoulder: float
+    shoulder_y: float
+    tip_l: Vec
+    tip_r: Vec
+
+    @property
+    def top(self):
+        return self.floor + self.height
+
+    @property
+    def hip(self):
+        return self.crotch + 0.03 * self.height
+
+    @property
+    def ankle(self):
+        return self.floor + ANKLE * self.height
+
+
+def fit_landmarks(points):
+    """Body landmarks of an A-posed figure from surface samples: slices of the bounding box, no learning."""
+    if not points:
+        raise ValueError("no points to fit")
+    lows, highs = bounds(points)
+    floor, height = lows[2], highs[2] - lows[2]
+    if height <= 0:
+        raise ValueError("flat point set")
+    torso = band(points, floor, height, 0.55, 0.75) or points
+    cx, cy = mean([p[0] for p in torso]), mean([p[1] for p in torso])
+
+    crotch = floor + CROTCH_FALLBACK * height
+    step = 0.01 * height
+    z = floor + CROTCH_SEARCH[0] * height
+    while z < floor + CROTCH_SEARCH[1] * height:
+        slab = [p for p in points if z <= p[2] < z + 2 * step]
+        if any(abs(p[1] - cy) < 0.01 * height for p in slab):
+            crotch = z
+            break
+        z += step
+
+    shins = band(points, floor, height, 0.12, 0.30)
+    left = [p for p in shins if p[1] > cy] or shins
+    right = [p for p in shins if p[1] <= cy] or shins
+    leg_x = mean([p[0] for p in shins])
+    hip_y = (mean([p[1] for p in left]) - mean([p[1] for p in right])) / 2
+    toe_x = max(p[0] for p in band(points, floor, height, 0.0, 0.04) or points)
+
+    widths = []
+    z = floor + NECK_SEARCH[0] * height
+    while z < floor + NECK_SEARCH[1] * height:
+        slab = [p[1] for p in points if z <= p[2] < z + step]
+        if slab:
+            widths.append((max(slab) - min(slab), z))
+        z += step
+    if widths:
+        narrowest = min(width for width, _ in widths)
+        run = [z for width, z in widths if width <= 1.15 * narrowest]
+        neck_bottom, neck_top = min(run), max(run) + step
+    else:
+        neck_bottom = neck_top = floor + NECK_FALLBACK * height
+    shoulder = neck_bottom - 0.03 * height
+    slab = [p[1] for p in points if shoulder <= p[2] < shoulder + step]
+    shoulder_y = (max(slab) - min(slab)) / 2 - 0.03 * height if slab else 0.11 * height
+
+    arms = band(points, floor, height, 0.3, 0.85)
+    tip_l = max(arms, key=lambda p: p[1])
+    tip_r = min(arms, key=lambda p: p[1])
+    return Landmarks(
+        height, floor, cx, cy, crotch, leg_x, hip_y, toe_x, neck_bottom, neck_top, shoulder, shoulder_y, tip_l, tip_r
+    )
+
+
+@dataclass(frozen=True)
+class Bone:
+    name: str
+    parent: str | None
+    head: Vec
+    tail: Vec
+    radius: float
+
+
+BONE_NAMES = (
+    "root",
+    "hips",
+    "spine",
+    "chest",
+    "neck",
+    "head",
+    *(f"{part}_{side}" for side in SIDES for part in ("upper_arm", "forearm", "hand", "thigh", "shin", "foot")),
+)
+
+BLENDED = (
+    ("chest", "neck"),
+    ("neck", "head"),
+    *((f"upper_arm_{side}", f"forearm_{side}") for side in SIDES),
+    *((f"thigh_{side}", f"shin_{side}") for side in SIDES),
+)
+
+RADIUS = {
+    "hips": 0.10,
+    "spine": 0.12,
+    "chest": 0.14,
+    "neck": 0.045,
+    "head": 0.11,
+    "upper_arm": 0.03,
+    "forearm": 0.03,
+    "hand": 0.045,
+    "thigh": 0.05,
+    "shin": 0.04,
+    "foot": 0.04,
+}
+
+
+def skeleton(lm):
+    """The 18 bones of the plan, fitted to `lm`. `root` carries no weights."""
+    h = lm.height
+    axis = (lm.cx, lm.cy)
+
+    def on_axis(z):
+        return (axis[0], axis[1], z)
+
+    torso = lm.neck_bottom - lm.hip
+    spine_z = lm.hip + 0.25 * torso
+    chest_z = lm.hip + 0.6 * torso
+    bones = [
+        Bone("root", None, on_axis(lm.floor), on_axis(lm.hip), 0.0),
+        Bone("hips", "root", on_axis(lm.hip), on_axis(spine_z), RADIUS["hips"] * h),
+        Bone("spine", "hips", on_axis(spine_z), on_axis(chest_z), RADIUS["spine"] * h),
+        Bone("chest", "spine", on_axis(chest_z), on_axis(lm.neck_bottom), RADIUS["chest"] * h),
+        Bone("neck", "chest", on_axis(lm.neck_bottom), on_axis(lm.neck_top), RADIUS["neck"] * h),
+        Bone("head", "neck", on_axis(lm.neck_top), on_axis(lm.top), RADIUS["head"] * h),
+    ]
+    knee_z = (lm.hip + lm.ankle) / 2
+    for side, sign, tip in (("l", 1, lm.tip_l), ("r", -1, lm.tip_r)):
+        y = lm.cy + sign * lm.hip_y
+        hip, knee, ankle = (lm.leg_x, y, lm.hip), (lm.leg_x, y, knee_z), (lm.leg_x, y, lm.ankle)
+        toe = (lm.toe_x, y, lm.floor + 0.02 * h)
+        shoulder = (lm.cx, lm.cy + sign * lm.shoulder_y, lm.shoulder)
+        elbow, wrist = lerp(shoulder, tip, ELBOW), lerp(shoulder, tip, WRIST)
+        bones += [
+            Bone(f"thigh_{side}", "hips", hip, knee, RADIUS["thigh"] * h),
+            Bone(f"shin_{side}", f"thigh_{side}", knee, ankle, RADIUS["shin"] * h),
+            Bone(f"foot_{side}", f"shin_{side}", ankle, toe, RADIUS["foot"] * h),
+            Bone(f"upper_arm_{side}", "chest", shoulder, elbow, RADIUS["upper_arm"] * h),
+            Bone(f"forearm_{side}", f"upper_arm_{side}", elbow, wrist, RADIUS["forearm"] * h),
+            Bone(f"hand_{side}", f"forearm_{side}", wrist, tip, RADIUS["hand"] * h),
+        ]
+    return bones
+
+
+def segment_distance(point, bone):
+    axis = sub(bone.tail, bone.head)
+    span = dot(axis, axis)
+    t = 0.0 if span < 1e-12 else max(0.0, min(1.0, dot(sub(point, bone.head), axis) / span))
+    return length(sub(point, add(bone.head, mul(axis, t))))
+
+
+def segment_weights(point, bones, height):
+    """Rigid weights: the nearest bone by distance over its radius, blended with its neighbour only at elbows, knees and neck."""
+    weighted = [b for b in bones if b.radius > 0]
+    best = min(weighted, key=lambda b: segment_distance(point, b) / b.radius)
+    by_name = {b.name: b for b in bones}
+    half = BLEND * height
+    for parent, child in BLENDED:
+        if best.name not in (parent, child):
+            continue
+        joint = by_name[child]
+        s = dot(sub(point, joint.head), unit(sub(joint.tail, joint.head)))
+        if abs(s) < half:
+            share = 0.5 + 0.5 * s / half
+            return {child: share, parent: 1 - share}
+    return {best.name: 1.0}
+
+
+def feet_face_forward(points):
+    """True when the toes lie ahead of the shins (+X), the one reliable facing cue of a standing body."""
+    lows, highs = bounds(points)
+    floor, height = lows[2], highs[2] - lows[2]
+    feet = band(points, floor, height, 0.0, 0.04)
+    shins = band(points, floor, height, 0.12, 0.30)
+    return bool(feet) and bool(shins) and mean([p[0] for p in feet]) > mean([p[0] for p in shins])
+
+
+def body_placement(points, target_height):
+    """(scale, offset) that stands an already +X-facing body on z = 0, centred, `target_height` tall."""
+    lows, highs = bounds(points)
+    scale = target_height / (highs[2] - lows[2])
+    lm = fit_landmarks([mul(p, scale) for p in points])
+    return scale, (-lm.cx, -lm.cy, -lm.floor)
+
+
+@dataclass(frozen=True)
+class Region:
+    z: tuple
+    width: tuple
+
+
+def regions(lm):
+    h = lm.height
+    head = (lm.neck_top - 0.03 * h, lm.top + 0.06 * h)
+    return {
+        "hair": Region(head, (0.10 * h, 0.30 * h)),
+        "hat": Region(head, (0.10 * h, 0.30 * h)),
+        "glasses": Region(head, (0.06 * h, 0.30 * h)),
+        "top": Region((lm.hip - 0.12 * h, lm.neck_bottom + 0.08 * h), (0.20 * h, 1.4 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
+        "bottom": Region((lm.floor, lm.hip + 0.12 * h), (0.15 * h, 0.40 * h)),
+        "shoes": Region((lm.floor - 0.03 * h, lm.ankle + 0.12 * h), (0.12 * h, 0.45 * h)),
+        "gloves": Region((lm.tip_l[2] - 0.05 * h, lm.shoulder), (0.30 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
+        "bag": Region((lm.floor, lm.top), (0.04 * h, 0.5 * h)),
+    }
+
+
+def fit_problems(name, kind, points, lm):
+    """Why a piece does not sit on the body it was delivered for (empty when it does)."""
+    lows, highs = bounds(points)
+    region = regions(lm)[kind]
+    width = highs[1] - lows[1]
+    problems = []
+    if lows[2] < region.z[0] or highs[2] > region.z[1]:
+        problems.append(
+            f"{name}: spans z {lows[2]:.2f}..{highs[2]:.2f} m, the {kind} region is {region.z[0]:.2f}..{region.z[1]:.2f} m"
+        )
+    if not region.width[0] <= width <= region.width[1]:
+        problems.append(
+            f"{name}: {width:.2f} m wide, the {kind} region is {region.width[0]:.2f}..{region.width[1]:.2f} m wide"
+        )
+    if abs((lows[1] + highs[1]) / 2 - lm.cy) > 0.05 * lm.height:
+        problems.append(f"{name}: off the body centre line by {abs((lows[1] + highs[1]) / 2 - lm.cy):.2f} m")
+    if not lm.cx - 0.2 * lm.height <= (lows[0] + highs[0]) / 2 <= lm.cx + 0.2 * lm.height:
+        problems.append(f"{name}: not centred front to back on the body")
+    return problems
+
+
+EXPRESSION = {
+    "excited": {"brow": (0.5, 0.0), "eye_l": 0.15, "eye_r": 0.15, "mouth": (0.5, 0.6, 0.0)},
+    "wink": {"brow": (0.0, 0.0), "eye_l": -0.9, "eye_r": 0.0, "mouth": (0.0, 0.4, 0.0)},
+    "surprised": {"brow": (1.0, 0.2), "eye_l": 0.3, "eye_r": 0.3, "mouth": (0.8, 0.0, 1.0)},
+    "determined": {"brow": (-0.8, -1.0), "eye_l": -0.3, "eye_r": -0.3, "mouth": (0.0, -0.3, 0.0)},
+    "laugh": {"brow": (0.3, 0.0), "eye_l": -0.6, "eye_r": -0.6, "mouth": (1.0, 1.0, 0.0)},
+    "scared": {"brow": (0.8, 1.0), "eye_l": 0.25, "eye_r": 0.25, "mouth": (0.4, -0.6, 0.0)},
+    "cheer": {"brow": (0.4, 0.0), "eye_l": -0.4, "eye_r": -0.4, "mouth": (0.9, 0.8, 0.0)},
+}
+
+
+def expression_offset(expression, part, vertex, centre, half, height):
+    """Displacement of one face-part vertex for `expression`; strengths scale with the body height."""
+    pose = EXPRESSION[expression]
+    local = [(vertex[i] - centre[i]) / max(half[i], 1e-6) for i in range(3)]
+    if part.startswith("brow"):
+        lift, slope = pose["brow"]
+        inner = -math.copysign(1.0, centre[1]) * local[1]
+        return (0.0, 0.0, lift * 0.020 * height + slope * 0.012 * height * inner)
+    if part.startswith("eye"):
+        return (0.0, 0.0, (vertex[2] - centre[2]) * pose[part])
+    if part == "mouth":
+        opening, smile, pucker = pose["mouth"]
+        down = -opening * 0.022 * height * (1 - local[2]) / 2
+        corners = smile * 0.015 * height * local[1] ** 2
+        sideways = smile * 0.008 * height * local[1] - pucker * 0.35 * (vertex[1] - centre[1])
+        return (0.0, sideways, down + corners)
+    raise ValueError(f"unknown face part {part}")
+
+
+def hand_offset(shape, vertex, wrist, tip, forward):
+    """Displacement of a mitten-hand vertex for a hand shape. `forward` is the thumb side (+X in the A-pose)."""
+    axis = sub(tip, wrist)
+    span = length(axis)
+    direction = unit(axis)
+    rel = sub(vertex, wrist)
+    along = dot(rel, direction) / span
+    thumb_side = dot(rel, unit(sub(forward, mul(direction, dot(forward, direction))))) / (0.5 * span)
+    if shape not in HAND_SHAPES:
+        raise ValueError(f"unknown hand shape {shape}")
+    pull = -0.25 * along * span
+    offset = mul(direction, pull)
+    lateral = sub(rel, mul(direction, dot(rel, direction)))
+    offset = add(offset, mul(lateral, 0.12 * math.sin(math.pi * max(0.0, min(1.0, along)))))
+    if shape == "thumbs_up" and thumb_side > 0.4 and along < 0.7:
+        offset = add(offset, (0.0, 0.0, 0.6 * span * (1 - along)))
+    if shape == "point" and thumb_side < -0.2 and along > 0.6:
+        offset = add(offset, mul(direction, 0.45 * span))
+    return offset
+
+
+def face_parts_problem(name, present):
+    """A body ships all five face parts or none: expressions move every part."""
+    found = [part for part in FACE_PARTS if part in present]
+    if not found or len(found) == len(FACE_PARTS):
+        return None
+    return f"{name} has {', '.join(found)}; needs all of {', '.join(FACE_PARTS)} or none"
+
+
+def face_budget_problem(name, face_tris, budget_tris):
+    if face_tris < budget_tris:
+        return None
+    return f"{name}: face parts have {face_tris} tris, leaving nothing of the {budget_tris}-tri budget for the body"

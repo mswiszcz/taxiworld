@@ -216,6 +216,19 @@ describe("clientMessageSchema", () => {
   it("rejects unknown message types", () => {
     expect(clientMessageSchema.safeParse({ t: "teleport" }).success).toBe(false);
   });
+
+  it("ignores a legacy hop flag", () => {
+    const parsed = clientMessageSchema.parse({
+      t: "input",
+      seq: 1,
+      throttle: 1,
+      steer: 0,
+      handbrake: false,
+      dash: false,
+      hop: true,
+    });
+    expect(parsed).not.toHaveProperty("hop");
+  });
 });
 
 describe("hello", () => {

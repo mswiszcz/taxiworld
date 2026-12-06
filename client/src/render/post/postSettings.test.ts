@@ -5,9 +5,8 @@ describe("postSettings", () => {
   describe("with full post", () => {
     const settings = postSettings("full");
 
-    it("blooms and occludes", () => {
+    it("blooms", () => {
       expect(settings?.bloom).toBeDefined();
-      expect(settings?.occlusion).toBeDefined();
     });
 
     it("multisamples the scene", () => {

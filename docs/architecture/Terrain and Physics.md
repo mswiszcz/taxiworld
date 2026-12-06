@@ -57,8 +57,8 @@ stepCar(car, input, spec, world, dt): StepResult
 
 | Field      | Meaning                                                                             |
 | ---------- | ----------------------------------------------------------------------------------- |
-| `launched` | Left the ground this tick by terrain or ramp (never by hop)                         |
-| `landed`   | Touched down this tick (after a hop or a launch)                                    |
+| `launched` | Left the ground this tick by terrain or ramp                                        |
+| `landed`   | Touched down this tick (after a launch)                                             |
 | `airTime`  | On the landing tick: seconds the flight lasted; otherwise 0                         |
 | `smashed`  | Indices into `city.props` broken this tick (each reported once until `restoreProp`) |
 | `splashed` | Grounded inside deep water and not on a bridge deck                                 |
@@ -82,7 +82,7 @@ stepCar(car, input, spec, world, dt): StepResult
 - **Span**: the crossing's axis is the length-weighted direction of its segments. Every 4 m along the axis a **station** spans the outermost carriageway edges plus a 1.5 m footway each side. A way that ends before a station counts with the offset of its nearest end, so the deck keeps the full width of every carriageway to both ends even when OSM ends the ways a few metres apart. The span is the slab between consecutive stations.
 - **Abutments**: each end of the span that has at least one outer end (a way end no other way of the crossing uses) gets **one** 16 m ramp along the axis, as wide as the end station and flaring 2.5 m wider each side at its tip, so diverging approach streets stay on it. It ramps straight from the span height at the end to the terrain at the middle of its tip, so the street meets the deck flush. An end with only bend joints gets no abutment; its end station is railed instead.
 - **Profile**: the bank height of each side is the highest terrain along that side's abutments (sampled every 2 m). The deck runs linearly between the two bank heights plus one gentle crest, `rise × 4t(1 − t)` with `rise = min(3 m, length / 80)`: Westminster Bridge rises 3 m over 248 m. It never sags toward the water, even when OSM ends the way at the river wall.
-- **Parapets**: both span edges, both abutment edges and the end station of an end without an abutment are **rails**, so rails run only along the outer edges of a crossing and never between or across its carriageways, kept only where the deck stands more than 2 m above the terrain (and one point either side). A rail blocks a car like a wall, but only while the car is between 1 m below and 2.5 m above the deck there, so cabs on the embankment underneath drive through its line. Driving or hopping off the side of a high deck is impossible.
+- **Parapets**: both span edges, both abutment edges and the end station of an end without an abutment are **rails**, so rails run only along the outer edges of a crossing and never between or across its carriageways, kept only where the deck stands more than 2 m above the terrain (and one point either side). A rail blocks a car like a wall, but only while the car is between 1 m below and 2.5 m above the deck there, so cabs on the embankment underneath drive through its line. Driving off the side of a high deck is impossible.
 
 Deck profile, tip to tip along each bridge way at 2 m steps (car following the deck; dip = deepest point below the lower of the highest points before and after it; London maps, 2026-12-01, merged abutments):
 
@@ -99,7 +99,6 @@ The steepest grade is the crest and the abutment ramps, around the 8 % of an ord
 
 ```mermaid
 stateDiagram-v2
-  Grounded --> Airborne: hop (vz += 8)
   Grounded --> Airborne: ballistic path ends > 0.08 m above the ground (launched)
   Airborne --> Grounded: z ≤ ground (landed, airTime)
   Grounded --> Grounded: snap z to ground, vz = gradient · v
@@ -116,13 +115,14 @@ stateDiagram-v2
 - **Deep and shallow water**: each water area's polygon area is computed once when the `CollisionWorld` is built. At least `DEEP_WATER_M2` (**2000 m²**) is deep, anything smaller is shallow. Where a deep and a shallow area overlap, deep wins.
 - **Splash**: `!airborne && isSubmerged(x, y, z)` (deep water only), independent of each water body's level (St James's Park lake sits higher than the Thames).
 - **Thames embankment**: the server and client sample the same triangular paving surface at the Thames banks. A swept shoreline contact stops or deflects cabs approaching the retaining wall, including while airborne. Shoreline checks also cover displacement from walls, map bounds, cab collisions and traffic contacts. A bridge deck at the cab's elevation takes precedence at crossings. Closed water bodies keep their existing water behavior.
+- **School channel**: the Driving School channel is 504 m², so it is shallow water (`DEEP_WATER_M2`). See [[City Pipeline#Driving School level]].
 - **Wading**: grounded in shallow water (fountains, ornamental pools) the car keeps driving, its horizontal speed decays by `exp(−0.8·dt)` per tick. Full throttle still crosses a fountain; no splash, no event.
 
 > [!note] Why 2000 m²
 > Measured on the four London files (2026-11-30): every fountain and pool is 3–686 m² (Trafalgar Square fountains ~490 m², Victoria Memorial pools ~460 m²). The Thames is 176 000–467 000 m², St James's Park lake 53 000 m² (5 989 m² where `london-westminster` clips it). 2000 m² sits between the two groups with margin on both sides.
 
 - `resolveCarPair` ignores pairs more than 1.2 m apart in `z`.
-- Knocked traffic cars (see [[Server#Knocks]]) use the same `resolveWalls` (radius 2.2 m) and follow `groundHeight(x, y, z + DECK_STEP)`, so they stay on a bridge deck they were on and never sink into terrain. Their hop is a separate `lift` above that ground, not `z`, so the 1.2 m pair check keeps using ground height.
+- Knocked traffic cars (see [[Server#Knocks]]) use the same `resolveWalls` (radius 2.2 m) and follow `groundHeight(x, y, z + DECK_STEP)`, so they stay on a bridge deck they were on and never sink into terrain. Their vertical offset is a separate `lift` above that ground, not `z`, so the 1.2 m pair check keeps using ground height.
 
 > [!tip] Broken props are world state
 > The server breaks props through `stepCar`, restores them after its respawn delay with `restoreProp(index)` and must broadcast both. The client mirrors with `breakProp` / `restoreProp`; prediction re-running inputs will not report a prop the world already marks broken.

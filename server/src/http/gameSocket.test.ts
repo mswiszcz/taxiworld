@@ -1,4 +1,11 @@
-import { CARS, MAX_MESSAGE_BYTES, TICK_RATE, decodeSnapshot } from "@taxiworld/shared";
+import {
+  CARS,
+  MAX_MESSAGE_BYTES,
+  TICK_RATE,
+  cabBuildSchema,
+  decodeSnapshot,
+  encodeBuild,
+} from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
@@ -90,12 +97,23 @@ describe.each([0, 1])("WebSocket /ws on %i world workers", (worldWorkers) => {
         car: "hatch",
         driver: "pearl",
         bot: false,
-        cosmetics: {},
+        build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
       });
       const message = await client.next("snapshot");
       const snapshot = decodeSnapshot(message);
       expect(snapshot.self).toMatchObject({ net, onShift: true, lastInputSeq: 0 });
       expect(snapshot.cars.map((car) => car.net)).toContain(net);
+      client.socket.close();
+    });
+
+    it("shows the chosen London body to others", async () => {
+      const { token } = await registerUser(app);
+      const client = await connectSocket(url);
+      client.send({ ...hello(token), car: "cabbie", body: "london" });
+      const welcome = await client.next("welcome");
+      const self =
+        welcome.t === "welcome" ? welcome.roster.find((e) => e.net === welcome.net) : null;
+      expect(cabBuildSchema.parse(self?.build).body).toBe("london");
       client.socket.close();
     });
 
@@ -184,7 +202,6 @@ describe("WebSocket /ws", () => {
         throttle: 1,
         steer: 0,
         handbrake: false,
-        hop: false,
         dash: false,
       });
       client.send(input);

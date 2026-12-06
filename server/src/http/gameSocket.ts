@@ -1,5 +1,6 @@
 import {
   PARTY_ERRORS,
+  cabBody,
   type HelloMessage,
   type PublicCityId,
   type ServerMessage,
@@ -141,6 +142,7 @@ class GameConnection implements HostClient {
       ...player,
       car: message.car,
       driver: message.driver,
+      body: cabBody(message.car, message.body),
       bot: false,
       platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,

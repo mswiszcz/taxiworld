@@ -653,7 +653,8 @@ h3 {
     padding: 6px;
   }
 
-  .btn-friends {
+  .btn-friends,
+  .btn-school {
     font-size: 14px;
     padding: 7px 12px;
   }
@@ -2905,11 +2906,6 @@ html.touch .touch-controls {
 .touch-dash.is-disabled {
   filter: grayscale(0.9);
   opacity: 0.45;
-}
-
-.touch-hop {
-  bottom: 88px;
-  right: 98px;
 }
 
 .touch-item {

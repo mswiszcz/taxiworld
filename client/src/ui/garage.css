@@ -96,6 +96,70 @@
   min-height: 1.45em;
 }
 
+.garage-body {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 12px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  min-height: 0;
+}
+
+.garage-stage {
+  display: flex;
+  min-height: 0;
+}
+
+.garage-stage:empty {
+  display: none;
+}
+
+.garage-stage .preview {
+  flex: 1 1 auto;
+  min-height: 240px;
+}
+
+.garage-body:has(.garage-stage:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.garage-tab.is-locked {
+  opacity: 0.65;
+}
+
+.garage-lock {
+  border: 2px dashed currentColor;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.garage-plate {
+  display: grid;
+  gap: 6px;
+}
+
+.garage-plate-row {
+  display: flex;
+  gap: 8px;
+}
+
+.garage-plate-row input {
+  flex: 1 1 auto;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 640px) {
+  .garage-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(150px, 30vh) minmax(0, 1fr);
+  }
+
+  .garage-stage .preview {
+    min-height: 0;
+  }
+}
+
 .garage-panel {
   flex: 1 1 auto;
   min-height: 0;

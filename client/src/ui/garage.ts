@@ -1,19 +1,23 @@
 import {
   CARS,
   COSMETIC_IDS,
-  COSMETIC_KINDS,
   COSMETICS,
   TUNING_PART_IDS,
   TUNING_PARTS,
   TUNING_SLOTS,
+  fitsCar,
+  isPartSlot,
+  type CabBody,
   type CarId,
   type CarSpec,
   type ChallengeBoard,
   type ChallengesResponse,
   type CosmeticId,
   type CosmeticKind,
+  type CosmeticLoadout,
   type ShopItemId,
   type ShopState,
+  type StyleKind,
   type TuningPartId,
   type TuningSlot,
 } from "@taxiworld/shared";
@@ -23,7 +27,9 @@ import {
   equipItem,
   fetchChallenges,
   fetchShop,
+  savePlate,
   unequipCosmetic,
+  unequipPart,
   unequipTuning,
 } from "../app/api.ts";
 import type { Session } from "../app/storage.ts";
@@ -33,7 +39,12 @@ import {
   formatCoins,
   itemView,
   partDeltas,
+  shopCosmetics,
+  STYLE_TABS,
+  styleLock,
+  tryOn,
   type ItemView,
+  type StyleTab,
 } from "../game/garage.ts";
 import { platform } from "../platform/index.ts";
 import { el, setText } from "./dom.ts";
@@ -42,8 +53,11 @@ import "./garage.css";
 export interface GarageOptions {
   session: Session | undefined;
   car: () => CarId;
+  body: () => CabBody;
   register: (() => void) | undefined;
   onShopState: (shop: ShopState) => void;
+  onTryOn: (cosmetics: CosmeticLoadout | undefined) => void;
+  preview: HTMLElement | undefined;
 }
 
 export interface Garage {
@@ -51,14 +65,28 @@ export interface Garage {
   dialog: HTMLDialogElement;
 }
 
-const TABS = ["tuning", "style", "challenges"] as const;
+const TABS = ["tuning", "paint", "decals", "bodyKit", "extras", "challenges"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_LABELS: Record<Tab, string> = {
   tuning: "Tuning",
-  style: "Style",
+  paint: "Paint",
+  decals: "Decals",
+  bodyKit: "Body kit",
+  extras: "Extras",
   challenges: "Challenges",
 };
+
+const STYLE_NOTES: Record<StyleTab, string> = {
+  paint: "Paint, finish and tints show on every car you drive.",
+  decals: "Decals layer in order: chequer band, then stripes, then a graphic.",
+  bodyKit: "Body-kit parts are fitted per car and change looks only, never handling.",
+  extras: "Roof sign, trail, horn, outfit and your plate show on every car, the London cab too.",
+};
+
+function isStyleTab(tab: Tab): tab is StyleTab {
+  return tab in STYLE_TABS;
+}
 
 const SLOT_LABELS: Record<TuningSlot, string> = {
   engine: "Engine",
@@ -73,6 +101,27 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   trail: "Trail",
   horn: "Horn",
   outfit: "Outfit",
+  finish: "Paint finish",
+  windowTint: "Window tint",
+  lightTint: "Lamp tint",
+  decalBand: "Chequer band",
+  decalStripe: "Stripes",
+  decalGraphic: "Graphics",
+  frontBumper: "Front bumper",
+  rearBumper: "Rear bumper",
+  skirts: "Side skirts",
+  hood: "Bonnet",
+  spoiler: "Spoiler",
+  rims: "Rims",
+  tyres: "Tyre profile",
+  mirrors: "Mirrors",
+  exhaust: "Exhaust tips",
+};
+
+const KIND_GLYPHS: Partial<Record<CosmeticKind, string>> = {
+  horn: "♪",
+  finish: "◐",
+  decalBand: "▦",
 };
 
 const ACTION_VERBS: Partial<Record<ItemView["action"], string>> = {
@@ -87,13 +136,23 @@ const EMPTY_SHOP: ShopState = {
   owned: [],
   tuning: { cabbie: {}, roadster: {}, hatch: {} },
   cosmetics: {},
+  parts: { cabbie: {}, roadster: {}, hatch: {} },
+  plate: null,
 };
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 }
 
-export function garage({ session, car, register, onShopState }: GarageOptions): Garage {
+export function garage({
+  session,
+  car,
+  body,
+  register,
+  onShopState,
+  onTryOn,
+  preview,
+}: GarageOptions): Garage {
   let token = session?.token;
   const guest = !session || session.user.guest;
   let shop: ShopState = EMPTY_SHOP;
@@ -112,6 +171,8 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
   const balance = el("p", { class: "garage-balance ink" });
   const status = el("p", { class: "garage-status", role: "status", "aria-live": "polite" });
   const panel = el("div", { class: "garage-panel", role: "tabpanel", tabindex: 0 });
+  const stage = el("div", { class: "garage-stage", "aria-label": "Live preview" });
+  const previewHome = preview?.parentElement;
   const close = el("button", { type: "button", class: "btn garage-close" }, "Close");
   const cta = guest && register ? registerCta(register) : null;
 
@@ -143,7 +204,7 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     cta,
     el("div", { class: "tabs garage-tabs", role: "tablist", "aria-label": "Garage" }, ...tabs),
     status,
-    panel,
+    el("div", { class: "garage-body" }, stage, panel),
   );
 
   function ctaPrompt(): string {
@@ -188,7 +249,7 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     if (dialog.open && tab !== "challenges") render();
   }
 
-  async function run(item: ShopItemId, request: () => Promise<ShopState>, done: string) {
+  async function run(focus: string, request: () => Promise<ShopState>, done: string) {
     if (busy) return;
     busy = true;
     dialog.setAttribute("aria-busy", "true");
@@ -208,7 +269,7 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
       dialog.removeAttribute("aria-busy");
       showBalance();
       render();
-      panel.querySelector<HTMLButtonElement>(`[data-item="${item}"]`)?.focus();
+      panel.querySelector<HTMLElement>(focus)?.focus();
     }
   }
 
@@ -217,15 +278,24 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     const auth = token;
     const target = car();
     const part = item in TUNING_PARTS ? TUNING_PARTS[item as TuningPartId] : undefined;
+    const kind = part ? undefined : COSMETICS[item as CosmeticId].kind;
+    const perCar = part || (kind && isPartSlot(kind));
+    const focus = `[data-item="${item}"]`;
     if (view.action === "buy") {
-      void run(item, () => buyItem(auth, item), `Bought ${name}. Equip it to use it.`);
+      void run(focus, () => buyItem(auth, item), `Bought ${name}. Equip it to use it.`);
     } else if (view.action === "equip") {
-      void run(item, () => equipItem(auth, item, part ? target : undefined), `${name} equipped.`);
+      void run(
+        focus,
+        () => equipItem(auth, item, perCar ? target : undefined),
+        `${name} equipped.`,
+      );
     } else if (view.action === "unequip") {
       const request = part
         ? () => unequipTuning(auth, part.slot, target)
-        : () => unequipCosmetic(auth, COSMETICS[item as CosmeticId].kind);
-      void run(item, request, `${name} taken off.`);
+        : kind && isPartSlot(kind)
+          ? () => unequipPart(auth, kind, target)
+          : () => unequipCosmetic(auth, kind as StyleKind);
+      void run(focus, request, `${name} taken off.`);
     }
   }
 
@@ -282,18 +352,75 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
 
   function cosmeticCard(id: CosmeticId): HTMLElement {
     const cosmetic = COSMETICS[id];
-    const equipped = shop.cosmetics[cosmetic.kind] === id;
-    const swatch = cosmetic.value.startsWith("#")
-      ? el("span", { class: "garage-swatch", style: `--swatch:${cosmetic.value}` })
-      : el("span", { class: "garage-swatch garage-swatch-horn" }, "♪");
+    const equipped = shopCosmetics(shop, car())[cosmetic.kind] === id;
+    const color = /#[0-9a-f]{6}$/i.exec(cosmetic.value)?.[0];
+    const swatch = color
+      ? el("span", { class: "garage-swatch", style: `--swatch:${color}` })
+      : el(
+          "span",
+          { class: "garage-swatch garage-swatch-horn" },
+          KIND_GLYPHS[cosmetic.kind] ?? "✦",
+        );
     swatch.setAttribute("aria-hidden", "true");
-    return el(
+    const card = el(
       "li",
-      { class: `garage-item garage-cosmetic${equipped ? " is-equipped" : ""}` },
+      {
+        class: `garage-item garage-cosmetic${equipped ? " is-equipped" : ""}`,
+        tabindex: 0,
+        "aria-label": `${cosmetic.name}, ${KIND_LABELS[cosmetic.kind]}. Focus to preview.`,
+      },
       swatch,
       el("h4", { class: "garage-item-name" }, cosmetic.name),
       itemFooter(id, cosmetic.name),
     );
+    const show = () => onTryOn(tryOn(shop, car(), id));
+    const hide = (event: Event) => {
+      const next = (event as FocusEvent).relatedTarget;
+      if (!(next instanceof Node && card.contains(next))) onTryOn(undefined);
+    };
+    card.addEventListener("mouseenter", show);
+    card.addEventListener("focusin", show);
+    card.addEventListener("mouseleave", hide);
+    card.addEventListener("focusout", hide);
+    return card;
+  }
+
+  function plateForm(): HTMLElement {
+    const input = el("input", {
+      id: "garage-plate",
+      name: "plate",
+      maxlength: 8,
+      value: shop.plate ?? "",
+      autocomplete: "off",
+      spellcheck: "false",
+      "aria-describedby": "garage-plate-hint",
+      disabled: guest || !token,
+    });
+    const save = el(
+      "button",
+      { type: "submit", class: "btn garage-action", disabled: busy || guest || !token },
+      "Save plate",
+    );
+    const form = el(
+      "form",
+      { class: "garage-plate" },
+      el("label", { for: "garage-plate" }, "Number plate"),
+      el("div", { class: "garage-plate-row" }, input, save),
+      el(
+        "p",
+        { class: "field-hint", id: "garage-plate-hint" },
+        guest || !token
+          ? "Register to set your own plate."
+          : "2–8 letters, digits, spaces or hyphens. Free. The current UK plate format is refused.",
+      ),
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!token) return;
+      const auth = token;
+      void run("#garage-plate", () => savePlate(auth, input.value), "Plate saved.");
+    });
+    return el("section", { class: "garage-group" }, form);
   }
 
   function group(title: string, cards: HTMLElement[]): HTMLElement {
@@ -324,15 +451,17 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     ];
   }
 
-  function renderStyle(): HTMLElement[] {
+  function renderStyle(style: StyleTab): HTMLElement[] {
+    const lock = styleLock(style, car(), body());
+    if (lock) return [el("p", { class: "garage-note garage-lock", role: "note" }, lock)];
+    const kinds: readonly CosmeticKind[] = STYLE_TABS[style];
     return [
-      el("p", { class: "muted garage-note" }, "Style shows on every car you drive."),
-      ...COSMETIC_KINDS.map((kind) =>
-        group(
-          KIND_LABELS[kind],
-          COSMETIC_IDS.filter((id) => COSMETICS[id].kind === kind).map(cosmeticCard),
-        ),
-      ),
+      el("p", { class: "muted garage-note" }, STYLE_NOTES[style]),
+      ...kinds.flatMap((kind) => {
+        const ids = COSMETIC_IDS.filter((id) => COSMETICS[id].kind === kind && fitsCar(id, car()));
+        return ids.length > 0 ? [group(KIND_LABELS[kind], ids.map(cosmeticCard))] : [];
+      }),
+      ...(style === "extras" ? [plateForm()] : []),
     ];
   }
 
@@ -407,15 +536,17 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
 
   function render(): void {
     const content =
-      tab === "tuning" ? renderTuning() : tab === "style" ? renderStyle() : renderChallenges();
+      tab === "tuning" ? renderTuning() : isStyleTab(tab) ? renderStyle(tab) : renderChallenges();
     panel.replaceChildren(...content);
   }
 
   function select(next: Tab): void {
     tab = next;
     tabs.forEach((button, index) => {
-      const selected = TABS[index] === next;
+      const id = TABS[index]!;
+      const selected = id === next;
       button.setAttribute("aria-selected", String(selected));
+      button.classList.toggle("is-locked", isStyleTab(id) && !!styleLock(id, car(), body()));
       button.tabIndex = selected ? 0 : -1;
     });
     panel.setAttribute("aria-labelledby", `garage-tab-${next}`);
@@ -437,12 +568,15 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     challenges = undefined;
     setText(status, "");
     dialog.returnValue = "";
+    if (preview) stage.append(preview);
     select(tab);
     dialog.showModal();
     tabs[TABS.indexOf(tab)]!.focus();
   });
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
+    onTryOn(undefined);
+    if (preview && previewHome) previewHome.append(preview);
     if (dialog.returnValue !== "register") entry.focus();
   });
 

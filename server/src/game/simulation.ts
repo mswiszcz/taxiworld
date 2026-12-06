@@ -1,6 +1,8 @@
 import {
   CARS,
   CAR_IDS,
+  cabBuild,
+  encodeBuild,
   CITY_HOTSPOTS,
   CollisionWorld,
   DRIVER_IDS,
@@ -89,7 +91,7 @@ import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
-import { HOP_CLEARANCE, TipTracker, type TipAward } from "./tips.ts";
+import { TipTracker, type TipAward } from "./tips.ts";
 import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
@@ -99,7 +101,6 @@ const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
   drift: "drifts",
   nearMiss: "closeShaves",
   air: "airTimes",
-  hop: "hopOvers",
   smash: "smashes",
 };
 
@@ -545,8 +546,9 @@ export class Simulation implements ItemContext {
   }
 
   private rosterEntry(cab: Cab): RosterEntry {
-    const { name, car, driver, bot, loadout } = cab.profile;
-    return { net: cab.net, name, car, driver, bot, cosmetics: loadout.cosmetics };
+    const { name, car, driver, body, bot, loadout } = cab.profile;
+    const build = encodeBuild(cabBuild(car, body, loadout.cosmetics, loadout.plate));
+    return { net: cab.net, name, car, driver, bot, build };
   }
 
   private get held(): boolean {
@@ -677,6 +679,7 @@ export class Simulation implements ItemContext {
       name: this.botName(),
       car: pick(CAR_IDS),
       driver: pick(DRIVER_IDS),
+      body: "hackney",
       guest: false,
       bot: true,
       platform: "web",
@@ -731,7 +734,7 @@ export class Simulation implements ItemContext {
     const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
     cab.effects = tickEffects(cab.effects, TICK_DT);
-    cab.input = { ...cab.input, hop: false, dash: false };
+    cab.input = { ...cab.input, dash: false };
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
     if (result.splashed) this.splash(cab);
     return result;
@@ -872,14 +875,10 @@ export class Simulation implements ItemContext {
   private observeTips(cab: Cab, collided: Set<string>): void {
     if (touchedTraffic(collided)) cab.tips.resetCombo();
     const near = new Set<string>();
-    let clearedObstacle = false;
     for (const obstacle of this.obstaclesAround(cab)) {
       const distance = Math.hypot(obstacle.car.x - cab.car.x, obstacle.car.y - cab.car.y);
       const touching = cab.spec.radius + obstacle.radius;
       if (distance <= touching + TIPS.nearMiss.distance) near.add(obstacle.key);
-      if (distance < touching && cab.car.z - obstacle.car.z > HOP_CLEARANCE) {
-        clearedObstacle = true;
-      }
     }
     const awards = cab.tips.observe({
       now: this.now,
@@ -889,9 +888,7 @@ export class Simulation implements ItemContext {
       launched: cab.lastStep.launched,
       landed: cab.lastStep.landed,
       airTime: cab.lastStep.airTime,
-      airborne: cab.car.airborne,
       carryingFare: tipFactor(cab.fare) > 0,
-      clearedObstacle,
       nearObstacles: near,
       collidedObstacles: collided,
     });
