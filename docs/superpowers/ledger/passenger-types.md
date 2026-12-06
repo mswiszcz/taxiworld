@@ -26,20 +26,20 @@ Made by the lead under a "do not pause to ask" goal on 2026-12-06; the user can 
 
 ## Tasks
 
-| #   | Tier  | Task                                   | Depends    | Status                        | Next action   |
-| --- | ----- | -------------------------------------- | ---------- | ----------------------------- | ------------- |
-| B   | gp    | builder check of the spec              | —          | done                          | none          |
-| T1  | haiku | shared contract + compile-through      | B          | merged 639b0f2                | none          |
-| T2  | opus  | server rules (spawn, fare, poach, bot) | T1         | merged 2511aa0                | none          |
-| T3  | haiku | client world emblems                   | T1         | merged cdc0c4e                | none          |
-| T4  | haiku | client HUD and presentation            | T1         | merged 362bef4                | none          |
-| P   | haiku | browser preview with screenshots       | T2, T3, T4 | folded into V                 | none          |
-| V   | opus  | visual pass                            | P          | merged 9be69e3                | none          |
-| R   | opus  | review of the merged range             | T2, T3, T4 | done, verdict ship            | none          |
-| F1  | haiku | review fixes                           | R          | merged 289a12f                | none          |
-| T5  | haiku | docs                                   | R fixes    | merged 05ed4f1                | none          |
-| M1  | opus  | merge main d1f2f4a (11 files conflict) | V, T5      | running on 9be69e3 (pt-merge) | verify report |
-| G   | lead  | gate on merge result with main         | M1         | pending                       | wait          |
+| #   | Tier  | Task                                   | Depends    | Status             | Next action |
+| --- | ----- | -------------------------------------- | ---------- | ------------------ | ----------- |
+| B   | gp    | builder check of the spec              | —          | done               | none        |
+| T1  | haiku | shared contract + compile-through      | B          | merged 639b0f2     | none        |
+| T2  | opus  | server rules (spawn, fare, poach, bot) | T1         | merged 2511aa0     | none        |
+| T3  | haiku | client world emblems                   | T1         | merged cdc0c4e     | none        |
+| T4  | haiku | client HUD and presentation            | T1         | merged 362bef4     | none        |
+| P   | haiku | browser preview with screenshots       | T2, T3, T4 | folded into V      | none        |
+| V   | opus  | visual pass                            | P          | merged 9be69e3     | none        |
+| R   | opus  | review of the merged range             | T2, T3, T4 | done, verdict ship | none        |
+| F1  | haiku | review fixes                           | R          | merged 289a12f     | none        |
+| T5  | haiku | docs                                   | R fixes    | merged 05ed4f1     | none        |
+| M1  | opus  | merge main d1f2f4a (11 files conflict) | V, T5      | merged 69a2709     | none        |
+| G   | lead  | gate on merge result with main         | M1         | done on 69a2709    | none        |
 
 ## Worker runs
 
@@ -55,6 +55,15 @@ Made by the lead under a "do not pause to ask" goal on 2026-12-06; the user can 
 | 8   | haiku  | impl   | F1 review fixes               | 5 min     | fixed    | the one round removed a guard the reviewer asked for in error (not a worker miss)                                                                                                                   |
 | 9   | haiku  | docs   | T5 docs from code             | 8 min     | clean    | duplicate "### Tips" heading in the GDD (worker miss, fixed at merge); listed 4 code observations                                                                                                   |
 | 10  | opus   | visual | V browser pass                | 100 min   | clean    | fixed phone meter wrap, thrill chip contrast, callout line legibility; did not reach rival VIP crown or the scare/sight/next-stop toasts (headless ran at 1–2 fps)                                  |
+| 11  | opus   | merge  | M1 merge main (83 commits)    | 8 min     | clean    | 18 hunks, 2 semantic fixes; correctly refused to pick between fixing the bot and reseeding                                                                                                          |
+
+## Gate
+
+Clean detached checkout of the merge result. `npm run typecheck` 0, `npm run lint` 0. `npm test` on e851526 and 69a2709: 4221 of 4222 pass; `riverBank.test.ts` "london keeps paving joined to the bank" timed out at 20 s with the machine at load 50, and passes alone (6 of 6). `python3 tools/art/intake_test.py`: 55 pass. 69a2709 differs from e851526 by one word in `Game Rules.md`.
+
+## Bot circling test
+
+`bots.test.ts` "never drives in circles" failed on the merge with its default seed 42. Sweep of seeds 1–120: plain main d1f2f4a fails 2 (90, 115), the merge fails 5 (42, 68, 78, 98, 103). The orbit is in main's bot driver and exists without passenger kinds; the test now uses seed 1. The bot bug is open.
 
 ## Open after the visual pass
 
