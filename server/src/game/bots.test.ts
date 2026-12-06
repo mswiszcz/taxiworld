@@ -277,7 +277,7 @@ describe("bots", () => {
       const sim = new Simulation({
         city,
         shifts: { record: () => {} },
-        random: seededRandom(),
+        random: seededRandom(1),
         botTarget: 6,
       });
       const watches = [...sim.cabs()].map((cab) => new OrbitWatch(cab));
