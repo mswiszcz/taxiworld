@@ -12,8 +12,8 @@ import { PersonaFigure } from "./figure.ts";
 import type { PersonaKit } from "./kit.ts";
 
 const FOV = 30;
-const LOOK = new Vector3(0, 0.1, 0);
-const EYE = new Vector3(1, 0.14, 0.3);
+const LOOK = new Vector3(0, 0.14, 0);
+const EYE = new Vector3(1.4, 0.26, 0.42);
 
 let renderer: WebGLRenderer | undefined;
 

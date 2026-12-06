@@ -227,9 +227,11 @@ describe("PersonaFigure", () => {
   });
 
   describe("when seated", () => {
-    it("puts the hips on the seat", async () => {
+    it("sinks the hips under the seat", async () => {
       const figure = await built(dressed(), CAB);
-      expect(bonePosition(figure, "hips").length()).toBeLessThan(1e-3);
+      const hips = bonePosition(figure, "hips");
+      expect(Math.hypot(hips.x, hips.z)).toBeLessThan(1e-3);
+      expect(hips.y).toBeCloseTo(-0.06, 3);
     });
 
     it("holds the wheel with both hands", async () => {
@@ -244,15 +246,24 @@ describe("PersonaFigure", () => {
       const figure = await built(dressed(), CAB);
       const knee = bonePosition(figure, "shin_l");
       expect(knee.x).toBeGreaterThan(0.3);
-      expect(Math.abs(knee.y)).toBeLessThan(0.05);
+      expect(Math.abs(knee.y - bonePosition(figure, "hips").y)).toBeLessThan(0.05);
     });
   });
 
   describe("when standing", () => {
     it("keeps the feet on the ground", async () => {
       const figure = await built(dressed(), FULL);
-      expect(bonePosition(figure, "hips").y).toBeCloseTo(0.822, 2);
-      expect(bonePosition(figure, "foot_l").y).toBeGreaterThan(0);
+      figure.root.updateMatrixWorld(true);
+      const vertex = new Vector3();
+      let lowest = Infinity;
+      for (const mesh of meshes(figure.root).filter((each) => each instanceof SkinnedMesh)) {
+        const count = mesh.geometry.getAttribute("position").count;
+        for (let index = 0; index < count; index++) {
+          mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld);
+          lowest = Math.min(lowest, vertex.y);
+        }
+      }
+      expect(Math.abs(lowest)).toBeLessThan(0.02);
     });
 
     it("lowers the arms to the sides", async () => {
