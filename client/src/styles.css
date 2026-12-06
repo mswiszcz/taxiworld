@@ -568,13 +568,13 @@ h3 {
 
   .garage-screen {
     grid-template-areas: "header" "main" "board";
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
     overflow: visible;
   }
 
   .garage-main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .preview {
@@ -2616,6 +2616,33 @@ h3 {
 @media (max-height: 420px) {
   .results-card .banner-slot {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .results-body {
+    gap: 10px;
+  }
+
+  .results-card .results-grade {
+    padding: 8px;
+  }
+
+  .results-card .grade-big {
+    font-size: 64px;
+  }
+
+  .results-stat {
+    gap: 8px;
+    grid-template-columns: 4.6em minmax(0, 1fr);
+  }
+
+  .results dd {
+    font-size: 20px;
+  }
+
+  .results dd.results-money {
+    font-size: 24px;
   }
 }
 
