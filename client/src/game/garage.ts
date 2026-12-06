@@ -62,7 +62,6 @@ export type StyleTab = keyof typeof STYLE_TABS;
 
 const CAR_LIMITED_TABS: Partial<Record<StyleTab, string>> = {
   decals: "Decals",
-  bodyKit: "Body kits",
 };
 
 export function styleLock(tab: StyleTab, car: CarId, body: CabBody): string | undefined {
