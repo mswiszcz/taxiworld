@@ -10,12 +10,11 @@ import {
   type Material,
   type Texture,
 } from "three";
-import { hash2 } from "./cityMath.ts";
 import type { BakedModel } from "./modelBake.ts";
-import type { ScatterItem, ScatterKind } from "./scatter.ts";
+import { farModelName, type ScatterItem } from "./scatter.ts";
+import { plantVariation } from "./vegetation.ts";
 import { withVertexAo } from "./vertexAo.ts";
 
-const TREE_KINDS: ReadonlySet<ScatterKind> = new Set(["tree_round", "tree_tall", "tree_small"]);
 const RECULL_DISTANCE = 8;
 const UP = new Vector3(0, 1, 0);
 
@@ -36,13 +35,15 @@ interface Placement {
   position: Vector3;
   heading: number;
   size: number;
+  nearGeometry: number;
+  farGeometry: number | undefined;
 }
 
 function parts(
-  models: ReadonlyMap<ScatterKind, BakedModel>,
+  models: ReadonlyMap<string, BakedModel>,
   part: keyof BakedModel,
-): Map<ScatterKind, BufferGeometry> {
-  const found = new Map<ScatterKind, BufferGeometry>();
+): Map<string, BufferGeometry> {
+  const found = new Map<string, BufferGeometry>();
   for (const [kind, model] of models) {
     const geometry = model[part];
     if (geometry) found.set(kind, geometry);
@@ -58,19 +59,21 @@ export class StreetLife {
   private readonly glowIds = new Map<number, number>();
   private readonly placements: Placement[] = [];
   private readonly near: boolean[] = [];
+  private readonly far: boolean[] = [];
   private readonly broken = new Set<number>();
   private readonly lastCull = new Vector3(Infinity, 0, 0);
   private readonly radiusSq: number;
+  private readonly lodSq: number;
   private readonly matrix = new Matrix4();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
 
   constructor(
     items: readonly ScatterItem[],
-    models: ReadonlyMap<ScatterKind, BakedModel>,
+    models: ReadonlyMap<string, BakedModel>,
     atlas: Texture,
     groundAt: (x: number, y: number) => number,
-    { radius, shadows }: { radius: number; shadows: boolean },
+    { radius, shadows, lodDistance }: { radius: number; shadows: boolean; lodDistance: number },
   ) {
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
@@ -89,15 +92,25 @@ export class StreetLife {
     this.mesh.receiveShadow = shadows;
     this.root.add(this.mesh, this.glow);
     this.radiusSq = radius * radius;
+    this.lodSq = lodDistance * lodDistance;
     for (const item of usable) {
       const [x, y] = item.position;
       const position = new Vector3(x, groundAt(x, y), -y);
-      const size = TREE_KINDS.has(item.kind) ? 0.85 + hash2(x, y, 81) * 0.35 : 1;
-      const id = this.mesh.addInstance(solid.ids.get(item.kind)!);
+      const { size, tint } = plantVariation(item.kind, x, y);
+      const nearGeometry = solid.ids.get(item.kind)!;
+      const id = this.mesh.addInstance(nearGeometry);
+      if (tint) this.mesh.setColorAt(id, tint);
       const glowGeometry = glow.ids.get(item.kind);
       if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
-      this.placements.push({ position, heading: item.heading, size });
+      this.placements.push({
+        position,
+        heading: item.heading,
+        size,
+        nearGeometry,
+        farGeometry: solid.ids.get(farModelName(item.kind)),
+      });
       this.near.push(true);
+      this.far.push(false);
       this.setGrowth(id, 1);
     }
     this.mesh.computeBoundingSphere();
@@ -125,11 +138,16 @@ export class StreetLife {
   update(camera: Vector3): void {
     if (this.lastCull.distanceToSquared(camera) < RECULL_DISTANCE * RECULL_DISTANCE) return;
     this.lastCull.copy(camera);
-    this.placements.forEach(({ position }, id) => {
+    this.placements.forEach(({ position, nearGeometry, farGeometry }, id) => {
       const dx = position.x - camera.x;
       const dz = position.z - camera.z;
-      this.near[id] = dx * dx + dz * dz < this.radiusSq;
+      const distanceSq = dx * dx + dz * dz;
+      this.near[id] = distanceSq < this.radiusSq;
       this.show(id, this.near[id] && !this.broken.has(id));
+      const far = farGeometry !== undefined && distanceSq > this.lodSq;
+      if (far === this.far[id]) return;
+      this.far[id] = far;
+      this.mesh.setGeometryIdAt(id, far ? farGeometry! : nearGeometry);
     });
   }
 
