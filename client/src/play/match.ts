@@ -56,6 +56,7 @@ import {
   CLOSE_RANGE,
   Navigator,
   bearingTo,
+  metresLeft,
   nearestCustomer,
   remainingRoute,
   unheldCustomers,
@@ -65,6 +66,8 @@ import { objective } from "../game/objective.ts";
 import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
+import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
+import { MINIMAP_LABELS, nextMinimapMode } from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
@@ -152,6 +155,7 @@ export class Match {
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
   private passport: Passport | null = null;
+  private landmarks: LandmarkMark[] = [];
   private readonly marked = new Set<number>();
   private shiftFresh = 0;
   private shiftGold = 0;
@@ -205,6 +209,7 @@ export class Match {
   private time = 0;
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
+  private resultsDue = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -365,6 +370,7 @@ export class Match {
 
   private rebuildPassport(): void {
     this.passport = this.page && this.stamps ? new Passport(this.page, this.stamps) : null;
+    this.landmarks = landmarkMarks(this.city?.landmarks ?? [], this.passport);
   }
 
   dispose(): void {
@@ -386,6 +392,7 @@ export class Match {
     this.arrow.dispose();
     this.pickupRing.dispose();
     this.fauna?.dispose();
+    this.minimap?.dispose();
     this.scene?.dispose();
     this.container.replaceChildren();
   }
@@ -495,6 +502,7 @@ export class Match {
     );
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
+    if (snapshot.self.onShift && this.scene?.camera.framingDriver) this.releaseShiftShot();
     this.coinRun?.snapshot(snapshot.coins, this.time);
     const began = this.show?.shift(snapshot.self.onShift, this.time);
     if (began === "first") this.announceEvents();
@@ -570,6 +578,7 @@ export class Match {
         if (event.stamp && passport && landmark) {
           const before = { stamped: passport.stamped, gold: passport.gold };
           passport.apply(landmark.id, event.stamp);
+          this.landmarks = landmarkMarks(this.city?.landmarks ?? [], passport);
           const after = { stamped: passport.stamped, gold: passport.gold };
           stampText = stampLine(
             event.stamp,
@@ -635,12 +644,19 @@ export class Match {
         this.show?.mission(this.time, this.snapshot?.self.mission?.text ?? "Mission", event.reward);
         buzz(BUZZ_LONG);
         return;
-      case "shiftOver":
+      case "shiftOver": {
         if (this.setup.party) return;
-        midgameThen("shiftEnd", () => {
-          if (!this.disposed) this.showResults(hud, event);
-        });
+        this.resultsDue = true;
+        const results = () =>
+          midgameThen("shiftEnd", () => {
+            const due = this.resultsDue;
+            this.resultsDue = false;
+            if (!this.disposed && due) this.showResults(hud, event);
+          });
+        if (this.scene) this.scene.camera.frameDriver(results);
+        else results();
         return;
+      }
     }
   }
 
@@ -765,7 +781,9 @@ export class Match {
 
   private startShift(): void {
     this.hud?.closeModal();
-    if (this.setup.party || this.snapshot?.self.onShift || adBreakActive()) return;
+    if (this.setup.party || this.snapshot?.self.onShift || adBreakActive() || this.resultsDue)
+      return;
+    this.releaseShiftShot();
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -774,11 +792,20 @@ export class Match {
     });
   }
 
+  private releaseShiftShot(): void {
+    this.scene?.camera.releaseDriver();
+    this.resultsDue = false;
+  }
+
   private runCommand(command: Action): void {
     const hud = this.hud;
     if (!hud) return;
-    if (command === "mute") {
-      this.setMuted(!this.audio.playerMuted);
+    if (command === "minimap") {
+      if (hud.modalOpen || !this.minimap || isTouchMode()) return;
+      const mode = nextMinimapMode(this.minimap.mode);
+      hud.setMapMode(mode);
+      this.minimap.setMode(mode);
+      hud.flashNotice(`Map: ${MINIMAP_LABELS[mode]}`);
     } else if (command === "camera") {
       if (this.scene) this.setView(nextView(this.scene.camera.view));
     } else if (command === "guideArrow") {
@@ -1019,6 +1046,7 @@ export class Match {
     const guidance =
       self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs);
     const destination = guidance?.target;
+    const metres = self?.fare && guidance && !fogged ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim = guidance && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
     this.showRoute(
@@ -1045,8 +1073,8 @@ export class Match {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = ownRig.lateral;
-    camera.update(ownRig.root, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
-    if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
+    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
+    if (this.predictor && !camera.framingDriver) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
     ownCab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
@@ -1082,7 +1110,7 @@ export class Match {
       width: stage.width,
       height: stage.height,
     });
-    this.pointCrown(stage, hud, pose, mode.guides);
+    this.pointCrown(stage, hud, pose, mode.guides && !camera.framingDriver);
     this.anchorBursts(stage, hud, pose);
     this.show?.overlay(
       this.time,
@@ -1102,7 +1130,7 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.audio.sound.tick();
-    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length);
+    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length, metres);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1112,10 +1140,7 @@ export class Match {
       destination: destination?.position,
       route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
       cabs: [...remotes.values()],
-      crown:
-        snapshot?.crown && snapshot.crown.net !== this.selfNet
-          ? [snapshot.crown.x, snapshot.crown.y]
-          : undefined,
+      landmarks: this.landmarks,
     });
   }
 
@@ -1249,6 +1274,7 @@ export class Match {
     fogged: boolean,
     fx: CabFx,
     waiting: number,
+    metres: number | undefined,
   ): void {
     const fare = self?.fare;
     if (!fare) {
@@ -1292,6 +1318,8 @@ export class Match {
           destination: fare ? (destination?.name ?? "the destination") : undefined,
           waiting,
         }),
+      metresLeft: metres,
+      lastFare: mode.onShift && Boolean(fare) && (self?.timeLeft ?? 0) <= 0,
       passengerColor: this.passengerColor,
       passengerName: this.passengerName,
       item: self?.item ?? null,
@@ -1304,7 +1332,12 @@ export class Match {
       speedLines: fx.speedLines,
     });
     hud.setPrompt(
-      !this.setup.party && this.predictor && self && !self.onShift && !hud.modalOpen
+      !this.setup.party &&
+        this.predictor &&
+        self &&
+        !self.onShift &&
+        !hud.modalOpen &&
+        !this.resultsDue
         ? isTouchMode()
           ? "Tap to start your next shift"
           : "Press Enter to start your next shift"

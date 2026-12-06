@@ -7,6 +7,7 @@ import {
   FARE_PER_METER,
   FIRST_SHIFT_SECONDS,
   NEXT_SHIFT_SECONDS,
+  RECONNECT_GRACE_SECONDS,
   SPLASH_PENALTY_SECONDS,
   TICK_DT,
   TIME_BONUS,
@@ -16,11 +17,13 @@ import {
   CAR_IDS,
   COSMETIC_IDS,
   COSMETICS,
+  baseFare,
   cabBuildSchema,
   encodeBuild,
   encodePersona,
   personaSchema,
   sanitisePersona,
+  shiftPayout,
   type CosmeticLoadout,
   type GameEvent,
   type InputMessage,
@@ -35,6 +38,7 @@ import {
   seededRandom,
 } from "../test/fixtures.ts";
 import {
+  carrying,
   join,
   ofKind,
   park,
@@ -855,6 +859,183 @@ describe("Simulation", () => {
       expect(
         Math.abs(recorded[0]!.durationSeconds - (FIRST_SHIFT_SECONDS + TIME_BONUS.speedy)),
       ).toBeLessThanOrEqual(1);
+    });
+  });
+
+  describe("when the clock runs out mid-fare", () => {
+    function lastFare(later: Customer["later"] = []) {
+      const { sim, recorded } = setup();
+      const cab = join(sim, "a");
+      regularCustomers(sim);
+      Object.assign(waitingCustomer(sim, cab.net), { later });
+      const fare = carrying(sim, cab);
+      cab.timeLeft = TICK_DT / 2;
+      const events = sim.step();
+      return { sim, recorded, cab, fare, events };
+    }
+
+    function groupLeg(): Customer["later"] {
+      const landmarks = buildTestCity().landmarks;
+      return [{ destination: landmarks[0]!, destinationIndex: 0, distance: 200 }];
+    }
+
+    it("keeps the shift open at zero", () => {
+      const { sim, cab, events } = lastFare();
+      expect(ofKind(events, "shiftOver")).toEqual([]);
+      expect(sim.selfState(cab)).toMatchObject({ onShift: true, timeLeft: 0 });
+      expect(sim.selfState(cab).fare).not.toBeNull();
+    });
+
+    it("pays the drop-off and ends the shift", () => {
+      const { sim, cab, fare } = lastFare();
+      run(sim, 1);
+      const events = deliver(sim, cab);
+      const kinds = events.map((event) => event.kind);
+      const [dropoff] = ofKind(events, "dropoff");
+      expect(kinds.indexOf("dropoff")).toBeLessThan(kinds.indexOf("shiftOver"));
+      expect(ofKind([...events, ...run(sim, 1)], "shiftOver")).toHaveLength(1);
+      expect(dropoff!.earned).toBeCloseTo(baseFare(fare.distance));
+      expect(cab.money).toBe(dropoff!.earned);
+      expect(sim.selfState(cab)).toMatchObject({ onShift: false, fares: 1 });
+    });
+
+    it("adds no time on the drop-off", () => {
+      const { sim, cab } = lastFare();
+      const events = deliver(sim, cab);
+      expect(ofKind(events, "dropoff")[0]).toMatchObject({ rating: "speedy", timeBonus: 0 });
+      expect(ofKind(events, "shiftOver")).toHaveLength(1);
+    });
+
+    it("ends a group fare at this stop", () => {
+      const { sim, cab, fare } = lastFare(groupLeg());
+      expect(fare.later).toHaveLength(1);
+      const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
+      expect(dropoff).toMatchObject({ stopsLeft: 0, next: null });
+      expect(cab.fare).toBeNull();
+      expect(cab.onShift).toBe(false);
+    });
+
+    it("ends the shift when the fare fails", () => {
+      const { sim, cab, fare } = lastFare();
+      fare.timeLeft = TICK_DT / 2;
+      const kinds = sim.step().map((event) => event.kind);
+      expect(kinds.filter((kind) => kind === "fareFailed" || kind === "shiftOver")).toEqual([
+        "fareFailed",
+        "shiftOver",
+      ]);
+      expect(cab.onShift).toBe(false);
+    });
+
+    it("ends the shift when poached", () => {
+      const { sim, cab } = lastFare();
+      const attacker = join(sim, "b");
+      attacker.timeLeft = 999;
+      park(cab, [0, 0]);
+      park(attacker, [-4.3, 0]);
+      attacker.car.vx = 15;
+      const events = [...sim.step(), ...sim.step()];
+      expect(ofKind(events, "poach")).toHaveLength(1);
+      expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([cab.net]);
+      expect(cab.onShift).toBe(false);
+    });
+
+    it("records the last fare in the outcome", () => {
+      const { sim, recorded, cab } = lastFare();
+      deliver(sim, cab);
+      expect(recorded).toEqual([expect.objectContaining({ fares: 1, money: cab.money })]);
+      expect(cab.money).toBeGreaterThan(0);
+    });
+
+    function expectOpenAtZero(sim: Simulation, cab: Cab): void {
+      carrying(sim, cab);
+      cab.timeLeft = TICK_DT / 2;
+      expect(ofKind(sim.step(), "shiftOver")).toEqual([]);
+      expect(cab).toMatchObject({ onShift: true, timeLeft: 0 });
+      expect(cab.fare).not.toBeNull();
+    }
+
+    it("keeps a bot's shift open at zero", () => {
+      const { sim } = setup();
+      expectOpenAtZero(sim, sim.join(profileFor("bot", { bot: true })));
+    });
+
+    it("keeps it open in an unshared party", () => {
+      const party = { roundSeconds: 60, hardCapSeconds: 90, countdownSeconds: 1 };
+      const { sim } = setup({ party: { ...party, sharedClock: false } });
+      const cab = join(sim, "a");
+      join(sim, "b");
+      sim.startRound(["a", "b"]);
+      run(sim, party.countdownSeconds);
+      expectOpenAtZero(sim, cab);
+    });
+
+    it("picks up no one after the last fare", () => {
+      const { sim, cab } = lastFare();
+      deliver(sim, cab);
+      const customer = waitingCustomer(sim, cab.net);
+      park(cab, [customer.position[0] + 3, customer.position[1]]);
+      expect(ofKind(run(sim, 1), "pickup")).toEqual([]);
+      expect(cab.fare).toBeNull();
+    });
+
+    it("ranks the cab with its last drop-off", () => {
+      const { sim, recorded, cab } = lastFare();
+      const rival = join(sim, "b");
+      Object.assign(rival, { timeLeft: 999, money: 1 });
+      run(sim, 1);
+      const events = deliver(sim, cab);
+      const [dropoff] = ofKind(events, "dropoff");
+      const [shiftOver] = ofKind(events, "shiftOver");
+      expect(dropoff!.earned).toBeGreaterThan(rival.money);
+      const payout = shiftPayout(shiftOver!.grade, 1, 2, 1);
+      expect(shiftOver).toMatchObject({ rank: 1, ranked: 2, payout });
+      expect(recorded).toEqual([expect.objectContaining({ rank: 1, ranked: 2, payout })]);
+      expect(sim.standings.crown).toBe(rival);
+      expect(sim.standings.board()).toEqual([{ net: rival.net, money: 1 }]);
+    });
+
+    it("clocks out a parked cab at zero", () => {
+      const { sim, recorded } = setup();
+      const cab = join(sim, "a");
+      regularCustomers(sim);
+      carrying(sim, cab);
+      sim.park("a");
+      cab.timeLeft = TICK_DT / 2;
+      const events = [...sim.step(), ...run(sim, RECONNECT_GRACE_SECONDS + 1)];
+      expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([cab.net]);
+      expect(recorded).toHaveLength(1);
+      expect(cab.fare).toBeNull();
+    });
+
+    it("ends the last fare on a disconnect", () => {
+      const { sim, recorded, cab } = lastFare();
+      sim.park("a");
+      const [shiftOver] = ofKind(sim.step(), "shiftOver");
+      expect(shiftOver).toMatchObject({ net: cab.net, rank: 1 });
+      expect(cab.onShift).toBe(false);
+      expect(ofKind(run(sim, RECONNECT_GRACE_SECONDS + 1), "shiftOver")).toEqual([]);
+      expect(recorded).toHaveLength(1);
+    });
+
+    it("picks up no one after a poach at zero", () => {
+      const { sim, cab } = lastFare();
+      const attacker = join(sim, "b");
+      attacker.timeLeft = 999;
+      const customer = waitingCustomer(sim, cab.net);
+      park(cab, [customer.position[0] + 3, customer.position[1]]);
+      park(attacker, [cab.car.x, cab.car.y + 40]);
+      sim.items.pigeons.push({
+        id: 999,
+        x: cab.car.x,
+        y: cab.car.y,
+        owner: attacker.net,
+        target: cab.net,
+        age: 0,
+      });
+      const events = sim.step();
+      expect(ofKind(events, "poach")).toHaveLength(1);
+      expect(ofKind(events, "pickup").filter((event) => event.net === cab.net)).toEqual([]);
+      expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([cab.net]);
     });
   });
 

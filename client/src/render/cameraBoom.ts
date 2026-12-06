@@ -1,6 +1,6 @@
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 
-const RADIUS = 1.1;
+export const BOOM_RADIUS = 1.1;
 const MIN_REACH = 0.22;
 const RELEASE_RATE = 2.5;
 const RAISE = 2.2;
@@ -18,7 +18,7 @@ export class CameraBoom {
   ) {}
 
   place(pivot: Point3, desired: Point3, dt: number, out: Point3): Point3 {
-    const free = this.obstacles ? this.obstacles.clearFraction(pivot, desired, RADIUS) : 1;
+    const free = this.obstacles ? this.obstacles.clearFraction(pivot, desired, BOOM_RADIUS) : 1;
     const wanted = 1 - free;
     this.pull =
       wanted >= this.pull ? wanted : wanted + (this.pull - wanted) * Math.exp(-RELEASE_RATE * dt);
@@ -26,7 +26,7 @@ export class CameraBoom {
     out.x = pivot.x + (desired.x - pivot.x) * reach;
     out.y = pivot.y + (desired.y - pivot.y) * reach;
     out.z = pivot.z + (desired.z - pivot.z) * reach + RAISE * this.pull;
-    this.obstacles?.pushOut(out, RADIUS);
+    this.obstacles?.pushOut(out, BOOM_RADIUS);
     out.z = Math.max(out.z, this.lowestClear(pivot, out));
     return out;
   }

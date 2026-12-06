@@ -21,7 +21,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Shifts
 
 - Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **210 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, and the cab stays in the world off shift (results card). A shift with a fare aboard is the exception, in public play and in party rounds without a shared clock: the shift stays on at 0:00 (`onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer or poach, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays in full with no time bonus and no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
 - `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **180 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
@@ -52,6 +52,7 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 - A `hello` with the same identity (same account, or the same guest token) within that time resumes the same cab and shift in the same world (`welcome.resumed = true`, `lastInputSeq` back to 0).
 - After 10 s the cab disappears (`left` event). If it was on shift, the shift is **banked** (see [[#Persistence]]).
 - A second connection for the same identity closes the first (`4409`), which parks the cab, and then resumes it.
+- A parked cab is never on a last fare ([[#Shifts]]). If its clock is at zero, it is banked as a full shift on the next tick, including one that disconnected during its last fare.
 
 ## Customers
 
@@ -178,7 +179,8 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 
 - on shift, not parked, with no fare;
 - speed < `STOPPED_SPEED` (**2.5 m/s**);
-- on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]).
+- on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
+- not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`).
 
 Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
 
@@ -216,6 +218,8 @@ earned = FARE_BASE + distance × FARE_PER_METER + tips     (5 + d × 0.02 + tips
 ```
 
 This is the regular fare. Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
+
+On a last fare ([[#Shifts]]) the time bonus is 0 and a group fare does not continue to its next leg. The fare pays in full, because the overtime cut only applies to a shared clock.
 
 ### Drop-off point
 

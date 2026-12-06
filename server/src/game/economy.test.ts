@@ -30,6 +30,7 @@ import type { AdBonusIssuer } from "./progress.ts";
 import type { Simulation, SimulationOptions } from "./simulation.ts";
 
 function finish(sim: Simulation, cab: Cab): GameEvent[] {
+  cab.fare = null;
   cab.timeLeft = TICK_DT / 2;
   return sim.step();
 }

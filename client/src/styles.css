@@ -1131,6 +1131,7 @@ h3 {
   --right: max(var(--edge), env(safe-area-inset-right));
   --bottom: max(var(--edge), env(safe-area-inset-bottom));
   --dial: clamp(110px, 11vw, 152px);
+  --minimap-size: clamp(120px, 13vw, 160px);
   --nitro: 24px;
   --hud-surface: rgba(15, 17, 29, 0.94);
   font-family: var(--display);
@@ -1275,14 +1276,44 @@ h3 {
   color: #1b1b1b;
 }
 
+.hud-action {
+  align-items: flex-start;
+  bottom: calc(var(--bottom) + var(--minimap-size) + 28px);
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+  left: var(--left);
+  position: absolute;
+  top: calc(var(--top) + 120px);
+  width: min(40vw, 440px);
+  z-index: 1;
+}
+
+@container (max-height: 540px) {
+  .hud-tip:nth-last-child(n + 4) {
+    display: none;
+  }
+}
+
+@container (max-height: 400px) {
+  .hud-tip:nth-last-child(n + 3) {
+    display: none;
+  }
+}
+
+@container (max-height: 300px) {
+  .hud-tip:nth-last-child(n + 2) {
+    display: none;
+  }
+}
+
 .hud-tips {
   align-items: flex-start;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  left: var(--left);
-  position: absolute;
-  top: calc(var(--top) + 108px);
+  gap: 10px;
 }
 
 .hud-tip {
@@ -1294,7 +1325,7 @@ h3 {
   display: flex;
   flex-direction: column;
   line-height: 1;
-  padding: 6px 16px 8px 12px;
+  padding: 8px 22px 10px 16px;
   transform: skewX(var(--slant));
 }
 
@@ -1304,13 +1335,13 @@ h3 {
 
 .hud-tip-title {
   --stroke: 0.2em;
-  font-size: clamp(14px, 1.7vw, 19px);
+  font-size: clamp(18px, min(2.4vw, 3.1vh), 28px);
   letter-spacing: 0.03em;
 }
 
 .hud-tip-value {
   color: var(--taxi);
-  font-size: clamp(22px, 2.8vw, 32px);
+  font-size: clamp(28px, min(4.2vw, 5.8vh), 52px);
 }
 
 .hud-tip-combo {
@@ -1501,6 +1532,12 @@ h3 {
   font: 700 12px var(--body);
 }
 
+.hud-objective-distance {
+  --stroke: 0.18em;
+  color: var(--taxi);
+  font-size: clamp(16px, 1.8vw, 22px);
+}
+
 .hud-mission {
   background: var(--hud-surface);
   border: 1px solid transparent;
@@ -1589,7 +1626,8 @@ h3 {
   align-items: baseline;
   display: flex;
   gap: 8px;
-  padding-right: 10px;
+  line-height: 1;
+  padding-left: 6px;
   position: relative;
   transform: rotate(-6deg);
 }
@@ -1601,7 +1639,7 @@ h3 {
 .hud-combo-label {
   --stroke: 0.2em;
   color: var(--orange);
-  font-size: clamp(26px, 3.6vw, 44px);
+  font-size: clamp(30px, min(4.6vw, 6.2vh), 56px);
   font-style: italic;
   text-transform: uppercase;
 }
@@ -1609,7 +1647,7 @@ h3 {
 .hud-combo-value {
   --stroke: 0.18em;
   color: var(--taxi);
-  font-size: clamp(36px, 5vw, 62px);
+  font-size: clamp(44px, min(7vw, 9.8vh), 88px);
   font-style: italic;
 }
 
@@ -2004,8 +2042,8 @@ h3 {
     0 0 0 3px var(--outline),
     0 5px 0 3px rgba(10, 6, 30, 0.85);
   display: block;
-  height: clamp(120px, 13vw, 160px);
-  width: clamp(120px, 13vw, 160px);
+  height: var(--minimap-size);
+  width: var(--minimap-size);
 }
 
 .hud-minimap-north {
@@ -2022,6 +2060,32 @@ h3 {
   top: -9px;
   transform: translateX(-50%);
   width: 22px;
+}
+
+.hud[data-map="medium"] {
+  --minimap-size: clamp(240px, 26vw, 340px);
+}
+
+.hud[data-map="full"] .hud-minimap,
+.hud[data-map="overlay"] .hud-minimap {
+  inset: 20px;
+  z-index: 2;
+}
+
+.hud[data-map="full"] .minimap,
+.hud[data-map="overlay"] .minimap {
+  border-radius: 16px;
+  height: 100%;
+  width: 100%;
+}
+
+.hud[data-map="overlay"] .minimap {
+  background: transparent;
+}
+
+.hud[data-map="full"] .hud-toasts,
+.hud[data-map="overlay"] .hud-toasts {
+  z-index: 3;
 }
 
 .hud-item {
@@ -3105,6 +3169,10 @@ html.touch .hud-objective-detail {
   font-size: 11px;
 }
 
+html.touch .hud-objective-distance {
+  font-size: 14px;
+}
+
 html.touch .hud-combo-label {
   font-size: clamp(18px, 6vh, 30px);
 }
@@ -3113,8 +3181,17 @@ html.touch .hud-combo-value {
   font-size: clamp(24px, 8vh, 40px);
 }
 
-html.touch .hud-tips {
+html.touch .hud-action {
+  bottom: auto;
+  container-type: normal;
+  gap: 8px;
+  justify-content: flex-start;
   top: calc(var(--top) + 156px);
+  width: auto;
+}
+
+html.touch .hud-tip:nth-last-child(n + 3) {
+  display: none;
 }
 
 html.touch .burst-main {

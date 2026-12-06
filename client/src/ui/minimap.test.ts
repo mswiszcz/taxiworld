@@ -1,6 +1,6 @@
 import type { CityData, CityEvent } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Minimap } from "./minimap.ts";
+import { Minimap, type MinimapState } from "./minimap.ts";
 
 const EVENT_RED = "#e5484d";
 
@@ -12,46 +12,33 @@ interface Stroke {
 
 interface StubContext {
   strokes: Stroke[];
-  fillStyle: string;
-  strokeStyle: string;
-  lineWidth: number;
-  lineCap: string;
-  lineJoin: string;
-  beginPath(): void;
-  lineTo(x: number, y: number): void;
-  fill(): void;
-  stroke(): void;
-  setLineDash(dash: number[]): void;
 }
 
 function stubContext(): StubContext {
   let dash: number[] = [];
-  const context: StubContext = {
+  const state: Record<string | symbol, unknown> = {
     strokes: [],
-    fillStyle: "",
-    strokeStyle: "",
     lineWidth: 1,
-    lineCap: "butt",
-    lineJoin: "miter",
-    beginPath: () => {},
-    lineTo: () => {},
-    fill: () => {},
+    strokeStyle: "",
     stroke: () => {
-      context.strokes.push({
-        lineWidth: context.lineWidth,
-        strokeStyle: context.strokeStyle,
+      (state.strokes as Stroke[]).push({
+        lineWidth: state.lineWidth as number,
+        strokeStyle: state.strokeStyle as string,
         dash,
       });
     },
-    setLineDash: (next) => {
+    setLineDash: (next: number[]) => {
       dash = next;
     },
   };
-  return context;
+  return new Proxy(state, {
+    get: (target, key) => (key in target ? target[key] : () => {}),
+  }) as unknown as StubContext;
 }
 
 function stubDocument(): StubContext[] {
   const contexts: StubContext[] = [];
+  vi.stubGlobal("window", { devicePixelRatio: 1 });
   vi.stubGlobal("document", {
     createElement: () => {
       const context = stubContext();
@@ -62,6 +49,8 @@ function stubDocument(): StubContext[] {
         className: "",
         width: 0,
         height: 0,
+        clientWidth: 400,
+        clientHeight: 300,
       };
     },
   });
@@ -106,8 +95,20 @@ const shutEvent = (): CityEvent => ({
 
 const roadworksEvent = (): CityEvent => ({ ...shutEvent(), kind: "roadworks" });
 
-const endBars = (strokes: Stroke[]) =>
-  strokes.filter((stroke) => stroke.lineWidth === 2 && stroke.strokeStyle === EVENT_RED);
+const endBars = (strokes: Stroke[], width = 2) =>
+  strokes.filter((stroke) => stroke.lineWidth === width && stroke.strokeStyle === EVENT_RED);
+
+const state = (): MinimapState => ({
+  position: [50, 0],
+  heading: 0,
+  customers: [],
+  stampCustomers: new Set(),
+  parcels: [],
+  destination: undefined,
+  route: [],
+  cabs: [],
+  landmarks: [],
+});
 
 describe("Minimap", () => {
   afterEach(() => {
@@ -121,6 +122,18 @@ describe("Minimap", () => {
       const [visible, roads] = contexts;
       expect(endBars(roads!.strokes)).toHaveLength(2);
       expect(endBars(visible!.strokes)).toHaveLength(0);
+    });
+  });
+
+  describe.each(["full", "overlay"] as const)("with the %s map", (mode) => {
+    it("paints the end bars at frame scale", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [shutEvent()]);
+      minimap.setMode(mode);
+      minimap.draw(state());
+      const layer = contexts.at(-1)!;
+      expect(contexts).toHaveLength(3);
+      expect(endBars(layer.strokes, 3.2)).toHaveLength(2);
     });
   });
 

@@ -74,6 +74,14 @@ gantt
 - **Swoop**: starts 24 m above the cab (a crane shot, safe in narrow streets), orbits from beside to behind and ends on the Close chase pose (9 m behind, 3.2 m up, `CHASE_FRAMINGS.close`). It hands over to the chase camera between 55 % and 80 % of its length, so the first shift's GO! (at 80 %) starts on the gameplay framing.
 - Beeps on 3 · 2 · 1, a bright chord on GO!.
 
+## Shift-end driver shot
+
+- Triggered by `shiftOver` in public play only; party results skip it. The camera glides 1.4 s to a point just outside the driver's window and the driver turns to face it; the results card opens when the glide lands, unless a snapshot shows the cab back on shift first (a reconnect). Then the shot releases and no card opens. Full rules in [[Client#Chase camera]].
+- The glide uses a quadratic curve. From a chase view it lifts about 1.6 m at the midpoint. From Hood or Cockpit it runs through the window point, 1.6 m out from the cab's centreline.
+- The driver's head turns over the last 0.5 s, capped at about 66° (1.15 rad). Only the yaw is posed; the body and arms do not move.
+- Glass panes hide for the duration of the shot, camera kicks are ignored and the crown pointer is hidden.
+- With `prefers-reduced-motion` the camera cuts to the shot, the head turns at once and the card opens immediately.
+
 ## Chase camera roll
 
 Close, Far and Further lean with the cab's lateral acceleration (the suspension's smoothed forward speed × yaw rate, so the lean is the same at any frame rate): 0.004 rad per m/s², capped at 3°, faded in between 4 and 10 m/s so walking pace does not jitter, and spring-smoothed (stiffness 40, damping 10). The camera rolls with the body, so the horizon tilts against the turn. The roll is zero when airborne, when reversing and with reduced motion. Hood and Cockpit are mounted and do not roll. The rule is `chaseRollTarget` in `render/chaseCamera.ts`.
@@ -139,7 +147,7 @@ Hits are tested once per rendered frame for every cab in the interest radius; a 
 
 ## Results card
 
-Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately). Screen readers get a one-line summary. With reduced motion everything shows at once.
+Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the driver shot has landed ([[#Shift-end driver shot]]); Enter is ignored during the shot. Screen readers get a one-line summary. With reduced motion everything shows at once.
 
 ## Loading screen
 
@@ -163,14 +171,14 @@ All procedural WebAudio, no files. `master → compressor → destination`, with
 | UI           | click on any button, beeps for the countdown, ticks and slam on the results card, a falling "wah" when a fare fails                                                                       |
 | Music        | 124 BPM, A–F♯m–D–E, four-on-the-floor kick, claps on 2 and 4, hats, root/octave bass, eighth-note square arpeggio two octaves up                                                          |
 
-The music sequencer schedules 0.25 s ahead from the render loop and skips ahead instead of bursting if the tab was hidden. The `AudioContext` is created on Drive and resumed on the first key or pointer gesture (autoplay rules); music starts once the context runs. **M** mutes everything. The choice is saved in `localStorage` (`taxiworld.muted`); with no saved choice, sound starts muted on the Vite dev server (`import.meta.env.DEV`) and on in production builds.
+The music sequencer schedules 0.25 s ahead from the render loop and skips ahead instead of bursting if the tab was hidden. The `AudioContext` is created on Drive and resumed on the first key or pointer gesture (autoplay rules); music starts once the context runs. The pause menu's Sound option mutes everything. The choice is saved in `localStorage` (`taxiworld.muted`); with no saved choice, sound starts muted on the Vite dev server (`import.meta.env.DEV`) and on in production builds.
 
 ## Reduced motion and quality
 
-| Setting                  | Effect                                                                                                                      |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll; CSS animations off so callouts and GO! appear static; results shown at once |
-| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                        |
+| Setting                  | Effect                                                                                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide; CSS animations off so callouts and GO! appear static; results shown at once |
+| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                                            |
 
 > [!note] Cost
 > Own cab: +4 blur discs (only drawn above ~16 rad/s), +1 confetti `Points` buffer. Remote cabs: one spring set and matrix compose per cab per frame, no extra draw calls. Callouts and bubbles are a handful of DOM nodes updated only when their text or position changes.

@@ -4,6 +4,7 @@ import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.t
 import {
   formatClock,
   formatCoins,
+  formatDistance,
   formatMoney,
   formatRank,
   itemName,
@@ -11,6 +12,7 @@ import {
 } from "../game/format.ts";
 import { MENU_TAB_LABELS, MENU_TABS, tabForKey, type MenuTab } from "../game/menuTabs.ts";
 import { NITRO_SEGMENTS, type NitroView } from "../game/nitro.ts";
+import type { MinimapMode } from "../game/minimapMode.ts";
 import type { Objective } from "../game/objective.ts";
 import { tickToward } from "../game/presentation.ts";
 import type { EdgePointer } from "../game/screenSpace.ts";
@@ -62,6 +64,8 @@ export interface HudFrame {
       }
     | undefined;
   objective: Objective;
+  metresLeft: number | undefined;
+  lastFare: boolean;
   passengerColor: string | undefined;
   passengerName: string | undefined;
   item: ItemId | null;
@@ -111,12 +115,14 @@ function restart(node: HTMLElement, className: string): void {
 export class Hud {
   readonly root: HTMLElement;
   private readonly timer = outlined("hud-panel-value");
+  private readonly timerLabel = outlined("hud-panel-label", "Time");
   private readonly timerPanel = el(
     "div",
     { class: "hud-panel hud-time", role: "timer", "aria-label": "Shift time left" },
-    el("span", { class: "hud-panel-label ink" }, "Time"),
+    this.timerLabel,
     this.timer,
   );
+  private lastFareShown = false;
   private readonly money = outlined("hud-panel-value");
   private readonly coins = outlined("hud-panel-value");
   private readonly nitro = el("div", { class: "hud-nitro", hidden: true });
@@ -143,6 +149,11 @@ export class Hud {
   private readonly passengerName = el("span", { class: "hud-passenger-name ink", hidden: true });
   private readonly objectiveTitle = el("span", { class: "hud-objective-title ink" });
   private readonly objectiveDetail = el("span", { class: "hud-objective-detail" });
+  private readonly objectiveDistance = el("span", {
+    class: "hud-objective-distance ink",
+    "aria-hidden": "true",
+    hidden: true,
+  });
   private objectiveColor: string | undefined | null = null;
   private readonly objectiveAvatar = el("span", { class: "hud-objective-avatar" });
   private readonly board = el("ol", {
@@ -171,6 +182,7 @@ export class Hud {
   private readonly combo = el("div", { class: "hud-combo", hidden: true, "aria-hidden": "true" });
   private readonly comboValue = el("span", { class: "hud-combo-value ink" });
   private shownCombo = 0;
+  private readonly action = el("div", { class: "hud-action" }, this.combo, this.tipList);
   private readonly bursts = el("div", { class: "hud-bursts", "aria-live": "assertive" });
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly fog = el("div", { class: "hud-fog", hidden: true });
@@ -219,6 +231,7 @@ export class Hud {
         this.passengerName,
         this.objectiveTitle,
         this.objectiveDetail,
+        this.objectiveDistance,
         this.fareMeter,
       ),
     );
@@ -245,7 +258,7 @@ export class Hud {
       options.tags,
       this.fog,
       this.banner,
-      this.tipList,
+      this.action,
       el(
         "div",
         { class: "hud-top" },
@@ -270,7 +283,7 @@ export class Hud {
         this.stats,
       ),
       this.objectiveChip,
-      el("div", { class: "hud-right" }, this.boardWrap, this.mission, this.combo),
+      el("div", { class: "hud-right" }, this.boardWrap, this.mission),
       this.speedometer.root,
       this.nitro,
       this.item,
@@ -289,8 +302,13 @@ export class Hud {
     this.now = frame.time;
     this.notice.tick(this.now);
     this.timerPanel.hidden = !frame.onShift;
+    this.action.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
+    setText(this.timerLabel, frame.lastFare ? "Last fare" : "Time");
     this.timerPanel.classList.toggle("is-low", frame.onShift && frame.timeLeft <= LOW_TIME);
+    this.timerPanel.classList.toggle("is-last-fare", frame.lastFare);
+    if (frame.lastFare && !this.lastFareShown) this.toast("Time's up · finish this fare", "info");
+    this.lastFareShown = frame.lastFare;
     this.shownMoney = tickToward(this.shownMoney, frame.money, dt);
     setText(this.money, formatMoney(this.shownMoney));
     this.money.classList.toggle("is-ticking", this.shownMoney < frame.money);
@@ -306,7 +324,12 @@ export class Hud {
     this.renderNitro(frame.nitro);
     this.renderMission(frame.onShift ? frame.mission : undefined);
     this.renderFare(frame.fare);
-    this.renderObjective(frame.objective, frame.passengerColor, frame.passengerName);
+    this.renderObjective(
+      frame.objective,
+      frame.passengerColor,
+      frame.passengerName,
+      frame.metresLeft,
+    );
     this.renderItem(frame.item);
     this.boardWrap.hidden = !frame.boardShown;
     this.renderBoard(frame.board);
@@ -360,6 +383,10 @@ export class Hud {
   toast(text: string, tone: ToastTone = "info"): void {
     const toast = this.pop(text, tone);
     setTimeout(() => toast.remove(), TOAST_MS);
+  }
+
+  setMapMode(mode: MinimapMode): void {
+    this.root.dataset.map = mode;
   }
 
   flashNotice(text: string): void {
@@ -595,9 +622,17 @@ export class Hud {
     objective: Objective,
     color: string | undefined,
     name: string | undefined,
+    metres: number | undefined,
   ): void {
     setText(this.objectiveTitle, objective.title);
     setText(this.objectiveDetail, objective.detail);
+    const distance =
+      objective.kind === "deliver" && metres !== undefined
+        ? `${formatDistance(metres)} left`
+        : undefined;
+    setText(this.objectiveDistance, distance ?? "");
+    this.objectiveDistance.hidden = distance === undefined;
+    this.objectiveDetail.hidden = distance !== undefined;
     const passenger = objective.kind === "deliver" ? name : undefined;
     setText(this.passengerName, passenger ?? "");
     this.passengerName.hidden = passenger === undefined;
@@ -707,7 +742,7 @@ const CONTROLS: [string, string][] = [
   ["Menu", "Esc / P"],
   ["Camera view", "C · View"],
   ["Guide arrow", "G"],
-  ["Mute", "M"],
+  ["Map size", "M"],
 ];
 
 function controlsTable(): HTMLElement {

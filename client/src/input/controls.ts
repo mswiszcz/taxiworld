@@ -14,7 +14,7 @@ const COMMANDS: ReadonlySet<Action> = new Set([
   "startShift",
   "useItem",
   "menu",
-  "mute",
+  "minimap",
   "camera",
   "guideArrow",
 ]);

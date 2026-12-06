@@ -15,6 +15,7 @@ import {
   RETRY_SECONDS,
   aimPoint,
   bearingTo,
+  metresLeft,
   navigationTarget,
   nearestCustomer,
   unheldCustomers,
@@ -219,6 +220,30 @@ describe("remainingRoute", () => {
       [200, 0],
       [200, 100],
     ]);
+  });
+});
+
+describe("metresLeft", () => {
+  const route = planRoute(grid, [0, 0], spotAt(200, 100), 0)!;
+  const guided = (along: number) => ({ target: spotAt(200, 100), route, along });
+
+  describe("with a route", () => {
+    it("counts the road still to drive", () => {
+      expect(metresLeft(guided(150), [150, 0])).toBeCloseTo(150);
+    });
+
+    describe("when driven past the end", () => {
+      it("clamps to zero", () => {
+        expect(metresLeft(guided(400), [200, 100])).toBe(0);
+      });
+    });
+  });
+
+  describe("without a route", () => {
+    it("measures the straight line to the target", () => {
+      const target = spotAt(30, 40);
+      expect(metresLeft({ target, route: undefined, along: 0 }, [0, 0])).toBeCloseTo(50);
+    });
   });
 });
 

@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3, type Bone, type Object3D, type Skeleton } from "three";
+import { headYaw } from "../../game/driverShot.ts";
 
 export type PersonaPose = "seated" | "standing";
 
@@ -14,13 +15,17 @@ const WHEEL = new Vector3(0.4, 0.38, 0);
 const GRIP = new Vector3(-0.05, 0.04, 0.15);
 const ELBOW_POLE = new Vector3(0, -1, 0.6);
 const RAISED = new Vector3(0.15, 1, 0.45).normalize();
+const UP = new Vector3(0, 1, 0);
+const NECK_SHARE = 0.4;
 
 /**
  * Poses the kit's 18-bone rig in code. Directions are in the rig's frame (+X forward, +Y up, the
  * figure's left at −Z) and say where a bone's head-to-tail axis points; bones not named keep their
  * rest rotation relative to their parent. Seated hands reach the steering wheel through a two-bone
  * solve, so both body fits grip the same rim. `seat` is the point placed on the car's `driver_seat`:
- * the hips sink below it so the tallest hair and hats stay under the roof.
+ * the hips sink below it so the tallest hair and hats stay under the roof. A head turn is a yaw
+ * about the frame's up axis shared between neck and head, so every piece skinned to them follows;
+ * it outlives `pose` until `turn(0)`.
  */
 export class Rig {
   readonly seat = new Vector3();
@@ -29,6 +34,7 @@ export class Rig {
   private readonly toFrame = new Matrix4();
   private readonly scratch = new Matrix4();
   private readonly scale = new Vector3();
+  private yaw = 0;
 
   constructor(
     private readonly skeleton: Skeleton,
@@ -47,6 +53,42 @@ export class Rig {
     if (pose === "seated") this.sit();
     else this.relax();
     if (raise !== 0) this.raise(raise);
+    this.turnHead();
+  }
+
+  yawTo(target: Vector3): number {
+    const head = this.bones.get("head");
+    if (!head) return 0;
+    this.frame.updateWorldMatrix(true, false);
+    this.refresh();
+    const at = this.position(head, new Vector3());
+    const local = this.frame.worldToLocal(target.clone());
+    return headYaw(local.x - at.x, local.z - at.z);
+  }
+
+  turn(yaw: number): void {
+    this.yaw = yaw;
+    this.skeleton.bones.forEach((bone, index) => {
+      if (bone.name === "neck" || bone.name === "head") bone.quaternion.copy(this.rest[index]!);
+    });
+    this.refresh();
+    this.turnHead();
+  }
+
+  private turnHead(): void {
+    if (this.yaw === 0) return;
+    this.twist("neck", this.yaw * NECK_SHARE);
+    this.twist("head", this.yaw * (1 - NECK_SHARE));
+  }
+
+  private twist(name: string, angle: number): void {
+    const bone = this.bones.get(name);
+    if (!bone?.parent) return;
+    const parent = this.orientation(bone.parent, new Quaternion());
+    const current = this.orientation(bone, new Quaternion());
+    const spin = new Quaternion().setFromAxisAngle(UP, angle);
+    bone.quaternion.copy(parent.invert().multiply(spin.multiply(current)));
+    bone.updateMatrixWorld(true);
   }
 
   private sit(): void {

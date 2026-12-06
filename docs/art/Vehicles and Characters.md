@@ -119,7 +119,7 @@ While a fare is aboard, a seated customer rides in the rear kerbside seat: `pass
 - Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per pedestrian variant), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
 - When: `Riders` (`render/passengers.ts`) keeps the rider per cab. The passenger shows when the cab has a fare (`self.fare` / `hasFare`), a rider is booked to it, and that customer is not mid-jump: it appears when the boarding jump lands, goes at once on drop-off (the exit jump starts) or when the fare bails, and on a poach it moves to the poacher's cab once the jump out lands.
 
-- The seated figure is a `PersonaFigure` built from the persona and the character kit. Its detail levels and the rival layer are in [[Persona]].
+- The seated figure is a `PersonaFigure` built from the persona and the character kit. Its detail levels and the rival layer are in [[Persona]]. At shift end the driver shot turns its head toward the camera: `PersonaFigure.look` yaws the `neck` and `head` bones about the seat's up axis (40 % neck, 60 % head), so the face parts, hair, glasses and hats skinned to them follow with no seam; `lookAhead` puts them back to rest.
 - Traffic and pedestrians are baked by `bakeTinted` into vertex colours plus a `tint` attribute; `tintMaterial` multiplies the instance colour only where `tint = 1`, so a shirt or a car body changes colour while skin, glass and tyres keep theirs.
 
 ## Crowds and customers

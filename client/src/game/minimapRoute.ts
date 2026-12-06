@@ -1,55 +1,42 @@
 import type { Vec2 } from "@taxiworld/shared";
-
-export interface MapView {
-  centre: Vec2;
-  metresPerPixel: number;
-  size: number;
-}
-
-export function toMapPoint(view: MapView, [x, y]: Vec2): Vec2 {
-  const half = view.size / 2;
-  return [
-    half + (x - view.centre[0]) / view.metresPerPixel,
-    half - (y - view.centre[1]) / view.metresPerPixel,
-  ];
-}
-
-export function clampToDisc(point: Vec2, size: number, margin: number): Vec2 {
-  const half = size / 2;
-  const radius = half - margin;
-  const dx = point[0] - half;
-  const dy = point[1] - half;
-  const distance = Math.hypot(dx, dy);
-  if (distance <= radius) return point;
-  return [half + (dx / distance) * radius, half + (dy / distance) * radius];
-}
+import { toFramePoint, type MapFrame } from "./minimapMode.ts";
 
 export interface MapRoute {
   points: Vec2[];
   flag: Vec2;
-  pinned: boolean;
 }
 
-export function routeOnMap(view: MapView, waypoints: readonly Vec2[], margin: number): MapRoute {
-  const radius = view.size / 2 - margin;
-  const half = view.size / 2;
-  const points: Vec2[] = [[half, half]];
+export function insideDisc(frame: MapFrame, [x, y]: Vec2, margin: number): boolean {
+  return Math.hypot(x - frame.width / 2, y - frame.height / 2) <= discRadius(frame, margin);
+}
+
+export function routeOnMap(
+  frame: MapFrame,
+  from: Vec2,
+  waypoints: readonly Vec2[],
+  rimMargin?: number,
+): MapRoute {
+  const points: Vec2[] = [toFramePoint(frame, from)];
   for (const waypoint of waypoints) {
-    const point = toMapPoint(view, waypoint);
-    const previous = points[points.length - 1]!;
-    if (Math.hypot(point[0] - half, point[1] - half) <= radius) {
+    const point = toFramePoint(frame, waypoint);
+    if (rimMargin === undefined || insideDisc(frame, point, rimMargin)) {
       points.push(point);
       continue;
     }
-    points.push(edgeCrossing(previous, point, half, radius));
-    return { points, flag: points[points.length - 1]!, pinned: true };
+    points.push(edgeCrossing(frame, points[points.length - 1]!, point, rimMargin));
+    return { points, flag: points[points.length - 1]! };
   }
-  return { points, flag: points[points.length - 1]!, pinned: false };
+  return { points, flag: points[points.length - 1]! };
 }
 
-function edgeCrossing(inside: Vec2, outside: Vec2, half: number, radius: number): Vec2 {
-  const ox = inside[0] - half;
-  const oy = inside[1] - half;
+function discRadius(frame: MapFrame, margin: number): number {
+  return Math.min(frame.width, frame.height) / 2 - margin;
+}
+
+function edgeCrossing(frame: MapFrame, inside: Vec2, outside: Vec2, margin: number): Vec2 {
+  const radius = discRadius(frame, margin);
+  const ox = inside[0] - frame.width / 2;
+  const oy = inside[1] - frame.height / 2;
   const dx = outside[0] - inside[0];
   const dy = outside[1] - inside[1];
   const a = dx * dx + dy * dy;

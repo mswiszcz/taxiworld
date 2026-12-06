@@ -1,4 +1,12 @@
-import { Group, SkinnedMesh, Skeleton, type Material, type Mesh, type Object3D } from "three";
+import {
+  Group,
+  SkinnedMesh,
+  Skeleton,
+  type Material,
+  type Mesh,
+  type Object3D,
+  type Vector3,
+} from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
   FACE_FEATURES,
@@ -133,6 +141,16 @@ export class PersonaFigure {
 
   celebrate(): void {
     this.pumpTime = 0;
+  }
+
+  /** Turns the head toward a world point; `amount` 0 faces ahead, 1 faces the point. */
+  look(target: Vector3, amount: number): void {
+    const rig = this.mounted?.rig;
+    rig?.turn(rig.yawTo(target) * amount);
+  }
+
+  lookAhead(): void {
+    this.mounted?.rig.turn(0);
   }
 
   update(dt: number): void {

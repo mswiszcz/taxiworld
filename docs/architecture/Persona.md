@@ -110,7 +110,7 @@ One material exists per (material kind, colour). Figures share it. A failed load
 
 ### Figure and pose
 
-`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof.
+`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
 
 ### Detail levels
 

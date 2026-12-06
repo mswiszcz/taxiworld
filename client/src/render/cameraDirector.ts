@@ -5,6 +5,7 @@ import type { GroundAt } from "./cameraBoom.ts";
 import { findCabMounts, releaseCab, trimCab, type CabMounts, type CabTrim } from "./cabMounts.ts";
 import type { CameraObstacles } from "./cameraObstacles.ts";
 import { ChaseCamera, type CameraDrive, type ChasePose } from "./chaseCamera.ts";
+import { DriverShot, type ShotCab, type ShotDriver } from "./driverShot.ts";
 import { MountedCamera } from "./mountedCamera.ts";
 
 const SNUG = 0.6;
@@ -13,10 +14,12 @@ export class CameraDirector {
   private current: CameraView;
   private readonly chase: ChaseCamera;
   private readonly mounted: MountedCamera;
+  private readonly shot: DriverShot;
   private readonly chaseNear: number;
   private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   private cab: Object3D | undefined;
   private mounts: CabMounts | undefined;
+  private driver: ShotDriver | undefined;
   private trimmed: CabTrim | undefined;
 
   constructor(
@@ -27,6 +30,7 @@ export class CameraDirector {
   ) {
     this.chase = new ChaseCamera(camera, ground, obstacles);
     this.mounted = new MountedCamera(camera, () => this.calm.matches);
+    this.shot = new DriverShot(camera, () => this.calm.matches, ground, obstacles);
     this.chaseNear = camera.near;
     this.current = view;
     this.aim();
@@ -45,11 +49,68 @@ export class CameraDirector {
     this.aim();
   }
 
-  kick(fov: number, shake: number): void {
-    if (!isMounted(this.current)) this.chase.kick(fov, shake);
+  get framingDriver(): boolean {
+    return this.shot.active;
   }
 
-  update(cab: Object3D, pose: ChasePose, drive: CameraDrive, dt: number, airborne: boolean): void {
+  frameDriver(onArrive: () => void): void {
+    this.shot.begin(isMounted(this.current), onArrive);
+  }
+
+  releaseDriver(): void {
+    this.shot.release(this.driver);
+  }
+
+  kick(fov: number, shake: number): void {
+    if (!isMounted(this.current) && !this.shot.active) this.chase.kick(fov, shake);
+  }
+
+  update(cab: ShotCab, pose: ChasePose, drive: CameraDrive, dt: number, airborne: boolean): void {
+    this.follow(cab, pose, drive, dt, airborne);
+    if (this.shot.active) this.shot.update(this.mountsOf(cab), this.driver, pose.heading, dt);
+  }
+
+  settle(): void {
+    const mounts = this.mounts;
+    if (!mounts) return;
+    const view = this.current;
+    const mounted = isMounted(view) ? view : undefined;
+    const seated =
+      mounted !== undefined && this.mounted.eye.distanceTo(this.camera.position) < SNUG;
+    const open = this.shot.active;
+    const trimmed = this.trimmed;
+    if (
+      !trimmed ||
+      trimmed.view !== mounted ||
+      trimmed.seated !== seated ||
+      trimmed.open !== open
+    ) {
+      this.trimmed = { view: mounted, seated, open };
+      trimCab(mounts, this.trimmed);
+    }
+  }
+
+  reset(): void {
+    this.chase.reset();
+    this.mounted.reset();
+  }
+
+  dispose(): void {
+    if (this.mounts) releaseCab(this.mounts);
+    this.driver?.lookAhead();
+    this.cab = undefined;
+    this.mounts = undefined;
+    this.driver = undefined;
+    this.trimmed = undefined;
+  }
+
+  private follow(
+    cab: ShotCab,
+    pose: ChasePose,
+    drive: CameraDrive,
+    dt: number,
+    airborne: boolean,
+  ): void {
     const view = this.current;
     if (isMounted(view)) {
       const mounts = this.mountsOf(cab);
@@ -62,41 +123,17 @@ export class CameraDirector {
     this.chase.update(pose, drive, dt, airborne);
   }
 
-  settle(): void {
-    const mounts = this.mounts;
-    if (!mounts) return;
-    const view = this.current;
-    const mounted = isMounted(view) ? view : undefined;
-    const seated =
-      mounted !== undefined && this.mounted.eye.distanceTo(this.camera.position) < SNUG;
-    if (this.trimmed?.view !== mounted || this.trimmed?.seated !== seated) {
-      this.trimmed = { view: mounted, seated };
-      trimCab(mounts, this.trimmed);
-    }
-  }
-
-  reset(): void {
-    this.chase.reset();
-    this.mounted.reset();
-  }
-
-  dispose(): void {
-    if (this.mounts) releaseCab(this.mounts);
-    this.cab = undefined;
-    this.mounts = undefined;
-    this.trimmed = undefined;
-  }
-
   private aim(): void {
     if (!isMounted(this.current)) this.chase.frame(CHASE_FRAMINGS[this.current]);
     this.mounted.reset();
   }
 
-  private mountsOf(cab: Object3D): CabMounts | undefined {
-    if (cab !== this.cab) {
+  private mountsOf(cab: ShotCab): CabMounts | undefined {
+    if (cab.root !== this.cab) {
       this.dispose();
-      this.cab = cab;
-      this.mounts = findCabMounts(cab);
+      this.cab = cab.root;
+      this.driver = cab.driver;
+      this.mounts = findCabMounts(cab.root);
     }
     return this.mounts;
   }

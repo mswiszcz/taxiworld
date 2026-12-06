@@ -1,4 +1,5 @@
 import type { StampKind, StampView } from "@taxiworld/shared";
+import type { StampState } from "./garage.ts";
 
 export class Passport {
   readonly total: number;
@@ -26,6 +27,13 @@ export class Passport {
 
   isMissing(landmark: string): boolean {
     return this.onPage.has(landmark) && !this.marks.has(landmark);
+  }
+
+  state(landmark: string): StampState | undefined {
+    if (!this.onPage.has(landmark)) return undefined;
+    const gold = this.marks.get(landmark);
+    if (gold === undefined) return "empty";
+    return gold ? "gold" : "stamped";
   }
 
   apply(landmark: string, kind: StampKind): void {

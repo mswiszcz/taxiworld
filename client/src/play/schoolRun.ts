@@ -397,7 +397,6 @@ export class SchoolRun {
     this.sampler.update(this.controls.poll());
     const commands = this.controls.takeCommands();
     const quit = commands.includes("menu");
-    if (commands.includes("mute")) this.audio.setPlayerMuted(!this.audio.playerMuted);
     if (quit && !this.results && !isTextField(document.activeElement)) {
       this.callbacks.back();
       return;
@@ -502,7 +501,7 @@ export class SchoolRun {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = cab.rig.lateral;
-    camera.update(cab.rig.root, pose, this.drive, dt, car.airborne);
+    camera.update(cab.rig, pose, this.drive, dt, car.airborne);
     this.moments.apply(stage.camera, pose, undefined, this.time);
     camera.settle();
     cab.detailDriver(stage);

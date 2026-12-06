@@ -10,7 +10,7 @@ export type Action =
   | "startShift"
   | "useItem"
   | "menu"
-  | "mute"
+  | "minimap"
   | "camera"
   | "guideArrow";
 
@@ -31,7 +31,7 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyQ: "useItem",
   Escape: "menu",
   KeyP: "menu",
-  KeyM: "mute",
+  KeyM: "minimap",
   KeyC: "camera",
   KeyG: "guideArrow",
 };

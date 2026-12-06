@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   Matrix4,
   Mesh,
+  Quaternion,
   Skeleton,
   SkinnedMesh,
   Vector3,
@@ -351,6 +352,102 @@ describe("PersonaFigure", () => {
       figure.update(PUMP_SECONDS);
       expect(bonePosition(figure, "hand_r").distanceTo(before)).toBeLessThan(1e-4);
       expect(influence(figure, "fist_r")).toBe(0);
+    });
+  });
+
+  describe("when looking", () => {
+    const LEFT = new Vector3(1, 0.7, -2);
+
+    function headTurn(figure: PersonaFigure): Quaternion {
+      figure.root.updateMatrixWorld(true);
+      return figure.root.getObjectByName("head")!.getWorldQuaternion(new Quaternion());
+    }
+
+    function facing(figure: PersonaFigure, rest: Quaternion): Vector3 {
+      const turn = headTurn(figure).multiply(rest.clone().invert());
+      return new Vector3(1, 0, 0).applyQuaternion(turn);
+    }
+
+    function headParts(figure: PersonaFigure): Vector3[] {
+      figure.root.updateMatrixWorld(true);
+      const head = bonePosition(figure, "head");
+      const vertex = new Vector3();
+      return meshes(figure.root)
+        .filter(
+          (mesh) =>
+            mesh.name.startsWith("hair:") ||
+            FACE_KINDS.has(materialKind(mesh.material as Material)),
+        )
+        .flatMap((mesh) => {
+          const count = mesh.geometry.getAttribute("position").count;
+          return Array.from({ length: count }, (_, index) =>
+            (mesh as SkinnedMesh)
+              .getVertexPosition(index, vertex)
+              .applyMatrix4(mesh.matrixWorld)
+              .sub(head)
+              .clone(),
+          );
+        });
+    }
+
+    async function looking() {
+      const figure = await built(dressed(), { pose: "seated", detail: "full" });
+      return { figure, rest: headTurn(figure) };
+    }
+
+    it("turns the head toward the point", async () => {
+      const { figure, rest } = await looking();
+      figure.look(LEFT, 1);
+      const ahead = facing(figure, rest);
+      expect(ahead.z).toBeLessThan(-0.8);
+      expect(Math.abs(ahead.y)).toBeLessThan(0.05);
+    });
+
+    it("turns part way with the amount", async () => {
+      const { figure, rest } = await looking();
+      figure.look(LEFT, 0.5);
+      const half = Math.atan2(-facing(figure, rest).z, facing(figure, rest).x);
+      figure.look(LEFT, 1);
+      const full = Math.atan2(-facing(figure, rest).z, facing(figure, rest).x);
+      expect(half).toBeCloseTo(full / 2, 3);
+    });
+
+    it("carries hair and face parts along", async () => {
+      const { figure } = await looking();
+      const before = headParts(figure);
+      figure.look(LEFT, 1);
+      const after = headParts(figure);
+      expect(before.length).toBeGreaterThan(0);
+      after.forEach((point, index) =>
+        expect(point.length()).toBeCloseTo(before[index]!.length(), 4),
+      );
+      expect(after[0]!.distanceTo(before[0]!)).toBeGreaterThan(0.01);
+    });
+
+    it("leaves the chest where it sat", async () => {
+      const { figure } = await looking();
+      const chest = bonePosition(figure, "chest");
+      figure.look(LEFT, 1);
+      expect(bonePosition(figure, "chest").distanceTo(chest)).toBeLessThan(1e-9);
+    });
+
+    it("holds the turn through a fist pump", async () => {
+      const { figure, rest } = await looking();
+      figure.look(LEFT, 1);
+      figure.celebrate();
+      figure.update(0.5);
+      expect(facing(figure, rest).z).toBeLessThan(-0.8);
+    });
+
+    it("faces ahead again on lookAhead", async () => {
+      const { figure, rest } = await looking();
+      const before = headParts(figure);
+      figure.look(LEFT, 1);
+      figure.lookAhead();
+      expect(facing(figure, rest).distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
+      headParts(figure).forEach((point, index) =>
+        expect(point.distanceTo(before[index]!)).toBeLessThan(1e-6),
+      );
     });
   });
 });

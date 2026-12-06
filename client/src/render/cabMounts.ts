@@ -25,7 +25,8 @@ export interface CabMounts {
   chassis: Object3D;
   hood: Vector3;
   cockpit: Vector3;
-  trim: Object3D[];
+  glass: Mesh[];
+  riders: Object3D[];
   shell: ShellPanel[];
   wheel: Mesh | undefined;
 }
@@ -33,6 +34,7 @@ export interface CabMounts {
 export interface CabTrim {
   view: MountedView | undefined;
   seated: boolean;
+  open: boolean;
 }
 
 interface ShellPanel {
@@ -71,21 +73,23 @@ export function findCabMounts(root: Object3D): CabMounts | undefined {
     chassis,
     hood,
     cockpit,
-    trim: [...glass, ...drivers],
+    glass,
+    riders: drivers,
     shell: shellOf(chassis, [...drivers, ...passengers(chassis)]),
     wheel: rimFor(chassis.getObjectByName("steering_wheel")),
   };
 }
 
-export function trimCab(mounts: CabMounts, { view, seated }: CabTrim): void {
+export function trimCab(mounts: CabMounts, { view, seated, open }: CabTrim): void {
   const inside = seated && view === "cockpit";
-  for (const part of mounts.trim) part.visible = !inside;
+  for (const pane of mounts.glass) pane.visible = !inside && !open;
+  for (const rider of mounts.riders) rider.visible = !inside;
   for (const panel of mounts.shell) panel.mesh.material = inside ? panel.inside : panel.outside;
   if (mounts.wheel) mounts.wheel.visible = inside;
 }
 
 export function releaseCab(mounts: CabMounts): void {
-  trimCab(mounts, { view: undefined, seated: false });
+  trimCab(mounts, { view: undefined, seated: false, open: false });
   for (const inside of new Set(mounts.shell.map((panel) => panel.inside))) inside.dispose();
   if (mounts.wheel) {
     mounts.wheel.removeFromParent();

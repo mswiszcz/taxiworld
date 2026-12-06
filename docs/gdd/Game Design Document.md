@@ -89,13 +89,15 @@ flowchart LR
   X --> F
   D -. rammed .-> Y[Passenger stolen]
   Y --> F
-  S -. clock hits 0 .-> E[Results card: grade, money, rank]
+  S -. clock hits 0, no fare aboard .-> E[Results card: grade, money, rank]
+  S -. clock hits 0, fare aboard .-> L[Last fare at 0:00]
+  L -. fare ends .-> E
   E -- Enter --> S
 ```
 
 - **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, persona and a big **Drive** button. No account needed. A new player wears a random persona built from free pieces.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
-- **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
+- **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time. If the clock reaches zero with a passenger aboard, the shift stays open at 0:00 until that fare ends, and that last drop-off earns no time bonus.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
 - **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
@@ -159,7 +161,7 @@ The city is crowded with real players who are always around and compete hard, li
 | Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool.                           |
 | Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                                                    |
 | Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                                            |
-| Crown            | The richest cab on shift wears a crown, visible on the minimap and as an edge pointer. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                                 |
+| Crown            | The richest cab on shift wears a crown, visible as an edge pointer, on name tags and on the live board. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                |
 | Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                                          |
 | Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                                                         |
 | Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo. It scales with the city's road length, keeps to one-way streets, queues behind slower cars, slows on climbs, crests and corners, and tilts with the road. |
@@ -325,24 +327,24 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
 - **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
-- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
+- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
 
 ## HUD and feel
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element                       | Purpose                                                                                         |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses                              |
-| Money and rank                | Shift money, "#rank of N", fares and poaches                                                    |
-| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                  |
-| Tip stack and combo           | Each tip with its amount; combo counter                                                         |
-| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                           |
-| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress |
-| Item slot                     | Held item                                                                                       |
-| Minimap and route             | Where to go (guide arrow optional)                                                              |
-| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                             |
-| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                    |
+| Element                       | Purpose                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                       |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                     |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                                            |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                              |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                    |
+| Item slot                     | Held item                                                                                                          |
+| Minimap and route             | Where to go (guide arrow optional)                                                                                 |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                |
+| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                                       |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

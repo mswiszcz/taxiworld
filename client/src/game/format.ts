@@ -16,6 +16,12 @@ export function formatClock(seconds: number): string {
   return `${minutes}:${rest.toString().padStart(2, "0")}`;
 }
 
+export function formatDistance(metres: number): string {
+  const clamped = Math.max(0, metres);
+  if (clamped < 100) return `${Math.round(clamped)} m`;
+  return `${Math.round(clamped / 10) * 10} m`;
+}
+
 export function formatMoney(amount: number): string {
   return moneyFormat.format(Math.round(amount * 100) / 100);
 }

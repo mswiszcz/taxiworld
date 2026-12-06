@@ -1032,6 +1032,7 @@ export class Simulation implements ItemContext {
       this.tryDropoff(cab);
       return;
     }
+    if (this.outOfOwnTime(cab)) return;
     const radius = hasEffect(cab.effects, "horn")
       ? PICKUP_RADIUS * ITEMS.hailHorn.pickupRadiusFactor
       : PICKUP_RADIUS;
@@ -1064,19 +1065,20 @@ export class Simulation implements ItemContext {
     const landmark = fare.destinationIndex;
     const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
+    const lastFare = this.onLastFare(cab);
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
     const shared = this.sharesClock(cab);
     const overtime = shared && this.inOvertime(cab);
     const { fareMoney, tips, bonus, timeBonus: earnedTime } = settle(fare, rating);
     const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
     const earned = roundCents(fareMoney - overtimeCut);
-    const timeBonus = shared ? 0 : earnedTime;
+    const timeBonus = shared || lastFare ? 0 : earnedTime;
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     if (rating === "speedy") cab.stats.speedy++;
     const { stamp, coins: stampCoins } = this.stampPassport(cab, landmark, rating);
-    const continues = fare.later.length > 0 && !overtime;
+    const continues = fare.later.length > 0 && !overtime && !lastFare;
     if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
     else this.endFare(cab);
     this.events.push({
@@ -1158,7 +1160,15 @@ export class Simulation implements ItemContext {
     cab.timeLeft = this.sharesClock(cab)
       ? Math.max(0, this.sharedClockEnd(cab) - cab.shiftSeconds)
       : Math.max(0, cab.timeLeft - TICK_DT);
-    if (cab.timeLeft <= CLOCK_EPSILON) this.endShift(cab);
+    if (cab.timeLeft <= CLOCK_EPSILON && !this.onLastFare(cab)) this.endShift(cab);
+  }
+
+  private onLastFare(cab: Cab): boolean {
+    return cab.onShift && !cab.parked && cab.fare !== null && this.outOfOwnTime(cab);
+  }
+
+  private outOfOwnTime(cab: Cab): boolean {
+    return cab.timeLeft <= CLOCK_EPSILON && !this.sharesClock(cab);
   }
 
   private sharesClock(cab: Cab): boolean {
@@ -1207,7 +1217,7 @@ export class Simulation implements ItemContext {
 
   private bank(cab: Cab, fullShift: boolean): BankedShift {
     const { profile, stats } = cab;
-    const rank = this.standings.positionOf(cab);
+    const rank = this.standings.positionByMoneyNow(cab);
     const ranked = Math.max(this.standings.ranked, rank);
     const grade = licenceGrade(cab.money);
     const party = this.options.party !== undefined;
