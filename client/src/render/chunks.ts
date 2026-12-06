@@ -1,10 +1,9 @@
 import {
   BoxGeometry,
-  BufferGeometry,
-  BufferAttribute,
+  type BufferGeometry,
   Color,
   DodecahedronGeometry,
-  InstancedBufferAttribute,
+  type InstancedBufferAttribute,
   DynamicDrawUsage,
   Euler,
   IcosahedronGeometry,
@@ -40,28 +39,27 @@ const DX = 13;
 const DY = 14;
 const DZ = 15;
 const TOTAL = 16;
-const PICK = 17;
-const STRIDE = 18;
+const STRIDE = 17;
 
 const PUFF_BUOYANCY = 2.2;
 const PUFF_DRAG = 1.8;
-const PUFF_SPIN = 1.5;
-const PUFF_JITTER = 0.14;
-const PUFF_VARIANTS = 4;
-const PUFF_SIZE_SPREAD = [0.5, 1.5] as const;
+const PUFF_SPIN = 1;
+const PUFF_JITTER = 0.07;
+const PUFF_SIZE_SPREAD = [0.6, 1.4] as const;
 const PUFF_SQUASH = {
-  x: [0.8, 1.3],
-  y: [0.5, 1.1],
-  z: [0.8, 1.3],
+  x: [0.9, 1.2],
+  y: [0.7, 1],
+  z: [0.9, 1.2],
 } as const;
-const PUFF_BASE_SCALE = 0.2;
-const PUFF_PEAK_SCALE = 1.2;
-const PUFF_PEAK = 0.5;
+const PUFF_BASE_SCALE = 0.45;
+const PUFF_PEAK_SCALE = 1.15;
+const PUFF_PEAK = 0.3;
 const CALM_BASE_SCALE = 0.8;
-const CALM_PEAK_SCALE = 1;
-const CAMERA_HIDES = 1.5;
-const CAMERA_SHOWS = 4;
-const PUFF_TINT = 0x2a2840;
+const CALM_PEAK_SCALE = 0.95;
+const CAMERA_HIDES = 2.5;
+const CAMERA_SHOWS = 6;
+const SELF_LIT = 0.8;
+const SELF_TONE = "vec3(0.88, 0.87, 0.97)";
 
 export type ChunkShape = "rock" | "slab" | "puff";
 
@@ -77,8 +75,8 @@ export function cameraFade(distance: number): number {
   return Math.min(1, Math.max(0, (distance - CAMERA_HIDES) / (CAMERA_SHOWS - CAMERA_HIDES)));
 }
 
-function jitteredIcosahedron(random: () => number): BufferGeometry {
-  const geometry = new IcosahedronGeometry(0.5, 0);
+function roundedPuff(random: () => number): BufferGeometry {
+  const geometry = new IcosahedronGeometry(0.5, 1);
   const position = geometry.getAttribute("position");
   const moved = new Map<string, Vector3>();
   for (let i = 0; i < position.count; i++) {
@@ -101,32 +99,14 @@ function jitteredIcosahedron(random: () => number): BufferGeometry {
   return geometry;
 }
 
-function puffVariants(random: () => number): BufferGeometry {
-  const variants = Array.from({ length: PUFF_VARIANTS }, () => jitteredIcosahedron(random));
-  const vertices = variants[0]!.getAttribute("position").count;
-  const position = new Float32Array(PUFF_VARIANTS * vertices * 3);
-  const variant = new Float32Array(PUFF_VARIANTS * vertices);
-  variants.forEach((geometry, index) => {
-    position.set(geometry.getAttribute("position").array, index * vertices * 3);
-    variant.fill(index, index * vertices, (index + 1) * vertices);
-    geometry.dispose();
-  });
-  const merged = new BufferGeometry();
-  merged.setAttribute("position", new BufferAttribute(position, 3));
-  merged.setAttribute("variant", new BufferAttribute(variant, 1));
-  return merged;
-}
-
-function pickVariant(material: MeshLambertMaterial): void {
+function selfLit(material: MeshLambertMaterial): void {
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float variant;\nattribute float pick;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nif (variant != pick) transformed = vec3(0.0);",
-      );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `outgoingLight = mix(outgoingLight, diffuseColor.rgb * ${SELF_TONE}, ${SELF_LIT.toFixed(2)});\n#include <opaque_fragment>`,
+    );
   };
-  material.customProgramCacheKey = () => "puff-variants";
+  material.customProgramCacheKey = () => "self-lit-puff";
 }
 
 const between = (range: readonly [number, number], t: number): number =>
@@ -142,7 +122,6 @@ export class ChunkPool {
   private readonly geometry: BufferGeometry;
   private readonly material: MeshStandardMaterial | MeshLambertMaterial;
   private readonly puff: boolean;
-  private readonly picks: InstancedBufferAttribute | undefined;
   private readonly eye = new Vector3();
   private eyeKnown = false;
   private readonly matrix = new Matrix4();
@@ -161,21 +140,16 @@ export class ChunkPool {
   ) {
     this.puff = shape === "puff";
     this.material = this.puff
-      ? new MeshLambertMaterial({ flatShading: true, emissive: PUFF_TINT })
+      ? new MeshLambertMaterial({ flatShading: true })
       : new MeshStandardMaterial({ roughness: 0.75, flatShading: true });
-    if (this.material instanceof MeshLambertMaterial) pickVariant(this.material);
+    if (this.material instanceof MeshLambertMaterial) selfLit(this.material);
     this.geometry = {
       rock: () => new DodecahedronGeometry(0.5, 0),
       slab: () => new BoxGeometry(1, 1, 1),
-      puff: () => puffVariants(random),
+      puff: () => roundedPuff(random),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
     this.state = new Float32Array(this.capacity * STRIDE);
-    if (this.puff) {
-      this.picks = new InstancedBufferAttribute(new Float32Array(this.capacity), 1);
-      this.picks.setUsage(DynamicDrawUsage);
-      this.geometry.setAttribute("pick", this.picks);
-    }
     this.mesh = new InstancedMesh(this.geometry, this.material, this.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.castShadow = false;
@@ -185,7 +159,6 @@ export class ChunkPool {
     for (let i = 0; i < this.capacity; i++) this.colors.push(new Color());
     this.mesh.setColorAt(0, this.colors[0]!);
     this.uploads = [this.mesh.instanceMatrix, this.mesh.instanceColor!.setUsage(DynamicDrawUsage)];
-    if (this.picks) this.uploads.push(this.picks);
   }
 
   get count(): number {
@@ -210,7 +183,6 @@ export class ChunkPool {
       s[k + LIFE] = chunk.life;
       s[k + TOTAL] = chunk.life;
       s[k + SIZE] = this.puff ? chunk.size * between(PUFF_SIZE_SPREAD, this.random()) : chunk.size;
-      s[k + PICK] = this.puff ? Math.floor(this.random() * PUFF_VARIANTS) : 0;
       s[k + FLOOR] = floor;
       s[k + DX] = chunk.dims?.[0] ?? (this.puff ? between(PUFF_SQUASH.x, this.random()) : 1);
       s[k + DY] = chunk.dims?.[1] ?? (this.puff ? between(PUFF_SQUASH.y, this.random()) : 1);
@@ -307,7 +279,6 @@ export class ChunkPool {
     this.scale.set(scale * s[k + DX]!, scale * s[k + DY]!, scale * s[k + DZ]!);
     this.mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.rotation, this.scale));
     this.mesh.setColorAt(slot, this.colors[slot]!);
-    this.picks?.setX(slot, s[k + PICK]!);
   }
 
   private recycle(): number {

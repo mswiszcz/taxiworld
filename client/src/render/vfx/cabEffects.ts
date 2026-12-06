@@ -19,15 +19,16 @@ const FLAME = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
 const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
 const STREAK_TURBO = "#ff7a2f";
 const STREAK_FAST = "#9ef0ff";
-const DUST = "#e8dcc2";
-const SMOKE = "#edeaf4";
+const DUST = "#efe6d2";
+const SMOKE = "#f1eff6";
 const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
-const LANDING_RADIUS = 2.4;
-const LANDING_FLATTEN = [1.2, 0.8, 1.2] as const;
+const LANDING_ALONG = 2.7;
+const LANDING_ACROSS = 1.6;
+const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
+const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1.6 } as const;
 const SMOKE_CLUMP = 3;
-const PHONE_PUFF_SIZE = 1.3;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
 
@@ -65,7 +66,7 @@ export class CabEffects {
     this.scale = quality.vfx;
     this.smokeScale = quality.vfx * (reducedMotion ? CALM_SMOKE : 1);
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
-    this.puffSize = quality.name === "phone" ? PHONE_PUFF_SIZE : 1;
+    this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
     const confetti = confettiTexture();
     this.textures = [coin, confetti];
@@ -109,7 +110,7 @@ export class CabEffects {
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
       const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
-      const point = at(REAR_AXLE + 0.3, wheel * 1.1, 0.1, this.anchors[0]!);
+      const point = at(REAR_AXLE, wheel, 0.2, this.anchors[0]!);
       for (let clump = 0; clump < SMOKE_CLUMP; clump++) {
         this.puff(
           point.x + (this.random() - 0.5) * 0.25,
@@ -119,8 +120,8 @@ export class CabEffects {
           0.6 + this.random() * 0.8,
           (this.random() - 0.5) * 2 + sin * 1.5,
           SMOKE,
-          0.7 + this.random() * 0.4,
-          0.6,
+          0.6 + this.random() * 0.3,
+          0.7,
         );
       }
     }
@@ -338,20 +339,26 @@ export class CabEffects {
   }
 
   private dust(pose: CabPoseFx, strength: number): void {
-    const count = Math.ceil((10 + 14 * strength) * this.smokeScale);
+    const count = Math.ceil((22 + 18 * strength) * this.smokeScale);
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2;
-      const pace = 4 + strength * 5;
+      const angle = (i / count) * Math.PI * 2 + this.random() * 0.2;
+      const along = Math.cos(angle) * LANDING_ALONG;
+      const across = Math.sin(angle) * LANDING_ACROSS;
+      const outX = cos * along - sin * across;
+      const outY = sin * along + cos * across;
+      const pace = (2.5 + strength * 2) / Math.hypot(outX, outY);
       this.puff(
-        pose.x + Math.cos(angle) * LANDING_RADIUS,
+        pose.x + outX,
         pose.z + 0.15,
-        -pose.y + Math.sin(angle) * LANDING_RADIUS,
-        Math.cos(angle) * pace,
-        0.1 + this.random() * 0.3,
-        Math.sin(angle) * pace,
+        -(pose.y + outY),
+        outX * pace,
+        0.1 + this.random() * 0.2,
+        -outY * pace,
         DUST,
-        0.8 + this.random() * 0.4,
-        0.9 + strength * 0.3,
+        0.6 + this.random() * 0.3,
+        0.5 + strength * 0.2,
         LANDING_FLATTEN,
       );
     }
