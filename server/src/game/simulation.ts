@@ -196,6 +196,10 @@ interface Obstacle {
   radius: number;
 }
 
+function touchedTraffic(collided: ReadonlySet<string>): boolean {
+  return [...collided].some((key) => key.startsWith("traffic:"));
+}
+
 const STILL_STEP: StepResult = {
   hitWall: false,
   splashed: false,
@@ -866,7 +870,7 @@ export class Simulation implements ItemContext {
   }
 
   private observeTips(cab: Cab, collided: Set<string>): void {
-    if ([...collided].some((key) => key.startsWith("traffic:"))) cab.tips.resetCombo();
+    if (touchedTraffic(collided)) cab.tips.resetCombo();
     const near = new Set<string>();
     let clearedObstacle = false;
     for (const obstacle of this.obstaclesAround(cab)) {
@@ -906,7 +910,10 @@ export class Simulation implements ItemContext {
     if (!fare) return;
     const { hitWall, splashed, landed, airTime } = cab.lastStep;
     const shaken =
-      collided.size > 0 || hitWall || splashed || (landed && airTime >= TIPS.air.minAirSeconds);
+      touchedTraffic(collided) ||
+      hitWall ||
+      splashed ||
+      (landed && airTime >= TIPS.air.minAirSeconds);
     if (shaken && scare(fare, this.now)) {
       this.events.push({ kind: "scare", net: cab.net, bonus: fare.bonus });
     }

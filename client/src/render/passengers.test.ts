@@ -37,6 +37,18 @@ describe("Riders.seated", () => {
     });
   });
 
+  describe("when a group rider hops out mid-fare", () => {
+    it("peeks the seat and keeps the rider seated", () => {
+      const riders = boarded();
+      expect(riders.peek(CAB)).toEqual(RIDER);
+      expect(riders.seated(CAB, true, NOBODY_JUMPING)).toEqual(RIDER);
+    });
+
+    it("returns undefined to peek an empty cab", () => {
+      expect(new Riders().peek(CAB)).toBeUndefined();
+    });
+  });
+
   describe("when a rival poaches the fare", () => {
     it("moves the rider to the rival", () => {
       const riders = boarded();

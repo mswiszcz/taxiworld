@@ -197,19 +197,6 @@ describe("passengers", () => {
           },
         ],
         [
-          "a cab",
-          () => {
-            const setup = nervous();
-            return {
-              ...setup,
-              events: () => {
-                park(join(setup.sim, "b"), [setup.cab.car.x + 3, setup.cab.car.y]);
-                return setup.sim.step();
-              },
-            };
-          },
-        ],
-        [
           "a wall",
           () => {
             const setup = nervous([], walled());
@@ -260,6 +247,14 @@ describe("passengers", () => {
         const left = roundCents(full - quarter(cab.fare!));
         expect(scares).toEqual([{ kind: "scare", net: cab.net, bonus: left }]);
         expect(cab.fare!.bonus).toBe(left);
+      });
+
+      it("does not scare when another cab bumps you", () => {
+        const { sim, cab, fare, full } = nervous();
+        park(join(sim, "b"), [cab.car.x + 3, cab.car.y]);
+        const events = sim.step();
+        expect(ofKind(events, "scare")).toEqual([]);
+        expect(fare.bonus).toBe(full);
       });
 
       it("counts two scares within 1.5 s once", () => {

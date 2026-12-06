@@ -15,8 +15,12 @@ export class Riders {
     this.seats.set(net, passenger);
   }
 
+  peek(net: number): Passenger | undefined {
+    return this.seats.get(net);
+  }
+
   leave(net: number): Passenger | undefined {
-    const passenger = this.seats.get(net);
+    const passenger = this.peek(net);
     this.seats.delete(net);
     return passenger;
   }
