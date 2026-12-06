@@ -92,18 +92,6 @@ describe("TouchPad buttons", () => {
     });
   });
 
-  describe("when hop is held across ticks", () => {
-    it("hops once", () => {
-      const pad = new TouchPad();
-      const sampler = new DriveInputSampler();
-      pad.press(5, "hop");
-      sampler.update(pad.poll());
-      const first = sampler.sample().hop;
-      sampler.update(pad.poll());
-      expect([first, sampler.sample().hop]).toEqual([true, false]);
-    });
-  });
-
   describe("when dash is tapped between polls", () => {
     it("still dashes", () => {
       const pad = new TouchPad();
@@ -139,19 +127,19 @@ describe("TouchPad buttons", () => {
     it("releases only that button", () => {
       const pad = new TouchPad();
       pad.press(5, "drift");
-      pad.press(6, "hop");
+      pad.press(6, "dash");
       pad.release(5);
       pad.poll();
-      expect([pad.isPressed("drift"), pad.isPressed("hop")]).toEqual([false, true]);
+      expect([pad.isPressed("drift"), pad.isPressed("dash")]).toEqual([false, true]);
     });
   });
 
   describe("when everything is released", () => {
     it("drops stick, buttons and taps", () => {
       const pad = padWithStick(0, -STICK_RADIUS);
-      pad.press(5, "hop");
+      pad.press(5, "dash");
       pad.releaseAll();
-      expect(pad.poll()).toMatchObject({ throttle: 0, hopHeld: false });
+      expect(pad.poll()).toMatchObject({ throttle: 0, dashHeld: false });
     });
   });
 });

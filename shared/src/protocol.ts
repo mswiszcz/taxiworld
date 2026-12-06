@@ -39,7 +39,6 @@ export const inputSchema = z.object({
   throttle: z.number().min(-1).max(1),
   steer: z.number().min(-1).max(1),
   handbrake: z.boolean(),
-  hop: z.boolean(),
   dash: z.boolean(),
 });
 export type InputMessage = z.infer<typeof inputSchema>;

@@ -4,7 +4,6 @@ export const COMBO_WINDOW_SECONDS = 3;
 export const COMBO_STEP = 0.25;
 export const MAX_COMBO_MULTIPLIER = 3;
 export const NEAR_MISS_COOLDOWN_SECONDS = 2;
-export const HOP_CLEARANCE = 1;
 
 export interface TipAward {
   tip: TipKind;
@@ -20,9 +19,7 @@ export interface TipObservation {
   launched: boolean;
   landed: boolean;
   airTime: number;
-  airborne: boolean;
   carryingFare: boolean;
-  clearedObstacle: boolean;
   nearObstacles: ReadonlySet<string>;
   collidedObstacles: ReadonlySet<string>;
 }
@@ -38,8 +35,6 @@ export function comboMultiplier(combo: number): number {
 
 export class TipTracker {
   private driftSeconds = 0;
-  private airSeconds = 0;
-  private clearedObstacle = false;
   private launchedFlight = false;
   private combo = 0;
   private lastTipAt = -Infinity;
@@ -50,7 +45,6 @@ export class TipTracker {
     const earned = [
       ...this.observeDrift(observation),
       ...this.observeJump(observation),
-      ...this.observeHop(observation),
       ...this.observePasses(observation),
     ];
     if (!observation.carryingFare) return [];
@@ -78,16 +72,6 @@ export class TipTracker {
     const earned = this.launchedFlight && airTime >= TIPS.air.minAirSeconds;
     this.launchedFlight = false;
     return earned ? ["air"] : [];
-  }
-
-  private observeHop({ dt, landed, airborne, clearedObstacle }: TipObservation): TipKind[] {
-    if (airborne) this.airSeconds += dt;
-    this.clearedObstacle ||= clearedObstacle;
-    if (!landed) return [];
-    const earned = this.clearedObstacle && this.airSeconds >= TIPS.hop.minAirSeconds;
-    this.airSeconds = 0;
-    this.clearedObstacle = false;
-    return earned ? ["hop"] : [];
   }
 
   private observePasses({

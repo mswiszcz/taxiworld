@@ -18,7 +18,6 @@ export interface CarState {
   airTime: number;
   drifting: boolean;
   dashCooldown: number;
-  hopCooldown: number;
   nitro: number;
 }
 
@@ -26,7 +25,6 @@ export interface DriveInput {
   throttle: number;
   steer: number;
   handbrake: boolean;
-  hop: boolean;
   dash: boolean;
 }
 
@@ -156,10 +154,8 @@ interface Smashable {
 
 const CELL_SIZE = 32;
 const GRAVITY = 22;
-const HOP_VELOCITY = 8;
 const DASH_COOLDOWN = 0.5;
 export const NITRO = { dashCost: 1 / 3, regenPerSecond: 0.05, tipRefill: 0.15 } as const;
-export const HOP_COOLDOWN = 1;
 const WALL_RESTITUTION = 0.3;
 const WALL_FRICTION = 0.2;
 const DRIFT_LATERAL_SPEED = 4;
@@ -189,7 +185,6 @@ export const IDLE_INPUT: DriveInput = {
   throttle: 0,
   steer: 0,
   handbrake: false,
-  hop: false,
   dash: false,
 };
 
@@ -206,7 +201,6 @@ export function createCarState(position: Vec2, heading = 0, world?: CollisionWor
     airTime: 0,
     drifting: false,
     dashCooldown: 0,
-    hopCooldown: 0,
     nitro: 1,
   };
 }
@@ -940,7 +934,6 @@ export function stepCar(
   let lateral = -car.vx * fy + car.vy * fx;
   const grounded = !car.airborne;
   car.dashCooldown = Math.max(0, car.dashCooldown - dt);
-  car.hopCooldown = Math.max(0, car.hopCooldown - dt);
   car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * dt);
 
   if (grounded) {
@@ -973,12 +966,6 @@ export function stepCar(
       forward = Math.min(forward + spec.dashImpulse, spec.maxSpeed * MAX_OVERSPEED);
       car.dashCooldown = DASH_COOLDOWN;
       car.nitro = Math.max(0, car.nitro - NITRO.dashCost);
-    }
-    if (input.hop && car.hopCooldown === 0) {
-      car.vz += HOP_VELOCITY;
-      car.airborne = true;
-      car.airTime = 0;
-      car.hopCooldown = HOP_COOLDOWN;
     }
   } else {
     car.heading += input.steer * spec.turnRate * 0.25 * dt;

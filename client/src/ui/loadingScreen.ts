@@ -9,7 +9,7 @@ const TIPS = [
   "The richest cab wears the crown. Poach it for a bounty.",
   "Grab a parcel for an item, then press Q to use it.",
   "Taxis don't swim. Use the bridges.",
-  "Tap Shift for a Crazy Dash, E for a Crazy Hop.",
+  "Tap Shift for a Crazy Dash.",
 ];
 const TIP_SECONDS = 3200;
 

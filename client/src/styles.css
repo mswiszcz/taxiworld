@@ -2843,11 +2843,6 @@ html.touch .touch-controls {
   opacity: 0.45;
 }
 
-.touch-hop {
-  bottom: 88px;
-  right: 98px;
-}
-
 .touch-item {
   border-color: var(--outline);
   bottom: 106px;

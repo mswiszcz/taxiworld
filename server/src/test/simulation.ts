@@ -60,7 +60,6 @@ export function send(sim: Simulation, id: string, input: Partial<InputMessage>):
     throttle: 0,
     steer: 0,
     handbrake: false,
-    hop: false,
     dash: false,
     ...input,
   });
