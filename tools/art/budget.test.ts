@@ -40,7 +40,15 @@ function cab(overrides: Partial<ModelReport> = {}): ModelReport {
   return {
     file: "cab.glb",
     bytes: 300,
-    roots: [{ name: "cabbie", tris: 5400, nodes: ["cabbie", "wheel_fl", "door_l"], parts: {} }],
+    roots: [
+      {
+        name: "cabbie",
+        tris: 5400,
+        nodes: ["cabbie", "wheel_fl", "door_l"],
+        parts: {},
+        unmergeable: [],
+      },
+    ],
     materials: ["paint_#FFC21A", "glass"],
     ...overrides,
   };
@@ -50,7 +58,7 @@ function traffic(nodes = ["sedan", "sedan_wheel_fl"]): ModelReport {
   return {
     file: "traffic.glb",
     bytes: 300,
-    roots: [{ name: "sedan", tris: 1456, nodes, parts: {} }],
+    roots: [{ name: "sedan", tris: 1456, nodes, parts: {}, unmergeable: [] }],
     materials: [],
   };
 }
@@ -155,6 +163,36 @@ describe("describeModel", () => {
     it("still reports every triangle", () => {
       expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.tris).toBe(96);
     });
+
+    it("ignores names outside the part slots", () => {
+      const scene = kitScene();
+      scene.children[0]!.add(named(new Mesh(new BoxGeometry()), "body_1"));
+      expect(Object.keys(describeModel("cab.glb", 10, scene).roots[0]!.parts)).toEqual([
+        "hood",
+        "rims",
+      ]);
+    });
+
+    it("finds no merge problem in a uniform kit", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.unmergeable).toEqual([]);
+    });
+
+    describe("with a part unlike its host", () => {
+      function oddScene() {
+        const scene = kitScene();
+        (scene.getObjectByName("hood_0") as Mesh).geometry.deleteAttribute("uv");
+        return scene;
+      }
+
+      it("fails the check", () => {
+        const report = describeModel("cab.glb", 10, oddScene());
+        expect(
+          checkModels([report], budgets({ families: { cab: { assets: ["cab.glb"] } } })),
+        ).toEqual([
+          'cab.glb: root "cabbie" cannot merge part "hood_0" () has normal, position, indexed, its host "body" has normal, position, uv, indexed',
+        ]);
+      });
+    });
   });
 
   describe("with an empty scene", () => {
@@ -222,7 +260,7 @@ describe("checkModels", () => {
   describe("without a required node", () => {
     it("names the root and the node", () => {
       const doorless = cab({
-        roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"], parts: {} }],
+        roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"], parts: {}, unmergeable: [] }],
       });
       expect(checkModels([doorless, traffic()], budgets())).toEqual([
         'cab.glb: root "cabbie" lacks node "door_l"',
@@ -276,7 +314,7 @@ describe("checkModels", () => {
     const hair = (file: string, tris: number): ModelReport => ({
       file,
       bytes: 10,
-      roots: [{ name: file, tris, nodes: [], parts: {} }],
+      roots: [{ name: file, tris, nodes: [], parts: {}, unmergeable: [] }],
       materials: [],
     });
 

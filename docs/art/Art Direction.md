@@ -59,6 +59,7 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
 - **`npm run art:check`** (`tools/art/check.ts`) parses every GLB with `GLTFLoader.parseAsync` and every `client/public/**/*.ktx2` header. It fails on:
   - a root over its family's tris, a family group or the total over its bytes;
   - a missing node or material, a GLB that no family lists, or a listed GLB that is missing;
+  - a body-kit part mesh whose attribute set (names, indexed or not) differs from its host mesh of the same material, which the client could not merge;
   - a KTX2 whose width disagrees with its `-<size>` name, that is not a power of two (per tile for strips), lacks a full mip chain, is wider than every profile, or has no variant within some profile's maximum.
 
   `tools/art/check.test.ts` runs the same check, so `npm test` fails on a regression. The pure rules live in `tools/art/budget.ts`.

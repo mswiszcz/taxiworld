@@ -29,6 +29,14 @@ export const PART_SLOTS = [
 ] as const;
 export type PartSlot = (typeof PART_SLOTS)[number];
 
+const PART_NODE = /^([a-z][A-Za-z]*)_(\d+)(?:_[a-z]+)?$/;
+
+export function partNode(name: string): [PartSlot, number] | undefined {
+  const match = PART_NODE.exec(name);
+  const slot = PART_SLOTS.find((candidate) => candidate === match?.[1]);
+  return slot && [slot, Number(match![2])];
+}
+
 export const COSMETIC_KINDS = [...STYLE_KINDS, ...PART_SLOTS] as const;
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
 

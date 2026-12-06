@@ -21,7 +21,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   CARS,
   DRIVERS,
-  PART_SLOTS,
+  partNode,
   type CabTier,
   type CarId,
   type DriverId,
@@ -61,7 +61,6 @@ const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
 const REVERSE_GLOW = 3;
 const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
-const PART_NODE = /^([a-z][A-Za-z]*)_(\d+)(?:_[a-z]+)?$/;
 const RIM_SCALES = [1, 1.15, 0.86] as const;
 const GLASS_OPACITY = 0.5;
 const TINTED_OPACITY = 0.72;
@@ -276,16 +275,10 @@ function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMa
   return material;
 }
 
-function partOf(node: Object3D): [PartSlot, number] | undefined {
-  const match = PART_NODE.exec(node.name);
-  const slot = PART_SLOTS.find((name) => name === match?.[1]);
-  return slot && [slot, Number(match![2])];
-}
-
 function fitParts(model: Object3D, parts: Readonly<Record<PartSlot, number>>): void {
   const spares: Object3D[] = [];
   model.traverse((node) => {
-    const [slot, variant] = partOf(node) ?? [];
+    const [slot, variant] = partNode(node.name) ?? [];
     if (!slot) return;
     if (variant !== parts[slot]) spares.push(node);
     else if (slot === "rims")
@@ -300,15 +293,14 @@ function mergeParts(model: Object3D): BufferGeometry[] {
   model.updateMatrixWorld(true);
   const parts: Object3D[] = [];
   model.traverse((node) => {
-    if (partOf(node)) parts.push(node);
+    if (partNode(node.name)) parts.push(node);
   });
-  const pieces = new Map<Mesh, BufferGeometry[]>();
-  const merged: Mesh[] = [];
+  const pieces = new Map<Mesh, { geometries: BufferGeometry[]; nodes: Mesh[] }>();
   for (const part of parts) {
     const host = part.parent === model ? body : part.parent!;
     const targets = new Map<string, Mesh>();
     for (const node of [host, ...host.children]) {
-      if (node instanceof Mesh && !partOf(node)) {
+      if (node instanceof Mesh && !partNode(node.name)) {
         targets.set((node.material as Material).name, node);
       }
     }
@@ -319,19 +311,24 @@ function mergeParts(model: Object3D): BufferGeometry[] {
       if (!target || name === "plate") return;
       const relative = target.matrixWorld.clone().invert().multiply(node.matrixWorld);
       const piece = (node.geometry as BufferGeometry).clone().applyMatrix4(relative);
-      pieces.set(target, [...(pieces.get(target) ?? [target.geometry as BufferGeometry]), piece]);
-      merged.push(node);
+      const merge = pieces.get(target) ?? {
+        geometries: [target.geometry as BufferGeometry],
+        nodes: [],
+      };
+      merge.geometries.push(piece);
+      merge.nodes.push(node);
+      pieces.set(target, merge);
     });
   }
   const owned: BufferGeometry[] = [];
-  for (const [target, geometries] of pieces) {
+  for (const [target, { geometries, nodes }] of pieces) {
     const geometry = mergeGeometries(geometries);
     for (const piece of geometries.slice(1)) piece.dispose();
     if (!geometry) continue;
     target.geometry = geometry;
     owned.push(geometry);
+    for (const node of nodes) node.removeFromParent();
   }
-  for (const node of merged) node.removeFromParent();
   return owned;
 }
 
