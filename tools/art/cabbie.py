@@ -12,6 +12,7 @@ from mathutils import Vector  # noqa: E402
 
 from common import (  # noqa: E402
     Builder,
+    bake_vertex_ao_groups,
     beam,
     box,
     chamfer,
@@ -566,6 +567,18 @@ def kit_triangles(root):
     return stock, heaviest
 
 
+def bake_cab_ao(root):
+    meshes = [obj for obj in descendants(root) if obj.type == "MESH"]
+    keys = {obj: part_key(obj) for obj in meshes}
+    stock = [obj for obj in meshes if keys[obj] is None or keys[obj][1] == 0]
+    groups = [(stock, stock)]
+    for slot, variant in sorted({key for key in keys.values() if key and key[1] > 0}):
+        fitted = [obj for obj in meshes if keys[obj] == (slot, variant)]
+        others = [obj for obj in stock if not keys[obj] or keys[obj][0] != slot]
+        groups.append((fitted, others + fitted))
+    bake_vertex_ao_groups(groups)
+
+
 def export_cabbie():
     reset_scene()
     clear_materials()
@@ -576,6 +589,7 @@ def export_cabbie():
     print(f"cabbie.glb: default kit {stock} tris, heaviest kit {heaviest} tris")
     if stock > budget["trisPerRoot"] or heaviest > budget["heaviestTris"]:
         sys.exit("cabbie.glb is over the cab budget in budgets.json; not exported")
+    bake_cab_ao(root)
     unwrap(root)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in descendants(root):
@@ -591,6 +605,7 @@ def export_cabbie():
         export_apply=True,
         export_extras=False,
         export_animations=False,
+        export_attributes=True,
     )
     print(f"wrote {path} ({os.path.getsize(path)} bytes)")
 

@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  BufferAttribute,
   Color,
   Group,
   Mesh,
@@ -110,20 +111,26 @@ describe("cab builds", () => {
     return node;
   }
 
+  function occluded(geometry: BoxGeometry): BoxGeometry {
+    const count = geometry.getAttribute("position").count;
+    geometry.setAttribute("_ao", new BufferAttribute(new Float32Array(count).fill(0.4), 1));
+    return geometry;
+  }
+
   function kitCab() {
     const root = new Group();
     const paint = new MeshStandardMaterial({ name: "paint_#FFD22E" });
     const trim = new MeshStandardMaterial({ name: "trim" });
-    root.add(named(new Mesh(new BoxGeometry(), paint), "body"));
-    root.add(named(new Mesh(new BoxGeometry(), trim), "hood_0"));
-    root.add(named(new Mesh(new BoxGeometry(), trim), "hood_1"));
-    root.add(named(new Mesh(new BoxGeometry(), trim), "spoiler_0"));
-    root.add(named(new Mesh(new BoxGeometry(), paint), "skirts_0"));
-    root.add(named(new Mesh(new BoxGeometry(), paint), "skirts_1"));
+    root.add(named(new Mesh(occluded(new BoxGeometry()), paint), "body"));
+    root.add(named(new Mesh(occluded(new BoxGeometry()), trim), "hood_0"));
+    root.add(named(new Mesh(occluded(new BoxGeometry()), trim), "hood_1"));
+    root.add(named(new Mesh(occluded(new BoxGeometry()), trim), "spoiler_0"));
+    root.add(named(new Mesh(occluded(new BoxGeometry()), paint), "skirts_0"));
+    root.add(named(new Mesh(occluded(new BoxGeometry()), paint), "skirts_1"));
     const wheel = named(new Group(), "wheel_fl");
     for (const variant of [0, 1, 2]) {
       const rim = new MeshStandardMaterial({ name: "rim" });
-      wheel.add(named(new Mesh(new BoxGeometry(), rim), `rims_${variant}_fl`));
+      wheel.add(named(new Mesh(occluded(new BoxGeometry()), rim), `rims_${variant}_fl`));
     }
     root.add(wheel);
     const glass = new MeshStandardMaterial({ name: "glass" });
@@ -187,6 +194,68 @@ describe("cab builds", () => {
     expect(panes[0]!.material).toBe(glassMaterial("#050608"));
     expect(glassMaterial("#050608")).not.toBe(glassMaterial(undefined));
     rig.dispose();
+  });
+
+  describe("with baked ambient occlusion", () => {
+    function shaded(rig: ReturnType<typeof build>): Mesh<BoxGeometry, MeshStandardMaterial>[] {
+      const meshes: Mesh<BoxGeometry, MeshStandardMaterial>[] = [];
+      rig.root.traverse((node) => {
+        if (node instanceof Mesh && node.material.name !== "glass") meshes.push(node);
+      });
+      return meshes;
+    }
+
+    it("gives every part variant the attribute", () => {
+      for (const parts of [{}, { hood: 1, skirts: 1, rims: 2, spoiler: 2 }]) {
+        const rig = build(parts);
+        for (const mesh of shaded(rig)) {
+          expect(mesh.geometry.getAttribute("ao").count).toBe(
+            mesh.geometry.getAttribute("position").count,
+          );
+          expect(mesh.material.defines?.USE_VERTEX_AO).toBeDefined();
+        }
+        rig.dispose();
+      }
+    });
+
+    it("carries the bake through a part merge", () => {
+      const rig = build({ skirts: 1 });
+      const body = rig.root.getObjectByName("body") as Mesh;
+      const ao = body.geometry.getAttribute("ao");
+      expect(ao.count).toBe(48);
+      expect(Array.from({ length: ao.count }, (_, i) => ao.getX(i))).toEqual(
+        Array(48).fill(expect.closeTo(0.4)),
+      );
+      rig.dispose();
+    });
+
+    it("leaves unbaked geometry unoccluded", () => {
+      const rig = build({});
+      const lamp = rig.root.getObjectByName("lamp") as Mesh;
+      expect(lamp.geometry.getAttribute("ao").getX(0)).toBe(1);
+      rig.dispose();
+    });
+
+    it("keeps the glass out of it", () => {
+      const rig = build({});
+      let glass: Mesh | undefined;
+      rig.root.traverse((node) => {
+        if (node instanceof Mesh && node.material.name === "glass") glass = node;
+      });
+      expect((glass!.material as MeshStandardMaterial).defines?.USE_VERTEX_AO).toBeUndefined();
+      rig.dispose();
+    });
+
+    it("reaches the remote bake", () => {
+      const rig = build({ skirts: 1 });
+      const [part] = bakeCabParts(rig.root);
+      const ao = part!.geometry.getAttribute("ao");
+      expect(ao.count).toBe(part!.geometry.getAttribute("position").count);
+      expect(Math.min(...ao.array)).toBeCloseTo(0.4);
+      expect(Math.max(...ao.array)).toBe(1);
+      part!.geometry.dispose();
+      rig.dispose();
+    });
   });
 
   it("lights the reverse lamp when reversing", () => {

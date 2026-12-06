@@ -212,6 +212,13 @@ def bake_vertex_ao(roots, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_
 
     Each root is baked alone, over a ground plane when it rests on z = 0. The glTF exporter writes `_ao` as AO,
     which GLTFLoader exposes as the attribute `_ao`. Call it before `export`."""
+    groups = [(meshes, meshes) for meshes in (mesh_objects([root]) for root in roots)]
+    bake_vertex_ao_groups(groups, distance, samples, strength)
+
+
+def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_STRENGTH):
+    """Like `bake_vertex_ao` for (targets, occluders) pairs of mesh lists: only the targets receive `_ao`, and
+    only the occluders (which include the targets) block light. Use it for parts that never coexist."""
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -222,22 +229,22 @@ def bake_vertex_ao(roots, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_
     scene.world.light_settings.distance = distance
     everything = [obj for obj in scene.objects if obj.type == "MESH"]
     visibility = {obj: obj.hide_render for obj in everything}
-    for root in roots:
-        meshes = mesh_objects([root])
+    for targets, occluders in groups:
+        visible = set(occluders) | set(targets)
         for obj in everything:
-            obj.hide_render = obj not in meshes
-        plane = ground_plane(meshes)
+            obj.hide_render = obj not in visible
+        plane = ground_plane(list(visible))
         if plane:
             plane.hide_render = False
-        for obj in meshes:
+        for obj in targets:
             obj.data.color_attributes.new("ao_bake", "FLOAT_COLOR", "POINT")
             obj.data.color_attributes.active_color = obj.data.color_attributes["ao_bake"]
         bpy.ops.object.select_all(action="DESELECT")
-        for obj in meshes:
+        for obj in targets:
             obj.select_set(True)
-        bpy.context.view_layer.objects.active = meshes[0]
+        bpy.context.view_layer.objects.active = targets[0]
         bpy.ops.object.bake(type="AO", target="VERTEX_COLORS", use_clear=True)
-        for obj in meshes:
+        for obj in targets:
             store_ao(obj.data, strength)
         if plane:
             bpy.data.objects.remove(plane)
