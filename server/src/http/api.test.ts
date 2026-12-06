@@ -3,15 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyShiftStats, periodKey } from "@taxiworld/shared";
+import { emptyShiftStats, periodKey, pickCityEvents, type CityData } from "@taxiworld/shared";
 import type { ShiftOutcome } from "../game/progress.ts";
 import { ChallengeRepository } from "../db/challenges.ts";
 import { DatabaseShiftSink } from "../db/shiftSink.ts";
+import { PassportRepository } from "../db/passport.ts";
 import { ShiftRepository, type ShiftRecord } from "../db/shifts.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { migrate } from "../db/migrate.ts";
 import { createCityRuntime } from "../game/simulation.ts";
 import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
+import { TEST_DAY, TEST_YESTERDAY, buildTestCity } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_RATE_LIMIT, GUEST_RATE_LIMIT } from "./auth.ts";
 import { METRICS_RATE_LIMIT } from "./metrics.ts";
@@ -153,6 +155,7 @@ describe("POST /api/auth/register", () => {
         party: false,
         playedAt: new Date(),
         metrics: { carryingSeconds: 20, contestedPickups: 0, crowdAvg: 1 },
+        stamps: [],
       };
     }
 
@@ -179,6 +182,15 @@ describe("POST /api/auth/register", () => {
       expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(0);
     });
 
+    it("moves the guest passport", async () => {
+      const guest = await seedGuest();
+      const passport = new PassportRepository(database.pool);
+      await passport.save(database.pool, guest.id, "london", [{ landmark: "tower", gold: true }]);
+      const { user } = (await registerAs(guest.token)).json();
+      expect(await passport.load(user.id, "london")).toEqual([{ landmark: "tower", gold: true }]);
+      expect(await passport.load(guest.id, "london")).toEqual([]);
+    });
+
     it("revokes the guest token", async () => {
       const guest = await seedGuest();
       expect((await registerAs(guest.token)).statusCode).toBe(201);
@@ -189,7 +201,7 @@ describe("POST /api/auth/register", () => {
     it("credits a later guest shift to the account", async () => {
       const guest = await seedGuest();
       const { token, user } = (await registerAs(guest.token)).json();
-      const sink = new DatabaseShiftSink(database.pool, { error: vi.fn() });
+      const sink = new DatabaseShiftSink(database.pool, { error: vi.fn() }, async () => null);
       sink.record(parkedGuestShift(guest.id));
       await sink.flush();
       const me = await app.inject({ url: "/api/me", headers: bearer(token) });
@@ -616,6 +628,57 @@ describe("GET /api/cities/:id", () => {
         cityDirectory: await mkdtemp(join(tmpdir(), "taxiworld-empty-")),
       });
       expect((await empty.app.inject("/api/cities/london")).statusCode).toBe(503);
+      await empty.app.close();
+    });
+  });
+});
+
+describe("GET /api/cities/:id/events", () => {
+  function fixtureEvents(day: string) {
+    const city = JSON.parse(JSON.stringify(buildTestCity())) as CityData;
+    return pickCityEvents(city, day);
+  }
+
+  it("serves today's events", async () => {
+    const response = await app.inject("/api/cities/london/events");
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ day: TEST_DAY, events: fixtureEvents(TEST_DAY) });
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("serves yesterday's events", async () => {
+    const response = await app.inject(`/api/cities/london/events?day=${TEST_YESTERDAY}`);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ day: TEST_YESTERDAY, events: fixtureEvents(TEST_YESTERDAY) });
+  });
+
+  it("does not build the city runtime", async () => {
+    vi.mocked(createCityRuntime).mockClear();
+    await app.inject("/api/cities/london/events");
+    expect(createCityRuntime).not.toHaveBeenCalled();
+  });
+
+  it.each(["2026-12-04", "2026-12-07", "2026-12-6", "2026-02-30", "today"])(
+    "returns 404 for day %s",
+    async (day) => {
+      const response = await app.inject(`/api/cities/london/events?day=${day}`);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "Unknown day" });
+    },
+  );
+
+  it("returns 404 for an unknown city", async () => {
+    const response = await app.inject("/api/cities/atlantis/events");
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "Unknown city" });
+  });
+
+  describe("without generated data", () => {
+    it("returns 503", async () => {
+      const empty = await buildTestApp(database, {
+        cityDirectory: await mkdtemp(join(tmpdir(), "taxiworld-empty-")),
+      });
+      expect((await empty.app.inject("/api/cities/london/events")).statusCode).toBe(503);
       await empty.app.close();
     });
   });

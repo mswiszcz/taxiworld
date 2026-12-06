@@ -191,6 +191,18 @@ Limits (`WORD_LIMITS`): four words alive at once; one word per source every 0.25
 | Passenger emblem | `passengerEmblems.ts`: a 128 px canvas disc with a dark rim (`#1b1b1b`), filled in the kind's `EMBLEM_HEX` colour (In a Hurry `#ff5a36`, Thrill-Seeker `#b04cff`, Nervous `#3fb6ff`, Group `#ffb300`, Tourist `#19c37d`, VIP `#ffd700`) and a white glyph: stopwatch, bolt, heart, crowd, camera, crown. Drawn on a 1.5 m plane. Above a waiting non-regular customer's cone marker (marker at 3 m, emblem at 4.6 m above the ground, plus the bob) and over a rival cab carrying a VIP (3.4 m above the cab, 1.2 times the size). Own cab shows none |
 | Destination      | at the fare's drop-off point: pulsing double ring, glowing column, checkered flag on a pole, "DROP-OFF <NAME>" slanted label in the display font                                                                                                                                                                                                                                                                                                                                                                                                      |
 
+## Passport
+
+The marks and copy for the landmark passport. Rules: [[Game Rules#Passport]]. Code: [[Client#Passport]].
+
+| Element      | Look                                                                                                                                                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Street badge | A small round postmark disc drawn on the canvas, not an emoji: white with a red ring and three wavy bars. It sits beside the passenger emblem, or in its place when there is none. Shown on a marked waiting customer while its marker is shown. |
+| Minimap ring | A white outer ring around the marked customer's dot. The ring is the signal, so it still reads when the dot colour is hard to see.                                                                                                               |
+| Callout line | A second line on the drop-off callout: `NEW STAMP`, `GOLD STAMP`, `PASSPORT COMPLETE` or `ALL GOLD`, then the landmark name where there is one, `+N coins` and the page count `n/total`.                                                         |
+| Results line | One line under the wallet lines: `Passport n/total`, then `+k new`, `g gold` and `+N coins`, each part shown only when above zero. It is hidden when the shift added no stamp and no gold.                                                       |
+| Garage tiles | One tile per landmark on the page, in page order, with the landmark name. Each state has a shape and a label, not colour alone: not stamped (open circle, "not stamped"), stamped (filled circle, "stamped"), gold stamp (star, "gold stamp").   |
+
 ## Related
 
 - [[Art Direction]]

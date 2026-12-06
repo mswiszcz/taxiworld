@@ -17,6 +17,7 @@ import {
   type RoundStartMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
+import type { Today } from "../cities/days.ts";
 import type { CabProfile } from "./cab.ts";
 import type { HostClient, WorldHandle } from "./host/types.ts";
 import {
@@ -53,6 +54,7 @@ export type RoundWorld = Pick<
 >;
 
 export interface RoundWorldOptions {
+  day: string;
   botTarget: number;
   party: PartyMode;
   onRoundEnd(world: RoundWorld, result: RoundResult): void;
@@ -69,6 +71,7 @@ export interface PartyDeps {
   store: PartyStore;
   createWorld: RoundWorldFactory;
   random: () => number;
+  today: Today;
   log: { error(details: object, message: string): void };
   onClose(party: Party): void;
 }
@@ -144,6 +147,7 @@ export class Party {
   private members: Member[];
   private readonly kicked: Set<string>;
   private world: RoundWorld | null = null;
+  private roundDay: string | null = null;
   private participants = new Set<string>();
   private held: Map<string, HeldClient> | null = null;
   private roundStart: RoundStartMessage | null = null;
@@ -335,7 +339,9 @@ export class Party {
     const round = this.round!;
     const map = this.map!;
     const mode = partyRoundMode(this.settings);
+    const day = this.deps.today();
     const world = await this.deps.createWorld(`party-${this.code}-${round + 1}`, map, {
+      day,
       botTarget: partyBotTarget(this.settings.bots, map),
       party: mode,
       onRoundEnd: (ended, result) => this.roundEnded(ended, result),
@@ -354,6 +360,7 @@ export class Party {
     }
     const ids = players.map((member) => member.id);
     this.world = world;
+    this.roundDay = day;
     this.roundMode = mode;
     this.participants = new Set(ids);
     this.held = new Map();
@@ -368,16 +375,18 @@ export class Party {
     }
     const held = this.held;
     this.held = null;
-    this.roundStart = {
+    const roundStart: RoundStartMessage = {
       t: "roundStart",
       round,
       map,
+      day,
       startTick,
       roundSeconds: mode.roundSeconds,
     };
+    this.roundStart = roundStart;
     world.start();
     for (const member of players) {
-      member.client?.send(this.roundStart);
+      member.client?.send(roundStart);
       held.get(member.id)!.release();
     }
     this.phaseEndsAt = Date.now() + PARTY.countdownSeconds * 1000;
@@ -508,6 +517,7 @@ export class Party {
   private stopRound(): void {
     this.world?.stop();
     this.world = null;
+    this.roundDay = null;
     this.roundMode = null;
     this.participants = new Set();
     this.held = null;
@@ -649,6 +659,7 @@ export class Party {
       members,
       round: this.round,
       map: this.map,
+      day: this.roundDay,
       nextMap: this.nextMap,
       endsInMs,
     });

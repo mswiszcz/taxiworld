@@ -28,7 +28,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ### Persistence
 
-A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; challenge progress for every human shift. Bots are never recorded.
+A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; the shift's [[#Passport]] stamps and their coins; challenge progress for every human shift. Bots are never recorded.
 
 ### Licence grade
 
@@ -403,6 +403,13 @@ Smashable props are per world: each world owns its own `CollisionWorld`. A prop 
 
 Billboards and posts ([[Advertising]]) break the same way: hitting a billboard leg or a post breaks the whole slot. They share the prop key space: a slot's key is `adSlotProp(id)` = `-1 - id`, so it never collides with a prop index (≥ 0). A broken slot stops blocking, is hidden on every client and records no impressions until restored. Wall murals never break.
 
+## Daily events
+
+- A shut street (protest, collapsed road) is closed across its full width. Customers, parcels and fare-time stops never spawn within 14 m of it (`SHUT_SPAWN_KEEPOUT`).
+- A fare's time limit comes from the day's road graph (`FareTimes` in `createCityRuntime`), so a detour around a closure raises the limit.
+- Roadworks never block a route. Their cones and barriers break like other street props (below).
+- AI traffic lanes are dropped where any point lies inside an event stretch, roadworks included, and cut at blockades and roadworks ends (`RoadNetwork`, `server/src/game/roadNetwork.ts`).
+
 ## Traffic
 
 - One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
@@ -454,14 +461,15 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                    | Paid when                                                               | Reason in ledger |
-| ------------------------- | ----------------------------------------------------------------------- | ---------------- |
-| Street coins, trails      | Collected during the shift                                              | `shift`          |
-| [[#Shift payout]]         | Shift banked                                                            | `shift`          |
-| [[#Missions]] reward      | Mission completed                                                       | `shift`          |
-| [[#Challenges]] reward    | Goal completed for the period                                           | `challenge`      |
-| [[#Driving School]] stars | A lesson reaches a star it has not paid before                          | `school`         |
-| [[#Ad bonus]]             | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
+| Source                    | Paid when                                                               | Reason in ledger                                                   |
+| ------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Street coins, trails      | Collected during the shift                                              | `shift`                                                            |
+| [[#Shift payout]]         | Shift banked                                                            | `shift`                                                            |
+| [[#Missions]] reward      | Mission completed                                                       | `shift`                                                            |
+| [[#Challenges]] reward    | Goal completed for the period                                           | `challenge`                                                        |
+| [[#Driving School]] stars | A lesson reaches a star it has not paid before                          | `school`                                                           |
+| [[#Ad bonus]]             | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`                                                          |
+| [[#Passport]] coins       | Shift saved, for the stamps and page bonuses that shift earned          | `passport`, `passport-gold`, `passport-page`, `passport-gold-page` |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -494,6 +502,31 @@ The CrazyGames build offers "Double coins" on the results card of a **public** s
 - A mission is a shift-scoped goal: its stat (`ShiftStats`) must reach the target within the shift. Progress is shown on the HUD and in `self.mission`.
 - On completion the cab gets the mission's reward into its shift wallet and the `missionDone { mission, reward }` event is sent. A mission completes at most once per shift.
 - Rewards are 8–15 Cab Coins, paid through the wallet at bank time like any other shift coins.
+
+## Passport
+
+A stamp per landmark that a cab delivers a paid fare to. Only public worlds stamp: a party world and a bot never do. A cab in those has `passport: null`; a player with no stamps yet has `[]` (see [[Server#Passport]]).
+
+- **Page.** The page is every landmark that has a drop-off point ([[#Drop-off point]]), in landmark order. A landmark without one never stamps. Stamps are keyed by the landmark's string id, not its index.
+- **Which drop-offs count.** Every paid drop-off counts, Slow and Normal too: each leg of a group fare, and a passenger the cab picked up after a poach. A failed fare pays nothing and stamps nothing.
+- **Stamp rules.**
+  - An unstamped landmark gets a stamp. A Speedy drop-off makes that stamp gold at once.
+  - A stamped landmark that is not gold becomes gold on a Speedy drop-off.
+  - Any other drop-off to a landmark does nothing.
+
+| Reward    | Cab Coins                          | Paid when                                                                      |
+| --------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| Stamp     | `PASSPORT.stampCoins` = **10**     | A new stamp                                                                    |
+| Gold      | `PASSPORT.goldCoins` = **10**      | A stamp becomes gold, on top of the stamp coins (a Speedy first stamp pays 20) |
+| Full page | `PASSPORT.pageCoins` = **150**     | The drop-off that gives the page its last missing stamp                        |
+| All gold  | `PASSPORT.goldPageCoins` = **300** | The drop-off that makes the page's last landmark gold                          |
+
+A drop-off can earn a stamp, a page bonus, or both.
+
+- **Not the wallet yet.** The drop-off event carries `stampCoins` for the callout and the results line. The cab's `wallet` does not change then.
+- **Paid at shift save.** The [[Server#Shift sink]] credits the coins when the shift is saved. Reasons: `passport` and `passport-gold` with ref `<city>:<landmark>`; `passport-page` and `passport-gold-page` with ref `<city>`. The ledger's unique `(owner, reason, ref)` key means each reward pays once, even when a landmark is stamped again later.
+- **Not in the shift numbers.** Passport coins are not in `walletEarned`, `stats.coins` or shift money. The [[#Ad bonus]] doubles `walletEarned + payout` only, so it never doubles them.
+- **Guests.** Guest stamps and their ledger rows move to the account on registering ([[Server#Guest handover]]).
 
 ## Challenges
 
@@ -678,8 +711,13 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 
 - The cab starts at (−140 m, −50 m), heading north.
 - Fares alternate pickup and dropoff: (−140 m, 30 m) to (−60 m, 50 m), then (−40 m, −10 m) to (40 m, −50 m), then (60 m, 30 m) to (−20 m, 50 m).
-- A stop counts when the car is within 6 m of the target, at 1.5 m/s or less, and not airborne.
+- A stop counts when the car is within 6 m (`SCHOOL.ringRadius`) of the target, at 1.5 m/s or less, and not airborne. The lesson draws the pickup ring and the drop-off ground ring with that radius, so the drawn ring is the stop zone.
 - The run ends at the last dropoff. Its score is the seconds left, to 0.1 s, never below 0.
+- Each fare shows a customer at the pickup who boards on the pickup and gets out at the drop-off. The customer is presentation only: it has no collision, and the stop rule above is the only thing that counts.
+
+### Breaking things
+
+Smashable props and plaza furniture break in a lesson as in public play. A break slows the car as `stepCar` does everywhere, pays nothing and changes neither the score nor the gate hits. Every lesson start, including a retry, begins with everything whole.
 
 ### Stars and payout
 

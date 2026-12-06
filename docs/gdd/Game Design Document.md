@@ -4,7 +4,7 @@ tags:
   - gdd
   - design
 status: living
-updated: 2026-11-27
+updated: 2026-12-06
 ---
 
 # Taxiworld — Game Design Document
@@ -41,7 +41,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 2. **Show-off driving pays.** Drifts, close shaves, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
 3. **Spectacle and joy.** Every action should look and sound bigger than real life: passengers leap into the cab, crowds cheer, the camera kicks, tips pop in loud type. A player who earns nothing should still grin.
 4. **Crowded, not lonely.** The city is full of rivals going for the same customers. You race them to a fare, ram them to steal it, and chase the crown. Other players are the replay value the single-player genre never had.
-5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". A new city every week keeps that skill fresh.
+5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". The day's events change which streets work, so the skill is never finished ([[#Daily city events]]).
 
 ## Anti-goals
 
@@ -190,7 +190,8 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
   - Three Fares: drop three passengers in 60 seconds.
 - **Stars.** Each lesson keeps its best result as up to three stars. A star is a record. It is not a score and ranks nobody.
 - **Pay.** Cab Coins are the only currency. Each new star pays 10 Cab Coins once. A replay that earns no new star pays nothing. There are no leaderboards.
-- **Empty streets, simple fares.** A lesson has no other cabs. The fares in Three Fares are fixed stops, not generated customers. Lessons pay no tips and no fare money.
+- **Empty streets, simple fares.** A lesson has no other cabs. Three Fares shows a customer waiting at each pickup, riding in the cab and getting out at the drop-off. The three customers are fixed, the same on every run, not generated. Lessons pay no tips and no fare money.
+- **Breakable yard.** Bins, bollards, stalls and the plaza furniture break in a lesson as they do in public play. Breaking them pays nothing and changes no score.
 - **Optional.** Nothing in public play or shifts depends on stars, and no lesson is needed to start a shift.
 - **Anti-goals.** Driving School respects both rules in [[#Anti-goals]]. It is opt-in, so it is not a forced tutorial. Its stars add no second score beside £, because a star only pays Cab Coins once.
 
@@ -201,6 +202,15 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
 - Everyone plays the **same live city**. It rotates **weekly**, and the **community votes** on the next one.
 - A new city every week keeps "know the real city" fresh and gives returning players a reason to come back.
 - Candidate cities from the references: New York, San Francisco, Tokyo, Rio, Paris. London exists today; it is the only city the public worlds play. Its districts exist for private parties ([[#Districts]]).
+
+### Daily city events
+
+- Each UTC day the server closes or clogs a few streets. The count follows the city's area, from 2 to 10 events. The picks are automatic and the same for everyone.
+- Three kinds. **Protest** and **collapsed road** are shut: the street is closed across its full width with a barricade at each end. A protest has a crowd standing behind the barricades; a collapse has rubble between them. **Roadworks** clog one side with cones and barriers. Routes do not change; a cab can weave through or smash them.
+- Everyone on the server shares the day. A world keeps the day it opened with. A player joins a world of the day their client loaded, and the server accepts today and yesterday. A party round uses the day current when the round opens.
+- The player sees a `Today in <place>` line at shift start, shut streets on the minimap, a GPS route that avoids them, and no customers on a closed street that day.
+- No weather: the day changes only the streets.
+- Rules and numbers: [[City Pipeline#Daily events]], [[Server#City events]]. Design rationale: [[2026-12-06-daily-city-events-design]].
 
 ### Districts
 
@@ -261,12 +271,17 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 - **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
 - **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
 - **Driving School**: each new star pays 10 Cab Coins once. See [[Game Rules#Driving School]].
+- **Passport**: a stamp for each landmark delivered to, gold for a Speedy drop-off. Stamps and page bonuses pay once, when the shift is saved. See [[Game Rules#Passport]].
 
 ### What the wallet buys
 
 - **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, hats, clothes, bags), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
+
+### Passport
+
+The passport rewards going everywhere. Each landmark a cab delivers a fare to gets a stamp, and a Speedy drop-off makes it gold. Completing a page pays a bonus. Waiting customers whose destination is still missing from the passport carry a stamp badge, so a player can choose to go after them. Rules and reward numbers: [[Game Rules#Passport]].
 
 ### Real money and guests
 
@@ -316,17 +331,18 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element             | Purpose                                                             |
-| ------------------- | ------------------------------------------------------------------- |
-| Shift clock         | Biggest number on screen; pulses red near zero; shows time bonuses  |
-| Money and rank      | Shift money, "#rank of N", fares and poaches                        |
-| Fare bar            | Time left on the current fare, coloured Speedy / Normal / Slow      |
-| Tip stack and combo | Each tip with its amount; combo counter                             |
-| Live board          | Top 5, your row highlighted, crown holder, BOT badges               |
-| Item slot           | Held item                                                           |
-| Minimap and route   | Where to go (guide arrow optional)                                  |
-| Results card        | Grade letter slam, money, fares, poaches, rank; one key to go again |
-| Pause menu (Esc)    | How to play, controls, settings (camera, guide arrow, sound)        |
+| Element                       | Purpose                                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses                              |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                    |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                  |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                         |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                           |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress |
+| Item slot                     | Held item                                                                                       |
+| Minimap and route             | Where to go (guide arrow optional)                                                              |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                             |
+| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                    |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

@@ -52,6 +52,14 @@ The route is `[snapped start, …graph nodes, snapped goal, target]`. Before the
 - Shader: chevrons every 4.5 m pointing toward the target and flowing toward it at 1.4 periods/s, solid arrowheads with a dark `#1B1B1F` outline of about 12 % and a brighter core, a faint glow across the width (alpha 0.1, so the asphalt shows through and the colour never mixes to brown), alpha fading from 110 to 150 m ahead of and behind the cab (`cab` uniform = distance along the route). With `prefers-reduced-motion` the chevrons are static.
 - Transparent, no depth writes, drawn after the road layers (see [[Client#Render pipeline]]).
 
+## Daily events
+
+The route is planned on the day's road graph. The client builds it from the city after `applyCityEvents` (`client/src/play/match.ts`); the server builds the same graph in `createCityRuntime` (`server/src/game/simulation.ts`). Event rules: [[City Pipeline#Daily events]].
+
+- A shut event's two ends are blockades, so the edges that cross them fail the probe. The closed stretch has no junction, so it is cut off from the rest of the graph and dropped with the smaller components.
+- Roadworks ends are not props, and smashables are not walls: routes go through roadworks. The cones and barriers break on contact.
+- Drop-off points are computed again on the day's city (`dropoffPoints`). The picker keeps them 20 m from shut paths and rejects any day where one loses its route.
+
 ## Minimap
 
 The minimap draws the remaining route (from the cab's projection to the target) with the same colours, stopping at the rim; while carrying, the checkered flag sits at the destination or where the route leaves the disc.

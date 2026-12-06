@@ -12,9 +12,11 @@ import {
   type CarSpec,
   type ChallengeBoard,
   type ChallengesResponse,
+  type CityId,
   type CosmeticId,
   type CosmeticKind,
   type CosmeticLoadout,
+  type PassportResponse,
   type ShopItemId,
   type ShopState,
   type StyleKind,
@@ -26,6 +28,7 @@ import {
   buyItem,
   equipItem,
   fetchChallenges,
+  fetchPassport,
   fetchShop,
   savePlate,
   unequipCosmetic,
@@ -39,11 +42,15 @@ import {
   formatCoins,
   itemView,
   partDeltas,
+  passportView,
   shopCosmetics,
+  STAMP_STATE_TEXT,
   STYLE_TABS,
   styleLock,
   tryOn,
   type ItemView,
+  type PassportTile,
+  type StampState,
   type StyleTab,
 } from "../game/garage.ts";
 import { platform } from "../platform/index.ts";
@@ -52,6 +59,7 @@ import "./garage.css";
 
 export interface GarageOptions {
   session: Session | undefined;
+  city: CityId;
   car: () => CarId;
   body: () => CabBody;
   register: (() => void) | undefined;
@@ -67,7 +75,7 @@ export interface Garage {
   receive(state: ShopState): void;
 }
 
-const TABS = ["tuning", "paint", "decals", "bodyKit", "extras", "challenges"] as const;
+const TABS = ["tuning", "paint", "decals", "bodyKit", "extras", "challenges", "passport"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_LABELS: Record<Tab, string> = {
@@ -77,7 +85,10 @@ const TAB_LABELS: Record<Tab, string> = {
   bodyKit: "Body kit",
   extras: "Extras",
   challenges: "Challenges",
+  passport: "Passport",
 };
+
+const STAMP_MARKS: Record<StampState, string> = { empty: "○", stamped: "●", gold: "★" };
 
 const STYLE_NOTES: Record<StyleTab, string> = {
   paint: "Paint, finish and tints show on every car you drive.",
@@ -148,6 +159,7 @@ function errorMessage(error: unknown): string {
 
 export function garage({
   session,
+  city,
   car,
   body,
   register,
@@ -162,6 +174,7 @@ export function garage({
   let busy = false;
   let tab: Tab = "tuning";
   let challenges: Promise<ChallengesResponse> | undefined;
+  let passport: Promise<PassportResponse> | undefined;
 
   const entryBalance = el("span", { class: "garage-entry-balance" }, "…");
   const entry = el(
@@ -252,7 +265,7 @@ export function garage({
       else setText(status, errorMessage(error));
     }
     showBalance();
-    if (dialog.open && tab !== "challenges") render();
+    if (dialog.open && tab !== "challenges" && tab !== "passport") render();
   }
 
   async function run(focus: string, request: () => Promise<ShopState>, done: string) {
@@ -511,6 +524,53 @@ export function garage({
     );
   }
 
+  function stampTile(tile: PassportTile): HTMLElement {
+    return el(
+      "li",
+      { class: `garage-stamp is-${tile.state}`, title: tile.label },
+      el("span", { class: "garage-stamp-mark", "aria-hidden": "true" }, STAMP_MARKS[tile.state]),
+      el("span", { class: "garage-stamp-name" }, tile.name),
+      el("span", { class: "sr-only" }, `: ${STAMP_STATE_TEXT[tile.state]}`),
+    );
+  }
+
+  function renderPassportPage(response: PassportResponse): HTMLElement[] {
+    const page = passportView(response);
+    return [
+      el("p", { class: "muted garage-note" }, page.rewards),
+      el(
+        "section",
+        { class: "garage-group" },
+        el(
+          "h3",
+          {},
+          "London",
+          el("span", { class: "garage-ends" }, ` · ${page.progress} · ${page.gold} gold`),
+        ),
+        el("ol", { class: "garage-passport" }, ...page.tiles.map(stampTile)),
+      ),
+    ];
+  }
+
+  function renderPassport(): HTMLElement[] {
+    if (!token) {
+      return [el("p", { class: "muted" }, "Drive a shift to start your passport.")];
+    }
+    passport ??= fetchPassport(token, city);
+    const pending = passport;
+    pending
+      .then((response) => {
+        if (tab !== "passport" || pending !== passport) return;
+        panel.replaceChildren(...renderPassportPage(response));
+      })
+      .catch((error: unknown) => {
+        if (tab !== "passport" || pending !== passport) return;
+        passport = undefined;
+        panel.replaceChildren(el("p", { class: "muted" }, errorMessage(error)));
+      });
+    return [el("p", { class: "muted" }, "Loading passport…")];
+  }
+
   function renderChallenges(): HTMLElement[] {
     if (!token) {
       return [el("p", { class: "muted" }, "Drive a shift to start tracking challenges.")];
@@ -540,7 +600,13 @@ export function garage({
 
   function render(): void {
     const content =
-      tab === "tuning" ? renderTuning() : isStyleTab(tab) ? renderStyle(tab) : renderChallenges();
+      tab === "tuning"
+        ? renderTuning()
+        : isStyleTab(tab)
+          ? renderStyle(tab)
+          : tab === "passport"
+            ? renderPassport()
+            : renderChallenges();
     panel.replaceChildren(...content);
   }
 
@@ -570,6 +636,7 @@ export function garage({
 
   entry.addEventListener("click", () => {
     challenges = undefined;
+    passport = undefined;
     setText(status, "");
     dialog.returnValue = "";
     if (preview) stage.append(preview);

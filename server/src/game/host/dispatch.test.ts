@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { profileFor } from "../../test/fixtures.ts";
+import { TEST_DAY, profileFor } from "../../test/fixtures.ts";
 import { hostRecorder } from "../../test/host.ts";
 import type { ShiftOutcome } from "../progress.ts";
 import { dispatchWorkerBatch, type WorkerEffects } from "./dispatch.ts";
@@ -9,7 +9,7 @@ import type { HostClient } from "./types.ts";
 
 const SENT_AT = 1_000;
 
-function setup() {
+async function setup() {
   const calls: string[] = [];
   const items: ToWorkerItem[] = [];
   const connections = new ConnectionRegistry();
@@ -17,9 +17,11 @@ function setup() {
   const world = new RemoteWorld(
     "w",
     "london",
-    { adBonus: true, onEmpty },
+    { day: TEST_DAY, adBonus: true, onEmpty },
+    Promise.resolve([]),
     { enqueue: (item) => items.push(item), connections, release: vi.fn() },
   );
+  await new Promise(setImmediate);
   const worlds = new Map([[world.id, world]]);
   const effects = {
     shifts: { record: vi.fn(() => void calls.push("shift")) },
@@ -50,27 +52,27 @@ function setup() {
 }
 
 describe("dispatchWorkerBatch", () => {
-  it("delivers a frame with its batch time", () => {
-    const { frames, cid, dispatch } = setup();
+  it("delivers a frame with its batch time", async () => {
+    const { frames, cid, dispatch } = await setup();
     dispatch({ t: "frame", cid, json: "{}", drop: true });
     expect(frames).toEqual([{ json: "{}", droppable: true, sentAt: SENT_AT }]);
   });
 
-  it("drops frames after a disconnect", () => {
-    const { world, frames, cid, dispatch } = setup();
+  it("drops frames after a disconnect", async () => {
+    const { world, frames, cid, dispatch } = await setup();
     world.disconnect("a");
     dispatch({ t: "frame", cid, json: "{}", drop: false });
     expect(frames).toEqual([]);
   });
 
-  it("reports a bad message to its client", () => {
-    const { bad, cid, dispatch } = setup();
+  it("reports a bad message to its client", async () => {
+    const { bad, cid, dispatch } = await setup();
     dispatch({ t: "bad", cid, text: "nope" }, { t: "bad", cid: cid + 1, text: "stranger" });
     expect(bad).toEqual(["nope"]);
   });
 
-  it("starts the bonus save before the frame", () => {
-    const { calls, effects, cid, dispatch } = setup();
+  it("starts the bonus save before the frame", async () => {
+    const { calls, effects, cid, dispatch } = await setup();
     const claim = { owner: "a", amount: 10, ref: "r" };
     dispatch(
       { t: "adBonus", token: "tok", claim },
@@ -80,21 +82,21 @@ describe("dispatchWorkerBatch", () => {
     expect(effects.adBonus.save).toHaveBeenCalledWith("tok", claim);
   });
 
-  it("records a shift", () => {
-    const { effects, dispatch } = setup();
+  it("records a shift", async () => {
+    const { effects, dispatch } = await setup();
     const outcome = { ownerId: "a" } as ShiftOutcome;
     dispatch({ t: "shift", outcome });
     expect(effects.shifts.record).toHaveBeenCalledWith(outcome);
   });
 
-  it("records an impression", () => {
-    const { effects, dispatch } = setup();
+  it("records an impression", async () => {
+    const { effects, dispatch } = await setup();
     dispatch({ t: "impression", playerId: "a", city: "london", slotId: 7, campaignId: "c" });
     expect(effects.impressions.record).toHaveBeenCalledWith("a", "london", 7, "c");
   });
 
   it("logs an impression that failed", async () => {
-    const { effects, dispatch } = setup();
+    const { effects, dispatch } = await setup();
     const failure = new Error("redis down");
     effects.impressions.record.mockRejectedValueOnce(failure);
     dispatch({ t: "impression", playerId: "a", city: "london", slotId: 7, campaignId: "c" });
@@ -106,8 +108,8 @@ describe("dispatchWorkerBatch", () => {
     );
   });
 
-  it("writes a worker log line", () => {
-    const { effects, dispatch } = setup();
+  it("writes a worker log line", async () => {
+    const { effects, dispatch } = await setup();
     dispatch({
       t: "log",
       level: "error",
@@ -126,27 +128,27 @@ describe("dispatchWorkerBatch", () => {
     expect(details.err.stack).toBe("TypeError: boom\n at x");
   });
 
-  it("writes a log line without an error", () => {
-    const { effects, dispatch } = setup();
+  it("writes a log line without an error", async () => {
+    const { effects, dispatch } = await setup();
     dispatch({ t: "log", level: "warn", message: "slow", details: { wid: "w" } });
     expect(effects.log.warn).toHaveBeenCalledWith({ wid: "w" }, "slow");
   });
 
-  it("lets a cab leave before the world empties", () => {
-    const { world, cid, onEmpty, dispatch } = setup();
+  it("lets a cab leave before the world empties", async () => {
+    const { world, cid, onEmpty, dispatch } = await setup();
     world.disconnect("a");
     dispatch({ t: "cabLeft", wid: "w", cid, id: "a" }, { t: "empty", wid: "w" });
     expect(onEmpty).toHaveBeenCalledWith(world);
   });
 
   it("routes world events to their world", async () => {
-    const { world, dispatch } = setup();
+    const { world, dispatch } = await setup();
     dispatch({ t: "ready", wid: "w" }, { t: "ready", wid: "gone" });
     expect(await world.ready).toBe(true);
   });
 
   it("routes a failed round to its world", async () => {
-    const { world, dispatch } = setup();
+    const { world, dispatch } = await setup();
     const started = world.startRound(["a"]);
     dispatch({ t: "roundFailed", wid: "w", rid: 1, message: "no cabs" });
     await expect(started).rejects.toThrow("no cabs");

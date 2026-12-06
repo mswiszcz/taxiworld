@@ -1,0 +1,158 @@
+import type { CollisionWorld, CustomerView, Vec2 } from "@taxiworld/shared";
+import {
+  riderArc,
+  riderDoor,
+  riderSide,
+  type CabHeading,
+  type RiderTransfer,
+} from "../game/riderMotion.ts";
+import { CUSTOMER_HEX } from "../render/models/people.ts";
+import { Riders } from "../render/passengers.ts";
+import type { Jumper as JumperPose } from "../render/worldView.ts";
+
+const JUMP_SECONDS = 0.6;
+const JUMP_HEIGHT = 3;
+const POACH_JUMP_DISTANCE = 4;
+const BOARD_SECONDS = 0.55;
+const BOARD_HEIGHT = 0.9;
+const ALIGHT_SECONDS = 0.45;
+const ALIGHT_HEIGHT = 0.75;
+const ALIGHT_DISTANCE = 2.3;
+const ALIGHT_CHEER = 1.5;
+const STAYING_JUMPER_ID_OFFSET = 1_000_000;
+const RIDER_TINT = "#ffd23f";
+
+interface BoardingDeps {
+  world: Pick<CollisionWorld, "isInWater" | "insideBuilding" | "isBlocked">;
+  kerbPoint: (customer: { id: number; x: number; y: number }) => Vec2;
+  cabPose: (net: number) => CabHeading | undefined;
+  swingDoor: (net: number) => void;
+}
+
+interface Jumping {
+  figures: JumperPose[];
+  hidden: Set<number>;
+}
+
+interface Jumper {
+  customerId: number;
+  from: Vec2;
+  to: () => Vec2 | undefined;
+  started: number;
+  seconds: number;
+  height: number;
+  linger: number;
+  tint: string;
+  transfer?: RiderTransfer;
+}
+
+export class Boarding {
+  readonly riders = new Riders();
+  private jumpers: Jumper[] = [];
+
+  constructor(private readonly deps: BoardingDeps) {}
+
+  board(net: number, customerId: number, customer: CustomerView | undefined, time: number): void {
+    const tint = customer ? CUSTOMER_HEX[customer.color] : RIDER_TINT;
+    this.riders.board(net, { customerId, tint });
+    const cab = this.deps.cabPose(net);
+    if (!customer || !cab) return;
+    const kerb = this.deps.kerbPoint(customer);
+    const side = riderSide(cab, kerb);
+    if (side === 1) this.deps.swingDoor(net);
+    this.jumpers.push({
+      customerId,
+      from: kerb,
+      to: () => {
+        const moving = this.deps.cabPose(net);
+        return moving && riderDoor(moving, side);
+      },
+      started: time,
+      seconds: BOARD_SECONDS,
+      height: BOARD_HEIGHT,
+      linger: 0,
+      tint,
+      transfer: "board",
+    });
+  }
+
+  alight(net: number, time: number, stays: boolean): void {
+    const rider = (stays ? this.riders.peek(net) : this.riders.leave(net)) ?? {
+      customerId: net,
+      tint: RIDER_TINT,
+    };
+    const cab = this.deps.cabPose(net);
+    if (!cab) return;
+    const { world } = this.deps;
+    const clear = ([x, y]: Vec2) =>
+      !world.isInWater(x, y) && !world.insideBuilding(x, y) && !world.isBlocked(x, y, 0.35);
+    const port = riderDoor(cab, 1, ALIGHT_DISTANCE);
+    const side = clear(port) ? 1 : -1;
+    const landing = side === 1 ? port : riderDoor(cab, side, ALIGHT_DISTANCE);
+    if (side === -1 && !clear(landing)) return;
+    if (side === 1) this.deps.swingDoor(net);
+    this.jumpers.push({
+      customerId: stays ? rider.customerId + STAYING_JUMPER_ID_OFFSET : rider.customerId,
+      from: riderDoor(cab, side),
+      to: () => landing,
+      started: time,
+      seconds: ALIGHT_SECONDS,
+      height: ALIGHT_HEIGHT,
+      linger: ALIGHT_CHEER,
+      tint: rider.tint,
+      transfer: "alight",
+    });
+  }
+
+  poach(victim: number, attacker: number, customerId: number, time: number): void {
+    const rider = this.riders.poach(victim, attacker, { customerId, tint: RIDER_TINT });
+    const from = this.deps.cabPose(victim);
+    if (!from) return;
+    const to = this.deps.cabPose(attacker);
+    const dx = (to?.x ?? from.x + 1) - from.x;
+    const dy = (to?.y ?? from.y) - from.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const landing: Vec2 = [
+      from.x + (dx / length) * POACH_JUMP_DISTANCE,
+      from.y + (dy / length) * POACH_JUMP_DISTANCE,
+    ];
+    this.jumpers.push({
+      customerId,
+      from: [from.x, from.y],
+      to: () => landing,
+      started: time,
+      seconds: JUMP_SECONDS,
+      height: JUMP_HEIGHT,
+      linger: 0,
+      tint: rider.tint,
+    });
+  }
+
+  clear(): void {
+    this.jumpers = [];
+    this.riders.clear();
+  }
+
+  animate(time: number): Jumping {
+    this.jumpers = this.jumpers.filter(
+      (jumper) => time - jumper.started < jumper.seconds + jumper.linger,
+    );
+    const hidden = new Set(this.jumpers.map((jumper) => jumper.customerId));
+    const figures = this.jumpers.flatMap((jumper): JumperPose[] => {
+      const target = jumper.to();
+      if (!target) return [];
+      const t = Math.min(1, (time - jumper.started) / jumper.seconds);
+      const [fromX, fromY] = jumper.from;
+      return [
+        {
+          id: jumper.customerId,
+          ...riderArc(jumper.from, target, t, jumper.height, jumper.transfer),
+          yaw: Math.atan2(target[1] - fromY, target[0] - fromX),
+          mood: t < 1 ? "leap" : "cheer",
+          tint: jumper.tint,
+        },
+      ];
+    });
+    return { figures, hidden };
+  }
+}

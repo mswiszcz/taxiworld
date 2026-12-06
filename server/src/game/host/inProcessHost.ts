@@ -9,7 +9,7 @@ import { routeRawGameplay } from "./rawMessages.ts";
 import type { HostClient, HostedCab, HostedWorldOptions, WorldHandle, WorldHost } from "./types.ts";
 
 export interface InProcessWorldHostDeps {
-  loadCity(id: CityId): Promise<CityRuntime | null>;
+  loadCity(id: CityId, day: string): Promise<CityRuntime | null>;
   shifts: ShiftSink;
   adBonus?: AdBonusIssuer;
   ads?: AdServing;
@@ -22,8 +22,8 @@ export class InProcessWorldHost implements WorldHost {
 
   constructor(private readonly deps: InProcessWorldHostDeps) {}
 
-  async hasCity(id: CityId): Promise<boolean> {
-    return (await this.deps.loadCity(id)) !== null;
+  async hasCity(id: CityId, day: string): Promise<boolean> {
+    return (await this.deps.loadCity(id, day)) !== null;
   }
 
   healthy(): boolean {
@@ -34,7 +34,7 @@ export class InProcessWorldHost implements WorldHost {
     return new InProcessWorld(
       id,
       city,
-      this.deps.loadCity(city),
+      this.deps.loadCity(city, options.day),
       options,
       this.hosted,
       (runtime, handle) => this.build(id, runtime, options, handle),
@@ -52,7 +52,7 @@ export class InProcessWorldHost implements WorldHost {
     handle: WorldHandle,
   ): World {
     const { shifts, adBonus, ads, log, random } = this.deps;
-    return new World(id, runtime, shifts, {
+    return new World(id, runtime, options.day, shifts, {
       botTarget: options.botTarget,
       party: options.party,
       adBonus: options.adBonus ? adBonus : undefined,
@@ -67,6 +67,7 @@ export class InProcessWorldHost implements WorldHost {
 
 class InProcessWorld implements WorldHandle {
   readonly ready: Promise<boolean>;
+  readonly day: string;
   private world: World | null = null;
   private pending: ((world: World) => void)[] | null = [];
   private readonly clients = new Map<string, HostClient>();
@@ -79,6 +80,7 @@ class InProcessWorld implements WorldHandle {
     private readonly hosted: Set<InProcessWorld>,
     private readonly build: (runtime: CityRuntime, handle: WorldHandle) => World,
   ) {
+    this.day = options.day;
     hosted.add(this);
     this.ready = runtime.then(
       (loaded) => this.settle(loaded),

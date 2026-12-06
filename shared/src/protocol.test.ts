@@ -242,10 +242,20 @@ describe("hello", () => {
   const parsed = { ...hello, persona: defaultPersona("male") };
 
   it("joins a public city", () => {
-    expect(clientMessageSchema.parse({ ...hello, city: "london" })).toEqual({
+    expect(clientMessageSchema.parse({ ...hello, city: "london", day: "2026-12-06" })).toEqual({
       ...parsed,
       city: "london",
+      day: "2026-12-06",
     });
+  });
+
+  it("rejects a public join without a day", () => {
+    expect(clientMessageSchema.safeParse({ ...hello, city: "london" }).success).toBe(false);
+  });
+
+  it("rejects a malformed day", () => {
+    const malformed = { ...hello, city: "london", day: "6 Dec" };
+    expect(clientMessageSchema.safeParse(malformed).success).toBe(false);
   });
 
   it("joins a party by normalised code", () => {
@@ -256,12 +266,12 @@ describe("hello", () => {
   });
 
   it("rejects a malformed persona", () => {
-    const malformed = { ...hello, city: "london", persona: "1x!" };
+    const malformed = { ...hello, city: "london", day: "2026-12-06", persona: "1x!" };
     expect(clientMessageSchema.safeParse(malformed).success).toBe(false);
   });
 
   it("rejects a city and a party together", () => {
-    const both = { ...hello, city: "london", party: "K7QX" };
+    const both = { ...hello, city: "london", day: "2026-12-06", party: "K7QX" };
     expect(clientMessageSchema.safeParse(both).success).toBe(false);
   });
 
@@ -270,7 +280,7 @@ describe("hello", () => {
   });
 
   it("rejects a district as a public city", () => {
-    const district = { ...hello, city: "london-soho" };
+    const district = { ...hello, city: "london-soho", day: "2026-12-06" };
     expect(clientMessageSchema.safeParse(district).success).toBe(false);
   });
 

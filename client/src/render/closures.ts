@@ -1,6 +1,14 @@
 import { Matrix4, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { blockadeSpan, type BlockadeProp, type Vec2 } from "@taxiworld/shared";
+import {
+  blockadeSpan,
+  isBlockade,
+  isShutEvent,
+  type BlockadeProp,
+  type CityEvent,
+  type Prop,
+  type Vec2,
+} from "@taxiworld/shared";
 import { withVertexAo } from "./vertexAo.ts";
 
 export const CLOSURE_MODELS = [
@@ -72,6 +80,30 @@ export function blockadeLayout(blockade: BlockadeProp): ClosurePlacement[] {
     stretch: 1,
   });
   return placements;
+}
+
+export function outwardEnds({ ends: [first, last] }: CityEvent): [BlockadeProp, BlockadeProp] {
+  return [{ ...first, heading: first.heading + Math.PI }, last];
+}
+
+const blockadeKey = ({ position: [x, y], heading, width }: BlockadeProp): string =>
+  [x, y, heading, width].join(",");
+
+export function cityClosures(
+  props: readonly Prop[],
+  events: readonly CityEvent[],
+  perimeter: readonly Vec2[][],
+): ClosurePlacement[] {
+  const shut = events.filter(isShutEvent);
+  const eventEnds = new Set(shut.flatMap((event) => event.ends.map(blockadeKey)));
+  return [
+    ...props
+      .filter(isBlockade)
+      .filter((blockade) => !eventEnds.has(blockadeKey(blockade)))
+      .flatMap(blockadeLayout),
+    ...shut.flatMap(outwardEnds).flatMap(blockadeLayout),
+    ...hoardingLayout(perimeter),
+  ];
 }
 
 export function hoardingLayout(lines: readonly Vec2[][]): ClosurePlacement[] {

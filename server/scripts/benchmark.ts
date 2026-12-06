@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import {
   CAR_IDS,
   PERSONA_BODIES,
+  dayKey,
   defaultPersona,
   encodePersona,
   type CityData,
@@ -30,6 +31,7 @@ const random = () => {
 const world = new World(
   "bench",
   city,
+  dayKey(new Date()),
   { record: () => undefined },
   {
     random,
@@ -52,6 +54,7 @@ for (let i = 0; i < HUMANS; i++) {
       platform: "web",
       body: "hackney",
       loadout: { tuning: {}, cosmetics: {} },
+      passport: null,
     },
     {
       send: (message: ServerMessage) => {

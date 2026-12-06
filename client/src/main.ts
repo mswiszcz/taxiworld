@@ -344,6 +344,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
         { exit: () => party.leave(), unauthorized },
         {
           city: round.map,
+          day: round.day,
           connect,
           party: {
             startTick: round.startTick,
@@ -410,7 +411,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
     },
     {
       city: "london",
-      connect: (handlers) =>
+      connect: (handlers, day) =>
         new GameSocket(gameSocketUrl(), {
           ...handlers,
           ended: (code) => {
@@ -420,6 +421,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
             t: "hello",
             token: session.token,
             city: "london",
+            day,
             car: loadout.car,
             persona: loadout.persona,
             body: loadout.body,

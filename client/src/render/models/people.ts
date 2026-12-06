@@ -11,6 +11,18 @@ export const CUSTOMER_HEX: Record<CustomerColor, string> = {
   green: "#22c55e",
 };
 
+export const SHIRT_HEX = [
+  "#ff8a00",
+  "#3ba3ff",
+  "#f29bb4",
+  "#3be37a",
+  "#ffd23f",
+  "#9b6bff",
+  "#ff4d4d",
+  "#f5f5f5",
+  "#19b5a5",
+] as const;
+
 export const PEDESTRIAN_VARIANTS = 6;
 const SHOULDER_HEIGHT = 1.36;
 const SHOULDER_WIDTH = 0.29;

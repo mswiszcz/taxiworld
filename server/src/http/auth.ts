@@ -13,6 +13,7 @@ import { z } from "zod";
 import { handOverGuest } from "../auth/guestHandover.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import type { ChallengeRepository } from "../db/challenges.ts";
+import type { PassportRepository } from "../db/passport.ts";
 import type { SchoolRepository } from "../db/school.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { User, UserRepository } from "../db/users.ts";
@@ -60,12 +61,13 @@ export interface AuthDeps {
   sessions: SessionStore;
   wallet: WalletRepository;
   challenges: ChallengeRepository;
+  passport: PassportRepository;
   school: SchoolRepository;
 }
 
 export function registerAuthRoutes(
   app: FastifyInstance,
-  { pool, users, sessions, wallet, challenges, school }: AuthDeps,
+  { pool, users, sessions, wallet, challenges, school, passport }: AuthDeps,
 ): void {
   const rateLimited = { config: { rateLimit: AUTH_RATE_LIMIT } };
 
@@ -77,7 +79,12 @@ export function registerAuthRoutes(
     return inTransaction(pool, async (client) => {
       const user = await users.create(username, passwordHash, client);
       if (user && guestId) {
-        await handOverGuest(client, { users, wallet, challenges, school }, guestId, user.id);
+        await handOverGuest(
+          client,
+          { users, wallet, challenges, school, passport },
+          guestId,
+          user.id,
+        );
       }
       return user;
     });

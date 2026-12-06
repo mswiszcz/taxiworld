@@ -84,3 +84,15 @@ describe("SoftPoints uploads", () => {
     });
   });
 });
+
+describe("SoftPoints.expire", () => {
+  it("hides every puff next update", () => {
+    const puffs = new SoftPoints({ map: new Texture(), capacity: 4 });
+    puffs.emit({ ...at, vx: 0, vy: 0, vz: 0, color: "#ffffff", life: 5, size: 1, grow: 0 });
+    puffs.update(0.1);
+    puffs.expire();
+    puffs.update(0.1);
+    expect(puffs.count).toBe(0);
+    expect(puffs.points.geometry.getAttribute("alpha").getX(0)).toBe(0);
+  });
+});

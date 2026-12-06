@@ -300,6 +300,15 @@ It always prints counts of roads, buildings, areas, landmarks, spawn points, the
 3. Run `npm run mapgen -- <id>` and read the warnings: missing featured names usually mean a different OSM spelling.
 4. Check the counts, relief and size, then commit `shared/data/<id>.json`.
 
+## Daily events
+
+The day's city is the base city plus that day's events. Both sides derive it in memory at load; the JSON on disk and `GET /api/cities/:id` stay the base city. Rules and player view: [[Game Design Document#Daily city events]].
+
+- `pickCityEvents(city, day)` (`shared/src/cityEvents.ts`) seeds `mulberry32` from a hash of `${city.id}:${day}`. Target count: `clamp(round(2 + area_km² × 1.65), 2, 10)`. `ceil(target / 2)` events are shut, alternating `protest` and `collapse`; the rest are `roadworks`.
+- `applyCityEvents(city, events)` appends the shut events' two `blockade` ends and every event's obstacles after the base props, so base prop indices do not move (`brokenProps`, `propRestored`). It drops spawn points within 14 m of a shut path. Roadworks ends are not added as props: they only cut AI traffic (`trafficCuts`).
+- Limits the picker enforces (constants in the same file): shut length 20–28 m between junctions on major and minor roads, not on bridges; roadworks 30–70 m on roads at least 7 m wide; 10 m from junctions; 30 m from perimeter and blockades; 15 m from ramps; 20 m from bridges; 150 m between event midpoints; 20 m from drop-offs; at most 6 spawn points removed per shut event and 10 % of all spawns; a detour of at most 500 m (`MAX_DETOUR`); every spawn point and drop-off must still route.
+- Smashable kinds `cone` and `barrier` (`shared/src/city.ts`) are roadworks obstacles: barriers every 2.4 m along one side, four tapered cones at each end. Smashables are not walls, so `CollisionWorld.isBlocked` ignores them.
+
 ## Districts
 
 A district is a city of its own, with its own file, generated the same way as London. Districts exist for private parties ([[Game Design Document#Districts]], [[Game Rules#Parties]]). Each one is a `CityConfig` entry in `tools/mapgen/cities.ts`, mapped to its parent in `PARTY_MAPS` (`shared/src/party.ts`), and it is built from its own OpenStreetMap download. Its edges can therefore differ slightly from the same streets in full London.
@@ -336,7 +345,29 @@ Layout, in metres (`x` east, `y` north):
 - Bridge Jump: a 24 m wide service road runs from x −185 to the ramp's back edge at x −135. The ramp is 9 m long, 8 m wide and 2.2 m high, ending at the lip (−126, 110). The water channel runs from 3 m to 17 m past the lip and is 36 m wide. A 24 m wide service road starts at the channel's far edge and runs 100 m on.
 - Three Fares: 10 m wide service roads along y −50 and y 50 from x −140 to 60, and along x −140, −40 and 60 from y −50 to 50.
 - Nine sheds, 6 to 14 m tall, as building footprints.
-- Spawn points: the three lesson start positions. The ramp is the only prop.
+- Spawn points: the three lesson start positions.
+- Props: the ramp, then 17 smashable props from `SMASHABLES` in `tools/schoolgen/layout.ts`, all at heading 0.
+
+### Smashable props
+
+The smashables stand where a sloppy line hits them:
+
+| Course      | Props                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slalom      | Bollards and bins 15.5 m either side of the strip's centre line (3.5 m outside its edge), beside gates 1 to 6 on the side the gate is offset to             |
+| Bridge Jump | Two bins, a bollard and a stall on the landing road between x −98 and −66, 7 to 8.5 m from its centre line                                                  |
+| Three Fares | Stalls at the outer north-west and south-east corners, bins and a bollard just inside the corners at (−133, 43), (−47, −43), (53, −43), (53, 43), (−33, 43) |
+
+Placement rules, each checked by a test in `shared/src/schoolLessons.test.ts` (`with smashable props on the level`). A prop's reach is its `SMASHABLE_RADIUS`. The car's reach is the largest car radius in `CARS` (2.2 m), because physics breaks a prop when the car's centre is within both radii.
+
+- Every course has at least three props within 18 m of its course line.
+- No prop is in water, inside a building or outside the walls.
+- No prop is within its reach plus the car's reach of a gate line.
+- No prop is on the run-up or ramp: from the start to the lip, within 12 m plus its reach of the centre line.
+- No prop is on the landing centre: from 17 m to 117 m past the lip, within 4 m plus its reach of the centre line.
+- No prop is within 6 m (`SCHOOL.ringRadius`) plus its reach plus the car's reach of a pickup or drop-off.
+- No prop is within its reach plus the car's reach of a fare street's centre line.
+- No scripted run smashes a prop: full and half throttle jumps, the plain and sharp fare drivers, and the straight and drift slalom drivers, with every car. The scripted drift slalom reaches 12.7 m from the strip's centre line, so the slalom props stand at 15.5 m.
 
 ### Yard plazas
 

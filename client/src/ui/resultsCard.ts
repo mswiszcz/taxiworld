@@ -9,6 +9,7 @@ import {
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
+import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
 import type { BannerSlot } from "./bannerSlot.ts";
@@ -25,6 +26,7 @@ export interface ResultsCard {
   payout: number;
   walletEarned: number;
   guest: boolean;
+  passport: ShiftPassport | undefined;
 }
 
 export interface ResultsCues {
@@ -111,10 +113,11 @@ export function resultsView(
       );
     });
   const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
+  const passportLine = results.passport && resultsPassportLine(results.passport);
   const summary = el(
     "p",
     { class: "sr-only" },
-    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${spokenWallet}: ${spokenCoins(payout.total)} in total.`,
+    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${spokenWallet}: ${spokenCoins(payout.total)} in total.${passportLine ? ` ${passportLine}.` : ""}`,
   );
   const card = el(
     "div",
@@ -134,6 +137,7 @@ export function resultsView(
       el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
     ),
     wallet,
+    passportLine && el("p", { class: "results-passport ink", "aria-hidden": "true" }, passportLine),
     results.guest && keepPrompt && el("p", { class: "results-register ink" }, keepPrompt),
     results.guest
       ? loginHint && el("p", { class: "muted" }, loginHint)

@@ -165,6 +165,14 @@ export class CabEffects {
     this.skids.lift(1);
   }
 
+  expire(): void {
+    this.smoke.expire();
+    this.coins.expire();
+    this.confettiBits.expire();
+    this.skids.clear();
+    this.teleported();
+  }
+
   pickupBurst(x: number, y: number, z: number): void {
     this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);
     for (let i = 0; i < 10 * this.scale; i++) {

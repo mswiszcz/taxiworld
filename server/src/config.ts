@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { isDayKey } from "@taxiworld/shared";
 import { z } from "zod";
 import { isOriginPattern } from "./http/origins.ts";
 
@@ -9,6 +10,7 @@ const ORIGIN_RULE =
 
 const TRUST_PROXY_RULE =
   "TRUST_PROXY must be true, false, or comma-separated proxy IPs/CIDRs (Fastify ignores hop counts)";
+const DAY_RULE = "CITY_EVENTS_DAY must be a UTC day like 2026-12-06";
 const PREFIX_BITS = { 4: 32, 6: 128 } as const;
 
 function isProxyAddress(entry: string): boolean {
@@ -70,6 +72,12 @@ const envSchema = z
       .trim()
       .transform((value) => (value ? Number(value) : undefined))
       .pipe(z.number().int().min(0).max(32).optional())
+      .optional(),
+    CITY_EVENTS_DAY: z
+      .string()
+      .trim()
+      .transform((value) => value || undefined)
+      .pipe(z.string().refine(isDayKey, DAY_RULE).optional())
       .optional(),
     STRIPE_SECRET_KEY: z.string().min(1).optional(),
     STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),

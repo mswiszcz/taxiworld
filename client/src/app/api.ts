@@ -4,6 +4,7 @@ import type {
   CarId,
   ChallengesResponse,
   CityData,
+  CityEventsResponse,
   CityId,
   LessonId,
   LevelId,
@@ -16,6 +17,7 @@ import type {
   LeaderboardEntry,
   LeaderboardPeriod,
   PartyLookupResponse,
+  PassportResponse,
   ShopItemId,
   ShopState,
   TuningSlot,
@@ -98,6 +100,11 @@ export function fetchCity(level: LevelId): Promise<CityData> {
   return request(`/api/cities/${level}`);
 }
 
+export function fetchCityEvents(city: CityId, day?: string): Promise<CityEventsResponse> {
+  const query = day ? `?day=${day}` : "";
+  return request(`/api/cities/${city}/events${query}`);
+}
+
 export function fetchLeaderboard(
   city: CityId,
   period: LeaderboardPeriod,
@@ -152,6 +159,10 @@ export function savePlate(token: string, plate: string): Promise<ShopState> {
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
+}
+
+export function fetchPassport(token: string, city: CityId): Promise<PassportResponse> {
+  return request(`/api/passport?city=${city}`, {}, token);
 }
 
 export function fetchSchool(token: string): Promise<SchoolState> {

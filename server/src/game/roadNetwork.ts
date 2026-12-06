@@ -26,7 +26,13 @@ export interface LaneEntry {
 
 export type LaneEnd = "start" | "end";
 
-export function distanceToPolyline(x: number, y: number, points: Vec2[]): number {
+export interface Stretch {
+  path: readonly Vec2[];
+  roadWidth: number;
+  ends: readonly [BlockadeProp, BlockadeProp];
+}
+
+export function distanceToPolyline(x: number, y: number, points: readonly Vec2[]): number {
   let best = Infinity;
   for (let i = 1; i < points.length; i++) {
     best = Math.min(best, distanceToSegment(x, y, points[i - 1]!, points[i]!));
@@ -92,6 +98,26 @@ export function headingAlongNearestRoad(roads: Road[], position: Vec2): number {
     }
   }
   return heading;
+}
+
+function facing(point: Vec2, blockade: BlockadeProp): number {
+  const [x, y] = blockade.position;
+  return Math.sign(
+    (point[0] - x) * Math.cos(blockade.heading) + (point[1] - y) * Math.sin(blockade.heading),
+  );
+}
+
+function onInnerSide(point: Vec2, end: BlockadeProp, other: BlockadeProp): boolean {
+  const side = facing(point, end);
+  return side !== 0 && side === facing(other.position, end);
+}
+
+export function insideStretch(point: Vec2, { path, roadWidth, ends: [a, b] }: Stretch): boolean {
+  return (
+    onInnerSide(point, a, b) &&
+    onInnerSide(point, b, a) &&
+    distanceToPolyline(point[0], point[1], path) < roadWidth / 2
+  );
 }
 
 function pointKey(p: Vec2): string {
@@ -164,7 +190,11 @@ export class RoadNetwork {
   readonly lanes: Lane[];
   private readonly exits = new Map<string, LaneEntry[]>();
 
-  constructor(roads: Road[], blockades: readonly BlockadeProp[] = []) {
+  constructor(
+    roads: Road[],
+    blockades: readonly BlockadeProp[] = [],
+    stretches: readonly Stretch[] = [],
+  ) {
     const spans = blockades.map(blockadeSpan);
     const lanes = roads
       .filter((road) => TRAFFIC_ROAD_KINDS.has(road.kind))
@@ -177,7 +207,10 @@ export class RoadNetwork {
         })),
       )
       .filter((lane) => lane.points.length >= 2);
-    this.lanes = splitAtJunctions(lanes);
+    this.lanes = splitAtJunctions(lanes).filter(
+      (lane) =>
+        !lane.points.some((point) => stretches.some((stretch) => insideStretch(point, stretch))),
+    );
     this.connectEndpoints();
     const drivable = this.drivableLanes();
     if (drivable.length === this.lanes.length) return;

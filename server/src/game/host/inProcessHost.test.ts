@@ -1,6 +1,12 @@
 import { RECONNECT_GRACE_SECONDS } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { buildTestRuntime, profileFor, seededRandom } from "../../test/fixtures.ts";
+import {
+  TEST_DAY,
+  TEST_YESTERDAY,
+  buildTestRuntime,
+  profileFor,
+  seededRandom,
+} from "../../test/fixtures.ts";
 import { hostRecorder } from "../../test/host.ts";
 import type { ShiftSink } from "../progress.ts";
 import type { CityRuntime } from "../simulation.ts";
@@ -25,7 +31,7 @@ function hostFor(loadCity: () => Promise<CityRuntime | null> = async () => runti
 }
 
 function openWorld(options: Partial<HostedWorldOptions> = {}) {
-  return hostFor().open("w", "london", { botTarget: 0, adBonus: false, ...options });
+  return hostFor().open("w", "london", { day: TEST_DAY, botTarget: 0, adBonus: false, ...options });
 }
 
 beforeEach(() => {
@@ -39,7 +45,7 @@ afterEach(async () => {
 
 describe("InProcessWorldHost", () => {
   it("knows a loadable city", async () => {
-    expect(await hostFor().hasCity("london")).toBe(true);
+    expect(await hostFor().hasCity("london", TEST_DAY)).toBe(true);
   });
 
   it("welcomes a client added before ready", async () => {
@@ -47,8 +53,20 @@ describe("InProcessWorldHost", () => {
     const { messages, client } = hostRecorder();
     world.add(profileFor("a"), client);
     expect(await world.ready).toBe(true);
-    expect(messages[0]).toMatchObject({ t: "welcome", resumed: false });
+    expect(messages[0]).toMatchObject({ t: "welcome", resumed: false, day: TEST_DAY });
     expect(world.humans).toBe(1);
+  });
+
+  it("builds the world from its day's city", async () => {
+    const loadCity = vi.fn(async () => runtime);
+    const world = hostFor(loadCity).open("w", "london", {
+      day: TEST_YESTERDAY,
+      botTarget: 0,
+      adBonus: false,
+    });
+    await world.ready;
+    expect(world.day).toBe(TEST_YESTERDAY);
+    expect(loadCity).toHaveBeenCalledWith("london", TEST_YESTERDAY);
   });
 
   it("reports a cab's money and shift", async () => {
@@ -95,12 +113,16 @@ describe("InProcessWorldHost", () => {
 
   describe("without city data", () => {
     it("has no such city", async () => {
-      expect(await hostFor(async () => null).hasCity("london")).toBe(false);
+      expect(await hostFor(async () => null).hasCity("london", TEST_DAY)).toBe(false);
     });
 
     it("loses the world and its clients", async () => {
       const onLost = vi.fn();
-      const world = hostFor(async () => null).open("w", "london", { adBonus: false, onLost });
+      const world = hostFor(async () => null).open("w", "london", {
+        day: TEST_DAY,
+        adBonus: false,
+        onLost,
+      });
       const { lost, client } = hostRecorder();
       world.add(profileFor("a"), client);
       expect(await world.ready).toBe(false);
@@ -110,7 +132,11 @@ describe("InProcessWorldHost", () => {
     });
 
     it("refuses to start a round", async () => {
-      const world = hostFor(async () => null).open("w", "london", { adBonus: false, party });
+      const world = hostFor(async () => null).open("w", "london", {
+        day: TEST_DAY,
+        adBonus: false,
+        party,
+      });
       await expect(world.startRound(["a"])).rejects.toThrow("not available");
     });
   });

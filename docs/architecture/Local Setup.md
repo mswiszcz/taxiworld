@@ -13,7 +13,8 @@ tags:
    - Stripe keys are optional. Without `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` the server starts (with them, `PUBLIC_URL` is required too), and top-ups and refunds answer 503. See [[Advertising#Environment]].
 4. Open `http://localhost:5173`, create an account, pick a car, optionally edit your persona, press **Drive**, then **Enter** to start a shift.
 5. Optional, `WORLD_WORKERS`: how many worker threads run the game worlds. Unset is fine: it defaults to your core count minus one (at most 8). Set `WORLD_WORKERS=0` to run every world on the main thread, which is easier to debug with a single process or a debugger attached. See [[Server#World hosts]].
-6. Optional, for the portal builds ([[CrazyGames]], [[Poki]]): add these keys to `.env`. All are optional, and without them the server behaves as before.
+6. Optional, `CITY_EVENTS_DAY=YYYY-MM-DD`: pins the server's day to a UTC date, for testing one day's events. Unset means the real date. A malformed date stops startup.
+7. Optional, for the portal builds ([[CrazyGames]], [[Poki]]): add these keys to `.env`. All are optional, and without them the server behaves as before.
    - `CORS_ORIGINS`: allowed origins, e.g. `http://localhost:8080` to try a portal zip locally. A portal embed from an allowed origin also turns on the ad bonus.
    - `CRAZYGAMES_GAME_ID`: turns on `/api/auth/crazygames`.
    - `TRUST_PROXY`: `true`, `false` or proxy IPs/CIDRs, only behind a reverse proxy.
@@ -23,7 +24,7 @@ tags:
 > Decima's shared Redis requires a password and `decima env` emits no `REDIS_URL` for host runs. Inside a Decima box it is provided; on the host point `REDIS_URL` at a Redis you control.
 
 > [!note] Claude Code sandbox
-> `tsx` cannot open its IPC pipe inside the sandbox and `~/.npm` is read-only there — see `CLAUDE.md`. Run the dev server outside the sandbox.
+> `tsx` cannot open its IPC pipe inside the sandbox and `~/.npm` is read-only there — see `CLAUDE.md`. Run the dev server outside the sandbox. To run the gate and the browser off the Mac, see [[Remote Offload]].
 
 ## Dev camera
 

@@ -4,6 +4,7 @@ import type {
   CosmeticLoadout,
   LicenceGrade,
   ShiftStats,
+  StampView,
   TuningLoadout,
 } from "@taxiworld/shared";
 
@@ -32,6 +33,12 @@ export interface ShiftOutcome {
   party: boolean;
   playedAt: Date;
   metrics: ShiftMetrics;
+  stamps: StampView[];
+}
+
+export interface PassportSource {
+  /** Stamps `ownerId` holds in `city`. Guests included. */
+  load(ownerId: string, city: CityId): Promise<StampView[]>;
 }
 
 export interface ShiftSink {

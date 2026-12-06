@@ -1,4 +1,11 @@
-import { defaultPersona, encodePersona, type CollisionWorld, type Road } from "@taxiworld/shared";
+import {
+  defaultPersona,
+  encodePersona,
+  type CityEvent,
+  type CollisionWorld,
+  type CustomerView,
+  type Road,
+} from "@taxiworld/shared";
 import { Group, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { riderArc, riderDoor } from "../game/riderMotion.ts";
@@ -17,6 +24,8 @@ interface Tableau {
   passenger?: Pick<Jumper, "id" | "tint"> & { kerb: [number, number] };
   rival?: Placement;
   traffic: readonly (readonly [id: number, placement: Placement])[];
+  customers?: readonly CustomerView[];
+  stampCustomers?: readonly number[];
 }
 
 export const CAPTURE_TIME = 12;
@@ -50,6 +59,17 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     lift: 3.6,
     traffic: [],
   },
+  stamps: {
+    cab: [38, -502, -92],
+    traffic: [],
+    customers: [
+      { id: 31, x: 41.5, y: -518, color: "red", destination: 0, passenger: "regular", stops: 1 },
+      { id: 32, x: 41.5, y: -526, color: "lime", destination: 0, passenger: "tourist", stops: 1 },
+      { id: 33, x: 41.5, y: -534, color: "yellow", destination: 0, passenger: "vip", stops: 1 },
+      { id: 34, x: 34.5, y: -530, color: "green", destination: 0, passenger: "regular", stops: 1 },
+    ],
+    stampCustomers: [31, 32],
+  },
 };
 
 function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
@@ -62,6 +82,7 @@ export function cameraActors(
   roads: readonly Road[],
   fullCabBuilds: number,
   kit: PersonaKit,
+  events: readonly CityEvent[],
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -90,7 +111,7 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit);
+  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events);
   actors.update({
     time: CAPTURE_TIME,
     dt: 0,
@@ -123,7 +144,8 @@ export function cameraActors(
         ]
       : [],
     traffic: new Map(tableau.traffic.map(([id, placement]) => [id, placed(world, placement)])),
-    customers: [],
+    customers: tableau.customers ?? [],
+    stampCustomers: new Set(tableau.stampCustomers),
     hiddenCustomers: new Set(),
     carrying: false,
     jumpers: passenger

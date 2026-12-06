@@ -151,6 +151,10 @@ export class ChunkPool {
     this.material.dispose();
   }
 
+  expire(): void {
+    for (let i = 0; i < this.alive; i++) this.state[i * STRIDE + LIFE] = 0;
+  }
+
   private recycle(): number {
     this.cursor = (this.cursor + 1) % this.capacity;
     return this.cursor;

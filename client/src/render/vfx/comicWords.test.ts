@@ -71,6 +71,11 @@ describe("propHitKind", () => {
     expect(propHitKind("bin")).toBe("smash");
     expect(propHitKind("phone_box")).toBe("smash");
   });
+
+  it("names cones and barriers", () => {
+    expect(comicWord(propHitKind("cone"), 3).text).toBe("CONE!");
+    expect(comicWord(propHitKind("barrier"), 3).text).toBe("BARRIER!");
+  });
 });
 
 describe("wordFrame", () => {
@@ -308,5 +313,21 @@ describe("ComicWords prepare", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(createElement.mock.calls.length).toBeGreaterThan(drawn);
     });
+  });
+});
+
+describe("WordPool.expire", () => {
+  it("ends every word at once", () => {
+    const pool = new WordPool(false);
+    pool.spawn(hit(), 0, 0);
+    pool.expire();
+    expect(pool.slots.some((slot) => slot.active)).toBe(false);
+  });
+
+  it("lets the same cab spawn again", () => {
+    const pool = new WordPool(false);
+    pool.spawn(hit(), 0, 0);
+    pool.expire();
+    expect(pool.spawn(hit(), 0.1, 0)).toBe(0);
   });
 });

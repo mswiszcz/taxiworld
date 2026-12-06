@@ -1,4 +1,4 @@
-import type { CityId, GameplayMessage } from "@taxiworld/shared";
+import type { CityEvent, CityId, GameplayMessage } from "@taxiworld/shared";
 import type { CatalogState } from "../../ads/catalog.ts";
 import type { AdBonusClaim } from "../adBonusStore.ts";
 import type { CabProfile } from "../cab.ts";
@@ -10,16 +10,25 @@ export type WorldId = string;
 export type ConnectionId = number;
 export type RoundRequestId = number;
 
-export type WorkerWorldOptions = Pick<HostedWorldOptions, "botTarget" | "party" | "adBonus">;
+export type WorkerWorldOptions = Pick<
+  HostedWorldOptions,
+  "day" | "botTarget" | "party" | "adBonus"
+>;
 
 export interface WorkerInit {
   cityDirectory: string;
-  prewarm: readonly CityId[];
   catalog: CatalogState;
 }
 
 export type ToWorkerItem =
-  | { t: "create"; wid: WorldId; city: CityId; options: WorkerWorldOptions }
+  | {
+      t: "create";
+      wid: WorldId;
+      city: CityId;
+      options: WorkerWorldOptions;
+      events: CityEvent[];
+    }
+  | { t: "prewarm"; city: CityId; day: string; events: CityEvent[] }
   | { t: "add"; wid: WorldId; cid: ConnectionId; profile: CabProfile }
   | { t: "disconnect"; wid: WorldId; cid: ConnectionId; id: string }
   | { t: "raw"; wid: WorldId; id: string; raw: string }

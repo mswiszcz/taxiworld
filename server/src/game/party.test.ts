@@ -14,7 +14,7 @@ import {
 } from "@taxiworld/shared";
 import RedisMock from "ioredis-mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { profileFor } from "../test/fixtures.ts";
+import { TEST_DAY, TEST_YESTERDAY, profileFor } from "../test/fixtures.ts";
 import type { CabProfile } from "./cab.ts";
 import type { HostClient, HostedCab, LostReason } from "./host/types.ts";
 import type { Party, RoundWorld, RoundWorldOptions } from "./party.ts";
@@ -94,6 +94,7 @@ class FakeWorld implements RoundWorld {
       selfId: profile.id,
       net: this.cabs.size,
       city: this.map,
+      day: this.options.day,
       tickRate: TICK_RATE,
       resumed,
       roster: [],
@@ -101,6 +102,7 @@ class FakeWorld implements RoundWorld {
       brokenProps: [],
       spec: CARS[profile.car],
       ads: [],
+      passport: null,
     });
   }
 
@@ -134,6 +136,7 @@ let store: PartyStore;
 let worlds: FakeWorld[];
 let roundStartGate: Promise<void>;
 let rolls: number[];
+let today: string;
 let registry: PartyRegistry;
 const log = { error: vi.fn() };
 
@@ -141,6 +144,7 @@ function buildRegistry(beforeWorld: () => Promise<void> = async () => {}): Party
   return new PartyRegistry(store, {
     node: "node-a",
     random: () => rolls.shift() ?? 0.5,
+    today: () => today,
     log,
     createWorld: async (id, map, options) => {
       await beforeWorld();
@@ -159,6 +163,7 @@ beforeEach(async () => {
   worlds = [];
   roundStartGate = Promise.resolve();
   rolls = [];
+  today = TEST_DAY;
   registry = buildRegistry();
 });
 
@@ -286,6 +291,7 @@ describe("PartyRegistry.open", () => {
       const other = new PartyRegistry(store, {
         node: "node-b",
         random: () => 0.5,
+        today: () => today,
         log,
         createWorld: async () => null,
       });
@@ -320,7 +326,13 @@ describe("Party.join", () => {
     const persona = encodePersona(defaultPersona("female"));
     const guest = seat(party, "guest", { car: "hatch", name: "Gus", persona });
     const state = host.inbox.last("partyState")!;
-    expect(state).toMatchObject({ phase: "room", hostId: "host", round: null, endsInMs: null });
+    expect(state).toMatchObject({
+      phase: "room",
+      hostId: "host",
+      round: null,
+      day: null,
+      endsInMs: null,
+    });
     expect(state.members.map((member) => [member.id, member.isHost, member.connected])).toEqual([
       ["host", true, true],
       ["guest", false, true],
@@ -514,6 +526,7 @@ describe("Party countdown", () => {
         t: "roundStart",
         round: 0,
         map: "london-soho",
+        day: TEST_DAY,
         startTick: PARTY.countdownSeconds * TICK_RATE,
         roundSeconds: PARTY.roundSeconds,
       });
@@ -522,6 +535,7 @@ describe("Party countdown", () => {
       phase: "countdown",
       round: 0,
       map: "london-soho",
+      day: TEST_DAY,
       nextMap: null,
       endsInMs: PARTY.countdownSeconds * 1000,
     });
@@ -641,6 +655,7 @@ describe("Party round end", () => {
       phase: "interlude",
       round: 0,
       map: "london-soho",
+      day: null,
       nextMap: "london",
       endsInMs: PARTY.interludeSeconds * 1000,
     });
@@ -658,6 +673,22 @@ describe("Party round end", () => {
     expect(worlds[1]!.map).toBe("london");
     expect(host.inbox.last("roundStart")).toMatchObject({ round: 1, map: "london" });
     expect(host.inbox.last("partyState")).toMatchObject({ phase: "countdown", round: 1 });
+  });
+
+  describe("when a round opens after midnight", () => {
+    it("plays it on the new day", async () => {
+      today = TEST_YESTERDAY;
+      const { host, world } = await startedParty();
+      expect(world.options.day).toBe(TEST_YESTERDAY);
+      today = TEST_DAY;
+      await settle(PARTY.countdownSeconds * 1000);
+      expect(host.inbox.last("partyState")).toMatchObject({ phase: "round", day: TEST_YESTERDAY });
+      world.end("clock", { host: 30, guest: 50 });
+      await settle(PARTY.interludeSeconds * 1000);
+      expect(worlds[1]!.options.day).toBe(TEST_DAY);
+      expect(host.inbox.last("roundStart")).toMatchObject({ round: 1, day: TEST_DAY });
+      expect(host.inbox.last("partyState")).toMatchObject({ round: 1, day: TEST_DAY });
+    });
   });
 
   it("ignores an end from a stale world", async () => {

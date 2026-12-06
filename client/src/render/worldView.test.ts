@@ -91,6 +91,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
     remotes: [],
     traffic: new Map(),
     customers: [],
+    stampCustomers: new Set(),
     carrying: false,
     hiddenCustomers: new Set(),
     jumpers: [],
@@ -102,7 +103,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
 }
 
 function view(): WorldView {
-  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10, fixtureKit());
+  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10, fixtureKit(), []);
 }
 
 const cab: CabPose = {
@@ -169,6 +170,24 @@ describe("WorldView passenger emblems", () => {
     const world = view();
     world.update(frame({ customers: [thrill], hiddenCustomers: new Set([1]) }));
     expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows a stamp badge when stamp is due", () => {
+    const world = view();
+    world.update(frame({ customers: [customer(1)], stampCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({ stamp: 1 });
+  });
+
+  it("shows no stamp badge when not in set", () => {
+    const world = view();
+    world.update(frame({ customers: [customer(1)], stampCustomers: new Set([2]) }));
+    expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows both emblem and stamp badge", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill], stampCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({ thrill: 1, stamp: 1 });
   });
 
   it("shows a VIP emblem over a rival VIP cab", () => {
@@ -315,7 +334,7 @@ describe("WorldView customers inside a building", () => {
         },
       ],
     });
-    const world = new WorldView(collision, ROADS, 0, 10, fixtureKit());
+    const world = new WorldView(collision, ROADS, 0, 10, fixtureKit(), []);
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
     expect(collision.insideBuilding(at.x, -at.z)).toBe(false);

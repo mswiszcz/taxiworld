@@ -22,7 +22,14 @@ describe("routeRawGameplay", () => {
 
   describe("when already playing", () => {
     it("refuses a second hello", () => {
-      const hello = { t: "hello", token: "t", city: "london", car: "hatch", persona: TEST_PERSONA };
+      const hello = {
+        t: "hello",
+        token: "t",
+        city: "london",
+        day: "2026-12-06",
+        car: "hatch",
+        persona: TEST_PERSONA,
+      };
       expect(routeRawGameplay(JSON.stringify(hello))).toEqual({ bad: "Already joined" });
     });
   });

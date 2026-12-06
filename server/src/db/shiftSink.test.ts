@@ -1,5 +1,6 @@
 import {
   activeChallenges,
+  type CityId,
   emptyShiftStats,
   periodKey,
   type Goal,
@@ -9,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } 
 import type { ShiftOutcome } from "../game/progress.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { DatabaseShiftSink, type SinkLogger } from "./shiftSink.ts";
+import { PassportRepository } from "./passport.ts";
 import { UserRepository } from "./users.ts";
 import { WalletRepository } from "./wallet.ts";
 
@@ -19,6 +21,7 @@ let sink: DatabaseShiftSink;
 let wallet: WalletRepository;
 let log: { error: Mock<SinkLogger["error"]> };
 let userId: string;
+let page: readonly string[] | null;
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -27,7 +30,10 @@ afterAll(async () => database.stop());
 beforeEach(async () => {
   await database.reset();
   log = { error: vi.fn<SinkLogger["error"]>() };
-  sink = new DatabaseShiftSink(database.pool, log);
+  page = ["tower", "kiosk"];
+  sink = new DatabaseShiftSink(database.pool, log, async (city: CityId) =>
+    city === "london" ? page : null,
+  );
   wallet = new WalletRepository(database.pool);
   userId = (await new UserRepository(database.pool).create("cabbie_carl", "hash"))!.id;
 });
@@ -52,6 +58,7 @@ function outcome(overrides: Partial<ShiftOutcome> = {}): ShiftOutcome {
     party: false,
     playedAt: PLAYED_AT,
     metrics: { carryingSeconds: 95.5, contestedPickups: 1, crowdAvg: 3.2 },
+    stamps: [],
     ...overrides,
   };
 }
@@ -66,6 +73,25 @@ async function record(...outcomes: ShiftOutcome[]): Promise<void> {
 async function count(table: string): Promise<number> {
   const { rows } = await database.pool.query<{ count: string }>(`SELECT count(*) FROM ${table}`);
   return Number(rows[0]!.count);
+}
+
+async function passportLedger(ownerId: string) {
+  const { rows } = await database.pool.query(
+    `SELECT reason, ref, delta FROM wallet_ledger
+     WHERE owner_id = $1 AND reason LIKE 'passport%' ORDER BY reason, ref`,
+    [ownerId],
+  );
+  return rows;
+}
+
+function later(minutes: number, overrides: Partial<ShiftOutcome>): ShiftOutcome {
+  return outcome({
+    walletEarned: 0,
+    payout: 0,
+    sessionShift: 1 + minutes,
+    playedAt: new Date(PLAYED_AT.getTime() + minutes * 60_000),
+    ...overrides,
+  });
 }
 
 function dailyGoalWithOwnStat(): Goal {
@@ -134,6 +160,143 @@ describe("DatabaseShiftSink", () => {
       const { rows: metrics } = await database.pool.query("SELECT party FROM shift_metrics");
       expect(shifts).toEqual([{ party: true }]);
       expect(metrics).toEqual([{ party: true }]);
+    });
+  });
+
+  describe("with stamps", () => {
+    const stamps = [{ landmark: "tower", gold: true }];
+
+    it("saves them to the owner", async () => {
+      await record(outcome({ stamps }));
+      expect(await new PassportRepository(database.pool).load(userId, "london")).toEqual(stamps);
+    });
+
+    it("saves none for a party shift", async () => {
+      await record(outcome({ party: true, stamps }));
+      expect(await count("passport_stamps")).toBe(0);
+    });
+
+    it("keeps the first save of a repeat", async () => {
+      await record(outcome({ stamps: [{ landmark: "tower", gold: false }] }), outcome({ stamps }));
+      expect(await new PassportRepository(database.pool).load(userId, "london")).toEqual([
+        { landmark: "tower", gold: false },
+      ]);
+    });
+
+    it("saves a guest's stamps to the alias", async () => {
+      await new UserRepository(database.pool).alias(database.pool, "guest-1", userId);
+      await record(outcome({ ownerId: "guest-1", guest: true, stamps }));
+      expect(await new PassportRepository(database.pool).load(userId, "london")).toEqual(stamps);
+      expect(await new PassportRepository(database.pool).load("guest-1", "london")).toEqual([]);
+    });
+  });
+
+  describe("with stamp coins", () => {
+    const plain = [{ landmark: "tower", gold: false }];
+    const gold = [{ landmark: "tower", gold: true }];
+
+    it("credits 10 for a plain stamp", async () => {
+      await record(later(1, { stamps: plain }));
+      expect(await wallet.balance(userId)).toBe(10);
+      expect(await passportLedger(userId)).toEqual([
+        { reason: "passport", ref: "london:tower", delta: 10 },
+      ]);
+    });
+
+    it("credits 20 for a gold stamp", async () => {
+      await record(later(1, { stamps: gold }));
+      expect(await wallet.balance(userId)).toBe(20);
+      expect(await passportLedger(userId)).toEqual([
+        { reason: "passport", ref: "london:tower", delta: 10 },
+        { reason: "passport-gold", ref: "london:tower", delta: 10 },
+      ]);
+    });
+
+    it("pays a stamp once across shifts", async () => {
+      await record(later(1, { stamps: plain }), later(2, { stamps: plain }));
+      expect(await wallet.balance(userId)).toBe(10);
+    });
+
+    it("pays once through a guest alias", async () => {
+      await new UserRepository(database.pool).alias(database.pool, "guest-1", userId);
+      await record(
+        later(1, { ownerId: "guest-1", guest: true, stamps: plain }),
+        later(2, { stamps: plain }),
+      );
+      expect(await wallet.balance(userId)).toBe(10);
+      expect(await wallet.balance("guest-1")).toBe(0);
+    });
+
+    it("pays a gold upgrade once", async () => {
+      await record(
+        later(1, { stamps: plain }),
+        later(2, { stamps: gold }),
+        later(3, { stamps: gold }),
+      );
+      expect(await wallet.balance(userId)).toBe(20);
+    });
+
+    it("pays nothing for a party shift", async () => {
+      await record(later(1, { party: true, stamps: gold }));
+      expect(await passportLedger(userId)).toEqual([]);
+    });
+
+    describe("with a full page", () => {
+      const both = (golden: boolean) => [
+        { landmark: "tower", gold: golden },
+        { landmark: "kiosk", gold: golden },
+      ];
+
+      it("pays the page bonus once", async () => {
+        await record(
+          later(1, { stamps: [{ landmark: "tower", gold: false }] }),
+          later(2, { stamps: [{ landmark: "kiosk", gold: false }] }),
+          later(3, { stamps: both(false) }),
+        );
+        expect(await wallet.balance(userId)).toBe(20 + 150);
+        expect(await passportLedger(userId)).toContainEqual({
+          reason: "passport-page",
+          ref: "london",
+          delta: 150,
+        });
+      });
+
+      it("pays the all-gold bonus once", async () => {
+        await record(later(1, { stamps: both(true) }), later(2, { stamps: both(true) }));
+        expect(await wallet.balance(userId)).toBe(40 + 150 + 300);
+        expect(await passportLedger(userId)).toContainEqual({
+          reason: "passport-gold-page",
+          ref: "london",
+          delta: 300,
+        });
+      });
+
+      it("ignores stamps off the page", async () => {
+        await record(
+          later(1, {
+            stamps: [
+              { landmark: "tower", gold: true },
+              { landmark: "lost", gold: true },
+            ],
+          }),
+        );
+        expect(await wallet.balance(userId)).toBe(40);
+      });
+    });
+
+    describe("without a page", () => {
+      it("pays no bonus", async () => {
+        page = null;
+        await record(later(1, { stamps: gold }));
+        expect(log.error).not.toHaveBeenCalled();
+        expect(await wallet.balance(userId)).toBe(20);
+      });
+
+      it("pays no bonus for an empty page", async () => {
+        page = [];
+        await record(later(1, { stamps: gold }));
+        expect(await wallet.balance(userId)).toBe(20);
+      });
     });
   });
 

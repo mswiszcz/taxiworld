@@ -83,3 +83,14 @@ describe("ChunkPool", () => {
     });
   });
 });
+
+describe("ChunkPool.expire", () => {
+  it("drops every live chunk next update", () => {
+    const pool = new ChunkPool(1, false);
+    pool.emit([chunk(), chunk({ x: 2 })], 0);
+    pool.update(STEP);
+    pool.expire();
+    pool.update(STEP);
+    expect(pool.mesh.count).toBe(0);
+  });
+});

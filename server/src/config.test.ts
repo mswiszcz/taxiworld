@@ -142,3 +142,33 @@ describe("WORLD_WORKERS", () => {
     });
   });
 });
+
+describe("CITY_EVENTS_DAY", () => {
+  it("reads a fixed day", () => {
+    expect(loadConfig({ ...BASE, CITY_EVENTS_DAY: " 2026-12-06 " }).CITY_EVENTS_DAY).toBe(
+      "2026-12-06",
+    );
+  });
+
+  describe("when empty", () => {
+    it("follows the clock", () => {
+      expect(loadConfig({ ...BASE, CITY_EVENTS_DAY: "" }).CITY_EVENTS_DAY).toBeUndefined();
+    });
+  });
+
+  describe("with a malformed day", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, CITY_EVENTS_DAY: "6 Dec 2026" })).toThrow(
+        "CITY_EVENTS_DAY: CITY_EVENTS_DAY must be a UTC day like 2026-12-06",
+      );
+    });
+  });
+
+  describe("with a day that does not exist", () => {
+    it("refuses to start", () => {
+      expect(() => loadConfig({ ...BASE, CITY_EVENTS_DAY: "2026-02-30" })).toThrow(
+        "CITY_EVENTS_DAY must be a UTC day",
+      );
+    });
+  });
+});

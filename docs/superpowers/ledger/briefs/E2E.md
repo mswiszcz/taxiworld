@@ -9,6 +9,8 @@ Run the real app and play a private party end to end with two players. Report wh
 
 ## Environment
 
+> Superseded for new runs: use `remote-browser.md` (a stack on the homelab box) instead of a local dev server and browser. The steps below are how this pass ran on 2026-11-27.
+
 - Read `docs/architecture/Local Setup.md` and `CLAUDE.md`. The server needs `DATABASE_URL` (Postgres) and `REDIS_URL`.
 - Options, in order:
   1. `~/.local/bin/labs` (shared dev Postgres :5432 / Redis :6379): `labs create taxiworld_parties` then `labs env taxiworld_parties --file <worktree>/.env`. Run `labs drop taxiworld_parties` when done.

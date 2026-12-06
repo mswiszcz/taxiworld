@@ -77,3 +77,27 @@ Final SHA `384cbf1`, main (`296f38f`) merged in. Clean detached checkout: typech
 ## Not verified
 
 - No human has driven the lessons. Thresholds come from scripted physics runs. The headless browser ran at about 1 fps, so only Bridge Jump was driven to a result there.
+
+## Follow-up: breakables and people (branch `school-polish`)
+
+Asked by the user after playing: things should break in a lesson as in the public game, and Three Fares had no people.
+
+- Smashable props, plaza furniture and trees break in a lesson through the public game's code. Retry and Next restore everything. A break pays nothing and changes no score.
+- Three Fares shows one fixed customer per fare: waiting and waving at the kerb, boarding, getting out at the drop-off.
+- The pickup and drop-off rings are drawn at `SCHOOL.ringRadius`, the zone that counts. Before, the pickup ring was drawn at the public 2.4 m.
+- Extracted from `Match` and `Presentation`: `play/propBreaks.ts`, `play/boarding.ts`, `play/chatter.ts`.
+
+| Run | Model | Role   | Task                         | Outcome  | Note                                                                 |
+| --- | ----- | ------ | ---------------------------- | -------- | -------------------------------------------------------------------- |
+| 17  | opus  | impl   | breakables and people        | accepted | brief gap: did not ask for the drawn ring to match the stop zone     |
+| 18  | opus  | review | commit `780d2d0`             | accurate | public game unchanged; 3 S3 (test margins, retry leftovers, exports) |
+| 19  | opus  | impl   | fix round 1                  | clean    |                                                                      |
+| 20  | opus  | impl   | merge of `main` (40 commits) | clean    | ported main's alight `stays` change into `boarding.ts`               |
+
+Gate: remote gate on `1bc66ab` (current `main` merged in): install, 4396 of 4396 tests, typecheck and lint pass. A first run on `7db3bb9` failed one party test that `main` fixed in `3dabead` minutes later.
+
+Seated rider (asked by the user): no car showed a seated rider in either mode, because `car.ts` swapped the `interior` material before `cabinLayout` ran. The layout is read before the swap, and `rear`, `front` and the headliner width come from the roof-line glass, which puts the Hackney Classic's rider on the rear bench. Every cab also shows its bench, cushions, headrests and headliner again. Tests load the three real car models. Gate: remote gate on `dbaa66b` (current `main` merged in), 4411 of 4411 tests, typecheck and lint pass.
+
+Accepted, not fixed: the driver's hand rests slightly outside the door sill on all three cars; it belongs to the driver model.
+
+Not verified: the public-game pickup ring was not screenshotted after the change (the dev database lacked a column `main` expects); the marker defaults are unchanged in code. The ring pulses as in the public game, so its drawn edge moves between about 5.5 and 6.5 m.

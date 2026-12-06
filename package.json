@@ -32,7 +32,10 @@
     "art:kit:standin": "python3 tools/art/intake_kit.py",
     "art:check": "node tools/art/check.ts",
     "art:capture": "node tools/art/capture.ts",
-    "art:diff": "node tools/art/diff.ts"
+    "art:diff": "node tools/art/diff.ts",
+    "remote:gate": "tools/remote/gate.sh",
+    "remote:capture": "tools/remote/capture.sh",
+    "remote:stack": "tools/remote/stack.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

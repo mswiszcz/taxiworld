@@ -423,6 +423,7 @@ export function renderLandingScreen(
   const register = auth ? () => auth.open("register") : callbacks.login;
   const shop = garage({
     session: options.session,
+    city: "london",
     car: () => loadout.car,
     body: () => loadout.body,
     register,

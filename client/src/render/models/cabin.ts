@@ -49,6 +49,7 @@ export interface CabinLayout {
   rear: number;
   front: number;
   halfWidth: number;
+  roofHalfWidth: number;
   backTop: number;
 }
 
@@ -70,9 +71,10 @@ export function cabinLayout(model: Object3D): CabinLayout | undefined {
     seat,
     belt: Math.min(...glass.map((p) => p.y)),
     roof,
-    rear: Math.max(...behind),
-    front: Math.min(...ahead),
+    rear: Math.min(...behind),
+    front: Math.max(...ahead),
     halfWidth: Math.max(...interior.map((p) => Math.abs(p.z))),
+    roofHalfWidth: Math.max(...top.map((p) => Math.abs(p.z))),
     backTop: Math.max(...interior.map((p) => p.y)),
   };
 }
@@ -118,11 +120,11 @@ export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
       seat.y - CUSHION / 2,
       0,
     ]),
-    box([layout.front - layout.rear, HEADLINER.thickness, 2 * halfWidth], HEADLINER_CLOTH, [
-      (layout.front + layout.rear) / 2,
-      layout.roof - HEADLINER.drop,
-      0,
-    ]),
+    box(
+      [layout.front - layout.rear, HEADLINER.thickness, 2 * layout.roofHalfWidth],
+      HEADLINER_CLOTH,
+      [(layout.front + layout.rear) / 2, layout.roof - HEADLINER.drop, 0],
+    ),
   );
   const passengerSeat = new Group();
   passengerSeat.name = "passenger_seat";

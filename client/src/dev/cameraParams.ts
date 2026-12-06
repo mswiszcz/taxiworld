@@ -1,4 +1,4 @@
-import { CITIES, type CityId } from "@taxiworld/shared";
+import { CITIES, isDayKey, type CityId } from "@taxiworld/shared";
 import type { DeviceTraits, QualityProfile } from "../render/quality.ts";
 import type { ProbeBox } from "./lookMetrics.ts";
 
@@ -15,6 +15,7 @@ const SHOTS = {
   pickup: { x: 43, y: -493, h: 2.1, yaw: -122, pitch: -4, fov: 51 },
   traffic: { x: 244, y: -573, h: 2.4, yaw: 164, pitch: 7, fov: 55 },
   air: { x: -53, y: -630, h: 2.5, yaw: 95, pitch: 7, fov: 45 },
+  stamps: { x: 38.3, y: -494, h: 5, yaw: -92, pitch: -10, fov: 60 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
 const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
@@ -77,12 +78,14 @@ export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = 
     skyZenith: [264, 0, 20, 20],
     cabSide: [690, 468, 20, 16],
   },
+  stamps: {},
 };
 
 export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
   fx?: FxStage;
+  day?: string;
   profile: ProfileName;
   x: number;
   y: number;
@@ -136,6 +139,11 @@ function choice<T extends string>(
   return found;
 }
 
+function dayParam(query: URLSearchParams): string | undefined {
+  const raw = query.get("day");
+  return raw !== null && isDayKey(raw) ? raw : undefined;
+}
+
 function wrapDegrees(degrees: number): number {
   return ((((degrees + 180) % 360) + 360) % 360) - 180;
 }
@@ -152,10 +160,12 @@ export function parseCameraParams(search: string): CameraParams {
     throw new Error(`Camera shot "${shot}" uses the full "london" city`);
   }
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
+  const day = dayParam(query);
   return {
     city,
     ...(shot === "free" ? {} : { shot }),
     ...(fx === "none" ? {} : { fx }),
+    ...(day ? { day } : {}),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
     x: numberParam(query, "x", view.x),
     y: numberParam(query, "y", view.y),
@@ -180,6 +190,7 @@ export function cameraSearch(params: CameraParams): string {
   });
   if (params.shot) query.set("shot", params.shot);
   if (params.fx) query.set("fx", params.fx);
+  if (params.day) query.set("day", params.day);
   return query.toString();
 }
 

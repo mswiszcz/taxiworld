@@ -14,6 +14,7 @@ import type { MidgameMoment } from "./midgame.ts";
 export interface PartyRound {
   round: number;
   map: CityId;
+  day: string;
   startTick: number | null;
 }
 
@@ -66,6 +67,7 @@ export class PartyFlow {
         return this.mount({
           round: message.round,
           map: message.map,
+          day: message.day,
           startTick: message.startTick,
         });
       case "welcome":
@@ -143,16 +145,30 @@ export class PartyFlow {
 
   private onWelcome(): PartyEffect[] {
     const state = this.state;
-    if (this.mounted || !state || !PLAYING.has(state.phase) || !state.map || state.round === null) {
+    if (
+      this.mounted ||
+      !state ||
+      !PLAYING.has(state.phase) ||
+      !state.map ||
+      state.round === null ||
+      state.day === null
+    ) {
       return [];
     }
-    return this.mount({ round: state.round, map: state.map, startTick: null });
+    return this.mount({ round: state.round, map: state.map, day: state.day, startTick: null });
   }
 
   private mount(round: PartyRound): PartyEffect[] {
     const current = this.mounted;
     const live = current && !this.mountedEnded;
-    if (live && current.round === round.round && current.map === round.map) return [];
+    if (
+      live &&
+      current.round === round.round &&
+      current.map === round.map &&
+      current.day === round.day
+    ) {
+      return [];
+    }
     const effects = this.unmount();
     this.mounted = round;
     this.mountedEnded = false;

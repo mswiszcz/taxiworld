@@ -60,7 +60,7 @@ Lists are append-only. Reordering a slot, a piece list or a palette changes the 
 
 | Owner   | Where                                                  | Notes                                                                                              |
 | ------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Account | `personas` table (`server/migrations/009_persona.sql`) | One row per user. Written by `PUT /api/persona` after sanitising. Returned as `ShopState.persona`. |
+| Account | `personas` table (`server/migrations/010_persona.sql`) | One row per user. Written by `PUT /api/persona` after sanitising. Returned as `ShopState.persona`. |
 | Guest   | Local storage, key `taxiworld.loadout`                 | Holds the persona with the car and body. Free pieces only.                                         |
 
 Guests get a random free persona the first time they load the client. When an account's save fails, the local persona is kept and the loadout carries `personaUnsaved` until a later save succeeds.

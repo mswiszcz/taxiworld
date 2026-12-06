@@ -5,13 +5,17 @@ import {
   resolveCarPair,
   speedOf,
   TRAFFIC_CONTACT_BODY,
+  SHUT_MAX_LENGTH,
   TRAFFIC_METRES_PER_CAR,
+  isShutEvent,
+  trafficCuts,
   type Building,
   type CarState,
   type Road,
   type Vec2,
 } from "@taxiworld/shared";
-import { RoadNetwork } from "./roadNetwork.ts";
+import { stretchEvent } from "../test/fixtures.ts";
+import { RoadNetwork, insideStretch } from "./roadNetwork.ts";
 import {
   TRAFFIC_BODY,
   TRAFFIC_SPACING,
@@ -38,6 +42,11 @@ function loop(oneway: boolean): Road[] {
     [0, SIDE],
   ];
   return corners.map((corner, i) => road([corner, corners[(i + 1) % 4]!], oneway));
+}
+
+function denseLoop(): Road[] {
+  const bottom = Array.from({ length: SIDE + 1 }, (_, x): Vec2 => [x, 0]);
+  return [road(bottom), ...loop(false).slice(1)];
 }
 
 function seeded(seed: number): () => number {
@@ -655,6 +664,43 @@ describe("Traffic at junctions", () => {
         ]),
       ];
       expect(lanesTaken(roads, 0, 120)).not.toContain(2);
+    });
+  });
+});
+
+describe("with an event stretch", () => {
+  const SECONDS = 60;
+  describe.each(["protest", "roadworks"] as const)("when it is %s", (kind) => {
+    const event = stretchEvent(kind, [100.5, 0], [100.5 + SHUT_MAX_LENGTH, 0], 8);
+    const blockades = [...(isShutEvent(event) ? event.ends : []), ...trafficCuts([event])];
+    const network = new RoadNetwork(denseLoop(), blockades, [event]);
+
+    it("has no lane inside it", () => {
+      const points = network.lanes.flatMap((lane) => lane.points);
+      expect(points.filter((point) => insideStretch(point, event))).toEqual([]);
+    });
+
+    it("keeps the rest of the road", () => {
+      const along = network.lanes.flatMap((lane) => lane.points).filter(([, y]) => y === 0);
+      expect(along.some(([x]) => x < 100)).toBe(true);
+      expect(along.some(([x]) => x > 100.5 + SHUT_MAX_LENGTH)).toBe(true);
+    });
+
+    it(`never drives in it over ${SECONDS} s`, () => {
+      const city = new Traffic(
+        network,
+        40,
+        seeded(5),
+        ground(() => 0),
+      );
+      let inside = 0;
+      for (let i = 0; i < SECONDS / DT; i++) {
+        city.step(DT);
+        for (const car of city.cars) {
+          if (insideStretch([car.state.x, car.state.y], event)) inside++;
+        }
+      }
+      expect(inside).toBe(0);
     });
   });
 });

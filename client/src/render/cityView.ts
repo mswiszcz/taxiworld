@@ -2,12 +2,9 @@ import {
   CustomBlending,
   DoubleSide,
   Group,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  Quaternion,
   Vector3,
   type BatchedMesh,
   type BufferGeometry,
@@ -17,12 +14,10 @@ import {
 } from "three";
 import {
   decodeHeights,
-  isBlockade,
   propAdSlot,
   type CityData,
+  type CityEvent,
   type CollisionWorld,
-  type SmashableKind,
-  type SmashableProp,
   type Vec2,
 } from "@taxiworld/shared";
 import { platform } from "../platform/index.ts";
@@ -32,18 +27,19 @@ import { Ambience } from "./ambience.ts";
 import { CameraObstacles, buildingWalls } from "./cameraObstacles.ts";
 import {
   CLOSURE_MODELS,
-  blockadeLayout,
+  cityClosures,
   closureChunks,
   closureMaterial,
-  hoardingLayout,
   type ClosureModel,
 } from "./closures.ts";
-import { WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
+import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
 import { facadeAtlas, facadeMaterial, loadFacadeMaps, shopfrontAtlas } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
+import { eventDressing } from "./eventDressing.ts";
+import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
@@ -64,15 +60,14 @@ import {
   rectsGeometry,
   setHaze,
 } from "./skyline.ts";
+import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
 import { StreetLife } from "./streetLife.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
 
 const TERRAIN_MARGIN = 900;
-const SMASHABLE_KINDS: readonly SmashableKind[] = ["stall", "bin", "bollard"];
+export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
-const HIDDEN = new Matrix4().makeScale(0, 0, 0);
-const UP = new Vector3(0, 1, 0);
 const BIG_LANDMARK_KEEPOUT = 16;
 const WATER_REFLECTION = 1;
 
@@ -81,7 +76,7 @@ export const CITY_MODELS: readonly string[] = [
   "fountain",
   "palace_pinnacle",
   ...SCATTER_KINDS,
-  ...SMASHABLE_KINDS,
+  ...new Set(Object.values(SMASHABLE_MODELS).map(({ model }) => model)),
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
 ];
@@ -136,28 +131,16 @@ export async function loadCityAssets(
   };
 }
 
-export function setInstanceMatrix(mesh: InstancedMesh, slot: number, matrix: Matrix4): void {
-  mesh.setMatrixAt(slot, matrix);
-  mesh.instanceMatrix.addUpdateRange(slot * 16, 16);
-  mesh.instanceMatrix.needsUpdate = true;
-}
-
-interface PropSlot {
-  mesh: InstancedMesh;
-  slot: number;
-  matrix: Matrix4;
-}
-
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
   readonly cameraObstacles: CameraObstacles;
-  readonly propPositions = new Map<number, Vector3>();
+  readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly trees: Vec2[];
   readonly ads: AdView;
   private readonly water: Texture;
   private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
-  private readonly props = new Map<number, PropSlot>();
+  private readonly smashables: Smashables;
   private readonly landmarks: LandmarkView;
   readonly streetLife: StreetLife;
   private readonly ambience: Ambience;
@@ -178,6 +161,7 @@ export class CityView {
     }: CityAssets,
     quality: QualityProfile,
     maxTextureSize: number,
+    events: readonly CityEvent[],
   ) {
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
@@ -399,9 +383,13 @@ export class CityView {
       ...plan.models.map((model) => ({ position: model.position, radius: BIG_LANDMARK_KEEPOUT })),
       ...fountainSpots(city.areas).map((spot) => ({ position: spot.position, radius: 9 })),
     ];
+    const shut = new ShutZones(events);
     const items = scatterStreetLife(
       city,
-      { isFree: (x, y, r) => !world.isBlocked(x, y, r) && !world.isInWater(x, y) },
+      {
+        isFree: (x, y, r) =>
+          !world.isBlocked(x, y, r) && !world.isInWater(x, y) && !shut.contains(x, y, r),
+      },
       settings.density,
       keepouts,
     );
@@ -441,8 +429,22 @@ export class CityView {
     for (const ambient of ambientGeometries.values()) ambient.dispose();
     this.root.add(this.ambience.root);
 
-    this.addSmashables(city.props, world, models, propAtlas, shadows);
-    this.addClosures(city, world, models, shadows);
+    const painted = closureMaterial();
+    const atlased = withVertexAo(
+      new MeshStandardMaterial({ map: propAtlas, roughness: 0.7, flatShading: true }),
+    );
+    this.owned.push(painted, atlased);
+    this.smashables = new Smashables(
+      city.props,
+      world,
+      models,
+      { atlas: atlased, vertex: painted },
+      shadows,
+    );
+    this.propPositions = this.smashables.positions;
+    this.root.add(this.smashables.root);
+    this.addClosures(city, events, world, models, painted, shadows);
+    this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: geometry.wallAdMounts,
       billboards: platform.billboards,
@@ -456,9 +458,7 @@ export class CityView {
       this.ads.setBroken(slotId, broken);
       return;
     }
-    const prop = this.props.get(index);
-    if (!prop) return;
-    setInstanceMatrix(prop.mesh, prop.slot, broken ? HIDDEN : prop.matrix);
+    this.smashables.setBroken(index, broken);
   }
 
   animate(time: number, camera: Vector3): void {
@@ -474,60 +474,16 @@ export class CityView {
     this.streetLife.dispose();
     this.ambience.dispose();
     this.ads.dispose();
+    this.smashables.dispose();
     this.root.clear();
-  }
-
-  private addSmashables(
-    props: CityData["props"],
-    world: CollisionWorld,
-    models: ReadonlyMap<string, Object3D>,
-    atlas: Texture,
-    shadows: boolean,
-  ): void {
-    const byKind = new Map<SmashableKind, [number, SmashableProp][]>();
-    props.forEach((prop, index) => {
-      if (prop.kind === "ramp" || prop.kind === "blockade") return;
-      if (!world.hasSmashable(index)) return;
-      const list = byKind.get(prop.kind) ?? [];
-      list.push([index, prop]);
-      byKind.set(prop.kind, list);
-    });
-    const rotation = new Quaternion();
-    const scale = new Vector3(1, 1, 1);
-    const material = withVertexAo(
-      new MeshStandardMaterial({ map: atlas, roughness: 0.7, flatShading: true }),
-    );
-    this.owned.push(material);
-    for (const kind of SMASHABLE_KINDS) {
-      const entries = byKind.get(kind);
-      const model = models.get(kind);
-      if (!entries || !model) continue;
-      const geometry = bakeSingle(model);
-      this.owned.push(geometry);
-      const mesh = new InstancedMesh(geometry, material, entries.length);
-      mesh.castShadow = shadows;
-      mesh.receiveShadow = shadows;
-      entries.forEach(([index, prop], slot) => {
-        const [x, y] = prop.position;
-        const position = new Vector3(x, world.groundHeight(x, y), -y);
-        const matrix = new Matrix4().compose(
-          position,
-          rotation.setFromAxisAngle(UP, prop.heading),
-          scale,
-        );
-        mesh.setMatrixAt(slot, matrix);
-        this.props.set(index, { mesh, slot, matrix });
-        this.propPositions.set(index, position);
-      });
-      mesh.computeBoundingSphere();
-      this.root.add(mesh);
-    }
   }
 
   private addClosures(
     city: CityData,
+    events: readonly CityEvent[],
     world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
+    material: Material,
     shadows: boolean,
   ): void {
     const baked = new Map<ClosureModel, BufferGeometry>();
@@ -535,15 +491,40 @@ export class CityView {
       const model = models.get(name);
       if (model) baked.set(name, bakeSingle(model));
     }
-    const placements = [
-      ...city.props.filter(isBlockade).flatMap(blockadeLayout),
-      ...hoardingLayout(city.perimeter),
-    ];
-    const material = closureMaterial();
+    const placements = cityClosures(city.props, events, city.perimeter);
     for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
       this.add(chunk, material, { cast: shadows, receive: true });
     }
     for (const geometry of baked.values()) geometry.dispose();
+  }
+
+  private addEventDressing(
+    events: readonly CityEvent[],
+    material: Material,
+    caps: FigureCaps,
+    shadows: boolean,
+  ): void {
+    const { solid, ground } = eventDressing(
+      events,
+      protestCap(events, caps),
+      (x, y) => this.surface.surfaceHeight(x, y) + ROAD_LIFT.major,
+    );
+    if (solid) this.add(solid, material, { cast: shadows, receive: true }).name = EVENT_DRESSING;
+    if (ground) {
+      this.add(
+        ground,
+        new MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.95,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -5,
+          polygonOffsetUnits: -10,
+        }),
+        { cast: false, receive: true },
+        GROUND_LAYERS.markings + 0.5,
+      ).name = EVENT_DRESSING;
+    }
   }
 
   private add(
@@ -551,9 +532,11 @@ export class CityView {
     material: Material | Material[],
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): void {
-    this.place(new Mesh(geometry, material), shadows, renderOrder);
+  ): Mesh {
+    const mesh = new Mesh(geometry, material);
+    this.place(mesh, shadows, renderOrder);
     this.owned.push(geometry, ...(Array.isArray(material) ? material : [material]));
+    return mesh;
   }
 
   private addChunked(

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { MIGRATIONS_DIR, migrate } from "./migrate.ts";
 
-const PERSONA_MIGRATION = "009_persona.sql";
+const PERSONA_MIGRATION = "010_persona.sql";
 
 let database: TestDatabase;
 let directory: string;
@@ -48,7 +48,7 @@ afterAll(async () => {
   await rm(directory, { recursive: true });
 });
 
-describe("009_persona migration", () => {
+describe("010_persona migration", () => {
   describe("with owned and worn outfits", () => {
     it("turns owned outfits into tops", async () => {
       expect(await rows("SELECT item FROM inventory WHERE user_id = $1 ORDER BY item")).toEqual([

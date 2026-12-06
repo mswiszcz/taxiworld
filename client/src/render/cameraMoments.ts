@@ -32,6 +32,10 @@ export class CameraMoments {
     if (!this.calm.matches) this.punchStarted = time;
   }
 
+  calmDown(): void {
+    this.punchStarted = -Infinity;
+  }
+
   apply(camera: PerspectiveCamera, pose: MomentPose, swoop: number | undefined, time: number) {
     toScene(pose.x, pose.y, pose.z + LOOK_HEIGHT, this.focus);
     if (swoop !== undefined && !this.calm.matches) this.swoop(camera, pose, swoop);

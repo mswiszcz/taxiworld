@@ -1,9 +1,10 @@
-import { LEADERBOARD_PERIODS, LEVEL_IDS, PUBLIC_CITIES } from "@taxiworld/shared";
+import { CITIES, LEADERBOARD_PERIODS, LEVEL_IDS, PUBLIC_CITIES, isDayKey } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { CityStore } from "../cities/cityStore.ts";
+import { isAcceptedDay, type Today } from "../cities/days.ts";
 import type { ShiftRepository } from "../db/shifts.ts";
 import type { WorldHost } from "../game/host/types.ts";
 
@@ -15,7 +16,9 @@ const leaderboardQuery = z.object({
   limit: z.coerce.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).default(20),
 });
 
-const cityParams = z.object({ id: z.enum(LEVEL_IDS) });
+const levelParams = z.object({ id: z.enum(LEVEL_IDS) });
+const cityParams = z.object({ id: z.enum(CITIES) });
+const eventsQuery = z.object({ day: z.string().refine(isDayKey).optional() });
 
 export interface PublicDeps {
   pool: Pick<Pool, "query">;
@@ -23,11 +26,12 @@ export interface PublicDeps {
   cities: CityStore;
   shifts: ShiftRepository;
   worlds: Pick<WorldHost, "healthy">;
+  today: Today;
 }
 
 export function registerPublicRoutes(
   app: FastifyInstance,
-  { pool, redis, cities, shifts, worlds }: PublicDeps,
+  { pool, redis, cities, shifts, worlds, today }: PublicDeps,
 ): void {
   app.get("/health", async (request, reply) => {
     try {
@@ -44,13 +48,27 @@ export function registerPublicRoutes(
   });
 
   app.get("/api/cities/:id", async (request, reply) => {
-    const params = cityParams.safeParse(request.params);
+    const params = levelParams.safeParse(request.params);
     if (!params.success) return reply.code(404).send({ error: "Unknown city" });
     const city = await cities.load(params.data.id);
     if (!city) return reply.code(503).send({ error: "City data is not available yet" });
     reply.header("cache-control", "no-cache").header("etag", city.etag);
     if (request.headers["if-none-match"] === city.etag) return reply.code(304).send();
     return reply.type("application/json").send(city.json);
+  });
+
+  app.get("/api/cities/:id/events", async (request, reply) => {
+    const params = cityParams.safeParse(request.params);
+    if (!params.success) return reply.code(404).send({ error: "Unknown city" });
+    const query = eventsQuery.safeParse(request.query);
+    const current = today();
+    const day = query.success ? (query.data.day ?? current) : null;
+    if (!day || !isAcceptedDay(day, current)) {
+      return reply.code(404).send({ error: "Unknown day" });
+    }
+    const events = await cities.events(params.data.id, day);
+    if (!events) return reply.code(503).send({ error: "City data is not available yet" });
+    return reply.header("cache-control", "no-store").send(events);
   });
 
   app.get("/api/leaderboard", async (request, reply) => {

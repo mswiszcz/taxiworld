@@ -16,6 +16,7 @@ import {
   forwardSpeedOf,
   type CabTier,
   type CarId,
+  type CityEvent,
   type CollisionWorld,
   type CustomerView,
   type EffectKind,
@@ -71,8 +72,14 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
+import {
+  CUSTOMER_HEX,
+  SHIRT_HEX,
+  customerMarkerGeometry,
+  customerRingGeometry,
+} from "./models/people.ts";
 import { tintMaterial } from "./models/tint.ts";
+import { ShutZones } from "./eventLayout.ts";
 import {
   TRAFFIC_VARIANTS,
   trafficGeometry,
@@ -151,6 +158,7 @@ export interface WorldViewFrame {
   remotes: readonly CabPose[];
   traffic: ReadonlyMap<number, Pose>;
   customers: readonly CustomerView[];
+  stampCustomers: ReadonlySet<number>;
   carrying: boolean;
   hiddenCustomers: ReadonlySet<number>;
   jumpers: readonly Jumper[];
@@ -185,17 +193,6 @@ const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
-const SHIRTS = [
-  "#ff8a00",
-  "#3ba3ff",
-  "#f29bb4",
-  "#3be37a",
-  "#ffd23f",
-  "#9b6bff",
-  "#ff4d4d",
-  "#f5f5f5",
-  "#19b5a5",
-];
 
 function tintedMaterial(options: ConstructorParameters<typeof MeshStandardMaterial>[0]) {
   return new MeshStandardMaterial({ vertexColors: true, ...options });
@@ -319,6 +316,7 @@ export class WorldView {
     leashRate: number,
     private readonly fullBuildLimit: number,
     kit: PersonaKit,
+    events: readonly CityEvent[],
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
@@ -340,8 +338,10 @@ export class WorldView {
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
     this.drivers = new RivalDrivers(this.root, kit);
+    const shut = new ShutZones(events);
     const crowd = new CrowdSpots(roads, {
-      isFree: (x, y) => !world.isBlocked(x, y, 0.5) && !world.isInWater(x, y),
+      isFree: (x, y) =>
+        !world.isBlocked(x, y, 0.5) && !world.isInWater(x, y) && !shut.contains(x, y),
       heightAt: (x, y) => world.groundHeight(x, y),
     });
     this.walkers = new Walkers(crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
@@ -858,6 +858,10 @@ export class WorldView {
         this.customerMarkers.push(x, z + 3 + bob, -y, frame.time * 2, 1, tint);
         const emblem = emblemFor(waiting.passenger);
         if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.6 + bob, 1);
+        if (frame.stampCustomers.has(waiting.id)) {
+          const stampHeight = emblem ? z + 6.3 + bob : z + 4.6 + bob;
+          this.drawEmblem("stamp", frame, x, y, stampHeight, 0.85);
+        }
       }
     }
     this.forgetCustomers(frame);
@@ -920,7 +924,7 @@ export class WorldView {
         const member = members[k]!;
         this.walkers.place(walker, k, placement);
         figure.variant = member.variant;
-        figure.tint = SHIRTS[member.look % SHIRTS.length]!;
+        figure.tint = SHIRT_HEX[member.look % SHIRT_HEX.length]!;
         if (far) {
           const clear = escapeCars(placement.x, placement.y, this.nearCars, this.escaped);
           this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);

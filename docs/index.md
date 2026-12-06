@@ -10,7 +10,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 ## Game design
 
-- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, private parties, Driving School, weekly city rotation, districts, economy and cosmetic metaprogression.
+- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, private parties, Driving School, weekly city rotation, daily city events, districts, economy and cosmetic metaprogression.
 - [[Improvement Loop]] — how an improvement loop runs, what "better" means, the ranked backlog and loop log.
 - [[Production Quality Backlog]] — reference-board audit, London quality milestones, and acceptance gates for city expansion.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.
@@ -20,7 +20,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 ## Architecture
 
-- [[City Pipeline]] — OpenStreetMap → `shared/data/<city>.json`, how to add a city or district, the hand-authored Driving School level, ODbL attribution.
+- [[City Pipeline]] — OpenStreetMap → `shared/data/<city>.json`, the day's events derived at load, how to add a city or district, the hand-authored Driving School level, ODbL attribution.
 - [[Server]] — Fastify API, guest and account sessions, Postgres schema, worlds, party state, tick loop, benchmark.
 - [[Advertising]] — in-world ad slots, rotation with parody fallback, and slot formats.
 - [[Game Rules]] — exact numeric rules: shifts, customers, poaching, items, tiers, bots, tips, combos, parties, Driving School.
@@ -33,6 +33,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Launch Plan]] — Poki-first launch strategy, build status and the to-do list.
 - [[Distribution Platforms]] — where else to ship: ranked portals, the Poki exclusivity decision, and what each new portal needs.
 - [[Local Setup]] — running the stack locally.
+- [[Remote Offload]] — run the gate, headless captures and browser e2e on the homelab box.
 
 ## Art
 
