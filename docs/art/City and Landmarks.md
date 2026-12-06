@@ -242,7 +242,7 @@ Why these shapes, learned from false positives on the real cities:
 **Commands.**
 
 - `npm run citycheck -- <city> <desktop|phone|low> [origin]` prints the counts and the ten worst defects per invariant, each with its building, piece kind, world `x`, `y`, `h`, and a [[Client#Dev camera]] URL 14 m out from the building and 8 m above the defect, looking at it. It runs `tsx`, which can't open its IPC pipe in the Claude Code sandbox, so run it outside the sandbox.
-- `render/buildings/check.test.ts` and `checkProfiles.test.ts` cover every rule on small boxes and walls. The ratchet files `check.<city>[.<profile>].test.ts` (London, Soho and Covent Garden are split per profile to fit the 10 s budget) build each city and profile like `CityView` (landmark plan, `CITY_QUALITY` detail, outskirts) and compare the counts with `render/buildings/checkBaseline.json`; `check.<city>.profiles.test.ts` holds I8. Counts may only fall: when a fix lowers one, lower the baseline in the same commit.
+- `render/buildings/check.test.ts` and `checkProfiles.test.ts` cover every rule on small boxes and walls. The ratchet files `check.<city>.city.test.ts` (one per city, in the `city` vitest project, 120 s per test) build each city and profile like `CityView` (landmark plan, `CITY_QUALITY` detail, outskirts), draw the streets once per profile, and compare the counts with `render/buildings/checkBaseline.json`. The same drawings feed I8 in that file. Counts may only fall: when a fix lowers one, lower the baseline in the same commit.
 
 Baseline (2026-12-03, after T2 merged). Brackets: outskirt blocks for I1, I2 and I6; sibling slices for I4. I8 is one count per city:
 
