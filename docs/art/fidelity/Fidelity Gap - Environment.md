@@ -281,6 +281,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - A 30 s Whitehall drive shows at least 1 guard rail and 1 name plate.
 - **Mobile:** scatter density 0.6 on phone and 0.35 on low, as now.
 - **Deps:** Gameplay decides smashable, solid or visual (Risk 5). Physics `propHits.ts`.
+- **Status (Phase 3.6):** ENV-14 done except wall-mounted name plates, hydrants and newspaper boxes. Smashable by decision D11. The atlas stays 1024 / 512 / 256 (about 3 % less texel density on existing props, no 2048 page). Plates are blank because no text path reaches the shared atlas. Placement and counts: [[Client#Street life LOD]].
 
 ### T9 · Vegetation upgrade: ENV-15, 16 (M, tune + build)
 

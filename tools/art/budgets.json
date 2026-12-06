@@ -201,6 +201,30 @@
     "window box": {
       "assets": ["window_box.glb"],
       "trisPerRoot": 30
+    },
+    "signal": {
+      "assets": ["traffic_light.glb"],
+      "trisPerRoot": 180
+    },
+    "signal lamp": {
+      "assets": ["signal_amber.glb", "signal_green.glb", "signal_red.glb"],
+      "trisPerRoot": 8
+    },
+    "guard rail": {
+      "assets": ["guard_rail.glb"],
+      "trisPerRoot": 60
+    },
+    "street sign": {
+      "assets": ["street_sign.glb"],
+      "trisPerRoot": 24
+    },
+    "banner pole": {
+      "assets": ["banner_pole.glb"],
+      "trisPerRoot": 80
+    },
+    "bike rack": {
+      "assets": ["bike_rack.glb"],
+      "trisPerRoot": 60
     }
   },
   "groups": {

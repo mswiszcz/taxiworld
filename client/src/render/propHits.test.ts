@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
+import { RAIL_PITCH } from "./junctionFurniture.ts";
 import { SCATTER_KINDS } from "./scatter.ts";
 
 describe("PropGrid", () => {
@@ -20,6 +21,22 @@ describe("PropGrid", () => {
 
     it("is missed by a cab flying above it", () => {
       expect(grid.hits({ x: 10, y: 20, z: 30, radius: 1.5 })).toEqual([]);
+    });
+  });
+
+  describe("with a run of guard rails", () => {
+    const run = new PropGrid(
+      [-1, 0, 1].map((slot) => ({
+        kind: "guard_rail" as const,
+        position: [slot * RAIL_PITCH, 0] as [number, number],
+        heading: 0,
+      })),
+      () => 0,
+      () => 1,
+    );
+
+    it.each([1.9, 2.1, 2.2])("breaks one piece for a cab of radius %s", (radius) => {
+      expect(run.hits({ x: 0, y: 0, z: 0.5, radius })).toEqual([1]);
     });
   });
 

@@ -38,6 +38,11 @@ const GLASS = "#BFE6FF";
 const WOOD = "#A8703F";
 const STONE = "#CFC8BC";
 const PINK = "#F29BB4";
+const WHITE = "#FFFFFF";
+const CHROME = "#C9CED6";
+const BANNER = "#1FB8B0";
+const SIGNAL_GREEN = "#3CFF7A";
+const SIGNAL_AMBER = "#FFB020";
 
 const TREE: readonly ChunkPart[] = [
   { color: LEAF, share: 0.35, from: 0.55, to: 1, size: 0.8 },
@@ -126,6 +131,50 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
       { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
       { color: LEAF, share: 0.35, from: 0.6, to: 1, size: 0.3 },
       { color: PINK, share: 0.2, from: 0.7, to: 1, size: 0.18 },
+    ],
+  },
+  traffic_light: {
+    count: 18,
+    sound: "metal",
+    parts: [
+      { color: IRON, share: 0.45, from: 0, to: 1, size: 0.2 },
+      { color: WHITE, share: 0.3, from: 0.1, to: 0.9, size: 0.18 },
+      { color: RED, share: 0.1, from: 0.82, to: 0.95, size: 0.14 },
+      { color: SIGNAL_AMBER, share: 0.08, from: 0.78, to: 0.9, size: 0.14 },
+      { color: SIGNAL_GREEN, share: 0.07, from: 0.72, to: 0.85, size: 0.14 },
+    ],
+  },
+  guard_rail: {
+    count: 12,
+    sound: "metal",
+    parts: [
+      { color: IRON, share: 0.6, from: 0, to: 1, size: 0.18 },
+      { color: WHITE, share: 0.4, from: 0.8, to: 1, size: 0.2 },
+    ],
+  },
+  street_sign: {
+    count: 10,
+    sound: "metal",
+    parts: [
+      { color: WHITE, share: 0.5, from: 0.88, to: 1, size: 0.24 },
+      { color: IRON, share: 0.5, from: 0, to: 1, size: 0.16 },
+    ],
+  },
+  banner_pole: {
+    count: 16,
+    sound: "metal",
+    parts: [
+      { color: BANNER, share: 0.45, from: 0.5, to: 0.95, size: 0.3 },
+      { color: IRON, share: 0.4, from: 0, to: 1, size: 0.2 },
+      { color: GOLD, share: 0.15, from: 0.5, to: 0.6, size: 0.14 },
+    ],
+  },
+  bike_rack: {
+    count: 8,
+    sound: "metal",
+    parts: [
+      { color: CHROME, share: 0.8, from: 0, to: 1, size: 0.14 },
+      { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.12 },
     ],
   },
 };

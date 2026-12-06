@@ -7,6 +7,7 @@ import {
   findJunctions,
   freeIntervals,
   hasZebra,
+  outgoingArms,
   roadMarkings as layoutMarkings,
 } from "./streetMarkings.ts";
 
@@ -644,11 +645,164 @@ describe("decals from roadMarkings", () => {
 
   describe("without roads", () => {
     it("places nothing", () => {
-      expect(layoutMarkings([])).toEqual({ strips: [], decals: [] });
+      expect(layoutMarkings([])).toEqual({ strips: [], decals: [], crossings: [] });
     });
   });
 
   it("repeats exactly for the same roads", () => {
     expect(layoutMarkings(crossing(zebraAt))).toEqual(layoutMarkings(crossing(zebraAt)));
+  });
+});
+
+describe("zebra crossings", () => {
+  const cross = (x: number) => [
+    road("major", [
+      [x - 100, 0],
+      [x, 0],
+      [x + 100, 0],
+    ]),
+    road("minor", [
+      [x, -100],
+      [x, 0],
+      [x, 100],
+    ]),
+  ];
+  const starts = Array.from({ length: 60 }, (_, k) => k * 10);
+  const zebraAt = starts.find((x) => hasZebra(findJunctions(cross(x)).get(`${x},0`)!))!;
+  const plainAt = starts.find((x) => !hasZebra(findJunctions(cross(x)).get(`${x},0`)!))!;
+
+  describe("when a junction rolls a zebra", () => {
+    const { crossings } = layoutMarkings(cross(zebraAt));
+
+    it("reports each painted crossing with its kerbs", () => {
+      expect(crossings.length).toBeGreaterThan(0);
+      for (const crossing of crossings) {
+        expect(crossing.kerbs[1]).toBeGreaterThan(crossing.kerbs[0]);
+        expect(Math.hypot(crossing.tangent[0], crossing.tangent[1])).toBeCloseTo(1);
+        expect(Math.hypot(crossing.centre[0] - zebraAt, crossing.centre[1])).toBeGreaterThan(
+          ZEBRA_LENGTH / 2,
+        );
+      }
+    });
+
+    it("spans the road from kerb to kerb", () => {
+      for (const crossing of crossings) {
+        expect(crossing.kerbs[1] - crossing.kerbs[0]).toBeGreaterThanOrEqual(8);
+      }
+    });
+  });
+
+  describe("without a zebra roll", () => {
+    it("reports no crossings", () => {
+      expect(layoutMarkings(cross(plainAt)).crossings).toEqual([]);
+    });
+  });
+});
+
+describe("outgoingArms", () => {
+  const junction = (roads: Road[]) => findJunctions(roads).get("0,0")!;
+
+  describe("with a road bending away from the junction", () => {
+    const arms = outgoingArms(
+      junction([
+        road("major", [
+          [-50, 0],
+          [0, 0],
+          [30, 0],
+          [30, 40],
+        ]),
+        road("minor", [
+          [0, 0],
+          [0, 50],
+        ]),
+      ]),
+    );
+
+    it("follows the road outward from the junction", () => {
+      const east = arms.find((arm) => arm.ux > 0)!;
+      expect(east.path).toEqual([
+        [0, 0],
+        [30, 0],
+        [30, 40],
+      ]);
+    });
+
+    it("starts every path at the junction", () => {
+      for (const arm of arms) expect(arm.path[0]).toEqual([0, 0]);
+    });
+
+    it("runs the other way for the arm behind", () => {
+      const west = arms.find((arm) => arm.ux < 0)!;
+      expect(west.path).toEqual([
+        [0, 0],
+        [-50, 0],
+      ]);
+    });
+  });
+
+  describe("with two-way roads", () => {
+    it("lets traffic arrive on every arm", () => {
+      const arms = outgoingArms(
+        junction([
+          road("major", [
+            [-50, 0],
+            [0, 0],
+            [50, 0],
+          ]),
+          road("minor", [
+            [0, 0],
+            [0, 50],
+          ]),
+        ]),
+      );
+      expect(arms.map((arm) => arm.inbound)).toEqual([true, true, true]);
+    });
+  });
+
+  describe("with a one-way road leaving the junction", () => {
+    const arms = outgoingArms(
+      junction([
+        {
+          ...road("major", [
+            [0, 0],
+            [50, 0],
+          ]),
+          oneway: true,
+        },
+        road("minor", [
+          [-50, 0],
+          [0, 0],
+        ]),
+      ]),
+    );
+
+    it("lets nothing arrive on that arm", () => {
+      expect(arms.find((arm) => arm.ux > 0)!.inbound).toBe(false);
+    });
+
+    it("leaves the other arm open", () => {
+      expect(arms.find((arm) => arm.ux < 0)!.inbound).toBe(true);
+    });
+  });
+
+  describe("with a one-way road entering the junction", () => {
+    it("lets traffic arrive on that arm", () => {
+      const arms = outgoingArms(
+        junction([
+          {
+            ...road("major", [
+              [50, 0],
+              [0, 0],
+            ]),
+            oneway: true,
+          },
+          road("minor", [
+            [-50, 0],
+            [0, 0],
+          ]),
+        ]),
+      );
+      expect(arms.find((arm) => arm.ux > 0)!.inbound).toBe(true);
+    });
   });
 });
