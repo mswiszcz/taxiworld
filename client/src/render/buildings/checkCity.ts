@@ -24,6 +24,8 @@ export interface CityScene {
   surface: CitySurface;
 }
 
+export type StreetDrawing = CheckInput & { pieces: Piece[] };
+
 export function loadScene(id: CityId): CityScene {
   const city = JSON.parse(
     readFileSync(new URL(`../../../../shared/data/${id}.json`, import.meta.url), "utf8"),
@@ -45,7 +47,7 @@ export function drawCity(
   city: Pick<CityData, "buildings" | "roads">,
   surface: CitySurface,
   decor: BuildingDecor = {},
-): CheckInput & { pieces: Piece[] } {
+): StreetDrawing {
   const pieces: Piece[] = [];
   const slices: (readonly Vec2[])[] = [];
   buildCityGeometry({ buildings: city.buildings, roads: city.roads, areas: [] }, surface, {
@@ -66,7 +68,7 @@ export function drawCity(
   };
 }
 
-export function drawStreets({ city, surface }: CityScene, profile: ProfileName) {
+export function drawStreets({ city, surface }: CityScene, profile: ProfileName): StreetDrawing {
   const plan = planLandmarks(city, LONDON_LANDMARKS, surface.surfaceHeight);
   return drawCity(city, surface, {
     hidden: plan.hidden,
@@ -75,10 +77,15 @@ export function drawStreets({ city, surface }: CityScene, profile: ProfileName) 
   });
 }
 
-export function drawProfile(scene: CityScene, profile: ProfileName): CheckInput {
+export function drawProfile(
+  scene: CityScene,
+  profile: ProfileName,
+  streets: StreetDrawing = drawStreets(scene, profile),
+): CheckInput {
   const { city, surface } = scene;
   const settings = CITY_QUALITY[profile];
-  const { pieces, footprints, slices } = drawStreets(scene, profile);
+  const { footprints, slices } = streets;
+  const pieces = [...streets.pieces];
   const river = mainRiver(city.areas);
   const exits = river
     ? exitRects(waterExits(river.polygon, city.bounds), city.bounds, settings.outskirts)
@@ -100,8 +107,12 @@ export function drawProfile(scene: CityScene, profile: ProfileName): CheckInput 
   return { pieces, footprints: rings, slices, terrainAt: surface.surfaceHeight };
 }
 
-export function checkProfile(scene: CityScene, profile: ProfileName): Defect[] {
-  return checkPieces(drawProfile(scene, profile));
+export function checkProfile(
+  scene: CityScene,
+  profile: ProfileName,
+  streets?: StreetDrawing,
+): Defect[] {
+  return checkPieces(drawProfile(scene, profile, streets));
 }
 
 const VIEW_DISTANCE = 14;

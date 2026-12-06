@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATCH_MENU, SCHOOL_MENU, controlRows, menuSettings } from "./menuContext.ts";
+import { MATCH_MENU, SCHOOL_MENU, arrowHold, controlRows, menuSettings } from "./menuContext.ts";
 
 const actions = (rows: [string, string][]) => rows.map(([action]) => action);
 
@@ -56,11 +56,29 @@ describe("controlRows", () => {
 });
 
 describe("menuSettings", () => {
-  it("offers the guide arrow in a match", () => {
-    expect(menuSettings(MATCH_MENU)).toEqual(["view", "guideArrow", "sound"]);
+  it("offers GPS and the arrow in a match", () => {
+    expect(menuSettings(MATCH_MENU)).toEqual(["view", "gps", "guideArrow", "sound"]);
   });
 
-  it("hides the guide arrow in the school", () => {
+  it("hides GPS and the arrow in the school", () => {
     expect(menuSettings(SCHOOL_MENU)).toEqual(["view", "sound"]);
+  });
+});
+
+describe("arrowHold", () => {
+  it("holds nothing with GPS on for the party and the player", () => {
+    expect(arrowHold({ gps: true, partyGpsOff: false })).toBeUndefined();
+  });
+
+  it("holds the arrow when the player's GPS is off", () => {
+    expect(arrowHold({ gps: false, partyGpsOff: false })).toBe("Needs GPS");
+  });
+
+  it("holds the arrow when the party has GPS off", () => {
+    expect(arrowHold({ gps: true, partyGpsOff: true })).toBe("Off for this party");
+  });
+
+  it("names the party when both GPS switches are off", () => {
+    expect(arrowHold({ gps: false, partyGpsOff: true })).toBe("Off for this party");
   });
 });

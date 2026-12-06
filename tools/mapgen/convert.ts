@@ -116,9 +116,12 @@ function isOneway(tags: Tags): boolean {
   return ONEWAY_JUNCTIONS.has(tags.junction ?? "") || ONEWAY_HIGHWAYS.has(tags.highway ?? "");
 }
 
+const isArchway = (kind: RoadKind, tags: Tags): boolean =>
+  tags.tunnel === "building_passage" && (kind === "major" || kind === "minor");
+
 export function classifyRoad(tags: Tags): Omit<Road, "points"> | null {
   const kind = ROAD_KINDS[tags.highway ?? ""];
-  if (!kind || tags.area === "yes" || isYes(tags.tunnel)) return null;
+  if (!kind || tags.area === "yes" || (isYes(tags.tunnel) && !isArchway(kind, tags))) return null;
   const oneway = isOneway(tags);
   return {
     kind,
@@ -495,7 +498,6 @@ export function convertCity(
   );
 
   const overlayBridges = new Map(overlay.bridges.map((bridge) => [bridge.osmWay, bridge]));
-  const archways = new Set(overlay.archways);
   const wayLines = new Map(
     elements.flatMap((element) =>
       element.type === "way" ? [[element.id, projectLine(element.geometry, project)] as const] : [],
@@ -522,7 +524,7 @@ export function convertCity(
       };
       return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
     }
-    const road = classifyRoad(archways.has(element.id) ? { ...tags, tunnel: "no" } : tags);
+    const road = classifyRoad(tags);
     if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
     const line = projectLine(element.geometry, project);
     if (tags.oneway === "-1") line.reverse();

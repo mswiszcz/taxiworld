@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   cityFrame,
+  depthScale,
   followFrame,
-  LOOK_AHEAD,
+  groundRow,
   nextMinimapMode,
+  northAngle,
   toFramePoint,
 } from "./minimapMode.ts";
 
@@ -23,40 +25,88 @@ describe("nextMinimapMode", () => {
   });
 });
 
+const cab: [number, number] = [100, 200];
+const headings = [
+  ["east", 0],
+  ["north", Math.PI / 2],
+  ["west", Math.PI],
+  ["south", -Math.PI / 2],
+  ["north-west", 2.2],
+] as const;
+
+const offset = (heading: number, forward: number, right: number): [number, number] => [
+  cab[0] + Math.cos(heading) * forward + Math.sin(heading) * right,
+  cab[1] + Math.sin(heading) * forward - Math.cos(heading) * right,
+];
+
 describe("followFrame", () => {
-  describe("when heading east", () => {
-    it("looks ahead by 30% of the radius", () => {
-      expect(followFrame([100, 200], 0, 600, 300)).toEqual({
-        centre: [190, 200],
-        metresPerPixel: 2,
-        width: 300,
-        height: 300,
-      });
-    });
+  describe.each(headings)("when heading %s", (_, heading) => {
+    const frame = followFrame(cab, heading, 600, 300);
 
-    it("draws the cab 45px west of the middle", () => {
-      const frame = followFrame([100, 200], 0, 600, 300);
-      expect(toFramePoint(frame, [100, 200])).toEqual([105, 150]);
-    });
-  });
-
-  describe("when heading north", () => {
-    it("looks north, cab below centre", () => {
-      const frame = followFrame([100, 200], Math.PI / 2, 600, 300);
-      expect(frame.centre[0]).toBeCloseTo(100);
-      expect(frame.centre[1]).toBeCloseTo(290);
-      const [x, y] = toFramePoint(frame, [100, 200]);
+    it("draws the cab at the disc centre", () => {
+      const [x, y] = toFramePoint(frame, cab);
       expect(x).toBeCloseTo(150);
-      expect(y).toBeCloseTo(195);
+      expect(y).toBeCloseTo(150);
+    });
+
+    it("draws a point ahead above the centre", () => {
+      const [x, y] = toFramePoint(frame, offset(heading, 100, 0));
+      expect(x).toBeCloseTo(150);
+      expect(y).toBeLessThan(150);
+    });
+
+    it("draws a point behind below the centre", () => {
+      const [x, y] = toFramePoint(frame, offset(heading, -100, 0));
+      expect(x).toBeCloseTo(150);
+      expect(y).toBeGreaterThan(150);
+    });
+
+    it("draws a point to the right right of it", () => {
+      const [x, y] = toFramePoint(frame, offset(heading, 0, 100));
+      expect(x).toBeGreaterThan(150);
+      expect(y).toBeCloseTo(150);
     });
   });
 
-  describe("when heading is arbitrary", () => {
-    it("keeps the cab at a fixed offset", () => {
-      const frame = followFrame([100, 200], 2.2, 600, 300);
-      const [x, y] = toFramePoint(frame, [100, 200]);
-      expect(Math.hypot(x - 150, y - 150)).toBeCloseTo((LOOK_AHEAD * 300) / 2);
+  describe("with the tilt", () => {
+    const frame = followFrame(cab, 0, 600, 300);
+
+    it("shrinks distance ahead", () => {
+      const ahead = 150 - toFramePoint(frame, offset(0, 100, 0))[1];
+      const behind = toFramePoint(frame, offset(0, -100, 0))[1] - 150;
+      expect(ahead).toBeLessThan(behind);
     });
+
+    it("narrows the road far ahead", () => {
+      const near = toFramePoint(frame, offset(0, 0, 50))[0] - 150;
+      const far = toFramePoint(frame, offset(0, 300, 50))[0] - 150;
+      expect(far).toBeLessThan(near);
+    });
+  });
+});
+
+describe("northAngle", () => {
+  it.each([
+    ["north", Math.PI / 2, 0],
+    ["east", 0, -Math.PI / 2],
+    ["west", Math.PI, Math.PI / 2],
+  ] as const)("when heading %s turns it to match", (_, heading, angle) => {
+    expect(northAngle(followFrame(cab, heading, 600, 300))).toBeCloseTo(angle);
+  });
+
+  it("when heading south points it down", () => {
+    const angle = northAngle(followFrame(cab, -Math.PI / 2, 600, 300));
+    expect(Math.abs(angle)).toBeCloseTo(Math.PI);
+  });
+
+  it("when heading north-east tilts it left", () => {
+    const angle = northAngle(followFrame(cab, Math.PI / 4, 600, 300));
+    expect(angle).toBeLessThan(0);
+    expect(angle).toBeGreaterThan(-Math.PI / 2);
+  });
+
+  it("with the city map keeps it up", () => {
+    expect(northAngle(cityFrame(bounds, 1040, 540, 20))).toBeCloseTo(0);
   });
 });
 
@@ -96,5 +146,42 @@ describe("toFramePoint", () => {
 
   it("maps the south-east corner to the bottom right", () => {
     expect(toFramePoint(frame, [1000, -500])).toEqual([1020, 520]);
+  });
+});
+
+describe("depthScale", () => {
+  const frame = followFrame(cab, 0.7, 600, 300);
+
+  it("keeps the cab at full size", () => {
+    expect(depthScale(frame, cab)).toBeCloseTo(1);
+  });
+
+  it("shrinks marks far ahead", () => {
+    expect(depthScale(frame, offset(0.7, 500, 0))).toBeLessThan(0.7);
+  });
+
+  it("grows marks behind the cab", () => {
+    expect(depthScale(frame, offset(0.7, -200, 0))).toBeGreaterThan(1);
+  });
+
+  it("never drops below half size", () => {
+    expect(depthScale(frame, offset(0.7, 5000, 0))).toBe(0.5);
+  });
+
+  it("never grows past 1.2", () => {
+    expect(depthScale(frame, offset(0.7, -5000, 0))).toBe(1.2);
+  });
+
+  it("with the city map keeps full size", () => {
+    expect(depthScale(cityFrame(bounds, 1040, 540, 20), [900, 400])).toBe(1);
+  });
+});
+
+describe("groundRow", () => {
+  it("shrinks the far edge 3× against the near", () => {
+    const frame = followFrame(cab, 0, 600, 256);
+    const far = groundRow(frame, 0).stretch;
+    const near = groundRow(frame, 256).stretch;
+    expect(far / near).toBeGreaterThan(3);
   });
 });

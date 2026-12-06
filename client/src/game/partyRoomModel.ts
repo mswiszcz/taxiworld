@@ -71,6 +71,10 @@ export function withLocked(settings: PartySettings, locked: boolean): PartySetti
   return { ...settings, locked };
 }
 
+export function withGps(settings: PartySettings, gps: boolean): PartySettings {
+  return { ...settings, gps };
+}
+
 export function mapName(choice: PartyMapChoice): string {
   return choice === RANDOM_MAP ? "Random" : PARTY_MAPS[choice].name;
 }

@@ -23,6 +23,7 @@ import {
   type DriveInput,
   type GameEvent,
   type Landmark,
+  type PartySettings,
   type SelfState,
   type ServerMessage,
   type Snapshot,
@@ -32,7 +33,14 @@ import {
   type WelcomeMessage,
 } from "@taxiworld/shared";
 import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
-import { loadGuideArrow, saveGuideArrow, type Loadout, type Session } from "../app/storage.ts";
+import {
+  loadGps,
+  loadGuideArrow,
+  saveGps,
+  saveGuideArrow,
+  type Loadout,
+  type Session,
+} from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
@@ -56,13 +64,14 @@ import {
   CLOSE_RANGE,
   Navigator,
   bearingTo,
+  gpsOn,
   metresLeft,
   nearestCustomer,
   remainingRoute,
   unheldCustomers,
 } from "../game/navigation.ts";
 import { NitroGauge } from "../game/nitro.ts";
-import { objective } from "../game/objective.ts";
+import { dropoffLabel, objective } from "../game/objective.ts";
 import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
@@ -99,7 +108,7 @@ import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
-import type { MenuSettings } from "../ui/modalLayer.ts";
+import type { MenuSettings } from "../game/menuContext.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
@@ -137,7 +146,12 @@ export interface MatchSetup {
   city: CityId;
   day?: string;
   connect: MatchConnector;
-  party?: { startTick: number | null; board: () => BoardRow[]; covered: () => boolean };
+  party?: {
+    startTick: number | null;
+    board: () => BoardRow[];
+    covered: () => boolean;
+    settings: () => PartySettings | undefined;
+  };
 }
 
 const firstDrive = new FirstDrive();
@@ -186,6 +200,7 @@ export class Match {
   private spec: CarSpec | undefined;
   private readonly nitroGauge = new NitroGauge();
   private readonly arrow = new GuideArrow(loadGuideArrow());
+  private personalGps = loadGps();
   private beacon = new DestinationBeacon();
   private pickupRing = new PickupRing();
   private passengerColor: string | undefined;
@@ -817,7 +832,8 @@ export class Match {
     } else if (command === "camera") {
       if (this.scene) this.setView(nextView(this.scene.camera.view));
     } else if (command === "guideArrow") {
-      this.setGuideArrow(!this.arrow.shown);
+      if (this.gps()) this.setGuideArrow(!this.arrow.shown);
+      else this.hud?.flashNotice("GPS is off");
     } else if (command === "menu") {
       if (hud.modal.open) hud.modal.close();
       else
@@ -826,6 +842,7 @@ export class Match {
           exit: () => this.callbacks.exit(),
           settings: () => this.settings(),
           setView: (view) => this.setView(view),
+          setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
           setMuted: (muted) => this.setMuted(muted),
         });
@@ -839,6 +856,8 @@ export class Match {
   private settings(): MenuSettings {
     return {
       view: this.scene?.camera.view ?? loadView(),
+      gps: this.gps(),
+      partyGpsOff: this.partyGpsOff(),
       guideArrow: this.arrow.shown,
       muted: this.audio.playerMuted,
     };
@@ -849,6 +868,21 @@ export class Match {
     this.scene.camera.view = view;
     saveView(view);
     this.hud?.flashNotice(`Camera: ${VIEW_LABELS[view]}`);
+    this.hud?.modal.syncMenu(this.settings());
+  }
+
+  private gps(): boolean {
+    return gpsOn(this.personalGps, this.setup.party?.settings());
+  }
+
+  private partyGpsOff(): boolean {
+    return this.setup.party?.settings()?.gps === false;
+  }
+
+  private setGps(on: boolean): void {
+    this.personalGps = on;
+    saveGps(on);
+    this.hud?.flashNotice(`GPS: ${on ? "on" : "off"}`);
     this.hud?.modal.syncMenu(this.settings());
   }
 
@@ -1051,12 +1085,14 @@ export class Match {
       ? []
       : unheldCustomers(snapshot?.customers ?? [], this.poachHolds, this.time);
     const hailing = nearestCustomer(position, waiting);
+    const gps = this.gps();
     const guidance =
-      self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs);
+      self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gps);
     const destination = guidance?.target;
     const metres = self?.fare && guidance && !fogged ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
-    const aim = guidance && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
+    const aim =
+      guidance && gps && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
     this.showRoute(
       guidance?.route && aim ? guidance.along : undefined,
       pose.z,
@@ -1098,7 +1134,12 @@ export class Match {
     );
     if (destination) {
       const [x, y] = destination.position;
-      this.beacon.show(x, y, world.groundHeight(x, y), destination.landmark.name);
+      this.beacon.show(
+        x,
+        y,
+        world.groundHeight(x, y),
+        dropoffLabel(destination.landmark.name, metres),
+      );
     } else {
       this.beacon.hide();
     }
@@ -1136,7 +1177,7 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.audio.sound.tick();
-    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length, metres);
+    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1145,6 +1186,7 @@ export class Match {
       parcels: snapshot?.parcels ?? [],
       destination: destination?.position,
       route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
+      routed: gps,
       cabs: [...remotes.values()],
       landmarks: this.landmarks,
     });
@@ -1262,7 +1304,6 @@ export class Match {
     fogged: boolean,
     fx: CabFx,
     waiting: number,
-    metres: number | undefined,
   ): void {
     const fare = self?.fare;
     if (!fare) {
@@ -1306,7 +1347,6 @@ export class Match {
           destination: fare ? (destination?.name ?? "the destination") : undefined,
           waiting,
         }),
-      metresLeft: metres,
       lastFare: mode.onShift && Boolean(fare) && (self?.timeLeft ?? 0) <= 0,
       passengerColor: this.passengerColor,
       passengerName: this.passengerName,
