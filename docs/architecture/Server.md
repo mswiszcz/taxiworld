@@ -257,7 +257,7 @@ stateDiagram-v2
   3. Every cab drives with `stepCar` after `applyEffects` (shared physics and effects, one `CollisionWorld` per city). A human cab takes its steps from its input queue ([[#Input queue]]): zero, one or up to four steps. Hop/dash are consumed by the step that carries them. Each step ticks the cab's effect timers and handles smashed props and splashes; the tick keeps the merged step result (any launch, landing, wall hit; longest air time) for tips.
   4. Traffic moves.
   5. Cab↔cab collisions (with [[Game Rules#Poaching|poach]] checks) and cab↔traffic collisions.
-  6. Tips; parcels; slicks, pigeons and Hail Horn walking.
+  6. Per cab: tips (`observeTips`), then passenger reactions (`observePassenger`: nervous scares, tourist sights); then parcels; slicks, pigeons and Hail Horn walking.
   7. Pickups/dropoffs slowest car first; then benched cabs lose their effects, parked timers, fare and shift clocks.
   8. Live board and crown; once a second customers re-roll and top up around empty cabs; customers and parcels refilled to their scaled counts.
 - `World` sends each client only the tick's events it can see, and every `TICK_RATE / SNAPSHOT_RATE` ticks builds one `SnapshotFrame` (every entity encoded once) and filters it per client to 250 m. See [[Protocol]].
@@ -329,23 +329,24 @@ The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.
 
 ### Game modules
 
-| Path                  | Responsibility                                                                                                       |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `game/lobby.ts`       | Worlds per city, fullest-with-space placement, resume lookup.                                                        |
-| `game/world.ts`       | Clients, welcome, disconnect/park, event filtering, snapshot sending, tick timer.                                    |
-| `game/simulation.ts`  | Cabs, shifts, fares, collisions, poaching, banking, bot balance. Builds the `CityRuntime`.                           |
-| `game/inputQueue.ts`  | Per-cab input queue: ordering, cap, waits and catch-up ([[#Input queue]]).                                           |
-| `game/cab.ts`         | `Cab` model, `isAirborne`, `heightAbove` (the only places that read `z`).                                            |
-| `game/snapshots.ts`   | `SnapshotFrame` (encode once, filter per client) and event visibility.                                               |
-| `game/customers.ts`   | `CustomerPool`: scaled count, out-of-sight spawns, people around empty cabs, re-rolls, poach releases, trimming.     |
-| `game/items.ts`       | Parcels, rank-weighted rolls, item activation, slicks, pigeons, Hail Horn.                                           |
-| `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                                            |
-| `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                                            |
-| `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                                       |
-| `game/roadNetwork.ts` | Traffic lanes split at shared points, joined at endpoints; one-way lanes entered only at their start; traps dropped. |
-| `game/traffic.ts`     | Kinematic traffic: count per lane length, one-way, spacing, slowing (see [[#Traffic]]).                              |
-| `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                                            |
-| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                                       |
+| Path                  | Responsibility                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `game/lobby.ts`       | Worlds per city, fullest-with-space placement, resume lookup.                                                          |
+| `game/world.ts`       | Clients, welcome, disconnect/park, event filtering, snapshot sending, tick timer.                                      |
+| `game/simulation.ts`  | Cabs, shifts, fares, collisions, poaching, banking, bot balance. Builds the `CityRuntime`.                             |
+| `game/inputQueue.ts`  | Per-cab input queue: ordering, cap, waits and catch-up ([[#Input queue]]).                                             |
+| `game/cab.ts`         | `Cab` model, `isAirborne`, `heightAbove` (the only places that read `z`).                                              |
+| `game/snapshots.ts`   | `SnapshotFrame` (encode once, filter per client) and event visibility.                                                 |
+| `game/customers.ts`   | `CustomerPool`: scaled count, out-of-sight spawns, people around empty cabs, re-rolls, poach releases, trimming.       |
+| `game/fares.ts`       | Fare state at pickup (`openFare`), tip factor, nervous scares, tourist sights, group legs and `settle` (drop-off pay). |
+| `game/items.ts`       | Parcels, rank-weighted rolls, item activation, slicks, pigeons, Hail Horn.                                             |
+| `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                                              |
+| `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                                              |
+| `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                                         |
+| `game/roadNetwork.ts` | Traffic lanes split at shared points, joined at endpoints; one-way lanes entered only at their start; traps dropped.   |
+| `game/traffic.ts`     | Kinematic traffic: count per lane length, one-way, spacing, slowing (see [[#Traffic]]).                                |
+| `game/tips.ts`        | `TipTracker`: drift, near miss, hop, combo, poach payout.                                                              |
+| `game/progress.ts`    | Persistence contract: `ShiftOutcome`, `ShiftSink`, `Loadout`, `LoadoutSource`.                                         |
 
 > [!info] Tick cost
 > `npm run bench -w server` on the generated London data (1,995 roads, 1,479 spawn points): building the city runtime (collision world, traffic lanes, bot road graph with clearance checks) takes ~50–130 ms once per city. With **100 humans driving random inputs + 20 bots + 300 traffic** (121 customers, 68 parcels), a tick including snapshot encoding for all clients takes **≈ 5.4 ms mean, ≈ 9.9 ms p95** on terrain London (budget 33 ms; with 40 traffic it was ≈ 2.8 ms mean, ≈ 4.4 ms p95). `Traffic.step` alone is ≈ 0.15 ms for 300 cars; the rest is cab↔traffic collision and near-miss checks. A snapshot averages ≈ 1.9 KB, ≈ 3.4 KB at most (≈ 1.5 KB / 2.2 KB with 40 traffic); events add ≈ 90 bytes per client per second (prop break/restore events go to everyone).

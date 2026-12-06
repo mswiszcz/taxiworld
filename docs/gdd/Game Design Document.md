@@ -79,7 +79,7 @@ Art detail: [[Art Direction]].
 flowchart LR
   L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
   W --> S[On shift: 210 s first, 180 s after]
-  S --> F[Find a customer: colour = distance]
+  S --> F[Find a customer: colour = distance, badge = type]
   F --> P[Stop at the customer]
   P --> D[Drive to the landmark: tips, coins, rivals]
   D --> O{Stopped at the drop-off\nbefore the fare timer ends?}
@@ -108,11 +108,28 @@ Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [
 ### Customers and fares
 
 - Customers wait near roads, cluster at city **hotspots** (stations, squares, markets) and also appear near empty cabs, so nobody drives far to find work.
-- Their **colour** shows how far they want to go, red (short) to green (long). Longer fares pay more and give more time.
+- Their **colour** shows how far they want to go, red (short) to green (long). Longer fares pay more and give more time. For a group, the colour is the whole trip.
 - **Pickup and drop-off** need a near-stop inside a ring, on the ground. A near-stop rather than a full stop suits analogue physics and network latency. Drop-off rings are larger because landmarks have no single door.
 - Every customer is visible to everyone. The first cab to stop gets them; on a tie, the slower cab wins.
-- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more.
+- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more, except for a tourist, who pays for landmarks passed.
 - The **fare timer** scales with the driving route to the destination, with 10 % to spare. The share of time left at drop-off decides Speedy, Normal or Slow and the time bonus.
+
+### Passenger types
+
+Besides the regular passenger, six kinds of customer each change how you should drive their fare. Their badge shows the kind.
+
+| Type          | What they want             | How it changes your driving                                                                                    |
+| ------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| In a Hurry    | A quick drop-off           | Less time on the fare timer, and the fare pays much more.                                                      |
+| Thrill-Seeker | Style                      | Every style tip pays double.                                                                                   |
+| Nervous       | A smooth ride              | Hitting traffic, wall hits, splashes and hard landings shrink a calm bonus. No style tips at all, so no combo. |
+| Group         | Several drop-offs in a row | Each drop-off is a fare, with a bonus at the last one. The colour is the whole trip.                           |
+| Tourist       | Sightseeing                | Passing landmarks close by pays sightseeing tips. More time on the fare timer.                                 |
+| VIP           | A premium ride             | The fare pays double. Rivals see a crown on your cab and can steal the passenger with a softer hit.            |
+
+Exact numbers: [[Game Rules#Passenger types]].
+
+### Tips
 
 ### Tips
 
@@ -128,6 +145,7 @@ Tips are the style reward. They pay only while carrying (except Poach), build up
 | Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
+- A Thrill-Seeker doubles every style tip. A Nervous passenger pays none.
 - Air only pays when it comes from the world or clears a car. A hop on flat ground pays nothing, so the hop button is never a money button.
 - **Combos:** tips close together raise a combo that multiplies each tip, capped. Hitting traffic, splashing, or the fare ending resets it. Walls and other cabs do not, so rivals cannot break your combo by bumping you.
 - Style must be **visible**: every tip pops in loud type with its amount, the combo counter grows, the driver fist-pumps and crowds cheer. A bigger combo should look and sound bigger.
