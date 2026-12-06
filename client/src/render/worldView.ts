@@ -413,7 +413,7 @@ export class WorldView {
     for (const glass of this.cabGlass.values()) glass.begin();
     this.figures.begin();
     this.passengers.begin();
-    this.shadows.begin();
+    this.shadows.begin(frame.eye);
     this.halos.begin(frame.eye);
 
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
