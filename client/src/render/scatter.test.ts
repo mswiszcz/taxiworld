@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   pointInPolygon,
   type Building,
@@ -8,7 +8,9 @@ import {
   type Shortcut,
   type Vec2,
 } from "@taxiworld/shared";
-import { distanceToSegment } from "./cityMath.ts";
+import { buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
+import { distanceToSegment, SpatialGrid } from "./cityMath.ts";
+import { rail } from "./groundFootprint.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { facadeStyle } from "./facades.ts";
 import { propVariation } from "./vegetation.ts";
@@ -18,9 +20,11 @@ import {
   RADIUS,
   scatterStreetLife,
   type ScatterCity,
+  type ScatterItem,
   type ScatterKind,
   type ScatterWorld,
 } from "./scatter.ts";
+import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -51,20 +55,9 @@ const bareAvenue: Road = {
 
 const isTree = (item: { kind: string }) => item.kind.startsWith("tree");
 
-const empty: ScatterCity = {
-  roads: [],
-  areas: [],
-  buildings: [],
-  props: [],
-  landmarks: [],
-  spawnPoints: [],
-};
-
-const open = { isFree: () => true };
-
 describe("scatterStreetLife", () => {
   describe("with a major road", () => {
-    const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+    const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
 
     it("lines it with lamps and trees", () => {
       const kinds = new Set(items.map((item) => item.kind));
@@ -86,14 +79,14 @@ describe("scatterStreetLife", () => {
     });
 
     it("is deterministic", () => {
-      expect(scatterStreetLife({ ...empty, roads: [avenue] }, open)).toEqual(items);
+      expect(scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld)).toEqual(items);
     });
   });
 
   describe("with one street", () => {
     it("mostly plants a single species", () => {
-      const trees = scatterStreetLife({ ...empty, roads: [avenue] }, open).filter((item) =>
-        item.kind.startsWith("tree"),
+      const trees = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld).filter(
+        (item) => item.kind.startsWith("tree"),
       );
       const counts = new Map<string, number>();
       for (const { kind } of trees) counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -105,11 +98,11 @@ describe("scatterStreetLife", () => {
     const shopSide = (front: number) =>
       scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           roads: [avenue],
           buildings: [{ height: 10, base: 0, footprint: square(0, front, 600) }],
         },
-        open,
+        openWorld,
       ).filter((item) => item.position[1] > 0 && ["planter", "bench"].includes(item.kind));
 
     it("lines wide pavements with props", () => {
@@ -130,7 +123,7 @@ describe("scatterStreetLife", () => {
 
   describe("without buildings beside the road", () => {
     it("fills the open pavement with a row", () => {
-      const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
       expect(
         items.filter((item) => Math.abs(Math.abs(item.position[1]) - 14) < 0.1).length,
       ).toBeGreaterThan(10);
@@ -141,8 +134,8 @@ describe("scatterStreetLife", () => {
     it("fills its interior", () => {
       const plaza = square(0, 0, 100);
       const items = scatterStreetLife(
-        { ...empty, areas: [{ kind: "plaza", polygon: plaza }] },
-        open,
+        { ...emptyScatterCity, areas: [{ kind: "plaza", polygon: plaza }] },
+        openWorld,
       );
       const inner = items.filter(({ position: [x, y] }) => x > 10 && x < 90 && y > 10 && y < 90);
       expect(inner.length).toBeGreaterThan(5);
@@ -152,7 +145,7 @@ describe("scatterStreetLife", () => {
 
   describe("with a street not picked as tree-lined", () => {
     it("leaves its pavements without trees", () => {
-      const items = scatterStreetLife({ ...empty, roads: [bareAvenue] }, open);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareAvenue] }, openWorld);
       expect(items.filter(isTree)).toEqual([]);
     });
   });
@@ -161,8 +154,8 @@ describe("scatterStreetLife", () => {
     it("plants the park closer together", () => {
       const park = square(0, 40, 600);
       const trees = scatterStreetLife(
-        { ...empty, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
-        open,
+        { ...emptyScatterCity, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
+        openWorld,
       ).filter(isTree);
       const inPark = trees.filter(({ position: [x, y] }) => pointInPolygon(x, y, park));
       const onStreet = trees.filter((tree) => !inPark.includes(tree));
@@ -188,8 +181,8 @@ describe("scatterStreetLife", () => {
   describe("with lower density", () => {
     it("places fewer trees", () => {
       const trees = (density: number) =>
-        scatterStreetLife({ ...empty, roads: [avenue] }, open, density).filter((item) =>
-          item.kind.startsWith("tree"),
+        scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld, density).filter(
+          (item) => item.kind.startsWith("tree"),
         ).length;
       expect(trees(0.35)).toBeLessThan(trees(1));
     });
@@ -199,8 +192,8 @@ describe("scatterStreetLife", () => {
     it("places nothing inside it", () => {
       const footprint = square(100, 6.5, 200);
       const items = scatterStreetLife(
-        { ...empty, roads: [avenue], buildings: [{ height: 10, base: 0, footprint }] },
-        open,
+        { ...emptyScatterCity, roads: [avenue], buildings: [{ height: 10, base: 0, footprint }] },
+        openWorld,
       );
       expect(
         items.some(({ position }) => pointInPolygon(position[0], position[1], footprint)),
@@ -212,12 +205,12 @@ describe("scatterStreetLife", () => {
     it("keeps clear of both", () => {
       const items = scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           roads: [avenue],
           landmarks: [{ id: "x", name: "X", position: [300, 9] }],
           props: [{ kind: "bin", position: [150, 8.6], heading: 0 }],
         },
-        open,
+        openWorld,
       );
       for (const { position } of items) {
         expect(Math.hypot(position[0] - 300, position[1] - 9)).toBeGreaterThan(9);
@@ -228,7 +221,10 @@ describe("scatterStreetLife", () => {
 
   describe("when the world blocks a spot", () => {
     it("skips it", () => {
-      const items = scatterStreetLife({ ...empty, roads: [avenue] }, { isFree: (x) => x > 300 });
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue] },
+        { isFree: (x) => x > 300 },
+      );
       expect(items.every(({ position }) => position[0] > 300)).toBe(true);
     });
   });
@@ -237,7 +233,10 @@ describe("scatterStreetLife", () => {
     const park = square(0, 0, 120);
 
     it("plants trees inside it", () => {
-      const items = scatterStreetLife({ ...empty, areas: [{ kind: "park", polygon: park }] }, open);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, areas: [{ kind: "park", polygon: park }] },
+        openWorld,
+      );
       const trees = items.filter((item) => item.kind.startsWith("tree"));
       expect(trees.length).toBeGreaterThan(20);
       for (const { position } of trees)
@@ -247,13 +246,13 @@ describe("scatterStreetLife", () => {
     it("leaves ramp run-ups clear", () => {
       const items = scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           areas: [{ kind: "park", polygon: park }],
           props: [
             { kind: "ramp", position: [60, 60], heading: 0, length: 10, width: 6, height: 2 },
           ],
         },
-        open,
+        openWorld,
       );
       const inLane = items.filter(
         ({ position }) => Math.abs(position[1] - 60) < 6 && position[0] > 15 && position[0] < 85,
@@ -264,7 +263,7 @@ describe("scatterStreetLife", () => {
 
   describe("with a shortcut across a park", () => {
     const park: ScatterCity = {
-      ...empty,
+      ...emptyScatterCity,
       roads: [avenue],
       areas: [{ kind: "park", polygon: square(0, 10, 120) }],
     };
@@ -282,8 +281,8 @@ describe("scatterStreetLife", () => {
     ];
 
     it("keeps every item 4 m off the path", () => {
-      const before = scatterStreetLife(park, open);
-      const items = scatterStreetLife({ ...park, shortcuts: [shortcut(crossing)] }, open);
+      const before = scatterStreetLife(park, openWorld);
+      const items = scatterStreetLife({ ...park, shortcuts: [shortcut(crossing)] }, openWorld);
       const offPath = ({ position: [x, y] }: { position: Vec2 }) =>
         Math.min(
           distanceToSegment(x, y, crossing[0]!, crossing[1]!),
@@ -298,15 +297,15 @@ describe("scatterStreetLife", () => {
         [900, 900],
         [990, 990],
       ]);
-      expect(scatterStreetLife({ ...park, shortcuts: [far] }, open)).toEqual(
-        scatterStreetLife(park, open),
+      expect(scatterStreetLife({ ...park, shortcuts: [far] }, openWorld)).toEqual(
+        scatterStreetLife(park, openWorld),
       );
     });
   });
 
   describe("with a shortcut beside a street tree", () => {
-    const city = { ...empty, roads: [avenue] };
-    const tree = scatterStreetLife(city, open).find(
+    const city = { ...emptyScatterCity, roads: [avenue] };
+    const tree = scatterStreetLife(city, openWorld).find(
       (item) => isTree(item) && item.position[1] > 0,
     )!;
     const [tx, ty] = tree.position;
@@ -325,7 +324,7 @@ describe("scatterStreetLife", () => {
         [tx + 4.2, ty - 30],
         [tx + 4.2, ty + 30],
       ];
-      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [])] }, open);
+      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [])] }, openWorld);
       expect(items.some(survives)).toBe(false);
     });
 
@@ -334,7 +333,7 @@ describe("scatterStreetLife", () => {
         [tx + 4.6, ty - 30],
         [tx + 4.6, ty + 30],
       ];
-      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [])] }, open);
+      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [])] }, openWorld);
       expect(items.some(survives)).toBe(true);
     });
 
@@ -344,7 +343,7 @@ describe("scatterStreetLife", () => {
         [tx + 6, ty + 30],
       ];
       const gate = { left: [tx + 2.5, ty] as Vec2, right: [tx + 9.5, ty] as Vec2 };
-      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [gate])] }, open);
+      const items = scatterStreetLife({ ...city, shortcuts: [shortcut(path, [gate])] }, openWorld);
       expect(items.some(survives)).toBe(false);
       for (const end of [gate.left, gate.right]) {
         for (const item of items.filter(isTree)) {
@@ -377,19 +376,9 @@ describe("scatterStreetLife", () => {
           [0, 10],
         ],
       };
-      const items = scatterStreetLife({ ...empty, roads: [nb, sb] }, open);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: [nb, sb] }, openWorld);
       const inMedian = items.filter(({ position: [, y] }) => y > -3.5 && y < 13.5);
       expect(inMedian).toEqual([]);
-    });
-
-    it("keeps every prop in london clear of filled lane gaps", { timeout: 30_000 }, () => {
-      const london = JSON.parse(
-        fs.readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
-      ) as CityData;
-      const items = scatterStreetLife(london, open, 1);
-      const { gaps } = findLaneGapStrips(london.roads);
-      const onGap = items.filter(({ position: [x, y] }) => insideFilledGap(x, y, gaps, 0.25));
-      expect(onGap).toEqual([]);
     });
   });
 });
@@ -409,7 +398,7 @@ function parallelRoads(count: number, kind: Road["kind"], width: number): Road[]
 }
 
 function litShare(roads: Road[], kerbRow: number): number {
-  const items = scatterStreetLife({ ...empty, roads }, open);
+  const items = scatterStreetLife({ ...emptyScatterCity, roads }, openWorld);
   const row = roads[0]!.width / 2 + kerbRow;
   const lined = roads.filter((_, i) =>
     items.some((item) => isTree(item) && Math.abs(Math.abs(item.position[1] - i * 80) - row) < 0.4),
@@ -438,8 +427,8 @@ describe("tree-lined share", () => {
 describe("autumn trees", () => {
   it("make up about one tree in ten", () => {
     const trees = scatterStreetLife(
-      { ...empty, roads: parallelRoads(150, "major", 12) },
-      open,
+      { ...emptyScatterCity, roads: parallelRoads(150, "major", 12) },
+      openWorld,
     ).filter(isTree);
     const share = trees.filter((tree) => tree.kind === "tree_autumn").length / trees.length;
     expect(share).toBeGreaterThan(0.05);
@@ -471,20 +460,23 @@ describe("with degenerate roads", () => {
       bridge: false,
       points: points.map((p) => [...p]),
     };
-    expect(scatterStreetLife({ ...empty, roads: [road] }, open)).toEqual([]);
+    expect(scatterStreetLife({ ...emptyScatterCity, roads: [road] }, openWorld)).toEqual([]);
   });
 
   it("places nothing on a bridge", () => {
-    expect(scatterStreetLife({ ...empty, roads: [{ ...avenue, bridge: true }] }, open)).toEqual([]);
+    expect(
+      scatterStreetLife({ ...emptyScatterCity, roads: [{ ...avenue, bridge: true }] }, openWorld),
+    ).toEqual([]);
   });
 });
 
 describe("plants", () => {
   const park = square(0, 0, 120);
   const inPark = (kind: string) =>
-    scatterStreetLife({ ...empty, areas: [{ kind: "park", polygon: park }] }, open).filter(
-      (item) => item.kind === kind,
-    );
+    scatterStreetLife(
+      { ...emptyScatterCity, areas: [{ kind: "park", polygon: park }] },
+      openWorld,
+    ).filter((item) => item.kind === kind);
 
   describe("with a park", () => {
     it.each(["bush", "hedge"])("plants %s inside it", (kind) => {
@@ -504,8 +496,8 @@ describe("plants", () => {
 
     it("plants none at zero density", () => {
       const items = scatterStreetLife(
-        { ...empty, areas: [{ kind: "park", polygon: park }] },
-        open,
+        { ...emptyScatterCity, areas: [{ kind: "park", polygon: park }] },
+        openWorld,
         0,
       );
       expect(items.filter((item) => PLANTS.includes(item.kind))).toEqual([]);
@@ -514,7 +506,7 @@ describe("plants", () => {
 
   describe("with a bare street", () => {
     it("plants no bushes or hedges", () => {
-      const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
       expect(items.filter((item) => ["bush", "hedge"].includes(item.kind))).toEqual([]);
     });
   });
@@ -547,11 +539,11 @@ describe("plants", () => {
     ) =>
       scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           roads: [street, ...(options.extraRoads ?? [])],
           buildings: terrace(front),
         },
-        options.world ?? open,
+        options.world ?? openWorld,
       ).filter((item) => item.kind === "hedge" && item.position[1] > 0);
     const clusters = (hedges: { position: Vec2 }[]) => {
       const xs = hedges.map((hedge) => hedge.position[0]).sort((a, b) => a - b);
@@ -613,8 +605,8 @@ describe("plants", () => {
     it("keeps hedges away from the stop", () => {
       const park = square(0, 12, 600);
       const items = scatterStreetLife(
-        { ...empty, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
-        open,
+        { ...emptyScatterCity, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
+        openWorld,
       );
       const stops = items.filter((item) => item.kind === "bus_stop");
       expect(stops.length).toBeGreaterThan(0);
@@ -632,11 +624,11 @@ describe("plants", () => {
     it("sets flower planters among the props", () => {
       const items = scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           roads: [avenue],
           buildings: [{ height: 10, base: 0, footprint: square(0, 15, 600) }],
         },
-        open,
+        openWorld,
       );
       expect(items.some((item) => item.kind === "flower_planter")).toBe(true);
     });
@@ -653,11 +645,11 @@ describe("plants", () => {
       };
       const items = scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           roads: [avenue, cross],
           buildings: [{ height: 10, base: 0, footprint: square(0, 15, 250) }],
         },
-        open,
+        openWorld,
       ).filter((item) => PLANTS.includes(item.kind));
       for (const { position } of items) {
         expect(distanceToSegment(position[0], position[1], [0, 0], [600, 0])).toBeGreaterThan(6);
@@ -671,7 +663,7 @@ describe("canopy trees on minor roads", () => {
   const minors = parallelRoads(120, "minor", 6);
 
   it("plants round and autumn trees beside a minor road with room", () => {
-    const kerbRow = scatterStreetLife({ ...empty, roads: minors }, open).filter(
+    const kerbRow = scatterStreetLife({ ...emptyScatterCity, roads: minors }, openWorld).filter(
       (item) => Math.abs(item.position[1] - Math.round(item.position[1] / 80) * 80) < 6.5,
     );
     const kinds = new Set(kerbRow.map((item) => item.kind));
@@ -680,7 +672,7 @@ describe("canopy trees on minor roads", () => {
   });
 
   it("never lets a canopy tree's trunk stand within clearance of the carriageway", () => {
-    const trees = scatterStreetLife({ ...empty, roads: minors }, open).filter(
+    const trees = scatterStreetLife({ ...emptyScatterCity, roads: minors }, openWorld).filter(
       (item) => item.kind === "tree_round" || item.kind === "tree_autumn",
     );
     for (const { position } of trees) {
@@ -693,7 +685,7 @@ describe("canopy trees on minor roads", () => {
     const walls = [square(-10, 4.2, 1000), square(-10, -1004.2, 1000)];
     const items = scatterStreetLife(
       {
-        ...empty,
+        ...emptyScatterCity,
         roads: [
           {
             kind: "minor",
@@ -707,19 +699,19 @@ describe("canopy trees on minor roads", () => {
         ],
         buildings: walls.map((footprint) => ({ height: 9, base: 0, footprint })),
       },
-      open,
+      openWorld,
     );
     expect(items.filter((item) => item.kind.startsWith("tree"))).toEqual([]);
   });
 });
 
 describe("tree clearance from a keepout", () => {
-  const city = { ...empty, roads: [avenue] };
+  const city = { ...emptyScatterCity, roads: [avenue] };
 
   it("keeps a whole crown away from the marked spot", () => {
-    const tree = scatterStreetLife(city, open).find(isTree)!;
+    const tree = scatterStreetLife(city, openWorld).find(isTree)!;
     const keepout = { position: [tree.position[0] + 1.5, tree.position[1]] as Vec2, radius: 0.1 };
-    const trees = scatterStreetLife(city, open, 1, [keepout]).filter(isTree);
+    const trees = scatterStreetLife(city, openWorld, 1, [keepout]).filter(isTree);
     expect(trees.length).toBeGreaterThan(0);
     for (const item of trees) {
       const gap = Math.hypot(
@@ -746,20 +738,20 @@ describe("block dressing switch", () => {
 
   describe("with dressing on", () => {
     it("dresses the school plazas", () => {
-      const counts = countKinds(scatterStreetLife(school, open));
+      const counts = countKinds(scatterStreetLife(school, openWorld));
       expect(DRESSING_KINDS.some((kind) => (counts[kind] ?? 0) > 0)).toBe(true);
     });
   });
 
   describe("with dressing off", () => {
-    const undressed = countKinds(scatterStreetLife(school, open, 1, [], [], [], false));
+    const undressed = countKinds(scatterStreetLife(school, openWorld, 1, [], [], [], false));
 
     it("places no dressing kind", () => {
       for (const kind of DRESSING_KINDS) expect(undressed[kind]).toBeUndefined();
     });
 
     it("leaves every other kind as it was", () => {
-      const dressed = countKinds(scatterStreetLife(school, open));
+      const dressed = countKinds(scatterStreetLife(school, openWorld));
       for (const kind of DRESSING_KINDS) delete dressed[kind];
       expect(undressed).toEqual(dressed);
     });
@@ -774,11 +766,11 @@ describe("tree canopies", () => {
     const wallY = 11;
     const items = scatterStreetLife(
       {
-        ...empty,
+        ...emptyScatterCity,
         roads: [avenue],
         buildings: [{ height: 10, base: 0, footprint: square(0, wallY, 600) }],
       },
-      open,
+      openWorld,
     );
     const trees = items.filter(isTree);
 
@@ -795,7 +787,10 @@ describe("tree canopies", () => {
 
   describe("with poles beside many roads", () => {
     const poles = ["lamp_post", "street_sign", "traffic_light", "banner_pole"];
-    const items = scatterStreetLife({ ...empty, roads: parallelRoads(30, "major", 12) }, open);
+    const items = scatterStreetLife(
+      { ...emptyScatterCity, roads: parallelRoads(30, "major", 12) },
+      openWorld,
+    );
     const trees = items.filter(isTree);
     const swallowed = items
       .filter((item) => poles.includes(item.kind))
@@ -815,5 +810,124 @@ describe("tree canopies", () => {
     it("keeps every pole outside every crown", () => {
       expect(swallowed).toEqual([]);
     });
+  });
+});
+
+describe("london at city scale", () => {
+  const WHOLE_CITY_TIMEOUT = 60_000;
+  const FLAT: CitySurface = {
+    surfaceHeight: () => 0,
+    terrainHeight: () => 0,
+    deckHeight: () => 0,
+    waterLevel: () => 2,
+  };
+  const POLES: ScatterKind[] = ["lamp_post", "traffic_light", "street_sign", "banner_pole"];
+  const london = JSON.parse(
+    fs.readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
+  ) as CityData;
+  let items: ScatterItem[] = [];
+  let neighbours: SpatialGrid<ScatterItem>;
+
+  beforeAll(() => {
+    const { crossings, shops } = buildCityGeometry(london, FLAT);
+    items = scatterStreetLife(london, openWorld, 1, [], crossings, shops);
+    neighbours = new SpatialGrid<ScatterItem>(16);
+    for (const item of items) {
+      neighbours.insertBox(
+        item.position[0],
+        item.position[1],
+        item.position[0],
+        item.position[1],
+        item,
+      );
+    }
+  }, WHOLE_CITY_TIMEOUT);
+
+  const near = ([x, y]: Vec2, reach: number) => neighbours.near(x, y, reach);
+
+  it("dresses the blocks", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const kinds = new Set<string>(items.map((item) => item.kind));
+    for (const kind of DRESSING_KINDS) expect(kinds.has(kind)).toBe(true);
+  });
+
+  it("keeps every prop clear of filled lane gaps", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const { gaps } = findLaneGapStrips(london.roads);
+    expect(items.filter(({ position: [x, y] }) => insideFilledGap(x, y, gaps, 0.25))).toEqual([]);
+  });
+
+  it("keeps every prop off the carriageways", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const lanes = new SpatialGrid<[Vec2, Vec2, number]>(32);
+    for (const road of london.roads) {
+      if (road.bridge || road.kind === "pedestrian") continue;
+      road.points.slice(1).forEach((b, i) => {
+        const a = road.points[i]!;
+        lanes.insertBox(
+          Math.min(a[0], b[0]),
+          Math.min(a[1], b[1]),
+          Math.max(a[0], b[0]),
+          Math.max(a[1], b[1]),
+          [a, b, road.width / 2],
+        );
+      });
+    }
+    const onRoad = items.filter(({ position: [x, y] }) =>
+      [...lanes.near(x, y, 0)].some(([a, b, half]) => distanceToSegment(x, y, a, b) < half),
+    );
+    expect(onRoad).toEqual([]);
+  });
+
+  it("keeps every prop off the shortcuts", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const paths = london.shortcuts!.flatMap(({ path }) =>
+      path.slice(1).map((b, i): [Vec2, Vec2] => [path[i]!, b]),
+    );
+    expect(paths.length).toBeGreaterThan(10);
+    const onPath = items.filter(({ position: [x, y] }) =>
+      paths.some(([a, b]) => distanceToSegment(x, y, a, b) < 4),
+    );
+    expect(onPath).toEqual([]);
+  });
+
+  it("stands nothing within a guard rail", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const rails = items.filter((item) => item.kind === "guard_rail");
+    expect(rails.length).toBeGreaterThan(100);
+    const crowded = rails.flatMap((item) => {
+      const { from, to } = rail(item.position, item.heading);
+      return [...near(item.position, 4)].filter(
+        (other) =>
+          other !== item && distanceToSegment(other.position[0], other.position[1], from, to) < 0.2,
+      );
+    });
+    expect(crowded).toEqual([]);
+  });
+
+  it("keeps crowns off facades and poles", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const trees = items.filter(isTree);
+    const crown = ({ kind, position }: ScatterItem) =>
+      CANOPY_HALF_WIDTH[kind]! * propVariation(kind, position[0], position[1]).size;
+    const poked = trees.filter((tree) => {
+      const reach = crown(tree) - CROWN_WALL_OVERLAP;
+      return london.buildings.some(({ footprint }) =>
+        footprint.some(
+          (a, i) =>
+            distanceToSegment(
+              tree.position[0],
+              tree.position[1],
+              a,
+              footprint[(i + 1) % footprint.length]!,
+            ) < reach,
+        ),
+      );
+    });
+    const swallowed = trees.flatMap((tree) =>
+      [...near(tree.position, 4)].filter(
+        (other) =>
+          POLES.includes(other.kind) &&
+          Math.hypot(other.position[0] - tree.position[0], other.position[1] - tree.position[1]) <
+            crown(tree),
+      ),
+    );
+    expect(trees.length).toBeGreaterThan(1000);
+    expect(poked).toEqual([]);
+    expect(swallowed).toEqual([]);
   });
 });
