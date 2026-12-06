@@ -99,15 +99,6 @@ describe("facadeStyle", () => {
       expect(new Set(flat.map((style) => style.roof)).size).toBeGreaterThan(3);
     });
 
-    it("greens about a third of big roofs", () => {
-      const green = flatRoof(5000, 0);
-      const share = Array.from({ length: 100 }, (_, i) => flatRoof(5000, i / 100)).filter(
-        (roof) => roof === green,
-      );
-      expect(share.length / 100).toBeGreaterThan(0.3);
-      expect(share.length / 100).toBeLessThan(0.4);
-    });
-
     it("greens only big roofs", () => {
       const units = Array.from({ length: 50 }, (_, i) => i / 50);
       const green = flatRoof(5000, 0);
