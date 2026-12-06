@@ -122,6 +122,48 @@ describe("describeModel", () => {
     expect(report.materials).toEqual(["tyre"]);
   });
 
+  describe("with part variants", () => {
+    function named<T extends { name: string }>(node: T, name: string): T {
+      node.name = name;
+      return node;
+    }
+
+    function kitScene() {
+      const root = named(new Group(), "cabbie");
+      root.add(named(new Mesh(new BoxGeometry()), "body"));
+      root.add(named(new Mesh(new BoxGeometry()), "hood_0"));
+      root.add(
+        named(new Group().add(new Mesh(new BoxGeometry()), new Mesh(new BoxGeometry())), "hood_1"),
+      );
+      for (const tag of ["fl", "fr"]) {
+        const wheel = named(new Group(), `wheel_${tag}`);
+        wheel.add(named(new Mesh(new BoxGeometry()), `rims_0_${tag}`));
+        wheel.add(named(new Mesh(new BoxGeometry()), `rims_2_${tag}`));
+        root.add(wheel);
+      }
+      return new Group().add(root);
+    }
+
+    it("counts the default kit", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.kit?.stock).toBe(48);
+    });
+
+    it("counts the heaviest kit", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.kit?.heaviest).toBe(60);
+    });
+
+    it("still reports every triangle", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.tris).toBe(96);
+    });
+  });
+
+  describe("without part variants", () => {
+    it("has no kit", () => {
+      const scene = new Group().add(new Group().add(new Mesh(new BoxGeometry())));
+      expect(describeModel("cab.glb", 10, scene).roots[0]!.kit).toBeUndefined();
+    });
+  });
+
   describe("with an empty scene", () => {
     it("has no roots", () => {
       expect(describeModel("cab.glb", 0, new Group()).roots).toEqual([]);
@@ -146,6 +188,41 @@ describe("checkModels", () => {
   it("allows tris exactly at budget", () => {
     const exact = cab({ roots: [{ ...cab().roots[0]!, tris: 6000 }] });
     expect(checkModels([exact, traffic()], budgets())).toEqual([]);
+  });
+
+  describe("with a kit budget", () => {
+    const kitBudgets = () => {
+      const base = budgets();
+      base.families.cab!.heaviestTris = 7500;
+      return base;
+    };
+    const kitCab = (stock: number, heaviest: number) =>
+      cab({ roots: [{ ...cab().roots[0]!, tris: 9000, kit: { stock, heaviest } }] });
+
+    it("judges the default kit, not every variant", () => {
+      expect(checkModels([kitCab(6000, 7500), traffic()], kitBudgets())).toEqual([]);
+    });
+
+    it("names an over-budget default kit", () => {
+      expect(checkModels([kitCab(6100, 7000), traffic()], kitBudgets())).toEqual([
+        'cab.glb: root "cabbie" has 6100 tris with the default kit, over the cab budget of 6000',
+      ]);
+    });
+
+    it("names an over-budget heaviest kit", () => {
+      expect(checkModels([kitCab(5000, 7600), traffic()], kitBudgets())).toEqual([
+        'cab.glb: root "cabbie" has 7600 tris with the heaviest kit, over the cab budget of 7500',
+      ]);
+    });
+
+    describe("without part nodes", () => {
+      it("judges every triangle", () => {
+        const plain = cab({ roots: [{ ...cab().roots[0]!, tris: 6100 }] });
+        expect(checkModels([plain, traffic()], kitBudgets())).toEqual([
+          'cab.glb: root "cabbie" has 6100 tris, over the cab budget of 6000',
+        ]);
+      });
+    });
   });
 
   describe("without a required node", () => {

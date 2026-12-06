@@ -26,7 +26,7 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 | Role              | Colours                                                                                                                                                                                                          |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Taxi hero         | yellow `#FFC21A`, shade `#E39A00`, checker black `#1B1B1F` / white                                                                                                                                               |
+| Taxi hero         | yellow `#FFD22E` (brightened from `#FFC21A` toward the board), shade `#E39A00`, checker black `#1B1B1F` / white                                                                                                  |
 | Sky               | painted panorama with white clouds (`tools/art/sky/`); fog and background `#A8D1FD` (`render/environment.ts`)                                                                                                    |
 | London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                                                                                                                                         |
 | Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`                                                                                                                 |

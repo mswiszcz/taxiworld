@@ -23,7 +23,7 @@ export const CARS: Record<CarId, CarSpec> = {
     id: "cabbie",
     name: "Hackney Classic",
     tagline: "Tall, tough, turns on a sixpence.",
-    color: "#ffc21a",
+    color: "#ffd22e",
     maxSpeed: 38,
     reverseSpeed: 10,
     acceleration: 15,

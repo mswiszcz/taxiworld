@@ -52,7 +52,7 @@ import {
 import { Figures, type Figure } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
-import { CAB_GLASS, buildCar, takeGlass } from "./models/car.ts";
+import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import {
   birdGeometry,
   busGeometry,
@@ -186,7 +186,7 @@ export class WorldView {
   readonly particles = new Particles();
   private readonly cabBatches = new Map<string, InstanceLayer[]>();
   private readonly cabMaterials = new Map<Texture, MeshStandardMaterial>();
-  private readonly cabGlass = new Map<CarId, { layer: InstanceLayer; geometry: BufferGeometry }>();
+  private readonly cabGlass = new Map<string, { layer: InstanceLayer; geometry: BufferGeometry }>();
   private readonly layers: InstanceLayer[] = [];
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
   private readonly traffic: Map<TrafficVariant, InstanceLayer>;
@@ -434,7 +434,7 @@ export class WorldView {
       const batch = this.cabBatch(cab.car, cab.driver, cab.tier, cab.look);
       const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
       for (const layer of batch) layer.pushMatrix(body);
-      this.cabGlass.get(cab.car)?.layer.pushMatrix(body);
+      this.cabGlass.get(glassKey(cab.car, cab.look))?.layer.pushMatrix(body);
       const seat = this.cabSeats.get(cab.car);
       if (cab.passenger && seat) this.passengers.push(body, seat, cab.passenger);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
@@ -554,7 +554,7 @@ export class WorldView {
     const rig = buildCar(car, driver, tier, look);
     try {
       if (!this.cabLamps.has(car)) this.cabLamps.set(car, carLamps(rig.root));
-      this.keepGlass(car, takeGlass(rig.root));
+      this.keepGlass(car, look, takeGlass(rig.root));
       this.cabAxles.set(car, rig.axles);
       if (rig.passengerSeat) this.cabSeats.set(car, rig.passengerSeat);
       batch = bakeCabParts(rig.root).map(({ geometry, map }) => {
@@ -588,21 +588,24 @@ export class WorldView {
     let material = this.cabMaterials.get(map);
     if (!material) {
       material = this.own(reflectSky(bakedMaterial.clone(), REFLECTION.baked));
-      material.map = map;
+      material.map = map.channel ? map.clone() : map;
+      if (material.map !== map) this.owned.push(material.map);
+      material.map.channel = 0;
       this.cabMaterials.set(map, material);
     }
     return material;
   }
 
-  private keepGlass(car: CarId, geometry: BufferGeometry | undefined): void {
+  private keepGlass(car: CarId, look: CabLook, geometry: BufferGeometry | undefined): void {
     if (!geometry) return;
-    if (this.cabGlass.has(car)) {
+    const key = glassKey(car, look);
+    if (this.cabGlass.has(key)) {
       geometry.dispose();
       return;
     }
-    const layer = new InstanceLayer(this.root, geometry, CAB_GLASS);
+    const layer = new InstanceLayer(this.root, geometry, glassMaterial(look.windowTint));
     layer.begin();
-    this.cabGlass.set(car, { layer, geometry });
+    this.cabGlass.set(key, { layer, geometry });
   }
 
   private drawTraffic(frame: WorldViewFrame): void {
@@ -910,4 +913,8 @@ export class WorldView {
     this.owned.push(material);
     return material;
   }
+}
+
+function glassKey(car: CarId, look: CabLook): string {
+  return `${car}|${look.windowTint ?? ""}`;
 }

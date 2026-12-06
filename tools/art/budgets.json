@@ -4,6 +4,7 @@
     "cab": {
       "assets": ["cabbie.glb"],
       "trisPerRoot": 6000,
+      "heaviestTris": 7500,
       "nodes": [
         "wheel_fl",
         "wheel_fr",
