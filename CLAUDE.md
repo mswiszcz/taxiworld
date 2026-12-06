@@ -19,6 +19,7 @@ In development, not released: there are no real players and no production data. 
 - World coordinates are metres in a local plane: `x` = east, `y` = north, origin at the city's `origin` lat/lon. Heading is radians, 0 = east, counter-clockwise. three.js mapping: `(x, z_height, -y)` → `Vector3(x, height, -y)`.
 - Server is authoritative. Client messages are validated with the zod schemas in `shared/src/protocol.ts`.
 - Persistent data → Postgres (`DATABASE_URL`). Realtime/ephemeral state (auth sessions) → Redis (`REDIS_URL`). Never hardcode connection settings; see `.env.example`.
+- 3D models: Tripo only generates (or regenerates) a model. Everything after that is done in Blender through the scripts in `tools/art/`: rescaling, orientation, placing a piece on the body, repairing or rebuilding bad geometry, cleanup. Before regenerating a model, check whether a Blender fix does the job. See `docs/art/Model Delivery.md`.
 
 ## Commands
 
