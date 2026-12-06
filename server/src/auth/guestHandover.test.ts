@@ -72,6 +72,19 @@ describe("handOverGuest", () => {
     expect((await school.stars(GUEST))[lesson]).toBe(0);
   });
 
+  describe("when the guest spent a repaid reward", () => {
+    it("still hands over without overdraw", async () => {
+      for (const ownerId of [userId, GUEST]) {
+        await wallet.credit(database.pool, ownerId, 100, "challenge", "d-1");
+      }
+      await loadouts.buy(userId, "roofSignViolet");
+      await loadouts.buy(GUEST, "roofSignWhite");
+      await handOver();
+      expect(await wallet.balance(userId)).toBe(0);
+      expect(await loadouts.owned(userId)).toContain("roofSignWhite");
+    });
+  });
+
   describe("when both were paid for the same stars", () => {
     it("keeps the best and pays once", async () => {
       await earn(userId, 3);

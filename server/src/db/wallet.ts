@@ -72,6 +72,13 @@ export class WalletRepository {
     await client.query("DELETE FROM wallets WHERE owner_id = $1", [fromOwner]);
     const coins = Number(rows[0]!.coins);
     if (coins === 0) return;
+    if (coins < 0) {
+      await client.query(
+        "UPDATE wallets SET coins = GREATEST(coins + $2, 0), updated_at = now() WHERE owner_id = $1",
+        [toOwner, coins],
+      );
+      return;
+    }
     await client.query(
       `INSERT INTO wallets (owner_id, coins) VALUES ($1, $2)
        ON CONFLICT (owner_id) DO UPDATE SET coins = wallets.coins + EXCLUDED.coins, updated_at = now()`,
