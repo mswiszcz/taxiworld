@@ -37,7 +37,7 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 ## Lighting & rendering (three.js)
 
 - `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.37, metalness 0.12, reflecting the sky environment, for a toy-glossy look.
-- Hemisphere light (pale lilac `#DCD6E2` sky, warm `#C9A988` ground, intensity 2.75) + one warm directional sun (`#FFE0B8`, intensity 3.0, about 53° elevation from the south-west, a fixed midday) with soft shadows; a graded tone curve (Neutral, then saturation 1.18, contrast 1.06, cool shadows and warm highlights) on every profile, exposure 1.1, sRGB output. Targets: lit road L 0.38–0.48, shaded road 0.26–0.34 and blue-violet, sunlit stone about 0.70 (see [[Fidelity Gap - Art Direction#Look scorecard]]).
+- Hemisphere light (pale lilac `#DCD6E2` sky, warm `#BFA07F` ground, intensity 2.75) + one warm directional sun (`#FFE0B8`, intensity 3.0, about 53° elevation from the south-west, a fixed midday) with soft shadows; a graded tone curve (Neutral, then saturation 1.18, contrast 1.06, cool shadows and warm highlights) on every profile, exposure 1.1, sRGB output. Targets: lit road L 0.38–0.48, shaded road 0.26–0.34 and blue-violet, sunlit stone about 0.70 (see [[Fidelity Gap - Art Direction#Look scorecard]]).
 - Post: desktop runs GTAO and bloom on emissive/bright; phone and low render direct. The grade is in the tone curve, so all three match; the vignette is a CSS overlay. Speed lines and FOV kick at high speed.
 - Distance: light-blue linear fog from 300 m, matching the horizon colour.
 

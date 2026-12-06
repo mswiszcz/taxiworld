@@ -40,7 +40,7 @@ const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
 const SUN = { color: "#FFE0B8", intensity: 3 } as const;
-const FILL = { sky: "#DCD6E2", ground: "#C9A988", intensity: 2.75 } as const;
+const FILL = { sky: "#DCD6E2", ground: "#BFA07F", intensity: 2.75 } as const;
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
