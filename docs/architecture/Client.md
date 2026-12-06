@@ -374,7 +374,8 @@ All five are smashable like the other props (`PROP_BODIES`, `BREAK_RECIPES`); a 
 - **Runs.** `BayIndex` links each bay to the bay whose start lies within 0.5 m of its end, so a run follows a wall round a corner and from one slice or building into the next. Two bays are identical when they share the window row and their colours are less than ΔE 10 apart (`COLOUR_GAP`, the plots' own rule). A run counts only bays in frame.
 - **In frame.** A bay counts when it faces the camera, its point 0.3 m out lies within 60 m and in the frustum at 6 m (or its mid height, if lower) or at its mid height, and no footprint edge crosses the 2D line from the camera to it.
 - **Colours.** The bays in frame are grouped greedily: a colour joins a group when it is less than ΔE 10 from its first colour.
-- **Output.** Median, p90 and maximum run, the share of frames with a run of at most 5, median and p10 colours, the share of frames with at least 3, and a `--views` string for `remote:capture` with the two worst frames.
+- **Frames counted.** Only frames with at least 4 bays in view count (`MIN_BAYS`): a frame of park, river or bridge would pass the run target with nothing to judge and fail the colour target for the same reason. The tool prints how many frames it left out.
+- **Output.** Over the counted frames: median, p90 and maximum run, the share with a run of at most 5, median and p10 colours, the share with at least 3, and a `--views` string for `remote:capture` with the two worst frames.
 
 ### Textures and sky environment
 
