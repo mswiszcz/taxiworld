@@ -60,7 +60,15 @@ const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
 const REVERSE_GLOW = 3;
-const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
+const PLATES: Record<CarId, string> = {
+  cabbie: "TXW-01",
+  roadster: "TXW-02",
+  hatch: "TXW-03",
+  bus: "TXW-04",
+  float: "TXW-05",
+  tuktuk: "TXW-06",
+  icecream: "TXW-07",
+};
 const RIM_SCALES = [1, 1.15, 0.86] as const;
 const GLASS_OPACITY = 0.5;
 const TINTED_OPACITY = 0.72;

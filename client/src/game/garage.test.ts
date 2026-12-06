@@ -15,9 +15,9 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
   return {
     balance: 250,
     owned: [],
-    tuning: { cabbie: {}, roadster: {}, hatch: {} },
+    tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
     cosmetics: {},
-    parts: { cabbie: {}, roadster: {}, hatch: {} },
+    parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
     plate: null,
     persona: null,
     ...overrides,
@@ -258,8 +258,8 @@ describe("styleLock", () => {
   });
 
   describe("with another car", () => {
-    it("explains body kits are cab-only", () => {
-      expect(styleLock("bodyKit", "roadster", "hackney")).toMatch(/Hackney Classic only/);
+    it("leaves the body kit tab open while kit parts fit every cab", () => {
+      expect(styleLock("bodyKit", "roadster", "hackney")).toBeUndefined();
     });
 
     it("explains decals are cab-only", () => {
@@ -284,7 +284,17 @@ describe("tryOn", () => {
   });
 
   it("adds a part for the chosen car", () => {
-    const state = shop({ parts: { cabbie: { hood: "hoodScoop" }, roadster: {}, hatch: {} } });
+    const state = shop({
+      parts: {
+        cabbie: { hood: "hoodScoop" },
+        roadster: {},
+        hatch: {},
+        bus: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
+      },
+    });
     expect(tryOn(state, "cabbie", "rimsDish")).toEqual({ hood: "hoodScoop", rims: "rimsDish" });
   });
 });

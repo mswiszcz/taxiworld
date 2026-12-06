@@ -77,9 +77,9 @@ describe("GET /api/shop", () => {
     expect(response.json()).toEqual({
       balance: 0,
       owned: [],
-      tuning: { cabbie: {}, roadster: {}, hatch: {} },
+      tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
       cosmetics: {},
-      parts: { cabbie: {}, roadster: {}, hatch: {} },
+      parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
       plate: null,
       persona: null,
     });
@@ -140,6 +140,13 @@ describe("POST /api/shop/buy", () => {
     expect(response.json()).toEqual({ error: "Register to use the shop" });
   });
 
+  it("refuses to buy a free cab", async () => {
+    await fund(userId, 1000);
+    const response = await buy("cabbie");
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "That cab is free." });
+  });
+
   it("never spends the same coins twice", async () => {
     await fund(userId, shopPrice("torqueCam"));
     const responses = await Promise.all([buy("torqueCam"), buy("longGears")]);
@@ -161,6 +168,10 @@ describe("POST /api/shop/equip", () => {
       cabbie: { engine: "torqueCam" },
       roadster: {},
       hatch: {},
+      bus: {},
+      float: {},
+      tuktuk: {},
+      icecream: {},
     });
     expect(await loadout()).toEqual({ tuning: { engine: "torqueCam" }, cosmetics: {} });
   });
@@ -194,6 +205,15 @@ describe("POST /api/shop/equip", () => {
     expect((await post("/api/shop/equip", payload)).statusCode).toBe(400);
   });
 
+  it("refuses to equip a cab", async () => {
+    await own("bus");
+    for (const item of ["bus", "cabbie"]) {
+      const response = await post("/api/shop/equip", { item, car: "cabbie" });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "Unknown item" });
+    }
+  });
+
   it("refuses guests", async () => {
     const guest = await guestToken();
     expect((await post("/api/shop/equip", { item: "hornDuck" }, guest.token)).statusCode).toBe(403);
@@ -207,6 +227,10 @@ describe("POST /api/shop/equip", () => {
         cabbie: { hood: "hoodScoop" },
         roadster: {},
         hatch: {},
+        bus: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
       });
       expect(response.json().cosmetics).toEqual({});
     });

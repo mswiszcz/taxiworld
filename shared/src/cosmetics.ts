@@ -1,6 +1,6 @@
 import partNodePattern from "./partNode.json" with { type: "json" };
 import { PERSONA_PIECE_IDS, PERSONA_PIECES, type PersonaPieceId } from "./persona.ts";
-import type { CarId } from "./roster.ts";
+import { CAR_IDS, CARS, type CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
 export const STYLE_KINDS = [
@@ -91,6 +91,8 @@ export const COSMETIC_IDS = [
   "tyresLow",
   "tyresBalloon",
   "exhaustOval",
+  "rimsWire",
+  "spoilerWing",
 ] as const;
 export type CosmeticId = (typeof COSMETIC_IDS)[number];
 
@@ -335,7 +337,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Lip Spoiler",
     price: 120,
     value: "1",
-    cars: CAB_ONLY,
   },
   spoilerDelete: {
     id: "spoilerDelete",
@@ -343,7 +344,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Spoiler Delete",
     price: 60,
     value: "2",
-    cars: CAB_ONLY,
   },
   rimsDish: {
     id: "rimsDish",
@@ -351,7 +351,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Dish Rims",
     price: 200,
     value: "1",
-    cars: CAB_ONLY,
   },
   rimsSplit: {
     id: "rimsSplit",
@@ -359,7 +358,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Split Six Rims",
     price: 260,
     value: "2",
-    cars: CAB_ONLY,
   },
   tyresLow: {
     id: "tyresLow",
@@ -367,7 +365,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Low Profile",
     price: 140,
     value: "1",
-    cars: CAB_ONLY,
   },
   tyresBalloon: {
     id: "tyresBalloon",
@@ -375,7 +372,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Balloon Tyres",
     price: 140,
     value: "2",
-    cars: CAB_ONLY,
   },
   exhaustOval: {
     id: "exhaustOval",
@@ -383,7 +379,20 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Oval Tip",
     price: 110,
     value: "1",
-    cars: CAB_ONLY,
+  },
+  rimsWire: {
+    id: "rimsWire",
+    kind: "rims",
+    name: "Wire Wheels",
+    price: 240,
+    value: "3",
+  },
+  spoilerWing: {
+    id: "spoilerWing",
+    kind: "spoiler",
+    name: "Big Wing",
+    price: 180,
+    value: "3",
   },
 };
 
@@ -399,12 +408,13 @@ export function fitsCar(id: CosmeticId, car: CarId): boolean {
   return COSMETICS[id].cars?.includes(car) ?? true;
 }
 
-export type ShopItemId = TuningPartId | CosmeticId | PersonaPieceId;
+export type ShopItemId = TuningPartId | CosmeticId | PersonaPieceId | CarId;
 
 export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
   ...TUNING_PART_IDS,
   ...COSMETIC_IDS,
   ...PERSONA_PIECE_IDS,
+  ...CAR_IDS,
 ];
 
 export function isShopItemId(value: string): value is ShopItemId {
@@ -419,7 +429,16 @@ export function isPersonaPiece(id: ShopItemId): id is PersonaPieceId {
   return id in PERSONA_PIECES;
 }
 
+export function isCar(id: ShopItemId): id is CarId {
+  return id in CARS;
+}
+
+export function ownsCar(owned: ReadonlySet<string>, car: CarId): boolean {
+  return CARS[car].price === 0 || owned.has(car);
+}
+
 export function shopPrice(id: ShopItemId): number {
+  if (isCar(id)) return CARS[id].price;
   if (isTuningPart(id)) return TUNING_PARTS[id].price;
   if (isPersonaPiece(id)) return PERSONA_PIECES[id].price;
   return COSMETICS[id].price;

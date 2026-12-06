@@ -77,7 +77,8 @@ describe("cabBuild", () => {
   it("drops parts that don't fit the car", () => {
     const { cosmetics } = cabBuild("hatch", "hackney", FULL, undefined);
     expect(cosmetics.hood).toBeUndefined();
-    expect(cosmetics.rims).toBeUndefined();
+    expect(cosmetics.rims).toBe("rimsSplit");
+    expect(cosmetics.decalGraphic).toBeUndefined();
     expect(cosmetics.paint).toBe("paintPillarBoxRed");
   });
 

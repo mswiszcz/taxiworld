@@ -2,6 +2,7 @@ import {
   CAR_IDS,
   COSMETICS,
   TUNING_PARTS,
+  isCar,
   isPersonaPiece,
   isShopItemId,
   isTuningPart,
@@ -45,6 +46,7 @@ function cosmeticFor(kind: CosmeticKind, item: string): CosmeticId | null {
   return isShopItemId(item) &&
     !isTuningPart(item) &&
     !isPersonaPiece(item) &&
+    !isCar(item) &&
     COSMETICS[item].kind === kind
     ? item
     : null;

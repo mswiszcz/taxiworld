@@ -6,6 +6,7 @@ import {
   TUNING_SLOTS,
   encodePersona,
   fitsCar,
+  isCar,
   isPartSlot,
   isPersonaPiece,
   isShopItemId,
@@ -65,6 +66,9 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     if (isPersonaPiece(parsed.data.item) && shopPrice(parsed.data.item) === 0) {
       return reply.code(400).send({ error: "That piece is free." });
     }
+    if (isCar(parsed.data.item) && shopPrice(parsed.data.item) === 0) {
+      return reply.code(400).send({ error: "That cab is free." });
+    }
     const result = await loadouts.buy(userId, parsed.data.item);
     if (result === "owned") return reply.code(409).send({ error: "You already own that" });
     if (result === "poor") return reply.code(402).send({ error: "Not enough Cab Coins" });
@@ -77,7 +81,7 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     const parsed = equipSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
     const { item, car } = parsed.data;
-    if (!isShopItemId(item) || isPersonaPiece(item)) {
+    if (!isShopItemId(item) || isPersonaPiece(item) || isCar(item)) {
       return reply.code(400).send({ error: "Unknown item" });
     }
     const part = !isTuningPart(item) && isPartSlot(COSMETICS[item].kind);

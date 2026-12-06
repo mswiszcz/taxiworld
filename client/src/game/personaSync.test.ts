@@ -12,9 +12,9 @@ function shopWith(persona: string | null): ShopState {
   return {
     balance: 100,
     owned: [],
-    tuning: { cabbie: {}, roadster: {}, hatch: {} },
+    tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
     cosmetics: {},
-    parts: { cabbie: {}, roadster: {}, hatch: {} },
+    parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
     plate: null,
     persona,
   };

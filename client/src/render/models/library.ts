@@ -1,7 +1,17 @@
 import type { Object3D } from "three";
 import { loadModel } from "../assets.ts";
 
-export const MODEL_FILES = ["cabbie", "roadster", "hatch", "traffic", "pedestrians"] as const;
+export const MODEL_FILES = [
+  "cabbie",
+  "roadster",
+  "hatch",
+  "bus",
+  "float",
+  "tuktuk",
+  "icecream",
+  "traffic",
+  "pedestrians",
+] as const;
 export type ModelFile = (typeof MODEL_FILES)[number];
 
 const scenes = new Map<ModelFile, Object3D>();

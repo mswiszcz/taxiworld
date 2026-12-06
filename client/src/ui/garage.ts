@@ -146,9 +146,9 @@ const ACTION_VERBS: Partial<Record<ItemView["action"], string>> = {
 const EMPTY_SHOP: ShopState = {
   balance: 0,
   owned: [],
-  tuning: { cabbie: {}, roadster: {}, hatch: {} },
+  tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
   cosmetics: {},
-  parts: { cabbie: {}, roadster: {}, hatch: {} },
+  parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
   plate: null,
   persona: null,
 };
