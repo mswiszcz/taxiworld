@@ -488,6 +488,7 @@ export class Simulation implements ItemContext {
       onShift: cab.onShift,
       parked: cab.parked,
       airborne: car.airborne,
+      vip: false,
       tier: cabTier(cab.streak),
       effects: cab.effects.map((effect) => effect.kind),
     };
@@ -507,6 +508,9 @@ export class Simulation implements ItemContext {
         timeLeft: cab.fare.timeLeft,
         timeLimit: cab.fare.timeLimit,
         tips: cab.fare.tips,
+        passenger: "regular",
+        bonus: 0,
+        stopsLeft: 0,
       },
       item: cab.item,
       effects: cab.effects.map((effect) => ({ ...effect })),
@@ -976,7 +980,13 @@ export class Simulation implements ItemContext {
       tips: 0,
       aboardSeconds: 0,
     };
-    this.events.push({ kind: "pickup", net: cab.net, customerId: customer.id });
+    this.events.push({
+      kind: "pickup",
+      net: cab.net,
+      customerId: customer.id,
+      passenger: "regular",
+      stops: 1,
+    });
   }
 
   private fareTimeFor(customer: Customer): number {
@@ -1000,7 +1010,19 @@ export class Simulation implements ItemContext {
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     this.endFare(cab);
-    this.events.push({ kind: "dropoff", net: cab.net, rating, earned, timeBonus, overtimeCut });
+    this.events.push({
+      kind: "dropoff",
+      net: cab.net,
+      rating,
+      earned,
+      timeBonus,
+      overtimeCut,
+      passenger: "regular",
+      tips: fare.tips,
+      bonus: 0,
+      stopsLeft: 0,
+      next: null,
+    });
     cab.stats.fares++;
     if (rating === "speedy") cab.stats.speedy++;
     this.checkMission(cab);

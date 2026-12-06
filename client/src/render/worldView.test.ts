@@ -58,7 +58,7 @@ afterAll(() => {
 });
 
 function customer(id: number): CustomerView {
-  return { id, x: 10 * id, y: 0, color: "green", destination: 0 };
+  return { id, x: 10 * id, y: 0, color: "green", destination: 0, passenger: "regular", stops: 1 };
 }
 
 function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
