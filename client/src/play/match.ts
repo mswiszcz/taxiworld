@@ -1111,6 +1111,7 @@ export class Match {
     const jumping = this.animateJumpers();
     ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
     worldView.update({
+      eye: stage.camera.position,
       time: this.time,
       dt,
       own,

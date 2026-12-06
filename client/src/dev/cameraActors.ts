@@ -81,6 +81,7 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
     ),
   });
 
+  rig.root.updateMatrixWorld(true);
   const actors = new WorldView(world, roads, 0);
   actors.update({
     time: CAPTURE_TIME,
@@ -96,6 +97,7 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
       effects: [],
       look: DEFAULT_LOOK,
       braking: shot === "pickup",
+      frame: rig.body.matrixWorld,
     },
     remotes: tableau.rival
       ? [

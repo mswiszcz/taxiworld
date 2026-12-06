@@ -9,6 +9,7 @@ import {
   type BufferGeometry,
   type Material,
   type Texture,
+  type Vector3,
 } from "three";
 import {
   ITEMS,
@@ -117,6 +118,7 @@ export interface Jumper {
 }
 
 export interface WorldViewFrame {
+  eye?: Vector3;
   time: number;
   dt: number;
   own: CabPose | undefined;
@@ -362,7 +364,7 @@ export class WorldView {
     this.figures.begin();
     this.passengers.begin();
     this.shadows.begin();
-    this.halos.begin();
+    this.halos.begin(frame.eye);
 
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
     this.pruneBodies(frame.remotes);

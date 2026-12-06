@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   Box3,
+  type BufferAttribute,
   CanvasTexture,
   Color,
   DynamicDrawUsage,
@@ -127,18 +128,16 @@ export class LampHalos {
   private readonly side = new Vector3();
   private readonly scale = new Vector3();
   private readonly color = new Color();
+  private eye: Vector3 | undefined;
 
   constructor(private readonly parent: Object3D) {
     this.mesh = this.create(INITIAL_CAPACITY);
     this.mesh.visible = true;
   }
 
-  get drawn(): number {
-    return this.count;
-  }
-
-  begin(): void {
+  begin(eye?: Vector3): void {
     this.count = 0;
+    this.eye = eye;
   }
 
   push(body: Matrix4, lamps: readonly CarLamp[], braking = false): void {
@@ -148,6 +147,7 @@ export class LampHalos {
       const size = style.size * (braked ? BRAKING.grow : 1);
       const strength = braked ? BRAKING.strength : style.strength;
       this.position.copy(lamp.at).applyMatrix4(body);
+      if (this.eye && this.position.distanceToSquared(this.eye) > FADE.far * FADE.far) continue;
       this.axis.set(FACING[lamp.kind], 0, 0).transformDirection(body);
       this.side.crossVectors(this.axis, UP).normalize();
       this.matrix
@@ -164,8 +164,8 @@ export class LampHalos {
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.upload(this.mesh.instanceMatrix, 16);
+    if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
   }
 
   dispose(): void {
@@ -173,6 +173,12 @@ export class LampHalos {
     this.mesh.dispose();
     this.geometry.dispose();
     this.material.dispose();
+  }
+
+  private upload(attribute: BufferAttribute, itemSize: number): void {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, this.count * itemSize);
+    attribute.needsUpdate = true;
   }
 
   private create(capacity: number): InstancedMesh {
