@@ -23,14 +23,12 @@ import {
 } from "@taxiworld/shared";
 import type { Pool } from "pg";
 import type { AccountLoadout, LoadoutSource } from "../game/progress.ts";
-import { inTransaction } from "./transaction.ts";
+import { inTransaction, lockOwner, type Queryable } from "./transaction.ts";
 import { WalletRepository } from "./wallet.ts";
 
 export type BuyResult = "bought" | "owned" | "poor";
 export type EquipTarget =
   { car: CarId; slot: TuningSlot } | { car: CarId; part: PartSlot } | { kind: StyleKind };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class BuyRejected extends Error {
   constructor(readonly result: Exclude<BuyResult, "bought">) {
@@ -63,10 +61,7 @@ export class LoadoutRepository implements LoadoutSource {
     this.wallet = new WalletRepository(pool);
   }
 
-  async load(ownerId: string, guest: boolean, car: CarId): Promise<AccountLoadout> {
-    if (guest || !UUID.test(ownerId)) {
-      return { loadout: { tuning: {}, cosmetics: {} }, owned: new Set() };
-    }
+  async load(ownerId: string, car: CarId): Promise<AccountLoadout> {
     const [owned, tuning, cosmetics, parts, plate] = await Promise.all([
       this.owned(ownerId),
       this.tuning(ownerId),
@@ -80,20 +75,9 @@ export class LoadoutRepository implements LoadoutSource {
     };
   }
 
-  async state(ownerId: string, guest: boolean): Promise<ShopState> {
-    const balance = await this.wallet.balance(ownerId);
-    if (guest) {
-      return {
-        balance,
-        owned: [],
-        tuning: perCar(),
-        cosmetics: {},
-        parts: perCar(),
-        plate: null,
-        persona: null,
-      };
-    }
-    const [owned, tuning, cosmetics, parts, plate, persona] = await Promise.all([
+  async state(ownerId: string): Promise<ShopState> {
+    const [balance, owned, tuning, cosmetics, parts, plate, persona] = await Promise.all([
+      this.wallet.balance(ownerId),
       this.owned(ownerId),
       this.tuning(ownerId),
       this.cosmetics(ownerId),
@@ -104,31 +88,32 @@ export class LoadoutRepository implements LoadoutSource {
     return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null, persona };
   }
 
-  async owned(userId: string): Promise<ShopItemId[]> {
+  async owned(ownerId: string): Promise<ShopItemId[]> {
     const { rows } = await this.pool.query<{ item: string }>(
-      "SELECT item FROM inventory WHERE user_id = $1 ORDER BY acquired_at, item",
-      [userId],
+      "SELECT item FROM inventory WHERE owner_id = $1 ORDER BY acquired_at, item",
+      [ownerId],
     );
     return rows.map((row) => row.item).filter(isShopItemId);
   }
 
-  async owns(userId: string, item: ShopItemId): Promise<boolean> {
+  async owns(ownerId: string, item: ShopItemId): Promise<boolean> {
     const { rowCount } = await this.pool.query(
-      "SELECT 1 FROM inventory WHERE user_id = $1 AND item = $2",
-      [userId, item],
+      "SELECT 1 FROM inventory WHERE owner_id = $1 AND item = $2",
+      [ownerId, item],
     );
     return (rowCount ?? 0) > 0;
   }
 
-  async buy(userId: string, item: ShopItemId): Promise<BuyResult> {
+  async buy(ownerId: string, item: ShopItemId): Promise<BuyResult> {
     try {
       await inTransaction(this.pool, async (client) => {
+        await lockOwner(client, ownerId);
         const inserted = await client.query(
-          "INSERT INTO inventory (user_id, item) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-          [userId, item],
+          "INSERT INTO inventory (owner_id, item) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+          [ownerId, item],
         );
         if (inserted.rowCount === 0) throw new BuyRejected("owned");
-        if (!(await this.wallet.spend(client, userId, shopPrice(item), "buy", item))) {
+        if (!(await this.wallet.spend(client, ownerId, shopPrice(item), "buy", item))) {
           throw new BuyRejected("poor");
         }
       });
@@ -139,71 +124,116 @@ export class LoadoutRepository implements LoadoutSource {
     }
   }
 
-  async equipTuning(userId: string, car: CarId, item: TuningPartId): Promise<void> {
+  async equipTuning(ownerId: string, car: CarId, item: TuningPartId): Promise<void> {
     await this.pool.query(
-      `INSERT INTO equipped_tuning (user_id, car, slot, item) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id, car, slot) DO UPDATE SET item = EXCLUDED.item`,
-      [userId, car, TUNING_PARTS[item].slot, item],
+      `INSERT INTO equipped_tuning (owner_id, car, slot, item) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (owner_id, car, slot) DO UPDATE SET item = EXCLUDED.item`,
+      [ownerId, car, TUNING_PARTS[item].slot, item],
     );
   }
 
-  async equipPart(userId: string, car: CarId, item: CosmeticId): Promise<void> {
+  async equipPart(ownerId: string, car: CarId, item: CosmeticId): Promise<void> {
     await this.pool.query(
-      `INSERT INTO equipped_parts (user_id, car, slot, item) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id, car, slot) DO UPDATE SET item = EXCLUDED.item`,
-      [userId, car, COSMETICS[item].kind, item],
+      `INSERT INTO equipped_parts (owner_id, car, slot, item) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (owner_id, car, slot) DO UPDATE SET item = EXCLUDED.item`,
+      [ownerId, car, COSMETICS[item].kind, item],
     );
   }
 
-  async equipCosmetic(userId: string, item: CosmeticId): Promise<void> {
+  async equipCosmetic(ownerId: string, item: CosmeticId): Promise<void> {
     await this.pool.query(
-      `INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, $2, $3)
-       ON CONFLICT (user_id, kind) DO UPDATE SET item = EXCLUDED.item`,
-      [userId, COSMETICS[item].kind, item],
+      `INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ($1, $2, $3)
+       ON CONFLICT (owner_id, kind) DO UPDATE SET item = EXCLUDED.item`,
+      [ownerId, COSMETICS[item].kind, item],
     );
   }
 
-  async setPlate(userId: string, plate: string): Promise<void> {
+  async setPlate(ownerId: string, plate: string): Promise<void> {
     await this.pool.query(
-      `INSERT INTO cab_plates (user_id, plate) VALUES ($1, $2)
-       ON CONFLICT (user_id) DO UPDATE SET plate = EXCLUDED.plate`,
-      [userId, plate],
+      `INSERT INTO cab_plates (owner_id, plate) VALUES ($1, $2)
+       ON CONFLICT (owner_id) DO UPDATE SET plate = EXCLUDED.plate`,
+      [ownerId, plate],
     );
   }
 
-  async setPersona(userId: string, persona: string): Promise<void> {
+  async setPersona(ownerId: string, persona: string): Promise<void> {
     await this.pool.query(
-      `INSERT INTO personas (user_id, persona) VALUES ($1, $2)
-       ON CONFLICT (user_id) DO UPDATE SET persona = EXCLUDED.persona, updated_at = now()`,
-      [userId, persona],
+      `INSERT INTO personas (owner_id, persona) VALUES ($1, $2)
+       ON CONFLICT (owner_id) DO UPDATE SET persona = EXCLUDED.persona, updated_at = now()`,
+      [ownerId, persona],
     );
   }
 
-  async unequip(userId: string, target: EquipTarget): Promise<void> {
+  async unequip(ownerId: string, target: EquipTarget): Promise<void> {
     if ("kind" in target) {
-      await this.pool.query("DELETE FROM equipped_cosmetics WHERE user_id = $1 AND kind = $2", [
-        userId,
+      await this.pool.query("DELETE FROM equipped_cosmetics WHERE owner_id = $1 AND kind = $2", [
+        ownerId,
         target.kind,
       ]);
       return;
     }
     if ("part" in target) {
       await this.pool.query(
-        "DELETE FROM equipped_parts WHERE user_id = $1 AND car = $2 AND slot = $3",
-        [userId, target.car, target.part],
+        "DELETE FROM equipped_parts WHERE owner_id = $1 AND car = $2 AND slot = $3",
+        [ownerId, target.car, target.part],
       );
       return;
     }
     await this.pool.query(
-      "DELETE FROM equipped_tuning WHERE user_id = $1 AND car = $2 AND slot = $3",
-      [userId, target.car, target.slot],
+      "DELETE FROM equipped_tuning WHERE owner_id = $1 AND car = $2 AND slot = $3",
+      [ownerId, target.car, target.slot],
     );
   }
 
-  private async tuning(userId: string): Promise<Record<CarId, TuningLoadout>> {
+  async transferOwner(client: Queryable, guestId: string, userId: string): Promise<void> {
+    await client.query(
+      `INSERT INTO inventory (owner_id, item, acquired_at)
+       SELECT $2, item, acquired_at FROM inventory WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM inventory WHERE owner_id = $1", [guestId]);
+    await client.query(
+      `INSERT INTO equipped_tuning (owner_id, car, slot, item)
+       SELECT $2, car, slot, item FROM equipped_tuning WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM equipped_tuning WHERE owner_id = $1", [guestId]);
+    await client.query(
+      `INSERT INTO equipped_cosmetics (owner_id, kind, item)
+       SELECT $2, kind, item FROM equipped_cosmetics WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM equipped_cosmetics WHERE owner_id = $1", [guestId]);
+    await client.query(
+      `INSERT INTO equipped_parts (owner_id, car, slot, item)
+       SELECT $2, car, slot, item FROM equipped_parts WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM equipped_parts WHERE owner_id = $1", [guestId]);
+    await client.query(
+      `INSERT INTO cab_plates (owner_id, plate)
+       SELECT $2, plate FROM cab_plates WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM cab_plates WHERE owner_id = $1", [guestId]);
+    await client.query(
+      `INSERT INTO personas (owner_id, persona, updated_at)
+       SELECT $2, persona, updated_at FROM personas WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM personas WHERE owner_id = $1", [guestId]);
+  }
+
+  private async tuning(ownerId: string): Promise<Record<CarId, TuningLoadout>> {
     const { rows } = await this.pool.query<{ car: string; slot: TuningSlot; item: string }>(
-      "SELECT car, slot, item FROM equipped_tuning WHERE user_id = $1",
-      [userId],
+      "SELECT car, slot, item FROM equipped_tuning WHERE owner_id = $1",
+      [ownerId],
     );
     const tuning = perCar<TuningLoadout>();
     for (const row of rows) {
@@ -213,10 +243,10 @@ export class LoadoutRepository implements LoadoutSource {
     return tuning;
   }
 
-  private async cosmetics(userId: string): Promise<StyleLoadout> {
+  private async cosmetics(ownerId: string): Promise<StyleLoadout> {
     const { rows } = await this.pool.query<{ kind: StyleKind; item: string }>(
-      "SELECT kind, item FROM equipped_cosmetics WHERE user_id = $1",
-      [userId],
+      "SELECT kind, item FROM equipped_cosmetics WHERE owner_id = $1",
+      [ownerId],
     );
     const cosmetics: StyleLoadout = {};
     for (const row of rows) {
@@ -226,10 +256,10 @@ export class LoadoutRepository implements LoadoutSource {
     return cosmetics;
   }
 
-  private async parts(userId: string): Promise<Record<CarId, PartLoadout>> {
+  private async parts(ownerId: string): Promise<Record<CarId, PartLoadout>> {
     const { rows } = await this.pool.query<{ car: string; slot: PartSlot; item: string }>(
-      "SELECT car, slot, item FROM equipped_parts WHERE user_id = $1",
-      [userId],
+      "SELECT car, slot, item FROM equipped_parts WHERE owner_id = $1",
+      [ownerId],
     );
     const parts = perCar<PartLoadout>();
     for (const row of rows) {
@@ -239,19 +269,19 @@ export class LoadoutRepository implements LoadoutSource {
     return parts;
   }
 
-  private async plate(userId: string): Promise<string | undefined> {
+  private async plate(ownerId: string): Promise<string | undefined> {
     const { rows } = await this.pool.query<{ plate: string }>(
-      "SELECT plate FROM cab_plates WHERE user_id = $1",
-      [userId],
+      "SELECT plate FROM cab_plates WHERE owner_id = $1",
+      [ownerId],
     );
     const plate = rows[0]?.plate;
     return plate && !plateError(plate) ? plate : undefined;
   }
 
-  private async persona(userId: string): Promise<string | null> {
+  private async persona(ownerId: string): Promise<string | null> {
     const { rows } = await this.pool.query<{ persona: string }>(
-      "SELECT persona FROM personas WHERE user_id = $1",
-      [userId],
+      "SELECT persona FROM personas WHERE owner_id = $1",
+      [ownerId],
     );
     return rows[0]?.persona ?? null;
   }

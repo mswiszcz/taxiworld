@@ -10,14 +10,10 @@ import argon2 from "argon2";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { handOverGuest } from "../auth/guestHandover.ts";
+import { handOverGuest, type GuestHandoverRepositories } from "../auth/guestHandover.ts";
 import type { SessionStore } from "../auth/sessions.ts";
-import type { ChallengeRepository } from "../db/challenges.ts";
-import type { PassportRepository } from "../db/passport.ts";
-import type { SchoolRepository } from "../db/school.ts";
 import { inTransaction } from "../db/transaction.ts";
-import type { User, UserRepository } from "../db/users.ts";
-import type { WalletRepository } from "../db/wallet.ts";
+import type { User } from "../db/users.ts";
 import { authenticate, guestSessionOf, sessionOf } from "./authenticate.ts";
 
 export const PASSWORD_MAX_LENGTH = 128;
@@ -55,20 +51,16 @@ async function verifyAgainstDecoy(password: string): Promise<void> {
   await argon2.verify(await decoyHash, password);
 }
 
-export interface AuthDeps {
+export interface AuthDeps extends GuestHandoverRepositories {
   pool: Pool;
-  users: UserRepository;
   sessions: SessionStore;
-  wallet: WalletRepository;
-  challenges: ChallengeRepository;
-  passport: PassportRepository;
-  school: SchoolRepository;
 }
 
 export function registerAuthRoutes(
   app: FastifyInstance,
-  { pool, users, sessions, wallet, challenges, school, passport }: AuthDeps,
+  { pool, sessions, ...repositories }: AuthDeps,
 ): void {
+  const { users } = repositories;
   const rateLimited = { config: { rateLimit: AUTH_RATE_LIMIT } };
 
   function createAccount(
@@ -78,16 +70,14 @@ export function registerAuthRoutes(
   ): Promise<User | null> {
     return inTransaction(pool, async (client) => {
       const user = await users.create(username, passwordHash, client);
-      if (user && guestId) {
-        await handOverGuest(
-          client,
-          { users, wallet, challenges, school, passport },
-          guestId,
-          user.id,
-        );
-      }
+      if (user && guestId) await handOverGuest(client, repositories, guestId, user.id);
       return user;
     });
+  }
+
+  async function adoptGuest(guest: { token: string; id: string }, userId: string): Promise<void> {
+    await inTransaction(pool, (client) => handOverGuest(client, repositories, guest.id, userId));
+    await sessions.destroy(guest.token);
   }
 
   app.post("/api/auth/register", rateLimited, async (request, reply) => {
@@ -134,6 +124,8 @@ export function registerAuthRoutes(
     if (!(await argon2.verify(user.passwordHash, password))) {
       return reply.code(401).send({ error: INVALID_CREDENTIALS });
     }
+    const guest = await guestSessionOf(sessions, request);
+    if (guest) await adoptGuest(guest, user.id);
     const response: AuthResponse = {
       token: await sessions.create(user.id),
       user: { id: user.id, username: user.username, guest: false },
