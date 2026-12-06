@@ -17,6 +17,7 @@
         "exhaust"
       ],
       "nodes": [
+        "body",
         "wheel_fl",
         "wheel_fr",
         "wheel_rl",
