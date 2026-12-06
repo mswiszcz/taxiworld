@@ -232,7 +232,6 @@ const bare: BuildingDecor = {
     ledges: "shelf" as const,
     awnings: false,
     roofDetail: false,
-    roofKit: { chimneys: 0, pots: 0, units: 0 },
     roadSpan: ROAD_SPAN,
   },
 };
@@ -395,7 +394,6 @@ describe("buildCityGeometry", () => {
       ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
-      roofKit: { chimneys: 0, pots: 0, units: 0 },
       roadSpan: ROAD_SPAN,
     };
     const chunk = buildCityGeometry(city, slope, { detail }).buildingChunks[0]!;
@@ -417,7 +415,6 @@ describe("buildCityGeometry", () => {
       ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
-      roofKit: { chimneys: 0, pots: 0, units: 0 },
       roadSpan: ROAD_SPAN,
     };
     const awningNorths = (kerb: number) => {
@@ -1193,7 +1190,6 @@ describe("buildCityGeometry", () => {
           ledges: "shelf" as const,
           awnings: true,
           roofDetail: false,
-          roofKit: { chimneys: 0, pots: 0, units: 0 },
           roadSpan: ROAD_SPAN,
         };
         expect(top({ ...glassy, detail })).toBeGreaterThan(50);
@@ -1395,7 +1391,6 @@ describe("buildCityGeometry", () => {
               ledges: "shelf" as const,
               awnings: false,
               roofDetail: false,
-              roofKit: { chimneys: 0, pots: 0, units: 0 },
               roadSpan: ROAD_SPAN,
             },
           },
@@ -1934,10 +1929,6 @@ describe("drapeLine", () => {
   });
 });
 
-const stacksOnly: BuildingDecor = {
-  detail: { ...FULL_DETAIL, roofKit: { chimneys: 1, pots: 0, units: 0 } },
-};
-
 describe("buildCityGeometry chimneys", () => {
   const chunk = buildCityGeometry(
     cityOf({
@@ -1946,7 +1937,6 @@ describe("buildCityGeometry chimneys", () => {
       footprint: styledFootprint("brick", 12, (i) => square(i * 37, 0, 12)),
     }),
     flat,
-    stacksOnly,
   ).buildingChunks[0]!;
   const all = faces(chunk);
   const crest = Math.max(...all.flatMap(({ points }) => points.map((p) => p.y)));
@@ -1982,8 +1972,7 @@ describe("buildCityGeometry chimneys", () => {
 describe("roof furniture footing", () => {
   const footing = (footprint: Vec2[]) => {
     const all = faces(
-      buildCityGeometry(cityOf({ height: 12, base: 0, footprint }), flat, stacksOnly)
-        .buildingChunks[0]!,
+      buildCityGeometry(cityOf({ height: 12, base: 0, footprint }), flat).buildingChunks[0]!,
     );
     const crest = Math.max(...all.flatMap(({ points }) => points.map((p) => p.y)));
     const stacks = all.filter(
@@ -2432,53 +2421,5 @@ describe("storey ledges", () => {
     it("draws none", () => {
       expect(ledgeTris(-40)).toBe(0);
     });
-  });
-});
-
-describe("mansard dormers", () => {
-  const footprint = styledFootprint(
-    "brick",
-    12,
-    (i) => square(i * 37, 10, 12),
-    (style) => style.roofShape === "mansard",
-  );
-  const x = footprint[0]![0];
-  const city: CityFixture = {
-    ...emptyCity,
-    buildings: [{ height: 12, base: 0, footprint }],
-    roads: [
-      {
-        kind: "minor",
-        width: 8,
-        bridge: false,
-        points: [
-          [x - 20, 4],
-          [x + 32, 4],
-        ],
-      },
-    ],
-  };
-  const geometry = buildCityGeometry(city, flat).buildingChunks[0]!;
-  const facade = geometry.getAttribute("facade");
-  const dormers = faces(geometry).filter((_, f) => facade.getX(3 * f) === ATLAS_ROWS.dormer);
-
-  it("puts the dormer row on the street slopes", () => {
-    expect(dormers.some(({ normal }) => normal.z > 0.3)).toBe(true);
-  });
-
-  it("keeps the back slope plain", () => {
-    for (const { normal } of dormers) expect(normal.z).toBeGreaterThan(-0.3);
-  });
-
-  it("lays the dormers on the slope", () => {
-    for (const { normal } of dormers) {
-      expect(normal.y).toBeGreaterThan(0.2);
-      expect(normal.y).toBeLessThan(0.95);
-    }
-  });
-
-  it("aligns the dormer bays to the window bays", () => {
-    for (const { uvs } of dormers)
-      for (const [u] of uvs) expect(u / 4 - Math.round(u / 4)).toBeCloseTo(0, 0);
   });
 });

@@ -35,8 +35,8 @@ export {
 const SNAP = 10;
 const PULL = 0.01;
 const EXTERIOR = 0.05;
-const BOXES: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox", "roofUnit"]);
-const SEATED: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox", "roofUnit", "gableCoping"]);
+const BOXES: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox"]);
+const SEATED: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox", "gableCoping"]);
 const HANGING: ReadonlySet<PieceKind> = new Set([
   "parapet",
   "crown",
@@ -45,8 +45,6 @@ const HANGING: ReadonlySet<PieceKind> = new Set([
   "shopSign",
   "ledge",
   "pilaster",
-  "pot",
-  "aerial",
 ]);
 const STREET_FURNITURE: ReadonlySet<PieceKind> = new Set(["awning"]);
 const TOPS: ReadonlySet<PieceKind> = new Set(["body", "roof"]);

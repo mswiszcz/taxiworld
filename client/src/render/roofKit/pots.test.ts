@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quadGeometry } from "../buildings/quads.ts";
-import { chimneyPots, potQuads, type ChimneyTop } from "./pots.ts";
+import { chimneyPots, type ChimneyTop } from "./pots.ts";
 
 const stack = (overrides: Partial<ChimneyTop> = {}): ChimneyTop => ({
   at: [10, 20],
@@ -62,41 +61,5 @@ describe("chimneyPots", () => {
     it("turns each pot by the angle", () => {
       expect(pots.map(({ yaw }) => yaw)).toEqual([Math.PI / 2, Math.PI / 2]);
     });
-  });
-});
-
-describe("potQuads", () => {
-  const [pot] = chimneyPots([stack()]);
-  const quads = potQuads(pot!);
-  const corners = quads.flatMap(({ corners }) => corners);
-  const heights = corners.map(([, h]) => h);
-
-  it("draws four sides, eight triangles", () => {
-    expect(quads).toHaveLength(4);
-  });
-
-  it("stands from the sunk foot 0.5 m up", () => {
-    expect(Math.min(...heights)).toBeCloseTo(14.97);
-    expect(Math.max(...heights)).toBeCloseTo(15.47);
-  });
-
-  it("narrows towards the lip", () => {
-    const reach = (h: number) =>
-      Math.max(
-        ...corners
-          .filter(([, y]) => Math.abs(y - h) < 1e-6)
-          .map(([x, , z]) => Math.hypot(x - pot!.position[0], z - pot!.position[2])),
-      );
-    expect(reach(15.47)).toBeLessThan(reach(14.97));
-  });
-
-  it("faces every side outwards", () => {
-    const geometry = quadGeometry(quads)!;
-    const position = geometry.getAttribute("position");
-    const normal = geometry.getAttribute("normal");
-    for (let i = 0; i < position.count; i++) {
-      const out = [position.getX(i) - pot!.position[0], position.getZ(i) - pot!.position[2]];
-      expect(normal.getX(i) * out[0]! + normal.getZ(i) * out[1]!).toBeGreaterThan(0);
-    }
   });
 });

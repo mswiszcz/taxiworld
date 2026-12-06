@@ -13,13 +13,7 @@ import {
   type Point3,
 } from "./checkStore.ts";
 
-const CLUTTER: ReadonlySet<PieceKind> = new Set([
-  "chimney",
-  "roofBox",
-  "roofUnit",
-  "pot",
-  "aerial",
-]);
+const CLUTTER: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox"]);
 const RIMS: ReadonlySet<PieceKind> = new Set(["parapet", "crown", "coping", "edge", "gableCoping"]);
 const RIM_STEP = 0.25;
 const PAIR_CELL = 8;

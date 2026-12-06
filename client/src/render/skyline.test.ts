@@ -167,11 +167,12 @@ describe("blocksGeometry roofs", () => {
     });
   });
 
-  describe("with any detail", () => {
+  describe("with phone detail", () => {
     it("draws no chimneys", () => {
       const chimneys = (detail: RooflineDetail) =>
         drawn(buildings, detail).pieces.filter((piece) => piece.kind === "chimney");
-      expect([...chimneys(DESKTOP), ...chimneys(PHONE)]).toEqual([]);
+      expect(chimneys(DESKTOP).length).toBeGreaterThan(0);
+      expect(chimneys(PHONE)).toEqual([]);
     });
   });
 
