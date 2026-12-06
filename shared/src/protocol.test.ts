@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_MESSAGE_BYTES } from "./constants.ts";
 import { PARODY_CREATIVES, type AdAssignment } from "./ads.ts";
+import { defaultPersona, encodePersona } from "./persona.ts";
 import {
   adsLoadedMessages,
   clientMessageSchema,
@@ -159,20 +160,31 @@ describe("clientMessageSchema", () => {
 });
 
 describe("hello", () => {
-  const hello = { t: "hello", token: "abc", car: "cabbie", driver: "pearl" };
+  const hello = {
+    t: "hello",
+    token: "abc",
+    car: "cabbie",
+    persona: encodePersona(defaultPersona("male")),
+  };
+  const parsed = { ...hello, persona: defaultPersona("male") };
 
   it("joins a public city", () => {
     expect(clientMessageSchema.parse({ ...hello, city: "london" })).toEqual({
-      ...hello,
+      ...parsed,
       city: "london",
     });
   });
 
   it("joins a party by normalised code", () => {
     expect(clientMessageSchema.parse({ ...hello, party: " k7qx" })).toEqual({
-      ...hello,
+      ...parsed,
       party: "K7QX",
     });
+  });
+
+  it("rejects a malformed persona", () => {
+    const malformed = { ...hello, city: "london", persona: "1x!" };
+    expect(clientMessageSchema.safeParse(malformed).success).toBe(false);
   });
 
   it("rejects a city and a party together", () => {
