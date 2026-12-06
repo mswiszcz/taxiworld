@@ -183,6 +183,77 @@ def tris_budget(filename):
     sys.exit(f"{filename} is not listed in any family of {BUDGETS}")
 
 
+AO_ATTRIBUTE = "_ao"
+AO_DISTANCE = 0.9
+AO_SAMPLES = 48
+AO_STRENGTH = 0.8
+GROUND_SNAP = 0.15
+
+
+def mesh_objects(roots):
+    return [obj for root in roots for obj in descendants(root) if obj.type == "MESH"]
+
+
+def ground_plane(meshes):
+    lowest = min(corner[2] for obj in meshes for corner in (obj.matrix_world @ Vector(c) for c in obj.bound_box))
+    if abs(lowest) > GROUND_SNAP:
+        return None
+    bm = box((60, 60, 0.2), (0, 0, -0.1))
+    mesh = bpy.data.meshes.new("ao_ground")
+    bm.to_mesh(mesh)
+    bm.free()
+    plane = bpy.data.objects.new("ao_ground", mesh)
+    bpy.context.scene.collection.objects.link(plane)
+    return plane
+
+
+def bake_vertex_ao(roots, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_STRENGTH):
+    """Cycles AO into the float vertex attribute `_ao` (1 = open, lower = occluded) of every mesh under `roots`.
+
+    Each root is baked alone, over a ground plane when it rests on z = 0. The glTF exporter writes `_ao` as AO,
+    which GLTFLoader exposes as the attribute `_ao`. Call it before `export`."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = samples
+    scene.cycles.use_denoising = False
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("ao_world")
+    scene.world.light_settings.distance = distance
+    everything = [obj for obj in scene.objects if obj.type == "MESH"]
+    visibility = {obj: obj.hide_render for obj in everything}
+    for root in roots:
+        meshes = mesh_objects([root])
+        for obj in everything:
+            obj.hide_render = obj not in meshes
+        plane = ground_plane(meshes)
+        if plane:
+            plane.hide_render = False
+        for obj in meshes:
+            obj.data.color_attributes.new("ao_bake", "FLOAT_COLOR", "POINT")
+            obj.data.color_attributes.active_color = obj.data.color_attributes["ao_bake"]
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in meshes:
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = meshes[0]
+        bpy.ops.object.bake(type="AO", target="VERTEX_COLORS", use_clear=True)
+        for obj in meshes:
+            store_ao(obj.data, strength)
+        if plane:
+            bpy.data.objects.remove(plane)
+    for obj, hidden in visibility.items():
+        obj.hide_render = hidden
+
+
+def store_ao(mesh, strength):
+    baked = mesh.color_attributes["ao_bake"]
+    values = [0.0] * (len(baked.data) * 4)
+    baked.data.foreach_get("color", values)
+    ao = mesh.attributes.new(AO_ATTRIBUTE, "FLOAT", "POINT")
+    ao.data.foreach_set("value", [1 - strength * (1 - min(1.0, values[i])) for i in range(0, len(values), 4)])
+    mesh.color_attributes.remove(baked)
+
+
 def export(roots, filename):
     family, budget = tris_budget(filename)
     over = False
@@ -209,6 +280,7 @@ def export(roots, filename):
         export_apply=True,
         export_extras=False,
         export_animations=False,
+        export_attributes=True,
     )
     print(f"wrote {path} ({os.path.getsize(path)} bytes)")
 

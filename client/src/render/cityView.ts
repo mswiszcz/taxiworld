@@ -46,6 +46,7 @@ import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
+import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -492,7 +493,9 @@ export class CityView {
     });
     const rotation = new Quaternion();
     const scale = new Vector3(1, 1, 1);
-    const material = new MeshStandardMaterial({ map: atlas, roughness: 0.7, flatShading: true });
+    const material = withVertexAo(
+      new MeshStandardMaterial({ map: atlas, roughness: 0.7, flatShading: true }),
+    );
     this.owned.push(material);
     for (const kind of SMASHABLE_KINDS) {
       const entries = byKind.get(kind);
@@ -535,11 +538,13 @@ export class CityView {
       ...city.props.filter(isBlockade).flatMap(blockadeLayout),
       ...hoardingLayout(city.perimeter),
     ];
-    const material = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.7,
-      flatShading: true,
-    });
+    const material = withVertexAo(
+      new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.7,
+        flatShading: true,
+      }),
+    );
     for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
       this.add(chunk, material, { cast: shadows, receive: true });
     }

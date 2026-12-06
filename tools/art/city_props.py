@@ -31,6 +31,7 @@ from citykit import (  # noqa: E402
     sphere,
     turntable,
 )
+from common import bake_vertex_ao  # noqa: E402
 
 PALETTE = {
     "leaf": ("#4CBB4A", 0.85),
@@ -911,6 +912,7 @@ def main():
     for name, (build, view) in MODELS.items():
         reset()
         triangulate_ngons(build())
+        bake_vertex_ao([obj for obj in bpy.context.scene.objects if obj.parent is None])
         export(name)
         if renders:
             preview(os.path.join(renders, f"pr-{name}"), view, 2, 480)

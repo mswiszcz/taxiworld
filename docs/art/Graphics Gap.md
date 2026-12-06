@@ -19,7 +19,7 @@ The rendering pipeline is in place:
 
 - Neutral tone mapping and a sky (ACES before the lighting step; a painted panorama since the buildings run)
 - shadows, 2048 px on desktop and 1024 px on phone
-- GTAO ambient occlusion and bloom, desktop only
+- Bloom, desktop only (GTAO was deleted in Phase 2, replaced by baked vertex AO)
 - a graded tone curve (saturation, contrast, split-tone) on every profile, and a CSS vignette
 - MSAA
 - a quality profile per device

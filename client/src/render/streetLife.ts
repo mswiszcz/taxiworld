@@ -13,6 +13,7 @@ import {
 import { hash2 } from "./cityMath.ts";
 import type { BakedModel } from "./modelBake.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
+import { withVertexAo } from "./vertexAo.ts";
 
 const TREE_KINDS: ReadonlySet<ScatterKind> = new Set(["tree_round", "tree_tall", "tree_small"]);
 const RECULL_DISTANCE = 8;
@@ -78,7 +79,7 @@ export class StreetLife {
     const solid = batchFor(
       solids,
       usable.length,
-      new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true }),
+      withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
     );
     const lit = usable.filter((item) => glows.has(item.kind)).length;
     const glow = batchFor(glows, lit, new MeshBasicMaterial({ map: atlas }));

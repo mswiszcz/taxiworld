@@ -1,5 +1,4 @@
 import {
-  DepthTexture,
   HalfFloatType,
   Vector2,
   WebGLRenderTarget,
@@ -13,7 +12,6 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UNTIMED, type PassName, type PassTiming } from "../passTimer.ts";
 import { BloomPass } from "./bloomPass.ts";
-import { OcclusionPass } from "./occlusionPass.ts";
 import type { PostSettings } from "./postSettings.ts";
 
 export class PostChain {
@@ -25,11 +23,9 @@ export class PostChain {
     const target = new WebGLRenderTarget(size.x, size.y, {
       type: HalfFloatType,
       samples: settings.samples,
-      depthTexture: new DepthTexture(size.x, size.y),
     });
     this.composer = new EffectComposer(renderer, target);
     this.add("scene", new RenderPass(scene, camera));
-    this.add("gtao", new OcclusionPass(scene, camera, settings.occlusion, target));
     this.add("bloom", new BloomPass(size.clone(), settings.bloom));
     this.add("output", new OutputPass());
   }

@@ -52,6 +52,7 @@ import {
 import { Figures, type Figure } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
+import { TrafficBrakes } from "./trafficBrake.ts";
 import { CAB_GLASS, buildCar, takeGlass } from "./models/car.ts";
 import {
   birdGeometry,
@@ -223,6 +224,7 @@ export class WorldView {
   private readonly nearCars: Mover[] = [];
   private readonly escaped: Point = { x: 0, y: 0 };
   private readonly trafficTracks = new Map<number, TrafficTrack>();
+  private readonly trafficBrakes = new TrafficBrakes();
   private readonly cabPlacement: Placed = { x: 0, y: 0, heading: 0 };
   private readonly cabFootprint: Footprint = { length: 0, width: 0 };
   private cheerUntil = 0;
@@ -263,7 +265,10 @@ export class WorldView {
         this.trafficFootprints.set(variant, footprint);
         this.trafficAxles.set(variant, trafficAxles(footprint));
         this.trafficLamps.set(variant, trafficLamps(variant));
-        return [variant, this.layer(geometry, tintMaterial, { castShadow: true, colored: true })];
+        return [
+          variant,
+          this.layer(geometry, tintMaterial, { castShadow: true, colored: true, braking: true }),
+        ];
       }),
     );
     this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
@@ -608,6 +613,7 @@ export class WorldView {
   private drawTraffic(frame: WorldViewFrame): void {
     const { traffic, dt, own } = frame;
     this.trafficPoses.keep(traffic);
+    this.trafficBrakes.keep(traffic);
     const matrix = this.trafficMatrix;
     if (own) {
       const scale = own.effects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
@@ -622,7 +628,7 @@ export class WorldView {
       const axles = this.trafficAxles.get(look.variant)!;
       const footprint = this.trafficFootprints.get(look.variant)!;
       const z = this.trafficPoses.place(id, pose, axles, dt, matrix);
-      const { shove } = this.trackTraffic(id, pose, dt);
+      const { shove, motion } = this.trackTraffic(id, pose, dt);
       if (own && Math.abs(z - own.z) <= SAME_LEVEL) {
         clearance(pose, footprint, this.cabPlacement, this.cabFootprint, pose.z, shove);
       } else {
@@ -631,8 +637,9 @@ export class WorldView {
       }
       if (shove.x !== 0 || shove.y !== 0)
         matrix.premultiply(this.trafficShove.makeTranslation(shove.x, 0, -shove.y));
-      this.traffic.get(look.variant)!.pushMatrix(matrix, look.color);
-      this.halos.push(matrix, this.trafficLamps.get(look.variant)!);
+      const braking = this.trafficBrakes.update(id, motion.vx, motion.vy, dt);
+      this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking);
+      this.halos.push(matrix, this.trafficLamps.get(look.variant)!, braking);
       this.shadows.push(pose.x + shove.x, pose.y + shove.y, z, pose.heading, footprint);
     }
   }

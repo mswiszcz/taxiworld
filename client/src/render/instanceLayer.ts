@@ -1,6 +1,7 @@
 import {
   Color,
   DynamicDrawUsage,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Quaternion,
@@ -17,11 +18,13 @@ export interface LayerOptions {
   castShadow?: boolean;
   receiveShadow?: boolean;
   colored?: boolean;
+  braking?: boolean;
   initialCapacity?: number;
 }
 
 export class InstanceLayer {
   private mesh: InstancedMesh;
+  private brake: InstancedBufferAttribute | undefined;
   private capacity = 0;
   private count = 0;
   private readonly matrix = new Matrix4();
@@ -68,9 +71,10 @@ export class InstanceLayer {
     this.count++;
   }
 
-  pushMatrix(matrix: Matrix4, color?: ColorRepresentation): void {
+  pushMatrix(matrix: Matrix4, color?: ColorRepresentation, braking = false): void {
     if (this.count >= this.capacity) this.grow();
     this.mesh.setMatrixAt(this.count, matrix);
+    if (this.brake) this.brake.setX(this.count, braking ? 1 : 0);
     if (color !== undefined && this.options.colored) {
       this.mesh.setColorAt(this.count, this.color.set(color));
     }
@@ -82,6 +86,7 @@ export class InstanceLayer {
     this.mesh.visible = this.count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (this.brake) this.brake.needsUpdate = true;
     if (this.count > 0) this.mesh.computeBoundingSphere();
   }
 
@@ -93,6 +98,11 @@ export class InstanceLayer {
   private create(capacity: number): InstancedMesh {
     const mesh = new InstancedMesh(this.geometry, this.material, capacity);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    if (this.options.braking) {
+      this.brake = new InstancedBufferAttribute(new Float32Array(capacity), 1);
+      this.brake.setUsage(DynamicDrawUsage);
+      this.geometry.setAttribute("brake", this.brake);
+    }
     if (this.options.colored) mesh.setColorAt(0, this.color.set("#ffffff"));
     mesh.castShadow = this.options.castShadow ?? false;
     mesh.receiveShadow = this.options.receiveShadow ?? false;
@@ -105,7 +115,9 @@ export class InstanceLayer {
 
   private grow(): void {
     const previous = this.mesh;
+    const previousBrake = this.brake;
     const next = this.create(this.capacity * 2);
+    if (previousBrake) this.brake!.array.set(previousBrake.array);
     for (let i = 0; i < this.count; i++) {
       previous.getMatrixAt(i, this.matrix);
       next.setMatrixAt(i, this.matrix);

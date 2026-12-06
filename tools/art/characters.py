@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import (  # noqa: E402
     Builder,
+    bake_vertex_ao,
     beam,
     box,
     clear_materials,
@@ -176,7 +177,9 @@ def build():
     export([driver()], "driver.glb")
     reset_scene()
     clear_materials()
-    export([pedestrian(i, look) for i, look in enumerate(LOOKS)], "pedestrians.glb")
+    roots = [pedestrian(i, look) for i, look in enumerate(LOOKS)]
+    bake_vertex_ao(roots)
+    export(roots, "pedestrians.glb")
 
 
 if __name__ == "__main__":

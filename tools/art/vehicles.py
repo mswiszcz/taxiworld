@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cabbie import cabbie  # noqa: E402
 from common import (  # noqa: E402
     Builder,
+    bake_vertex_ao,
     beam,
     box,
     clear_materials,
@@ -493,12 +494,15 @@ def build():
     for name, shape in TAXIS.items():
         reset_scene()
         clear_materials()
-        export([vehicle(name, shape)], f"{name}.glb")
+        roots = [vehicle(name, shape)]
+        bake_vertex_ao(roots)
+        export(roots, f"{name}.glb")
     reset_scene()
     clear_materials()
     traffic = [vehicle(name, shape, f"{name}_") for name, shape in TRAFFIC.items()]
     traffic.append(vehicle("blackcab", blackcab(), "blackcab_"))
     traffic.append(bus())
+    bake_vertex_ao(traffic)
     export(traffic, "traffic.glb")
 
 
