@@ -6,9 +6,11 @@ import {
   IDLE_INPUT,
   LESSONS,
   SCHOOL,
+  SMASHABLE_RADIUS,
   TICK_DT,
   type CityData,
   type DriveInput,
+  type SmashableProp,
 } from "@taxiworld/shared";
 import {
   GO_SECONDS,
@@ -180,6 +182,64 @@ describe("LessonSession", () => {
       pastCountdown(run);
       drive(run, jump.timeLimit + 1, () => IDLE_INPUT);
       expect(run.run).toMatchObject({ done: true, score: null });
+    });
+  });
+
+  describe("when the cab hits a smashable prop", () => {
+    const slalom = LESSONS["drift-slalom"];
+    const index = (schoolLevel as unknown as CityData).props.findIndex(
+      (prop) => prop.kind === "bollard",
+    );
+    const prop = (schoolLevel as unknown as CityData).props[index] as SmashableProp;
+
+    function smashRun() {
+      const smashed: number[] = [];
+      const run = new LessonSession(slalom, CARS.cabbie, world, {
+        step: (result) => smashed.push(...result.smashed),
+      });
+      const towardProp = (): DriveInput => {
+        if (smashed.length > 0) return IDLE_INPUT;
+        const [x, y] = prop.position;
+        const error = Math.atan2(y - run.car.y, x - run.car.x) - run.car.heading;
+        const steer = Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(error), Math.cos(error))));
+        return { ...IDLE_INPUT, throttle: 1, steer };
+      };
+      const smash = () => {
+        pastCountdown(run);
+        drive(run, 12, towardProp);
+      };
+      return { run, smashed, smash };
+    }
+
+    it("reports the break once", () => {
+      const { smashed, smash } = smashRun();
+      smash();
+      expect(smashed).toEqual([index]);
+    });
+
+    it("stops the prop colliding", () => {
+      const { smash } = smashRun();
+      smash();
+      const [x, y] = prop.position;
+      expect(world.smashAt(x, y, 0, SMASHABLE_RADIUS.bollard, [])).toEqual([]);
+    });
+
+    it("changes neither score nor hits", () => {
+      const { run, smash } = smashRun();
+      smash();
+      expect(run.run).toMatchObject({ score: null, hits: 0 });
+    });
+
+    describe("when retrying", () => {
+      it("breaks the prop again", () => {
+        const { run, smashed, smash } = smashRun();
+        smash();
+        run.retry();
+        expect(world.brokenProps.has(index)).toBe(false);
+        smashed.length = 0;
+        smash();
+        expect(smashed).toEqual([index]);
+      });
     });
   });
 });

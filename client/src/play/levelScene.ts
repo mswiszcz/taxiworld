@@ -125,6 +125,12 @@ export class LevelScene {
     this.stage.render();
   }
 
+  expireEffects(): void {
+    this.effects.expire();
+    this.worldView.particles.expire();
+    this.words.expire();
+  }
+
   dispose(): void {
     this.disposed = true;
     window.removeEventListener("resize", this.onResize);

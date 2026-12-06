@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -9,7 +10,9 @@ import {
   Vector3,
   type Object3D,
 } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it, vi } from "vitest";
+import { CAR_IDS } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
 import { buildCar, glassMaterial, PARKED, takeGlass } from "./car.ts";
@@ -303,4 +306,34 @@ describe("bakeCabParts", () => {
       part!.geometry.dispose();
     });
   });
+});
+
+async function carModel(id: string): Promise<Object3D | undefined> {
+  const bytes = readFileSync(new URL(`../../../public/models/${id}.glb`, import.meta.url));
+  const gltf = await new GLTFLoader().parseAsync(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    "",
+  );
+  return gltf.scene.getObjectByName(id);
+}
+
+describe("real car models", () => {
+  for (const id of CAR_IDS) {
+    describe(`with the ${id}`, () => {
+      it("has a passenger seat", async () => {
+        vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+        const rig = buildCar(id, undefined, "plain", DEFAULT_LOOK);
+        expect(rig.passengerSeat).toBeDefined();
+        rig.dispose();
+      });
+
+      it("shows a seated rider", async () => {
+        vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+        const rig = buildCar(id, undefined, "plain", DEFAULT_LOOK);
+        rig.seat({ customerId: 3, tint: "#ffd23f" });
+        expect(rig.root.getObjectByName("passenger")).toBeDefined();
+        rig.dispose();
+      });
+    });
+  }
 });

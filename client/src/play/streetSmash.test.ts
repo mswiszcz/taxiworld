@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { adSlotProp, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import type { Particles } from "../render/particles.ts";
+import type { ScatterItem } from "../render/scatter.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { ComicWords } from "../render/vfx/comicWords.ts";
@@ -16,14 +17,16 @@ function cabAt(x: number, own = true): SmashingCab {
   return { source: 3, x, y: 4.5, z: 0, vx: 20, vy: 0, radius: 1, own, traffic: false };
 }
 
-function smashRig(groundAt: (x: number, y: number) => number = () => 0) {
+function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: ScatterItem[] = []) {
+  const setBroken = vi.fn();
+  const setGrowth = vi.fn();
   const hit = vi.fn();
   const burst = vi.fn();
   const crunch = vi.fn();
   const shake = vi.fn();
   const debrisPuff = vi.fn();
   const smash = new StreetSmash({
-    streetLife: { items: [] } as unknown as StreetLife,
+    streetLife: { items, setBroken, setGrowth } as unknown as StreetLife,
     groundAt,
     sound: { crunch } as unknown as Sound,
     words: { hit } as unknown as ComicWords,
@@ -33,7 +36,7 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0) {
     vfx: 1,
     shadows: false,
   });
-  return { smash, hit, burst, crunch, shake, debrisPuff };
+  return { smash, hit, burst, crunch, shake, debrisPuff, setBroken, setGrowth };
 }
 
 describe("StreetSmash.shatterSlot", () => {
@@ -106,5 +109,38 @@ describe("StreetSmash.shatterSlot", () => {
       expect(smash.shards.count).toBe(0);
       expect([hit, burst].every((spy) => spy.mock.calls.length === 0)).toBe(true);
     });
+  });
+});
+
+describe("StreetSmash.reset", () => {
+  const bench: ScatterItem = { kind: "bench", position: [0, 4.5], heading: 0 };
+
+  function brokenBench() {
+    const rig = smashRig(() => 0, [bench]);
+    rig.smash.update(0, 0.016, [cabAt(0)], listener);
+    return rig;
+  }
+
+  it("puts a broken item back whole", () => {
+    const { smash, setBroken, setGrowth } = brokenBench();
+    smash.reset();
+    expect(smash.broken).toBe(0);
+    expect(setBroken).toHaveBeenLastCalledWith(0, false);
+    expect(setGrowth).toHaveBeenLastCalledWith(0, 1);
+  });
+
+  it("lets the same item break again", () => {
+    const { smash, hit } = brokenBench();
+    smash.reset();
+    smash.update(1, 0.016, [cabAt(0)], listener);
+    expect(smash.broken).toBe(1);
+    expect(hit).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the flying debris", () => {
+    const { smash } = brokenBench();
+    smash.reset();
+    smash.update(0.1, 0.016, [], listener);
+    expect(smash.chunks.count).toBe(0);
   });
 });

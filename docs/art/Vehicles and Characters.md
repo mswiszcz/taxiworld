@@ -98,17 +98,18 @@ Glass: every pane uses `glassMaterial(tint)`; stock is a dark tint (`#0d1820`) a
 
 The GLBs carry an open cabin, not a solid body up to the belt line. `vehicles.py` lowers the cabin floor to `max(wheel-arch top + 4 cm, belt − 30 cm)`, so the floor sits just above the arch tops. Door-sill walls (6 cm thick, paint outside, cabin-coloured inside) run from the floor to the belt along the cabin, and the dashboard, front seat backs and traffic dummy seat all stand on that floor. Vans with a cargo box keep the cargo area closed. `cabinLayout(model)` reads the cabin from the nodes in every model, so no GLB edit is needed:
 
-| Value       | Taken from                                                            |
-| ----------- | --------------------------------------------------------------------- |
-| `seat`      | the `driver_seat` node                                                |
-| `belt`      | lowest `glass` vertex                                                 |
-| `roof`      | highest `glass` vertex                                                |
-| `rear`      | rear window top edge (glass within 6 cm of the roof, behind the seat) |
-| `front`     | windscreen top edge (same band, ahead of the seat)                    |
-| `halfWidth` | widest `interior` vertex                                              |
-| `backTop`   | top of the front seat backs (highest `interior` vertex)               |
+| Value           | Taken from                                                    |
+| --------------- | ------------------------------------------------------------- |
+| `seat`          | the `driver_seat` node                                        |
+| `belt`          | lowest `glass` vertex                                         |
+| `roof`          | highest `glass` vertex                                        |
+| `rear`          | rear window top edge (rearmost glass within 6 cm of the roof) |
+| `front`         | windscreen top edge (foremost glass in the same band)         |
+| `halfWidth`     | widest `interior` vertex                                      |
+| `roofHalfWidth` | widest glass vertex in the same band                          |
+| `backTop`       | top of the front seat backs (highest `interior` vertex)       |
 
-Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9a9488` light grey-beige plastic, double-sided like the GLB) in `buildCar` for player cabs and in `trafficGeometry` for traffic, so the cabin reads light rather than black. The outside `trim` is not touched on plain tiers. `furnishCabin` adds, in tan leather: a headrest on each front seat back (`#6e4a33`), a front seat cushion on each side and the rear bench (`#8a5a3c`). Each front cushion's top sits at the `driver_seat` node's height, and the rear bench cushion shares that top. The rear bench backrest rises from that same height to 4 cm under the passenger's shoulders. A cream headliner (`#cfc7b6`, faintly emissive so it stays light from inside) sits 6 cm under the roof, so the cockpit view no longer looks at the dark underside of the roof panel. A model without glass, interior or `driver_seat` (the stand-in box) gets no furniture and no passenger seat.
+Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9a9488` light grey-beige plastic, double-sided like the GLB) in `buildCar` for player cabs and in `trafficGeometry` for traffic, so the cabin reads light rather than black. The outside `trim` is not touched on plain tiers. `furnishCabin` adds, in tan leather: a headrest on each front seat back (`#6e4a33`), a front seat cushion on each side and the rear bench (`#8a5a3c`). Each front cushion's top sits at the `driver_seat` node's height, and the rear bench cushion shares that top. The rear bench backrest rises from that same height to 4 cm under the passenger's shoulders. A cream headliner (`#cfc7b6`, faintly emissive so it stays light from inside) sits 6 cm under the roof and spans the roof-line glass (`rear` to `front`, `roofHalfWidth` either side), so the cockpit view no longer looks at the dark underside of the roof panel. A model without glass, interior or `driver_seat` (the stand-in box) gets no furniture and no passenger seat.
 
 ### Passenger
 

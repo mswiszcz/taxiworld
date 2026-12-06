@@ -345,7 +345,29 @@ Layout, in metres (`x` east, `y` north):
 - Bridge Jump: a 24 m wide service road runs from x −185 to the ramp's back edge at x −135. The ramp is 9 m long, 8 m wide and 2.2 m high, ending at the lip (−126, 110). The water channel runs from 3 m to 17 m past the lip and is 36 m wide. A 24 m wide service road starts at the channel's far edge and runs 100 m on.
 - Three Fares: 10 m wide service roads along y −50 and y 50 from x −140 to 60, and along x −140, −40 and 60 from y −50 to 50.
 - Nine sheds, 6 to 14 m tall, as building footprints.
-- Spawn points: the three lesson start positions. The ramp is the only prop.
+- Spawn points: the three lesson start positions.
+- Props: the ramp, then 17 smashable props from `SMASHABLES` in `tools/schoolgen/layout.ts`, all at heading 0.
+
+### Smashable props
+
+The smashables stand where a sloppy line hits them:
+
+| Course      | Props                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slalom      | Bollards and bins 15.5 m either side of the strip's centre line (3.5 m outside its edge), beside gates 1 to 6 on the side the gate is offset to             |
+| Bridge Jump | Two bins, a bollard and a stall on the landing road between x −98 and −66, 7 to 8.5 m from its centre line                                                  |
+| Three Fares | Stalls at the outer north-west and south-east corners, bins and a bollard just inside the corners at (−133, 43), (−47, −43), (53, −43), (53, 43), (−33, 43) |
+
+Placement rules, each checked by a test in `shared/src/schoolLessons.test.ts` (`with smashable props on the level`). A prop's reach is its `SMASHABLE_RADIUS`. The car's reach is the largest car radius in `CARS` (2.2 m), because physics breaks a prop when the car's centre is within both radii.
+
+- Every course has at least three props within 18 m of its course line.
+- No prop is in water, inside a building or outside the walls.
+- No prop is within its reach plus the car's reach of a gate line.
+- No prop is on the run-up or ramp: from the start to the lip, within 12 m plus its reach of the centre line.
+- No prop is on the landing centre: from 17 m to 117 m past the lip, within 4 m plus its reach of the centre line.
+- No prop is within 6 m (`SCHOOL.ringRadius`) plus its reach plus the car's reach of a pickup or drop-off.
+- No prop is within its reach plus the car's reach of a fare street's centre line.
+- No scripted run smashes a prop: full and half throttle jumps, the plain and sharp fare drivers, and the straight and drift slalom drivers, with every car. The scripted drift slalom reaches 12.7 m from the strip's centre line, so the slalom props stand at 15.5 m.
 
 ### Yard plazas
 

@@ -92,3 +92,15 @@ describe("Particles bursts", () => {
     });
   });
 });
+
+describe("Particles.expire", () => {
+  it("darkens every spark next update", () => {
+    const particles = new Particles(4);
+    particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", 5);
+    particles.update(STEP);
+    particles.expire();
+    particles.update(STEP);
+    expect(particles.count).toBe(0);
+    expect(particles.points.geometry.getAttribute("color").getX(0)).toBe(0);
+  });
+});

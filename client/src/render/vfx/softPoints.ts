@@ -35,6 +35,7 @@ export interface SoftPoint {
 }
 
 const scratch = new Color();
+const EXPIRING = 1e-6;
 
 export class SoftPoints {
   readonly points: Points;
@@ -188,6 +189,12 @@ export class SoftPoints {
       attribute.clearUpdateRanges();
       attribute.addUpdateRange(first * size, (last - first + 1) * size);
       attribute.needsUpdate = true;
+    }
+  }
+
+  expire(): void {
+    for (let i = 0; i < this.capacity; i++) {
+      if (this.life[i]! > 0) this.life[i] = EXPIRING;
     }
   }
 

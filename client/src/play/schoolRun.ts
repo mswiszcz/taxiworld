@@ -5,6 +5,7 @@ import {
   SCHOOL_LEVEL_ID,
   forwardSpeedOf,
   lessonReadout,
+  nameFromSeed,
   speedOf,
   starsFor,
   type CarSpec,
@@ -15,6 +16,7 @@ import {
 } from "@taxiworld/shared";
 import type { Loadout } from "../app/storage.ts";
 import type { CabLook } from "../game/cabLook.ts";
+import { NOBODY, lessonPeople } from "../game/lessonPeople.ts";
 import { NitroGauge } from "../game/nitro.ts";
 import { nextLessonId } from "../game/school.ts";
 import { Controls } from "../input/controls.ts";
@@ -22,6 +24,7 @@ import { DriveInputSampler } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
+import { CameraMoments } from "../render/cameraMoments.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { LessonMarkers } from "../render/lessonMarkers.ts";
 import type { CabPose } from "../render/worldView.ts";
@@ -30,19 +33,23 @@ import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults
 import { LoadingScreen } from "../ui/loadingScreen.ts";
 import { SchoolHud } from "../ui/schoolHud.ts";
 import { TouchControls } from "../ui/touchControls.ts";
+import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
+import { Chatter } from "./chatter.ts";
 import { GameAudio } from "./gameAudio.ts";
 import type { LessonSaver } from "./lessonSaver.ts";
 import { LessonSession } from "./lessonSession.ts";
 import { LevelScene, loadLevel, type LoadedLevel } from "./levelScene.ts";
 import { OwnCab } from "./ownCab.ts";
+import { PropBreaks } from "./propBreaks.ts";
+import { StreetSmash, smashersFrom } from "./streetSmash.ts";
 
 const PLACE = "the Driving School";
 const SELF = 0;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
+const NO_STAMPS: ReadonlySet<number> = new Set<number>();
 const NO_TRAFFIC = new Map();
-const NOBODY = new Set<number>();
 
 export interface SchoolCab {
   spec: CarSpec;
@@ -67,6 +74,9 @@ interface Ready {
   feel: CabFeel;
   markers: LessonMarkers;
   touch: TouchControls;
+  smash: StreetSmash;
+  props: PropBreaks;
+  boarding: Boarding;
 }
 
 export class SchoolRun {
@@ -77,6 +87,9 @@ export class SchoolRun {
   private readonly nitro = new NitroGauge();
   private readonly overlay = el("div", { class: "school-run" });
   private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
+  private readonly chatter = new Chatter();
+  private readonly moments = new CameraMoments();
+  private cast = NOBODY;
   private loading: LoadingScreen | undefined;
   private ready: Ready | undefined;
   private lesson: Lesson;
@@ -123,8 +136,26 @@ export class SchoolRun {
     const scene = new LevelScene(level, world);
     const cab = new OwnCab(scene, this.setup.loadout, ride.look);
     cab.rig.root.visible = true;
-    const markers = new LessonMarkers(world, level.assets.models, level.quality.shadowMapSize > 0);
-    scene.stage.scene.add(markers.root, scene.effects.root, scene.words.root);
+    const shadows = level.quality.shadowMapSize > 0;
+    const markers = new LessonMarkers(world, level.assets.models, shadows);
+    const smash = new StreetSmash({
+      streetLife: scene.cityView.streetLife,
+      groundAt: scene.cityView.surface.surfaceHeight,
+      sound: this.audio.sound,
+      words: scene.words,
+      effects: () => scene.effects,
+      particles: scene.worldView.particles,
+      shake: (amount) => scene.camera.kick(0, amount),
+      vfx: level.quality.vfx,
+      shadows,
+    });
+    scene.stage.scene.add(
+      markers.root,
+      scene.effects.root,
+      smash.chunks.mesh,
+      smash.shards.mesh,
+      scene.words.root,
+    );
     this.audio.sound.setHorn(ride.look.horn);
     scene.effects.setTrailColor(ride.look.trail);
     const touch = new TouchControls(this.touchPad, { items: false, pause: false });
@@ -135,6 +166,14 @@ export class SchoolRun {
       feel: new CabFeel(scene, this.audio.sound),
       markers,
       touch,
+      smash,
+      props: new PropBreaks(level.city, world, scene, smash),
+      boarding: new Boarding({
+        world,
+        kerbPoint: (customer) => scene.worldView.kerbPoint(customer),
+        cabPose: () => this.session?.car,
+        swingDoor: () => cab.rig.swingDoor(),
+      }),
     };
     this.container.replaceChildren(
       el(
@@ -175,6 +214,7 @@ export class SchoolRun {
     if (this.ready) {
       this.ready.touch.dispose();
       this.ready.markers.dispose();
+      this.ready.smash.dispose();
       this.ready.cab.dispose();
       this.ready.scene.dispose();
     }
@@ -191,11 +231,14 @@ export class SchoolRun {
       { retry: () => this.retry(), quit: () => this.callbacks.back() },
       { keyboard: !isTouchMode() },
     );
-    this.overlay.replaceChildren(this.hud.element);
+    this.overlay.replaceChildren(this.chatter.root, this.hud.element);
     this.session = new LessonSession(lesson, ready.spec, ready.scene.world, {
       step: (result, speedBefore, car) =>
         ready.feel.wall(result.hitWall, speedBefore, car, this.time, SELF),
-      event: (event) => this.cheer(event),
+      event: (event) => {
+        this.cheer(event);
+        this.recast();
+      },
       done: (run) => this.finish(run),
     });
     ready.markers.setLesson(lesson);
@@ -214,7 +257,15 @@ export class SchoolRun {
     this.input = IDLE_INPUT;
     this.countdownShown = undefined;
     this.setPlaying(false);
-    this.ready?.scene.camera.reset();
+    this.cast = this.session ? lessonPeople(this.session.run) : NOBODY;
+    this.chatter.hush();
+    this.moments.calmDown();
+    if (this.ready) {
+      this.ready.smash.reset();
+      this.ready.boarding.clear();
+      this.ready.scene.expireEffects();
+      this.ready.scene.camera.reset();
+    }
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && this.container.contains(focused)) focused.blur();
   }
@@ -274,6 +325,29 @@ export class SchoolRun {
       case "finished":
       case "timeout":
         return;
+    }
+  }
+
+  private recast(): void {
+    const ready = this.ready;
+    const session = this.session;
+    if (!ready || !session) return;
+    const before = this.cast;
+    const after = lessonPeople(session.run);
+    this.cast = after;
+    if (before.riding?.id === after.riding?.id) return;
+    const time = this.time;
+    if (before.riding) {
+      ready.boarding.alight(SELF, time, false);
+      ready.scene.worldView.cheer(time);
+      this.chatter.say("thanks", before.riding.id, time);
+      this.moments.punch(time);
+    }
+    if (after.riding) {
+      const rider = after.riding;
+      ready.boarding.board(SELF, rider.id, rider, time);
+      this.chatter.say("board", rider.id, time, nameFromSeed(rider.id));
+      this.moments.punch(time);
     }
   }
 
@@ -347,7 +421,7 @@ export class SchoolRun {
   private render(session: LessonSession, dt: number): void {
     const ready = this.ready;
     if (!ready) return;
-    const { spec, scene, cab, feel, markers, touch } = ready;
+    const { spec, scene, cab, feel, markers, touch, smash, props, boarding } = ready;
     const { stage, camera, worldView } = scene;
     const car = session.car;
     const pose = session.pose();
@@ -376,6 +450,10 @@ export class SchoolRun {
       braking,
       frame: cab.rig.body.matrixWorld,
     };
+    const { waiting, riding } = this.cast;
+    const carrying = riding !== undefined;
+    const jumping = boarding.animate(this.time);
+    cab.rig.seat(boarding.riders.seated(SELF, carrying, jumping.hidden));
     worldView.update({
       eye: stage.camera.position,
       time: this.time,
@@ -383,16 +461,24 @@ export class SchoolRun {
       own,
       remotes: [],
       traffic: NO_TRAFFIC,
-      customers: [],
-      carrying: false,
-      hiddenCustomers: NOBODY,
-      stampCustomers: NOBODY,
-      jumpers: [],
+      customers: waiting ? [waiting] : [],
+      carrying,
+      hiddenCustomers: jumping.hidden,
+      stampCustomers: NO_STAMPS,
+      jumpers: jumping.figures,
       parcels: [],
       slicks: [],
       pigeons: [],
     });
+    const smashers = smashersFrom(
+      { ...own, z: car.z },
+      [],
+      NO_TRAFFIC,
+      scene.world.groundHeight.bind(scene.world),
+    );
     scene.words.focus(pose.x, pose.y);
+    props.sync(smashers, this.time, stage.camera.position);
+    smash.update(this.time, dt, smashers, stage.camera.position);
     const fx = feel.update(
       pose,
       {
@@ -413,6 +499,7 @@ export class SchoolRun {
     this.drive.forward = forward;
     this.drive.lateral = cab.rig.lateral;
     camera.update(cab.rig.root, pose, this.drive, dt, car.airborne);
+    this.moments.apply(stage.camera, pose, undefined, this.time);
     camera.settle();
     worldView.particles.update(dt, stage.camera.position);
     markers.update(session.run, {
@@ -427,6 +514,17 @@ export class SchoolRun {
     scene.words.update(this.time, stage.camera);
     stage.focus(cab.rig.root.position);
     stage.render();
+    this.chatter.update(
+      this.time,
+      { camera: stage.camera, width: stage.canvas.clientWidth, height: stage.canvas.clientHeight },
+      pose,
+      waiting && {
+        id: waiting.id,
+        x: waiting.x,
+        y: waiting.y,
+        z: scene.world.groundHeight(waiting.x, waiting.y),
+      },
+    );
     this.audio.sound.drive({
       speedRatio: speed / spec.maxSpeed,
       throttle: input.throttle,

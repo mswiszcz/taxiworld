@@ -16,6 +16,7 @@ import {
   type LessonRun,
   type StepResult,
 } from "@taxiworld/shared";
+import { PropMirror } from "../game/propMirror.ts";
 import type { Pose } from "../net/interpolation.ts";
 
 export const MAX_STEPS_PER_FRAME = 5;
@@ -28,6 +29,7 @@ export interface LessonListener {
 }
 
 export class LessonSession {
+  private readonly props: PropMirror;
   private state: CarState;
   private previous: CarState;
   private current: LessonRun;
@@ -40,6 +42,8 @@ export class LessonSession {
     private readonly world: CollisionWorld,
     private readonly listener: LessonListener = {},
   ) {
+    this.props = new PropMirror(world);
+    this.props.reset([]);
     this.state = this.startCar();
     this.previous = { ...this.state };
     this.current = startLessonRun(lesson);
@@ -77,6 +81,7 @@ export class LessonSession {
   }
 
   retry(): void {
+    this.props.reset([]);
     this.state = this.startCar();
     this.previous = { ...this.state };
     this.current = startLessonRun(this.lesson);

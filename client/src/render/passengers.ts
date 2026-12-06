@@ -31,6 +31,10 @@ export class Riders {
     return passenger;
   }
 
+  clear(): void {
+    this.seats.clear();
+  }
+
   seated(net: number, hasFare: boolean, jumping: ReadonlySet<number>): Passenger | undefined {
     const passenger = this.seats.get(net);
     return passenger && hasFare && !jumping.has(passenger.customerId) ? passenger : undefined;

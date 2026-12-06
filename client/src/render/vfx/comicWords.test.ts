@@ -315,3 +315,19 @@ describe("ComicWords prepare", () => {
     });
   });
 });
+
+describe("WordPool.expire", () => {
+  it("ends every word at once", () => {
+    const pool = new WordPool(false);
+    pool.spawn(hit(), 0, 0);
+    pool.expire();
+    expect(pool.slots.some((slot) => slot.active)).toBe(false);
+  });
+
+  it("lets the same cab spawn again", () => {
+    const pool = new WordPool(false);
+    pool.spawn(hit(), 0, 0);
+    pool.expire();
+    expect(pool.spawn(hit(), 0.1, 0)).toBe(0);
+  });
+});

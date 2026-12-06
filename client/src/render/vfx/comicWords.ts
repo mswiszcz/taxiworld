@@ -202,6 +202,11 @@ export class WordPool {
     return out;
   }
 
+  expire(): void {
+    for (const slot of this.slots) slot.active = false;
+    this.last.clear();
+  }
+
   private freeSlot(): number {
     let oldest = 0;
     for (let i = 0; i < this.slots.length; i++) {
@@ -417,6 +422,10 @@ export class ComicWords {
     const index = this.pool.spawn(request, time, distance);
     if (index === undefined) return;
     this.sprites[index]!.material.map = this.texture(this.pool.slots[index]!.word);
+  }
+
+  expire(): void {
+    this.pool.expire();
   }
 
   update(time: number, camera: PerspectiveCamera): void {

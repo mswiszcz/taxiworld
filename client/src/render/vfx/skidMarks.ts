@@ -83,6 +83,13 @@ export class SkidMarks {
     this.tracks[wheel] = { x, y, z };
   }
 
+  clear(): void {
+    this.positions.fill(0);
+    this.tracks.length = 0;
+    this.cursor = 0;
+    this.geometry.getAttribute("position").needsUpdate = true;
+  }
+
   dispose(): void {
     this.geometry.dispose();
     (this.mesh.material as MeshBasicMaterial).dispose();

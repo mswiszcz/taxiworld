@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import schoolLevel from "../data/school.json" with { type: "json" };
-import type { CityData, RampProp, Vec2 } from "./city.ts";
+import type { CityData, RampProp, SmashableProp, Vec2 } from "./city.ts";
 import { DEEP_WATER_M2, TICK_DT } from "./constants.ts";
 import { distanceToSegment, insidePerimeter } from "./perimeter.ts";
 import {
   CollisionWorld,
   IDLE_INPUT,
+  SMASHABLE_RADIUS,
   createCarState,
   forwardSpeedOf,
   pointInPolygon,
@@ -15,6 +16,7 @@ import {
 } from "./physics.ts";
 import { CARS, CAR_IDS, type CarSpec } from "./roster.ts";
 import {
+  SCHOOL,
   advanceLessonRun,
   isPossibleScore,
   lessonTarget,
@@ -24,7 +26,7 @@ import {
   type LessonEvent,
   type LessonRun,
 } from "./school.ts";
-import { LESSONS, LESSON_ORDER } from "./schoolLessons.ts";
+import { FARE_STREETS, JUMP_COURSE, LESSONS, LESSON_ORDER } from "./schoolLessons.ts";
 import { throughRiver } from "./waterfront.ts";
 
 const level = schoolLevel as unknown as CityData;
@@ -37,6 +39,7 @@ type Driver = (car: CarState, run: LessonRun, spec: CarSpec, tick: number) => Dr
 interface Outcome {
   run: LessonRun;
   events: LessonEvent[];
+  smashed: number[];
 }
 
 function drive(lesson: Lesson, spec: CarSpec, driver: Driver): Outcome {
@@ -44,13 +47,15 @@ function drive(lesson: Lesson, spec: CarSpec, driver: Driver): Outcome {
   const car = createCarState(lesson.start.position, lesson.start.heading, world);
   const run = startLessonRun(lesson);
   const events: LessonEvent[] = [];
+  const smashed: number[] = [];
   for (let tick = 0; !run.done && tick < (lesson.timeLimit + 1) / TICK_DT; tick++) {
     const previous = { x: car.x, y: car.y };
     const result = stepCar(car, driver(car, run, spec, tick), spec, world, TICK_DT);
+    smashed.push(...result.smashed);
     const event = advanceLessonRun(run, previous, car, result, TICK_DT);
     if (event) events.push(event);
   }
-  return { run, events };
+  return { run, events, smashed };
 }
 
 function headingError(car: CarState, target: Vec2): number {
@@ -327,5 +332,144 @@ describe("Drift Slalom driven with real physics", () => {
       expect(width).toBeGreaterThanOrEqual(8);
       expect(width).toBeLessThanOrEqual(10);
     }
+  });
+});
+
+const smashables = level.props.filter(
+  (prop): prop is SmashableProp => prop.kind !== "ramp" && prop.kind !== "blockade",
+);
+const reach = (prop: SmashableProp) => SMASHABLE_RADIUS[prop.kind];
+const where = (prop: SmashableProp) => `${prop.kind} at ${prop.position}`;
+const LANDING_CENTRE_HALF = 4;
+const RUN_UP_HALF = 12;
+const NEAR_COURSE = 18;
+const CAR_REACH = Math.max(...CAR_IDS.map((id) => CARS[id].radius));
+
+function along([x, y]: Vec2, from: Vec2, direction: number): { along: number; across: number } {
+  const [dx, dy] = [x - from[0], y - from[1]];
+  return {
+    along: dx * Math.cos(direction) + dy * Math.sin(direction),
+    across: -dx * Math.sin(direction) + dy * Math.cos(direction),
+  };
+}
+
+function distanceToLine([x, y]: Vec2, path: readonly Vec2[]): number {
+  let nearest = Infinity;
+  for (let i = 1; i < path.length; i++) {
+    nearest = Math.min(nearest, distanceToSegment(x, y, path[i - 1]!, path[i]!));
+  }
+  return nearest;
+}
+
+const landingEnd = JUMP_COURSE.channel.far + 100;
+const fareLines: Vec2[][] = [
+  ...FARE_STREETS.ys.map((y): Vec2[] => [
+    [FARE_STREETS.xs[0], y],
+    [FARE_STREETS.xs.at(-1)!, y],
+  ]),
+  ...FARE_STREETS.xs.map((x): Vec2[] => [
+    [x, FARE_STREETS.ys[0]],
+    [x, FARE_STREETS.ys.at(-1)!],
+  ]),
+];
+const coursePaths: Record<Lesson["kind"], Vec2[][]> = {
+  slalom: [[slalom.start.position, slalom.gates.at(-1)!.left]],
+  jump: [
+    [
+      jump.start.position,
+      [
+        jump.lip[0] + Math.cos(jump.direction) * landingEnd,
+        jump.lip[1] + Math.sin(jump.direction) * landingEnd,
+      ],
+    ],
+  ],
+  fares: fareLines,
+};
+
+describe("with smashable props on the level", () => {
+  it.each(LESSON_ORDER.map((lesson) => [lesson.name, lesson.kind] as const))(
+    "puts a handful beside %s",
+    (_, kind) => {
+      const near = smashables.filter((prop) =>
+        coursePaths[kind].some((path) => distanceToLine(prop.position, path) <= NEAR_COURSE),
+      );
+      expect(near.length).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it("keeps them on open ground", () => {
+    const world = new CollisionWorld(level);
+    const blocked = smashables.filter(
+      ({ position: [x, y] }) =>
+        world.isInWater(x, y) || world.insideBuilding(x, y) || !insidePerimeter(level.bounds, x, y),
+    );
+    expect(blocked.map(where)).toEqual([]);
+  });
+
+  it("keeps them out of the slalom gates", () => {
+    const inGates = smashables.filter((prop) =>
+      slalom.gates.some(
+        (gate) =>
+          distanceToSegment(prop.position[0], prop.position[1], gate.left, gate.right) <
+          reach(prop) + CAR_REACH,
+      ),
+    );
+    expect(inGates.map(where)).toEqual([]);
+  });
+
+  it("keeps them off the run-up and ramp", () => {
+    const onRunUp = smashables.filter((prop) => {
+      const at = along(prop.position, jump.lip, jump.direction);
+      const start = along(jump.start.position, jump.lip, jump.direction).along;
+      return at.along >= start && at.along <= 0 && Math.abs(at.across) < RUN_UP_HALF + reach(prop);
+    });
+    expect(onRunUp.map(where)).toEqual([]);
+  });
+
+  it("keeps the landing centre clear", () => {
+    const onLanding = smashables.filter((prop) => {
+      const at = along(prop.position, jump.lip, jump.direction);
+      return (
+        at.along >= JUMP_COURSE.channel.far &&
+        at.along <= landingEnd &&
+        Math.abs(at.across) < LANDING_CENTRE_HALF + reach(prop)
+      );
+    });
+    expect(onLanding.map(where)).toEqual([]);
+  });
+
+  it("keeps them out of the fare rings", () => {
+    const spots = coursePoints(fares);
+    const inRings = smashables.filter((prop) =>
+      spots.some(
+        ([x, y]) =>
+          Math.hypot(prop.position[0] - x, prop.position[1] - y) <
+          SCHOOL.ringRadius + reach(prop) + CAR_REACH,
+      ),
+    );
+    expect(inRings.map(where)).toEqual([]);
+  });
+
+  it("keeps fare centre lines clear", () => {
+    const onLines = smashables.filter((prop) =>
+      fareLines.some((line) => distanceToLine(prop.position, line) < reach(prop) + CAR_REACH),
+    );
+    expect(onLines.map(where)).toEqual([]);
+  });
+
+  describe.each(CAR_IDS)("with the %s on a scripted run", (id) => {
+    const spec = CARS[id];
+    const runs: [string, Lesson, Driver][] = [
+      ["full-throttle jump", jump, jumpDriver(1, null)],
+      ["half-throttle jump", jump, jumpDriver(0.5, null)],
+      ["plain fares", fares, fareDriver(MEDIOCRE)],
+      ["sharp fares", fares, fareDriver(EXPERT)],
+      ["straight slalom", slalom, centreLine],
+      ["drift slalom", slalom, drifter],
+    ];
+
+    it.each(runs)("smashes nothing on the %s", (_, lesson, driver) => {
+      expect(drive(lesson, spec, driver).smashed).toEqual([]);
+    });
   });
 });

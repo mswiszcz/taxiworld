@@ -1,4 +1,18 @@
-import { Box3, BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial } from "three";
+import { readFileSync } from "node:fs";
+import {
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Vector3,
+  type Material,
+  type Object3D,
+} from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { CAR_IDS } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { PASSENGER_HEIGHT, PASSENGER_SHOULDER } from "../passengers.ts";
 import { PASSENGER_SCALE, cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
@@ -122,7 +136,7 @@ describe("furnishCabin", () => {
   });
 });
 
-function furnishedBoxes(model: Group): Box3[] {
+function furnishedBoxes(model: Object3D): Box3[] {
   const before = new Set<object>(model.children);
   furnishCabin(model, cabinLayout(model)!);
   return model.children
@@ -137,3 +151,74 @@ function centreZ(box: Box3): number {
 function gapTo(values: number[], target: number): number {
   return Math.min(...values.map((value) => Math.abs(value - target)));
 }
+
+const DRIVER_SEAT_BACK = 0.32;
+const ROOF_BAND = 0.06;
+
+async function carModel(id: string): Promise<Object3D> {
+  const bytes = readFileSync(new URL(`../../../public/models/${id}.glb`, import.meta.url));
+  const gltf = await new GLTFLoader().parseAsync(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    "",
+  );
+  const model = gltf.scene.getObjectByName(id)!;
+  model.removeFromParent();
+  model.position.set(0, 0, 0);
+  model.updateMatrixWorld(true);
+  return model;
+}
+
+function glassPoints(model: Object3D): Vector3[] {
+  const found: Vector3[] = [];
+  const toModel = new Matrix4().copy(model.matrixWorld).invert();
+  model.traverse((object) => {
+    if (!(object instanceof Mesh) || (object.material as Material).name !== "glass") return;
+    const matrix = new Matrix4().multiplyMatrices(toModel, object.matrixWorld);
+    const position = (object.geometry as BufferGeometry).getAttribute("position");
+    for (let i = 0; i < position.count; i++) {
+      found.push(new Vector3().fromBufferAttribute(position, i).applyMatrix4(matrix));
+    }
+  });
+  return found;
+}
+
+function extents(points: Vector3[]) {
+  return {
+    minX: Math.min(...points.map((p) => p.x)),
+    maxX: Math.max(...points.map((p) => p.x)),
+    halfWidth: Math.max(...points.map((p) => Math.abs(p.z))),
+  };
+}
+
+describe("real car models", () => {
+  for (const id of CAR_IDS) {
+    describe(`with the ${id}`, async () => {
+      const model = await carModel(id);
+      const glass = glassPoints(model);
+      const roof = Math.max(...glass.map((p) => p.y));
+      const windows = extents(glass);
+      const roofLine = extents(glass.filter((p) => p.y > roof - ROOF_BAND));
+      const driver = model.getObjectByName("driver_seat")!.position.x;
+      const boxes = furnishedBoxes(model);
+      const spot = model.getObjectByName("passenger_seat")!.position;
+      const headliner = boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top));
+
+      it("seats the rider behind the driver", () => {
+        expect(spot.x).toBeLessThan(driver - DRIVER_SEAT_BACK);
+      });
+
+      it("seats the rider inside the windows", () => {
+        expect(spot.x).toBeGreaterThan(windows.minX);
+        expect(Math.abs(spot.z)).toBeLessThan(windows.halfWidth);
+      });
+
+      it("keeps the headliner under the roof", () => {
+        expect(headliner.min.x).toBeGreaterThanOrEqual(roofLine.minX - 1e-6);
+        expect(headliner.max.x).toBeLessThanOrEqual(roofLine.maxX + 1e-6);
+        expect(Math.max(-headliner.min.z, headliner.max.z)).toBeLessThanOrEqual(
+          roofLine.halfWidth + 1e-6,
+        );
+      });
+    });
+  }
+});

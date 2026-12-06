@@ -190,7 +190,8 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
   - Three Fares: drop three passengers in 60 seconds.
 - **Stars.** Each lesson keeps its best result as up to three stars. A star is a record. It is not a score and ranks nobody.
 - **Pay.** Cab Coins are the only currency. Each new star pays 10 Cab Coins once. A replay that earns no new star pays nothing. There are no leaderboards.
-- **Empty streets, simple fares.** A lesson has no other cabs. The fares in Three Fares are fixed stops, not generated customers. Lessons pay no tips and no fare money.
+- **Empty streets, simple fares.** A lesson has no other cabs. Three Fares shows a customer waiting at each pickup, riding in the cab and getting out at the drop-off. The three customers are fixed, the same on every run, not generated. Lessons pay no tips and no fare money.
+- **Breakable yard.** Bins, bollards, stalls and the plaza furniture break in a lesson as they do in public play. Breaking them pays nothing and changes no score.
 - **Optional.** Nothing in public play or shifts depends on stars, and no lesson is needed to start a shift.
 - **Anti-goals.** Driving School respects both rules in [[#Anti-goals]]. It is opt-in, so it is not a forced tutorial. Its stars add no second score beside £, because a star only pays Cab Coins once.
 

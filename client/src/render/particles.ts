@@ -12,6 +12,7 @@ import { nearFade, type Eye } from "./nearFade.ts";
 import { radialTexture } from "./textures.ts";
 
 const GRAVITY = 14;
+const EXPIRING = 1e-6;
 const scratch = new Color();
 
 export class Particles {
@@ -144,6 +145,12 @@ export class Particles {
     this.alive = alive;
     this.geometry.getAttribute("position").needsUpdate = true;
     this.geometry.getAttribute("color").needsUpdate = true;
+  }
+
+  expire(): void {
+    for (let i = 0; i < this.capacity; i++) {
+      if (this.life[i]! > 0) this.life[i] = EXPIRING;
+    }
   }
 
   dispose(): void {

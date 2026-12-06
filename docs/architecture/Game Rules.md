@@ -711,8 +711,13 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 
 - The cab starts at (−140 m, −50 m), heading north.
 - Fares alternate pickup and dropoff: (−140 m, 30 m) to (−60 m, 50 m), then (−40 m, −10 m) to (40 m, −50 m), then (60 m, 30 m) to (−20 m, 50 m).
-- A stop counts when the car is within 6 m of the target, at 1.5 m/s or less, and not airborne.
+- A stop counts when the car is within 6 m (`SCHOOL.ringRadius`) of the target, at 1.5 m/s or less, and not airborne. The lesson draws the pickup ring and the drop-off ground ring with that radius, so the drawn ring is the stop zone.
 - The run ends at the last dropoff. Its score is the seconds left, to 0.1 s, never below 0.
+- Each fare shows a customer at the pickup who boards on the pickup and gets out at the drop-off. The customer is presentation only: it has no collision, and the stop rule above is the only thing that counts.
+
+### Breaking things
+
+Smashable props and plaza furniture break in a lesson as in public play. A break slows the car as `stepCar` does everywhere, pays nothing and changes neither the score nor the gate hits. Every lesson start, including a retry, begins with everything whole.
 
 ### Stars and payout
 
