@@ -28,6 +28,7 @@ import type { QualityProfile } from "./quality.ts";
 import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
+import { setSkyReflection } from "./models/parts.ts";
 
 const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, phone: 70, low: 70 };
 const SHADOW_LEAD = 25;
@@ -146,6 +147,7 @@ export class Stage {
     generator.dispose();
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
+    setSkyReflection(this.environment.texture);
   }
 
   resize(): void {
@@ -202,6 +204,7 @@ export class Stage {
     this.environment?.dispose();
     this.environment = undefined;
     this.scene.environment = null;
+    setSkyReflection(null);
     if (!this.sky) return;
     this.sky.removeFromParent();
     this.sky.geometry.dispose();

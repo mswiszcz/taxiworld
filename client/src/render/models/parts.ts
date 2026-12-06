@@ -15,6 +15,8 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const materials = new Map<string, MeshStandardMaterial>();
+const skyReflective = new Set<MeshStandardMaterial>();
+let skyReflection: Texture | null = null;
 
 export function paint(color: ColorRepresentation, roughness = 0.6, metalness = 0.1) {
   const key = `${String(color)}|${roughness}|${metalness}`;
@@ -24,6 +26,21 @@ export function paint(color: ColorRepresentation, roughness = 0.6, metalness = 0
     materials.set(key, material);
   }
   return material;
+}
+
+export function reflectSky<T extends MeshStandardMaterial>(material: T, intensity: number): T {
+  material.envMapIntensity = intensity;
+  material.envMap = skyReflection;
+  if (!skyReflective.has(material)) {
+    skyReflective.add(material);
+    material.addEventListener("dispose", () => skyReflective.delete(material));
+  }
+  return material;
+}
+
+export function setSkyReflection(map: Texture | null): void {
+  skyReflection = map;
+  for (const material of skyReflective) material.envMap = map;
 }
 
 export function mesh(

@@ -38,7 +38,7 @@ import { BodyDynamics } from "../suspension.ts";
 import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
-import { box, paint } from "./parts.ts";
+import { box, paint, reflectSky } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
@@ -68,8 +68,9 @@ const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
 const PAINT_ROUGHNESS = 0.37;
 const PAINT_METALNESS = 0.12;
-const GOLD_PAINT = paint("#d9a930", 0.25, 0.85);
-const CHROME = paint("#e3e7ec", 0.2, 0.9);
+const REFLECTION = { paint: 1, chrome: 1.3, glass: 1.4 } as const;
+const GOLD_PAINT = reflectSky(paint("#d9a930", 0.25, 0.85), REFLECTION.paint);
+const CHROME = reflectSky(paint("#e3e7ec", 0.2, 0.9), REFLECTION.chrome);
 const ROYAL_TRIM = new MeshStandardMaterial({
   color: "#9b6bff",
   emissive: "#7a3cff",
@@ -78,16 +79,19 @@ const ROYAL_TRIM = new MeshStandardMaterial({
   metalness: 0.6,
   flatShading: true,
 });
-export const CAB_GLASS = new MeshStandardMaterial({
-  name: "glass",
-  color: "#0d1820",
-  transparent: true,
-  opacity: 0.16,
-  roughness: 0.05,
-  metalness: 0,
-  depthWrite: false,
-  side: DoubleSide,
-});
+export const CAB_GLASS = reflectSky(
+  new MeshStandardMaterial({
+    name: "glass",
+    color: "#0d1820",
+    transparent: true,
+    opacity: 0.5,
+    roughness: 0.05,
+    metalness: 0,
+    depthWrite: false,
+    side: DoubleSide,
+  }),
+  REFLECTION.glass,
+);
 const HEADLIGHT = new MeshStandardMaterial({
   name: "light_head",
   color: "#fff6d8",
@@ -250,7 +254,10 @@ function trimMaterial(tier: CabTier): Material | undefined {
 
 function bodyPaint(carId: CarId, tier: CabTier, color: string | undefined): MeshStandardMaterial {
   if (tier === "gold" || tier === "royal") return GOLD_PAINT;
-  return paint(color ?? CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS);
+  return reflectSky(
+    paint(color ?? CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS),
+    REFLECTION.paint,
+  );
 }
 
 function hackneyFinish(): Texture {
@@ -308,9 +315,7 @@ function signMaterial(color: string): MeshStandardMaterial {
 
 function standIn(carId: CarId): Object3D {
   const model = new Group();
-  model.add(
-    box([4, 1.1, 1.9], paint(CARS[carId].color, PAINT_ROUGHNESS, PAINT_METALNESS), [0, 0.85, 0]),
-  );
+  model.add(box([4, 1.1, 1.9], bodyPaint(carId, "plain", undefined), [0, 0.85, 0]));
   return model;
 }
 
@@ -438,7 +443,7 @@ export function buildCar(
       if (preview) projectHackneyPaint(object);
       let finish = painted.get(material);
       if (!finish) {
-        finish = material.clone();
+        finish = reflectSky(material.clone(), REFLECTION.paint);
         if (preview) finish.map = hackneyFinish();
         finish.color.copy(color.color);
         if (!finish.roughnessMap) finish.roughness = color.roughness;
@@ -453,6 +458,9 @@ export function buildCar(
     if (name === "light_brake") return brake;
     if (name === "light_head") return HEADLIGHT;
     if (name === "glass") return CAB_GLASS;
+    if (name === "chrome" && material instanceof MeshStandardMaterial) {
+      return reflectSky(material, REFLECTION.chrome);
+    }
     if (name === "interior") return CAB_INTERIOR;
     if (name === "plate" && typeof document !== "undefined") return plateMaterial(carId);
     return undefined;
