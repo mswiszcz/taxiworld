@@ -6,14 +6,14 @@ import {
   type Texture,
 } from "three";
 import {
-  CLOTH_COLORS,
   EYE_COLORS,
   HAIR_COLORS,
+  PERSONA_ITEMS,
   SKIN_TONES,
   type Persona,
   type PersonaBody,
+  type PersonaItemId,
   type PersonaPieceId,
-  type PersonaSlot,
 } from "@taxiworld/shared";
 import type { TextureLoad } from "../adView.ts";
 import { loadModel } from "../assets.ts";
@@ -47,22 +47,21 @@ export function bodyTint(kind: string, persona: Persona): string | undefined {
   return undefined;
 }
 
-export function pieceTint(slot: PersonaSlot, persona: Persona): string | undefined {
-  if (slot === "hair") return HAIR_COLORS[persona.hairColor];
-  return CLOTH_COLORS[persona.wear[slot]?.color ?? 0];
+export function itemTint(item: PersonaItemId, persona: Persona): string {
+  return PERSONA_ITEMS[item].color ?? HAIR_COLORS[persona.hairColor]!;
 }
 
 export function isDetail(material: Material): boolean {
   return materialKind(material) === "detail";
 }
 
-/** A piece's `detail` material keeps the atlas colours (white × atlas); every other one takes the slot tint. */
+/** A piece's `detail` material keeps the atlas colours (white × atlas); every other one takes the item's tint. */
 export function pieceMaterialTint(
   material: Material,
-  slot: PersonaSlot,
+  item: PersonaItemId,
   persona: Persona,
-): string | undefined {
-  return isDetail(material) ? "#ffffff" : pieceTint(slot, persona);
+): string {
+  return isDetail(material) ? "#ffffff" : itemTint(item, persona);
 }
 
 export class PersonaKit {

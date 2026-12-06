@@ -16,15 +16,12 @@ describe("parsedPersona", () => {
     expect(parsedPersona(encodePersona(persona))).toEqual(persona);
   });
 
-  it("keeps pieces the viewer does not own", () => {
+  it("keeps items the viewer does not own", () => {
     const persona: Persona = {
       ...defaultPersona("female"),
-      wear: { ...defaultPersona("female").wear, top: { piece: "top_bomber", color: 4 } },
+      wear: { ...defaultPersona("female").wear, top: "top_bomber_navy" },
     };
-    expect(parsedPersona(encodePersona(persona)).wear.top).toEqual({
-      piece: "top_bomber",
-      color: 4,
-    });
+    expect(parsedPersona(encodePersona(persona)).wear.top).toBe("top_bomber_navy");
   });
 
   it("returns one object per string", () => {
@@ -33,9 +30,12 @@ describe("parsedPersona", () => {
   });
 
   describe("with an invalid string", () => {
-    it.each(["", "garbage", "2m000000"])("draws the default for %j", (text) => {
-      expect(parsedPersona(text)).toEqual(defaultPersona("male"));
-    });
+    it.each(["", "garbage", "2m000000", "1m2100001000001819100000"])(
+      "draws the default for %j",
+      (text) => {
+        expect(parsedPersona(text)).toEqual(defaultPersona("male"));
+      },
+    );
   });
 
   describe("with out-of-range traits", () => {

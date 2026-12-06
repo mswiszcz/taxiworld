@@ -6,7 +6,7 @@ import {
   type ShopState,
 } from "@taxiworld/shared";
 
-const NO_PIECES: ReadonlySet<string> = new Set();
+const NO_ITEMS: ReadonlySet<string> = new Set();
 
 export interface PersonaSyncOptions {
   persona: string;
@@ -60,7 +60,7 @@ function serverPersona(shop: ShopState): string | undefined {
 
 function guestPersona(persona: string): string {
   const parsed = personaSchema.safeParse(persona);
-  return parsed.success ? encodePersona(sanitisePersona(parsed.data, NO_PIECES)) : persona;
+  return parsed.success ? encodePersona(sanitisePersona(parsed.data, NO_ITEMS)) : persona;
 }
 
 /**
@@ -68,7 +68,7 @@ function guestPersona(persona: string): string {
  * what the game joins with. Saves run one at a time; while one runs, only the newest request
  * waits, and a response is applied only when no newer persona was chosen meanwhile. Once the
  * player has edited in this session, the account's copy from a shop state is never adopted.
- * Without an account only free pieces are kept. After the account changes, the sync applies no
+ * Without an account only free items are kept. After the account changes, the sync applies no
  * response and sends no further save.
  */
 export class PersonaSync {

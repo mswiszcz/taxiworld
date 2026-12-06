@@ -265,9 +265,12 @@ describe("hello", () => {
     });
   });
 
-  it("rejects a malformed persona", () => {
-    const malformed = { ...hello, city: "london", day: "2026-12-06", persona: "1x!" };
-    expect(clientMessageSchema.safeParse(malformed).success).toBe(false);
+  it.each([
+    ["a malformed persona", "1x!"],
+    ["a version-1 persona", "1m2100001000001819100000"],
+  ])("joins with %s as the default", (_case, persona) => {
+    const sent = { ...hello, city: "london", day: "2026-12-06", persona };
+    expect(clientMessageSchema.parse(sent)).toMatchObject({ persona: defaultPersona("male") });
   });
 
   it("rejects a city and a party together", () => {

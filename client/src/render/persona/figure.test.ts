@@ -17,6 +17,7 @@ import {
   FACE_FEATURES,
   FACE_PRESETS,
   HAIR_COLORS,
+  PERSONA_ITEMS,
   SKIN_TONES,
   type Persona,
 } from "@taxiworld/shared";
@@ -34,8 +35,8 @@ function dressed(): Persona {
   persona.skin = 5;
   persona.hairColor = 8;
   persona.eyeColor = 3;
-  persona.wear.glasses = { piece: "glasses_rimmed", color: 2 };
-  persona.wear.bag = { piece: "bag_backpack", color: 4 };
+  persona.wear.glasses = "glasses_rimmed_tortoise";
+  persona.wear.bag = "bag_backpack_blue";
   return persona;
 }
 
@@ -228,6 +229,26 @@ describe("PersonaFigure", () => {
       const { root } = await built(dressed(), FULL, twoToneKit());
       expect(material(root, "tint").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
       expect(material(root, "detail").color.getHexString()).toBe("ffffff");
+    });
+
+    it("tints a clothing piece by its item", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit(["top_tshirt"]));
+      expect(material(root, "tint").color.getHexString()).toBe(
+        hex(PERSONA_ITEMS.top_tshirt_blue.color!),
+      );
+      expect(material(root, "detail").color.getHexString()).toBe("ffffff");
+    });
+
+    it("keeps sibling items apart", async () => {
+      const kit = twoToneKit(["top_tshirt"]);
+      const red = dressed();
+      red.wear.top = "top_tshirt_red";
+      const first = await built(dressed(), FULL, kit);
+      const second = await built(red, FULL, kit);
+      expect(material(second.root, "tint").color.getHexString()).toBe(
+        hex(PERSONA_ITEMS.top_tshirt_red.color!),
+      );
+      expect(material(second.root, "detail")).toBe(material(first.root, "detail"));
     });
 
     it("maps the atlas on both parts", async () => {

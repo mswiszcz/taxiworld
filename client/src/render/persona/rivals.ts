@@ -10,6 +10,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
+  PERSONA_ITEMS,
   SKIN_TONES,
   type Persona,
   type PersonaBody,
@@ -19,7 +20,7 @@ import {
 import { InstanceLayer } from "../instanceLayer.ts";
 import { tintMaterial } from "../models/tint.ts";
 import { bakedAo } from "../vertexAo.ts";
-import { bodyFile, isDetail, materialKind, pieceFile, pieceTint, type PersonaKit } from "./kit.ts";
+import { bodyFile, isDetail, materialKind, itemTint, pieceFile, type PersonaKit } from "./kit.ts";
 import { skeletonFor, skinnedMeshes } from "./figure.ts";
 import { Rig } from "./pose.ts";
 
@@ -51,11 +52,8 @@ function rivalParts(persona: Persona): readonly RivalPart[] {
   for (const slot of RIVAL_SLOTS) {
     const worn = persona.wear[slot];
     if (!worn) continue;
-    parts.push({
-      file: pieceFile(worn.piece, body),
-      piece: worn.piece,
-      tint: pieceTint(slot, persona),
-    });
+    const { piece } = PERSONA_ITEMS[worn];
+    parts.push({ file: pieceFile(piece, body), piece, tint: itemTint(worn, persona) });
   }
   partsOf.set(persona, parts);
   return parts;

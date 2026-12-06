@@ -35,7 +35,7 @@ import {
   type RoundEndReason,
 } from "./party.ts";
 import { CAR_IDS, type CarId, type CarSpec } from "./roster.ts";
-import { personaSchema } from "./persona.ts";
+import { defaultPersona, personaSchema } from "./persona.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -77,7 +77,7 @@ const helloFields = {
   t: z.literal("hello"),
   token: z.string().min(1).max(200),
   car: z.enum(CAR_IDS),
-  persona: personaSchema,
+  persona: personaSchema.catch(() => defaultPersona("male")),
   body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
 };

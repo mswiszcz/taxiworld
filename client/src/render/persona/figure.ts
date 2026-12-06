@@ -11,6 +11,7 @@ import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
   FACE_FEATURES,
   FACE_PRESETS,
+  PERSONA_ITEMS,
   PERSONA_SLOTS,
   type Persona,
   type PersonaSlot,
@@ -186,7 +187,7 @@ export class PersonaFigure {
   private wear(slot: PersonaSlot): Promise<void> {
     let pending = this.loading.get(slot);
     if (!pending) {
-      const file = pieceFile(this.persona.wear[slot]!.piece, this.persona.body);
+      const file = pieceFile(PERSONA_ITEMS[this.persona.wear[slot]!].piece, this.persona.body);
       pending = Promise.all([this.body, this.kit.model(file)]).then(([body, source]) => {
         if (!source) this.missing = true;
         else if (body && !this.disposed) this.attach(slot, body, source);
@@ -234,7 +235,7 @@ export class PersonaFigure {
       const skeleton = skeletonFor(piece.skeleton, body.skeleton);
       if (!skeleton) return [];
       const authored = piece.material as Material;
-      const tint = pieceMaterialTint(authored, slot, this.persona);
+      const tint = pieceMaterialTint(authored, this.persona.wear[slot]!, this.persona);
       const material = this.kit.material(authored, tint, true);
       const mesh = new SkinnedMesh(piece.geometry, material);
       mesh.name = `${slot}:${piece.name}`;
