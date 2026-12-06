@@ -256,22 +256,30 @@
 
 .garage-item-foot {
   align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  display: grid;
+  gap: 4px 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: start;
   margin-top: auto;
 }
 
 .garage-price {
   color: var(--taxi);
   font: italic 400 15px var(--display);
+  grid-column: 1;
+  white-space: nowrap;
 }
 
 .garage-state {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
+  grid-column: 1;
+  max-width: 100%;
+  overflow: hidden;
   padding: 1px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .garage-state-unequip {
@@ -289,7 +297,8 @@
 
 .garage-action {
   font-size: 15px;
-  margin-left: auto;
+  grid-column: 2;
+  grid-row: 1 / span 2;
   padding: 6px 14px;
 }
 
@@ -462,6 +471,16 @@
   .garage-dialog {
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  .garage-body {
+    flex: none;
+  }
+
+  .garage-stage {
+    align-self: start;
+    position: sticky;
+    top: 0;
   }
 
   .garage-panel {
