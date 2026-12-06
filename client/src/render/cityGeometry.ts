@@ -74,7 +74,12 @@ import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.t
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { shopAwnings } from "./buildings/decor/awnings.ts";
 import { shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
-import { planShopfronts, type ShopFrontage } from "./buildings/decor/shopLayout.ts";
+import {
+  planShopfronts,
+  shopSites,
+  type ShopFrontage,
+  type ShopSite,
+} from "./buildings/decor/shopLayout.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
 import {
   type RoofDeck,
@@ -277,6 +282,7 @@ export interface CityGeometry {
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
   drawnTops: ReadonlyMap<number, number>;
   sliceRings: readonly SliceRing[];
+  shops: readonly ShopSite[];
   areas: BufferGeometry | undefined;
   grass: BufferGeometry | undefined;
   banks: BufferGeometry | undefined;
@@ -366,6 +372,7 @@ export function buildCityGeometry(
     buildingChunks: buildings.chunks,
     wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
+    shops: buildings.shops,
     sliceRings: buildings.sliceRings,
     areas: buildAreas(city.areas, surface, roadIndex, plazas),
     grass: grassGeometry(
@@ -1552,6 +1559,7 @@ function buildBuildingChunks(
   drawnTops: Map<number, number>;
   sliceRings: SliceRing[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
+  shops: ShopSite[];
 } {
   const footprints = new SpatialGrid<Vec2[]>(32);
   buildings.forEach(({ footprint }, index) => {
@@ -1633,6 +1641,7 @@ function buildBuildingChunks(
     drawnTops: env.tops,
     wallAdMounts: mountWallAds(adSlots, env.slices),
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
+    shops: shopSites(env.slices, shopfronts),
   };
 }
 

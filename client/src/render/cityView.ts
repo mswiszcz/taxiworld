@@ -412,10 +412,13 @@ export class CityView {
     ];
     const items = scatterStreetLife(
       city,
-      { isFree: (x, y, r) => !world.isBlocked(x, y, r) && !world.isInWater(x, y) },
+      {
+        isFree: (x, y, r) => !world.isBlocked(x, y, r) && !world.isInWater(x, y),
+      },
       settings.density,
       keepouts,
       geometry.crossings,
+      geometry.shops,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();

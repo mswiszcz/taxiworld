@@ -18,7 +18,9 @@ import {
   signedArea,
   tangentAt,
 } from "./cityMath.ts";
+import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { facadeStyle } from "./facades.ts";
+import { dressShops, type DressingSite } from "./blockDressing.ts";
 import {
   placeCrossingRails,
   placeJunctionFurniture,
@@ -146,6 +148,15 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
 };
 
 const RAIL_FOOTPRINT = 0.25;
+const LOW_PROFILE: ReadonlySet<ScatterKind> = new Set([
+  "guard_rail",
+  "cafe_set",
+  "parasol",
+  "a_board",
+  "crate_stack",
+  "barrel",
+  "flower_cart",
+]);
 const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
   tree_round: 0.35,
   tree_tall: 0.35,
@@ -153,7 +164,7 @@ const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
   tree_autumn: 0.35,
 };
 
-const footprintOnKerbLine = (kind: ScatterKind): number =>
+const groundFootprint = (kind: ScatterKind): number =>
   kind === "guard_rail" ? RAIL_FOOTPRINT : (TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
 
 const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
@@ -359,7 +370,19 @@ const HEDGE_PITCH = 2.05;
 const HEDGE_RUN = 4;
 const BUS_STOP_CLEAR = 7;
 const SHOP_REACH = 6;
-const BUS_STOP_SHY: ReadonlySet<ScatterKind> = new Set(["hedge", "bike_rack", "banner_pole"]);
+const PAVEMENT_PROBE = 0.25;
+const PAVEMENT_REACH = 12;
+const BUS_STOP_SHY: ReadonlySet<ScatterKind> = new Set([
+  "hedge",
+  "bike_rack",
+  "banner_pole",
+  "cafe_set",
+  "parasol",
+  "a_board",
+  "crate_stack",
+  "barrel",
+  "flower_cart",
+]);
 
 const shopfrontKind = (unit: number): ScatterKind =>
   unit < 0.3 ? "planter" : unit < 0.55 ? "flower_planter" : unit < 0.85 ? "bench" : "post_box";
@@ -369,7 +392,7 @@ const PARK_GRID_KEEP = 0.75;
 const PARK_BUSH_SHARE = 0.2;
 const FLOWER_BED_AREA = 1500;
 
-class Placer implements FurnitureSite {
+class Placer implements FurnitureSite, DressingSite {
   private readonly items: ScatterItem[] = [];
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
   private readonly roads = new SpatialGrid<[Vec2, Vec2, number, Road]>(32);
@@ -464,6 +487,31 @@ class Placer implements FurnitureSite {
     return open;
   }
 
+  placeCluster(pieces: readonly { kind: ScatterKind; position: Vec2; heading: number }[]): boolean {
+    if (!pieces.every(({ kind, position }) => this.fits(kind, position))) return false;
+    for (const { kind, position, heading } of pieces) this.insert({ kind, position, heading });
+    return true;
+  }
+
+  reserve(position: Vec2, radius: number): void {
+    this.addKeepout({ position, radius });
+  }
+
+  pavementDepth(x: number, y: number, nx: number, ny: number): number {
+    for (let d = PAVEMENT_PROBE; d <= PAVEMENT_REACH; d += PAVEMENT_PROBE) {
+      const px = x + nx * d;
+      const py = y + ny * d;
+      if (
+        !this.clearOfRoads(px, py, 0) ||
+        this.junctions.containing(px, py).length > 0 ||
+        this.footprints.containing(px, py).length > 0
+      ) {
+        return d;
+      }
+    }
+    return PAVEMENT_REACH;
+  }
+
   placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean {
     if (!positions.every((position) => this.fits(kind, position))) return false;
     for (const position of positions) this.place(kind, position, heading);
@@ -476,12 +524,14 @@ class Placer implements FurnitureSite {
 
   place(kind: ScatterKind, position: Vec2, heading: number, signal?: SignalPlan): boolean {
     if (!this.fits(kind, position)) return false;
-    const item: ScatterItem = signal
-      ? { kind, position, heading, signal }
-      : { kind, position, heading };
-    this.items.push(item);
-    this.occupied.insertBox(position[0], position[1], position[0], position[1], item);
+    this.insert(signal ? { kind, position, heading, signal } : { kind, position, heading });
     return true;
+  }
+
+  private insert(item: ScatterItem): void {
+    const [x, y] = item.position;
+    this.items.push(item);
+    this.occupied.insertBox(x, y, x, y, item);
   }
 
   private fits(kind: ScatterKind, position: Vec2): boolean {
@@ -510,8 +560,8 @@ class Placer implements FurnitureSite {
     const radius = RADIUS[kind];
     for (const other of this.occupied.near(x, y, radius + 2.5)) {
       const gap =
-        kind === "guard_rail" || other.kind === "guard_rail"
-          ? footprintOnKerbLine(other.kind) + footprintOnKerbLine(kind)
+        LOW_PROFILE.has(kind) || LOW_PROFILE.has(other.kind)
+          ? groundFootprint(other.kind) + groundFootprint(kind)
           : RADIUS[other.kind] + radius;
       if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return true;
     }
@@ -594,6 +644,7 @@ export function scatterStreetLife(
   density = 1,
   keepouts: readonly Keepout[] = [],
   crossings: readonly ZebraCrossing[] = [],
+  shops: readonly ShopSite[] = [],
 ): ScatterItem[] {
   const placer = new Placer(city, world, keepouts);
   for (const area of city.areas) {
@@ -608,6 +659,7 @@ export function scatterStreetLife(
   placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
+  dressShops(placer, shops, crossings, density);
   return placer.placed;
 }
 
