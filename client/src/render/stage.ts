@@ -183,6 +183,10 @@ export class Stage {
     this.sun.position.copy(this.focusPoint).addScaledVector(SUN_DIRECTION, SUN_DISTANCE);
   }
 
+  setSpeedBlur(strength: number): void {
+    this.post?.setSpeedBlur(strength);
+  }
+
   async warm(textures: readonly Texture[]): Promise<void> {
     const target = this.post && new WebGLRenderTarget(1, 1, { type: HalfFloatType });
     try {
