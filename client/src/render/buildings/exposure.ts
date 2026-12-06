@@ -163,6 +163,13 @@ function exposeEdge(
   };
 }
 
+export function coverTop({ contact, hiddenTo }: Stretch, slices: readonly SliceEnvelope[]): number {
+  if (contact.kind === "street" || contact.kind === "nothing" || contact.slice === undefined)
+    return hiddenTo;
+  const { roof, wallTop } = slices[contact.slice]!;
+  return roof.inner ? hiddenTo : hiddenTo + roof.eaves - wallTop;
+}
+
 function closeWedge(runs: Piece[][], end: "first" | "last", corner: Vec2, length: number): void {
   const [at, beside] = end === "first" ? [0, 1] : [runs.length - 1, runs.length - 2];
   const open = runs[at];

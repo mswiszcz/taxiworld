@@ -3,7 +3,7 @@ import type { Vec2 } from "@taxiworld/shared";
 import { lerp } from "../../cityMath.ts";
 import { WALL_SURFACE } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
-import { STEP, type EdgeExposure, type Stretch } from "../exposure.ts";
+import { STEP, coverTop, type EdgeExposure, type Stretch } from "../exposure.ts";
 import { PLAIN, quadGeometry, type Quad, type Span } from "../quads.ts";
 import type { HeightOnRoof, RoofPoint } from "../roofShape.ts";
 
@@ -79,13 +79,6 @@ function heightOn(profile: Profile, t: number): number {
   const [t0, h0] = profile[Math.max(0, k - 1)]!;
   const [t1, h1] = profile[Math.max(0, k)]!;
   return t1 - t0 < 1e-9 ? Math.max(h0, h1) : lerp(h0, h1, (t - t0) / (t1 - t0));
-}
-
-function coverTop({ contact, hiddenTo }: Stretch, slices: readonly SliceEnvelope[]): number {
-  if (contact.kind === "street" || contact.kind === "nothing" || contact.slice === undefined)
-    return hiddenTo;
-  const { roof, wallTop } = slices[contact.slice]!;
-  return roof.inner ? hiddenTo : hiddenTo + roof.eaves - wallTop;
 }
 
 function copedSpans(
