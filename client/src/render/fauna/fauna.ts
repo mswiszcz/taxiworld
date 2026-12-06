@@ -15,7 +15,7 @@ import type { CityData, CollisionWorld, Vec2 } from "@taxiworld/shared";
 import { loadModel } from "../assets.ts";
 import { WATER_LIFT } from "../cityGeometry.ts";
 import { ContactShadows, type Footprint } from "../contactShadows.ts";
-import { CrowdSpots, crowdLod, hash01, leashed } from "../crowd.ts";
+import { CrowdSpots, FIGURE_SCALE, crowdLod, hash01, leashed } from "../crowd.ts";
 import {
   PUSH_RADIUS,
   Reactions,
@@ -98,7 +98,11 @@ const CROWD_LIMIT = 160;
 const DOG_WALL_RADIUS = 0.4;
 const EXCITE_RADIUS = 12;
 const EXCITE_SPEED = 3;
-const HAND = { forward: 0.12, left: 0.42, height: 0.8 };
+const HAND = {
+  forward: 0.12 * FIGURE_SCALE,
+  left: 0.42 * FIGURE_SCALE,
+  height: 0.8 * FIGURE_SCALE,
+};
 const COLLAR = { forward: 0.3, height: 0.56 };
 const BARK_RADIUS = 22;
 const BARK_GAP = 3.5;

@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
+import { FIGURE_SCALE } from "./crowd.ts";
 import type { FigurePose } from "./crowdMood.ts";
 import { InstanceLayer, type ZoneColours } from "./instanceLayer.ts";
 import { crowdMaterial } from "./models/crowdMaterial.ts";
@@ -57,7 +58,7 @@ export class Figures {
   private readonly swing = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly size = new Vector3().setScalar(FIGURE_SCALE);
   private readonly colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
 
   constructor(parent: Object3D) {
@@ -123,7 +124,7 @@ export class Figures {
   private compose(figure: { x: number; y: number; z: number; yaw: number }, lift: number): void {
     this.position.set(figure.x, figure.z + lift, -figure.y);
     this.rotation.setFromAxisAngle(UP, figure.yaw);
-    this.base.compose(this.position, this.rotation, this.one);
+    this.base.compose(this.position, this.rotation, this.size);
   }
 
   private pushLimb(layer: InstanceLayer, joint: Vector3, raise: number, swing: number): void {

@@ -120,7 +120,7 @@ Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9
 
 ### Passenger
 
-While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at full size: the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. Its legs are folded up to the hip (every vertex below the figure's hip joint is raised to it), so nothing pokes through the wheel arches. A test reads the six shipped files and fails if a figure outgrows those two numbers.
+While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at the art size (not the 1.15 street scale of [[#Drawing]]): the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. Its legs are folded up to the hip (every vertex below the figure's hip joint is raised to it), so nothing pokes through the wheel arches. A test reads the six shipped files and fails if a figure outgrows those two numbers.
 
 - Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `crowdMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
 - Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per crowd figure), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
@@ -175,7 +175,13 @@ People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[20
 - `personColours(variant, look)` picks the colours (`dressedPerson`). About half the people wear the figure's own four colours, read from `asset.extras.zones` of its file, so most of the crowd looks as the artist drew it. The rest draw each zone from a palette with `mulberry32(look)`: skin from the persona's `SKIN_TONES`, hair from the eight natural `HAIR_COLORS` (`NATURAL_HAIR`, no pink or blue), the top from `TOP_HEX` (eleven muted colours that sit with the pastel buildings) and the bottom from `BOTTOM_HEX` (nine trouser colours). A figure without a hair zone keeps the palette's hair colour. A crowd member's `look` is its own number; a customer, jumper or passenger uses the customer id, and their top is the bright fare colour instead, which no crowd top comes close to.
 - If the atlas fails to load, figures are drawn in their flat zone colours. If a figure file fails, a plain box stands in.
 
-**Height**: the figures are 1.75 m (men) and 1.68 m (women), not the 2.06 m of the old box people. The customer marker floats at 2.7 m, emblems at 4.3 m, a stamp above an emblem at 6 m, and the hail bubble at 1.8 m.
+**Height**: the art files are 1.75 m (men) and 1.68 m (women). At that size the five-heads-tall figures read as children beside the cab and the buildings, so every figure on the street is drawn 1.15 times larger (`FIGURE_SCALE` in `render/crowd.ts`): men stand 2.01 m and women 1.93 m. The cabbie is 2.08 m to the top of its roof sign and 1.72 m to the top of its glass, so a man stands 0.97 of the cab's height and a head above the roofline. The scale is applied where figures are drawn, not in the art files:
+
+- `Figures.compose` scales the instance matrix of walkers, far figures, customers and jumpers; limb pivots are in figure space, so they scale with it.
+- `eventDressing` scales each protest marcher's matrix, and the placard it carries with it.
+- The seated passenger is not scaled: it stays at the art size, which is the size the seat is placed for ([[#Passenger]]).
+
+What follows the scale: the contact shadow (0.92 m), the wall keep-out radius (`PERSON_WALL_RADIUS`, 0.40 m), the dog lead's hand (`HAND` in `render/fauna/fauna.ts`), the hail bubble (2.07 m) and the cues above a customer, which rise by the 0.26 m the tallest head gained: the marker floats at 2.96 m, emblems at 4.56 m and a stamp above an emblem at 6.26 m. Leap and hop heights are absolute and did not change.
 
 Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still far figure. The per-frame path reuses one figure, placement and reaction object.
 

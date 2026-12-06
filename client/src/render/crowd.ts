@@ -63,6 +63,7 @@ export interface Point {
 
 export type CrowdLod = "near" | "far";
 
+export const FIGURE_SCALE = 1.15;
 export const NEAR_DISTANCE = 45;
 export const GROUP_HALF_WIDTH = 0.7;
 const BAND_WIDTH = 0.5;

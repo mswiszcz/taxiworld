@@ -21,8 +21,10 @@ import {
 } from "@taxiworld/shared";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import type { Pose } from "../net/interpolation.ts";
+import { FIGURE_SCALE } from "./crowd.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
+import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { modelNode } from "./models/library.ts";
 import { fixtureKit } from "./persona/testKit.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
@@ -150,6 +152,42 @@ describe("WorldView customers", () => {
       const world = view();
       world.update(frame({ customers: [customer(1), customer(2)], carrying: true }));
       expect(world.drawnPeople).toBeGreaterThanOrEqual(2);
+    });
+  });
+});
+
+function figureScales(world: WorldView): Vector3[] {
+  const scales: Vector3[] = [];
+  const matrix = new Matrix4();
+  world.root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    for (let i = 0; i < object.count; i++) {
+      object.getMatrixAt(i, matrix);
+      scales.push(new Vector3().setFromMatrixScale(matrix));
+    }
+  });
+  return scales;
+}
+
+describe("WorldView figure size", () => {
+  describe("with waiting customers and a jumper", () => {
+    it("draws every body part at the crowd scale", () => {
+      const world = view();
+      world.update(
+        frame({
+          customers: [customer(1)],
+          jumpers: [{ id: 5, x: 3, y: 8, lift: 1, yaw: 0, mood: "leap", tint: "#ffffff" }],
+        }),
+      );
+      const scales = figureScales(world);
+      expect(scales).toHaveLength(10);
+      for (const scale of scales) {
+        expect(scale.toArray()).toEqual([
+          expect.closeTo(FIGURE_SCALE),
+          expect.closeTo(FIGURE_SCALE),
+          expect.closeTo(FIGURE_SCALE),
+        ]);
+      }
     });
   });
 });
