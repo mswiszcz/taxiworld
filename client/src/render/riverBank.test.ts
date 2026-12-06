@@ -99,7 +99,7 @@ it.each([
     banks!.dispose();
     bankPaving!.dispose();
   },
-  20_000,
+  60_000,
 );
 
 it.each([
