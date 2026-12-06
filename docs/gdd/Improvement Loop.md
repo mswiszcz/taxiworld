@@ -273,8 +273,11 @@ Plan item 3.10, measured with `npm run density` ([[Client#Street density measure
 | After merge        | desktop | 86.2 %      | 73.3 %     | 67.9 %       | 86.0 %      | 63.8 %          | 45.8 %   |
 | After merge        | phone   | 86.2 %      | 60.5 %     | 67.9 %       | 82.8 %      | 51.6 %          | 36.5 %   |
 | After merge        | low     | 86.2 %      | 46.0 %     | 67.9 %       | 71.2 %      | 32.9 %          | 22.9 %   |
+| Final, one accent  | desktop | 86.2 %      | 74.2 %     | 67.9 %       | 82.9 %      | 61.4 %          | 44.2 %   |
+| Final, one accent  | phone   | 86.2 %      | 61.6 %     | 67.9 %       | 80.1 %      | 49.9 %          | 35.2 %   |
+| Final, one accent  | low     | 86.2 %      | 46.8 %     | 67.9 %       | 67.1 %      | 29.9 %          | 21.0 %   |
 
-"After merge" is with the review fixes of `fbbc1e0` (tree crowns kept out of façades and off poles, which removed 322 trees in London). Signal poles are now placed before the tree and lamp rules, so denser major-road trees cannot take a traffic light's spot (238 lights, was 233); banner poles fell from 40 to 27 and bike racks from 91 to 65. London has 4,663 trees on desktop: round 2,064, tall 1,490, small 696, autumn 413 (the merged base without this change: 4,184).
+"After merge" is with the review fixes of `fbbc1e0` (tree crowns kept out of façades and off poles, which removed 322 trees in London). "Final, one accent" also counts every item once: an autumn tree is a tree only and a café terrace (`cafe_set` with its `parasol`) is one accent; the earlier rows counted both twice, and the "Before" rows were not re-measured with this rule. The accent column and the view range are the only inputs that changed from "After merge". Trees: every major-road tree rule is unchanged, but the signal spots are now reserved against trees only (`reserveSignalSpots`, [[Client#Block dressing]] placement order), so the older rules keep their old positions. London on desktop, per kind, integration base `fbbc1e0` / lining with the old order / lining with signal spots held (final): traffic lights 233 / 225 / 235, bus stops 56 / 56 / 56, lamp posts 2,093 / 2,090 / 2,090, post boxes 448 / 446 / 446, trees 4,184 / 4,711 / 4,686. Only trees near signal spots (−25), the signals they used to take (+10) and four guard rails differ from the old-order state.
 | After (`56eaea8`) | phone | 86.2 % | 65.5 % | 43.3 % | 83.6 % | 56.7 % | 26.4 % |
 | After (`56eaea8`) | low | 86.2 % | 48.8 % | 43.3 % | 71.8 % | 35.7 % | 16.6 % |
 

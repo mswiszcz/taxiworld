@@ -1,7 +1,7 @@
 import { segmentsCross, type Vec2 } from "@taxiworld/shared";
 import { CHASE_FRAMINGS } from "../../game/framings.ts";
+import { BASE_FOV } from "../../render/chaseCamera.ts";
 
-export const VIEW_FOV = 50;
 export const VIEW_ASPECT = 16 / 9;
 export const VIEW_RANGE = 60;
 const NEAR = 0.5;
@@ -46,7 +46,7 @@ export function chaseView(cab: CabPose, framing = CHASE_FRAMINGS.close): View {
     right[2] * forward[0] - right[0] * forward[2],
     right[0] * forward[1] - right[1] * forward[0],
   ];
-  const tanVertical = Math.tan((VIEW_FOV * Math.PI) / 360);
+  const tanVertical = Math.tan((BASE_FOV * Math.PI) / 360);
   return { eye, forward, right, up, tanVertical, tanHorizontal: tanVertical * VIEW_ASPECT };
 }
 

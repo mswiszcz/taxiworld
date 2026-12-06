@@ -12,11 +12,11 @@ import { samplePoses } from "../../client/src/dev/density/poses.ts";
 import { SHARE_GOAL, TARGETS, shares, type Counts } from "../../client/src/dev/density/targets.ts";
 import {
   Occluders,
-  VIEW_FOV,
   VIEW_RANGE,
   chaseView,
   type CabPose,
 } from "../../client/src/dev/density/view.ts";
+import { BASE_FOV } from "../../client/src/render/chaseCamera.ts";
 import { buildCityGeometry } from "../../client/src/render/cityGeometry.ts";
 import { CITY_QUALITY } from "../../client/src/render/cityQuality.ts";
 import { CROWD_LIMIT, CROWD_RADIUS, CrowdSpots } from "../../client/src/render/crowd.ts";
@@ -26,7 +26,6 @@ import { loadScene } from "../../client/src/render/buildings/checkCity.ts";
 import { placeStreetLife } from "../../client/src/render/streetPlacement.ts";
 
 const ACCENT_KINDS: ReadonlySet<string> = new Set([
-  "parasol",
   "flower_cart",
   "phone_box",
   "post_box",
@@ -35,7 +34,6 @@ const ACCENT_KINDS: ReadonlySet<string> = new Set([
   "cafe_set",
   "a_board",
   "flower_planter",
-  "tree_autumn",
 ]);
 const PERSON_HEIGHT = 1;
 const TREE_HEIGHT = 3;
@@ -163,6 +161,6 @@ const views = (
   console.log(
     `${label}: ${seen.people} people, ${seen.trees} trees, ${seen.accents} accents (shortfall ${shortfall})`,
   );
-  return `${label}:${eye[0].toFixed(1)}/${eye[1].toFixed(1)}/${eye[2].toFixed(1)}/${degrees(pose.heading)}/${degrees(Math.asin(forward[2]))}/${VIEW_FOV}`;
+  return `${label}:${eye[0].toFixed(1)}/${eye[1].toFixed(1)}/${eye[2].toFixed(1)}/${degrees(pose.heading)}/${degrees(Math.asin(forward[2]))}/${BASE_FOV}`;
 });
 console.log(`--views "${views.join(";")}"`);
