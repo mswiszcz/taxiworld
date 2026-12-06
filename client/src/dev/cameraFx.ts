@@ -16,6 +16,7 @@ import { DestinationBeacon, PickupRing } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
+import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { FxStage } from "./cameraParams.ts";
@@ -178,9 +179,17 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
         (x, y, fromZ) => world.groundHeight(x, y, fromZ),
         false,
       );
-      ribbon.setRoute(routePoints(context), cab.z);
+      const points = routePoints(context);
+      ribbon.setRoute(points, cab.z);
       ribbon.update(time, 0, false);
-      return [ribbon.mesh];
+      const signs = new TurnSigns(
+        (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+        (x, y, radius) => !world.isBlocked(x, y, radius),
+        false,
+      );
+      signs.setRoute(points);
+      signs.update(time, 0, ROUTE_AHEAD);
+      return [ribbon.mesh, signs.mesh];
     }
     default:
       return [];

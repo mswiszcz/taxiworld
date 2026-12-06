@@ -65,6 +65,13 @@ The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`cli
 - Shader: chevrons every 4.5 m pointing toward the target and flowing toward it at 1.4 periods/s, solid arrowheads with a dark `#1B1B1F` outline of about 12 % and a brighter core, a faint glow across the width (alpha 0.1, so the asphalt shows through and the colour never mixes to brown), alpha fading from 110 to 150 m ahead of and behind the cab (`cab` uniform = distance along the route). With `prefers-reduced-motion` the chevrons are static.
 - Transparent, no depth writes, drawn after the road layers (see [[Client#Render pipeline]]).
 
+## Turn signs (`client/src/render/turnSigns.ts`)
+
+- `routeTurns` (`game/navigation.ts`) finds the turns of a route: a vertex bend sharper than 35° (`TURN_MIN_ANGLE`), with its arc length, incoming heading, direction and angle. Bends in one direction within 8 m of each other (`TURN_BLEND`) add up to one turn, so a rounded corner drawn as two 30° vertices is one 60° turn. Two turns closer than 8 m keep only the sharper.
+- `turnSignSpot` puts the sign on the outside of the turn, 6 m, then 9 m, then 12 m from the road vertex along the outer bisector, at the first spot `CollisionWorld.isBlocked` reports clear (2 m radius). With no clear spot the turn has no sign. The sign faces the approaching cab.
+- `TurnSigns` is one `InstancedMesh` pooled at 3 (`SIGN_COUNT`), one draw call, 2 triangles each, flat opaque `MeshBasicMaterial` with a canvas texture: black-bordered yellow board, three black `>` chevrons, 3.6 × 1.8 m, floating 3.5 m above the ground. Left turns mirror the instance. It bobs 0.12 m, still under reduced motion. No shadows.
+- `signsAhead` shows the next three turns within 40 m ahead of the cab along the route (`SIGN_RANGE`); a turn the cab has passed disappears. `Match.showRoute` rebuilds the signs with the ribbon when the route revision changes.
+
 ## Daily events
 
 The route is planned on the day's road graph. The client builds it from the city after `applyCityEvents` (`client/src/play/match.ts`); the server builds the same graph in `createCityRuntime` (`server/src/game/simulation.ts`). Event rules: [[City Pipeline#Daily events]].
