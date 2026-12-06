@@ -1,6 +1,7 @@
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { describe, expect, it } from "vitest";
-import { foldSpeedBlur, speedBlurStrength } from "./speedBlur.ts";
+import { OutputShader } from "three/examples/jsm/shaders/OutputShader.js";
+import { foldSpeedBlur, patchOutputShader, speedBlurStrength } from "./speedBlur.ts";
 
 describe("speedBlurStrength", () => {
   describe("below the threshold", () => {
@@ -45,13 +46,33 @@ describe("speedBlurStrength", () => {
   });
 });
 
+describe("patchOutputShader", () => {
+  describe("with the real output shader", () => {
+    it("patches it", () => {
+      expect(patchOutputShader(OutputShader.fragmentShader)).not.toBe(OutputShader.fragmentShader);
+    });
+  });
+
+  describe("without the sample line", () => {
+    it("throws", () => {
+      expect(() => patchOutputShader("uniform sampler2D tDiffuse;")).toThrow(/anchors/);
+    });
+  });
+
+  describe("without the uniform line", () => {
+    it("throws", () => {
+      expect(() => patchOutputShader("gl_FragColor = texture2D( tDiffuse, vUv );")).toThrow(
+        /anchors/,
+      );
+    });
+  });
+});
+
 describe("foldSpeedBlur", () => {
-  it("adds a speedBlur uniform that starts at zero", () => {
+  it("starts with the blur at zero", () => {
     const pass = new OutputPass();
     foldSpeedBlur(pass);
-    expect(pass.uniforms.speedBlur?.value).toBe(0);
-    expect(pass.material.uniforms.speedBlur).toBe(pass.uniforms.speedBlur);
-    expect(pass.material.fragmentShader).toContain("uniform float speedBlur;");
+    expect(pass.material.uniforms.speedBlur?.value).toBe(0);
     pass.dispose();
   });
 });
