@@ -13,8 +13,11 @@ interface Stroke {
   points: [number, number][];
 }
 
+type SourceRect = [number, number, number, number];
+
 interface StubContext {
   strokes: Stroke[];
+  draws: SourceRect[];
   dashes: number[][];
 }
 
@@ -23,6 +26,7 @@ function stubContext(): StubContext {
   let path: [number, number][] = [];
   const state: Record<string | symbol, unknown> = {
     strokes: [],
+    draws: [],
     dashes: [],
     lineWidth: 1,
     strokeStyle: "",
@@ -43,6 +47,9 @@ function stubContext(): StubContext {
     setLineDash: (next: number[]) => {
       dash = next;
       (state.dashes as number[][]).push(next);
+    },
+    drawImage: (_image: unknown, sx: number, sy: number, sw: number, sh: number) => {
+      (state.draws as SourceRect[]).push([sx, sy, sw, sh]);
     },
   };
   return new Proxy(state, {
@@ -157,6 +164,19 @@ describe("Minimap", () => {
       const layer = contexts.at(-1)!;
       expect(contexts).toHaveLength(3);
       expect(endBars(layer.strokes, 3.2)).toHaveLength(2);
+    });
+  });
+
+  describe("when following with a heading", () => {
+    it("samples the layer ahead of the cab", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), []);
+      minimap.draw({ ...state(), heading: Math.PI / 2 });
+      const [sx, sy, sw, sh] = contexts[0]!.draws[0]!;
+      const centreColumn = 25;
+      const centreRow = 55;
+      expect(sx + sw / 2).toBeCloseTo(centreColumn);
+      expect(sy + sh / 2).toBeCloseTo(centreRow);
     });
   });
 

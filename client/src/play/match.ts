@@ -107,6 +107,7 @@ import { WorldPopups } from "../ui/popups.ts";
 import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
+import { hailTarget } from "./chatter.ts";
 import { CabFeel } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
@@ -1122,12 +1123,11 @@ export class Match {
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
       this.predictor ? pose : undefined,
-      hailing && {
-        id: hailing.id,
-        x: hailing.x,
-        y: hailing.y,
-        z: world.groundHeight(hailing.x, hailing.y),
-      },
+      hailTarget(
+        hailing,
+        (customer) => worldView.kerbPoint(customer),
+        (x, y) => world.groundHeight(x, y),
+      ),
     );
     this.audio.sound.drive({
       speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,

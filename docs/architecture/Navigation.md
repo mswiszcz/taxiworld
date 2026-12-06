@@ -75,10 +75,10 @@ A shortcut path is never an edge of the road graph, so guidance, bot routes and 
 
 `M` cycles four sizes: small → medium → full → see-through → small (`nextMinimapMode` in `client/src/game/minimapMode.ts`). The size is not saved, and `M` does nothing in touch mode, even with a keyboard attached (`runCommand` checks `isTouchMode()`).
 
-- **Small**: a north-up disc of 600 m that follows the cab.
-- **Medium**: a north-up disc of 1000 m that follows the cab, sized `clamp(240px, 26vw, 340px)` (`.hud[data-map="medium"]`).
+- **Small**: a north-up disc of 600 m that follows the cab. Its centre sits 30 % of the disc radius ahead of the cab along its heading, so the cab's arrow is drawn behind the centre (`followFrame` and `LOOK_AHEAD` in `client/src/game/minimapMode.ts`).
+- **Medium**: a north-up disc of 1000 m that follows the cab with the same look-ahead, sized `clamp(240px, 26vw, 340px)` (`.hud[data-map="medium"]`).
 - **Full**: the whole city, north up, in a rectangle inset 20 px from each screen edge.
-- **See-through**: the full map with a 10 % black fill and roads only at 70 % opacity, so the game shows through.
+- **See-through**: the full map with a 10 % black fill and roads only at 70 % opacity, so the game shows through. The map is a box half the screen's width and height, centred (`.hud[data-map="overlay"] .hud-minimap`, `inset: 25%`), with no border or shadow.
 
 The minimap draws the remaining route (from the cab's projection to the target) with the same colours, stopping at the rim; while carrying, the checkered flag sits at the destination or where the route leaves the disc.
 

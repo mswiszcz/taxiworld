@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cityFrame, followFrame } from "./minimapMode.ts";
+import { cityFrame, type MapFrame } from "./minimapMode.ts";
 import { insideDisc, routeOnMap } from "./minimapRoute.ts";
 
 const cab: [number, number] = [100, 200];
-const frame = followFrame(cab, 400, 200);
+const frame: MapFrame = { centre: cab, metresPerPixel: 2, width: 200, height: 200 };
 
 describe("insideDisc", () => {
   it("keeps points inside the rim", () => {
