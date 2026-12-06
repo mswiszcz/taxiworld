@@ -5,7 +5,7 @@ import {
   MeshBasicMaterial,
   type InstancedBufferAttribute,
 } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InstanceLayer } from "./instanceLayer.ts";
 
 function brakeValues(geometry: BoxGeometry, count: number): number[] {
@@ -39,6 +39,20 @@ describe("InstanceLayer braking", () => {
       for (let i = 0; i < 5; i++) layer.pushMatrix(identity, undefined, i % 2 === 0);
       layer.end();
       expect(brakeValues(geometry, 5)).toEqual([1, 0, 1, 0, 1]);
+    });
+
+    it("frees the old buffers when it grows", () => {
+      const geometry = new BoxGeometry();
+      const freed = vi.fn();
+      geometry.addEventListener("dispose", freed);
+      const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
+        braking: true,
+        initialCapacity: 2,
+      });
+      layer.begin();
+      for (let i = 0; i < 3; i++) layer.pushMatrix(identity);
+      layer.end();
+      expect(freed).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1,5 +1,6 @@
 import type { Texture } from "three";
 import type { Decal } from "../../game/cabLook.ts";
+import { LruCache } from "../lruCache.ts";
 import { canvasTexture } from "./parts.ts";
 
 const SIZE = 512;
@@ -15,12 +16,13 @@ const SIDES = [
 const TOP = { top: 0, bottom: SIZE * 0.25 };
 const FACE = { top: 0, bottom: SIZE * 0.125, low: 0.3, high: 1.4 };
 const HIGHLIGHT = "#ffd84a";
+const LIVERY_CACHE = 24;
 const ROUNDEL = "#f5f5f5";
 
 type Side = (typeof SIDES)[number];
 type Draw = (context: CanvasRenderingContext2D, side: Side) => void;
 
-const liveries = new Map<string, Texture>();
+const liveries = new LruCache<string, Texture>(LIVERY_CACHE, (texture) => texture.dispose());
 
 function x(side: Side, s: number): number {
   return (side.mirrored ? LENGTH - s : s) * PX_PER_M;
@@ -194,10 +196,8 @@ function paintDecal(context: CanvasRenderingContext2D, { design, color }: Decal)
 }
 
 export function liveryTexture(paint: string, decals: readonly Decal[]): Texture {
-  const key = `${paint}|${JSON.stringify(decals)}`;
-  let texture = liveries.get(key);
-  if (!texture) {
-    texture = canvasTexture(SIZE, (context) => {
+  return liveries.get(`${paint}|${JSON.stringify(decals)}`, () => {
+    const texture = canvasTexture(SIZE, (context) => {
       context.fillStyle = paint;
       context.fillRect(0, 0, SIZE, SIZE);
       for (const side of SIDES) sill(context, side);
@@ -206,7 +206,6 @@ export function liveryTexture(paint: string, decals: readonly Decal[]): Texture 
     texture.channel = 1;
     texture.flipY = false;
     texture.anisotropy = 4;
-    liveries.set(key, texture);
-  }
-  return texture;
+    return texture;
+  });
 }
