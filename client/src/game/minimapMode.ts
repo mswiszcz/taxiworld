@@ -22,8 +22,20 @@ export interface MapFrame {
   height: number;
 }
 
-export function followFrame(position: Vec2, viewMetres: number, size: number): MapFrame {
-  return { centre: position, metresPerPixel: viewMetres / size, width: size, height: size };
+export const LOOK_AHEAD = 0.3;
+
+export function followFrame(
+  position: Vec2,
+  heading: number,
+  viewMetres: number,
+  size: number,
+): MapFrame {
+  const ahead = (viewMetres / 2) * LOOK_AHEAD;
+  const centre: Vec2 = [
+    position[0] + Math.cos(heading) * ahead,
+    position[1] + Math.sin(heading) * ahead,
+  ];
+  return { centre, metresPerPixel: viewMetres / size, width: size, height: size };
 }
 
 export function cityFrame(

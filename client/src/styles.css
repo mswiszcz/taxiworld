@@ -2071,6 +2071,10 @@ h3 {
   z-index: 2;
 }
 
+.hud[data-map="overlay"] .hud-minimap {
+  inset: 25%;
+}
+
 .hud[data-map="full"] .minimap,
 .hud[data-map="overlay"] .minimap {
   border-radius: 16px;
@@ -2080,6 +2084,13 @@ h3 {
 
 .hud[data-map="overlay"] .minimap {
   background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.hud[data-map="overlay"] .hud-minimap-north {
+  display: none;
 }
 
 .hud[data-map="full"] .hud-toasts,

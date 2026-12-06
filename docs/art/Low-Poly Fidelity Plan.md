@@ -173,16 +173,16 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
   - Zebras on 80 % of eligible junctions, on roads at least 9 m long.
   - A 512² ground-decal atlas: arrows, LOOK RIGHT, zig-zags, manholes, gullies, tactile pads, box hatching.
   - (ENV-11, 13; environment T7.)
-- [x] **3.6 Junction and kerbside furniture.** Original traffic lights at every major junction, guard rails at zebras, street name plates, banner poles, bike racks. The prop atlas grows to 2048 on desktop, or gets a second page (ENV-14; environment T8; needs D11).
+- [x] **3.6 Junction and kerbside furniture.** Original traffic lights at every major junction, guard rails at zebras, street name plates, banner poles, bike racks. The prop atlas stays one 1024 page, with no 2048 page and no second page (ENV-14; environment T8; needs D11).
   - Done on `p3-furniture`, with partials. Five new scatter props (`traffic_light`, `guard_rail`, `street_sign`, `banner_pole`, `bike_rack`) plus three signal lamp glows, all smashable (D11), in the existing two `BatchedMesh`es (0 new calls). The atlas stays one 1024 page: the new cells cost the existing props about 3 % of texel density, so there is no 2048 page and no second page.
   - Signals cycle on the client only (decoration). Name plates are blank (white face, black border) because no text path reaches the prop atlas; real street names are a separate follow-up. Wall-mounted plates are not built (they need façade mounting code). Hydrants and newspaper boxes are left for NY and SF. See [[Client#Street life LOD]].
-- [ ] **3.7 Vegetation.**
+- [x] **3.7 Vegetation.**
   - Tree LOWs rebuilt at 320–420 tris with two-tone bakes and 5–6 m canopies, plus a 90-tri far LOD.
   - New props: autumn tree, bush, hedge, window box, flower planter.
   - Lined-street share 0.35 to 0.6 on major roads. Raised to 1.0 (every major road) for 3.10 by user decision, 2026-12-06; minor roads stay at 0.43.
   - Per-instance scale and hue; lime-top and blossom accents.
   - (ENV-15, 16; AD-18; environment T9.)
-  - Status: done except placing `window_box` on ground-floor bays. The model and atlas cell exist, but placement needs the façade code (`cityGeometry.ts`, `render/buildings/*`). See [[Client#Street life LOD]] and [[City and Landmarks#Prop atlas]].
+  - Status: done, partial: `window_box` is modelled and has its atlas cell, but is not placed on ground-floor bays. The model and atlas cell exist, but placement needs the façade code (`cityGeometry.ts`, `render/buildings/*`). See [[Client#Street life LOD]] and [[City and Landmarks#Prop atlas]].
 - [x] **3.8 Block dressing clusters.** Café sets, parasols, A-boards, crates and flower carts by shop trade. Plaza clusters; embankment rhythm of lamp and bench (no bin: bins are server smashables). Keep 2 m walking lines and hail kerbs clear (ENV-17; AD-17; environment T10).
   - Status: done except two acceptance targets. In the pickup frame 7 of 18 shops (39 %) were dressed before the review fixes, because the pavement in front of the nearest shops is 2 to 2.25 m deep and keeps its 2 m walking line. `trafalgar` is not in the city data, so the bare-area check ran on all 122 London plazas: 1 keeps a 25 × 25 m window with no prop (2 before). Hail kerbs are kept clear by the walking-line strip, not by customer positions. See [[Client#Block dressing]].
 - [ ] **3.9 Roof clutter.** Wire the built-but-unused `roofKit/dormers.ts`, `louvres.ts` and `pots.ts`. Add AC units, roof huts, aerials and vent stacks as atlas props. Chimneys also on phone (ENV-08; environment T4).

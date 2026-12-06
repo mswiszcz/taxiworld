@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cityFrame, followFrame, nextMinimapMode, toFramePoint } from "./minimapMode.ts";
+import {
+  cityFrame,
+  followFrame,
+  LOOK_AHEAD,
+  nextMinimapMode,
+  toFramePoint,
+} from "./minimapMode.ts";
 
 const bounds = { minX: -1000, minY: -500, maxX: 1000, maxY: 500 };
 
@@ -18,12 +24,38 @@ describe("nextMinimapMode", () => {
 });
 
 describe("followFrame", () => {
-  it("centres on the cab at the view scale", () => {
-    expect(followFrame([100, 200], 600, 300)).toEqual({
-      centre: [100, 200],
-      metresPerPixel: 2,
-      width: 300,
-      height: 300,
+  describe("when heading east", () => {
+    it("looks ahead by 30% of the radius", () => {
+      expect(followFrame([100, 200], 0, 600, 300)).toEqual({
+        centre: [190, 200],
+        metresPerPixel: 2,
+        width: 300,
+        height: 300,
+      });
+    });
+
+    it("draws the cab 45px west of the middle", () => {
+      const frame = followFrame([100, 200], 0, 600, 300);
+      expect(toFramePoint(frame, [100, 200])).toEqual([105, 150]);
+    });
+  });
+
+  describe("when heading north", () => {
+    it("looks north, cab below centre", () => {
+      const frame = followFrame([100, 200], Math.PI / 2, 600, 300);
+      expect(frame.centre[0]).toBeCloseTo(100);
+      expect(frame.centre[1]).toBeCloseTo(290);
+      const [x, y] = toFramePoint(frame, [100, 200]);
+      expect(x).toBeCloseTo(150);
+      expect(y).toBeCloseTo(195);
+    });
+  });
+
+  describe("when heading is arbitrary", () => {
+    it("keeps the cab at a fixed offset", () => {
+      const frame = followFrame([100, 200], 2.2, 600, 300);
+      const [x, y] = toFramePoint(frame, [100, 200]);
+      expect(Math.hypot(x - 150, y - 150)).toBeCloseTo((LOOK_AHEAD * 300) / 2);
     });
   });
 });

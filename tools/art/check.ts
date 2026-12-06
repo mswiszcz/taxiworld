@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { PNG } from "pngjs";
+import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
 import {
   checkModel,
   checkModels,
@@ -41,6 +44,31 @@ function loadTextures(dir: string): TextureReport[] {
     }));
 }
 
+const ATLAS_LAYOUT = "tools/art/source/props_atlas.json";
+const ATLAS_PNG = "tools/art/source/props_atlas.png";
+
+async function modelUvs(path: string): Promise<number[]> {
+  const gltf = await new GLTFLoader().parseAsync(arrayBuffer(readFileSync(path)), "");
+  const uvs: number[] = [];
+  gltf.scene.traverse((node) => {
+    const uv = (node as Mesh).geometry?.getAttribute("uv");
+    if (uv) uvs.push(...uv.array);
+  });
+  return uvs;
+}
+
+export async function checkAtlas(repo = REPO, atlasPng = join(repo, ATLAS_PNG)): Promise<string[]> {
+  const layout = JSON.parse(readFileSync(join(repo, ATLAS_LAYOUT), "utf8")) as AtlasLayout;
+  const entries = await Promise.all(
+    Object.keys(layout).map(
+      async (name) =>
+        [name, await modelUvs(join(repo, "client/public/models", `${name}.glb`))] as const,
+    ),
+  );
+  const image = PNG.sync.read(readFileSync(atlasPng));
+  return checkAtlasCells(image, layout, Object.fromEntries(entries));
+}
+
 function readBudgets(): Budgets {
   return JSON.parse(readFileSync(BUDGETS, "utf8")) as Budgets;
 }
@@ -55,17 +83,23 @@ export async function checkArt(repo = REPO): Promise<string[]> {
   const budgets = readBudgets();
   const publicDir = join(repo, "client/public");
   const models = await loadModels(join(publicDir, "models"));
-  return [...checkModels(models, budgets), ...checkTextures(loadTextures(publicDir), budgets)];
+  return [
+    ...checkModels(models, budgets),
+    ...checkTextures(loadTextures(publicDir), budgets),
+    ...(await checkAtlas(repo)),
+  ];
 }
 
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
-    options: { family: { type: "string" } },
+    options: { family: { type: "string" }, atlas: { type: "string" } },
     allowPositionals: true,
   });
   const problems = positionals.length
     ? await checkFiles(positionals, values.family)
-    : await checkArt();
+    : values.atlas
+      ? await checkAtlas(REPO, values.atlas)
+      : await checkArt();
   for (const problem of problems) console.error(problem);
   console.log(problems.length ? `art:check: ${problems.length} problems` : "art:check: ok");
   process.exitCode = problems.length ? 1 : 0;

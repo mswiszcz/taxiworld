@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
-import { RAIL_PITCH } from "./junctionFurniture.ts";
-import { SCATTER_KINDS } from "./scatter.ts";
+import { SCATTER_KINDS, scatterStreetLife } from "./scatter.ts";
+import type { ZebraCrossing } from "./streetMarkings.ts";
+import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
 
 describe("PropGrid", () => {
   describe.each(SCATTER_KINDS)("with a %s", (kind) => {
@@ -25,18 +26,25 @@ describe("PropGrid", () => {
   });
 
   describe("with a run of guard rails", () => {
+    const zebra: ZebraCrossing = { centre: [0, 0], tangent: [1, 0], kerbs: [-4, 4], bridge: false };
+    const placed = scatterStreetLife(emptyScatterCity, openWorld, 1, [], [zebra])
+      .filter(({ kind, position }) => kind === "guard_rail" && position[0] > 0 && position[1] > 0)
+      .sort((a, b) => a.position[0] - b.position[0])
+      .slice(0, 3);
     const run = new PropGrid(
-      [-1, 0, 1].map((slot) => ({
-        kind: "guard_rail" as const,
-        position: [slot * RAIL_PITCH, 0] as [number, number],
-        heading: 0,
-      })),
+      placed,
       () => 0,
       () => 1,
     );
+    const [middle] = placed.slice(1);
+
+    it("is a run of three", () => {
+      expect(placed).toHaveLength(3);
+    });
 
     it.each([1.9, 2.1, 2.2])("breaks one piece for a cab of radius %s", (radius) => {
-      expect(run.hits({ x: 0, y: 0, z: 0.5, radius })).toEqual([1]);
+      const [x, y] = middle!.position;
+      expect(run.hits({ x, y, z: 0.5, radius })).toEqual([1]);
     });
   });
 

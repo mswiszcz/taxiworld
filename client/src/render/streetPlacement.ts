@@ -14,6 +14,7 @@ export function placeStreetLife(
   shut: ShutZones,
   geometry: Pick<CityGeometry, "crossings" | "shops">,
   density: number,
+  dressed: boolean,
 ): ScatterItem[] {
   const keepouts = [
     ...plan.models.map((model) => ({ position: model.position, radius: BIG_LANDMARK_KEEPOUT })),
@@ -33,5 +34,6 @@ export function placeStreetLife(
     keepouts,
     geometry.crossings,
     geometry.shops,
+    dressed,
   );
 }

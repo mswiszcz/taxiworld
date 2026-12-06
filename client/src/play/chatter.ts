@@ -1,3 +1,4 @@
+import type { Vec2 } from "@taxiworld/shared";
 import { Vector3, type PerspectiveCamera } from "three";
 import { SpeechPicker, hailShown, type SpeechMoment } from "../game/speech.ts";
 import type { MomentPose } from "../render/cameraMoments.ts";
@@ -6,7 +7,7 @@ import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
 
 const RIDER_SECONDS = 1.9;
 const HAIL_RANGE = 90;
-const BUBBLE_HEIGHT = 3;
+const BUBBLE_HEIGHT = 2.1;
 const CAB_BUBBLE_HEIGHT = 1.9;
 const CAB_BUBBLE_SIDE = 1.3;
 
@@ -21,6 +22,16 @@ export interface HailTarget {
   x: number;
   y: number;
   z: number;
+}
+
+export function hailTarget(
+  customer: { id: number; x: number; y: number } | undefined,
+  kerbPoint: (customer: { id: number; x: number; y: number }) => Vec2,
+  groundHeight: (x: number, y: number) => number,
+): HailTarget | undefined {
+  if (!customer) return undefined;
+  const [x, y] = kerbPoint(customer);
+  return { id: customer.id, x, y, z: groundHeight(x, y) };
 }
 
 export interface Viewport {

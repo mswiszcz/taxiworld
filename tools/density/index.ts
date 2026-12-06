@@ -64,7 +64,15 @@ const geometry = buildCityGeometry(city, surface, {
   cutouts: plan.cutouts,
   detail: settings.detail,
 });
-const items = placeStreetLife(city, plan, world, new ShutZones([]), geometry, settings.density);
+const items = placeStreetLife(
+  city,
+  plan,
+  world,
+  new ShutZones([]),
+  geometry,
+  settings.density,
+  true,
+);
 const site = (x: number, y: number, z: number): Sited => ({ x, y, z });
 const trees = new PointIndex(
   items

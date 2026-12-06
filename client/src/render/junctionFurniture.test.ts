@@ -10,17 +10,8 @@ import {
   type ScatterCity,
   type ScatterItem,
 } from "./scatter.ts";
+import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
 import { ZEBRA_LENGTH, findJunctions, hasZebra, roadMarkings } from "./streetMarkings.ts";
-
-const open = { isFree: () => true };
-const empty: ScatterCity = {
-  roads: [],
-  areas: [],
-  buildings: [],
-  props: [],
-  landmarks: [],
-  spawnPoints: [],
-};
 
 function road(kind: Road["kind"], points: Vec2[], extra: Partial<Road> = {}): Road {
   return { kind, width: kind === "major" ? 12 : 8, bridge: false, points, ...extra };
@@ -58,8 +49,8 @@ const furnish = (
   density = 1,
 ) =>
   scatterStreetLife(
-    { ...empty, roads, ...extra },
-    open,
+    { ...emptyScatterCity, roads, ...extra },
+    openWorld,
     density,
     keepouts,
     roadMarkings(roads).crossings,
@@ -393,20 +384,24 @@ describe("street name plates", () => {
   });
 
   describe("with bridge arms", () => {
-    it.each([0, 40, 80, 120, 160])("never stands on a bridge approach at %i", (at) => {
-      const span = (dy: number) =>
-        road(
-          "major",
-          [
-            [at, 0],
-            [at, 200 * dy],
-          ],
-          { name: "Span", bridge: true },
-        );
-      const roads = [eastWest("Bar", "major", at), span(1), span(-1)];
-      const placed = plates(furnish(roads)).filter((item) => Math.abs(item.position[0] - at) < 25);
+    it("never stands on a bridge approach", () => {
+      const placed = [0, 40, 80, 120, 160].flatMap((at) => {
+        const span = (dy: number) =>
+          road(
+            "major",
+            [
+              [at, 0],
+              [at, 200 * dy],
+            ],
+            { name: "Span", bridge: true },
+          );
+        const roads = [eastWest("Bar", "major", at), span(1), span(-1)];
+        return plates(furnish(roads))
+          .filter((item) => Math.abs(item.position[0] - at) < 25)
+          .map(({ position }) => ({ position, at }));
+      });
       expect(placed.length).toBeGreaterThan(0);
-      for (const { position } of placed) {
+      for (const { position, at } of placed) {
         expect(Math.abs(position[0] - at)).toBeGreaterThan(Math.abs(position[1]));
       }
     });
@@ -456,9 +451,54 @@ describe("zebra guard rails", () => {
       expect(kept[0]!.position[0]).toBeLessThan(blocker[0]);
     });
 
+    describe("with a shortcut mouth near a rail end", () => {
+      const eastRun = items
+        .filter((item) => item.position[0] > at + 5 && item.position[1] > 0)
+        .sort((a, b) => a.position[0] - b.position[0]);
+      const mouthX = eastRun[1]!.position[0] + 4.5;
+      const shortcuts = [
+        {
+          id: "mouth",
+          name: "Mouth",
+          path: [
+            [mouthX, -60],
+            [mouthX, 60],
+          ] as Vec2[],
+          gates: [],
+          maxSeconds: 20,
+        },
+      ];
+      const kept = rails(furnish(roads(at), { shortcuts }, [], BARE));
+
+      it("keeps every rail end 4 m off the path", () => {
+        expect(kept.length).toBeGreaterThan(0);
+        for (const item of kept) {
+          const { from, to } = rail(item.position, item.heading);
+          for (const end of [from, to]) {
+            expect(
+              distanceToSegment(end[0], end[1], [mouthX, -60], [mouthX, 60]),
+            ).toBeGreaterThanOrEqual(4);
+          }
+        }
+      });
+
+      it("drops the rail whose centre is clear but whose end is not", () => {
+        const clear = eastRun[1]!.position;
+        expect(
+          kept.some((item) => item.position[0] === clear[0] && item.position[1] === clear[1]),
+        ).toBe(false);
+      });
+    });
+
     it("stays off a zebra on a bridge", () => {
       const onBridge = layout.crossings.map((crossing) => ({ ...crossing, bridge: true }));
-      const placed = scatterStreetLife({ ...empty, roads: roads(at) }, open, 1, [], onBridge);
+      const placed = scatterStreetLife(
+        { ...emptyScatterCity, roads: roads(at) },
+        openWorld,
+        1,
+        [],
+        onBridge,
+      );
       expect(layout.crossings.length).toBeGreaterThan(0);
       expect(rails(placed)).toEqual([]);
     });
@@ -593,7 +633,7 @@ describe("zebra guard rails", () => {
 
   describe("with no crossings given", () => {
     it("places none", () => {
-      const items = scatterStreetLife({ ...empty, roads: roads(at) }, open);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: roads(at) }, openWorld);
       expect(rails(items)).toEqual([]);
     });
   });
@@ -625,7 +665,7 @@ describe("kerbside furniture on a long major road", () => {
     ],
     { name: "Strand" },
   );
-  const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+  const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
 
   it("raises banner poles beside the carriageway", () => {
     const poles = items.filter((item) => item.kind === "banner_pole");
@@ -675,7 +715,10 @@ describe("kerbside furniture on a long major road", () => {
         [i * 12, 21.5],
       ] as Vec2[],
     }));
-    const placed = scatterStreetLife({ ...empty, roads: [long], buildings: terrace }, open).filter(
+    const placed = scatterStreetLife(
+      { ...emptyScatterCity, roads: [long], buildings: terrace },
+      openWorld,
+    ).filter(
       (item) => item.position[1] > 0 && (item.kind === "bike_rack" || item.kind === "banner_pole"),
     );
 
@@ -704,14 +747,14 @@ describe("kerbside furniture on a long major road", () => {
       ];
       const crowded = scatterStreetLife(
         {
-          ...empty,
+          ...emptyScatterCity,
           roads: [avenue],
           buildings: [
             { height: 9, base: 0, footprint: frontage },
             { height: 9, base: 0, footprint: behind },
           ],
         },
-        open,
+        openWorld,
       );
       expect(
         crowded.filter((item) => item.kind === "bike_rack" || item.kind === "banner_pole"),

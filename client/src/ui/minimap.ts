@@ -147,7 +147,7 @@ export class Minimap {
     const css = follow ? this.measureFollow() : this.smallCss;
     this.markerScale = follow ? 1 : FRAME_MARKER_SCALE;
     const frame = follow
-      ? followFrame(state.position, follow.metres, width)
+      ? followFrame(state.position, state.heading, follow.metres, width)
       : cityFrame(this.city.bounds, width, height, FRAME_PADDING_CSS / css);
     const toMap = (point: Vec2) => toFramePoint(frame, point);
 
@@ -161,7 +161,7 @@ export class Minimap {
     }
     context.fillStyle = this.current === "overlay" ? SEE_THROUGH : BACKGROUND;
     context.fillRect(0, 0, width, height);
-    if (follow) this.drawFollowLayer(state.position, follow.metres, width);
+    if (follow) this.drawFollowLayer(frame.centre, follow.metres, width);
     else {
       context.globalAlpha = this.current === "overlay" ? SEE_THROUGH_ROADS : 1;
       context.drawImage(this.frameLayer(frame, scale), 0, 0, width, height);
@@ -231,13 +231,13 @@ export class Minimap {
     return this.smallCss * ratio;
   }
 
-  private drawFollowLayer(position: Vec2, metres: number, size: number): void {
+  private drawFollowLayer(centre: Vec2, metres: number, size: number): void {
     const { bounds } = this.city;
     const sourceSize = metres * PIXELS_PER_METRE;
     this.context.drawImage(
       this.followLayer,
-      (position[0] - bounds.minX) * PIXELS_PER_METRE - sourceSize / 2,
-      (bounds.maxY - position[1]) * PIXELS_PER_METRE - sourceSize / 2,
+      (centre[0] - bounds.minX) * PIXELS_PER_METRE - sourceSize / 2,
+      (bounds.maxY - centre[1]) * PIXELS_PER_METRE - sourceSize / 2,
       sourceSize,
       sourceSize,
       0,
