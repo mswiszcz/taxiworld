@@ -176,8 +176,12 @@ describe("signsAhead", () => {
   });
 
   it("skips turns behind the cab and beyond range", () => {
-    const spots = [spot(5), spot(20), spot(70)];
-    expect(signsAhead(spots, 10).map((s) => s.along)).toEqual([20]);
+    const spots = [spot(5), spot(25), spot(70)];
+    expect(signsAhead(spots, 10).map((s) => s.along)).toEqual([25]);
+  });
+
+  it("skips a turn the cab is already in", () => {
+    expect(signsAhead([spot(12), spot(25)], 10).map((s) => s.along)).toEqual([25]);
   });
 
   it("shows at most three", () => {

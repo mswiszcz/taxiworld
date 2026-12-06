@@ -19,6 +19,7 @@ export const TURN_BLEND = 8;
 export const TURN_SPAN = 22;
 export const TURN_JITTER = (5 * Math.PI) / 180;
 export const SIGN_RANGE = 40;
+export const SIGN_MIN_RANGE = 8;
 export const SIGN_COUNT = 3;
 export const SIGN_OFFSETS: readonly number[] = [6, 9, 12];
 export const SIGN_CLEARANCE = 2;
@@ -320,6 +321,6 @@ export function signsAhead(
   range: number = SIGN_RANGE,
 ): TurnSignSpot[] {
   return spots
-    .filter((spot) => spot.along >= along && spot.along - along <= range)
+    .filter((spot) => spot.along - along >= SIGN_MIN_RANGE && spot.along - along <= range)
     .slice(0, SIGN_COUNT);
 }

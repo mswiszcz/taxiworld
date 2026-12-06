@@ -9,7 +9,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
-import { SIGN_RANGE, routeTurns } from "../game/navigation.ts";
+import { SIGN_MIN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CoinView } from "../render/coinView.ts";
@@ -30,7 +30,6 @@ const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
 const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
 const KERB_OFFSET = 3;
 const ROUTE_AHEAD = 220;
-const ROUTE_TURN_FROM = 15;
 const ROUTE_BEARINGS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, Math.PI];
 
 const PARKED: CabFxInput = {
@@ -144,15 +143,12 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] {
   };
   for (const bearing of ROUTE_BEARINGS) {
     const points = toward(bearing);
-    const turns = routeTurns(points);
-    if (turns.some((turn) => turn.along >= ROUTE_TURN_FROM && turn.along <= SIGN_RANGE)) {
-      console.info(
-        `route fx: bearing ${bearing} rad turns ${ROUTE_TURN_FROM}-${SIGN_RANGE} m ahead`,
-      );
+    if (routeTurns(points).some((turn) => turn.along >= SIGN_MIN_RANGE)) {
+      console.info(`route fx: bearing ${bearing} rad`);
       return points;
     }
   }
-  console.warn(`route fx: no bearing turns within ${SIGN_RANGE} m, showing the straight route`);
+  console.warn("route fx: no bearing has a turn, showing the straight route");
   return toward(0);
 }
 
@@ -211,7 +207,7 @@ function props(
         false,
       );
       signs.setRoute(points, cab.z);
-      signs.update(time, 0);
+      signs.update(time, 0, ROUTE_AHEAD);
       disposers.push(
         () => ribbon.dispose(),
         () => signs.dispose(),
