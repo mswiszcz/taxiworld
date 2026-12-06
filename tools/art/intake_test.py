@@ -1093,23 +1093,61 @@ class CrowdFigureRules(unittest.TestCase):
         faces = [*painted((FACE, SKIN), (TORSO, BLUE), (LEGS, ORANGE)), badge]
         self.assertEqual(self.zones(faces)[-1], "detail")
 
-    def test_a_face_of_another_zones_colour_is_mixed(self):
-        faces = painted((TORSO[:3], BLUE), (TORSO[3:4], SKIN), (FACE[:1], SKIN))
-        zones = ["top"] * 4 + ["skin"]
-        self.assertEqual(core.mixed_faces(faces, zones, {"top": BLUE, "skin": SKIN}), {3})
+    def test_a_collar_above_the_neck_is_the_top(self):
+        collar = [(0.02, y, self.lm.neck_top + 0.02) for y in (0.03, -0.03)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE), (collar, ORANGE))
+        self.assertEqual(self.zones(faces)[-2:], ["top"] * 2)
 
-    def test_stray_skin_in_a_mixed_face_turns_flat(self):
-        medians = {"top": BLUE, "skin": SKIN}
+    def test_a_fringe_over_the_face_is_hair(self):
+        fringe = [(0.16, 0.0, 1.61)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE), (fringe, BROWN))
+        self.assertEqual(self.zones(faces)[-1], "hair")
+
+    def test_dark_glasses_on_the_face_stay_detail(self):
+        glasses = [(0.16, 0.0, 1.6)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE), (glasses, (0.02, 0.02, 0.02)))
+        self.assertEqual(self.zones(faces)[-1], "detail")
+
+    def test_a_lighter_cuff_on_the_arm_is_the_top(self):
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (FOREARMS, (1.0, 0.6, 0.1)))
+        self.assertEqual(self.zones(faces)[-2:], ["top"] * 2)
+
+    def test_a_lighter_patch_on_the_trunk_stays_detail(self):
+        faces = painted((FACE, SKIN), (TORSO[:8], ORANGE), (LEGS, BLUE), (TORSO[8:], (1.0, 0.6, 0.1)))
+        self.assertEqual(self.zones(faces)[-2:], ["detail"] * 2)
+
+    def test_shaded_skin_on_the_face_is_skin(self):
+        chin = [(0.15, 0.0, 1.47)]
+        faces = painted((FACE, SKIN), (HANDS, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (chin, core.mul(SKIN, 0.5)))
+        self.assertEqual(self.zones(faces)[-1], "skin")
+
+    def test_shaded_skin_off_the_face_stays_detail(self):
+        faces = painted((FACE, SKIN), (HANDS, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (SHINS, core.mul(SKIN, 0.5)))
+        self.assertEqual(self.zones(faces)[-2:], ["detail"] * 2)
+
+    def test_hair_of_the_tops_colour_stays_hair_at_the_neck(self):
+        ends = [(-0.15, y, (self.lm.neck_bottom + self.lm.neck_top) / 2) for y in (0.1, -0.1)]
+        faces = painted((FACE, SKIN), (SCALP, ORANGE), (TORSO, ORANGE), (LEGS, BLUE), (ends, ORANGE))
+        self.assertEqual(self.zones(faces)[-2:], ["hair"] * 2)
+
+    def test_skin_on_the_front_of_the_head_keeps_its_marks(self):
+        faces = painted((FACE[:2], SKIN), (HANDS, SKIN), (TORSO[:1], ORANGE), (SCALP[:1], BROWN))
+        zones = ["skin"] * 4 + ["top", "hair"]
+        self.assertEqual(core.marked_faces(faces, zones, self.lm, self.lm.height), {0, 1})
+
+    def test_a_stray_texel_turns_flat(self):
+        medians = {"top": BLUE, "skin": SKIN, "hair": BROWN}
         self.assertEqual(core.neutral_texel(SKIN, "top", medians, True), (0.8, 0.8, 0.8))
+        self.assertEqual(core.neutral_texel(BROWN, "skin", medians, True), (0.8, 0.8, 0.8))
+
+    def test_a_stray_texel_on_a_marked_face_keeps_its_shade(self):
+        medians = {"top": BLUE, "skin": SKIN, "hair": BROWN}
+        self.assertLess(core.neutral_texel(BROWN, "skin", medians, False)[0], 0.3)
         self.assertEqual(core.neutral_texel(SKIN, "top", medians, False), (1.0, 1.0, 1.0))
 
-    def test_shading_in_a_mixed_face_is_kept(self):
+    def test_shading_is_kept_where_strays_turn_flat(self):
         for got in core.neutral_texel(core.mul(BLUE, 0.9), "top", {"top": BLUE, "skin": SKIN}, True):
             self.assertAlmostEqual(got, 0.72)
-
-    def test_marks_on_skin_are_kept(self):
-        medians = {"skin": SKIN, "bottom": BROWN}
-        self.assertLess(core.neutral_texel(BROWN, "skin", medians, True)[0], 0.3)
 
     def test_neutral_keeps_shading(self):
         for got in core.neutral(ORANGE, ORANGE):
