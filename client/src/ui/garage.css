@@ -391,6 +391,55 @@
   color: var(--go);
 }
 
+.garage-passport {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.garage-stamp {
+  align-items: center;
+  background: #241670;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  display: flex;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.garage-stamp-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.garage-stamp-mark {
+  flex: none;
+  font-size: 18px;
+  text-align: center;
+  width: 20px;
+}
+
+.garage-stamp.is-empty {
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+.garage-stamp.is-stamped .garage-stamp-mark {
+  color: #ff5a5a;
+}
+
+.garage-stamp.is-gold {
+  border-color: var(--taxi);
+}
+
+.garage-stamp.is-gold .garage-stamp-mark {
+  color: var(--taxi);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .garage-progress-fill {
     transition: width 0.4s ease-out;
@@ -406,6 +455,18 @@
 
   .garage-top h2 {
     font-size: 26px;
+  }
+}
+
+@media (max-height: 500px) {
+  .garage-dialog {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .garage-panel {
+    flex: none;
+    overflow: visible;
   }
 }
 

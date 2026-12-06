@@ -939,6 +939,14 @@ h3 {
   transform: rotate(-5deg);
 }
 
+.callout-passport {
+  --stroke: 0.2em;
+  color: #ffe066;
+  font: 400 16px var(--display);
+  margin-top: 6px;
+  text-align: center;
+}
+
 .callout-rating {
   --stroke: 0.16em;
   animation: stamp 0.35s 0.15s cubic-bezier(0.2, 1.8, 0.4, 1) both;
@@ -2426,6 +2434,19 @@ h3 {
   --stroke: 0.2em;
   color: #ffe066;
   font: 400 18px var(--display);
+}
+
+.results-passport {
+  --stroke: 0.2em;
+  color: #ffffff;
+  font: 400 16px var(--display);
+  margin: 4px 0 0;
+  text-align: center;
+  transition: opacity 0.25s ease-out;
+}
+
+.is-staged .results-wallet:not(.is-shown) + .results-passport {
+  opacity: 0;
 }
 
 .results-wallet-total {

@@ -7,6 +7,7 @@ import { emptyShiftStats, periodKey } from "@taxiworld/shared";
 import type { ShiftOutcome } from "../game/progress.ts";
 import { ChallengeRepository } from "../db/challenges.ts";
 import { DatabaseShiftSink } from "../db/shiftSink.ts";
+import { PassportRepository } from "../db/passport.ts";
 import { ShiftRepository, type ShiftRecord } from "../db/shifts.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { migrate } from "../db/migrate.ts";
@@ -154,6 +155,7 @@ describe("POST /api/auth/register", () => {
         party: false,
         playedAt: new Date(),
         metrics: { carryingSeconds: 20, contestedPickups: 0, crowdAvg: 1 },
+        stamps: [],
       };
     }
 
@@ -180,6 +182,15 @@ describe("POST /api/auth/register", () => {
       expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(0);
     });
 
+    it("moves the guest passport", async () => {
+      const guest = await seedGuest();
+      const passport = new PassportRepository(database.pool);
+      await passport.save(database.pool, guest.id, "london", [{ landmark: "tower", gold: true }]);
+      const { user } = (await registerAs(guest.token)).json();
+      expect(await passport.load(user.id, "london")).toEqual([{ landmark: "tower", gold: true }]);
+      expect(await passport.load(guest.id, "london")).toEqual([]);
+    });
+
     it("revokes the guest token", async () => {
       const guest = await seedGuest();
       expect((await registerAs(guest.token)).statusCode).toBe(201);
@@ -190,7 +201,7 @@ describe("POST /api/auth/register", () => {
     it("credits a later guest shift to the account", async () => {
       const guest = await seedGuest();
       const { token, user } = (await registerAs(guest.token)).json();
-      const sink = new DatabaseShiftSink(database.pool, { error: vi.fn() });
+      const sink = new DatabaseShiftSink(database.pool, { error: vi.fn() }, async () => null);
       sink.record(parkedGuestShift(guest.id));
       await sink.flush();
       const me = await app.inject({ url: "/api/me", headers: bearer(token) });

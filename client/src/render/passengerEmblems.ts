@@ -1,11 +1,14 @@
 import { CanvasTexture, PlaneGeometry, SRGBColorSpace, type BufferGeometry } from "three";
 import { PASSENGER_KINDS, type PassengerKind } from "@taxiworld/shared";
 
-export type EmblemKind = Exclude<PassengerKind, "regular">;
+export type EmblemKind = Exclude<PassengerKind, "regular"> | "stamp";
 
-export const EMBLEM_KINDS: readonly EmblemKind[] = PASSENGER_KINDS.filter(
-  (kind): kind is EmblemKind => kind !== "regular",
-);
+export const EMBLEM_KINDS: readonly EmblemKind[] = [
+  ...PASSENGER_KINDS.filter(
+    (kind): kind is Exclude<PassengerKind, "regular"> => kind !== "regular",
+  ),
+  "stamp",
+];
 
 export const EMBLEM_HEX: Record<EmblemKind, number> = {
   impatient: 0xff5a36,
@@ -14,6 +17,7 @@ export const EMBLEM_HEX: Record<EmblemKind, number> = {
   group: 0xffb300,
   tourist: 0x19c37d,
   vip: 0xffd700,
+  stamp: 0xffffff,
 };
 
 const SIZE = 128;
@@ -123,6 +127,27 @@ function crown(context: CanvasRenderingContext2D): void {
   context.fillRect(-0.8, 0.35, 1.6, 0.28);
 }
 
+function postmark(context: CanvasRenderingContext2D): void {
+  const red = "#c4121f";
+  context.strokeStyle = red;
+  context.lineCap = "round";
+  context.lineWidth = 0.32;
+  context.beginPath();
+  context.arc(0, 0, 1.24, 0, Math.PI * 2);
+  context.stroke();
+  context.lineWidth = 0.16;
+  context.beginPath();
+  context.arc(0, 0, 0.84, 0, Math.PI * 2);
+  context.stroke();
+  context.lineWidth = 0.16;
+  for (const y of [-0.3, 0, 0.3]) {
+    context.beginPath();
+    context.moveTo(-0.5, y);
+    context.bezierCurveTo(-0.18, y - 0.16, 0.18, y + 0.16, 0.5, y);
+    context.stroke();
+  }
+}
+
 const GLYPHS: Record<EmblemKind, Glyph> = {
   impatient: stopwatch,
   thrill: bolt,
@@ -130,6 +155,7 @@ const GLYPHS: Record<EmblemKind, Glyph> = {
   group: crowd,
   tourist: camera,
   vip: crown,
+  stamp: postmark,
 };
 
 export function emblemTexture(kind: EmblemKind): CanvasTexture {

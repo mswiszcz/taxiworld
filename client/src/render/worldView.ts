@@ -142,6 +142,7 @@ export interface WorldViewFrame {
   remotes: readonly CabPose[];
   traffic: ReadonlyMap<number, Pose>;
   customers: readonly CustomerView[];
+  stampCustomers: ReadonlySet<number>;
   carrying: boolean;
   hiddenCustomers: ReadonlySet<number>;
   jumpers: readonly Jumper[];
@@ -827,6 +828,10 @@ export class WorldView {
         this.customerMarkers.push(x, z + 3 + bob, -y, frame.time * 2, 1, tint);
         const emblem = emblemFor(waiting.passenger);
         if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.6 + bob, 1);
+        if (frame.stampCustomers.has(waiting.id)) {
+          const stampHeight = emblem ? z + 6.3 + bob : z + 4.6 + bob;
+          this.drawEmblem("stamp", frame, x, y, stampHeight, 0.85);
+        }
       }
     }
     this.forgetCustomers(frame);

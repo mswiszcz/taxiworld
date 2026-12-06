@@ -53,6 +53,7 @@ This note is what every improvement loop reads and updates. [[Game Design Docume
 | 13  | Docs debt: keep [[Game Rules]] tip names in sync with `shared/src/constants.ts` labels                                                                                                                                                          | Docs                             | `done` | Synced 2026-11-23 (Drift, Close Shave, Air Time).                                                  |
 | 14  | Maybe later: lap/position race mode (seen in `ny-downtown-rush.png`)                                                                                                                                                                            | Not core                         | `todo` |                                                                                                    |
 | 15  | Premium currency and real-money checkout: buys cosmetics only                                                                                                                                                                                   | Metaprogression                  | `todo` | Needs a payment provider decision and credentials. Not started.                                    |
+| 16  | Landmark passport: a stamp per landmark delivered to, gold for Speedy; marked customers                                                                                                                                                         | Metaprogression                  | `done` | Coins paid at shift save. See [[Game Rules#Passport]].                                             |
 
 ## Open design questions
 
@@ -213,6 +214,7 @@ All four Phase 1 tracks, the review fixes and the visual pass (integration head 
 | 2026-11-23 | feat/economy         | Measurement, wallet, tuning, shop + cosmetics, challenges + missions, nitro | —                         | baseline instrumented             | —                                    |
 | 2026-12-05 | feat/fidelity-phase0 | Fidelity Phase 0: look metrics, probes, fx staging, budgets, capture + diff | —                         | [[#Phase 0 baseline scorecard]]   | look baseline, no visual change      |
 | 2026-12-06 | feat/fidelity-phase1 | Fidelity Phase 1: light, grade, ground culling, clean walls, camera roll    | corner 9/21, pickup 11/21 | [[#Phase 1 integrated scorecard]] | corner 17/21, pickup 18/21; gate met |
+| 2026-12-06 | feat/passport        | Landmark passport: stamps, gold, marked customers, garage tab               | —                         | —                                 | Feature only; no measurement         |     |
 
 ## Related
 

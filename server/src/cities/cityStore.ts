@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CityData, CityId, LevelId } from "@taxiworld/shared";
+import { passportPage, type CityData, type CityId, type LevelId } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
 import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
 
@@ -28,6 +28,11 @@ export class CityStore {
       const city = await this.load(id);
       return city && this.build(id, city);
     });
+  }
+
+  async page(id: CityId): Promise<string[] | null> {
+    const runtime = await this.runtime(id);
+    return runtime && passportPage(runtime.data.landmarks, runtime.dropoffs);
   }
 
   private build(id: CityId, city: LoadedCity): CityRuntime | null {

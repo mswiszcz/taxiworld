@@ -12,6 +12,7 @@ import type {
   Landmark,
   PassengerKind,
   ShiftStats,
+  StampView,
   StepResult,
 } from "@taxiworld/shared";
 import type { Leg } from "./customers.ts";
@@ -29,6 +30,7 @@ export interface CabProfile {
   bot: boolean;
   platform: Platform;
   loadout: Loadout;
+  passport: StampView[] | null;
 }
 
 export interface Fare {
@@ -84,4 +86,6 @@ export interface Cab {
   effects: ActiveEffect[];
   lastPoachedAt: number;
   lastPoachAt: number;
+  passport: Map<string, boolean> | null;
+  stamps: Map<string, boolean>;
 }

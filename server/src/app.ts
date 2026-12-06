@@ -22,6 +22,7 @@ import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
 import { LoadoutRepository } from "./db/loadouts.ts";
 import { MetricsRepository } from "./db/metrics.ts";
+import { PassportRepository } from "./db/passport.ts";
 import { SchoolRepository } from "./db/school.ts";
 import { DatabaseShiftSink } from "./db/shiftSink.ts";
 import { ShiftRepository } from "./db/shifts.ts";
@@ -40,6 +41,7 @@ import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
 import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
+import { registerPassportRoutes } from "./http/passport.ts";
 import { registerCrazyGamesAuthRoutes } from "./http/crazyGamesAuth.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
 import { registerAdModerationRoutes } from "./http/adModeration.ts";
@@ -86,6 +88,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const challenges = new ChallengeRepository(options.pool);
   const school = new SchoolRepository(options.pool);
   const metrics = new MetricsRepository(options.pool);
+  const passport = new PassportRepository(options.pool);
   const adAdmins = options.adAdmins ?? [];
   const advertisers = new AdvertiserRepository(options.pool);
   const campaigns = new AdCampaignRepository(options.pool);
@@ -93,7 +96,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const advertiserSessions = new AdvertiserSessionStore(options.redis);
   const guards = adGuards({ sessions: advertiserSessions, advertisers, adminIds: adAdmins });
   const cities = new CityStore(options.cityDirectory, app.log);
-  const shiftSink = new DatabaseShiftSink(options.pool, app.log);
+  const shiftSink = new DatabaseShiftSink(options.pool, app.log, (city) => cities.page(city));
   const catalog = new CampaignCatalog(options.pool, app.log);
   const impressions = new ImpressionStore({
     redis: options.redis,
@@ -164,7 +167,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     shifts,
     worlds: worldHost,
   });
-  registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges, school });
+  registerAuthRoutes(app, {
+    pool: options.pool,
+    users,
+    sessions,
+    wallet,
+    challenges,
+    school,
+    passport,
+  });
   if (options.crazyGames) {
     registerCrazyGamesAuthRoutes(app, {
       pool: options.pool,
@@ -172,6 +183,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       sessions,
       wallet,
       challenges,
+      passport,
       school,
       crazyGames: options.crazyGames,
     });
@@ -180,6 +192,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerShopRoutes(app, { sessions, loadouts });
   registerWalletRoutes(app, { pool: options.pool, sessions, users, wallet, adBonus });
   registerChallengeRoutes(app, { sessions, challenges });
+  registerPassportRoutes(app, { sessions, passport, cities });
   registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet });
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
@@ -188,6 +201,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     users,
     lobby,
     loadouts,
+    passport,
     parties,
     ...(workerPool && { frames: workerPool.metrics }),
     origins: {

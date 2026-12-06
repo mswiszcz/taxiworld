@@ -25,6 +25,7 @@ export interface MinimapState {
   position: Vec2;
   heading: number;
   customers: readonly CustomerView[];
+  stampCustomers: ReadonlySet<number>;
   parcels: readonly ParcelView[];
   destination: Vec2 | undefined;
   route: readonly Vec2[];
@@ -84,7 +85,9 @@ export class Minimap {
       );
     }
     for (const customer of state.customers) {
-      this.dot(toMap([customer.x, customer.y]), 5, CUSTOMER_HEX[customer.color], true);
+      const point = toMap([customer.x, customer.y]);
+      this.dot(point, 5, CUSTOMER_HEX[customer.color], true);
+      if (state.stampCustomers.has(customer.id)) this.ring(point);
     }
     const waypoints =
       state.route.length > 0 ? state.route : state.destination ? [state.destination] : [];
@@ -140,6 +143,18 @@ export class Minimap {
     if (!outline) return;
     context.lineWidth = 2;
     context.strokeStyle = INK;
+    context.stroke();
+  }
+
+  private ring([x, y]: Vec2): void {
+    const { context } = this;
+    context.beginPath();
+    context.arc(x, y, 10, 0, Math.PI * 2);
+    context.lineWidth = 7;
+    context.strokeStyle = INK;
+    context.stroke();
+    context.lineWidth = 4;
+    context.strokeStyle = "#ffffff";
     context.stroke();
   }
 

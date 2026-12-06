@@ -69,6 +69,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
     remotes: [],
     traffic: new Map(),
     customers: [],
+    stampCustomers: new Set(),
     carrying: false,
     hiddenCustomers: new Set(),
     jumpers: [],
@@ -147,6 +148,24 @@ describe("WorldView passenger emblems", () => {
     const world = view();
     world.update(frame({ customers: [thrill], hiddenCustomers: new Set([1]) }));
     expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows a stamp badge when stamp is due", () => {
+    const world = view();
+    world.update(frame({ customers: [customer(1)], stampCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({ stamp: 1 });
+  });
+
+  it("shows no stamp badge when not in set", () => {
+    const world = view();
+    world.update(frame({ customers: [customer(1)], stampCustomers: new Set([2]) }));
+    expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows both emblem and stamp badge", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill], stampCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({ thrill: 1, stamp: 1 });
   });
 
   it("shows a VIP emblem over a rival VIP cab", () => {

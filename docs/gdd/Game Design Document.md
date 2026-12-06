@@ -4,7 +4,7 @@ tags:
   - gdd
   - design
 status: living
-updated: 2026-11-27
+updated: 2026-12-06
 ---
 
 # Taxiworld — Game Design Document
@@ -261,12 +261,17 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 - **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
 - **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
 - **Driving School**: each new star pays 10 Cab Coins once. See [[Game Rules#Driving School]].
+- **Passport**: a stamp for each landmark delivered to, gold for a Speedy drop-off. Stamps and page bonuses pay once, when the shift is saved. See [[Game Rules#Passport]].
 
 ### What the wallet buys
 
 - **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, driver outfits, window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
+
+### Passport
+
+The passport rewards going everywhere. Each landmark a cab delivers a fare to gets a stamp, and a Speedy drop-off makes it gold. Completing a page pays a bonus. Waiting customers whose destination is still missing from the passport carry a stamp badge, so a player can choose to go after them. Rules and reward numbers: [[Game Rules#Passport]].
 
 ### Real money and guests
 
@@ -316,17 +321,18 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element             | Purpose                                                             |
-| ------------------- | ------------------------------------------------------------------- |
-| Shift clock         | Biggest number on screen; pulses red near zero; shows time bonuses  |
-| Money and rank      | Shift money, "#rank of N", fares and poaches                        |
-| Fare bar            | Time left on the current fare, coloured Speedy / Normal / Slow      |
-| Tip stack and combo | Each tip with its amount; combo counter                             |
-| Live board          | Top 5, your row highlighted, crown holder, BOT badges               |
-| Item slot           | Held item                                                           |
-| Minimap and route   | Where to go (guide arrow optional)                                  |
-| Results card        | Grade letter slam, money, fares, poaches, rank; one key to go again |
-| Pause menu (Esc)    | How to play, controls, settings (camera, guide arrow, sound)        |
+| Element                       | Purpose                                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses                              |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                    |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                  |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                         |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                           |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress |
+| Item slot                     | Held item                                                                                       |
+| Minimap and route             | Where to go (guide arrow optional)                                                              |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                             |
+| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                    |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

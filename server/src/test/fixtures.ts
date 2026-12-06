@@ -118,6 +118,7 @@ export function profileFor(id: string, overrides: Partial<CabProfile> = {}): Cab
     platform: "web",
     body: "hackney",
     loadout: { tuning: {}, cosmetics: {} },
+    passport: null,
     ...overrides,
   };
 }
