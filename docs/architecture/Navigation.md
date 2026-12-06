@@ -50,7 +50,7 @@ The route is `[snapped start, …graph nodes, snapped goal, target]`. Before the
 ## Route ribbon (`client/src/render/routeRibbon.ts`)
 
 - One mesh rebuilt only when the route changes. The route is subdivided every 2 m (desktop), 3 m (phone) or 4 m (low), 3.2 m wide, 0.22 m above `CollisionWorld.groundHeight`. Each vertex asks for the ground below the previous height + 1.5 m, so a route under a bridge stays on the lower road.
-- Shader: chevrons every 4.5 m pointing toward the target and flowing toward it at 1.4 periods/s, a soft glow across the width, alpha fading from 110 to 150 m ahead of and behind the cab (`cab` uniform = distance along the route). With `prefers-reduced-motion` the chevrons are static.
+- Shader: chevrons every 4.5 m pointing toward the target and flowing toward it at 1.4 periods/s, solid arrowheads with a dark `#1B1B1F` outline of about 12 % and a brighter core, a faint glow across the width (alpha 0.1, so the asphalt shows through and the colour never mixes to brown), alpha fading from 110 to 150 m ahead of and behind the cab (`cab` uniform = distance along the route). With `prefers-reduced-motion` the chevrons are static.
 - Transparent, no depth writes, drawn after the road layers (see [[Client#Render pipeline]]).
 
 ## Minimap
