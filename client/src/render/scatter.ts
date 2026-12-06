@@ -143,6 +143,7 @@ interface RoadSideRule {
   uniform?: number;
   lined?: number;
   pavement?: number;
+  clearOfShops?: boolean;
 }
 
 const plazaPlanter = (unit: number): ScatterKind => (unit < 0.5 ? "planter" : "flower_planter");
@@ -195,7 +196,7 @@ const CIVIC_RULES: readonly RoadSideRule[] = [
   },
 ];
 
-const ROAD_RULES: readonly RoadSideRule[] = [
+const KERBSIDE_RULES: readonly RoadSideRule[] = [
   {
     kinds: ["major"],
     spacing: 70,
@@ -207,6 +208,7 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     salt: 8,
     dense: false,
     pavement: BANNER_PAVEMENT,
+    clearOfShops: true,
   },
   {
     kinds: ["major", "minor"],
@@ -219,7 +221,11 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     salt: 9,
     dense: false,
     pavement: RACK_PAVEMENT,
+    clearOfShops: true,
   },
+];
+
+const ROAD_RULES: readonly RoadSideRule[] = [
   {
     kinds: ["major", "minor"],
     spacing: 15,
@@ -316,6 +322,8 @@ const GARDEN_KEEP = 0.5;
 const HEDGE_PITCH = 2.05;
 const HEDGE_RUN = 4;
 const BUS_STOP_CLEAR = 7;
+const SHOP_REACH = 6;
+const BUS_STOP_SHY: ReadonlySet<ScatterKind> = new Set(["hedge", "bike_rack", "banner_pole"]);
 
 const shopfrontKind = (unit: number): ScatterKind =>
   unit < 0.3 ? "planter" : unit < 0.55 ? "flower_planter" : unit < 0.85 ? "bench" : "post_box";
@@ -402,6 +410,11 @@ class Placer implements FurnitureSite {
     return undefined;
   }
 
+  shopAlong(x: number, y: number, nx: number, ny: number, reach: number): boolean {
+    const d = this.buildingAlong(x, y, nx, ny, reach);
+    return d !== undefined && this.hasShops(x + nx * d, y + ny * d);
+  }
+
   hasShops(x: number, y: number): boolean {
     return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
   }
@@ -445,7 +458,7 @@ class Placer implements FurnitureSite {
       const gap = RADIUS[other.kind] + radius;
       if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return false;
     }
-    if (kind === "hedge" && this.nearBusStop(x, y)) return false;
+    if (BUS_STOP_SHY.has(kind) && this.nearBusStop(x, y)) return false;
     return true;
   }
 
@@ -532,11 +545,12 @@ export function scatterStreetLife(
     if (area.kind === "plaza") placeInPlaza(placer, area, density);
   }
   placeRoadRules(placer, city.roads, CIVIC_RULES, density);
-  placeJunctionFurniture(placer, placer.junctionNodes, crossings);
   placeRoadRules(placer, city.roads, ROAD_RULES, density);
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
   }
+  placeJunctionFurniture(placer, placer.junctionNodes, crossings);
+  placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   return placer.placed;
 }
 
@@ -597,6 +611,7 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
       ) {
         continue;
       }
+      if (rule.clearOfShops && placer.shopAlong(x, y, -ty * side, tx * side, SHOP_REACH)) continue;
       placer.place(kind, [x, y], Math.atan2(-tx * side, ty * side));
     }
   }

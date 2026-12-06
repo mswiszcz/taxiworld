@@ -175,7 +175,7 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
   - (ENV-11, 13; environment T7.)
 - [x] **3.6 Junction and kerbside furniture.** Original traffic lights at every major junction, guard rails at zebras, street name plates, banner poles, bike racks. The prop atlas grows to 2048 on desktop, or gets a second page (ENV-14; environment T8; needs D11).
   - Done on `p3-furniture`, with partials. Five new scatter props (`traffic_light`, `guard_rail`, `street_sign`, `banner_pole`, `bike_rack`) plus three signal lamp glows, all smashable (D11), in the existing two `BatchedMesh`es (0 new calls). The atlas stays one 1024 page: the new cells cost the existing props about 3 % of texel density, so there is no 2048 page and no second page.
-  - Signals cycle on the client only (decoration). Name plates are blank (white face, black border): no text path reaches the shared atlas. Wall-mounted plates are not built (they need façade mounting code). Hydrants and newspaper boxes are left for NY and SF. See [[Client#Street life LOD]].
+  - Signals cycle on the client only (decoration). Name plates are blank (white face, black border) because no text path reaches the prop atlas; real street names are a separate follow-up. Wall-mounted plates are not built (they need façade mounting code). Hydrants and newspaper boxes are left for NY and SF. See [[Client#Street life LOD]].
 - [ ] **3.7 Vegetation.**
   - Tree LOWs rebuilt at 320–420 tris with two-tone bakes and 5–6 m canopies, plus a 90-tri far LOD.
   - New props: autumn tree, bush, hedge, window box, flower planter.

@@ -14,6 +14,7 @@ import {
 
 export interface FurnitureSite {
   place(kind: ScatterKind, position: Vec2, heading: number, signal?: SignalPlan): boolean;
+  placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean;
   buildingAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined;
   standOff(kind: ScatterKind): number;
 }
@@ -25,13 +26,14 @@ const SIGNAL_PAVEMENT = 1.2;
 const PLATE_PAVEMENT = 1.2;
 const RAIL_PAVEMENT = 2.4;
 const RAIL_GAP = 1.2;
-const RAIL_PITCH = 2.05;
+export const RAIL_PITCH = 2.05;
 const RAIL_MIN_PIECES = 3;
 const RAIL_EXTRA_PIECES = 3;
-const RAIL_MAX_MISSES = 1;
 const MAJOR_ARMS = 3;
 const MAJOR_ARMS_AT_CROSSROADS = 2;
 const CROSSROADS = 4;
+const SLIDES = [0, 1.5, 3];
+const SAME_AXIS = 0.7;
 const SIGNAL_SALT = 61;
 const PLATE_SALT = 62;
 const RAIL_SALT = 63;
@@ -62,23 +64,28 @@ function kerbSpot(
   signal?: SignalPlan,
 ): void {
   const lengths = cumulativeLengths(arm.path);
-  const reach = junction.clearance + STOP_REACH;
-  const [px, py] = pointAlong(arm.path, lengths, reach);
-  const [ux, uy] = tangentAt(arm.path, lengths, reach);
   const lateral = arm.half + site.standOff(kind);
-  const sx = uy * side;
-  const sy = -ux * side;
-  const x = px + sx * lateral;
-  const y = py + sy * lateral;
-  if (site.buildingAlong(x, y, sx, sy, pavement) !== undefined) return;
-  site.place(kind, [x, y], Math.atan2(uy, ux), signal);
+  for (const slide of SLIDES) {
+    const reach = junction.clearance + STOP_REACH + slide;
+    if (reach > lengths.at(-1)! - MIN_ARM_SLACK) return;
+    const [px, py] = pointAlong(arm.path, lengths, reach);
+    const [ux, uy] = tangentAt(arm.path, lengths, reach);
+    const sx = uy * side;
+    const sy = -ux * side;
+    const x = px + sx * lateral;
+    const y = py + sy * lateral;
+    if (site.buildingAlong(x, y, sx, sy, pavement) !== undefined) return;
+    if (site.place(kind, [x, y], Math.atan2(uy, ux), signal)) return;
+  }
 }
 
 function placeSignals(site: FurnitureSite, junction: Junction, arms: readonly OutgoingArm[]): void {
   const [jx, jy] = junction.point;
   const offset = hash2(jx, jy, SIGNAL_SALT) * SIGNAL_CYCLE;
-  for (const arm of approaches(junction, arms)) {
-    const group = (arms.indexOf(arm) % 2) as 0 | 1;
+  const inbound = approaches(junction, arms);
+  const reference = inbound[0];
+  for (const arm of inbound) {
+    const group = Math.abs(arm.ux * reference!.ux + arm.uy * reference!.uy) > SAME_AXIS ? 0 : 1;
     kerbSpot(site, "traffic_light", junction, arm, 1, SIGNAL_PAVEMENT, { offset, group });
   }
 }
@@ -92,7 +99,8 @@ function placePlate(site: FurnitureSite, junction: Junction, arms: readonly Outg
 }
 
 function placeRails(site: FurnitureSite, crossing: ZebraCrossing): void {
-  const { centre, tangent, kerbs } = crossing;
+  const { centre, tangent, kerbs, bridge } = crossing;
+  if (bridge) return;
   const [tx, ty] = tangent;
   const heading = Math.atan2(ty, tx);
   const stand = site.standOff("guard_rail");
@@ -103,15 +111,16 @@ function placeRails(site: FurnitureSite, crossing: ZebraCrossing): void {
       RAIL_MIN_PIECES +
       Math.floor(hash2(centre[0], centre[1], RAIL_SALT + index) * RAIL_EXTRA_PIECES);
     for (const flank of [-1, 1]) {
-      let misses = 0;
+      const run: Vec2[] = [];
       for (let i = 0; i < pieces; i++) {
         const along = flank * (ZEBRA_LENGTH / 2 + RAIL_GAP + RAIL_PITCH * (i + 0.5));
-        const x = centre[0] + tx * along - ty * lateral;
-        const y = centre[1] + ty * along + tx * lateral;
-        const blocked = site.buildingAlong(x, y, -ty * outward, tx * outward, RAIL_PAVEMENT);
-        if (blocked !== undefined) break;
-        if (!site.place("guard_rail", [x, y], heading) && ++misses > RAIL_MAX_MISSES) break;
+        run.push([centre[0] + tx * along - ty * lateral, centre[1] + ty * along + tx * lateral]);
       }
+      const walled = run.some(
+        ([x, y]) =>
+          site.buildingAlong(x, y, -ty * outward, tx * outward, RAIL_PAVEMENT) !== undefined,
+      );
+      if (!walled) site.placeRun("guard_rail", run, heading);
     }
   });
 }

@@ -36,6 +36,7 @@ export interface ZebraCrossing {
   centre: Vec2;
   tangent: Vec2;
   kerbs: readonly [low: number, high: number];
+  bridge: boolean;
 }
 
 export interface MarkingLayout {
@@ -422,7 +423,7 @@ export function roadMarkings(roads: readonly Road[]): MarkingLayout {
         crossings.push({
           point: checkPt,
           junction,
-          zebra: { centre: point, tangent: [tx, ty], kerbs: [vMin, vMax] },
+          zebra: { centre: point, tangent: [tx, ty], kerbs: [vMin, vMax], bridge: road.bridge },
         });
         const { strips: zStrips, spanMin, spanMax } = zebraSpan(road, point, tx, ty, vMin, vMax);
         strips.push(...zStrips);

@@ -21,7 +21,7 @@ export const PROP_BODIES: Record<ScatterKind, PropBody> = {
   bus_stop: { hitRadius: 1.4, height: 2.7 },
   planter: { hitRadius: 1, height: 1.1 },
   traffic_light: { hitRadius: 0.3, height: 3.4 },
-  guard_rail: { hitRadius: 0.9, height: 1.05 },
+  guard_rail: { hitRadius: 0.35, height: 1.05 },
   street_sign: { hitRadius: 0.25, height: 2.55 },
   banner_pole: { hitRadius: 0.35, height: 4.3 },
   bike_rack: { hitRadius: 0.6, height: 0.8 },

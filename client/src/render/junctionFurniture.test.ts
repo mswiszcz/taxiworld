@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Road, Vec2 } from "@taxiworld/shared";
+import { facadeStyle } from "./facades.ts";
 import { distanceToSegment } from "./cityMath.ts";
-import { scatterStreetLife, type ScatterCity, type ScatterItem } from "./scatter.ts";
+import { scatterStreetLife, type Keepout, type ScatterCity, type ScatterItem } from "./scatter.ts";
 import { ZEBRA_LENGTH, findJunctions, hasZebra, roadMarkings } from "./streetMarkings.ts";
 
 const open = { isFree: () => true };
@@ -43,8 +44,21 @@ const lights = (items: ScatterItem[]) => items.filter((item) => item.kind === "t
 const plates = (items: ScatterItem[]) => items.filter((item) => item.kind === "street_sign");
 const rails = (items: ScatterItem[]) => items.filter((item) => item.kind === "guard_rail");
 
-const furnish = (roads: Road[], extra: Partial<ScatterCity> = {}) =>
-  scatterStreetLife({ ...empty, roads, ...extra }, open, 1, [], roadMarkings(roads).crossings);
+const furnish = (
+  roads: Road[],
+  extra: Partial<ScatterCity> = {},
+  keepouts: Keepout[] = [],
+  density = 1,
+) =>
+  scatterStreetLife(
+    { ...empty, roads, ...extra },
+    open,
+    density,
+    keepouts,
+    roadMarkings(roads).crossings,
+  );
+
+const BARE = 0;
 
 const near = (item: ScatterItem, radius = 25) => Math.hypot(...item.position) < radius;
 
@@ -105,6 +119,67 @@ describe("traffic lights", () => {
 
     it("runs the whole junction on one clock", () => {
       expect(new Set(items.map((item) => item.signal!.offset)).size).toBe(1);
+    });
+  });
+
+  describe("whatever order the roads are listed in", () => {
+    const arm = (angle: number) =>
+      road("major", [
+        [0, 0],
+        [150 * Math.cos(angle), 150 * Math.sin(angle)],
+      ]);
+    const quarter = Math.PI / 2;
+    const signalsOf = (angles: number[]) =>
+      lights(furnish(angles.map(arm))).filter((item) => near(item));
+    const sharedAxis = (a: ScatterItem, b: ScatterItem) =>
+      Math.abs(Math.cos(a.heading - b.heading)) > 0.7;
+
+    it.each([
+      ["east, north, west, south", [0, quarter, 2 * quarter, 3 * quarter]],
+      ["north, south, east, west", [quarter, 3 * quarter, 0, 2 * quarter]],
+      ["west, east, south, north", [2 * quarter, 0, 3 * quarter, quarter]],
+    ])("pairs opposite arms of a crossroads listed %s", (_order, angles) => {
+      const items = signalsOf(angles);
+      expect(items).toHaveLength(4);
+      for (const a of items) {
+        for (const b of items) {
+          expect(a.signal!.group === b.signal!.group).toBe(sharedAxis(a, b));
+        }
+      }
+    });
+
+    it.each([
+      ["north", [quarter, 0, 2 * quarter]],
+      ["east", [0, quarter, 3 * quarter]],
+      ["south", [3 * quarter, 0, 2 * quarter]],
+      ["west", [2 * quarter, 3 * quarter, quarter]],
+    ])("sets a T with its stem to the %s against its bar", (_side, angles) => {
+      const items = signalsOf(angles);
+      const stem = items.find((item) => Math.cos(item.heading - angles[0]!) > 0.99)!;
+      const bar = items.filter((item) => item !== stem);
+      expect(items).toHaveLength(3);
+      expect(bar[0]!.signal!.group).toBe(bar[1]!.signal!.group);
+      expect(stem.signal!.group).not.toBe(bar[0]!.signal!.group);
+    });
+
+    it("keeps a skewed crossroads paired", () => {
+      const items = signalsOf([0, 1.4, Math.PI + 0.1, Math.PI + 1.5]);
+      expect(items).toHaveLength(4);
+      for (const a of items) {
+        for (const b of items) {
+          expect(a.signal!.group === b.signal!.group).toBe(sharedAxis(a, b));
+        }
+      }
+    });
+
+    it("signals nothing at a two-arm bend", () => {
+      expect(signalsOf([0, quarter])).toEqual([]);
+    });
+
+    it("gives every arm of a five-arm junction a group", () => {
+      const items = signalsOf([0, 1, 2, 3, 4].map((k) => (k * 2 * Math.PI) / 5));
+      expect(items).toHaveLength(5);
+      for (const item of items) expect([0, 1]).toContain(item.signal!.group);
     });
   });
 
@@ -310,6 +385,26 @@ describe("street name plates", () => {
     });
   });
 
+  describe("with bridge arms", () => {
+    it.each([0, 40, 80, 120, 160])("never stands on a bridge approach at %i", (at) => {
+      const span = (dy: number) =>
+        road(
+          "major",
+          [
+            [at, 0],
+            [at, 200 * dy],
+          ],
+          { name: "Span", bridge: true },
+        );
+      const roads = [eastWest("Bar", "major", at), span(1), span(-1)];
+      const placed = plates(furnish(roads)).filter((item) => Math.abs(item.position[0] - at) < 25);
+      expect(placed.length).toBeGreaterThan(0);
+      for (const { position } of placed) {
+        expect(Math.abs(position[0] - at)).toBeGreaterThan(Math.abs(position[1]));
+      }
+    });
+  });
+
   describe("at a crossing of unnamed streets", () => {
     it("places none", () => {
       expect(plates(furnish([eastWest(), northSouth()]))).toEqual([]);
@@ -326,25 +421,39 @@ describe("street name plates", () => {
 
 describe("zebra guard rails", () => {
   const starts = Array.from({ length: 60 }, (_, k) => k * 10 + 300);
-  const rolled = (at: number) =>
-    hasZebra(
-      findJunctions([eastWest(undefined, "major", at), northSouth(undefined, "minor", at)]).get(
-        `${at},0`,
-      )!,
-    );
+  const roads = (x: number) => [eastWest(undefined, "minor", x), northSouth(undefined, "minor", x)];
+  const rolled = (at: number) => hasZebra(findJunctions(roads(at)).get(`${at},0`)!);
   const at = starts.find(rolled)!;
   const plainAt = starts.find((x) => !rolled(x))!;
-  const roads = (x: number) => [eastWest(undefined, "major", x), northSouth(undefined, "minor", x)];
 
   describe("beside a crossing", () => {
     const layout = roadMarkings(roads(at));
-    const items = rails(furnish(roads(at)));
+    const items = rails(furnish(roads(at), {}, [], BARE));
 
     it("stands rails along the kerb on both flanks", () => {
       const west = items.filter((item) => item.position[0] < at - 5 && item.position[0] > at - 40);
       const east = items.filter((item) => item.position[0] > at + 5 && item.position[0] < at + 40);
       expect(west.length).toBeGreaterThan(0);
       expect(east.length).toBeGreaterThan(0);
+    });
+
+    it("drops a whole run when a tree blocks one piece", () => {
+      const run = (list: ScatterItem[]) =>
+        list.filter((item) => item.position[0] > at + 5 && item.position[1] > 0);
+      const whole = run(items).sort((a, b) => a.position[0] - b.position[0]);
+      expect(whole.length).toBeGreaterThanOrEqual(3);
+      const blocked = rails(
+        furnish(roads(at), {}, [{ position: whole[1]!.position, radius: 0.5 }], BARE),
+      );
+      expect(run(blocked)).toEqual([]);
+      expect(blocked.length).toBe(items.length - whole.length);
+    });
+
+    it("stays off a zebra on a bridge", () => {
+      const onBridge = layout.crossings.map((crossing) => ({ ...crossing, bridge: true }));
+      const placed = scatterStreetLife({ ...empty, roads: roads(at) }, open, 1, [], onBridge);
+      expect(layout.crossings.length).toBeGreaterThan(0);
+      expect(rails(placed)).toEqual([]);
     });
 
     it("never blocks the walking path across the zebra", () => {
@@ -363,7 +472,8 @@ describe("zebra guard rails", () => {
     it("keeps them on the pavement side of the kerb", () => {
       for (const item of items) {
         const [x, y] = item.position;
-        if (Math.abs(x - at) < 60) expect(Math.abs(y)).toBeGreaterThan(6);
+        if (Math.abs(x - at) < 60)
+          expect(Math.min(Math.abs(x - at), Math.abs(y))).toBeGreaterThan(4);
       }
     });
 
@@ -419,13 +529,13 @@ describe("zebra guard rails", () => {
   describe("with a building close behind the pavement", () => {
     it("leaves two metres to walk", () => {
       const shopfront: Vec2[] = [
-        [at - 60, 7.2],
-        [at + 60, 7.2],
+        [at - 60, 6.2],
+        [at + 60, 6.2],
         [at + 60, 20],
         [at - 60, 20],
       ];
       const items = rails(
-        furnish(roads(at), { buildings: [{ height: 9, base: 0, footprint: shopfront }] }),
+        furnish(roads(at), { buildings: [{ height: 9, base: 0, footprint: shopfront }] }, [], BARE),
       );
       expect(
         items.filter((item) => item.position[1] > 0 && Math.abs(item.position[0] - at) < 40),
@@ -459,6 +569,51 @@ describe("kerbside furniture on a long major road", () => {
     for (const { position } of racks) {
       expect(distanceToSegment(position[0], position[1], [0, 0], [900, 0])).toBeGreaterThan(6.4);
     }
+  });
+
+  describe("beside a bus stop", () => {
+    it("keeps clear of it", () => {
+      const stops = items.filter((item) => item.kind === "bus_stop");
+      const furniture = items.filter(
+        (item) => item.kind === "bike_rack" || item.kind === "banner_pole",
+      );
+      expect(stops.length).toBeGreaterThan(0);
+      for (const piece of furniture) {
+        for (const stop of stops) {
+          expect(
+            Math.hypot(piece.position[0] - stop.position[0], piece.position[1] - stop.position[1]),
+          ).toBeGreaterThanOrEqual(7);
+        }
+      }
+    });
+  });
+
+  describe("in front of shops", () => {
+    const long = road("major", [
+      [0, 0],
+      [1800, 0],
+    ]);
+    const terrace = Array.from({ length: 150 }, (_, i) => ({
+      height: 9,
+      base: 0,
+      footprint: [
+        [i * 12, 11.5],
+        [i * 12 + 12, 11.5],
+        [i * 12 + 12, 21.5],
+        [i * 12, 21.5],
+      ] as Vec2[],
+    }));
+    const placed = scatterStreetLife({ ...empty, roads: [long], buildings: terrace }, open).filter(
+      (item) => item.position[1] > 0 && (item.kind === "bike_rack" || item.kind === "banner_pole"),
+    );
+
+    it("leaves the shop doors free", () => {
+      expect(terrace.some((building) => facadeStyle(building).shops)).toBe(true);
+      expect(placed.length).toBeGreaterThan(0);
+      for (const { position } of placed) {
+        expect(facadeStyle(terrace[Math.floor(position[0] / 12)]!).shops).toBe(false);
+      }
+    });
   });
 
   describe("with a building close behind the pavement", () => {
