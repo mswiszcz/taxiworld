@@ -40,7 +40,7 @@ import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { eventDressing } from "./eventDressing.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
-import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
+import { LONDON_LANDMARKS, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
@@ -52,7 +52,8 @@ import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
-import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName, scatterStreetLife } from "./scatter.ts";
+import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName } from "./scatter.ts";
+import { placeStreetLife } from "./streetPlacement.ts";
 import {
   blocksGeometry,
   exitRects,
@@ -71,7 +72,6 @@ import { hazardTexture, waterTexture } from "./textures.ts";
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
-const BIG_LANDMARK_KEEPOUT = 16;
 const WATER_REFLECTION = 1;
 
 export const CITY_MODELS: readonly string[] = [
@@ -392,23 +392,8 @@ export class CityView {
     );
     this.root.add(this.landmarks.root);
 
-    const keepouts = [
-      ...plan.models.map((model) => ({ position: model.position, radius: BIG_LANDMARK_KEEPOUT })),
-      ...fountainSpots(city.areas).map((spot) => ({ position: spot.position, radius: 9 })),
-    ];
     const shut = new ShutZones(events);
-    const items = scatterStreetLife(
-      city,
-      {
-        isFree: (x, y, r) =>
-          !world.isBlocked(x, y, r) && !world.isInWater(x, y) && !shut.contains(x, y, r),
-        isWater: (x, y) => world.isInWater(x, y),
-      },
-      settings.density,
-      keepouts,
-      geometry.crossings,
-      geometry.shops,
-    );
+    const items = placeStreetLife(city, plan, world, shut, geometry, settings.density);
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();
     for (const name of [

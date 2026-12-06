@@ -257,6 +257,16 @@ Targets from the plan: at most 5 identical bays, at least 3 building colours per
 
 Against the close-chase targets: corner meets people only (trees and vehicles short); pickup meets trees; traffic meets trees and vehicles but has 3 people; air meets trees and people. No preset meets all three, and none meets the bay target.
 
+### Phase 3 density
+
+Plan item 3.10, measured with `npm run density` ([[Client#Street density measure]]): London, major roads, every 30 m in both directions, 1189 poses times eight traffic snapshots. Share of close-chase frames meeting each target; goal is 70 % for all four together.
+
+| Stage              | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All four |
+| ------------------ | ------- | ----------- | ---------- | ------------ | ----------- | -------- |
+| Before (`220b568`) | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 23.0 %   |
+| Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 17.8 %   |
+| Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 10.4 %   |
+
 ## Loop log
 
 | Date       | Branch               | Item                                                                                  | Before                    | After                             | Notes                                |

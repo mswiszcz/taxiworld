@@ -1,0 +1,37 @@
+import type { CollisionWorld } from "@taxiworld/shared";
+import type { CityGeometry } from "./cityGeometry.ts";
+import { ShutZones } from "./eventLayout.ts";
+import { fountainSpots, type LandmarkPlan } from "./landmarks.ts";
+import { scatterStreetLife, type ScatterCity, type ScatterItem } from "./scatter.ts";
+
+const BIG_LANDMARK_KEEPOUT = 16;
+const FOUNTAIN_KEEPOUT = 9;
+
+export function placeStreetLife(
+  city: ScatterCity,
+  plan: Pick<LandmarkPlan, "models">,
+  world: Pick<CollisionWorld, "isBlocked" | "isInWater">,
+  shut: ShutZones,
+  geometry: Pick<CityGeometry, "crossings" | "shops">,
+  density: number,
+): ScatterItem[] {
+  const keepouts = [
+    ...plan.models.map((model) => ({ position: model.position, radius: BIG_LANDMARK_KEEPOUT })),
+    ...fountainSpots(city.areas).map((spot) => ({
+      position: spot.position,
+      radius: FOUNTAIN_KEEPOUT,
+    })),
+  ];
+  return scatterStreetLife(
+    city,
+    {
+      isFree: (x, y, r) =>
+        !world.isBlocked(x, y, r) && !world.isInWater(x, y) && !shut.contains(x, y, r),
+      isWater: (x, y) => world.isInWater(x, y),
+    },
+    density,
+    keepouts,
+    geometry.crossings,
+    geometry.shops,
+  );
+}

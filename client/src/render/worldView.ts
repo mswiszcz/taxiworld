@@ -31,7 +31,7 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
-import { CrowdSpots, crowdLod } from "./crowd.ts";
+import { CROWD_LIMIT, CROWD_RADIUS, CrowdSpots, crowdLod } from "./crowd.ts";
 import {
   Reactions,
   carsNear,
@@ -188,8 +188,6 @@ const LOOK_TRAIL_FULL = 22;
 const EXHAUST_COLORS = ["#ffcf3f", "#ff7a1a", "#ff3d00"];
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8, width: 0.8 };
-const CROWD_RADIUS = 100;
-const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
