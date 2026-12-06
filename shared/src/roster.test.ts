@@ -24,7 +24,15 @@ describe("when the roster is on the road", () => {
   });
 });
 
-type Stat = "maxSpeed" | "acceleration" | "turnRate" | "driftGrip" | "mass" | "radius";
+type Stat =
+  | "maxSpeed"
+  | "acceleration"
+  | "turnRate"
+  | "driftGrip"
+  | "grip"
+  | "mass"
+  | "radius"
+  | "dashImpulse";
 
 const strictly = (stat: Stat, sign: 1 | -1) =>
   CAR_IDS.filter((id) =>
@@ -38,19 +46,36 @@ describe("with each cab's character", () => {
     expect([...lowest("maxSpeed"), ...highest("acceleration")]).toEqual(["float", "float"]);
   });
 
-  it("the bus is heaviest and slowest to go", () => {
-    expect([...highest("mass"), ...lowest("acceleration")]).toEqual(["bus", "bus"]);
-  });
-
-  it("the tuk-tuk is lightest, turns tightest", () => {
-    expect([...lowest("mass"), ...lowest("radius"), ...highest("turnRate")]).toEqual([
-      "tuktuk",
-      "tuktuk",
-      "tuktuk",
-    ]);
+  it("the tuk-tuk turns tightest and is light", () => {
+    const fourWheeled = CAR_IDS.filter((id) => id !== "ebike" && id !== "tuktuk");
+    expect(highest("turnRate")).toEqual(["tuktuk"]);
+    expect(fourWheeled.every((id) => CARS.tuktuk.mass < CARS[id].mass)).toBe(true);
+    expect(fourWheeled.every((id) => CARS.tuktuk.radius < CARS[id].radius)).toBe(true);
   });
 
   it("the van holds a drift best", () => {
     expect(highest("driftGrip")).toEqual(["icecream"]);
+  });
+
+  it("the bike is lightest and narrowest", () => {
+    expect([...lowest("mass"), ...lowest("radius")]).toEqual(["ebike", "ebike"]);
+  });
+
+  it("the cabrio grips best", () => {
+    expect(highest("grip")).toEqual(["cabrio"]);
+  });
+
+  it("the limo corners least and is widest", () => {
+    expect(lowest("turnRate")).toEqual(["limo"]);
+    expect(highest("radius")).toEqual(["limo"]);
+    expect(CARS.limo.radius).toBe(MAX_CAR_RADIUS);
+  });
+
+  it("the pickup is heaviest and hits hardest", () => {
+    expect([...highest("mass"), ...highest("dashImpulse"), ...lowest("acceleration")]).toEqual([
+      "pickup",
+      "pickup",
+      "pickup",
+    ]);
   });
 });

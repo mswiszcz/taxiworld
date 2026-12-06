@@ -31,7 +31,7 @@
       "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
     "car": {
-      "assets": ["roadster.glb", "hatch.glb", "bus.glb", "float.glb", "icecream.glb"],
+      "assets": ["roadster.glb", "hatch.glb", "float.glb", "icecream.glb"],
       "trisPerRoot": 3000,
       "heaviestTris": 3000,
       "slots": ["spoiler", "rims", "tyres", "exhaust"],
@@ -234,7 +234,7 @@
   "groups": {
     "vehicles and characters": {
       "families": ["cab", "car", "trike", "traffic", "pedestrian"],
-      "maxBytes": 1572864
+      "maxBytes": 1835008
     },
     "character kit": {
       "families": [

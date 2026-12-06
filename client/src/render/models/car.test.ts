@@ -516,7 +516,7 @@ describe("kit on a non-Hackney cab", () => {
 
   describe("with the stock kit", () => {
     it("keeps only variant 0", async () => {
-      const names = await built("bus", DEFAULT_LOOK);
+      const names = await built("pickup", DEFAULT_LOOK);
       expect(names.length).toBeGreaterThan(0);
       expect(names.every((n) => partNode(n)![1] === 0)).toBe(true);
     });
@@ -567,10 +567,10 @@ describe("real car models", () => {
     });
   }
 
-  describe("with the double decker", () => {
+  describe("with the van", () => {
     it("pulls the chase camera back", async () => {
-      vi.mocked(modelNode).mockReturnValueOnce(await carModel("bus"));
-      const rig = buildCar("bus", undefined);
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("icecream"));
+      const rig = buildCar("icecream", undefined);
       const { distance } = fitFraming(CHASE_FRAMINGS.close, rig.height).framing;
       expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.3);
       rig.dispose();
