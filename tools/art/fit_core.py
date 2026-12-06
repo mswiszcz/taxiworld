@@ -43,6 +43,9 @@ NAPE = 0.3
 NAPE_DROP = 0.02
 SCALP_OFFSET = 0.003
 BRIM_CLEARANCE = 0.002
+TEXEL_DISTANCE = 0.12
+PANEL_BINS = 16
+PANEL_SHARE = 0.05
 WRIST_CUFF = 0.15
 FINGER_JOINT = 0.7
 UP_FACING = 0.6
@@ -1126,3 +1129,34 @@ def pushes(depths, near, height):
         for j, distance in near(i):
             moves[j] = max(moves[j], need * (1 - distance / radius))
     return moves
+
+
+def patched(radii):
+    """A column of ray hits (`None` where the ray found nothing) with every gap between two hits filled by straight
+    interpolation between them; misses below the lowest hit or above the highest stay `None`."""
+    filled = list(radii)
+    hits = [i for i, r in enumerate(radii) if r is not None]
+    for a, b in zip(hits, hits[1:], strict=False):
+        for i in range(a + 1, b):
+            filled[i] = radii[a] + (i - a) / (b - a) * (radii[b] - radii[a])
+    return filled
+
+
+def stray(colour, crown, panelled):
+    """A texel is stray when it lies more than `TEXEL_DISTANCE` from the crown's colour and, on a `panelled` hat (a
+    black and white checker panel), as far from the grey axis too."""
+    far = math.dist(colour, crown) > TEXEL_DISTANCE
+    grey = sum(colour) / 3
+    return far and not (panelled and math.dist(colour, (grey, grey, grey)) <= TEXEL_DISTANCE)
+
+
+def panel_floor(texels):
+    """The height a panel's lower edge is cut at, straight: the highest, over `PANEL_BINS` sectors round the vertical
+    axis that hold at least `PANEL_SHARE` of the panel's (angle, height) texels, of each sector's lowest texel: the
+    sectors the panel only reaches over the top are left out. The highest, so a notch up into the panel's edge is cut
+    away too."""
+    sectors = {}
+    for angle, z in texels:
+        sectors.setdefault(int((angle % (2 * math.pi)) / (2 * math.pi) * PANEL_BINS), []).append(z)
+    lows = [min(zs) for zs in sectors.values() if len(zs) >= PANEL_SHARE * len(texels)]
+    return max(lows, default=None)

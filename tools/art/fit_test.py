@@ -667,6 +667,52 @@ class TestBrimFloor(unittest.TestCase):
         self.assertFalse([p for p in problems if "eye line" in p])
 
 
+class TestPatched(unittest.TestCase):
+    def test_a_gap_between_hits_is_filled(self):
+        self.assertEqual(fit.patched([1.0, None, None, 4.0]), [1.0, 2.0, 3.0, 4.0])
+
+    def test_misses_outside_the_hits_stay(self):
+        self.assertEqual(fit.patched([None, 1.0, None, 3.0, None]), [None, 1.0, 2.0, 3.0, None])
+
+    def test_without_hits_nothing_is_filled(self):
+        self.assertEqual(fit.patched([None, None]), [None, None])
+
+
+class TestStray(unittest.TestCase):
+    RED = (0.9, 0.1, 0.1)
+
+    def test_a_shade_of_the_crown_is_kept(self):
+        self.assertFalse(fit.stray((0.85, 0.12, 0.1), self.RED, False))
+
+    def test_a_far_colour_is_stray(self):
+        self.assertTrue(fit.stray((0.2, 0.2, 0.6), self.RED, False))
+
+    def test_grey_is_stray_without_a_panel(self):
+        self.assertTrue(fit.stray((0.5, 0.5, 0.5), self.RED, False))
+
+    def test_grey_is_kept_on_a_panelled_hat(self):
+        self.assertFalse(fit.stray((0.5, 0.5, 0.5), self.RED, True))
+
+    def test_a_tinted_texel_is_stray_on_a_panel(self):
+        self.assertTrue(fit.stray((0.9, 0.6, 0.6), self.RED, True))
+
+
+class TestPanelFloor(unittest.TestCase):
+    def sector(self, angle, low, count=100):
+        return [(angle, low + 0.001 * i) for i in range(count)]
+
+    def test_the_cut_is_the_highest_low_edge(self):
+        texels = self.sector(0.1, 1.60) + self.sector(0.5, 1.62)
+        self.assertAlmostEqual(fit.panel_floor(texels), 1.62)
+
+    def test_a_thin_sector_is_left_out(self):
+        texels = self.sector(0.1, 1.60) + self.sector(0.5, 1.62) + self.sector(3.0, 1.70, count=5)
+        self.assertAlmostEqual(fit.panel_floor(texels), 1.62)
+
+    def test_without_texels_there_is_no_cut(self):
+        self.assertIsNone(fit.panel_floor([]))
+
+
 class TestBags(unittest.TestCase):
     def test_a_backpack_sits_behind_the_back(self):
         _, moved = fitted("bag_backpack", backpack())

@@ -38,7 +38,7 @@ POKE_REACH = 0.04
 PUSH_ROUNDS = 3
 REFINE_ROUNDS = 4
 LONGEST_EDGE = 0.015
-BRIM_THICKNESS = 0.004
+BRIM_THICKNESS = 0.008
 LINING_DISTANCE = 0.15
 WELD = 1e-5
 FRONT_DEPTH = 0.012
@@ -57,13 +57,18 @@ BRIM_MIN = 0.08
 BRIM_SPAN = 3
 BRIM_DISTANCE = 0.1
 CUFFED = ("hat_beanie",)
+PANELLED = ("hat_cap_checker",)
 CUFF_AROUND = 14
 CUFF_RINGS = 3
 CUFF_DEPTH = 0.006
 CUFF_HEIGHT = 0.3
 BAKE_SIZE = 512
 BAKE_REACH = 0.01
+BAKE_MARGIN = 4
 OUTERMOST_HITS = 8
+BACK_AROUND = 24
+BACK_ROW = 0.01
+BACK_INSET = 0.002
 HEIGHT_TOLERANCE = 0.02
 REJECTED = "_rejected"
 
@@ -344,7 +349,7 @@ def build_gloves(name, raw, body_obj, lm):
     return gloves
 
 
-def recolour_lining(piece, lm):
+def recolour_lining(piece, body):
     """Faces painted far off the piece's own colour (`LINING_DISTANCE` in linear RGB from its median face colour) get
     that colour, flat: `hair_bob` arrives with the inside of its side curtains painted teal, showing round the face."""
     colours = face_colours(piece)
@@ -356,7 +361,57 @@ def recolour_lining(piece, lm):
             polygon.material_index = slot
 
 
-REPAIRS = {"hair_bob": recolour_lining}
+def closed_back(piece, body):
+    """Closes the back of a hair shell that is open there (`hair_bob` arrives with a second face opening at the back,
+    under a second fringe): rays from the head's vertical axis (at the forehead's middle) go out backwards in the
+    `BACK_AROUND` directions behind the ears, every `BACK_ROW` of the height from the hair's lowest point behind
+    that axis to its top. Where a ray finds no hair between two rows that do (`fit_core.patched`), a patch in the
+    hair's median colour, flat, spans the gap at the interpolated distance less `BACK_INSET` of the height, so its
+    edges tuck under the hair around it."""
+    lm = body.lm
+    _, _, x_middle, _ = fit_core.band(body)
+    vertices = [v.co.copy() for v in piece.data.vertices]
+    tree = BVHTree.FromPolygons(vertices, [tuple(p.vertices) for p in piece.data.polygons])
+    behind = [v.z for v in vertices if v.x < x_middle]
+    rows = math.ceil((max(behind) - min(behind)) / (BACK_ROW * lm.height)) + 1
+    heights = [min(behind) + (max(behind) - min(behind)) * r / (rows - 1) for r in range(rows)]
+    inset = BACK_INSET * lm.height
+    grid = []
+    for k in range(BACK_AROUND // 4 + 1, 3 * BACK_AROUND // 4):
+        a = 2 * math.pi * k / BACK_AROUND
+        direction = Vector((math.cos(a), math.sin(a), 0.0))
+        origins = [Vector((x_middle, lm.cy, z)) for z in heights]
+        hits = [outermost(tree, o, direction, lm.height) for o in origins]
+        radii = [(h - o).length if h else None for h, o in zip(hits, origins, strict=True)]
+        filled = fit_core.patched(radii)
+        grid.append(
+            [
+                (o + direction * (f - inset), r is None) if f is not None else None
+                for o, r, f in zip(origins, radii, filled, strict=True)
+            ]
+        )
+    piece.data.materials.append(flat_material(f"{piece.name}_back", median_colour(piece, piece.data.polygons)))
+    mesh = bmesh.new()
+    mesh.from_mesh(piece.data)
+    made = {}
+
+    def vertex(k, r):
+        if (k, r) not in made:
+            made[k, r] = mesh.verts.new(grid[k][r][0])
+        return made[k, r]
+
+    for k in range(len(grid) - 1):
+        for r in range(rows - 1):
+            corners = [(k, r), (k + 1, r), (k + 1, r + 1), (k, r + 1)]
+            cells = [grid[c][d] for c, d in corners]
+            if all(cells) and any(gap for _, gap in cells):
+                face = mesh.faces.new([vertex(c, d) for c, d in corners])
+                face.material_index = len(piece.data.materials) - 1
+    mesh.to_mesh(piece.data)
+    mesh.free()
+
+
+REPAIRS = {"hair_bob": (recolour_lining, closed_back)}
 
 
 def export(piece, path):
@@ -404,8 +459,8 @@ def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
         margin = max(margin, move)
         if move == 0.0:
             break
-    if name in REPAIRS:
-        REPAIRS[name](piece, lm)
+    for repair in REPAIRS.get(name, ()):
+        repair(piece, body)
     if kind == "hair":
         piece = add_scalp(piece, body_obj, body)
     if kind == "hat":
@@ -724,7 +779,7 @@ def rebuilt_hat(piece, body):
     low = bpy.data.objects.new(f"{name}_low", bpy.data.meshes.new(f"{name}_low"))
     bpy.context.scene.collection.objects.link(low)
     replaced(low, mesh, [])
-    baked(low, piece, "hat", lm.height)
+    baked(low, piece, "hat", lm.height, name in PANELLED, middle)
     if flat is not None:
         low.data.materials.append(flat_material("hat_brim", tuple(flat.tolist())))
     bpy.data.objects.remove(piece)
@@ -786,10 +841,70 @@ def cuff(mesh, columns, middle, apex, lm):
         mesh.faces.new((a_high, b_high, columns[k][1], columns[k - 1][1]))
 
 
-def baked(low, high, material, height):
+def texel_points(obj, size):
+    """The point of `obj`'s material-0 faces under each texel centre of its active UV map at `size` x `size`, NaN where
+    no such face is."""
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    uv = np.empty(len(mesh.loops) * 2)
+    mesh.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2) * size
+    co = np.empty(len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    points = np.full((size, size, 3), np.nan)
+    for tri in mesh.loop_triangles:
+        if tri.material_index != 0:
+            continue
+        a, b, c = uv[list(tri.loops)]
+        edges = np.array([b - a, c - a]).T
+        if abs(np.linalg.det(edges)) < 1e-12:
+            continue
+        low = np.clip(np.floor(np.min([a, b, c], axis=0)).astype(int), 0, size - 1)
+        high = np.clip(np.ceil(np.max([a, b, c], axis=0)).astype(int), 0, size - 1)
+        xs, ys = np.meshgrid(np.arange(low[0], high[0] + 1), np.arange(low[1], high[1] + 1))
+        st = (np.stack([xs + 0.5, ys + 0.5], axis=-1) - a) @ np.linalg.inv(edges).T
+        inside = (st[..., 0] >= 0) & (st[..., 1] >= 0) & (st.sum(axis=-1) <= 1)
+        pa, pb, pc = co[list(tri.vertices)]
+        world = pa + st[..., :1] * (pb - pa) + st[..., 1:] * (pc - pa)
+        points[ys[inside], xs[inside]] = world[inside]
+    return points
+
+
+def cleaned(low, image, crown, panelled, middle):
+    """`image` (baked onto `low`) with every `fit_core.stray` texel set to the crown's colour, and on a `panelled` hat
+    the panel's texels below its `fit_core.panel_floor` too, so the panel's lower edge runs straight round the
+    vertical axis through `middle`; there the `BAKE_MARGIN` texels round each UV island are grown again from the
+    island's cleaned edge, so no panel colour is left in them."""
+    size = image.size[0]
+    pixels = np.empty(size * size * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(size, size, 4)
+    colours = pixels[..., :3]
+    bad = np.array([fit_core.stray(c, crown, panelled) for c in colours.reshape(-1, 3).tolist()]).reshape(size, size)
+    if panelled:
+        points = texel_points(low, size)
+        known = ~np.isnan(points[..., 0])
+        panel = known & ~bad & (np.linalg.norm(colours - np.array(crown), axis=-1) > fit_core.TEXEL_DISTANCE)
+        texels = [(math.atan2(p[1] - middle.y, p[0] - middle.x), p[2]) for p in points[panel].tolist()]
+        floor = fit_core.panel_floor(texels)
+        if floor is not None:
+            bad |= panel & (np.where(known, points[..., 2], np.inf) < floor)
+        colours[bad] = crown
+        for _ in range(BAKE_MARGIN):
+            for axis, step in ((0, 1), (0, -1), (1, 1), (1, -1)):
+                near = np.roll(known, step, axis=axis) & ~known
+                colours[near] = np.roll(colours, step, axis=axis)[near]
+                known |= near
+    colours[bad] = crown
+    image.pixels.foreach_set(pixels.ravel())
+
+
+def baked(low, high, material, height, panelled, middle):
     """Bakes the colour of `high` onto `low` (unwrapped afresh) into a `BAKE_SIZE` texture of material `material`,
     casting from `BAKE_REACH` of the body height outside `low` inwards. The texture starts in `high`'s median colour, so
-    where a ray finds nothing (an opening in the raw hat) the dome is not black."""
+    where a ray finds nothing (an opening in the raw hat) the dome is not black; afterwards it is `cleaned` against that
+    colour."""
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -826,9 +941,10 @@ def baked(low, high, material, height):
         use_selected_to_active=True,
         cage_extrusion=reach,
         max_ray_distance=3 * reach,
-        margin=4,
+        margin=BAKE_MARGIN,
         use_clear=False,
     )
+    cleaned(low, image, tuple(fill), panelled, middle)
     image.pack()
 
 
