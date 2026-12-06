@@ -3,9 +3,9 @@ import {
   CAR_IDS,
   cabBuild,
   encodeBuild,
+  encodePersona,
   CITY_HOTSPOTS,
   CollisionWorld,
-  DRIVER_IDS,
   DROPOFF_RADIUS,
   FIRST_SHIFT_SECONDS,
   IDLE_INPUT,
@@ -42,6 +42,7 @@ import {
   passportPage,
   pickMission,
   randomName,
+  randomPersona,
   resolveCarPair,
   shiftPayout,
   speedOf,
@@ -98,6 +99,7 @@ import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
+import { ShortcutTracker } from "./shortcuts.ts";
 import { TipTracker, type TipAward } from "./tips.ts";
 import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
@@ -344,6 +346,7 @@ export class Simulation implements ItemContext {
       streak: 0,
       fare: null,
       tips: new TipTracker(),
+      shortcuts: this.shortcutTracker(profile),
       item: null,
       itemRequested: false,
       effects: [],
@@ -577,9 +580,9 @@ export class Simulation implements ItemContext {
   }
 
   private rosterEntry(cab: Cab): RosterEntry {
-    const { name, car, driver, body, bot, loadout } = cab.profile;
+    const { name, car, persona, body, bot, loadout } = cab.profile;
     const build = encodeBuild(cabBuild(car, body, loadout.cosmetics, loadout.plate));
-    return { net: cab.net, name, car, driver, bot, build };
+    return { net: cab.net, name, car, persona, bot, build };
   }
 
   private get held(): boolean {
@@ -710,7 +713,7 @@ export class Simulation implements ItemContext {
       id: `bot-${net}`,
       name: this.botName(),
       car: pick(CAR_IDS),
-      driver: pick(DRIVER_IDS),
+      persona: encodePersona(randomPersona(this.random)),
       body: "hackney",
       guest: false,
       bot: true,
@@ -765,7 +768,9 @@ export class Simulation implements ItemContext {
 
   private stepCab(cab: Cab): StepResult {
     const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
+    const { x, y } = cab.car;
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
+    if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
     cab.input = { ...cab.input, dash: false };
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
@@ -780,6 +785,31 @@ export class Simulation implements ItemContext {
     for (const prop of props) this.events.push({ kind: "propBroken", net: cab.net, prop });
     if (!cab.fare || tipFactor(cab.fare) === 0) return;
     this.payFareTip(cab, cab.fare, cab.tips.pay("smash", this.now));
+  }
+
+  private shortcutTracker(profile: CabProfile): ShortcutTracker | null {
+    const { shortcuts } = this.options.city.data;
+    return profile.bot || !shortcuts?.length ? null : new ShortcutTracker(shortcuts);
+  }
+
+  private runShortcuts(
+    cab: Cab,
+    tracker: ShortcutTracker,
+    previous: { x: number; y: number },
+    result: StepResult,
+  ): void {
+    const completed = tracker.step({
+      previous,
+      car: cab.car,
+      now: this.now,
+      splashed: result.splashed,
+      smashed: result.smashed.length > 0,
+    });
+    for (const shortcut of completed) {
+      const fare = cab.fare;
+      if (!fare || tipFactor(fare) === 0 || !tracker.claim(fare, shortcut, this.now)) continue;
+      this.payFareTip(cab, fare, cab.tips.pay("shortcut", this.now), shortcut);
+    }
   }
 
   private restoreProps(): void {
@@ -928,10 +958,10 @@ export class Simulation implements ItemContext {
     for (const award of awards) this.payFareTip(cab, cab.fare!, award);
   }
 
-  private payFareTip(cab: Cab, fare: Fare, award: TipAward): void {
+  private payFareTip(cab: Cab, fare: Fare, award: TipAward, shortcut?: string): void {
     const tip = fareTip(fare, award);
     fare.tips = roundCents(fare.tips + tip.amount);
-    this.events.push({ kind: "tip", net: cab.net, ...tip });
+    this.events.push({ kind: "tip", net: cab.net, ...tip, ...(shortcut && { shortcut }) });
     this.rewardTip(cab, tip);
   }
 
@@ -1031,6 +1061,7 @@ export class Simulation implements ItemContext {
       this.tryDropoff(cab);
       return;
     }
+    if (this.outOfOwnTime(cab)) return;
     const radius = hasEffect(cab.effects, "horn")
       ? PICKUP_RADIUS * ITEMS.hailHorn.pickupRadiusFactor
       : PICKUP_RADIUS;
@@ -1063,19 +1094,20 @@ export class Simulation implements ItemContext {
     const landmark = fare.destinationIndex;
     const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
+    const lastFare = this.onLastFare(cab);
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
     const shared = this.sharesClock(cab);
     const overtime = shared && this.inOvertime(cab);
     const { fareMoney, tips, bonus, timeBonus: earnedTime } = settle(fare, rating);
     const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
     const earned = roundCents(fareMoney - overtimeCut);
-    const timeBonus = shared ? 0 : earnedTime;
+    const timeBonus = shared || lastFare ? 0 : earnedTime;
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     if (rating === "speedy") cab.stats.speedy++;
     const { stamp, coins: stampCoins } = this.stampPassport(cab, landmark, rating);
-    const continues = fare.later.length > 0 && !overtime;
+    const continues = fare.later.length > 0 && !overtime && !lastFare;
     if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
     else this.endFare(cab);
     this.events.push({
@@ -1157,7 +1189,15 @@ export class Simulation implements ItemContext {
     cab.timeLeft = this.sharesClock(cab)
       ? Math.max(0, this.sharedClockEnd(cab) - cab.shiftSeconds)
       : Math.max(0, cab.timeLeft - TICK_DT);
-    if (cab.timeLeft <= CLOCK_EPSILON) this.endShift(cab);
+    if (cab.timeLeft <= CLOCK_EPSILON && !this.onLastFare(cab)) this.endShift(cab);
+  }
+
+  private onLastFare(cab: Cab): boolean {
+    return cab.onShift && !cab.parked && cab.fare !== null && this.outOfOwnTime(cab);
+  }
+
+  private outOfOwnTime(cab: Cab): boolean {
+    return cab.timeLeft <= CLOCK_EPSILON && !this.sharesClock(cab);
   }
 
   private sharesClock(cab: Cab): boolean {
@@ -1206,7 +1246,7 @@ export class Simulation implements ItemContext {
 
   private bank(cab: Cab, fullShift: boolean): BankedShift {
     const { profile, stats } = cab;
-    const rank = this.standings.positionOf(cab);
+    const rank = this.standings.positionByMoneyNow(cab);
     const ranked = Math.max(this.standings.ranked, rank);
     const grade = licenceGrade(cab.money);
     const party = this.options.party !== undefined;
@@ -1221,7 +1261,6 @@ export class Simulation implements ItemContext {
       guest: profile.guest,
       city: this.options.city.id,
       car: profile.car,
-      driver: profile.driver,
       money: cab.money,
       fares: stats.fares,
       poaches: stats.poaches,

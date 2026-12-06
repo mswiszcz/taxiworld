@@ -16,6 +16,12 @@ export function formatClock(seconds: number): string {
   return `${minutes}:${rest.toString().padStart(2, "0")}`;
 }
 
+export function formatDistance(metres: number): string {
+  const clamped = Math.max(0, metres);
+  if (clamped < 100) return `${Math.round(clamped)} m`;
+  return `${Math.round(clamped / 10) * 10} m`;
+}
+
 export function formatMoney(amount: number): string {
   return moneyFormat.format(Math.round(amount * 100) / 100);
 }
@@ -30,9 +36,16 @@ export function spokenCoins(amount: number): string {
   return `${Math.round(amount)} ${WALLET.currency}`;
 }
 
-export function tipPanel(tip: TipKind, amount: number, combo: number, airTime = 0): TipPanel {
+export function tipPanel(
+  tip: TipKind,
+  amount: number,
+  combo: number,
+  detail: { airTime?: number; shortcutName?: string } = {},
+): TipPanel {
   const label = TIPS[tip].label.toUpperCase();
-  const title = tip === "air" && airTime > 0 ? `${label} ${airTime.toFixed(1)} s` : label;
+  const airTime = detail.airTime ?? 0;
+  const timedLabel = tip === "air" && airTime > 0 ? `${label} ${airTime.toFixed(1)} s` : label;
+  const title = tip === "shortcut" ? (detail.shortcutName?.toUpperCase() ?? label) : timedLabel;
   return { key: tip, title, value: `+${formatMoney(amount)}`, combo };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AdSlotKind, CityData, Vec2 } from "@taxiworld/shared";
+import type { AdSlotKind, CityData, Shortcut, Vec2 } from "@taxiworld/shared";
 import { createSiteChecks, createSpotCheck, validateCity } from "./validate.ts";
 import { flatTerrain, square } from "./testing/factories.ts";
 
@@ -346,6 +346,29 @@ describe("validateCity props", () => {
     });
   });
 
+  describe("with open and railed roads on one span", () => {
+    it("reports the open road", () => {
+      const carriageway = (y: number) => ({
+        kind: "minor" as const,
+        width: 8,
+        bridge: true,
+        points: [
+          [180, y],
+          [420, y],
+        ] as Vec2[],
+      });
+      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
+      const roads = [
+        ...buildCity().roads,
+        carriageway(300),
+        { ...carriageway(308), parapets: false as const },
+      ];
+      expect(validateCity(buildCity({ roads, terrain }), true)).toContain(
+        "Bridge road 2 has no parapets but shares its span with railed roads",
+      );
+    });
+  });
+
   describe("with viaducts crossing level", () => {
     it("reports rails across the roads", () => {
       const bridge = (points: Vec2[]) => ({
@@ -378,6 +401,120 @@ describe("validateCity props", () => {
       expect(validateCity(buildCity({ terrain }), false)).toContain(
         "Terrain grid does not cover the city bounds",
       );
+    });
+  });
+});
+
+describe("validateCity shortcuts", () => {
+  const gate = ([x, y]: Vec2) => ({ left: [x - 4, y] as Vec2, right: [x + 4, y] as Vec2 });
+  const shortcut = (path: Vec2[], id = "lane-dash"): Shortcut => ({
+    id,
+    name: "Lane Dash",
+    path,
+    gates: [gate(path[0]!), gate(path.at(-1)!)],
+    maxSeconds: 40,
+  });
+  const lane = shortcut([
+    [-150, -200],
+    [-150, 200],
+  ]);
+
+  it("accepts a clear path", () => {
+    expect(validateCity(buildCity({ shortcuts: [lane] }), false)).toEqual([]);
+  });
+
+  describe("when a building blocks the path", () => {
+    it("reports it", () => {
+      const through = shortcut([
+        [-150, 0],
+        [-20, 0],
+      ]);
+      expect(validateCity(buildCity({ shortcuts: [through] }), false)).toEqual([
+        'Shortcut "lane-dash" is not drivable at -51,0',
+      ]);
+    });
+  });
+
+  describe("with deep water on the path", () => {
+    const swim = shortcut([
+      [300, 180],
+      [300, 420],
+    ]);
+
+    it("reports it without a deck", () => {
+      expect(validateCity(buildCity({ shortcuts: [swim] }), false)).toEqual([
+        'Shortcut "lane-dash" is not drivable at 300,201',
+      ]);
+    });
+
+    it("accepts an open deck", () => {
+      const deck = {
+        kind: "pedestrian" as const,
+        width: 2.5,
+        bridge: true,
+        parapets: false as const,
+        points: swim.path,
+      };
+      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
+      const roads = [...buildCity().roads, deck];
+      expect(validateCity(buildCity({ roads, terrain, shortcuts: [swim] }), false)).toEqual([]);
+    });
+  });
+
+  describe("when a gate leaves the perimeter", () => {
+    it("reports it", () => {
+      const edge = shortcut([
+        [-497, -200],
+        [-150, -200],
+      ]);
+      expect(validateCity(buildCity({ shortcuts: [edge] }), false)).toContain(
+        'Shortcut "lane-dash" has a gate outside the perimeter',
+      );
+    });
+  });
+
+  describe("with one gate", () => {
+    it("reports it", () => {
+      const single = { ...lane, gates: [lane.gates[0]!] };
+      expect(validateCity(buildCity({ shortcuts: [single] }), false)).toEqual([
+        'Shortcut "lane-dash" has 1 gates (needs both ends)',
+      ]);
+    });
+  });
+
+  describe("without time to run it", () => {
+    it("reports it", () => {
+      const instant = { ...lane, maxSeconds: 0 };
+      expect(validateCity(buildCity({ shortcuts: [instant] }), false)).toEqual([
+        'Shortcut "lane-dash" has maxSeconds 0 (must be > 0)',
+      ]);
+    });
+  });
+
+  describe("with a gate off the path", () => {
+    it("reports it", () => {
+      const aside = { ...lane, gates: [lane.gates[0]!, gate([-147, 200])] };
+      expect(validateCity(buildCity({ shortcuts: [aside] }), false)).toEqual([
+        'Shortcut "lane-dash" gate 1 is 3.0 m off its path',
+      ]);
+    });
+  });
+
+  describe("with checkpoints out of order", () => {
+    it("reports it", () => {
+      const [start, end] = lane.gates;
+      const shuffled = { ...lane, gates: [start!, gate([-150, 100]), gate([-150, -100]), end!] };
+      expect(validateCity(buildCity({ shortcuts: [shuffled] }), false)).toEqual([
+        'Shortcut "lane-dash" gates are not in path order',
+      ]);
+    });
+  });
+
+  describe("when ids repeat", () => {
+    it("reports them", () => {
+      expect(validateCity(buildCity({ shortcuts: [lane, lane] }), false)).toEqual([
+        'Shortcut id "lane-dash" repeats',
+      ]);
     });
   });
 });

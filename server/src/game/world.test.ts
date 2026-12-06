@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdServing, ServableCampaign } from "../ads/types.ts";
 import {
   TEST_DAY,
+  TEST_PERSONA,
   TEST_YESTERDAY,
   buildTestCity,
   buildTestRuntime,
@@ -203,7 +204,7 @@ describe("World", () => {
           net: 1,
           name: "A",
           car: "cabbie",
-          driver: "ruby",
+          persona: TEST_PERSONA,
           bot: false,
           build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
         },

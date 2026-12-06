@@ -39,6 +39,8 @@ While carrying a fare, the cab is guided along real roads to the drop-off point:
 
 The route is `[snapped start, …graph nodes, snapped goal, target]`. Before the graph exists, or when no path is found, guidance falls back to the straight line to the drop-off point.
 
+`metresLeft` (`navigation.ts`) gives the objective chip's "N m left" while carrying: the rest of the planned route, or the straight line to the target when there is no route. It is hidden while the player is fogged (`!fogged` in `client/src/play/match.ts`).
+
 ## Guide arrow
 
 - Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`). The route ribbon and minimap route do not depend on it.
@@ -60,6 +62,26 @@ The route is planned on the day's road graph. The client builds it from the city
 - Roadworks ends are not props, and smashables are not walls: routes go through roadworks. The cones and barriers break on contact.
 - Drop-off points are computed again on the day's city (`dropoffPoints`). The picker keeps them 20 m from shut paths and rejects any day where one loses its route.
 
+## Shortcuts
+
+A shortcut path is never an edge of the road graph, so guidance, bot routes and traffic do not use shortcuts.
+
+- `RoadGraph` takes only `major`, `minor` and `service` roads, and the traffic network skips `pedestrian` roads (`server/src/game/roadNetwork.ts`). The two London footbridges are pedestrian roads, so they are outside both.
+- Fare time limits come from the graph route ([[Game Rules#Fare timer]]), so a shortcut changes no fare's time limit.
+- A shortcut has its own limit, `maxSeconds`. The London tests check that each path is shorter than the road route between its ends ([[Game Rules#Shortcuts]]).
+- The minimap draws each path as a dashed gold line. It is a marker, not a route.
+
 ## Minimap
 
+`M` cycles four sizes: small → medium → full → see-through → small (`nextMinimapMode` in `client/src/game/minimapMode.ts`). The size is not saved, and `M` does nothing in touch mode, even with a keyboard attached (`runCommand` checks `isTouchMode()`).
+
+- **Small**: a north-up disc of 600 m that follows the cab.
+- **Medium**: a north-up disc of 1000 m that follows the cab, sized `clamp(240px, 26vw, 340px)` (`.hud[data-map="medium"]`).
+- **Full**: the whole city, north up, in a rectangle inset 20 px from each screen edge.
+- **See-through**: the full map with a 10 % black fill and roads only at 70 % opacity, so the game shows through.
+
 The minimap draws the remaining route (from the cab's projection to the target) with the same colours, stopping at the rim; while carrying, the checkered flag sits at the destination or where the route leaves the disc.
+
+Landmarks come from the [[Game Rules#Passport]] state (`landmarkMarks` in `client/src/game/landmarkMarks.ts`): ○ not stamped, ● stamped, ★ gold. Small and medium show the glyphs inside the disc; full and see-through also show the landmark names. The crown is not drawn on the minimap. It shows on the name tags and the live board.
+
+The day's shut streets (red, end marks) and roadworks (dashed amber) are painted into the city layer of every size, under the markers ([[Client#Daily events]]).

@@ -45,6 +45,14 @@ export class Standings {
     return this.positions.get(cab.net) ?? this.order.length + 1;
   }
 
+  positionByMoneyNow(cab: Cab): number {
+    if (!this.positions.has(cab.net)) return this.order.length + 1;
+    const ahead = this.order.filter(
+      (other) => other.money > cab.money || (other.money === cab.money && other.net < cab.net),
+    );
+    return ahead.length + 1;
+  }
+
   poorness(cab: Cab): number {
     if (this.order.length <= 1) return 0.5;
     return Math.min(1, (this.positionOf(cab) - 1) / (this.order.length - 1));

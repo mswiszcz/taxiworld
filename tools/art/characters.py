@@ -7,8 +7,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
     Builder,
     bake_vertex_ao,
-    bake_vertex_ao_groups,
-    beam,
     box,
     clear_materials,
     empty,
@@ -28,65 +26,6 @@ def face(builder, mats, x, z, glasses):
             builder.add(box((0.03, 0.06, 0.07), (x + 0.005, y, z + 0.04)), mats["glasses"])
     builder.add(box((0.02, 0.14, 0.035), (x + 0.005, 0, z - 0.08)), mats["mouth"])
     builder.add(box((0.05, 0.06, 0.07), (x + 0.02, 0, z - 0.02)), mats["skin"])
-
-
-def driver_materials():
-    return {
-        "skin": material("skin", "#E8B796", 0.7),
-        "hair": material("hair", "#3A2A20", 0.9),
-        "jacket": material("jacket", "#E94F37", 0.8),
-        "pants": material("pants", "#2B2D33", 0.9),
-        "glasses": material("glasses", "#141418", 0.3, 0.3),
-        "mouth": material("mouth", "#5A1E1E", 0.8),
-        "tweed": material("tweed", "#6B5A45", 0.95),
-        "knit": material("knit", "#F4F1EA", 0.95),
-    }
-
-
-def driver():
-    mats = driver_materials()
-    root = empty("driver")
-    body = Builder()
-    body.add(box((0.42, 0.38, 0.16), (0.14, 0, 0.0), bevel=0.03), mats["pants"])
-    body.add(box((0.28, 0.44, 0.48), (0, 0, 0.26), bevel=0.05), mats["jacket"])
-    body.add(box((0.14, 0.16, 0.08), (0, 0, 0.53)), mats["skin"])
-    body.add(box((0.36, 0.36, 0.34), (0.02, 0, 0.72), bevel=0.05), mats["skin"])
-    body.add(box((0.3, 0.38, 0.08), (-0.02, 0, 0.88)), mats["hair"])
-    body.add(box((0.1, 0.38, 0.24), (-0.15, 0, 0.78)), mats["hair"])
-    face(body, mats, 0.2, 0.74, glasses=True)
-    body.add(beam((0, 0.2, 0.42), (0.36, 0.14, 0.3), 0.12), mats["jacket"])
-    body.add(box((0.1, 0.1, 0.1), (0.4, 0.13, 0.3)), mats["skin"])
-    body.object("driver_body", root)
-
-    arm = Builder()
-    arm.add(beam((0, 0, 0), (0.06, -0.4, -0.18), 0.13), mats["jacket"])
-    arm.add(box((0.13, 0.12, 0.13), (0.08, -0.47, -0.2), bevel=0.02), mats["skin"])
-    arm.object("driver_arm", root, (0, -0.22, 0.42))
-
-    cap = Builder()
-    cap.add(box((0.4, 0.4, 0.1), (0.0, 0, 0.93), bevel=0.03), mats["tweed"])
-    cap.add(box((0.16, 0.34, 0.03), (0.24, 0, 0.9)), mats["tweed"])
-    cap.object("hat_flatcap", root)
-
-    beanie = Builder()
-    beanie.add(box((0.4, 0.4, 0.16), (0.0, 0, 0.94), bevel=0.04), mats["jacket"])
-    beanie.add(box((0.42, 0.42, 0.06), (0.0, 0, 0.86)), mats["knit"])
-    beanie.add(box((0.1, 0.1, 0.1), (0.0, 0, 1.06), bevel=0.02), mats["knit"])
-    beanie.object("hat_beanie", root)
-
-    spikes = Builder()
-    for x, y, h in ((0.1, 0.1, 0.14), (0.1, -0.1, 0.12), (-0.05, 0.0, 0.16), (-0.08, 0.13, 0.1), (-0.08, -0.13, 0.12)):
-        spikes.add(box((0.14, 0.13, h), (x, y, 0.9 + h / 2), rot=("Y", -0.35)), mats["hair"])
-    spikes.object("hair_spiky", root)
-    return root
-
-
-def bake_driver_ao(root):
-    parts = {child.name: [child] for child in root.children}
-    worn = [name for name in parts if name.startswith(("hat_", "hair_"))]
-    fixed = [parts[name][0] for name in parts if name not in worn]
-    groups = [(fixed, fixed)] + [(parts[name], fixed + parts[name]) for name in worn]
-    bake_vertex_ao_groups(groups)
 
 
 @dataclass
@@ -181,11 +120,6 @@ def pedestrian(index, look):
 
 
 def build():
-    reset_scene()
-    clear_materials()
-    root = driver()
-    bake_driver_ao(root)
-    export([root], "driver.glb")
     reset_scene()
     clear_materials()
     roots = [pedestrian(i, look) for i, look in enumerate(LOOKS)]

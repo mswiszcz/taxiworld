@@ -77,7 +77,7 @@ Art detail: [[Art Direction]].
 
 ```mermaid
 flowchart LR
-  L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
+  L[Landing: name, car, persona, Drive] --> W[Join fullest world of the live city]
   W --> S[On shift: 210 s first, 180 s after]
   S --> F[Find a customer: colour = distance, badge = type]
   F --> P[Stop at the customer]
@@ -89,13 +89,15 @@ flowchart LR
   X --> F
   D -. rammed .-> Y[Passenger stolen]
   Y --> F
-  S -. clock hits 0 .-> E[Results card: grade, money, rank]
+  S -. clock hits 0, no fare aboard .-> E[Results card: grade, money, rank]
+  S -. clock hits 0, fare aboard .-> L[Last fare at 0:00]
+  L -. fare ends .-> E
   E -- Enter --> S
 ```
 
-- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, driver and a big **Drive** button. No account needed.
+- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, persona and a big **Drive** button. No account needed. A new player wears a random persona built from free pieces.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
-- **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
+- **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time. If the clock reaches zero with a passenger aboard, the shift stays open at 0:00 until that fare ends, and that last drop-off earns no time bonus.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
 - **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
@@ -133,13 +135,14 @@ Exact numbers: [[Game Rules#Passenger types]].
 
 Tips are the style reward. They pay only while carrying (except Poach), build up on the fare, and are lost if the fare fails or is stolen.
 
-| Tip         | Earned by                                                 |
-| ----------- | --------------------------------------------------------- |
-| Drift       | Holding a drift                                           |
-| Close Shave | Passing very close to a car at speed without touching     |
-| Air Time    | Real air off a crest or ramp                              |
-| Smash       | Breaking a food cart, bin or bollard                      |
-| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
+| Tip         | Earned by                                                         |
+| ----------- | ----------------------------------------------------------------- |
+| Drift       | Holding a drift                                                   |
+| Close Shave | Passing very close to a car at speed without touching             |
+| Air Time    | Real air off a crest or ramp                                      |
+| Smash       | Breaking a food cart, bin or bollard                              |
+| Shortcut    | Running one of London's named shortcuts clean, with a fare aboard |
+| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]])         |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
 - A Thrill-Seeker doubles every style tip. A Nervous passenger pays none.
@@ -159,7 +162,7 @@ The city is crowded with real players who are always around and compete hard, li
 | Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool.                           |
 | Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                                                    |
 | Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                                            |
-| Crown            | The richest cab on shift wears a crown, visible on the minimap and as an edge pointer. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                                 |
+| Crown            | The richest cab on shift wears a crown, visible on name tags and on the live board. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                                    |
 | Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                                          |
 | Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                                                         |
 | Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo. It scales with the city's road length, keeps to one-way streets, queues behind slower cars, slows on climbs, crests and corners, and tilts with the road. |
@@ -172,7 +175,7 @@ The city is crowded with real players who are always around and compete hard, li
 A group of friends on a call, or in the same room, can play a private game together. One person creates a party and shares its code or link. Everyone gathers in a waiting room and plays the same rounds at the same time. Rules and numbers: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
 
 - **Who it's for.** Small groups who want to play together. Joining needs no account.
-- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and driver step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
+- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
@@ -242,6 +245,10 @@ Each city needs one feature that changes how it drives, so a week in it feels di
 | New York          | Dense traffic on a tight grid                                    | Candidate |
 | Tokyo, Rio, Paris | To be chosen when the city is added                              | Candidate |
 
+### Shortcuts
+
+London has seven named shortcuts: two footbridges, routes through passages in buildings, a kicker ramp and a barrier slalom. Each has a sign at both ends and a dashed line on the minimap, so a player can learn them. A clean run with a fare aboard pays a Shortcut tip, once per customer and with a cooldown per cab. The rules and numbers are in [[Game Rules#Shortcuts]].
+
 ### What is generated and what is city-specific
 
 | Generated for every city (from map data)         | City-specific (hand-made, optional)                                                                     |
@@ -275,7 +282,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### What the wallet buys
 
-- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, driver outfits, window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
+- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, hats, clothes, bags), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
@@ -291,7 +298,7 @@ The passport rewards going everywhere. Each landmark a cab delivers a fare to ge
 
 ### Cars and drivers
 
-Cars carry the handling; drivers are cosmetic, and any driver drives any car. Three cars cover the classic archetypes: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Three original drivers (Ruby Okafor, Dex Mallory, Nana Pearl). All are available from the start. Stats and bios: `shared/src/roster.ts`.
+Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Three cars cover the classic archetypes: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). All are available from the start. Stats: `shared/src/roster.ts`. The player's figure is built in [[Persona]].
 
 ### Persistent boards
 
@@ -325,24 +332,24 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
 - **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
-- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
+- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
 
 ## HUD and feel
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element                       | Purpose                                                                                         |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses                              |
-| Money and rank                | Shift money, "#rank of N", fares and poaches                                                    |
-| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                  |
-| Tip stack and combo           | Each tip with its amount; combo counter                                                         |
-| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                           |
-| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress |
-| Item slot                     | Held item                                                                                       |
-| Minimap and route             | Where to go (guide arrow optional)                                                              |
-| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                             |
-| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                    |
+| Element                       | Purpose                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard              |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                    |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                  |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                                                         |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                           |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                 |
+| Item slot                     | Held item                                                                                                                       |
+| Minimap and route             | Where to go (guide arrow optional)                                                                                              |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                             |
+| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 
@@ -353,7 +360,7 @@ Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Charact
 - **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. Energetic, upbeat arcade music.
 - Music sits under the action and ducks for the big moments (pickup horn, drop-off ka-ching, GO!, grade slam).
 - Every style action has a sound: engine, tyre screech on drifts, dash whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
-- Driver catchphrases are original lines. Current sound recipes: [[Game Feel#Audio]].
+- Current sound recipes: [[Game Feel#Audio]].
 
 ## Legal
 

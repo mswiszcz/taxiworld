@@ -27,7 +27,6 @@ function shift(ownerId: string, guest = false): ShiftOutcome {
     guest,
     city: "london",
     car: "cabbie",
-    driver: "ruby",
     money: 120,
     fares: 2,
     poaches: 0,

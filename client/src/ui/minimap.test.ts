@@ -1,57 +1,58 @@
-import type { CityData, CityEvent } from "@taxiworld/shared";
+import type { CityData, CityEvent, Shortcut } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Minimap } from "./minimap.ts";
+import { Minimap, type MinimapState } from "./minimap.ts";
 
 const EVENT_RED = "#e5484d";
+const SHORTCUT_GOLD = "#ffd23f";
+const INK = "#1b1b1f";
 
 interface Stroke {
   lineWidth: number;
   strokeStyle: string;
   dash: number[];
+  points: [number, number][];
 }
 
 interface StubContext {
   strokes: Stroke[];
-  fillStyle: string;
-  strokeStyle: string;
-  lineWidth: number;
-  lineCap: string;
-  lineJoin: string;
-  beginPath(): void;
-  lineTo(x: number, y: number): void;
-  fill(): void;
-  stroke(): void;
-  setLineDash(dash: number[]): void;
+  dashes: number[][];
 }
 
 function stubContext(): StubContext {
   let dash: number[] = [];
-  const context: StubContext = {
+  let path: [number, number][] = [];
+  const state: Record<string | symbol, unknown> = {
     strokes: [],
-    fillStyle: "",
-    strokeStyle: "",
+    dashes: [],
     lineWidth: 1,
-    lineCap: "butt",
-    lineJoin: "miter",
-    beginPath: () => {},
-    lineTo: () => {},
-    fill: () => {},
+    strokeStyle: "",
+    beginPath: () => {
+      path = [];
+    },
+    lineTo: (x: number, y: number) => {
+      path.push([x, y]);
+    },
     stroke: () => {
-      context.strokes.push({
-        lineWidth: context.lineWidth,
-        strokeStyle: context.strokeStyle,
+      (state.strokes as Stroke[]).push({
+        lineWidth: state.lineWidth as number,
+        strokeStyle: state.strokeStyle as string,
         dash,
+        points: [...path],
       });
     },
-    setLineDash: (next) => {
+    setLineDash: (next: number[]) => {
       dash = next;
+      (state.dashes as number[][]).push(next);
     },
   };
-  return context;
+  return new Proxy(state, {
+    get: (target, key) => (key in target ? target[key] : () => {}),
+  }) as unknown as StubContext;
 }
 
 function stubDocument(): StubContext[] {
   const contexts: StubContext[] = [];
+  vi.stubGlobal("window", { devicePixelRatio: 1 });
   vi.stubGlobal("document", {
     createElement: () => {
       const context = stubContext();
@@ -62,13 +63,15 @@ function stubDocument(): StubContext[] {
         className: "",
         width: 0,
         height: 0,
+        clientWidth: 400,
+        clientHeight: 300,
       };
     },
   });
   return contexts;
 }
 
-const city = (): CityData =>
+const city = (extra: Partial<CityData> = {}): CityData =>
   ({
     bounds: { minX: 0, minY: 0, maxX: 200, maxY: 200 },
     areas: [],
@@ -83,7 +86,16 @@ const city = (): CityData =>
         ],
       },
     ],
+    ...extra,
   }) as unknown as CityData;
+
+const shortcut = (id: string, path: [number, number][]): Shortcut => ({
+  id,
+  name: id,
+  path,
+  gates: [],
+  maxSeconds: 30,
+});
 
 const blockade = (x: number) => ({
   kind: "blockade" as const,
@@ -106,8 +118,20 @@ const shutEvent = (): CityEvent => ({
 
 const roadworksEvent = (): CityEvent => ({ ...shutEvent(), kind: "roadworks" });
 
-const endBars = (strokes: Stroke[]) =>
-  strokes.filter((stroke) => stroke.lineWidth === 2 && stroke.strokeStyle === EVENT_RED);
+const endBars = (strokes: Stroke[], width = 2) =>
+  strokes.filter((stroke) => stroke.lineWidth === width && stroke.strokeStyle === EVENT_RED);
+
+const state = (): MinimapState => ({
+  position: [50, 0],
+  heading: 0,
+  customers: [],
+  stampCustomers: new Set(),
+  parcels: [],
+  destination: undefined,
+  route: [],
+  cabs: [],
+  landmarks: [],
+});
 
 describe("Minimap", () => {
   afterEach(() => {
@@ -124,6 +148,18 @@ describe("Minimap", () => {
     });
   });
 
+  describe.each(["full", "overlay"] as const)("with the %s map", (mode) => {
+    it("paints the end bars at frame scale", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [shutEvent()]);
+      minimap.setMode(mode);
+      minimap.draw(state());
+      const layer = contexts.at(-1)!;
+      expect(contexts).toHaveLength(3);
+      expect(endBars(layer.strokes, 3.2)).toHaveLength(2);
+    });
+  });
+
   describe("when roadworks are underway", () => {
     it("paints a dashed stroke and no end bars", () => {
       const contexts = stubDocument();
@@ -131,6 +167,65 @@ describe("Minimap", () => {
       const roads = contexts[1]!;
       expect(roads.strokes.some((stroke) => stroke.dash.length > 0)).toBe(true);
       expect(endBars(roads.strokes)).toHaveLength(0);
+    });
+  });
+
+  describe("when the city has shortcuts", () => {
+    it("paints a dashed gold stroke per shortcut", () => {
+      const contexts = stubDocument();
+      new Minimap(
+        city({
+          shortcuts: [
+            shortcut("a", [
+              [20, 50],
+              [120, 50],
+            ]),
+            shortcut("b", [
+              [40, 150],
+              [40, 190],
+            ]),
+          ],
+        }),
+        [],
+      );
+      const dashedGold = contexts[1]!.strokes.filter(
+        (stroke) => stroke.strokeStyle === SHORTCUT_GOLD && stroke.dash.length > 0,
+      );
+      expect(dashedGold.map((stroke) => stroke.points)).toEqual([
+        [
+          [10, 75],
+          [60, 75],
+        ],
+        [
+          [20, 25],
+          [20, 5],
+        ],
+      ]);
+      expect(dashedGold.every((stroke) => stroke.lineWidth === 5)).toBe(true);
+    });
+
+    it("cases each dash in a wider ink line", () => {
+      const contexts = stubDocument();
+      const path: [number, number][] = [
+        [20, 50],
+        [120, 50],
+      ];
+      new Minimap(city({ shortcuts: [shortcut("a", path)] }), []);
+      const strokes = contexts[1]!.strokes.filter((stroke) => stroke.dash.length > 0);
+      expect(strokes.map(({ strokeStyle, lineWidth }) => [strokeStyle, lineWidth])).toEqual([
+        [INK, 9],
+        [SHORTCUT_GOLD, 5],
+      ]);
+      expect(strokes[0]!.points).toEqual(strokes[1]!.points);
+      expect(strokes[0]!.dash).toEqual(strokes[1]!.dash);
+    });
+  });
+
+  describe("when the city has no shortcuts", () => {
+    it("sets no dash pattern for a shortcut", () => {
+      const contexts = stubDocument();
+      new Minimap(city(), []);
+      expect(contexts[1]!.dashes.some((dash) => dash.length > 0)).toBe(false);
     });
   });
 });

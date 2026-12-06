@@ -5,7 +5,6 @@ import type {
   CarSpec,
   CarState,
   DriveInput,
-  DriverId,
   Goal,
   Platform,
   ItemId,
@@ -18,13 +17,14 @@ import type {
 import type { Leg } from "./customers.ts";
 import type { InputQueue } from "./inputQueue.ts";
 import type { Loadout } from "./progress.ts";
+import type { ShortcutTracker } from "./shortcuts.ts";
 import type { TipTracker } from "./tips.ts";
 
 export interface CabProfile {
   id: string;
   name: string;
   car: CarId;
-  driver: DriverId;
+  persona: string;
   body: CabBody;
   guest: boolean;
   bot: boolean;
@@ -81,6 +81,7 @@ export interface Cab {
   streak: number;
   fare: Fare | null;
   tips: TipTracker;
+  shortcuts: ShortcutTracker | null;
   item: ItemId | null;
   itemRequested: boolean;
   effects: ActiveEffect[];

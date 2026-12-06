@@ -272,6 +272,36 @@ The shared checks come from `createAdSlotCheck` in `tools/mapgen/validate.ts`:
 - A billboard or post face must not stand on a road (1.5 m road margin), must be clear of buildings, water and props within 1 m of each face sample, must not be in a ramp run-up, and must keep 16 m from landmarks, 8.5 m from spawn points and `prop reach + 3 m` from props.
 - A wall slot's point 2 m in front of its face must be clear (0.5 m radius), and the slot must sit within 0.5 m of a building edge that is at least 6 m long (the face width) and not a party wall, on a building at least 14 m tall. Generation is stricter (8 m edges), so validation only catches slots no generator should produce.
 
+### Overlay
+
+`tools/mapgen/overlay.ts` defines what a city's hand-authored overlay may declare. London's overlay is `tools/mapgen/overlays/london.ts`. `index.ts` picks an overlay by city id (`OVERLAYS`). A city without an entry, such as a district, gets `NO_OVERLAY`, so it has no bridges, passages, authored props or shortcuts.
+
+An overlay declares four lists:
+
+- **`bridges`**: an OSM way admitted as a bridge deck, with a `width` and an optional `trim` in metres for its start and end. The deck becomes a `pedestrian` road with `bridge: true` and `parapets: false`, so it has no rails ([[Terrain and Physics#Bridge decks]]). London admits two footbridges: way 4254120 (Golden Jubilee Bridge, 2.5 m wide, trimmed 39 m at its end) and way 23713786 (Blue Bridge, 3 m wide).
+- **`passages`**: an OSM way, or an explicit `line`, and a `width`. The corridor is cut out of the building footprints. London cuts four 6 m passages (ways 195406730, 372845797, 372846668 and 652441797).
+- **`props`**: hand-placed ramps and smashable props. Generated props are filtered for no-smash clearance, but authored props are not. An authored prop that sits too close to a landmark or spawn point is dropped with a warning. Authored props are added after the generated ones, so they sit outside the 400 generated-smashable cap (`MAX_SMASHABLES`). London has one ramp (the Embankment Steps kicker) and twelve barriers in four triples at Chinatown Gate.
+- **`shortcuts`**: `id`, `name`, `path`, `gateWidth`, `checkpoints` and an optional `noSmash`. `buildShortcut` (`tools/mapgen/overlay.ts`) makes:
+  - one gate across the first and last path points, `gateWidth` wide and square to the path;
+  - one gate across each checkpoint point, square to the line between its two neighbours. A checkpoint must be a whole index strictly between the ends, or the build throws;
+  - `maxSeconds` = the path length divided by 10 m/s, rounded up;
+  - `noSmash: true` only when the overlay sets it.
+
+  Gate ends are rounded to 0.1 m.
+
+`convertCity` (`tools/mapgen/convert.ts`) merges the overlay in this order:
+
+1. Bridge ways are admitted as open decks in place of their OSM class.
+2. Passage corridors are cut from the building footprints, together with the water, before overlap resolution.
+3. Generated ramps are kept. Other generated props within 10 m of a `noSmash` path are dropped. Authored props are appended.
+4. Shortcuts are built from the overlay. The `shortcuts` key is written only when the list is not empty.
+
+The shortcut checks in [[#Validation]] run on the result.
+
+Cache: `MAPGEN_CACHE_DIR` sets the directory for Overpass responses and elevation tiles. It defaults to `tools/mapgen/.cache` (gitignored). A cached file is read before any request is made (`fetchOverpass`, `fetchTile`), so a city regenerates offline once its files are cached. Delete a cached file to fetch it again. Regenerate London with `npm run mapgen -- london`.
+
+London after the overlay: 1274 roads (7 bridge pieces, 2 of them open decks), 2933 buildings, 537 props (41 ramps, 395 generated smashables, 12 authored barriers, 89 blockades) and 7 shortcuts. See [[#Current cities]].
+
 ### Validation
 
 The CLI fails loudly and writes nothing when:
@@ -285,6 +315,8 @@ The CLI fails loudly and writes nothing when:
 - a bridge road belongs to no span from `bridgeSpans` (its crossing has no outer end or bend joint on one side of its middle, e.g. a stub hanging back off the deck), so physics would give it no deck; the error names the road's index and name;
 - a straight bridge piece strays from its span's axis by more than its road width (the spread of its points' offsets across the axis), because the span would become one slab skewed across the roads; with bends already split ([[Terrain and Physics#Bridge decks]]) this catches carriageways splayed apart within one crossing;
 - a bridge rail crosses the centreline of a non-pedestrian road whose surface there (the deck for a bridge road, the terrain for a street) is within the band the rail blocks (1 m below to 2.5 m above the rail), so the rail would wall off a drivable carriageway; streets passing under a deck are lower than that and pass;
+- a span mixes open decks (`parapets: false`) with railed roads;
+- a shortcut's id repeats, it has fewer than two gates, its `maxSeconds` is not positive, a gate midpoint is more than 2 m off its path, the gates are not in path order, a gate end lies outside the perimeter, or a path point (every 1 m, both ends included) is one a 2.2 m cab cannot drive (blocked by a wall or under deep water);
 - a prop is within 10 m (+ reach) of a landmark or sits on a spawn point;
 - an ad slot fails the checks above, ad slot ids repeat or fall outside `0..nextAdSlotId - 1`, or a wall slot is not on a building edge;
 - two building footprints overlap by more than 0.5 m²;
@@ -389,6 +421,6 @@ What the channel meets in code: `throughRiver` (`shared/src/waterfront.ts`) pick
 
 | id     | bbox (S, W, N, E)                  | size          | raw elevation | relief (×3) | ramps | smashables | file    |
 | ------ | ---------------------------------- | ------------- | ------------- | ----------- | ----- | ---------- | ------- |
-| london | 51.4985, −0.1420, 51.5135, −0.1100 | 2215 × 1668 m | −2.6–26.2 m   | 0–85.1 m    | 40    | 400        | 1.04 MB |
+| london | 51.4985, −0.1420, 51.5135, −0.1100 | 2215 × 1668 m | −2.6–26.2 m   | 0–85.1 m    | 41    | 407        | 1.02 MB |
 
 London's hills: the Thames is the floor (0 m); the Embankment sits at ~21 m (20–27 m along Victoria Embankment), Whitehall 19–29 m, Trafalgar Square ~39 m, Strand 31–48 m, and the ground keeps climbing north-west to Covent Garden Market (~34 m), Piccadilly Circus (~66 m), Chinatown (~77 m) and Charing Cross Road (up to 78 m). Haymarket climbs ~27 m from Pall Mall to Piccadilly; Villiers Street and Savoy Street climb ~14 m off the Embankment. Road grades (4 m steps, bridges excluded): median 2 %, 90th percentile 8 %, 99th 12 %.

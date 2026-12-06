@@ -7,7 +7,7 @@ export const MIN_PIECE_AREA = 4;
 export const MIN_PIECE_WIDTH = 1;
 export const MAX_OVERLAP = 0.5;
 export const MAX_SOLID_SHARE = 0.5;
-const MIN_BANK_BUILDING_WIDTH = 2.2;
+const MIN_CLEARED_WIDTH = 2.2;
 const CLEAN_TOLERANCE = 0.05;
 const SEAM_EPSILON = 1e-6;
 const MITER_LIMIT = 4;
@@ -350,25 +350,23 @@ export interface NamedSolid {
   footprint: Vec2[];
 }
 
-export function clearWater(
+export function clearPolygons(
   footprints: readonly Footprint[],
-  water: readonly Vec2[][],
+  cutouts: readonly Vec2[][],
 ): Footprint[] {
   const index = new BoxGrid();
-  for (const polygon of water) index.add(boxOf(polygon));
+  for (const polygon of cutouts) index.add(boxOf(polygon));
   return footprints.flatMap((item) => {
     const nearby = index.near(boxOf(item.footprint));
     const blockers = nearby
-      .filter((i) => overlapArea(item.footprint, water[i]!) > 0.01)
-      .map((i): Polygon => [closed(water[i]!)]);
+      .filter((i) => overlapArea(item.footprint, cutouts[i]!) > 0.01)
+      .map((i): Polygon => [closed(cutouts[i]!)]);
     if (blockers.length === 0) return [item];
     return polygonClipping
       .difference([closed(item.footprint)], ...blockers)
       .flatMap((polygon) => withoutHoles(polygon))
       .flatMap(({ ring }) => cleanRing(ring))
-      .filter(
-        (ring) => (2 * Math.abs(signedArea(ring))) / perimeterOf(ring) >= MIN_BANK_BUILDING_WIDTH,
-      )
+      .filter((ring) => (2 * Math.abs(signedArea(ring))) / perimeterOf(ring) >= MIN_CLEARED_WIDTH)
       .map((footprint) => ({ ...item, footprint }));
   });
 }

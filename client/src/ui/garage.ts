@@ -71,6 +71,8 @@ export interface GarageOptions {
 export interface Garage {
   entry: HTMLButtonElement;
   dialog: HTMLDialogElement;
+  /** Takes a shop state answered elsewhere (a persona piece bought in the editor). */
+  receive(state: ShopState): void;
 }
 
 const TABS = ["tuning", "paint", "decals", "bodyKit", "extras", "challenges", "passport"] as const;
@@ -92,7 +94,7 @@ const STYLE_NOTES: Record<StyleTab, string> = {
   paint: "Paint, finish and tints show on every car you drive.",
   decals: "Decals layer in order: chequer band, then stripes, then a graphic.",
   bodyKit: "Body-kit parts are fitted per car and change looks only, never handling.",
-  extras: "Roof sign, trail, horn, outfit and your plate show on every car, the London cab too.",
+  extras: "Roof sign, trail, horn and your plate show on every car, the London cab too.",
 };
 
 function isStyleTab(tab: Tab): tab is StyleTab {
@@ -111,7 +113,6 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   roofSign: "Roof sign",
   trail: "Trail",
   horn: "Horn",
-  outfit: "Outfit",
   finish: "Paint finish",
   windowTint: "Window tint",
   lightTint: "Lamp tint",
@@ -149,6 +150,7 @@ const EMPTY_SHOP: ShopState = {
   cosmetics: {},
   parts: { cabbie: {}, roadster: {}, hatch: {} },
   plate: null,
+  persona: null,
 };
 
 function errorMessage(error: unknown): string {
@@ -248,12 +250,16 @@ export function garage({
     entry.setAttribute("aria-label", `Garage, ${text}`);
   }
 
+  function accept(state: ShopState): void {
+    shop = state;
+    loaded = true;
+    onShopState(shop);
+  }
+
   async function loadShop(): Promise<void> {
     if (!token) return showBalance();
     try {
-      shop = await fetchShop(token);
-      loaded = true;
-      onShopState(shop);
+      accept(await fetchShop(token));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) token = undefined;
       else setText(status, errorMessage(error));
@@ -271,9 +277,7 @@ export function garage({
     }
     setText(status, "Working…");
     try {
-      shop = await request();
-      loaded = true;
-      onShopState(shop);
+      accept(await request());
       setText(status, done);
     } catch (error) {
       setText(status, errorMessage(error));
@@ -649,5 +653,13 @@ export function garage({
 
   showBalance();
   void loadShop();
-  return { entry, dialog };
+  return {
+    entry,
+    dialog,
+    receive(state) {
+      accept(state);
+      showBalance();
+      if (dialog.open && tab !== "challenges") render();
+    },
+  };
 }

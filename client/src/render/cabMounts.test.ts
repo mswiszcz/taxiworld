@@ -29,20 +29,20 @@ describe("trimCab", () => {
   describe("when seated in the cockpit", () => {
     it("hides the driver", () => {
       const { mounts, driver } = cab();
-      trimCab(mounts, { view: "cockpit", seated: true });
+      trimCab(mounts, { view: "cockpit", seated: true, open: false });
       expect(shown(driver)).toBe(false);
     });
 
     it("keeps the passenger visible", () => {
       const { mounts, passenger } = cab();
-      trimCab(mounts, { view: "cockpit", seated: true });
+      trimCab(mounts, { view: "cockpit", seated: true, open: false });
       expect(shown(passenger)).toBe(true);
     });
 
     it("keeps the passenger's material", () => {
       const { mounts, passenger } = cab();
       const shirt = passenger.material;
-      trimCab(mounts, { view: "cockpit", seated: true });
+      trimCab(mounts, { view: "cockpit", seated: true, open: false });
       expect(passenger.material).toBe(shirt);
     });
   });

@@ -3,24 +3,26 @@ import {
   CAR_IDS,
   CARS,
   cabBuild,
-  DRIVER_IDS,
-  DRIVERS,
   randomCabName,
   type CabBody,
   type CarId,
   type CosmeticLoadout,
-  type DriverId,
   type ShopState,
 } from "@taxiworld/shared";
-import { ApiError, type AuthMode } from "../app/api.ts";
+import { ApiError, buyItem, savePersona, type AuthMode } from "../app/api.ts";
 import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
 import { cabLook, LONDON_PAINT } from "../game/cabLook.ts";
 import { carStats } from "../game/carStats.ts";
 import { shopCosmetics } from "../game/garage.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
+import { PersonaSync, type PersonaSession } from "../game/personaSync.ts";
 import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
+import { personaBadge } from "../render/persona/badge.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
+import { PersonaStage } from "../render/persona/stage.ts";
 import { renderAuthForm } from "./authForm.ts";
 import { bannerSlot } from "./bannerSlot.ts";
 import { cityCard } from "./cityCard.ts";
@@ -28,7 +30,8 @@ import { chosenAction } from "../game/landingChoice.ts";
 import { el } from "./dom.ts";
 import { garage } from "./garage.ts";
 import { leaderboardPanel } from "./leaderboard.ts";
-import { driverPortrait } from "./portrait.ts";
+import { personaEditor } from "./personaEditor.ts";
+import { personaImage } from "./portrait.ts";
 import { privacyNotice } from "./privacy.ts";
 
 export type LandingAction = (name: string | undefined, loadout: Loadout) => Promise<void>;
@@ -49,6 +52,8 @@ export interface LandingOptions {
   loadout: Loadout;
   notice?: string;
   party?: { code: string; hostName: string };
+  kit: PersonaKit;
+  personaSession: PersonaSession;
 }
 
 export interface LandingScreen {
@@ -79,6 +84,9 @@ function statBar(label: string, value: number): HTMLElement {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
+const CARD_BADGE_PIXELS = 128;
+const PERSONA_NOT_SAVED = "Could not save your persona. It is kept on this device.";
+const PERSONA_REPLACED = "Your account's persona replaced the one on this device.";
 
 const BODY_LABELS: Record<CabBody, string> = {
   hackney: "Hackney livery",
@@ -204,11 +212,11 @@ export function renderLandingScreen(
   const ownAccounts = platform.allowsOwnAccounts;
   const canvas = el("canvas", {
     class: "preview-canvas",
-    "aria-label": "Rotating preview of your car and driver",
+    "aria-label": "Rotating preview of your car and persona",
     role: "img",
   });
   const carDetails = el("div", { class: "details", "aria-live": "polite" });
-  const driverDetails = el("div", { class: "details", "aria-live": "polite" });
+  const personaBox = el("div", { class: "persona-card-badge" });
   const formError = el("p", { class: "form-error", role: "alert", "aria-live": "assertive" });
   if (options.notice) formError.textContent = options.notice;
   let preview: GaragePreview | undefined;
@@ -276,19 +284,40 @@ export function renderLandingScreen(
     );
   }
 
-  function renderDriver(id: DriverId): void {
-    const spec = DRIVERS[id];
-    driverDetails.replaceChildren(
-      el("h3", {}, spec.name),
-      el("p", {}, spec.bio),
-      el("p", { class: "tagline" }, `“${spec.catchphrase}”`),
-    );
+  function showBadge(): void {
+    const badge = personaBadge(parsedPersona(loadout.persona), CARD_BADGE_PIXELS, options.kit);
+    personaBox.replaceChildren(personaImage(badge, "Your persona", "persona-badge"));
   }
+
+  const sync = new PersonaSync({
+    persona: loadout.persona,
+    unsaved: loadout.personaUnsaved ?? false,
+    account: account && {
+      id: account.user.id,
+      put: (persona) => savePersona(account.token, persona),
+    },
+    session: options.personaSession,
+    store: (persona, unsaved) => {
+      loadout.persona = persona;
+      if (unsaved) loadout.personaUnsaved = true;
+      else delete loadout.personaUnsaved;
+      saveLoadout(loadout);
+    },
+    show: () => {
+      showBadge();
+      update();
+    },
+    failed: () => {
+      formError.textContent = PERSONA_NOT_SAVED;
+    },
+    replaced: () => {
+      formError.textContent = PERSONA_REPLACED;
+    },
+  });
 
   function update(): void {
     renderCar(loadout.car);
-    renderDriver(loadout.driver);
-    preview?.show(loadout.car, loadout.driver);
+    preview?.show(loadout.car, parsedPersona(loadout.persona));
     showLook();
     bodyGroup.hidden = loadout.car !== "cabbie";
     saveLoadout(loadout);
@@ -307,6 +336,9 @@ export function renderLandingScreen(
     },
   );
   bodyGroup.hidden = loadout.car !== "cabbie";
+
+  const editPersona = el("button", { type: "button", class: "btn" }, "Edit persona");
+  editPersona.addEventListener("click", () => editor.open(parsedPersona(loadout.persona)));
 
   const drive = el(
     "button",
@@ -342,20 +374,13 @@ export function renderLandingScreen(
         },
       ),
       bodyGroup,
-      optionGroup(
-        "Driver",
-        "driver",
-        DRIVER_IDS,
-        (id) => DRIVERS[id].name,
-        (id) => driverPortrait(DRIVERS[id], "choice-art choice-portrait"),
-        loadout.driver,
-        (id) => {
-          loadout.driver = id;
-          update();
-        },
+      el(
+        "section",
+        { class: "persona-card", "aria-label": "Your persona" },
+        personaBox,
+        editPersona,
       ),
       carDetails,
-      driverDetails,
     ),
     formError,
     ...actions,
@@ -395,15 +420,17 @@ export function renderLandingScreen(
 
   const guestToken = options.session?.user.guest ? options.session.token : undefined;
   const auth = ownAccounts ? authDialog(callbacks, guestToken) : undefined;
+  const register = auth ? () => auth.open("register") : callbacks.login;
   const shop = garage({
     session: options.session,
     city: "london",
     car: () => loadout.car,
     body: () => loadout.body,
-    register: auth ? () => auth.open("register") : callbacks.login,
+    register,
     onShopState: (state) => {
       shopState = state;
       showLook();
+      sync.shop(state);
     },
     onTryOn: (cosmetics) => {
       trying = cosmetics;
@@ -411,6 +438,21 @@ export function renderLandingScreen(
     },
     preview: previewBox,
   });
+  const editor = personaEditor({
+    owned: () => new Set(shopState?.owned ?? []),
+    balance: () => shopState?.balance,
+    guest: !account,
+    preview: () => new PersonaStage(options.kit),
+    buy: async (piece) => {
+      if (account) shop.receive(await buyItem(account.token, piece));
+    },
+    register: () => {
+      editor.dialog.close();
+      register?.();
+    },
+    done: (persona) => sync.done(persona),
+  });
+
   const accountArea = !ownAccounts
     ? platformAccountArea(shop.entry, account, callbacks.login)
     : account
@@ -474,18 +516,20 @@ export function renderLandingScreen(
     el("footer", { class: "garage-footer" }, privacy.button),
     auth?.dialog,
     shop.dialog,
+    editor.dialog,
     privacy.dialog,
   );
 
   element.classList.toggle("has-banner", Boolean(banner));
 
   try {
-    preview = new GaragePreview(canvas);
+    preview = new GaragePreview(canvas, options.kit);
   } catch (error) {
     console.error("WebGL preview unavailable", error);
     canvas.replaceWith(el("p", { class: "muted" }, "3D preview needs WebGL."));
   }
   update();
+  showBadge();
 
   return {
     element,

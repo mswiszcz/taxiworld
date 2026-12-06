@@ -350,6 +350,24 @@ describe("checkModels", () => {
       ]);
     });
   });
+
+  describe("with an on-demand group", () => {
+    it("keeps its models out of the total", () => {
+      const lazy = budgets({
+        totalBytes: 500,
+        groups: { kit: { families: ["cab"], maxBytes: 800, onDemand: true } },
+      });
+      expect(checkModels([cab(), traffic()], lazy)).toEqual([]);
+    });
+
+    it("still holds it to its own bytes", () => {
+      const lazy = budgets({
+        totalBytes: 500,
+        groups: { kit: { families: ["cab"], maxBytes: 200, onDemand: true } },
+      });
+      expect(checkModels([cab(), traffic()], lazy)).toEqual(["kit: 0.3 KB of models, over 0.2 KB"]);
+    });
+  });
 });
 
 describe("checkTextures", () => {

@@ -1,0 +1,47 @@
+import { defaultPersona, encodePersona, randomPersona, type Persona } from "@taxiworld/shared";
+import { describe, expect, it } from "vitest";
+import { parsedPersona } from "./parsedPersona.ts";
+
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+describe("parsedPersona", () => {
+  it("decodes a valid persona", () => {
+    const persona = randomPersona(seeded(7));
+    expect(parsedPersona(encodePersona(persona))).toEqual(persona);
+  });
+
+  it("keeps pieces the viewer does not own", () => {
+    const persona: Persona = {
+      ...defaultPersona("female"),
+      wear: { ...defaultPersona("female").wear, top: { piece: "top_bomber", color: 4 } },
+    };
+    expect(parsedPersona(encodePersona(persona)).wear.top).toEqual({
+      piece: "top_bomber",
+      color: 4,
+    });
+  });
+
+  it("returns one object per string", () => {
+    const text = encodePersona(randomPersona(seeded(11)));
+    expect(parsedPersona(text)).toBe(parsedPersona(text));
+  });
+
+  describe("with an invalid string", () => {
+    it.each(["", "garbage", "2m000000"])("draws the default for %j", (text) => {
+      expect(parsedPersona(text)).toEqual(defaultPersona("male"));
+    });
+  });
+
+  describe("with out-of-range traits", () => {
+    it("falls back per trait", () => {
+      const text = encodePersona(defaultPersona("male")).replace(/^1m./, "1mz");
+      expect(parsedPersona(text).skin).toBe(defaultPersona("male").skin);
+    });
+  });
+});

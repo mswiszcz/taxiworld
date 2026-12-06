@@ -1,6 +1,7 @@
 import {
   AD_FACES,
   BRIDGE,
+  CARS,
   CollisionWorld,
   bridgeSpans,
   DECK_STEP,
@@ -18,11 +19,12 @@ import {
   type Prop,
   type RampProp,
   type Road,
+  type Shortcut,
   type Vec2,
   type WorldSource,
 } from "@taxiworld/shared";
 import { overlappingPairs } from "./footprints.ts";
-import { closestPointOnSegment, signedArea } from "./geometry.ts";
+import { closestPointOnSegment, samplePolyline, signedArea } from "./geometry.ts";
 import { uncoveredCrossings } from "./perimeter.ts";
 import { createRunCheck } from "./roads.ts";
 
@@ -47,6 +49,9 @@ const MIN_SPAWN_SHARE = 0.95;
 const MIN_WATER_BODY_AREA = 10_000;
 const RAMP_SAMPLE_STEP = 1.5;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const SHORTCUT_CAB_RADIUS = Math.max(...Object.values(CARS).map((car) => car.radius));
+const SHORTCUT_SAMPLE_STEP = 1;
+const GATE_PATH_TOLERANCE = 2;
 
 interface Box {
   polygon: Vec2[];
@@ -369,7 +374,14 @@ function bridgeErrors(city: CityData, world: CollisionWorld): string[] {
     const at = station.left.map((v) => Math.round(v)).join(",");
     return [`Bridge deck at ${at} is under ${BRIDGE.clearance} m above the water`];
   });
-  return [...unspanned, ...bent, ...low, ...railCrossings(city, spans, world)];
+  const open = (road: Road): boolean => road.parapets === false;
+  const mixed = spans
+    .filter((span) => span.roads.some(open) && !span.roads.every(open))
+    .map(
+      (span) =>
+        `${bridgeLabel(city, span.roads.find(open)!)} has no parapets but shares its span with railed roads`,
+    );
+  return [...unspanned, ...bent, ...low, ...mixed, ...railCrossings(city, spans, world)];
 }
 
 function railCrossings(
@@ -410,6 +422,68 @@ function segmentHit(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number | null {
   const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / denominator;
   const u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / denominator;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+}
+
+function onPath(path: readonly Vec2[], point: Vec2): { offset: number; along: number } {
+  let best = { offset: Infinity, along: 0 };
+  let travelled = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1]!, path[i]!];
+    const closest = closestPointOnSegment(point, a, b);
+    const offset = distance(closest, point);
+    if (offset < best.offset) best = { offset, along: travelled + distance(a, closest) };
+    travelled += distance(a, b);
+  }
+  return best;
+}
+
+function gateErrors({ id, path, gates, maxSeconds }: Shortcut): string[] {
+  const errors: string[] = [];
+  if (gates.length < 2) errors.push(`Shortcut "${id}" has ${gates.length} gates (needs both ends)`);
+  if (!(maxSeconds > 0)) errors.push(`Shortcut "${id}" has maxSeconds ${maxSeconds} (must be > 0)`);
+  const placed = gates.map(({ left, right }) =>
+    onPath(path, [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2]),
+  );
+  placed.forEach(({ offset }, i) => {
+    if (offset > GATE_PATH_TOLERANCE) {
+      errors.push(`Shortcut "${id}" gate ${i} is ${offset.toFixed(1)} m off its path`);
+    }
+  });
+  if (placed.some(({ along }, i) => i > 0 && along <= placed[i - 1]!.along)) {
+    errors.push(`Shortcut "${id}" gates are not in path order`);
+  }
+  return errors;
+}
+
+function shortcutErrors(city: CityData, world: CollisionWorld): string[] {
+  const shortcuts = city.shortcuts ?? [];
+  const ids = shortcuts.map((shortcut) => shortcut.id);
+  const repeated = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))].map(
+    (id) => `Shortcut id "${id}" repeats`,
+  );
+  return [
+    ...repeated,
+    ...shortcuts.flatMap((shortcut) => {
+      const errors = gateErrors(shortcut);
+      const samples = [
+        shortcut.path[0]!,
+        ...samplePolyline(shortcut.path, SHORTCUT_SAMPLE_STEP),
+        shortcut.path.at(-1)!,
+      ];
+      const stuck = samples.find(
+        ([x, y]) => world.isBlocked(x, y, SHORTCUT_CAB_RADIUS) || world.isSubmerged(x, y, Infinity),
+      );
+      if (stuck) {
+        const at = stuck.map((v) => Math.round(v)).join(",");
+        errors.push(`Shortcut "${shortcut.id}" is not drivable at ${at}`);
+      }
+      const ends = shortcut.gates.flatMap((gate) => [gate.left, gate.right]);
+      if (ends.some(([x, y]) => !insidePerimeter(city.bounds, x, y))) {
+        errors.push(`Shortcut "${shortcut.id}" has a gate outside the perimeter`);
+      }
+      return errors;
+    }),
+  ];
 }
 
 export function validateCity(city: CityData, expectWater: boolean): string[] {
@@ -454,6 +528,7 @@ export function validateCity(city: CityData, expectWater: boolean): string[] {
   }
 
   errors.push(...bridgeErrors(city, world));
+  errors.push(...shortcutErrors(city, world));
 
   city.props.forEach((prop, i) => {
     if (prop.kind === "blockade") return;

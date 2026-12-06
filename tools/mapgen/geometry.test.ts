@@ -12,6 +12,7 @@ import {
   signedArea,
   simplify,
   simplifyRing,
+  trimPolyline,
 } from "./geometry.ts";
 
 const rect = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
@@ -310,6 +311,35 @@ describe("samplePolyline", () => {
           30,
         ),
       ).toEqual([]);
+    });
+  });
+});
+
+describe("trimPolyline", () => {
+  const bend: Vec2[] = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+  ];
+
+  it("cuts back past a corner", () => {
+    expect(trimPolyline(bend, 4, 12)).toEqual([
+      [4, 0],
+      [8, 0],
+    ]);
+  });
+
+  it("keeps inner vertices", () => {
+    expect(trimPolyline(bend, 2, 3)).toEqual([
+      [2, 0],
+      [10, 0],
+      [10, 7],
+    ]);
+  });
+
+  describe("without trim", () => {
+    it("returns the line", () => {
+      expect(trimPolyline(bend, 0, 0)).toEqual(bend);
     });
   });
 });

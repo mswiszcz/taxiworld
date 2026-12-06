@@ -12,6 +12,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "../game/cameraView.ts";
 import { CameraDirector } from "./cameraDirector.ts";
+import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
+import type { ShotDriver } from "./driverShot.ts";
 
 const PARKED = { speed: 0, forward: 0, lateral: 0 };
 
@@ -25,9 +27,23 @@ interface Rig {
   chassis: Group;
   body: Mesh<BoxGeometry, MeshBasicMaterial>;
   glass: Mesh;
-  driver: Group;
-  arm: Object3D;
+  figure: Group;
+  driver: LookingDriver;
   steering: Object3D;
+}
+
+class LookingDriver implements ShotDriver {
+  readonly target = new Vector3();
+  amount = 0;
+
+  look(target: Vector3, amount: number): void {
+    this.target.copy(target);
+    this.amount = amount;
+  }
+
+  lookAhead(): void {
+    this.amount = 0;
+  }
 }
 
 function buildRig(): Rig {
@@ -43,13 +59,10 @@ function buildRig(): Rig {
   const seat = new Object3D();
   seat.name = "driver_seat";
   seat.position.set(0.1, 1, 0.42);
-  const driver = new Group();
-  driver.name = "driver:pearl";
-  const arm = new Object3D();
-  arm.name = "driver_arm";
-  driver.add(arm);
+  const figure = new Group();
+  figure.name = "persona";
   const passenger = new Object3D();
-  seat.add(driver, passenger);
+  seat.add(figure, passenger);
   const steering = new Object3D();
   steering.name = "steering_wheel";
   steering.position.set(0.52, 1.32, 0.42);
@@ -60,7 +73,8 @@ function buildRig(): Rig {
   root.add(model);
   root.position.set(10, 2, -20);
   root.rotation.y = 0.7;
-  return { root, model, chassis, body, glass, driver, arm, steering };
+  const driver = new LookingDriver();
+  return { root, model, chassis, body, glass, figure, driver, steering };
 }
 
 function director(view: CameraView) {
@@ -83,12 +97,12 @@ function rollOf(camera: PerspectiveCamera): number {
 }
 
 function settle(cameraDirector: CameraDirector, rig: Rig, frames = 120) {
-  for (let i = 0; i < frames; i++) cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+  for (let i = 0; i < frames; i++) cameraDirector.update(rig, pose, PARKED, FRAME, false);
 }
 
 function placed(view: CameraView): Vector3 {
   const { camera, director: cameraDirector } = director(view);
-  cameraDirector.update(buildRig().root, pose, PARKED, FRAME, false);
+  cameraDirector.update(buildRig(), pose, PARKED, FRAME, false);
   return camera.position.clone();
 }
 
@@ -121,7 +135,7 @@ describe("CameraDirector mounted views", () => {
   it("puts hood ahead of the windscreen", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
-    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+    cameraDirector.update(rig, pose, PARKED, FRAME, false);
     const expected = new Vector3(0.95, 1.55, 0).applyMatrix4(rig.root.matrixWorld);
     expect(camera.position.distanceTo(expected)).toBeLessThan(1e-6);
   });
@@ -129,7 +143,7 @@ describe("CameraDirector mounted views", () => {
   it("puts cockpit at the driver's eyes", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("cockpit");
-    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+    cameraDirector.update(rig, pose, PARKED, FRAME, false);
     const expected = new Vector3(-0.1, 1.84, 0.42).applyMatrix4(rig.root.matrixWorld);
     expect(camera.position.distanceTo(expected)).toBeLessThan(1e-6);
   });
@@ -137,7 +151,7 @@ describe("CameraDirector mounted views", () => {
   it("looks along the cab's heading", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
-    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+    cameraDirector.update(rig, pose, PARKED, FRAME, false);
     expect(forwardOf(camera).distanceTo(cabForward(rig))).toBeLessThan(1e-6);
   });
 
@@ -145,13 +159,13 @@ describe("CameraDirector mounted views", () => {
     it("follows with mild smoothing", () => {
       const rig = buildRig();
       const { camera, director: cameraDirector } = director("hood");
-      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+      cameraDirector.update(rig, pose, PARKED, FRAME, false);
       rig.chassis.rotation.set(0, 0, 0.2);
-      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+      cameraDirector.update(rig, pose, PARKED, FRAME, false);
       const lagging = forwardOf(camera).y;
       expect(lagging).toBeGreaterThan(0);
       expect(lagging).toBeLessThan(cabForward(rig).y * 0.5);
-      for (let i = 0; i < 120; i++) cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+      for (let i = 0; i < 120; i++) cameraDirector.update(rig, pose, PARKED, FRAME, false);
       expect(forwardOf(camera).distanceTo(cabForward(rig))).toBeLessThan(1e-3);
     });
 
@@ -160,7 +174,7 @@ describe("CameraDirector mounted views", () => {
       const rig = buildRig();
       rig.chassis.rotation.set(0, 0, 0.2);
       const { camera, director: cameraDirector } = director("hood");
-      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+      cameraDirector.update(rig, pose, PARKED, FRAME, false);
       expect(forwardOf(camera).y).toBeCloseTo(0, 6);
     });
   });
@@ -223,10 +237,10 @@ describe("CameraDirector mounted views", () => {
       const rig = buildRig();
       const { director: cameraDirector } = director("cockpit");
       rig.root.rotation.y = pose.heading + 2.4;
-      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+      cameraDirector.update(rig, pose, PARKED, FRAME, false);
       cameraDirector.settle();
       expect(cameraDirector.seated).toBe(true);
-      expect(rig.driver.visible).toBe(false);
+      expect(rig.figure.visible).toBe(false);
     });
   });
 
@@ -245,7 +259,7 @@ describe("CameraDirector mounted views", () => {
       const { camera, director: cameraDirector } = director(view);
       for (let i = 0; i < 120; i++) {
         cameraDirector.update(
-          rig.root,
+          rig,
           { ...pose, heading: pose.heading + 0.02 * i },
           { speed: 15, forward: 15, lateral: 18 },
           FRAME,
@@ -267,10 +281,10 @@ describe("CameraDirector mounted views", () => {
   it("widens the view a little with speed", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
-    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+    cameraDirector.update(rig, pose, PARKED, FRAME, false);
     const still = camera.fov;
     for (let i = 0; i < 120; i++)
-      cameraDirector.update(rig.root, pose, { ...PARKED, speed: 45 }, FRAME, false);
+      cameraDirector.update(rig, pose, { ...PARKED, speed: 45 }, FRAME, false);
     expect(camera.fov - still).toBeGreaterThan(2);
     expect(camera.fov - still).toBeLessThan(8);
   });
@@ -278,7 +292,7 @@ describe("CameraDirector mounted views", () => {
 
 describe("CameraDirector own cab trim", () => {
   function frameIn(cameraDirector: CameraDirector, rig: Rig) {
-    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+    cameraDirector.update(rig, pose, PARKED, FRAME, false);
     cameraDirector.settle();
   }
 
@@ -286,7 +300,7 @@ describe("CameraDirector own cab trim", () => {
     const rig = buildRig();
     const { director: cameraDirector } = director("cockpit");
     frameIn(cameraDirector, rig);
-    expect([rig.glass.visible, rig.driver.visible]).toEqual([false, false]);
+    expect([rig.glass.visible, rig.figure.visible]).toEqual([false, false]);
   });
 
   it("shows the body from inside in cockpit", () => {
@@ -305,7 +319,7 @@ describe("CameraDirector own cab trim", () => {
     const rig = buildRig();
     const { director: cameraDirector } = director("hood");
     frameIn(cameraDirector, rig);
-    expect([rig.glass.visible, rig.driver.visible]).toEqual([true, true]);
+    expect([rig.glass.visible, rig.figure.visible]).toEqual([true, true]);
   });
 
   it("restores the cab in a chase view", () => {
@@ -314,7 +328,7 @@ describe("CameraDirector own cab trim", () => {
     frameIn(cameraDirector, rig);
     cameraDirector.view = "close";
     frameIn(cameraDirector, rig);
-    expect([rig.glass.visible, rig.driver.visible]).toEqual([true, true]);
+    expect([rig.glass.visible, rig.figure.visible]).toEqual([true, true]);
     expect(camera.near).toBe(1);
   });
 
@@ -354,7 +368,7 @@ describe("CameraDirector own cab trim", () => {
     const rig = buildRig();
     const { director: cameraDirector } = director("cockpit");
     frameIn(cameraDirector, rig);
-    const seat = rig.driver.parent!;
+    const seat = rig.figure.parent!;
     expect(seat.children.every((child) => !child.visible)).toBe(true);
   });
 
@@ -384,10 +398,170 @@ describe("CameraDirector own cab trim", () => {
       const rig = buildRig();
       const { camera, director: cameraDirector } = director("cockpit");
       frameIn(cameraDirector, rig);
-      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
+      cameraDirector.update(rig, pose, PARKED, FRAME, false);
       camera.position.x += 5;
       cameraDirector.settle();
-      expect([rig.glass.visible, rig.driver.visible]).toEqual([true, true]);
+      expect([rig.glass.visible, rig.figure.visible]).toEqual([true, true]);
+    });
+  });
+});
+
+describe("CameraDirector driver shot", () => {
+  const GLIDE_FRAMES = Math.ceil(1.4 / FRAME) + 1;
+
+  function cabLocal(rig: Rig, camera: PerspectiveCamera): Vector3 {
+    rig.root.updateMatrixWorld(true);
+    return rig.root.worldToLocal(camera.position.clone());
+  }
+
+  function shotOf(view: CameraView) {
+    const rig = buildRig();
+    const { camera, director: cameraDirector } = director(view);
+    settle(cameraDirector, rig, 30);
+    const arrived = vi.fn();
+    cameraDirector.frameDriver(arrived);
+    return { rig, camera, cameraDirector, arrived };
+  }
+
+  it("starts from the current camera", () => {
+    const steady = director("close");
+    const { camera, cameraDirector, rig } = shotOf("close");
+    settle(steady.director, rig, 30);
+    settle(steady.director, rig, 1);
+    settle(cameraDirector, rig, 1);
+    expect(camera.position.distanceTo(steady.camera.position)).toBeLessThan(1e-9);
+    expect(camera.fov).toBeCloseTo(steady.camera.fov, 9);
+  });
+
+  it("arrives at the driver's window", () => {
+    const { camera, cameraDirector, rig, arrived } = shotOf("close");
+    settle(cameraDirector, rig, GLIDE_FRAMES - 1);
+    expect(arrived).not.toHaveBeenCalled();
+    settle(cameraDirector, rig, 1);
+    expect(arrived).toHaveBeenCalledOnce();
+    const local = cabLocal(rig, camera);
+    expect(local.z).toBeGreaterThan(2);
+    expect(local.x).toBeGreaterThan(0.5);
+    expect(camera.fov).toBeCloseTo(38, 6);
+    settle(cameraDirector, rig, 60);
+    expect(arrived).toHaveBeenCalledOnce();
+  });
+
+  it("never passes through the cab", () => {
+    const { camera, cameraDirector, rig } = shotOf("close");
+    for (let i = 0; i < GLIDE_FRAMES; i++) {
+      settle(cameraDirector, rig, 1);
+      const { x, y, z } = cabLocal(rig, camera);
+      expect(Math.abs(x) < 2.1 && y < 2.2 && Math.abs(z) < 1).toBe(false);
+    }
+  });
+
+  it("turns the driver to the camera", () => {
+    const { camera, cameraDirector, rig } = shotOf("close");
+    settle(cameraDirector, rig, GLIDE_FRAMES);
+    expect(rig.driver.amount).toBe(1);
+    expect(rig.driver.target.distanceTo(camera.position)).toBeLessThan(1e-9);
+  });
+
+  it("keeps the head ahead at first", () => {
+    const { cameraDirector, rig } = shotOf("close");
+    settle(cameraDirector, rig, 1);
+    expect(rig.driver.amount).toBe(0);
+  });
+
+  it("holds the shot while the cab moves", () => {
+    const { camera, cameraDirector, rig } = shotOf("close");
+    settle(cameraDirector, rig, GLIDE_FRAMES);
+    const before = cabLocal(rig, camera);
+    rig.root.position.x += 3;
+    for (let i = 0; i < 3; i++)
+      cameraDirector.update(rig, { ...pose, x: pose.x + 3 }, PARKED, FRAME, false);
+    expect(cabLocal(rig, camera).distanceTo(before)).toBeLessThan(1e-6);
+  });
+
+  it("releases back to the chase", () => {
+    const { camera, cameraDirector, rig } = shotOf("close");
+    settle(cameraDirector, rig, GLIDE_FRAMES);
+    cameraDirector.releaseDriver();
+    settle(cameraDirector, rig, 1);
+    expect(cameraDirector.framingDriver).toBe(false);
+    expect(rig.driver.amount).toBe(0);
+    expect(cabLocal(rig, camera).x).toBeLessThan(-5);
+    expect(camera.fov).toBeCloseTo(50, 6);
+  });
+
+  it("opens the windows only for the shot", () => {
+    const { cameraDirector, rig } = shotOf("close");
+    settle(cameraDirector, rig, 1);
+    cameraDirector.settle();
+    expect(rig.glass.visible).toBe(false);
+    cameraDirector.releaseDriver();
+    settle(cameraDirector, rig, 1);
+    cameraDirector.settle();
+    expect(rig.glass.visible).toBe(true);
+  });
+
+  it("plays again on the next shift end", () => {
+    const { cameraDirector, rig } = shotOf("close");
+    settle(cameraDirector, rig, GLIDE_FRAMES);
+    cameraDirector.releaseDriver();
+    settle(cameraDirector, rig, 30);
+    const again = vi.fn();
+    cameraDirector.frameDriver(again);
+    settle(cameraDirector, rig, 2);
+    expect(again).not.toHaveBeenCalled();
+    settle(cameraDirector, rig, GLIDE_FRAMES);
+    expect(again).toHaveBeenCalledOnce();
+  });
+
+  describe("with the cockpit view", () => {
+    it("leaves through the driver's window", () => {
+      const { camera, cameraDirector, rig } = shotOf("cockpit");
+      for (let i = 0; i < GLIDE_FRAMES; i++) {
+        settle(cameraDirector, rig, 1);
+        const { x, z } = cabLocal(rig, camera);
+        if (Math.abs(z) < 1) expect(x).toBeLessThan(0.15);
+      }
+    });
+
+    it("shows the driver at the shot", () => {
+      const { camera, cameraDirector, rig } = shotOf("cockpit");
+      cameraDirector.settle();
+      expect(rig.figure.visible).toBe(false);
+      settle(cameraDirector, rig, GLIDE_FRAMES);
+      cameraDirector.settle();
+      expect([rig.glass.visible, rig.figure.visible]).toEqual([false, true]);
+      expect(cabLocal(rig, camera).z).toBeGreaterThan(2);
+    });
+  });
+
+  describe("with a wall at the driver's window", () => {
+    it("shoots from the passenger side", () => {
+      const right = { x: Math.sin(pose.heading), y: -Math.cos(pose.heading) };
+      const wall = {
+        clearFraction: (from: Point3, to: Point3) =>
+          (to.x - from.x) * right.x + (to.y - from.y) * right.y > 0 ? 0.2 : 1,
+        pushOut: () => undefined,
+      } as unknown as CameraObstacles;
+      const rig = buildRig();
+      const camera = new PerspectiveCamera(65, 1, 1, 1000);
+      const cameraDirector = new CameraDirector(camera, "close", undefined, wall);
+      settle(cameraDirector, rig, 30);
+      cameraDirector.frameDriver(() => undefined);
+      settle(cameraDirector, rig, GLIDE_FRAMES);
+      expect(cabLocal(rig, camera).z).toBeLessThan(-1.5);
+      expect(rig.driver.target.distanceTo(camera.position)).toBeLessThan(1e-9);
+    });
+  });
+
+  describe("with reduced motion", () => {
+    it("cuts to the shot at once", () => {
+      reducedMotion = true;
+      const { camera, cameraDirector, rig, arrived } = shotOf("close");
+      settle(cameraDirector, rig, 1);
+      expect(arrived).toHaveBeenCalledOnce();
+      expect(cabLocal(rig, camera).z).toBeGreaterThan(2);
+      expect(rig.driver.amount).toBe(1);
     });
   });
 });

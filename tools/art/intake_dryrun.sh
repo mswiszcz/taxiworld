@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tools/art/intake_dryrun.sh [WORKDIR]
 # Proves intake.py on stand-ins built in Blender (tools/art/intake_standin.py): runs every asset path into WORKDIR
-# (default tools/art/tripo/models/_dryrun, git-ignored; it is deleted first, so it must be inside tools/art/tripo/) and refreshes the two fixtures behind tools/art/intake.test.ts.
+# (default tools/art/tripo/models/_dryrun, git-ignored; it is deleted first, so it must be inside tools/art/tripo/) and refreshes the five fixtures behind tools/art/intake.test.ts.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,16 +17,21 @@ esac
 
 rm -rf "$work"
 mkdir -p "$work" "$fixtures"
-"$blender" --background --factory-startup --python "$root/tools/art/intake_standin.py" -- "$work/in" > "$work/standin.log"
+"$blender" --background --factory-startup --python-exit-code 1 --python "$root/tools/art/intake_standin.py" -- "$work/in" > "$work/standin.log"
 
 run() {
-  "$blender" --background --factory-startup --python "$root/tools/art/intake.py" -- "$@" --out "$work/public" --source "$work/source" > "$work/intake.log"
+  "$blender" --background --factory-startup --python-exit-code 1 --python "$root/tools/art/intake.py" -- "$@" --out "$work/public" --source "$work/source" > "$work/intake.log"
   grep '^intake:' "$work/intake.log"
 }
 run "$work/in/body_base_male.glb"
 run "$work/in/body_base_female.glb"
 run "$work/in/hair_neat.glb"
 run "$work/in/top_tshirt.glb"
+run "$work/in/top_tshirt.glb" --body female
+run "$work/in/top_tshirt.glb"
+grep -q '^intake: top_tshirt_f.glb is hand-fitted: kept' "$work/intake.log" || { echo "intake_dryrun: the hand-fitted top_tshirt_f.glb was not kept" >&2; exit 1; }
+run "$work/in/top_bomber.glb"
 run "$work/in/cat.glb" --height 0.45
 
-cp "$work/public/models/body_base_male.glb" "$work/public/models/hair_neat.glb" "$fixtures/"
+cp "$work/public/models/body_base_male.glb" "$work/public/models/body_base_female.glb" "$work/public/models/hair_neat.glb" "$work/public/models/hair_neat_f.glb" \
+  "$work/public/models/top_bomber.glb" "$fixtures/"

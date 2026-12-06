@@ -15,6 +15,7 @@ export interface MemberRow {
   id: string;
   label: string;
   car: string;
+  persona: string;
   host: boolean;
   reconnecting: boolean;
   kickable: boolean;
@@ -86,6 +87,7 @@ export function memberRows(state: PartyStateMessage, selfId: string): MemberRow[
     id: member.id,
     label: member.id === selfId ? `${member.name} (you)` : member.name,
     car: CARS[member.car].name,
+    persona: member.persona,
     host: member.id === state.hostId,
     reconnecting: !member.connected,
     kickable: host && member.id !== selfId && state.phase === "room",

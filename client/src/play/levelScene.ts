@@ -16,6 +16,7 @@ import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
@@ -85,6 +86,7 @@ export class LevelScene {
   constructor(
     { city, events, assets, quality }: LoadedLevel,
     readonly world: CollisionWorld,
+    kit: PersonaKit,
   ) {
     this.stage = new Stage(this.canvas, quality);
     this.stage.setSky(assets.sky);
@@ -107,6 +109,7 @@ export class LevelScene {
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
+      kit,
       events,
     );
     this.effects = new CabEffects(quality, this.worldView.particles);

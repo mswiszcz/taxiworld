@@ -1,7 +1,6 @@
 import { Vector3 } from "three";
 import {
   CollisionWorld,
-  DRIVERS,
   IDLE_INPUT,
   PARTY,
   PARTY_MAPS,
@@ -57,6 +56,7 @@ import {
   CLOSE_RANGE,
   Navigator,
   bearingTo,
+  metresLeft,
   nearestCustomer,
   remainingRoute,
   unheldCustomers,
@@ -66,9 +66,11 @@ import { objective } from "../game/objective.ts";
 import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
+import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
+import { MINIMAP_LABELS, nextMinimapMode } from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
-import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
+import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
@@ -90,10 +92,14 @@ import type { CabFx } from "../render/vfx/cabFx.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
+import { personaBadge } from "../render/persona/badge.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
-import { Hud, type MenuSettings } from "../ui/hud.ts";
+import { Hud } from "../ui/hud.ts";
+import type { MenuSettings } from "../ui/modalLayer.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
@@ -112,6 +118,7 @@ import { Presentation } from "./presentation.ts";
 import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
+const HUD_BADGE_PIXELS = 72;
 const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
 const DOUBLE_DECKER_SCALE = 1.2;
@@ -149,6 +156,7 @@ export class Match {
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
   private passport: Passport | null = null;
+  private landmarks: LandmarkMark[] = [];
   private readonly marked = new Set<number>();
   private shiftFresh = 0;
   private shiftGold = 0;
@@ -202,11 +210,13 @@ export class Match {
   private time = 0;
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
+  private resultsDue = false;
 
   constructor(
     private readonly container: HTMLElement,
     private readonly session: Session,
     private readonly loadout: Loadout,
+    private readonly kit: PersonaKit,
     private readonly callbacks: MatchCallbacks,
     private readonly setup: MatchSetup,
   ) {}
@@ -243,7 +253,7 @@ export class Match {
     this.world = world;
     this.trafficTrack = new TrafficTrack(world);
 
-    const scene = new LevelScene(level, world);
+    const scene = new LevelScene(level, world, this.kit);
     this.scene = scene;
     this.feel = new CabFeel(scene, this.audio.sound);
     this.minimap = new Minimap(city, level.events);
@@ -251,7 +261,7 @@ export class Match {
       minimap: this.minimap.canvas,
       tags: this.tags.root,
       attribution: city.attribution,
-      driver: DRIVERS[this.loadout.driver],
+      badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
     });
     this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party));
@@ -323,7 +333,10 @@ export class Match {
       this.smash.shards.mesh,
       scene.words.root,
     );
-    this.ownCab = new OwnCab(scene, this.loadout);
+    this.ownCab = new OwnCab(scene, this.loadout, () => ({
+      persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
+      kit: this.kit,
+    }));
     try {
       await scene.warm();
     } finally {
@@ -358,6 +371,7 @@ export class Match {
 
   private rebuildPassport(): void {
     this.passport = this.page && this.stamps ? new Passport(this.page, this.stamps) : null;
+    this.landmarks = landmarkMarks(this.city?.landmarks ?? [], this.passport);
   }
 
   dispose(): void {
@@ -365,7 +379,7 @@ export class Match {
     cancelAnimationFrame(this.frame);
     platform.loadingStop();
     platform.gameplayStop();
-    this.hud?.closeModal();
+    this.hud?.modal.close();
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
@@ -379,6 +393,7 @@ export class Match {
     this.arrow.dispose();
     this.pickupRing.dispose();
     this.fauna?.dispose();
+    this.minimap?.dispose();
     this.scene?.dispose();
     this.container.replaceChildren();
   }
@@ -443,7 +458,7 @@ export class Match {
     this.coinRun?.reset();
     this.show?.welcome(message.resumed);
     if (message.resumed) return;
-    this.hud?.closeModal();
+    this.hud?.modal.close();
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -488,6 +503,7 @@ export class Match {
     );
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
+    if (snapshot.self.onShift && this.scene?.camera.framingDriver) this.releaseShiftShot();
     this.coinRun?.snapshot(snapshot.coins, this.time);
     const began = this.show?.shift(snapshot.self.onShift, this.time);
     if (began === "first") this.announceEvents();
@@ -497,7 +513,7 @@ export class Match {
   }
 
   private prepareCab(entry: RosterEntry): void {
-    this.scene?.worldView.prepareCab(entry.car, entry.driver, this.roster.look(entry.net));
+    this.scene?.worldView.prepareCab(entry.car, this.roster.look(entry.net));
   }
 
   private onEvent(event: GameEvent): void {
@@ -563,6 +579,7 @@ export class Match {
         if (event.stamp && passport && landmark) {
           const before = { stamped: passport.stamped, gold: passport.gold };
           passport.apply(landmark.id, event.stamp);
+          this.landmarks = landmarkMarks(this.city?.landmarks ?? [], passport);
           const after = { stamped: passport.stamped, gold: passport.gold };
           stampText = stampLine(
             event.stamp,
@@ -604,7 +621,13 @@ export class Match {
       case "tip":
         this.ownCab?.rig.celebrate();
         this.scene?.worldView.cheer(this.time);
-        hud.tip(tipPanel(event.tip, event.amount, event.combo, this.feel?.lastAirTime ?? 0));
+        hud.tip(
+          tipPanel(event.tip, event.amount, event.combo, {
+            airTime: this.feel?.lastAirTime ?? 0,
+            shortcutName: this.city?.shortcuts?.find((shortcut) => shortcut.id === event.shortcut)
+              ?.name,
+          }),
+        );
         this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
         buzz(BUZZ_SHORT);
         return;
@@ -628,12 +651,19 @@ export class Match {
         this.show?.mission(this.time, this.snapshot?.self.mission?.text ?? "Mission", event.reward);
         buzz(BUZZ_LONG);
         return;
-      case "shiftOver":
+      case "shiftOver": {
         if (this.setup.party) return;
-        midgameThen("shiftEnd", () => {
-          if (!this.disposed) this.showResults(hud, event);
-        });
+        this.resultsDue = true;
+        const results = () =>
+          midgameThen("shiftEnd", () => {
+            const due = this.resultsDue;
+            this.resultsDue = false;
+            if (!this.disposed && due) this.showResults(hud, event);
+          });
+        if (this.scene) this.scene.camera.frameDriver(results);
+        else results();
         return;
+      }
     }
   }
 
@@ -757,8 +787,10 @@ export class Match {
   }
 
   private startShift(): void {
-    this.hud?.closeModal();
-    if (this.setup.party || this.snapshot?.self.onShift || adBreakActive()) return;
+    this.hud?.modal.close();
+    if (this.setup.party || this.snapshot?.self.onShift || adBreakActive() || this.resultsDue)
+      return;
+    this.releaseShiftShot();
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -767,20 +799,29 @@ export class Match {
     });
   }
 
+  private releaseShiftShot(): void {
+    this.scene?.camera.releaseDriver();
+    this.resultsDue = false;
+  }
+
   private runCommand(command: Action): void {
     const hud = this.hud;
     if (!hud) return;
-    if (command === "mute") {
-      this.setMuted(!this.audio.playerMuted);
+    if (command === "minimap") {
+      if (hud.modal.open || !this.minimap || isTouchMode()) return;
+      const mode = nextMinimapMode(this.minimap.mode);
+      hud.setMapMode(mode);
+      this.minimap.setMode(mode);
+      hud.flashNotice(`Map: ${MINIMAP_LABELS[mode]}`);
     } else if (command === "camera") {
       if (this.scene) this.setView(nextView(this.scene.camera.view));
     } else if (command === "guideArrow") {
       this.setGuideArrow(!this.arrow.shown);
     } else if (command === "menu") {
-      if (hud.modalOpen) hud.closeModal();
+      if (hud.modal.open) hud.modal.close();
       else
-        hud.showMenu({
-          resume: () => hud.closeModal(),
+        hud.modal.showMenu({
+          resume: () => hud.modal.close(),
           exit: () => this.callbacks.exit(),
           settings: () => this.settings(),
           setView: (view) => this.setView(view),
@@ -790,7 +831,7 @@ export class Match {
     } else if (command === "startShift") {
       if (!this.snapshot?.self.onShift) this.startShift();
     } else if (command === "useItem") {
-      if (this.snapshot?.self.item && !hud.modalOpen) this.link?.send({ t: "useItem" });
+      if (this.snapshot?.self.item && !hud.modal.open) this.link?.send({ t: "useItem" });
     }
   }
 
@@ -807,19 +848,19 @@ export class Match {
     this.scene.camera.view = view;
     saveView(view);
     this.hud?.flashNotice(`Camera: ${VIEW_LABELS[view]}`);
-    this.hud?.syncMenu(this.settings());
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private setGuideArrow(shown: boolean): void {
     this.arrow.shown = shown;
     saveGuideArrow(shown);
     this.hud?.flashNotice(`Guide arrow: ${shown ? "on" : "off"}`);
-    this.hud?.syncMenu(this.settings());
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private setMuted(muted: boolean): void {
     this.hud?.toast(this.audio.setPlayerMuted(muted));
-    this.hud?.syncMenu(this.settings());
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private readonly tick = (now: number): void => {
@@ -842,7 +883,7 @@ export class Match {
       connection: this.status.kind,
       drivable: Boolean(this.predictor),
       onShift: this.snapshot?.self.onShift ?? false,
-      paused: this.hud?.modalOpen ?? false,
+      paused: this.hud?.modal.open ?? false,
       covered: this.setup.party?.covered() ?? false,
       adBreak: adBreakActive(),
     });
@@ -886,7 +927,7 @@ export class Match {
     while (this.accumulator >= TICK_DT) {
       this.accumulator -= TICK_DT;
       const held =
-        locked || this.hud?.modalOpen || adBreakActive() || this.show?.inputLocked(this.time);
+        locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
       const input = held
         ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
         : this.sampler.sample();
@@ -954,7 +995,7 @@ export class Match {
           tier: ownCab.tier,
           effects: ownEffects,
           car: this.loadout.car,
-          driver: this.loadout.driver,
+          persona: this.loadout.persona,
           look: ownCab.look,
           braking,
           frame: ownRig.body.matrixWorld,
@@ -965,6 +1006,7 @@ export class Match {
     stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
     worldView.update({
       eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.height },
       time: this.time,
       dt,
       own,
@@ -1011,6 +1053,7 @@ export class Match {
     const guidance =
       self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs);
     const destination = guidance?.target;
+    const metres = self?.fare && guidance && !fogged ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim = guidance && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
     this.showRoute(
@@ -1037,9 +1080,10 @@ export class Match {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = ownRig.lateral;
-    camera.update(ownRig.root, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
-    if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
+    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
+    if (this.predictor && !camera.framingDriver) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
+    ownCab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     this.arrow.update(
       pose.x,
@@ -1061,7 +1105,7 @@ export class Match {
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
     stage.focus(ownRig.root.position);
@@ -1070,14 +1114,13 @@ export class Match {
     this.tags.update(this.tagStates(remotes, stage));
     this.popups.update(this.time, {
       camera: stage.camera,
-      width: stage.canvas.clientWidth,
-      height: stage.canvas.clientHeight,
+      width: stage.width,
+      height: stage.height,
     });
-    this.pointCrown(stage, hud, pose, mode.guides);
     this.anchorBursts(stage, hud, pose);
     this.show?.overlay(
       this.time,
-      { camera: stage.camera, width: stage.canvas.clientWidth, height: stage.canvas.clientHeight },
+      { camera: stage.camera, width: stage.width, height: stage.height },
       this.predictor ? pose : undefined,
       hailing && {
         id: hailing.id,
@@ -1093,7 +1136,7 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.audio.sound.tick();
-    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length);
+    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length, metres);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1103,10 +1146,7 @@ export class Match {
       destination: destination?.position,
       route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
       cabs: [...remotes.values()],
-      crown:
-        snapshot?.crown && snapshot.crown.net !== this.selfNet
-          ? [snapshot.crown.x, snapshot.crown.y]
-          : undefined,
+      landmarks: this.landmarks,
     });
   }
 
@@ -1127,8 +1167,8 @@ export class Match {
 
   private tagStates(remotes: ReadonlyMap<number, RemoteCab>, stage: Stage): TagState[] {
     const camera = stage.camera;
-    const width = stage.canvas.clientWidth;
-    const height = stage.canvas.clientHeight;
+    const width = stage.width;
+    const height = stage.height;
     const crownNet = this.snapshot?.crown?.net;
     const states: TagState[] = [];
     for (const cab of remotes.values()) {
@@ -1159,29 +1199,6 @@ export class Match {
     return states;
   }
 
-  private pointCrown(stage: Stage, hud: Hud, pose: Pose, shown: boolean): void {
-    const crown = this.snapshot?.crown;
-    if (!shown || !crown || crown.net === this.selfNet || !this.world) {
-      hud.pointCrown(undefined, 0, 0, 0);
-      return;
-    }
-    const cab = this.remotes.get(crown.net);
-    const x = cab?.x ?? crown.x;
-    const y = cab?.y ?? crown.y;
-    const z = cab?.z ?? this.world.groundHeight(x, y);
-    toScene(x, y, z + TAG_HEIGHT, this.projected);
-    this.projected.applyMatrix4(stage.camera.matrixWorldInverse);
-    const behind = this.projected.z > 0;
-    this.projected.applyMatrix4(stage.camera.projectionMatrix);
-    const pointer: EdgePointer = edgePointer(this.projected.x, this.projected.y, behind);
-    hud.pointCrown(
-      pointer,
-      Math.hypot(x - pose.x, y - pose.y),
-      stage.canvas.clientWidth,
-      stage.canvas.clientHeight,
-    );
-  }
-
   private showPickupRing(
     [cx, cy]: Vec2,
     customer: CustomerView | undefined,
@@ -1203,8 +1220,8 @@ export class Match {
     toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);
     this.projected.project(stage.camera);
     hud.anchor(
-      ((this.projected.x + 1) / 2) * stage.canvas.clientWidth,
-      ((1 - this.projected.y) / 2) * stage.canvas.clientHeight,
+      ((this.projected.x + 1) / 2) * stage.width,
+      ((1 - this.projected.y) / 2) * stage.height,
     );
   }
 
@@ -1245,6 +1262,7 @@ export class Match {
     fogged: boolean,
     fx: CabFx,
     waiting: number,
+    metres: number | undefined,
   ): void {
     const fare = self?.fare;
     if (!fare) {
@@ -1288,6 +1306,8 @@ export class Match {
           destination: fare ? (destination?.name ?? "the destination") : undefined,
           waiting,
         }),
+      metresLeft: metres,
+      lastFare: mode.onShift && Boolean(fare) && (self?.timeLeft ?? 0) <= 0,
       passengerColor: this.passengerColor,
       passengerName: this.passengerName,
       item: self?.item ?? null,
@@ -1300,7 +1320,12 @@ export class Match {
       speedLines: fx.speedLines,
     });
     hud.setPrompt(
-      !this.setup.party && this.predictor && self && !self.onShift && !hud.modalOpen
+      !this.setup.party &&
+        this.predictor &&
+        self &&
+        !self.onShift &&
+        !hud.modal.open &&
+        !this.resultsDue
         ? isTouchMode()
           ? "Tap to start your next shift"
           : "Press Enter to start your next shift"

@@ -58,6 +58,10 @@ describe("keyboardControls", () => {
   it("maps G to the guide arrow", () => {
     expect(actionForKey("KeyG")).toBe("guideArrow");
   });
+
+  it("maps M to the minimap", () => {
+    expect(actionForKey("KeyM")).toBe("minimap");
+  });
 });
 
 describe("gamepadControls", () => {

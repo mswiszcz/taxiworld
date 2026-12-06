@@ -1,5 +1,7 @@
 import {
+  defaultPersona,
   encodeHeights,
+  encodePersona,
   type AdSlot,
   type BlockadeProp,
   type CityData,
@@ -138,12 +140,14 @@ export function buildTestRuntime(
   return { ...createCityRuntime("london", buildTestCity(props, adSlots)), hotspots };
 }
 
+export const TEST_PERSONA = encodePersona(defaultPersona("male"));
+
 export function profileFor(id: string, overrides: Partial<CabProfile> = {}): CabProfile {
   return {
     id,
     name: id.toUpperCase(),
     car: "cabbie",
-    driver: "ruby",
+    persona: TEST_PERSONA,
     guest: false,
     bot: false,
     platform: "web",

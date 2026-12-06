@@ -90,7 +90,7 @@ export interface Keepout {
 
 export type ScatterCity = Pick<
   CityData,
-  "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints"
+  "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints" | "shortcuts"
 >;
 
 export const RADIUS: Record<ScatterKind, number> = {
@@ -178,6 +178,7 @@ const SPAWN_KEEPOUT = 3;
 const PROP_KEEPOUT = 1.5;
 const BLOCKADE_MARGIN = 4;
 const JUNCTION_KEEPOUT = 7;
+const SHORTCUT_KEEPOUT = 4;
 const RAMP_RUN_UP = 40;
 const RAMP_LANDING = 20;
 
@@ -399,6 +400,7 @@ class Placer implements FurnitureSite, DressingSite {
   private readonly footprints: FootprintIndex;
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
+  private readonly shortcuts = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly ramps: RampProp[];
   private readonly shopBuildings: ReadonlySet<number>;
   readonly junctionNodes: Junction[];
@@ -455,6 +457,18 @@ class Placer implements FurnitureSite, DressingSite {
       } else this.addKeepout({ position: prop.position, radius: PROP_KEEPOUT });
     }
     for (const keepout of keepouts) this.addKeepout(keepout);
+    for (const { path } of city.shortcuts ?? []) {
+      for (let i = 1; i < path.length; i++) {
+        const [a, b] = [path[i - 1]!, path[i]!];
+        this.shortcuts.insertBox(
+          Math.min(a[0], b[0]),
+          Math.min(a[1], b[1]),
+          Math.max(a[0], b[0]),
+          Math.max(a[1], b[1]),
+          [a, b],
+        );
+      }
+    }
   }
 
   get placed(): ScatterItem[] {
@@ -568,6 +582,7 @@ class Placer implements FurnitureSite, DressingSite {
     for (const keepout of this.keepouts.near(x, y, radius + reach)) {
       if (shapeGap(shape, disc(keepout.position, 0)) < keepout.radius + radius) return false;
     }
+    if (this.onShortcut(x, y)) return false;
     return !this.inRampCorridor(x, y, radius);
   }
 
@@ -609,6 +624,13 @@ class Placer implements FurnitureSite, DressingSite {
       if (distanceToSegment(x, y, a, b) < reach + clearance) return false;
     }
     return true;
+  }
+
+  private onShortcut(x: number, y: number): boolean {
+    for (const [a, b] of this.shortcuts.near(x, y, SHORTCUT_KEEPOUT)) {
+      if (distanceToSegment(x, y, a, b) < SHORTCUT_KEEPOUT) return true;
+    }
+    return false;
   }
 
   private inNarrowMedian(x: number, y: number): boolean {

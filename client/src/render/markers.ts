@@ -69,8 +69,8 @@ function checkerTexture(): Texture {
   return texture;
 }
 
-function arcadeLabel(text: string): Sprite {
-  const texture = canvasTexture(512, 160, (context) => {
+export function arcadeLabel(kicker: string, title: string): Texture {
+  return canvasTexture(512, 160, (context) => {
     context.translate(256, 80);
     context.transform(1, 0, -0.18, 1, 0, 0);
     context.fillStyle = "rgba(27,18,64,0.92)";
@@ -85,17 +85,14 @@ function arcadeLabel(text: string): Sprite {
     context.textBaseline = "middle";
     context.font = `30px ${DISPLAY_FONT}`;
     context.fillStyle = "#3be37a";
-    context.fillText("DROP-OFF", 256, 46);
+    context.fillText(kicker, 256, 46);
     context.font = `52px ${DISPLAY_FONT}`;
     context.lineWidth = 10;
     context.strokeStyle = "#1b1b1f";
-    context.strokeText(text, 256, 98, 440);
+    context.strokeText(title, 256, 98, 440);
     context.fillStyle = "#ffc21a";
-    context.fillText(text, 256, 98, 440);
+    context.fillText(title, 256, 98, 440);
   });
-  const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, fog: false }));
-  sprite.renderOrder = 10;
-  return sprite;
 }
 
 export class GuideArrow {
@@ -293,7 +290,14 @@ export class DestinationBeacon {
     if (name === this.labelText) return;
     this.labelText = name;
     this.disposeLabel();
-    this.label = arcadeLabel(name.toUpperCase());
+    this.label = new Sprite(
+      new SpriteMaterial({
+        map: arcadeLabel("DROP-OFF", name.toUpperCase()),
+        depthTest: false,
+        fog: false,
+      }),
+    );
+    this.label.renderOrder = 10;
     this.label.material.sizeAttenuation = false;
     this.label.scale.set(0.26, 0.081, 1);
     this.label.position.y = 20;

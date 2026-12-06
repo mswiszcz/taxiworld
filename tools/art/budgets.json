@@ -52,11 +52,6 @@
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
       "materials": ["paint_*", "interior", "light_head", "light_brake"]
     },
-    "driver": {
-      "assets": ["driver.glb"],
-      "trisPerRoot": 900,
-      "nodes": ["driver_arm"]
-    },
     "pedestrian": {
       "assets": ["pedestrians.glb"],
       "trisPerRoot": 600
@@ -253,8 +248,23 @@
   },
   "groups": {
     "vehicles and characters": {
-      "families": ["cab", "car", "traffic", "driver", "pedestrian"],
+      "families": ["cab", "car", "traffic", "pedestrian"],
       "maxBytes": 1572864
+    },
+    "character kit": {
+      "families": [
+        "character body",
+        "character hair",
+        "character hat",
+        "character glasses",
+        "character top",
+        "character bottom",
+        "character shoes",
+        "character gloves",
+        "character bag"
+      ],
+      "maxBytes": 1660000,
+      "onDemand": true
     }
   },
   "textures": {

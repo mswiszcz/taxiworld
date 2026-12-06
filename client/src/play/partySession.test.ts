@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PARTY_SETTINGS,
   PARTY_ERRORS,
-  type ClientMessage,
+  defaultPersona,
+  encodePersona,
+  type ClientRequest,
   type PartyMemberView,
   type PartyResultsMessage,
   type PartyStateMessage,
@@ -31,12 +33,14 @@ vi.mock("../ui/partyCards.ts", () => {
   };
 });
 
+const PERSONA = encodePersona(defaultPersona("male"));
+
 function member(id: string, overrides: Partial<PartyMemberView> = {}): PartyMemberView {
   return {
     id,
     name: id,
     car: "cabbie",
-    driver: "pearl",
+    persona: PERSONA,
     connected: true,
     isHost: false,
     inRound: true,
@@ -69,8 +73,8 @@ const results: PartyResultsMessage = { t: "partyResults", standings: [] };
 
 function harness(link: Promise<string | null> = Promise.resolve("https://taxi.example/p/K7QX")) {
   let handlers: GameSocketHandlers | undefined;
-  const sent: ClientMessage[] = [];
-  const socket = { send: vi.fn((message: ClientMessage) => sent.push(message)), close: vi.fn() };
+  const sent: ClientRequest[] = [];
+  const socket = { send: vi.fn((message: ClientRequest) => sent.push(message)), close: vi.fn() };
   const callbacks = {
     leave: vi.fn(),
     fatal: vi.fn(),
@@ -84,7 +88,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     code: "K7QX",
     link,
     session: { token: "t0k", user: { id: "me", username: "me", guest: true } },
-    loadout: { car: "cabbie", driver: "pearl", body: "hackney" },
+    loadout: { car: "cabbie", persona: PERSONA, body: "hackney" },
     platform: "crazygames",
     host,
     connect: (next) => {
@@ -94,6 +98,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     rounds,
     prefetch: vi.fn(),
     copy: vi.fn(() => Promise.resolve()),
+    badge: vi.fn(() => Promise.resolve("data:image/png;base64,")),
     now: () => 0,
     callbacks,
   };
@@ -128,7 +133,7 @@ describe("PartySession", () => {
       token: "t0k",
       party: "K7QX",
       car: "cabbie",
-      driver: "pearl",
+      persona: PERSONA,
       body: "hackney",
       platform: "crazygames",
     });

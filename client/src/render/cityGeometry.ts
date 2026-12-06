@@ -2731,7 +2731,9 @@ function buildBridges(
       }
       flushRail();
     }
-    solids.push(...bridgeFraming(stations, level, surface.surfaceHeight, westminster));
+    if (westminster || span.roads.some((road) => road.parapets !== false)) {
+      solids.push(...bridgeFraming(stations, level, surface.surfaceHeight, westminster));
+    }
   }
   for (const part of solids) part.deleteAttribute("uv");
   return mergeAndDispose(solids);

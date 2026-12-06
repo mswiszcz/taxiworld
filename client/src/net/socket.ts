@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "@taxiworld/shared";
+import type { ClientRequest, ServerMessage } from "@taxiworld/shared";
 
 const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 8000;
@@ -19,7 +19,7 @@ export type ConnectionStatus =
   | { kind: "closed" };
 
 export interface GameSocketHandlers {
-  hello: () => ClientMessage;
+  hello: () => ClientRequest;
   message: (message: ServerMessage) => void;
   status: (status: ConnectionStatus) => void;
   ended?: (code: number) => void;
@@ -38,7 +38,7 @@ export class GameSocket {
     this.connect();
   }
 
-  send(message: ClientMessage): void {
+  send(message: ClientRequest): void {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 

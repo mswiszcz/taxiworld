@@ -3,7 +3,7 @@ import covent from "../data/london-covent-garden.json" with { type: "json" };
 import soho from "../data/london-soho.json" with { type: "json" };
 import westminster from "../data/london-westminster.json" with { type: "json" };
 import london from "../data/london.json" with { type: "json" };
-import type { BlockadeProp, CityData, Road, Vec2 } from "./city.ts";
+import type { BlockadeProp, CityData, Road, Shortcut, ShortcutGate, Vec2 } from "./city.ts";
 import {
   applyCityEvents,
   type CityEvent,
@@ -241,9 +241,11 @@ function stretchKey(event: CityEvent): string {
   return `${event.kind}:${JSON.stringify(event.path)}`;
 }
 
+const sohoCity = soho as unknown as CityData;
+
 const CITIES = [
   { city: london as unknown as CityData, days: 5, events: 6, shut: 3, share: 0.9 },
-  { city: soho as unknown as CityData, days: 10, events: 2, shut: 1, share: 0.8 },
+  { city: sohoCity, days: 10, events: 2, shut: 1, share: 0.8 },
   { city: covent as unknown as CityData, days: 10, events: 2, shut: 1, share: 0.8 },
   { city: westminster as unknown as CityData, days: 10, events: 2, shut: 1, share: 0.8 },
 ];
@@ -456,6 +458,52 @@ for (const target of CITIES) {
     });
   });
 }
+
+function gateAt([x, y]: Vec2): ShortcutGate {
+  return { left: [x - 5, y], right: [x + 5, y] };
+}
+
+function shortcutWith(gates: ShortcutGate[]): Shortcut {
+  return {
+    id: "test-dash",
+    name: "Test Dash",
+    path: [gates[0]!.left, gates.at(-1)!.right],
+    gates,
+    maxSeconds: 60,
+  };
+}
+
+describe("pickCityEvents past a shortcut", () => {
+  const days = consecutiveDays(5);
+  const farGate = gateAt([-5000, -5000]);
+
+  it(
+    "keeps closures and roadworks 30 m from an end gate",
+    () => {
+      const site = midpoint(pickCityEvents(sohoCity, days[0]!).find(isShutEvent)!);
+      const city = { ...sohoCity, shortcuts: [shortcutWith([gateAt(site), farGate])] };
+      for (const day of days) {
+        for (const event of pickCityEvents(city, day)) {
+          expect(distanceToPath(site, event.path), `${day} ${event.street}`).toBeGreaterThanOrEqual(
+            30,
+          );
+        }
+      }
+    },
+    SETUP_TIMEOUT,
+  );
+
+  it(
+    "ignores checkpoint gates when placing events",
+    () => {
+      const day = days[0]!;
+      const site = midpoint(pickCityEvents(sohoCity, day).find(isShutEvent)!);
+      const city = { ...sohoCity, shortcuts: [shortcutWith([farGate, gateAt(site), farGate])] };
+      expect(pickCityEvents(city, day)).toEqual(pickCityEvents(sohoCity, day));
+    },
+    SETUP_TIMEOUT,
+  );
+});
 
 const STREET: CityData = {
   id: "test",

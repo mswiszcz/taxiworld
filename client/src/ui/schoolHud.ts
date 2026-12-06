@@ -1,6 +1,8 @@
 import type { Lesson } from "@taxiworld/shared";
 import { formatClock } from "../game/format.ts";
+import { SCHOOL_MENU } from "../game/menuContext.ts";
 import { el, setText } from "./dom.ts";
+import { ModalLayer } from "./modalLayer.ts";
 import "./school.css";
 
 export interface SchoolHudCallbacks {
@@ -10,10 +12,12 @@ export interface SchoolHudCallbacks {
 
 export interface SchoolHudOptions {
   keyboard: boolean;
+  attribution: string;
 }
 
 export class SchoolHud {
   readonly element: HTMLElement;
+  readonly modal: ModalLayer;
   private readonly clock = el("p", { class: "school-clock ink" });
   private readonly readout = el("p", { class: "school-readout ink" });
   private readonly countdown = el("p", {
@@ -22,7 +26,12 @@ export class SchoolHud {
     "aria-live": "assertive",
   });
 
-  constructor(lesson: Lesson, callbacks: SchoolHudCallbacks, { keyboard }: SchoolHudOptions) {
+  constructor(
+    lesson: Lesson,
+    callbacks: SchoolHudCallbacks,
+    { keyboard, attribution }: SchoolHudOptions,
+  ) {
+    this.modal = new ModalLayer(SCHOOL_MENU, attribution);
     const retry = el("button", { type: "button", class: "btn" }, keyboard ? "Retry (R)" : "Retry");
     retry.addEventListener("click", () => callbacks.retry());
     const quit = el("button", { type: "button", class: "btn" }, "Quit");
@@ -48,6 +57,7 @@ export class SchoolHud {
         ),
       ),
       this.countdown,
+      this.modal.root,
     );
   }
 

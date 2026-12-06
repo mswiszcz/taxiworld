@@ -130,7 +130,7 @@ function segmentsIntersect(p1: Vec2, p2: Vec2, q1: Vec2, q2: Vec2): boolean {
   return d4 === 0 && withinBounds(p1, p2, q2);
 }
 
-function crossesGate(previous: Point, car: Point, gate: LessonGate): boolean {
+export function crossesGate(previous: Point, car: Point, gate: LessonGate): boolean {
   if (previous.x === car.x && previous.y === car.y) return false;
   return segmentsIntersect([previous.x, previous.y], [car.x, car.y], gate.left, gate.right);
 }

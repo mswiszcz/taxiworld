@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ClientMessage, ServerMessage, WelcomeMessage } from "@taxiworld/shared";
+import type { ClientRequest, ServerMessage, WelcomeMessage } from "@taxiworld/shared";
 import type { PartyRound } from "../game/partyFlow.ts";
 import {
   PartyRounds,
@@ -27,7 +27,7 @@ interface FakeMatch {
 
 function harness() {
   const log: string[] = [];
-  const sent: ClientMessage[] = [];
+  const sent: ClientRequest[] = [];
   const matches: FakeMatch[] = [];
   const rounds = new PartyRounds(
     (party, connect) => {

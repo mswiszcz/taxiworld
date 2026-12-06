@@ -21,7 +21,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Shifts
 
 - Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **210 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, any fare is dropped, and the cab stays in the world off shift (results card). `rank` is the cab's position on the [[#Live board]] at that moment; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, and the cab stays in the world off shift (results card). A shift with a fare aboard is the exception, in public play and in party rounds without a shared clock: the shift stays on at 0:00 (`onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer or poach, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays in full with no time bonus and no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
 - `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **180 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
@@ -52,6 +52,7 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 - A `hello` with the same identity (same account, or the same guest token) within that time resumes the same cab and shift in the same world (`welcome.resumed = true`, `lastInputSeq` back to 0).
 - After 10 s the cab disappears (`left` event). If it was on shift, the shift is **banked** (see [[#Persistence]]).
 - A second connection for the same identity closes the first (`4409`), which parks the cab, and then resumes it.
+- A parked cab is never on a last fare ([[#Shifts]]). If its clock is at zero, it is banked as a full shift on the next tick, including one that disconnected during its last fare.
 
 ## Customers
 
@@ -112,7 +113,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 
 ### Tips
 
-- Each style tip paid while carrying (drift, close shave, air, smash) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
+- Each style tip paid while carrying (drift, close shave, air, smash, shortcut) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
 - `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no nitro refill from tips, no tip stats. A smash pays nothing either.
 - The Poach tip is never multiplied.
 
@@ -178,7 +179,8 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 
 - on shift, not parked, with no fare;
 - speed < `STOPPED_SPEED` (**2.5 m/s**);
-- on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]).
+- on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
+- not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`).
 
 Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
 
@@ -216,6 +218,8 @@ earned = FARE_BASE + distance × FARE_PER_METER + tips     (5 + d × 0.02 + tips
 ```
 
 This is the regular fare. Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
+
+On a last fare ([[#Shifts]]) the time bonus is 0 and a group fare does not continue to its next leg. The fare pays in full, because the overtime cut only applies to a shared clock.
 
 ### Drop-off point
 
@@ -342,6 +346,7 @@ Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are dou
 | Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                   | 1.5  |
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
+| Shortcut (`shortcut`)    | A clean run through one of London's named shortcuts, with a fare aboard. See [[#Shortcuts]].                                                                                                                                                          | 4    |
 
 ### Combo
 
@@ -355,6 +360,50 @@ amount     = base × multiplier   (rounded to pennies)
 The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
 
 Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS` in `server/src/game/tips.ts`.
+
+## Shortcuts
+
+Seven named shortcuts sit in London. Each is a hand-authored path that the road graph does not contain. The set is two footbridges, passages through buildings, a kicker ramp and a barrier slalom. The paths are `CityData.shortcuts` in `shared/data/london.json`, authored in `tools/mapgen/overlays/london.ts` ([[City Pipeline#Overlay]]). Districts have none, because only London has an overlay.
+
+| Shortcut                                | Place                                               | Risk                                                                                | Path                 | Time limit |
+| --------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------- | ---------- |
+| Jubilee Dash (`jubilee-dash`)           | Golden Jubilee Bridge footway                       | Open deck, no rails: leaving it over the water splashes                             | 335 m, 1 checkpoint  | 34 s       |
+| Birdcage Cut (`birdcage-cut`)           | Blue Bridge footway                                 | Open deck, no rails: leaving it over the water splashes                             | 339 m, 1 checkpoint  | 34 s       |
+| Horse Guards Arch (`horse-guards-arch`) | Whitehall to Horse Guards Parade, through the arch  | Passage 6 m wide between solid walls; a cab is up to 4.4 m across                   | 180 m, 1 checkpoint  | 18 s       |
+| Somerset Court (`somerset-court`)       | Somerset House courtyard, Strand to Lancaster Place | Two gateways 6 m wide between solid walls                                           | 142 m, 2 checkpoints | 15 s       |
+| Beadle Run (`beadle-run`)               | Burlington Arcade, Piccadilly to Burlington Gardens | A corridor 6 m wide between solid walls, no room to pass                            | 185 m, 1 checkpoint  | 19 s       |
+| Embankment Steps (`embankment-steps`)   | Buckingham Street to Victoria Embankment Gardens    | A kicker ramp on the path: the jump                                                 | 189 m, 1 checkpoint  | 19 s       |
+| Chinatown Gate (`chinatown-gate`)       | Gerrard Street                                      | `noSmash`: twelve barriers in four blocks to weave past; smashing one voids the run | 160 m, 1 checkpoint  | 17 s       |
+
+### Run rules
+
+- A run starts when a cab crosses either end gate. The cab then crosses the remaining gates in path order, checkpoints included. Crossing the far end gate completes it. Both directions work.
+- Gates crossed in one step are taken nearest first, measured from where the cab was on the previous step (`crossedGates`, `server/src/game/shortcuts.ts`).
+- Crossing an end gate that is not the run's next gate starts a new run from that gate. Crossing the start gate again restarts the clock. A checkpoint crossed out of order does nothing.
+- The time limit is the shortcut's `maxSeconds`, counted from the start gate. The mapgen value is the path length divided by 10 m/s, rounded up.
+- A run is void when the cab splashes, when its car state is replaced (the tracker compares the car object), when the time limit passes, or, on a `noSmash` shortcut, when any `smashed` entry appears in a step. A splash on the completing step also voids it.
+- A reconnect keeps the run.
+
+### Pay rules
+
+- A tip needs a fare aboard when the run completes. A run that started before pickup still pays. With no fare there is no tip and no event.
+- A Nervous fare (tip factor 0) pays nothing and does not use up the shortcut's claim. A Thrill-Seeker doubles the amount. Other kinds pay once.
+- Each customer is paid once per shortcut per cab. The cab remembers only the customer it last paid: paying a different customer clears the record, so a customer who comes back later can be paid again once the 60 s cooldown has passed.
+- Each shortcut has a **60 s** cooldown per cab. It applies across customers: a new customer 59 s after a payment is refused.
+- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. It refills nitro and counts toward the combo like the other tips.
+- A group fare pays once for the whole group, because the group keeps one customer id across its legs.
+- The tip goes onto the fare's tips, so it is lost if the fare fails or is poached.
+- Event: `tip` with `tip: "shortcut"`, `amount`, `combo` and `shortcut: <id>` ([[Protocol#Events]]).
+
+### Bots and parties
+
+- Bots never run shortcuts: `shortcutTracker` returns nothing for a bot, so bots pay no tip. Bot routes and traffic ignore shortcuts too ([[Navigation#Shortcuts]]).
+- Party rounds on "All of Central London" use the London data, so human cabs there run shortcuts. Party rounds on a district do not.
+
+### Marking and keep-out
+
+- At each end gate a sign reads `SHORTCUT` over the shortcut's name. Traffic cones stand at both ends of every gate, checkpoints included ([[UI and VFX#Markers]]).
+- A shut street or roadworks stretch never comes within **30 m** of an end gate's midpoint (checkpoints do not count) (`SHORTCUT_GATE_KEEPOUT`, `shared/src/cityEvents.ts`).
 
 ## Coins
 
@@ -565,10 +614,10 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 
 ## Cosmetics
 
-- `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, outfit, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
+- `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
 - Style is per account: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`; only the Hackney Classic today). Equipping a part on a car it doesn't fit is refused.
 - The number plate is free text per account (`plateError`: 2–8 of A–Z, 0–9, space, hyphen; the real UK format and offensive words are refused).
-- The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail, horn and outfit; `cabBuild` drops the rest.
+- The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail and horn (`LONDON_KINDS`); `cabBuild` drops the rest.
 - Every player sees the effective build through `RosterEntry.build` ([[Protocol#Net ids and the roster]]).
 - Cosmetics change looks only; they never change physics or tips. Visual parts are cosmetics, not tuning: the cab's spec ignores them (test-enforced).
 

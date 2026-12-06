@@ -68,4 +68,30 @@ describe("Passport", () => {
     expect(passport.stamped).toBe(0);
     expect(passport.gold).toBe(0);
   });
+
+  describe("state", () => {
+    it("when off the page is undefined", () => {
+      expect(new Passport(PAGE, []).state("zzz")).toBeUndefined();
+    });
+
+    it("when on the page and unstamped is empty", () => {
+      expect(new Passport(PAGE, []).state("a")).toBe("empty");
+    });
+
+    it("when stamped is stamped", () => {
+      const passport = new Passport(PAGE, [{ landmark: "a", gold: false }]);
+      expect(passport.state("a")).toBe("stamped");
+    });
+
+    it("when gold is gold", () => {
+      const passport = new Passport(PAGE, [{ landmark: "a", gold: true }]);
+      expect(passport.state("a")).toBe("gold");
+    });
+
+    it("when gold is applied to a stamp it is gold", () => {
+      const passport = new Passport(PAGE, [{ landmark: "a", gold: false }]);
+      passport.apply("a", "gold");
+      expect(passport.state("a")).toBe("gold");
+    });
+  });
 });

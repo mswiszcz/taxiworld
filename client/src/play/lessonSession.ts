@@ -35,6 +35,7 @@ export class LessonSession {
   private current: LessonRun;
   private clock = 0;
   private accumulator = 0;
+  paused = false;
 
   constructor(
     private readonly lesson: Lesson,
@@ -67,7 +68,7 @@ export class LessonSession {
   }
 
   frame(seconds: number, sample: () => DriveInput): void {
-    if (this.current.done) return;
+    if (this.current.done || this.paused) return;
     const dt = Math.min(Math.max(0, seconds), TICK_DT * MAX_STEPS_PER_FRAME);
     const wasStarted = this.started;
     this.clock += dt;

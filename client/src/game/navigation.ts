@@ -130,6 +130,15 @@ export function remainingRoute(route: Pick<Route, "points" | "lengths">, along: 
   return sliceLine(route.points, route.lengths, along, route.lengths.at(-1) ?? 0);
 }
 
+export function metresLeft(
+  guidance: Pick<Guidance, "target" | "route" | "along">,
+  position: Vec2,
+): number {
+  const { target, route, along } = guidance;
+  if (route) return Math.max(0, (route.lengths.at(-1) ?? 0) - along);
+  return distanceBetween(position, target.position);
+}
+
 export class Navigator {
   private graph: Pick<RoadGraph, "path"> | undefined;
   private current: Route | undefined;

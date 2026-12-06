@@ -1,4 +1,5 @@
 import partNodePattern from "./partNode.json" with { type: "json" };
+import { PERSONA_PIECE_IDS, PERSONA_PIECES, type PersonaPieceId } from "./persona.ts";
 import type { CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
@@ -7,7 +8,6 @@ export const STYLE_KINDS = [
   "roofSign",
   "trail",
   "horn",
-  "outfit",
   "finish",
   "windowTint",
   "lightTint",
@@ -63,10 +63,6 @@ export const COSMETIC_IDS = [
   "hornDuck",
   "hornBus",
   "hornFoghorn",
-  "outfitNavyBlazer",
-  "outfitTweedBrown",
-  "outfitHiVis",
-  "outfitOxfordRed",
   "finishMetallic",
   "finishPearl",
   "finishMatte",
@@ -186,34 +182,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
   hornDuck: { id: "hornDuck", kind: "horn", name: "Duck", price: 120, value: "duck" },
   hornBus: { id: "hornBus", kind: "horn", name: "Bus", price: 135, value: "bus" },
   hornFoghorn: { id: "hornFoghorn", kind: "horn", name: "Foghorn", price: 150, value: "foghorn" },
-  outfitNavyBlazer: {
-    id: "outfitNavyBlazer",
-    kind: "outfit",
-    name: "Navy Blazer",
-    price: 150,
-    value: "#1f2a44",
-  },
-  outfitTweedBrown: {
-    id: "outfitTweedBrown",
-    kind: "outfit",
-    name: "Tweed Brown",
-    price: 120,
-    value: "#6b4f2a",
-  },
-  outfitHiVis: {
-    id: "outfitHiVis",
-    kind: "outfit",
-    name: "Hi-Vis",
-    price: 100,
-    value: "#e6ff00",
-  },
-  outfitOxfordRed: {
-    id: "outfitOxfordRed",
-    kind: "outfit",
-    name: "Oxford Red",
-    price: 200,
-    value: "#7a1f2b",
-  },
   finishMetallic: {
     id: "finishMetallic",
     kind: "finish",
@@ -431,9 +399,13 @@ export function fitsCar(id: CosmeticId, car: CarId): boolean {
   return COSMETICS[id].cars?.includes(car) ?? true;
 }
 
-export type ShopItemId = TuningPartId | CosmeticId;
+export type ShopItemId = TuningPartId | CosmeticId | PersonaPieceId;
 
-export const SHOP_ITEM_IDS: readonly ShopItemId[] = [...TUNING_PART_IDS, ...COSMETIC_IDS];
+export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
+  ...TUNING_PART_IDS,
+  ...COSMETIC_IDS,
+  ...PERSONA_PIECE_IDS,
+];
 
 export function isShopItemId(value: string): value is ShopItemId {
   return (SHOP_ITEM_IDS as readonly string[]).includes(value);
@@ -443,7 +415,12 @@ export function isTuningPart(id: ShopItemId): id is TuningPartId {
   return id in TUNING_PARTS;
 }
 
+export function isPersonaPiece(id: ShopItemId): id is PersonaPieceId {
+  return id in PERSONA_PIECES;
+}
+
 export function shopPrice(id: ShopItemId): number {
-  if (id in TUNING_PARTS) return TUNING_PARTS[id as TuningPartId].price;
-  return COSMETICS[id as CosmeticId].price;
+  if (isTuningPart(id)) return TUNING_PARTS[id].price;
+  if (isPersonaPiece(id)) return PERSONA_PIECES[id].price;
+  return COSMETICS[id].price;
 }

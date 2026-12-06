@@ -2,6 +2,7 @@ import {
   CircleGeometry,
   Color,
   DirectionalLight,
+  Group,
   HemisphereLight,
   Mesh,
   MeshStandardMaterial,
@@ -9,25 +10,33 @@ import {
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
+  Vector3,
   WebGLRenderer,
 } from "three";
-import type { CarId, DriverId } from "@taxiworld/shared";
+import { encodePersona, type CarId, type Persona } from "@taxiworld/shared";
 import { applySkyEnvironment, outdoorSky } from "./environment.ts";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
+import { PersonaFigure } from "./persona/figure.ts";
+import type { PersonaKit } from "./persona/kit.ts";
 
 const SPIN_RATE = 0.5;
+const BESIDE_DOOR = new Vector3(0.3, 0, 1.6);
 
 export class GaragePreview {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(35, 1, 0.1, 100);
+  private readonly turntable = new Group();
   private rig: CarRig | undefined;
+  private figure: PersonaFigure | undefined;
+  private shownPersona: string | undefined;
+  private readonly figureAt = new Vector3();
   private readonly halos = new LampHalos(this.scene);
   private lamps: readonly CarLamp[] = [];
-  private selection: [CarId, DriverId] | undefined;
+  private selection: [CarId, Persona] | undefined;
   private look: CabLook = DEFAULT_LOOK;
   private ready = false;
   private disposed = false;
@@ -35,7 +44,10 @@ export class GaragePreview {
   private last = performance.now();
   private readonly resizeObserver: ResizeObserver;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly kit: PersonaKit,
+  ) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = SRGBColorSpace;
@@ -57,7 +69,8 @@ export class GaragePreview {
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.turntable.rotation.y = -0.6;
+    this.scene.add(floor, this.turntable);
     this.camera.position.set(8.5, 3.6, 8.5);
     this.camera.lookAt(0, 0.9, 0);
 
@@ -71,8 +84,8 @@ export class GaragePreview {
     });
   }
 
-  show(car: CarId, driver: DriverId): void {
-    this.selection = [car, driver];
+  show(car: CarId, persona: Persona): void {
+    this.selection = [car, persona];
     this.rebuild();
   }
 
@@ -86,6 +99,7 @@ export class GaragePreview {
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
     this.rig?.dispose();
+    this.figure?.dispose();
     this.halos.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -93,16 +107,32 @@ export class GaragePreview {
 
   private rebuild(): void {
     if (!this.selection || !this.ready || this.disposed) return;
-    const [car, driver] = this.selection;
-    const heading = this.rig?.root.rotation.y ?? -0.6;
+    const [car, persona] = this.selection;
     if (this.rig) {
-      this.scene.remove(this.rig.root);
+      this.turntable.remove(this.rig.root);
       this.rig.dispose();
     }
-    this.rig = buildCar(car, driver, "plain", this.look);
+    this.rig = buildCar(car, undefined, "plain", this.look);
     this.lamps = carLamps(this.rig.root);
-    this.rig.root.rotation.y = heading;
-    this.scene.add(this.rig.root);
+    this.turntable.add(this.rig.root);
+    this.stand(persona);
+  }
+
+  private stand(persona: Persona): void {
+    const encoded = encodePersona(persona);
+    if (encoded === this.shownPersona) return;
+    this.shownPersona = encoded;
+    this.figure?.dispose();
+    this.figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, this.kit);
+    this.figure.root.position.copy(BESIDE_DOOR);
+    this.turntable.add(this.figure.root);
+  }
+
+  private faceCamera(): void {
+    if (!this.figure) return;
+    const at = this.figure.root.getWorldPosition(this.figureAt);
+    const yaw = Math.atan2(at.z - this.camera.position.z, this.camera.position.x - at.x);
+    this.figure.root.rotation.y = yaw - this.turntable.rotation.y;
   }
 
   private resize(): void {
@@ -119,10 +149,12 @@ export class GaragePreview {
     if (this.rig) {
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (!reduceMotion) {
-        this.rig.root.rotation.y += SPIN_RATE * dt;
+        this.turntable.rotation.y += SPIN_RATE * dt;
         this.rig.update(dt, { ...PARKED, steer: Math.sin(now / 900) * 0.6 });
       }
-      this.rig.root.updateMatrixWorld();
+      this.turntable.updateMatrixWorld();
+      this.faceCamera();
+      this.figure?.update(dt);
       this.halos.begin();
       this.halos.push(this.rig.root.matrixWorld, this.lamps);
       this.halos.end();

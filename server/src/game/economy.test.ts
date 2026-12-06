@@ -30,6 +30,7 @@ import type { AdBonusIssuer } from "./progress.ts";
 import type { Simulation, SimulationOptions } from "./simulation.ts";
 
 function finish(sim: Simulation, cab: Cab): GameEvent[] {
+  cab.fare = null;
   cab.timeLeft = TICK_DT / 2;
   return sim.step();
 }
@@ -193,7 +194,6 @@ describe("shift economy", () => {
         guest: false,
         city: "london",
         car: "roadster",
-        driver: "ruby",
         money: cab.money,
         fares: 1,
         rank: 1,
