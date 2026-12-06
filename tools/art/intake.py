@@ -476,7 +476,10 @@ def stage_atlas(image, path, encode_to, scratch):
 
 
 def plain(name, colour):
+    """A new material named exactly `name`: one the input already brought under that name (a fitted piece's `glasses`,
+    an intaken body's `skin`) is renamed out of the way, or the new one would be `name.001` and fail the contract."""
     mat = bpy.data.materials.new(name)
+    mat.rename(name, mode="ALWAYS")
     bsdf = mat.node_tree.nodes["Principled BSDF"]
     bsdf.inputs["Base Color"].default_value = hex_color(colour)
     bsdf.inputs["Roughness"].default_value = 0.8
