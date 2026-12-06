@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: tools/art/intake_dryrun.sh [WORKDIR]
+# Proves intake.py on stand-ins built in Blender (tools/art/intake_standin.py): runs every asset path into WORKDIR
+# (default tools/art/tripo/models/_dryrun, git-ignored) and refreshes the two fixtures behind tools/art/intake.test.ts.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=${1:-$root/tools/art/tripo/models/_dryrun}
+blender=/Applications/Blender.app/Contents/MacOS/Blender
+fixtures=$root/tools/art/intake_fixtures
+
+rm -rf "$work"
+mkdir -p "$work" "$fixtures"
+"$blender" --background --factory-startup --python "$root/tools/art/intake_standin.py" -- "$work/in" > "$work/standin.log"
+
+run() {
+  "$blender" --background --factory-startup --python "$root/tools/art/intake.py" -- "$@" --out "$work/public" --source "$work/source" > "$work/intake.log"
+  grep '^intake:' "$work/intake.log"
+}
+run "$work/in/body_base_male.glb"
+run "$work/in/body_base_female.glb"
+run "$work/in/hair_neat.glb"
+run "$work/in/top_tshirt.glb"
+run "$work/in/cat.glb" --height 0.45
+
+cp "$work/public/models/body_base_male.glb" "$work/public/models/hair_neat.glb" "$fixtures/"
