@@ -204,11 +204,11 @@ export function beaconGlowGeometry(radius: number): BufferGeometry {
   ]);
 }
 
-const LIME: Rgb = [1.07, 1.5, 0.35];
+const LIME: Rgb = [0.6, 0.95, 0.2];
 const HALO_TINT: Rgb = [0.12, 0.24, 0.08];
-const GLINT_TIP: Rgb = [1, 1, 0.75];
-const GLINT_BELLY: Rgb = [0.55, 0.9, 0.25];
-const SHAFT_FOOT: Rgb = [0.6, 1.1, 0.25];
+const GLINT_TIP: Rgb = [0.75, 0.95, 0.45];
+const GLINT_BELLY: Rgb = [0.4, 0.8, 0.2];
+const SHAFT_FOOT: Rgb = [0.35, 0.7, 0.15];
 const DARK: Rgb = [0, 0, 0];
 
 export interface PickupGlowLayout {

@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   ExtrudeGeometry,
   MeshBasicMaterial,
+  ShaderChunk,
   Shape,
   ShapeGeometry,
   Vector3,
@@ -165,13 +166,21 @@ export function customerMarkerGeometry(): BufferGeometry {
   return whole;
 }
 
+const COLOR_INCLUDE = "#include <color_vertex>";
+const INSTANCE_TINT = "vColor.rgb *= instanceColor.rgb;";
+
 export function customerMarkerMaterial(): MeshBasicMaterial {
   const material = new MeshBasicMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      "vColor.rgb *= instanceColor.rgb;",
+    const chunk = ShaderChunk.color_vertex;
+    if (!chunk.includes(INSTANCE_TINT) || !shader.vertexShader.includes(COLOR_INCLUDE)) {
+      throw new Error("color_vertex no longer matches the anchors the customer pin patches");
+    }
+    const masked = chunk.replace(
+      INSTANCE_TINT,
       "vColor.rgb *= mix( vec3( 1.0 ), instanceColor.rgb, vColor.a );",
     );
+    shader.vertexShader = shader.vertexShader.replace(COLOR_INCLUDE, masked);
   };
   material.customProgramCacheKey = () => "customer-marker";
   return material;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { customerMarkerGeometry } from "./peoplePin.ts";
+import { ShaderLib, type WebGLProgramParametersWithUniforms } from "three";
+import { customerMarkerGeometry, customerMarkerMaterial } from "./peoplePin.ts";
 
 describe("customerMarkerGeometry", () => {
   const geometry = customerMarkerGeometry();
@@ -31,5 +32,23 @@ describe("customerMarkerGeometry", () => {
 
   it("is the same on both faces", () => {
     expect(box.max.z).toBeCloseTo(-box.min.z, 6);
+  });
+});
+
+describe("customerMarkerMaterial", () => {
+  const compile = (vertexShader: string) => {
+    const shader = { vertexShader, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
+    customerMarkerMaterial().onBeforeCompile(shader, undefined as never);
+    return shader.vertexShader;
+  };
+
+  it("tints only where the vertex alpha asks", () => {
+    expect(compile(ShaderLib.basic.vertexShader)).toContain(
+      "mix( vec3( 1.0 ), instanceColor.rgb, vColor.a )",
+    );
+  });
+
+  it("refuses a shader that lost its anchor", () => {
+    expect(() => compile("void main() {}")).toThrow(/no longer matches/);
   });
 });
