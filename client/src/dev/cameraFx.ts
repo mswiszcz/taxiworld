@@ -9,6 +9,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
+import { SIGN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CoinView } from "../render/coinView.ts";
@@ -29,6 +30,7 @@ const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
 const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
 const KERB_OFFSET = 3;
 const ROUTE_AHEAD = 220;
+const ROUTE_BEARINGS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, Math.PI];
 
 const PARKED: CabFxInput = {
   speed: 0,
@@ -130,12 +132,19 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] | undefined {
     (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
   );
   const from: Vec2 = [cab.x, cab.y];
-  const ahead: Vec2 = [
-    cab.x + Math.cos(cab.heading) * ROUTE_AHEAD,
-    cab.y + Math.sin(cab.heading) * ROUTE_AHEAD,
-  ];
-  const path = graph.path(from, ahead);
-  return path ? [from, ...path] : undefined;
+  let fallback: Vec2[] | undefined;
+  for (const turn of ROUTE_BEARINGS) {
+    const heading = cab.heading + turn;
+    const path = graph.path(from, [
+      cab.x + Math.cos(heading) * ROUTE_AHEAD,
+      cab.y + Math.sin(heading) * ROUTE_AHEAD,
+    ]);
+    if (!path) continue;
+    const points: Vec2[] = [from, ...path];
+    fallback ??= points;
+    if (routeTurns(points).some((corner) => corner.along <= SIGN_RANGE)) return points;
+  }
+  return fallback;
 }
 
 function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[] {
@@ -188,7 +197,7 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
         false,
       );
       signs.setRoute(points);
-      signs.update(time, 0, ROUTE_AHEAD);
+      signs.update(time, 0);
       return [ribbon.mesh, signs.mesh];
     }
     default:
