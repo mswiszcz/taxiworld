@@ -38,5 +38,5 @@ run "$work/in/ped_casual_man.glb"
 run "$work/in/ped_casual_woman.glb"
 
 cp "$work/public/models/body_base_male.glb" "$work/public/models/body_base_female.glb" "$work/public/models/hair_neat.glb" "$work/public/models/hair_neat_f.glb" \
-  "$work/public/models/top_bomber.glb" "$work/source/crowd/ped_casual_man.glb" "$work/source/crowd/ped_casual_man_far.glb" \
-  "$work/source/crowd/ped_casual_woman.glb" "$fixtures/"
+  "$work/public/models/top_bomber.glb" "$work/public/models/ped_casual_man.glb" "$work/public/models/ped_casual_man_far.glb" \
+  "$work/public/models/ped_casual_woman.glb" "$fixtures/"

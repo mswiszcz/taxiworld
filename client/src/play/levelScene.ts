@@ -60,7 +60,7 @@ export async function loadLevel(
       dayEvents && track(dayEvents, "Streets checked for the day"),
       track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
       track(
-        Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
+        Promise.all([loadLibrary(quality.propAtlas), loadFacadeTiles(quality.facadeTile)]),
         "Cabs washed and waxed",
       ),
     ]);

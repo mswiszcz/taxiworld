@@ -23,7 +23,7 @@
     "schoolgen": "tsx tools/schoolgen/index.ts",
     "citycheck": "tsx client/src/render/buildings/checkCli.ts",
     "metrics": "npm run metrics -w server --",
-    "art:vehicles": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/vehicles.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/characters.py -- client/public/models",
+    "art:vehicles": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/vehicles.py -- client/public/models",
     "art:landmarks": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/landmarks.py -- client/public/models",
     "art:props": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/city_props.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/prop_atlas.py -- client/public/models client/public/textures",
     "art:facades": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/facade_kit.py -- tools/art/source && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/facade_bake.py -- tools/art/source/facade_kit.glb client/public/textures/facade",

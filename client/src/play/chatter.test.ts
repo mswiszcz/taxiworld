@@ -7,7 +7,7 @@ import { Chatter, hailTarget, type ChatterCab, type HailTarget, type Viewport } 
 const HAIL_ID = 7;
 const WIDTH = 800;
 const HEIGHT = 600;
-const HEAD_HEIGHT = 2.1;
+const HEAD_HEIGHT = 1.8;
 const CABBIE_SIZE = { height: 2.07, halfWidth: 1.15 };
 const BUS_SIZE = { height: 3.47, halfWidth: 1.36 };
 const CAB: ChatterCab = { x: -10, y: 0, z: 0, heading: 0, size: CABBIE_SIZE };

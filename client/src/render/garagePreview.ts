@@ -22,6 +22,7 @@ import { loadLibrary } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { STOCK_SHOT, figureSpot, previewShot, type PreviewShot } from "./previewStage.ts";
+import { deviceTraits, selectQuality } from "./quality.ts";
 
 const SPIN_RATE = 0.5;
 
@@ -77,7 +78,7 @@ export class GaragePreview {
     this.resizeObserver.observe(canvas);
     this.resize();
     this.frame = requestAnimationFrame(this.tick);
-    void loadLibrary().then(() => {
+    void loadLibrary(selectQuality(deviceTraits()).propAtlas).then(() => {
       this.ready = true;
       this.rebuild();
     });

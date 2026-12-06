@@ -8,7 +8,7 @@ import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
 
 const RIDER_SECONDS = 1.9;
 const HAIL_RANGE = 90;
-const BUBBLE_HEIGHT = 2.1;
+const BUBBLE_HEIGHT = 1.8;
 
 interface RiderLine {
   text: string;

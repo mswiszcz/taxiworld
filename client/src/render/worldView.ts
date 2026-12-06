@@ -72,12 +72,7 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import {
-  CUSTOMER_HEX,
-  SHIRT_HEX,
-  customerMarkerGeometry,
-  customerRingGeometry,
-} from "./models/people.ts";
+import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
 import { tintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
 import {
@@ -270,7 +265,7 @@ export class WorldView {
     y: 0,
     z: 0,
     yaw: 0,
-    tint: "#ffffff",
+    look: 0,
     lift: 0,
     armLeft: 0,
     armRight: 0,
@@ -842,22 +837,23 @@ export class WorldView {
         : figurePose(cue.mood, frame.time, waiting.id, 0, this.customerPose);
       this.figures.push({
         variant: waiting.id,
+        look: waiting.id,
+        top: tint,
         x,
         y,
         z,
         yaw: reaction.facing ?? yaw,
-        tint,
         ...pose,
         lift: pose.lift + reaction.lift,
       });
       this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
-        this.customerMarkers.push(x, z + 3 + bob, -y, frame.time * 2, 1, tint);
+        this.customerMarkers.push(x, z + 2.7 + bob, -y, frame.time * 2, 1, tint);
         const emblem = emblemFor(waiting.passenger);
-        if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.6 + bob, 1);
+        if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.3 + bob, 1);
         if (frame.stampCustomers.has(waiting.id)) {
-          const stampHeight = emblem ? z + 6.3 + bob : z + 4.6 + bob;
+          const stampHeight = emblem ? z + 6 + bob : z + 4.3 + bob;
           this.drawEmblem("stamp", frame, x, y, stampHeight, 0.85);
         }
       }
@@ -869,11 +865,12 @@ export class WorldView {
       this.shadows.push(jumper.x, jumper.y, ground + jumper.lift, 0, PERSON_FOOTPRINT);
       this.figures.push({
         variant: jumper.id,
+        look: jumper.id,
+        top: jumper.tint,
         x: jumper.x,
         y: jumper.y,
         z: ground,
         yaw: jumper.yaw,
-        tint: jumper.tint,
         ...pose,
         lift: pose.lift + jumper.lift,
       });
@@ -922,7 +919,7 @@ export class WorldView {
         const member = members[k]!;
         this.walkers.place(walker, k, placement);
         figure.variant = member.variant;
-        figure.tint = SHIRT_HEX[member.look % SHIRT_HEX.length]!;
+        figure.look = member.look;
         if (far) {
           const clear = escapeCars(placement.x, placement.y, this.nearCars, this.escaped);
           this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
