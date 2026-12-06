@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   lookStats,
   luma,
+  maskCover,
   probeColour,
   saturation,
   screenBox,
@@ -102,6 +103,19 @@ describe("screenBox", () => {
   describe("without opaque pixels", () => {
     it("is undefined", () => {
       expect(screenBox(frame(4, 4, () => [255, 255, 255, 0]))).toBeUndefined();
+    });
+  });
+});
+
+describe("maskCover", () => {
+  it("is the opaque share of the frame", () => {
+    const mask = frame(10, 10, (x, y) => [0, 0, 0, x < 5 && y < 4 ? 1 : 0]);
+    expect(maskCover(mask)).toBeCloseTo(0.2);
+  });
+
+  describe("without opaque pixels", () => {
+    it("is zero", () => {
+      expect(maskCover(frame(4, 4, () => [255, 255, 255, 0]))).toBe(0);
     });
   });
 });
