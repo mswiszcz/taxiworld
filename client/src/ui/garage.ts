@@ -1,4 +1,5 @@
 import {
+  CAR_IDS,
   CARS,
   COSMETIC_IDS,
   COSMETICS,
@@ -143,34 +144,16 @@ const ACTION_VERBS: Partial<Record<ItemView["action"], string>> = {
   unequip: "Unequip",
 };
 
+function perCar<T>(): Record<CarId, T> {
+  return Object.fromEntries(CAR_IDS.map((car) => [car, {}])) as Record<CarId, T>;
+}
+
 const EMPTY_SHOP: ShopState = {
   balance: 0,
   owned: [],
-  tuning: {
-    cabbie: {},
-    roadster: {},
-    hatch: {},
-    float: {},
-    tuktuk: {},
-    icecream: {},
-    ecar: {},
-    cabrio: {},
-    limo: {},
-    pickup: {},
-  },
+  tuning: perCar(),
   cosmetics: {},
-  parts: {
-    cabbie: {},
-    roadster: {},
-    hatch: {},
-    float: {},
-    tuktuk: {},
-    icecream: {},
-    ecar: {},
-    cabrio: {},
-    limo: {},
-    pickup: {},
-  },
+  parts: perCar(),
   plate: null,
   persona: null,
 };

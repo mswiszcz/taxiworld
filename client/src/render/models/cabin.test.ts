@@ -12,7 +12,7 @@ import {
   type Object3D,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { CAR_IDS } from "@taxiworld/shared";
+import { CAR_IDS, type CarId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
 import { cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
@@ -219,48 +219,61 @@ function extents(points: Vector3[]) {
   };
 }
 
+const CLOSED_CAR_IDS = CAR_IDS.filter((id) => id !== "cabrio");
+
+async function realCab(id: CarId) {
+  const model = await carModel(id);
+  const glass = glassPoints(model);
+  const roof = Math.max(...glass.map((p) => p.y));
+  const boxes = furnishedBoxes(model);
+  return {
+    layout: cabinLayout(model)!,
+    driver: model.getObjectByName("driver_seat")!.position.x,
+    spot: model.getObjectByName("passenger_seat")!.position,
+    windows: extents(glass),
+    roofLine: extents(glass.filter((p) => p.y > roof - ROOF_BAND)),
+    headliner: boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top)),
+  };
+}
+
 describe("real car models", () => {
   for (const id of CAR_IDS) {
     describe(`with the ${id}`, async () => {
-      const model = await carModel(id);
-      const glass = glassPoints(model);
-      const roof = Math.max(...glass.map((p) => p.y));
-      const windows = extents(glass);
-      const roofLine = extents(glass.filter((p) => p.y > roof - ROOF_BAND));
-      const driver = model.getObjectByName("driver_seat")!.position.x;
-      const layout = cabinLayout(model)!;
-      const boxes = furnishedBoxes(model);
-      const spot = model.getObjectByName("passenger_seat")!.position;
-      const headliner = boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top));
+      const { layout, driver, spot } = await realCab(id);
 
       it("seats the rider behind the driver", () => {
         expect(spot.x).toBeLessThan(driver - DRIVER_SEAT_BACK);
       });
 
-      if (layout.roof) {
-        it("seats the rider inside the windows", () => {
-          expect(spot.x).toBeGreaterThan(windows.minX);
-          expect(Math.abs(spot.z)).toBeLessThan(windows.halfWidth);
-        });
+      it("has a roof unless it is the cabrio", () => {
+        expect(layout.roof !== undefined).toBe(id !== "cabrio");
+      });
+    });
+  }
 
-        it("keeps the headliner under the roof", () => {
-          expect(headliner.min.x).toBeGreaterThanOrEqual(roofLine.minX - 1e-6);
-          expect(headliner.max.x).toBeLessThanOrEqual(roofLine.maxX + 1e-6);
-          expect(Math.max(-headliner.min.z, headliner.max.z)).toBeLessThanOrEqual(
-            roofLine.halfWidth + 1e-6,
-          );
-        });
-      } else {
-        it("shows the rider above the belt", () => {
-          expect(spot.y + PASSENGER_SHOULDER).toBeGreaterThan(layout.belt);
-        });
-      }
+  for (const id of CLOSED_CAR_IDS) {
+    describe(`with the closed ${id}`, async () => {
+      const { spot, windows, roofLine, headliner } = await realCab(id);
+
+      it("seats the rider inside the windows", () => {
+        expect(spot.x).toBeGreaterThan(windows.minX);
+        expect(Math.abs(spot.z)).toBeLessThan(windows.halfWidth);
+      });
+
+      it("keeps the headliner under the roof", () => {
+        expect(headliner.min.x).toBeGreaterThanOrEqual(roofLine.minX - 1e-6);
+        expect(headliner.max.x).toBeLessThanOrEqual(roofLine.maxX + 1e-6);
+        expect(Math.max(-headliner.min.z, headliner.max.z)).toBeLessThanOrEqual(
+          roofLine.halfWidth + 1e-6,
+        );
+      });
     });
   }
 
   describe("with the cabrio", () => {
-    it("has the roof down", async () => {
-      expect(cabinLayout(await carModel("cabrio"))!.roof).toBeUndefined();
+    it("shows the rider above the belt", async () => {
+      const { layout, spot } = await realCab("cabrio");
+      expect(spot.y + PASSENGER_SHOULDER).toBeGreaterThan(layout.belt);
     });
   });
 });
