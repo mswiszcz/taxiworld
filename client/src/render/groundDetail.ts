@@ -1,7 +1,6 @@
 import { RepeatWrapping, type MeshStandardMaterial, type Texture } from "three";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
-import { OPEN_SKY, openSkyShade } from "./openSky.ts";
 import type { QualityProfile } from "./quality.ts";
 
 const GROUND_TILE_METRES = 4;
@@ -141,7 +140,7 @@ export function applyGroundDetail(
         detail -= max(bedJoint, headJoint) * vSurface.y * 0.18;`
             : ""
         }
-        diffuseColor.rgb *= (1.0 + detail) * warmth * ${openSkyShade(`${OPEN_SKY.pavement.toFixed(2)} * (vSurface.y + vSurface.z)`)};`,
+        diffuseColor.rgb *= (1.0 + detail) * warmth;`,
       )
       .replace(
         "#include <roughnessmap_fragment>",

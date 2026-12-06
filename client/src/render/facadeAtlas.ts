@@ -7,7 +7,6 @@ import {
 } from "three";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
-import { OPEN_SKY, openSkyShade } from "./openSky.ts";
 import { WALL_OCCLUSION } from "./occlusion.ts";
 import type { QualityProfile } from "./quality.ts";
 import {
@@ -469,7 +468,7 @@ export function facadeMaterial({
           float rise = clamp((vWall.y + vPavement) / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
           baseShade = ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
         }
-        diffuseColor.rgb *= (1.0 - baseShade) * ${openSkyShade(`${OPEN_SKY.roof.toFixed(2)} * (1.0 - vUpright)`)};
+        diffuseColor.rgb *= 1.0 - baseShade;
         if (vFacade.x == ${SHOP_FASCIA.toFixed(1)} || vFacade.x == ${SHOP_FACE.toFixed(1)}) {
           vec4 art = shopArt(vFacade.y, vWall, wallDx, wallDy);
           if (vFacade.x == ${SHOP_FACE.toFixed(1)} && art.a < 0.01) {
