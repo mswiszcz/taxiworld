@@ -10,6 +10,7 @@ import type { HeightOnRoof, RoofPoint } from "../roofShape.ts";
 export const GABLE_COPING = { overhang: 0.05, depth: 0.08 };
 const SEAT_STEP = 0.1;
 const SEAT_SLACK = 1e-3;
+const OPEN_END = 1e-3;
 
 export interface Gable {
   edge: number;
@@ -161,5 +162,22 @@ function copingGeometry(
       },
     ];
   });
+  const cap = (t: number, side: number): Quad => {
+    const h = heightOn(profile, t);
+    return {
+      corners: [at(t, -side, h), at(t, side, h), at(t, side, h + depth), at(t, -side, h + depth)],
+      uv: [
+        [0, h],
+        [2 * overhang, h],
+        [2 * overhang, h + depth],
+        [0, h + depth],
+      ],
+      color: stone,
+      facade: PLAIN,
+      surface: WALL_SURFACE.stone,
+    };
+  };
+  if (from * length > OPEN_END) quads.push(cap(from, 1));
+  if ((1 - to) * length > OPEN_END) quads.push(cap(to, -1));
   return quadGeometry(quads);
 }
