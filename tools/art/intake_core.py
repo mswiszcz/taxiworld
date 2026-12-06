@@ -28,7 +28,8 @@ ANKLE = 0.05
 ELBOW = 0.4
 WRIST = 0.8
 BLEND = 0.03
-ARM_REACH = 0.08
+ARM_REACH = 0.1
+EYE_LINE = 0.6
 
 
 @dataclass(frozen=True)
@@ -239,6 +240,18 @@ class Landmarks:
         return self.floor + ANKLE * self.height
 
 
+def trunk_middle(points, floor, height, cy):
+    """Front-to-back middle of the trunk at its shallowest torso slice (the waist), so a bust, a belly or a seat that
+    deepens other slices does not move it. Points beside the trunk column (arms) are left out."""
+    slices = []
+    for i in range(5):
+        lo = 0.55 + 0.04 * i
+        depths = [p[0] for p in band(points, floor, height, lo, lo + 0.04) if abs(p[1] - cy) < 0.06 * height]
+        if depths:
+            slices.append((max(depths) - min(depths), (min(depths) + max(depths)) / 2))
+    return min(slices)[1] if slices else None
+
+
 def fit_landmarks(points):
     """Body landmarks of an A-posed figure from surface samples: slices of the bounding box, no learning."""
     if not points:
@@ -248,7 +261,10 @@ def fit_landmarks(points):
     if height <= 0:
         raise ValueError("flat point set")
     torso = band(points, floor, height, 0.55, 0.75) or points
-    cx, cy = mean([p[0] for p in torso]), mean([p[1] for p in torso])
+    cy = mean([p[1] for p in torso])
+    cx = trunk_middle(points, floor, height, cy)
+    if cx is None:
+        cx = mean([p[0] for p in torso])
 
     crotch = floor + CROTCH_FALLBACK * height
     step = 0.01 * height
@@ -423,6 +439,32 @@ def surface_weights(point, surface, bones, height):
     return segment_weights(nearest, bones, height)
 
 
+TRUNK = ("hips", "spine", "chest", "neck")
+ARM = ("upper_arm", "forearm", "hand")
+LEG = ("thigh", "shin", "foot")
+PIECE_BONES = {
+    "hair": ("neck", "head"),
+    "hat": ("head",),
+    "glasses": ("head",),
+    "top": (*TRUNK, *ARM),
+    "bottom": ("hips", "spine", *LEG),
+    "shoes": ("shin", "foot"),
+    "gloves": ("forearm", "hand"),
+    "bag": TRUNK,
+}
+
+
+def piece_surface(kind, surface, bones, height):
+    """The body surface samples a `kind` of piece may take weights from: those weighted only to bones that piece can
+    follow, so a jacket hem below the crotch stays with the hips instead of swinging with a thigh."""
+    allowed = PIECE_BONES[kind]
+    return [
+        sample
+        for sample in surface
+        if all(name.removesuffix("_l").removesuffix("_r") in allowed for name in segment_weights(sample, bones, height))
+    ]
+
+
 def feet_face_forward(points):
     """True when the toes lie ahead of the shins (+X), the one reliable facing cue of a standing body."""
     lows, highs = bounds(points)
@@ -453,7 +495,7 @@ def regions(lm):
         "hair": Region(head, (0.10 * h, 0.30 * h)),
         "hat": Region(head, (0.10 * h, 0.30 * h)),
         "glasses": Region(head, (0.06 * h, 0.30 * h)),
-        "top": Region((lm.hip - 0.12 * h, lm.neck_bottom + 0.08 * h), (0.20 * h, 1.4 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
+        "top": Region((lm.hip - 0.12 * h, lm.neck_bottom + 0.08 * h), (0.20 * h, 1.6 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
         "bottom": Region((lm.floor, lm.hip + 0.12 * h), (0.15 * h, 0.40 * h)),
         "shoes": Region((lm.floor - 0.03 * h, lm.ankle + 0.12 * h), (0.12 * h, 0.45 * h)),
         "gloves": Region((lm.tip_l[2] - 0.05 * h, lm.shoulder), (0.30 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
@@ -479,6 +521,11 @@ def fit_problems(name, kind, points, lm):
         problems.append(f"{name}: off the body centre line by {abs((lows[1] + highs[1]) / 2 - lm.cy):.2f} m")
     if not lm.cx - 0.2 * lm.height <= (lows[0] + highs[0]) / 2 <= lm.cx + 0.2 * lm.height:
         problems.append(f"{name}: not centred front to back on the body")
+    if kind == "hat":
+        eyes = lm.neck_top + EYE_LINE * (lm.top - lm.neck_top)
+        face = [p[2] for p in points if p[0] > lm.cx + 0.05 * lm.height]
+        if face and min(face) < eyes:
+            problems.append(f"{name}: its front reaches down to z {min(face):.2f} m, below the eye line at {eyes:.2f} m")
     return problems
 
 

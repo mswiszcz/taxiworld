@@ -1,7 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Box3, type BufferAttribute, type Material, type Object3D, type SkinnedMesh } from "three";
+import {
+  Box3,
+  Vector3,
+  type BufferAttribute,
+  type Material,
+  type Object3D,
+  type SkinnedMesh,
+} from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { FACE_PRESETS, PERSONA_PIECE_IDS } from "../../shared/src/persona.ts";
@@ -51,6 +58,31 @@ const PRESET_PARTS: Record<string, string[]> = {
   nose: ["nose"],
 };
 
+const FACE_MATERIALS = ["eye", "brow", "mouth", "nose"];
+
+function trunkDepth(scene: Object3D): { middle: number; hips: number } {
+  scene.updateMatrixWorld(true);
+  const bones = skinned(scene).skeleton.bones;
+  const at = (name: string) =>
+    bones.find((bone) => bone.name === name)!.getWorldPosition(new Vector3());
+  const hips = at("hips");
+  const top = at("spine").y;
+  let front = -Infinity;
+  let back = Infinity;
+  for (const mesh of skinnedMeshes(scene)) {
+    if (FACE_MATERIALS.includes((mesh.material as Material).name)) continue;
+    const position = mesh.geometry.getAttribute("position") as BufferAttribute;
+    for (let i = 0; i < position.count; i++) {
+      const point = new Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(point.z - hips.z) < 0.1 && point.y >= hips.y && point.y <= top) {
+        front = Math.max(front, point.x);
+        back = Math.min(back, point.x);
+      }
+    }
+  }
+  return { middle: (front + back) / 2, hips: hips.x };
+}
+
 function moves(mesh: SkinnedMesh, key: string): boolean {
   const delta = mesh.geometry.morphAttributes.position![mesh.morphTargetDictionary![key]!]!;
   return Array.from(delta.array as Float32Array).some((value) => Math.abs(value) > 1e-6);
@@ -74,6 +106,7 @@ describe("intake output", () => {
   it("passes the art:check rules for its family", async () => {
     const reports: ModelReport[] = [
       (await load("body_base_male.glb")).report,
+      (await load("body_base_female.glb")).report,
       (await load("hair_neat.glb")).report,
       (await load("hair_neat_f.glb")).report,
       (await load("top_bomber.glb")).report,
@@ -128,6 +161,36 @@ describe("intake output", () => {
       for (const mesh of skinnedMeshes(gltf.scene)) {
         expect(mesh.morphTargetInfluences?.length).toBeGreaterThan(0);
         expect(mesh.morphTargetInfluences!.every((weight) => weight === 0)).toBe(true);
+      }
+    });
+
+    it("centres the trunk on its bones", async () => {
+      for (const file of ["body_base_male.glb", "body_base_female.glb"]) {
+        const { middle, hips } = trunkDepth((await load(file)).gltf.scene);
+        expect(Math.abs(middle - hips), file).toBeLessThan(0.01);
+      }
+    });
+
+    it("weights face parts to the head alone", async () => {
+      const { gltf } = await load("body_base_male.glb");
+      const parts = skinnedMeshes(gltf.scene).filter((mesh) =>
+        FACE_MATERIALS.includes((mesh.material as Material).name),
+      );
+      expect(parts.map((mesh) => (mesh.material as Material).name).sort()).toEqual(
+        [...FACE_MATERIALS].sort(),
+      );
+      for (const part of parts) {
+        const joints = part.geometry.getAttribute("skinIndex");
+        const weights = part.geometry.getAttribute("skinWeight");
+        for (let i = 0; i < joints.count; i++) {
+          for (let k = 0; k < 4; k++) {
+            const weight = weights.getComponent(i, k);
+            if (weight > 0) {
+              expect(part.skeleton.bones[joints.getComponent(i, k)]!.name).toBe("head");
+              expect(weight).toBeCloseTo(1, 3);
+            }
+          }
+        }
       }
     });
 

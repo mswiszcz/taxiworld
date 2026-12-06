@@ -46,6 +46,7 @@ UNBAKED = (0.18, 0.18, 0.18, 1.0)
 KTX2_SIZES = (1024, 512, 256)
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
+SAMPLE_GRID = 6
 SURFACE_LIMIT = 6000
 FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E", "nose": "#FFFFFF"}
 FACE_PART = re.compile(rf"^({'|'.join((*core.FACE_PARTS, core.NOSE))})(\.\d+)?$")
@@ -94,7 +95,8 @@ def import_meshes(path):
 
 
 def surface_samples(mesh):
-    """Vertices plus each triangle's centroid and edge midpoints, enough density for the slice tests."""
+    """Vertices plus a barycentric grid on every triangle, so a slice through a large low-poly triangle is still
+    sampled across its full width."""
     mesh.calc_loop_triangles()
     vertices = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
     mesh.vertices.foreach_get("co", vertices)
@@ -102,7 +104,9 @@ def surface_samples(mesh):
     corners = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
     mesh.loop_triangles.foreach_get("vertices", corners)
     a, b, c = (vertices[corners[i::3]] for i in range(3))
-    return np.concatenate([vertices, (a + b) / 2, (b + c) / 2, (c + a) / 2, (a + b + c) / 3])
+    grid = np.array([(i, j, SAMPLE_GRID - i - j) for i in range(SAMPLE_GRID + 1) for j in range(SAMPLE_GRID + 1 - i)]) / SAMPLE_GRID
+    inside = np.einsum("gk,kti->gti", grid, np.stack([a, b, c])).reshape(-1, 3)
+    return np.concatenate([vertices, inside])
 
 
 def points_of(objects):
@@ -322,12 +326,18 @@ def build_armature(bones, parent):
 
 def skin(obj, bones, rig, height, surface=None):
     """Rigid segment weights, one vertex group per bone, and the armature modifier. A piece takes the weights of the
-    nearest point of the body `surface` it was fitted on."""
+    nearest point of the body `surface` it was fitted on; face parts follow the head alone."""
+    face = {i for part in (*core.FACE_PARTS, core.NOSE) for i in vertex_group_indices(obj, f"face_{part}")}
     groups = {b.name: obj.vertex_groups.new(name=b.name) for b in bones}
     weights = []
     for vertex in obj.data.vertices:
         point = tuple(vertex.co)
-        shares = core.surface_weights(point, surface, bones, height) if surface else core.segment_weights(point, bones, height)
+        if vertex.index in face:
+            shares = {"head": 1.0}
+        elif surface:
+            shares = core.surface_weights(point, surface, bones, height)
+        else:
+            shares = core.segment_weights(point, bones, height)
         weights.append(shares)
         for bone, share in shares.items():
             groups[bone].add([vertex.index], share, "REPLACE")
@@ -504,7 +514,9 @@ def main():
         bones = core.skeleton(landmarks)
         rig = build_armature(bones, root)
         low.parent = rig
-        surface = body_points[:: max(1, len(body_points) // SURFACE_LIMIT)] if body_points else None
+        surface = None
+        if body_points:
+            surface = core.piece_surface(kind, body_points[:: max(1, len(body_points) // SURFACE_LIMIT)], bones, landmarks.height)
         weights = skin(low, bones, rig, landmarks.height, surface)
         if kind == "body":
             keys = shape_keys(low, bones, weights, landmarks.height)

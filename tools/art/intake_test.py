@@ -292,6 +292,20 @@ class TestPieceFit(unittest.TestCase):
         top = block((-0.14, -0.30, 0.95), (0.14, 0.30, 1.42))
         self.assertEqual(core.fit_problems("top_tshirt", "top", top, self.lm), [])
 
+    def sleeved(self, reach):
+        top = block((-0.14, -0.2, 0.95), (0.14, 0.2, 1.42))
+        for sign in (1, -1):
+            shoulder = (0.0, sign * 0.19, 1.33)
+            direction = (0.0, sign * math.sin(math.radians(35)), -math.cos(math.radians(35)))
+            top += tube(shoulder, core.add(shoulder, core.mul(direction, reach)), 0.065)
+        return core.fit_problems("top_oxford", "top", top, self.lm)
+
+    def test_sleeves_to_the_wrists_fit(self):
+        self.assertEqual(self.sleeved(0.48), [])
+
+    def test_sleeves_past_the_hands_are_too_wide(self):
+        self.assertTrue(any("wide" in p for p in self.sleeved(0.75)))
+
     def test_a_piece_off_to_the_side_is_reported(self):
         top = block((-0.14, 0.5, 0.95), (0.14, 1.1, 1.42))
         self.assertTrue(any("centre line" in p for p in core.fit_problems("top_tshirt", "top", top, self.lm)))
@@ -490,6 +504,36 @@ class TestRefit(unittest.TestCase):
         self.assertClose(core.refit_point((0.0, 0.0, 1.0), {"shin_l": 0.5, "thigh_l": 0.5}, source, target), (0.0, 0.0, 1.1))
 
 
+class TestHatFront(unittest.TestCase):
+    lm = core.fit_landmarks(mannequin())
+
+    def problems(self, points):
+        return core.fit_problems("hat_x", "hat", points, self.lm)
+
+    def test_a_hat_above_the_brows_fits(self):
+        self.assertEqual(self.problems(tube((0.0, 0.0, 1.67), (0.0, 0.0, 1.72), 0.19)), [])
+
+    def test_a_hat_over_the_eyes_fails(self):
+        problems = self.problems(tube((0.0, 0.0, 1.58), (0.0, 0.0, 1.66), 0.19))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("below the eye line", problems[0])
+
+    def test_ear_flaps_at_the_sides_fit(self):
+        flaps = block((-0.05, 0.17, 1.5), (0.05, 0.2, 1.68)) + block((-0.05, -0.2, 1.5), (0.05, -0.17, 1.68))
+        self.assertEqual(self.problems(tube((0.0, 0.0, 1.67), (0.0, 0.0, 1.72), 0.19) + flaps), [])
+
+
+class TestTrunkMiddle(unittest.TestCase):
+    def test_a_bust_does_not_move_the_trunk(self):
+        bust = sphere((0.11, 0.07, 1.2), 0.05) + sphere((0.11, -0.07, 1.2), 0.05)
+        lm = core.fit_landmarks(mannequin() + bust)
+        self.assertAlmostEqual(lm.cx, 0.0, delta=0.01)
+
+    def test_a_shifted_trunk_moves_the_middle(self):
+        lm = core.fit_landmarks(moved(mannequin(), (0.3, 0.0, 0.0)))
+        self.assertAlmostEqual(lm.cx, 0.3, delta=0.01)
+
+
 class TestSkeletonSymmetry(unittest.TestCase):
     def test_uneven_arms_fit_a_mirrored_rig(self):
         lm = core.fit_landmarks(mannequin())
@@ -533,7 +577,7 @@ class TestPieceWeights(unittest.TestCase):
 
     def test_the_whole_hand_follows_the_hand(self):
         for sign, side in ((1, "l"), (-1, "r")):
-            for offset in ((0.0, 0.0, -0.07), (0.0, -sign * 0.06, -0.04), (0.07, 0.0, 0.0)):
+            for offset in ((0.0, 0.0, -0.07), (0.0, 0.0, -0.11), (0.0, -sign * 0.06, -0.04), (0.07, 0.0, 0.0)):
                 point = core.add(self.sleeve(sign, 0.56, 0.0), offset)
                 self.assertEqual(core.segment_weights(point, self.bones, 1.75), {f"hand_{side}": 1.0})
 
@@ -553,6 +597,17 @@ class TestPieceWeights(unittest.TestCase):
     def test_mid_shin_follows_the_shin(self):
         self.assertEqual(self.weights((0.0, 0.1 + 0.075, 0.27)), {"shin_l": 1.0})
         self.assertEqual(self.weights((0.075, -0.1, 0.27)), {"shin_r": 1.0})
+
+    def piece_weights(self, kind, point):
+        return core.surface_weights(point, core.piece_surface(kind, self.body, self.bones, 1.75), self.bones, 1.75)
+
+    def test_a_jacket_hem_stays_off_the_thighs(self):
+        for y in (0.1, -0.1):
+            weights = self.piece_weights("top", (0.12, y, 0.7))
+            self.assertFalse(any(name.startswith(("thigh", "shin")) for name in weights), weights)
+
+    def test_trousers_still_follow_the_shin(self):
+        self.assertEqual(self.piece_weights("bottom", (0.0, 0.1 + 0.075, 0.27)), {"shin_l": 1.0})
 
     def test_a_shoe_follows_the_foot(self):
         self.assertEqual(self.weights((0.17, 0.1, 0.06)), {"foot_l": 1.0})
