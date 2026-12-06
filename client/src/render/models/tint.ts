@@ -18,7 +18,7 @@ export const tintMaterial = reflectSky(
     roughness: 0.6,
     flatShading: true,
   }),
-  REFLECTION.paint,
+  REFLECTION.baked,
 );
 tintMaterial.onBeforeCompile = (shader) => {
   shader.vertexShader = shader.vertexShader

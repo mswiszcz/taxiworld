@@ -587,7 +587,7 @@ export class WorldView {
   private cabMaterial(map: Texture): MeshStandardMaterial {
     let material = this.cabMaterials.get(map);
     if (!material) {
-      material = this.own(reflectSky(bakedMaterial.clone(), REFLECTION.paint));
+      material = this.own(reflectSky(bakedMaterial.clone(), REFLECTION.baked));
       material.map = map;
       this.cabMaterials.set(map, material);
     }
