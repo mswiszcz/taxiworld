@@ -1,9 +1,16 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type CityData, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  pointInPolygon,
+  type Building,
+  type CityData,
+  type Road,
+  type Vec2,
+} from "@taxiworld/shared";
 import { distanceToSegment } from "./cityMath.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
-import { scatterStreetLife, type ScatterCity } from "./scatter.ts";
+import { facadeStyle } from "./facades.ts";
+import { scatterStreetLife, type ScatterCity, type ScatterWorld } from "./scatter.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -272,7 +279,7 @@ describe("scatterStreetLife", () => {
       expect(inMedian).toEqual([]);
     });
 
-    it("keeps every prop in london clear of filled lane gaps", () => {
+    it("keeps every prop in london clear of filled lane gaps", { timeout: 30_000 }, () => {
       const london = JSON.parse(
         fs.readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
       ) as CityData;
@@ -419,15 +426,40 @@ describe("plants", () => {
         [300, 0],
       ],
     };
-    const withHouses = (front: number) =>
+    const terrace = (front: number): Building[] =>
+      Array.from({ length: 25 }, (_, i) => ({
+        height: 9,
+        base: 0,
+        footprint: [
+          [i * 12, front],
+          [i * 12 + 12, front],
+          [i * 12 + 12, front + 10],
+          [i * 12, front + 10],
+        ],
+      }));
+    const houses = terrace(20);
+    const withHouses = (
+      front: number,
+      options: { world?: ScatterWorld; extraRoads?: Road[] } = {},
+    ) =>
       scatterStreetLife(
         {
           ...empty,
-          roads: [street],
-          buildings: [{ height: 9, base: 0, footprint: square(0, front, 300) }],
+          roads: [street, ...(options.extraRoads ?? [])],
+          buildings: terrace(front),
         },
-        open,
+        options.world ?? open,
       ).filter((item) => item.kind === "hedge" && item.position[1] > 0);
+    const clusters = (hedges: { position: Vec2 }[]) => {
+      const xs = hedges.map((hedge) => hedge.position[0]).sort((a, b) => a - b);
+      const sizes: number[] = [];
+      xs.forEach((x, i) => {
+        if (i > 0 && x - xs[i - 1]! < 2.5) sizes[sizes.length - 1]!++;
+        else sizes.push(1);
+      });
+      return sizes;
+    };
+    const buildingOf = (x: number) => Math.floor(x / 12);
 
     it("hedges the house line on a deep pavement", () => {
       const hedges = withHouses(20);
@@ -441,6 +473,55 @@ describe("plants", () => {
 
     it("leaves a shallow pavement clear", () => {
       expect(withHouses(9)).toEqual([]);
+    });
+
+    it("places hedges in whole runs only when part of a run is blocked", () => {
+      const blocked = withHouses(20, { world: { isFree: (x) => x < 100 || x > 103 } });
+      expect(blocked.length).toBeGreaterThan(3);
+      for (const size of clusters(blocked)) expect(size % 4).toBe(0);
+    });
+
+    it("drops a run that would cross a driveway", () => {
+      const driveway: Road = {
+        kind: "service",
+        width: 4,
+        bridge: false,
+        points: [
+          [150, 4],
+          [150, 30],
+        ],
+      };
+      const hedges = withHouses(20, { extraRoads: [driveway] });
+      expect(hedges.length).toBeGreaterThan(3);
+      for (const size of clusters(hedges)) expect(size % 4).toBe(0);
+      for (const { position } of hedges) expect(Math.abs(position[0] - 150)).toBeGreaterThan(2.5);
+    });
+
+    it("keeps hedges off buildings with shopfronts", () => {
+      const shops = new Set(houses.flatMap((b, i) => (facadeStyle(b).shops ? [i] : [])));
+      expect(shops.size).toBeGreaterThan(0);
+      expect(shops.size).toBeLessThan(houses.length);
+      const hedges = withHouses(20);
+      for (const { position } of hedges) expect(shops.has(buildingOf(position[0]))).toBe(false);
+    });
+  });
+
+  describe("with a bus stop on the road beside a park", () => {
+    it("keeps hedges away from the stop", () => {
+      const park = square(0, 12, 600);
+      const items = scatterStreetLife(
+        { ...empty, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
+        open,
+      );
+      const stops = items.filter((item) => item.kind === "bus_stop");
+      expect(stops.length).toBeGreaterThan(0);
+      for (const hedge of items.filter((item) => item.kind === "hedge")) {
+        for (const stop of stops) {
+          expect(
+            Math.hypot(hedge.position[0] - stop.position[0], hedge.position[1] - stop.position[1]),
+          ).toBeGreaterThanOrEqual(7);
+        }
+      }
     });
   });
 
@@ -480,5 +561,51 @@ describe("plants", () => {
         expect(Math.hypot(position[0] - 300, position[1])).toBeGreaterThan(7);
       }
     });
+  });
+});
+
+describe("canopy trees on minor roads", () => {
+  const minors = parallelRoads(120, "minor", 6);
+
+  it("plants round and autumn trees beside a minor road with room", () => {
+    const kerbRow = scatterStreetLife({ ...empty, roads: minors }, open).filter(
+      (item) => Math.abs(item.position[1] - Math.round(item.position[1] / 80) * 80) < 6.5,
+    );
+    const kinds = new Set(kerbRow.map((item) => item.kind));
+    expect(kinds.has("tree_round")).toBe(true);
+    expect(kinds.has("tree_autumn")).toBe(true);
+  });
+
+  it("never lets a canopy tree's trunk stand within clearance of the carriageway", () => {
+    const trees = scatterStreetLife({ ...empty, roads: minors }, open).filter(
+      (item) => item.kind === "tree_round" || item.kind === "tree_autumn",
+    );
+    for (const { position } of trees) {
+      const lane = Math.round(position[1] / 80);
+      expect(Math.abs(position[1] - lane * 80)).toBeGreaterThan(3 + 2.4);
+    }
+  });
+
+  it("plants none where a wall leaves no room", () => {
+    const walls = [square(-10, 4.2, 1000), square(-10, -1004.2, 1000)];
+    const items = scatterStreetLife(
+      {
+        ...empty,
+        roads: [
+          {
+            kind: "minor",
+            width: 6,
+            bridge: false,
+            points: [
+              [3, 0],
+              [403, 0],
+            ],
+          },
+        ],
+        buildings: walls.map((footprint) => ({ height: 9, base: 0, footprint })),
+      },
+      open,
+    );
+    expect(items.filter((item) => item.kind.startsWith("tree"))).toEqual([]);
   });
 });

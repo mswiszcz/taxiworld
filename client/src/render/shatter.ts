@@ -204,9 +204,10 @@ export function shatterChunks(
   impact: Impact,
   budget: number,
   random: () => number,
+  size: number,
 ): Chunk[] {
-  const spread = { height: PROP_BODIES[kind].height, halfSpan: 0, heading: 0 };
-  return spray(BREAK_RECIPES[kind].parts, chunkCount(kind, budget), spread, impact, random);
+  const spread = { height: PROP_BODIES[kind].height * size, halfSpan: 0, heading: 0 };
+  return spray(BREAK_RECIPES[kind].parts, chunkCount(kind, budget), spread, impact, random, size);
 }
 
 export function adChunkCount(kind: AdBreakKind, budget: number): number {
@@ -225,7 +226,7 @@ export function shatterAdChunks(
     halfSpan: face.width / 2,
     heading: impact.heading,
   };
-  return spray(AD_BREAK_RECIPES[kind].parts, adChunkCount(kind, budget), spread, impact, random);
+  return spray(AD_BREAK_RECIPES[kind].parts, adChunkCount(kind, budget), spread, impact, random, 1);
 }
 
 function spray(
@@ -234,6 +235,7 @@ function spray(
   { height, halfSpan, heading }: Spread,
   impact: Impact,
   random: () => number,
+  size: number,
 ): Chunk[] {
   const alongX = -Math.sin(heading);
   const alongY = Math.cos(heading);
@@ -259,7 +261,7 @@ function spray(
         vy: dirY * push * (0.6 + random() * 0.8) + Math.sin(angle) * outward,
         vz: 3 + random() * 5,
         color: part.color,
-        size: part.size * (0.7 + random() * 0.6),
+        size: part.size * size * (0.7 + random() * 0.6),
         life: 1.6 + random() * 0.8,
         dims: part.dims,
       });

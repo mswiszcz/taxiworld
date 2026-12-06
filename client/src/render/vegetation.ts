@@ -16,7 +16,6 @@ const SCALED: ReadonlySet<ScatterKind> = new Set([
   "tree_autumn",
   "bush",
 ]);
-export const FOLIAGE_KINDS: ReadonlySet<ScatterKind> = new Set([...HUE_TINTED, ...VALUE_TINTED]);
 
 const MIN_SIZE = 0.85;
 const SIZE_SPAN = 0.35;

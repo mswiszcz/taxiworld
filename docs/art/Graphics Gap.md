@@ -101,7 +101,7 @@ The packs are `walls-512` and `ground-512` on desktop and phone, and the 256 px 
 
 ### 6. Dressing, sky and landmarks (medium)
 
-- **Street dressing:** more trees and planters along streets, and buses in traffic. Instances already cost one draw per batch, so the cost is triangles. Keep trees at ≤ 200 tris.
+- **Street dressing:** more trees and planters along streets, and buses in traffic. Instances already cost one draw per batch, so the cost is triangles. Trees are ≤ 420 tris with a 90-tri far LOD ([[City and Landmarks#Prop atlas]]).
 - **Sky:** a painted panorama with clouds, in place of the cloud models.
 - **Landmarks:** rebuild against their boards on a landmark atlas, and check which streets frame them.
 - **Street detail:** bevelled kerbs and bolder lane markings in `roadBed` and `streetMarkings`.

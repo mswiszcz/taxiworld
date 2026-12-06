@@ -117,6 +117,10 @@ export class StreetLife {
     this.glow.computeBoundingSphere();
   }
 
+  sizeOf(id: number): number {
+    return this.placements[id]!.size;
+  }
+
   setBroken(id: number, broken: boolean): void {
     if (broken) this.broken.add(id);
     else this.broken.delete(id);

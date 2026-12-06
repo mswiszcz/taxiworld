@@ -35,6 +35,7 @@ export interface Smasher {
 interface Placed {
   index: number;
   kind: ScatterKind;
+  size: number;
   x: number;
   y: number;
   base: number;
@@ -43,10 +44,21 @@ interface Placed {
 export class PropGrid {
   private readonly grid = new SpatialGrid<Placed>(CELL);
 
-  constructor(items: readonly ScatterItem[], groundAt: (x: number, y: number) => number) {
+  constructor(
+    items: readonly ScatterItem[],
+    groundAt: (x: number, y: number) => number,
+    sizeOf: (index: number) => number,
+  ) {
     items.forEach((item, index) => {
       const [x, y] = item.position;
-      this.grid.insertBox(x, y, x, y, { index, kind: item.kind, x, y, base: groundAt(x, y) });
+      this.grid.insertBox(x, y, x, y, {
+        index,
+        kind: item.kind,
+        size: sizeOf(index),
+        x,
+        y,
+        base: groundAt(x, y),
+      });
     });
   }
 
@@ -56,8 +68,10 @@ export class PropGrid {
     for (const prop of this.grid.near(smasher.x, smasher.y, body + CELL)) {
       if (skip(prop.index)) continue;
       const { hitRadius, height } = PROP_BODIES[prop.kind];
-      if (smasher.z - prop.base > height) continue;
-      if (Math.hypot(prop.x - smasher.x, prop.y - smasher.y) >= body + hitRadius) continue;
+      if (smasher.z - prop.base > height * prop.size) continue;
+      if (Math.hypot(prop.x - smasher.x, prop.y - smasher.y) >= body + hitRadius * prop.size) {
+        continue;
+      }
       found.push(prop.index);
     }
     return found.sort((a, b) => a - b);

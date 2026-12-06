@@ -18,6 +18,7 @@ import {
   signedArea,
   tangentAt,
 } from "./cityMath.ts";
+import { facadeStyle } from "./facades.ts";
 import { findJunctions } from "./streetMarkings.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
@@ -100,6 +101,8 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   bus_stop: 0.5,
   planter: 0.8,
 };
+
+const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
 
 const LANDMARK_KEEPOUT = 9;
 const SPAWN_KEEPOUT = 3;
@@ -203,7 +206,7 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     salt: 3,
     dense: true,
     uniform: 0.75,
-    lined: 0.4,
+    lined: 0.43,
   },
   {
     kinds: ["pedestrian"],
@@ -263,6 +266,7 @@ const GARDEN_SETBACK = 1;
 const GARDEN_KEEP = 0.5;
 const HEDGE_PITCH = 2.05;
 const HEDGE_RUN = 4;
+const BUS_STOP_CLEAR = 7;
 
 const shopfrontKind = (unit: number): ScatterKind =>
   unit < 0.3 ? "planter" : unit < 0.55 ? "flower_planter" : unit < 0.85 ? "bench" : "post_box";
@@ -281,6 +285,7 @@ class Placer {
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
   private readonly ramps: RampProp[];
+  private readonly shopBuildings: ReadonlySet<number>;
 
   constructor(
     city: ScatterCity,
@@ -288,6 +293,9 @@ class Placer {
     keepouts: readonly Keepout[],
   ) {
     this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
+    this.shopBuildings = new Set(
+      city.buildings.flatMap((building, index) => (facadeStyle(building).shops ? [index] : [])),
+    );
     const snappedRoads = snapRoadEndpoints(
       city.roads,
       (x, y) => this.footprints.containing(x, y).length > 0,
@@ -343,7 +351,25 @@ class Placer {
     return undefined;
   }
 
+  hasShops(x: number, y: number): boolean {
+    return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
+  }
+
+  placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean {
+    if (!positions.every((position) => this.fits(kind, position))) return false;
+    for (const position of positions) this.place(kind, position, heading);
+    return true;
+  }
+
   place(kind: ScatterKind, position: Vec2, heading: number): boolean {
+    if (!this.fits(kind, position)) return false;
+    const item = { kind, position, heading };
+    this.items.push(item);
+    this.occupied.insertBox(position[0], position[1], position[0], position[1], item);
+    return true;
+  }
+
+  private fits(kind: ScatterKind, position: Vec2): boolean {
     const [x, y] = position;
     const radius = RADIUS[kind];
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + radius * 0.5)) return false;
@@ -362,10 +388,20 @@ class Placer {
       const gap = RADIUS[other.kind] + radius;
       if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return false;
     }
-    const item = { kind, position, heading };
-    this.items.push(item);
-    this.occupied.insertBox(x, y, x, y, item);
+    if (kind === "hedge" && this.nearBusStop(x, y)) return false;
     return true;
+  }
+
+  private nearBusStop(x: number, y: number): boolean {
+    for (const other of this.occupied.near(x, y, BUS_STOP_CLEAR)) {
+      if (
+        other.kind === "bus_stop" &&
+        Math.hypot(other.position[0] - x, other.position[1] - y) < BUS_STOP_CLEAR
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private addKeepout(keepout: Keepout): void {
@@ -474,14 +510,21 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
           ? [step % 2 === 0 ? 1 : -1]
           : [hash2(px, py, rule.salt + 50) < 0.5 ? 1 : -1];
     for (const side of sides) {
-      const offset = road.width / 2 + rule.offset;
-      const x = px - ty * side * offset;
-      const y = py + tx * side * offset;
-      if (hash2(x, y, rule.salt) >= keep) continue;
-      const heading = Math.atan2(-tx * side, ty * side);
+      const baseOffset = road.width / 2 + rule.offset;
+      const baseX = px - ty * side * baseOffset;
+      const baseY = py + tx * side * baseOffset;
+      if (hash2(baseX, baseY, rule.salt) >= keep) continue;
       const unit =
-        hash2(x, y, rule.salt + 150) < (rule.uniform ?? 0) ? species : hash2(x, y, rule.salt + 100);
-      placer.place(rule.pick(unit), [x, y], heading);
+        hash2(baseX, baseY, rule.salt + 150) < (rule.uniform ?? 0)
+          ? species
+          : hash2(baseX, baseY, rule.salt + 100);
+      const kind = rule.pick(unit);
+      const offset = road.width / 2 + Math.max(rule.offset, standOff(kind));
+      placer.place(
+        kind,
+        [px - ty * side * offset, py + tx * side * offset],
+        Math.atan2(-tx * side, ty * side),
+      );
     }
   }
 }
@@ -511,14 +554,14 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
         hash2(px + nx * front, py + ny * front, 44) < GARDEN_KEEP * density;
       if (garden) {
         const d = front - GARDEN_SETBACK;
-        for (let k = 0; k < HEDGE_RUN; k++) {
+        const run = Array.from({ length: HEDGE_RUN }, (_, k): Vec2 => {
           const along = (k - (HEDGE_RUN - 1) / 2) * HEDGE_PITCH;
-          placer.place(
-            "hedge",
-            [px + nx * d + tx * along, py + ny * d + ty * along],
-            Math.atan2(ty, tx),
-          );
-        }
+          return [px + nx * d + tx * along, py + ny * d + ty * along];
+        });
+        const shopsBehind = run.some(([x, y]) =>
+          placer.hasShops(x + nx * (GARDEN_SETBACK + 0.3), y + ny * (GARDEN_SETBACK + 0.3)),
+        );
+        if (!shopsBehind) placer.placeRun("hedge", run, Math.atan2(ty, tx));
       } else if (front !== undefined && pavement! >= SHOPFRONT_MIN) {
         const d = front - SHOPFRONT_GAP;
         const x = px + nx * d;
