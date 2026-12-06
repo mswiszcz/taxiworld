@@ -1,0 +1,47 @@
+# Waterfront and landmarks (Fidelity Plan 6.2 and 6.3)
+
+Branch `feat/waterfront-landmarks`, base `0f37ed81`. Source: [[Low-Poly Fidelity Plan]] items 6.2 and 6.3, [[Fidelity Gap - Environment]] T11 and T13, [[Fidelity Gap - Art Direction]] T10.
+
+## Decisions
+
+The user set the goal and asked not to be stopped for questions; these are the lead's calls.
+
+- **Low-end first.** Every item has a `phone` and `low` form. No new draw calls, textures or materials. See `briefs/wl-common.md`.
+- **Models stay Blender scripts.** Landmarks are built by `tools/art/landmarks.py`, props by `tools/art/city_props.py` and `tools/art/prop_atlas.py`. Tripo is not used: every piece here is a tune of a scripted model or a small original prop that fits the existing atlas.
+- **Parapet and physics.** The shore collider already exists: `CollisionWorld.shoreWalls` holds every `Waterfront.edges` segment at zero width. The parapet is drawn on exactly those edges and entirely on the river side of each edge, so the cab stops where the stone starts. Physics does not change.
+- **Lamps stand on the parapet**, on small piers, every 18 m. They are visual only: the cab cannot reach them, so they have no collider and are not smashable.
+- **Piers are visual only**, over the water behind the parapet, at 2 to 3 hashed sites on long straight shore runs.
+- **No `boat_sail`.** It is an SF prop and SF is not in work.
+- **Water colour.** Texture ramps from `#1D7FD8` (trough) to `#3FA9F5` (swell) with near-white crests; the terrain's water node colour follows.
+- **Landmark budget.** At most 15,000 triangles per model (`tools/art/budgets.json`), and each tuned model grows by at most 2,000 triangles over today.
+- **Palace turrets** are `palace_pinnacle` instances at three times the pinnacle scale, every 30 to 40 m along the river front only.
+- **Viewpoints.** Three London viewpoints (position on a drivable road plus heading) where Elizabeth Tower or the Eye fills at least 8 % of frame height at the Close chase framing. They feed fare routes: the server offers fares whose route passes each viewpoint along its heading.
+
+## Pitfalls
+
+- A model's axis and origin are part of any contract between the Blender script and the code that places it. State both.
+- Before changing a function signature, `rg` its callers in tests too.
+- Never chain a commit after a merge without `&&`.
+- Screenshots committed to git: JPEG, capped (see `briefs/wl-common.md`).
+- Geometry authored blind is wrong: every art or geometry task looks at a rendered still before it commits.
+- A visual effect asked for by name gets a measurable floor (8 % of frame height; parapet 1.1 m; lamps every 18 m).
+
+## Tasks
+
+| #   | Task                                                        | Tier   | Branch         | Depends | Status  | Verified SHA | Next action |
+| --- | ----------------------------------------------------------- | ------ | -------------- | ------- | ------- | ------------ | ----------- |
+| T1  | Landmark models: tower, Eye, pinnacles, palace turrets      | opus   | `wl-landmarks` |         | pending |              | dispatch    |
+| T2  | Landmark viewpoints, measured, fed to fare routes           | opus   | `wl-viewpoints`|         | pending |              | dispatch    |
+| T3  | River-wall parapet and coping                               | opus   | `wl-parapet`   |         | pending |              | dispatch    |
+| T4  | Water colour                                                | haiku  | `wl-water`     |         | pending |              | dispatch    |
+| T5  | Embankment lamps and piers                                  | opus   | `wl-lamps`     | T3      | pending |              | after T3    |
+| T6  | Visual pass on the GPU box, all three profiles              | opus   | integration    | T1–T5   | pending |              |             |
+| T7  | Review of the merged range                                  | opus   | integration    | T1–T5   | pending |              |             |
+| T8  | Docs                                                        | haiku  | integration    | T7      | pending |              |             |
+
+## Worker runs
+
+| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes |
+| --- | ----- | ----- | ----------------------- | --------- | -------- | ----- |
+| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |       |
+| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |       |
