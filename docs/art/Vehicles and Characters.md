@@ -15,13 +15,13 @@ Everything that moves or is alive: the three player taxis, the persona figures i
 npm run art:vehicles
 ```
 
-Runs Blender headless (`--background --factory-startup`) on `tools/art/vehicles.py` (which also builds the cab from `tools/art/cabbie.py`) and `tools/art/characters.py`, writing to `client/public/models/`. The scripts are the source of truth; the GLBs are committed build output. In the Claude Code sandbox Blender has to run outside the sandbox.
+Runs Blender headless (`--background --factory-startup`) on `tools/art/vehicles.py` (which also builds the cab from `tools/art/cabbie.py`), writing to `client/public/models/`. The scripts are the source of truth; the GLBs are committed build output. In the Claude Code sandbox Blender has to run outside the sandbox.
 
 Turntables for judging a model (Eevee, four views each):
 
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
-  --python tools/art/turntable.py -- client/public/models <out-dir> cabbie traffic:bus pedestrians:ped0
+  --python tools/art/turntable.py -- client/public/models <out-dir> cabbie traffic:bus
 ```
 
 `file` renders the first root in the file, `file:root` a named root.
@@ -38,7 +38,6 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
 | `common.py`       | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `cabbie.py`       | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: 7 cm chamfered body, rounded wheel arches with flares and dark wells, proud r 0.45 wheels, tapered glasshouse, twin chrome-bezel headlamps, wraparound tail clusters (brake, glowing core, reverse cell), grille, `TAXI` sign, yellow `#FFD22E`. Exports the body-kit slot variants of [[Cab Customisation]] (`<slot>_<variant>` nodes, rims per wheel) and writes UV0 + UV1 decal space; the checker band is a decal, not geometry. Run alone: `Blender --background --factory-startup --python tools/art/cabbie.py` |
 | `vehicles.py`     | `Shape` dataclass per vehicle (roadster, hatch, traffic; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door, a `light_reverse` cell under each brake lamp), traffic variants, bus                                                                                                                                                                                                                                                                                                                                                                                            |
-| `characters.py`   | pedestrians: six `Look`s. Player figures are not built here; they come from the character kit ([[Persona]])                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `turntable.py`    | Eevee renders for review                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -56,7 +55,7 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `hatch.glb`    | `hatch`    | as `cabbie`                                                                                                                                                                                                                                                                                                                            |
 
 | `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name (baked whole, never animated) |
-| `pedestrians.glb` | `ped0` … `ped5` | `pedN_body`, `pedN_arm_l`, `pedN_arm_r` (pivots at the shoulders); legs are split from `pedN_body` in code (see [[#Drawing]]) |
+| `ped_<name>.glb`, `ped_<name>_far.glb` | `ped_<name>`, `ped_<name>_far` | `rig` with the 18 bones and the skinned mesh `figure`; six figures, a near and a far file each, made by intake ([[Model Delivery#Crowd figures]]) |
 
 Material names are part of the contract:
 
@@ -71,7 +70,7 @@ Material names are part of the contract:
 | `plate`           | own cab and garage: canvas texture with the account plate, else `TXW-01` / `02` / `03`                                                                                                                       |
 | `glass`           | casts no shadow; one material per window tint (`glassMaterial`)                                                                                                                                              |
 
-| `shirt` | pedestrians: tinted per instance (crowd shirt palette, or the fare colour for customers) |
+| `skin`, `hair`, `top`, `bottom` | crowd figures: the colour zones, tinted per person (see [[#Drawing]]); `detail` keeps its baked colour |
 
 ## Budgets
 
@@ -83,9 +82,10 @@ Material names are part of the contract:
 | traffic cars          | 1456–1628   | 3000   |
 | bus                   | 1120        | 3000   |
 
-| pedestrians | 388–508 | 600 |
+| crowd figure, near | 599–600 | 600 |
+| crowd figure, far | 199–200 | 200 |
 
-The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The five GLBs (`cabbie`, `roadster`, `hatch`, `traffic`, `pedestrians`) are about 726 KB together; they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
+The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The four vehicle GLBs (`cabbie`, `roadster`, `hatch`, `traffic`) and the twelve crowd figure files are about 938 KB together (the figures are 298 KB of that, plus a 60 KB atlas in `textures/`); they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
 
 ## Client side
 
@@ -113,14 +113,14 @@ Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9
 
 ### Passenger
 
-While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's pedestrian variant (`customerId % 6`) in their tint, scaled to 0.8 so head and shoulders show above the bench back through the windows. Its legs are folded up to the hip (every vertex below 0.78 m raised to it), so nothing pokes through the wheel arches.
+While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at full size: the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. Its legs are folded up to the hip (every vertex below the figure's hip joint is raised to it), so nothing pokes through the wheel arches. A test reads the six shipped files and fails if a figure outgrows those two numbers.
 
-- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `tintMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
-- Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per pedestrian variant), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
+- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `crowdMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
+- Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per crowd figure), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
 - When: `Riders` (`render/passengers.ts`) keeps the rider per cab. The passenger shows when the cab has a fare (`self.fare` / `hasFare`), a rider is booked to it, and that customer is not mid-jump: it appears when the boarding jump lands, goes at once on drop-off (the exit jump starts) or when the fare bails, and on a poach it moves to the poacher's cab once the jump out lands.
 
 - The seated figure is a `PersonaFigure` built from the persona and the character kit. Its detail levels and the rival layer are in [[Persona]]. At shift end the driver shot turns its head toward the camera: `PersonaFigure.look` yaws the `neck` and `head` bones about the seat's up axis (40 % neck, 60 % head), so the face parts, hair, glasses and hats skinned to them follow with no seam; `lookAhead` puts them back to rest.
-- Traffic and pedestrians are baked by `bakeTinted` into vertex colours plus a `tint` attribute; `tintMaterial` multiplies the instance colour only where `tint = 1`, so a shirt or a car body changes colour while skin, glass and tyres keep theirs.
+- Traffic is baked by `bakeTinted` into vertex colours plus a `tint` attribute; `tintMaterial` multiplies the instance colour only where `tint = 1`, so a car body changes colour while glass and tyres keep theirs. People are drawn differently, see [[#Drawing]].
 
 ## Crowds and customers
 
@@ -149,12 +149,30 @@ Groups with a leashed dog (`leashed`, at the active quality tier's `leashRate`: 
 
 ### Drawing
 
-> [!info] Next: whole crowd figures
-> The crowd is moving to six whole dressed figures with four colour zones (skin, hair, top, bottom) recoloured per person; the layered character kit is for players only ([[2026-12-06-crowd-figures-design]]). Intake already makes and stages them ([[Model Delivery#Crowd figures]]): each zone is its own material, as `shirt` is today, so `bakeTinted` can extend the `tint` attribute from one zone to four. The game still draws `pedestrians.glb` as described below until [[Low-Poly Fidelity Plan]] step 5.3.
+People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[2026-12-06-crowd-swap-design]]). The layered character kit is for players only.
 
-Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still figure. The per-frame path reuses one figure, placement and reaction object.
+**Parts**: three.js cannot skin an instanced mesh, so `cutFigure` (`models/people.ts`) cuts each near figure into five rigid parts when the level loads: body, two arms, two legs.
 
-**Legs**: the `.glb` has no leg nodes, so `pedestrianParts` (`models/people.ts`) splits them out of the baked body. A triangle whose three corners lie below 0.86 m and between 0.005 m and 0.195 m to one side of the centre line is a leg; skirts and shorts that cross the centre line stay on the body. The left leg becomes one geometry with its origin at the hip (top of the leg, middle of its width); both legs draw from it, the right one mirrored to the other hip. `Figures` adds one `legs` layer per variant (two instances per person, casting shadows), so a busy street costs one draw call and one shadow draw more per variant on screen (the old body mesh carried the legs).
+- A triangle belongs to the bone that holds most of its weight. Arm bones make an arm, leg bones make a leg, everything else is the body.
+- A limb is stored around its joint (the `upper_arm_*` or `thigh_*` bone), so it swings from the shoulder or the hip.
+- The figures are delivered with the arms held out about 35°. Each arm vertex is turned about its shoulder until the arm hangs 0.12 rad from vertical. This is done per vertex, so a body triangle that reaches onto the arm follows it down.
+- A leg swings only the pieces that reach its shin or foot, and nothing that joins both legs. A skirt, or a stray patch of a garment weighted to a thigh, stays on the body. Without this rule the skirt of `ped_casual_woman` tore into shards at every step.
+- The far file goes through the same cut and is merged back into one still mesh (`wholeFigure`), so far figures also have their arms down.
+- The positions in the files are packed integers that only make sense skinned. `cutFigure` reads every vertex through the skeleton (`SkinnedMesh.getVertexPosition`).
+
+**Colour**: all people share one material, `crowdMaterial` (`models/crowdMaterial.ts`), with the `crowd` atlas (`textures/crowd-512.ktx2`, loaded by `loadLibrary` through `loadKtx2`).
+
+- Every vertex carries its zone in the `zone` attribute: 0 skin, 1 hair, 2 top, 3 bottom, 4 detail. The zone is the name of the material the triangle had in the file.
+- Every instance carries four colours in one `zones` attribute (a `vec4`). Each colour is its 24-bit sRGB number stored in one float, which a 32-bit float holds exactly. `InstanceLayer` has a `zoned` option and `pushZoned` for this.
+- The vertex shader unpacks the colour of the vertex's zone, turns it linear and divides by the atlas's neutral grey (sRGB 0.8). The fragment shader multiplies the atlas texel by it. So a zone's main colour comes out as the colour given, and painted folds stay. `detail` is multiplied by white.
+- `personColours(look)` picks the colours. Skin comes from the persona's `SKIN_TONES`, hair from `HAIR_COLORS`, the bottom from `BOTTOM_HEX` (nine trouser colours), all three drawn from `mulberry32(look)`. The top is `SHIRT_HEX[look % 9]`, as before. A crowd member's `look` is its own number; a customer, jumper or passenger uses the customer id, and their top is the fare colour instead.
+- If the atlas fails to load, figures are drawn in their flat zone colours. If a figure file fails, a plain box stands in.
+
+**Height**: the figures are 1.75 m (men) and 1.68 m (women), not the 2.06 m of the old box people. The customer marker floats at 2.7 m, emblems at 4.3 m, a stamp above an emblem at 6 m, and the hail bubble at 1.8 m.
+
+Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still far figure. The per-frame path reuses one figure, placement and reaction object.
+
+**Cost**: `Figures` keeps six layers per figure: body, two arms, two legs and the far figure. Body and legs cast shadows. Against the old box people that is one more draw call and one more shadow draw per figure on screen (the two legs used to share one mirrored geometry). Measured on the corner capture, phone profile: 209 → 220 draw calls, 793k → 778k triangles ([[Client#Busy scene]]).
 
 **Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). `strideAngle(distance, gait)` swings the legs ±0.45 rad over a 1.4 m cycle, so the legs keep pace with the ground speed (faster when hurrying across) and stop when the group stops; each member is offset by its own phase. Arms counter-swing at 0.8 of the leg angle. People who stand (`pause`, `wait`) keep their legs together.
 
