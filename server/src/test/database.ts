@@ -1,7 +1,15 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import pg from "pg";
+import { inject } from "vitest";
 import { MIGRATIONS_DIR, migrate } from "../db/migrate.ts";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    migratedDatabase?: string;
+  }
+}
 
 export interface TestDatabase {
   pool: pg.Pool;
@@ -9,8 +17,20 @@ export interface TestDatabase {
   stop(): Promise<void>;
 }
 
-export async function startTestDatabase(migrations = MIGRATIONS_DIR): Promise<TestDatabase> {
-  const db = await PGlite.create();
+function providedSnapshot(): string | undefined {
+  try {
+    return inject("migratedDatabase");
+  } catch {
+    return undefined;
+  }
+}
+
+async function snapshot(migrations: string): Promise<Blob | undefined> {
+  const path = migrations === MIGRATIONS_DIR ? providedSnapshot() : undefined;
+  return path ? new Blob([await readFile(path)]) : undefined;
+}
+
+async function open(db: PGlite, migrations: string): Promise<TestDatabase> {
   const server = new PGLiteSocketServer({ db, port: 0, maxConnections: 4 });
   await server.start();
   const [host, port] = server.getServerConn().split(":");
@@ -35,4 +55,18 @@ export async function startTestDatabase(migrations = MIGRATIONS_DIR): Promise<Te
       await db.close();
     },
   };
+}
+
+export async function startTestDatabase(migrations = MIGRATIONS_DIR): Promise<TestDatabase> {
+  return open(await PGlite.create({ loadDataDir: await snapshot(migrations) }), migrations);
+}
+
+export async function writeMigratedDatabase(path: string): Promise<void> {
+  const db = await PGlite.create();
+  const database = await open(db, MIGRATIONS_DIR);
+  try {
+    await writeFile(path, await (await db.dumpDataDir("none")).bytes());
+  } finally {
+    await database.stop();
+  }
 }
