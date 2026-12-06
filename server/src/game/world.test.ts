@@ -1,4 +1,5 @@
 import {
+  encodeBuild,
   AD_ROTATION_MS,
   CARS,
   FIRST_SHIFT_SECONDS,
@@ -139,7 +140,16 @@ describe("World", () => {
       city: "london",
       tickRate: TICK_RATE,
       resumed: false,
-      roster: [{ net: 1, name: "A", car: "cabbie", driver: "ruby", bot: false, cosmetics: {} }],
+      roster: [
+        {
+          net: 1,
+          name: "A",
+          car: "cabbie",
+          driver: "ruby",
+          bot: false,
+          build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
+        },
+      ],
       brokenProps: [],
       spec: CARS.cabbie,
       ads: [],
