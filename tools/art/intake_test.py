@@ -1349,6 +1349,26 @@ class PieceZones(unittest.TestCase):
     def test_glasses_of_one_colour_are_all_tinted(self):
         self.assertEqual(set(core.piece_zones("glasses", self.patch(self.GREY, 12))), {"glasses"})
 
+    def test_a_darker_brim_of_the_hue_is_tinted(self):
+        crown, brim = (0.004, 0.125, 0.87), (0.009, 0.044, 0.266)
+        faces = self.patch(crown, 30) + self.patch(brim, 10)
+        self.assertEqual(set(core.piece_zones("hat", faces)), {"hat"})
+
+    def test_a_brim_of_another_hue_is_detail(self):
+        crown, brim = (0.83, 0.003, 0.002), (0.004, 0.125, 0.87)
+        faces = self.patch(crown, 30) + self.patch(brim, 10)
+        self.assertEqual(core.piece_zones("hat", faces), ["hat"] * 30 + [core.DETAIL] * 10)
+
+    def test_a_checker_panel_is_detail(self):
+        red, white, black = (0.83, 0.003, 0.002), (0.75, 0.75, 0.74), (0.02, 0.016, 0.014)
+        faces = self.patch(red, 30) + self.patch(white, 5) + self.patch(black, 5)
+        self.assertEqual(core.piece_zones("hat", faces), ["hat"] * 30 + [core.DETAIL] * 10)
+
+    def test_white_lenses_are_no_shade_of_a_dark_frame(self):
+        frame, lens = (0.018, 0.018, 0.017), (0.97, 0.98, 0.98)
+        faces = self.patch(frame, 12, start=(0.1, -0.07, 1.6), step=(0.0, 0.012, 0.0)) + self.patch(lens, 4, area=4.0)
+        self.assertEqual(core.piece_zones("glasses", faces), ["glasses"] * 12 + [core.DETAIL] * 4)
+
     def test_hair_with_highlights_is_all_hair(self):
         brown, light = (0.2, 0.1, 0.04), (0.45, 0.28, 0.12)
         faces = self.patch(brown, 30) + self.patch(light, 10)
