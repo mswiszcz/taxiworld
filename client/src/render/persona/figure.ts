@@ -190,6 +190,7 @@ export class PersonaFigure {
       const tint = bodyTint(kind, this.persona);
       mesh.material = this.kit.material(mesh.material as Material, tint, !isFace);
       mesh.castShadow = !isFace;
+      mesh.morphTargetInfluences?.fill(0);
       setKeys(mesh, keys);
       if (isFace && mesh.parent) face.push([mesh, mesh.parent]);
     }

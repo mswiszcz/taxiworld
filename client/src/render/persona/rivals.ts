@@ -83,7 +83,10 @@ export async function bakeSeated(
     baked.push(...skin);
   }
   model.updateMatrixWorld(true);
-  for (const mesh of baked) mesh.skeleton.update();
+  for (const mesh of baked) {
+    mesh.morphTargetInfluences?.fill(0);
+    mesh.skeleton.update();
+  }
   const parts = baked.map(bakeMesh);
   const geometry = parts.length > 1 ? mergeGeometries(parts) : parts[0];
   if (parts.length > 1) for (const part of parts) part.dispose();

@@ -1,5 +1,5 @@
 .persona-dialog {
-  background: var(--panel);
+  background: linear-gradient(180deg, #301e78, #1a1042);
   border: 3px solid var(--outline);
   border-radius: 16px;
   box-shadow: 0 6px 0 var(--outline);
@@ -148,12 +148,21 @@
   font-size: 12px;
 }
 
+.persona-button[aria-pressed="true"] .persona-price {
+  color: inherit;
+}
+
 .persona-swatch {
   border-radius: 50%;
   height: 44px;
   min-width: 44px;
   padding: 0;
   width: 44px;
+}
+
+.persona-swatch[aria-pressed="true"] {
+  outline: 3px solid var(--taxi);
+  outline-offset: 2px;
 }
 
 .persona-locked {
@@ -190,5 +199,13 @@
 @media (max-width: 720px) {
   .persona-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .persona-stage {
+    min-height: 0;
+  }
+
+  .persona-stage canvas {
+    height: min(34vh, 300px);
   }
 }

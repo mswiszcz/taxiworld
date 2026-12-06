@@ -66,7 +66,8 @@ function button(
   onClick: () => void,
   ...content: Content[]
 ): HTMLButtonElement {
-  const node = el("button", { type: "button", class: "persona-button", ...attributes }, ...content);
+  const classes = ["persona-button", attributes.class].filter(Boolean).join(" ");
+  const node = el("button", { type: "button", ...attributes, class: classes }, ...content);
   node.addEventListener("click", onClick);
   return node;
 }
@@ -271,7 +272,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     const short = typeof coins === "number" && coins < price;
     return button(
       {
-        class: "persona-button persona-buy",
+        class: "persona-buy",
         "data-key": `buy:${id}`,
         disabled: busy !== undefined || short,
         title: short ? "Not enough cabcoins" : undefined,
@@ -287,7 +288,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     const actions = options.guest
       ? [
           button(
-            { class: "persona-button persona-buy", "data-key": "register" },
+            { class: "persona-buy", "data-key": "register" },
             () => options.register(),
             "Sign up to unlock",
           ),
@@ -299,13 +300,9 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ];
   }
 
-  const randomise = button(
-    { class: "persona-button" },
-    () => update(randomPersona(Math.random)),
-    "Randomise",
-  );
+  const randomise = button({}, () => update(randomPersona(Math.random)), "Randomise");
   const done = button(
-    { class: "persona-button persona-done" },
+    { class: "persona-done" },
     () => {
       options.done(draft);
       dialog.close("done");

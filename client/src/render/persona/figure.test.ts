@@ -104,6 +104,19 @@ describe("PersonaFigure", () => {
     expect(material(root, "mouth").color.getHexString()).toBe("5a1e1e");
   });
 
+  it("rests every key but the presets", async () => {
+    const persona = { ...dressed(), mouth: 2 };
+    const { root } = await built(persona, FULL);
+    const keyed = meshes(root).filter((mesh) => mesh.morphTargetDictionary);
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const mesh of keyed) {
+      const lit = Object.entries(mesh.morphTargetDictionary!)
+        .filter(([, index]) => mesh.morphTargetInfluences![index] !== 0)
+        .map(([name]) => name);
+      expect(lit).toEqual(["mouth_small"]);
+    }
+  });
+
   it("maps the atlas on skin and pieces only", async () => {
     const { root } = await built(dressed(), FULL);
     await vi.waitFor(() => expect(material(root, "skin").map).toBe(FIXTURE_ATLAS));
