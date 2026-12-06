@@ -9,6 +9,7 @@ const SIDES: readonly [Side, number][] = [
   ["r", 1],
 ];
 const BONE_AXIS = new Vector3(0, 1, 0);
+const SINK = new Vector3(0, 0.06, 0);
 const WHEEL = new Vector3(0.4, 0.38, 0);
 const GRIP = new Vector3(-0.05, 0.04, 0.15);
 const ELBOW_POLE = new Vector3(0, -1, 0.6);
@@ -18,10 +19,11 @@ const RAISED = new Vector3(0.15, 1, 0.45).normalize();
  * Poses the kit's 18-bone rig in code. Directions are in the rig's frame (+X forward, +Y up, the
  * figure's left at −Z) and say where a bone's head-to-tail axis points; bones not named keep their
  * rest rotation relative to their parent. Seated hands reach the steering wheel through a two-bone
- * solve, so both body fits grip the same rim.
+ * solve, so both body fits grip the same rim. `seat` is the point placed on the car's `driver_seat`:
+ * the hips sink below it so the tallest hair and hats stay under the roof.
  */
 export class Rig {
-  readonly hips = new Vector3();
+  readonly seat = new Vector3();
   private readonly bones = new Map<string, Bone>();
   private readonly rest: Quaternion[];
   private readonly toFrame = new Matrix4();
@@ -36,7 +38,7 @@ export class Rig {
     this.rest = skeleton.bones.map((bone) => bone.quaternion.clone());
     this.refresh();
     const hips = this.bones.get("hips");
-    if (hips) this.position(hips, this.hips);
+    if (hips) this.position(hips, this.seat).add(SINK);
   }
 
   pose(pose: PersonaPose, raise = 0): void {
@@ -53,7 +55,7 @@ export class Rig {
       this.aim(`shin_${side}`, new Vector3(0.35, -1, 0));
       this.aim(`foot_${side}`, new Vector3(1, -0.25, sign * 0.1));
       const grip = WHEEL.clone()
-        .add(this.hips)
+        .add(this.seat)
         .add(GRIP.clone().setZ(GRIP.z * sign));
       this.reach(side, sign, grip);
     }
@@ -61,8 +63,8 @@ export class Rig {
 
   private relax(): void {
     for (const [side, sign] of SIDES) {
-      this.aim(`upper_arm_${side}`, new Vector3(0.05, -1, sign * 0.15));
-      this.aim(`forearm_${side}`, new Vector3(0.15, -1, sign * 0.08));
+      this.aim(`upper_arm_${side}`, new Vector3(0.05, -1, sign * 0.75));
+      this.aim(`forearm_${side}`, new Vector3(0.1, -1, sign * 0.15));
     }
   }
 

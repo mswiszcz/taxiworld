@@ -86,14 +86,19 @@ describe("RivalDrivers", () => {
 
   it("bakes without the file's shape keys", async () => {
     const kit = fixtureKit();
-    const lit = (await bakeSeated(kit, "male"))!.getAttribute("position").array;
     const source = (await kit.model("body_base_male"))!;
     const keyed = skinnedMeshes(source).filter((mesh) => mesh.morphTargetInfluences);
-    const saved = keyed.map((mesh) => [...mesh.morphTargetInfluences!]);
-    for (const mesh of keyed) mesh.morphTargetInfluences!.fill(0);
-    const rest = (await bakeSeated(kit, "male"))!.getAttribute("position").array;
+    const saved = keyed.map((mesh) => mesh.morphTargetInfluences!);
+    const baked = async (weight: number) => {
+      keyed.forEach((mesh, index) => {
+        mesh.morphTargetInfluences = saved[index]!.map(() => weight);
+      });
+      return (await bakeSeated(kit, "male"))!.getAttribute("position").array;
+    };
+    const lit = await baked(1);
+    const rest = await baked(0);
     keyed.forEach((mesh, index) => (mesh.morphTargetInfluences = saved[index]));
-    expect(saved.flat()).toContain(1);
+    expect(keyed.length).toBeGreaterThan(0);
     expect(lit).toEqual(rest);
   });
 

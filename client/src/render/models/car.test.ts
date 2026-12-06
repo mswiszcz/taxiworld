@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   BufferAttribute,
+  BufferGeometry,
   Color,
   Group,
   Mesh,
@@ -355,5 +356,43 @@ describe("seated driver", () => {
     expect(handHeight(rig)).toBeGreaterThan(resting + 0.3);
     rig.dispose();
     vi.restoreAllMocks();
+  });
+});
+
+describe("cabin", () => {
+  function pane(material: string, corners: number[][]): Mesh {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(corners.flat()), 3));
+    return new Mesh(geometry, new MeshStandardMaterial({ name: material }));
+  }
+
+  it("furnishes the interior it repaints", () => {
+    const root = new Group();
+    const seat = new Object3D();
+    seat.name = "driver_seat";
+    seat.position.set(0.1, 1, 0.42);
+    root.add(
+      seat,
+      pane("glass", [
+        [0.72, 1.2, -0.87],
+        [0.42, 2.02, -0.87],
+        [0.42, 2.02, 0.87],
+      ]),
+      pane("glass", [
+        [-1.62, 1.2, 0.87],
+        [-1.44, 2.02, 0.87],
+        [-1.44, 2.02, -0.87],
+      ]),
+      pane("interior", [
+        [-1.62, 0.95, -0.87],
+        [0.72, 1.49, 0.87],
+        [0.72, 0.95, 0.87],
+      ]),
+    );
+    vi.mocked(modelNode).mockReturnValueOnce(root);
+    const rig = buildCar("cabbie", undefined);
+    expect(rig.root.getObjectByName("passenger_seat")).toBeDefined();
+    expect(rig.passengerSeat).toBeDefined();
+    rig.dispose();
   });
 });

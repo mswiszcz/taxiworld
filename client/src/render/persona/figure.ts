@@ -27,7 +27,7 @@ export interface FigureOptions {
 }
 
 const CAB_SKIPS: ReadonlySet<PersonaSlot> = new Set(["bottom", "shoes", "bag"]);
-const BIND_TOLERANCE = 1e-4;
+const BIND_TOLERANCE = 1e-3;
 
 interface Body {
   model: Object3D;
@@ -195,7 +195,7 @@ export class PersonaFigure {
       if (isFace && mesh.parent) face.push([mesh, mesh.parent]);
     }
     const rig = new Rig(skeleton, model);
-    if (this.pose === "seated") model.position.copy(rig.hips).negate();
+    if (this.pose === "seated") model.position.copy(rig.seat).negate();
     rig.pose(this.pose);
     this.root.add(model);
     this.mounted = { model, skeleton, rig, meshes, face };

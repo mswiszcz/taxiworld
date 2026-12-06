@@ -502,6 +502,7 @@ export function buildCar(
     return undefined;
   };
   const rims: Mesh[] = [];
+  const cabin = cabinLayout(model);
   model.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     const material = object.material as Material;
@@ -518,7 +519,6 @@ export function buildCar(
       ? new PersonaFigure(driver.persona, { pose: "seated", detail: "cab" }, driver.kit)
       : undefined;
   if (figure) seat?.add(figure.root);
-  const cabin = cabinLayout(model);
   const passengerSeat = cabin && furnishCabin(model, cabin);
   shadeWithAo(model);
   const door = model.getObjectByName("door_l");

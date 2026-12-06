@@ -417,6 +417,7 @@ export class SchoolRun {
     this.drive.lateral = cab.rig.lateral;
     camera.update(cab.rig.root, pose, this.drive, dt, car.airborne);
     camera.settle();
+    cab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     markers.update(session.run, {
       ...pose,

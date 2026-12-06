@@ -67,7 +67,7 @@ export async function bakeSeated(
   const skeleton = skin[0]?.skeleton;
   if (!skeleton) return undefined;
   const rig = new Rig(skeleton, model);
-  model.position.copy(rig.hips).negate();
+  model.position.copy(rig.seat).negate();
   rig.pose("seated");
   const baked: SkinnedMesh[] = [];
   if (pieceSource) {
