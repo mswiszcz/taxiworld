@@ -75,21 +75,21 @@ Without measurement, every later review is taste. The capture tool cannot stage 
 
 All constants and shader chunks, zero assets, zero phone cost or a phone saving. Approve this light before judging any later art batch. This is P0-02.
 
-- [ ] **1.1 Daylight rig.**
+- [x] **1.1 Daylight rig.**
   - Sun about `#FFD9A8` at 3.4; hemisphere `#9FC4FF`/`#C9A988` at 1.8; environment 0.45; exposure about 1.1.
   - Road albedo to lilac-grey (major about `#77727C`). Asphalt pack strength 0.34 to 0.22.
   - Pavement warmer and lighter; kerb with a dark riser and a light top.
   - Targets: lit road L 0.40–0.47, shaded road ≥ 0.26 and blue-violet, sunlit stone about L 0.70.
   - (GFX-01, 02, 15; AD-07…09; ENV-10, 12; Rendering T2.)
-- [ ] **1.2 Grade inside the tone curve.**
+- [x] **1.2 Grade inside the tone curve.**
   - A `CustomToneMapping` chunk: Neutral, then saturation about 1.18, contrast 1.06, and a split-tone with cool shadows and warm highlights.
   - It applies identically on all profiles, so low finally gets a grade.
   - The vignette moves to CSS.
   - Delete the phone `light` composer (D8), which saves about 35 MB and a full-screen pass.
   - (GFX-03, 04; AD-22; Rendering T3.)
-- [ ] **1.3 Real reflections.** Assign the PMREM sky as `material.envMap` on paint (1.0), chrome (1.3), glass (1.4) and water. Glass opacity 0.16 to 0.5, dark navy with a fresnel sheen (GFX-05; AD-15, 23; VC-17; Rendering T4).
-- [ ] **1.4 Aerial perspective.** A lavender-cyan shift from 150 to 650 m in `fogTint.ts`. Leave `FOG_NEAR` alone (GFX-06; AD-20; Rendering T5).
-- [ ] **1.5 De-grime (D1).** In `facadeAtlas.ts`:
+- [x] **1.3 Real reflections.** Assign the PMREM sky as `material.envMap` on paint (1.0), chrome (1.3), glass (1.4) and water. Glass opacity 0.16 to 0.5, dark navy with a fresnel sheen (GFX-05; AD-15, 23; VC-17; Rendering T4).
+- [x] **1.4 Aerial perspective.** A lavender-cyan shift from 150 to 650 m in `fogTint.ts`. Leave `FOG_NEAR` alone (GFX-06; AD-20; Rendering T5).
+- [x] **1.5 De-grime (D1).** In `facadeAtlas.ts`:
   - `WEATHERING.soot` 0.6 to about 0.2, `base` 0.175 to about 0.06;
   - `MOTTLE.strength` 0.35 to about 0.15;
   - `DRIPS.weight` 1.6 to about 0.6;
@@ -97,22 +97,24 @@ All constants and shader chunks, zero assets, zero phone cost or a phone saving.
 
   Flat roofs about 10 % lighter. Awning share 0.48 to 0.75. Brightness floor on wall ads. (ENV-01, 06, 09, 24; AD-10; GFX-12.)
 
-- [ ] **1.6 Shimmer.**
+- [ ] **1.6 Shimmer.** _Partial:_ the mip biases, the relief fade and phone anisotropy 8 are in, but storefront flicker did not drop on a real GPU (see [[Phase 1 Review#Storefront shimmer]]).
   - Shopfront mip bias ×1.6 and façade ×1.25.
   - Derivative-based fade of normal strength.
   - Phone ground anisotropy 4 to 8.
   - No new AA pass: MSAA already covers edges. TAA and SMAA do not fix texture shimmer.
   - (GFX-10, 11, 19; Rendering T6.)
-- [ ] **1.7 Close chase framing (D3).**
+- [ ] **1.7 Close chase framing (D3).** _Partial:_ roll and the countdown ending behind the cab are in; the closer framing is not, by decision (no closer framing for now).
   - `CHASE_FRAMINGS.close` at about 6.5–7 m / 2.0–2.3 m, look-ahead 8; FOV 54/62; yaw rate about 3.
   - Roll ≤ 3° from the lateral acceleration `suspension.ts` already computes. Off under reduced motion.
   - The countdown ends on the Close framing instead of the 24 m overhead shot. The connecting screen shows the cab.
   - Check `CameraBoom` in narrow streets, and touch-zone coverage on phone.
   - (AD-04…06; P0-15 playtest.)
-- [ ] **1.8 Daylight glow.** Bloom threshold 2.4 to 1.7 and strength 0.45 on desktop. Lamp halos move to one instanced additive layer for every cab and car within 120 m, so phone and low glow without bloom (GFX-09; Rendering T7).
-- [ ] **1.9 Route ribbon contrast.** Solid chevrons with a dark outline and a bright core. No brown mixing on asphalt (VFX-15; AD-21).
+- [x] **1.8 Daylight glow.** Bloom threshold 2.4 to 1.7 and strength 0.45 on desktop. Lamp halos move to one instanced additive layer for every cab and car within 120 m, so phone and low glow without bloom (GFX-09; Rendering T7).
+- [x] **1.9 Route ribbon contrast.** Solid chevrons with a dark outline and a bright core. No brown mixing on asphalt (VFX-15; AD-21).
 
 **Gate:** scorecard rows 1–4 and 10 score 3 on the corner and pickup presets on all three profiles, and phone pass count = 1.
+
+**Review:** [[Phase 1 Review]]. The gate is met on real-GPU captures (corner 9 → 17 of 21, pickup 11 → 18 of 21), and phone renders one pass. The visual pass raised the sun to about 53°. Awaiting the user's sign-off and the Poco M7 / OnePlus 15R test.
 
 ### Phase 2 · Hero cab, driver and fare (about 5–6 weeks; start the character spike on day 1 of phase 1)
 
