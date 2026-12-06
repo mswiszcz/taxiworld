@@ -49,6 +49,13 @@ export const SCATTER_KINDS = [
   "street_sign",
   "banner_pole",
   "bike_rack",
+  "cafe_set",
+  "parasol",
+  "a_board",
+  "crate_stack",
+  "barrel",
+  "flower_cart",
+  "bin",
 ] as const;
 export type ScatterKind = (typeof SCATTER_KINDS)[number];
 
@@ -101,6 +108,13 @@ export const RADIUS: Record<ScatterKind, number> = {
   street_sign: 0.35,
   banner_pole: 0.5,
   bike_rack: 0.7,
+  cafe_set: 0.95,
+  parasol: 0.4,
+  a_board: 0.45,
+  crate_stack: 0.65,
+  barrel: 0.4,
+  flower_cart: 1,
+  bin: 0.35,
 };
 
 const ROAD_CLEARANCE: Record<ScatterKind, number> = {
@@ -122,6 +136,13 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   street_sign: 0.4,
   banner_pole: 0.4,
   bike_rack: 0.5,
+  cafe_set: 0.3,
+  parasol: 0.3,
+  a_board: 0.3,
+  crate_stack: 0.3,
+  barrel: 0.3,
+  flower_cart: 0.3,
+  bin: 0.4,
 };
 
 const RAIL_FOOTPRINT = 0.25;

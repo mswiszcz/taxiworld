@@ -2,7 +2,7 @@ import { Color } from "three";
 import { hash2 } from "./cityMath.ts";
 import type { ScatterKind } from "./scatter.ts";
 
-export interface PlantVariation {
+export interface PropVariation {
   size: number;
   tint: Color | undefined;
 }
@@ -17,6 +17,10 @@ const SCALED: ReadonlySet<ScatterKind> = new Set([
   "bush",
 ]);
 
+const ACCENT_TINTED: ReadonlySet<ScatterKind> = new Set(["parasol"]);
+const ACCENTS = ["#FF8A00", "#E2231A", "#1FB8B0", "#F29BB4", "#FFC21A", "#7B3FD0"].map(
+  (hex) => new Color(hex),
+);
 const MIN_SIZE = 0.85;
 const SIZE_SPAN = 0.35;
 const HUE_SPAN = 0.06;
@@ -25,15 +29,20 @@ const LEAF = new Color("#4CBB4A");
 const LEAF_HSL = LEAF.getHSL({ h: 0, s: 0, l: 0 });
 const SIZE_SALT = 81;
 const TINT_SALT = 82;
+const ACCENT_SALT = 83;
 
 function hueTint(shift: number, target: Color): Color {
   target.setHSL((LEAF_HSL.h + shift + 1) % 1, LEAF_HSL.s, LEAF_HSL.l);
   return target.setRGB(target.r / LEAF.r, target.g / LEAF.g, target.b / LEAF.b);
 }
 
-export function plantVariation(kind: ScatterKind, x: number, y: number): PlantVariation {
+export function propVariation(kind: ScatterKind, x: number, y: number): PropVariation {
   const size = SCALED.has(kind) ? MIN_SIZE + hash2(x, y, SIZE_SALT) * SIZE_SPAN : 1;
   const signed = hash2(x, y, TINT_SALT) * 2 - 1;
+  if (ACCENT_TINTED.has(kind)) {
+    const pick = Math.floor(hash2(x, y, ACCENT_SALT) * ACCENTS.length);
+    return { size, tint: ACCENTS[pick]!.clone() };
+  }
   if (HUE_TINTED.has(kind)) return { size, tint: hueTint(signed * HUE_SPAN, new Color()) };
   if (VALUE_TINTED.has(kind)) {
     return { size, tint: new Color().setScalar(1 + signed * VALUE_SPAN) };

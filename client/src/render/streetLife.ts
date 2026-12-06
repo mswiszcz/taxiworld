@@ -13,7 +13,7 @@ import {
 import type { BakedModel } from "./modelBake.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
-import { plantVariation } from "./vegetation.ts";
+import { propVariation } from "./vegetation.ts";
 import { withVertexAo } from "./vertexAo.ts";
 
 const RECULL_DISTANCE = 8;
@@ -113,7 +113,7 @@ export class StreetLife {
     for (const item of usable) {
       const [x, y] = item.position;
       const position = new Vector3(x, groundAt(x, y), -y);
-      const { size, tint } = plantVariation(item.kind, x, y);
+      const { size, tint } = propVariation(item.kind, x, y);
       const nearGeometry = solid.ids.get(item.kind)!;
       const id = this.mesh.addInstance(nearGeometry);
       if (tint) this.mesh.setColorAt(id, tint);

@@ -25,6 +25,13 @@ export const PROP_BODIES: Record<ScatterKind, PropBody> = {
   street_sign: { hitRadius: 0.25, height: 2.55 },
   banner_pole: { hitRadius: 0.35, height: 4.3 },
   bike_rack: { hitRadius: 0.6, height: 0.8 },
+  cafe_set: { hitRadius: 0.7, height: 0.95 },
+  parasol: { hitRadius: 0.3, height: 2.7 },
+  a_board: { hitRadius: 0.35, height: 0.9 },
+  crate_stack: { hitRadius: 0.55, height: 0.65 },
+  barrel: { hitRadius: 0.35, height: 0.85 },
+  flower_cart: { hitRadius: 0.85, height: 2.1 },
+  bin: { hitRadius: 0.3, height: 1.1 },
 };
 
 export const BODY_FACTOR = 0.75;

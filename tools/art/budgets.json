@@ -225,6 +225,30 @@
     "bike rack": {
       "assets": ["bike_rack.glb"],
       "trisPerRoot": 60
+    },
+    "cafe set": {
+      "assets": ["cafe_set.glb"],
+      "trisPerRoot": 120
+    },
+    "parasol": {
+      "assets": ["parasol.glb"],
+      "trisPerRoot": 60
+    },
+    "a-board": {
+      "assets": ["a_board.glb"],
+      "trisPerRoot": 16
+    },
+    "crate stack": {
+      "assets": ["crate_stack.glb"],
+      "trisPerRoot": 64
+    },
+    "barrel": {
+      "assets": ["barrel.glb"],
+      "trisPerRoot": 56
+    },
+    "flower cart": {
+      "assets": ["flower_cart.glb"],
+      "trisPerRoot": 180
     }
   },
   "groups": {

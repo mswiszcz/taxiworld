@@ -43,6 +43,13 @@ const CHROME = "#C9CED6";
 const BANNER = "#1FB8B0";
 const SIGNAL_GREEN = "#3CFF7A";
 const SIGNAL_AMBER = "#FFB020";
+const ORANGE = "#FF8A00";
+const YELLOW = "#FFC21A";
+const CRATE = "#C99A5B";
+const CRATE_DARK = "#8A5E34";
+const TOMATO = "#E8412B";
+const CHALK = "#2B3036";
+const BENCH_WOOD = "#C8742A";
 
 const TREE: readonly ChunkPart[] = [
   { color: LEAF, share: 0.35, from: 0.55, to: 1, size: 0.8 },
@@ -175,6 +182,72 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
     parts: [
       { color: CHROME, share: 0.8, from: 0, to: 1, size: 0.14 },
       { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.12 },
+    ],
+  },
+  cafe_set: {
+    count: 14,
+    sound: "wood",
+    parts: [
+      { color: BENCH_WOOD, share: 0.45, from: 0.3, to: 0.85, size: 0.22 },
+      { color: WHITE, share: 0.3, from: 0.6, to: 0.8, size: 0.22 },
+      { color: IRON, share: 0.25, from: 0, to: 0.6, size: 0.14 },
+    ],
+  },
+  parasol: {
+    count: 14,
+    sound: "metal",
+    parts: [
+      { color: ORANGE, share: 0.4, from: 0.75, to: 1, size: 0.34 },
+      { color: WHITE, share: 0.3, from: 0.75, to: 1, size: 0.3 },
+      { color: CHROME, share: 0.3, from: 0, to: 0.9, size: 0.14 },
+    ],
+  },
+  a_board: {
+    count: 8,
+    sound: "wood",
+    parts: [
+      { color: WOOD, share: 0.55, from: 0, to: 1, size: 0.2 },
+      { color: CHALK, share: 0.3, from: 0.2, to: 0.85, size: 0.2 },
+      { color: WHITE, share: 0.15, from: 0.3, to: 0.7, size: 0.12 },
+    ],
+  },
+  crate_stack: {
+    count: 14,
+    sound: "wood",
+    parts: [
+      { color: CRATE, share: 0.5, from: 0, to: 1, size: 0.22 },
+      { color: CRATE_DARK, share: 0.2, from: 0, to: 0.8, size: 0.16 },
+      { color: TOMATO, share: 0.15, from: 0.5, to: 0.9, size: 0.14 },
+      { color: ORANGE, share: 0.15, from: 0.5, to: 0.9, size: 0.14 },
+    ],
+  },
+  barrel: {
+    count: 12,
+    sound: "wood",
+    parts: [
+      { color: WOOD, share: 0.6, from: 0, to: 1, size: 0.2 },
+      { color: IRON, share: 0.25, from: 0.1, to: 0.8, size: 0.14 },
+      { color: CRATE_DARK, share: 0.15, from: 0.8, to: 1, size: 0.18 },
+    ],
+  },
+  flower_cart: {
+    count: 18,
+    sound: "wood",
+    parts: [
+      { color: YELLOW, share: 0.3, from: 0.2, to: 0.7, size: 0.24 },
+      { color: PINK, share: 0.15, from: 0.6, to: 1, size: 0.18 },
+      { color: RED, share: 0.15, from: 0.6, to: 1, size: 0.18 },
+      { color: LEAF, share: 0.15, from: 0.5, to: 0.9, size: 0.2 },
+      { color: ORANGE, share: 0.15, from: 0.8, to: 1, size: 0.3 },
+      { color: IRON, share: 0.1, from: 0, to: 0.4, size: 0.14 },
+    ],
+  },
+  bin: {
+    count: 10,
+    sound: "metal",
+    parts: [
+      { color: IRON, share: 0.85, from: 0, to: 1, size: 0.16 },
+      { color: GOLD, share: 0.15, from: 0.6, to: 0.8, size: 0.1 },
     ],
   },
 };
