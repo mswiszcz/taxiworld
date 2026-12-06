@@ -437,16 +437,16 @@ describe("zebra guard rails", () => {
       expect(east.length).toBeGreaterThan(0);
     });
 
-    it("drops a whole run when a tree blocks one piece", () => {
+    it("stops a run at an obstruction on the kerb", () => {
       const run = (list: ScatterItem[]) =>
         list.filter((item) => item.position[0] > at + 5 && item.position[1] > 0);
       const whole = run(items).sort((a, b) => a.position[0] - b.position[0]);
       expect(whole.length).toBeGreaterThanOrEqual(3);
-      const blocked = rails(
-        furnish(roads(at), {}, [{ position: whole[1]!.position, radius: 0.5 }], BARE),
-      );
-      expect(run(blocked)).toEqual([]);
-      expect(blocked.length).toBe(items.length - whole.length);
+      const blocker = whole[1]!.position;
+      const blocked = rails(furnish(roads(at), {}, [{ position: blocker, radius: 0.5 }], BARE));
+      const kept = run(blocked);
+      expect(kept.length).toBe(1);
+      expect(kept[0]!.position[0]).toBeLessThan(blocker[0]);
     });
 
     it("stays off a zebra on a bridge", () => {
@@ -509,6 +509,45 @@ describe("zebra guard rails", () => {
         const outer = [flank(1), flank(-1)].sort((a, b) => b.length - a.length)[0]!;
         expect(Math.max(...outer) - ZEBRA_LENGTH / 2).toBeGreaterThanOrEqual(5);
         expect(Math.max(...outer) - ZEBRA_LENGTH / 2).toBeLessThanOrEqual(11);
+      }
+    });
+  });
+
+  describe("on a tree-lined major road", () => {
+    const major = (x: number) => [eastWest("A", "major", x), northSouth("B", "major", x)];
+    const crownsOverRails = (x: number) => {
+      const items = furnish(major(x));
+      const pieces = rails(items);
+      return items.filter(
+        (item) =>
+          item.kind.startsWith("tree") &&
+          pieces.some(
+            (rail) =>
+              Math.hypot(rail.position[0] - item.position[0], rail.position[1] - item.position[1]) <
+              2.4,
+          ),
+      );
+    };
+
+    it("stands rails within a tree crown", () => {
+      expect(starts.some((x) => crownsOverRails(x).length > 0)).toBe(true);
+    });
+  });
+
+  describe("beside a lamp post on the kerb", () => {
+    it("leaves a gap rather than overlap it", () => {
+      for (const x of starts.slice(0, 20)) {
+        const items = furnish(roads(x));
+        const lamps = items.filter((item) => item.kind === "lamp_post");
+        for (const rail of rails(items)) {
+          for (const lamp of lamps) {
+            const gap = Math.hypot(
+              rail.position[0] - lamp.position[0],
+              rail.position[1] - lamp.position[1],
+            );
+            expect(gap).toBeGreaterThan(0.7);
+          }
+        }
       }
     });
   });

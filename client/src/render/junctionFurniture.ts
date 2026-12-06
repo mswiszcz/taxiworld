@@ -15,6 +15,7 @@ import {
 export interface FurnitureSite {
   place(kind: ScatterKind, position: Vec2, heading: number, signal?: SignalPlan): boolean;
   placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean;
+  unobstructed(kind: ScatterKind, positions: readonly Vec2[]): Vec2[];
   buildingAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined;
   standOff(kind: ScatterKind): number;
 }
@@ -116,25 +117,25 @@ function placeRails(site: FurnitureSite, crossing: ZebraCrossing): void {
         const along = flank * (ZEBRA_LENGTH / 2 + RAIL_GAP + RAIL_PITCH * (i + 0.5));
         run.push([centre[0] + tx * along - ty * lateral, centre[1] + ty * along + tx * lateral]);
       }
-      const walled = run.some(
+      const wall = run.findIndex(
         ([x, y]) =>
           site.buildingAlong(x, y, -ty * outward, tx * outward, RAIL_PAVEMENT) !== undefined,
       );
-      if (!walled) site.placeRun("guard_rail", run, heading);
+      const open = site.unobstructed("guard_rail", wall < 0 ? run : run.slice(0, wall));
+      site.placeRun("guard_rail", open, heading);
     }
   });
 }
 
-export function placeJunctionFurniture(
-  site: FurnitureSite,
-  junctions: Iterable<Junction>,
-  crossings: readonly ZebraCrossing[],
-): void {
+export function placeJunctionFurniture(site: FurnitureSite, junctions: Iterable<Junction>): void {
   for (const junction of junctions) {
     if (!isTrueCrossing(junction) || isContinuation(junction)) continue;
     const arms = outgoingArms(junction);
     if (signalised(arms)) placeSignals(site, junction, arms);
     placePlate(site, junction, arms);
   }
+}
+
+export function placeCrossingRails(site: FurnitureSite, crossings: readonly ZebraCrossing[]): void {
   for (const crossing of crossings) placeRails(site, crossing);
 }

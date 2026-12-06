@@ -19,7 +19,11 @@ import {
   tangentAt,
 } from "./cityMath.ts";
 import { facadeStyle } from "./facades.ts";
-import { placeJunctionFurniture, type FurnitureSite } from "./junctionFurniture.ts";
+import {
+  placeCrossingRails,
+  placeJunctionFurniture,
+  type FurnitureSite,
+} from "./junctionFurniture.ts";
 import type { SignalPlan } from "./signals.ts";
 import { findJunctions, type Junction, type ZebraCrossing } from "./streetMarkings.ts";
 import { junctionPatches } from "./junctionPatches.ts";
@@ -119,6 +123,17 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   banner_pole: 0.4,
   bike_rack: 0.5,
 };
+
+const RAIL_FOOTPRINT = 0.25;
+const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
+  tree_round: 0.35,
+  tree_tall: 0.35,
+  tree_small: 0.3,
+  tree_autumn: 0.35,
+};
+
+const footprintOnKerbLine = (kind: ScatterKind): number =>
+  kind === "guard_rail" ? RAIL_FOOTPRINT : (TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
 
 const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
 
@@ -419,6 +434,15 @@ class Placer implements FurnitureSite {
     return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
   }
 
+  unobstructed(kind: ScatterKind, positions: readonly Vec2[]): Vec2[] {
+    const open: Vec2[] = [];
+    for (const position of positions) {
+      if (!this.clear(kind, position)) break;
+      if (!this.crowded(kind, position)) open.push(position);
+    }
+    return open;
+  }
+
   placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean {
     if (!positions.every((position) => this.fits(kind, position))) return false;
     for (const position of positions) this.place(kind, position, heading);
@@ -440,9 +464,13 @@ class Placer implements FurnitureSite {
   }
 
   private fits(kind: ScatterKind, position: Vec2): boolean {
+    return this.clear(kind, position) && !this.crowded(kind, position);
+  }
+
+  private clear(kind: ScatterKind, position: Vec2): boolean {
     const [x, y] = position;
-    const radius = RADIUS[kind];
-    if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + radius * 0.5)) return false;
+    const radius = kind === "guard_rail" ? RAIL_FOOTPRINT : RADIUS[kind];
+    if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5)) return false;
     if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
     if (this.inNarrowMedian(x, y)) return false;
     if (this.footprints.containing(x, y).length > 0) return false;
@@ -453,13 +481,20 @@ class Placer implements FurnitureSite {
         return false;
       }
     }
-    if (this.inRampCorridor(x, y, radius)) return false;
+    return !this.inRampCorridor(x, y, radius);
+  }
+
+  private crowded(kind: ScatterKind, position: Vec2): boolean {
+    const [x, y] = position;
+    const radius = RADIUS[kind];
     for (const other of this.occupied.near(x, y, radius + 2.5)) {
-      const gap = RADIUS[other.kind] + radius;
-      if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return false;
+      const gap =
+        kind === "guard_rail" || other.kind === "guard_rail"
+          ? footprintOnKerbLine(other.kind) + footprintOnKerbLine(kind)
+          : RADIUS[other.kind] + radius;
+      if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return true;
     }
-    if (BUS_STOP_SHY.has(kind) && this.nearBusStop(x, y)) return false;
-    return true;
+    return BUS_STOP_SHY.has(kind) && this.nearBusStop(x, y);
   }
 
   private nearBusStop(x: number, y: number): boolean {
@@ -549,8 +584,9 @@ export function scatterStreetLife(
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
   }
-  placeJunctionFurniture(placer, placer.junctionNodes, crossings);
+  placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
+  placeCrossingRails(placer, crossings);
   return placer.placed;
 }
 
