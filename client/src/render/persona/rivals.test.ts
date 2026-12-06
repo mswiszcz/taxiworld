@@ -1,7 +1,8 @@
 import { Color, Group, InstancedMesh, Matrix4, type Object3D } from "three";
 import { defaultPersona, HAIR_COLORS, SKIN_TONES, type Persona } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RivalDrivers } from "./rivals.ts";
+import { skinnedMeshes } from "./figure.ts";
+import { bakeSeated, RivalDrivers } from "./rivals.ts";
 import { fixtureKit } from "./testKit.ts";
 
 const SEAT = new Matrix4().makeTranslation(4, 1, -2);
@@ -81,6 +82,19 @@ describe("RivalDrivers", () => {
     expect(box.max.y).toBeGreaterThan(0.85);
     expect(box.max.y).toBeLessThan(1);
     expect(box.max.x).toBeGreaterThan(0.4);
+  });
+
+  it("bakes without the file's shape keys", async () => {
+    const kit = fixtureKit();
+    const lit = (await bakeSeated(kit, "male"))!.getAttribute("position").array;
+    const source = (await kit.model("body_base_male"))!;
+    const keyed = skinnedMeshes(source).filter((mesh) => mesh.morphTargetInfluences);
+    const saved = keyed.map((mesh) => [...mesh.morphTargetInfluences!]);
+    for (const mesh of keyed) mesh.morphTargetInfluences!.fill(0);
+    const rest = (await bakeSeated(kit, "male"))!.getAttribute("position").array;
+    keyed.forEach((mesh, index) => (mesh.morphTargetInfluences = saved[index]));
+    expect(saved.flat()).toContain(1);
+    expect(lit).toEqual(rest);
   });
 
   it("hides a layer nobody uses this frame", async () => {
