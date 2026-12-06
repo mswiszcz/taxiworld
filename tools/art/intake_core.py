@@ -17,6 +17,8 @@ NOSE = "nose"
 FACING_TURN = {"+X": 0, "+Y": -90, "-X": 180, "-Y": 90}
 HAND_SHAPES = ("fist", "thumbs_up", "point")
 SIDES = ("l", "r")
+SIDE_SIGNS = (("l", 1), ("r", -1))
+SIDES_SUFFIXES = tuple(f"_{side}" for side in SIDES)
 
 NECK_SEARCH = (0.74, 0.92)
 NECK_FALLBACK = 0.80
@@ -26,6 +28,7 @@ ANKLE = 0.05
 ELBOW = 0.4
 WRIST = 0.8
 BLEND = 0.03
+ARM_REACH = 0.08
 
 
 @dataclass(frozen=True)
@@ -331,7 +334,7 @@ RADIUS = {
 
 
 def skeleton(lm):
-    """The 18 bones of the plan, fitted to `lm`. `root` carries no weights."""
+    """The 18 bones of the plan, fitted to `lm`, mirror-symmetric about the body axis. `root` carries no weights."""
     h = lm.height
     axis = (lm.cx, lm.cy)
 
@@ -350,7 +353,9 @@ def skeleton(lm):
         Bone("head", "neck", on_axis(lm.neck_top), on_axis(lm.top), RADIUS["head"] * h),
     ]
     knee_z = (lm.hip + lm.ankle) / 2
-    for side, sign, tip in (("l", 1, lm.tip_l), ("r", -1, lm.tip_r)):
+    reach = ((lm.tip_l[0] + lm.tip_r[0]) / 2, (lm.tip_l[1] - lm.tip_r[1]) / 2, (lm.tip_l[2] + lm.tip_r[2]) / 2)
+    for side, sign in SIDE_SIGNS:
+        tip = (reach[0], lm.cy + sign * reach[1], reach[2])
         y = lm.cy + sign * lm.hip_y
         hip, knee, ankle = (lm.leg_x, y, lm.hip), (lm.leg_x, y, knee_z), (lm.leg_x, y, lm.ankle)
         toe = (lm.toe_x, y, lm.floor + 0.02 * h)
@@ -374,11 +379,31 @@ def segment_distance(point, bone):
     return length(sub(point, add(bone.head, mul(axis, t))))
 
 
+def limb_of(point, by_name, height):
+    """The bones of the arm or leg that owns `point`, or None for the trunk and head. An arm owns what lies outside the
+    shoulder joint and within reach of the shoulder-to-hand line; a leg owns its side below the crotch."""
+    axis = by_name["hips"].head[1]
+    for side, sign in SIDE_SIGNS:
+        shoulder, tip = by_name[f"upper_arm_{side}"].head, by_name[f"hand_{side}"].tail
+        outside = sign * (point[1] - axis) >= sign * (shoulder[1] - axis) + 0.03 * height
+        if outside and segment_distance(point, Bone("arm", None, shoulder, tip, 0.0)) <= ARM_REACH * height:
+            return [by_name[f"{part}_{side}"] for part in ("upper_arm", "forearm", "hand")]
+    for side, sign in SIDE_SIGNS:
+        if sign * (point[1] - axis) > 0 and point[2] < by_name[f"thigh_{side}"].head[2] - BLEND * height:
+            return [by_name[f"{part}_{side}"] for part in ("thigh", "shin", "foot")]
+    return None
+
+
 def segment_weights(point, bones, height):
-    """Rigid weights: the nearest bone by distance over its radius, blended with its neighbour only at elbows, knees and neck."""
-    weighted = [b for b in bones if b.radius > 0]
-    best = min(weighted, key=lambda b: segment_distance(point, b) / b.radius)
+    """Rigid weights blended with the neighbour only at elbows, knees and neck. A limb point takes the limb bone it lies
+    along (nearest segment); a trunk or head point the nearest of those bones by distance over radius."""
     by_name = {b.name: b for b in bones}
+    limb = limb_of(point, by_name, height)
+    if limb:
+        best = min(limb, key=lambda b: segment_distance(point, b))
+    else:
+        trunk = [b for b in bones if b.radius > 0 and not b.name.endswith(SIDES_SUFFIXES)]
+        best = min(trunk, key=lambda b: segment_distance(point, b) / b.radius)
     half = BLEND * height
     for parent, child in BLENDED:
         if best.name not in (parent, child):
@@ -389,6 +414,13 @@ def segment_weights(point, bones, height):
             share = 0.5 + 0.5 * s / half
             return {child: share, parent: 1 - share}
     return {best.name: 1.0}
+
+
+def surface_weights(point, surface, bones, height):
+    """Weights of a piece vertex: those of the nearest body surface sample, so a sleeve follows the arm it covers rather
+    than whichever bone's radius reaches it."""
+    nearest = min(surface, key=lambda s: dot(sub(s, point), sub(s, point)))
+    return segment_weights(nearest, bones, height)
 
 
 def feet_face_forward(points):

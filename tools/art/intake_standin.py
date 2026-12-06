@@ -81,13 +81,20 @@ def place(bm, verts, matrix):
     bmesh.ops.transform(bm, matrix=matrix, verts=verts)
 
 
-def tube(bm, start, end, radius, segments=16, radius_end=None, squash=(1, 1)):
+def tube(bm, start, end, radius, segments=16, radius_end=None, squash=(1, 1), spacing=0.12):
+    """A capped cylinder or cone with a ring of vertices every `spacing` metres, so it can bend at a joint."""
     start, end = Vector(start), Vector(end)
+    depth = (end - start).length
+    for vert in bm.verts:
+        vert.tag = True
     made = bmesh.ops.create_cone(
-        bm, cap_ends=True, segments=segments, radius1=radius, radius2=radius if radius_end is None else radius_end, depth=(end - start).length
+        bm, cap_ends=True, segments=segments, radius1=radius, radius2=radius if radius_end is None else radius_end, depth=depth
     )
+    sides = list({edge for vert in made["verts"] for edge in vert.link_edges if abs(edge.verts[0].co.z - edge.verts[1].co.z) > 1e-6})
+    if int(depth / spacing):
+        bmesh.ops.subdivide_edges(bm, edges=sides, cuts=int(depth / spacing), use_grid_fill=True)
     rotation = (end - start).to_track_quat("Z", "Y").to_matrix().to_4x4()
-    place(bm, made["verts"], Matrix.Translation((start + end) / 2) @ rotation @ Matrix.Diagonal((*squash, 1, 1)))
+    place(bm, [vert for vert in bm.verts if not vert.tag], Matrix.Translation((start + end) / 2) @ rotation @ Matrix.Diagonal((*squash, 1, 1)))
 
 
 def ball(bm, centre, radius, segments=12, rings=8, squash=(1, 1, 1)):
@@ -159,18 +166,18 @@ def mannequin_bm(figure):
     hx, hy = figure.torso
     for y in (0.1, -0.1):
         cube(bm, (0.05, y, 0.035), (0.26, 0.10, 0.07))
-        tube(bm, (0, y, 0.07), (0, y, 0.46), figure.shin)
-        tube(bm, (0, y, 0.46), (0, y, 0.82), figure.thigh)
+        tube(bm, (0, y, 0.07), (0, y, 0.46), figure.shin, segments=8, spacing=0.08)
+        tube(bm, (0, y, 0.46), (0, y, 0.82), figure.thigh, segments=8, spacing=0.08)
     cube(bm, (0, 0, 1.09), (2 * hx, 2 * hy, 0.58))
     if figure.bust:
         cube(bm, (0, 0, 0.87), (0.2, 0.32, 0.14))
         for y in (0.065, -0.065):
-            ball(bm, (0.065, y, 1.2), 0.05, segments=10, rings=6)
-    tube(bm, (0, 0, 1.38), (0, 0, 1.44), 0.05 * figure.head / 0.165)
-    ball(bm, (0, 0, figure.head_z), figure.head, segments=32, rings=20)
+            ball(bm, (0.065, y, 1.2), 0.05, segments=6, rings=4)
+    tube(bm, (0, 0, 1.38), (0, 0, 1.44), 0.05 * figure.head / 0.165, segments=8)
+    ball(bm, (0, 0, figure.head_z), figure.head, segments=14, rings=10)
     for sign in (1, -1):
-        tube(bm, arm(figure, sign, 0), arm(figure, sign, 0.5), figure.arm)
-        ball(bm, arm(figure, sign, 0.56), 0.07, segments=14, rings=10)
+        tube(bm, arm(figure, sign, 0), arm(figure, sign, 0.5), figure.arm, segments=8, spacing=0.08)
+        ball(bm, arm(figure, sign, 0.56), 0.07, segments=8, rings=6)
         cube(bm, arm(figure, sign, 0.54) + Vector((0.07, 0, 0)), (0.05, 0.04, 0.06))
     return bm
 
