@@ -1,8 +1,14 @@
 import { CITIES, type CityId } from "@taxiworld/shared";
-import type { QualityProfile } from "../render/quality.ts";
+import type { DeviceTraits, QualityProfile } from "../render/quality.ts";
 import type { ProbeBox } from "./lookMetrics.ts";
 
 export type ProfileName = QualityProfile["name"];
+
+export const PROFILE_DEVICES: Record<ProfileName, DeviceTraits> = {
+  desktop: { coarsePointer: false, memoryGb: undefined, cores: undefined },
+  phone: { coarsePointer: true, memoryGb: 8, cores: 8 },
+  low: { coarsePointer: true, memoryGb: 2, cores: 2 },
+};
 
 const SHOTS = {
   corner: { x: -67, y: -421, h: 2.4, yaw: -151, pitch: -6, fov: 49 },

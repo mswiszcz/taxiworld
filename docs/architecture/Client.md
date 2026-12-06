@@ -471,6 +471,43 @@ The cab box comes from a second render of the preset cab alone: its meshes sit o
 
 Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
 
+## Crowd test page
+
+`client/dev/crowd.html` (script `src/dev/crowd.ts`) is the phone test for the crowd rendering path ([[Low-Poly Fidelity Plan]] 2.3, risk 3 in [[Fidelity Gap - Vehicles and Characters]]). It renders 60, 100 or 160 copies of the stand-in figure `tools/art/intake_fixtures/body_base_male.glb` in a 60 m square field under the real `Stage` (sky, sun, fog, shadow map), with a fixed camera at the field edge. Like the dev camera it is a separate Vite page that `index.html` never imports, so neither the page nor the GLB (imported with `?url`) reaches a production build.
+
+Run it so a phone on the same Wi-Fi can reach it:
+
+```
+npm run dev -w client -- --host
+```
+
+Vite prints a `Network:` URL. Open `http://<laptop-ip>:5173/dev/crowd.html` on the phone (`ipconfig getifaddr en0` gives the IP on macOS). Add `--port <n> --strictPort` if 5173 is taken, and use that port in the URL.
+
+| Parameter | Meaning                                                                   | Default | Range                  |
+| --------- | ------------------------------------------------------------------------- | ------- | ---------------------- |
+| `variant` | `morph`, `vat` or `static` (see below)                                    | `morph` | unknown name → error   |
+| `count`   | figures in the field                                                      | `100`   | 60, 100, 160           |
+| `shadows` | sun shadow map `on` or `off`                                              | `on`    | `profile=low` has none |
+| `profile` | `auto` (the device's own [[#Quality profile]]), `desktop`, `phone`, `low` | `auto`  | unknown name → error   |
+
+The on-screen buttons set the same parameters without reloading, update the URL, and restart the readout (it ignores the first 1.5 s after a change, which hides shader compiles).
+
+| Variant  | What is under test                                                                                                                                                                                                                                                                                        | Draw calls |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `morph`  | one `InstancedMesh` with 3 shape keys (`cheer`, `fist_l`, `fist_r`); `setMorphAt` writes every figure's weights each frame and the morph texture is re-uploaded                                                                                                                                           | 1          |
+| `vat`    | vertex animation texture: 2 loops (24 and 32 frames) of the same 3 keys baked into a half-float RGBA texture (one column per vertex, one row per frame), sampled with `texelFetch` and mixed between frames by per-instance clip, phase and `gl_VertexID`. A patched `MeshDepthMaterial` casts the shadow | 1          |
+| `static` | C2 baseline: three frozen poses, each its own `InstancedMesh` with the pose baked into the vertices                                                                                                                                                                                                       | 3          |
+
+The three animated or frozen poses come from the same `clipWeights` curves (`src/dev/crowdVat.ts`), so `morph` and `vat` show the same motion. The stand-in's shape keys are tiny (hands move about 3 cm, the expression keys only move brows, eyes and mouth), so the motion is hard to see: the page measures cost, not look. Texture reads use nearest filtering, so the `vat` path does not need float-linear support.
+
+The readout shows fps over 1 s and 10 s, p95 frame time over 10 s, draw calls and triangles (the shadow pass counts too: shadows on doubles them), and a Device block: GPU (unmasked renderer), the WebGL renderer string, `WEBGL_multi_draw`, `OES_texture_float_linear`, half-float linear (always yes: core in WebGL2), max texture size, pixel ratio and the quality profile picked (auto or forced). Frame times come from `requestAnimationFrame`, so a phone is capped at its refresh rate.
+
+**Copy results** writes one line (`variant=vat count=160 shadows=yes profile=phone fps_1s=… fps_10s=… p95_ms=… gpu="…" multi_draw=yes …`) to the clipboard and selects it in a text box. The Clipboard API needs HTTPS, which a LAN `http://` page is not, so the page uses `execCommand("copy")` and falls back to the selected text (the button then says "Long-press the line").
+
+Agents read `window.__crowd`: `ready`, `error`, `params`, `stats` (`fps1s`, `fps10s`, `p95Ms`, `calls`, `triangles`) and `summary()`. Headless Chrome runs on SwiftShader, so its fps proves only that all three variants render and the readout works.
+
+Pure helpers have tests: `crowdParams.ts`, `crowdStats.ts` (`FrameStats`, `formatSummary`), `crowdVat.ts` (layout, bake, morph blend), `crowdLayout.ts` (field placement).
+
 ## Performance
 
 Measured on the generated London data (2949 buildings, 1995 roads, 400 smashables, 40 ramps):
