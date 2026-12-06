@@ -58,3 +58,8 @@ timeout 600 env npm_config_cache=$TMPDIR/npm-cache npx prettier --check server
 - Queries per hello, before and after.
 - Where an outfit or driver id could be stored besides the tables in rule 1.
 - The `rg driver server/` leftovers.
+
+## Known breakages found by the shared task (fix them)
+
+- `server/src/http/shop.ts` equip (around line 70) and `server/src/db/loadouts.ts` `cosmeticFor` (around line 44) read `COSMETICS[item].kind` for any `ShopItemId`; a persona piece is not in `COSMETICS`, so this throws. Guard with `isPersonaPiece` (rule 5) and add a test that an inventory holding a persona piece loads a loadout without throwing.
+- Every place that builds a `ShopState` must set `persona`.
