@@ -1138,7 +1138,7 @@ export class Match {
     this.show?.overlay(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
-      this.predictor ? pose : undefined,
+      this.predictor ? { ...pose, size: ownRig } : undefined,
       hailTarget(
         hailing,
         (customer) => worldView.kerbPoint(customer),
