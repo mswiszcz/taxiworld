@@ -52,6 +52,19 @@ export function pieceTint(slot: PersonaSlot, persona: Persona): string | undefin
   return CLOTH_COLORS[persona.wear[slot]?.color ?? 0];
 }
 
+export function isDetail(material: Material): boolean {
+  return materialKind(material) === "detail";
+}
+
+/** A piece's `detail` material keeps the atlas colours (white × atlas); every other one takes the slot tint. */
+export function pieceMaterialTint(
+  material: Material,
+  slot: PersonaSlot,
+  persona: Persona,
+): string | undefined {
+  return isDetail(material) ? "#ffffff" : pieceTint(slot, persona);
+}
+
 export class PersonaKit {
   private readonly materials = new Map<string, MeshStandardMaterial>();
   private readonly warned = new Set<string>();
