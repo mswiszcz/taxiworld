@@ -1,4 +1,4 @@
-import type { CarId, DriverId, PartyPhase, PartySettings } from "@taxiworld/shared";
+import type { CarId, PartyPhase, PartySettings } from "@taxiworld/shared";
 import { PARTY } from "@taxiworld/shared";
 import type { Redis } from "ioredis";
 
@@ -10,7 +10,7 @@ export interface PartyMemberRecord {
   id: string;
   name: string;
   car: CarId;
-  driver: DriverId;
+  persona: string;
   connected: boolean;
   rounds: (number | null)[];
   total: number;

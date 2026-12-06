@@ -16,7 +16,13 @@ import {
 } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdServing, ServableCampaign } from "../ads/types.ts";
-import { buildTestCity, buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
+import {
+  TEST_PERSONA,
+  buildTestCity,
+  buildTestRuntime,
+  profileFor,
+  seededRandom,
+} from "../test/fixtures.ts";
 import { hostRecorder } from "../test/host.ts";
 import { park } from "../test/simulation.ts";
 import { InProcessWorldHost } from "./host/inProcessHost.ts";
@@ -146,7 +152,7 @@ describe("World", () => {
           net: 1,
           name: "A",
           car: "cabbie",
-          driver: "ruby",
+          persona: TEST_PERSONA,
           bot: false,
           build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
         },

@@ -2,7 +2,15 @@ import { availableParallelism } from "node:os";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { CAR_IDS, CITIES, DRIVER_IDS, TICK_RATE, type CityId } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  CITIES,
+  PERSONA_BODIES,
+  defaultPersona,
+  encodePersona,
+  TICK_RATE,
+  type CityId,
+} from "@taxiworld/shared";
 import type { FromWorkerBatch, WorldStats } from "../src/game/host/protocol.ts";
 import type { HostClient, WorldHandle } from "../src/game/host/types.ts";
 import { WorkerPool, spawnWorldWorker } from "../src/game/host/workerPool.ts";
@@ -125,7 +133,7 @@ const worlds = Array.from({ length: WORLDS }, (_, w) => {
         id,
         name: `Driver${i}`,
         car: CAR_IDS[i % CAR_IDS.length]!,
-        driver: DRIVER_IDS[i % DRIVER_IDS.length]!,
+        persona: encodePersona(defaultPersona(PERSONA_BODIES[i % PERSONA_BODIES.length]!)),
         guest: true,
         bot: false,
         platform: "web",

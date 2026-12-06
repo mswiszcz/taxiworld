@@ -25,7 +25,6 @@ function shift(overrides: Partial<ShiftRecord> = {}): ShiftRecord {
     userId: cabbieId,
     city: "london",
     car: "cabbie",
-    driver: "pearl",
     money: 40,
     fares: 3,
     poaches: 0,

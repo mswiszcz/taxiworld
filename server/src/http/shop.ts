@@ -4,11 +4,16 @@ import {
   PART_SLOTS,
   STYLE_KINDS,
   TUNING_SLOTS,
+  encodePersona,
   fitsCar,
   isPartSlot,
+  isPersonaPiece,
   isShopItemId,
   isTuningPart,
+  personaSchema,
   plateError,
+  sanitisePersona,
+  shopPrice,
   type CosmeticId,
 } from "@taxiworld/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -28,6 +33,7 @@ const unequipSchema = z.union([
   z.strictObject({ kind: z.enum(STYLE_KINDS) }),
 ]);
 const plateSchema = z.object({ plate: z.string().max(16) });
+const personaBodySchema = z.object({ persona: personaSchema });
 
 export interface ShopDeps {
   sessions: SessionStore;
@@ -56,6 +62,9 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     if (!parsed.success || !isShopItemId(parsed.data.item)) {
       return reply.code(400).send({ error: "Unknown item" });
     }
+    if (isPersonaPiece(parsed.data.item) && shopPrice(parsed.data.item) === 0) {
+      return reply.code(400).send({ error: "That piece is free." });
+    }
     const result = await loadouts.buy(userId, parsed.data.item);
     if (result === "owned") return reply.code(409).send({ error: "You already own that" });
     if (result === "poor") return reply.code(402).send({ error: "Not enough Cab Coins" });
@@ -68,7 +77,9 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     const parsed = equipSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
     const { item, car } = parsed.data;
-    if (!isShopItemId(item)) return reply.code(400).send({ error: "Unknown item" });
+    if (!isShopItemId(item) || isPersonaPiece(item)) {
+      return reply.code(400).send({ error: "Unknown item" });
+    }
     const part = !isTuningPart(item) && isPartSlot(COSMETICS[item].kind);
     if ((isTuningPart(item) || part) && !car) {
       return reply.code(400).send({ error: "Choose a car for this part" });
@@ -91,6 +102,16 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     const parsed = unequipSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "Name a car slot or cosmetic kind" });
     await loadouts.unequip(userId, parsed.data);
+    return loadouts.state(userId, false);
+  });
+
+  app.put("/api/persona", writeRoute, async (request, reply) => {
+    const userId = accountId(sessionOf(request), reply);
+    if (!userId) return reply;
+    const parsed = personaBodySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Send a persona" });
+    const owned = new Set(await loadouts.owned(userId));
+    await loadouts.setPersona(userId, encodePersona(sanitisePersona(parsed.data.persona, owned)));
     return loadouts.state(userId, false);
   });
 

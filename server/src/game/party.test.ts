@@ -4,6 +4,8 @@ import {
   PARTY_ERRORS,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
+  defaultPersona,
+  encodePersona,
   partyBotTarget,
   type CityId,
   type GameplayMessage,
@@ -240,7 +242,14 @@ describe("PartyRegistry.create", () => {
       hostId: "host",
       node: "node-a",
       phase: "room",
-      members: [{ id: "host", name: "HOST", connected: false }],
+      members: [
+        {
+          id: "host",
+          name: "HOST",
+          persona: encodePersona(defaultPersona("male")),
+          connected: false,
+        },
+      ],
     });
     expect(await redis.ttl(`party:${code}`)).toBe(PARTY.expirySeconds);
   });
@@ -308,14 +317,19 @@ describe("PartyRegistry.lookup", () => {
 describe("Party.join", () => {
   it("sends the room state to everyone", async () => {
     const { party, host } = await hostParty();
-    const guest = seat(party, "guest", { car: "hatch", name: "Gus" });
+    const persona = encodePersona(defaultPersona("female"));
+    const guest = seat(party, "guest", { car: "hatch", name: "Gus", persona });
     const state = host.inbox.last("partyState")!;
     expect(state).toMatchObject({ phase: "room", hostId: "host", round: null, endsInMs: null });
     expect(state.members.map((member) => [member.id, member.isHost, member.connected])).toEqual([
       ["host", true, true],
       ["guest", false, true],
     ]);
-    expect(guest.inbox.last("partyState")!.members[1]).toMatchObject({ name: "Gus", car: "hatch" });
+    expect(guest.inbox.last("partyState")!.members[1]).toMatchObject({
+      name: "Gus",
+      car: "hatch",
+      persona,
+    });
   });
 
   describe("when the player was kicked", () => {
@@ -672,7 +686,6 @@ describe("Party round end", () => {
           id: "host",
           name: "HOST",
           car: "cabbie",
-          driver: "ruby",
           place: 1,
           total: 70,
           rounds: [30, 40],
@@ -681,7 +694,6 @@ describe("Party round end", () => {
           id: "guest",
           name: "GUEST",
           car: "cabbie",
-          driver: "ruby",
           place: 1,
           total: 70,
           rounds: [50, 20],
@@ -690,7 +702,6 @@ describe("Party round end", () => {
           id: "third",
           name: "THIRD",
           car: "cabbie",
-          driver: "ruby",
           place: 3,
           total: 10,
           rounds: [null, 10],

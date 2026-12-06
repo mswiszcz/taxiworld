@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CAR_IDS, DRIVER_IDS, type CityData, type ServerMessage } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  PERSONA_BODIES,
+  defaultPersona,
+  encodePersona,
+  type CityData,
+  type ServerMessage,
+} from "@taxiworld/shared";
 import { createCityRuntime } from "../src/game/simulation.ts";
 import { World } from "../src/game/world.ts";
 
@@ -39,7 +46,7 @@ for (let i = 0; i < HUMANS; i++) {
       id: `human-${i}`,
       name: `Driver${i}`,
       car: CAR_IDS[i % CAR_IDS.length]!,
-      driver: DRIVER_IDS[i % DRIVER_IDS.length]!,
+      persona: encodePersona(defaultPersona(PERSONA_BODIES[i % PERSONA_BODIES.length]!)),
       guest: true,
       bot: false,
       platform: "web",
