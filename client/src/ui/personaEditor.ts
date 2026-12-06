@@ -1,26 +1,24 @@
 import {
-  CLOTH_COLORS,
   EYE_COLORS,
   FACE_FEATURES,
   FACE_PRESETS,
   HAIR_COLORS,
   PERSONA_BODIES,
-  PERSONA_PIECES,
+  PERSONA_ITEMS,
   REQUIRED_SLOTS,
   SKIN_TONES,
   randomPersona,
   type Persona,
   type PersonaBody,
-  type PersonaPieceId,
+  type PersonaItemId,
   type PersonaSlot,
 } from "@taxiworld/shared";
 import {
   EDITOR_TABS,
   TAB_LABELS,
   TAB_SLOTS,
-  lockedPieces,
+  lockedItems,
   setBody,
-  setColor,
   setTrait,
   slotItems,
   takeOff,
@@ -43,7 +41,7 @@ export interface PersonaEditorOptions {
   guest: boolean;
   /** Builds the preview when the dialog opens; it is disposed when the dialog closes. */
   preview(): PersonaPreview;
-  buy(piece: PersonaPieceId): Promise<void>;
+  buy(item: PersonaItemId): Promise<void>;
   register(): void;
   done(persona: Persona): void;
 }
@@ -109,7 +107,7 @@ function swatches(
 export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   let draft: Persona;
   let tab: EditorTab = "body";
-  let busy: PersonaPieceId | undefined;
+  let busy: PersonaItemId | undefined;
   let error = "";
   let preview: PersonaPreview | undefined;
 
@@ -151,19 +149,25 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ...tabs,
   );
 
-  function pieceButton(item: EditorItem): HTMLButtonElement {
+  function itemButton(item: EditorItem): HTMLButtonElement {
+    let chip: HTMLElement | undefined;
+    if (item.color !== null) {
+      chip = el("span", { class: "persona-item-colour", "aria-hidden": "true" });
+      chip.style.background = item.color;
+    }
     const badge = item.owned
       ? undefined
       : el("span", { class: "persona-price" }, `🔒 ${item.price}`);
     return button(
-      { class: "persona-piece", "data-key": `piece:${item.id}`, "aria-pressed": String(item.worn) },
+      { class: "persona-piece", "data-key": `item:${item.id}`, "aria-pressed": String(item.worn) },
       () => update(wear(draft, item.id)),
+      chip,
       item.name,
       badge,
     );
   }
 
-  function pieceRow(slot: PersonaSlot): HTMLElement {
+  function itemRow(slot: PersonaSlot): HTMLElement {
     const none = REQUIRED_SLOTS.includes(slot)
       ? []
       : [
@@ -177,23 +181,18 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
             "None",
           ),
         ];
-    const items = slotItems(draft, slot, options.owned()).map(pieceButton);
+    const items = slotItems(draft, slot, options.owned()).map(itemButton);
     return el("div", { class: "persona-pieces" }, ...none, ...items);
   }
 
   function slotGroup(slot: PersonaSlot): HTMLElement {
-    const worn = draft.wear[slot];
-    let colours: HTMLElement | undefined;
-    if (slot === "hair") {
-      colours = swatches(HAIR_COLORS, draft.hairColor, "trait:hairColor", (index) =>
-        update(setTrait(draft, "hairColor", index)),
-      );
-    } else if (worn) {
-      colours = swatches(CLOTH_COLORS, worn.color, `colour:${slot}`, (index) =>
-        update(setColor(draft, slot, index)),
-      );
-    }
-    return group(capitalise(slot), pieceRow(slot), colours);
+    const colours =
+      slot === "hair"
+        ? swatches(HAIR_COLORS, draft.hairColor, "trait:hairColor", (index) =>
+            update(setTrait(draft, "hairColor", index)),
+          )
+        : undefined;
+    return group(capitalise(slot), itemRow(slot), colours);
   }
 
   function bodyContent(): HTMLElement[] {
@@ -252,13 +251,13 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     return TAB_SLOTS[tab].map(slotGroup);
   }
 
-  async function buy(piece: PersonaPieceId): Promise<void> {
+  async function buy(item: PersonaItemId): Promise<void> {
     if (busy !== undefined) return;
-    busy = piece;
+    busy = item;
     error = "";
     render();
     try {
-      await options.buy(piece);
+      await options.buy(item);
     } catch (failure) {
       error = failure instanceof Error ? failure.message : String(failure);
     }
@@ -266,8 +265,8 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     render();
   }
 
-  function buyButton(id: PersonaPieceId): HTMLButtonElement {
-    const { name, price } = PERSONA_PIECES[id];
+  function buyButton(id: PersonaItemId): HTMLButtonElement {
+    const { name, price } = PERSONA_ITEMS[id];
     const coins = options.balance();
     const short = typeof coins === "number" && coins < price;
     return button(
@@ -282,9 +281,9 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     );
   }
 
-  function lockedContent(locked: PersonaPieceId[]): Node[] {
+  function lockedContent(locked: PersonaItemId[]): Node[] {
     if (locked.length === 0) return [];
-    const names = locked.map((id) => PERSONA_PIECES[id].name).join(", ");
+    const names = locked.map((id) => PERSONA_ITEMS[id].name).join(", ");
     return [
       el("p", { class: "persona-locked-line" }, `Locked: ${names}.`),
       el("div", { class: "persona-buy-row" }, ...locked.map(buyButton)),
@@ -326,7 +325,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   }
 
   function renderFooter(): void {
-    const locked = lockedPieces(draft, options.owned());
+    const locked = lockedItems(draft, options.owned());
     done.disabled = locked.length > 0;
     lockedBox.replaceChildren(...lockedContent(locked));
     setText(alertLine, error);

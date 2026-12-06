@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Texture, type Object3D } from "three";
+import { MeshStandardMaterial, SkinnedMesh, Texture, type Material, type Object3D } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { PersonaKit } from "./kit.ts";
 
 const FIXTURES = new URL("../../../../tools/art/intake_fixtures/", import.meta.url);
@@ -27,6 +28,39 @@ export function fixtureKit(requested: string[] = []): PersonaKit {
         scenes.set(file, scene);
       }
       return scene;
+    },
+    atlas: () => Promise.resolve(FIXTURE_ATLAS),
+  });
+}
+
+function twoTone(scene: Object3D): Object3D {
+  const copy = clone(scene);
+  const pieces: SkinnedMesh[] = [];
+  copy.traverse((node) => {
+    if (node instanceof SkinnedMesh) pieces.push(node);
+  });
+  for (const piece of pieces) {
+    piece.material = (piece.material as Material).clone();
+    piece.material.name = "tint";
+    const detail = new SkinnedMesh(piece.geometry, new MeshStandardMaterial({ name: "detail" }));
+    detail.name = "trim";
+    detail.bind(piece.skeleton, piece.bindMatrix);
+    piece.parent!.add(detail);
+  }
+  return copy;
+}
+
+/**
+ * A fixture kit that serves each of `files` from `hair_neat` as the intake now ships pieces: a
+ * `tint` mesh plus a `detail` mesh on the same skeleton.
+ */
+export function twoToneKit(files: string[] = ["hair_neat"]): PersonaKit {
+  const fixture = fixtureKit();
+  return new PersonaKit({
+    model: async (file) => {
+      const scene = await fixture.model(files.includes(file) ? "hair_neat" : file);
+      if (!scene) throw new Error(`404 ${file}`);
+      return files.includes(file) ? twoTone(scene) : scene;
     },
     atlas: () => Promise.resolve(FIXTURE_ATLAS),
   });

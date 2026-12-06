@@ -71,7 +71,7 @@ export interface GarageOptions {
 export interface Garage {
   entry: HTMLButtonElement;
   dialog: HTMLDialogElement;
-  /** Takes a shop state answered elsewhere (a persona piece bought in the editor). */
+  /** Takes a shop state answered elsewhere (a persona item bought in the editor). */
   receive(state: ShopState): void;
 }
 

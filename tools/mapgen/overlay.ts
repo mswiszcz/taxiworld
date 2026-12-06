@@ -21,11 +21,18 @@ export interface ShortcutOverlay {
 export interface CityOverlay {
   bridges: BridgeOverlay[];
   passages: PassageOverlay[];
+  archways: number[];
   props: (RampProp | SmashableProp)[];
   shortcuts: ShortcutOverlay[];
 }
 
-export const NO_OVERLAY: CityOverlay = { bridges: [], passages: [], props: [], shortcuts: [] };
+export const NO_OVERLAY: CityOverlay = {
+  bridges: [],
+  passages: [],
+  archways: [],
+  props: [],
+  shortcuts: [],
+};
 
 const PAR_SPEED = 10;
 

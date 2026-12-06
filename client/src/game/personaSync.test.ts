@@ -5,8 +5,8 @@ import { PersonaSession, PersonaSync, type PersonaSyncOptions } from "./personaS
 const MALE = defaultPersona("male");
 const FEMALE = defaultPersona("female");
 const BLUE: Persona = { ...MALE, skin: 5 };
-const BOMBER: Persona = { ...MALE, wear: { ...MALE.wear, top: { piece: "top_bomber", color: 2 } } };
-const TANK: Persona = { ...MALE, wear: { ...MALE.wear, top: { piece: "top_tank", color: 3 } } };
+const BOMBER: Persona = { ...MALE, wear: { ...MALE.wear, top: "top_bomber_black" } };
+const TANK: Persona = { ...MALE, wear: { ...MALE.wear, top: "top_tank_black" } };
 
 function shopWith(persona: string | null): ShopState {
   return {

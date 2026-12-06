@@ -8,7 +8,7 @@ import {
   ownsCar,
   shopPrice,
 } from "./cosmetics.ts";
-import { PERSONA_PIECES } from "./persona.ts";
+import { PERSONA_ITEMS } from "./persona.ts";
 import { TUNING_PARTS, TUNING_PART_IDS } from "./tuning.ts";
 
 describe("isTuningPart", () => {
@@ -78,7 +78,7 @@ describe("shopPrice", () => {
     expect(shopPrice("bus")).toBe(900);
   });
 
-  it("returns the catalogue price of a persona piece", () => {
-    expect(shopPrice("top_hoodie")).toBe(PERSONA_PIECES.top_hoodie.price);
+  it("returns the price of a persona item", () => {
+    expect(shopPrice("top_blazer_gold")).toBe(PERSONA_ITEMS.top_blazer_gold.price);
   });
 });
