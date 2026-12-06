@@ -120,7 +120,7 @@ All constants and shader chunks, zero assets, zero phone cost or a phone saving.
 
 This is P0-05…P0-08. Characters have the longest lead time, so the spike runs in parallel with Phase 1.
 
-- [ ] **2.1 Cab finish pass** (`cabbie.py`, node contract kept, ≤ 6k tris).
+- [ ] **2.1 Cab finish pass** (`cabbie.py`, node contract kept, ≤ 6k tris). _Partial:_ chamfers, proud wheels with a dark hub, wraparound tail clusters with a reverse cell, twin headlamps and the two-row checker are in, on the slot-split placeholder cab (5,402 tris). Not done: the door frame, glass and inner card; `fx_*` anchors; wrap-around bumpers. The final mesh is the Tripo cab ([[Phase 2 Review#Waiting on your Tripo models]]).
   - 6–8 cm chamfers on every mass, so paint shows 3–4 value bands.
   - Wheels r 0.45 / w 0.32 with sidewall chamfer, dark hub, standing proud of the body.
   - Wraparound rear clusters with an always-on inner core and a white reverse cell, replacing the client reverse cubes.
@@ -129,7 +129,7 @@ This is P0-05…P0-08. Characters have the longest lead time, so the spike runs 
   - Door with frame, glass and inner card; mirrors on stalks; dark underside.
   - Add `fx_*` anchor nodes (VFX-06).
   - (VC-12…19, 21; AD-14; vehicles T1.)
-- [ ] **2.2 Character pipeline spike.** One figure end to end:
+- [ ] **2.2 Character pipeline spike.** _Waiting on the Tripo bodies._ The intake pipeline and the skeleton and shape-key contract are ready ([[Model Delivery]]). One figure end to end:
   - Tripo `body_base` cleaned to 1.75 m;
   - 1024² atlas with a face island;
   - 18-bone armature with rigid-segment weights;
@@ -138,9 +138,9 @@ This is P0-05…P0-08. Characters have the longest lead time, so the spike runs 
 
   Adopt the tiers: H0 hero ≤ 3.2k (skinned), H1 rival ≤ 1.6k, C1 near crowd ≤ 600 (instanced morph poses), C2 far crowd ≤ 200 (frozen poses). (VC-06, 29, 30; vehicles T2; D2, D6.)
 
-- [ ] **2.3 Spike: instanced morph targets and shadows on phones.** Test `InstancedMesh.setMorphAt` on real iOS and Android before committing the crowd path. Vertex animation textures are the fallback; neither needs a dependency (vehicles risk 3).
-- [ ] **2.4 Face decals.** A 512² sheet of 8×8 expression cells (neutral, excited, wink, surprised, determined, laugh, scared, cheer, plus a blank C2 cell). The cell is chosen per instance by a UV offset. Sunglasses stay geometry (VC-01; vehicles T3).
-- [ ] **2.5 Hero animation set** on an `AnimationMixer`, H0 only. Each clip carries a face track. Clips:
+- [ ] **2.3 Spike: instanced morph targets and shadows on phones.** _Not started:_ the user tests on phones after Phase 2; the test page is not built and needs one rigged body. Test `InstancedMesh.setMorphAt` on real iOS and Android before committing the crowd path. Vertex animation textures are the fallback; neither needs a dependency (vehicles risk 3).
+- [ ] **2.4 Face decals.** _Superseded by 3D faces (ledger decision): expression shape keys for hero figures, baked variants for crowds; waiting on the Tripo bodies._ A 512² sheet of 8×8 expression cells (neutral, excited, wink, surprised, determined, laugh, scared, cheer, plus a blank C2 cell). The cell is chosen per instance by a UV offset. Sunglasses stay geometry (VC-01; vehicles T3).
+- [ ] **2.5 Hero animation set** on an `AnimationMixer`, H0 only. _Approved; waiting on the rigged Tripo hero body._ Each clip carries a face track. Clips:
   - `drive_idle` with steer blend, `drive_arm_out`, `thumbs_up` (pickup), `fist_out` (replaces `armRaise`), `celebrate_seat`;
   - `hail`, `call`, `run_to_cab`;
   - `leap_board` / `leap_exit` with anticipation, knee drive, torso pitch along the `riderArc` and seat squash;
@@ -152,6 +152,8 @@ This is P0-05…P0-08. Characters have the longest lead time, so the spike runs 
 - [x] **2.7 Traffic lamps emit and brake.** Write a `glow` attribute instead of folding emissive into vertex colour at ×0.5, and add a per-instance brake flag (VC-22; vehicles T7).
 
 **Gate:** the pickup preset reads like `london-pickup`: thumbs up, leap with feet to the sill, no clipping. Driver, hailing fare and bystander are told apart at 48 px tall on phone. Scorecard rows 6–7 score 3.
+
+**Review:** [[Phase 2 Review]]. Vertex AO, the traffic lamps, the cab yellow, the first half of the finish pass, modular customisation with garage try-on, the London black cab and the model intake pipeline are in. Desktop GPU time halves (about 20 → 10.5 ms) with GTAO gone. The gate is not met: it needs the characters from the Tripo models. Pickup's darks tip to 10.3–10.5 % (row 3 drops to 2). Awaiting the user's sign-off.
 
 ### Phase 3 · A street worth driving (about 5–7 weeks; London reference route first)
 
