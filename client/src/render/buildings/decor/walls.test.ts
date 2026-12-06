@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { NO_ATLAS, WALL_SURFACE, facadeStyle, readGroundBand } from "../../facades.ts";
+import { Color } from "three";
+import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE, facadeStyle, readGroundBand } from "../../facades.ts";
 import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
+import type { SlicePlots } from "../plots.ts";
 import { PLAIN, type Quad } from "../quads.ts";
 import { bodyQuads } from "./walls.ts";
 
@@ -16,6 +18,7 @@ const edge: Edge = { kind: "open", source: 0, street: true, low: 0, high: 0 };
 const style = facadeStyle({ height: 14, base: 0, footprint: ring });
 type Point = [number, number, number];
 const WINDOWS: [number, number] = [0, NO_ATLAS];
+const NO_PLOTS: SlicePlots = { plots: [], joints: [] };
 
 function slice(roofed = false): SliceEnvelope {
   return {
@@ -59,12 +62,13 @@ function south(...stretches: Stretch[]): EdgeExposure[] {
   }));
 }
 
-function southQuads(exposure: EdgeExposure[], roofed = false): Quad[] {
+function southQuads(exposure: EdgeExposure[], roofed = false, plots = NO_PLOTS): Quad[] {
   return bodyQuads(
     slice(roofed),
     exposure,
     ring.map(() => WINDOWS),
     style,
+    plots,
   ).filter(({ corners }) => corners.length === 4 && corners.every(([, , z]) => Math.abs(z) < 1e-9));
 }
 
@@ -158,6 +162,7 @@ describe("bodyQuads", () => {
         })),
         doubled.map(() => WINDOWS),
         style,
+        NO_PLOTS,
       ).filter(({ corners }) => corners.length === 4);
       expect(quads.map(({ corners: [a, b] }) => Math.hypot(b![0] - a![0], b![2] - a![2]))).toEqual([
         20, 10, 20, 10,
@@ -172,6 +177,7 @@ describe("bodyQuads", () => {
         south(open()),
         ring.map(() => WINDOWS),
         style,
+        NO_PLOTS,
       ).filter(({ surface }) => surface === WALL_SURFACE.felt);
       expect(caps.length).toBe(2);
       for (const { corners } of caps) {
@@ -189,8 +195,66 @@ describe("bodyQuads", () => {
         south(open()),
         ring.map(() => WINDOWS),
         style,
+        NO_PLOTS,
       );
       expect(quads.some(({ surface }) => surface === WALL_SURFACE.felt)).toBe(false);
+    });
+  });
+
+  describe("with two plots on the street wall", () => {
+    const look = (wall: string, windows: number) => ({ wall, windows, roof: "#5A6272", course: 0 });
+    const plots: SlicePlots = {
+      plots: [
+        { look: look("#C8553D", ATLAS_ROWS.sash), spans: [[[0, 0.6]], [], [], []], seed: 0 },
+        { look: look("#9E4232", ATLAS_ROWS.arched), spans: [[[0.6, 1]], [], [], []], seed: 1 },
+      ],
+      joints: [{ edge: 0, at: 0.6 }],
+    };
+    const quads = southQuads(south(open()), false, plots);
+
+    it("splits the wall at the joint", () => {
+      expect(quads.map(along)).toEqual([
+        [0, 12],
+        [12, 20],
+      ]);
+    });
+
+    it("paints each plot in its own look", () => {
+      expect(quads.map(({ color }) => color.getHexString())).toEqual([
+        new Color("#C8553D").getHexString(),
+        new Color("#9E4232").getHexString(),
+      ]);
+      expect(quads.map(({ facade }) => facade[0])).toEqual([ATLAS_ROWS.sash, ATLAS_ROWS.arched]);
+    });
+  });
+
+  describe("with a civic building", () => {
+    const civic = { ...style, kind: "civic" as const, shops: false, windows: ATLAS_ROWS.classical };
+    const quads = bodyQuads(
+      slice(true),
+      south(open()),
+      ring.map(() => WINDOWS),
+      civic,
+      NO_PLOTS,
+    ).filter(({ corners }) => corners.every(([, , z]) => Math.abs(z) < 1e-9));
+    const heights = quads.map(({ corners }) => [corners[0]![1], corners[2]![1]]);
+
+    it("splits the wall into storey bands", () => {
+      expect(heights).toEqual([
+        [0, 3.5],
+        [3.5, 10.5],
+        [10.5, 14],
+      ]);
+    });
+
+    it("darkens the base and lightens the top", () => {
+      const [base, middle, top] = quads.map(({ color }) => color.r);
+      expect(base).toBeLessThan(middle!);
+      expect(top).toBeGreaterThan(middle!);
+    });
+
+    it("swaps the top storey's windows", () => {
+      expect(quads.map(({ facade }) => facade[0])).toEqual([0, 0, ATLAS_ROWS.arched]);
     });
   });
 });

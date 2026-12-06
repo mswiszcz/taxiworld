@@ -44,6 +44,7 @@ const HANGING: ReadonlySet<PieceKind> = new Set([
   "awning",
   "shopSign",
   "ledge",
+  "pilaster",
 ]);
 const STREET_FURNITURE: ReadonlySet<PieceKind> = new Set(["awning"]);
 const TOPS: ReadonlySet<PieceKind> = new Set(["body", "roof"]);

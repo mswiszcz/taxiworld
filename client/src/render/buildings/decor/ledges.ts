@@ -25,7 +25,7 @@ export interface KeepOut {
   high: number;
 }
 
-interface ProfileFinish {
+export interface ProfileFinish {
   color: Color;
   band?: { surface: WallSurface; start: number };
 }

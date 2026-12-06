@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "mapgen": "tsx tools/mapgen/index.ts",
     "density": "tsx tools/density/index.ts",
+    "density:bays": "tsx tools/density/bays.ts",
     "schoolgen": "tsx tools/schoolgen/index.ts",
     "citycheck": "tsx client/src/render/buildings/checkCli.ts",
     "metrics": "npm run metrics -w server --",

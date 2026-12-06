@@ -293,6 +293,18 @@ Cost on the corner, pickup and traffic presets (remote AMD capture, `__camera.st
 
 Decision (user, 2026-12-06): vehicles raised to one car per 75 m of lane (`TRAFFIC_METRES_PER_CAR` 75, `TRAFFIC_MAX_CARS` 800; London 703 cars, was 300), knowing roads get busier to drive. Vehicle share 43.3 % to 67.9 %. Server cost, London with 21 cabs over 2,000 ticks: whole tick 0.97 ms to 2.15 ms mean (p95 1.19 to 2.60 ms, 2.2 times; 6 % of the 33 ms tick), traffic step alone 0.29 to 0.74 ms; snapshot for a cab on a major road 1,256 to 2,248 bytes (1.8 times); cars inside one cab's 250 m interest radius 17 to 42 on average (max 39 to 92). Client: traffic is one instanced layer per body style, so draw calls do not change; the extra cars are at most about 55 more at 1.5k triangles each. The capture presets use fixed actors, so they do not show it. Reduced after the user's playtest, 2026-12-06 ("too dense, hard to move around sometimes"), see [[#After the playtest]]. Sensitivity before the change: 40 m per car 84.0 %, view range 90 m 57.8 %. Phone and low scatter density unchanged; no parked cars. All four stays under 70 % because trees (78 %) and people (86 %) and accents overlap imperfectly: 68.5 % without the vehicle target.
 
+### Phase 3 façade rhythm
+
+Plan item 3.2, measured with `npm run density:bays` ([[Client#Façade rhythm measure]]): the same close-chase poses as the density measure, counted only in frames with at least 4 bays in view. Targets: at most 5 identical bays in a row and at least 3 building colours.
+
+| Build                                                           | Frames counted | Run median | Run p90 | ≤ 5 identical bays | Colours median | ≥ 3 colours |
+| --------------------------------------------------------------- | -------------- | ---------- | ------- | ------------------ | -------------- | ----------- |
+| Before plots (`8d3d14d1`)                                       | 962 of 1,189   | 7          | 12      | 26.2 %             | 3              | 54.2 %      |
+| Plots, merged with `93527650`                                   | 962 of 1,190   | 5          | 10      | 63.3 %             | 4              | 76.6 %      |
+| Trial: tint-only plots on glass, office and civic (not shipped) | 962 of 1,190   | 4          | 7       | 74.2 %             | 5              | 80.4 %      |
+
+The longest runs left (up to 22 bays) are glass towers, which are banded, not split. Short frontages (24 m or less) stay one plot.
+
 ### After the playtest
 
 User playtest, 2026-12-06: "it feels too dense, hard to move around sometimes". Three reductions, then the density measure was run again (`After playtest` rows of the table above):
