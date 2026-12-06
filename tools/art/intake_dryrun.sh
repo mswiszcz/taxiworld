@@ -17,10 +17,10 @@ esac
 
 rm -rf "$work"
 mkdir -p "$work" "$fixtures"
-"$blender" --background --factory-startup --python "$root/tools/art/intake_standin.py" -- "$work/in" > "$work/standin.log"
+"$blender" --background --factory-startup --python-exit-code 1 --python "$root/tools/art/intake_standin.py" -- "$work/in" > "$work/standin.log"
 
 run() {
-  "$blender" --background --factory-startup --python "$root/tools/art/intake.py" -- "$@" --out "$work/public" --source "$work/source" > "$work/intake.log"
+  "$blender" --background --factory-startup --python-exit-code 1 --python "$root/tools/art/intake.py" -- "$@" --out "$work/public" --source "$work/source" > "$work/intake.log"
   grep '^intake:' "$work/intake.log"
 }
 run "$work/in/body_base_male.glb"
