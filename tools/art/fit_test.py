@@ -341,16 +341,20 @@ class TestGlasses(unittest.TestCase):
         frame = [p[2] for p in moved if p[0] > max(q[0] for q in moved) - 0.01]
         self.assertAlmostEqual((min(frame) + max(frame)) / 2, MALE.eyes[2], places=2)
 
-    def test_the_bridge_is_ahead_of_the_face(self):
+    def test_the_frame_rests_on_the_face(self):
         _, moved = fitted("glasses_rimmed", glasses())
-        bridge = [p[0] for p in moved if abs(p[1]) < 0.01 and p[0] > 0]
-        self.assertGreater(min(bridge), MALE.eye_front)
+        width = max(p[1] for p in moved) - min(p[1] for p in moved)
+        front = [p for p in moved if p[0] >= max(q[0] for q in moved) - 0.12 * width]
+        half = (max(p[1] for p in front) - min(p[1] for p in front)) / 2
+        tall = (max(p[2] for p in front) - min(p[2] for p in front)) / 2
+        back = min(p[0] for p in front)
+        self.assertAlmostEqual(back - fit.face_plane(MALE, half, tall), fit.FRAME_GAP * MALE.lm.height, places=4)
 
-    def test_the_arms_clear_the_temples(self):
-        points = split(glasses())[0]
-        arms = [abs(p[1]) * fit.arm_scale(points, MALE) for p in points if -0.6 < p[0] < -0.2]
-        clear = fit.cranium(MALE)[0] / 2 + fit.GAP * MALE.lm.height
-        self.assertAlmostEqual(min(arms), clear, delta=0.002)
+    def test_the_frame_is_centred_on_the_eyes(self):
+        _, moved = fitted("glasses_rimmed", [((p[0], p[1] + 0.3, p[2]), n) for p, n in glasses()])
+        front = max(p[0] for p in moved)
+        lens = [p[1] for p in moved if p[0] > front - 0.01]
+        self.assertAlmostEqual((min(lens) + max(lens)) / 2, MALE.eyes[1], places=3)
 
     def test_a_thin_frame_turned_is_found(self):
         for degrees, look in ((90, "+Y"), (-90, "-Y"), (180, "-X")):
@@ -551,41 +555,42 @@ class TestOnGlove(unittest.TestCase):
         self.assertIsNone(fit.hand_side({"hand_l": 0.3, "hips": 0.7}))
 
 
-class TestRigidGlasses(unittest.TestCase):
-    def test_clear_glasses_do_not_grow(self):
-        self.assertEqual(fit.widening(lambda growth: True, 2.0), 1.0)
-
-    def test_they_grow_until_clear(self):
-        self.assertAlmostEqual(fit.widening(lambda growth: growth >= 1.03, 2.0), 1.04)
-
-    def test_growth_stops_at_the_limit(self):
-        self.assertAlmostEqual(fit.widening(lambda growth: growth >= 1.08, 2.0), 1.0 + fit.GLASSES_WIDEN)
-
-    def test_never_clear_is_left_as_fitted(self):
-        self.assertEqual(fit.widening(lambda growth: growth > 1.0 + fit.GLASSES_WIDEN, 2.0), 1.0)
-
-    def test_growth_never_passes_the_ceiling(self):
-        self.assertEqual(fit.widening(lambda growth: growth >= 1.04, 1.03), 1.0)
-
-
 class TestGlassesSize(unittest.TestCase):
-    def test_a_small_frame_keeps_the_arm_scale(self):
-        self.assertEqual(fit.glasses_scale(0.3, (0.5, 0.1), 0.2, 1.75), 0.3)
-
-    def test_a_wide_frame_fits_the_face(self):
-        self.assertAlmostEqual(fit.glasses_scale(0.5, (0.5, 0.1), 0.2, 1.75), fit.FACE_SHARE * 0.2 / 0.5)
+    def test_a_frame_spans_most_of_the_head(self):
+        self.assertAlmostEqual(fit.glasses_scale((0.5, 0.1), 0.2, 1.75), fit.FRAME_SHARE * 0.2 / 0.5)
 
     def test_a_tall_frame_keeps_lenses_low(self):
-        self.assertAlmostEqual(fit.glasses_scale(0.5, (0.2, 0.3), 0.2, 1.75), fit.LENS_HEIGHT * 1.75 / 0.3)
+        s = fit.glasses_scale((0.5, 0.3), 0.2, 1.75)
+        self.assertAlmostEqual(s, max(fit.LENS_HEIGHT * 1.75 / 0.3, fit.FRAME_FLOOR * 0.2 / 0.5))
+        self.assertLess(s, fit.FRAME_SHARE * 0.2 / 0.5)
 
-    def test_the_face_width_leaves_out_the_ears(self):
-        self.assertAlmostEqual(fit.face_width(eared()), fit.face_width(MALE), delta=0.002)
+    def test_lens_height_never_shrinks_it_far(self):
+        self.assertAlmostEqual(fit.glasses_scale((0.5, 1.0), 0.2, 1.75), fit.FRAME_FLOOR * 0.2 / 0.5)
 
-    def test_a_fitted_frame_is_narrower_than_the_face(self):
+    def test_the_head_width_leaves_out_the_ears(self):
+        self.assertAlmostEqual(fit.head_width(eared()), fit.head_width(MALE), delta=0.002)
+
+    def test_the_face_plane_leaves_out_the_nose(self):
+        nosed = with_box(MALE, (0.13, -0.01, 1.60), (0.2, 0.01, 1.66))
+        self.assertEqual(fit.face_plane(nosed, 0.1, 0.02), fit.face_plane(MALE, 0.1, 0.02))
+
+    def test_the_face_plane_meets_the_brows(self):
+        browed = with_box(MALE, (0.13, 0.03, 1.64), (0.15, 0.06, 1.65))
+        self.assertAlmostEqual(fit.face_plane(browed, 0.1, 0.02), 0.15)
+
+    def test_a_fitted_frame_spans_most_of_the_head(self):
         _, moved = fitted("glasses_rimmed", glasses(), eared())
         front = max(p[0] for p in moved)
         lens = [p[1] for p in moved if p[0] > front - 0.01]
-        self.assertLessEqual(max(lens) - min(lens), fit.FACE_SHARE * fit.face_width(eared()) + 1e-6)
+        self.assertAlmostEqual(max(lens) - min(lens), fit.FRAME_SHARE * fit.head_width(eared()), places=3)
+
+
+def with_box(on, low, high):
+    """`on` with a box of skin samples from `low` to `high`."""
+    samples = box(low, high)
+    return dataclasses.replace(
+        on, points=on.points + tuple(p for p, _ in samples), normals=on.normals + tuple(n for _, n in samples)
+    )
 
 
 def eared(on=MALE):
@@ -616,6 +621,13 @@ class TestHairline(unittest.TestCase):
         back = min(p[0] for p in self.on.points if p[2] > self.on.lm.neck_top)
         nape = self.on.lm.neck_top + fit.NAPE * (self.on.eyes[2] - self.on.lm.neck_top)
         self.assertAlmostEqual(self.line.at(back), nape)
+
+    def test_a_buzz_cut_starts_lower(self):
+        eyes, top = self.on.eyes[2], self.on.lm.top
+        lowered = fit.hairline(self.on, fit.BUZZ_LOWER)
+        self.assertAlmostEqual(
+            self.line.at(self.on.eyes[0]) - lowered.at(self.on.eyes[0]), fit.BUZZ_LOWER * (top - eyes)
+        )
 
     def test_the_drop_starts_behind_the_ears(self):
         self.assertAlmostEqual(self.line.ear_back, -0.06, places=3)

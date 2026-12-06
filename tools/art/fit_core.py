@@ -30,15 +30,18 @@ ARM_JUMP = 1.15
 SHOE_SPREAD = 0.15
 PAIR_GAP = 0.25
 GLOVE_OFFSET = 0.004
-GLASSES_WIDEN = 0.08
-FACE_SHARE = 0.95
-LENS_HEIGHT = 0.045
+FRAME_SHARE = 0.9
+FRAME_FLOOR = 0.8
+LENS_HEIGHT = 0.05
+FRAME_GAP = 0.001
+NOSE = 0.01
+BUZZ_LOWER = 0.15
+BUZZ_OFFSET = 0.005
 EYE_SLAB = 0.005
 HAIRLINE = 0.45
 NAPE = 0.3
 NAPE_DROP = 0.02
 SCALP_OFFSET = 0.003
-WIDEN_STEP = 0.02
 BRIM_CLEARANCE = 0.002
 WRIST_CUFF = 0.15
 FINGER_JOINT = 0.7
@@ -509,41 +512,25 @@ def inside_opening(point, hole):
     return all(hole.lows[i] <= point[i] <= hole.highs[i] for i in (0, 1))
 
 
-def arm_scale(points, body):
-    """The scale that sets the arms of a raw frame just outside the temples: the inner faces of the arms near the
-    hinges (from 15% to 45% of the depth behind the front; the tips may curve in behind the ears) `GAP` of the body
-    height clear of the cranium's sides."""
-    lows, highs = core.bounds(points)
-    width, depth, cy = highs[1] - lows[1], highs[0] - lows[0], centre(lows, highs, 1)
-    arms = [abs(p[1] - cy) for p in points if highs[0] - 0.45 * depth < p[0] < highs[0] - 0.15 * depth]
-    inner = percentile(arms, 0.05) if len(arms) >= 10 else width / 2
-    return (cranium(body)[0] / 2 + GAP * body.lm.height) / inner
-
-
 def fit_glasses(points, body):
-    """Scaled by `arm_scale` unless that makes the frame too big (`glasses_scale`). Lenses at eye height, the bridge
-    resting on the nose: its back just ahead of the face's front on the centre line at the eyes, and never behind the
-    eyes' front."""
+    """Sized by `glasses_scale` on the frame front (the frame within 12% of its width behind its foremost point),
+    centred on the eyes side to side and in height, the back of the front `FRAME_GAP` of the body height ahead of the
+    face behind the lenses (`face_plane`)."""
     lm = body.lm
     lows, highs = core.bounds(points)
-    width, cy = highs[1] - lows[1], centre(lows, highs, 1)
-    frame = [p for p in points if p[0] >= highs[0] - 0.12 * width]
-    front = core.bounds(frame)
-    s = glasses_scale(
-        arm_scale(points, body),
-        (front[1][1] - front[0][1], front[1][2] - front[0][2]),
-        face_width(body),
-        lm.height,
+    width = highs[1] - lows[1]
+    frame = core.bounds([p for p in points if p[0] >= highs[0] - 0.12 * width])
+    size = (frame[1][1] - frame[0][1], frame[1][2] - frame[0][2])
+    s = glasses_scale(size, head_width(body), lm.height)
+    face = face_plane(body, s * size[0] / 2, s * size[1] / 2) + FRAME_GAP * lm.height
+    return Placement(
+        uniform(s),
+        (
+            face - s * frame[0][0],
+            body.eyes[1] - s * centre(*frame, 1),
+            body.eyes[2] - s * centre(*frame, 2),
+        ),
     )
-    bridge = [p[0] for p in frame if abs(p[1] - cy) < 0.05 * width] or [p[0] for p in frame]
-    zlo, zhi = min(p[2] for p in frame), max(p[2] for p in frame)
-    nose = [
-        p[0]
-        for p in body.points
-        if abs(p[1] - lm.cy) < 0.01 * lm.height and abs(p[2] - body.eyes[2]) < 0.01 * lm.height
-    ]
-    face = max([body.eye_front, *nose]) + GAP * lm.height
-    return Placement(uniform(s), (face - s * min(bridge), lm.cy - s * cy, body.eyes[2] - s * (zlo + zhi) / 2))
 
 
 def shoulder_line(body):
@@ -978,11 +965,12 @@ def mirrored(point, cy):
     return (point[0], 2 * cy - point[1], point[2])
 
 
-def glasses_scale(arms, front, face, height):
-    """The scale of a raw frame: `arms`, the scale that sets its arms beside the temples, unless that makes the frame
-    front (`front`: its raw width and height) wider than `FACE_SHARE` of the `face` width at eye height or taller than
-    `LENS_HEIGHT` of the body `height`; then the largest scale within both."""
-    return min(arms, FACE_SHARE * face / front[0], LENS_HEIGHT * height / front[1])
+def glasses_scale(front, head, height):
+    """The scale of a raw frame whose front is `front` (width, height): its width `FRAME_SHARE` of the `head` width at
+    eye height, unless its height would pass `LENS_HEIGHT` of the body `height`; that never shrinks it below
+    `FRAME_FLOOR` of the head width."""
+    s = min(FRAME_SHARE * head / front[0], LENS_HEIGHT * height / front[1])
+    return max(s, FRAME_FLOOR * head / front[0])
 
 
 def ears(body):
@@ -994,13 +982,25 @@ def ears(body):
     return [p for p in body.points if lm.neck_top < p[2] < forehead and abs(p[1] - lm.cy) > width / 2]
 
 
-def face_width(body):
-    """The head's width at eye height (`EYE_SLAB` of the body height thick) ahead of the ears."""
+def head_width(body):
+    """The skull's width at eye height (`EYE_SLAB` of the body height thick), the ears (`ears`) left out."""
     layer = slab(body.points, body.eyes[2] - EYE_SLAB * body.lm.height / 2, EYE_SLAB * body.lm.height)
-    ahead = max((p[0] for p in ears(body)), default=-math.inf)
-    face = [p for p in layer if p[0] > ahead] or layer
-    lows, highs = core.bounds(face)
+    side = set(ears(body))
+    lows, highs = core.bounds([p for p in layer if p not in side] or layer)
     return highs[1] - lows[1]
+
+
+def face_plane(body, half_width, half_height):
+    """The foremost x of the face behind a pair of lenses `half_width` and `half_height` (metres) about the eyes,
+    the nose (`NOSE` of the body height either side of the centre line) left out: the brows, eyes and cheeks the frame
+    rests against."""
+    lm = body.lm
+    behind = [
+        p[0]
+        for p in body.points
+        if NOSE * lm.height < abs(p[1] - body.eyes[1]) <= half_width and abs(p[2] - body.eyes[2]) <= half_height
+    ]
+    return max(behind, default=body.eye_front)
 
 
 @dataclass(frozen=True)
@@ -1018,29 +1018,19 @@ class Hairline:
         return self.front + (self.nape - self.front) * behind
 
 
-def hairline(body):
-    """The hairline of `body`: `HAIRLINE` of the way from the eye centres to the top of the head at the forehead and
+def hairline(body, lower=0.0):
+    """The hairline of `body`: `HAIRLINE` (less `lower`) of the way from the eye centres to the top of the head at the forehead and
     over the ears, `NAPE` of the way from the top of the neck to the eyes at the back, the slope between starting at
     the back of the ears (the middle of the forehead when the head has no ears) and `NAPE_DROP` of the height long."""
     lm = body.lm
     eyes = body.eyes[2]
     back = min((p[0] for p in ears(body)), default=band(body)[2])
     return Hairline(
-        eyes + HAIRLINE * (lm.top - eyes), lm.neck_top + NAPE * (eyes - lm.neck_top), back, NAPE_DROP * lm.height
+        eyes + (HAIRLINE - lower) * (lm.top - eyes),
+        lm.neck_top + NAPE * (eyes - lm.neck_top),
+        back,
+        NAPE_DROP * lm.height,
     )
-
-
-def widening(clear, ceiling):
-    """Glasses are rigid: where their arms would pass through the head the whole frame grows uniformly, in
-    `WIDEN_STEP` steps up to `GLASSES_WIDEN` and never past `ceiling`, to the first growth at which `clear(growth)`
-    holds; when none does it is accepted as fitted (1.0)."""
-    for i in range(round(GLASSES_WIDEN / WIDEN_STEP) + 1):
-        growth = 1.0 + i * WIDEN_STEP
-        if growth > ceiling:
-            break
-        if clear(growth):
-            return growth
-    return 1.0
 
 
 def grid_components(cells):
