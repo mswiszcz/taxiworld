@@ -1,22 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLOTH_COLORS,
   EYE_COLORS,
   FACE_PRESETS,
   HAIR_COLORS,
-  PERSONA_PIECES,
+  PERSONA_ITEMS,
   SKIN_TONES,
-  SLOT_PIECES,
+  SLOT_ITEMS,
   defaultPersona,
   type Persona,
-  type PersonaPieceId,
+  type PersonaItemId,
   type PersonaSlot,
 } from "@taxiworld/shared";
 import {
   type PersonaTrait,
-  lockedPieces,
+  lockedItems,
   setBody,
-  setColor,
   setTrait,
   slotItems,
   takeOff,
@@ -42,18 +40,47 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function paid(slot: PersonaSlot): PersonaPieceId {
-  return SLOT_PIECES[slot].find((id) => PERSONA_PIECES[id].price > 0)!;
+function paid(slot: PersonaSlot): PersonaItemId {
+  return SLOT_ITEMS[slot].find((id) => PERSONA_ITEMS[id].price > 0)!;
 }
 
 describe("slotItems", () => {
-  it("lists a slot's pieces in catalogue order", () => {
+  it("lists a slot's items in catalogue order", () => {
     const items = slotItems(defaultPersona("male"), "hat", NONE);
 
-    expect(items.map((item) => item.id)).toEqual(SLOT_PIECES.hat);
+    expect(items.map((item) => item.id)).toEqual(SLOT_ITEMS.hat);
   });
 
-  it("marks the worn piece only", () => {
+  it("shows each item's own name and colour", () => {
+    const items = slotItems(defaultPersona("male"), "top", NONE);
+
+    expect(items.find((item) => item.id === "top_blazer_gold")).toMatchObject({
+      name: "Gold Blazer",
+      color: "#c9a227",
+      price: 400,
+    });
+  });
+
+  it("gives hair items no colour", () => {
+    const items = slotItems(defaultPersona("male"), "hair", NONE);
+
+    expect(items.every((item) => item.color === null)).toBe(true);
+  });
+
+  it("marks only the worn variant", () => {
+    const worn = slotItems(defaultPersona("male"), "top", NONE).filter((item) => item.worn);
+
+    expect(worn.map((item) => item.id)).toEqual(["top_tshirt_blue"]);
+  });
+
+  it("owns a bought variant, not its sibling", () => {
+    const items = slotItems(defaultPersona("male"), "top", new Set(["top_blazer_gold"]));
+    const owned = (id: string) => items.find((item) => item.id === id)?.owned;
+
+    expect([owned("top_blazer_gold"), owned("top_blazer_navy")]).toEqual([true, false]);
+  });
+
+  it("marks the worn item only", () => {
     const persona = wear(defaultPersona("male"), paid("hat"));
 
     const worn = slotItems(persona, "hat", NONE).filter((item) => item.worn);
@@ -61,22 +88,22 @@ describe("slotItems", () => {
     expect(worn.map((item) => item.id)).toEqual([paid("hat")]);
   });
 
-  it("marks a paid piece owned when in the set", () => {
+  it("marks a paid item owned when in the set", () => {
     const items = slotItems(defaultPersona("male"), "hat", new Set([paid("hat")]));
 
     expect(items.find((item) => item.id === paid("hat"))?.owned).toBe(true);
   });
 
-  it("marks a paid piece unowned without the set", () => {
+  it("marks a paid item unowned without it", () => {
     const items = slotItems(defaultPersona("male"), "hat", NONE);
 
     expect(items.find((item) => item.id === paid("hat"))?.owned).toBe(false);
   });
 
-  it("marks a free piece owned without the set", () => {
+  it("marks a free item owned without the set", () => {
     const items = slotItems(defaultPersona("male"), "top", NONE);
 
-    expect(items.find((item) => item.id === "top_tshirt")?.owned).toBe(true);
+    expect(items.find((item) => item.id === "top_tshirt_white")?.owned).toBe(true);
   });
 
   it("returns no worn item for an empty slot", () => {
@@ -87,36 +114,16 @@ describe("slotItems", () => {
 });
 
 describe("wear", () => {
-  it("puts the piece in its own slot", () => {
+  it("puts the item in its own slot", () => {
     const persona = wear(defaultPersona("male"), paid("hat"));
 
-    expect(persona.wear.hat?.piece).toBe(paid("hat"));
+    expect(persona.wear.hat).toBe(paid("hat"));
   });
 
-  it("keeps the colour the slot had", () => {
-    const input = deepFreeze(defaultPersona("male"));
-    const other = SLOT_PIECES.top.find((id) => id !== "top_tshirt")!;
+  it("swaps one variant for another", () => {
+    const persona = wear(deepFreeze(defaultPersona("male")), "top_tshirt_red");
 
-    const persona = wear(input, other);
-
-    expect(persona.wear.top).toEqual({ piece: other, color: 8 });
-  });
-
-  it("starts an empty slot at colour 0", () => {
-    const persona = wear(deepFreeze(defaultPersona("male")), paid("hat"));
-
-    expect(persona.wear.hat?.color).toBe(0);
-  });
-
-  it("forces a hair piece to colour 0", () => {
-    const input = deepFreeze({
-      ...defaultPersona("male"),
-      wear: { hair: { piece: "hair_neat", color: 5 } },
-    } as Persona);
-
-    const persona = wear(input, "hair_curly");
-
-    expect(persona.wear.hair).toEqual({ piece: "hair_curly", color: 0 });
+    expect(persona.wear).toEqual({ ...defaultPersona("male").wear, top: "top_tshirt_red" });
   });
 
   it("returns a new persona and keeps the input", () => {
@@ -153,43 +160,7 @@ describe("takeOff", () => {
 
     takeOff(input, "hat");
 
-    expect(input.wear.hat?.piece).toBe(paid("hat"));
-  });
-});
-
-describe("setColor", () => {
-  it("changes the colour of the worn piece", () => {
-    const input = deepFreeze(defaultPersona("male"));
-
-    const persona = setColor(input, "top", 2);
-
-    expect(persona.wear.top).toEqual({ piece: "top_tshirt", color: 2 });
-  });
-
-  it("returns the same persona for a free slot", () => {
-    const input = deepFreeze(defaultPersona("male"));
-
-    expect(setColor(input, "hat", 2)).toBe(input);
-  });
-
-  it("returns the same persona for the hair slot", () => {
-    const input = deepFreeze(defaultPersona("male"));
-
-    expect(setColor(input, "hair", 1)).toBe(input);
-  });
-
-  it.each([CLOTH_COLORS.length, -1, 1.5])("returns the same persona for colour %s", (color) => {
-    const input = deepFreeze(defaultPersona("male"));
-
-    expect(setColor(input, "top", color)).toBe(input);
-  });
-
-  it("does not mutate the input's wear", () => {
-    const input = deepFreeze(defaultPersona("male"));
-
-    setColor(input, "top", 2);
-
-    expect(input.wear.top?.color).toBe(8);
+    expect(input.wear.hat).toBe(paid("hat"));
   });
 });
 
@@ -236,7 +207,7 @@ describe("setBody", () => {
     expect(persona).toEqual({ ...input, body: "female" });
   });
 
-  it("keeps every worn piece", () => {
+  it("keeps every worn item", () => {
     const input = deepFreeze(wear(defaultPersona("male"), paid("bag")));
 
     expect(setBody(input, "female").wear).toEqual(input.wear);
@@ -251,19 +222,19 @@ describe("setBody", () => {
   });
 });
 
-describe("lockedPieces", () => {
+describe("lockedItems", () => {
   const locked = (): Persona =>
     deepFreeze(wear(wear(defaultPersona("male"), paid("bag")), paid("hat")));
 
-  it("lists worn unowned pieces in slot order", () => {
-    expect(lockedPieces(locked(), NONE)).toEqual([paid("hat"), paid("bag")]);
+  it("lists worn unowned items in slot order", () => {
+    expect(lockedItems(locked(), NONE)).toEqual([paid("hat"), paid("bag")]);
   });
 
-  it("leaves out owned pieces", () => {
-    expect(lockedPieces(locked(), new Set([paid("hat")]))).toEqual([paid("bag")]);
+  it("leaves out owned items", () => {
+    expect(lockedItems(locked(), new Set([paid("hat")]))).toEqual([paid("bag")]);
   });
 
-  it("lists nothing when only free pieces are worn", () => {
-    expect(lockedPieces(deepFreeze(defaultPersona("male")), NONE)).toEqual([]);
+  it("lists nothing with free items only", () => {
+    expect(lockedItems(deepFreeze(defaultPersona("male")), NONE)).toEqual([]);
   });
 });

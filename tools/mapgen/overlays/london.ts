@@ -11,6 +11,7 @@ export const LONDON_OVERLAY: CityOverlay = {
     { osmWay: 372846668, width: 6 },
     { osmWay: 652441797, width: 6 },
   ],
+  archways: [537932905, 537932911, 817967121],
   props: [
     { kind: "ramp", position: [222.1, 243.1], heading: -0.45, length: 6, width: 4, height: 1.4 },
     { kind: "barrier", position: [-398.8, 614.4], heading: 0.54 },
