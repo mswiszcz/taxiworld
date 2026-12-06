@@ -1,5 +1,12 @@
 import { Group } from "three";
-import type { CityData, CollisionWorld, LevelId } from "@taxiworld/shared";
+import {
+  applyCityEvents,
+  type CityData,
+  type CityEvent,
+  type CityEventsResponse,
+  type CollisionWorld,
+  type LevelId,
+} from "@taxiworld/shared";
 import { loadView } from "../game/cameraView.ts";
 import { CameraDirector } from "../render/cameraDirector.ts";
 import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
@@ -22,6 +29,7 @@ const LOAD_BUILD = 0.9;
 
 export interface LoadedLevel {
   city: CityData;
+  events: readonly CityEvent[];
   assets: CityAssets;
   quality: QualityProfile;
 }
@@ -30,20 +38,23 @@ export async function loadLevel(
   level: LevelId,
   loading: LoadingScreen,
   place: string,
+  dayEvents?: Promise<CityEventsResponse>,
 ): Promise<LoadedLevel> {
+  const tasks = dayEvents ? 4 : 3;
   let ready = 0;
   const track = <T>(task: Promise<T>, status: string): Promise<T> =>
     task.then((value) => {
       ready += 1;
-      loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / 3), status);
+      loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / tasks), status);
       return value;
     });
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
   loading.progress(LOAD_START, `Fetching the map of ${place}…`);
   try {
-    const [city, assets] = await Promise.all([
+    const [base, day, assets] = await Promise.all([
       track(cities.load(level), `Map of ${place} unfolded`),
+      dayEvents && track(dayEvents, "Streets checked for the day"),
       track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
       track(
         Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
@@ -52,7 +63,8 @@ export async function loadLevel(
     ]);
     loading.progress(LOAD_BUILD, "Building the streets…");
     await nextPaint();
-    return { city, assets, quality };
+    const events = day?.events ?? [];
+    return { city: applyCityEvents(base, events), events, assets, quality };
   } finally {
     releaseKtx2();
   }
@@ -71,7 +83,7 @@ export class LevelScene {
   private disposed = false;
 
   constructor(
-    { city, assets, quality }: LoadedLevel,
+    { city, events, assets, quality }: LoadedLevel,
     readonly world: CollisionWorld,
   ) {
     this.stage = new Stage(this.canvas, quality);
@@ -82,6 +94,7 @@ export class LevelScene {
       assets,
       quality,
       this.stage.renderer.capabilities.maxTextureSize,
+      events,
     );
     this.camera = new CameraDirector(
       this.stage.camera,
@@ -94,6 +107,7 @@ export class LevelScene {
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
+      events,
     );
     this.effects = new CabEffects(quality, this.worldView.particles);
     this.words = new ComicWords(this.reducedMotion);

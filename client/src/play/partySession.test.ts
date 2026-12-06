@@ -58,6 +58,7 @@ function state(overrides: Partial<PartyStateMessage> = {}): PartyStateMessage {
     members: [member("me"), member("ann")],
     round: null,
     map: null,
+    day: null,
     nextMap: null,
     endsInMs: null,
     ...overrides,
@@ -176,9 +177,16 @@ describe("PartySession", () => {
     it("mounts the map on the stage", () => {
       const { receive, host, rounds } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       expect(rounds).toHaveBeenCalledWith(
-        { round: 0, map: "london-soho", startTick: 90 },
+        { round: 0, map: "london-soho", day: "2026-12-06", startTick: 90 },
         expect.any(Function),
       );
       expect(host.show).toHaveBeenLastCalledWith("stage");
@@ -187,14 +195,28 @@ describe("PartySession", () => {
     it("never breaks as it mounts", () => {
       const { receive } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       expect(midgameThen).not.toHaveBeenCalled();
     });
 
     it("breaks when the interlude starts", () => {
       const { receive } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       receive(state({ phase: "interlude", round: 0, map: "london-soho", nextMap: "london" }));
       expect(midgameThen).toHaveBeenCalledWith("partyInterlude", expect.any(Function));
     });
@@ -202,16 +224,30 @@ describe("PartySession", () => {
     it("never sends startShift", () => {
       const { receive, rounds, sent } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       const connect = rounds.mock.calls[0]![1];
-      connect({ message: vi.fn(), status: vi.fn() }).send({ t: "startShift" });
+      connect({ message: vi.fn(), status: vi.fn() }, "2026-12-06").send({ t: "startShift" });
       expect(sent).toEqual([]);
     });
 
     it("updates the waiting card in place", () => {
       const { receive } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       const round = state({ phase: "round", round: 0, map: "london-soho" });
       receive(round);
       receive({ t: "events", events: [] });
@@ -228,7 +264,14 @@ describe("PartySession", () => {
     it("keeps the podium until Back to room", () => {
       const { receive, host, sent, match } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       receive(state({ phase: "results", round: 0, map: "london-soho" }));
       receive(results);
       receive(state());
@@ -246,7 +289,14 @@ describe("PartySession", () => {
   describe("with an ad before the podium", () => {
     const finishRound = (receive: (message: ServerMessage) => void) => {
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       receive(state({ phase: "results", round: 0, map: "london-soho" }));
       receive(results);
     };
@@ -284,7 +334,14 @@ describe("PartySession", () => {
     it("reports the HUD as covered", () => {
       const { receive, session } = harness();
       receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
-      receive({ t: "roundStart", round: 0, map: "london-soho", startTick: 90, roundSeconds: 90 });
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
       expect(session.covered()).toBe(false);
       receive(state({ phase: "results", round: 0, map: "london-soho" }));
       receive(results);

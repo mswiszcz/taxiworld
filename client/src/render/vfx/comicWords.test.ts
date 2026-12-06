@@ -71,6 +71,11 @@ describe("propHitKind", () => {
     expect(propHitKind("bin")).toBe("smash");
     expect(propHitKind("phone_box")).toBe("smash");
   });
+
+  it("names cones and barriers", () => {
+    expect(comicWord(propHitKind("cone"), 3).text).toBe("CONE!");
+    expect(comicWord(propHitKind("barrier"), 3).text).toBe("BARRIER!");
+  });
 });
 
 describe("wordFrame", () => {

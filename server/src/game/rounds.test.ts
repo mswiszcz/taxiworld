@@ -8,6 +8,7 @@ import {
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
+  TEST_DAY,
   buildTestCity,
   buildTestRuntime,
   profileFor,
@@ -585,6 +586,7 @@ describe("World party round", () => {
     const world = new World(
       "party",
       buildTestRuntime(),
+      TEST_DAY,
       { record: (shift) => recorded.push(shift) },
       {
         botTarget: 3,
@@ -630,6 +632,7 @@ describe("World party round", () => {
     const world = new World(
       "party",
       buildTestRuntime(),
+      TEST_DAY,
       { record: () => {} },
       { party: MODE, onRoundEnd: (ended) => ended.stop() },
     );

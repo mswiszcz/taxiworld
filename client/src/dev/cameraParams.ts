@@ -1,4 +1,4 @@
-import { CITIES, type CityId } from "@taxiworld/shared";
+import { CITIES, isDayKey, type CityId } from "@taxiworld/shared";
 import type { DeviceTraits, QualityProfile } from "../render/quality.ts";
 import type { ProbeBox } from "./lookMetrics.ts";
 
@@ -85,6 +85,7 @@ export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
   fx?: FxStage;
+  day?: string;
   profile: ProfileName;
   x: number;
   y: number;
@@ -138,6 +139,11 @@ function choice<T extends string>(
   return found;
 }
 
+function dayParam(query: URLSearchParams): string | undefined {
+  const raw = query.get("day");
+  return raw !== null && isDayKey(raw) ? raw : undefined;
+}
+
 function wrapDegrees(degrees: number): number {
   return ((((degrees + 180) % 360) + 360) % 360) - 180;
 }
@@ -154,10 +160,12 @@ export function parseCameraParams(search: string): CameraParams {
     throw new Error(`Camera shot "${shot}" uses the full "london" city`);
   }
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
+  const day = dayParam(query);
   return {
     city,
     ...(shot === "free" ? {} : { shot }),
     ...(fx === "none" ? {} : { fx }),
+    ...(day ? { day } : {}),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
     x: numberParam(query, "x", view.x),
     y: numberParam(query, "y", view.y),
@@ -182,6 +190,7 @@ export function cameraSearch(params: CameraParams): string {
   });
   if (params.shot) query.set("shot", params.shot);
   if (params.fx) query.set("fx", params.fx);
+  if (params.day) query.set("day", params.day);
   return query.toString();
 }
 

@@ -31,6 +31,7 @@ import {
   WORLD_BOT_FILL,
   addEffect,
   advanceGoal,
+  applyCityEvents,
   applyEffects,
   coinSites,
   createCarState,
@@ -47,9 +48,11 @@ import {
   stampLandmark,
   stepCar,
   tickEffects,
+  trafficCuts,
   tunedSpec,
   type CarView,
   type CityData,
+  type CityEvent,
   type CityId,
   type CoinSite,
   type FareRating,
@@ -116,6 +119,7 @@ export const RATING_LIMITS: readonly { rating: FareRating; minTimeLeft: number }
 export interface CityRuntime {
   id: CityId;
   data: CityData;
+  events: readonly CityEvent[];
   network: RoadNetwork;
   graph: RoadGraph;
   dropoffs: readonly (Vec2 | null)[];
@@ -124,7 +128,12 @@ export interface CityRuntime {
   coinSites: readonly CoinSite[];
 }
 
-export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
+export function createCityRuntime(
+  id: CityId,
+  base: CityData,
+  events: readonly CityEvent[] = [],
+): CityRuntime {
+  const data = applyCityEvents(base, events);
   const world = new CollisionWorld(data);
   const graph = new RoadGraph(
     data.roads,
@@ -134,7 +143,12 @@ export function createCityRuntime(id: CityId, data: CityData): CityRuntime {
   return {
     id,
     data,
-    network: new RoadNetwork(data.roads, data.props.filter(isBlockade)),
+    events,
+    network: new RoadNetwork(
+      data.roads,
+      [...data.props.filter(isBlockade), ...trafficCuts(events)],
+      events,
+    ),
     graph,
     dropoffs,
     fareTimes: new FareTimes(graph, data.spawnPoints, dropoffs),

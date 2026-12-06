@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CAR_IDS, DRIVER_IDS, type CityData, type ServerMessage } from "@taxiworld/shared";
+import { CAR_IDS, DRIVER_IDS, dayKey, type CityData, type ServerMessage } from "@taxiworld/shared";
 import { createCityRuntime } from "../src/game/simulation.ts";
 import { World } from "../src/game/world.ts";
 
@@ -23,6 +23,7 @@ const random = () => {
 const world = new World(
   "bench",
   city,
+  dayKey(new Date()),
   { record: () => undefined },
   {
     random,

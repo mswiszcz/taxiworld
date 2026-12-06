@@ -8,6 +8,7 @@ export * from "./terrain.ts";
 export * from "./coins.ts";
 export * from "./roadGraph.ts";
 export * from "./perimeter.ts";
+export * from "./cityEvents.ts";
 export * from "./dropoff.ts";
 export * from "./tuning.ts";
 export * from "./names.ts";

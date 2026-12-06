@@ -300,6 +300,15 @@ It always prints counts of roads, buildings, areas, landmarks, spawn points, the
 3. Run `npm run mapgen -- <id>` and read the warnings: missing featured names usually mean a different OSM spelling.
 4. Check the counts, relief and size, then commit `shared/data/<id>.json`.
 
+## Daily events
+
+The day's city is the base city plus that day's events. Both sides derive it in memory at load; the JSON on disk and `GET /api/cities/:id` stay the base city. Rules and player view: [[Game Design Document#Daily city events]].
+
+- `pickCityEvents(city, day)` (`shared/src/cityEvents.ts`) seeds `mulberry32` from a hash of `${city.id}:${day}`. Target count: `clamp(round(2 + area_km² × 1.65), 2, 10)`. `ceil(target / 2)` events are shut, alternating `protest` and `collapse`; the rest are `roadworks`.
+- `applyCityEvents(city, events)` appends the shut events' two `blockade` ends and every event's obstacles after the base props, so base prop indices do not move (`brokenProps`, `propRestored`). It drops spawn points within 14 m of a shut path. Roadworks ends are not added as props: they only cut AI traffic (`trafficCuts`).
+- Limits the picker enforces (constants in the same file): shut length 20–28 m between junctions on major and minor roads, not on bridges; roadworks 30–70 m on roads at least 7 m wide; 10 m from junctions; 30 m from perimeter and blockades; 15 m from ramps; 20 m from bridges; 150 m between event midpoints; 20 m from drop-offs; at most 6 spawn points removed per shut event and 10 % of all spawns; a detour of at most 500 m (`MAX_DETOUR`); every spawn point and drop-off must still route.
+- Smashable kinds `cone` and `barrier` (`shared/src/city.ts`) are roadworks obstacles: barriers every 2.4 m along one side, four tapered cones at each end. Smashables are not walls, so `CollisionWorld.isBlocked` ignores them.
+
 ## Districts
 
 A district is a city of its own, with its own file, generated the same way as London. Districts exist for private parties ([[Game Design Document#Districts]], [[Game Rules#Parties]]). Each one is a `CityConfig` entry in `tools/mapgen/cities.ts`, mapped to its parent in `PARTY_MAPS` (`shared/src/party.ts`), and it is built from its own OpenStreetMap download. Its edges can therefore differ slightly from the same streets in full London.

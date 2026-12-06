@@ -9,6 +9,7 @@ import {
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
+import { isAcceptedDay, type Today } from "../cities/days.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { CabProfile } from "../game/cab.ts";
 import type { FrameMetrics } from "../game/host/poolMetrics.ts";
@@ -44,6 +45,7 @@ export interface GameSocketDeps {
   passport: PassportSource;
   parties: PartyRegistry;
   origins: SocketOrigins;
+  today: Today;
   frames?: FrameMetrics;
 }
 
@@ -154,7 +156,7 @@ class GameConnection implements HostClient {
       passport,
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
-    else await this.joinCity(message.city, profile);
+    else await this.joinCity(message.city, message.day, profile);
   }
 
   private async loadPassport(ownerId: string, city: PublicCityId): Promise<StampView[]> {
@@ -178,8 +180,12 @@ class GameConnection implements HostClient {
     this.phase = "playing";
   }
 
-  private async joinCity(city: PublicCityId, profile: CabProfile): Promise<void> {
-    const world = await this.deps.lobby.join(city, profile, this);
+  private async joinCity(city: PublicCityId, day: string, profile: CabProfile): Promise<void> {
+    if (!isAcceptedDay(day, this.deps.today())) {
+      this.lost("unavailable");
+      return;
+    }
+    const world = await this.deps.lobby.join(city, day, profile, this);
     if (this.phase !== "authenticating") {
       world?.disconnect(profile.id);
       return;

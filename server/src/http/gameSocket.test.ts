@@ -12,6 +12,7 @@ import RedisMock from "ioredis-mock";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { buildTestApp, registerUser } from "../test/app.ts";
+import { TEST_DAY, TEST_YESTERDAY } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { SessionStore } from "../auth/sessions.ts";
 import { UserRepository } from "../db/users.ts";
@@ -51,7 +52,7 @@ async function guestToken(name = "Visitor"): Promise<string> {
 const WELCOMED = { t: "welcome", city: "london", resumed: false };
 
 function hello(token: string) {
-  return { t: "hello", token, city: "london", car: "hatch", driver: "pearl" };
+  return { t: "hello", token, city: "london", day: TEST_DAY, car: "hatch", driver: "pearl" };
 }
 
 async function joinLobby() {
@@ -60,7 +61,7 @@ async function joinLobby() {
   client.send(hello(await guestToken()));
   const welcome = await client.next("welcome");
   const world = (await join.mock.results[0]!.value) as WorldHandle;
-  const connection = join.mock.calls[0]![2];
+  const connection = join.mock.calls[0]![3];
   join.mockRestore();
   const handleRaw = vi.spyOn(world, "handleRaw");
   return { client, welcome, connection, handleRaw };
@@ -84,6 +85,22 @@ describe.each([0, 1])("WebSocket /ws on %i world workers", (worldWorkers) => {
       client.send(hello("forged-token"));
       expect(await client.next("error")).toMatchObject({ code: "unauthorized" });
       expect(await client.closed).toBe(CLOSE_CODES.unauthorized);
+    });
+  });
+
+  describe("with a day", () => {
+    it.each([TEST_DAY, TEST_YESTERDAY])("welcomes on %s", async (day) => {
+      const client = await connectSocket(url);
+      client.send({ ...hello(await guestToken()), day });
+      expect(await client.next("welcome")).toMatchObject({ t: "welcome", day });
+      client.socket.close();
+    });
+
+    it.each(["2026-12-04", "2026-12-07"])("refuses %s", async (day) => {
+      const client = await connectSocket(url);
+      client.send({ ...hello(await guestToken()), day });
+      expect(await client.next("error")).toMatchObject({ message: "City is not available" });
+      expect(await client.closed).toBe(CLOSE_CODES.unavailable);
     });
   });
 
@@ -280,7 +297,7 @@ describe("WebSocket /ws origin", () => {
     client.send({ ...hello(await guestToken()), platform });
     const welcome = await client.next("welcome");
     client.socket.close();
-    const profile = join.mock.calls[0]?.[1];
+    const profile = join.mock.calls[0]?.[2];
     join.mockRestore();
     return { welcome, platform: profile?.platform };
   }
@@ -374,6 +391,7 @@ describe("WebSocket /ws passport", () => {
       random: Math.random,
       log: app.log,
       createWorld: async () => null,
+      today: () => TEST_DAY,
     });
     await app.register(fastifyWebsocket);
     registerGameSocket(app, {
@@ -384,6 +402,7 @@ describe("WebSocket /ws passport", () => {
       passport: { load },
       parties,
       origins: { allows: null },
+      today: () => TEST_DAY,
     });
     app.addHook("onClose", async () => {
       await host.close();
@@ -426,7 +445,7 @@ describe("WebSocket /ws passport", () => {
       const { token, id } = await sessions.createGuest("Visitor");
       const code = (await parties.create({ id, name: "Visitor" }))!;
       const client = await connectSocket(url);
-      client.send({ ...hello(token), city: undefined, party: code });
+      client.send({ ...hello(token), city: undefined, day: undefined, party: code });
       await client.next("partyState");
       client.socket.close();
       expect(join.mock.calls[0]?.[0]).toMatchObject({ id, passport: null });

@@ -250,6 +250,7 @@ describe("full party game", () => {
       },
     });
     await hostClient.next("partyState", (message) => message.settings.rounds === 2);
+    await app.inject("/api/cities/london/events");
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
     });

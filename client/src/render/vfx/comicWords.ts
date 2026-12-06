@@ -9,7 +9,17 @@ import {
 } from "three";
 import { toScene } from "../coords.ts";
 
-export type HitKind = "smash" | "soft" | "bump" | "poach" | "wall" | "landing" | "slick" | "pigeon";
+export type HitKind =
+  | "smash"
+  | "soft"
+  | "bump"
+  | "poach"
+  | "wall"
+  | "landing"
+  | "slick"
+  | "pigeon"
+  | "cone"
+  | "barrier";
 
 export interface ComicWord {
   text: string;
@@ -34,12 +44,20 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
   slick: { texts: ["SKRRT!"], fill: WHITE, burst: PURPLE },
   pigeon: { texts: ["SPLAT!"], fill: WHITE, burst: ORANGE },
+  cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
+  barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
 };
 
-const SOFT_PROPS: ReadonlySet<string> = new Set(["planter", "tree_small", "stall"]);
+const PROP_HITS: Readonly<Record<string, HitKind>> = {
+  planter: "soft",
+  tree_small: "soft",
+  stall: "soft",
+  cone: "cone",
+  barrier: "barrier",
+};
 
 export function propHitKind(kind: string): HitKind {
-  return SOFT_PROPS.has(kind) ? "soft" : "smash";
+  return PROP_HITS[kind] ?? "smash";
 }
 
 function hash(seed: number): number {

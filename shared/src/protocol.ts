@@ -19,6 +19,7 @@ import {
   type AdAssignment,
 } from "./ads.ts";
 import { CAB_BODIES } from "./cabBuild.ts";
+import { DAY_KEY_PATTERN } from "./cityEvents.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
 import type { StampKind, StampView } from "./passport.ts";
@@ -81,8 +82,18 @@ const helloFields = {
 };
 
 export const helloSchema = z.union([
-  z.object({ ...helloFields, city: z.enum(PUBLIC_CITIES), party: z.undefined().optional() }),
-  z.object({ ...helloFields, party: partyCodeSchema, city: z.undefined().optional() }),
+  z.object({
+    ...helloFields,
+    city: z.enum(PUBLIC_CITIES),
+    day: z.string().regex(DAY_KEY_PATTERN),
+    party: z.undefined().optional(),
+  }),
+  z.object({
+    ...helloFields,
+    party: partyCodeSchema,
+    city: z.undefined().optional(),
+    day: z.undefined().optional(),
+  }),
 ]);
 export type HelloMessage = z.infer<typeof helloSchema>;
 
@@ -561,6 +572,7 @@ export interface WelcomeMessage {
   selfId: string;
   net: number;
   city: string;
+  day: string;
   tickRate: number;
   resumed: boolean;
   roster: RosterEntry[];
@@ -594,6 +606,7 @@ export interface PartyStateMessage {
   members: PartyMemberView[];
   round: number | null;
   map: CityId | null;
+  day: string | null;
   nextMap: CityId | null;
   endsInMs: number | null;
 }
@@ -602,6 +615,7 @@ export interface RoundStartMessage {
   t: "roundStart";
   round: number;
   map: CityId;
+  day: string;
   startTick: number;
   roundSeconds: number;
 }

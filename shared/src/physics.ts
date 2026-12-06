@@ -179,6 +179,8 @@ export const SMASHABLE_RADIUS: Record<SmashableKind, number> = {
   stall: 1.6,
   bin: 0.5,
   bollard: 0.3,
+  cone: 0.35,
+  barrier: 1,
 };
 
 export const IDLE_INPUT: DriveInput = {

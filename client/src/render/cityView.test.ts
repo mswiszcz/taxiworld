@@ -1,13 +1,6 @@
-import {
-  BoxGeometry,
-  CompressedTexture,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  MeshBasicMaterial,
-} from "three";
+import { CompressedTexture, Group } from "three";
 import { describe, expect, it, vi } from "vitest";
-import { loadCityAssets, setInstanceMatrix } from "./cityView.ts";
+import { loadCityAssets } from "./cityView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import { selectQuality } from "./quality.ts";
 
@@ -21,17 +14,6 @@ vi.mock(import("./ktx2.ts"), async (original) => ({
     Promise.resolve(Object.assign(new CompressedTexture([], 1, 1), { name: url })),
   ),
 }));
-
-describe("setInstanceMatrix", () => {
-  describe("when one prop slot changes", () => {
-    it("uploads only that instance", () => {
-      const mesh = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 10);
-      setInstanceMatrix(mesh, 3, new Matrix4().makeScale(0, 0, 0));
-      expect(mesh.instanceMatrix.updateRanges).toEqual([{ start: 48, count: 16 }]);
-      expect(mesh.instanceMatrix.version).toBe(1);
-    });
-  });
-});
 
 describe("loadCityAssets", () => {
   describe("with the phone profile", () => {

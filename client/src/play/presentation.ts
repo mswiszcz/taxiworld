@@ -76,11 +76,15 @@ export class Presentation {
     this.wasOnShift = resumed;
   }
 
-  shift(onShift: boolean, time: number): void {
-    if (onShift && !this.wasOnShift && !this.synced)
-      this.begin(this.shifts === 0 ? "first" : "next", time);
+  shift(onShift: boolean, time: number): CeremonyKind | undefined {
+    let began: CeremonyKind | undefined;
+    if (onShift && !this.wasOnShift && !this.synced) {
+      began = this.shifts === 0 ? "first" : "next";
+      this.begin(began, time);
+    }
     if (!onShift && this.wasOnShift) this.end();
     this.wasOnShift = onShift;
+    return began;
   }
 
   countdown(beat: CeremonyBeat | undefined): void {

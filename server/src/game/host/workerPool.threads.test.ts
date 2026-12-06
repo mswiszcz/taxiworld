@@ -1,7 +1,7 @@
 import type { ServerMessage } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cityDirectoryWithFixture } from "../../test/app.ts";
-import { profileFor } from "../../test/fixtures.ts";
+import { TEST_DAY, profileFor } from "../../test/fixtures.ts";
 import { hostRecorder } from "../../test/host.ts";
 import { WorkerPool, spawnWorldWorker, type WorkerLike } from "./workerPool.ts";
 
@@ -21,7 +21,8 @@ async function startPool() {
   const pool = new WorkerPool({
     size: 1,
     cityDirectory: await cityDirectoryWithFixture(),
-    cities: { load: async () => null },
+    cities: { load: async () => null, events: async (_id, day) => ({ day, events: [] }) },
+    today: () => TEST_DAY,
     catalog: { state: () => ({ version: 0, campaigns: [] }), onChange: () => () => undefined },
     effects: {
       shifts,
@@ -40,7 +41,7 @@ async function startPool() {
 }
 
 async function drive(pool: WorkerPool) {
-  const world = pool.open("w", "london", { botTarget: 0, adBonus: false });
+  const world = pool.open("w", "london", { day: TEST_DAY, botTarget: 0, adBonus: false });
   world.start();
   const recorder = hostRecorder();
   world.add(profileFor("a"), recorder.client);

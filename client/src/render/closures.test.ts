@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { BlockadeProp, Vec2 } from "@taxiworld/shared";
+import type { BlockadeProp, CityEvent, Vec2 } from "@taxiworld/shared";
 import {
   BARRIER_LENGTH,
   CONE_SETBACK,
   PANEL_LENGTH,
   blockadeLayout,
+  cityClosures,
   hoardingLayout,
+  outwardEnds,
   slopeAcross,
   type ClosurePlacement,
 } from "./closures.ts";
@@ -93,5 +95,57 @@ describe("slopeAcross", () => {
 
   it("is flat for cones", () => {
     expect(slopeAcross({ ...panel, model: "traffic_cone" }, (x) => x)).toBe(0);
+  });
+});
+
+describe("outwardEnds", () => {
+  const shut: CityEvent = {
+    kind: "protest",
+    street: null,
+    path: [
+      [0, 0],
+      [24, 0],
+    ],
+    roadWidth: 8,
+    ends: [
+      { kind: "blockade", position: [0, 0], heading: 0, width: 12 },
+      { kind: "blockade", position: [24, 0], heading: 0, width: 12 },
+    ],
+    obstacles: [],
+  };
+
+  it("puts each sign outside the stretch", () => {
+    const [first, last] = outwardEnds(shut).map(
+      (end) => of(blockadeLayout(end), "road_closed_sign")[0]!,
+    );
+    expect(first!.position[0]).toBeLessThan(0);
+    expect(last!.position[0]).toBeGreaterThan(24);
+  });
+});
+
+describe("cityClosures", () => {
+  const shut: CityEvent = {
+    kind: "protest",
+    street: null,
+    path: [
+      [0, 0],
+      [24, 0],
+    ],
+    roadWidth: 8,
+    ends: [
+      { kind: "blockade", position: [0, 0], heading: 0, width: 12 },
+      { kind: "blockade", position: [24, 0], heading: 0, width: 12 },
+    ],
+    obstacles: [],
+  };
+
+  describe("when the city props hold the event ends as copies", () => {
+    it("places each end's sign once, outside the stretch", () => {
+      const placements = cityClosures(structuredClone(shut.ends), structuredClone([shut]), []);
+      const signs = of(placements, "road_closed_sign");
+      expect(signs).toHaveLength(2);
+      expect(signs.map((sign) => sign.position[0]).sort((a, b) => a - b)[0]).toBeLessThan(0);
+      expect(signs.map((sign) => sign.position[0]).sort((a, b) => a - b)[1]).toBeGreaterThan(24);
+    });
   });
 });

@@ -1,4 +1,9 @@
-import { MAX_PLAYERS_PER_WORLD, type CityId, type GameplayMessage } from "@taxiworld/shared";
+import {
+  MAX_PLAYERS_PER_WORLD,
+  type CityEvent,
+  type CityId,
+  type GameplayMessage,
+} from "@taxiworld/shared";
 import type { CabProfile } from "../cab.ts";
 import type {
   ConnectionId,
@@ -54,6 +59,7 @@ interface RoundRequest {
 
 export class RemoteWorld implements WorldHandle {
   readonly ready: Promise<boolean>;
+  readonly day: string;
   private settleReady!: (ready: boolean) => void;
   private readonly members = new Map<string, Member>();
   private cabs = new Map<string, HostedCab>();
@@ -61,16 +67,21 @@ export class RemoteWorld implements WorldHandle {
   private nextRoundId = 1;
   private lostReason: LostReason | null = null;
   private destroyed = false;
+  private held: ToWorkerItem[] | null = [];
 
   constructor(
     readonly id: WorldId,
     readonly cityId: CityId,
     private readonly options: HostedWorldOptions,
+    events: Promise<CityEvent[] | null>,
     private readonly deps: RemoteWorldDeps,
   ) {
     this.ready = new Promise((resolve) => (this.settleReady = resolve));
-    const { botTarget, party, adBonus } = options;
-    this.send({ t: "create", wid: id, city: cityId, options: { botTarget, party, adBonus } });
+    this.day = options.day;
+    void events.then(
+      (resolved) => this.create(resolved),
+      () => this.create(null),
+    );
   }
 
   get humans(): number {
@@ -201,8 +212,24 @@ export class RemoteWorld implements WorldHandle {
     this.deps.connections.unregister(cid);
   }
 
+  private create(events: CityEvent[] | null): void {
+    const held = this.held ?? [];
+    this.held = null;
+    if (this.lostReason || this.destroyed) return;
+    if (!events) {
+      this.lost("unavailable");
+      return;
+    }
+    const { day, botTarget, party, adBonus } = this.options;
+    const options = { day, botTarget, party, adBonus };
+    this.deps.enqueue({ t: "create", wid: this.id, city: this.cityId, options, events });
+    for (const item of held) this.deps.enqueue(item);
+  }
+
   private send(item: ToWorkerItem): void {
-    if (!this.lostReason && !this.destroyed) this.deps.enqueue(item);
+    if (this.lostReason || this.destroyed) return;
+    if (this.held) this.held.push(item);
+    else this.deps.enqueue(item);
   }
 
   private unavailable(): Error {

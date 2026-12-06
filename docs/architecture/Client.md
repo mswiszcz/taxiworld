@@ -266,15 +266,15 @@ The rules are in [[Game Rules#Passport]]. The client keeps its own copy of the p
 
 `Match` (`play/match.ts`) and `SchoolRun` ([[#Driving School]]) build their scene from the same modules in `play/`:
 
-- **`loadLevel`** (`play/levelScene.ts`) selects the quality profile, fetches the city through `cities.load` (`CityCache` in `play/cityCache.ts`, which keeps the two most recent cities), and loads the city assets, the GLB library and the facade tiles in parallel while it updates the loading screen. It releases KTX2 in a `finally`, and returns `{ city, assets, quality }`.
-- **`LevelScene`** (`play/levelScene.ts`) owns the scene: `Stage`, `CityView`, `CameraDirector`, `WorldView`, `CabEffects` and `ComicWords`, plus the `dynamic` group that holds the own cab. `warm()` runs one collision query, calls `ComicWords.prepare()` and `Stage.warm`, then renders one frame. `dispose()` tears down the camera, effects, words, world view, city view and stage.
+- **`loadLevel`** (`play/levelScene.ts`) selects the quality profile, fetches the city through `cities.load` (`CityCache` in `play/cityCache.ts`, which keeps the two most recent cities), and loads the city assets, the GLB library and the facade tiles in parallel while it updates the loading screen. `Match` also hands it the day's events request, which it awaits in the same batch and applies to the city ([[#Daily events]]); `SchoolRun` passes none. It releases KTX2 in a `finally`, and returns `{ city, events, assets, quality }`.
+- **`LevelScene`** (`play/levelScene.ts`) owns the scene: `Stage`, `CityView`, `CameraDirector`, `WorldView`, `CabEffects` and `ComicWords`, plus the `dynamic` group that holds the own cab. `CityView` and `WorldView` get the level's events. `warm()` runs one collision query, calls `ComicWords.prepare()` and `Stage.warm`, then renders one frame. `dispose()` tears down the camera, effects, words, world view, city view and stage.
 - **`OwnCab`** (`play/ownCab.ts`) owns the own cab's rig. It builds the car from the loadout, the tier and the look. `rebuild(tier, look)` disposes the camera mounts and swaps the rig. `place(pose, dt, motion)` sets the root and the wheel-contact ground. `dispose()` removes the rig.
 - **`CabFeel`** (`play/cabFeel.ts`) turns the own cab's effect state into feedback. A teleport resets the effects. A landing plays a thud and a camera kick, and an air time of 0.8 s or more shows a landing word. A dash plays `whoosh` and a camera kick. A wall clang shows a "wall" word.
 - **`GameAudio`** (`play/gameAudio.ts`) owns the `Sound` and the three mute sources: player, platform and ad. `start()` resumes the audio and follows platform mute and ad events. `listen(container)` unlocks audio on the first gesture and plays a click for buttons. `setPlayerMuted` changes the player's choice and saves it.
 
 `Match` owns all four for its lifetime, and calls `OwnCab.rebuild` when the tier or the look changes. `Match` sends M to `GameAudio.setPlayerMuted`. `SchoolRun` builds the same four, with the stock tier and the shop look.
 
-1. `loadLevel` fetches the city ([[#Play modules]]), and `Match` builds a client `CollisionWorld` from the same data as the server.
+1. `loadLevel` fetches the city and the day's events and applies the events ([[#Play modules]], [[#Daily events]]), and `Match` builds a client `CollisionWorld` from that day's city, as on the server.
 2. `CityView`:
    - **Terrain**: `buildTerrainGeometry` turns the 8 m height grid (`decodeHeights`) into one indexed mesh, two triangles per cell, plus an outer ring of vertices 900 m beyond the grid at the edge heights so the horizon has no cliff. Vertex colours: paving by default, grass in parks, paving tint in plazas, mud under water; nodes within 3 cells of water blend towards a dark bank colour. Parks and plazas are painted, not separate meshes.
    - **Buildings**: footprint → `ExtrudeGeometry` (no floor) from `Building.base` (the lowest ground under the footprint) up by `height`, styled per building (wall/trim/roof colours, window rows from the facade atlas, shopfronts, parapet, awnings, chimneys) → merged per **256 m chunk**. Landmark footprints can be hidden or restyled; see [[City and Landmarks]].
@@ -359,6 +359,17 @@ The decorative street life is separate: `StreetSmash` breaks it locally for any 
 ### Coins
 
 `CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (two instanced layers: coins and ring hoops). Own-cab collection is predicted; see [[Game Feel#Coins]].
+
+### Daily events
+
+- **Load order.** `Match` requests the day's events (`fetchCityEvents`, `client/src/app/api.ts`) and passes the request to `loadLevel` (`client/src/play/levelScene.ts`), which awaits it together with the base city (`cities.load`, `client/src/play/cityCache.ts`) and applies the events (`applyCityEvents`). `Match` builds the collision world, traffic, props, minimap and view from that city before it connects. The navigation graph is built from the same city after the first frame. `hello` names the loaded day (`loaded.day`) (`client/src/play/match.ts`).
+- **Day mismatch.** A `welcome` whose `day` differs from the loaded day logs an error and exits the match (`onWelcome`).
+- **Shift-start line.** `cityEventsLine` (`client/src/game/cityEventsLine.ts`) builds `Today in <place>: …`, shut events first, duplicates merged, at most three phrases and then `and N more`. It is shown once per match: on the first shift in public play, and on the welcome in parties.
+- **Minimap.** Shut stretches are solid red with marks at both ends; roadworks are dashed amber (`client/src/ui/minimap.ts`).
+- **Dressing.** `eventDressing` (`client/src/render/eventDressing.ts`) draws protest crowds and rubble on collapses. Roadworks get a surface patch (`roadworksPatch`). Protest figures are capped per quality tier (`FIGURE_CAPS`, `client/src/render/eventLayout.ts`): desktop 40 per protest and 120 per city, phone 40 and 44, low 16 and 48. With several protests each gets `min(per protest, floor(per city / protests))` (`protestCap`).
+- **Closure barriers.** The shut ends use the closure kit. `outwardEnds` turns the first end's barrier by 180° (`client/src/render/closures.ts`).
+- **Keep-out.** `ShutZones` (`client/src/render/eventLayout.ts`) covers each shut stretch, 2 m beyond each end, and the end barrier's half-width. Crowd spots skip that zone (`client/src/render/worldView.ts`). Scattered street props skip shut stretches too (`isFree` passed to `scatterStreetLife` in `client/src/render/cityView.ts`). Roadworks are not excluded.
+- **Dev camera.** `?day=YYYY-MM-DD` on the dev camera page loads that day's events; a malformed or impossible value is ignored (`client/src/dev/cameraParams.ts`). The page picks the events in the browser, so it matches the server only on Chrome (V8). Other engines can land on the other side of a rounding step, so the dev page can show a different city than the server for the same day.
 
 ## Netcode
 

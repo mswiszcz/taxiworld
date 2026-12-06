@@ -18,6 +18,7 @@ import {
   speedOf,
   type CarSpec,
   type CityData,
+  type CityEventsResponse,
   type AdAssignment,
   type AdSlot,
   type CityId,
@@ -33,10 +34,11 @@ import {
   type RosterEntry,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdBonus, postFirstDrive } from "../app/api.ts";
+import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
 import { loadGuideArrow, saveGuideArrow, type Loadout, type Session } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
+import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import { ratingWindow } from "../game/fare.ts";
@@ -147,6 +149,7 @@ export interface MatchCallbacks {
 
 export interface MatchSetup {
   city: CityId;
+  day?: string;
   connect: MatchConnector;
   party?: { startTick: number | null; board: () => BoardRow[]; covered: () => boolean };
 }
@@ -195,6 +198,8 @@ export class Match {
   private world: CollisionWorld | undefined;
   private props: PropMirror | undefined;
   private city: CityData | undefined;
+  private loaded: CityEventsResponse | undefined;
+  private eventsAnnounced = false;
   private dropoffs: Vec2[] = [];
   private hud: Hud | undefined;
   private show: Presentation | undefined;
@@ -256,8 +261,11 @@ export class Match {
     platform.loadingStart();
     this.audio.start();
     let level: LoadedLevel;
+    let loaded: CityEventsResponse;
+    const dayEvents = fetchCityEvents(this.setup.city, this.setup.day);
     try {
-      level = await loadLevel(this.setup.city, loading, this.place);
+      level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
+      loaded = await dayEvents;
     } catch (error) {
       console.error(error);
       platform.loadingStop();
@@ -267,6 +275,7 @@ export class Match {
     if (this.disposed) return;
     const { city, quality } = level;
     this.city = city;
+    this.loaded = loaded;
     const world = new CollisionWorld(city);
     this.world = world;
     this.trafficTrack = new TrafficTrack(world);
@@ -276,7 +285,7 @@ export class Match {
     const scene = new LevelScene(level, world);
     this.scene = scene;
     this.feel = new CabFeel(scene, this.audio.sound);
-    this.minimap = new Minimap(city);
+    this.minimap = new Minimap(city, level.events);
     this.hud = new Hud({
       minimap: this.minimap.canvas,
       tags: this.tags.root,
@@ -355,10 +364,13 @@ export class Match {
     if (this.disposed) return;
 
     this.audio.listen(this.container);
-    this.link = this.setup.connect({
-      message: (message) => this.onMessage(message),
-      status: (status) => (this.status = status),
-    });
+    this.link = this.setup.connect(
+      {
+        message: (message) => this.onMessage(message),
+        status: (status) => (this.status = status),
+      },
+      loaded.day,
+    );
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
     await nextPaint();
@@ -428,7 +440,20 @@ export class Match {
     }
   }
 
+  private announceEvents(): void {
+    if (this.eventsAnnounced || !this.loaded) return;
+    this.eventsAnnounced = true;
+    const line = cityEventsLine(this.place, this.loaded.events);
+    if (line) this.hud?.toast(line);
+  }
+
   private onWelcome(message: WelcomeMessage): void {
+    if (message.day !== this.loaded?.day) {
+      console.error(`Welcome for day ${message.day} arrived while ${this.loaded?.day} is loaded.`);
+      this.callbacks.exit();
+      return;
+    }
+    if (this.setup.party) this.announceEvents();
     this.selfNet = message.net;
     this.tickRate = message.tickRate;
     this.roster.reset(message.roster);
@@ -495,7 +520,8 @@ export class Match {
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
     this.coinRun?.snapshot(snapshot.coins, this.time);
-    this.show?.shift(snapshot.self.onShift, this.time);
+    const began = this.show?.shift(snapshot.self.onShift, this.time);
+    if (began === "first") this.announceEvents();
     if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
       this.ownCab.rebuild(snapshot.self.tier);
     }

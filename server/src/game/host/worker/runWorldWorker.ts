@@ -10,7 +10,7 @@ const HEARTBEAT_MS = 1000;
 const DETAILS_EVERY = 10;
 
 type CreateItem = Extract<ToWorkerItem, { t: "create" }>;
-type WorldItem = Exclude<ToWorkerItem, { t: "create" | "catalog" | "shutdown" }>;
+type WorldItem = Exclude<ToWorkerItem, { t: "create" | "prewarm" | "catalog" | "shutdown" }>;
 
 class WorldWorker {
   private readonly worlds = new Map<WorldId, HostedWorld>();
@@ -31,6 +31,7 @@ class WorldWorker {
     if (this.closed) return;
     if (item.t === "catalog") this.services.catalog.update(item.catalog);
     else if (item.t === "create") this.create(item);
+    else if (item.t === "prewarm") void this.cities.runtime(item.city, item.day, item.events);
     else if (item.t === "shutdown") this.shutdown();
     else this.route(item);
   }
@@ -82,7 +83,9 @@ class WorldWorker {
   private create(item: CreateItem): void {
     const pending: WorldItem[] = [];
     this.creating.set(item.wid, pending);
-    void this.cities.runtime(item.city).then((runtime) => this.settle(item, pending, runtime));
+    void this.cities
+      .runtime(item.city, item.options.day, item.events)
+      .then((runtime) => this.settle(item, pending, runtime));
   }
 
   private settle(
@@ -145,11 +148,14 @@ class WorldWorker {
   }
 }
 
+async function refusePick(): Promise<never> {
+  throw new Error("world workers build from the events in their create message");
+}
+
 export function runWorldWorker(port: MessagePortLike, init: WorkerInit): void {
   const services = workerServices(new Outbox(port), init.catalog);
-  const cities = new CityStore(init.cityDirectory, services.log);
+  const cities = new CityStore(init.cityDirectory, services.log, refusePick);
   const worker = new WorldWorker(services, cities);
-  for (const city of init.prewarm) void cities.runtime(city);
   port.on("message", (batch) => {
     for (const item of (batch as ToWorkerBatch).items) worker.dispatch(item);
   });

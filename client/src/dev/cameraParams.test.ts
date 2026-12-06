@@ -91,6 +91,31 @@ describe("parseCameraParams", () => {
   });
 });
 
+describe("the day parameter", () => {
+  describe("with a valid day", () => {
+    it("keeps it when shared", () => {
+      const params = parseCameraParams("?day=2026-12-06&x=-247&y=174");
+      expect(params.day).toBe("2026-12-06");
+      expect(parseCameraParams(cameraSearch(params))).toEqual(params);
+    });
+  });
+
+  describe("without a day", () => {
+    it("leaves it out", () => {
+      expect(parseCameraParams("?x=1").day).toBeUndefined();
+      expect(cameraSearch(parseCameraParams("?x=1"))).not.toContain("day");
+    });
+  });
+
+  describe("with a malformed day", () => {
+    it("ignores it", () => {
+      for (const day of ["tomorrow", "2026-13-01", "2026-02-30", "2026-1-5", ""]) {
+        expect(parseCameraParams(`?day=${day}`).day).toBeUndefined();
+      }
+    });
+  });
+});
+
 describe("cameraSearch", () => {
   it("round-trips through parseCameraParams", () => {
     const params = { ...CAMERA_DEFAULTS, city: "london-westminster" as const, x: 12.3, yaw: -45 };

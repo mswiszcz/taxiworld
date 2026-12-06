@@ -27,7 +27,7 @@ export class HostedWorld extends World {
     private readonly services: HostedWorldServices,
   ) {
     const { outbox } = services;
-    super(id, runtime, services.shifts, {
+    super(id, runtime, options.day, services.shifts, {
       botTarget: options.botTarget,
       party: options.party,
       adBonus: options.adBonus ? services.adBonus : undefined,
