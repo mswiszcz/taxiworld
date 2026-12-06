@@ -198,6 +198,7 @@ def load_body(path, kind_body):
         tuple(normals[::step]),
         tuple(middle),
         max(v.x for v in eyes),
+        max(v.z for v in eyes),
     )
     return body, measured
 
@@ -900,7 +901,7 @@ def rebuilt_hat(piece, ctx, brim=False, cuff=False, panel=False):
 
     With `brim` (propose sets it when the placed hat reaches `BRIM_MIN` of the height ahead of the forehead,
     `fit_core.held_front`: a cap's peak, not a flat cap's short one) the hat gets a brim (`brimmed`), the dome's front
-    rim lowered or raised to its root; with `cuff` a cuff (`cuffed`) on a dome of `CUFF_AROUND` columns and `CUFF_RINGS`
+    rim lowered or raised to its root and no ring of those columns left below it; with `cuff` a cuff (`cuffed`) on a dome of `CUFF_AROUND` columns and `CUFF_RINGS`
     rings; with `panel` its texture keeps a black and white panel (`cleaned`)."""
     body = ctx.body
     lm = body.lm
@@ -952,6 +953,8 @@ def rebuilt_hat(piece, ctx, brim=False, cuff=False, panel=False):
         root = [v.z for v in vertices if front < v.x <= reach_x] or [columns[0][0].co.z]
         for k in range(-BRIM_SPAN, BRIM_SPAN + 1):
             columns[k][0].co.z = max(min(root), fit_core.brim_floor(lm))
+            for ring in columns[k][1:]:
+                ring.co.z = max(ring.co.z, columns[k][0].co.z)
         brimmed(mesh, [c[0].co for c in columns], far, lm)
         cut = bmesh.new()
         cut.from_mesh(piece.data)

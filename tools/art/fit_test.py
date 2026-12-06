@@ -108,7 +108,7 @@ def body(height=core.MALE_HEIGHT):
     points = tuple(core.mul(p, k) for p, _ in samples)
     normals = tuple(n for _, n in samples)
     eyes = (0.13 * k, 0.0, 1.63 * k)
-    return fit.Body(core.fit_landmarks(list(points)), points, normals, eyes, eyes[0])
+    return fit.Body(core.fit_landmarks(list(points)), points, normals, eyes, eyes[0], eyes[2] + 0.01 * k)
 
 
 BODIES = {
@@ -207,6 +207,18 @@ def shoe(y):
     """One raw shoe: a sole box with its collar at the back."""
     return raised(
         box((-0.3, y - 0.12, 0.0), (0.3, y + 0.12, 0.15)) + tube((-0.2, y, 0.15), (-0.2, y, 0.35), 0.1),
+        -0.2,
+    )
+
+
+def waisted_shoe(y):
+    """One raw shoe narrow at its waist: a wide heel and toe box either side of a slim middle, its collar at the
+    back."""
+    return raised(
+        box((-0.3, y - 0.12, 0.0), (-0.1, y + 0.12, 0.15))
+        + box((-0.1, y - 0.05, 0.0), (0.1, y + 0.05, 0.15))
+        + box((0.1, y - 0.12, 0.0), (0.3, y + 0.12, 0.15))
+        + tube((-0.2, y, 0.15), (-0.2, y, 0.35), 0.1),
         -0.2,
     )
 
@@ -585,14 +597,32 @@ class TestPairs(unittest.TestCase):
         _, moved = fitted("shoes_sneakers", shoe(0.25) + shoe(-0.25))
         foot = [p for p in MALE.points if p[2] < MALE.lm.ankle and p[1] > MALE.lm.cy]
         left = [p for p in moved if p[1] > MALE.lm.cy]
-        for axis in (0, 1):
-            with self.subTest(axis=axis):
-                self.assertGreater(fit.span(left, axis), fit.span(foot, axis))
+        self.assertGreater(fit.span(left, 0), fit.span(foot, 0))
 
     def test_a_shoe_is_never_squashed(self):
         scale = fitted("shoes_sneakers", shoe(0.25) + shoe(-0.25))[0].fit.placements[0].scale
         for v in scale[1:]:
-            self.assertLessEqual(abs(v / scale[0] - 1), fit.SHOE_SPREAD + 1e-9)
+            self.assertGreaterEqual(v / scale[0], 1 - fit.SHOE_SPREAD - 1e-9)
+
+    def test_a_narrow_waist_still_holds_the_foot(self):
+        _, moved = fitted("shoes_sneakers", waisted_shoe(0.25) + waisted_shoe(-0.25))
+        lm = MALE.lm
+        left = [p for p in moved if p[1] > lm.cy]
+        foot = [p for p in MALE.points if p[2] < lm.ankle and p[1] > lm.cy]
+        wall = fit.SHOE_WALL * lm.height
+        for p in foot:
+            beside = [q[1] for q in left if abs(q[0] - p[0]) < 0.01 and abs(q[2] - p[2]) < 0.01]
+            if beside:
+                with self.subTest(point=p):
+                    self.assertLessEqual(min(beside), p[1] - wall + 1e-6)
+                    self.assertGreaterEqual(max(beside), p[1] + wall - 1e-6)
+
+    def test_a_shoe_covers_the_toes(self):
+        _, moved = fitted("shoes_sneakers", shoe(0.25) + shoe(-0.25))
+        lm = MALE.lm
+        foot = [p for p in MALE.points if p[2] < lm.ankle and p[1] > lm.cy]
+        toes = [p for p in moved if p[1] > lm.cy and p[0] > max(q[0] for q in foot) - 0.05]
+        self.assertGreaterEqual(max(p[2] for p in toes), fit.toe_height(foot) + fit.SHOE_WALL * lm.height)
 
     def test_soles_stand_on_the_floor(self):
         _, moved = fitted("shoes_sneakers", shoe(0.25) + shoe(-0.25))
@@ -869,7 +899,7 @@ def stretched(on, k):
     points = tuple(tuple(p[i] * k[i] for i in range(3)) for p in on.points)
     normals = tuple(core.unit(tuple(n[i] / k[i] for i in range(3))) for n in on.normals)
     eyes = tuple(on.eyes[i] * k[i] for i in range(3))
-    return fit.Body(core.fit_landmarks(list(points)), points, normals, eyes, on.eye_front * k[0])
+    return fit.Body(core.fit_landmarks(list(points)), points, normals, eyes, on.eye_front * k[0], on.eye_top * k[2])
 
 
 OTHER = stretched(MALE, (1.1, 0.9, 0.96))
@@ -885,10 +915,25 @@ class TestAnchors(unittest.TestCase):
         self.assertLess(math.dist(a, b), 1e-9)
 
     def test_the_eyes_go_to_the_eyes(self):
-        self.assertNear(
-            carried((MALE.eye_front, *MALE.eyes[1:]), "eyes"),
-            (OTHER.eye_front, *OTHER.eyes[1:]),
-        )
+        width = fit.head_width(OTHER)
+        face = fit.face_plane(OTHER, fit.FRAME_SHARE * width / 2, fit.LENS_HEIGHT * OTHER.lm.height / 2)
+        self.assertNear(carried(FRAMES["male"]["eyes"].origin, "eyes"), (face, *OTHER.eyes[1:]))
+
+    def test_a_rim_keeps_its_place_by_the_eyes(self):
+        big_eyed = dataclasses.replace(OTHER, eye_top=OTHER.eye_top + 0.02)
+        male, other = FRAMES["male"]["skull"], fit.anchors(big_eyed)["skull"]
+        rim = (*male.origin[:2], MALE.eye_top + 0.25 * (MALE.lm.top - MALE.eye_top))
+        carried_rim = fit.to_world(other, fit.to_local(male, rim))[2]
+        self.assertAlmostEqual(carried_rim, big_eyed.eye_top + 0.25 * (big_eyed.lm.top - big_eyed.eye_top), places=9)
+
+    def test_ears_over_the_eyes_leave_the_skull(self):
+        k = MALE.lm.height / core.MALE_HEIGHT
+        high = with_box(MALE, (-0.06 * k, -0.17 * k, 1.62 * k), (0.0, 0.17 * k, 1.665 * k))
+        self.assertEqual(fit.anchors(high)["skull"].size, FRAMES["male"]["skull"].size)
+
+    def test_glasses_sit_on_the_brows(self):
+        browed = with_box(MALE, (0.13, 0.03, 1.62), (0.15, 0.06, 1.64))
+        self.assertAlmostEqual(fit.anchors(browed)["eyes"].origin[0], 0.15)
 
     def test_the_skull_top_goes_to_the_top(self):
         skull = FRAMES["male"]["skull"]
@@ -913,7 +958,10 @@ class TestAnchors(unittest.TestCase):
         self.assertAlmostEqual(spans[1][1] / spans[1][2], spans[0][1] / spans[0][2], places=9)
 
     def test_the_eyes_sit_on_the_face(self):
-        self.assertEqual(FRAMES["male"]["eyes"].origin, (MALE.eye_front, *MALE.eyes[1:]))
+        frame = FRAMES["male"]["eyes"]
+        width = fit.head_width(MALE)
+        face = fit.face_plane(MALE, fit.FRAME_SHARE * width / 2, fit.LENS_HEIGHT * MALE.lm.height / 2)
+        self.assertEqual(frame.origin, (face, *MALE.eyes[1:]))
 
     def test_a_right_foot_mirrors_the_left(self):
         self.assertEqual(FRAMES["male"]["foot_r"].axes[1], (0.0, -1.0, 0.0))

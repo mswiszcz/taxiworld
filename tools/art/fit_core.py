@@ -28,6 +28,9 @@ CENTRING_ROUNDS = 4
 FLARE = 0.025
 ARM_JUMP = 1.15
 SHOE_SPREAD = 0.15
+SHOE_WALL = 0.003
+SHOE_BINS = 10
+SHOE_STEPS = 40
 PAIR_GAP = 0.25
 GLOVE_OFFSET = 0.004
 FRAME_SHARE = 0.9
@@ -66,13 +69,14 @@ SEAT_STEPS = 4
 @dataclass(frozen=True)
 class Body:
     """Surface samples of the base body (points and outward normals) and its face: `eyes` is the centre of the eye
-    parts, `eye_front` the front-most x of them."""
+    parts, `eye_front` the front-most x of them, `eye_top` the highest z of them."""
 
     lm: core.Landmarks
     points: tuple
     normals: tuple
     eyes: core.Vec
     eye_front: float
+    eye_top: float
 
 
 @dataclass(frozen=True)
@@ -273,13 +277,13 @@ def band(body):
     return highs[1] - lows[1], highs[0] - lows[0], centre(lows, highs, 0), lows[0]
 
 
-def cranium(body):
-    """(width, depth, x middle, back x) of the head above the eyes: the widest and deepest slabs from one slab over the
-    eye centres to the top, so the ears beside the eyes do not count."""
+def cranium(body, low=None):
+    """(width, depth, x middle, back x) of the head above the eyes: the widest and deepest slabs from `low` (by default
+    one slab over the eye centres, so the ears beside the eyes do not count) to the top."""
     lm = body.lm
     step = 0.01 * lm.height
     widths, depths, middles = [], [], []
-    for z in body_slices(body, body.eyes[2] + step, lm.top):
+    for z in body_slices(body, body.eyes[2] + step if low is None else low, lm.top):
         layer = slab(body.points, z, step)
         if layer:
             lows, highs = core.bounds(layer)
@@ -891,35 +895,105 @@ def is_pair(points):
 
 
 def fit_shoes(points, body):
-    """Each shoe of a pair on its foot (the one on +Y is the left), soles on the floor, centred on the foot. Each shoe
-    is `SHOE_EASE` times the foot's length, width and toe height (the foot's height ahead of its middle against the
-    shoe's), the width and height scales kept within `SHOE_SPREAD` of the length scale. A single shoe goes on the left
-    foot and is mirrored."""
+    """Each shoe of a pair on its foot (the one on +Y is the left), soles on the floor. Each shoe is `SHOE_EASE` times
+    the foot's length, centred on it along the length, then made tall and wide enough to hold the foot (`held_height`,
+    `held_width`): a sole's bounds say nothing of a shoe that narrows at its waist or drops at its toe. Height and width
+    are never under `SHOE_SPREAD` below the length scale. A single shoe goes on the left foot and is mirrored."""
     lm = body.lm
     lows, highs = core.bounds(points)
     split = centre(lows, highs, 1)
     pair = is_pair(points)
     shoes = halves(points, split) if pair else {1: points}
     feet = halves([p for p in body.points if p[2] < lm.ankle], lm.cy)
+    wall = SHOE_WALL * lm.height
     placements = []
     for side, shoe in shoes.items():
         foot = feet[side]
         slo, shi = core.bounds(shoe)
         flo, fhi = core.bounds(foot)
         sx = span(foot, 0) * SHOE_EASE / span(shoe, 0)
-        sy = span(foot, 1) * SHOE_EASE / span(shoe, 1)
-        sz = toe_height(foot) * SHOE_EASE / toe_height(shoe)
-        scale = (
-            sx,
-            *(min(max(v, sx * (1 - SHOE_SPREAD)), sx * (1 + SHOE_SPREAD)) for v in (sy, sz)),
-        )
-        offset = (
-            centre(flo, fhi, 0) - scale[0] * centre(slo, shi, 0),
-            centre(flo, fhi, 1) - scale[1] * centre(slo, shi, 1),
-            lm.floor - scale[2] * slo[2],
-        )
-        placements.append(Placement(scale, offset, side if pair else 0))
+        ox = centre(flo, fhi, 0) - sx * centre(slo, shi, 0)
+        lengthwise = [((sx * p[0] + ox), p[1], p[2] - slo[2]) for p in shoe]
+        sz = max(held_height(lengthwise, foot, lm.floor, wall), sx * (1 - SHOE_SPREAD))
+        placed = [(x, y, lm.floor + sz * z) for x, y, z in lengthwise]
+        sy, shift = held_width(placed, foot, centre(slo, shi, 1), centre(flo, fhi, 1), wall)
+        if sy < sx * (1 - SHOE_SPREAD):
+            sy = sx * (1 - SHOE_SPREAD)
+        offset = (ox, centre(flo, fhi, 1) + shift - sy * centre(slo, shi, 1), lm.floor - sz * slo[2])
+        placements.append(Placement((sx, sy, sz), offset, side if pair else 0))
     return split, tuple(placements), not pair
+
+
+def shoe_cells(points, lows, highs):
+    """`points` grouped by cell of a `SHOE_BINS` grid over the length (x) and height (z) from `lows` to `highs`; points
+    outside are left out."""
+    cells = {}
+    for p in points:
+        i = int((p[0] - lows[0]) / max(highs[0] - lows[0], 1e-9) * SHOE_BINS)
+        k = int((p[2] - lows[2]) / max(highs[2] - lows[2], 1e-9) * SHOE_BINS)
+        if 0 <= i < SHOE_BINS and 0 <= k < SHOE_BINS:
+            cells.setdefault((i, k), []).append(p)
+    return cells
+
+
+def held_height(shoe, foot, floor, wall):
+    """The height scale at which the top of a shoe (points placed along the length, heights over its sole) clears the
+    top of the `foot` (standing on `floor`) by `wall` in each of `SHOE_BINS` slices of the foot's front half, where a
+    shoe covers the foot from above."""
+    lows, highs = core.bounds(foot)
+    ahead = centre(lows, highs, 0)
+    step = max(highs[0] - ahead, 1e-9) / SHOE_BINS
+
+    def tops(points, z):
+        found = {}
+        for p in points:
+            i = int((p[0] - ahead) / step)
+            if 0 <= i < SHOE_BINS:
+                found[i] = max(found.get(i, 0.0), z(p))
+        return found
+
+    feet = tops(foot, lambda p: p[2] - floor + wall)
+    shoes = tops(shoe, lambda p: p[2])
+    return max((need / shoes[i] for i, need in feet.items() if shoes.get(i, 0.0) > 0), default=0.0)
+
+
+def held_width(shoe, foot, shoe_middle, foot_middle, wall):
+    """(width scale, shift): the narrowest scale about the shoe's middle line (`shoe_middle`, raw y) and the side shift
+    from the foot's middle line at which, in every cell (`shoe_cells`) the placed `shoe` and the `foot` share, the shoe
+    reaches `wall` past the foot on both sides; the shift is the middle of the room left at that scale."""
+    lows, highs = core.bounds(foot)
+    feet = shoe_cells(foot, lows, highs)
+    shoes = shoe_cells(shoe, lows, highs)
+    needs = []
+    for cell, inside in feet.items():
+        if cell not in shoes:
+            continue
+        reach = [p[1] - shoe_middle for p in shoes[cell]]
+        if max(reach) <= 0 or min(reach) >= 0:
+            continue
+        needs.append(
+            (
+                max(p[1] - foot_middle for p in inside) + wall,
+                max(reach),
+                max(foot_middle - p[1] for p in inside) + wall,
+                -min(reach),
+            )
+        )
+    if not needs:
+        return 0.0, 0.0
+
+    def room(s):
+        return min(s * e - f for f, e, _, _ in needs) + min(s * e - f for _, _, f, e in needs)
+
+    low, high = 0.0, 1.0
+    while room(high) < 0:
+        high *= 2
+    for _ in range(SHOE_STEPS):
+        middle = (low + high) / 2
+        low, high = (low, middle) if room(middle) >= 0 else (middle, high)
+    left = min(high * e - f for f, e, _, _ in needs)
+    right = min(high * e - f for _, _, f, e in needs)
+    return high, (right - left) / 2
 
 
 def toe_height(points):
@@ -1228,10 +1302,12 @@ def to_local(frame, point):
 def anchors(body):
     """The named anchors (`Frame`) of `body`, each from its landmarks, bones and measured head, trunk and feet:
 
-    - `skull`: from the forehead line (`HAT_BAND` over the eyes) at the middle of the cranium's deepest slab; sizes the
-      cranium's depth and width and the forehead line to the top of the head.
-    - `eyes`: the midpoint of the eye centres on the front of the eyes; uniform, the head's width at eye height (ears
-      left out, `head_width`).
+    - `skull`: at the top of the eyes in the middle of the cranium's deepest slab (`cranium` from the forehead line,
+      `HAT_BAND` over the eyes, so no ear counts, even one reaching over the eyes); sizes the cranium's depth and width and the top of the eyes to the top of the head, so a rim
+      keeps its place between the eyes and the top on every head, whatever the size of the eyes.
+    - `eyes`: the midpoint of the eye centres on the face before them (`face_plane` over a frame `FRAME_SHARE` of the
+      head wide and `LENS_HEIGHT` of the height tall: brows and cheeks, which stand further ahead of the eyes on some
+      heads than on others); uniform, the head's width at eye height (ears left out, `head_width`).
     - `torso`: the waist (`waist`) on the centre line; sizes the chest's depth, the shoulder joints' span and the waist
       to the neck's base.
     - `pelvis`: the floor under the waist; sizes the waist's depth and width and the floor to the waist.
@@ -1243,11 +1319,12 @@ def anchors(body):
       shoulders) at shoulder height; uniform, the shoulder joints' span."""
     lm = body.lm
     world = (X_AXIS, Y_AXIS, Z_AXIS)
-    width, depth, middle, _ = cranium(body)
-    forehead = body.eyes[2] + HAT_BAND * lm.height
+    width, depth, middle, _ = cranium(body, body.eyes[2] + HAT_BAND * lm.height)
+    width_at_eyes = head_width(body)
+    face = face_plane(body, FRAME_SHARE * width_at_eyes / 2, LENS_HEIGHT * lm.height / 2)
     frames = {
-        "skull": Frame((middle, lm.cy, forehead), world, (depth, width, lm.top - forehead)),
-        "eyes": Frame((body.eye_front, body.eyes[1], body.eyes[2]), world, (head_width(body),) * 3),
+        "skull": Frame((middle, lm.cy, body.eye_top), world, (depth, width, lm.top - body.eye_top)),
+        "eyes": Frame((face, body.eyes[1], body.eyes[2]), world, (width_at_eyes,) * 3),
     }
     waist_z, waist_width, waist_x, waist_depth = waist(body)
     chest = max(cut[3] for cut in body_cuts(body, lm.hip, lm.shoulder))
