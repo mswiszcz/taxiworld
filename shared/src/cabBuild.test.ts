@@ -50,8 +50,10 @@ describe("cabBody", () => {
     expect(cabBody("cabbie", "london")).toBe("london");
   });
 
-  it("when on another car uses the hackney", () => {
-    expect(cabBody("roadster", "london")).toBe("hackney");
+  describe("with another car", () => {
+    it("uses the hackney", () => {
+      expect(cabBody("roadster", "london")).toBe("hackney");
+    });
   });
 
   it("without a body uses the hackney", () => {
@@ -64,7 +66,7 @@ describe("cabBuild", () => {
     expect(cabBuild("cabbie", "hackney", FULL, "CAB 1").cosmetics).toEqual(FULL);
   });
 
-  it("when London keeps only sign, trail, horn", () => {
+  it("keeps only London kinds on London", () => {
     expect(cabBuild("cabbie", "london", FULL, undefined)).toEqual({
       body: "london",
       cosmetics: { roofSign: "roofSignLime", horn: "hornDuck" },

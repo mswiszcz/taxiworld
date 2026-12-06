@@ -3,29 +3,29 @@ import { COSMETIC_IDS, COSMETICS, isShopItemId, isTuningPart, shopPrice } from "
 import { TUNING_PARTS, TUNING_PART_IDS } from "./tuning.ts";
 
 describe("isTuningPart", () => {
-  it("when given a tuning part id returns true", () => {
+  it("accepts a tuning part id", () => {
     expect(isTuningPart(TUNING_PART_IDS[0]!)).toBe(true);
   });
 
-  it("when given a cosmetic id returns false", () => {
+  it("refuses a cosmetic id", () => {
     expect(isTuningPart(COSMETIC_IDS[0]!)).toBe(false);
   });
 });
 
 describe("isShopItemId", () => {
-  it("when given a tuning part id returns true", () => {
+  it("accepts a tuning part id", () => {
     expect(isShopItemId(TUNING_PART_IDS[0]!)).toBe(true);
   });
 
-  it("when given a cosmetic id returns true", () => {
+  it("accepts a cosmetic id", () => {
     expect(isShopItemId(COSMETIC_IDS[0]!)).toBe(true);
   });
 
-  it("when given an unknown id returns false", () => {
+  it("refuses an unknown id", () => {
     expect(isShopItemId("nope")).toBe(false);
   });
 
-  it("when given an empty string returns false", () => {
+  it("refuses an empty string", () => {
     expect(isShopItemId("")).toBe(false);
   });
 });

@@ -156,10 +156,12 @@ describe("cab builds", () => {
     rig.dispose();
   });
 
-  it("when a slot is empty drops every node", () => {
-    const rig = build({ spoiler: 2 });
-    expect(rig.root.getObjectByName("spoiler_0")).toBeUndefined();
-    rig.dispose();
+  describe("with an empty slot variant", () => {
+    it("drops every node of the slot", () => {
+      const rig = build({ spoiler: 2 });
+      expect(rig.root.getObjectByName("spoiler_0")).toBeUndefined();
+      rig.dispose();
+    });
   });
 
   it("keeps the stock kit by default", () => {
