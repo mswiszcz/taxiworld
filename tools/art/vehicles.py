@@ -563,6 +563,9 @@ def folded_top(s, builder, mats):
     builder.add(box((0.3, hw * 2 - 0.1, 0.1), (x - 0.04, 0, s.belt + 0.17), bevel=0.04), mats["soft_top"])
 
 
+LIMO_WINDOWS = 6
+
+
 def limo_trim(s, builder, mats):
     hw = s.half_width - 0.1
     front_top, rear_top = s.cabin_front - s.screen_run, s.cabin_rear + s.rear_run
@@ -570,11 +573,13 @@ def limo_trim(s, builder, mats):
     for y in (hw, -hw):
         window = [(s.cabin_front, y, belt), (front_top, y, roof), (rear_top, y, roof), (s.cabin_rear, y, belt)]
         builder.add(quad(window if y > 0 else list(reversed(window))), mats["glass"])
-        for i in range(1, 4):
-            x = front_top + (rear_top - front_top) * i / 4
-            builder.add(beam((x, y, belt), (x, y, roof), 0.1), mats["paint"])
+        for i in range(1, LIMO_WINDOWS):
+            x = front_top + (rear_top - front_top) * i / LIMO_WINDOWS
+            builder.add(beam((x, y, belt), (x, y, roof), 0.06), mats["paint"])
         out = y + (0.03 if y > 0 else -0.03)
         builder.add(beam((front_top, out, roof - 0.02), (rear_top, out, roof - 0.02), 0.03), mats["chrome"])
+        edge = y + (0.02 if y > 0 else -0.02)
+        builder.add(beam((front_top, edge, roof + 0.12), (rear_top, edge, roof + 0.12), 0.03, 0.06), mats["chrome"])
         builder.add(beam((s.cabin_front, out, belt + 0.01), (s.cabin_rear, out, belt + 0.01), 0.03), mats["chrome"])
     arch = s.wheel_radius + 0.1
     sill_front, sill_rear = s.front_axle - arch, s.rear_axle + arch
@@ -814,21 +819,21 @@ CABS = {
         length=6.0,
         half_width=1.0,
         wheel_radius=0.35,
-        front_axle=2.15,
-        rear_axle=-2.05,
+        front_axle=2.2,
+        rear_axle=-2.1,
         belt=1.0,
         hood=0.86,
         deck=1.0,
-        cabin_front=1.05,
-        cabin_rear=-1.85,
-        screen_run=0.5,
-        rear_run=0.35,
+        cabin_front=1.75,
+        cabin_rear=-2.05,
+        screen_run=0.2,
+        rear_run=0.1,
         roof=1.76,
-        seat_x=0.4,
+        seat_x=0.95,
         paint="#20222B",
         grille=True,
         b_pillar=False,
-        door=(-0.1, 0.8),
+        door=(0.45, 1.4),
         extras=[limo_trim],
     ),
     "pickup": Shape(
