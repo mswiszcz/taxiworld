@@ -36,8 +36,11 @@ function hueTint(shift: number, target: Color): Color {
   return target.setRGB(target.r / LEAF.r, target.g / LEAF.g, target.b / LEAF.b);
 }
 
+export const instanceSize = (kind: ScatterKind, x: number, y: number): number =>
+  SCALED.has(kind) ? MIN_SIZE + hash2(x, y, SIZE_SALT) * SIZE_SPAN : 1;
+
 export function propVariation(kind: ScatterKind, x: number, y: number): PropVariation {
-  const size = SCALED.has(kind) ? MIN_SIZE + hash2(x, y, SIZE_SALT) * SIZE_SPAN : 1;
+  const size = instanceSize(kind, x, y);
   const signed = hash2(x, y, TINT_SALT) * 2 - 1;
   if (ACCENT_TINTED.has(kind)) {
     const pick = Math.floor(hash2(x, y, ACCENT_SALT) * ACCENTS.length);

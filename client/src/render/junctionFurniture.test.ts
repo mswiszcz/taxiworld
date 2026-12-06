@@ -393,20 +393,24 @@ describe("street name plates", () => {
   });
 
   describe("with bridge arms", () => {
-    it.each([0, 40, 80, 120, 160])("never stands on a bridge approach at %i", (at) => {
-      const span = (dy: number) =>
-        road(
-          "major",
-          [
-            [at, 0],
-            [at, 200 * dy],
-          ],
-          { name: "Span", bridge: true },
-        );
-      const roads = [eastWest("Bar", "major", at), span(1), span(-1)];
-      const placed = plates(furnish(roads)).filter((item) => Math.abs(item.position[0] - at) < 25);
+    it("never stands on a bridge approach", () => {
+      const placed = [0, 40, 80, 120, 160].flatMap((at) => {
+        const span = (dy: number) =>
+          road(
+            "major",
+            [
+              [at, 0],
+              [at, 200 * dy],
+            ],
+            { name: "Span", bridge: true },
+          );
+        const roads = [eastWest("Bar", "major", at), span(1), span(-1)];
+        return plates(furnish(roads))
+          .filter((item) => Math.abs(item.position[0] - at) < 25)
+          .map(({ position }) => ({ position, at }));
+      });
       expect(placed.length).toBeGreaterThan(0);
-      for (const { position } of placed) {
+      for (const { position, at } of placed) {
         expect(Math.abs(position[0] - at)).toBeGreaterThan(Math.abs(position[1]));
       }
     });

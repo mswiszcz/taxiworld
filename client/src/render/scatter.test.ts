@@ -11,7 +11,16 @@ import {
 import { distanceToSegment } from "./cityMath.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { facadeStyle } from "./facades.ts";
-import { RADIUS, scatterStreetLife, type ScatterCity, type ScatterWorld } from "./scatter.ts";
+import { propVariation } from "./vegetation.ts";
+import {
+  CANOPY_HALF_WIDTH,
+  CROWN_WALL_OVERLAP,
+  RADIUS,
+  scatterStreetLife,
+  type ScatterCity,
+  type ScatterKind,
+  type ScatterWorld,
+} from "./scatter.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -702,6 +711,58 @@ describe("block dressing switch", () => {
       const dressed = countKinds(scatterStreetLife(school, open));
       for (const kind of DRESSING_KINDS) delete dressed[kind];
       expect(undressed).toEqual(dressed);
+    });
+  });
+});
+
+describe("tree canopies", () => {
+  const crown = ({ kind, position }: { kind: ScatterKind; position: Vec2 }) =>
+    CANOPY_HALF_WIDTH[kind]! * propVariation(kind, position[0], position[1]).size;
+
+  describe("with a building facing the road", () => {
+    const wallY = 11;
+    const items = scatterStreetLife(
+      {
+        ...empty,
+        roads: [avenue],
+        buildings: [{ height: 10, base: 0, footprint: square(0, wallY, 600) }],
+      },
+      open,
+    );
+    const trees = items.filter(isTree);
+
+    it("still plants the other side", () => {
+      expect(trees.filter((tree) => tree.position[1] < 0).length).toBeGreaterThan(10);
+    });
+
+    it("keeps every crown off the facade", () => {
+      for (const tree of trees.filter((entry) => entry.position[1] > 0)) {
+        expect(wallY - tree.position[1]).toBeGreaterThanOrEqual(crown(tree) - CROWN_WALL_OVERLAP);
+      }
+    });
+  });
+
+  describe("with poles beside many roads", () => {
+    const poles = ["lamp_post", "street_sign", "traffic_light", "banner_pole"];
+    const items = scatterStreetLife({ ...empty, roads: parallelRoads(30, "major", 12) }, open);
+    const trees = items.filter(isTree);
+    const swallowed = items
+      .filter((item) => poles.includes(item.kind))
+      .filter((pole) =>
+        trees.some(
+          (tree) =>
+            Math.hypot(pole.position[0] - tree.position[0], pole.position[1] - tree.position[1]) <
+            crown(tree),
+        ),
+      );
+
+    it("plants trees and poles", () => {
+      expect(trees.length).toBeGreaterThan(100);
+      expect(items.filter((item) => poles.includes(item.kind)).length).toBeGreaterThan(100);
+    });
+
+    it("keeps every pole outside every crown", () => {
+      expect(swallowed).toEqual([]);
     });
   });
 });
