@@ -15,7 +15,7 @@ const AWNING_KERB_GAP = 0.2;
 const AWNING_DROP = 0.6;
 const AWNING_VALANCE = 0.35;
 const AWNING_MIN_WALL = 4.5;
-const AWNING_KEEP = 0.48;
+const AWNING_KEEP = 0.75;
 
 export function streetFacingEdges(
   ring: readonly Vec2[],

@@ -145,28 +145,41 @@ export const SIGN_COLORS = [
 const ROOFS = ["#5A6272", "#4F5868", "#6B5E57", "#596273"];
 const TILE_ROOFS = ["#5A6272", "#4F5868", "#9A4A3A", "#6B5E57"];
 const FLAT_ROOFS = [
-  "#5A6272",
-  "#4F5868",
-  "#6B5E57",
-  "#7C7770",
-  "#8E8A82",
-  "#3F4552",
-  "#9C958A",
-  "#6E6A66",
+  "#636C7D",
+  "#576172",
+  "#766760",
+  "#88837B",
+  "#9B9790",
+  "#454C5A",
+  "#A9A39A",
+  "#797570",
 ];
 const WARM_FLAT_ROOFS = [
-  "#7C7770",
-  "#8E8A82",
-  "#6B5E57",
-  "#9C958A",
-  "#7D6B58",
-  "#6E6A66",
-  "#7E8468",
-  "#8A7A66",
+  "#88837B",
+  "#9B9790",
+  "#766760",
+  "#A9A39A",
+  "#8A7661",
+  "#797570",
+  "#8A9173",
+  "#968672",
 ];
 const GREEN_ROOF = "#6E9A4E";
 const GREEN_ROOF_AREA = 900;
-const GREEN_ROOF_CHANCE = 0.22;
+const GREEN_ROOF_CHANCE = 0.35;
+const WALL_JITTER = { hue: 0.012, lightness: 0.035 };
+
+export function jitterWall(wall: string, hueRoll: number, lightnessRoll: number): string {
+  const hsl = { h: 0, s: 0, l: 0 };
+  new Color(wall).getHSL(hsl, SRGBColorSpace);
+  const jittered = new Color().setHSL(
+    hsl.h + (hueRoll * 2 - 1) * WALL_JITTER.hue,
+    hsl.s,
+    hsl.l + (lightnessRoll * 2 - 1) * WALL_JITTER.lightness,
+    SRGBColorSpace,
+  );
+  return `#${jittered.getHexString(SRGBColorSpace)}`;
+}
 
 export function footprintArea(building: Pick<Building, "footprint">): number {
   return Math.abs(signedArea(building.footprint));
@@ -175,7 +188,9 @@ export function footprintArea(building: Pick<Building, "footprint">): number {
 export function facadeStyle(building: Building, override?: FacadeKind): FacadeStyle {
   const [cx, cy] = ringCentroid(building.footprint);
   const roll = (salt: number) => hash2(cx, cy, salt);
-  const style = kindStyle(building, override ?? facadeKind(building, roll(1)), roll);
+  const base = kindStyle(building, override ?? facadeKind(building, roll(1)), roll);
+  const style =
+    base.kind === "gothic" ? base : { ...base, wall: jitterWall(base.wall, roll(10), roll(11)) };
   if (style.roofShape === "pitched") return { ...style, roof: pick(TILE_ROOFS, roll(3)) };
   const area = footprintArea(building);
   if (style.roofShape === "flat" && style.kind !== "gothic")

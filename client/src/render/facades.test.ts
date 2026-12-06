@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Color, SRGBColorSpace } from "three";
 import type { Building, Vec2 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
@@ -11,6 +12,7 @@ import {
   facadeStyle,
   flatRoof,
   groundRow,
+  jitterWall,
   readGroundBand,
   roofSurface,
 } from "./facades.ts";
@@ -97,6 +99,15 @@ describe("facadeStyle", () => {
       expect(new Set(flat.map((style) => style.roof)).size).toBeGreaterThan(3);
     });
 
+    it("greens about a third of big roofs", () => {
+      const green = flatRoof(5000, 0);
+      const share = Array.from({ length: 100 }, (_, i) => flatRoof(5000, i / 100)).filter(
+        (roof) => roof === green,
+      );
+      expect(share.length / 100).toBeGreaterThan(0.3);
+      expect(share.length / 100).toBeLessThan(0.4);
+    });
+
     it("greens only big roofs", () => {
       const units = Array.from({ length: 50 }, (_, i) => i / 50);
       const green = flatRoof(5000, 0);
@@ -122,6 +133,41 @@ describe("facadeStyle", () => {
       expect(style.windows).toBe(ATLAS_ROWS.gothic);
       expect(style.shops).toBe(false);
     });
+  });
+});
+
+describe("jitterWall", () => {
+  const hsl = (hex: string) => {
+    const out = { h: 0, s: 0, l: 0 };
+    new Color(hex).getHSL(out, SRGBColorSpace);
+    return out;
+  };
+
+  it("keeps the colour at the middle roll", () => {
+    expect(hsl(jitterWall("#FFEDA8", 0.5, 0.5)).l).toBeCloseTo(hsl("#FFEDA8").l, 2);
+  });
+
+  it("stays in the palette family at the extremes", () => {
+    for (const [hue, light] of [
+      [0, 0],
+      [1, 1],
+      [0, 1],
+      [1, 0],
+    ] as const) {
+      const base = hsl("#C9EBDB");
+      const out = hsl(jitterWall("#C9EBDB", hue, light));
+      expect(Math.abs(out.h - base.h)).toBeLessThan(0.02);
+      expect(Math.abs(out.l - base.l)).toBeLessThan(0.05);
+    }
+  });
+
+  it("separates neighbours in one palette", () => {
+    expect(jitterWall("#FFEDA8", 0.1, 0.9)).not.toBe(jitterWall("#FFEDA8", 0.9, 0.1));
+  });
+
+  it("gives same-kind buildings more tones than the palette", () => {
+    const stucco = sample(300, 12).filter((style) => style.kind === "stucco");
+    expect(new Set(stucco.map((style) => style.wall)).size).toBeGreaterThan(7);
   });
 });
 

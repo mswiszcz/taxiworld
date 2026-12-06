@@ -10,10 +10,17 @@ export const ROUTE_LIFT = 0.22;
 export const ROUTE_FADE: readonly [number, number] = [110, 150];
 const CHEVRON_SPACING = 4.5;
 const CHEVRON_SPEED = 1.4;
+const CHEVRON_LENGTH = 0.3;
+const CHEVRON_OUTLINE = 0.045;
+const CHEVRON_REACH = 0.96;
+const GLOW_ALPHA = 0.1;
+const CORE_WHITE = 0.1;
+const CORE_GAIN = 1.2;
 const DECK_REACH = 1.5;
 const ROUTE_STEP: Record<QualityProfile["name"], number> = { desktop: 2, phone: 3, low: 4 };
 const HUNTING = new Color("#ffc21a");
 const CARRYING = new Color("#3be37a");
+const OUTLINE = new Color("#1B1B1F");
 
 export type GroundAt = (x: number, y: number, fromZ: number) => number;
 
@@ -64,6 +71,7 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   uniform vec3 color;
+  uniform vec3 outline;
   uniform float time;
   uniform float cab;
   uniform float motion;
@@ -72,13 +80,21 @@ const fragmentShader = /* glsl */ `
     float across = abs(vRoute.y);
     float ahead = vRoute.x - cab;
     float fade = 1.0 - smoothstep(${ROUTE_FADE[0].toFixed(1)}, ${ROUTE_FADE[1].toFixed(1)}, abs(ahead));
-    float phase = fract(vRoute.x / ${CHEVRON_SPACING.toFixed(1)} - time * ${CHEVRON_SPEED.toFixed(1)} * motion + across * 0.6);
-    float chevron = smoothstep(0.0, 0.07, phase) * (1.0 - smoothstep(0.3, 0.38, phase));
-    chevron *= 1.0 - smoothstep(0.72, 0.92, across);
-    float glow = (1.0 - across * across) * 0.3;
-    float alpha = max(chevron * 0.95, glow) * fade;
+    float travel = vRoute.x / ${CHEVRON_SPACING.toFixed(1)} - time * ${CHEVRON_SPEED.toFixed(1)} * motion + across * 0.6;
+    float phase = fract(travel);
+    float soft = max(fwidth(travel), 0.002);
+    float softAcross = max(fwidth(across), 0.002);
+    float rim = ${CHEVRON_OUTLINE.toFixed(3)};
+    float outer = smoothstep(0.0, soft, phase) * (1.0 - smoothstep(${CHEVRON_LENGTH.toFixed(2)} + 2.0 * rim - soft, ${CHEVRON_LENGTH.toFixed(2)} + 2.0 * rim, phase));
+    outer *= 1.0 - smoothstep(${CHEVRON_REACH.toFixed(2)} - softAcross, ${CHEVRON_REACH.toFixed(2)}, across);
+    float inner = smoothstep(rim, rim + soft, phase) * (1.0 - smoothstep(${CHEVRON_LENGTH.toFixed(2)} + rim - soft, ${CHEVRON_LENGTH.toFixed(2)} + rim, phase));
+    inner *= 1.0 - smoothstep(${CHEVRON_REACH.toFixed(2)} - rim * 2.8 - softAcross, ${CHEVRON_REACH.toFixed(2)} - rim * 2.8, across);
+    float glow = (1.0 - across * across) * ${GLOW_ALPHA.toFixed(2)};
+    vec3 core = mix(color, vec3(1.0), ${CORE_WHITE.toFixed(2)}) * ${CORE_GAIN.toFixed(2)};
+    vec3 rgb = mix(mix(color, outline, outer), core, inner);
+    float alpha = max(outer * 0.97, glow) * fade;
     if (alpha < 0.01) discard;
-    gl_FragColor = vec4(color * (0.7 + chevron * 0.8), alpha);
+    gl_FragColor = vec4(rgb, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -97,6 +113,7 @@ export class RouteRibbon {
     const material = new ShaderMaterial({
       uniforms: {
         color: { value: HUNTING.clone() },
+        outline: { value: OUTLINE },
         time: { value: 0 },
         cab: { value: 0 },
         motion: { value: reducedMotion ? 0 : 1 },

@@ -44,40 +44,11 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
     ...texture,
   }))
   .sort((a, b) => a.id - b.id);
-const WEATHERING = {
-  metres: 12,
-  wash: 0.3,
-  patch: [0.08, 0.3],
-  soot: 0.6,
-  rise: 6,
-  base: 0.175,
-  foot: 0.4,
-} as const;
-const MOTTLE = { metres: 9, strength: 0.35 };
-const DRIPS = {
-  across: 9.0,
-  down: 6.0,
-  reach: 4.0,
-  wash: 0.7,
-  soft: 0.45,
-  column: 0.18,
-  dry: 0.15,
-  weight: 1.6,
-  edge: 0.35,
-  sill: 0.7,
-};
-const SOOT = { darken: 0.55, desaturate: 0.3 };
-const PLAIN_DIRT = 0.5;
-const SILLS: Partial<
-  Record<keyof typeof ATLAS_ROWS, { sill: number; centres: [number, number]; half: number }>
-> = {
-  sash: { sill: 0.5, centres: [0, 0], half: 1.1 },
-  arched: { sill: 0.5, centres: [0, 0], half: 1.1 },
-  classical: { sill: 0.36, centres: [0, 0], half: 1.1 },
-  office: { sill: 0.81, centres: [0, 0], half: 2.0 },
-  glass: { sill: 0.33, centres: [0, 0], half: 2.0 },
-  gothic: { sill: 0.38, centres: [-0.5, 0.9], half: 0.44 },
-};
+const TONE = { metres: 16, hue: 0.15, value: 0.09 };
+const GRADIENT = { metres: 24, lift: 0.1 };
+const WALL_RELIEF = { texels: [1, 4], range: [20, 45] } as const;
+const SHOP_MIP_BIAS = 1.6;
+const ATLAS_MIP_BIAS = 1.25;
 const ROOF_RELIEF_FADE = [10, 40] as const;
 const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
 const KIT = {
@@ -276,16 +247,6 @@ function storeyTable(): string {
   return `const float storeyOfRow[${ATLAS_ROW_COUNT}] = float[](${values.join(", ")});`;
 }
 
-function sillTable(): string {
-  const rows = Array.from({ length: ATLAS_ROW_COUNT }, (_, row) => {
-    const name = rowName(row);
-    const sill = name && SILLS[name];
-    const values = sill ? [sill.sill, ...sill.centres, sill.half] : [0, 0, 0, 0];
-    return `vec4(${values.map((value) => value.toFixed(2)).join(", ")})`;
-  });
-  return `const vec4 sillOfRow[${ATLAS_ROW_COUNT}] = vec4[](${rows.join(", ")});`;
-}
-
 function channelMasks(): string {
   const masks = SURFACES.map(
     ({ channel }) => `vec4(${[0, 1, 2, 3].map((k) => (k === channel ? "1.0" : "0.0")).join(", ")})`,
@@ -350,13 +311,12 @@ export function facadeMaterial({
           vec2 scale = vec2(0.25, 1.0 / ${SHOP_PACKS.length.toFixed(1)});
           vec2 offset = vec2(mod(variant, 4.0), ${(SHOP_PACKS.length - 1).toFixed(1)} - floor(variant / 4.0)) * scale;
           vec2 insideTile = mix(vec2(0.005), vec2(0.995), clamp(uv, 0.0, 1.0));
-          return textureGrad(shopfrontAtlas, offset + insideTile * scale, dx * scale * 0.99, dy * scale * 0.99);
+          return textureGrad(shopfrontAtlas, offset + insideTile * scale, dx * scale * ${SHOP_MIP_BIAS.toFixed(2)}, dy * scale * ${SHOP_MIP_BIAS.toFixed(2)});
         }
         ${channelMasks()}
         ${surfaceTable("metres")}
         ${surfaceTable("strength")}
         ${surfaceTable("relief")}
-        ${sillTable()}
         ${storeyTable()}
         varying vec2 vFacade;
         varying vec2 vWall;
@@ -368,12 +328,12 @@ export function facadeMaterial({
         vec2 wallTilt = vec2(0.0);
         mat3 wallTangents = mat3(0.0);
         float reliefMask = 1.0;
-        float baseGrime = 0.0;
-        float soot = 0.0;
-        float dirtiness = 1.0;
-        vec3 soiled(vec3 color, float amount) {
-          float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
-          return mix(color, vec3(grey), ${SOOT.desaturate.toFixed(2)} * amount) * (1.0 - ${SOOT.darken.toFixed(2)} * amount);
+        float reliefFade = 1.0;
+        vec3 hueShift(vec3 color, float angle) {
+          vec3 axis = vec3(0.57735);
+          float c = cos(angle);
+          float s = sin(angle);
+          return color * c + cross(axis, color) * s + axis * dot(axis, color) * (1.0 - c);
         }
         vec2 kitTilt = vec2(0.0);
         float kitOcclusion = 1.0;
@@ -439,7 +399,8 @@ export function facadeMaterial({
             vec4 relief = surface == ${WALL_SURFACE.stucco}
               ? textureGrad(wallDetail, surfaceUv, surfaceDx, surfaceDy)
               : textureGrad(wallRelief, surfaceUv, surfaceDx, surfaceDy);
-            wallTilt = ((surface == ${WALL_SURFACE.stone} ? relief.ba : relief.rg) * 2.0 - 1.0) * reliefOfSurface[surface - 1] * contrast;
+            reliefFade = (1.0 - smoothstep(${WALL_RELIEF.texels[0].toFixed(1)}, ${WALL_RELIEF.texels[1].toFixed(1)}, sqrt(longSq))) * (1.0 - smoothstep(${WALL_RELIEF.range[0].toFixed(1)}, ${WALL_RELIEF.range[1].toFixed(1)}, length(vViewPosition)));
+            wallTilt = ((surface == ${WALL_SURFACE.stone} ? relief.ba : relief.rg) * 2.0 - 1.0) * reliefOfSurface[surface - 1] * reliefFade;
           } else {
             surfaceHeight = grain * reliefOfSurface[surface - 1];
           }
@@ -448,15 +409,10 @@ export function facadeMaterial({
         bool facadeWall = vFacade.x >= 0.0 && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
         bool plain = surface == 0 && facadeWall && vUpright > 0.5;
         if (wall || plain) {
-          dirtiness = wall ? 1.0 : ${PLAIN_DIRT.toFixed(2)};
-          float span = ${WEATHERING.metres.toFixed(1)};
-          float grime = textureGrad(wallSurfaces, vWall / span + buildingShift, wallDx / span, wallDy / span).a - 0.5;
-          float rise = vUpright * (1.0 - smoothstep(0.0, ${WEATHERING.rise.toFixed(1)}, vWall.y));
-          soot = dirtiness * smoothstep(${WEATHERING.patch[0].toFixed(2)}, ${WEATHERING.patch[1].toFixed(2)}, -grime) * mix(${WEATHERING.soot.toFixed(2)}, ${(WEATHERING.soot + WEATHERING.foot).toFixed(2)}, rise);
-          baseGrime = ${WEATHERING.base.toFixed(3)} * rise;
-          float mottleSpan = ${MOTTLE.metres.toFixed(1)};
-          float mottle = textureGrad(wallDetail, vWall / mottleSpan + buildingShift.yx, wallDx / mottleSpan, wallDy / mottleSpan).b - 0.5;
-          diffuseColor.rgb *= (1.0 + ${WEATHERING.wash.toFixed(2)} * max(grime, 0.0)) * (1.0 + ${(MOTTLE.strength * 2).toFixed(2)} * mottle);
+          float span = ${TONE.metres.toFixed(1)};
+          float tone = textureGrad(wallDetail, vWall / span + buildingShift.yx, wallDx / span, wallDy / span).b - 0.5;
+          float lift = 1.0 + ${GRADIENT.lift.toFixed(3)} * vUpright * smoothstep(0.0, ${GRADIENT.metres.toFixed(1)}, vWall.y);
+          diffuseColor.rgb = hueShift(diffuseColor.rgb, tone * ${(TONE.hue * 2).toFixed(3)}) * (1.0 + tone * ${(TONE.value * 2).toFixed(3)}) * lift;
         }
         float blank = ${blankLineGlsl("vFacade.y")};
         if (vFacade.x >= 0.0 && vWall.y >= blank) {
@@ -489,36 +445,11 @@ export function facadeMaterial({
           vec2 shift = clamp(-eye.xy / max(eye.z, ${KIT.grazing.toFixed(2)}) * sink, -${KIT.maxShift.toFixed(2)}, ${KIT.maxShift.toFixed(2)});
           cell += shift / vec2(${BAY_METRES.toFixed(2)}, storeyHeight);
           atlasUv = vec2(fract(cell.x), (row + fract(cell.y)) * scale.y);
-          vec4 texel = textureGrad(facadeAtlas, atlasUv, atlasDx, atlasDy);
+          vec4 texel = textureGrad(facadeAtlas, atlasUv, atlasDx * ${ATLAS_MIP_BIAS.toFixed(2)}, atlasDy * ${ATLAS_MIP_BIAS.toFixed(2)});
           glassMask = smoothstep(0.06, 0.16, texel.b - texel.r) * texel.a;
           vec2 pane = fract(cell);
           float seed = buildingSeed + row * 7.0;
           float roll = fract(sin(dot(vec3(floor(cell), seed), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          vec4 sill = sillOfRow[int(row + 0.5)];
-          if ((wall || plain) && !ground && sill.w > 0.0) {
-            float across = (pane.x - 0.5) * ${BAY_METRES.toFixed(2)};
-            float below = fract(sill.x / storeyHeight - pane.y) * storeyHeight;
-            float under = min(abs(across - sill.y), abs(across - sill.z));
-            float width = sill.w * mix(0.6, 1.0, roll);
-            float run = clamp(below / (${DRIPS.reach.toFixed(1)} * mix(0.5, 1.0, fract(roll * 3.7))), 0.0, 1.0);
-            float fall = 1.0 - run * run;
-            float weight = step(${DRIPS.dry.toFixed(2)}, fract(roll * 11.3)) * mix(0.45, ${DRIPS.weight.toFixed(1)}, fract(roll * 5.9));
-            float centre = smoothstep(width, width - ${DRIPS.soft.toFixed(2)}, under);
-            float edge = 1.0 - smoothstep(0.0, ${DRIPS.edge.toFixed(2)}, abs(under - sill.w));
-            float hang = max(centre * ${DRIPS.sill.toFixed(2)}, edge) * fall * weight;
-            float streak;
-            if (wall) {
-              vec2 dripUv = vec2(across / ${DRIPS.across.toFixed(1)} + roll * 5.0, below / ${DRIPS.down.toFixed(1)} + roll * 3.0);
-              vec2 dripDx = vec2(wallDx.x / ${DRIPS.across.toFixed(1)}, -wallDx.y / ${DRIPS.down.toFixed(1)});
-              vec2 dripDy = vec2(wallDy.x / ${DRIPS.across.toFixed(1)}, -wallDy.y / ${DRIPS.down.toFixed(1)});
-              streak = smoothstep(0.45, 0.25, textureGrad(wallDetail, dripUv, dripDx, dripDy).a);
-            } else {
-              float column = floor(across / ${DRIPS.column.toFixed(2)} + roll * 13.0);
-              streak = smoothstep(0.3, 1.0, fract(sin(column * 91.7 + seed) * 43758.5453));
-            }
-            soot += dirtiness * hang * mix(${DRIPS.wash.toFixed(2)}, 1.0, streak);
-          }
-          diffuseColor.rgb = soiled(diffuseColor.rgb, clamp(soot, 0.0, 1.0));
           vec3 curtain = roll < 0.07 ? vec3(0.95, 0.55, 0.45) : roll < 0.14 ? vec3(0.95, 0.85, 0.55) : vec3(0.55, 0.75, 0.6);
           float upper = ground ? 0.0 : 1.0;
           float drape = upper * step(roll, 0.2) * smoothstep(0.14, 0.2, abs(pane.x - 0.5));
@@ -530,15 +461,12 @@ export function facadeMaterial({
           texel.rgb = mix(texel.rgb, tinted, glassMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
           reliefMask = 1.0 - texel.a;
-          baseGrime *= 1.0 - texel.a;
-        } else {
-          diffuseColor.rgb = soiled(diffuseColor.rgb, clamp(soot, 0.0, 1.0));
         }
         bool body = (vFacade.x >= 0.0 || vPavement != 0.0) && abs(vFacade.x - ${ATLAS_ROWS.awning.toFixed(1)}) > 0.5;
-        float baseShade = baseGrime;
+        float baseShade = 0.0;
         if (body) {
           float rise = clamp((vWall.y + vPavement) / ${WALL_OCCLUSION.reach.toFixed(2)}, 0.0, 1.0);
-          baseShade = max(baseShade, ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise)));
+          baseShade = ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
         }
         diffuseColor.rgb *= 1.0 - baseShade;
         if (vFacade.x == ${SHOP_FASCIA.toFixed(1)} || vFacade.x == ${SHOP_FACE.toFixed(1)}) {
@@ -546,7 +474,7 @@ export function facadeMaterial({
           if (vFacade.x == ${SHOP_FACE.toFixed(1)} && art.a < 0.01) {
             vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
             vec2 uv = vec2(vWall.x, ${ATLAS_ROWS.shopfront.toFixed(1)} + vWall.y) * scale;
-            art = textureGrad(facadeAtlas, uv, wallDx * scale, wallDy * scale);
+            art = textureGrad(facadeAtlas, uv, wallDx * scale * ${ATLAS_MIP_BIAS.toFixed(2)}, wallDy * scale * ${ATLAS_MIP_BIAS.toFixed(2)});
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, art.rgb, art.a);
         }`,
@@ -562,6 +490,11 @@ export function facadeMaterial({
           if (dot(bent, bent) > 1e-12) normal = normalize(bent);
         }
         normal = reliefNormal(normal, viewDx, viewDy, heightSlope, faceDirection);`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(1.0, roughnessFactor, reliefFade);`,
       )
       .replace(
         "#include <aomap_fragment>",

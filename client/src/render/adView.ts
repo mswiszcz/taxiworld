@@ -44,6 +44,7 @@ const FRAME_COLOR = 0x2b2f3a;
 const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+const WALL_AD_FLOOR = 0.25;
 const REPORT_DELAY_MS = 500;
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const FRAME_PARTS = ["legs", "panels", "poles"] as const;
@@ -354,18 +355,21 @@ export class AdView {
       new MeshStandardMaterial({
         color: PLACEHOLDER_COLOR,
         roughness: 0.6,
-        ...(kind === "wall" ? WALL_OFFSET : {}),
+        ...(kind === "wall"
+          ? { ...WALL_OFFSET, emissive: WHITE, emissiveIntensity: WALL_AD_FLOOR }
+          : {}),
       }),
     );
     this.materials.set(key, material);
-    if (creativeId) this.showCreative(creativeId, material);
+    if (creativeId) this.showCreative(creativeId, material, kind === "wall");
     return material;
   }
 
-  private showCreative(creativeId: string, material: MeshStandardMaterial): void {
+  private showCreative(creativeId: string, material: MeshStandardMaterial, floor: boolean): void {
     void this.creativeTexture(creativeId).then((texture) => {
       if (!texture) return;
       material.map = texture;
+      if (floor) material.emissiveMap = texture;
       material.color.setHex(WHITE);
       material.needsUpdate = true;
       this.loaded.add(creativeId);
