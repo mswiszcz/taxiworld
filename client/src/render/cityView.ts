@@ -173,6 +173,7 @@ export class CityView {
     quality: QualityProfile,
     maxTextureSize: number,
     events: readonly CityEvent[],
+    dressed = true,
   ) {
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
@@ -408,6 +409,7 @@ export class CityView {
       keepouts,
       geometry.crossings,
       geometry.shops,
+      dressed,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();

@@ -685,6 +685,7 @@ export function scatterStreetLife(
   keepouts: readonly Keepout[] = [],
   crossings: readonly ZebraCrossing[] = [],
   shops: readonly ShopSite[] = [],
+  dressed = true,
 ): ScatterItem[] {
   const placer = new Placer(city, world, keepouts);
   for (const area of city.areas) {
@@ -699,9 +700,11 @@ export function scatterStreetLife(
   placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
-  dressShops(placer, shops, crossings, density);
-  for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
-  for (const road of city.roads) dressEmbankment(placer, road, density);
+  if (dressed) {
+    dressShops(placer, shops, crossings, density);
+    for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
+    for (const road of city.roads) dressEmbankment(placer, road, density);
+  }
   return placer.placed;
 }
 

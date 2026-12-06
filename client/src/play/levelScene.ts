@@ -5,6 +5,7 @@ import {
   type CityEvent,
   type CityEventsResponse,
   type CollisionWorld,
+  SCHOOL_LEVEL_ID,
   type LevelId,
 } from "@taxiworld/shared";
 import { loadView } from "../game/cameraView.ts";
@@ -33,6 +34,7 @@ export interface LoadedLevel {
   events: readonly CityEvent[];
   assets: CityAssets;
   quality: QualityProfile;
+  dressed: boolean;
 }
 
 export async function loadLevel(
@@ -65,7 +67,13 @@ export async function loadLevel(
     loading.progress(LOAD_BUILD, "Building the streets…");
     await nextPaint();
     const events = day?.events ?? [];
-    return { city: applyCityEvents(base, events), events, assets, quality };
+    return {
+      city: applyCityEvents(base, events),
+      events,
+      assets,
+      quality,
+      dressed: level !== SCHOOL_LEVEL_ID,
+    };
   } finally {
     releaseKtx2();
   }
@@ -84,7 +92,7 @@ export class LevelScene {
   private disposed = false;
 
   constructor(
-    { city, events, assets, quality }: LoadedLevel,
+    { city, events, assets, quality, dressed }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
   ) {
@@ -97,6 +105,7 @@ export class LevelScene {
       quality,
       this.stage.renderer.capabilities.maxTextureSize,
       events,
+      dressed,
     );
     this.camera = new CameraDirector(
       this.stage.camera,

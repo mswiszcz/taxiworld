@@ -670,3 +670,38 @@ describe("tree clearance from a keepout", () => {
     }
   });
 });
+
+const DRESSING_KINDS = ["cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"];
+
+function countKinds(items: { kind: string }[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { kind } of items) counts[kind] = (counts[kind] ?? 0) + 1;
+  return counts;
+}
+
+describe("block dressing switch", () => {
+  const school = JSON.parse(
+    fs.readFileSync(new URL("../../../shared/data/school.json", import.meta.url), "utf8"),
+  ) as CityData;
+
+  describe("with dressing on", () => {
+    it("dresses the school plazas", () => {
+      const counts = countKinds(scatterStreetLife(school, open));
+      expect(DRESSING_KINDS.some((kind) => (counts[kind] ?? 0) > 0)).toBe(true);
+    });
+  });
+
+  describe("with dressing off", () => {
+    const undressed = countKinds(scatterStreetLife(school, open, 1, [], [], [], false));
+
+    it("places no dressing kind", () => {
+      for (const kind of DRESSING_KINDS) expect(undressed[kind]).toBeUndefined();
+    });
+
+    it("leaves every other kind as it was", () => {
+      const dressed = countKinds(scatterStreetLife(school, open));
+      for (const kind of DRESSING_KINDS) delete dressed[kind];
+      expect(undressed).toEqual(dressed);
+    });
+  });
+});
