@@ -23,10 +23,6 @@ export class LessonSaver {
 
   constructor(private readonly deps: LessonSaverDeps) {}
 
-  get save(): LessonSave {
-    return this.current;
-  }
-
   begin(outcome: LessonOutcome, view: SaveView): void {
     this.detach();
     this.view = view;
@@ -58,7 +54,6 @@ export class LessonSaver {
         this.show({ status: "saved", paid: response.paid }, generation);
       },
       (error: unknown) => {
-        if (generation !== this.generation) return;
         if (!this.deps.sessionExpired(error)) this.show({ status: "failed" }, generation);
       },
     );

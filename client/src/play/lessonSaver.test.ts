@@ -40,11 +40,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe("LessonSaver", () => {
   describe("with no stars", () => {
     it("posts nothing", async () => {
-      const { saver, post, view } = setup();
+      const { saver, post, view, views } = setup();
       saver.begin({ lesson: "bridge-jump", score: 10, stars: 0 }, view);
       await settle();
       expect(post).not.toHaveBeenCalled();
-      expect(saver.save).toEqual({ status: "none" });
+      expect(views).toEqual([{ status: "none" }]);
     });
 
     it("posts nothing without a score", async () => {
@@ -59,7 +59,7 @@ describe("LessonSaver", () => {
     it("shows saving, then saved with coins", async () => {
       const { saver, view, views } = setup();
       saver.begin(SCORED, view);
-      expect(saver.save).toEqual({ status: "saving" });
+      expect(views.at(-1)).toEqual({ status: "saving" });
       await settle();
       expect(views.at(-1)).toEqual({ status: "saved", paid: 20 });
     });
@@ -81,10 +81,10 @@ describe("LessonSaver", () => {
 
   describe("when the post fails", () => {
     it("shows failed", async () => {
-      const { saver, view } = setup(vi.fn<Post>(() => Promise.reject(new Error("down"))));
+      const { saver, view, views } = setup(vi.fn<Post>(() => Promise.reject(new Error("down"))));
       saver.begin(SCORED, view);
       await settle();
-      expect(saver.save).toEqual({ status: "failed" });
+      expect(views.at(-1)).toEqual({ status: "failed" });
     });
 
     it("saves the same result again", async () => {
@@ -92,21 +92,23 @@ describe("LessonSaver", () => {
         .fn<Post>()
         .mockRejectedValueOnce(new Error("down"))
         .mockResolvedValueOnce(RESPONSE);
-      const { saver, view } = setup(post);
+      const { saver, view, views } = setup(post);
       saver.begin(SCORED, view);
       await settle();
       saver.saveAgain();
       await settle();
       expect(post).toHaveBeenNthCalledWith(2, "drift-slalom", 8);
-      expect(saver.save).toEqual({ status: "saved", paid: 20 });
+      expect(views.at(-1)).toEqual({ status: "saved", paid: 20 });
     });
 
     it("leaves an expired session to its handler", async () => {
-      const { saver, sessionExpired, view } = setup(vi.fn<Post>(() => Promise.reject(EXPIRED)));
+      const { saver, sessionExpired, view, views } = setup(
+        vi.fn<Post>(() => Promise.reject(EXPIRED)),
+      );
       saver.begin(SCORED, view);
       await settle();
       expect(sessionExpired).toHaveBeenCalledWith(EXPIRED);
-      expect(saver.save).toEqual({ status: "saving" });
+      expect(views.at(-1)).toEqual({ status: "saving" });
     });
   });
 
@@ -131,7 +133,6 @@ describe("LessonSaver", () => {
       pending.resolve(RESPONSE);
       await settle();
       expect(fresh).toEqual([{ status: "none" }]);
-      expect(saver.save).toEqual({ status: "none" });
     });
 
     it("still remembers the stars", async () => {
@@ -146,12 +147,23 @@ describe("LessonSaver", () => {
 
     it("ignores a late failure", async () => {
       const pending = deferred();
-      const { saver, sessionExpired, view } = setup(vi.fn<Post>(() => pending.promise));
+      const { saver, view, views } = setup(vi.fn<Post>(() => pending.promise));
+      saver.begin(SCORED, view);
+      saver.detach();
+      pending.reject(new Error("down"));
+      await settle();
+      expect(views).toEqual([{ status: "none" }, { status: "saving" }]);
+    });
+
+    it("still reports a late expired session", async () => {
+      const pending = deferred();
+      const { saver, sessionExpired, view, views } = setup(vi.fn<Post>(() => pending.promise));
       saver.begin(SCORED, view);
       saver.detach();
       pending.reject(EXPIRED);
       await settle();
-      expect(sessionExpired).not.toHaveBeenCalled();
+      expect(sessionExpired).toHaveBeenCalledWith(EXPIRED);
+      expect(views).toEqual([{ status: "none" }, { status: "saving" }]);
     });
   });
 });

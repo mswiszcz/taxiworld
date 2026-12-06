@@ -423,7 +423,6 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
   const expired = () =>
     sessionExpired(session, renewed, "Driving School", (fresh) => openSchool(fresh, loadout, true));
   let stars: LessonStars | null = null;
-  let shop: ShopState | undefined;
   let screen: SchoolScreen | undefined;
   let screenGeneration = -1;
   const showing = () => (screenGeneration === generation ? screen : undefined);
@@ -440,6 +439,8 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
     },
   });
 
+  const shop: Promise<ShopState | undefined> = fetchShop(session.token).catch(() => undefined);
+
   const runLesson = (id: LessonId) => {
     if (!showing()) return;
     const container = el("div", { class: "match" });
@@ -448,12 +449,14 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
       {
         lesson: LESSONS[id],
         loadout,
-        spec: tunedSpec(CARS[loadout.car], shop?.tuning[loadout.car] ?? {}),
-        look: cabLook(
-          shop
-            ? shopBuild(shop, loadout.car, loadout.body)
-            : cabBuild(loadout.car, loadout.body, {}, undefined),
-        ),
+        cab: shop.then((state) => ({
+          spec: tunedSpec(CARS[loadout.car], state?.tuning[loadout.car] ?? {}),
+          look: cabLook(
+            state
+              ? shopBuild(state, loadout.car, loadout.body)
+              : cabBuild(loadout.car, loadout.body, {}, undefined),
+          ),
+        })),
         saver,
       },
       { back: showScreen },
@@ -469,10 +472,6 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
   }
 
   showScreen();
-  void fetchShop(session.token).then(
-    (state) => (shop = state),
-    () => undefined,
-  );
   fetchSchool(session.token).then(
     (state) => {
       stars ??= state.stars;
