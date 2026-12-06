@@ -1,15 +1,20 @@
+import math
 import os
 import sys
 from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import bmesh  # noqa: E402
+
 from cabbie import export_cabbie  # noqa: E402
 from common import (  # noqa: E402
     Builder,
+    bake_kit_ao,
     bake_vertex_ao,
     ball,
     beam,
+    big_wing,
     box,
     clear_materials,
     cylinder,
@@ -18,10 +23,13 @@ from common import (  # noqa: E402
     export,
     lettering,
     material,
+    place,
     profile,
     quad,
     rect,
     reset_scene,
+    spoke,
+    wire_rim,
 )
 
 TAXI_YELLOW = "#FFC21A"
@@ -61,6 +69,8 @@ class Shape:
     rear_step: bool = False
     roof_material: str = "paint"
     handlebar: bool = False
+    spoiler_at: tuple | None = None
+    electric: bool = False
     extras: list = field(default_factory=list)
 
     @property
@@ -70,6 +80,15 @@ class Shape:
     @property
     def floor(self):
         return max(self.arch_top + 0.04, self.belt - 0.3)
+
+    @property
+    def tail_edge(self):
+        if self.spoiler_at:
+            return self.spoiler_at
+        rear_top = self.cabin_rear + self.rear_run
+        if rear_top + self.length / 2 < 0.6:
+            return rear_top, self.roof + 0.11
+        return -self.length / 2 + 0.25, self.deck
 
     @property
     def cabin_back(self):
@@ -263,16 +282,84 @@ def lights(s, builder, mats):
     if s.grille:
         builder.add(box((0.05, 0.62, 0.3), (front, 0, light_z + 0.02), bevel=0.02), mats["chrome"])
         builder.add(box((0.05, 0.5, 0.22), (front + 0.012, 0, light_z + 0.02)), mats["trim"])
-    builder.add(cylinder(0.05, 0.2, 6, (rear - 0.05, -(s.half_width - 0.35), s.bottom + 0.05), axis="X"), mats["trim"])
+    if not s.taxi:
+        builder.add(cylinder(0.05, 0.2, 6, exhaust_at(s), axis="X"), mats["trim"])
     strip_start = s.cabin_back if s.rear_step else rear + 0.15
     strip_end = s.cabin_front + 0.1
     for y in (1, -1):
         centre = ((strip_start + strip_end) / 2, y * (s.half_width + 0.012), s.belt - 0.03)
         builder.add(box((strip_end - strip_start, 0.03, 0.04), centre), mats["trim"])
+
+
+def exhaust_at(s):
+    return -s.length / 2 - 0.05, -(s.half_width - 0.35), s.bottom + 0.05
+
+
+def exhausts(s, root, mats):
+    x, y, z = exhaust_at(s)
+    if s.electric:
+        empty("exhaust_0", root)
+    else:
+        Builder().add(cylinder(0.05, 0.2, 6, (x, y, z), axis="X"), mats["trim"]).object("exhaust_0", root)
+    oval = Builder()
+    for radius, length, mat in ((0.07, 0.2, "chrome"), (0.05, 0.21, "tyre")):
+        tip = cylinder(radius, length, 8, axis="X")
+        bmesh.ops.scale(tip, vec=(1, 1.45, 1), verts=tip.verts)
+        oval.add(place(tip, (x - 0.02, y, z + 0.01)), mats[mat])
+    oval.object("exhaust_1", root)
+
+
+def spoilers(s, root, mats):
+    rear = -s.length / 2
     if s.spoiler:
-        builder.add(box((0.28, s.half_width * 1.8, 0.05), (rear + 0.2, 0, s.deck + 0.2), bevel=0.02), mats["trim"])
+        stock = Builder()
+        stock.add(box((0.28, s.half_width * 1.8, 0.05), (rear + 0.2, 0, s.deck + 0.2), bevel=0.02), mats["trim"])
         for y in (0.55, -0.55):
-            builder.add(box((0.08, 0.06, 0.18), (rear + 0.22, y, s.deck + 0.09)), mats["trim"])
+            stock.add(box((0.08, 0.06, 0.18), (rear + 0.22, y, s.deck + 0.09)), mats["trim"])
+        stock.object("spoiler_0", root)
+    x, z = s.tail_edge
+    width = s.half_width * 1.6
+    lip = Builder()
+    lip.add(box((0.22, width, 0.05), (x - 0.06, 0, z + 0.02), bevel=0.02, rot=("Y", 0.3)), mats["paint"])
+    lip.object("spoiler_1", root)
+    wing = Builder()
+    big_wing(wing, x, z, width, mats["paint"], mats["trim"])
+    wing.object("spoiler_3", root)
+
+
+def dish_rim(builder, face, side, scale, mats):
+    builder.add(
+        cylinder(0.3 * scale, 0.02, 10, (0, face + side * 0.004, 0), axis="Y", radius_top=0.26 * scale),
+        mats["chrome"],
+    )
+    builder.add(cylinder(0.2 * scale, 0.012, 8, (0, face + side * 0.016, 0), axis="Y"), mats["rim"])
+    builder.add(cylinder(0.06 * scale, 0.03, 6, (0, face + side * 0.024, 0), axis="Y"), mats["tyre"])
+
+
+def split_rim(builder, face, side, scale, mats):
+    builder.add(cylinder(0.3 * scale, 0.012, 10, (0, face, 0), axis="Y"), mats["tyre"])
+    builder.add(cylinder(0.27 * scale, 0.016, 10, (0, face + side * 0.004, 0), axis="Y"), mats["trim"])
+    for k in range(6):
+        for offset in (-0.09, 0.09):
+            angle = k * 2 * math.pi / 6 + offset
+            start, end = (0.06 * scale, angle), (0.26 * scale, angle)
+            spoke(builder, face + side * 0.014, side, start, end, 0.035 * scale, mats["rim"])
+    builder.add(cylinder(0.07 * scale, 0.03, 6, (0, face + side * 0.022, 0), axis="Y"), mats["chrome"])
+
+
+RIM_DESIGNS = (dish_rim, split_rim, wire_rim)
+
+
+def rims(tag, wheel_obj, radius, width, faces, mats):
+    stock = Builder()
+    stock.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
+    stock.add(cylinder(radius * 0.22, width + 0.06, 6, axis="Y"), mats["chrome"])
+    stock.object(f"rims_0_{tag}", wheel_obj)
+    for variant, design in enumerate(RIM_DESIGNS, 1):
+        fitted = Builder()
+        for side in faces:
+            design(fitted, side * width / 2, side, radius / 0.45, mats)
+        fitted.object(f"rims_{variant}_{tag}", wheel_obj)
 
 
 def sign(s, builder, mats):
@@ -283,12 +370,16 @@ def sign(s, builder, mats):
         lettering("TAXI", (face, 0, roof_top + 0.2), right, (0, 0, 1), 0.17, builder, mats["sign_text"])
 
 
-def wheel(name, parent, loc, radius, mats, width=0.34):
+def wheel(name, parent, loc, radius, mats, width=0.34, faces=None):
     builder = Builder()
     builder.add(cylinder(radius, width, 10, axis="Y"), mats["tyre"])
-    builder.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
-    builder.add(cylinder(radius * 0.22, width + 0.06, 6, axis="Y"), mats["chrome"])
-    return builder.object(name, parent, loc)
+    if faces is None:
+        builder.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
+        builder.add(cylinder(radius * 0.22, width + 0.06, 6, axis="Y"), mats["chrome"])
+        return builder.object(name, parent, loc)
+    obj = builder.object(name, parent, loc)
+    rims(name.rsplit("_", 1)[1], obj, radius, width, faces, mats)
+    return obj
 
 
 def wheels(s, root, mats, prefix=""):
@@ -297,11 +388,12 @@ def wheels(s, root, mats, prefix=""):
     for axle, tag in ((s.front_axle, "f"), (s.rear_axle, "r")):
         for y, side in ((0, "l"),) if tag == "f" and s.nose else pair:
             loc = (axle, y, s.wheel_radius)
+            faces = ((1, -1) if y == 0 else ((1,) if y > 0 else (-1,))) if s.taxi else None
             if tag == "f":
                 pivot = empty(f"{prefix}steer_f{side}", root, loc)
-                wheel(f"{prefix}wheel_f{side}", pivot, (0, 0, 0), s.wheel_radius, mats, s.tyre_width)
+                wheel(f"{prefix}wheel_f{side}", pivot, (0, 0, 0), s.wheel_radius, mats, s.tyre_width, faces)
             else:
-                wheel(f"{prefix}wheel_r{side}", root, loc, s.wheel_radius, mats, s.tyre_width)
+                wheel(f"{prefix}wheel_r{side}", root, loc, s.wheel_radius, mats, s.tyre_width, faces)
 
 
 def steering_wheel(s, root, mats):
@@ -392,7 +484,7 @@ def milk_bed(s, builder, mats):
             builder.add(box((0.44, 0.4, 0.26), (x, y, s.deck + 0.13)), mats["crate"])
             for dx in (0.1, -0.1):
                 for dy in (0.09, -0.09):
-                    builder.add(cylinder(0.045, 0.2, 6, (x + dx, y + dy, s.deck + 0.26)), mats["bottle"])
+                    builder.add(box((0.08, 0.08, 0.2), (x + dx, y + dy, s.deck + 0.26)), mats["bottle"])
     top = s.roof + 0.15
     for x in (front - 0.03, rear + 0.06):
         for y in (hw - 0.05, -(hw - 0.05)):
@@ -467,6 +559,8 @@ def vehicle(name, s, prefix=""):
         door_parts.object("door_l", root, hinge)
         empty("driver_seat", root, (s.seat_x, -(s.half_width - 0.55), s.belt - 0.2))
         steering_wheel(s, root, mats)
+        spoilers(s, root, mats)
+        exhausts(s, root, mats)
     wheels(s, root, mats, prefix)
     return root
 
@@ -533,6 +627,7 @@ CABS = {
         tyre_width=0.4,
         door=(-1.85, -0.75),
         sign_at=(0.0, 3.12),
+        spoiler_at=(-2.6, 3.12),
         extras=[double_deck],
     ),
     "float": Shape(
@@ -554,7 +649,9 @@ CABS = {
         round_lights=True,
         b_pillar=False,
         rear_step=True,
+        electric=True,
         door=(-0.05, 0.8),
+        spoiler_at=(-1.85, 1.975),
         extras=[milk_bed],
     ),
     "tuktuk": Shape(
@@ -601,6 +698,7 @@ CABS = {
         b_pillar=False,
         door=(-0.6, 0.6),
         sign_at=(0.45, 2.65),
+        spoiler_at=(-2.2, 2.65),
         extras=[ice_cream_box],
     ),
 }
@@ -735,9 +833,9 @@ def build():
     for name, shape in {**TAXIS, **CABS}.items():
         reset_scene()
         clear_materials()
-        roots = [vehicle(name, shape)]
-        bake_vertex_ao(roots)
-        export(roots, f"{name}.glb")
+        root = vehicle(name, shape)
+        bake_kit_ao(root)
+        export([root], f"{name}.glb")
     reset_scene()
     clear_materials()
     traffic = [vehicle(name, shape, f"{name}_") for name, shape in TRAFFIC.items()]

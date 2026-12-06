@@ -1,6 +1,7 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from "three";
 import { wrapAngle } from "@taxiworld/shared";
 import { CHASE_FRAMINGS, type ChaseFraming } from "../game/framings.ts";
+import { STOCK_HEIGHTS, stockScale } from "./cabSize.ts";
 import { CameraBoom, type GroundAt } from "./cameraBoom.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 import { toScene } from "./coords.ts";
@@ -18,7 +19,6 @@ const SMOOTH_RATE = 6;
 const AIR_RATE = 3;
 const YAW_RATE = 4;
 const PIVOT_HEIGHT = 1.5;
-const STOCK_HEIGHTS = { low: 2.05, high: 2.4 } as const;
 const ROLL_PER_ACCEL = 0.004;
 const MAX_ROLL = MathUtils.degToRad(3);
 const ROLL_FADE_IN = 4;
@@ -51,8 +51,7 @@ export interface ChaseFit {
 }
 
 export function fitFraming(framing: ChaseFraming, cabHeight: number): ChaseFit {
-  const { low, high } = STOCK_HEIGHTS;
-  const scale = Math.max(1, cabHeight / high) * Math.min(1, cabHeight / low);
+  const scale = stockScale(cabHeight, STOCK_HEIGHTS);
   return {
     framing: {
       distance: framing.distance * scale,
@@ -86,7 +85,7 @@ export class ChaseCamera {
   private readonly boom: CameraBoom;
   private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   private framing: ChaseFraming = CHASE_FRAMINGS.close;
-  private cabHeight: number = STOCK_HEIGHTS.low;
+  private cabHeight = STOCK_HEIGHTS.low;
   private fitted = fitFraming(this.framing, this.cabHeight);
 
   constructor(

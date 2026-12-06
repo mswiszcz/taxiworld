@@ -7,6 +7,8 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+from contract import PART_NODE
+
 
 def output_dir():
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
@@ -169,10 +171,25 @@ def descendants(root):
     return [root] + [child for child in root.children_recursive]
 
 
+def part_key(obj):
+    while obj is not None:
+        match = PART_NODE.match(obj.name)
+        if match:
+            return match.group(1), int(match.group(2))
+        obj = obj.parent
+    return None
+
+
+def stock(obj):
+    key = part_key(obj)
+    return key is None or key[1] == 0
+
+
 def triangles(root):
+    """Triangles of the root with its stock kit (part variant 0); art:check judges the heaviest kit."""
     total = 0
     for obj in descendants(root):
-        if obj.type == "MESH":
+        if obj.type == "MESH" and stock(obj):
             total += sum(len(p.vertices) - 2 for p in obj.data.polygons)
     return total
 
@@ -256,6 +273,54 @@ def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, stre
             bpy.data.objects.remove(plane)
     for obj, hidden in visibility.items():
         obj.hide_render = hidden
+
+
+def bake_kit_ao(root):
+    """AO for a root with part variants: the stock kit together, each variant over the stock kit minus its slot."""
+    meshes = [obj for obj in descendants(root) if obj.type == "MESH"]
+    keys = {obj: part_key(obj) for obj in meshes}
+    fitted_stock = [obj for obj in meshes if stock(obj)]
+    groups = [(fitted_stock, fitted_stock)]
+    for slot, variant in sorted({key for key in keys.values() if key and key[1] > 0}):
+        fitted = [obj for obj in meshes if keys[obj] == (slot, variant)]
+        others = [obj for obj in fitted_stock if not keys[obj] or keys[obj][0] != slot]
+        groups.append((fitted, others + fitted))
+    bake_vertex_ao_groups(groups)
+
+
+def spoke(builder, y, side, start, end, width, mat):
+    """A flat spoke on the wheel face at height y, from (radius, angle) start to end, facing out on side."""
+    (r0, a0), (r1, a1) = start, end
+    p0 = Vector((r0 * math.cos(a0), r0 * math.sin(a0)))
+    p1 = Vector((r1 * math.cos(a1), r1 * math.sin(a1)))
+    along = (p1 - p0).normalized()
+    across = Vector((-along.y, along.x)) * width / 2
+    corners = [p0 - across, p1 - across, p1 + across, p0 + across]
+    if side > 0:
+        corners.reverse()
+    builder.add(quad([(c.x, y, c.y) for c in corners]), mat)
+
+
+def wire_rim(builder, face, side, scale, mats, segments=10):
+    """Wire Wheels on one wheel face: chrome ring, dark well, 16 laced spokes and a knock-off hub."""
+    builder.add(cylinder(0.3 * scale, 0.014, segments, (0, face + side * 0.002, 0), axis="Y"), mats["chrome"])
+    builder.add(cylinder(0.26 * scale, 0.012, segments, (0, face + side * 0.006, 0), axis="Y"), mats["tyre"])
+    for i in range(16):
+        angle = i * 2 * math.pi / 16
+        twist = 0.5 if i % 2 else -0.5
+        start, end = (0.05 * scale, angle), (0.25 * scale, angle + twist)
+        spoke(builder, face + side * 0.014, side, start, end, 0.014 * scale, mats["chrome"])
+    builder.add(cylinder(0.05 * scale, 0.04, 6, (0, face + side * 0.02, 0), axis="Y"), mats["chrome"])
+    builder.add(box((0.18 * scale, 0.02, 0.035 * scale), (0, face + side * 0.04, 0)), mats["chrome"])
+
+
+def big_wing(builder, x, z, width, wing_mat, post_mat):
+    """Big Wing: a tall two-post wing with end plates, its posts standing at (x, z)."""
+    for y in (width * 0.32, -width * 0.32):
+        builder.add(box((0.12, 0.05, 0.34), (x + 0.04, y, z + 0.17)), post_mat)
+    builder.add(box((0.44, width + 0.1, 0.06), (x - 0.02, 0, z + 0.36), rot=("Y", 0.2)), wing_mat)
+    for y in (width / 2 + 0.07, -(width / 2 + 0.07)):
+        builder.add(box((0.48, 0.04, 0.22), (x - 0.02, y, z + 0.34)), wing_mat)
 
 
 def store_ao(mesh, strength):

@@ -13,7 +13,16 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it, vi } from "vitest";
-import { CAR_IDS, defaultPersona, type CarId } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  COSMETIC_IDS,
+  COSMETICS,
+  defaultPersona,
+  fitsCar,
+  partNode,
+  type CarId,
+  type PartSlot,
+} from "@taxiworld/shared";
 import { CHASE_FRAMINGS } from "../../game/framings.ts";
 import { fitFraming } from "../chaseCamera.ts";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
@@ -479,6 +488,76 @@ describe("discSides", () => {
 });
 
 const STOCK_CABS: readonly CarId[] = ["cabbie", "roadster", "hatch"];
+
+function partNames(root: Object3D): string[] {
+  const names: string[] = [];
+  root.traverse((node) => {
+    if (partNode(node.name)) names.push(node.name);
+  });
+  return names;
+}
+
+function fitted(parts: Partial<Record<PartSlot, number>>): CabLook {
+  return { ...DEFAULT_LOOK, parts: { ...DEFAULT_LOOK.parts, ...parts } };
+}
+
+describe("kit on a non-Hackney cab", () => {
+  async function built(id: CarId, look: CabLook): Promise<string[]> {
+    vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+    const rig = buildCar(id, undefined, "plain", look);
+    const names = partNames(rig.root);
+    rig.dispose();
+    return names;
+  }
+
+  describe("with Wire Wheels", () => {
+    it("keeps only the wire rims", async () => {
+      const rims = (await built("roadster", fitted({ rims: 3 }))).filter((n) => /^rims/.test(n));
+      expect(rims.sort()).toEqual(["rims_3_fl", "rims_3_fr", "rims_3_rl", "rims_3_rr"]);
+    });
+  });
+
+  describe("with Spoiler Delete", () => {
+    it("keeps no spoiler", async () => {
+      const names = await built("roadster", fitted({ spoiler: 2 }));
+      expect(names.filter((n) => n.startsWith("spoiler"))).toEqual([]);
+    });
+  });
+
+  describe("with the stock kit", () => {
+    it("keeps only variant 0", async () => {
+      const names = await built("bus", DEFAULT_LOOK);
+      expect(names.length).toBeGreaterThan(0);
+      expect(names.every((n) => partNode(n)![1] === 0)).toBe(true);
+    });
+  });
+
+  describe("with the tuk-tuk", () => {
+    it("keeps three rims", async () => {
+      const rims = (await built("tuktuk", fitted({ rims: 2 }))).filter((n) => /^rims/.test(n));
+      expect(rims.sort()).toEqual(["rims_2_fl", "rims_2_rl", "rims_2_rr"]);
+    });
+  });
+});
+
+const KIT_SLOTS: readonly PartSlot[] = ["rims", "spoiler", "exhaust"];
+const SPOILER_DELETE = "2";
+
+describe("kit nodes in the real models", () => {
+  for (const id of CAR_IDS) {
+    describe(`with the ${id}`, async () => {
+      const names = partNames((await carModel(id))!);
+      for (const item of COSMETIC_IDS) {
+        const { kind, value } = COSMETICS[item];
+        if (!KIT_SLOTS.includes(kind as PartSlot) || !fitsCar(item, id)) continue;
+        if (kind === "spoiler" && value === SPOILER_DELETE) continue;
+        it(`fits ${item}`, () => {
+          expect(names.some((name) => name.startsWith(`${kind}_${value}`))).toBe(true);
+        });
+      }
+    });
+  }
+});
 
 describe("real car models", () => {
   for (const id of STOCK_CABS) {
