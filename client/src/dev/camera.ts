@@ -165,7 +165,8 @@ async function start(): Promise<void> {
       shot,
       world,
       city.roads,
-      quality.fullCabBuilds,
+      quality,
+      new Vector3(params.x, world.groundHeight(params.x, params.y) + params.h, -params.y),
       createPersonaKit(quality.propAtlas),
       events,
     );

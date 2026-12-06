@@ -1,4 +1,4 @@
-import { Group, type BufferGeometry } from "three";
+import { Box3, Group, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from "three";
 import type { Footprint } from "../contactShadows.ts";
 import { DEFAULT_AXLES, type Axles } from "../groundTilt.ts";
 import { carLamps, type CarLamp } from "../lampHalos.ts";
@@ -24,6 +24,31 @@ const BUS_EVERY = 9;
 const BLACK_CAB_EVERY = 7;
 const AXLE_SPREAD = 0.32;
 const TRACK_SPREAD = 0.4;
+const CORNERS = ["fl", "fr", "rl", "rr"] as const;
+const WHEEL_SOURCE = { variant: "sedan", corner: "fl" } as const;
+type Corner = (typeof CORNERS)[number];
+
+export interface WheelSpot {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  width: number;
+  front: boolean;
+  right: boolean;
+}
+
+export interface WheelSet {
+  spots: readonly WheelSpot[];
+  radius: number;
+  wheelbase: number;
+}
+
+interface WheelBox {
+  center: Vector3;
+  radius: number;
+  width: number;
+}
 
 export interface TrafficLook {
   variant: TrafficVariant;
@@ -53,4 +78,63 @@ export function trafficAxles({ length, width }: Footprint): Axles {
   if (length <= 0 || width <= 0) return DEFAULT_AXLES;
   const axle = length * AXLE_SPREAD;
   return { front: axle, rear: -axle, halfTrack: width * TRACK_SPREAD };
+}
+
+function inCar(car: Object3D, node: Object3D, into: Matrix4): Matrix4 {
+  car.updateWorldMatrix(true, true);
+  return into.copy(car.matrixWorld).invert().multiply(node.matrixWorld);
+}
+
+function wheelBox(car: Object3D, node: Object3D): WheelBox {
+  const box = new Box3();
+  const part = new Box3();
+  const matrix = new Matrix4();
+  node.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const geometry = object.geometry as BufferGeometry;
+    geometry.computeBoundingBox();
+    box.union(part.copy(geometry.boundingBox!).applyMatrix4(inCar(car, object, matrix)));
+  });
+  const size = box.getSize(new Vector3());
+  return {
+    center: box.getCenter(new Vector3()),
+    radius: Math.max(size.x, size.y) / 2,
+    width: size.z,
+  };
+}
+
+function wheelSpot(car: Object3D, node: Object3D, corner: Corner): WheelSpot | undefined {
+  const { center, radius, width } = wheelBox(car, node);
+  if (!(radius > 0 && width > 0)) return undefined;
+  const { x, y, z } = center;
+  return { x, y, z, radius, width, front: corner[0] === "f", right: corner[1] === "r" };
+}
+
+export function trafficWheelSet(variant: TrafficVariant): WheelSet {
+  const car = modelNode("traffic", variant);
+  const spots = CORNERS.flatMap((corner) => {
+    const node = car?.getObjectByName(`${variant}_wheel_${corner}`);
+    const spot = car && node && wheelSpot(car, node, corner);
+    return spot ? [spot] : [];
+  });
+  if (spots.length !== CORNERS.length) return { spots: [], radius: 0, wheelbase: 0 };
+  const axle = (front: boolean) =>
+    spots.filter((spot) => spot.front === front).reduce((sum, spot) => sum + spot.x, 0) / 2;
+  return {
+    spots,
+    radius: spots.reduce((sum, spot) => sum + spot.radius, 0) / spots.length,
+    wheelbase: axle(true) - axle(false),
+  };
+}
+
+export function trafficWheelGeometry(): BufferGeometry {
+  const { variant, corner } = WHEEL_SOURCE;
+  const car = modelNode("traffic", variant);
+  const node = car?.getObjectByName(`${variant}_wheel_${corner}`);
+  if (!car || !node) return bakeTinted(new Group());
+  const { center, radius, width } = wheelBox(car, node);
+  return bakeTinted(node)
+    .applyMatrix4(inCar(car, node, new Matrix4()))
+    .translate(-center.x, -center.y, -center.z)
+    .scale(1 / radius, 1 / radius, 1 / width);
 }

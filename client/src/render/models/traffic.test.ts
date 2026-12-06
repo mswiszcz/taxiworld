@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { trafficLook } from "./traffic.ts";
+import { Box3, Group, Vector3 } from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { modelNode } from "./library.ts";
+import { FIXTURE_WHEELS, fixtureTrafficCar } from "./testTraffic.ts";
+import { trafficLook, trafficWheelGeometry, trafficWheelSet } from "./traffic.ts";
+
+vi.mock(import("./library.ts"), async (original) => ({
+  ...(await original()),
+  modelNode: vi.fn(),
+}));
 
 const looks = Array.from({ length: 900 }, (_, id) => trafficLook(id));
 
@@ -21,5 +29,74 @@ describe("trafficLook", () => {
   it("paints black cabs black", () => {
     const cabs = looks.filter((look) => look.variant === "blackcab");
     expect(new Set(cabs.map((look) => look.color))).toEqual(new Set(["#1b1b1f"]));
+  });
+});
+
+describe("trafficWheelSet", () => {
+  const { radius, width, front, rear, halfTrack } = FIXTURE_WHEELS;
+
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+  });
+
+  describe("with four wheel nodes", () => {
+    const corner = (x: number, z: number, front: boolean, right: boolean) => ({
+      x: expect.closeTo(x),
+      y: expect.closeTo(radius),
+      z: expect.closeTo(z),
+      radius: expect.closeTo(radius),
+      width: expect.closeTo(width),
+      front,
+      right,
+    });
+
+    it("reads each wheel from its node", () => {
+      vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
+      expect(trafficWheelSet("van").spots).toEqual([
+        corner(front, -halfTrack, true, false),
+        corner(front, halfTrack, true, true),
+        corner(rear, -halfTrack, false, false),
+        corner(rear, halfTrack, false, true),
+      ]);
+    });
+
+    it("measures the wheelbase", () => {
+      vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
+      const set = trafficWheelSet("van");
+      expect(set.wheelbase).toBeCloseTo(front - rear);
+      expect(set.radius).toBeCloseTo(radius);
+    });
+  });
+
+  describe("without wheel nodes", () => {
+    it("has no wheels to draw", () => {
+      vi.mocked(modelNode).mockReturnValue(new Group());
+      expect(trafficWheelSet("van").spots).toEqual([]);
+    });
+  });
+
+  describe("without a model", () => {
+    it("has no wheels to draw", () => {
+      expect(trafficWheelSet("van").spots).toEqual([]);
+    });
+  });
+});
+
+describe("trafficWheelGeometry", () => {
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+  });
+
+  it("is one unit wheel at the origin", () => {
+    vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
+    const geometry = trafficWheelGeometry();
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox ?? new Box3();
+    const size = box
+      .getSize(new Vector3())
+      .toArray()
+      .map((value) => +value.toFixed(3));
+    expect(size).toEqual([2, 2, 1]);
+    expect(box.getCenter(new Vector3()).length()).toBeCloseTo(0);
   });
 });
