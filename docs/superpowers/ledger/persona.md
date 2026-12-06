@@ -33,26 +33,31 @@ Integration branch `feat/persona`, base `d292307` (main).
 
 ## Tasks
 
-| Task      | Tier  | Branch      | Depends on            | Status  | Last SHA | Next action |
-| --------- | ----- | ----------- | --------------------- | ------- | -------- | ----------- |
-| ps-tests  | haiku | `ps-tests`  | contract              | pending |          | dispatch    |
-| ps-shared | haiku | `ps-shared` | contract              | pending |          | dispatch    |
-| ps-render | opus  | `ps-render` | contract              | pending |          | dispatch    |
-| ps-editor | haiku | `ps-editor` | contract              | pending |          | dispatch    |
-| ps-kit    | opus  | `ps-kit`    | contract              | pending |          | dispatch    |
-| ps-server | opus  | `ps-server` | ps-shared             | pending |          | wait        |
-| ps-sweep  | haiku | `ps-sweep`  | ps-shared             | pending |          | wait        |
-| ps-wire   | opus  | `ps-wire`   | render, editor, sweep | pending |          | wait        |
-| ps-visual | opus  | —           | ps-wire, ps-kit       | pending |          | wait        |
-| ps-docs   | haiku | `ps-docs`   | last code merge       | pending |          | wait        |
-| review    | opus  | —           | all                   | pending |          | wait        |
+| Task      | Tier  | Branch      | Depends on            | Status  | Last SHA | Next action      |
+| --------- | ----- | ----------- | --------------------- | ------- | -------- | ---------------- |
+| ps-tests  | haiku | `ps-tests`  | contract              | merged  | 856bb8e  | done             |
+| ps-shared | haiku | `ps-shared` | contract              | merged  | 5a04535  | done             |
+| ps-render | opus  | `ps-render` | contract              | merged  | c3c4f78  | done             |
+| ps-editor | haiku | `ps-editor` | contract              | merged  | e0b7831  | done             |
+| ps-kit    | opus  | `ps-kit`    | contract              | running |          | verify on report |
+| ps-server | opus  | `ps-server` | ps-shared             | running |          | verify on report |
+| ps-sweep  | haiku | `ps-sweep`  | ps-shared             | merged  | 52f78c8  | done             |
+| ps-wire   | opus  | `ps-wire`   | render, editor, sweep | running |          | verify on report |
+| ps-visual | opus  | —           | ps-wire, ps-kit       | pending |          | wait             |
+| ps-docs   | haiku | `ps-docs`   | last code merge       | pending |          | wait             |
+| review    | opus  | —           | all                   | pending |          | wait             |
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                       | Wall time | Outcome  | Notes                             |
-| --- | ----- | ----- | -------------------------- | --------- | -------- | --------------------------------- |
-| 1   | haiku | recon | driver roster touch points | 1 min     | accurate |                                   |
-| 2   | haiku | recon | cosmetics and shop path    | 1.5 min   | accurate | corrected the lead's line numbers |
-| 3   | haiku | recon | client character rendering | 1 min     | accurate |                                   |
-| 4   | haiku | recon | landing and garage UI      | 1 min     | accurate |                                   |
-| 5   | haiku | recon | intake pipeline            | 1 min     | accurate |                                   |
+| #   | Tier  | Kind  | Task                        | Wall time | Outcome  | Notes                                                                            |
+| --- | ----- | ----- | --------------------------- | --------- | -------- | -------------------------------------------------------------------------------- |
+| 1   | haiku | recon | driver roster touch points  | 1 min     | accurate |                                                                                  |
+| 2   | haiku | recon | cosmetics and shop path     | 1.5 min   | accurate | corrected the lead's line numbers                                                |
+| 3   | haiku | recon | client character rendering  | 1 min     | accurate |                                                                                  |
+| 4   | haiku | recon | landing and garage UI       | 1 min     | accurate |                                                                                  |
+| 5   | haiku | recon | intake pipeline             | 1 min     | accurate |                                                                                  |
+| 6   | haiku | impl  | ps-tests: contract tests    | 4 min     | clean    |                                                                                  |
+| 7   | haiku | impl  | ps-shared: protocol switch  | 5 min     | clean    | found the equip crash for persona ids in server code                             |
+| 8   | haiku | impl  | ps-editor: model and dialog | 6 + 1 min | fixed    | brief gap x3: focus after re-render, open(persona), unused unlockCost            |
+| 9   | haiku | impl  | ps-sweep: client data sweep | 4 min     | clean    | brief gap: hello type was the parsed form; lead added HelloRequest/ClientRequest |
+| 10  | opus  | impl  | ps-render: renderer modules | 18 min    | clean    | not yet run in a browser                                                         |
