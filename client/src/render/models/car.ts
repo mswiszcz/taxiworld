@@ -44,7 +44,7 @@ import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
-import { measureCab, type CabSize } from "../cabSize.ts";
+import { measureCab, type CabBounds, type CabSize } from "../cabSize.ts";
 import { box, canvasTexture, paint, REFLECTION, reflectSky, withBakedAo } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
@@ -174,7 +174,7 @@ export interface SeatedDriver {
   kit: PersonaKit;
 }
 
-export interface CarRig extends CabSize {
+export interface CarRig extends CabBounds {
   root: Group;
   body: Object3D;
   lateral: number;
@@ -465,7 +465,7 @@ export function buildCar(
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
   carryAo(model);
-  const { height, halfWidth } = measureCab(model);
+  const { height, halfWidth, halfLength } = measureCab(model);
   fitParts(model, look.parts);
   const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
@@ -603,6 +603,7 @@ export function buildCar(
     body: chassis.children[0]!,
     height,
     halfWidth,
+    halfLength,
     get lateral() {
       return suspension.lateralAccel;
     },

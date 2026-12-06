@@ -6,6 +6,10 @@ export interface CabSize {
   halfWidth: number;
 }
 
+export interface CabBounds extends CabSize {
+  halfLength: number;
+}
+
 export interface CabLabels {
   tag: number;
   bubbleHeight: number;
@@ -44,7 +48,7 @@ function spareVariant(node: Object3D, model: Object3D): boolean {
   return false;
 }
 
-export function measureCab(model: Object3D): CabSize {
+export function measureCab(model: Object3D): CabBounds {
   model.updateMatrixWorld(true);
   const bounds = new Box3();
   const piece = new Box3();
@@ -53,5 +57,9 @@ export function measureCab(model: Object3D): CabSize {
     node.geometry.computeBoundingBox();
     bounds.union(piece.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld));
   });
-  return { height: bounds.max.y, halfWidth: Math.max(bounds.max.z, -bounds.min.z) };
+  return {
+    height: bounds.max.y,
+    halfWidth: Math.max(bounds.max.z, -bounds.min.z),
+    halfLength: Math.max(bounds.max.x, -bounds.min.x),
+  };
 }

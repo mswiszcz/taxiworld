@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -11,7 +10,6 @@ import {
   Texture,
   Vector3,
 } from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   CAR_IDS,
@@ -30,6 +28,7 @@ import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
 import { buildCar, discSides, glassMaterial, PARKED, takeGlass, type CarRig } from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
+import { carModel } from "./testModels.ts";
 import { fixtureKit } from "../persona/testKit.ts";
 
 vi.mock("./library.ts", () => ({ modelNode: vi.fn() }));
@@ -410,15 +409,6 @@ describe("cabin", () => {
   });
 });
 
-async function carModel(id: string): Promise<Object3D | undefined> {
-  const bytes = readFileSync(new URL(`../../../public/models/${id}.glb`, import.meta.url));
-  const gltf = await new GLTFLoader().parseAsync(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-    "",
-  );
-  return gltf.scene.getObjectByName(id);
-}
-
 describe("three-wheeled cabs", () => {
   function wheel(name: string, x: number, y: number, z: number): Mesh {
     const mesh = new Mesh(
@@ -546,7 +536,7 @@ const SPOILER_DELETE = "2";
 describe("kit nodes in the real models", () => {
   for (const id of CAR_IDS) {
     describe(`with the ${id}`, async () => {
-      const names = partNames((await carModel(id))!);
+      const names = partNames(await carModel(id));
       for (const item of COSMETIC_IDS) {
         const { kind, value } = COSMETICS[item];
         if (!KIT_SLOTS.includes(kind as PartSlot) || !fitsCar(item, id)) continue;
@@ -566,7 +556,11 @@ describe("real car models", () => {
         vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
         const rig = buildCar(id, undefined);
         for (const framing of Object.values(CHASE_FRAMINGS)) {
-          expect(fitFraming(framing, rig.height)).toEqual({ framing, pivotHeight: 1.5 });
+          expect(fitFraming(framing, rig.height)).toEqual({
+            framing,
+            pivotHeight: 1.5,
+            raise: 2.2,
+          });
         }
         rig.dispose();
       });
@@ -579,6 +573,18 @@ describe("real car models", () => {
       const rig = buildCar("bus", undefined);
       const { distance } = fitFraming(CHASE_FRAMINGS.close, rig.height).framing;
       expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.3);
+      rig.dispose();
+    });
+  });
+
+  describe("with the tuk-tuk", () => {
+    it("steers its front wheel", async () => {
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("tuktuk"));
+      const rig = buildCar("tuktuk", undefined);
+      rig.update(0.5, { ...PARKED, steer: 1 });
+      const steer = rig.root.getObjectByName("steer_fl")!;
+      expect(steer.rotation.y).toBeGreaterThan(0.1);
+      expect(steer.getObjectByName("wheel_fl")).toBeDefined();
       rig.dispose();
     });
   });
