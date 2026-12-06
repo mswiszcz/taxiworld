@@ -60,3 +60,30 @@ export function checkTrunks(meshesOf: (name: string) => readonly Mesh[]): string
     return problems.slice(0, 1);
   });
 }
+
+export interface BarkVertices {
+  heights: ArrayLike<number>;
+  tint: ArrayLike<number> | undefined;
+}
+
+const FOOT = 0.5;
+const CROWN_TOP_SHARE = 0.9;
+
+export function checkBark(name: string, { heights, tint }: BarkVertices): string[] {
+  if (!tint) return [`${name}.glb: lacks the _tint attribute that keeps its trunk bark-coloured`];
+  const top = Math.max(...Array.from(heights));
+  const problems: string[] = [];
+  for (let i = 0; i < heights.length; i++) {
+    if (heights[i]! < FOOT && tint[i] !== 0) {
+      problems.push(`${name}.glb: a trunk vertex at the foot takes the instance tint`);
+      break;
+    }
+  }
+  for (let i = 0; i < heights.length; i++) {
+    if (heights[i]! > top * CROWN_TOP_SHARE && tint[i] !== 1) {
+      problems.push(`${name}.glb: a crown vertex near the top ignores the instance tint`);
+      break;
+    }
+  }
+  return problems;
+}

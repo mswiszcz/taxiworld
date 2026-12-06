@@ -6,7 +6,7 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
-import { TREE_MODELS, checkTrunks } from "./treeTrunks.ts";
+import { TREE_MODELS, checkBark, checkTrunks } from "./treeTrunks.ts";
 import {
   checkModel,
   checkModels,
@@ -94,7 +94,17 @@ export async function checkTreeTrunks(repo = REPO): Promise<string[]> {
     });
     scenes.set(name, meshes);
   }
-  return checkTrunks((name) => scenes.get(name)!);
+  const bark = TREE_MODELS.flatMap((name) =>
+    scenes.get(name)!.flatMap((mesh) => {
+      const position = mesh.geometry.getAttribute("position");
+      const tint = mesh.geometry.getAttribute("_tint");
+      return checkBark(name, {
+        heights: Array.from({ length: position.count }, (_, i) => position.getY(i)),
+        tint: tint && Array.from({ length: tint.count }, (_, i) => tint.getX(i)),
+      });
+    }),
+  );
+  return [...checkTrunks((name) => scenes.get(name)!), ...bark];
 }
 
 export async function checkArt(repo = REPO): Promise<string[]> {

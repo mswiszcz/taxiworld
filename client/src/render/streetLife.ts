@@ -14,7 +14,7 @@ import type { BakedModel } from "./modelBake.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
 import { propVariation } from "./vegetation.ts";
-import { withVertexAo } from "./vertexAo.ts";
+import { withTintMask, withVertexAo } from "./vertexAo.ts";
 
 const RECULL_DISTANCE = 8;
 export const LOD_HYSTERESIS = 6;
@@ -95,7 +95,9 @@ export class StreetLife {
     const solid = batchFor(
       solids,
       usable.length,
-      withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      withTintMask(
+        withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      ),
     );
     const glow = batchFor(
       glows,

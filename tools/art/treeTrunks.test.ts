@@ -1,6 +1,6 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial } from "three";
 import { describe, expect, it } from "vitest";
-import { axisSpans, checkTrunk } from "./treeTrunks.ts";
+import { axisSpans, checkBark, checkTrunk } from "./treeTrunks.ts";
 
 function box(height: number, bottom: number, width = 1): Mesh {
   const mesh = new Mesh(new BoxGeometry(width, height, width), new MeshBasicMaterial());
@@ -46,5 +46,31 @@ describe("checkTrunk", () => {
 
   it("passes a bare trunk", () => {
     expect(checkTrunk("tree_x", [[0, 2]])).toEqual([]);
+  });
+});
+
+describe("checkBark", () => {
+  const heights = [0, 0.2, 3, 6, 6.9, 7];
+
+  it("passes a bark foot and a tinted crown top", () => {
+    expect(checkBark("tree_x", { heights, tint: [0, 0, 0, 1, 1, 1] })).toEqual([]);
+  });
+
+  it("fails a model with no mask", () => {
+    expect(checkBark("tree_x", { heights, tint: undefined })).toEqual([
+      "tree_x.glb: lacks the _tint attribute that keeps its trunk bark-coloured",
+    ]);
+  });
+
+  it("fails a trunk foot that takes the tint", () => {
+    expect(checkBark("tree_x", { heights, tint: [1, 0, 0, 1, 1, 1] })).toEqual([
+      "tree_x.glb: a trunk vertex at the foot takes the instance tint",
+    ]);
+  });
+
+  it("fails a crown top that ignores the tint", () => {
+    expect(checkBark("tree_x", { heights, tint: [0, 0, 0, 0, 0, 0] })).toEqual([
+      "tree_x.glb: a crown vertex near the top ignores the instance tint",
+    ]);
   });
 });

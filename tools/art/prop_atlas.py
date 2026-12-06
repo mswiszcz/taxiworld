@@ -477,9 +477,23 @@ def export_materials():
     return mats
 
 
+TINT_ATTRIBUTE = "_tint"
+BARK_PARTS = ("trunk", "branch")
+
+
+def mark_bark(parts):
+    """`_tint` per vertex: 0 on trunk and branches, 1 elsewhere, so an instance tint colours only the crown."""
+    for part in parts:
+        mask = part.data.attributes.new(TINT_ATTRIBUTE, "FLOAT", "POINT")
+        value = 0.0 if part.name.startswith(BARK_PARTS) else 1.0
+        mask.data.foreach_set("value", [value] * len(part.data.vertices))
+    return parts
+
+
 def build_low(name):
     build = LOW[name][0]
-    obj = join(name, build())
+    parts = build()
+    obj = join(name, mark_bark(parts) if name.startswith("tree") else parts)
     triangulate_ngons(obj)
     glow = [m is not None and m.name in GLOW_ROLES for m in obj.data.materials]
     flags = [glow[p.material_index] for p in obj.data.polygons]
