@@ -152,6 +152,14 @@
   color: inherit;
 }
 
+.persona-item-colour {
+  border: 2px solid var(--outline);
+  border-radius: 50%;
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+
 .persona-swatch {
   border-radius: 50%;
   height: 44px;

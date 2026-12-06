@@ -3,7 +3,7 @@ import { defaultPersona, HAIR_COLORS, SKIN_TONES, type Persona } from "@taxiworl
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { skinnedMeshes } from "./figure.ts";
 import { bakeSeated, RivalDrivers } from "./rivals.ts";
-import { fixtureKit } from "./testKit.ts";
+import { fixtureKit, twoToneKit } from "./testKit.ts";
 
 const SEAT = new Matrix4().makeTranslation(4, 1, -2);
 
@@ -25,11 +25,15 @@ function frame(rivals: RivalDrivers, personas: Persona[]): void {
   rivals.end();
 }
 
-async function loaded(personas: Persona[]): Promise<{ parent: Group; rivals: RivalDrivers }> {
+async function loaded(
+  personas: Persona[],
+  kit = fixtureKit(),
+  expected = 2,
+): Promise<{ parent: Group; rivals: RivalDrivers }> {
   const parent = new Group();
-  const rivals = new RivalDrivers(parent, fixtureKit());
+  const rivals = new RivalDrivers(parent, kit);
   frame(rivals, personas);
-  await vi.waitFor(() => expect(layers(parent)).toHaveLength(2));
+  await vi.waitFor(() => expect(layers(parent)).toHaveLength(expected));
   frame(rivals, personas);
   return { parent, rivals };
 }
@@ -93,7 +97,7 @@ describe("RivalDrivers", () => {
       keyed.forEach((mesh, index) => {
         mesh.morphTargetInfluences = saved[index]!.map(() => weight);
       });
-      return (await bakeSeated(kit, "male"))!.getAttribute("position").array;
+      return (await bakeSeated(kit, "male"))[0]!.geometry.getAttribute("position").array;
     };
     const lit = await baked(1);
     const rest = await baked(0);
@@ -128,6 +132,39 @@ describe("RivalDrivers", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     frame(rivals, [defaultPersona("female")]);
     expect(layers(parent)).toEqual([]);
+  });
+
+  describe("with a two-material piece", () => {
+    const twoTone = (personas: Persona[]) => loaded(personas, twoToneKit(), 3);
+
+    it("adds one untinted detail layer", async () => {
+      const { parent } = await twoTone([rival(0, 2)]);
+      const names = layers(parent).map((layer) => layer.geometry.name);
+      expect(names.sort()).toEqual(["body_base_male", "hair_neat", "hair_neat:detail"]);
+      const detail = layers(parent).find((layer) => layer.geometry.name === "hair_neat:detail")!;
+      expect(detail.instanceColor).toBeNull();
+      expect(colorOf(parent, "hair_neat", 0)).toBe(HAIR_COLORS[2]);
+    });
+
+    it("keeps three meshes as rivals grow", async () => {
+      const { parent, rivals } = await twoTone([rival(0, 0)]);
+      for (const count of [1, 5, 50]) {
+        frame(
+          rivals,
+          Array.from({ length: count }, (_, index) => rival(index % 8, index % 10)),
+        );
+        expect(drawn(parent).map((mesh) => mesh.count)).toEqual([count, count, count]);
+      }
+    });
+
+    it("frees both parts on dispose", async () => {
+      const { parent, rivals } = await twoTone([rival(0, 0)]);
+      const disposed = vi.fn();
+      for (const layer of layers(parent)) layer.geometry.addEventListener("dispose", disposed);
+      rivals.dispose();
+      expect(layers(parent)).toEqual([]);
+      expect(disposed).toHaveBeenCalledTimes(3);
+    });
   });
 
   it("removes every layer on dispose", async () => {

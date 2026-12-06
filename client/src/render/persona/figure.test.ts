@@ -17,6 +17,7 @@ import {
   FACE_FEATURES,
   FACE_PRESETS,
   HAIR_COLORS,
+  PERSONA_ITEMS,
   SKIN_TONES,
   type Persona,
 } from "@taxiworld/shared";
@@ -24,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUMP_SECONDS } from "../carMotion.ts";
 import { faceKeys, PersonaFigure, setKeys, skeletonFor, type FigureOptions } from "./figure.ts";
 import { FACE_KINDS, materialKind, PersonaKit } from "./kit.ts";
-import { FIXTURE_ATLAS, fixtureKit } from "./testKit.ts";
+import { FIXTURE_ATLAS, fixtureKit, twoToneKit } from "./testKit.ts";
 
 const FULL: FigureOptions = { pose: "standing", detail: "full" };
 const CAB: FigureOptions = { pose: "seated", detail: "cab" };
@@ -34,8 +35,8 @@ function dressed(): Persona {
   persona.skin = 5;
   persona.hairColor = 8;
   persona.eyeColor = 3;
-  persona.wear.glasses = { piece: "glasses_rimmed", color: 2 };
-  persona.wear.bag = { piece: "bag_backpack", color: 4 };
+  persona.wear.glasses = "glasses_rimmed_tortoise";
+  persona.wear.bag = "bag_backpack_blue";
   return persona;
 }
 
@@ -213,6 +214,86 @@ describe("PersonaFigure", () => {
       const first = await built(dressed(), FULL, kit);
       const second = await built(pale, FULL, kit);
       expect(material(second.root, "skin")).not.toBe(material(first.root, "skin"));
+    });
+  });
+
+  describe("with a two-material piece", () => {
+    function parts(root: Object3D, slot: string): SkinnedMesh[] {
+      return meshes(root).filter(
+        (mesh): mesh is SkinnedMesh =>
+          mesh instanceof SkinnedMesh && mesh.name.startsWith(`${slot}:`),
+      );
+    }
+
+    it("tints the tint part only", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit());
+      expect(material(root, "tint").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
+      expect(material(root, "detail").color.getHexString()).toBe("ffffff");
+    });
+
+    it("tints a clothing piece by its item", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit(["top_tshirt"]));
+      expect(material(root, "tint").color.getHexString()).toBe(
+        hex(PERSONA_ITEMS.top_tshirt_blue.color!),
+      );
+      expect(material(root, "detail").color.getHexString()).toBe("ffffff");
+    });
+
+    it("keeps sibling items apart", async () => {
+      const kit = twoToneKit(["top_tshirt"]);
+      const red = dressed();
+      red.wear.top = "top_tshirt_red";
+      const first = await built(dressed(), FULL, kit);
+      const second = await built(red, FULL, kit);
+      expect(material(second.root, "tint").color.getHexString()).toBe(
+        hex(PERSONA_ITEMS.top_tshirt_red.color!),
+      );
+      expect(material(second.root, "detail")).toBe(material(first.root, "detail"));
+    });
+
+    it("maps the atlas on both parts", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit());
+      await vi.waitFor(() => expect(material(root, "detail").map).toBe(FIXTURE_ATLAS));
+      expect(material(root, "tint").map).toBe(FIXTURE_ATLAS);
+    });
+
+    it("binds both parts to the body skeleton", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit());
+      const skin = meshes(root).find((mesh) => materialKind(mesh.material as Material) === "skin");
+      const hair = parts(root, "hair");
+      expect(hair).toHaveLength(2);
+      for (const mesh of hair) expect(mesh.skeleton).toBe((skin as SkinnedMesh).skeleton);
+    });
+
+    it("hides and shows both with detail", async () => {
+      const figure = await built(dressed(), FULL, twoToneKit(["hair_neat", "bag_backpack"]));
+      expect(parts(figure.root, "bag")).toHaveLength(2);
+      await figure.setDetail("cab");
+      expect(parts(figure.root, "bag")).toEqual([]);
+      await figure.setDetail("full");
+      expect(parts(figure.root, "bag")).toHaveLength(2);
+    });
+
+    it("attaches neither part after dispose", async () => {
+      const twoTone = twoToneKit();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const kit = new PersonaKit({
+        model: async (file) => {
+          if (file !== "body_base_male") await held;
+          const scene = await twoTone.model(file);
+          if (!scene) throw new Error(`404 ${file}`);
+          return scene;
+        },
+        atlas: () => Promise.resolve(FIXTURE_ATLAS),
+      });
+      const figure = new PersonaFigure(dressed(), FULL, kit);
+      await vi.waitFor(() => expect(figure.root.children).toHaveLength(1));
+      const body = figure.root.children[0]!;
+      figure.dispose();
+      release();
+      await figure.ready;
+      expect(parts(body, "hair")).toEqual([]);
     });
   });
 

@@ -292,39 +292,46 @@ describe("POST /api/shop/plate", () => {
   });
 });
 
-describe("persona pieces in the shop", () => {
-  it("sells a paid piece", async () => {
+describe("persona items in the shop", () => {
+  it("sells one variant only", async () => {
     await fund(userId, 1000);
-    const response = await buy("top_hoodie");
+    const response = await buy("top_blazer_gold");
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
-      balance: 1000 - shopPrice("top_hoodie"),
-      owned: ["top_hoodie"],
+      balance: 1000 - shopPrice("top_blazer_gold"),
+      owned: ["top_blazer_gold"],
     });
   });
 
-  it("refuses a free piece", async () => {
+  it("refuses a bare piece id", async () => {
     await fund(userId, 1000);
-    const response = await buy("top_tshirt");
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ error: "That piece is free." });
-    expect(await new WalletRepository(database.pool).balance(userId)).toBe(1000);
-  });
-
-  it("refuses to equip a piece", async () => {
-    await own("top_hoodie");
-    const response = await post("/api/shop/equip", { item: "top_hoodie" });
+    const response = await buy("top_blazer");
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "Unknown item" });
   });
 
-  it("refuses to unequip a piece", async () => {
-    await own("top_hoodie");
-    expect((await post("/api/shop/unequip", { item: "top_hoodie" })).statusCode).toBe(400);
+  it("refuses a free item", async () => {
+    await fund(userId, 1000);
+    const response = await buy("top_tshirt_white");
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "That item is free." });
+    expect(await new WalletRepository(database.pool).balance(userId)).toBe(1000);
   });
 
-  it("loads a loadout beside an owned piece", async () => {
-    await own("top_hoodie", "hornDuck");
+  it("refuses to equip an item", async () => {
+    await own("top_hoodie_grey");
+    const response = await post("/api/shop/equip", { item: "top_hoodie_grey" });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "Unknown item" });
+  });
+
+  it("refuses to unequip an item", async () => {
+    await own("top_hoodie_grey");
+    expect((await post("/api/shop/unequip", { item: "top_hoodie_grey" })).statusCode).toBe(400);
+  });
+
+  it("loads a loadout beside an owned item", async () => {
+    await own("top_hoodie_grey", "hornDuck");
     await post("/api/shop/equip", { item: "hornDuck" });
     const { loadout, owned } = await new LoadoutRepository(database.pool).load(
       userId,
@@ -332,14 +339,14 @@ describe("persona pieces in the shop", () => {
       "cabbie",
     );
     expect(loadout.cosmetics).toEqual({ horn: "hornDuck" });
-    expect(owned).toEqual(new Set(["top_hoodie", "hornDuck"]));
+    expect(owned).toEqual(new Set(["top_hoodie_grey", "hornDuck"]));
   });
 });
 
 describe("PUT /api/persona", () => {
   const hoodie: Persona = {
     ...defaultPersona("female"),
-    wear: { ...defaultPersona("female").wear, top: { piece: "top_hoodie", color: 4 } },
+    wear: { ...defaultPersona("female").wear, top: "top_hoodie_teal" },
   };
   const sanitised: Persona = {
     ...hoodie,
@@ -370,8 +377,8 @@ describe("PUT /api/persona", () => {
     expect(response.json().persona).toBe(encodePersona(sanitised));
   });
 
-  it("keeps a bought piece", async () => {
-    await own("top_hoodie");
+  it("keeps a bought item", async () => {
+    await own("top_hoodie_teal");
     await put(encodePersona(hoodie));
     expect(await stored()).toBe(encodePersona(hoodie));
   });
@@ -393,6 +400,7 @@ describe("PUT /api/persona", () => {
 
   it.each([
     ["a malformed string", "not-a-persona"],
+    ["a version-1 string", "1m2100001000001819100000"],
     ["a missing persona", undefined],
     ["a number", 42],
   ])("refuses %s", async (_case, persona) => {
@@ -452,9 +460,9 @@ describe("POST /api/shop/unequip", () => {
 describe("LoadoutRepository.load", () => {
   const repository = () => new LoadoutRepository(database.pool);
 
-  it("drops a piece stored as a cosmetic", async () => {
+  it("drops an item stored as a cosmetic", async () => {
     await database.pool.query(
-      "INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, 'paint', 'top_hoodie')",
+      "INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, 'paint', 'top_hoodie_teal')",
       [userId],
     );
     expect((await repository().load(userId, false, "cabbie")).loadout.cosmetics).toEqual({});
