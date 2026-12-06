@@ -30,12 +30,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from city_props import (  # noqa: E402
     HIGH,
     M,
+    SIGNAL_LENSES,
     block,
+    banner_pole_parts,
+    bike_rack_parts,
     canopy_arc,
+    face_quad,
+    guard_rail_parts,
     lathe,
     preview,
     prism,
+    signal_lamp,
+    street_sign_parts,
     strut,
+    traffic_light_parts,
     triangulate_ngons,
     vault,
 )
@@ -52,7 +60,7 @@ ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "props_atlas.png")
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
 AO_STRENGTH = 0.55
-GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower"}
+GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower", "signal_red", "signal_amber", "signal_green"}
 
 
 def drop_floor(obj):
@@ -84,12 +92,6 @@ def pane(name, corners, role="glass"):
     bm = bmesh.new()
     bm.faces.new([bm.verts.new(c) for c in corners])
     bm.faces.new([bm.verts.new(c) for c in reversed(corners)])
-    return _object(name, bm, M(role))
-
-
-def face_quad(name, corners, role):
-    bm = bmesh.new()
-    bm.faces.new([bm.verts.new(c) for c in corners])
     return _object(name, bm, M(role))
 
 
@@ -336,6 +338,21 @@ def window_box_low():
     ]
 
 
+def drop_top(obj, z):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    top = [f for f in bm.faces if f.normal.z > 0.99 and all(abs(v.co.z - z) < 1e-3 for v in f.verts)]
+    bmesh.ops.delete(bm, geom=top, context="FACES_ONLY")
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def furniture(parts, capped_at=None):
+    """Low parts without ground faces and, for a post that ends under another part, without that cap."""
+    return lambda: [drop_top(drop_floor(part), capped_at) if capped_at else drop_floor(part) for part in parts(detailed=False)]
+
+
 LOW = {
     "lamp_post": (lamp_post_low, 0.08, 1.0),
     "phone_box": (phone_box_low, 0.1, 1.3),
@@ -358,6 +375,12 @@ LOW = {
     "hedge": (hedge_low, 0.15, 0.7),
     "flower_planter": (flower_planter_low, 0.15, 1.0),
     "window_box": (window_box_low, 0.08, 1.0),
+    "traffic_light": (furniture(traffic_light_parts), 0.06, 1.0),
+    "guard_rail": (furniture(guard_rail_parts), 0.06, 1.0),
+    "street_sign": (furniture(street_sign_parts, capped_at=2.3), 0.05, 1.0),
+    "banner_pole": (furniture(banner_pole_parts), 0.08, 1.0),
+    "bike_rack": (furniture(bike_rack_parts), 0.1, 1.0),
+    **{role: ((lambda role=role: signal_lamp(role)), 0.03, 12.0) for role in SIGNAL_LENSES},
 }
 """name -> (low builder, cage extrusion in metres, texel density weight)."""
 
@@ -600,6 +623,7 @@ def main():
         if previews:
             export_glb(os.path.join(previews, f"high-{name}.glb"), highs[name], texcoords=False)
     regions = layout({name: surface_area(low) * LOW[name][2] for name, low in lows.items()})
+    print(f"[atlas] atlas {ATLAS} px")
     image = bpy.data.images.new("props_atlas", ATLAS, ATLAS, alpha=False)
     image.generated_color = UNBAKED
     bake_mats = bake_materials(image)
@@ -631,7 +655,7 @@ def main():
         street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
 
 
-SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "window_box", "tree_round_far"]
+SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "window_box", "tree_round_far", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack"]
 
 if __name__ == "__main__":
     main()

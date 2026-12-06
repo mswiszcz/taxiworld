@@ -79,10 +79,12 @@ PALETTE = {
     "bun": ("#E7A653", 0.8),
     "sausage": ("#B5452B", 0.7),
     "void": ("#08090B", 0.9),
+    "banner": ("#1FB8B0", 0.8),
 }
 
 
 POSTER = {"poster_sky": "#FF6FB0", "poster_warm": "#FFB23A", "poster_tower": "#7B3FD0"}
+SIGNAL = {"signal_red": "#FF3B2F", "signal_amber": "#FFB020", "signal_green": "#3CFF7A"}
 
 
 def M(role):
@@ -90,6 +92,8 @@ def M(role):
         return material("glow", "#FFE7A0", 0.4, emission="#FFE7A0", strength=2.0)
     if role in POSTER:
         return material(role, POSTER[role], 0.4, emission=POSTER[role], strength=1.2)
+    if role in SIGNAL:
+        return material(role, SIGNAL[role], 0.4, emission=SIGNAL[role], strength=1.6)
     if role == "lamp_glow":
         return material("lamp_glow", "#FFC45A", 0.4, emission="#FFB23A", strength=2.0)
     color, roughness = PALETTE[role]
@@ -943,6 +947,120 @@ def gull():
     return join("gull", parts)
 
 
+def face_quad(name, corners, role):
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(c) for c in corners])
+    return _object(name, bm, M(role))
+
+
+def disc(name, centre, radius, role, segments=6):
+    """One flat polygon facing +X at `centre`, for a lens or a lit lamp."""
+    bm = bmesh.new()
+    cx, cy, cz = centre
+    bm.faces.new([bm.verts.new((cx, cy + radius * math.cos(2 * math.pi * i / segments), cz + radius * math.sin(2 * math.pi * i / segments))) for i in range(segments)])
+    return _object(name, bm, M(role))
+
+
+SIGNAL_LENSES = {"signal_red": 3.18, "signal_amber": 2.92, "signal_green": 2.66}
+SIGNAL_FACE = 0.304
+LAMP_LIFT = 0.012
+
+
+def signal_lamp(role, detailed=True):
+    return [disc("lamp", (SIGNAL_FACE + LAMP_LIFT, 0, SIGNAL_LENSES[role]), 0.085, role)]
+
+
+def traffic_light_parts(detailed=True):
+    profile = [(0.09, 0.0, "iron"), (0.09, 0.3, "white"), (0.09, 0.6, "iron"), (0.09, 0.9, "white"), (0.09, 1.2, "iron"), (0.07, 2.45, "iron")]
+    parts = [
+        lathe("pole", profile, 5, "iron", math.pi / 5),
+        block("board", (0.04, 0.46, 1.1), (0.0, 0, 2.92), "white"),
+        block("head", (0.28, 0.3, 0.92), (0.16, 0, 2.92), "iron"),
+        block("button", (0.12, 0.14, 0.22), (0.0, 0.14, 1.3), "iron"),
+    ]
+    for role, z in SIGNAL_LENSES.items():
+        parts.append(disc(f"lens_{role}", (SIGNAL_FACE, 0, z), 0.085, "dark_glass"))
+        parts.append(box(f"visor_{role}", (0.16, 0.2, 0.07), (SIGNAL_FACE - 0.02, 0, z + 0.1), M("iron"), taper=0.7))
+    if detailed:
+        parts.append(block("cap", (0.32, 0.34, 0.05), (0.16, 0, 3.4), "iron"))
+        parts.append(block("button_face", (0.01, 0.1, 0.1), (0.065, 0.14, 1.3), "yellow"))
+        parts += [block(f"bolt{i}", (0.02, 0.04, 0.04), (0.02, 0.17 * (1 if i else -1), 2.5 + 0.8 * (i // 2)), "chrome") for i in range(4)]
+    return parts
+
+
+def traffic_light():
+    return join("traffic_light", traffic_light_parts())
+
+
+def guard_rail_parts(detailed=True):
+    parts = [
+        block("post_a", (0.08, 0.08, 1.05), (-0.96, 0, 0.525), "iron"),
+        block("post_b", (0.08, 0.08, 1.05), (0.96, 0, 0.525), "iron"),
+        block("top", (2.0, 0.07, 0.07), (0, 0, 1.0), "white"),
+        block("middle", (1.92, 0.05, 0.05), (0, 0, 0.62), "iron"),
+        block("low", (1.92, 0.05, 0.05), (0, 0, 0.2), "iron"),
+    ]
+    if detailed:
+        parts += [block(f"bar{i}", (0.03, 0.03, 0.86), (-0.6 + 0.4 * i, 0, 0.57), "iron") for i in range(4)]
+    return parts
+
+
+def guard_rail():
+    return join("guard_rail", guard_rail_parts())
+
+
+def street_sign_parts(detailed=True):
+    parts = [
+        box("pole", (0.06, 0.06, 2.3), (0, 0, 0), M("iron")),
+        block("plate", (0.03, 0.66, 0.26), (0, 0, 2.43), "iron"),
+        face_quad("front", [(0.016, -0.3, 2.34), (0.016, 0.3, 2.34), (0.016, 0.3, 2.52), (0.016, -0.3, 2.52)], "white"),
+        face_quad("back", [(-0.016, 0.3, 2.34), (-0.016, -0.3, 2.34), (-0.016, -0.3, 2.52), (-0.016, 0.3, 2.52)], "white"),
+    ]
+    if detailed:
+        parts.append(block("cap", (0.1, 0.1, 0.04), (0, 0, 2.32), "iron"))
+    return parts
+
+
+def street_sign():
+    return join("street_sign", street_sign_parts())
+
+
+def banner_pole_parts(detailed=True):
+    profile = [(0.17, 0.0, "iron"), (0.08, 0.3, "iron"), (0.075, 4.3, "iron")]
+    parts = [
+        lathe("pole", profile, 6, "iron", math.pi / 6),
+        block("arm", (0.9, 0.05, 0.05), (0.45, 0, 4.1), "iron"),
+        block("flag", (0.55, 0.03, 1.8), (0.5, 0, 3.1), "banner"),
+        block("trim", (0.6, 0.04, 0.12), (0.5, 0, 2.2), "yellow"),
+    ]
+    if detailed:
+        parts.append(block("cap", (0.14, 0.14, 0.06), (0, 0, 4.33), "iron"))
+        parts.append(block("rail", (0.6, 0.04, 0.04), (0.5, 0, 4.0), "iron"))
+    return parts
+
+
+def banner_pole():
+    return join("banner_pole", banner_pole_parts())
+
+
+def bike_rack_parts(detailed=True):
+    sides = 4 if detailed else 3
+    parts = []
+    for i, x in enumerate((-0.45, 0.45)):
+        parts += [
+            strut(f"leg_a{i}", (x, -0.4, 0.0), (x, -0.4, 0.78), 0.035, "chrome", sides),
+            strut(f"leg_b{i}", (x, 0.4, 0.0), (x, 0.4, 0.78), 0.035, "chrome", sides),
+            strut(f"bar{i}", (x, -0.43, 0.78), (x, 0.43, 0.78), 0.035, "chrome", sides),
+        ]
+    if detailed:
+        parts += [block(f"foot{i}", (0.08, 0.9, 0.02), (x, 0, 0.01), "iron") for i, x in enumerate((-0.45, 0.45))]
+    return parts
+
+
+def bike_rack():
+    return join("bike_rack", bike_rack_parts())
+
+
 HIGH = {
     "tree_round": tree_round,
     "tree_tall": tree_tall,
@@ -961,6 +1079,12 @@ HIGH = {
     "stall": stall,
     "bin": bin_,
     "bollard": bollard,
+    "traffic_light": traffic_light,
+    "guard_rail": guard_rail,
+    "street_sign": street_sign,
+    "banner_pole": banner_pole,
+    "bike_rack": bike_rack,
+    **{role: (lambda role=role: join(role, signal_lamp(role))) for role in SIGNAL_LENSES},
 }
 
 MODELS = {
