@@ -184,6 +184,7 @@ def export(name, roots=None):
         export_apply=True,
         export_yup=True,
         export_texcoords=False,
+        export_attributes=True,
         export_normals=True,
         export_materials="EXPORT",
         export_extras=False,

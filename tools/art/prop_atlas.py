@@ -40,6 +40,7 @@ from city_props import (  # noqa: E402
     vault,
 )
 from citykit import _object, box, cylinder, join, reset, triangles  # noqa: E402
+from common import bake_vertex_ao  # noqa: E402
 
 ATLAS = 1024
 GAP = 12
@@ -461,6 +462,7 @@ def export_glb(path, obj, texcoords=True):
         export_apply=True,
         export_yup=True,
         export_texcoords=texcoords,
+        export_attributes=True,
         export_normals=True,
         export_materials="EXPORT",
         export_extras=False,
@@ -538,6 +540,7 @@ def main():
     if previews:
         for name, low in lows.items():
             export_glb(os.path.join(previews, f"low-{name}.glb"), low)
+    bake_vertex_ao(list(lows.values()))
     plain = export_materials()
     for name, low in lows.items():
         set_materials(low, plain)

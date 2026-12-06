@@ -1,5 +1,5 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from "three";
-import { wrapAngle } from "../game/angles.ts";
+import { wrapAngle } from "@taxiworld/shared";
 import { CHASE_FRAMINGS, type ChaseFraming } from "../game/framings.ts";
 import { CameraBoom, type GroundAt } from "./cameraBoom.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";

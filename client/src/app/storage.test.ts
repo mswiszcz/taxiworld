@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadGuideArrow, loadMuted, saveGuideArrow, saveMuted } from "./storage.ts";
+import {
+  loadGuideArrow,
+  loadLoadout,
+  loadMuted,
+  saveGuideArrow,
+  saveLoadout,
+  saveMuted,
+} from "./storage.ts";
 
 function stubStorage(store = new Map<string, string>()) {
   vi.stubGlobal("localStorage", {
@@ -77,6 +84,29 @@ describe("loadGuideArrow", () => {
 
     it("saves without throwing", () => {
       expect(() => saveGuideArrow(true)).not.toThrow();
+    });
+  });
+});
+
+describe("loadLoadout", () => {
+  beforeEach(() => stubStorage());
+
+  it("keeps the saved London body", () => {
+    saveLoadout({ car: "cabbie", driver: "dex", body: "london" });
+    expect(loadLoadout().body).toBe("london");
+  });
+
+  describe("without a saved body", () => {
+    it("uses the hackney", () => {
+      localStorage.setItem("taxiworld.loadout", JSON.stringify({ car: "hatch", driver: "dex" }));
+      expect(loadLoadout()).toEqual({ car: "hatch", driver: "dex", body: "hackney" });
+    });
+  });
+
+  describe("with an unknown body", () => {
+    it("uses the hackney", () => {
+      localStorage.setItem("taxiworld.loadout", JSON.stringify({ body: "limo" }));
+      expect(loadLoadout().body).toBe("hackney");
     });
   });
 });

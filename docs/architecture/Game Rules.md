@@ -339,8 +339,7 @@ Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are dou
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | Drift (`drift`)          | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                 | 1.5  |
 | Close Shave (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
-| Hop Over (`hop`)         | While airborne the cab passes over another cab or traffic car (horizontal centre distance < both radii, and its height above that car > 1 m `HOP_CLEARANCE`); paid on landing, once per hop, if airborne ≥ 0.5 s.                                     | 1    |
-| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp, never a hop) lands after ≥ 0.5 s airborne.                                                                                                                                      | 1.5  |
+| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                   | 1.5  |
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
 
@@ -355,7 +354,7 @@ amount     = base × multiplier   (rounded to pennies)
 
 The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
 
-Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS`, `HOP_CLEARANCE` in `server/src/game/tips.ts`.
+Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS` in `server/src/game/tips.ts`.
 
 ## Coins
 
@@ -409,7 +408,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 - One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
 - Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
 - At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
-- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, hops and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
+- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
 - The cab takes the other share: a glancing hit costs it far less speed than the old immovable traffic did, a head-on at speed still stops it hard.
 - A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
 - A knocked car that slides into another traffic car knocks that one too; walls stop it.
@@ -432,12 +431,14 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Real cars: same `stepCar` physics, effects and rules as humans; only their input comes from a pilot. Marked `bot: true` in the roster, never persisted.
 - Bots skip customers held for another cab (poach priority) like any other cab, and get interested people around them while empty like humans.
 - Spawning and splash respawns place cars on the ground (`createCarState(position, heading, world)`).
-- Route: A* over the road graph (`server/src/game/roadGraph.ts`): major, minor and service roads, nodes merged at shared points (0.5 m), edges whose line passes within 1.5 m of a building wall or over water dropped, largest connected component kept. Routes are cached (LRU, 1024 entries) and at most **4** route searches run per tick across all bots.
-- Goal, re-evaluated every second: carrying → the destination; otherwise, if allowed to poach (30 s since the last poach) and a poachable carrier is within 60 m with a clear line → chase it directly; otherwise the nearest available customer; otherwise a random road node.
+- Route: A* over the road graph (`shared/src/roadGraph.ts`, `path()`): major, minor and service roads, nodes merged at shared points (0.5 m), edges whose line passes within 1.5 m of a building wall or over water dropped, largest connected component kept. The route starts at the point of the road nearest the cab and ends at the point nearest the goal, then runs straight to the goal when that last stretch is clear. A cab more than 6 m from the road first drives to it. At most **4** route searches run per tick across all bots. A bot plans again when its goal has moved more than 3 m since the route was planned, when it is more than 15 m from its route, and after a stuck recovery.
+- Goal, re-evaluated every second: carrying → the destination; otherwise a chase (below); otherwise the nearest available customer; otherwise a random road node. A bot keeps the customer it is heading for unless another one is closer than **0.6 ×** its distance, and keeps its roam node until it is within 8 m of it, so it does not turn round every time the nearest target changes.
+- Chase: allowed to poach (30 s since the last poach) and a poachable carrier within 60 m with a clear line → steer straight at it. A chase lasts at most **6 s**, and the bot starts no new chase until **16 s** after the last one began.
 - A customer whose final approach from the route's end is blocked is skipped for 30 s; a blocked dropoff approach stops at the route's end.
-- Steering: aim at the next waypoint (reached within 8 m), steer = clamp(2 × angle error), target speed 0.85 × max speed, braking for turns sharper than 0.5 rad (corner speed 11 m/s, assumed braking 18 m/s²), stopping 4.5 m from a customer or 6 m from a destination. Facing more than 2 rad away from the aim point at low speed, it reverses with opposite lock.
-- Stuck (wanting > 3 m/s but below 1.5 m/s for 1.2 s): reverse with opposite lock for 1 s, then re-plan.
-- Items: Turbo Tea when carrying with more than 3 waypoints left; Oil Slick with a rival within 25 m behind; Hail Horn when empty with a customer within 60 m; Brolly Shield when carrying with a rival within 20 m; Pea-Souper with a rival within 80 m; Pigeon Strike with a carrier ahead within 150 m; Double-Decker while chasing a carrier within 30 m ahead; anything held for 15 s.
+- Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
+- Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.
+- Stuck (below 1.5 m/s, or below half the wanted speed when that is lower, for 1.2 s; never while stopped at a goal): for 1 s it backs out with opposite lock, or drives forward when it was stuck reversing in a three-point turn, then re-plans.
+- Items: Turbo Tea when carrying with more than 120 m of route left; Oil Slick with a rival within 25 m behind; Hail Horn when empty with a customer within 60 m; Brolly Shield when carrying with a rival within 20 m; Pea-Souper with a rival within 80 m; Pigeon Strike with a carrier ahead within 150 m; Double-Decker while chasing a carrier within 30 m ahead; anything held for 15 s.
 
 ## Collisions
 
@@ -447,20 +448,20 @@ Server-only tuning in `server/src/game/bots.ts`.
 ## Inputs
 
 - The newest input is used every tick until the next one arrives; inputs with a lower `seq` than the last one are ignored. `lastInputSeq` is echoed in `self` and resets to 0 on resume.
-- `hop` and `dash` are edge-triggered: applied on the next tick only.
-- Hop has a **1 s cooldown** from takeoff (`HOP_COOLDOWN` in shared physics).
+- `dash` is edge-triggered: applied on the next tick only.
 
 ## Wallet
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                 | Paid when                                                               | Reason in ledger |
-| ---------------------- | ----------------------------------------------------------------------- | ---------------- |
-| Street coins, trails   | Collected during the shift                                              | `shift`          |
-| [[#Shift payout]]      | Shift banked                                                            | `shift`          |
-| [[#Missions]] reward   | Mission completed                                                       | `shift`          |
-| [[#Challenges]] reward | Goal completed for the period                                           | `challenge`      |
-| [[#Ad bonus]]          | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
+| Source                    | Paid when                                                               | Reason in ledger |
+| ------------------------- | ----------------------------------------------------------------------- | ---------------- |
+| Street coins, trails      | Collected during the shift                                              | `shift`          |
+| [[#Shift payout]]         | Shift banked                                                            | `shift`          |
+| [[#Missions]] reward      | Mission completed                                                       | `shift`          |
+| [[#Challenges]] reward    | Goal completed for the period                                           | `challenge`      |
+| [[#Driving School]] stars | A lesson reaches a star it has not paid before                          | `school`         |
+| [[#Ad bonus]]             | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -518,7 +519,7 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 | Dash cooldown    | 0.5 s                                     |
 
 - A dash needs `nitro ≥ dashCost` and the cooldown at 0. It spends `dashCost` and starts the cooldown. Without enough nitro the dash input is ignored.
-- Every tip paid during a fare (drift, close shave, hop, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
+- Every tip paid during a fare (drift, close shave, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
 - The meter is sent to the owner as `self.nitro`.
 
 ## Tuning parts
@@ -531,20 +532,24 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 
 ## Cosmetics
 
-- Five kinds: `COSMETIC_KINDS` = paint, roof sign, trail, horn, outfit. Each kind has four items in `COSMETICS`. Emotes are not built.
-- Cosmetics are per account. One item per kind is equipped at a time and is visible to every player through `RosterEntry.cosmetics`.
-- Cosmetics change looks only; they never change physics or tips.
+- `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, outfit, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
+- Style is per account: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`; only the Hackney Classic today). Equipping a part on a car it doesn't fit is refused.
+- The number plate is free text per account (`plateError`: 2–8 of A–Z, 0–9, space, hyphen; the real UK format and offensive words are refused).
+- The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail, horn and outfit; `cabBuild` drops the rest.
+- Every player sees the effective build through `RosterEntry.build` ([[Protocol#Net ids and the roster]]).
+- Cosmetics change looks only; they never change physics or tips. Visual parts are cosmetics, not tuning: the cab's spec ignores them (test-enforced).
 
 ## Shop
 
 Buying and equipping need an account. Guests can read the shop but get `403` on every write.
 
-| Route                    | Body                          | Result                                                                                      |
-| ------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET /api/shop`          | –                             | `ShopState`: balance, owned items, tuning per car, equipped cosmetics. Guests get no items. |
-| `POST /api/shop/buy`     | `{ item }`                    | `200` new state. `400` unknown item, `402` not enough Cab Coins, `409` already owned.       |
-| `POST /api/shop/equip`   | `{ item, car? }`              | `200` new state. Tuning parts need `car`. `403` not owned.                                  |
-| `POST /api/shop/unequip` | `{ slot, car }` or `{ kind }` | `200` new state.                                                                            |
+| Route                    | Body                                           | Result                                                                                                                 |
+| ------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/shop`          | –                                              | `ShopState`: balance, owned items, tuning per car, equipped style, body-kit parts per car, plate. Guests get no items. |
+| `POST /api/shop/buy`     | `{ item }`                                     | `200` new state. `400` unknown item, `402` not enough Cab Coins, `409` already owned.                                  |
+| `POST /api/shop/equip`   | `{ item, car? }`                               | `200` new state. Tuning and body-kit parts need `car`; a part that doesn't fit the car is `400`. `403` not owned.      |
+| `POST /api/shop/unequip` | `{ slot, car }`, `{ part, car }` or `{ kind }` | `200` new state.                                                                                                       |
+| `POST /api/shop/plate`   | `{ plate }`                                    | `200` new state. Trimmed and upper-cased; `400` with the reason when `plateError` refuses it.                          |
 
 - Every write returns `403` for guests (`Register to use the shop`). Writes are rate-limited to **30 per minute**.
 - Prices come from `shopPrice`, in Cab Coins only. There is no premium currency and no real-money checkout.
@@ -631,6 +636,57 @@ Party shifts are banked like public shifts, with `party = true` ([[Server#Postgr
 | Leaderboard, personal bests      | Excluded (`party = false` filters in `server/src/db/shifts.ts`).          |
 | Metrics (`npm run metrics`)      | Reported as a separate party count, excluded from the public signals.     |
 | Party total and place            | Sum of round money. Results sort by total, and tied totals share a place. |
+
+## Driving School
+
+Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and thresholds are in `shared/src/schoolLessons.ts`. A lesson runs in the browser. The server receives only the result ([[Protocol#Driving School]]).
+
+### Run rules
+
+- A run ends when its score is set or its time limit runs out.
+- A Drift Slalom run that times out scores the gates hit so far.
+- A Three Fares run that times out has no score.
+- A Bridge Jump run that times out before a launch has no score. A run in the air does not time out: it continues until it lands.
+
+### Lessons
+
+| Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
+| ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
+| Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 40 m    |
+| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 37 s    |
+
+### Drift Slalom
+
+- Ten gates, 9 m wide. Gate `i` sits at `x = −110 m + 22 m × i`. Even gates are centred at `y = −110 m + 3.5 m`, odd gates at `y = −110 m − 3.5 m`.
+- The run starts at (−175 m, −110 m), heading east.
+- A gate is crossed when the car's path over one tick crosses the gate line between its ends.
+- Gates are taken in order. A crossing takes the first untaken gate the path crosses, and gates passed on the way are not counted.
+- A crossing is a hit when the car is drifting on that tick, otherwise a miss.
+- The run ends after the tenth gate. Its score is the hit count.
+
+### Bridge Jump
+
+- The lip is at (−126 m, 110 m), heading east. A ramp 9 m long, 8 m wide and 2.2 m high ends at the lip.
+- The water channel starts 3 m past the lip, is 14 m long and 36 m wide.
+- The run arms on the first physics launch. Its score is set on the next landing.
+- Distance is the car's centre measured along the heading from the lip, to 0.1 m, capped at 200 m.
+- A landing less than 1 m past the lip does not end the run. The run waits for another launch.
+- The 1-star threshold is the channel's far edge (17 m past the lip) plus the 5 m car length.
+
+### Three Fares
+
+- The cab starts at (−140 m, −50 m), heading north.
+- Fares alternate pickup and dropoff: (−140 m, 30 m) to (−60 m, 50 m), then (−40 m, −10 m) to (40 m, −50 m), then (60 m, 30 m) to (−20 m, 50 m).
+- A stop counts when the car is within 6 m of the target, at 1.5 m/s or less, and not airborne.
+- The run ends at the last dropoff. Its score is the seconds left, to 0.1 s, never below 0.
+
+### Stars and payout
+
+- Stars are the number of thresholds the score reaches. A score equal to a threshold earns it. Three Fares has a 0 s threshold, so any finished run earns one star.
+- Each star pays `SCHOOL.coinsPerStar` = 10 Cab Coins, once per owner and lesson star: [[Server#Driving School]].
+- The server checks the score with `isPossibleScore`: it must be finite, from 0 up to the lesson maximum, and a Drift Slalom score must be a whole number. The check does not prove the run was real. The browser measures the score, so the server only rejects impossible values.
+- `POST /api/school/results` accepts 30 requests per minute per IP.
 
 ## Related
 

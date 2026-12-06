@@ -1,7 +1,50 @@
+import partNodePattern from "./partNode.json" with { type: "json" };
+import type { CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
-export const COSMETIC_KINDS = ["paint", "roofSign", "trail", "horn", "outfit"] as const;
+export const STYLE_KINDS = [
+  "paint",
+  "roofSign",
+  "trail",
+  "horn",
+  "outfit",
+  "finish",
+  "windowTint",
+  "lightTint",
+  "decalBand",
+  "decalStripe",
+  "decalGraphic",
+] as const;
+export type StyleKind = (typeof STYLE_KINDS)[number];
+
+export const PART_SLOTS = [
+  "frontBumper",
+  "rearBumper",
+  "skirts",
+  "hood",
+  "spoiler",
+  "rims",
+  "tyres",
+  "mirrors",
+  "exhaust",
+] as const;
+export type PartSlot = (typeof PART_SLOTS)[number];
+
+const PART_NODE = new RegExp(partNodePattern.pattern);
+
+export function partNode(name: string): [PartSlot, number] | undefined {
+  const match = PART_NODE.exec(name);
+  const slot = PART_SLOTS.find((candidate) => candidate === match?.[1]);
+  return slot && [slot, Number(match![2])];
+}
+
+// Append-only (see encodeBuild): never remove or reorder kinds or ids. A new kind goes at the end of
+// COSMETIC_KINDS, after PART_SLOTS; a new id goes at the end of COSMETIC_IDS. At most 35 ids per kind.
+export const COSMETIC_KINDS = [...STYLE_KINDS, ...PART_SLOTS] as const;
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
+
+export const PAINT_FINISHES = ["gloss", "metallic", "pearl", "matte"] as const;
+export type PaintFinish = (typeof PAINT_FINISHES)[number];
 
 export const COSMETIC_IDS = [
   "paintRacingGreen",
@@ -24,6 +67,34 @@ export const COSMETIC_IDS = [
   "outfitTweedBrown",
   "outfitHiVis",
   "outfitOxfordRed",
+  "finishMetallic",
+  "finishPearl",
+  "finishMatte",
+  "windowTintSmoke",
+  "windowTintBronze",
+  "windowTintBlue",
+  "lightTintIce",
+  "lightTintAmber",
+  "lightTintViolet",
+  "bandOff",
+  "bandRacing",
+  "stripeTwinWhite",
+  "stripeTwinBlack",
+  "stripeSpeed",
+  "graphicFlames",
+  "graphicNumber",
+  "graphicBolt",
+  "frontBumperSport",
+  "rearBumperDiffuser",
+  "skirtsSport",
+  "hoodScoop",
+  "spoilerLip",
+  "spoilerDelete",
+  "rimsDish",
+  "rimsSplit",
+  "tyresLow",
+  "tyresBalloon",
+  "exhaustOval",
 ] as const;
 export type CosmeticId = (typeof COSMETIC_IDS)[number];
 
@@ -33,7 +104,10 @@ export interface Cosmetic {
   name: string;
   price: number;
   value: string;
+  cars?: readonly CarId[];
 }
+
+const CAB_ONLY: readonly CarId[] = ["cabbie"];
 
 export const COSMETICS: Record<CosmeticId, Cosmetic> = {
   paintRacingGreen: {
@@ -140,9 +214,222 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     price: 200,
     value: "#7a1f2b",
   },
+  finishMetallic: {
+    id: "finishMetallic",
+    kind: "finish",
+    name: "Metallic",
+    price: 150,
+    value: "metallic",
+  },
+  finishPearl: { id: "finishPearl", kind: "finish", name: "Pearl", price: 220, value: "pearl" },
+  finishMatte: { id: "finishMatte", kind: "finish", name: "Matte", price: 180, value: "matte" },
+  windowTintSmoke: {
+    id: "windowTintSmoke",
+    kind: "windowTint",
+    name: "Smoke Tint",
+    price: 90,
+    value: "#050608",
+  },
+  windowTintBronze: {
+    id: "windowTintBronze",
+    kind: "windowTint",
+    name: "Bronze Tint",
+    price: 110,
+    value: "#3a2410",
+  },
+  windowTintBlue: {
+    id: "windowTintBlue",
+    kind: "windowTint",
+    name: "Blue Tint",
+    price: 110,
+    value: "#0c2a4a",
+  },
+  lightTintIce: {
+    id: "lightTintIce",
+    kind: "lightTint",
+    name: "Ice Lamps",
+    price: 80,
+    value: "#cfe6ff",
+  },
+  lightTintAmber: {
+    id: "lightTintAmber",
+    kind: "lightTint",
+    name: "Amber Lamps",
+    price: 80,
+    value: "#ffbf5e",
+  },
+  lightTintViolet: {
+    id: "lightTintViolet",
+    kind: "lightTint",
+    name: "Violet Lamps",
+    price: 120,
+    value: "#c7a3ff",
+  },
+  bandOff: {
+    id: "bandOff",
+    kind: "decalBand",
+    name: "No Chequers",
+    price: 40,
+    value: "off",
+    cars: CAB_ONLY,
+  },
+  bandRacing: {
+    id: "bandRacing",
+    kind: "decalBand",
+    name: "Racing Chequers",
+    price: 160,
+    value: "racing",
+    cars: CAB_ONLY,
+  },
+  stripeTwinWhite: {
+    id: "stripeTwinWhite",
+    kind: "decalStripe",
+    name: "Twin Stripes White",
+    price: 180,
+    value: "twin:#f5f5f5",
+    cars: CAB_ONLY,
+  },
+  stripeTwinBlack: {
+    id: "stripeTwinBlack",
+    kind: "decalStripe",
+    name: "Twin Stripes Black",
+    price: 180,
+    value: "twin:#1b1b1f",
+    cars: CAB_ONLY,
+  },
+  stripeSpeed: {
+    id: "stripeSpeed",
+    kind: "decalStripe",
+    name: "Speed Stripe",
+    price: 140,
+    value: "speed:#1b1b1f",
+    cars: CAB_ONLY,
+  },
+  graphicFlames: {
+    id: "graphicFlames",
+    kind: "decalGraphic",
+    name: "Flames",
+    price: 260,
+    value: "flames:#ff6a00",
+    cars: CAB_ONLY,
+  },
+  graphicNumber: {
+    id: "graphicNumber",
+    kind: "decalGraphic",
+    name: "Race Number 07",
+    price: 150,
+    value: "number:#1b1b1f",
+    cars: CAB_ONLY,
+  },
+  graphicBolt: {
+    id: "graphicBolt",
+    kind: "decalGraphic",
+    name: "Lightning Bolt",
+    price: 200,
+    value: "bolt:#5b2bc2",
+    cars: CAB_ONLY,
+  },
+  frontBumperSport: {
+    id: "frontBumperSport",
+    kind: "frontBumper",
+    name: "Sport Splitter",
+    price: 220,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  rearBumperDiffuser: {
+    id: "rearBumperDiffuser",
+    kind: "rearBumper",
+    name: "Diffuser",
+    price: 200,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  skirtsSport: {
+    id: "skirtsSport",
+    kind: "skirts",
+    name: "Sport Skirts",
+    price: 180,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  hoodScoop: {
+    id: "hoodScoop",
+    kind: "hood",
+    name: "Scoop Bonnet",
+    price: 240,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  spoilerLip: {
+    id: "spoilerLip",
+    kind: "spoiler",
+    name: "Lip Spoiler",
+    price: 120,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  spoilerDelete: {
+    id: "spoilerDelete",
+    kind: "spoiler",
+    name: "Spoiler Delete",
+    price: 60,
+    value: "2",
+    cars: CAB_ONLY,
+  },
+  rimsDish: {
+    id: "rimsDish",
+    kind: "rims",
+    name: "Dish Rims",
+    price: 200,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  rimsSplit: {
+    id: "rimsSplit",
+    kind: "rims",
+    name: "Split Six Rims",
+    price: 260,
+    value: "2",
+    cars: CAB_ONLY,
+  },
+  tyresLow: {
+    id: "tyresLow",
+    kind: "tyres",
+    name: "Low Profile",
+    price: 140,
+    value: "1",
+    cars: CAB_ONLY,
+  },
+  tyresBalloon: {
+    id: "tyresBalloon",
+    kind: "tyres",
+    name: "Balloon Tyres",
+    price: 140,
+    value: "2",
+    cars: CAB_ONLY,
+  },
+  exhaustOval: {
+    id: "exhaustOval",
+    kind: "exhaust",
+    name: "Oval Tip",
+    price: 110,
+    value: "1",
+    cars: CAB_ONLY,
+  },
 };
 
 export type CosmeticLoadout = Partial<Record<CosmeticKind, CosmeticId>>;
+export type StyleLoadout = Partial<Record<StyleKind, CosmeticId>>;
+export type PartLoadout = Partial<Record<PartSlot, CosmeticId>>;
+
+export function isPartSlot(kind: string): kind is PartSlot {
+  return (PART_SLOTS as readonly string[]).includes(kind);
+}
+
+export function fitsCar(id: CosmeticId, car: CarId): boolean {
+  return COSMETICS[id].cars?.includes(car) ?? true;
+}
 
 export type ShopItemId = TuningPartId | CosmeticId;
 

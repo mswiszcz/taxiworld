@@ -27,7 +27,6 @@ interface Rig {
   glass: Mesh;
   driver: Group;
   arm: Object3D;
-  lights: Group;
   steering: Object3D;
 }
 
@@ -55,15 +54,13 @@ function buildRig(): Rig {
   steering.name = "steering_wheel";
   steering.position.set(0.52, 1.32, 0.42);
   const body = new Mesh(new BoxGeometry(4, 1, 1.9), new MeshBasicMaterial({ name: "paint" }));
-  const lights = new Group();
-  lights.name = "lights";
-  frame.add(glass, seat, body, lights, steering);
+  frame.add(glass, seat, body, steering);
   chassis.add(frame);
   model.add(chassis);
   root.add(model);
   root.position.set(10, 2, -20);
   root.rotation.y = 0.7;
-  return { root, model, chassis, body, glass, driver, arm, lights, steering };
+  return { root, model, chassis, body, glass, driver, arm, steering };
 }
 
 function director(view: CameraView) {
@@ -311,16 +308,6 @@ describe("CameraDirector own cab trim", () => {
     expect([rig.glass.visible, rig.driver.visible]).toEqual([true, true]);
   });
 
-  it("hides own lamp glare on the hood", () => {
-    const rig = buildRig();
-    const { director: cameraDirector } = director("hood");
-    frameIn(cameraDirector, rig);
-    expect(rig.lights.visible).toBe(false);
-    cameraDirector.view = "far";
-    frameIn(cameraDirector, rig);
-    expect(rig.lights.visible).toBe(true);
-  });
-
   it("restores the cab in a chase view", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("cockpit");
@@ -393,16 +380,6 @@ describe("CameraDirector own cab trim", () => {
   });
 
   describe("when a moment pulls the camera out", () => {
-    it("keeps lamp glare hidden", () => {
-      const rig = buildRig();
-      const { camera, director: cameraDirector } = director("hood");
-      frameIn(cameraDirector, rig);
-      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
-      camera.position.x += 5;
-      cameraDirector.settle();
-      expect(rig.lights.visible).toBe(false);
-    });
-
     it("shows the whole cab", () => {
       const rig = buildRig();
       const { camera, director: cameraDirector } = director("cockpit");

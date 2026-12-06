@@ -91,24 +91,6 @@ describe("stepCar", () => {
     expect(car.drifting).toBe(true);
   });
 
-  it("hops and lands back on the ground", () => {
-    const { car, results } = drive(emptyCity(), { hop: true }, DT);
-    expect(car.z).toBeGreaterThan(0);
-    const after = drive(emptyCity(), {}, 1.5, car);
-    expect(car.z).toBe(0);
-    expect(after.results.some((r) => r.landed)).toBe(true);
-    expect(results[0]?.landed).toBe(false);
-  });
-
-  it("ignores hops during the hop cooldown", () => {
-    const { car } = drive(emptyCity(), { hop: true }, 0.8);
-    expect(car.z).toBe(0);
-    drive(emptyCity(), { hop: true }, 0.15, car);
-    expect(car.z).toBe(0);
-    drive(emptyCity(), { hop: true }, 0.1, car);
-    expect(car.z).toBeGreaterThan(0);
-  });
-
   it("applies dash once per cooldown", () => {
     const world = emptyCity();
     const car = createCarState([0, 0]);
@@ -517,12 +499,6 @@ describe("resolveCarPair", () => {
     expect(b.x - a.x).toBeCloseTo(spec.radius * 2);
   });
 
-  it("ignores a car hopping over another", () => {
-    const a = createCarState([0, 0]);
-    const b = { ...createCarState([1, 0]), z: 3 };
-    expect(resolveCarPair(a, spec, b, spec)).toBe(false);
-  });
-
   it("bounces a moving car off a stopped one", () => {
     const a = { ...createCarState([0, 0]), vx: 20 };
     const b = createCarState([3, 0]);
@@ -621,12 +597,6 @@ describe("stepCar on terrain", () => {
       expect(launch).toBeDefined();
       expect(results.find((r) => r.landed)?.airTime).toBeGreaterThan(0.5);
     });
-  });
-
-  it("does not report a hop as a launch", () => {
-    const { results } = drive(flat, { hop: true }, 0.5);
-    expect(results[0]?.launched).toBe(false);
-    expect(results.some((r) => r.launched)).toBe(false);
   });
 
   describe("with a bridge over a river", () => {

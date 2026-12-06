@@ -4,9 +4,10 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from cabbie import cabbie  # noqa: E402
+from cabbie import export_cabbie  # noqa: E402
 from common import (  # noqa: E402
     Builder,
+    bake_vertex_ao,
     beam,
     box,
     clear_materials,
@@ -84,6 +85,7 @@ def materials(shape):
         "light_head": material("light_head", "#FFF6D8", 0.3, emission="#FFF0C0", strength=1.5),
         "light_brake": material("light_brake", "#C0101A", 0.4, emission="#FF2A2A", strength=0.3),
         "light_indicator": material("light_indicator", "#FF9A1A", 0.4),
+        "light_reverse": material("light_reverse", "#F4F1E6", 0.3),
         "sign": material(f"sign_{shape.sign_color}", shape.sign_color, 0.4, emission=shape.sign_color, strength=0.6),
         "sign_text": material("sign_text", "#1B1B1F", 0.6),
         "plate": material("plate", "#F4F1E6", 0.5),
@@ -210,7 +212,11 @@ def lights(s, builder, mats):
         else:
             builder.add(box((0.06, 0.34, 0.16), (front, y, light_z), bevel=0.02), mats["light_head"])
         tail_z = s.deck - 0.16
-        builder.add(box((0.06, 0.3, 0.2), (rear, y, tail_z), bevel=0.02), mats["light_brake"])
+        if s.taxi:
+            builder.add(box((0.06, 0.3, 0.13), (rear, y, tail_z + 0.035), bevel=0.02), mats["light_brake"])
+            builder.add(box((0.06, 0.3, 0.07), (rear, y, tail_z - 0.065), bevel=0.01), mats["light_reverse"])
+        else:
+            builder.add(box((0.06, 0.3, 0.2), (rear, y, tail_z), bevel=0.02), mats["light_brake"])
         builder.add(box((0.06, 0.12, 0.2), (rear, y - side * 0.24, tail_z), bevel=0.01), mats["light_indicator"])
         mirror = box((0.12, 0.16, 0.12), (s.cabin_front - 0.05, side * (s.half_width + 0.08), s.belt + 0.08), 0.02)
         builder.add(mirror, mats["paint"])
@@ -487,18 +493,19 @@ def bus():
 
 
 def build():
-    reset_scene()
-    clear_materials()
-    export([cabbie()], "cabbie.glb")
+    export_cabbie()
     for name, shape in TAXIS.items():
         reset_scene()
         clear_materials()
-        export([vehicle(name, shape)], f"{name}.glb")
+        roots = [vehicle(name, shape)]
+        bake_vertex_ao(roots)
+        export(roots, f"{name}.glb")
     reset_scene()
     clear_materials()
     traffic = [vehicle(name, shape, f"{name}_") for name, shape in TRAFFIC.items()]
     traffic.append(vehicle("blackcab", blackcab(), "blackcab_"))
     traffic.append(bus())
+    bake_vertex_ao(traffic)
     export(traffic, "traffic.glb")
 
 

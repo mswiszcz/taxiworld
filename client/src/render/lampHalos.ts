@@ -35,9 +35,9 @@ const LAMP_OUTSET = 0.05;
 const LAMP_INSET = 0.15;
 const STYLES: Record<LampKind, HaloStyle> = {
   head: { color: new Color("#fff1c4"), size: 0.85, strength: 0.38 },
-  tail: { color: new Color("#ff2a2a"), size: 0.7, strength: 0.22 },
+  tail: { color: new Color("#ff2a2a"), size: 0.45, strength: 0.22 },
 };
-const BRAKING = { strength: 0.72, grow: 1.35 };
+const BRAKING = { strength: 0.6, grow: 1.15 };
 const FADE = { edgeOn: 0.05, full: 0.65, near: 100, far: 120 };
 const DISPLAY_SPACE_STRENGTH = 0.35;
 const INITIAL_CAPACITY = 64;

@@ -73,6 +73,8 @@ describe("GET /api/shop", () => {
       owned: [],
       tuning: { cabbie: {}, roadster: {}, hatch: {} },
       cosmetics: {},
+      parts: { cabbie: {}, roadster: {}, hatch: {} },
+      plate: null,
     });
   });
 
@@ -188,6 +190,97 @@ describe("POST /api/shop/equip", () => {
     const guest = await guestToken();
     expect((await post("/api/shop/equip", { item: "hornDuck" }, guest.token)).statusCode).toBe(403);
   });
+
+  describe("with a body-kit part", () => {
+    it("fits it to the chosen car only", async () => {
+      await own("hoodScoop");
+      const response = await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
+      expect(response.json().parts).toEqual({
+        cabbie: { hood: "hoodScoop" },
+        roadster: {},
+        hatch: {},
+      });
+      expect(response.json().cosmetics).toEqual({});
+    });
+
+    it("joins the style in the cab loadout", async () => {
+      await own("hoodScoop", "paintRacingGreen");
+      await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
+      await post("/api/shop/equip", { item: "paintRacingGreen" });
+      expect((await loadout()).cosmetics).toEqual({ hood: "hoodScoop", paint: "paintRacingGreen" });
+    });
+
+    it("leaves it off other cars", async () => {
+      await own("hoodScoop");
+      await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
+      const roadster = await new LoadoutRepository(database.pool).load(userId, false, "roadster");
+      expect(roadster.cosmetics).toEqual({});
+    });
+
+    it("refuses a part not owned", async () => {
+      const response = await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
+      expect(response.statusCode).toBe(403);
+      expect(
+        (await new LoadoutRepository(database.pool).load(userId, false, "cabbie")).cosmetics,
+      ).toEqual({});
+    });
+
+    it("refuses it without a car", async () => {
+      await own("hoodScoop");
+      expect((await post("/api/shop/equip", { item: "hoodScoop" })).statusCode).toBe(400);
+    });
+
+    it("refuses a car it doesn't fit", async () => {
+      await own("hoodScoop");
+      const response = await post("/api/shop/equip", { item: "hoodScoop", car: "roadster" });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "That part doesn't fit this car" });
+    });
+  });
+});
+
+describe("a stored plate", () => {
+  describe("with text the filter now refuses", () => {
+    it("is neither loaded nor shown", async () => {
+      await database.pool.query("INSERT INTO cab_plates (user_id, plate) VALUES ($1, $2)", [
+        userId,
+        "AB12 CDE",
+      ]);
+      const loadouts = new LoadoutRepository(database.pool);
+      expect((await loadouts.load(userId, false, "cabbie")).plate).toBeUndefined();
+      expect((await loadouts.state(userId, false)).plate).toBeNull();
+    });
+  });
+});
+
+describe("POST /api/shop/plate", () => {
+  it("stores the plate in caps", async () => {
+    const response = await post("/api/shop/plate", { plate: " cab 42 " });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().plate).toBe("CAB 42");
+    expect((await new LoadoutRepository(database.pool).load(userId, false, "hatch")).plate).toBe(
+      "CAB 42",
+    );
+  });
+
+  it("replaces an earlier plate", async () => {
+    await post("/api/shop/plate", { plate: "FIRST" });
+    expect((await post("/api/shop/plate", { plate: "SECOND" })).json().plate).toBe("SECOND");
+  });
+
+  it.each([
+    ["a real plate format", "AB12 CDE"],
+    ["one character", "X"],
+    ["symbols", "CAB!"],
+    ["a missing plate", undefined],
+  ])("refuses %s", async (_case, plate) => {
+    expect((await post("/api/shop/plate", { plate })).statusCode).toBe(400);
+  });
+
+  it("refuses guests", async () => {
+    const guest = await guestToken();
+    expect((await post("/api/shop/plate", { plate: "CAB 1" }, guest.token)).statusCode).toBe(403);
+  });
 });
 
 describe("POST /api/shop/unequip", () => {
@@ -206,6 +299,13 @@ describe("POST /api/shop/unequip", () => {
   it("removes a cosmetic kind", async () => {
     const response = await post("/api/shop/unequip", { kind: "horn" });
     expect(response.json().cosmetics).toEqual({});
+  });
+
+  it("removes a body-kit part from a car", async () => {
+    await own("spoilerLip");
+    await post("/api/shop/equip", { item: "spoilerLip", car: "cabbie" });
+    const response = await post("/api/shop/unequip", { part: "spoiler", car: "cabbie" });
+    expect(response.json().parts.cabbie).toEqual({});
   });
 
   it("refuses an unknown slot", async () => {
@@ -233,6 +333,10 @@ describe("LoadoutRepository.load", () => {
     );
     await database.pool.query(
       "INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, 'paint', 'hornDuck')",
+      [userId],
+    );
+    await database.pool.query(
+      "INSERT INTO equipped_parts (user_id, car, slot, item) VALUES ($1, 'cabbie', 'hood', 'rimsDish')",
       [userId],
     );
     expect(await repository().load(userId, false, "cabbie")).toEqual({

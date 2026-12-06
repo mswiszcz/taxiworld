@@ -4,13 +4,17 @@ import {
   TUNING_PARTS,
   isShopItemId,
   isTuningPart,
+  plateError,
   shopPrice,
   type CarId,
   type CosmeticId,
   type CosmeticKind,
-  type CosmeticLoadout,
+  type PartLoadout,
+  type PartSlot,
   type ShopItemId,
   type ShopState,
+  type StyleKind,
+  type StyleLoadout,
   type TuningLoadout,
   type TuningPartId,
   type TuningSlot,
@@ -21,7 +25,8 @@ import { inTransaction } from "./transaction.ts";
 import { WalletRepository } from "./wallet.ts";
 
 export type BuyResult = "bought" | "owned" | "poor";
-export type EquipTarget = { car: CarId; slot: TuningSlot } | { kind: CosmeticKind };
+export type EquipTarget =
+  { car: CarId; slot: TuningSlot } | { car: CarId; part: PartSlot } | { kind: StyleKind };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,12 +40,12 @@ function tuningPartFor(slot: string, item: string): TuningPartId | null {
   return isShopItemId(item) && isTuningPart(item) && TUNING_PARTS[item].slot === slot ? item : null;
 }
 
-function cosmeticFor(kind: string, item: string): CosmeticId | null {
+function cosmeticFor(kind: CosmeticKind, item: string): CosmeticId | null {
   return isShopItemId(item) && !isTuningPart(item) && COSMETICS[item].kind === kind ? item : null;
 }
 
-function emptyTuning(): Record<CarId, TuningLoadout> {
-  return Object.fromEntries(CAR_IDS.map((car) => [car, {}])) as Record<CarId, TuningLoadout>;
+function perCar<T>(): Record<CarId, T> {
+  return Object.fromEntries(CAR_IDS.map((car) => [car, {}])) as Record<CarId, T>;
 }
 
 export class LoadoutRepository implements LoadoutSource {
@@ -52,19 +57,28 @@ export class LoadoutRepository implements LoadoutSource {
 
   async load(ownerId: string, guest: boolean, car: CarId): Promise<Loadout> {
     if (guest || !UUID.test(ownerId)) return { tuning: {}, cosmetics: {} };
-    const [tuning, cosmetics] = await Promise.all([this.tuning(ownerId), this.cosmetics(ownerId)]);
-    return { tuning: tuning[car], cosmetics };
+    const [tuning, cosmetics, parts, plate] = await Promise.all([
+      this.tuning(ownerId),
+      this.cosmetics(ownerId),
+      this.parts(ownerId),
+      this.plate(ownerId),
+    ]);
+    return { tuning: tuning[car], cosmetics: { ...cosmetics, ...parts[car] }, plate };
   }
 
   async state(ownerId: string, guest: boolean): Promise<ShopState> {
     const balance = await this.wallet.balance(ownerId);
-    if (guest) return { balance, owned: [], tuning: emptyTuning(), cosmetics: {} };
-    return {
-      balance,
-      owned: await this.owned(ownerId),
-      tuning: await this.tuning(ownerId),
-      cosmetics: await this.cosmetics(ownerId),
-    };
+    if (guest) {
+      return { balance, owned: [], tuning: perCar(), cosmetics: {}, parts: perCar(), plate: null };
+    }
+    const [owned, tuning, cosmetics, parts, plate] = await Promise.all([
+      this.owned(ownerId),
+      this.tuning(ownerId),
+      this.cosmetics(ownerId),
+      this.parts(ownerId),
+      this.plate(ownerId),
+    ]);
+    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null };
   }
 
   async owned(userId: string): Promise<ShopItemId[]> {
@@ -110,11 +124,27 @@ export class LoadoutRepository implements LoadoutSource {
     );
   }
 
+  async equipPart(userId: string, car: CarId, item: CosmeticId): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO equipped_parts (user_id, car, slot, item) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, car, slot) DO UPDATE SET item = EXCLUDED.item`,
+      [userId, car, COSMETICS[item].kind, item],
+    );
+  }
+
   async equipCosmetic(userId: string, item: CosmeticId): Promise<void> {
     await this.pool.query(
       `INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, $2, $3)
        ON CONFLICT (user_id, kind) DO UPDATE SET item = EXCLUDED.item`,
       [userId, COSMETICS[item].kind, item],
+    );
+  }
+
+  async setPlate(userId: string, plate: string): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO cab_plates (user_id, plate) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET plate = EXCLUDED.plate`,
+      [userId, plate],
     );
   }
 
@@ -124,6 +154,13 @@ export class LoadoutRepository implements LoadoutSource {
         userId,
         target.kind,
       ]);
+      return;
+    }
+    if ("part" in target) {
+      await this.pool.query(
+        "DELETE FROM equipped_parts WHERE user_id = $1 AND car = $2 AND slot = $3",
+        [userId, target.car, target.part],
+      );
       return;
     }
     await this.pool.query(
@@ -137,7 +174,7 @@ export class LoadoutRepository implements LoadoutSource {
       "SELECT car, slot, item FROM equipped_tuning WHERE user_id = $1",
       [userId],
     );
-    const tuning = emptyTuning();
+    const tuning = perCar<TuningLoadout>();
     for (const row of rows) {
       const part = tuningPartFor(row.slot, row.item);
       if (part && row.car in tuning) tuning[row.car as CarId][row.slot] = part;
@@ -145,16 +182,38 @@ export class LoadoutRepository implements LoadoutSource {
     return tuning;
   }
 
-  private async cosmetics(userId: string): Promise<CosmeticLoadout> {
-    const { rows } = await this.pool.query<{ kind: CosmeticKind; item: string }>(
+  private async cosmetics(userId: string): Promise<StyleLoadout> {
+    const { rows } = await this.pool.query<{ kind: StyleKind; item: string }>(
       "SELECT kind, item FROM equipped_cosmetics WHERE user_id = $1",
       [userId],
     );
-    const cosmetics: CosmeticLoadout = {};
+    const cosmetics: StyleLoadout = {};
     for (const row of rows) {
       const cosmetic = cosmeticFor(row.kind, row.item);
       if (cosmetic) cosmetics[row.kind] = cosmetic;
     }
     return cosmetics;
+  }
+
+  private async parts(userId: string): Promise<Record<CarId, PartLoadout>> {
+    const { rows } = await this.pool.query<{ car: string; slot: PartSlot; item: string }>(
+      "SELECT car, slot, item FROM equipped_parts WHERE user_id = $1",
+      [userId],
+    );
+    const parts = perCar<PartLoadout>();
+    for (const row of rows) {
+      const part = cosmeticFor(row.slot, row.item);
+      if (part && row.car in parts) parts[row.car as CarId][row.slot] = part;
+    }
+    return parts;
+  }
+
+  private async plate(userId: string): Promise<string | undefined> {
+    const { rows } = await this.pool.query<{ plate: string }>(
+      "SELECT plate FROM cab_plates WHERE user_id = $1",
+      [userId],
+    );
+    const plate = rows[0]?.plate;
+    return plate && !plateError(plate) ? plate : undefined;
   }
 }

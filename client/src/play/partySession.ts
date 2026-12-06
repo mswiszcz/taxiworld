@@ -133,6 +133,7 @@ export class PartySession {
       party: code,
       car: loadout.car,
       driver: loadout.driver,
+      body: loadout.body,
       platform,
     };
   }

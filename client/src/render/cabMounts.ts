@@ -26,7 +26,6 @@ export interface CabMounts {
   hood: Vector3;
   cockpit: Vector3;
   trim: Object3D[];
-  glare: Object3D[];
   shell: ShellPanel[];
   wheel: Mesh | undefined;
 }
@@ -67,14 +66,12 @@ export function findCabMounts(root: Object3D): CabMounts | undefined {
   const cockpit = seat
     ? EYE_ABOVE_SEAT.clone().applyMatrix4(relative(seat))
     : new Vector3(0, outline.max.y + FALLBACK_LIFT, 0);
-  const lights = chassis.getObjectByName("lights");
   return {
     root,
     chassis,
     hood,
     cockpit,
     trim: [...glass, ...drivers],
-    glare: lights ? [lights] : [],
     shell: shellOf(chassis, [...drivers, ...passengers(chassis)]),
     wheel: rimFor(chassis.getObjectByName("steering_wheel")),
   };
@@ -82,7 +79,6 @@ export function findCabMounts(root: Object3D): CabMounts | undefined {
 
 export function trimCab(mounts: CabMounts, { view, seated }: CabTrim): void {
   const inside = seated && view === "cockpit";
-  for (const lamp of mounts.glare) lamp.visible = !view;
   for (const part of mounts.trim) part.visible = !inside;
   for (const panel of mounts.shell) panel.mesh.material = inside ? panel.inside : panel.outside;
   if (mounts.wheel) mounts.wheel.visible = inside;

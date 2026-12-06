@@ -12,14 +12,18 @@ The assets that go through Tripo image-to-3D, per the split in [[Tripo Reference
 
 Input for each asset: the multiview crops in `tools/art/tripo/out/<name>/{front,right,back,left}.png` (git-ignored). Every board is reviewed and in the gallery.
 
+Export checklist, file names, drop folder and what to model for faces: [[Model Delivery]].
+
 ## After Tripo, for every asset (mobile rule)
+
+Steps 1–3 are `tools/art/intake.py` (`npm run art:intake -- tools/art/tripo/models/<name>.glb`, see [[Model Delivery#What intake does]]). The cab is the exception: [[Cab Customisation]] defines its cut.
 
 Taxiworld targets phones, so whatever can be baked is baked:
 
 1. Decimate to the triangle budget below and keep only the silhouette as geometry.
 2. UV-unwrap and bake Tripo's texture, plus its relief, into a shared atlas: one for the character kit, one for animals, and the cab on its own.
 3. Rename nodes and materials to the client's contract ([[Vehicles and Characters]], [[Animals]]), set the origin, and fix the facing (+X forward).
-4. Clothing and hair must fit the base body of the same height (1.75 m male, 1.68 m female). Fit them in Blender against `body_base_*`.
+4. Clothing and hair must fit the base body of the same height (1.75 m male, 1.68 m female). They are delivered already fitted on `body_base_*`; intake checks the fit ([[Model Delivery#Pieces]]).
 
 ## 1. Player cab (1)
 
@@ -70,6 +74,7 @@ The 11 whole-character boards (`driver`, the four `driver_outfit_*`, six `ped_*`
 
 ## Related
 
+- [[Model Delivery]]
 - [[Tripo Reference Boards]]
 - [[Art Direction]]
 - [[Vehicles and Characters]]

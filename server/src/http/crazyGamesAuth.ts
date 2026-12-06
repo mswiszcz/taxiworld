@@ -18,6 +18,7 @@ import {
   withSuffix,
 } from "../auth/usernames.ts";
 import type { ChallengeRepository } from "../db/challenges.ts";
+import type { SchoolRepository } from "../db/school.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { User, UserRepository } from "../db/users.ts";
 import type { WalletRepository } from "../db/wallet.ts";
@@ -36,12 +37,13 @@ export interface CrazyGamesAuthDeps {
   sessions: SessionStore;
   wallet: WalletRepository;
   challenges: ChallengeRepository;
+  school: SchoolRepository;
   crazyGames: CrazyGamesAuth;
 }
 
 export function registerCrazyGamesAuthRoutes(
   app: FastifyInstance,
-  { pool, users, sessions, wallet, challenges, crazyGames }: CrazyGamesAuthDeps,
+  { pool, users, sessions, wallet, challenges, school, crazyGames }: CrazyGamesAuthDeps,
 ): void {
   async function createWithFreeName(client: PoolClient, name: string): Promise<User> {
     for (let attempt = 0; attempt < NAME_ATTEMPTS; attempt++) {
@@ -63,7 +65,8 @@ export function registerCrazyGamesAuthRoutes(
       if (known) return { user: known, created: false };
       const user = await createWithFreeName(client, name);
       await users.linkIdentity(client, PROVIDER, userId, user.id);
-      if (guestId) await handOverGuest(client, { users, wallet, challenges }, guestId, user.id);
+      if (guestId)
+        await handOverGuest(client, { users, wallet, challenges, school }, guestId, user.id);
       return { user, created: true };
     });
   }

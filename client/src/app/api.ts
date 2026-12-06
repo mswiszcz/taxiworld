@@ -5,7 +5,13 @@ import type {
   ChallengesResponse,
   CityData,
   CityId,
-  CosmeticKind,
+  LessonId,
+  LevelId,
+  LessonResultRequest,
+  LessonResultResponse,
+  PartSlot,
+  SchoolState,
+  StyleKind,
   CreatePartyResponse,
   LeaderboardEntry,
   LeaderboardPeriod,
@@ -88,8 +94,8 @@ export function fetchMe(token: string): Promise<unknown> {
   return request("/api/me", {}, token);
 }
 
-export function fetchCity(city: CityId): Promise<CityData> {
-  return request(`/api/cities/${city}`);
+export function fetchCity(level: LevelId): Promise<CityData> {
+  return request(`/api/cities/${level}`);
 }
 
 export function fetchLeaderboard(
@@ -128,12 +134,32 @@ export function unequipTuning(token: string, slot: TuningSlot, car: CarId): Prom
   return post("/api/shop/unequip", token, { slot, car });
 }
 
-export function unequipCosmetic(token: string, kind: CosmeticKind): Promise<ShopState> {
+export function unequipCosmetic(token: string, kind: StyleKind): Promise<ShopState> {
   return post("/api/shop/unequip", token, { kind });
+}
+
+export function unequipPart(token: string, part: PartSlot, car: CarId): Promise<ShopState> {
+  return post("/api/shop/unequip", token, { part, car });
+}
+
+export function savePlate(token: string, plate: string): Promise<ShopState> {
+  return post("/api/shop/plate", token, { plate });
 }
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
+}
+
+export function fetchSchool(token: string): Promise<SchoolState> {
+  return request("/api/school", {}, token);
+}
+
+export function postLessonResult(
+  token: string,
+  lesson: LessonId,
+  score: number,
+): Promise<LessonResultResponse> {
+  return post("/api/school/results", token, { lesson, score } satisfies LessonResultRequest);
 }
 
 export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {

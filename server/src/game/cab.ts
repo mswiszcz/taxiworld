@@ -1,5 +1,6 @@
 import type {
   ActiveEffect,
+  CabBody,
   CarId,
   CarSpec,
   CarState,
@@ -23,6 +24,7 @@ export interface CabProfile {
   name: string;
   car: CarId;
   driver: DriverId;
+  body: CabBody;
   guest: boolean;
   bot: boolean;
   platform: Platform;
