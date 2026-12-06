@@ -167,6 +167,9 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 
 ### T3 · Plot subdivision of long frontages: ENV-02, 22 (L, build; extends façades-plan Phase 4)
 
+> [!done] Built 2026-12-06 (plan item 3.2)
+> See [[City and Landmarks#Buildings]] (Plots). What shipped differs from the plan below: plots are planned per slice in `buildings/plots.ts` from the envelope and exposure, not by cutting the footprint in `splitTerrace`, so the storey grid, plinth and checker shapes stay per slice. Pilasters are 0.45 m wide and 0.15 m proud and start above the shop shelf, not at the plinth, so they never meet a shopfront. The cornice step is 0, 0.6 or 1 m. Cost: +53k desktop building triangles (+4.6 %), 0 calls. Identical-bay run median 6 → 4 and building colours median 2 → 4 in London close-chase frames.
+
 - **Do:**
   - Split exposed street stretches over 24 m into virtual plots of 2 to 4 bays (8 to 16 m, hashed). Each plot rolls its own:
     - wall colour within the family;
