@@ -28,7 +28,7 @@ describe("customerMarkerGeometry", () => {
     expect(alphas).toContain(0);
   });
 
-  it("keeps a white taxi glyph clear of the fare colour", () => {
+  it("keeps the glyph white", () => {
     const white = alphas.filter((alpha, i) => alpha === 0 && color.getX(i) > 0.9);
     expect(white.length).toBeGreaterThan(0);
   });

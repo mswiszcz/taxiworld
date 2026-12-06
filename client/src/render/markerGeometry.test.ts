@@ -50,7 +50,7 @@ describe("beaconSolidGeometry", () => {
     expect(triangles(16) - triangles(8)).toBe(8 * 12);
   });
 
-  it("keeps every texture coordinate inside the atlas", () => {
+  it("keeps UVs inside the atlas", () => {
     const uv = beaconSolidGeometry(RADIUS, 16).getAttribute("uv");
     for (let i = 0; i < uv.count; i++) {
       expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
@@ -60,7 +60,7 @@ describe("beaconSolidGeometry", () => {
     }
   });
 
-  it("stands the fence just outside the stop zone", () => {
+  it("stands just outside the stop zone", () => {
     const geometry = beaconSolidGeometry(RADIUS, 16);
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
@@ -128,7 +128,7 @@ describe("pickup glints", () => {
     }
   });
 
-  it("start from nothing and shrink back to nothing", () => {
+  it("start at zero size", () => {
     const start = glintVertices(6, 0).slice(0, 6);
     expect(glintPhase(0, 6, 0)).toBe(0);
     for (const vertex of start) expect(vertex).toEqual(start[0]);
