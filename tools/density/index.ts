@@ -132,6 +132,8 @@ for (const key of Object.keys(TARGETS) as (keyof Counts)[]) {
     `${key.padEnd(9)} >= ${TARGETS[key]}: ${percent(result[key]).padStart(7)}  (median ${median(key)})`,
   );
 }
+const withoutVehicles = shares(frames.map((frame) => ({ ...frame, vehicles: TARGETS.vehicles })));
+console.log(`all but vehicles: ${percent(withoutVehicles.all).padStart(7)}`);
 console.log(`all      : ${percent(result.all).padStart(7)}  (goal ${percent(SHARE_GOAL)})`);
 
 const ranked = [...staticShortfall].sort((a, b) => a[1] - b[1]);

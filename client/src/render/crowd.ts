@@ -43,6 +43,7 @@ export interface PavementSegment {
   half: number;
   road: number;
   sidewalk: boolean;
+  weight: number;
   mouths: readonly number[];
 }
 
@@ -78,6 +79,7 @@ const DEFAULTS: CrowdOptions = {
   variants: 6,
 };
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
+const MAJOR_WEIGHT = 1.5;
 const ROAD_CLEARANCE = 0.8;
 const SAMPLES_PER_SEGMENT = 50_000;
 const SLOTS_PER_GROUP = 4;
@@ -141,6 +143,7 @@ export class CrowdSpots {
           half: road.width / 2,
           road: roadIndex,
           sidewalk,
+          weight: road.kind === "major" ? MAJOR_WEIGHT : 1,
           mouths: mouths.filter((s) => s > 0 && s < length),
         });
       }
@@ -313,7 +316,7 @@ export class CrowdSpots {
         for (const side of [1, -1] as const) {
           const group =
             (index * SAMPLES_PER_SEGMENT + k * 2 + (side > 0 ? 1 : 0)) * SLOTS_PER_GROUP;
-          if (hash01(group) >= density * busy) continue;
+          if (hash01(group) >= density * busy * segment.weight) continue;
           const s =
             ((k + 0.5) / count) * segment.length + (hash01(group + 1) - 0.5) * spacing * 0.6;
           const band = Math.floor(hash01(group + 2) * bands);
