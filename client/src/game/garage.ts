@@ -88,7 +88,7 @@ export function shopBuild(shop: ShopState, car: CarId, body: CabBody): CabBuild 
   return cabBuild(car, body, shopCosmetics(shop, car), shop.plate ?? undefined);
 }
 
-export function itemView(shop: ShopState, item: ShopItemId, car: CarId, _guest: boolean): ItemView {
+export function itemView(shop: ShopState, item: ShopItemId, car: CarId): ItemView {
   const cost = shopPrice(item);
   const price = formatCoins(cost);
   if (isEquipped(shop, item, car)) return { action: "unequip", status: "Equipped", price };

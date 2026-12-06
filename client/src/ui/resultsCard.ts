@@ -1,4 +1,4 @@
-import { WALLET, type LicenceGrade } from "@taxiworld/shared";
+import type { LicenceGrade } from "@taxiworld/shared";
 import { doubleCoinsNotice, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
 import {
   formatCoins,
@@ -94,7 +94,7 @@ export function resultsView(
     { class: "results-wallet", "aria-hidden": "true" },
     ...walletLines(payout),
   );
-  const keepPrompt = guestKeepPrompt(platform, WALLET.currency);
+  const keepPrompt = guestKeepPrompt(platform);
   const loginHint = guestLoginHint(platform);
   const notice = el("p", { class: "results-notice ink", role: "status" });
   const nextCabNote = el("p", { class: "results-next-cab ink" });

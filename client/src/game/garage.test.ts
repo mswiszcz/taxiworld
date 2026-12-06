@@ -27,7 +27,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
 describe("itemView", () => {
   describe("with an affordable item", () => {
     it("offers to buy", () => {
-      expect(itemView(shop(), "streetSlicks", "cabbie", false)).toEqual({
+      expect(itemView(shop(), "streetSlicks", "cabbie")).toEqual({
         action: "buy",
         status: "",
         price: "180 Cab Coins",
@@ -37,7 +37,7 @@ describe("itemView", () => {
 
   describe("with an item over the balance", () => {
     it("says how many coins are missing", () => {
-      const view = itemView(shop(), "torqueCam", "cabbie", false);
+      const view = itemView(shop(), "torqueCam", "cabbie");
       expect(view).toMatchObject({ action: "short", status: "Need 50 more" });
     });
   });
@@ -46,7 +46,7 @@ describe("itemView", () => {
     it("offers to equip", () => {
       const tuning = { ...shop().tuning, roadster: { engine: "torqueCam" as const } };
       const state = shop({ owned: ["torqueCam"], tuning });
-      expect(itemView(state, "torqueCam", "cabbie", false)).toMatchObject({
+      expect(itemView(state, "torqueCam", "cabbie")).toMatchObject({
         action: "equip",
         status: "Owned",
       });
@@ -57,7 +57,7 @@ describe("itemView", () => {
     it("offers to unequip", () => {
       const tuning = { ...shop().tuning, cabbie: { engine: "torqueCam" as const } };
       const state = shop({ owned: ["torqueCam"], tuning });
-      expect(itemView(state, "torqueCam", "cabbie", false)).toMatchObject({
+      expect(itemView(state, "torqueCam", "cabbie")).toMatchObject({
         action: "unequip",
         status: "Equipped",
       });
@@ -67,13 +67,13 @@ describe("itemView", () => {
   describe("with an equipped cosmetic", () => {
     it("is equipped on every car", () => {
       const state = shop({ owned: ["hornDuck"], cosmetics: { horn: "hornDuck" } });
-      expect(itemView(state, "hornDuck", "hatch", false).status).toBe("Equipped");
+      expect(itemView(state, "hornDuck", "hatch").status).toBe("Equipped");
     });
   });
 
   describe("with a guest", () => {
     it("gives a guest the buy action", () => {
-      expect(itemView(shop({ balance: 9999 }), "hornDuck", "cabbie", true)).toMatchObject({
+      expect(itemView(shop({ balance: 9999 }), "hornDuck", "cabbie")).toMatchObject({
         action: "buy",
         status: "",
       });
@@ -81,7 +81,7 @@ describe("itemView", () => {
 
     it("gives a guest the equip action", () => {
       const state = shop({ owned: ["hornDuck"] });
-      expect(itemView(state, "hornDuck", "cabbie", true)).toMatchObject({
+      expect(itemView(state, "hornDuck", "cabbie")).toMatchObject({
         action: "equip",
         status: "Owned",
       });
