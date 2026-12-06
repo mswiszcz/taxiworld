@@ -18,6 +18,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     cosmetics: {},
     parts: { cabbie: {}, roadster: {}, hatch: {} },
     plate: null,
+    persona: null,
     ...overrides,
   };
 }

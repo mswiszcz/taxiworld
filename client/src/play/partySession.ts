@@ -3,7 +3,8 @@ import {
   PARTY_MAPS,
   type CityId,
   type ClientMessage,
-  type HelloMessage,
+  type ClientRequest,
+  type HelloRequest,
   type PartyClientMessage,
   type PartyResultsMessage,
   type PartyStateMessage,
@@ -27,7 +28,7 @@ import type { PlatformId } from "../platform/index.ts";
 import { PartyRounds, type RoundFactory } from "./partyRounds.ts";
 
 export interface PartySocket {
-  send: (message: ClientMessage) => void;
+  send: (message: ClientRequest) => void;
   close: () => void;
 }
 
@@ -125,14 +126,14 @@ export class PartySession {
     );
   }
 
-  private hello(): HelloMessage {
+  private hello(): HelloRequest {
     const { session, code, loadout, platform } = this.options;
     return {
       t: "hello",
       token: session.token,
       party: code,
       car: loadout.car,
-      driver: loadout.driver,
+      persona: loadout.persona,
       body: loadout.body,
       platform,
     };

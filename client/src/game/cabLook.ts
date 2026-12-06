@@ -35,7 +35,6 @@ export interface CabLook {
   finish: PaintFinish;
   roofSign: string | undefined;
   trail: string | undefined;
-  outfit: string | undefined;
   horn: HornVariant;
   windowTint: string | undefined;
   lightTint: string | undefined;
@@ -59,7 +58,6 @@ export const DEFAULT_LOOK: CabLook = {
   finish: "gloss",
   roofSign: undefined,
   trail: undefined,
-  outfit: undefined,
   horn: "classic",
   windowTint: undefined,
   lightTint: undefined,
@@ -105,7 +103,6 @@ export function cabLook(build: CabBuild | undefined): CabLook {
     finish: oneOf(PAINT_FINISHES, equipped(cosmetics, "finish")) ?? "gloss",
     roofSign: equipped(cosmetics, "roofSign"),
     trail: equipped(cosmetics, "trail"),
-    outfit: equipped(cosmetics, "outfit"),
     horn: oneOf(HORN_VARIANTS, equipped(cosmetics, "horn")) ?? "classic",
     windowTint: equipped(cosmetics, "windowTint"),
     lightTint: equipped(cosmetics, "lightTint"),

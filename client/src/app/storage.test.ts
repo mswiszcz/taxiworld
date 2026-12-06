@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultPersona, encodePersona, personaSchema } from "@taxiworld/shared";
 import {
   loadGuideArrow,
   loadLoadout,
@@ -7,6 +8,8 @@ import {
   saveLoadout,
   saveMuted,
 } from "./storage.ts";
+
+const validPersona = encodePersona(defaultPersona("female"));
 
 function stubStorage(store = new Map<string, string>()) {
   vi.stubGlobal("localStorage", {
@@ -92,14 +95,77 @@ describe("loadLoadout", () => {
   beforeEach(() => stubStorage());
 
   it("keeps the saved London body", () => {
-    saveLoadout({ car: "cabbie", driver: "dex", body: "london" });
+    saveLoadout({ car: "cabbie", persona: validPersona, body: "london" });
     expect(loadLoadout().body).toBe("london");
+  });
+
+  describe("on a first visit", () => {
+    it("returns a valid persona", () => {
+      expect(personaSchema.safeParse(loadLoadout().persona).success).toBe(true);
+    });
+
+    it("returns the same persona on the next call", () => {
+      expect(loadLoadout().persona).toBe(loadLoadout().persona);
+    });
+  });
+
+  describe("with an old driver loadout", () => {
+    beforeEach(() =>
+      localStorage.setItem("taxiworld.loadout", JSON.stringify({ car: "hatch", driver: "ruby" })),
+    );
+
+    it("keeps the car", () => {
+      expect(loadLoadout().car).toBe("hatch");
+    });
+
+    it("gains a valid persona", () => {
+      expect(personaSchema.safeParse(loadLoadout().persona).success).toBe(true);
+    });
+
+    it("drops the driver", () => {
+      expect(loadLoadout()).not.toHaveProperty("driver");
+    });
+  });
+
+  describe("with an invalid persona", () => {
+    beforeEach(() =>
+      localStorage.setItem(
+        "taxiworld.loadout",
+        JSON.stringify({ car: "hatch", persona: "garbage" }),
+      ),
+    );
+
+    it("replaces it with a valid one", () => {
+      expect(personaSchema.safeParse(loadLoadout().persona).success).toBe(true);
+    });
+  });
+
+  describe("with a valid persona", () => {
+    beforeEach(() =>
+      localStorage.setItem(
+        "taxiworld.loadout",
+        JSON.stringify({ car: "hatch", persona: validPersona }),
+      ),
+    );
+
+    it("returns the persona untouched", () => {
+      expect(loadLoadout().persona).toBe(validPersona);
+    });
+
+    it("writes nothing back", () => {
+      const setItem = vi.spyOn(localStorage, "setItem");
+      loadLoadout();
+      expect(setItem).not.toHaveBeenCalled();
+    });
   });
 
   describe("without a saved body", () => {
     it("uses the hackney", () => {
-      localStorage.setItem("taxiworld.loadout", JSON.stringify({ car: "hatch", driver: "dex" }));
-      expect(loadLoadout()).toEqual({ car: "hatch", driver: "dex", body: "hackney" });
+      localStorage.setItem(
+        "taxiworld.loadout",
+        JSON.stringify({ car: "hatch", persona: validPersona }),
+      );
+      expect(loadLoadout()).toEqual({ car: "hatch", persona: validPersona, body: "hackney" });
     });
   });
 

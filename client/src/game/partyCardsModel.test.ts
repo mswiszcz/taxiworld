@@ -1,4 +1,9 @@
-import type { PartyMemberView, PartyResultEntry } from "@taxiworld/shared";
+import {
+  defaultPersona,
+  encodePersona,
+  type PartyMemberView,
+  type PartyResultEntry,
+} from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   once,
@@ -13,7 +18,7 @@ import {
 function member(overrides: Partial<PartyMemberView> & Pick<PartyMemberView, "id" | "name">) {
   return {
     car: "hatch",
-    driver: "ruby",
+    persona: encodePersona(defaultPersona("male")),
     connected: true,
     isHost: false,
     inRound: true,
@@ -30,7 +35,6 @@ function entry(id: string, place: number) {
     id,
     name: id.toUpperCase(),
     car: "hatch",
-    driver: "ruby",
     place,
     total: 0,
     rounds: [],

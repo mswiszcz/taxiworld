@@ -81,7 +81,7 @@ const STYLE_NOTES: Record<StyleTab, string> = {
   paint: "Paint, finish and tints show on every car you drive.",
   decals: "Decals layer in order: chequer band, then stripes, then a graphic.",
   bodyKit: "Body-kit parts are fitted per car and change looks only, never handling.",
-  extras: "Roof sign, trail, horn, outfit and your plate show on every car, the London cab too.",
+  extras: "Roof sign, trail, horn and your plate show on every car, the London cab too.",
 };
 
 function isStyleTab(tab: Tab): tab is StyleTab {
@@ -100,7 +100,6 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   roofSign: "Roof sign",
   trail: "Trail",
   horn: "Horn",
-  outfit: "Outfit",
   finish: "Paint finish",
   windowTint: "Window tint",
   lightTint: "Lamp tint",
@@ -138,6 +137,7 @@ const EMPTY_SHOP: ShopState = {
   cosmetics: {},
   parts: { cabbie: {}, roadster: {}, hatch: {} },
   plate: null,
+  persona: null,
 };
 
 function errorMessage(error: unknown): string {
