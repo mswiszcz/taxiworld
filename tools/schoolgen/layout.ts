@@ -20,6 +20,7 @@ const STRIP_WIDTH = 24;
 const STREET_WIDTH = 10;
 const SLALOM_RUN_OUT = 80;
 const JUMP_LANDING_LENGTH = 100;
+const COURSE_CLEARANCE = 6;
 
 const SHEDS: readonly [minX: number, minY: number, maxX: number, maxY: number, height: number][] = [
   [20, 100, 50, 132, 8],
@@ -89,13 +90,13 @@ function fareStreets(): Road[] {
   const [south, north] = [ys[0], ys.at(-1)!];
   return [
     ...ys.map((y) =>
-      road("minor", STREET_WIDTH, [
+      road("service", STREET_WIDTH, [
         [west, y],
         [east, y],
       ]),
     ),
     ...xs.map((x) =>
-      road("minor", STREET_WIDTH, [
+      road("service", STREET_WIDTH, [
         [x, south],
         [x, north],
       ]),
@@ -103,9 +104,68 @@ function fareStreets(): Road[] {
   ];
 }
 
+function grown(points: readonly Vec2[], margin: number): Rect {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  return {
+    minX: Math.min(...xs) - margin,
+    minY: Math.min(...ys) - margin,
+    maxX: Math.max(...xs) + margin,
+    maxY: Math.max(...ys) + margin,
+  };
+}
+
+function rampCorners({ position, heading, length, width }: RampProp): Vec2[] {
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  return [-1, 1].flatMap((u) =>
+    [-1, 1].map((v): Vec2 => {
+      const along = (u * length) / 2;
+      const across = (v * width) / 2;
+      return [position[0] + along * cos - across * sin, position[1] + along * sin + across * cos];
+    }),
+  );
+}
+
+function courseKeepouts(roads: readonly Road[], water: readonly Area[], ramp: RampProp): Rect[] {
+  return [
+    ...roads.map((strip) => grown(strip.points, strip.width / 2 + COURSE_CLEARANCE)),
+    ...water.map((area) => grown(area.polygon, COURSE_CLEARANCE)),
+    grown(rampCorners(ramp), COURSE_CLEARANCE),
+  ];
+}
+
+function cuts(yard: Rect, keepouts: readonly Rect[], low: "minX" | "minY", high: "maxX" | "maxY") {
+  const values = keepouts.flatMap((rect) => [rect[low], rect[high]]);
+  const inside = values.filter((value) => value > yard[low] && value < yard[high]);
+  return [...new Set([yard[low], ...inside, yard[high]])].sort((a, b) => a - b);
+}
+
+function plazasAround(yard: Rect, keepouts: readonly Rect[]): Area[] {
+  const xs = cuts(yard, keepouts, "minX", "maxX");
+  const ys = cuts(yard, keepouts, "minY", "maxY");
+  const blocked = (x: number, y: number) =>
+    keepouts.some((rect) => x > rect.minX && x < rect.maxX && y > rect.minY && y < rect.maxY);
+  const plazas: Area[] = [];
+  for (let j = 1; j < ys.length; j++) {
+    const [minY, maxY] = [ys[j - 1]!, ys[j]!];
+    let start: number | undefined;
+    for (let i = 1; i <= xs.length; i++) {
+      const open = i < xs.length && !blocked((xs[i - 1]! + xs[i]!) / 2, (minY + maxY) / 2);
+      if (open && start === undefined) start = xs[i - 1]!;
+      if (!open && start !== undefined) {
+        plazas.push({ kind: "plaza", polygon: rectangle(start, minY, xs[i - 1]!, maxY) });
+        start = undefined;
+      }
+    }
+  }
+  return plazas;
+}
+
 export function buildSchoolLevel(): CityData {
   const yard = innerRect(BOUNDS);
   const jump = jumpCourse();
+  const roads = [slalomStrip(), ...jump.roads, ...fareStreets()];
   const footprints = SHEDS.map(([minX, minY, maxX, maxY]) => rectangle(minX, minY, maxX, maxY));
   const { terrain, bases } = buildTerrain(BOUNDS, () => 0, [], 1, footprints);
   const buildings: Building[] = footprints.map((footprint, index) => ({
@@ -119,12 +179,9 @@ export function buildSchoolLevel(): CityData {
     attribution: "",
     origin: { lat: 51.5, lon: -0.12 },
     bounds: BOUNDS,
-    roads: [slalomStrip(), ...jump.roads, ...fareStreets()],
+    roads,
     buildings,
-    areas: [
-      { kind: "plaza", polygon: rectangle(yard.minX, yard.minY, yard.maxX, yard.maxY) },
-      jump.channel,
-    ],
+    areas: [...plazasAround(yard, courseKeepouts(roads, [jump.channel], jump.ramp)), jump.channel],
     landmarks: [],
     spawnPoints: LESSON_ORDER.map((lesson) => lesson.start.position),
     terrain,

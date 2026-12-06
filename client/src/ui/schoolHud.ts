@@ -8,6 +8,10 @@ export interface SchoolHudCallbacks {
   quit: () => void;
 }
 
+export interface SchoolHudOptions {
+  keyboard: boolean;
+}
+
 export class SchoolHud {
   readonly element: HTMLElement;
   private readonly clock = el("p", { class: "school-clock ink" });
@@ -18,8 +22,8 @@ export class SchoolHud {
     "aria-live": "assertive",
   });
 
-  constructor(lesson: Lesson, callbacks: SchoolHudCallbacks) {
-    const retry = el("button", { type: "button", class: "btn" }, "Retry (R)");
+  constructor(lesson: Lesson, callbacks: SchoolHudCallbacks, { keyboard }: SchoolHudOptions) {
+    const retry = el("button", { type: "button", class: "btn" }, keyboard ? "Retry (R)" : "Retry");
     retry.addEventListener("click", () => callbacks.retry());
     const quit = el("button", { type: "button", class: "btn" }, "Quit");
     quit.addEventListener("click", () => callbacks.quit());

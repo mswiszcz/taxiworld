@@ -117,8 +117,12 @@
   margin: 0;
 }
 
-.school-hud .school-hud-instruction,
+.school-hud .school-hud-instruction {
+  margin: 0;
+}
+
 .school-hud .school-readout {
+  font: 400 clamp(20px, 3.5vw, 32px) / 1 var(--display);
   margin: 0;
 }
 

@@ -75,6 +75,30 @@ function distanceToFootprint([x, y]: Vec2, footprint: Vec2[]): number {
   );
 }
 
+const COURSE_CLEARANCE = 6;
+const PATH_STEP = 0.5;
+
+function rampTail(ramp: RampProp): Vec2 {
+  return [
+    ramp.position[0] - (Math.cos(ramp.heading) * ramp.length) / 2,
+    ramp.position[1] - (Math.sin(ramp.heading) * ramp.length) / 2,
+  ];
+}
+
+function distanceToPath(polygon: Vec2[], path: readonly Vec2[]): number {
+  let nearest = Infinity;
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1]!, path[i]!];
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / PATH_STEP));
+    for (let k = 0; k <= steps; k++) {
+      const point: Vec2 = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+      nearest = Math.min(nearest, distanceToFootprint(point, polygon));
+    }
+    for (const [x, y] of polygon) nearest = Math.min(nearest, distanceToSegment(x, y, a, b));
+  }
+  return nearest;
+}
+
 function rampLip(ramp: RampProp): Vec2 {
   return [
     ramp.position[0] + (Math.cos(ramp.heading) * ramp.length) / 2,
@@ -125,6 +149,29 @@ describe("school lessons on the school level", () => {
     const world = new CollisionWorld(level);
     const spots = [...coursePoints(slalom), ...coursePoints(fares)];
     expect(spots.filter(([x, y]) => world.isInWater(x, y))).toEqual([]);
+  });
+
+  describe("with plazas around the courses", () => {
+    const plazas = level.areas.filter((area) => area.kind === "plaza");
+    const ramp = level.props.find((prop): prop is RampProp => prop.kind === "ramp")!;
+    const strips = [
+      ...level.roads.map((road) => ({ path: road.points, half: road.width / 2 })),
+      ...water.map((area) => ({ path: [...area.polygon, area.polygon[0]!], half: 0 })),
+      { path: [rampTail(ramp), rampLip(ramp)], half: ramp.width / 2 },
+    ];
+
+    it("keeps decor 6 m clear of every course", () => {
+      const tooClose = strips.flatMap(({ path, half }) =>
+        plazas
+          .map((plaza) => distanceToPath(plaza.polygon, path) - half)
+          .filter((gap) => gap < COURSE_CLEARANCE - 0.01),
+      );
+      expect(tooClose).toEqual([]);
+    });
+
+    it("lines no road with kerbside decor", () => {
+      expect(level.roads.filter((road) => road.kind !== "service")).toEqual([]);
+    });
   });
 
   it("has the jump ramp at the lesson's lip", () => {
