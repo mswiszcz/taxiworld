@@ -340,6 +340,7 @@ export class Match {
         "div",
         { class: "game" },
         canvas,
+        el("div", { class: "game-vignette" }),
         this.touch.root,
         this.hud.root,
         this.touch.rotateOverlay,

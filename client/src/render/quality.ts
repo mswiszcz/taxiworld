@@ -13,7 +13,7 @@ export interface QualityProfile {
   skyTexture: SkyTextureSize;
 }
 
-export type PostLevel = "full" | "light" | "off";
+export type PostLevel = "full" | "off";
 export type PropAtlasSize = 1024 | 512 | 256;
 export type SkyTextureSize = 4096 | 2048;
 
@@ -44,7 +44,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     antialias: true,
     shadowMapSize: 1024,
     fogFar: 700,
-    post: "light",
+    post: "off",
     vfx: 0.6,
     facadeTile: 256,
     propAtlas: 512,

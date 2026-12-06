@@ -66,7 +66,7 @@ describe("PassTimer", () => {
     it("drops pending queries", () => {
       const gl = new FakeGl(true);
       const passes = timer(gl)!;
-      passes.time("grade", () => {});
+      passes.time("output", () => {});
       gl.disjoint = true;
       expect(passes.times).toEqual({});
       expect(gl.deleted).toBe(1);

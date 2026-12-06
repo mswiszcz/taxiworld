@@ -20,7 +20,7 @@ The rendering pipeline is in place:
 - Neutral tone mapping and a sky (ACES before the lighting step; a painted panorama since the buildings run)
 - shadows, 2048 px on desktop and 1024 px on phone
 - GTAO ambient occlusion and bloom, desktop only
-- a saturation, contrast and vignette grade on desktop and phone
+- a graded tone curve (saturation, contrast, split-tone) on every profile, and a CSS vignette
 - MSAA
 - a quality profile per device
 - batched props on texture atlases
@@ -70,7 +70,7 @@ The packs are `walls-512` and `ground-512` on desktop and phone, and the 256 px 
 - Push the sun warmer and stronger and the hemisphere ground darker, for contrast, with cool shadow fill. Move `fogNear` (220 m) further out so the middle distance is not washed out. Tune with captures against `london-pickup.png`.
 - Cost on phone: none per frame. Tone mapping and lights are uniforms.
 
-**Done (2026-12-03; values checked against the code on 2026-12-05).** The studio environment is gone. `Stage` renders the painted sky into the scene environment once per load (`setSky`, `ENVIRONMENT_INTENSITY` 0.26). `render/environment.ts` still holds the gradient that the garage preview uses, at 0.6. Neutral tone mapping at exposure 1 replaces ACES in `stage.ts` and `garagePreview.ts`. The sun is `#FFE8CD` at 3.15, at about 38° elevation (`SUN_DIRECTION`). The fill is a hemisphere light, `#EEF1F7` over `#B7AEA2` at 1.6. Fog starts at 300 m instead of 220 m. The grade is mild (saturation 1.04, contrast 1.02, vignette 0.09) on desktop and phone; low has no grade. Desktop bloom has strength 0.32, radius 0.35 and threshold 2.4, so it only catches lamps and effects in daylight. Car paint has roughness 0.37 and metalness 0.12 (`models/car.ts`). Neither paint nor the cab glass (opacity 0.16) has its own environment map: both reflect the sky at the scene's 0.26. Values: [[UI and VFX#Lighting and post]].
+**Done (2026-12-03; values checked against the code on 2026-12-05).** The studio environment is gone. `Stage` renders the painted sky into the scene environment once per load (`setSky`, `ENVIRONMENT_INTENSITY` 0.26). `render/environment.ts` still holds the gradient that the garage preview uses, at 0.6. Neutral tone mapping at exposure 1 replaces ACES in `stage.ts` and `garagePreview.ts`. The sun is `#FFE8CD` at 3.15, at about 38° elevation (`SUN_DIRECTION`). The fill is a hemisphere light, `#EEF1F7` over `#B7AEA2` at 1.6. Fog starts at 300 m instead of 220 m. Since Fidelity Phase 1 the grade is in the tone curve on every profile (saturation 1.18, contrast 1.06, split-tone; `render/toneCurve.ts`), the vignette is CSS, and phone renders direct. Desktop bloom has strength 0.32, radius 0.35 and threshold 2.4, so it only catches lamps and effects in daylight. Car paint has roughness 0.37 and metalness 0.12 (`models/car.ts`). Neither paint nor the cab glass (opacity 0.16) has its own environment map: both reflect the sky at the scene's 0.26. Values: [[UI and VFX#Lighting and post]].
 
 ### 3. Surface textures on the city (medium)
 
@@ -121,7 +121,7 @@ Still open:
 - Relief is subtle beyond 15 m. The code fades it from full at 10 m to none at 40 m (`RELIEF_FADE` in `render/facadeAtlas.ts`). Closed for walls by the wall layers, see [[#Wall layers (2026-12-03)]]; roofs keep the fade.
 - Dormer and louvre facade rows: art shipped (atlas rows 8 and 9, [[Textures#Facade maps]]); placement pending.
 - Chimney pots: mesh shipped (`render/models/chimneyPot.ts`, [[City and Landmarks#Buildings]]); placement pending, as instanced decoration.
-- Low's sky is paler than desktop's, because low has no grade pass (`post: off` in `render/quality.ts`).
+- ~~Low's sky is paler than desktop's, because low has no grade pass.~~ Fixed in Fidelity Phase 1: the grade is in the tone curve on every profile.
 
 Closed by the outskirt roofs run: outskirt blocks have the city roofline with slate, clay or felt roofs within reach, and a haze band out to the edge of the band (see [[City and Landmarks#Sky, water and distance]]).
 

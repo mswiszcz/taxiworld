@@ -116,7 +116,9 @@ async function start(): Promise<void> {
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";
-  document.body.replaceChildren(canvas);
+  const vignette = document.createElement("div");
+  vignette.className = "camera-vignette";
+  document.body.replaceChildren(canvas, vignette);
   const world = new CollisionWorld(city);
   const stage = new Stage(canvas, quality);
   const timer = PassTimer.create(stage.renderer);

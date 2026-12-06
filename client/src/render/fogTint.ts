@@ -5,7 +5,7 @@ import { FAR_BEYOND_FOG } from "./sky.ts";
 const FOG_MIX = "gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );";
 const THREE_FOG = ShaderChunk.fog_fragment;
 const CLIP_FADE = 60;
-const WALL_HAZE: Record<PostLevel, number> = { full: 0.85, light: 0.85, off: 0.92 };
+const WALL_HAZE: Record<PostLevel, number> = { full: 0.85, off: 0.92 };
 let wallHazeNow = WALL_HAZE.full;
 
 export function wallHazedFog(chunk: string, haze: number): string {

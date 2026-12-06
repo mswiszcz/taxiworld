@@ -1,5 +1,6 @@
 import {
   BackSide,
+  CustomToneMapping,
   Camera,
   DirectionalLight,
   Fog,
@@ -7,7 +8,6 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
-  NeutralToneMapping,
   PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
@@ -20,6 +20,7 @@ import {
   type Texture,
 } from "three";
 import "./flatNormals.ts";
+import { EXPOSURE } from "./toneCurve.ts";
 import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
@@ -28,7 +29,6 @@ import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 
-const EXPOSURE = 1;
 const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, phone: 70, low: 70 };
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
@@ -103,7 +103,7 @@ export class Stage {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = NeutralToneMapping;
+    this.renderer.toneMapping = CustomToneMapping;
     this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = quality.shadowMapSize > 0;

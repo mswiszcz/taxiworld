@@ -70,20 +70,19 @@ Same constraints as [[Client#Mobile layout]]: nothing under the thumbs. Minimap 
 
 ## Lighting and post
 
-| Setting    | Value                                                                                                                                                                                                                                                                                                    |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tone map   | Neutral, exposure 1.0, sRGB output                                                                                                                                                                                                                                                                       |
-| Sun        | `#FFE8CD`, intensity 3.15, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map |
-| Hemisphere | sky `#EEF1F7`, ground `#B7AEA2`, 1.6; sky environment 0.26 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                         |
-| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#8CD6FE` from 300 m (on low, which has no output pass, the colour is pre-tone-mapped by `horizonFog`)                                     |
+| Setting    | Value                                                                                                                                                                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Tone map   | `CustomToneMapping` from `render/toneCurve.ts`: Neutral, then the grade (see below); exposure 1.0, sRGB output                                                                                                                                                                                                                 |
+| Sun        | `#FFE8CD`, intensity 3.15, about 38° elevation (`SUN_DIRECTION`), PCF shadows radius 2, box ±90 m on desktop and ±70 m on phone, centred 25 m ahead of the focus point along the camera heading (`Stage.focus`), snapped to shadow texels (`shadowSnap.ts`) so edges do not crawl; low has no shadow map                       |
+| Hemisphere | sky `#EEF1F7`, ground `#B7AEA2`, 1.6; sky environment 0.26 from the painted sky (`Stage.setSky`)                                                                                                                                                                                                                               |
+| Sky / fog  | painted panorama on a camera-following sphere, drawn last at the far plane (see [[City and Landmarks#Sky, water and distance]]); background and linear fog in `#8CD6FE` from 300 m (phone and low have no output pass and three fogs after tone mapping, so `horizonFog` runs the colour through the same curve in TypeScript) |
 
 Post chain (`render/post/`), picked by the quality profile's `post` level through `postSettings()`:
 
-| Level   | Profile | Passes                                                                                                                                                  |
-| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `full`  | desktop | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → `BloomPass` (0.32, r 0.35, threshold 2.4, ceiling 16) → Grade |
-| `light` | phone   | Render (half-float, 4× MSAA) → Grade                                                                                                                    |
-| `off`   | low     | direct render, canvas MSAA on                                                                                                                           |
+| Level  | Profile    | Passes                                                                                                                                                         |
+| ------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `full` | desktop    | Render (half-float, 4× MSAA, depth texture) → `OcclusionPass` (GTAO at half resolution) → `BloomPass` (0.32, r 0.35, threshold 2.4, ceiling 16) → `OutputPass` |
+| `off`  | phone, low | direct render, canvas MSAA on                                                                                                                                  |
 
 Bloom starts above the broad daylight values and is strongest on emissive lamps, beacons and effects. The cab also uses view-dependent lamp halos that fade out from the side and opposite end.
 
@@ -91,7 +90,20 @@ Bloom starts above the broad daylight values and is strongest on emissive lamps,
 
 `OcclusionPass` extends three's `GTAOPass`: it reads the composer's resolved MSAA depth (normals reconstructed from depth, no extra scene render), radius 1.6 m, 12 samples, 8-sample denoise, blend 0.85. The composer swaps buffers every frame, so the pass picks up the read buffer's depth texture each frame. Each frame it also sets GTAO's scene clip box to a cube of ± `FOG_NEAR` (300 m) around the camera (`fogClearBox`): nothing past where fog starts gets occlusion, so fogged far towers stay smooth instead of turning dark, grainy and stair-stepped. Within 300 m the look is unchanged.
 
-`GradePass` extends three's `OutputPass`: it tone-maps and converts to sRGB like the original, then applies saturation 1.04, contrast 1.02 and a vignette 0.09 in the same draw, so grading costs no extra pass.
+### Grade in the tone curve
+
+The grade lives in the tone curve, so every profile gets the same one from one function and no profile pays a pass for it. `render/toneCurve.ts` patches three's `CustomToneMapping` stub in `ShaderChunk.tonemapping_pars_fragment` (it throws at load if the stub is gone) and `Stage` sets `renderer.toneMapping = CustomToneMapping`. The curve runs three's Neutral (with exposure), then in gamma-2.2 space:
+
+| Step       | Value                                                                   |
+| ---------- | ----------------------------------------------------------------------- |
+| Saturation | 1.18 around Rec. 709 luma                                               |
+| Contrast   | 1.06 around 0.5                                                         |
+| Shadows    | 8 % × (1 − luma)² towards `#5C6BFF` at the same luma (cool blue-violet) |
+| Highlights | 6 % × luma² towards `#FFC98A` at the same luma (warm)                   |
+
+Phone and low render straight to the canvas, so every material applies the curve per fragment. Desktop renders into the half-float target and three's own `OutputPass` applies `CUSTOM_TONE_MAPPING` once. `gradedToneMapped` is the TypeScript mirror for colours three never tone-maps (the background clear colour and the fog colour on direct profiles). Measured: the horizon `#8CD6FE` shows as `#77CEFC` through the desktop composer and as `#77CEFC` from the mirror on low.
+
+The vignette is a CSS overlay (`.game-vignette` over the game canvas, `.camera-vignette` in the dev camera): black at 9 % from 36 to 84 % of the viewport height out from the centre. It costs no GPU time, and `__camera.look()` does not see it.
 
 ### Baked depth cues (every profile)
 
@@ -106,7 +118,7 @@ Bloom starts above the broad daylight values and is strongest on emissive lamps,
 `groundDetail.ts` loads the ground surface pack (asphalt, paving slabs, plaza stone blocks and foliage, one channel each; [[Textures#Surface packs]]). Terrain and road ribbons carry a `surface` weight attribute; the shader multiplies the vertex colour by the matching channel sampled in world space (4 m tile) plus broad asphalt wear patches (37 m, from the foliage channel). Walls and roofs sample the walls and roofs packs in `facadeMaterial`; see [[City and Landmarks#Buildings]]. The facade atlas is drawn at the profile's tile size with mipmaps and anisotropy; wall UVs snap to whole 4 m bays so windows are never cut at corners; glass panes get per-window tone, curtains, blinds and a fake sky reflection with Fresnel.
 
 > [!info] Cost (headless Chrome, SwiftShader, 1280×720, DPR 1)
-> Plain render ~132–156 ms, `light` without MSAA ~157 ms (+19 %), `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen pass are the real cost (+14 draw calls). Phones still render `light` into a 4× MSAA target (`MSAA_SAMPLES` in `postSettings.ts`); when a post chain runs, the canvas itself has no antialiasing. No phone cost has been measured on a device.
+> Plain render ~132–156 ms, `full` without MSAA ~174 ms (+32 %), `full` with 4× MSAA ~390 ms. Software GL exaggerates MSAA; on a GPU the bloom mips and the extra full-screen passes are the real cost (+14 draw calls). Phones render straight to a 4× MSAA canvas: on tile-based mobile GPUs that resolves on-tile, with no half-float target (about 35 MB at 585 × 1266), resolve blit or full-screen pass. When the desktop chain runs, the canvas itself has no antialiasing. No phone cost has been measured on a device.
 
 ### Sky environment
 

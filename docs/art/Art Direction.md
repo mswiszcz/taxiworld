@@ -37,8 +37,8 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 ## Lighting & rendering (three.js)
 
 - `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.37, metalness 0.12, reflecting the sky environment, for a toy-glossy look.
-- Hemisphere light (`#EEF1F7` sky, warm grey `#B7AEA2` ground, intensity 1.6) + one warm directional sun (`#FFE8CD`, intensity 3.15, about 38° elevation) with soft shadows; Neutral tone mapping, exposure 1.0, sRGB output.
-- Post: desktop runs bloom on emissive/bright and the grade (saturation 1.04, contrast 1.02, vignette 0.09); phone runs the grade only; the `low` quality profile skips post. Speed lines and FOV kick at high speed.
+- Hemisphere light (`#EEF1F7` sky, warm grey `#B7AEA2` ground, intensity 1.6) + one warm directional sun (`#FFE8CD`, intensity 3.15, about 38° elevation) with soft shadows; a graded tone curve (Neutral, then saturation 1.18, contrast 1.06, cool shadows and warm highlights) on every profile, exposure 1.0, sRGB output.
+- Post: desktop runs GTAO and bloom on emissive/bright; phone and low render direct. The grade is in the tone curve, so all three match; the vignette is a CSS overlay. Speed lines and FOV kick at high speed.
 - Distance: light-blue linear fog from 300 m, matching the horizon colour.
 
 ## Characters
