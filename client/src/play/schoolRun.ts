@@ -154,7 +154,6 @@ export class SchoolRun {
       particles: scene.worldView.particles,
       shake: (amount) => scene.camera.kick(0, amount),
       vfx: level.quality.vfx,
-      shadows,
     });
     scene.stage.scene.add(
       markers.root,

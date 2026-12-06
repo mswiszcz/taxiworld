@@ -143,18 +143,23 @@ All per-cab effects are for **your** cab only and live in `render/vfx/`. `CabFxT
 
 | Effect         | Trigger (`CabFxTracker`)                                                | Drawn by                                                                                                     |
 | -------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Tyre smoke     | on the ground, drifting or handbrake, over 8 m/s; rate grows with speed | `SoftPoints` (normal-blended puffs that grow and fade)                                                       |
+| Tyre smoke     | on the ground, drifting or handbrake, over 8 m/s; rate grows with speed | `ChunkPool` puff profile (lit faceted clumps, [[#Faceted smoke]])                                          |
 | Skid marks     | same as smoke                                                           | `SkidMarks`: 600-segment ring buffer of dark quads at both rear wheels                                       |
 | Exhaust flame  | `boost` = Turbo Tea or 0.6 s after a dash                               | additive `Particles` (shared with `WorldView`)                                                               |
 | Dash burst     | dash cooldown jumps up                                                  | flame burst + FOV kick + shake                                                                               |
 | Speed streaks  | ramp from 72 % to 98 % of top speed, full on Turbo Tea, brief on dash   | `SpeedTrails`: two camera-facing additive ribbons from the tail lights, max 7 m, cyan (orange when boosting) |
-| Landing dust   | landing after ≥ 0.35 s in the air, size by air time                     | ring of dust puffs + camera kick                                                                             |
-| Pickup sparkle | `pickup` event                                                          | additive sparkle burst + green puff ring                                                                     |
+| Landing dust   | landing after ≥ 0.35 s in the air, size by air time                     | ring of faceted dust clumps + camera kick                                                                             |
+| Pickup sparkle | `pickup` event                                                          | additive sparkle burst + ring of faceted puffs                                                                     |
 | Dropoff coins  | `dropoff` event                                                         | `SoftPoints` with a "£" coin texture under gravity + flame sparks + confetti (`SoftPoints`, scaled by `vfx`) |
-| Smash          | a prop breaks                                                           | brighter debris colours + dust puff + light shake + hit word ([[#Hit words]])                                |
+| Smash          | a prop breaks                                                           | brighter debris colours + faceted dust puff + light shake + hit word ([[#Hit words]])                                |
 | Coin pop       | own cab collects a coin (predicted)                                     | coin sprite flips up + gold sparks + "+£0.20" popup ([[Game Feel#Coins]])                                    |
 | Prop shatter   | any cab drives into a tree, lamp, phone box…                            | tumbling low-poly chunks in the prop's colours + dust puff ([[Game Feel#Shattering street props]])           |
 | Hit words      | smashes, bumps, poaches, wall clangs, big landings, spin-outs           | camera-facing comic sprites over the hit ([[#Hit words]])                                                    |
+
+### Faceted smoke
+
+Tyre smoke, landing dust, debris puffs and the pickup puff ring are one `ChunkPool` in its `puff` shape (`render/chunks.ts`, owned by `CabEffects`): a jittered 20-triangle icosahedron on a flat-shaded `MeshLambertMaterial` with instance colours, so the sun lights the tops and the sky the undersides. One draw call, no shadow casting, no alpha: a clump fades by scale, `0.3 → 1` over the first 30 % of its life and then to 0 (`puffScale`), so nothing needs sorting. Buoyancy is +0.6 m/s², drag 1.8, no gravity and no floor. A clump within 1.5 m of the camera has no size and is full size from 4 m (`cameraFade`), so opaque smoke never hides traffic or the cab. Colours: smoke `#EEEAE4`, dust `#E8DCC2`, pickup `#C9E8D4`. Capacity is 220 × `vfx` (220 / 132 / 77); phone clumps are 1.3× larger. The pool takes the seeded RNG of `CabEffects`, so `?fx=` captures repeat.
+
 
 > [!note] Reduced motion
 > With `prefers-reduced-motion: reduce` the camera never shakes, CSS animations stop and the speed-line overlay is hidden.
