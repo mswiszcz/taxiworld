@@ -521,20 +521,31 @@ def decal_uv(point, normal):
     return (0.5 + (1 - across) * 0.5, 0.875 + min(max(face, 0.0), 1.0) * 0.125)
 
 
+def decal_space(obj, root):
+    """Painted meshes, plus the body and the parts that merge into it, which must share its attributes."""
+    if any(m and m.name.startswith("paint_") for m in obj.data.materials):
+        return True
+    top = obj
+    while top.parent is not None and top.parent is not root:
+        top = top.parent
+    return top.name == "body" or PART_NODE.match(top.name) is not None
+
+
 def unwrap(root):
     bpy.context.view_layer.update()
     for obj in descendants(root):
-        if obj.type != "MESH":
+        if obj.type != "MESH" or not decal_space(obj, root):
             continue
         mesh = obj.data
         matrix = obj.matrix_world
         turn = matrix.to_3x3()
         layers = [mesh.uv_layers.new(name="atlas"), mesh.uv_layers.new(name="decal")]
         for poly in mesh.polygons:
+            painted = mesh.materials[poly.material_index].name.startswith("paint_")
             normal = (turn @ poly.normal).normalized()
             for index in poly.loop_indices:
                 point = matrix @ mesh.vertices[mesh.loops[index].vertex_index].co
-                uv = decal_uv(point, normal)
+                uv = decal_uv(point, normal) if painted else (0.0, 0.0)
                 for layer in layers:
                     layer.data[index].uv = uv
 

@@ -85,7 +85,7 @@ Material names are part of the contract:
 | driver (all headwear) | 500         | 900    |
 | pedestrians           | 388–508     | 600    |
 
-The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The six GLBs (`cabbie`, `roadster`, `hatch`, `traffic`, `driver`, `pedestrians`) are about 390 KB together; they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
+The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The six GLBs (`cabbie`, `roadster`, `hatch`, `traffic`, `driver`, `pedestrians`) are about 745 KB together; they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
 
 ## Client side
 

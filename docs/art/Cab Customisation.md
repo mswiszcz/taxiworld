@@ -68,6 +68,8 @@ One square, sampled by the livery texture. Each face goes to the region of its d
 
 Sides map height 0 – 2 m and length ±2.4 m. Text drawn upright in canvas reads correctly on both sides.
 
+Only meshes that can take paint carry the UV sets: painted meshes, plus the body and the parts that merge into it (they must share the body's attribute set, see [[#Rendering]]). Their unpainted faces sit at (0, 0). Wheels, rims and tyres carry none. UV0 is a copy of UV1 that holds the slot for a future atlas. This took `cabbie.glb` from 460,600 to 265,528 bytes.
+
 ## Cutting the Tripo cab
 
 **Recommended:** one Tripo generation of the whole cab, cut in Blender by a script.
