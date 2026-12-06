@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHASE_FRAMINGS } from "../render/chaseCamera.ts";
+import { CHASE_FRAMINGS } from "./framings.ts";
 import { GO, ceremonyFrame, ceremonyPlan, goAt, punchEnvelope, swoopPose } from "./ceremony.ts";
 
 describe("ceremonyFrame", () => {

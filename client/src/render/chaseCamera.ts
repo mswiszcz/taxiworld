@@ -1,5 +1,6 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from "three";
 import { wrapAngle } from "../game/angles.ts";
+import { CHASE_FRAMINGS, type ChaseFraming } from "../game/framings.ts";
 import { CameraBoom, type GroundAt } from "./cameraBoom.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 import { toScene } from "./coords.ts";
@@ -22,21 +23,6 @@ const MAX_ROLL = MathUtils.degToRad(3);
 const ROLL_FADE_IN = 4;
 const ROLL_FULL = 10;
 const ROLL_SPRING: SpringSettings = { stiffness: 40, damping: 10 };
-
-export interface ChaseFraming {
-  distance: number;
-  lag: number;
-  height: number;
-  airHeight: number;
-  lookAhead: number;
-  lookHeight: number;
-}
-
-export const CHASE_FRAMINGS = {
-  close: { distance: 9, lag: 1, height: 3.2, airHeight: 2.1, lookAhead: 10, lookHeight: 1 },
-  far: { distance: 14, lag: 1.5, height: 5, airHeight: 3.6, lookAhead: 14, lookHeight: 1 },
-  further: { distance: 22, lag: 2, height: 10.5, airHeight: 8, lookAhead: 18, lookHeight: 0 },
-} as const satisfies Record<string, ChaseFraming>;
 
 export interface ChasePose {
   x: number;

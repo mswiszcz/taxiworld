@@ -1608,6 +1608,7 @@ function exposeStats(stage: Stage, worldView: WorldView): void {
         peopleDrawn: worldView.drawnPeople,
         customerCues: worldView.drawnCustomerCues,
         particles: worldView.particles.count,
+        multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
         gpu: timer?.times,
       }),
     },

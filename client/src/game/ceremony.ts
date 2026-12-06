@@ -1,4 +1,4 @@
-import { CHASE_FRAMINGS } from "../render/chaseCamera.ts";
+import { CHASE_FRAMINGS } from "./framings.ts";
 
 export type CeremonyKind = "first" | "next";
 

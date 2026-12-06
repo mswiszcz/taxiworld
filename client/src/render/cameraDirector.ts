@@ -1,9 +1,10 @@
 import type { Object3D, PerspectiveCamera } from "three";
 import { isMounted, type CameraView } from "../game/cameraView.ts";
+import { CHASE_FRAMINGS } from "../game/framings.ts";
 import type { GroundAt } from "./cameraBoom.ts";
 import { findCabMounts, releaseCab, trimCab, type CabMounts, type CabTrim } from "./cabMounts.ts";
 import type { CameraObstacles } from "./cameraObstacles.ts";
-import { CHASE_FRAMINGS, ChaseCamera, type CameraDrive, type ChasePose } from "./chaseCamera.ts";
+import { ChaseCamera, type CameraDrive, type ChasePose } from "./chaseCamera.ts";
 import { MountedCamera } from "./mountedCamera.ts";
 
 const SNUG = 0.6;
