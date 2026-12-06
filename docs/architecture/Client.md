@@ -183,7 +183,7 @@ Everything that moves is drawn through `InstanceLayer` (an `InstancedMesh` that 
 
 | Layer                                       | Batches                                                                                                                                      |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Remote cabs                                 | one per car × driver × tier in view; each cab model (with its driver) baked to one geometry                                                  |
+| Remote cabs                                 | one batch per distinct build in view (the nearest `fullCabBuilds` fully, the rest by paint), see [[Cab Customisation#Rendering]]             |
 | Traffic                                     | one per body style (5 cars, black cab, bus); car bodies tinted per instance                                                                  |
 | Customers and crowds                        | 6 pedestrian variants × (body, left arm, right arm, still figure) + ring + marker                                                            |
 | Parcels                                     | one spinning, bobbing gift box with a "?" texture                                                                                            |

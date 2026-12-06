@@ -55,7 +55,12 @@ function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
   return { x, y, z: world.groundHeight(x, y), heading: (degrees * Math.PI) / 180 };
 }
 
-export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: readonly Road[]) {
+export function cameraActors(
+  shot: CameraShot,
+  world: CollisionWorld,
+  roads: readonly Road[],
+  fullCabBuilds: number,
+) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
   const cab = { ...parked, z: parked.z + (tableau.lift ?? 0) };
@@ -82,7 +87,7 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0);
+  const actors = new WorldView(world, roads, 0, fullCabBuilds);
   actors.update({
     time: CAPTURE_TIME,
     dt: 0,
