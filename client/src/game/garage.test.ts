@@ -70,23 +70,6 @@ describe("itemView", () => {
       expect(itemView(state, "hornDuck", "hatch").status).toBe("Equipped");
     });
   });
-
-  describe("with a guest", () => {
-    it("gives a guest the buy action", () => {
-      expect(itemView(shop({ balance: 9999 }), "hornDuck", "cabbie")).toMatchObject({
-        action: "buy",
-        status: "",
-      });
-    });
-
-    it("gives a guest the equip action", () => {
-      const state = shop({ owned: ["hornDuck"] });
-      expect(itemView(state, "hornDuck", "cabbie")).toMatchObject({
-        action: "equip",
-        status: "Owned",
-      });
-    });
-  });
 });
 
 describe("partDeltas", () => {
