@@ -121,7 +121,7 @@ Physics, bridge decks and ramp surfaces built on this grid are described in [[Te
 - OSM maps dual carriageways (Whitehall, the Strand, Northumberland Avenue …) as two parallel one-way ways. With the two-way 12 m default each half overlapped its twin and both drew a double yellow line. With one-way widths, London has 61 major segments whose asphalt still overlaps a side-by-side major road (was 284 of 321 side-by-side segments). They are halves meeting at forks and merges or touching without a median; the asphalt is one colour drawn without depth writes and the lane lines stop short of the junction node, so nothing z-fights or doubles.
 - Roads stay drivable both ways: the server's traffic and bots ignore `oneway` (traffic cars run both directions on a one-way half).
 - `bridge` other than `no` → `bridge: true`; the [[Terrain and Physics#Bridge decks|physics]] turns each crossing into one straight deck between its bank heights with a gentle crest.
-- Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings); `area=yes` pedestrian ways (they become plazas).
+- Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings), except the overlay's archways ([[#Overlay]]); `area=yes` pedestrian ways (they become plazas).
 - Bridge pieces of a road that also has tunnel pieces (same `name`) are dropped: with the tunnel skipped they would float as orphaned decks (e.g. the Strand Underpass).
 - Polylines are simplified with Douglas–Peucker at 0.4 m, except at **junction nodes** (a point shared by two or more kept road ways): the line is simplified piece by piece between them, so a side street meeting a straight road keeps its shared node. Before this, 219 London side streets ended on a road that had lost the node, so the client found no junction there and drew centre lines and no crossings through it.
 - Road cleanup (`roads.ts`), after clipping, before the perimeter:
@@ -276,10 +276,11 @@ The shared checks come from `createAdSlotCheck` in `tools/mapgen/validate.ts`:
 
 `tools/mapgen/overlay.ts` defines what a city's hand-authored overlay may declare. London's overlay is `tools/mapgen/overlays/london.ts`. `index.ts` picks an overlay by city id (`OVERLAYS`). A city without an entry, such as a district, gets `NO_OVERLAY`, so it has no bridges, passages, authored props or shortcuts.
 
-An overlay declares four lists:
+An overlay declares five lists:
 
 - **`bridges`**: an OSM way admitted as a bridge deck, with a `width` and an optional `trim` in metres for its start and end. The deck becomes a `pedestrian` road with `bridge: true` and `parapets: false`, so it has no rails ([[Terrain and Physics#Bridge decks]]). London admits two footbridges: way 4254120 (Golden Jubilee Bridge, 2.5 m wide, trimmed 39 m at its end) and way 23713786 (Blue Bridge, 3 m wide).
 - **`passages`**: an OSM way, or an explicit `line`, and a `width`. The corridor is cut out of the building footprints. London cuts four 6 m passages (ways 195406730, 372845797, 372846668 and 652441797).
+- **`archways`**: OSM ways tagged as tunnels that are driven as open roads. The way is classified as if it had no `tunnel` tag, so it joins its street and, as a major or minor road, carves its carriageway out of the building above it ([[#Carriageways under buildings]]). The building is left as piers either side of each carriageway, open to the sky: mapgen has no roofed passages. London admits the three carriageways of The Mall under Admiralty Arch (ways 537932905, 537932911 and 817967121). Until 2026-12-06 they were skipped, The Mall had a 10 m gap and the arch's footprint (relation 17074208) stood as a solid wall across it.
 - **`props`**: hand-placed ramps and smashable props. Generated props are filtered for no-smash clearance, but authored props are not. An authored prop that sits too close to a landmark or spawn point is dropped with a warning. Authored props are added after the generated ones, so they sit outside the 400 generated-smashable cap (`MAX_SMASHABLES`). London has one ramp (the Embankment Steps kicker) and twelve barriers in four triples at Chinatown Gate.
 - **`shortcuts`**: `id`, `name`, `path`, `gateWidth`, `checkpoints` and an optional `noSmash`. `buildShortcut` (`tools/mapgen/overlay.ts`) makes:
   - one gate across the first and last path points, `gateWidth` wide and square to the path;
@@ -291,7 +292,7 @@ An overlay declares four lists:
 
 `convertCity` (`tools/mapgen/convert.ts`) merges the overlay in this order:
 
-1. Bridge ways are admitted as open decks in place of their OSM class.
+1. Bridge ways are admitted as open decks in place of their OSM class, and archway ways as roads.
 2. Passage corridors are cut from the building footprints, together with the water, before overlap resolution.
 3. Generated ramps are kept. Other generated props within 10 m of a `noSmash` path are dropped. Authored props are appended.
 4. Shortcuts are built from the overlay. The `shortcuts` key is written only when the list is not empty.
@@ -300,7 +301,7 @@ The shortcut checks in [[#Validation]] run on the result.
 
 Cache: `MAPGEN_CACHE_DIR` sets the directory for Overpass responses and elevation tiles. It defaults to `tools/mapgen/.cache` (gitignored). A cached file is read before any request is made (`fetchOverpass`, `fetchTile`), so a city regenerates offline once its files are cached. Delete a cached file to fetch it again. Regenerate London with `npm run mapgen -- london`.
 
-London after the overlay: 1274 roads (7 bridge pieces, 2 of them open decks), 2933 buildings, 537 props (41 ramps, 395 generated smashables, 12 authored barriers, 89 blockades) and 7 shortcuts. See [[#Current cities]].
+London after the overlay: 1271 roads (7 bridge pieces, 2 of them open decks), 2934 buildings, 537 props (41 ramps, 395 generated smashables, 12 authored barriers, 89 blockades) and 7 shortcuts. See [[#Current cities]].
 
 ### Validation
 

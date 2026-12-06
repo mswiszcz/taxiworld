@@ -495,6 +495,7 @@ export function convertCity(
   );
 
   const overlayBridges = new Map(overlay.bridges.map((bridge) => [bridge.osmWay, bridge]));
+  const archways = new Set(overlay.archways);
   const wayLines = new Map(
     elements.flatMap((element) =>
       element.type === "way" ? [[element.id, projectLine(element.geometry, project)] as const] : [],
@@ -521,7 +522,7 @@ export function convertCity(
       };
       return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
     }
-    const road = classifyRoad(tags);
+    const road = classifyRoad(archways.has(element.id) ? { ...tags, tunnel: "no" } : tags);
     if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
     const line = projectLine(element.geometry, project);
     if (tags.oneway === "-1") line.reverse();

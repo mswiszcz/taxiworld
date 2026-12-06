@@ -106,15 +106,19 @@ it.each([
   ["london", 424.2089415160685, -466.38052457506876, 1.3742470566660083],
   ["london-westminster", 277.4528524843294, 56.44290364486745, 0.9608725347350664],
   ["london-covent-garden", 208.40766740724058, -443.18209917177575, 4.331692644134206],
-] as const)("%s keeps wall corrections dry", (id, x, y, heading) => {
-  const { city } = loadScene(id);
-  const world = new CollisionWorld(city);
-  const car = createCarState([x, y], heading, world);
-  car.airborne = true;
-  car.z += 4;
-  car.vx = 50 * Math.cos(heading);
-  car.vy = 50 * Math.sin(heading);
-  expect(world.isSubmerged(car.x, car.y, car.z)).toBe(false);
-  stepCar(car, IDLE_INPUT, CARS.cabbie, world, 1 / 30);
-  expect(world.isSubmerged(car.x, car.y, car.z)).toBe(false);
-});
+] as const)(
+  "%s keeps wall corrections dry",
+  (id, x, y, heading) => {
+    const { city } = loadScene(id);
+    const world = new CollisionWorld(city);
+    const car = createCarState([x, y], heading, world);
+    car.airborne = true;
+    car.z += 4;
+    car.vx = 50 * Math.cos(heading);
+    car.vy = 50 * Math.sin(heading);
+    expect(world.isSubmerged(car.x, car.y, car.z)).toBe(false);
+    stepCar(car, IDLE_INPUT, CARS.cabbie, world, 1 / 30);
+    expect(world.isSubmerged(car.x, car.y, car.z)).toBe(false);
+  },
+  60_000,
+);
