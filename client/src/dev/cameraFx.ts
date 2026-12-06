@@ -9,6 +9,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
+import { SIGN_MIN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
@@ -17,6 +18,7 @@ import { DestinationBeacon, PickupRing } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
+import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { FxStage } from "./cameraParams.ts";
@@ -31,6 +33,7 @@ const KERB_OFFSET = 3;
 const ROUTE_AHEAD = 220;
 const COIN_AHEAD = 9;
 const COIN_HEIGHT = 1.4;
+const ROUTE_BEARINGS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, Math.PI];
 
 const PARKED: CabFxInput = {
   speed: 0,
@@ -61,6 +64,7 @@ export interface FxContext {
 export interface StagedFx {
   root: Group;
   count(): number;
+  dispose(): void;
 }
 
 function frames(seconds: number): number {
@@ -126,21 +130,37 @@ function nearest<T>(items: readonly T[], at: Vec2, position: (item: T) => Vec2):
   return best;
 }
 
-function routePoints({ world, city, cab }: FxContext): Vec2[] | undefined {
+function routePoints({ world, city, cab }: FxContext): Vec2[] {
   const graph = new RoadGraph(
     city.roads,
     (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
   );
   const from: Vec2 = [cab.x, cab.y];
-  const ahead: Vec2 = [
-    cab.x + Math.cos(cab.heading) * ROUTE_AHEAD,
-    cab.y + Math.sin(cab.heading) * ROUTE_AHEAD,
-  ];
-  const path = graph.path(from, ahead);
-  return path ? [from, ...path] : undefined;
+  const toward = (bearing: number): Vec2[] => {
+    const heading = cab.heading + bearing;
+    const path = graph.path(from, [
+      cab.x + Math.cos(heading) * ROUTE_AHEAD,
+      cab.y + Math.sin(heading) * ROUTE_AHEAD,
+    ]);
+    return [from, ...(path ?? [])];
+  };
+  for (const bearing of ROUTE_BEARINGS) {
+    const points = toward(bearing);
+    if (routeTurns(points).some((turn) => turn.along >= SIGN_MIN_RANGE)) {
+      console.info(`route fx: bearing ${bearing} rad`);
+      return points;
+    }
+  }
+  console.warn("route fx: no bearing has a turn, showing the straight route");
+  return toward(0);
 }
 
-function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[] {
+function props(
+  fx: FxStage,
+  context: FxContext,
+  effects: CabEffects,
+  disposers: (() => void)[],
+): Object3D[] {
   const { world, city, cab, time } = context;
   const at: Vec2 = [cab.x, cab.y];
   switch (fx) {
@@ -189,9 +209,21 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
         (x, y, fromZ) => world.groundHeight(x, y, fromZ),
         false,
       );
-      ribbon.setRoute(routePoints(context), cab.z);
+      const points = routePoints(context);
+      ribbon.setRoute(points, cab.z);
       ribbon.update(time, 0, false);
-      return [ribbon.mesh];
+      const signs = new TurnSigns(
+        (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+        (x, y, radius) => !world.isBlocked(x, y, radius),
+        false,
+      );
+      signs.setRoute(points, cab.z);
+      signs.update(time, 0, ROUTE_AHEAD);
+      disposers.push(
+        () => ribbon.dispose(),
+        () => signs.dispose(),
+      );
+      return [ribbon.mesh, signs.mesh];
     }
     default:
       return [];
@@ -202,12 +234,21 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const random = mulberry32(SEED);
   const particles = new Particles(undefined, random);
   const effects = new CabEffects(context.quality, particles, random);
-  const root = new Group().add(effects.root, particles.points, ...props(fx, context, effects));
+  const disposers: (() => void)[] = [];
+  const root = new Group().add(
+    effects.root,
+    particles.points,
+    ...props(fx, context, effects, disposers),
+  );
   const tracker = new CabFxTracker();
   const { camera, height, cab } = context;
   for (const { input, back } of beats(fx)) {
     effects.update(behind(cab, back), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
   }
-  return { root, count: () => effects.count + particles.count };
+  return {
+    root,
+    count: () => effects.count + particles.count,
+    dispose: () => disposers.forEach((dispose) => dispose()),
+  };
 }

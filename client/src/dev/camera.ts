@@ -246,7 +246,10 @@ async function start(): Promise<void> {
           time: capture.CAPTURE_TIME,
         })
       : undefined;
-  if (staged) stage.scene.add(staged.root);
+  if (staged) {
+    stage.scene.add(staged.root);
+    window.addEventListener("pagehide", () => staged.dispose(), { once: true });
+  }
   await stage.warm([]);
   let frames = 0;
   let last = performance.now();

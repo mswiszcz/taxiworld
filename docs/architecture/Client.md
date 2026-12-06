@@ -614,15 +614,15 @@ Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 
 `&fx=<stage>` adds one production effect around the preset cab. `src/dev/cameraFx.ts` builds the same classes gameplay uses, steps a scripted input through them at a fixed 1/60 s, then freezes, so the frame never moves. The emitters get a seeded `mulberry32` (from `@taxiworld/shared`) instead of `Math.random`, which stays the gameplay default of `CabEffects` and `Particles`. Two loads of `?shot=corner&fx=drift` differ in 0.03 % of pixels (SwiftShader noise).
 
-| Stage     | Classes                           | Script                                                                                   |
-| --------- | --------------------------------- | ---------------------------------------------------------------------------------------- |
-| `drift`   | `CabFxTracker`, `CabEffects`      | 1.2 s of drift at 18 m/s ending at the parked cab: tyre smoke and skid marks behind it   |
-| `boost`   | `CabFxTracker`, `CabEffects`      | a dash, then 0.6 s of turbo at 30 m/s: flame burst, exhaust flames and streaks           |
-| `landing` | `CabFxTracker`, `CabEffects`      | 0.75 s airborne, then 0.2 s on the ground: landing dust                                  |
-| `pickup`  | `PickupRing`, `CabEffects`        | the ring 3 m to the cab's left, a pickup burst at the cab, 0.25 s                        |
-| `dropoff` | `DestinationBeacon`, `CabEffects` | the beacon (nearest landmark's name) on the cab, coin fountain and full confetti, 0.35 s |
-| `coins`   | `CoinView`, `CabEffects`          | the nearest real coin site with every coin, a coin pop on its nearest coin, 0.2 s        |
-| `route`   | `RouteRibbon`, `RoadGraph`        | the road-graph route to a point 220 m ahead of the cab                                   |
+| Stage     | Classes                                 | Script                                                                                                                                                                                                                              |
+| --------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drift`   | `CabFxTracker`, `CabEffects`            | 1.2 s of drift at 18 m/s ending at the parked cab: tyre smoke and skid marks behind it                                                                                                                                              |
+| `boost`   | `CabFxTracker`, `CabEffects`            | a dash, then 0.6 s of turbo at 30 m/s: flame burst, exhaust flames and streaks                                                                                                                                                      |
+| `landing` | `CabFxTracker`, `CabEffects`            | 0.75 s airborne, then 0.2 s on the ground: landing dust                                                                                                                                                                             |
+| `pickup`  | `PickupRing`, `CabEffects`              | the ring 3 m to the cab's left, a pickup burst at the cab, 0.25 s                                                                                                                                                                   |
+| `dropoff` | `DestinationBeacon`, `CabEffects`       | the beacon (nearest landmark's name) on the cab, coin fountain and full confetti, 0.35 s                                                                                                                                            |
+| `coins`   | `CoinView`, `CabEffects`                | the nearest real coin site with every coin, a coin pop on its nearest coin, 0.2 s                                                                                                                                                   |
+| `route`   | `RouteRibbon`, `TurnSigns`, `RoadGraph` | the road-graph route to a point 220 m from the cab (the first of ahead, ±0.4 … ±2.1 rad and behind whose route has a turn 8 m or more along), with the chevron signs of its first three turns; the browser console logs the bearing |
 
 `ChunkPool` (prop debris) still uses `Math.random`: none of these stages emits chunks.
 
