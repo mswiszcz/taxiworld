@@ -1,6 +1,7 @@
 """Contact sheet of fitted kit pieces: two cells per piece on the base body, front three-quarter and back
-three-quarter, the camera at the piece's height, body in neutral grey, piece in its own texture and smooth-shaded
-(fitted files carry no normals, as intake writes none), evenly lit, labelled with its name. Each cell frames the piece and what it sits on: head and shoulders for hair, hats and glasses, the left
+three-quarter, and a third straight from the side for hair, hats and glasses; the camera at the piece's height, body in
+neutral grey, piece in its own texture, smooth-shaded (fitted files carry no normals, as intake writes none) except
+hats and glasses, which are built at their triangle budget and shown flat, faceted as they are, evenly lit, labelled with its name. Each cell frames the piece and what it sits on: head and shoulders for hair, hats and glasses, the left
 hand for gloves, the lower legs for shoes, the whole figure otherwise. Pieces from `<dir>/_rejected/` (outside their
 region) are labelled REJECTED in red. This sheet is what the fit is judged by.
 
@@ -24,6 +25,9 @@ from common import reset_scene  # noqa: E402
 CELL = 400
 COLUMNS = 6
 VIEWS = (("front", Vector((1.0, -0.8, 0.12)).normalized()), ("back", Vector((-1.0, -0.8, 0.12)).normalized()))
+SIDE = ("side", Vector((0.0, -1.0, 0.05)).normalized())
+HEAD_KINDS = ("hair", "hat", "glasses")
+BUILT_KINDS = ("hat", "glasses")
 MARGIN = 1.15
 GREY = (0.7, 0.7, 0.7, 1.0)
 REJECTED = "_rejected"
@@ -119,11 +123,12 @@ def render_piece(path, rejected, body_path, targets):
     lm = core.fit_landmarks(body)
     name = os.path.splitext(os.path.basename(path))[0]
     objects = imported(path)
+    kind = core.kind_of(name)
     for obj in objects:
-        if obj.type == "MESH":
+        if obj.type == "MESH" and kind not in BUILT_KINDS:
             obj.data.shade_smooth()
     piece = world_points(objects)
-    points = framed(core.kind_of(name), piece, body, lm)
+    points = framed(kind, piece, body, lm)
     lows, highs = core.bounds(points)
     middle = Vector([(lows[i] + highs[i]) / 2 for i in range(3)])
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
@@ -131,7 +136,7 @@ def render_piece(path, rejected, body_path, targets):
     scene.camera = camera
     camera.data.type = "ORTHO"
     colour = (0.85, 0.05, 0.05, 1.0) if rejected else (0.05, 0.05, 0.05, 1.0)
-    for (view, direction), target in zip(VIEWS, targets):
+    for (view, direction), target in zip(views(kind), targets, strict=True):
         right = Vector((0.0, 0.0, 1.0)).cross(direction).normalized()
         up = direction.cross(right)
         across = [Vector(p).dot(right) for p in points]
@@ -145,6 +150,10 @@ def render_piece(path, rejected, body_path, targets):
         label(camera, f"{name} {view}{'  REJECTED' if rejected else ''}", colour, size)
         scene.render.filepath = target
         bpy.ops.render.render(write_still=True)
+
+
+def views(kind):
+    return (*VIEWS, SIDE) if kind in HEAD_KINDS else VIEWS
 
 
 def stitch(cells, out):
@@ -172,7 +181,8 @@ def main():
     out = os.path.abspath(args.out)
     cells = []
     for i, (path, rejected) in enumerate(found):
-        targets = [f"{out}.cell{i}{view}.png" for view, _ in VIEWS]
+        name = os.path.splitext(os.path.basename(path))[0]
+        targets = [f"{out}.cell{i}{view}.png" for view, _ in views(core.kind_of(name))]
         render_piece(path, rejected, os.path.abspath(args.body), targets)
         cells += targets
     reset_scene()

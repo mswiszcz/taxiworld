@@ -31,6 +31,13 @@ SHOE_SPREAD = 0.15
 PAIR_GAP = 0.25
 GLOVE_OFFSET = 0.004
 GLASSES_WIDEN = 0.08
+FACE_SHARE = 0.95
+LENS_HEIGHT = 0.045
+EYE_SLAB = 0.005
+HAIRLINE = 0.45
+NAPE = 0.3
+NAPE_DROP = 0.02
+SCALP_OFFSET = 0.003
 WIDEN_STEP = 0.02
 BRIM_CLEARANCE = 0.002
 WRIST_CUFF = 0.15
@@ -502,18 +509,32 @@ def inside_opening(point, hole):
     return all(hole.lows[i] <= point[i] <= hole.highs[i] for i in (0, 1))
 
 
-def fit_glasses(points, body):
-    """The arms just outside the temples: the inner faces of the arms near the hinges (from 15% to 45% of the depth
-    behind the front; the tips may curve in behind the ears) `GAP` of the body height clear of the cranium's sides.
-    Lenses at eye height, the bridge resting on the nose: its back just ahead of the face's front on the centre line at
-    the eyes, and never behind the eyes' front."""
-    lm = body.lm
+def arm_scale(points, body):
+    """The scale that sets the arms of a raw frame just outside the temples: the inner faces of the arms near the
+    hinges (from 15% to 45% of the depth behind the front; the tips may curve in behind the ears) `GAP` of the body
+    height clear of the cranium's sides."""
     lows, highs = core.bounds(points)
     width, depth, cy = highs[1] - lows[1], highs[0] - lows[0], centre(lows, highs, 1)
     arms = [abs(p[1] - cy) for p in points if highs[0] - 0.45 * depth < p[0] < highs[0] - 0.15 * depth]
     inner = percentile(arms, 0.05) if len(arms) >= 10 else width / 2
-    s = (cranium(body)[0] / 2 + GAP * lm.height) / inner
+    return (cranium(body)[0] / 2 + GAP * body.lm.height) / inner
+
+
+def fit_glasses(points, body):
+    """Scaled by `arm_scale` unless that makes the frame too big (`glasses_scale`). Lenses at eye height, the bridge
+    resting on the nose: its back just ahead of the face's front on the centre line at the eyes, and never behind the
+    eyes' front."""
+    lm = body.lm
+    lows, highs = core.bounds(points)
+    width, cy = highs[1] - lows[1], centre(lows, highs, 1)
     frame = [p for p in points if p[0] >= highs[0] - 0.12 * width]
+    front = core.bounds(frame)
+    s = glasses_scale(
+        arm_scale(points, body),
+        (front[1][1] - front[0][1], front[1][2] - front[0][2]),
+        face_width(body),
+        lm.height,
+    )
     bridge = [p[0] for p in frame if abs(p[1] - cy) < 0.05 * width] or [p[0] for p in frame]
     zlo, zhi = min(p[2] for p in frame), max(p[2] for p in frame)
     nose = [
@@ -957,15 +978,132 @@ def mirrored(point, cy):
     return (point[0], 2 * cy - point[1], point[2])
 
 
-def widening(clear):
+def glasses_scale(arms, front, face, height):
+    """The scale of a raw frame: `arms`, the scale that sets its arms beside the temples, unless that makes the frame
+    front (`front`: its raw width and height) wider than `FACE_SHARE` of the `face` width at eye height or taller than
+    `LENS_HEIGHT` of the body `height`; then the largest scale within both."""
+    return min(arms, FACE_SHARE * face / front[0], LENS_HEIGHT * height / front[1])
+
+
+def ears(body):
+    """Points of the head below the forehead (`band`) and above the top of the neck that stick out sideways past the
+    forehead's width: the ears."""
+    lm = body.lm
+    width = band(body)[0]
+    forehead = body.eyes[2] + HAT_BAND * lm.height
+    return [p for p in body.points if lm.neck_top < p[2] < forehead and abs(p[1] - lm.cy) > width / 2]
+
+
+def face_width(body):
+    """The head's width at eye height (`EYE_SLAB` of the body height thick) ahead of the ears."""
+    layer = slab(body.points, body.eyes[2] - EYE_SLAB * body.lm.height / 2, EYE_SLAB * body.lm.height)
+    ahead = max((p[0] for p in ears(body)), default=-math.inf)
+    face = [p for p in layer if p[0] > ahead] or layer
+    lows, highs = core.bounds(face)
+    return highs[1] - lows[1]
+
+
+@dataclass(frozen=True)
+class Hairline:
+    """Where the scalp ends: at `front` height from the face back to `ear_back`, then sloping down over `drop` metres
+    behind the ears to the `nape`."""
+
+    front: float
+    nape: float
+    ear_back: float
+    drop: float
+
+    def at(self, x):
+        behind = min(1.0, max(0.0, (self.ear_back - x) / self.drop))
+        return self.front + (self.nape - self.front) * behind
+
+
+def hairline(body):
+    """The hairline of `body`: `HAIRLINE` of the way from the eye centres to the top of the head at the forehead and
+    over the ears, `NAPE` of the way from the top of the neck to the eyes at the back, the slope between starting at
+    the back of the ears (the middle of the forehead when the head has no ears) and `NAPE_DROP` of the height long."""
+    lm = body.lm
+    eyes = body.eyes[2]
+    back = min((p[0] for p in ears(body)), default=band(body)[2])
+    return Hairline(
+        eyes + HAIRLINE * (lm.top - eyes), lm.neck_top + NAPE * (eyes - lm.neck_top), back, NAPE_DROP * lm.height
+    )
+
+
+def widening(clear, ceiling):
     """Glasses are rigid: where their arms would pass through the head the whole frame grows uniformly, in
-    `WIDEN_STEP` steps up to `GLASSES_WIDEN`, to the first growth at which `clear(growth)` holds; when none does it is
-    accepted as fitted (1.0)."""
+    `WIDEN_STEP` steps up to `GLASSES_WIDEN` and never past `ceiling`, to the first growth at which `clear(growth)`
+    holds; when none does it is accepted as fitted (1.0)."""
     for i in range(round(GLASSES_WIDEN / WIDEN_STEP) + 1):
         growth = 1.0 + i * WIDEN_STEP
+        if growth > ceiling:
+            break
         if clear(growth):
             return growth
     return 1.0
+
+
+def grid_components(cells):
+    """The 4-connected groups of `cells` (a set of (column, row)), largest first."""
+    left, groups = set(cells), []
+    while left:
+        queue = [left.pop()]
+        group = set(queue)
+        while queue:
+            i, j = queue.pop()
+            for near in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+                if near in left:
+                    left.remove(near)
+                    group.add(near)
+                    queue.append(near)
+        groups.append(group)
+    return sorted(groups, key=len, reverse=True)
+
+
+def holes(cells):
+    """The empty cells that `cells` enclose: not reachable from outside their bounding box through empty cells."""
+    if not cells:
+        return set()
+    columns, rows = [c[0] for c in cells], [c[1] for c in cells]
+    box = {(i, j) for i in range(min(columns) - 1, max(columns) + 2) for j in range(min(rows) - 1, max(rows) + 2)}
+    empty = box - cells
+    outside = next(c for c in grid_components(empty) if (min(columns) - 1, min(rows) - 1) in c)
+    return empty - outside
+
+
+def outline(cells):
+    """The outer boundary of a 4-connected group of cells as a counter-clockwise polygon of cell corners (cell (i, j)
+    spans (i, j) to (i + 1, j + 1)), traced from its lowest corner, so a hole's own boundary is never followed."""
+    edges = {}
+    for i, j in cells:
+        for start, end, near in (
+            ((i, j), (i + 1, j), (i, j - 1)),
+            ((i + 1, j), (i + 1, j + 1), (i + 1, j)),
+            ((i + 1, j + 1), (i, j + 1), (i, j + 1)),
+            ((i, j + 1), (i, j), (i - 1, j)),
+        ):
+            if near not in cells:
+                edges.setdefault(start, []).append(end)
+    start = min(edges)
+    polygon, corner = [start], edges[start].pop()
+    while corner != start:
+        polygon.append(corner)
+        corner = edges[corner].pop()
+    return polygon
+
+
+def simplified(polygon, count):
+    """`polygon` cut down to at most `count` corners, dropping each time the corner whose triangle with its neighbours
+    has the smallest area (Visvalingam), so the silhouette's big turns stay."""
+    corners = list(polygon)
+    while len(corners) > max(3, count):
+
+        def area(k):
+            (ax, ay), (bx, by), (cx, cy) = corners[k - 1], corners[k], corners[(k + 1) % len(corners)]
+            return abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
+
+        corners.pop(min(range(len(corners)), key=area))
+    return corners
 
 
 def brim_floor(lm):

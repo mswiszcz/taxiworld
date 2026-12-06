@@ -11,6 +11,7 @@ transform, pushes the piece out of the body where the skin pokes through, checks
 """
 
 import argparse
+import json
 import math
 import os
 import sys
@@ -26,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import fit_core  # noqa: E402
 import intake_core as core  # noqa: E402
-from common import reset_scene  # noqa: E402
+from common import BUDGETS, reset_scene  # noqa: E402
 
 POINT_LIMIT = 60000
 MEASURE_LIMIT = 12000
@@ -38,8 +39,25 @@ PUSH_ROUNDS = 3
 REFINE_ROUNDS = 4
 LONGEST_EDGE = 0.015
 BRIM_THICKNESS = 0.004
-LINING_DISTANCE = 0.3
+LINING_DISTANCE = 0.15
 WELD = 1e-5
+FRONT_DEPTH = 0.012
+GLASSES_GRID = 0.001
+PLATE_CORNERS = 32
+LENS_CORNERS = 12
+LENS_DISTANCE = 0.1
+LENS_MIN = 20
+LENS_GAP = 0.001
+CLEAR_LENS = (0.8, 0.85, 0.9)
+ARM_SECTION = (0.0012, 0.0045)
+DOME_AROUND = 16
+DOME_RINGS = 4
+BRIM_REACH = 0.015
+BRIM_MIN = 0.08
+BRIM_SIDES = 12
+BAKE_SIZE = 512
+BAKE_REACH = 0.01
+OUTERMOST_HITS = 8
 BRIM_BINS = 64
 BRIM_RINGS = 6
 HEIGHT_TOLERANCE = 0.02
@@ -228,28 +246,34 @@ def push_out(piece, body, height, front):
 
 
 def face_colours(obj):
-    """Linear RGB of each face of `obj`: the median of its base colour texture at the face's corners, or the
+    """Linear RGB of each face of `obj`: the median of its material's base colour texture at the face's corners, or the
     material's flat base colour when it has no texture."""
+    uvs = obj.data.uv_layers.active
+    sources = []
     for mat in obj.data.materials:
-        bsdf = next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
-        if bsdf is None:
-            continue
-        links = bsdf.inputs["Base Color"].links
+        bsdf = (
+            next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None) if mat else None
+        )
+        links = bsdf.inputs["Base Color"].links if bsdf else ()
         image = getattr(links[0].from_node, "image", None) if links else None
-        uvs = obj.data.uv_layers.active
         if image is None or uvs is None:
-            return [tuple(bsdf.inputs["Base Color"].default_value[:3])] * len(obj.data.polygons)
+            sources.append(tuple(bsdf.inputs["Base Color"].default_value[:3]) if bsdf else (0.8, 0.8, 0.8))
+            continue
         width, height = image.size
         pixels = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(pixels)
-        pixels = pixels.reshape(height, width, 4)
-        colours = []
-        for polygon in obj.data.polygons:
-            corners = [uvs.data[i].uv for i in polygon.loop_indices]
-            texels = [pixels[int(uv[1] * height) % height, int(uv[0] * width) % width, :3] for uv in corners]
-            colours.append(tuple(Color(np.median(texels, axis=0).tolist()).from_srgb_to_scene_linear()))
-        return colours
-    return [(0.8, 0.8, 0.8)] * len(obj.data.polygons)
+        sources.append(pixels.reshape(height, width, 4))
+    colours = []
+    for polygon in obj.data.polygons:
+        source = sources[polygon.material_index] if sources else (0.8, 0.8, 0.8)
+        if isinstance(source, tuple):
+            colours.append(source)
+            continue
+        height, width = source.shape[:2]
+        corners = [uvs.data[i].uv for i in polygon.loop_indices]
+        texels = [source[int(uv[1] * height) % height, int(uv[0] * width) % width, :3] for uv in corners]
+        colours.append(tuple(Color(np.median(texels, axis=0).tolist()).from_srgb_to_scene_linear()))
+    return colours
 
 
 def median_colour(obj, polygons):
@@ -430,8 +454,9 @@ def export(piece, path):
 
 def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
     """The raw `piece` placed by `fit_core.fit`, refined and pushed clear of the skin up to `PUSH_ROUNDS` times, then
-    repaired (`REPAIRS`), so a built part is not crumpled by the push. Glasses are rigid instead: never refined or
-    pushed, only grown whole about the bridge (`widen`). Returns (piece, fit, poke before, largest move, poke after)."""
+    repaired (`REPAIRS`), so a built part is not crumpled by the push. Hair gets a scalp (`add_scalp`); a hat is rebuilt
+    low-poly (`rebuilt_hat`). Glasses are rigid instead: never refined or pushed, only grown whole about the bridge
+    (`widen`), then rebuilt low-poly (`rebuilt_glasses`). Returns (piece, fit, poke before, largest move, poke after)."""
     lm = body.lm
     points, normals = samples(piece, PIECE_SAMPLES)
     try:
@@ -442,6 +467,7 @@ def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
     before = worst_poke(*pokes, piece, reach)
     if kind == "glasses":
         growth = widen(piece, body, pokes, reach)
+        piece = rebuilt_glasses(piece, lm)
         return piece, fitted, before, growth - 1.0, worst_poke(*pokes, piece, reach)
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
@@ -452,12 +478,296 @@ def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
             break
     if name in REPAIRS:
         REPAIRS[name](piece, lm)
+    if kind == "hair":
+        piece = add_scalp(piece, body_obj, body)
+    if kind == "hat":
+        piece = rebuilt_hat(piece, body)
     return piece, fitted, before, margin, worst_poke(*pokes, piece, reach)
+
+
+def add_scalp(piece, body_obj, body):
+    """Merges a scalp into hair, so no bare head shows wherever the raw hair is open: the body's own skin faces weighted
+    to the head (welded where the body is split along UV seams), cut along `fit_core.hairline` (its front and nape
+    heights and the slope between; the cut's new corners carry no weights, hence the order), those above it moved out
+    along their normals by `fit_core.SCALP_OFFSET` of the height, in the material `hair_scalp` coloured flat with the
+    hair's median face colour."""
+    lm = body.lm
+    colour = median_colour(piece, piece.data.polygons)
+    line = fit_core.hairline(body)
+    head = next((g.index for g in body_obj.vertex_groups if g.name == "head"), None)
+    skin = next((i for i, m in enumerate(body_obj.data.materials) if m and m.name.split(".")[0] == "skin"), None)
+    if head is None or skin is None:
+        fail(f"{piece.name}: the body has no head weights or skin material to build a scalp from")
+    mesh = bmesh.new()
+    mesh.from_mesh(body_obj.data)
+    bmesh.ops.remove_doubles(mesh, verts=mesh.verts, dist=WELD)
+    deform = mesh.verts.layers.deform.active
+
+    def on_head(face):
+        return face.material_index == skin and all(v[deform].get(head, 0.0) >= 0.5 for v in face.verts)
+
+    bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if not on_head(f)], context="FACES")
+    slope = Vector((line.nape - line.front, 0.0, line.drop))
+    for co, no in (
+        ((0.0, 0.0, line.front), (0.0, 0.0, 1.0)),
+        ((0.0, 0.0, line.nape), (0.0, 0.0, 1.0)),
+        ((line.ear_back, 0.0, line.front), slope),
+    ):
+        geom = mesh.verts[:] + mesh.edges[:] + mesh.faces[:]
+        bmesh.ops.bisect_plane(mesh, geom=geom, plane_co=co, plane_no=no)
+    above = [f for f in mesh.faces if (m := f.calc_center_median()).z >= line.at(m.x)]
+    bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if f not in above], context="FACES")
+    bmesh.ops.delete(mesh, geom=[v for v in mesh.verts if not v.link_faces], context="VERTS")
+    mesh.normal_update()
+    for v in mesh.verts:
+        v.co += v.normal * fit_core.SCALP_OFFSET * lm.height
+    bmesh.ops.triangulate(mesh, faces=mesh.faces)
+    mesh.verts.layers.deform.remove(deform)
+    for face in mesh.faces:
+        face.material_index = 0
+    data = bpy.data.meshes.new("scalp")
+    mesh.to_mesh(data)
+    mesh.free()
+    data.materials.append(flat_material("hair_scalp", colour))
+    scalp = bpy.data.objects.new("scalp", data)
+    bpy.context.scene.collection.objects.link(scalp)
+    return join(piece.name, [piece, scalp])
+
+
+def budget(kind):
+    with open(BUDGETS) as file:
+        return core.family_for_kind(json.load(file), kind)[1]["trisPerRoot"]
+
+
+def replaced(piece, mesh, materials):
+    """`piece` with its mesh replaced by the bmesh `mesh` (triangulated) in `materials`."""
+    bmesh.ops.triangulate(mesh, faces=mesh.faces)
+    data = bpy.data.meshes.new(piece.name)
+    mesh.to_mesh(data)
+    mesh.free()
+    for material in materials:
+        data.materials.append(material)
+    old = piece.data
+    piece.data = data
+    bpy.data.meshes.remove(old)
+    return piece
+
+
+def rebuilt_glasses(piece, lm):
+    """Glasses rebuilt for their budget from simple shapes, in flat colours: a flat frame front with the silhouette of
+    the raw front, two flat lenses just ahead of it, two straight arms. The raw front is sampled by rays from ahead
+    on a grid `GLASSES_GRID` apart; a hit on a face whose colour lies more than `LENS_DISTANCE` (linear RGB) from the
+    arms' median colour is lens, and the empty cells the frame encloses are lens too (pale `CLEAR_LENS` when the raw
+    has no lens faces). The front's outline keeps `PLATE_CORNERS` corners, each lens's `LENS_CORNERS`
+    (`fit_core.outline`, `fit_core.simplified`). Each arm runs straight from the front at its foremost raw point to its
+    hindmost, its section the arm's height in its middle third, within `ARM_SECTION` of the body height."""
+    vertices = [v.co.copy() for v in piece.data.vertices]
+    colours = face_colours(piece)
+    centres = [p.center for p in piece.data.polygons]
+    foremost = max(v.x for v in vertices)
+    depth = FRONT_DEPTH * lm.height
+    arm_faces = [i for i, c in enumerate(centres) if c.x < foremost - depth]
+    frame_colour = np.median([colours[i] for i in arm_faces or range(len(colours))], axis=0)
+    front = [v for v in vertices if v.x >= foremost - depth]
+    ylo, zlo = min(v.y for v in front), min(v.z for v in front)
+    columns = int((max(v.y for v in front) - ylo) / GLASSES_GRID) + 1
+    rows = int((max(v.z for v in front) - zlo) / GLASSES_GRID) + 1
+    tree = bvh(piece)
+    hits, glass, plate_x, lens_faces = set(), set(), [], []
+    for i in range(columns):
+        for j in range(rows):
+            origin = Vector((foremost + depth, ylo + (i + 0.5) * GLASSES_GRID, zlo + (j + 0.5) * GLASSES_GRID))
+            location, _, index, _ = tree.ray_cast(origin, Vector((-1.0, 0.0, 0.0)), 3 * depth)
+            if location is None:
+                continue
+            hits.add((i, j))
+            if np.linalg.norm(np.array(colours[index]) - frame_colour) > LENS_DISTANCE:
+                glass.add((i, j))
+                lens_faces.append(colours[index])
+            else:
+                plate_x.append(location.x)
+    if not hits:
+        fail(f"{piece.name}: no frame front found to rebuild")
+    plate = fit_core.grid_components(hits)[0]
+    lens_cells = glass | fit_core.holes(plate)
+    lens_colour = np.median(lens_faces, axis=0) if lens_faces else np.array(CLEAR_LENS)
+    x = float(np.median(plate_x)) if plate_x else foremost - depth / 2
+
+    def corner(c, ahead=0.0):
+        return Vector((x + ahead, ylo + c[0] * GLASSES_GRID, zlo + c[1] * GLASSES_GRID))
+
+    mesh = bmesh.new()
+    mesh.faces.new([mesh.verts.new(corner(c)) for c in fit_core.simplified(fit_core.outline(plate), PLATE_CORNERS)])
+    for cells in [g for g in fit_core.grid_components(lens_cells) if len(g) >= LENS_MIN][:2]:
+        outline = fit_core.simplified(fit_core.outline(cells), LENS_CORNERS)
+        mesh.faces.new([mesh.verts.new(corner(c, LENS_GAP)) for c in outline]).material_index = 1
+    middle = ylo + columns * GLASSES_GRID / 2
+    for side in (1, -1):
+        arm = [v for v in vertices if v.x < foremost - depth and side * (v.y - middle) > 0]
+        if not arm:
+            continue
+        hinge, tip = max(arm, key=lambda v: v.x), min(arm, key=lambda v: v.x)
+        length = hinge.x - tip.x
+        third = [v.z for v in arm if tip.x + length / 3 <= v.x <= hinge.x - length / 3] or [hinge.z]
+        section = min(ARM_SECTION[1] * lm.height, max(ARM_SECTION[0] * lm.height, max(third) - min(third)))
+        start = Vector((x, hinge.y, hinge.z))
+        half = Vector((0.0, section / 4, 0.0)), Vector((0.0, 0.0, section / 2))
+        ring = [lambda p, a=a, b=b: p + a * half[0] + b * half[1] for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+        near = [mesh.verts.new(f(start)) for f in ring]
+        far = [mesh.verts.new(f(tip)) for f in ring]
+        for k in range(4):
+            mesh.faces.new((near[k - 1], near[k], far[k], far[k - 1]))
+        mesh.faces.new(far)
+    return replaced(
+        piece,
+        mesh,
+        [
+            flat_material("glasses", tuple(frame_colour.tolist())),
+            flat_material("glasses_lens", tuple(lens_colour.tolist())),
+        ],
+    )
+
+
+def outermost(tree, origin, direction, reach):
+    """The farthest point where the ray from `origin` along `direction` crosses the surface in `tree`, within `reach`."""
+    found, start = None, origin
+    for _ in range(OUTERMOST_HITS):
+        location, _, _, distance = tree.ray_cast(start, direction, reach)
+        if location is None:
+            break
+        found, start = location, location + direction * WELD * 10
+        reach -= distance
+    return found
+
+
+def rebuilt_hat(piece, body):
+    """A hat rebuilt for its budget: a dome of `DOME_AROUND` columns and `DOME_RINGS` rings over the crown, and, when the
+    hat has a brim (it reaches `BRIM_MIN` of the height ahead of the forehead, `fit_core.held_front`: a cap's peak, not
+    a flat cap's short one; its faces more than `BRIM_REACH` ahead), a flat slab brim of `BRIM_SIDES` sides, never below `fit_core.brim_floor`. Each dome column starts at the crown's lowest
+    point in its direction and climbs to the top in rings set on the crown's outermost surface along rays from the
+    middle of the head at the forehead; the brim's edge is its farthest point in each of `BRIM_SIDES` directions
+    around its middle. The raw crown's colours, texture panels included, are baked onto the dome (`baked`); the brim
+    is flat in the raw brim's median colour (a thin slab bakes the colour of whatever lies under it)."""
+    lm = body.lm
+    vertices = [v.co.copy() for v in piece.data.vertices]
+    polygons = [tuple(p.vertices) for p in piece.data.polygons]
+    reach_x = fit_core.held_front("hat", body) + BRIM_REACH * lm.height
+    peaked = max(v.x for v in vertices) - fit_core.held_front("hat", body) >= BRIM_MIN * lm.height
+    brim = [p for p in piece.data.polygons if peaked and p.center.x > reach_x]
+    crown = [polygons[p.index] for p in piece.data.polygons if p.center.x <= reach_x]
+    tree = BVHTree.FromPolygons(vertices, crown)
+    _, _, x_middle, _ = fit_core.band(body)
+    middle = Vector((x_middle, lm.cy, body.eyes[2] + fit_core.HAT_BAND * lm.height))
+    used = {i for p in crown for i in p}
+    mesh = bmesh.new()
+    columns = []
+    for k in range(DOME_AROUND):
+        a = 2 * math.pi * k / DOME_AROUND
+        sector = [
+            vertices[i]
+            for i in used
+            if abs(
+                (math.atan2(vertices[i].y - middle.y, vertices[i].x - middle.x) - a + math.pi) % (2 * math.pi) - math.pi
+            )
+            < math.pi / DOME_AROUND
+        ]
+        rim = min(sector, key=lambda v: v.z) if sector else middle + Vector((math.cos(a), math.sin(a), 0.0)) * 0.05
+        flat = (rim - middle).xy.length
+        low = math.atan2(rim.z - middle.z, flat)
+        column = [rim]
+        for r in range(1, DOME_RINGS + 1):
+            e = low + (math.pi / 2 - low) * r / (DOME_RINGS + 1)
+            direction = Vector((math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)))
+            column.append(outermost(tree, middle, direction, lm.height) or column[-1])
+        columns.append([mesh.verts.new(p) for p in column])
+    apex = mesh.verts.new(outermost(tree, middle, Vector((0.0, 0.0, 1.0)), lm.height) or middle)
+    for k in range(DOME_AROUND):
+        a, b = columns[k - 1], columns[k]
+        for r in range(DOME_RINGS):
+            mesh.faces.new((a[r], b[r], b[r + 1], a[r + 1]))
+        mesh.faces.new((a[-1], b[-1], apex))
+    if brim:
+        points = [vertices[i] for p in brim for i in p.vertices]
+        centre = sum(points, Vector()) / len(points)
+        edge = {}
+        for p in points:
+            key = int((math.atan2(p.y - centre.y, p.x - centre.x) + math.pi) / (2 * math.pi) * BRIM_SIDES) % BRIM_SIDES
+            if key not in edge or (p - centre).xy.length > (edge[key] - centre).xy.length:
+                edge[key] = p
+        rim = [edge[k] for k in sorted(edge)]
+        floor = fit_core.brim_floor(lm)
+        thick = BRIM_THICKNESS * lm.height
+        top = [mesh.verts.new(Vector((p.x, p.y, max(p.z, floor) + thick))) for p in rim]
+        bottom = [mesh.verts.new(Vector((p.x, p.y, max(p.z, floor)))) for p in rim]
+        slab = [mesh.faces.new(top), mesh.faces.new(list(reversed(bottom)))]
+        slab += [mesh.faces.new((bottom[k - 1], bottom[k], top[k], top[k - 1])) for k in range(len(rim))]
+        for face in slab:
+            face.material_index = 1
+    bmesh.ops.recalc_face_normals(mesh, faces=mesh.faces)
+    low = bpy.data.objects.new(f"{piece.name}_low", bpy.data.meshes.new(f"{piece.name}_low"))
+    bpy.context.scene.collection.objects.link(low)
+    brim_colour = median_colour(piece, brim) if brim else None
+    replaced(low, mesh, [])
+    baked(low, piece, "hat", lm.height)
+    if brim:
+        low.data.materials.append(flat_material("hat_brim", brim_colour))
+    name = piece.name
+    bpy.data.objects.remove(piece)
+    low.name = low.data.name = name
+    return low
+
+
+def baked(low, high, material, height):
+    """Bakes the colour of `high` onto `low` (unwrapped afresh) into a `BAKE_SIZE` texture of material `material`,
+    casting from `BAKE_REACH` of the body height outside `low` inwards. The texture starts in `high`'s median colour, so
+    where a ray finds nothing (an opening in the raw hat) the dome is not black."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1
+    for mat in high.data.materials:
+        bsdf = next(n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+        colour = bsdf.inputs["Base Color"]
+        bsdf.inputs["Emission Strength"].default_value = 1.0
+        if colour.links:
+            mat.node_tree.links.new(colour.links[0].from_socket, bsdf.inputs["Emission Color"])
+        else:
+            bsdf.inputs["Emission Color"].default_value = colour.default_value
+    image = bpy.data.images.new(f"{low.name}_colour", BAKE_SIZE, BAKE_SIZE)
+    fill = Color(median_colour(high, high.data.polygons)).from_scene_linear_to_srgb()
+    image.pixels.foreach_set(np.tile([*fill, 1.0], BAKE_SIZE * BAKE_SIZE).astype(np.float32))
+    mat = bpy.data.materials.new(material)
+    mat.use_nodes = True
+    texture = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    mat.node_tree.links.new(texture.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    mat.node_tree.nodes.active = texture
+    low.data.materials.append(mat)
+    low.data.uv_layers.new(name="UVMap")
+    bpy.ops.object.select_all(action="DESELECT")
+    low.select_set(True)
+    bpy.context.view_layer.objects.active = low
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(island_margin=0.02)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    high.select_set(True)
+    reach = BAKE_REACH * height
+    bpy.ops.object.bake(
+        type="EMIT",
+        use_selected_to_active=True,
+        cage_extrusion=reach,
+        max_ray_distance=3 * reach,
+        margin=4,
+        use_clear=False,
+    )
+    image.pack()
 
 
 def widen(piece, body, pokes, reach):
     """Grows rigid glasses uniformly about the bridge (front middle at eye height) by `fit_core.widening` until no head
-    sample shows through them; returns the growth kept."""
+    sample shows through them, never past the frame-front width `fit_core.glasses_scale` allows (the front is the frame
+    within `FRONT_DEPTH` of the height behind its foremost point); returns the growth kept."""
     vertices = piece.data.vertices
     original = [v.co.copy() for v in vertices]
     bridge = Vector((max(v.x for v in original), body.lm.cy, body.eyes[2]))
@@ -473,7 +783,9 @@ def widen(piece, body, pokes, reach):
         grow(growth)
         return worst_poke(points, normals, piece, reach)[1] == 0
 
-    growth = fit_core.widening(clear)
+    front = [v for v in original if v.x >= bridge.x - FRONT_DEPTH * body.lm.height]
+    ceiling = fit_core.FACE_SHARE * fit_core.face_width(body) / (max(v.y for v in front) - min(v.y for v in front))
+    growth = fit_core.widening(clear, ceiling)
     grow(growth)
     return growth
 
@@ -529,6 +841,11 @@ def main():
         piece, fitted, before, margin, after = fit_and_push(name, kind, piece, body_obj, body, pokes, reach)
         move = f"grown x{1 + margin:.2f}" if kind == "glasses" else f"pushed up to {1000 * margin:.0f} mm"
         summary = f"{describe(fitted)}; poke {1000 * before[0]:.0f} mm, {move}"
+    if kind in ("hat", "glasses"):
+        tris = sum(len(p.vertices) - 2 for p in piece.data.polygons)
+        if tris > budget(kind):
+            fail(f"{name}: rebuilt with {tris} triangles, over the {kind} budget of {budget(kind)}")
+        summary += f", {tris} triangles"
     print(
         f"fit: {name} {summary}, worst left {1000 * after[0]:.0f} mm "
         f"({after[1]} of {len(pokes[0])} skin samples under the piece)"
