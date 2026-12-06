@@ -25,6 +25,35 @@ import { Rig } from "./pose.ts";
 
 export const RIVAL_SLOTS = ["hair", "hat", "top"] as const satisfies readonly PersonaSlot[];
 
+interface RivalPart {
+  file: string;
+  piece: PersonaPieceId | undefined;
+  tint: string | undefined;
+}
+
+const partsOf = new WeakMap<Persona, readonly RivalPart[]>();
+
+/** The body and worn rival slots of a persona, derived once per persona object. */
+function rivalParts(persona: Persona): readonly RivalPart[] {
+  const known = partsOf.get(persona);
+  if (known) return known;
+  const { body } = persona;
+  const parts: RivalPart[] = [
+    { file: bodyFile(body), piece: undefined, tint: SKIN_TONES[persona.skin] },
+  ];
+  for (const slot of RIVAL_SLOTS) {
+    const worn = persona.wear[slot];
+    if (!worn) continue;
+    parts.push({
+      file: pieceFile(worn.piece, body),
+      piece: worn.piece,
+      tint: pieceTint(slot, persona),
+    });
+  }
+  partsOf.set(persona, parts);
+  return parts;
+}
+
 function bakeMesh(mesh: SkinnedMesh): BufferGeometry {
   const source = mesh.geometry;
   const count = source.getAttribute("position").count;
@@ -115,14 +144,9 @@ export class RivalDrivers {
   }
 
   add(persona: Persona, seat: Matrix4): void {
-    const { body } = persona;
-    this.push(bodyFile(body), seat, SKIN_TONES[persona.skin], () => bakeSeated(this.kit, body));
-    for (const slot of RIVAL_SLOTS) {
-      const worn = persona.wear[slot];
-      if (!worn) continue;
-      const tint = pieceTint(slot, persona);
-      const bake = () => bakeSeated(this.kit, body, worn.piece);
-      this.push(pieceFile(worn.piece, body), seat, tint, bake);
+    for (const part of rivalParts(persona)) {
+      if (!this.layers.has(part.file)) this.load(part.file, persona.body, part.piece);
+      this.layers.get(part.file)?.pushMatrix(seat, part.tint);
     }
   }
 
@@ -138,23 +162,15 @@ export class RivalDrivers {
     this.geometries.length = 0;
   }
 
-  private push(
-    file: string,
-    seat: Matrix4,
-    tint: string | undefined,
-    bake: () => Promise<BufferGeometry | undefined>,
-  ): void {
-    if (!this.layers.has(file)) {
-      this.layers.set(file, undefined);
-      void bake().then((geometry) => {
-        if (!geometry) return;
-        if (this.disposed) return geometry.dispose();
-        this.geometries.push(geometry);
-        const layer = new InstanceLayer(this.parent, geometry, tintMaterial, { colored: true });
-        layer.begin();
-        this.layers.set(file, layer);
-      });
-    }
-    this.layers.get(file)?.pushMatrix(seat, tint);
+  private load(file: string, body: PersonaBody, piece: PersonaPieceId | undefined): void {
+    this.layers.set(file, undefined);
+    void bakeSeated(this.kit, body, piece).then((geometry) => {
+      if (!geometry) return;
+      if (this.disposed) return geometry.dispose();
+      this.geometries.push(geometry);
+      const layer = new InstanceLayer(this.parent, geometry, tintMaterial, { colored: true });
+      layer.begin();
+      this.layers.set(file, layer);
+    });
   }
 }

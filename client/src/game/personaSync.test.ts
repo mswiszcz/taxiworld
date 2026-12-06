@@ -1,10 +1,12 @@
 import { defaultPersona, encodePersona, type Persona, type ShopState } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
-import { PersonaSync, type PersonaSyncOptions } from "./personaSync.ts";
+import { PersonaSession, PersonaSync, type PersonaSyncOptions } from "./personaSync.ts";
 
 const MALE = defaultPersona("male");
 const FEMALE = defaultPersona("female");
 const BLUE: Persona = { ...MALE, skin: 5 };
+const BOMBER: Persona = { ...MALE, wear: { ...MALE.wear, top: { piece: "top_bomber", color: 2 } } };
+const TANK: Persona = { ...MALE, wear: { ...MALE.wear, top: { piece: "top_tank", color: 3 } } };
 
 function shopWith(persona: string | null): ShopState {
   return {
@@ -24,7 +26,14 @@ interface Call {
   reject(error: Error): void;
 }
 
-function harness(options: { account?: boolean; unsaved?: boolean; persona?: Persona } = {}) {
+interface HarnessOptions {
+  account?: string | false;
+  unsaved?: boolean;
+  persona?: Persona;
+  session?: PersonaSession;
+}
+
+function harness(options: HarnessOptions = {}) {
   const calls: Call[] = [];
   const put = vi.fn(
     (persona: string) =>
@@ -33,15 +42,20 @@ function harness(options: { account?: boolean; unsaved?: boolean; persona?: Pers
   const stored: [string, boolean][] = [];
   const shown: string[] = [];
   const failed = vi.fn();
+  const replaced = vi.fn();
+  const session = options.session ?? new PersonaSession();
+  const account = options.account ?? "driver-1";
   const sync: PersonaSyncOptions = {
     persona: encodePersona(options.persona ?? MALE),
     unsaved: options.unsaved ?? false,
-    put: options.account === false ? undefined : put,
+    account: account === false ? undefined : { id: account, put },
+    session,
     store: (persona, unsaved) => stored.push([persona, unsaved]),
     show: (persona) => shown.push(persona),
     failed,
+    replaced,
   };
-  return { sync: new PersonaSync(sync), calls, put, stored, shown, failed };
+  return { sync: new PersonaSync(sync), calls, put, stored, shown, failed, replaced, session };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -147,7 +161,7 @@ describe("PersonaSync", () => {
       });
     });
 
-    describe("while a save runs", () => {
+    describe("when a save runs", () => {
       it("ignores the older server copy", async () => {
         const { sync, calls, shown } = harness();
         sync.done(FEMALE);
@@ -204,6 +218,102 @@ describe("PersonaSync", () => {
     });
   });
 
+  describe("when saved in this session", () => {
+    it("ignores a late shop state", async () => {
+      const { sync, calls, put, shown } = harness();
+      sync.done(FEMALE);
+      calls[0]!.resolve(shopWith(encodePersona(FEMALE)));
+      await settled();
+      sync.shop(shopWith(encodePersona(MALE)));
+      expect(sync.persona).toBe(encodePersona(FEMALE));
+      expect(shown).toEqual([encodePersona(FEMALE)]);
+      expect(put).toHaveBeenCalledOnce();
+    });
+
+    it("ignores a buy that ran alongside", async () => {
+      const { sync, calls, session } = harness();
+      sync.done(FEMALE);
+      calls[0]!.resolve(shopWith(encodePersona(FEMALE)));
+      await settled();
+      const garage = harness({ session, persona: FEMALE });
+      garage.sync.shop(shopWith(encodePersona(MALE)));
+      expect(garage.sync.persona).toBe(encodePersona(FEMALE));
+      expect(garage.stored).toEqual([]);
+    });
+
+    it("still retries an unsaved persona", async () => {
+      const { sync, calls, put } = harness();
+      sync.done(FEMALE);
+      calls[0]!.reject(new Error("offline"));
+      await settled();
+      sync.shop(shopWith(encodePersona(MALE)));
+      expect(put).toHaveBeenLastCalledWith(encodePersona(FEMALE));
+    });
+
+    describe("when another account signs in", () => {
+      it("adopts that account's persona", () => {
+        const { sync, session } = harness();
+        sync.done(FEMALE);
+        const other = harness({ session, account: "driver-2", persona: FEMALE });
+        other.sync.shop(shopWith(encodePersona(BLUE)));
+        expect(other.sync.persona).toBe(encodePersona(BLUE));
+      });
+    });
+
+    describe("when the account signs out and back", () => {
+      it("adopts the account's persona", () => {
+        const { sync, session } = harness();
+        sync.done(FEMALE);
+        harness({ session, account: false, persona: FEMALE });
+        const back = harness({ session, persona: FEMALE });
+        back.sync.shop(shopWith(encodePersona(BLUE)));
+        expect(back.sync.persona).toBe(encodePersona(BLUE));
+      });
+    });
+  });
+
+  describe("when a guest signs in after editing", () => {
+    function signedIn(server: Persona | null) {
+      const guest = harness({ account: false });
+      guest.sync.done(FEMALE);
+      const account = harness({ session: guest.session, persona: FEMALE });
+      account.sync.shop(shopWith(server && encodePersona(server)));
+      return account;
+    }
+
+    it("takes the account's persona and tells", () => {
+      const { sync, replaced } = signedIn(BLUE);
+      expect(sync.persona).toBe(encodePersona(BLUE));
+      expect(replaced).toHaveBeenCalledOnce();
+    });
+
+    it("tells nothing when they match", () => {
+      expect(signedIn(FEMALE).replaced).not.toHaveBeenCalled();
+    });
+
+    it("uploads it to a new account", () => {
+      const { put, replaced } = signedIn(null);
+      expect(put).toHaveBeenCalledWith(encodePersona(FEMALE));
+      expect(replaced).not.toHaveBeenCalled();
+    });
+
+    it("tells only once", () => {
+      const { sync, replaced } = signedIn(BLUE);
+      sync.shop(shopWith(encodePersona(MALE)));
+      expect(replaced).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("when a guest signs in without editing", () => {
+    it("takes the account's persona quietly", () => {
+      const guest = harness({ account: false });
+      const account = harness({ session: guest.session });
+      account.sync.shop(shopWith(encodePersona(BLUE)));
+      expect(account.sync.persona).toBe(encodePersona(BLUE));
+      expect(account.replaced).not.toHaveBeenCalled();
+    });
+  });
+
   describe("without an account", () => {
     it("never calls the route", () => {
       const { sync, put, stored } = harness({ account: false });
@@ -212,6 +322,23 @@ describe("PersonaSync", () => {
       sync.shop(shopWith(encodePersona(BLUE)));
       expect(put).not.toHaveBeenCalled();
       expect(stored).toEqual([[encodePersona(FEMALE), false]]);
+    });
+
+    it("stores the default for a paid top", () => {
+      const { sync, stored } = harness({ account: false, persona: BOMBER });
+      expect(sync.persona).toBe(encodePersona(MALE));
+      expect(stored).toEqual([[encodePersona(MALE), false]]);
+    });
+
+    it("keeps a guest's free pieces", () => {
+      const { sync, stored } = harness({ account: false, persona: TANK });
+      expect(sync.persona).toBe(encodePersona(TANK));
+      expect(stored).toEqual([]);
+    });
+
+    it("drops the account's unsaved mark", () => {
+      const { stored } = harness({ account: false, persona: TANK, unsaved: true });
+      expect(stored).toEqual([[encodePersona(TANK), false]]);
     });
   });
 });

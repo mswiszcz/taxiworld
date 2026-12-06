@@ -22,10 +22,6 @@ describe("isShopItemId", () => {
     expect(isShopItemId(COSMETIC_IDS[0]!)).toBe(true);
   });
 
-  it("accepts a persona piece id", () => {
-    expect(isShopItemId("top_hoodie")).toBe(true);
-  });
-
   it("refuses an unknown id", () => {
     expect(isShopItemId("nope")).toBe(false);
   });

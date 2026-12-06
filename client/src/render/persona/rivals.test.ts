@@ -102,6 +102,18 @@ describe("RivalDrivers", () => {
     expect(lit).toEqual(rest);
   });
 
+  it("bakes each layer once", async () => {
+    const requested: string[] = [];
+    const parent = new Group();
+    const rivals = new RivalDrivers(parent, fixtureKit(requested));
+    const personas = [rival(0, 0), rival(3, 5)];
+    frame(rivals, personas);
+    await vi.waitFor(() => expect(layers(parent)).toHaveLength(2));
+    const baked = requested.length;
+    for (let i = 0; i < 3; i++) frame(rivals, personas);
+    expect(requested).toHaveLength(baked);
+  });
+
   it("hides a layer nobody uses this frame", async () => {
     const { parent, rivals } = await loaded([rival(0, 0)]);
     frame(rivals, []);

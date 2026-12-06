@@ -82,12 +82,7 @@ export class OwnCab {
     const figure = this.current.driver;
     if (!figure) return;
     const distance = figure.root.getWorldPosition(this.driverAt).distanceTo(stage.camera.position);
-    const pixels = projectedHeight(
-      distance,
-      stage.camera.fov,
-      stage.canvas.clientHeight,
-      SEATED_HEIGHT,
-    );
+    const pixels = projectedHeight(distance, stage.camera.fov, stage.height, SEATED_HEIGHT);
     const detail = cabFigureDetail(pixels, this.driverDetail);
     if (detail === this.driverDetail) return;
     this.driverDetail = detail;

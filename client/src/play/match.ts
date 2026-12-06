@@ -996,7 +996,7 @@ export class Match {
     ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
     worldView.update({
       eye: stage.camera.position,
-      lens: { fov: stage.camera.fov, height: stage.canvas.clientHeight },
+      lens: { fov: stage.camera.fov, height: stage.height },
       time: this.time,
       dt,
       own,
@@ -1093,7 +1093,7 @@ export class Match {
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
     stage.focus(ownRig.root.position);
@@ -1102,14 +1102,14 @@ export class Match {
     this.tags.update(this.tagStates(remotes, stage));
     this.popups.update(this.time, {
       camera: stage.camera,
-      width: stage.canvas.clientWidth,
-      height: stage.canvas.clientHeight,
+      width: stage.width,
+      height: stage.height,
     });
     this.pointCrown(stage, hud, pose, mode.guides);
     this.anchorBursts(stage, hud, pose);
     this.show?.overlay(
       this.time,
-      { camera: stage.camera, width: stage.canvas.clientWidth, height: stage.canvas.clientHeight },
+      { camera: stage.camera, width: stage.width, height: stage.height },
       this.predictor ? pose : undefined,
       hailing && {
         id: hailing.id,
@@ -1226,8 +1226,8 @@ export class Match {
 
   private tagStates(remotes: ReadonlyMap<number, RemoteCab>, stage: Stage): TagState[] {
     const camera = stage.camera;
-    const width = stage.canvas.clientWidth;
-    const height = stage.canvas.clientHeight;
+    const width = stage.width;
+    const height = stage.height;
     const crownNet = this.snapshot?.crown?.net;
     const states: TagState[] = [];
     for (const cab of remotes.values()) {
@@ -1273,12 +1273,7 @@ export class Match {
     const behind = this.projected.z > 0;
     this.projected.applyMatrix4(stage.camera.projectionMatrix);
     const pointer: EdgePointer = edgePointer(this.projected.x, this.projected.y, behind);
-    hud.pointCrown(
-      pointer,
-      Math.hypot(x - pose.x, y - pose.y),
-      stage.canvas.clientWidth,
-      stage.canvas.clientHeight,
-    );
+    hud.pointCrown(pointer, Math.hypot(x - pose.x, y - pose.y), stage.width, stage.height);
   }
 
   private showPickupRing(
@@ -1302,8 +1297,8 @@ export class Match {
     toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);
     this.projected.project(stage.camera);
     hud.anchor(
-      ((this.projected.x + 1) / 2) * stage.canvas.clientWidth,
-      ((1 - this.projected.y) / 2) * stage.canvas.clientHeight,
+      ((this.projected.x + 1) / 2) * stage.width,
+      ((1 - this.projected.y) / 2) * stage.height,
     );
   }
 

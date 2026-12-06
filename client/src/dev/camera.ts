@@ -208,7 +208,7 @@ async function start(): Promise<void> {
           city,
           cab: actors.pose,
           camera: stage.camera,
-          height: stage.canvas.clientHeight,
+          height: stage.height,
           time: capture.CAPTURE_TIME,
         })
       : undefined;

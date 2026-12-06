@@ -104,6 +104,7 @@ export class PersonaFigure {
   private pumpTime = PUMP_SECONDS;
   private raised = false;
   private disposed = false;
+  private missing = false;
 
   constructor(
     private readonly persona: Persona,
@@ -115,6 +116,11 @@ export class PersonaFigure {
     this.detail = detail;
     this.body = kit.model(bodyFile(persona.body)).then((source) => this.mount(source));
     this.ready = this.wearShown();
+  }
+
+  /** Whether every file loaded so far arrived; false once one failed to load. */
+  get complete(): boolean {
+    return !this.missing;
   }
 
   setDetail(detail: FigureDetail): Promise<void> {
@@ -164,7 +170,8 @@ export class PersonaFigure {
     if (!pending) {
       const file = pieceFile(this.persona.wear[slot]!.piece, this.persona.body);
       pending = Promise.all([this.body, this.kit.model(file)]).then(([body, source]) => {
-        if (body && source) this.attach(slot, body, source);
+        if (!source) this.missing = true;
+        else if (body && !this.disposed) this.attach(slot, body, source);
       });
       this.loading.set(slot, pending);
     }
@@ -172,6 +179,7 @@ export class PersonaFigure {
   }
 
   private mount(source: Object3D | undefined): Body | undefined {
+    if (!source) this.missing = true;
     if (!source || this.disposed) return undefined;
     const model = clone(source);
     const meshes = skinnedMeshes(model);

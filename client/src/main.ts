@@ -44,6 +44,7 @@ import {
 import { cabLook } from "./game/cabLook.ts";
 import { shopBuild } from "./game/garage.ts";
 import { parsedPersona } from "./game/parsedPersona.ts";
+import { PersonaSession } from "./game/personaSync.ts";
 import { parseRoute, partyPath, rejoinSession, type Route } from "./game/partyRoute.ts";
 import { setTouchMode, watchTouchMode } from "./input/touchMode.ts";
 import { gameSocketUrl } from "./net/serverUrl.ts";
@@ -72,6 +73,7 @@ let refreshLanding: (() => void) | undefined;
 let signInPending = false;
 const signIn = pendingGate();
 let activeParty: string | undefined;
+const personaSession = new PersonaSession();
 const kit = createPersonaKit(selectQuality(deviceTraits()).propAtlas);
 const PARTY_BADGE_PIXELS = 80;
 
@@ -181,6 +183,7 @@ function showLanding(notice?: string): void {
       loadout: loadLoadout(),
       notice,
       kit,
+      personaSession,
     },
     {
       drive: async (name, loadout) => play(await sessionFor(name), loadout),
@@ -224,6 +227,7 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
       notice: notice ?? (party.locked ? PARTY_ERRORS.locked.message : undefined),
       party: { code, hostName: party.hostName },
       kit,
+      personaSession,
     },
     {
       drive: async (name, loadout) => joinParty(code, party.ws, await sessionFor(name), loadout),

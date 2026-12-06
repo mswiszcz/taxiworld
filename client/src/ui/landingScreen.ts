@@ -17,7 +17,7 @@ import { cabLook, LONDON_PAINT } from "../game/cabLook.ts";
 import { carStats } from "../game/carStats.ts";
 import { shopCosmetics } from "../game/garage.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
-import { PersonaSync } from "../game/personaSync.ts";
+import { PersonaSync, type PersonaSession } from "../game/personaSync.ts";
 import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -53,6 +53,7 @@ export interface LandingOptions {
   notice?: string;
   party?: { code: string; hostName: string };
   kit: PersonaKit;
+  personaSession: PersonaSession;
 }
 
 export interface LandingScreen {
@@ -85,6 +86,7 @@ function statBar(label: string, value: number): HTMLElement {
 const SVG = "http://www.w3.org/2000/svg";
 const CARD_BADGE_PIXELS = 128;
 const PERSONA_NOT_SAVED = "Could not save your persona. It is kept on this device.";
+const PERSONA_REPLACED = "Your account's persona replaced the one on this device.";
 
 const BODY_LABELS: Record<CabBody, string> = {
   hackney: "Hackney livery",
@@ -290,7 +292,11 @@ export function renderLandingScreen(
   const sync = new PersonaSync({
     persona: loadout.persona,
     unsaved: loadout.personaUnsaved ?? false,
-    put: account && ((persona) => savePersona(account.token, persona)),
+    account: account && {
+      id: account.user.id,
+      put: (persona) => savePersona(account.token, persona),
+    },
+    session: options.personaSession,
     store: (persona, unsaved) => {
       loadout.persona = persona;
       if (unsaved) loadout.personaUnsaved = true;
@@ -303,6 +309,9 @@ export function renderLandingScreen(
     },
     failed: () => {
       formError.textContent = PERSONA_NOT_SAVED;
+    },
+    replaced: () => {
+      formError.textContent = PERSONA_REPLACED;
     },
   });
 
