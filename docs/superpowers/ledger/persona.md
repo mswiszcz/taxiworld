@@ -1,0 +1,58 @@
+---
+tags:
+  - ledger
+status: open
+---
+
+# Player persona
+
+Goal (user, 2026-12-06): replace the three fixed drivers with a customisable persona. Spec: [[2026-12-06-persona-design]]. Implemented without a written plan, at the user's request, with workers on the power-rangers routing. Advisor: off.
+
+Integration branch `feat/persona`, base `d292307` (main).
+
+## Decisions (lead)
+
+- The contract is `shared/src/persona.ts`: piece catalogue, palettes, face presets, `Persona`, `sanitisePersona`, `encodePersona`, `personaSchema`. Piece ids are the [[Tripo Queue]] names, so a piece id is also its model file name.
+- Hair colour is one trait (`Persona.hairColor`, shared with the brows). A hair piece's wear colour is always 0.
+- Every piece fits both bodies, so the catalogue carries no per-body list. Intake writes `<name>.glb` (male fit) and `<name>_f.glb` (female fit).
+- The hello message carries the encoded persona. The server sanitises it against the player's inventory on every join (guests: free pieces only). `PUT /api/persona` stores it for accounts so it follows them across devices; `ShopState.persona` returns it.
+- Pieces are shop items: `ShopItemId` includes `PersonaPieceId`, bought through the existing buy route and held in `inventory`.
+- The `outfit` cosmetic kind is deleted. Cab builds are never stored (encoded per join in `simulation.ts`), so the build version goes to `2`. Owned outfits become the matching tops in the migration; an equipped outfit is not carried into a persona.
+- `shifts.driver` is dropped. Leaderboard and party results lose the driver.
+- Workers do not commit; the lead commits (project convention, see `briefs/_common.md`).
+- Part 5 (end-of-round drift shot) is out of scope.
+- The kit ships as stand-ins for every piece until Tripo deliveries replace them.
+
+## Pitfalls
+
+- Builds and personas are positional base-36 strings: lists are append-only after this merges.
+- `ShopState` gains a required field: every place that builds one must set it.
+- The client vitest environment is `node` (no DOM, no WebGL): keep logic in pure modules and test those.
+- Blender, `basisu` and ImageMagick run only outside the sandbox.
+- `main` moves under us (another session works on the art pipeline). Gate the merge result.
+
+## Tasks
+
+| Task      | Tier  | Branch      | Depends on            | Status  | Last SHA | Next action |
+| --------- | ----- | ----------- | --------------------- | ------- | -------- | ----------- |
+| ps-tests  | haiku | `ps-tests`  | contract              | pending |          | dispatch    |
+| ps-shared | haiku | `ps-shared` | contract              | pending |          | dispatch    |
+| ps-render | opus  | `ps-render` | contract              | pending |          | dispatch    |
+| ps-editor | haiku | `ps-editor` | contract              | pending |          | dispatch    |
+| ps-kit    | opus  | `ps-kit`    | contract              | pending |          | dispatch    |
+| ps-server | opus  | `ps-server` | ps-shared             | pending |          | wait        |
+| ps-sweep  | haiku | `ps-sweep`  | ps-shared             | pending |          | wait        |
+| ps-wire   | opus  | `ps-wire`   | render, editor, sweep | pending |          | wait        |
+| ps-visual | opus  | —           | ps-wire, ps-kit       | pending |          | wait        |
+| ps-docs   | haiku | `ps-docs`   | last code merge       | pending |          | wait        |
+| review    | opus  | —           | all                   | pending |          | wait        |
+
+## Worker runs
+
+| #   | Tier  | Kind  | Task                       | Wall time | Outcome  | Notes                             |
+| --- | ----- | ----- | -------------------------- | --------- | -------- | --------------------------------- |
+| 1   | haiku | recon | driver roster touch points | 1 min     | accurate |                                   |
+| 2   | haiku | recon | cosmetics and shop path    | 1.5 min   | accurate | corrected the lead's line numbers |
+| 3   | haiku | recon | client character rendering | 1 min     | accurate |                                   |
+| 4   | haiku | recon | landing and garage UI      | 1 min     | accurate |                                   |
+| 5   | haiku | recon | intake pipeline            | 1 min     | accurate |                                   |
