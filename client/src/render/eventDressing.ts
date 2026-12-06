@@ -18,11 +18,17 @@ import {
   type CollapseSite,
   type RoadworksPatch,
 } from "./eventLayout.ts";
-import { PEDESTRIAN_VARIANTS, SHIRT_HEX, pedestrianFigure } from "./models/people.ts";
+
+export interface EventFigure {
+  variant: number;
+  look: number;
+  at: Matrix4;
+}
 
 export interface EventDressing {
   solid: BufferGeometry | undefined;
   ground: BufferGeometry | undefined;
+  crowd: EventFigure[];
 }
 
 export const DECAL_LIFT = 0.03;
@@ -49,6 +55,7 @@ export function eventDressing(
   surfaceAt: (x: number, y: number) => number,
 ): EventDressing {
   const solids: BufferGeometry[] = [];
+  const crowd: EventFigure[] = [];
   const ground = new GroundPaint((x, y) => surfaceAt(x, y) + DECAL_LIFT);
   const kit = new SolidKit();
   for (const event of events) {
@@ -56,7 +63,7 @@ export function eventDressing(
       for (const figure of protestCrowd(event, figureCap)) {
         const [x, y] = figure.position;
         const at = kit.place(x, surfaceAt(x, y), y, figure.yaw);
-        solids.push(kit.figure(figure.variant, figure.look).applyMatrix4(at));
+        crowd.push({ variant: figure.variant, look: figure.look, at: at.clone() });
         if (figure.placard !== undefined) {
           solids.push(kit.placard(figure.placard).applyMatrix4(at));
         }
@@ -88,7 +95,7 @@ export function eventDressing(
     }
   }
   kit.dispose();
-  return { solid: merged(solids), ground: ground.geometry() };
+  return { solid: merged(solids), ground: ground.geometry(), crowd };
 }
 
 function merged(parts: BufferGeometry[]): BufferGeometry | undefined {
@@ -115,7 +122,6 @@ function painted(source: BufferGeometry, hex: string): BufferGeometry {
 }
 
 class SolidKit {
-  private readonly figures = new Map<number, BufferGeometry>();
   private readonly placards = PLACARD_HEX.map((hex) => {
     const stick = painted(new BoxGeometry(0.05, 1.35, 0.05).translate(0.12, 1.5, 0.32), STICK_HEX);
     const board = painted(new BoxGeometry(0.04, 0.55, 0.8).translate(0.12, 2.3, 0.32), hex);
@@ -134,17 +140,6 @@ class SolidKit {
       this.rotation.setFromAxisAngle(UP, yaw),
       this.one,
     );
-  }
-
-  figure(variant: number, look: number): BufferGeometry {
-    const shirt = new Color(SHIRT_HEX[look % SHIRT_HEX.length]);
-    const key = (variant % PEDESTRIAN_VARIANTS) * SHIRT_HEX.length + (look % SHIRT_HEX.length);
-    let geometry = this.figures.get(key);
-    if (!geometry) {
-      geometry = shirted(pedestrianFigure(variant), shirt);
-      this.figures.set(key, geometry);
-    }
-    return geometry.clone();
   }
 
   placard(colour: number): BufferGeometry {
@@ -181,28 +176,8 @@ class SolidKit {
   }
 
   dispose(): void {
-    for (const geometry of [...this.figures.values(), ...this.placards]) geometry.dispose();
+    for (const geometry of this.placards) geometry.dispose();
   }
-}
-
-function shirted(source: BufferGeometry, shirt: Color): BufferGeometry {
-  const geometry = source.index ? source.toNonIndexed() : source.clone();
-  source.dispose();
-  const color = geometry.getAttribute("color");
-  const tint = geometry.getAttribute("tint");
-  for (let i = 0; i < color.count; i++) {
-    const share = tint.getX(i);
-    color.setXYZ(
-      i,
-      color.getX(i) * (1 - share + share * shirt.r),
-      color.getY(i) * (1 - share + share * shirt.g),
-      color.getZ(i) * (1 - share + share * shirt.b),
-    );
-  }
-  for (const name of Object.keys(geometry.attributes)) {
-    if (!["position", "color", "ao"].includes(name)) geometry.deleteAttribute(name);
-  }
-  return geometry;
 }
 
 class GroundPaint {

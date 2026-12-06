@@ -66,3 +66,55 @@ describe("InstanceLayer braking", () => {
     });
   });
 });
+
+describe("InstanceLayer zones", () => {
+  const identity = new Matrix4();
+  const person = (seed: number) => ({
+    skin: seed,
+    hair: seed + 1,
+    top: seed + 2,
+    bottom: seed + 3,
+  });
+
+  function zoneValues(geometry: BoxGeometry, count: number): number[] {
+    const attribute = geometry.getAttribute("zones") as InstancedBufferAttribute;
+    return Array.from(attribute.array.slice(0, count * 4));
+  }
+
+  describe("with zones enabled", () => {
+    it("stores four colours per instance", () => {
+      const geometry = new BoxGeometry();
+      const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
+        zoned: true,
+      });
+      layer.begin();
+      layer.pushZoned(identity, person(10));
+      layer.pushZoned(identity, person(20));
+      layer.end();
+      expect(zoneValues(geometry, 2)).toEqual([10, 11, 12, 13, 20, 21, 22, 23]);
+    });
+
+    it("keeps the colours when the layer grows", () => {
+      const geometry = new BoxGeometry();
+      const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
+        zoned: true,
+        initialCapacity: 1,
+      });
+      layer.begin();
+      for (let i = 0; i < 3; i++) layer.pushZoned(identity, person(i * 10));
+      layer.end();
+      expect(zoneValues(geometry, 3)).toEqual([0, 1, 2, 3, 10, 11, 12, 13, 20, 21, 22, 23]);
+      expect(layer.drawn).toBe(3);
+    });
+  });
+
+  describe("without zones enabled", () => {
+    it("adds no attribute", () => {
+      const geometry = new BoxGeometry();
+      const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial());
+      layer.begin();
+      layer.pushZoned(identity, person(1));
+      expect(geometry.getAttribute("zones")).toBeUndefined();
+    });
+  });
+});

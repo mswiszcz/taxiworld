@@ -38,13 +38,17 @@ import { facadeAtlas, facadeMaterial, loadFacadeMaps, shopfrontAtlas } from "./f
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
-import { eventDressing } from "./eventDressing.ts";
+import { eventDressing, type EventFigure } from "./eventDressing.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
+import { dressed } from "./figures.ts";
+import { InstanceLayer } from "./instanceLayer.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
+import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { reflectSky } from "./models/parts.ts";
+import { pedestrianFigure } from "./models/people.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
@@ -140,7 +144,8 @@ export class CityView {
   readonly trees: Vec2[];
   readonly ads: AdView;
   private readonly water: Texture;
-  private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
+  private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture | InstanceLayer)[] =
+    [];
   private readonly smashables: Smashables;
   private readonly landmarks: LandmarkView;
   private readonly shortcuts: ShortcutMarkers;
@@ -514,12 +519,13 @@ export class CityView {
     caps: FigureCaps,
     shadows: boolean,
   ): void {
-    const { solid, ground } = eventDressing(
+    const { solid, ground, crowd } = eventDressing(
       events,
       protestCap(events, caps),
       (x, y) => this.surface.surfaceHeight(x, y) + ROAD_LIFT.major,
     );
     if (solid) this.add(solid, material, { cast: shadows, receive: true }).name = EVENT_DRESSING;
+    this.addEventCrowd(crowd, shadows);
     if (ground) {
       this.add(
         ground,
@@ -535,6 +541,27 @@ export class CityView {
         GROUND_LAYERS.markings + 0.5,
       ).name = EVENT_DRESSING;
     }
+  }
+
+  private addEventCrowd(crowd: readonly EventFigure[], shadows: boolean): void {
+    const layers = new Map<number, InstanceLayer>();
+    const colours = { skin: 0, hair: 0, top: 0, bottom: 0 };
+    for (const { variant, look, at } of crowd) {
+      let layer = layers.get(variant);
+      if (!layer) {
+        const geometry = pedestrianFigure(variant);
+        layer = new InstanceLayer(this.root, geometry, crowdMaterial, {
+          zoned: true,
+          castShadow: shadows,
+          receiveShadow: true,
+          name: EVENT_DRESSING,
+        });
+        layers.set(variant, layer);
+        this.owned.push(layer, geometry);
+      }
+      layer.pushZoned(at, dressed(variant, look, undefined, colours));
+    }
+    for (const layer of layers.values()) layer.end();
   }
 
   private add(
