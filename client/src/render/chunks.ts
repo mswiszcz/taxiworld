@@ -46,7 +46,7 @@ const STRIDE = 18;
 const PUFF_BUOYANCY = 2.2;
 const PUFF_DRAG = 1.8;
 const PUFF_SPIN = 1.5;
-const PUFF_JITTER = 0.2;
+const PUFF_JITTER = 0.14;
 const PUFF_VARIANTS = 4;
 const PUFF_SIZE_SPREAD = [0.5, 1.5] as const;
 const PUFF_SQUASH = {
@@ -55,7 +55,7 @@ const PUFF_SQUASH = {
   z: [0.8, 1.3],
 } as const;
 const PUFF_BASE_SCALE = 0.2;
-const PUFF_PEAK_SCALE = 1.5;
+const PUFF_PEAK_SCALE = 1.2;
 const PUFF_PEAK = 0.5;
 const CALM_BASE_SCALE = 0.8;
 const CALM_PEAK_SCALE = 1;

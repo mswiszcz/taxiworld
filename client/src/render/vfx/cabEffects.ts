@@ -24,8 +24,8 @@ const SMOKE = "#edeaf4";
 const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
-const LANDING_RADIUS = 2.6;
-const LANDING_FLATTEN = [1.4, 0.55, 1.4] as const;
+const LANDING_RADIUS = 2.4;
+const LANDING_FLATTEN = [1.2, 0.8, 1.2] as const;
 const SMOKE_CLUMP = 3;
 const PHONE_PUFF_SIZE = 1.3;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
@@ -120,7 +120,7 @@ export class CabEffects {
           (this.random() - 0.5) * 2 + sin * 1.5,
           SMOKE,
           0.7 + this.random() * 0.4,
-          0.7,
+          0.6,
         );
       }
     }
@@ -351,7 +351,7 @@ export class CabEffects {
         Math.sin(angle) * pace,
         DUST,
         0.8 + this.random() * 0.4,
-        0.7 + strength * 0.3,
+        0.9 + strength * 0.3,
         LANDING_FLATTEN,
       );
     }
