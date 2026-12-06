@@ -66,7 +66,7 @@ export function howToPlay(): HTMLElement {
     ),
     section(
       "Pick up",
-      `Come to a stop within ${PICKUP_RADIUS} m of the customer, wheels on the ground, and they climb in.`,
+      `Come to a stop within ${PICKUP_RADIUS} m of the customer, wheels on the ground, and they hop in.`,
     ),
     section(
       "Deliver",
