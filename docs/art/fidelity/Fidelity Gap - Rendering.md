@@ -141,7 +141,7 @@ Dependency: environment artist (palette sign-off).
   - split-tone: shadows pulled towards `#5C6BFF` at about 8 %, highlights towards `#FFC98A` at about 6 %, weighted by luma
 - The constants are templated into the chunk at start-up, the same way `hazeWalls` does it.
 - **Every profile gets the same grade from one function.** Direct-to-canvas renders (phone, low) apply it per fragment in each material. On desktop, `OutputPass` picks up `CUSTOM_TONE_MAPPING`, so `GradePass` (`post/gradePass.ts`) keeps only the vignette.
-- Move the vignette to a CSS radial-gradient overlay. It then costs no GPU time on any profile.
+- Move the vignette to a CSS radial-gradient overlay. It then costs no shader or render pass on any profile (the compositor blends one alpha layer).
 - Delete the `light` post level (`quality.ts:20`, `postSettings.ts:46-48`). Phone renders straight to the canvas with `antialias: true`.
 - On tile-based mobile GPUs the canvas MSAA resolves on-tile. That removes:
   - the RGBA16F ×4 MSAA target, about 35 MB at 585×1266 drawing-buffer px (×12 B×4 samples)

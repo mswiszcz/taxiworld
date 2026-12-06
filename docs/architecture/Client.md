@@ -494,7 +494,7 @@ Ground partition cost: `addChunked` (`partitionByChunk` plus `batchByChunk`) run
 | Unthrottled | 200–225 ms                                                   | 103–131 ms                                                                              |
 | 4× slower   | 810–925 ms                                                   | 450–590 ms                                                                              |
 
-The cost splits roughly into 40 % bucketing, 45 % attribute copies and 15 % `BatchedMesh.addGeometry`. Peak memory was not measured (no heap tool in the headless run). It fell by construction: the per-triangle JS arrays and all chunk copies at once are gone, so a layer now holds the source, three `Uint32Array`s of its triangle count (corners and cell indexes) and one chunk copy. Not done: bucketing inside `RibbonBuilder` while it emits (it would drop the post-hoc pass), because 0.4–0.5 s at 4× CPU is within the load budget. Real Poco M7 numbers stay open until the device test.
+What is left is mostly the per-chunk attribute copy and `BatchedMesh.addGeometry`. Peak memory was not measured (no heap tool in the headless run). It fell by construction: the per-triangle JS arrays and all chunk copies at once are gone, so a layer now holds the source, three `Uint32Array`s of its triangle count (corners and cell indexes) and one chunk copy. Not done: bucketing inside `RibbonBuilder` while it emits (it would drop the post-hoc pass), because 0.4–0.5 s at 4× CPU is within the load budget. Real Poco M7 numbers stay open until the device test.
 
 ### Busy scene
 

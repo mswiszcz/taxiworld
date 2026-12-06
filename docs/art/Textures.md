@@ -9,7 +9,7 @@ tags:
 
 Seamless tiling textures for the city and the Blender models: wood, brick, stucco, stone, paving, asphalt, roof slate, roof clay, roof felt, zinc, weathering, wall mottle, drip streaks, foliage and painted metal. They are drawn in neutral, almost grey tones, because the game multiplies them by each surface's own colour. So paint colours, tiers and per-building tints keep working.
 
-The city's surface packs use fourteen of them: brick, stucco, stone, weathering, mottle and drip streaks on walls; slate, clay, zinc and felt on roofs; and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Brick, stucco and stone also give the walls their normal maps ([[#Wall normal maps]]). Wood and painted metal are listed in `textures.tsv`, but no pack uses them and no accepted tile is tracked for them. Foliage is used for grass, not for tree canopies.
+The city's surface packs hold fourteen of them: brick, stucco, stone, weathering, mottle and drip streaks on walls (the shader reads only the mottle since the clean-walls pass; weathering and drip streaks ride along unread, see [[#Tiles]]); slate, clay, zinc and felt on roofs; and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Brick, stucco and stone also give the walls their normal maps ([[#Wall normal maps]]). Wood and painted metal are listed in `textures.tsv`, but no pack uses them and no accepted tile is tracked for them. Foliage is used for grass, not for tree canopies.
 
 ## Tiles
 

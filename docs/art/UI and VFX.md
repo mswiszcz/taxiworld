@@ -107,7 +107,7 @@ The grade lives in the tone curve, so every profile gets the same one from one f
 
 Phone and low render straight to the canvas, so every material applies the curve per fragment. Desktop renders into the half-float target and three's own `OutputPass` applies `CUSTOM_TONE_MAPPING` once. `gradedToneMapped` is the TypeScript mirror for colours three never tone-maps (the background clear colour and the fog colour on direct profiles). Measured: the horizon `#8CD6FE` shows as `#7CD1FF` through the desktop composer and as `#7CD1FF` from the mirror on low.
 
-The vignette is a CSS overlay (`.game-vignette` over the game canvas, `.camera-vignette` in the dev camera): black at 9 % from 36 to 84 % of the viewport height out from the centre. It costs no GPU time, and `__camera.look()` does not see it.
+The vignette is a CSS overlay (`.game-vignette` over the game canvas, `.camera-vignette` in the dev camera): black at 9 % from 36 to 84 % of the viewport height out from the centre. It is a full-screen alpha layer for the browser compositor: no shader or render pass in the game, but not free. `__camera.look()` does not see it.
 
 ### Baked depth cues (every profile)
 
