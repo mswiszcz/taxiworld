@@ -73,7 +73,7 @@ import {
   withBakedAo,
 } from "./models/parts.ts";
 import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
-import { tintMaterial } from "./models/tint.ts";
+import { createTintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
 import {
   TRAFFIC_VARIANTS,
@@ -322,12 +322,14 @@ export class WorldView {
     leashRate: number,
     private readonly fullBuildLimit: number,
     private readonly wheelRange: number,
+    vehicleAtlas: Texture,
     kit: PersonaKit,
     events: readonly CityEvent[],
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
     this.halos = new LampHalos(this.root);
+    const trafficMaterial = this.own(createTintMaterial(vehicleAtlas));
     this.traffic = new Map(
       TRAFFIC_VARIANTS.map((variant) => {
         const geometry = trafficGeometry(variant);
@@ -338,11 +340,11 @@ export class WorldView {
         this.trafficWheelSets.set(variant, trafficWheelSet(variant));
         return [
           variant,
-          this.layer(geometry, tintMaterial, { castShadow: true, colored: true, braking: true }),
+          this.layer(geometry, trafficMaterial, { castShadow: true, colored: true, braking: true }),
         ];
       }),
     );
-    this.wheels = this.layer(trafficWheelGeometry(), tintMaterial, {
+    this.wheels = this.layer(trafficWheelGeometry(), trafficMaterial, {
       initialCapacity: WHEELED_CARS * CORNERS_PER_CAR,
       name: "trafficWheels",
     });

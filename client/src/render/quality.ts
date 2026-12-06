@@ -8,6 +8,7 @@ export interface QualityProfile {
   vfx: number;
   facadeTile: number;
   propAtlas: PropAtlasSize;
+  vehicleAtlas: VehicleAtlasSize;
   groundTexture: number;
   anisotropy: number;
   groundAnisotropy: number;
@@ -18,6 +19,7 @@ export interface QualityProfile {
 
 export type PostLevel = "full" | "off";
 export type PropAtlasSize = 1024 | 512 | 256;
+export type VehicleAtlasSize = 512 | 256;
 export type SkyTextureSize = 4096 | 2048;
 
 export interface DeviceTraits {
@@ -37,6 +39,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     vfx: 1,
     facadeTile: 512,
     propAtlas: 1024,
+    vehicleAtlas: 512,
     groundTexture: 1024,
     anisotropy: 16,
     groundAnisotropy: 16,
@@ -54,6 +57,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     vfx: 0.6,
     facadeTile: 256,
     propAtlas: 512,
+    vehicleAtlas: 512,
     groundTexture: 512,
     anisotropy: 4,
     groundAnisotropy: 8,
@@ -71,6 +75,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     vfx: 0.35,
     facadeTile: 128,
     propAtlas: 256,
+    vehicleAtlas: 256,
     groundTexture: 256,
     anisotropy: 2,
     groundAnisotropy: 2,
