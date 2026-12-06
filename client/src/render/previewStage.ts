@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { STOCK_HEIGHTS, stockScale, type CabBounds } from "./cabSize.ts";
+import { stockScale, type CabBounds } from "./cabSize.ts";
 
 export interface PreviewShot {
   eye: Vector3;
@@ -14,11 +14,8 @@ const STOCK_REACHES = { low: 2.3, high: 2.8 };
 const BESIDE_DOOR = new Vector3(0.3, 0, 1.6);
 const FIGURE_CLEARANCE = 0.44;
 
-export function previewShot({ height, halfWidth, halfLength }: CabBounds): PreviewShot {
-  const scale = Math.max(
-    stockScale(height, STOCK_HEIGHTS),
-    stockScale(Math.hypot(halfLength, halfWidth), STOCK_REACHES),
-  );
+export function previewShot({ halfWidth, halfLength }: CabBounds): PreviewShot {
+  const scale = stockScale(Math.hypot(halfLength, halfWidth), STOCK_REACHES);
   return {
     eye: STOCK_SHOT.eye.clone().multiplyScalar(scale),
     target: STOCK_SHOT.target.clone().multiplyScalar(scale),
