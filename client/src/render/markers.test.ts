@@ -6,7 +6,7 @@ import {
   type RingGeometry,
 } from "three";
 import { describe, expect, it } from "vitest";
-import { GuideArrow, PickupRing } from "./markers.ts";
+import { GuideArrow, labelPlacement, PickupRing, type LabelView } from "./markers.ts";
 
 const HEADING = 0.7;
 const cab = { x: 10, y: 20, z: 2 };
@@ -99,5 +99,92 @@ describe("PickupRing", () => {
 
   it("draws the radius it is given", () => {
     expect(outerRadius(new PickupRing(6))).toBe(6);
+  });
+});
+
+const EYE = 3.5;
+const DESKTOP: LabelView = { viewportHeight: 720, fov: 52, far: 1000 };
+const PHONE: LabelView = { ...DESKTOP, viewportHeight: 390 };
+
+const degrees = (radians: number) => (radians * 180) / Math.PI;
+const place = (distance: number, view = DESKTOP) =>
+  labelPlacement([0, EYE, 0], [0, 0, -distance], view);
+const sight = (distance: number, view = DESKTOP) => {
+  const { offset } = place(distance, view);
+  return Math.atan2(offset[1] - EYE, distance - offset[2]);
+};
+const halfPlate = (view: LabelView) => Math.atan(place(60, view).scale[1] / 2);
+const topEdge = (distance: number, view = DESKTOP) =>
+  degrees(sight(distance, view) + halfPlate(view));
+const share = (view: LabelView) =>
+  place(60, view).scale[1] / (2 * Math.tan((view.fov * Math.PI) / 360));
+
+describe("labelPlacement", () => {
+  describe("with the label height", () => {
+    it.each([
+      ["far", 900],
+      ["mid", 60],
+      ["near", 15],
+    ])("keeps the top 4.5° up when %s", (_, distance) => {
+      expect(topEdge(distance)).toBeCloseTo(4.5, 6);
+    });
+
+    it("sits at eye height at the beacon", () => {
+      expect(place(0).offset).toEqual([0, EYE, 0]);
+    });
+
+    it("drops lower as the cab nears", () => {
+      expect(place(15).offset[1]).toBeLessThan(place(60).offset[1]);
+    });
+
+    it("sits lower on a phone", () => {
+      expect(sight(60, PHONE)).toBeLessThan(sight(60, DESKTOP));
+      expect(topEdge(60, PHONE)).toBeCloseTo(4.5, 6);
+    });
+
+    describe("when the eye is below the beacon", () => {
+      it("stays 3 m above the ground", () => {
+        expect(labelPlacement([0, -40, 0], [0, 0, -10], DESKTOP).offset[1]).toBe(3);
+      });
+    });
+  });
+
+  describe("when the label is past the far plane", () => {
+    const anchor: [number, number, number] = [0, 0, -1400];
+    const { offset } = labelPlacement([0, EYE, 0], anchor, DESKTOP);
+    const point = offset.map((value, index) => value + anchor[index]!);
+
+    it("pulls it in to 80% of the far plane", () => {
+      expect(Math.hypot(point[0]!, point[1]! - EYE, point[2]!)).toBeCloseTo(800, 6);
+    });
+
+    it("keeps it on the same sight line", () => {
+      expect(Math.atan2(point[1]! - EYE, -point[2]!)).toBeCloseTo(sight(900), 6);
+    });
+  });
+
+  describe("with the plate size", () => {
+    it("fills 6.5% of a desktop screen", () => {
+      expect(share(DESKTOP)).toBeCloseTo(0.065, 6);
+    });
+
+    it("keeps 46 px on a phone", () => {
+      expect(share(PHONE) * 390).toBeCloseTo(46, 6);
+    });
+
+    it("keeps the plate aspect", () => {
+      const [width, height] = place(60, PHONE).scale;
+      expect(width / height).toBeCloseTo(512 / 160, 6);
+    });
+
+    it("keeps the screen share as fov narrows", () => {
+      expect(share({ ...DESKTOP, fov: 38 })).toBeCloseTo(share(DESKTOP), 6);
+    });
+
+    describe("with a zero-height viewport", () => {
+      it("stays finite", () => {
+        expect(Number.isFinite(share({ ...DESKTOP, viewportHeight: 0 }))).toBe(true);
+      });
+    });
   });
 });

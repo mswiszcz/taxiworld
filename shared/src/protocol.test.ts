@@ -307,6 +307,7 @@ describe("partySettings", () => {
     bots: "few",
     sharedClock: null,
     locked: false,
+    gps: true,
   };
   const parse = (overrides: object) =>
     clientMessageSchema.safeParse({ t: "partySettings", settings: { ...settings, ...overrides } });

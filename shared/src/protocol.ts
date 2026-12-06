@@ -64,6 +64,7 @@ export const partySettingsSchema = z
     bots: z.enum(PARTY_BOT_LEVELS),
     sharedClock: z.literal(SHARED_CLOCK_CHOICES).nullable(),
     locked: z.boolean(),
+    gps: z.boolean(),
   })
   .refine((settings) => settings.maps.length === settings.rounds, {
     message: "Pick one map per round",

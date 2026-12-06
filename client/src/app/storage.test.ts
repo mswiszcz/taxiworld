@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPersona, encodePersona, personaSchema } from "@taxiworld/shared";
 import {
+  loadGps,
   loadGuideArrow,
   loadLoadout,
   loadMuted,
+  saveGps,
   saveGuideArrow,
   saveLoadout,
   saveMuted,
@@ -188,6 +190,51 @@ describe("loadLoadout", () => {
     it("uses the hackney", () => {
       localStorage.setItem("taxiworld.loadout", JSON.stringify({ body: "limo" }));
       expect(loadLoadout().body).toBe("hackney");
+    });
+  });
+});
+
+describe("loadGps", () => {
+  describe("without a saved choice", () => {
+    beforeEach(() => stubStorage());
+
+    it("keeps GPS on", () => {
+      expect(loadGps()).toBe(true);
+    });
+  });
+
+  describe("with a saved choice", () => {
+    beforeEach(() => stubStorage());
+
+    it("returns GPS off", () => {
+      saveGps(false);
+      expect(loadGps()).toBe(false);
+    });
+
+    it("returns it on again", () => {
+      saveGps(false);
+      saveGps(true);
+      expect(loadGps()).toBe(true);
+    });
+  });
+
+  describe("with a garbage value", () => {
+    beforeEach(() => stubStorage(new Map([["taxiworld.gps", "{oops"]])));
+
+    it("keeps GPS on", () => {
+      expect(loadGps()).toBe(true);
+    });
+  });
+
+  describe("when storage throws", () => {
+    beforeEach(() => stubBrokenStorage());
+
+    it("keeps GPS on", () => {
+      expect(loadGps()).toBe(true);
+    });
+
+    it("saves without throwing", () => {
+      expect(() => saveGps(false)).not.toThrow();
     });
   });
 });

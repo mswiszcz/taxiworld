@@ -367,6 +367,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
             startTick: round.startTick,
             board: () => party.board(),
             covered: () => party.covered(),
+            settings: () => party.settings(),
           },
         },
       ),

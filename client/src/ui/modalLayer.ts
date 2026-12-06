@@ -1,28 +1,44 @@
 import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import {
+  arrowHold,
   controlRows,
   menuSettings,
+  PARTY_GPS_NOTE,
   type MenuContext,
   type MenuSetting,
+  type MenuSettings,
 } from "../game/menuContext.ts";
 import { MENU_TAB_LABELS, MENU_TABS, tabForKey, type MenuTab } from "../game/menuTabs.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el } from "./dom.ts";
 import { howToPlay } from "./howToPlay.ts";
 
-export interface MenuSettings {
-  view: CameraView;
-  guideArrow?: boolean;
-  muted: boolean;
-}
-
 export interface PauseMenu {
   resume: () => void;
   exit: () => void;
   settings: () => MenuSettings;
   setView: (view: CameraView) => void;
+  setGps?: (on: boolean) => void;
   setGuideArrow?: (shown: boolean) => void;
   setMuted: (muted: boolean) => void;
+}
+
+type ScrollCue = "above" | "below" | "both" | undefined;
+
+const CUE_SLACK = 2;
+
+export function scrollCue(top: number, height: number, visible: number): ScrollCue {
+  const above = top > CUE_SLACK;
+  const below = top + visible < height - CUE_SLACK;
+  if (above && below) return "both";
+  if (above) return "above";
+  return below ? "below" : undefined;
+}
+
+function showCue(panel: HTMLElement): void {
+  const cue = scrollCue(panel.scrollTop, panel.scrollHeight, panel.clientHeight);
+  if (cue) panel.dataset.more = cue;
+  else delete panel.dataset.more;
 }
 
 export class ModalLayer {
@@ -85,7 +101,22 @@ export class ModalLayer {
         tabs[index]!.tabIndex = selected ? 0 : -1;
         panels[index]!.hidden = !selected;
       });
+      showCue(panels[MENU_TABS.indexOf(tab)]!);
     };
+    const resized =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver((entries) => {
+            for (const { target } of entries) {
+              const panel = target.closest<HTMLElement>(".menu-panel");
+              if (panel) showCue(panel);
+            }
+          });
+    for (const panel of panels) {
+      panel.addEventListener("scroll", () => showCue(panel));
+      resized?.observe(panel);
+      if (panel.firstElementChild) resized?.observe(panel.firstElementChild);
+    }
     tabs.forEach((button, index) => {
       button.addEventListener("click", () => select(MENU_TABS[index]!));
       button.addEventListener("keydown", (event) => {
@@ -114,6 +145,7 @@ export class ModalLayer {
         el("p", { class: "credits" }, this.attribution),
       ),
       resume,
+      () => resized?.disconnect(),
     );
     this.syncSettings = settings.sync;
   }
@@ -163,6 +195,7 @@ interface Choice<T extends string> {
 interface ChoiceGroup<T extends string> {
   group: HTMLElement;
   check: (value: T) => void;
+  hold: (note: string | undefined) => void;
 }
 
 const ON_OFF: Choice<"on" | "off">[] = [
@@ -181,22 +214,37 @@ function choiceGroup<T extends string>(
     input.addEventListener("change", () => onChoose(choice.value));
     return input;
   });
+  const options = el(
+    "div",
+    { class: "menu-choice-options" },
+    ...choices.map((choice, index) =>
+      el("label", { class: "menu-option" }, inputs[index]!, el("span", {}, choice.label)),
+    ),
+  );
   const group = el(
     "fieldset",
     { class: "menu-choice" },
     el("legend", { class: "menu-choice-legend" }, legend),
-    el(
-      "div",
-      { class: "menu-choice-options" },
-      ...choices.map((choice, index) =>
-        el("label", { class: "menu-option" }, inputs[index]!, el("span", {}, choice.label)),
-      ),
-    ),
+    options,
   );
   const check = (value: T) => {
     choices.forEach((choice, index) => (inputs[index]!.checked = choice.value === value));
   };
-  return { group, check };
+  let note: HTMLElement | undefined;
+  const attachNote = (): HTMLElement => {
+    const created = el("p", { id: `${name}-note`, class: "menu-choice-note", hidden: true });
+    options.append(created);
+    group.setAttribute("aria-describedby", created.id);
+    return created;
+  };
+  const hold = (text: string | undefined) => {
+    group.disabled = text !== undefined;
+    if (text === undefined && !note) return;
+    note ??= attachNote();
+    note.textContent = text ?? "";
+    note.hidden = text === undefined;
+  };
+  return { group, check, hold };
 }
 
 function settingChoice(
@@ -214,13 +262,26 @@ function settingChoice(
       );
       return { group: view.group, sync: (settings) => view.check(settings.view) };
     }
+    case "gps": {
+      const gps = choiceGroup("menu-gps", "GPS", ON_OFF, (value) => menu.setGps?.(value === "on"));
+      return {
+        group: gps.group,
+        sync: (settings) => {
+          gps.check(onOff(settings.gps ?? true));
+          gps.hold(settings.partyGpsOff ? PARTY_GPS_NOTE : undefined);
+        },
+      };
+    }
     case "guideArrow": {
       const arrow = choiceGroup("menu-arrow", "Guide arrow", ON_OFF, (value) =>
         menu.setGuideArrow?.(value === "on"),
       );
       return {
         group: arrow.group,
-        sync: (settings) => arrow.check(onOff(settings.guideArrow ?? false)),
+        sync: (settings) => {
+          arrow.check(onOff(settings.guideArrow ?? false));
+          arrow.hold(arrowHold(settings));
+        },
       };
     }
     case "sound": {

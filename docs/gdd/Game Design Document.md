@@ -179,6 +179,7 @@ A group of friends on a call, or in the same room, can play a private game toget
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
+- **GPS.** The host can switch the route guidance off for the whole party, and each player can switch it off for themselves. The beacon and a straight-line distance stay on.
 - **Two players minimum.** A party needs at least two humans to start. A solo party would be a way to farm Cab Coins, so a round that drops below two humans ends the game early.
 - **Economy.** Party shifts pay the grade payout and street coins, as in public. They pay no placement bonus and stay off the public boards and personal bests.
 
@@ -247,7 +248,7 @@ Each city needs one feature that changes how it drives, so a week in it feels di
 
 ### Shortcuts
 
-London has seven named shortcuts: two footbridges, routes through passages in buildings, a kicker ramp and a barrier slalom. Each has a sign at both ends and a dashed line on the minimap, so a player can learn them. A clean run with a fare aboard pays a Shortcut tip, once per customer and with a cooldown per cab. The rules and numbers are in [[Game Rules#Shortcuts]].
+London has seven named shortcuts: two footbridges, routes through passages in buildings, a kicker ramp and a barrier slalom. Each has traffic cones at both gates and a dashed line on the minimap, so a player can learn them. A clean run with a fare aboard pays a Shortcut tip, once per customer and with a cooldown per cab. The rules and numbers are in [[Game Rules#Shortcuts]].
 
 ### What is generated and what is city-specific
 
@@ -341,24 +342,24 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
 - **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
-- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
+- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. The small and medium discs turn with the driving direction and tilt away from the driver; full and see-through stay north-up. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
 
 ## HUD and feel
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element                       | Purpose                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard              |
-| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                    |
-| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                  |
-| Tip stack and combo           | Each tip with its amount; combo counter                                                                                         |
-| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                           |
-| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                 |
-| Item slot                     | Held item                                                                                                                       |
-| Minimap and route             | Where to go (guide arrow optional)                                                                                              |
-| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                             |
-| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock |
+| Element                       | Purpose                                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard                   |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                         |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                       |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                                                              |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                                |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                      |
+| Item slot                     | Held item                                                                                                                            |
+| Minimap and route             | Where to go (guide arrow optional)                                                                                                   |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                                  |
+| Pause menu (Esc)              | How to play, controls, settings (camera, GPS, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

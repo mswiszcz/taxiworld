@@ -584,6 +584,8 @@ How to read the output:
 
 `npx vitest run --project server`
 
+A global setup (`src/test/globalSetup.ts`) migrates one PGlite database per run and dumps it to a temp folder. `startTestDatabase()` starts each file's database from that dump when it uses the default migrations directory. `migrate` still runs on every call, and a custom directory or a call outside vitest starts from an empty database.
+
 - `src/game/*.test.ts` — simulation rules on a synthetic city built in `src/test/fixtures.ts` (seeded RNG, no I/O; helpers in `src/test/simulation.ts`). Bots are off (`botTarget: 0`) unless a test is about them.
 - `src/http/api.test.ts` — HTTP API through `fastify.inject` against real Postgres SQL (PGlite served over `@electric-sql/pglite-socket`, so `pg` talks the wire protocol) and `ioredis-mock`.
 - `src/http/gameSocket.test.ts` — a listening server on an ephemeral port driven by a `ws` client. It runs on both hosts (`describe.each([0, 1])` world workers).

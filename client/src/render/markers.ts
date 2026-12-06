@@ -12,17 +12,21 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   NearestFilter,
+  PerspectiveCamera,
   RingGeometry,
   Shape,
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
+  Vector2,
   Vector3,
+  type Camera,
   type Material,
   type Texture,
 } from "three";
 import { DROPOFF_RADIUS } from "@taxiworld/shared";
 import { approachAngle } from "../game/angles.ts";
+import type { DropoffLabel } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
 
 const ARROW_HEIGHT = 3.1;
@@ -69,30 +73,76 @@ function checkerTexture(): Texture {
   return texture;
 }
 
-export function arcadeLabel(kicker: string, title: string): Texture {
-  return canvasTexture(512, 160, (context) => {
-    context.translate(256, 80);
-    context.transform(1, 0, -0.18, 1, 0, 0);
-    context.fillStyle = "rgba(27,18,64,0.92)";
-    context.strokeStyle = "#3be37a";
-    context.lineWidth = 8;
-    context.beginPath();
-    context.roundRect(-236, -58, 472, 116, 22);
-    context.fill();
-    context.stroke();
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.font = `30px ${DISPLAY_FONT}`;
-    context.fillStyle = "#3be37a";
-    context.fillText(kicker, 256, 46);
-    context.font = `52px ${DISPLAY_FONT}`;
-    context.lineWidth = 10;
-    context.strokeStyle = "#1b1b1f";
-    context.strokeText(title, 256, 98, 440);
-    context.fillStyle = "#ffc21a";
-    context.fillText(title, 256, 98, 440);
-  });
+const LABEL_WIDTH = 512;
+const LABEL_HEIGHT = 160;
+const LABEL_TOP_ELEVATION = MathUtils.degToRad(4.5);
+const LABEL_MIN_LIFT = 3;
+const LABEL_SCREEN_SHARE = 0.065;
+const LABEL_MIN_PIXELS = 46;
+const LABEL_REACH = 0.8;
+const LABEL_ACROSS = 0.3;
+
+type Point3 = [number, number, number];
+
+export interface LabelView {
+  viewportHeight: number;
+  fov: number;
+  far: number;
+}
+
+interface LabelPlacement {
+  offset: Point3;
+  scale: [number, number];
+}
+
+function copyPoint(target: Point3, source: Vector3): Point3 {
+  target[0] = source.x;
+  target[1] = source.y;
+  target[2] = source.z;
+  return target;
+}
+
+export function labelPlacement(eye: Point3, anchor: Point3, view: LabelView): LabelPlacement {
+  const share = Math.max(LABEL_SCREEN_SHARE, LABEL_MIN_PIXELS / Math.max(1, view.viewportHeight));
+  const halfView = Math.tan(MathUtils.degToRad(view.fov) / 2);
+  const elevation = LABEL_TOP_ELEVATION - Math.atan(share * halfView);
+  const distance = Math.hypot(eye[0] - anchor[0], eye[2] - anchor[2]);
+  const lift = Math.max(LABEL_MIN_LIFT, eye[1] - anchor[1] + distance * Math.tan(elevation));
+  const ray: Point3 = [anchor[0] - eye[0], anchor[1] + lift - eye[1], anchor[2] - eye[2]];
+  const pull = Math.min(1, (view.far * LABEL_REACH) / Math.hypot(ray[0], ray[1], ray[2]));
+  const height = 2 * share * halfView;
+  return {
+    offset: [
+      eye[0] + ray[0] * pull - anchor[0],
+      eye[1] + ray[1] * pull - anchor[1],
+      eye[2] + ray[2] * pull - anchor[2],
+    ],
+    scale: [(height * LABEL_WIDTH) / LABEL_HEIGHT, height],
+  };
+}
+
+function drawArcadeLabel(context: CanvasRenderingContext2D, kicker: string, title: string): void {
+  context.translate(256, 80);
+  context.transform(1, 0, -0.18, 1, 0, 0);
+  context.fillStyle = "rgba(27,18,64,0.92)";
+  context.strokeStyle = "#3be37a";
+  context.lineWidth = 8;
+  context.beginPath();
+  context.roundRect(-236, -58, 472, 116, 22);
+  context.fill();
+  context.stroke();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = `40px ${DISPLAY_FONT}`;
+  context.fillStyle = "#3be37a";
+  context.fillText(kicker, 256, 50, 420);
+  context.font = `48px ${DISPLAY_FONT}`;
+  context.lineWidth = 10;
+  context.strokeStyle = "#1b1b1f";
+  context.strokeText(title, 256, 102, 440);
+  context.fillStyle = "#ffc21a";
+  context.fillText(title, 256, 102, 440);
 }
 
 export class GuideArrow {
@@ -209,11 +259,16 @@ export class GuideArrow {
 export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
-  private labelText = "";
+  private drawnLabel: DropoffLabel | undefined;
   private readonly column: Mesh;
   private readonly rings: Mesh[];
   private readonly flag: Group;
   private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
+  private readonly viewport = new Vector2();
+  private readonly eye = new Vector3();
+  private readonly anchor = new Vector3();
+  private readonly eyePoint: Point3 = [0, 0, 0];
+  private readonly anchorPoint: Point3 = [0, 0, 0];
 
   constructor(radius = DROPOFF_RADIUS) {
     const glow = new MeshBasicMaterial({
@@ -284,24 +339,13 @@ export class DestinationBeacon {
     this.root.visible = false;
   }
 
-  show(x: number, y: number, z: number, name: string): void {
+  show(x: number, y: number, z: number, label: DropoffLabel): void {
     this.root.visible = true;
     toScene(x, y, z, this.root.position);
-    if (name === this.labelText) return;
-    this.labelText = name;
-    this.disposeLabel();
-    this.label = new Sprite(
-      new SpriteMaterial({
-        map: arcadeLabel("DROP-OFF", name.toUpperCase()),
-        depthTest: false,
-        fog: false,
-      }),
-    );
-    this.label.renderOrder = 10;
-    this.label.material.sizeAttenuation = false;
-    this.label.scale.set(0.26, 0.081, 1);
-    this.label.position.y = 20;
-    this.root.add(this.label);
+    if (!this.label) this.createLabel(label);
+    else if (this.drawnLabel?.kicker !== label.kicker || this.drawnLabel.title !== label.title) {
+      this.redrawLabel(label);
+    }
   }
 
   hide(): void {
@@ -317,15 +361,56 @@ export class DestinationBeacon {
   }
 
   dispose(): void {
-    this.disposeLabel();
+    this.label?.material.map?.dispose();
+    this.label?.material.dispose();
     for (const resource of this.owned) resource.dispose();
   }
 
-  private disposeLabel(): void {
-    if (!this.label) return;
-    this.root.remove(this.label);
-    this.label.material.map?.dispose();
-    this.label.material.dispose();
+  private createLabel(label: DropoffLabel): void {
+    this.label = new Sprite(
+      new SpriteMaterial({
+        map: canvasTexture(LABEL_WIDTH, LABEL_HEIGHT, (context) =>
+          drawArcadeLabel(context, label.kicker, label.title),
+        ),
+        depthTest: false,
+        fog: false,
+      }),
+    );
+    this.label.renderOrder = 10;
+    this.label.material.sizeAttenuation = false;
+    this.label.frustumCulled = false;
+    this.label.onBeforeRender = (renderer, _scene, camera) => this.placeLabel(renderer, camera);
+    this.root.add(this.label);
+    this.drawnLabel = label;
+  }
+
+  private placeLabel(renderer: { getSize: (target: Vector2) => Vector2 }, camera: Camera): void {
+    const label = this.label;
+    if (!label || !(camera instanceof PerspectiveCamera)) return;
+    const anchor = this.root.getWorldPosition(this.anchor);
+    const eye = camera.getWorldPosition(this.eye);
+    const { offset, scale } = labelPlacement(
+      copyPoint(this.eyePoint, eye),
+      copyPoint(this.anchorPoint, anchor),
+      { viewportHeight: renderer.getSize(this.viewport).y, fov: camera.fov, far: camera.far },
+    );
+    const point = this.eye.fromArray(offset).add(anchor).project(camera);
+    if (Math.abs(point.z) < 1) point.x = MathUtils.clamp(point.x, -LABEL_ACROSS, LABEL_ACROSS);
+    label.position.copy(point.unproject(camera).sub(anchor));
+    label.scale.set(scale[0], scale[1], 1);
+    label.updateMatrixWorld();
+  }
+
+  private redrawLabel(label: DropoffLabel): void {
+    const texture = this.label?.material.map;
+    if (!texture) return;
+    const canvas = texture.image as HTMLCanvasElement;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas 2D is not available");
+    context.clearRect(0, 0, LABEL_WIDTH, LABEL_HEIGHT);
+    drawArcadeLabel(context, label.kicker, label.title);
+    texture.needsUpdate = true;
+    this.drawnLabel = label;
   }
 }
 

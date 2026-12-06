@@ -181,7 +181,14 @@ describe("party hello", () => {
       await hostClient.next("partyState");
       hostClient.send({
         t: "partySettings",
-        settings: { rounds: 1, maps: ["london"], bots: "off", sharedClock: null, locked: true },
+        settings: {
+          rounds: 1,
+          maps: ["london"],
+          bots: "off",
+          sharedClock: null,
+          locked: true,
+          gps: true,
+        },
       });
       await hostClient.next("partyState", (message) => message.settings.locked);
       const stranger = await joinParty((await guest("Stranger")).token, code);
@@ -262,6 +269,7 @@ describe("full party game", () => {
         bots: "off",
         sharedClock: null,
         locked: true,
+        gps: true,
       },
     });
     await hostClient.next("partyState", (message) => message.settings.rounds === 2);
