@@ -52,7 +52,7 @@ The contract binds the placeholder and the Tripo cab alike. `npm run art:check` 
 - **Seams:** a part's open edge sits on the body's seam line. The body under a part is closed, so swapping a part never shows a hole.
 - **Materials** (by name; the client swaps them): `paint_*` (painted panels, carry the livery), `trim`, `chrome`, `glass`, `light_head`, `light_brake`, `light_reverse`, `light_indicator`, `rim`, `tyre`, `interior`, `plate`, `sign_*`, `sign_text`.
 - **UVs:** UV0 is the neutral base-colour atlas (the placeholder writes the decal projection there too, until the Tripo atlas exists). UV1 is the decal space below; every `paint_*` face needs it.
-- **Triangles:** the whole cab with the default kit is ≤ 6,000; the heaviest legal combination (heaviest variant per slot) is ≤ 7,500. `art:check` adds rims once per wheel.
+- **Triangles:** the whole cab with the default kit is ≤ 6,000; the heaviest legal combination (heaviest variant per slot) is ≤ 7,500. `art:check` builds both kits from the slots listed in the `cab` family of `budgets.json` (`slots`, `heaviestTris`), counting rims once per wheel; `cabbie.py` refuses to export over budget. Today: 5,402 default, 5,922 heaviest.
 
 ### Decal space (UV1)
 
@@ -112,8 +112,8 @@ Shared, in `shared/src/cosmetics.ts`:
 
 ## Rendering
 
-- **Own cab and garage:** `buildCar` keeps the equipped part node per slot and removes the rest, scales the rims for the tyre profile, swaps glass and headlamp materials for the tints, and paints the livery.
-- **Livery:** one 512² canvas per distinct paint/finish/decal set, in UV1 space: paint colour, the sill shading of the old projected finish, then the decal layers. The paint material samples it on channel 1 with a white base colour. Finish sets roughness and metalness (pearl adds a faint emissive sheen); no new shader variant.
+- **Own cab and garage:** `buildCar` keeps the equipped part node per slot and removes the rest, scales the rims for the tyre profile, then merges each fitted part into its host's mesh of the same material (body for body-kit parts, the wheel for the rim hub; plates stay separate), so the kit costs no extra draw calls. It swaps glass and headlamp materials for the tints and paints the livery. Measured on the dev camera (desktop, own cab + one rival): pickup 219 → 215 draw calls, corner 230 → 226.
+- **Livery:** one 512² canvas per distinct paint + decal set (`models/livery.ts`), in UV1 space: paint colour, the sill shading of the old projected finish, then the decal layers. The paint material samples it on channel 1 with a white base colour. Finish sets roughness and metalness (pearl adds a faint emissive sheen). The own rig is built before `Stage.warm`, so its livery program is warmed; remote bakes copy UV1 into UV0 and sample a channel-0 clone of the texture, the same program as any textured remote cab. An authored atlas on UV0 (the future Tripo cab) keeps the old atlas × paint path without decals until the livery is composited into the atlas.
 - **Remote cabs** are baked per distinct build: the rig is merged into one vertex-coloured mesh per texture (the livery and the untextured rest), drawn as instanced layers. Identical builds (all stock cabs and every bot) share one batch. Cost: 2 draw calls per distinct visible build plus 1 shared glass layer per car, doubled in the shadow pass; distinct builds are bounded by the human players in a room.
 - Per-part-variant batching (one layer per part variant shared across builds) was rejected: the livery is per build anyway, so it would add draw calls (one per slot variant in view) without saving any.
 

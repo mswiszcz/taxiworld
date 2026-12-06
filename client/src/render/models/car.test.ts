@@ -113,10 +113,13 @@ describe("cab builds", () => {
   function kitCab() {
     const root = new Group();
     const paint = new MeshStandardMaterial({ name: "paint_#FFD22E" });
+    const trim = new MeshStandardMaterial({ name: "trim" });
     root.add(named(new Mesh(new BoxGeometry(), paint), "body"));
-    root.add(named(new Mesh(new BoxGeometry(), paint), "hood_0"));
-    root.add(named(new Mesh(new BoxGeometry(), paint), "hood_1"));
-    root.add(named(new Mesh(new BoxGeometry(), paint), "spoiler_0"));
+    root.add(named(new Mesh(new BoxGeometry(), trim), "hood_0"));
+    root.add(named(new Mesh(new BoxGeometry(), trim), "hood_1"));
+    root.add(named(new Mesh(new BoxGeometry(), trim), "spoiler_0"));
+    root.add(named(new Mesh(new BoxGeometry(), paint), "skirts_0"));
+    root.add(named(new Mesh(new BoxGeometry(), paint), "skirts_1"));
     const wheel = named(new Group(), "wheel_fl");
     for (const variant of [0, 1, 2]) {
       const rim = new MeshStandardMaterial({ name: "rim" });
@@ -164,6 +167,14 @@ describe("cab builds", () => {
     const rim = rig.root.getObjectByName("rims_2_fl")!;
     expect(rim.scale.x).toBeGreaterThan(1);
     expect(rim.scale.z).toBe(1);
+    rig.dispose();
+  });
+
+  it("merges a part into the body", () => {
+    const rig = build({ skirts: 1 });
+    const body = rig.root.getObjectByName("body") as Mesh;
+    expect(body.geometry.getAttribute("position").count).toBe(48);
+    expect(rig.root.getObjectByName("skirts_1")).toBeUndefined();
     rig.dispose();
   });
 

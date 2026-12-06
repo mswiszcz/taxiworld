@@ -6,6 +6,7 @@ export interface FamilyBudget {
   assets: string[];
   trisPerRoot?: number;
   heaviestTris?: number;
+  slots?: string[];
   nodes?: string[];
   materials?: string[];
 }
@@ -21,7 +22,7 @@ export interface RootReport {
   name: string;
   tris: number;
   nodes: string[];
-  kit?: { stock: number; heaviest: number };
+  parts: Record<string, Record<number, number>>;
 }
 
 export interface ModelReport {
@@ -73,12 +74,14 @@ function partOf(node: Object3D, root: Object3D): [string, number] | undefined {
   return undefined;
 }
 
-function kitOf(base: number, slots: Map<string, Map<number, number>>): RootReport["kit"] {
-  if (slots.size === 0) return undefined;
-  const variants = [...slots.values()];
+function kitOf(root: RootReport, slots: readonly string[]): { stock: number; heaviest: number } {
+  const variants = slots.flatMap((slot) =>
+    root.parts[slot] ? [Object.values(root.parts[slot])] : [],
+  );
+  const base = root.tris - variants.flat().reduce((sum, tris) => sum + tris, 0);
   return {
-    stock: base + variants.reduce((sum, tris) => sum + (tris.get(0) ?? 0), 0),
-    heaviest: base + variants.reduce((sum, tris) => sum + Math.max(...tris.values()), 0),
+    stock: base + slots.reduce((sum, slot) => sum + (root.parts[slot]?.[0] ?? 0), 0),
+    heaviest: base + variants.reduce((sum, tris) => sum + Math.max(...tris), 0),
   };
 }
 
@@ -86,8 +89,7 @@ export function describeModel(file: string, bytes: number, scene: Object3D): Mod
   const materials = new Set<string>();
   const roots = scene.children.map((root) => {
     let tris = 0;
-    let base = 0;
-    const slots = new Map<string, Map<number, number>>();
+    const parts: RootReport["parts"] = {};
     const nodes: string[] = [];
     root.traverse((node) => {
       nodes.push(node.name);
@@ -97,13 +99,12 @@ export function describeModel(file: string, bytes: number, scene: Object3D): Mod
       tris += count;
       const part = partOf(node, root);
       if (part) {
-        const variants = slots.get(part[0]) ?? new Map<number, number>();
-        variants.set(part[1], (variants.get(part[1]) ?? 0) + count);
-        slots.set(part[0], variants);
-      } else base += count;
+        const variants = (parts[part[0]] ??= {});
+        variants[part[1]] = (variants[part[1]] ?? 0) + count;
+      }
       for (const material of [mesh.material].flat() as Material[]) materials.add(material.name);
     });
-    return { name: root.name, tris, nodes, kit: kitOf(base, slots) };
+    return { name: root.name, tris, nodes, parts };
   });
   return { file, bytes, roots, materials: [...materials] };
 }
@@ -130,7 +131,8 @@ function familyOf(budgets: Budgets, file: string): string | undefined {
 function modelProblems(model: ModelReport, family: string, budget: FamilyBudget): string[] {
   const problems: string[] = [];
   for (const root of model.roots) {
-    const kit = budget.heaviestTris !== undefined ? root.kit : undefined;
+    const kit =
+      budget.heaviestTris !== undefined && budget.slots ? kitOf(root, budget.slots) : undefined;
     const tris = kit?.stock ?? root.tris;
     const label = kit ? " with the default kit" : "";
     if (budget.trisPerRoot !== undefined && tris > budget.trisPerRoot) {

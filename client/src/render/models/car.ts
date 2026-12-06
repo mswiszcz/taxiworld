@@ -275,17 +275,63 @@ function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMa
   return material;
 }
 
+function partOf(node: Object3D): [PartSlot, number] | undefined {
+  const match = PART_NODE.exec(node.name);
+  const slot = PART_SLOTS.find((name) => name === match?.[1]);
+  return slot && [slot, Number(match![2])];
+}
+
 function fitParts(model: Object3D, parts: Readonly<Record<PartSlot, number>>): void {
   const spares: Object3D[] = [];
   model.traverse((node) => {
-    const match = PART_NODE.exec(node.name);
-    const slot = PART_SLOTS.find((name) => name === match?.[1]);
+    const [slot, variant] = partOf(node) ?? [];
     if (!slot) return;
-    if (Number(match![2]) !== parts[slot]) spares.push(node);
+    if (variant !== parts[slot]) spares.push(node);
     else if (slot === "rims")
       node.scale.set(RIM_SCALES[parts.tyres] ?? 1, RIM_SCALES[parts.tyres] ?? 1, 1);
   });
   for (const node of spares) node.removeFromParent();
+}
+
+function mergeParts(model: Object3D): BufferGeometry[] {
+  const body = model.getObjectByName("body");
+  if (!body) return [];
+  model.updateMatrixWorld(true);
+  const parts: Object3D[] = [];
+  model.traverse((node) => {
+    if (partOf(node)) parts.push(node);
+  });
+  const pieces = new Map<Mesh, BufferGeometry[]>();
+  const merged: Mesh[] = [];
+  for (const part of parts) {
+    const host = part.parent === model ? body : part.parent!;
+    const targets = new Map<string, Mesh>();
+    for (const node of [host, ...host.children]) {
+      if (node instanceof Mesh && !partOf(node)) {
+        targets.set((node.material as Material).name, node);
+      }
+    }
+    part.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
+      const name = (node.material as Material).name;
+      const target = targets.get(name);
+      if (!target || name === "plate") return;
+      const relative = target.matrixWorld.clone().invert().multiply(node.matrixWorld);
+      const piece = (node.geometry as BufferGeometry).clone().applyMatrix4(relative);
+      pieces.set(target, [...(pieces.get(target) ?? [target.geometry as BufferGeometry]), piece]);
+      merged.push(node);
+    });
+  }
+  const owned: BufferGeometry[] = [];
+  for (const [target, geometries] of pieces) {
+    const geometry = mergeGeometries(geometries);
+    for (const piece of geometries.slice(1)) piece.dispose();
+    if (!geometry) continue;
+    target.geometry = geometry;
+    owned.push(geometry);
+  }
+  for (const node of merged) node.removeFromParent();
+  return owned;
 }
 
 function signMaterial(color: string): MeshStandardMaterial {
@@ -365,10 +411,10 @@ export function buildCar(
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
   fitParts(model, look.parts);
+  const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
   root.updateMatrixWorld(true);
 
-  const owned: { dispose(): void }[] = [];
   const brake = new MeshStandardMaterial({
     name: "light_brake",
     color: "#7a0d0d",

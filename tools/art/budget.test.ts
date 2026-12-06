@@ -14,6 +14,7 @@ import {
   ktx2Header,
   type Budgets,
   type ModelReport,
+  type RootReport,
   type TextureReport,
 } from "./budget.ts";
 
@@ -39,7 +40,7 @@ function cab(overrides: Partial<ModelReport> = {}): ModelReport {
   return {
     file: "cab.glb",
     bytes: 300,
-    roots: [{ name: "cabbie", tris: 5400, nodes: ["cabbie", "wheel_fl", "door_l"] }],
+    roots: [{ name: "cabbie", tris: 5400, nodes: ["cabbie", "wheel_fl", "door_l"], parts: {} }],
     materials: ["paint_#FFC21A", "glass"],
     ...overrides,
   };
@@ -49,7 +50,7 @@ function traffic(nodes = ["sedan", "sedan_wheel_fl"]): ModelReport {
   return {
     file: "traffic.glb",
     bytes: 300,
-    roots: [{ name: "sedan", tris: 1456, nodes }],
+    roots: [{ name: "sedan", tris: 1456, nodes, parts: {} }],
     materials: [],
   };
 }
@@ -144,23 +145,15 @@ describe("describeModel", () => {
       return new Group().add(root);
     }
 
-    it("counts the default kit", () => {
-      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.kit?.stock).toBe(48);
-    });
-
-    it("counts the heaviest kit", () => {
-      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.kit?.heaviest).toBe(60);
+    it("groups part tris by slot and variant", () => {
+      expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.parts).toEqual({
+        hood: { 0: 12, 1: 24 },
+        rims: { 0: 24, 2: 24 },
+      });
     });
 
     it("still reports every triangle", () => {
       expect(describeModel("cab.glb", 10, kitScene()).roots[0]!.tris).toBe(96);
-    });
-  });
-
-  describe("without part variants", () => {
-    it("has no kit", () => {
-      const scene = new Group().add(new Group().add(new Mesh(new BoxGeometry())));
-      expect(describeModel("cab.glb", 10, scene).roots[0]!.kit).toBeUndefined();
     });
   });
 
@@ -193,33 +186,34 @@ describe("checkModels", () => {
   describe("with a kit budget", () => {
     const kitBudgets = () => {
       const base = budgets();
-      base.families.cab!.heaviestTris = 7500;
+      Object.assign(base.families.cab!, { heaviestTris: 7500, slots: ["hood", "rims"] });
       return base;
     };
-    const kitCab = (stock: number, heaviest: number) =>
-      cab({ roots: [{ ...cab().roots[0]!, tris: 9000, kit: { stock, heaviest } }] });
+    const kitCab = (tris: number, parts: RootReport["parts"]) =>
+      cab({ roots: [{ ...cab().roots[0]!, tris, parts }] });
+    const parts = { hood: { 0: 400, 1: 900 }, rims: { 0: 800, 1: 1200 }, body: { 1: 500 } };
 
     it("judges the default kit, not every variant", () => {
-      expect(checkModels([kitCab(6000, 7500), traffic()], kitBudgets())).toEqual([]);
+      expect(checkModels([kitCab(8000, parts), traffic()], kitBudgets())).toEqual([]);
     });
 
     it("names an over-budget default kit", () => {
-      expect(checkModels([kitCab(6100, 7000), traffic()], kitBudgets())).toEqual([
+      expect(checkModels([kitCab(8200, parts), traffic()], kitBudgets())).toEqual([
         'cab.glb: root "cabbie" has 6100 tris with the default kit, over the cab budget of 6000',
       ]);
     });
 
     it("names an over-budget heaviest kit", () => {
-      expect(checkModels([kitCab(5000, 7600), traffic()], kitBudgets())).toEqual([
+      const heavy = { ...parts, rims: { 0: 800, 1: 2600 } };
+      expect(checkModels([kitCab(8800, heavy), traffic()], kitBudgets())).toEqual([
         'cab.glb: root "cabbie" has 7600 tris with the heaviest kit, over the cab budget of 7500',
       ]);
     });
 
     describe("without part nodes", () => {
       it("judges every triangle", () => {
-        const plain = cab({ roots: [{ ...cab().roots[0]!, tris: 6100 }] });
-        expect(checkModels([plain, traffic()], kitBudgets())).toEqual([
-          'cab.glb: root "cabbie" has 6100 tris, over the cab budget of 6000',
+        expect(checkModels([kitCab(6100, {}), traffic()], kitBudgets())).toEqual([
+          'cab.glb: root "cabbie" has 6100 tris with the default kit, over the cab budget of 6000',
         ]);
       });
     });
@@ -227,7 +221,9 @@ describe("checkModels", () => {
 
   describe("without a required node", () => {
     it("names the root and the node", () => {
-      const doorless = cab({ roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"] }] });
+      const doorless = cab({
+        roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"], parts: {} }],
+      });
       expect(checkModels([doorless, traffic()], budgets())).toEqual([
         'cab.glb: root "cabbie" lacks node "door_l"',
       ]);

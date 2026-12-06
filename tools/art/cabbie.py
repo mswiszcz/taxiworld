@@ -432,7 +432,7 @@ def rims(wheel_name, parent, side, mats):
     tag = wheel_name.split("_")[1]
     five = Builder()
     five.add(cylinder(0.3, 0.012, 16, (0, face, 0), axis="Y"), mats["rim"])
-    five.add(cylinder(0.25, 0.012, 16, (0, face + side * 0.008, 0), axis="Y"), mats["trim"])
+    five.add(cylinder(0.25, 0.012, 16, (0, face + side * 0.008, 0), axis="Y"), mats["tyre"])
     spokes(five, 5, (0.22, 0.03, 0.075), 0.15, face + side * 0.015, 0.0, mats["rim"])
     five.add(cylinder(0.075, 0.03, 8, (0, face + side * 0.02, 0), axis="Y"), mats["chrome"])
     five.object(f"rims_0_{tag}", parent)
@@ -440,10 +440,10 @@ def rims(wheel_name, parent, side, mats):
     dish.add(cylinder(0.3, 0.02, 16, (0, face + side * 0.004, 0), axis="Y", radius_top=0.26), mats["chrome"])
     dish.add(cylinder(0.2, 0.012, 12, (0, face + side * 0.016, 0), axis="Y"), mats["rim"])
     spokes(dish, 6, (0.025, 0.02, 0.025), 0.14, face + side * 0.02, 0.0, mats["chrome"])
-    dish.add(cylinder(0.06, 0.03, 8, (0, face + side * 0.024, 0), axis="Y"), mats["trim"])
+    dish.add(cylinder(0.06, 0.03, 8, (0, face + side * 0.024, 0), axis="Y"), mats["tyre"])
     dish.object(f"rims_1_{tag}", parent)
     split = Builder()
-    split.add(cylinder(0.3, 0.012, 16, (0, face, 0), axis="Y"), mats["trim"])
+    split.add(cylinder(0.3, 0.012, 16, (0, face, 0), axis="Y"), mats["tyre"])
     split.add(cylinder(0.3, 0.016, 16, (0, face + side * 0.004, 0), axis="Y", radius_top=0.29), mats["chrome"])
     for offset in (-0.09, 0.09):
         spokes(split, 6, (0.23, 0.022, 0.03), 0.15, face + side * 0.016, offset, mats["rim"])
