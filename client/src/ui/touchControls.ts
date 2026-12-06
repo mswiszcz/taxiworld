@@ -9,6 +9,11 @@ const ACTION_BUTTONS: readonly [Exclude<TouchButton, "item" | "pause">, string][
   ["dash", "Dash"],
 ];
 
+export interface TouchOptions {
+  items?: boolean;
+  pause?: boolean;
+}
+
 export class TouchControls {
   readonly root: HTMLElement;
   readonly rotateOverlay: HTMLElement;
@@ -27,7 +32,10 @@ export class TouchControls {
   private itemShown: ItemId | null | undefined;
   private dashReady: boolean | undefined;
 
-  constructor(private readonly pad: TouchPad) {
+  constructor(
+    private readonly pad: TouchPad,
+    { items = true, pause: pauseShown = true }: TouchOptions = {},
+  ) {
     this.base.append(this.knob);
     this.zone.append(this.hint, this.base);
     this.bindStick();
@@ -47,8 +55,8 @@ export class TouchControls {
       "div",
       { class: "touch-controls" },
       this.zone,
-      el("div", { class: "touch-buttons" }, ...actions, this.item),
-      pause,
+      el("div", { class: "touch-buttons" }, ...actions, ...(items ? [this.item] : [])),
+      ...(pauseShown ? [pause] : []),
     );
     this.root.addEventListener("contextmenu", (event) => event.preventDefault());
     this.root.addEventListener("gesturestart", (event) => event.preventDefault());

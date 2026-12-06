@@ -19,7 +19,7 @@ import { NitroGauge } from "../game/nitro.ts";
 import { nextLessonId } from "../game/school.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler } from "../input/mapping.ts";
-import { buzz } from "../input/touchMode.ts";
+import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
@@ -118,7 +118,7 @@ export class SchoolRun {
     scene.stage.scene.add(markers.root, scene.effects.root, scene.words.root);
     this.audio.sound.setHorn(this.setup.look.horn);
     scene.effects.setTrailColor(this.setup.look.trail);
-    const touch = new TouchControls(this.touchPad);
+    const touch = new TouchControls(this.touchPad, { items: false, pause: false });
     this.ready = { scene, cab, feel: new CabFeel(scene, this.audio.sound), markers, touch };
     this.container.replaceChildren(
       el(
@@ -170,10 +170,11 @@ export class SchoolRun {
     if (!ready) return;
     this.lesson = lesson;
     this.hud?.element.remove();
-    this.hud = new SchoolHud(lesson, {
-      retry: () => this.retry(),
-      quit: () => this.callbacks.back(),
-    });
+    this.hud = new SchoolHud(
+      lesson,
+      { retry: () => this.retry(), quit: () => this.callbacks.back() },
+      { keyboard: !isTouchMode() },
+    );
     this.overlay.replaceChildren(this.hud.element);
     this.session = new LessonSession(lesson, this.setup.spec, ready.scene.world, {
       step: (result, speedBefore, car) =>
