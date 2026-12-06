@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultPersona,
   encodeBuild,
+  encodePersona,
   encodeSnapshot,
   type CarView,
   type CosmeticLoadout,
@@ -73,7 +75,7 @@ function entry(
   cosmetics: CosmeticLoadout = {},
 ): RosterEntry {
   const build = encodeBuild({ body: "hackney", cosmetics, plate: undefined });
-  return { net, name, car: "hatch", driver: "dex", bot, build };
+  return { net, name, car: "hatch", persona: encodePersona(defaultPersona("female")), bot, build };
 }
 
 describe("readSnapshot", () => {

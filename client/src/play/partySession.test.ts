@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PARTY_SETTINGS,
   PARTY_ERRORS,
+  defaultPersona,
+  encodePersona,
   type ClientMessage,
   type PartyMemberView,
   type PartyResultsMessage,
@@ -31,12 +33,14 @@ vi.mock("../ui/partyCards.ts", () => {
   };
 });
 
+const PERSONA = encodePersona(defaultPersona("male"));
+
 function member(id: string, overrides: Partial<PartyMemberView> = {}): PartyMemberView {
   return {
     id,
     name: id,
     car: "cabbie",
-    driver: "pearl",
+    persona: PERSONA,
     connected: true,
     isHost: false,
     inRound: true,
@@ -83,7 +87,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     code: "K7QX",
     link,
     session: { token: "t0k", user: { id: "me", username: "me", guest: true } },
-    loadout: { car: "cabbie", driver: "pearl", body: "hackney" },
+    loadout: { car: "cabbie", persona: PERSONA, body: "hackney" },
     platform: "crazygames",
     host,
     connect: (next) => {
@@ -127,7 +131,7 @@ describe("PartySession", () => {
       token: "t0k",
       party: "K7QX",
       car: "cabbie",
-      driver: "pearl",
+      persona: PERSONA,
       body: "hackney",
       platform: "crazygames",
     });

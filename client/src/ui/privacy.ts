@@ -11,7 +11,7 @@ export const PRIVACY_NOTICE: readonly NoticeSection[] = [
     lines: [
       "As a guest: a random player id, the cab name you choose, and a session that expires after 24 hours.",
       "With an account: your username and a password hash, or your CrazyGames user id if you sign in through CrazyGames. Account sessions expire after 7 days.",
-      "Your progress: Cab Coins and their history, the items you own and equip, challenge progress, and your finished shifts (city, car, driver, money, fares, time) for the leaderboards.",
+      "Your progress: Cab Coins and their history, the items you own and equip, your saved persona, challenge progress, and your finished shifts (city, car, money, fares, time) for the leaderboards.",
       "Game statistics per shift and loading times, linked to your player id, so we can balance and improve the game.",
       "Which billboards you saw, for 5 minutes, so each billboard view is counted once per advertiser campaign.",
       "This data has no automatic deletion yet.",
@@ -20,7 +20,7 @@ export const PRIVACY_NOTICE: readonly NoticeSection[] = [
   {
     heading: "On your device",
     lines: [
-      "Your browser's local storage keeps your session, cab name, car and driver, sound setting and last party code.",
+      "Your browser's local storage keeps your session, cab name, car and persona, sound setting and last party code.",
     ],
   },
   {

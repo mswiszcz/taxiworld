@@ -1,6 +1,5 @@
 import {
   CARS,
-  DRIVERS,
   LEADERBOARD_PERIODS,
   type LeaderboardEntry,
   type LeaderboardPeriod,
@@ -31,11 +30,7 @@ export function renderLeaderboard(
         "td",
         {},
         el("span", { class: "board-name" }, entry.username),
-        el(
-          "span",
-          { class: "board-ride" },
-          `${DRIVERS[entry.driver]?.name ?? entry.driver} · ${CARS[entry.car]?.name ?? entry.car}`,
-        ),
+        el("span", { class: "board-ride" }, CARS[entry.car]?.name ?? entry.car),
       ),
       el("td", { class: "num" }, formatMoney(entry.money)),
       el("td", { class: "num" }, String(entry.fares)),

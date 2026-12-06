@@ -1,6 +1,8 @@
 import {
   cabBuildSchema,
   decodeSnapshot,
+  defaultPersona,
+  encodePersona,
   type CarView,
   type GameEvent,
   type RosterEntry,
@@ -12,7 +14,7 @@ import { DEFAULT_LOOK, cabLook, type CabLook } from "../game/cabLook.ts";
 export interface RemoteCab extends CarView {
   name: string;
   car: RosterEntry["car"];
-  driver: RosterEntry["driver"];
+  persona: RosterEntry["persona"];
   bot: boolean;
   look: CabLook;
 }
@@ -25,7 +27,7 @@ export interface WorldFrame {
 
 const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name" | "build"> = {
   car: "cabbie",
-  driver: "pearl",
+  persona: encodePersona(defaultPersona("male")),
   bot: false,
 };
 
@@ -88,7 +90,7 @@ export function readSnapshot(
       ...car,
       name: entry?.name ?? `Cab ${car.net}`,
       car: entry?.car ?? UNKNOWN_CAB.car,
-      driver: entry?.driver ?? UNKNOWN_CAB.driver,
+      persona: entry?.persona ?? UNKNOWN_CAB.persona,
       bot: entry?.bot ?? UNKNOWN_CAB.bot,
       look: roster.look(car.net),
     });

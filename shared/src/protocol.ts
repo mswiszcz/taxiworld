@@ -85,6 +85,7 @@ export const helloSchema = z.union([
   z.object({ ...helloFields, party: partyCodeSchema, city: z.undefined().optional() }),
 ]);
 export type HelloMessage = z.infer<typeof helloSchema>;
+export type HelloRequest = z.input<typeof helloSchema>;
 
 export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startShift") }),
@@ -132,6 +133,7 @@ export const clientMessageSchema = z.union([
   partyMessageSchema,
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
+export type ClientRequest = z.input<typeof clientMessageSchema>;
 
 const PARTY_MESSAGE_TYPES: ReadonlySet<ClientMessage["t"]> = new Set(
   partyMessageSchema.options.map((option) => option.shape.t.value),

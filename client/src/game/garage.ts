@@ -54,7 +54,7 @@ export const STYLE_TABS = {
   paint: ["paint", "finish", "windowTint", "lightTint"],
   decals: ["decalBand", "decalStripe", "decalGraphic"],
   bodyKit: PART_SLOTS,
-  extras: ["roofSign", "trail", "horn", "outfit"],
+  extras: ["roofSign", "trail", "horn"],
 } as const satisfies Record<string, readonly CosmeticKind[]>;
 export type StyleTab = keyof typeof STYLE_TABS;
 
