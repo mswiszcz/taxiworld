@@ -1,5 +1,4 @@
 import {
-  AdditiveBlending,
   Box3,
   BoxGeometry,
   BufferAttribute,
@@ -15,8 +14,6 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
-  Sprite,
-  SpriteMaterial,
   Vector3,
   type Material,
   type Object3D,
@@ -53,8 +50,6 @@ const BLUR_FROM = 16;
 const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
-const HALO_HEAD = { color: "#fff1c4", size: 0.85, opacity: 0.38 };
-const HALO_TAIL = { color: "#ff2a2a", size: 0.7, opacity: 0.22, braking: 0.72, grow: 1.35 };
 const REVERSE_LIGHT = new Color("#ffffff").multiplyScalar(3);
 const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
 const WHEELS = [
@@ -139,7 +134,6 @@ export interface CarRig {
 const plates = new Map<CarId, MeshStandardMaterial>();
 const plateUvs = new WeakSet<BufferGeometry>();
 const signs = new Map<string, MeshStandardMaterial>();
-let haloMap: Texture | undefined;
 let blurMap: Texture | undefined;
 let hackneyMap: Texture | undefined;
 
@@ -152,19 +146,6 @@ function canvasTexture(size: number, draw: (context: CanvasRenderingContext2D) =
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return texture;
-}
-
-function haloTexture(): Texture {
-  haloMap ??= canvasTexture(64, (context) => {
-    const glow = context.createRadialGradient(32, 32, 0, 32, 32, 32);
-    glow.addColorStop(0, "rgba(255,255,255,1)");
-    glow.addColorStop(0.2, "rgba(255,255,255,0.75)");
-    glow.addColorStop(0.5, "rgba(255,255,255,0.18)");
-    glow.addColorStop(1, "rgba(255,255,255,0)");
-    context.fillStyle = glow;
-    context.fillRect(0, 0, 64, 64);
-  });
-  return haloMap;
 }
 
 function blurTexture(): Texture {
@@ -353,38 +334,6 @@ function lightBounds(model: Object3D, material: Material): Box3 | undefined {
   return bounds;
 }
 
-interface Lamp {
-  sprite: Sprite;
-  material: SpriteMaterial;
-  strength: number;
-}
-
-function halo(color: string, size: number, opacity: number, at: Vector3, direction: 1 | -1): Lamp {
-  const material = new SpriteMaterial({
-    map: haloTexture(),
-    color,
-    opacity,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-  });
-  const sprite = new Sprite(material);
-  sprite.position.copy(at);
-  sprite.scale.setScalar(size);
-  sprite.renderOrder = 4;
-  const lamp = { sprite, material, strength: opacity };
-  const toEye = new Vector3();
-  const front = new Vector3();
-  sprite.onBeforeRender = (_renderer, _scene, camera) => {
-    toEye.setFromMatrixPosition(camera.matrixWorld);
-    front.setFromMatrixPosition(sprite.matrixWorld);
-    toEye.sub(front).normalize();
-    front.setFromMatrixColumn(sprite.matrixWorld, 0).normalize();
-    material.opacity = lamp.strength * ramp(direction * front.dot(toEye), 0.05, 0.65);
-  };
-  return lamp;
-}
-
 function pairAcross(bounds: Box3, x: number, inset: number, lift = 0): Vector3[] {
   const y = (bounds.min.y + bounds.max.y) / 2 + lift;
   return [new Vector3(x, y, bounds.min.z + inset), new Vector3(x, y, bounds.max.z - inset)];
@@ -506,18 +455,7 @@ export function buildCar(
   let steerShown = 0;
 
   function buildLamps() {
-    const head = lightBounds(chassis, HEADLIGHT);
     const tail = lightBounds(chassis, brake);
-    const heads = head
-      ? pairAcross(head, head.max.x + 0.05, 0.15).map((at) =>
-          halo(HALO_HEAD.color, HALO_HEAD.size, HALO_HEAD.opacity, at, 1),
-        )
-      : [];
-    const tails = tail
-      ? pairAcross(tail, tail.min.x - 0.05, 0.15).map((at) =>
-          halo(HALO_TAIL.color, HALO_TAIL.size, HALO_TAIL.opacity, at, -1),
-        )
-      : [];
     const reverseMaterial = new MeshBasicMaterial({ color: REVERSE_LIGHT });
     const reverseGeometry = new BoxGeometry(0.05, 0.1, 0.16);
     owned.push(reverseMaterial, reverseGeometry);
@@ -532,19 +470,12 @@ export function buildCar(
     }
     const lights = new Group();
     lights.name = "lights";
-    for (const lamp of [...heads, ...tails]) {
-      lights.add(lamp.sprite);
-      owned.push(lamp.material);
-    }
     lights.add(reverse);
     const frame = chassis.children[0]!;
     frame.add(lights);
     frame.updateMatrixWorld(true);
-    const placed: Object3D[] = [...heads, ...tails].map((lamp) => lamp.sprite);
-    for (const light of [...placed, ...reverse.children]) {
-      frame.worldToLocal(light.position);
-    }
-    return { tails, reverse };
+    for (const light of reverse.children) frame.worldToLocal(light.position);
+    return { reverse };
   }
 
   function buildDiscs() {
@@ -606,13 +537,7 @@ export function buildCar(
       chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);
 
       brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
-      if (lamps) {
-        for (const lamp of lamps.tails) {
-          lamp.strength = frame.braking ? HALO_TAIL.braking : HALO_TAIL.opacity;
-          lamp.sprite.scale.setScalar(HALO_TAIL.size * (frame.braking ? HALO_TAIL.grow : 1));
-        }
-        lamps.reverse.visible = frame.reversing;
-      }
+      if (lamps) lamps.reverse.visible = frame.reversing;
 
       pumpTime += dt;
       doorTime += dt;

@@ -1,0 +1,203 @@
+import {
+  AdditiveBlending,
+  Box3,
+  CanvasTexture,
+  Color,
+  DynamicDrawUsage,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  SRGBColorSpace,
+  Vector3,
+  type Material,
+  type Object3D,
+  type Texture,
+} from "three";
+
+export type LampKind = "head" | "tail";
+
+export interface CarLamp {
+  kind: LampKind;
+  at: Vector3;
+}
+
+interface HaloStyle {
+  color: Color;
+  size: number;
+  strength: number;
+}
+
+const LAMP_MATERIALS: Record<LampKind, string> = { head: "light_head", tail: "light_brake" };
+const FACING: Record<LampKind, 1 | -1> = { head: 1, tail: -1 };
+const LAMP_OUTSET = 0.05;
+const LAMP_INSET = 0.15;
+const STYLES: Record<LampKind, HaloStyle> = {
+  head: { color: new Color("#fff1c4"), size: 0.85, strength: 0.38 },
+  tail: { color: new Color("#ff2a2a"), size: 0.7, strength: 0.22 },
+};
+const BRAKING = { strength: 0.72, grow: 1.35 };
+const FADE = { edgeOn: 0.05, full: 0.65, near: 100, far: 120 };
+const INITIAL_CAPACITY = 64;
+const UP = new Vector3(0, 1, 0);
+
+export function carLamps(model: Object3D): CarLamp[] {
+  model.updateMatrixWorld(true);
+  const toModel = model.matrixWorld.clone().invert();
+  const local = new Matrix4();
+  return (["head", "tail"] as const).flatMap((kind) => {
+    let bounds: Box3 | undefined;
+    model.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const materials: Material[] = [object.material].flat();
+      if (!materials.some((material) => material.name === LAMP_MATERIALS[kind])) return;
+      object.geometry.computeBoundingBox();
+      local.multiplyMatrices(toModel, object.matrixWorld);
+      const box = object.geometry.boundingBox!.clone().applyMatrix4(local);
+      bounds = (bounds ?? new Box3()).union(box);
+    });
+    if (!bounds) return [];
+    const x = kind === "head" ? bounds.max.x + LAMP_OUTSET : bounds.min.x - LAMP_OUTSET;
+    const y = (bounds.min.y + bounds.max.y) / 2;
+    return [bounds.min.z + LAMP_INSET, bounds.max.z - LAMP_INSET].map((z) => ({
+      kind,
+      at: new Vector3(x, y, z),
+    }));
+  });
+}
+
+let haloMap: Texture | undefined;
+
+function haloTexture(): Texture {
+  if (haloMap) return haloMap;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const glow = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    glow.addColorStop(0, "rgba(255,255,255,1)");
+    glow.addColorStop(0.2, "rgba(255,255,255,0.75)");
+    glow.addColorStop(0.5, "rgba(255,255,255,0.18)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    context.fillStyle = glow;
+    context.fillRect(0, 0, 64, 64);
+  }
+  haloMap = new CanvasTexture(canvas);
+  haloMap.colorSpace = SRGBColorSpace;
+  return haloMap;
+}
+
+function haloMaterial(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    map: typeof document === "undefined" ? null : haloTexture(),
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    fog: false,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <project_vertex>",
+      `vec3 lampCentre = instanceMatrix[ 3 ].xyz;
+      vec3 lampAxis = instanceMatrix[ 0 ].xyz;
+      float lampSize = length( lampAxis );
+      vec3 lampToEye = cameraPosition - ( modelMatrix * vec4( lampCentre, 1.0 ) ).xyz;
+      float lampDistance = length( lampToEye );
+      float lampFacing = dot( lampAxis / lampSize, lampToEye / lampDistance );
+      vColor.rgb *= clamp( ( lampFacing - ${FADE.edgeOn.toFixed(2)} ) / ${(FADE.full - FADE.edgeOn).toFixed(2)}, 0.0, 1.0 )
+        * ( 1.0 - smoothstep( ${FADE.near.toFixed(1)}, ${FADE.far.toFixed(1)}, lampDistance ) );
+      vec4 mvPosition = modelViewMatrix * vec4( lampCentre, 1.0 );
+      mvPosition.xy += position.xy * lampSize;
+      gl_Position = projectionMatrix * mvPosition;`,
+    );
+  };
+  return material;
+}
+
+export class LampHalos {
+  private mesh: InstancedMesh;
+  private count = 0;
+  private readonly geometry = new PlaneGeometry(1, 1);
+  private readonly material = haloMaterial();
+  private readonly matrix = new Matrix4();
+  private readonly position = new Vector3();
+  private readonly axis = new Vector3();
+  private readonly side = new Vector3();
+  private readonly scale = new Vector3();
+  private readonly color = new Color();
+
+  constructor(private readonly parent: Object3D) {
+    this.mesh = this.create(INITIAL_CAPACITY);
+    this.mesh.visible = true;
+  }
+
+  get drawn(): number {
+    return this.count;
+  }
+
+  begin(): void {
+    this.count = 0;
+  }
+
+  push(body: Matrix4, lamps: readonly CarLamp[], braking = false): void {
+    for (const lamp of lamps) {
+      const style = STYLES[lamp.kind];
+      const braked = braking && lamp.kind === "tail";
+      const size = style.size * (braked ? BRAKING.grow : 1);
+      const strength = braked ? BRAKING.strength : style.strength;
+      this.position.copy(lamp.at).applyMatrix4(body);
+      this.axis.set(FACING[lamp.kind], 0, 0).transformDirection(body);
+      this.side.crossVectors(this.axis, UP).normalize();
+      this.matrix
+        .makeBasis(this.axis, UP, this.side)
+        .scale(this.scale.setScalar(size))
+        .setPosition(this.position);
+      if (this.count >= this.mesh.instanceMatrix.count) this.grow();
+      this.mesh.setMatrixAt(this.count, this.matrix);
+      this.mesh.setColorAt(this.count, this.color.copy(style.color).multiplyScalar(strength));
+      this.count++;
+    }
+  }
+
+  end(): void {
+    this.mesh.count = this.count;
+    this.mesh.visible = this.count > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.parent.remove(this.mesh);
+    this.mesh.dispose();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+
+  private create(capacity: number): InstancedMesh {
+    const mesh = new InstancedMesh(this.geometry, this.material, capacity);
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    mesh.setColorAt(0, this.color.set("#000000"));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 4;
+    mesh.count = 0;
+    mesh.visible = false;
+    this.parent.add(mesh);
+    return mesh;
+  }
+
+  private grow(): void {
+    const previous = this.mesh;
+    const next = this.create(previous.instanceMatrix.count * 2);
+    for (let i = 0; i < this.count; i++) {
+      previous.getMatrixAt(i, this.matrix);
+      next.setMatrixAt(i, this.matrix);
+      previous.getColorAt(i, this.color);
+      next.setColorAt(i, this.color);
+    }
+    this.parent.remove(previous);
+    previous.dispose();
+    this.mesh = next;
+  }
+}

@@ -95,6 +95,7 @@ export function cameraActors(shot: CameraShot, world: CollisionWorld, roads: rea
       tier: "plain",
       effects: [],
       look: DEFAULT_LOOK,
+      braking: shot === "pickup",
     },
     remotes: tableau.rival
       ? [

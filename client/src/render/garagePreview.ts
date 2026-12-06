@@ -14,6 +14,7 @@ import {
 import type { CarId, DriverId } from "@taxiworld/shared";
 import { applySkyEnvironment, outdoorSky } from "./environment.ts";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
+import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 
@@ -24,6 +25,8 @@ export class GaragePreview {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(35, 1, 0.1, 100);
   private rig: CarRig | undefined;
+  private readonly halos = new LampHalos(this.scene);
+  private lamps: readonly CarLamp[] = [];
   private selection: [CarId, DriverId] | undefined;
   private look: CabLook = DEFAULT_LOOK;
   private ready = false;
@@ -83,6 +86,7 @@ export class GaragePreview {
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
     this.rig?.dispose();
+    this.halos.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
@@ -96,6 +100,7 @@ export class GaragePreview {
       this.rig.dispose();
     }
     this.rig = buildCar(car, driver, "plain", this.look);
+    this.lamps = carLamps(this.rig.root);
     this.rig.root.rotation.y = heading;
     this.scene.add(this.rig.root);
   }
@@ -117,6 +122,10 @@ export class GaragePreview {
         this.rig.root.rotation.y += SPIN_RATE * dt;
         this.rig.update(dt, { ...PARKED, steer: Math.sin(now / 900) * 0.6 });
       }
+      this.rig.root.updateMatrixWorld();
+      this.halos.begin();
+      this.halos.push(this.rig.root.matrixWorld, this.lamps);
+      this.halos.end();
     }
     this.renderer.render(this.scene, this.camera);
     this.frame = requestAnimationFrame(this.tick);

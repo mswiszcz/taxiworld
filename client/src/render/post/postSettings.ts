@@ -22,7 +22,7 @@ export interface PostSettings {
   samples: number;
 }
 
-const BLOOM: BloomSettings = { strength: 0.32, radius: 0.35, threshold: 2.4, ceiling: 16 };
+const BLOOM: BloomSettings = { strength: 0.45, radius: 0.35, threshold: 1.7, ceiling: 16 };
 const OCCLUSION: OcclusionSettings = {
   resolution: 0.5,
   radius: 1.6,

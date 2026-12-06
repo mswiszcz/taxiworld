@@ -6,6 +6,7 @@ import {
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Vector3,
   type BufferGeometry,
   type Material,
   type Texture,
@@ -48,6 +49,7 @@ import {
   type Reaction,
 } from "./crowdMood.ts";
 import { Figures, type Figure } from "./figures.ts";
+import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { CAB_GLASS, buildCar, takeGlass } from "./models/car.ts";
 import {
@@ -65,6 +67,7 @@ import {
   TRAFFIC_VARIANTS,
   trafficGeometry,
   trafficAxles,
+  trafficLamps,
   trafficLook,
   type TrafficVariant,
 } from "./models/traffic.ts";
@@ -99,6 +102,7 @@ export interface CabPose {
   driver: DriverId;
   look: CabLook;
   passenger?: Passenger | undefined;
+  braking?: boolean;
 }
 
 export interface Jumper {
@@ -185,6 +189,11 @@ export class WorldView {
   private readonly traffic: Map<TrafficVariant, InstanceLayer>;
   private readonly trafficFootprints = new Map<TrafficVariant, Footprint>();
   private readonly trafficAxles = new Map<TrafficVariant, Axles>();
+  private readonly trafficLamps = new Map<TrafficVariant, readonly CarLamp[]>();
+  private readonly cabLamps = new Map<CarId, readonly CarLamp[]>();
+  private readonly halos: LampHalos;
+  private readonly ownMatrix = new Matrix4();
+  private readonly ownScale = new Vector3();
   private readonly trafficPoses: TrafficPoses;
   private readonly trafficMatrix = new Matrix4();
   private readonly trafficShove = new Matrix4();
@@ -245,12 +254,14 @@ export class WorldView {
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
+    this.halos = new LampHalos(this.root);
     this.traffic = new Map(
       TRAFFIC_VARIANTS.map((variant) => {
         const geometry = trafficGeometry(variant);
         const footprint = footprintOf(geometry);
         this.trafficFootprints.set(variant, footprint);
         this.trafficAxles.set(variant, trafficAxles(footprint));
+        this.trafficLamps.set(variant, trafficLamps(variant));
         return [variant, this.layer(geometry, tintMaterial, { castShadow: true, colored: true })];
       }),
     );
@@ -352,6 +363,7 @@ export class WorldView {
     this.figures.begin();
     this.passengers.begin();
     this.shadows.begin();
+    this.halos.begin();
 
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
     this.pruneBodies(frame.remotes);
@@ -370,6 +382,7 @@ export class WorldView {
     this.figures.end();
     this.passengers.end();
     this.shadows.end();
+    this.halos.end();
   }
 
   cheer(time: number): void {
@@ -391,6 +404,7 @@ export class WorldView {
     this.figures.dispose();
     this.passengers.dispose();
     this.shadows.dispose();
+    this.halos.dispose();
     this.particles.dispose();
     this.root.clear();
   }
@@ -413,13 +427,20 @@ export class WorldView {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
     const decker = cab.effects.includes("doubleDecker");
     this.shadows.push(cab.x, cab.y, cab.z, yaw, CAB_FOOTPRINT);
-    if (!own) {
+    if (own) {
+      const body = this.ownMatrix
+        .makeRotationY(yaw)
+        .scale(this.ownScale.setScalar(decker ? DOUBLE_DECKER_SCALE : 1))
+        .setPosition(cab.x, cab.z, -cab.y);
+      this.halos.push(body, this.lampsOf(cab.car), cab.braking);
+    } else {
       const batch = this.cabBatch(cab.car, cab.driver, cab.tier, cab.look);
       const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
       for (const layer of batch) layer.pushMatrix(body);
       this.cabGlass.get(cab.car)?.layer.pushMatrix(body);
       const seat = this.cabSeats.get(cab.car);
       if (cab.passenger && seat) this.passengers.push(body, seat, cab.passenger);
+      this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
     if (decker) this.buses.push(cab.x, cab.z, -cab.y, yaw);
     if (cab.effects.includes("shield")) this.shields.push(cab.x, cab.z, -cab.y, frame.time * 0.8);
@@ -535,6 +556,7 @@ export class WorldView {
     if (batch) return batch;
     const rig = buildCar(car, driver, tier, look);
     try {
+      if (!this.cabLamps.has(car)) this.cabLamps.set(car, carLamps(rig.root));
       this.keepGlass(car, takeGlass(rig.root));
       this.cabAxles.set(car, rig.axles);
       if (rig.passengerSeat) this.cabSeats.set(car, rig.passengerSeat);
@@ -552,6 +574,17 @@ export class WorldView {
     }
     this.cabBatches.set(key, batch);
     return batch;
+  }
+
+  private lampsOf(car: CarId): readonly CarLamp[] {
+    let lamps = this.cabLamps.get(car);
+    if (!lamps) {
+      const rig = buildCar(car, undefined);
+      lamps = carLamps(rig.root);
+      rig.dispose();
+      this.cabLamps.set(car, lamps);
+    }
+    return lamps;
   }
 
   private cabMaterial(map: Texture): MeshStandardMaterial {
@@ -602,6 +635,7 @@ export class WorldView {
       if (shove.x !== 0 || shove.y !== 0)
         matrix.premultiply(this.trafficShove.makeTranslation(shove.x, 0, -shove.y));
       this.traffic.get(look.variant)!.pushMatrix(matrix, look.color);
+      this.halos.push(matrix, this.trafficLamps.get(look.variant)!);
       this.shadows.push(pose.x + shove.x, pose.y + shove.y, z, pose.heading, footprint);
     }
   }

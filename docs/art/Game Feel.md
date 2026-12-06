@@ -49,7 +49,7 @@ Teleports (respawn, splash, reconciliation snaps) are ignored: a jump of more th
 
 - **Steering** smoothed at rate 10/s (keyboard steering no longer snaps).
 - **Wheel blur**: a translucent motion-blur disc per wheel fades in from 16 to 30 rad/s; above 55 % the rim and hub meshes hide.
-- **Lights**: headlights emissive 2.4 (bloom), tail lights 0.6 running / 3 braking, additive halo sprites on all four, white reverse lights when reversing.
+- **Lights**: headlights emissive 2.4 (bloom), tail lights 0.6 running / 3 braking, additive halos on all four (the shared `LampHalos` layer, see [[UI and VFX#Lamp halos]]), white reverse lights when reversing.
 
 Remote cabs stay one instanced draw per batch; `WorldView` keeps a `BodyDynamics` per remote cab and pushes a leaning instance matrix (roll, pitch, heave, squash). No wheel or light animation for them.
 
@@ -169,7 +169,7 @@ The music sequencer schedules 0.25 s ahead from the render loop and skips ahead 
 | Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                         |
 
 > [!note] Cost
-> Own cab: +4 halo sprites, +4 blur discs (only drawn above ~16 rad/s), +1 confetti `Points` buffer. Remote cabs: one spring set and matrix compose per cab per frame, no extra draw calls. Callouts and bubbles are a handful of DOM nodes updated only when their text or position changes.
+> Own cab: +4 blur discs (only drawn above ~16 rad/s), +1 confetti `Points` buffer. Remote cabs: one spring set and matrix compose per cab per frame, no extra draw calls. Callouts and bubbles are a handful of DOM nodes updated only when their text or position changes.
 
 ## Related
 

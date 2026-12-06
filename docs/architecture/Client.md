@@ -463,7 +463,7 @@ In a capture preset `look()` also returns `probes`: the mean colour (`hex`, `lum
 
 `window.__camera.stats` is refreshed after every frame: `{ calls, triangles, fxInstances, gpu }`. `calls`, `triangles` and `gpu` mean the same as in `__taxiworld.stats()`; `fxInstances` counts the live particles of the staged effect (0 without `fx`).
 
-The cab box comes from a second render of the preset cab alone: its meshes sit on an extra layer (31), drawn with a flat override material into a transparent target, and the box bounds the opaque pixels. Sprites such as the lamp halos are left out. The maths lives in `src/dev/lookMetrics.ts` with tests; `src/dev/cameraLook.ts` reads the pixels. On the 2026-12-05 `?shot=corner` desktop frame it returns median 0.25, p95 0.63 and a cab of 23 % × 20 % of the frame, matching the art director's measurements.
+The cab box comes from a second render of the preset cab alone: its meshes sit on an extra layer (31), drawn with a flat override material into a transparent target, and the box bounds the opaque pixels. The lamp halos belong to `WorldView`'s shared layer, not the cab, so they are left out. The maths lives in `src/dev/lookMetrics.ts` with tests; `src/dev/cameraLook.ts` reads the pixels. On the 2026-12-05 `?shot=corner` desktop frame it returns median 0.25, p95 0.63 and a cab of 23 % × 20 % of the frame, matching the art director's measurements.
 
 Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
 
