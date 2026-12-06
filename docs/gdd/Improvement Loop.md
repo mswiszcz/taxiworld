@@ -259,13 +259,22 @@ Against the close-chase targets: corner meets people only (trees and vehicles sh
 
 ### Phase 3 density
 
-Plan item 3.10, measured with `npm run density` ([[Client#Street density measure]]): London, major roads, every 30 m in both directions, 1189 poses times eight traffic snapshots. Share of close-chase frames meeting each target; goal is 70 % for all four together.
+Plan item 3.10, measured with `npm run density` ([[Client#Street density measure]]): London, major roads, every 30 m in both directions, 1189 poses times eight traffic snapshots, 60 m view range. Share of close-chase frames meeting each target; the goal is 70 % for all four together.
 
-| Stage              | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All four |
-| ------------------ | ------- | ----------- | ---------- | ------------ | ----------- | -------- |
-| Before (`220b568`) | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 23.0 %   |
-| Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 17.8 %   |
-| Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 10.4 %   |
+| Stage              | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All but vehicle | All four |
+| ------------------ | ------- | ----------- | ---------- | ------------ | ----------- | --------------- | -------- |
+| Before (`220b568`) | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 49.0 %          | 23.0 %   |
+| Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 37.8 %          | 17.8 %   |
+| Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 22.5 %          | 10.4 %   |
+| After (`56eaea8`)  | desktop | 86.2 %      | 78.3 %     | 43.3 %       | 86.6 %      | 68.5 %          | 31.4 %   |
+| After (`56eaea8`)  | phone   | 86.2 %      | 65.5 %     | 43.3 %       | 83.6 %      | 56.7 %          | 26.4 %   |
+| After (`56eaea8`)  | low     | 86.2 %      | 48.8 %     | 43.3 %       | 71.8 %      | 35.7 %          | 16.6 %   |
+
+What changed: major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`, [[Vehicles and Characters#Crowds and customers]]) and every major road is tree-lined every 14 m at full keep rate (was 60 % of roads at 0.75). The crowd limit and radius are unchanged, so people drawn stay at 160 at most. London has 4,788 trees on desktop (was 4,232, +13 %); bus stops (56) and phone boxes (99) did not move.
+
+Cost on the corner, pickup and traffic presets (remote AMD capture, `__camera.stats`): draw calls are identical on all three profiles (desktop 226 / 215 / 217, phone 209 / 200 / 194, low 135 / 132 / 133). Triangles rise by 0.3 to 1.5 % (desktop corner 0.987 M to 1.002 M, pickup 0.944 M to 0.955 M, traffic 1.226 M to 1.230 M; phone and low within 1.5 %).
+
+Vehicles are the blocker for the 70 % goal and stay at 43.3 %: no unit or rule was changed, because London's traffic is one car per 150 m of lane on the server (`TRAFFIC_METRES_PER_CAR`, 300 cars) and parked cars are not in any document. Sensitivity of the vehicle share on desktop, measured by changing only that input: 75 m per car (about 730 cars) 67.9 %, 40 m per car (about 1,360 cars) 84.0 %; with the view range at 90 m instead of 60 m and no other change 57.8 %. With a vehicle in every frame the other three targets already give 68.5 % on desktop (`All but vehicle`), so 3.10 reaches 70 % only if vehicles are decided. Phone and low are held back by trees (their scatter density is 0.6 and 0.35) and, on low, accents; they were not raised, because desktop is the focus and their density is a performance budget.
 
 ## Loop log
 

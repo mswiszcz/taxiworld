@@ -151,7 +151,10 @@ const views = (
   const [pose, shortfall] = entry;
   const { eye, forward } = chaseView(pose);
   const degrees = (radians: number) => ((radians * 180) / Math.PI).toFixed(0);
-  console.log(`${label}: shortfall ${shortfall} of people, trees and accents`);
+  const seen = frames[poses.indexOf(pose)]!;
+  console.log(
+    `${label}: ${seen.people} people, ${seen.trees} trees, ${seen.accents} accents (shortfall ${shortfall})`,
+  );
   return `${label}:${eye[0].toFixed(1)}/${eye[1].toFixed(1)}/${eye[2].toFixed(1)}/${degrees(pose.heading)}/${degrees(Math.asin(forward[2]))}/${VIEW_FOV}`;
 });
 console.log(`--views "${views.join(";")}"`);
