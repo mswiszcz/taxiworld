@@ -186,7 +186,7 @@ export class CabEffects {
         Math.sin(angle) * 2,
         PICKUP_PUFF,
         0.7,
-        1.2,
+        0.85,
       );
     }
   }
@@ -326,7 +326,7 @@ export class CabEffects {
         Math.sin(angle) * pace,
         DUST,
         0.8 + this.random() * 0.4,
-        1.4 + strength * 0.6,
+        0.9 + strength * 0.5,
       );
     }
   }
