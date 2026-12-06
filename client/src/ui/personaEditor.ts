@@ -285,22 +285,18 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   function lockedContent(locked: PersonaPieceId[]): Node[] {
     if (locked.length === 0) return [];
     const names = locked.map((id) => PERSONA_PIECES[id].name).join(", ");
-    const actions = options.guest
-      ? [
-          button(
-            { class: "persona-buy", "data-key": "register" },
-            () => options.register(),
-            "Sign up to unlock",
-          ),
-        ]
-      : locked.map(buyButton);
     return [
       el("p", { class: "persona-locked-line" }, `Locked: ${names}.`),
-      el("div", { class: "persona-buy-row" }, ...actions),
+      el("div", { class: "persona-buy-row" }, ...locked.map(buyButton)),
     ];
   }
 
   const randomise = button({}, () => update(randomPersona(Math.random)), "Randomise");
+  const registerCta = button(
+    { class: "persona-buy", "data-key": "register" },
+    () => options.register(),
+    "Register to keep your cabs on any device and join the leaderboard.",
+  );
   const done = button(
     { class: "persona-done" },
     () => {
@@ -312,7 +308,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
 
   function renderBalance(): void {
     const amount = options.balance();
-    setText(balanceLine, options.guest ? "" : amount === undefined ? "…" : `${amount} cabcoins`);
+    setText(balanceLine, amount === undefined ? "…" : `${amount} cabcoins`);
   }
 
   function renderTabs(): void {
@@ -371,7 +367,15 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
       stage,
       el("div", { class: "persona-controls" }, tabList, panel),
     ),
-    el("footer", { class: "persona-footer" }, lockedBox, alertLine, randomise, done),
+    el(
+      "footer",
+      { class: "persona-footer" },
+      lockedBox,
+      alertLine,
+      randomise,
+      done,
+      ...(options.guest ? [registerCta] : []),
+    ),
   );
 
   function mountPreview(): void {

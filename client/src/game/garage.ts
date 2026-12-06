@@ -29,7 +29,7 @@ import {
   type TuningPartId,
 } from "@taxiworld/shared";
 
-export type ItemAction = "buy" | "short" | "equip" | "unequip" | "register";
+export type ItemAction = "buy" | "short" | "equip" | "unequip";
 
 export interface ItemView {
   action: ItemAction;
@@ -88,10 +88,9 @@ export function shopBuild(shop: ShopState, car: CarId, body: CabBody): CabBuild 
   return cabBuild(car, body, shopCosmetics(shop, car), shop.plate ?? undefined);
 }
 
-export function itemView(shop: ShopState, item: ShopItemId, car: CarId, guest: boolean): ItemView {
+export function itemView(shop: ShopState, item: ShopItemId, car: CarId, _guest: boolean): ItemView {
   const cost = shopPrice(item);
   const price = formatCoins(cost);
-  if (guest) return { action: "register", status: "", price };
   if (isEquipped(shop, item, car)) return { action: "unequip", status: "Equipped", price };
   if (shop.owned.includes(item)) return { action: "equip", status: "Owned", price };
   if (shop.balance >= cost) return { action: "buy", status: "", price };

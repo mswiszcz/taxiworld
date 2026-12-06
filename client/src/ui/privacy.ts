@@ -9,7 +9,7 @@ export const PRIVACY_NOTICE: readonly NoticeSection[] = [
   {
     heading: "What our server stores",
     lines: [
-      "As a guest: a random player id, the cab name you choose, and a session that expires after 24 hours.",
+      "As a guest: a random player id, the cab name you choose. Guest progress is kept for as long as this browser keeps its data and you come back within 400 days.",
       "With an account: your username and a password hash, or your CrazyGames user id if you sign in through CrazyGames. Account sessions expire after 7 days.",
       "Your progress: Cab Coins and their history, the items you own and equip, your saved persona, challenge progress, and your finished shifts (city, car, money, fares, time) for the leaderboards.",
       "Game statistics per shift and loading times, linked to your player id, so we can balance and improve the game.",
