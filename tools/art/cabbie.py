@@ -444,7 +444,7 @@ def rims(wheel_name, parent, side, mats):
     dish.object(f"rims_1_{tag}", parent)
     split = Builder()
     split.add(cylinder(0.3, 0.012, 16, (0, face, 0), axis="Y"), mats["tyre"])
-    split.add(cylinder(0.3, 0.016, 16, (0, face + side * 0.004, 0), axis="Y", radius_top=0.29), mats["chrome"])
+    split.add(cylinder(0.27, 0.016, 16, (0, face + side * 0.004, 0), axis="Y"), mats["trim"])
     for offset in (-0.09, 0.09):
         spokes(split, 6, (0.23, 0.022, 0.03), 0.15, face + side * 0.016, offset, mats["rim"])
     split.add(cylinder(0.07, 0.03, 6, (0, face + side * 0.022, 0), axis="Y"), mats["chrome"])
