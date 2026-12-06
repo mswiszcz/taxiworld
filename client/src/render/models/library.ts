@@ -8,7 +8,7 @@ export const MODEL_FILES = [
   "float",
   "tuktuk",
   "icecream",
-  "ebike",
+  "ecar",
   "cabrio",
   "limo",
   "pickup",

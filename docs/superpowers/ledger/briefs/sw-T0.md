@@ -4,18 +4,18 @@ Read first: `docs/superpowers/ledger/briefs/cs-common.md` (its rules apply; wher
 
 ## What to do
 
-1. `shared/src/roster.ts`: remove `bus` from `CAR_IDS` and `CARS`. Append `ebike`, `cabrio`, `limo`, `pickup` after `icecream`, with the name, tagline, colour, price and stats from the spec's Roster table, character for character.
+1. `shared/src/roster.ts`: remove `bus` from `CAR_IDS` and `CARS`. Append `ecar`, `cabrio`, `limo`, `pickup` after `icecream`, with the name, tagline, colour, price and stats from the spec's Roster table, character for character.
 2. `shared/src/roster.test.ts`: replace the four character tests with these seven (descriptions ≤ 40 characters), computed from `CARS` with the helpers already in the file (extend the `Stat` type with `grip` and `dashImpulse`):
    - the float: lowest `maxSpeed`, highest `acceleration`.
-   - the tuk-tuk: highest `turnRate`; and its `mass` and `radius` are below those of every cab except `ebike`.
+   - the tuk-tuk: lowest `mass`, lowest `radius`, highest `turnRate`.
    - the van: highest `driftGrip`.
-   - the bike: lowest `mass`, lowest `radius`.
+   - the electric car: highest `braking`.
    - the cabrio: highest `grip`.
    - the limo: lowest `turnRate`; its `radius` is the highest and equals `MAX_CAR_RADIUS`.
    - the pickup: highest `mass`, highest `dashImpulse`, lowest `acceleration`.
 3. Every `Record<CarId, …>` and per-cab literal: remove the `bus` key, add the four new keys. Known places (find the rest with `npm run typecheck`):
    - `client/src/render/models/car.ts` `PLATES`: drop the bus's plate; the new cabs take the next free `TXW-nn` numbers in roster order.
-   - `client/src/render/models/library.ts` `MODEL_FILES`: drop `bus.glb`; add `ebike.glb`, `cabrio.glb`, `limo.glb`, `pickup.glb`.
+   - `client/src/render/models/library.ts` `MODEL_FILES`: drop `bus.glb`; add `ecar.glb`, `cabrio.glb`, `limo.glb`, `pickup.glb`.
    - `client/src/ui/garage.ts` `EMPTY_SHOP`.
    - Test fixtures: `server/src/http/shop.test.ts`, `client/src/game/garage.test.ts`, `client/src/game/personaSync.test.ts`, `client/src/game/cabPicker.test.ts`.
 4. Tests that use `bus` as "some paid cab": use `pickup` instead (same price, 900, so expected numbers stay). Files: `client/src/game/cabPicker.test.ts`, `client/src/game/nextCab.test.ts`, `shared/src/cosmetics.test.ts`, `client/src/render/models/car.test.ts`, `server/src/http/gameSocket.test.ts`, `server/src/http/parties.test.ts`, `server/src/auth/guestHandover.test.ts`, `server/src/http/crazyGamesAuth.test.ts`, `server/src/http/shop.test.ts`. Where a test's expectation depends on the list of paid cabs or their order by price (cheapest next cab, picker rows), recompute the expectation from the new roster and say in the report which numbers changed.
@@ -28,7 +28,7 @@ Read first: `docs/superpowers/ledger/briefs/cs-common.md` (its rules apply; wher
 
 After your change these may be red and are NOT yours to fix; list each one in the report with its one-line reason:
 
-- tests that load a real GLB for `ebike`, `cabrio`, `limo` or `pickup` (the files do not exist yet);
+- tests that load a real GLB for `ecar`, `cabrio`, `limo` or `pickup` (the files do not exist yet);
 - `shared/src/schoolLessons.test.ts` cases for the four new cabs (the stats get tuned next);
 - `npm run art:check`.
 

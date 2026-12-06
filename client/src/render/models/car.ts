@@ -69,7 +69,7 @@ const PLATES: Record<CarId, string> = {
   float: "TXW-05",
   tuktuk: "TXW-06",
   icecream: "TXW-07",
-  ebike: "TXW-08",
+  ecar: "TXW-08",
   cabrio: "TXW-09",
   limo: "TXW-10",
   pickup: "TXW-11",

@@ -30,6 +30,7 @@ type Stat =
   | "turnRate"
   | "driftGrip"
   | "grip"
+  | "braking"
   | "mass"
   | "radius"
   | "dashImpulse";
@@ -46,19 +47,20 @@ describe("with each cab's character", () => {
     expect([...lowest("maxSpeed"), ...highest("acceleration")]).toEqual(["float", "float"]);
   });
 
-  it("the tuk-tuk turns tightest and is light", () => {
-    const fourWheeled = CAR_IDS.filter((id) => id !== "ebike" && id !== "tuktuk");
-    expect(highest("turnRate")).toEqual(["tuktuk"]);
-    expect(fourWheeled.every((id) => CARS.tuktuk.mass < CARS[id].mass)).toBe(true);
-    expect(fourWheeled.every((id) => CARS.tuktuk.radius < CARS[id].radius)).toBe(true);
+  it("the tuk-tuk is lightest, turns tightest", () => {
+    expect([...lowest("mass"), ...lowest("radius"), ...highest("turnRate")]).toEqual([
+      "tuktuk",
+      "tuktuk",
+      "tuktuk",
+    ]);
   });
 
   it("the van holds a drift best", () => {
     expect(highest("driftGrip")).toEqual(["icecream"]);
   });
 
-  it("the bike is lightest and narrowest", () => {
-    expect([...lowest("mass"), ...lowest("radius")]).toEqual(["ebike", "ebike"]);
+  it("the electric car stops hardest", () => {
+    expect(highest("braking")).toEqual(["ecar"]);
   });
 
   it("the cabrio grips best", () => {

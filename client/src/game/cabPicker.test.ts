@@ -12,7 +12,7 @@ function shop(balance: number, owned: string[] = []): ShopState {
     float: {},
     tuktuk: {},
     icecream: {},
-    ebike: {},
+    ecar: {},
     cabrio: {},
     limo: {},
     pickup: {},
@@ -59,7 +59,7 @@ describe("cabPickerView", () => {
     expect(options.filter((option) => !option.owned).map((option) => option.car)).toEqual([
       "tuktuk",
       "icecream",
-      "ebike",
+      "ecar",
       "cabrio",
       "limo",
       "pickup",
@@ -132,7 +132,7 @@ describe("cabPickerView", () => {
 
   describe("with every cab owned", () => {
     it("shows no buy row", () => {
-      const all = shop(0, ["pickup", "float", "tuktuk", "icecream", "ebike", "cabrio", "limo"]);
+      const all = shop(0, ["pickup", "float", "tuktuk", "icecream", "ecar", "cabrio", "limo"]);
       expect(CAR_IDS.every((car) => view(car, "cabbie", all).buyRow === null)).toBe(true);
     });
   });
