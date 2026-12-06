@@ -14,6 +14,7 @@ import { type RoofDeck } from "../roofShape.ts";
 const CHIMNEY_STACK = 1.5;
 const CHIMNEY_SIZE: [number, number, number] = [0.9, CHIMNEY_STACK, 0.6];
 const CHIMNEY_COLOR = new Color("#B5543F");
+const CHIMNEY_SALT = 61;
 const PLANT_COLOR = "#A9AFB7";
 const LIFT_COLOR = "#CFC8BB";
 const SKYLIGHT_COLOR = "#9FC0D6";
@@ -47,6 +48,36 @@ const PATCH_RISE = 0.06;
 const RIDGE_SIZE: [number, number] = [0.4, 0.45];
 const RIDGE_TONE = 1.55;
 
+export function roofChimneys(
+  ring: Vec2[],
+  deck: RoofDeck,
+  style: FacadeStyle,
+  start: number,
+  share: number,
+): BufferGeometry[] {
+  if (style.roofDetail !== "chimneys" || share <= 0) return [];
+  const angle = longestEdgeAngle(ring);
+  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+  const back = ring.reduce((best, point) => {
+    const along = point[0] * dx + point[1] * dy;
+    return along < best[0] * dx + best[1] * dy ? point : best;
+  }, ring[0]!);
+  const centre = ringCentroid(ring);
+  const span = ring.reduce(
+    (max, p) => Math.max(max, (p[0] - back[0]) * dx + (p[1] - back[1]) * dy),
+    0,
+  );
+  return [0.2, 0.8].flatMap((t) => {
+    const along = span * t;
+    const px = back[0] + dx * along;
+    const py = back[1] + dy * along;
+    const x = px + (centre[0] - px) * 0.35;
+    const y = py + (centre[1] - py) * 0.35;
+    if (hash2(x, y, CHIMNEY_SALT) >= share) return [];
+    return chimney(boxRing([x, y], angle, CHIMNEY_SIZE), deck, start) ?? [];
+  });
+}
+
 export function roofDetail(
   ring: Vec2[],
   deck: RoofDeck,
@@ -54,34 +85,11 @@ export function roofDetail(
   start: number,
   height: number,
   roof: { rise: number; top: Vec2[] } | undefined,
-): { chimneys: BufferGeometry[]; boxes: BufferGeometry[] } {
-  const chimneys: BufferGeometry[] = [];
+): BufferGeometry[] {
   const boxes: BufferGeometry[] = [];
   const rise = roof?.rise ?? 0;
-  if (style.roofDetail === "chimneys") {
-    const angle = longestEdgeAngle(ring);
-    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-    const back = ring.reduce((best, point) => {
-      const along = point[0] * dx + point[1] * dy;
-      return along < best[0] * dx + best[1] * dy ? point : best;
-    }, ring[0]!);
-    const centre = ringCentroid(ring);
-    const span = ring.reduce(
-      (max, p) => Math.max(max, (p[0] - back[0]) * dx + (p[1] - back[1]) * dy),
-      0,
-    );
-    for (const t of [0.2, 0.8]) {
-      const along = span * t;
-      const px = back[0] + dx * along;
-      const py = back[1] + dy * along;
-      const x = px + (centre[0] - px) * 0.35;
-      const y = py + (centre[1] - py) * 0.35;
-      const stack = chimney(boxRing([x, y], angle, CHIMNEY_SIZE), deck, start);
-      if (stack) chimneys.push(stack);
-    }
-  }
   const flatTop = rise === 0 ? ring : style.roofShape === "mansard" ? roof?.top : undefined;
-  if (style.roofDetail === "none" || !flatTop || height <= 8) return { chimneys, boxes };
+  if (style.roofDetail === "none" || !flatTop || height <= 8) return boxes;
   const deckColor = rise === 0 ? `#${feltColor(style.roof).getHexString()}` : style.roof;
   const furniture = roofFurniture(flatTop, deckColor);
   for (const box of [...roofPatches(flatTop, deckColor), ...furniture])
@@ -100,7 +108,7 @@ export function roofDetail(
       boxes.push(roofBox(plant, deck.height, start));
     }
   }
-  return { chimneys, boxes };
+  return boxes;
 }
 
 export interface RoofBox {

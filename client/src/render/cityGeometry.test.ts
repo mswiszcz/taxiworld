@@ -34,6 +34,7 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
+import { DORMER_RISE } from "./roofKit/dormers.ts";
 import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { checkPieces, type Invariant } from "./buildings/check.ts";
 import { drawCity } from "./buildings/checkCity.ts";
@@ -232,6 +233,8 @@ const bare: BuildingDecor = {
     ledges: "shelf" as const,
     awnings: false,
     roofDetail: false,
+    chimneys: 0,
+    dormers: false,
     roadSpan: ROAD_SPAN,
   },
 };
@@ -394,6 +397,8 @@ describe("buildCityGeometry", () => {
       ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
+      chimneys: 0,
+      dormers: false,
       roadSpan: ROAD_SPAN,
     };
     const chunk = buildCityGeometry(city, slope, { detail }).buildingChunks[0]!;
@@ -415,6 +420,8 @@ describe("buildCityGeometry", () => {
       ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
+      chimneys: 0,
+      dormers: false,
       roadSpan: ROAD_SPAN,
     };
     const awningNorths = (kerb: number) => {
@@ -1190,6 +1197,8 @@ describe("buildCityGeometry", () => {
           ledges: "shelf" as const,
           awnings: true,
           roofDetail: false,
+          chimneys: 0,
+          dormers: false,
           roadSpan: ROAD_SPAN,
         };
         expect(top({ ...glassy, detail })).toBeGreaterThan(50);
@@ -1391,6 +1400,8 @@ describe("buildCityGeometry", () => {
               ledges: "shelf" as const,
               awnings: false,
               roofDetail: false,
+              chimneys: 0,
+              dormers: false,
               roadSpan: ROAD_SPAN,
             },
           },
@@ -1660,7 +1671,7 @@ describe("buildCityGeometry", () => {
       45,
     ];
     const lowDetail: BuildingDecor = { detail: { ...bare.detail!, roadSpan: 5 } };
-    const phone: BuildingDecor = { detail: { ...FULL_DETAIL, roofDetail: false } };
+    const phone: BuildingDecor = { detail: { ...FULL_DETAIL, roofDetail: false, chimneys: 0 } };
 
     for (const [name, footprint] of [
       ["corniced", brick],
@@ -2420,6 +2431,158 @@ describe("storey ledges", () => {
   describe("without a street in reach", () => {
     it("draws none", () => {
       expect(ledgeTris(-40)).toBe(0);
+    });
+  });
+});
+
+describe("mansard dormers", () => {
+  const footprint = styledFootprint(
+    "brick",
+    12,
+    (i) => square(i * 37, 10, 12),
+    (style) => style.roofShape === "mansard",
+  );
+  const x = footprint[0]![0];
+  const streetCity = (height: number): CityFixture => ({
+    ...emptyCity,
+    buildings: [{ height, base: 0, footprint }],
+    roads: [
+      {
+        kind: "minor",
+        width: 8,
+        bridge: false,
+        points: [
+          [x - 20, 4],
+          [x + 32, 4],
+        ],
+      },
+    ],
+  });
+  const dormerFaces = (height: number, decor?: BuildingDecor) => {
+    const geometry = buildCityGeometry(streetCity(height), flat, decor).buildingChunks[0]!;
+    const facade = geometry.getAttribute("facade");
+    return faces(geometry).filter((_, f) => facade.getX(3 * f) === ATLAS_ROWS.dormer);
+  };
+  const dormers = dormerFaces(12);
+
+  it("puts the dormer row on the street slopes", () => {
+    expect(dormers.some(({ normal }) => normal.z > 0.3)).toBe(true);
+  });
+
+  it("keeps the back slope plain", () => {
+    for (const { normal } of dormers) expect(normal.z).toBeGreaterThan(-0.3);
+  });
+
+  it("lays the dormers on the slope", () => {
+    for (const { normal } of dormers) {
+      expect(normal.y).toBeGreaterThan(0.2);
+      expect(normal.y).toBeLessThan(0.95);
+    }
+  });
+
+  it("aligns the dormer bays to the window bays", () => {
+    for (const { uvs } of dormers)
+      for (const [u] of uvs) expect(u / 4 - Math.round(u / 4)).toBeCloseTo(0, 0);
+  });
+
+  describe("with eaves above the dormer cut", () => {
+    it("leaves the slopes plain", () => {
+      expect(dormerFaces(DORMER_RISE + 1)).toEqual([]);
+    });
+  });
+
+  describe("with a terrace stepping up a hill", () => {
+    const ring = (i: number): Vec2[] => [
+      [i * 997, 10],
+      [i * 997 + 60, 10],
+      [i * 997 + 60, 22],
+      [i * 997, 22],
+    ];
+    const hill = styledFootprint("brick", 12, ring, (style) => style.roofShape === "mansard");
+    const x0 = hill[0]![0];
+    const slope: CitySurface = { ...flat, surfaceHeight: (px) => Math.max(0, px - x0) * 0.6 };
+    const geometry = buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ height: 12, base: 0, footprint: hill }],
+        roads: [
+          {
+            kind: "minor",
+            width: 8,
+            bridge: false,
+            points: [
+              [x0 - 20, 4],
+              [x0 + 80, 4],
+            ],
+          },
+        ],
+      },
+      slope,
+    ).buildingChunks[0]!;
+    const facade = geometry.getAttribute("facade");
+    const eaves = faces(geometry)
+      .filter((_, f) => facade.getX(3 * f) === ATLAS_ROWS.dormer)
+      .map(({ points }) => Math.min(...points.map((p) => p.y)));
+
+    it("dresses the low steps", () => {
+      expect(eaves.length).toBeGreaterThan(0);
+    });
+
+    it("leaves steps above the cut plain", () => {
+      for (const eave of eaves) expect(eave).toBeLessThanOrEqual(DORMER_RISE);
+    });
+  });
+
+  describe("without dormers in the profile", () => {
+    it("leaves the slopes plain", () => {
+      expect(dormerFaces(12, { detail: { ...FULL_DETAIL, dormers: false } })).toEqual([]);
+    });
+  });
+});
+
+describe("chimney shares", () => {
+  const row = Array.from({ length: 16 }, (_, k) => ({
+    height: 12,
+    base: 0,
+    footprint: styledFootprint("brick", 12, (i) => square(k * 40 + i * 997, 0, 12)),
+  }));
+  const stacks = (chimneys: number) => {
+    const centres: string[] = [];
+    buildCityGeometry(cityOf(...row), flat, {
+      detail: { ...FULL_DETAIL, chimneys },
+      record: (_, { kind, geometry }) => {
+        if (kind !== "chimney") return;
+        geometry.computeBoundingBox();
+        const centre = geometry.boundingBox!.getCenter(new Vector3());
+        centres.push(
+          centre
+            .toArray()
+            .map((c) => c.toFixed(3))
+            .join(),
+        );
+      },
+    });
+    return centres;
+  };
+  const all = stacks(1);
+
+  it("stands two stacks per house at full share", () => {
+    expect(all).toHaveLength(32);
+  });
+
+  describe("with a lower share", () => {
+    const some = stacks(0.2);
+
+    it("drops stacks without moving the rest", () => {
+      expect(some.length).toBeGreaterThan(0);
+      expect(some.length).toBeLessThan(all.length);
+      for (const centre of some) expect(all).toContain(centre);
+    });
+  });
+
+  describe("with no share", () => {
+    it("stands none", () => {
+      expect(stacks(0)).toEqual([]);
     });
   });
 });

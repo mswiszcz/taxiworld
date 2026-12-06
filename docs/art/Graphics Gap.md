@@ -119,8 +119,8 @@ Still open:
 
 - Sun-facing facades still look evenly lit.
 - Relief is subtle beyond 15 m. The code fades it from full at 10 m to none at 40 m (`RELIEF_FADE` in `render/facadeAtlas.ts`). Closed for walls by the wall layers, see [[#Wall layers (2026-12-03)]]; roofs keep the fade.
-- Dormer and louvre facade rows: art shipped (atlas rows 8 and 9, [[Textures#Facade maps]]); placement pending.
-- Chimney pots: mesh shipped (`render/models/chimneyPot.ts`, [[City and Landmarks#Buildings]]); placement pending, as instanced decoration.
+- Dormer facade row: placed on street-facing mansard slopes in plan 3.9 ([[City and Landmarks#Buildings]]). The louvre row (atlas row 9) stays baked but unplaced: flat-roof clutter was dropped by user decision, 2026-12-06.
+- ~~Chimney pots~~: dropped in plan 3.9 by user decision (a pot is about 3 px at the median skyline-chimney distance); the unused mesh was removed.
 - ~~Low's sky is paler than desktop's, because low has no grade pass.~~ Fixed in Fidelity Phase 1: the grade is in the tone curve on every profile.
 
 Closed by the outskirt roofs run: outskirt blocks have the city roofline with slate, clay or felt roofs within reach, and a haze band out to the edge of the band (see [[City and Landmarks#Sky, water and distance]]).
