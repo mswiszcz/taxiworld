@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import type { Vec2 } from "@taxiworld/shared";
+import { NO_ATLAS, WALL_SURFACE, facadeStyle, readGroundBand } from "../../facades.ts";
+import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
+import type { EdgeExposure, Stretch } from "../exposure.ts";
+import { PLAIN, type Quad } from "../quads.ts";
+import { bodyQuads } from "./walls.ts";
+
+const ring: Vec2[] = [
+  [0, 0],
+  [20, 0],
+  [20, 10],
+  [0, 10],
+];
+const edge: Edge = { kind: "open", source: 0, street: true, low: 0, high: 0 };
+const style = facadeStyle({ height: 14, base: 0, footprint: ring });
+type Point = [number, number, number];
+const WINDOWS: [number, number] = [0, NO_ATLAS];
+
+function slice(roofed = false): SliceEnvelope {
+  return {
+    id: 0,
+    building: 0,
+    owner: "city",
+    ring,
+    edges: ring.map(() => edge),
+    foot: -0.3,
+    start: 0,
+    grid: { origin: 0, ground: 0, storey: 3.5, rows: 4 },
+    attic: 0,
+    wallTop: 14,
+    roof: {
+      ...roofEnvelope(ring, new Set(), "flat", 14, 14),
+      ...(roofed && { inner: ring }),
+    },
+  };
+}
+
+const open = (from = 0, to = 1): Stretch => ({
+  from,
+  to,
+  contact: { kind: "street" },
+  hiddenTo: -Infinity,
+  clearance: Infinity,
+});
+
+const solid = (from: number, to: number, hiddenTo: number, kind: "solid" | "corner" = "solid") => ({
+  from,
+  to,
+  contact: { kind, slice: 1, sibling: false },
+  hiddenTo,
+  clearance: 0.2,
+});
+
+function south(...stretches: Stretch[]): EdgeExposure[] {
+  return ring.map((a, i) => ({
+    length: Math.hypot(ring[(i + 1) % 4]![0] - a[0], ring[(i + 1) % 4]![1] - a[1]),
+    stretches: i === 0 ? stretches : [open()],
+  }));
+}
+
+function southQuads(exposure: EdgeExposure[], roofed = false): Quad[] {
+  return bodyQuads(
+    slice(roofed),
+    exposure,
+    ring.map(() => WINDOWS),
+    style,
+  ).filter(({ corners }) => corners.length === 4 && corners.every(([, , z]) => Math.abs(z) < 1e-9));
+}
+
+const along = ({ corners }: Quad): [number, number] => [
+  Math.min(...corners.map(([x]) => x)),
+  Math.max(...corners.map(([x]) => x)),
+];
+
+const facadeAt = (quads: Quad[], x: number) =>
+  quads.find((quad) => along(quad)[0] <= x && x <= along(quad)[1])!.facade;
+
+describe("bodyQuads", () => {
+  describe("with an open street wall", () => {
+    const [wall, ...rest] = southQuads(south(open()));
+
+    it("draws it as one quad", () => {
+      expect(rest).toEqual([]);
+      expect(along(wall!)).toEqual([0, 20]);
+    });
+
+    it("keeps its facade and bay layout", () => {
+      expect(wall!.facade).toEqual(WINDOWS);
+      expect(wall!.uv).toEqual([
+        [0, 0],
+        [20, 0],
+        [20, 14],
+        [0, 14],
+      ]);
+    });
+  });
+
+  describe("with a neighbour covering 70 % of the wall", () => {
+    const quads = southQuads(south(solid(0, 0.7, 8), open(0.7, 1)));
+
+    it("keeps whole bays in the open part", () => {
+      expect(facadeAt(quads, 18)).toEqual(WINDOWS);
+    });
+
+    it("starts the covered rows above it", () => {
+      expect(readGroundBand(facadeAt(quads, 6)[1])).toEqual({ kind: "blank", below: 10.5 });
+    });
+
+    it("blanks the partly covered bay below it", () => {
+      expect(facadeAt(quads, 14)).toEqual(facadeAt(quads, 6));
+    });
+
+    it("splits the wall at bay edges only", () => {
+      expect(quads.map(along)).toEqual([
+        [0, 16],
+        [16, 20],
+      ]);
+    });
+
+    it("keeps the wall's u along each piece", () => {
+      expect(quads.map(({ uv }) => [uv[0]![0], uv[1]![0]])).toEqual([
+        [0, 16],
+        [16, 20],
+      ]);
+    });
+  });
+
+  describe("with a neighbour above the top row", () => {
+    it("leaves the partly covered bay plain", () => {
+      const quads = southQuads(south(solid(0, 0.7, 15), open(0.7, 1)));
+      expect(facadeAt(quads, 14)).toEqual(PLAIN);
+      expect(facadeAt(quads, 18)).toEqual(WINDOWS);
+    });
+  });
+
+  describe("with a neighbour touching a corner", () => {
+    it("keeps windows down the wall", () => {
+      const quads = southQuads(south(open(0, 0.97), solid(0.97, 1, 15, "corner")));
+      expect(quads.map(({ facade }) => facade)).toEqual([WINDOWS]);
+    });
+  });
+
+  describe("with a flat roof", () => {
+    it("caps the body in felt", () => {
+      const caps = bodyQuads(
+        slice(),
+        south(open()),
+        ring.map(() => WINDOWS),
+        style,
+      ).filter(({ surface }) => surface === WALL_SURFACE.felt);
+      expect(caps.length).toBe(2);
+      for (const { corners } of caps) {
+        expect(corners.every(([, y]) => y === 14)).toBe(true);
+        const [[ax, , az], [bx, , bz], [cx, , cz]] = corners as [Point, Point, Point];
+        expect((cx - ax) * (bz - az) - (bx - ax) * (cz - az)).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe("under a roof", () => {
+    it("drops the cap", () => {
+      const quads = bodyQuads(
+        slice(true),
+        south(open()),
+        ring.map(() => WINDOWS),
+        style,
+      );
+      expect(quads.some(({ surface }) => surface === WALL_SURFACE.felt)).toBe(false);
+    });
+  });
+});

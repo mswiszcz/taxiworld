@@ -3,14 +3,12 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  ExtrudeGeometry,
   Matrix4,
   Shape,
   ShapeGeometry,
   ShapeUtils,
   Vector2,
   Vector3,
-  type ExtrudeGeometryOptions,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
@@ -46,13 +44,11 @@ import {
   NO_ATLAS,
   PLINTH_STONE,
   WALL_SURFACE,
-  encodeBlankLine,
-  feltColor,
   roofSurface,
   type FacadeStyle,
   type WallSurface,
 } from "./facades.ts";
-import { BAY_METRES, wallSpan } from "./facadeAtlas.ts";
+import { wallSpan } from "./facadeAtlas.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import { grassGeometry } from "./grass.ts";
 import type { LandmarkCutout, Restyle } from "./landmarks.ts";
@@ -67,14 +63,17 @@ import {
   type RoofEnvelope,
   type SliceEnvelope,
 } from "./buildings/envelope.ts";
-import { insideStretches } from "./buildings/solids.ts";
-import { gridTop, gridUv, lineAbove, type StoreyGrid } from "./buildings/storeys.ts";
+import { exposeCity, type EdgeExposure } from "./buildings/exposure.ts";
+import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
+import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { shopAwnings } from "./buildings/decor/awnings.ts";
 import { shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
 import { planShopfronts, type ShopFrontage } from "./buildings/decor/shopLayout.ts";
+import { bodyQuads } from "./buildings/decor/walls.ts";
+import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
 import {
   type RoofDeck,
@@ -164,11 +163,8 @@ const BRACE_EVERY = 2;
 const STEEL_COLORS = ["#4E7A62", "#5E7C8C", "#9C4A35"] as const;
 const WESTMINSTER_IRON = new Color("#52755F");
 const WESTMINSTER_BAY_BOUNDARIES = [0, 0.125, 0.263, 0.413, 0.587, 0.737, 0.875, 1];
-const GABLE_PROBE = 0.5;
 const ABUT_MIN_SPAN = 0.5;
 const ZINC = new Color("#8E949A");
-const GABLE_EXPOSURE = 1;
-const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
 
 export const ROAD_LIFT: Record<RoadKind, number> = {
   pedestrian: 0.04,
@@ -209,7 +205,6 @@ const FLUSH_CLEARANCE = 0.08;
 const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
-const CORNER_CONTACT = 1;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -404,52 +399,6 @@ export function drapeLine(points: readonly Vec2[], maxStep = DRAPE_STEP): Vec2[]
 
 function shapeOf(ring: readonly Vec2[]): Shape {
   return new Shape(ring.map(([x, y]) => new Vector2(x, y)));
-}
-
-const wallUv = (lift: number): ExtrudeGeometryOptions["UVGenerator"] => ({
-  generateTopUV: (_geometry, vertices, indexA, indexB, indexC) =>
-    [indexA, indexB, indexC].map(
-      (index) => new Vector2(vertices[index * 3]!, -vertices[index * 3 + 1]!),
-    ),
-  generateSideWallUV: (_geometry, vertices, indexA, indexB, indexC, indexD) => {
-    const length = wallSpan(
-      Math.hypot(
-        vertices[indexB * 3]! - vertices[indexA * 3]!,
-        vertices[indexB * 3 + 1]! - vertices[indexA * 3 + 1]!,
-      ),
-    );
-    return [
-      new Vector2(0, vertices[indexA * 3 + 2]! + lift),
-      new Vector2(length, vertices[indexB * 3 + 2]! + lift),
-      new Vector2(length, vertices[indexC * 3 + 2]! + lift),
-      new Vector2(0, vertices[indexD * 3 + 2]! + lift),
-    ];
-  },
-});
-
-function setWallSurface(geometry: BufferGeometry, wall: WallSurface): void {
-  const normals = geometry.getAttribute("normal");
-  const surface = new Float32Array(normals.count);
-  for (let i = 0; i < normals.count; i++)
-    surface[i] = Math.abs(normals.getY(i)) < 0.5 ? wall : WALL_SURFACE.felt;
-  geometry.setAttribute("wallSurface", new BufferAttribute(surface, 1));
-}
-
-function dropFaces(geometry: BufferGeometry, keepFace: (normalY: number) => boolean): void {
-  const normal = geometry.getAttribute("normal");
-  const keep: number[] = [];
-  for (let i = 0; i < normal.count; i += 3) if (keepFace(normal.getY(i))) keep.push(i);
-  for (const name of Object.keys(geometry.attributes)) {
-    const attribute = geometry.getAttribute(name);
-    const size = attribute.itemSize;
-    const data = new Float32Array(keep.length * 3 * size);
-    keep.forEach((first, k) => {
-      for (let v = 0; v < 3 * size; v++)
-        data[k * 3 * size + v] = attribute.array[first * size + v]!;
-    });
-    geometry.setAttribute(name, new BufferAttribute(data, size));
-  }
-  geometry.clearGroups();
 }
 
 class DrivableSegmentIndex {
@@ -755,7 +704,6 @@ function groundBand(style: FacadeStyle): number {
 interface RoofLine {
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
-  crest: number;
   sloped: boolean;
   heightAt: HeightOnRoof;
 }
@@ -763,8 +711,6 @@ interface RoofLine {
 interface Exposure {
   ring: Vec2[];
   crowned: readonly Span[][];
-  facades: [number, number][];
-  body: BufferGeometry;
   style: FacadeStyle;
   grid: StoreyGrid;
   top: number;
@@ -782,6 +728,7 @@ interface SliceDrawing {
 
 function sliceParts(
   slice: SliceEnvelope,
+  exposed: readonly EdgeExposure[],
   style: FacadeStyle,
   own: Vec2[],
   context: BuildingContext,
@@ -791,16 +738,11 @@ function sliceParts(
   const heightAt = context.surface.surfaceHeight;
   const party = new Set(edges.flatMap((edge, i) => (edge.kind === "open" ? [] : [i])));
   const spans = slabSpans(ring, party, own, context.footprints);
-  const body = extrude(ring, start, top, 0);
-  const capped = slice.roof.inner === undefined;
-  dropFaces(body, (y) => y > -0.5 && (capped || y < 0.5));
-  paint(body, new Color(style.wall), feltColor(style.roof));
   const facades = edges.map((edge): [number, number] =>
     edge.kind === "cut" ? PLAIN : [style.windows, groundBand(style)],
   );
-  setWallFacades(body, ring, (i) => facades[i]!);
+  const body = quadGeometry(bodyQuads(slice, exposed, facades, style))!;
   setPavement(body, heightAt);
-  setWallSurface(body, KIND_SURFACE[style.kind]);
   const copingSpans = edges.map((edge, i) => (edge.street ? spans[i]! : []));
   const record = context.record;
   const drawn = (piece: PieceKind, ...geometries: (BufferGeometry | undefined)[]) => {
@@ -833,7 +775,6 @@ function sliceParts(
   const outline: RoofLine = {
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-    crest: slice.roof.crest,
     sloped: slice.roof.inner !== undefined,
     heightAt: slice.roof.heightAt,
   };
@@ -854,8 +795,6 @@ function sliceParts(
   const exposure: Exposure = {
     ring,
     crowned,
-    facades,
-    body,
     style,
     grid,
     top,
@@ -871,10 +810,9 @@ function crownExposedWalls(
   own: RoofLine,
   outlines: SpatialGrid<RoofLine>,
 ): BufferGeometry[] {
-  const { ring, crowned, facades, body, style, grid, top, corniced } = exposure;
+  const { ring, crowned, style, grid, top, corniced } = exposure;
   const flush: Span[][] = [];
   const tight: Span[][] = [];
-  const stretches: WallStretch[][] = [];
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
     const [dx, dy] = direction(a, b);
@@ -888,12 +826,10 @@ function crownExposedWalls(
     ]) as [[Vec2, Vec2], [Vec2, Vec2]];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.max(1, Math.ceil(length / EXPOSURE_STEP));
-    const covers: Cover[] = [];
     let open: Span[] = [[0, 1]];
     const candidates = nearOutlines(outlines, own, [...near, ...far]);
     for (const outline of candidates) {
       for (const [from, to] of insideStretches(...far, outline.ring)) {
-        let crest = -Infinity;
         const pieces = outline.sloped ? Math.max(1, Math.round((to - from) * steps)) : 1;
         for (let k = 0; k < pieces; k++) {
           const [low, high] = [lerp(from, to, k / pieces), lerp(from, to, (k + 1) / pieces)];
@@ -901,15 +837,12 @@ function crownExposedWalls(
           const height = Math.max(
             ...samples.map((t) => outline.heightAt(...out(t, NEIGHBOUR_PROBE)) ?? -Infinity),
           );
-          crest = Math.max(crest, height);
           if (height >= top - EXPOSED)
             open = clipSpans(open, [
               [0, low],
               [high, 1],
             ]);
         }
-        if ((to - from) * length >= Math.min(CORNER_CONTACT, length / 4))
-          covers.push({ from, to, crest });
       }
     }
     for (const [from, to] of crowned[i]!)
@@ -925,15 +858,7 @@ function crownExposedWalls(
       );
     flush.push(touching ? [] : open);
     tight.push(touching ? open : []);
-    stretches.push(
-      bayStretches(covers, length).map(({ from, to, crest }) => ({
-        from,
-        to,
-        facade: crest > grid.origin ? blankBelow(facades[i]!, crest, grid) : facades[i]!,
-      })),
-    );
   });
-  setWallStretches(body, ring, stretches);
   const band = exposure.roofed
     ? { surface: KIND_SURFACE[style.kind], start: grid.origin }
     : undefined;
@@ -962,142 +887,6 @@ function crownExposedWalls(
   return crown;
 }
 
-interface Cover {
-  from: number;
-  to: number;
-  crest: number;
-}
-
-interface WallStretch {
-  from: number;
-  to: number;
-  facade: [number, number];
-}
-
-function bayStretches(covers: readonly Cover[], length: number): Cover[] {
-  const bays = wallSpan(length) / BAY_METRES;
-  const merged: Cover[] = [];
-  const outward = [...covers]
-    .map(({ from, to, crest }) => ({
-      from: Math.floor(from * bays + 1e-6) / bays,
-      to: Math.min(1, Math.ceil(to * bays - 1e-6) / bays),
-      crest,
-    }))
-    .sort((p, q) => p.from - q.from);
-  for (const cover of outward) {
-    const last = merged.at(-1);
-    if (last && cover.from <= last.to + 1e-9)
-      merged[merged.length - 1] = {
-        from: last.from,
-        to: Math.max(last.to, cover.to),
-        crest: Math.max(last.crest, cover.crest),
-      };
-    else merged.push(cover);
-  }
-  const stretches: Cover[] = [];
-  let at = 0;
-  for (const cover of merged) {
-    if (cover.from > at) stretches.push({ from: at, to: cover.from, crest: -Infinity });
-    stretches.push(cover);
-    at = cover.to;
-  }
-  if (at < 1) stretches.push({ from: at, to: 1, crest: -Infinity });
-  return stretches;
-}
-
-function setWallStretches(
-  geometry: BufferGeometry,
-  ring: readonly Vec2[],
-  stretches: readonly (readonly WallStretch[])[],
-): void {
-  const position = geometry.getAttribute("position");
-  const normal = geometry.getAttribute("normal");
-  const names = Object.keys(geometry.attributes).filter((name) => name !== "facade");
-  const sizes = names.map((name) => geometry.getAttribute(name).itemSize);
-  const corners: number[][][] = [];
-  const facades: [number, number][] = [];
-  const vertex = (i: number) =>
-    names.flatMap((name) => {
-      const attribute = geometry.getAttribute(name);
-      return Array.from(
-        { length: attribute.itemSize },
-        (_, c) => attribute.array[i * attribute.itemSize + c]!,
-      );
-    });
-  for (let i = 0; i < position.count; i += 3) {
-    const triangle = [i, i + 1, i + 2].map(vertex);
-    if (Math.abs(normal.getY(i)) >= 0.5) {
-      corners.push(triangle);
-      facades.push(PLAIN);
-      continue;
-    }
-    const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3;
-    const y = -(position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3;
-    const wall = nearestWall(ring, x, y);
-    const parts = stretches[wall]!;
-    if (parts.length === 1) {
-      corners.push(triangle);
-      facades.push(parts[0]!.facade);
-      continue;
-    }
-    const a = ring[wall]!;
-    const b = ring[(wall + 1) % ring.length]!;
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    const along = (k: number) =>
-      ((position.getX(i + k) - a[0]) * dx + (-position.getZ(i + k) - a[1]) * dy) /
-      (dx * dx + dy * dy);
-    const ts = [0, 1, 2].map(along);
-    for (const { from, to, facade } of parts) {
-      const piece = clipRange(triangle, ts, from, to);
-      for (let k = 1; k + 1 < piece.length; k++) {
-        corners.push([piece[0]!, piece[k]!, piece[k + 1]!]);
-        facades.push(facade);
-      }
-    }
-  }
-  names.forEach((name, n) => {
-    const offset = sizes.slice(0, n).reduce((sum, size) => sum + size, 0);
-    const size = sizes[n]!;
-    const data = new Float32Array(corners.length * 3 * size);
-    corners.forEach((triangle, t) =>
-      triangle.forEach((values, v) =>
-        data.set(values.slice(offset, offset + size), (t * 3 + v) * size),
-      ),
-    );
-    geometry.setAttribute(name, new BufferAttribute(data, size));
-  });
-  const facade = new Float32Array(corners.length * 6);
-  facades.forEach((value, t) => {
-    for (let v = 0; v < 3; v++) facade.set(value, (t * 3 + v) * 2);
-  });
-  geometry.setAttribute("facade", new BufferAttribute(facade, 2));
-}
-
-function clipRange(
-  triangle: readonly number[][],
-  ts: readonly number[],
-  from: number,
-  to: number,
-): number[][] {
-  let polygon = triangle.map((values, k) => ({ values, t: ts[k]! }));
-  for (const [edge, keep] of [
-    [from, (t: number) => t >= from - 1e-9],
-    [to, (t: number) => t <= to + 1e-9],
-  ] as const) {
-    const next: typeof polygon = [];
-    polygon.forEach((p, k) => {
-      const q = polygon[(k + 1) % polygon.length]!;
-      if (keep(p.t)) next.push(p);
-      if (keep(p.t) !== keep(q.t)) {
-        const f = (edge - p.t) / (q.t - p.t);
-        next.push({ values: p.values.map((value, c) => lerp(value, q.values[c]!, f)), t: edge });
-      }
-    });
-    polygon = next;
-  }
-  return polygon.length >= 3 ? polygon.map(({ values }) => values) : [];
-}
-
 function nearOutlines(
   outlines: SpatialGrid<RoofLine>,
   own: RoofLine,
@@ -1115,12 +904,6 @@ function nearOutlines(
       outline.box[3] >= y0 &&
       outline.box[1] <= y1,
   );
-}
-
-function blankBelow(facade: [number, number], hidden: number, grid: StoreyGrid): [number, number] {
-  if (facade[0] < 0) return facade;
-  const line = lineAbove(grid, hidden);
-  return line >= gridTop(grid) - 1e-6 ? PLAIN : [facade[0], encodeBlankLine(line)];
 }
 
 export interface RooflineFrame {
@@ -1165,47 +948,6 @@ export function roofline(
   const deck: RoofDeck = { height: roof ? shape.crest : top, heightAt: shape.heightAt };
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
   return { ...line, edges, ...roofDetail(ring, deck, style, start, top - start, roof) };
-}
-
-function extrude(ring: Vec2[], from: number, to: number, lift: number): BufferGeometry {
-  const geometry = new ExtrudeGeometry(shapeOf(ring), {
-    depth: to - from,
-    bevelEnabled: false,
-    UVGenerator: wallUv(lift),
-  });
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, from, 0);
-  return geometry;
-}
-
-function setWallFacades(
-  geometry: BufferGeometry,
-  ring: readonly Vec2[],
-  wallFacade: (wall: number) => [number, number],
-): void {
-  const position = geometry.getAttribute("position");
-  const normal = geometry.getAttribute("normal");
-  const facade = new Float32Array(position.count * 2);
-  for (let i = 0; i < position.count; i += 3) {
-    let value = PLAIN;
-    if (Math.abs(normal.getY(i)) < 0.5) {
-      const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3;
-      const y = -(position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3;
-      value = wallFacade(nearestWall(ring, x, y));
-    }
-    for (let k = 0; k < 3; k++) facade.set(value, (i + k) * 2);
-  }
-  geometry.setAttribute("facade", new BufferAttribute(facade, 2));
-}
-
-function nearestWall(ring: readonly Vec2[], x: number, y: number): number {
-  let best = 0;
-  let distance = Infinity;
-  ring.forEach((a, i) => {
-    const d = distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!);
-    if (d < distance) [best, distance] = [i, d];
-  });
-  return best;
 }
 
 function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {
@@ -1309,14 +1051,6 @@ function coping(
   return quadGeometry(quads);
 }
 
-interface Gable {
-  crest: number;
-  rake: [Vec2, number][];
-  outward: Vec2;
-  probe: Vec2;
-  stone: Color;
-}
-
 interface Roof {
   geometry: BufferGeometry;
   rise: number;
@@ -1355,16 +1089,7 @@ function roofGeometry(
       [inner[j]!, ridge],
       [b, eaves],
     ];
-    gables.push({
-      crest: ridge,
-      rake,
-      outward,
-      probe: [
-        (a[0] + b[0]) / 2 + outward[0] * GABLE_PROBE,
-        (a[1] + b[1]) / 2 + outward[1] * GABLE_PROBE,
-      ],
-      stone,
-    });
+    gables.push({ edge: i, rake, outward, stone });
     const face = (points: [Vec2, number][]): Quad => ({
       corners: points.map(([p, h]) => at(p, h)),
       uv: points.map(([p, h]) => [along(a, d, p) * scale, h - start]),
@@ -1581,9 +1306,12 @@ function buildBuildingChunks(
     ceilings,
     cutouts: decor.cutouts,
   });
+  const exposed = exposeCity(
+    env,
+    solidGrid([...sliceSolids(env), ...landmarkSolids(buildings, decor.hidden ?? new Set())]),
+  );
   const chunks = new Map<string, BufferGeometry[]>();
   const outlines = new SpatialGrid<RoofLine>(32);
-  const gables: [Gable, RoofLine, BufferGeometry[], number, SliceOutline][] = [];
   const exposures: [Exposure, RoofLine, BufferGeometry[]][] = [];
   const { record } = decor;
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints);
@@ -1593,6 +1321,7 @@ function buildBuildingChunks(
     const { footprint } = buildings[index]!;
     const drawing = sliceParts(
       slice,
+      exposed.get(slice.id)!,
       env.styles[index]!,
       footprint,
       record
@@ -1600,28 +1329,17 @@ function buildBuildingChunks(
         : context,
       shopfronts.get(slice.id) ?? [],
     );
+    const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
+    for (const geometry of copings)
+      record?.(index, { kind: "gableCoping", geometry, slice: outline });
+    drawing.parts.push(...copings);
     drawing.parts.forEach(fillBlankAttributes);
     const key = chunkKey(footprint);
     const list = chunks.get(key) ?? [];
     list.push(...drawing.parts);
     chunks.set(key, list);
     outlines.insertBox(...drawing.outline.box, drawing.outline);
-    for (const gable of drawing.gables) gables.push([gable, drawing.outline, list, index, outline]);
     if (!slice.undercroft) exposures.push([drawing.exposure, drawing.outline, list]);
-  }
-  for (const [gable, own, list, index, slice] of gables) {
-    const [px, py] = gable.probe;
-    const neighbour = Math.max(
-      -Infinity,
-      ...[...outlines.near(px, py, 0)]
-        .filter((outline) => outline !== own && pointInPolygon(px, py, outline.ring))
-        .map((outline) => outline.crest),
-    );
-    if (gable.crest - neighbour <= GABLE_EXPOSURE) continue;
-    const part = gableCoping(gable);
-    if (!part) continue;
-    list.push(part);
-    decor.record?.(index, { kind: "gableCoping", geometry: part, slice });
   }
   for (const [exposure, outline, list] of exposures) {
     const crown = crownExposedWalls(exposure, outline, outlines);
@@ -1634,56 +1352,6 @@ function buildBuildingChunks(
     wallAdMounts: mountWallAds(adSlots, env.slices),
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
   };
-}
-
-function gableCoping({ rake, outward: [nx, ny], stone }: Gable): BufferGeometry | undefined {
-  const [overhang, depth] = GABLE_COPING;
-  const at = ([x, y]: Vec2, side: number, h: number): [number, number, number] => [
-    x + nx * overhang * side,
-    h,
-    -(y + ny * overhang * side),
-  ];
-  const start = rake[0]![0];
-  const quads: Quad[] = [];
-  for (let k = 1; k < rake.length; k++) {
-    const [p, low] = rake[k - 1]!;
-    const [q, high] = rake[k]!;
-    if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-3) continue;
-    const [u0, u1] = [
-      Math.hypot(p[0] - start[0], p[1] - start[1]),
-      Math.hypot(q[0] - start[0], q[1] - start[1]),
-    ];
-    const uv: [number, number][] = [
-      [u0, low],
-      [u1, high],
-      [u1, high + depth],
-      [u0, low + depth],
-    ];
-    quads.push(
-      {
-        corners: [at(p, 1, low), at(q, 1, high), at(q, 1, high + depth), at(p, 1, low + depth)],
-        uv,
-        color: stone,
-        facade: PLAIN,
-        surface: WALL_SURFACE.stone,
-      },
-      {
-        corners: [
-          at(p, 1, low + depth),
-          at(q, 1, high + depth),
-          at(q, -1, high + depth),
-          at(p, -1, low + depth),
-        ],
-        uv: [uv[3]!, uv[2]!, uv[2]!, uv[3]!],
-        color: stone,
-        facade: PLAIN,
-        surface: WALL_SURFACE.stone,
-      },
-    );
-  }
-  const geometry = quadGeometry(quads);
-  if (geometry) fillBlankAttributes(geometry);
-  return geometry;
 }
 
 function mergeAndDispose(parts: BufferGeometry[]): BufferGeometry | undefined {

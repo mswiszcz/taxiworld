@@ -197,7 +197,7 @@ Still open:
 - Outskirt blocks snap to whole storeys since the gb-snap merge. They use the city's attic rule: 0.6 m only where a parapet band is drawn. They still do not probe their neighbours.
 - Low draws 40 % more building triangles (134 k → 188 k), since it had no wall-top edges before. Frame time on a real low-end phone is not measured.
 - A white box floating over a roof in one of the user's screenshots is not a recorded roof box (the city check finds none floating). It is unexplained.
-- A wall one window bay wide that a neighbour covers in part takes the covered band across the whole bay: 159 walls in London, 88 m of uncovered wall in total, almost all under 3 m long.
+- A wall one window bay wide that a neighbour covers in part takes the covered band across the whole bay. By the user's whole-bays rule (2026-12-03) this stays: such a wall has no whole uncovered bay, and windows are never narrowed. Walls are now drawn per exposure stretch, and every whole uncovered bay keeps its windows.
 
 ## How to judge progress
 
