@@ -65,6 +65,8 @@ const BONES = [
   ["hand_r", [0, 1.1, 0.5]],
   ["thigh_l", [0, 0.9, -0.1]],
   ["thigh_r", [0, 0.9, 0.1]],
+  ["shin_l", [0, 0.5, -0.1]],
+  ["shin_r", [0, 0.5, 0.1]],
 ] as const;
 
 function rigged(corners: readonly (readonly [number, number, number])[], bones: readonly string[]) {
@@ -125,12 +127,12 @@ describe("cutFigure", () => {
     });
 
     it("sorts leg bones into the legs", () => {
-      const parts = cutFigure(rigged(corners, ["thigh_r", "thigh_r", "thigh_r"]));
+      const parts = cutFigure(rigged(corners, ["shin_r", "shin_r", "shin_r"]));
       expect(limbs(parts).map(triangles)).toEqual([0, 0, 0, 1]);
     });
 
     it("stores a limb around its joint", () => {
-      const parts = cutFigure(rigged(corners, ["thigh_l", "thigh_l", "thigh_l"]));
+      const parts = cutFigure(rigged(corners, ["shin_l", "shin_l", "shin_l"]));
       expect(parts.hipLeft.toArray()).toEqual([0, 0.9, -0.1]);
       expect(box(parts.legLeft).max.y).toBeCloseTo(1.4 - 0.9);
     });
@@ -163,6 +165,66 @@ describe("cutFigure", () => {
       const parts = cutFigure(rigged(along, ["upper_arm_l", "upper_arm_l", "upper_arm_l"]));
       expect(box(parts.armLeft).min.z).toBeLessThan(0);
       expect(box(parts.armLeft).max.z).toBeLessThanOrEqual(1e-6);
+    });
+  });
+
+  describe("with a skirt joining both legs", () => {
+    const panels = [
+      [0, 0.9, -0.1],
+      [0, 0.6, -0.1],
+      [0, 0.6, 0],
+      [0, 0.6, 0],
+      [0, 0.9, 0.1],
+      [0, 0.9, -0.1],
+    ] as const;
+    const sides = ["shin_l", "shin_l", "shin_l", "shin_r", "shin_r", "shin_r"];
+
+    it("keeps it on the body", () => {
+      const parts = cutFigure(rigged(panels, sides));
+      expect(triangles(parts.body)).toBe(2);
+      expect(limbs(parts).map(triangles)).toEqual([0, 0, 0, 0]);
+    });
+  });
+
+  describe("with legs that only meet at a point", () => {
+    const tubes = [
+      [0, 0.9, 0],
+      [0, 0.6, -0.1],
+      [0, 0.6, -0.05],
+      [0, 0.9, 0],
+      [0, 0.6, 0.1],
+      [0, 0.6, 0.05],
+    ] as const;
+    const sides = ["shin_l", "shin_l", "shin_l", "shin_r", "shin_r", "shin_r"];
+
+    it("swings each leg on its own", () => {
+      expect(limbs(cutFigure(rigged(tubes, sides))).map(triangles)).toEqual([0, 0, 1, 1]);
+    });
+  });
+
+  describe("with a thigh patch", () => {
+    const thigh = [
+      [0, 0.9, -0.1],
+      [0, 0.7, -0.1],
+      [0.1, 0.7, -0.1],
+    ] as const;
+    const shin = [
+      [0, 0.7, -0.1],
+      [0.1, 0.7, -0.1],
+      [0, 0.4, -0.1],
+    ] as const;
+    const apart = shin.map(([x, y, z]) => [x, y - 0.1, z] as const);
+    const bones = ["thigh_l", "thigh_l", "thigh_l", "shin_l", "shin_l", "shin_l"];
+
+    it("swings it when it reaches the shin", () => {
+      const parts = cutFigure(rigged([...thigh, ...shin], bones));
+      expect(triangles(parts.legLeft)).toBe(2);
+    });
+
+    it("leaves it on the body when it floats", () => {
+      const parts = cutFigure(rigged([...thigh, ...apart], bones));
+      expect(triangles(parts.legLeft)).toBe(1);
+      expect(triangles(parts.body)).toBe(1);
     });
   });
 
@@ -246,7 +308,7 @@ describe("wholeFigure", () => {
           [0, 0.5, -0.1],
           [0.1, 0.5, -0.1],
         ],
-        ["thigh_l", "thigh_l", "thigh_l"],
+        ["shin_l", "shin_l", "shin_l"],
       ),
     );
     const { min, max } = box(wholeFigure(parts));

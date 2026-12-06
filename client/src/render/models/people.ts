@@ -50,6 +50,8 @@ export const BOTTOM_HEX = [
 export const PEDESTRIAN_VARIANTS = CROWD_FIGURES.length;
 export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
 const ARM_HANG = 0.12;
+const WELD = 1e-4;
+const THIGH = /^thigh_/;
 const FORWARD = new Vector3(1, 0, 0);
 const STAND_IN = { depth: 0.3, height: 1.75, width: 0.5 } as const;
 
@@ -140,7 +142,7 @@ function jointIn(root: Object3D, name: string): Vector3 {
   return root.worldToLocal(joint.getWorldPosition(new Vector3()));
 }
 
-function dominantLimb(mesh: SkinnedMesh, corners: readonly number[]): Limb | undefined {
+function dominantBone(mesh: SkinnedMesh, corners: readonly number[]): string {
   const { skinIndex, skinWeight } = mesh.geometry.attributes;
   const weights = new Map<number, number>();
   for (const corner of corners) {
@@ -151,7 +153,51 @@ function dominantLimb(mesh: SkinnedMesh, corners: readonly number[]): Limb | und
   }
   let best = 0;
   for (const [bone, weight] of weights) if (weight > (weights.get(best) ?? 0)) best = bone;
-  return LIMB_OF_BONE[mesh.skeleton.bones[best]?.name ?? ""];
+  return mesh.skeleton.bones[best]?.name ?? "";
+}
+
+interface Cut {
+  limb: Limb | undefined;
+  lower: boolean;
+  zone: number;
+  corners: { at: Vector3; u: number; v: number }[];
+}
+
+function edgeKeys({ corners }: Cut): string[] {
+  const keys = corners.map(({ at }) =>
+    at
+      .toArray()
+      .map((value) => Math.round(value / WELD))
+      .join(","),
+  );
+  return keys.map((key, k) => [key, keys[(k + 1) % 3]!].sort().join("|"));
+}
+
+function legBridges(cuts: readonly Cut[]): Set<Cut> {
+  const legs = cuts.filter(({ limb }) => limb === "legLeft" || limb === "legRight");
+  const group = new Map<Cut, Cut>(legs.map((cut) => [cut, cut]));
+  const find = (cut: Cut): Cut => {
+    let top = cut;
+    while (group.get(top) !== top) top = group.get(top)!;
+    group.set(cut, top);
+    return top;
+  };
+  const byEdge = new Map<string, Cut>();
+  for (const cut of legs) {
+    for (const key of edgeKeys(cut)) {
+      const neighbour = byEdge.get(key);
+      if (neighbour) group.set(find(cut), find(neighbour));
+      else byEdge.set(key, cut);
+    }
+  }
+  const sides = new Map<Cut, Set<Limb>>();
+  const grounded = new Set<Cut>();
+  for (const cut of legs) {
+    const top = find(cut);
+    sides.set(top, (sides.get(top) ?? new Set()).add(cut.limb!));
+    if (cut.lower) grounded.add(top);
+  }
+  return new Set(legs.filter((cut) => sides.get(find(cut))!.size > 1 || !grounded.has(find(cut))));
 }
 
 function hangAngle(shoulder: Vector3, hand: Vector3): number {
@@ -182,6 +228,7 @@ export function cutFigure(root: Object3D): FigureParts {
   };
   const point = new Vector3();
   const corner = [0];
+  const cuts: Cut[] = [];
   root.traverse((object) => {
     if (!(object instanceof SkinnedMesh)) return;
     const { index, attributes } = object.geometry as BufferGeometry;
@@ -190,21 +237,28 @@ export function cutFigure(root: Object3D): FigureParts {
     const count = index ? index.count : attributes.position!.count;
     for (let first = 0; first < count; first += 3) {
       for (let k = 0; k < 3; k++) corners[k] = index ? index.getX(first + k) : first + k;
-      const limb = dominantLimb(object, corners);
+      const bone = dominantBone(object, corners);
+      const cut: Cut = { limb: LIMB_OF_BONE[bone], lower: !THIGH.test(bone), zone, corners: [] };
       for (corner[0] of corners) {
         root.worldToLocal(object.localToWorld(object.getVertexPosition(corner[0], point)));
-        const own = dominantLimb(object, corner);
+        const own = LIMB_OF_BONE[dominantBone(object, corner)];
         if (own) point.sub(joints[own]).applyAxisAngle(FORWARD, hang[own]).add(joints[own]);
-        if (limb) point.sub(joints[limb]);
-        builders[limb ?? "body"].add(
-          point,
-          attributes.uv!.getX(corner[0]),
-          attributes.uv!.getY(corner[0]),
-          zone,
-        );
+        cut.corners.push({
+          at: point.clone(),
+          u: attributes.uv!.getX(corner[0]),
+          v: attributes.uv!.getY(corner[0]),
+        });
       }
+      cuts.push(cut);
     }
   });
+  const joined = legBridges(cuts);
+  for (const cut of cuts) {
+    const limb = joined.has(cut) ? undefined : cut.limb;
+    for (const { at, u, v } of cut.corners) {
+      builders[limb ?? "body"].add(limb ? at.sub(joints[limb]) : at, u, v, cut.zone);
+    }
+  }
   return {
     body: builders.body.geometry(),
     armLeft: builders.armLeft.geometry(),
