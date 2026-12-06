@@ -23,3 +23,34 @@ describe("when the roster is on the road", () => {
     expect(Math.max(...CAR_IDS.map((id) => CARS[id].radius))).toBeLessThanOrEqual(MAX_CAR_RADIUS);
   });
 });
+
+type Stat = "maxSpeed" | "acceleration" | "turnRate" | "driftGrip" | "mass" | "radius";
+
+const strictly = (stat: Stat, sign: 1 | -1) =>
+  CAR_IDS.filter((id) =>
+    CAR_IDS.every((other) => other === id || sign * (CARS[id][stat] - CARS[other][stat]) > 0),
+  );
+const lowest = (stat: Stat) => strictly(stat, -1);
+const highest = (stat: Stat) => strictly(stat, 1);
+
+describe("with each cab's character", () => {
+  it("the float is slowest and quickest off", () => {
+    expect([...lowest("maxSpeed"), ...highest("acceleration")]).toEqual(["float", "float"]);
+  });
+
+  it("the bus is heaviest and slowest to go", () => {
+    expect([...highest("mass"), ...lowest("acceleration")]).toEqual(["bus", "bus"]);
+  });
+
+  it("the tuk-tuk is lightest, turns tightest", () => {
+    expect([...lowest("mass"), ...lowest("radius"), ...highest("turnRate")]).toEqual([
+      "tuktuk",
+      "tuktuk",
+      "tuktuk",
+    ]);
+  });
+
+  it("the van holds a drift best", () => {
+    expect(highest("driftGrip")).toEqual(["icecream"]);
+  });
+});
