@@ -143,7 +143,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 
 ### T2 · Storey ledges and stepped cornices: ENV-03, 25 (M, build)
 
-> Built 2026-12-06 as plan item 3.1, see [[City and Landmarks#Buildings]]. The budget below is the measured one. Ledges also run on short jogs between street walls, not only on street stretches.
+> Built 2026-12-06 as plan item 3.1, see [[City and Landmarks#Buildings]]. The budget below is the measured one. Ledges also run on short open jogs between street walls, never on party or cut walls.
 
 - **Do:**
   - Add a new `ledge` piece kind:
@@ -153,7 +153,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - Inputs are the `StoreyGrid` (`buildings/storeys.ts`) and the exposure `Stretch`es (`buildings/exposure.ts`), so ledges stop at neighbours.
   - Record ledges to the checker and extend I3/I4 to them.
 - **Pipeline:** procedural TS, like `coping`.
-- **Budget:** measured on London: ledges 169k tris on desktop, 97k on phone, 51k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
+- **Budget:** measured on London: ledges 205k tris on desktop (36k of them end caps), 110k on phone, 49k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
 - **Accept:**
   - The corner and drive-start framings show a shadow line at every floor on desktop.
   - Low (no shadow map) still shows the ledges by flat shading.
@@ -161,6 +161,8 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 - **Mobile:**
   - Phone: the ground shelf, every second storey line and the cornice.
   - Low: the shelf and the cornice.
+- **Known limits:**
+  - A wall counts as a frontage when its point 4 m out lies within 12 m of a road (`FRONTAGE_REACH`). The test is distance only: another footprint between the wall and the road does not stop it, so a back wall behind a low shed can get ledges.
 - **Deps:** World engineering for the checker (P1-02). Share the piece with façades-plan Phase 4 cornice steps.
 
 ### T3 · Plot subdivision of long frontages: ENV-02, 22 (L, build; extends façades-plan Phase 4)

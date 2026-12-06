@@ -61,14 +61,18 @@ const solid = (from: number, to: number, hiddenTo: number): Stretch => ({
   clearance: 0.2,
 });
 
-function sliceOf(ring: Vec2[], street = ring.map(() => true)): SliceEnvelope {
+function sliceOf(
+  ring: Vec2[],
+  street = ring.map(() => true),
+  kinds: Edge["kind"][] = ring.map(() => "open"),
+): SliceEnvelope {
   return {
     id: 0,
     building: 0,
     owner: "city",
     ring,
     edges: ring.map((_, i): Edge => ({
-      kind: "open",
+      kind: kinds[i]!,
       source: i,
       street: street[i]!,
       low: 0,
@@ -98,9 +102,14 @@ const LINE: LedgeLine[] = ledgeLines(grid(2), "every");
 function draw(
   ring: Vec2[],
   stretches?: (i: number) => Stretch[],
-  { keepOuts = [] as KeepOut[], street = ring.map(() => true), lines = LINE } = {},
+  {
+    keepOuts = [] as KeepOut[],
+    street = ring.map(() => true),
+    kinds = ring.map((): Edge["kind"] => "open"),
+    lines = LINE,
+  } = {},
 ): Quad[] {
-  const slice = sliceOf(ring, street);
+  const slice = sliceOf(ring, street, kinds);
   return ledgeQuads(slice, exposureOf(ring, stretches), lines, [slice], keepOuts, TRIM);
 }
 
@@ -237,7 +246,7 @@ describe("ledgeQuads", () => {
 
     it("caps the set-back end", () => {
       const ends = caps(quads).map(({ corners: [apex] }) => apex![0].toFixed(2));
-      expect([...new Set(ends)]).toEqual(["10.12"]);
+      expect([...new Set(ends)].sort()).toEqual(["0.00", "10.12"]);
     });
   });
 
@@ -245,6 +254,39 @@ describe("ledgeQuads", () => {
     it("draws nothing on a long back wall", () => {
       const quads = draw(RECT, undefined, { street: [true, false, false, false] });
       expect(fronts(quads)).toHaveLength(1);
+    });
+  });
+
+  describe("with a short party jog left open", () => {
+    const JOG: Vec2[] = [
+      [0, 0],
+      [20, 0],
+      [20, 2],
+      [20.5, 2],
+      [20.5, 10],
+      [0, 10],
+    ];
+    const kinds: Edge["kind"][] = ["open", "open", "party", "open", "open", "open"];
+    const quads = draw(JOG, (i) => (i === 2 ? [solid(0, 0.4, 20), open(0.4, 1)] : [open()]), {
+      kinds,
+    });
+
+    it("draws nothing on the party wall", () => {
+      const onJog = quads.filter(({ corners }) =>
+        corners.some(([x, , z]) => x > 20.15 && x < 20.45 && -z > 1.7 && -z < 1.99),
+      );
+      expect(onJog).toEqual([]);
+    });
+  });
+
+  describe("with a taller terrace neighbour at a corner", () => {
+    const quads = draw(RECT, (i) => (i === 1 ? [solid(0, 1, 20)] : [open()]), {
+      kinds: ["open", "party", "open", "open"],
+    });
+
+    it("caps the course against it", () => {
+      const ends = caps(quads).map(({ corners: [apex] }) => apex![0].toFixed(2));
+      expect(ends).toContain("20.00");
     });
   });
 

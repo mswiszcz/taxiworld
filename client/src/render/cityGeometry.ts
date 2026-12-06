@@ -64,7 +64,7 @@ import {
   type RoofEnvelope,
   type SliceEnvelope,
 } from "./buildings/envelope.ts";
-import { exposeCity, type EdgeExposure } from "./buildings/exposure.ts";
+import { clearOf, exposeCity, type EdgeExposure } from "./buildings/exposure.ts";
 import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
 import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
 import { junctionPatches } from "./junctionPatches.ts";
@@ -80,8 +80,10 @@ import {
   ledgeLines,
   ledgeQuads,
   profileQuads,
+  solidParts,
   type KeepOut,
   type LedgeSet,
+  type Profile,
 } from "./buildings/decor/ledges.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
 import {
@@ -788,8 +790,10 @@ function sliceParts(
   if (shops) parts.push(shops);
   drawn("shopSign", shops);
   const { detail } = context;
+  const corniceSpans =
+    attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
   const line = roofline(
-    { ring, party, spans, style, start, top, attic, roof: slice.roof },
+    { ring, party, spans: corniceSpans, style, start, top, attic, roof: slice.roof },
     detail.roofDetail && !slice.undercroft?.low,
   );
   parts.push(...line.parapets);
@@ -819,7 +823,7 @@ function sliceParts(
   const corniced = attic > 0;
   const edged = line.edges.length > 0;
   const crowned = corniced
-    ? unfolded(ring, spans, PARAPET_OVERHANG)
+    ? unfolded(ring, corniceSpans, PARAPET_OVERHANG)
     : ring.map((_, i): Span[] => (edged && !party.has(i) ? [[0, 1]] : []));
   const exposure: Exposure = {
     ring,
@@ -955,6 +959,7 @@ export interface RooflineParts {
 export function roofline(
   { ring, party, spans, style, start, top, attic, roof: shape }: RooflineFrame,
   detail: boolean,
+  profile: Profile = CORNICE,
 ): RooflineParts {
   const roof = shape.inner
     ? roofGeometry(ring, party, shape, shape.inner, [top, start], style)
@@ -963,7 +968,7 @@ export function roofline(
   const corniced = attic > 0;
   const cornice = corniced
     ? quadGeometry(
-        profileQuads(ring, spans, top - attic, detail ? CORNICE : CORNICE.slice(1), {
+        profileQuads(ring, spans, top - attic, detail ? profile : profile.slice(1), {
           color: new Color(style.trim),
           band,
         }),
@@ -1215,7 +1220,7 @@ function parapet(
         facade: PLAIN,
       });
   }
-  const geometry = quadGeometry(quads);
+  const geometry = quadGeometry(quads.flatMap(solidParts));
   return geometry ? [geometry] : [];
 }
 

@@ -4,7 +4,7 @@ import { direction, lerp } from "../../cityMath.ts";
 import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
 import type { WallSurface } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
-import { EXPOSED, coverTop, type EdgeExposure } from "../exposure.ts";
+import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";
 import type { StoreyGrid } from "../storeys.ts";
 
@@ -24,21 +24,20 @@ export interface KeepOut {
   high: number;
 }
 
-export interface ProfileFinish {
+interface ProfileFinish {
   color: Color;
   band?: { surface: WallSurface; start: number };
 }
 
-export const STRING_COURSE: Profile = [
+const STRING_COURSE: Profile = [
   [0, 0],
   [0.12, 0],
   [0.12, 0.18],
 ];
-export const SHELF: Profile = [
+const SHELF: Profile = [
   [0, 0],
   [0.2, 0],
   [0.2, 0.18],
-  [0, 0.18],
 ];
 
 export const CORNICE: Profile = [
@@ -46,6 +45,13 @@ export const CORNICE: Profile = [
   [0.15, 0],
   [0.15, 0.45],
   [0.35, 0.6],
+  [0.35, 1.05],
+  [0, 1.05],
+];
+
+export const BAND: Profile = [
+  [0, 0],
+  [0.35, 0],
   [0.35, 1.05],
   [0, 1.05],
 ];
@@ -82,18 +88,11 @@ export function ledgeQuads(
   const street = edges.map((edge) => edge.street);
   const drawn = edges.map(
     ({ kind }, i) =>
-      kind !== "cut" && lengths[i]! >= DEGENERATE && (street[i] || lengths[i]! < BAY_METRES),
-  );
-  const covers = exposure.map(({ stretches }) =>
-    stretches.map((stretch) => [stretch.from, stretch.to, coverTop(stretch, slices)] as const),
+      kind === "open" && lengths[i]! >= DEGENERATE && (street[i] || lengths[i]! < BAY_METRES),
   );
   return lines.flatMap(({ height, profile }) => {
     const top = height + Math.max(...profile.map(([, rise]) => rise));
-    const exposed = covers.map((list) =>
-      joined(
-        list.filter(([, , cover]) => cover < height - EXPOSED).map(([from, to]) => [from, to]),
-      ),
-    );
+    const exposed = visibleAt(exposure, slices, height);
     const spans = exposed.map((open, i): Span[] => {
       if (!drawn[i]) return [];
       return keepOuts
@@ -115,13 +114,21 @@ export function ledgeQuads(
     };
     const depth = Math.max(...profile.map(([out]) => out));
     const runs = setBack(streetRuns(spans, lengths, street), lengths, depth, beyond);
-    return profileQuads(ring, runs, height, profile, { color }, ledgeSegments(ring, runs), beyond);
+    return profileQuads(
+      ring,
+      runs,
+      height,
+      profile,
+      { color },
+      ledgeSegments(ring, runs),
+      () => true,
+    );
   });
 }
 
-export type Segment = (out: number, edge: number) => readonly [Vec2, Vec2];
+type Segment = (out: number, edge: number) => readonly [Vec2, Vec2];
 
-export function slabSegments(ring: readonly Vec2[], spans: readonly Span[][]): Segment {
+function slabSegments(ring: readonly Vec2[], spans: readonly Span[][]): Segment {
   const rings = new Map<number, Vec2[]>();
   return (out, i) => {
     const outer = rings.get(out) ?? slabRing(ring, spans, out);
@@ -217,7 +224,7 @@ export function profileQuads(
   }
 }
 
-function solidParts(quad: Quad): Quad[] {
+export function solidParts(quad: Quad): Quad[] {
   const fans =
     quad.corners.length === 3
       ? [[0, 1, 2]]
@@ -272,15 +279,6 @@ function ledgeSegments(ring: readonly Vec2[], spans: readonly Span[][]): Segment
     };
     return [end1(0, start, -1), end1(1, end, 1)];
   };
-}
-
-function joined(spans: readonly Span[]): Span[] {
-  return spans.reduce<Span[]>((merged, [from, to]) => {
-    const last = merged.at(-1);
-    if (last && from - last[1] < JOIN) merged[merged.length - 1] = [last[0], to];
-    else merged.push([from, to]);
-    return merged;
-  }, []);
 }
 
 function cut(spans: readonly Span[], allowed: readonly Span[]): Span[] {
