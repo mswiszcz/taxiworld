@@ -14,10 +14,11 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR_IDS } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { PASSENGER_HEIGHT, PASSENGER_SHOULDER } from "../passengers.ts";
+import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
 import { PASSENGER_SCALE, cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
 
 const DRIVER_SEAT = { x: 0.1, y: 1, z: 0.42 };
+const HEADREST_HEIGHT = 0.14;
 
 function panel(name: string, corners: number[][]): Mesh {
   const geometry = new BufferGeometry();
@@ -25,7 +26,7 @@ function panel(name: string, corners: number[][]): Mesh {
   return new Mesh(geometry, new MeshStandardMaterial({ name }));
 }
 
-function cab(): Group {
+function cab({ roof = true } = {}): Group {
   const model = new Group();
   const seat = new Group();
   seat.name = "driver_seat";
@@ -45,7 +46,8 @@ function cab(): Group {
     [0.72, 1.49, 0.87],
     [0.72, 0.95, 0.87],
   ]);
-  model.add(seat, windscreen, rear, floor);
+  model.add(seat, windscreen, floor);
+  if (roof) model.add(rear);
   return model;
 }
 
@@ -66,7 +68,7 @@ describe("passengerSpot", () => {
   });
 
   it("keeps the head under the roof", () => {
-    expect(spot.y + PASSENGER_HEIGHT * PASSENGER_SCALE).toBeLessThan(layout.roof);
+    expect(spot.y + PASSENGER_HEIGHT * PASSENGER_SCALE).toBeLessThan(layout.roof!.height);
   });
 
   it("shows the shoulders above the belt", () => {
@@ -79,6 +81,24 @@ describe("cabinLayout", () => {
     const model = cab();
     model.getObjectByName("driver_seat")!.position.z = -0.4;
     expect(passengerSpot(cabinLayout(model)!).z).toBeCloseTo(0.4);
+  });
+
+  describe("without glass behind the seat", () => {
+    const layout = cabinLayout(cab({ roof: false }))!;
+    const spot = passengerSpot(layout);
+
+    it("has no roof", () => {
+      expect(layout.roof).toBeUndefined();
+    });
+
+    it("sits the rider on the seat height", () => {
+      expect(spot.y + PASSENGER_HIP * PASSENGER_SCALE).toBeCloseTo(DRIVER_SEAT.y);
+    });
+
+    it("sits behind the driver in the tub", () => {
+      expect(spot.x).toBeLessThan(DRIVER_SEAT.x - 0.5);
+      expect(spot.x).toBeGreaterThan(layout.rear);
+    });
   });
 
   describe("without glass", () => {
@@ -107,6 +127,15 @@ describe("furnishCabin", () => {
     const seat = furnishCabin(model, layout);
     expect(seat.position.toArray()).toEqual(passengerSpot(layout).toArray());
     expect(model.getObjectByName("passenger_seat")).toBe(seat);
+  });
+
+  describe("without a roof", () => {
+    it("adds no trim above the seats", () => {
+      const model = cab({ roof: false });
+      const { backTop } = cabinLayout(model)!;
+      const tops = furnishedBoxes(model).map((box) => box.max.y);
+      expect(Math.max(...tops)).toBeLessThanOrEqual(backTop + HEADREST_HEIGHT + 1e-6);
+    });
   });
 
   describe("with a driver seat at another height", () => {
@@ -199,6 +228,7 @@ describe("real car models", () => {
       const windows = extents(glass);
       const roofLine = extents(glass.filter((p) => p.y > roof - ROOF_BAND));
       const driver = model.getObjectByName("driver_seat")!.position.x;
+      const layout = cabinLayout(model)!;
       const boxes = furnishedBoxes(model);
       const spot = model.getObjectByName("passenger_seat")!.position;
       const headliner = boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top));
@@ -207,18 +237,30 @@ describe("real car models", () => {
         expect(spot.x).toBeLessThan(driver - DRIVER_SEAT_BACK);
       });
 
-      it("seats the rider inside the windows", () => {
-        expect(spot.x).toBeGreaterThan(windows.minX);
-        expect(Math.abs(spot.z)).toBeLessThan(windows.halfWidth);
-      });
+      if (layout.roof) {
+        it("seats the rider inside the windows", () => {
+          expect(spot.x).toBeGreaterThan(windows.minX);
+          expect(Math.abs(spot.z)).toBeLessThan(windows.halfWidth);
+        });
 
-      it("keeps the headliner under the roof", () => {
-        expect(headliner.min.x).toBeGreaterThanOrEqual(roofLine.minX - 1e-6);
-        expect(headliner.max.x).toBeLessThanOrEqual(roofLine.maxX + 1e-6);
-        expect(Math.max(-headliner.min.z, headliner.max.z)).toBeLessThanOrEqual(
-          roofLine.halfWidth + 1e-6,
-        );
-      });
+        it("keeps the headliner under the roof", () => {
+          expect(headliner.min.x).toBeGreaterThanOrEqual(roofLine.minX - 1e-6);
+          expect(headliner.max.x).toBeLessThanOrEqual(roofLine.maxX + 1e-6);
+          expect(Math.max(-headliner.min.z, headliner.max.z)).toBeLessThanOrEqual(
+            roofLine.halfWidth + 1e-6,
+          );
+        });
+      } else {
+        it("shows the rider above the belt", () => {
+          expect(spot.y + PASSENGER_SHOULDER * PASSENGER_SCALE).toBeGreaterThan(layout.belt);
+        });
+      }
     });
   }
+
+  describe("with the cabrio", () => {
+    it("has the roof down", async () => {
+      expect(cabinLayout(await carModel("cabrio"))!.roof).toBeUndefined();
+    });
+  });
 });

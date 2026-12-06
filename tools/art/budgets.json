@@ -1,5 +1,5 @@
 {
-  "totalBytes": 3145728,
+  "totalBytes": 3407872,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -31,7 +31,16 @@
       "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
     "car": {
-      "assets": ["roadster.glb", "hatch.glb", "float.glb", "icecream.glb"],
+      "assets": [
+        "roadster.glb",
+        "hatch.glb",
+        "float.glb",
+        "icecream.glb",
+        "ecar.glb",
+        "cabrio.glb",
+        "limo.glb",
+        "pickup.glb"
+      ],
       "trisPerRoot": 3000,
       "heaviestTris": 3000,
       "slots": ["spoiler", "rims", "tyres", "exhaust"],
