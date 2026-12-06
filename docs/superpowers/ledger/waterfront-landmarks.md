@@ -30,7 +30,7 @@ The user set the goal and asked not to be stopped for questions; these are the l
 
 | #   | Task                                                   | Tier  | Branch          | Depends | Status     | Verified SHA | Next action |
 | --- | ------------------------------------------------------ | ----- | --------------- | ------- | ---------- | ------------ | ----------- |
-| T1  | Landmark models: tower, Eye, pinnacles, palace turrets | opus  | `wl-landmarks`  |         | dispatched |              | verify      |
+| T1  | Landmark models: tower, Eye, pinnacles, palace turrets | opus  | `wl-landmarks`  |         | merged     | 55f18b51     | none        |
 | T2  | Landmark viewpoints, measured, fed to fare routes      | opus  | `wl-viewpoints` |         | dispatched |              | verify      |
 | T3  | River-wall parapet and coping                          | opus  | `wl-parapet`    |         | dispatched |              | verify      |
 | T4  | Water colour                                           | haiku | `wl-water`      |         | merged     | 6a975fc0     | none        |
@@ -41,8 +41,9 @@ The user set the goal and asked not to be stopped for questions; these are the l
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                  |
-| --- | ----- | ----- | ----------------------- | --------- | -------- | -------------------------------------------------------------------------------------- |
-| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |                                                                                        |
-| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |                                                                                        |
-| 3   | haiku | impl  | T4 water colour         | 4 min     | clean    | brief gap: lead's ledger files were not prettier-clean, worker's lint run flagged them |
+| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                                                                                       |
+| --- | ----- | ----- | ----------------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |                                                                                                                                                             |
+| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |                                                                                                                                                             |
+| 3   | haiku | impl  | T4 water colour         | 4 min     | clean    | brief gap: lead's ledger files were not prettier-clean, worker's lint run flagged them                                                                      |
+| 4   | opus  | impl  | T1 landmark models      | 30 min    | clean    | brief gap: `roofline` named in the wrong file and unfit for sawtooth palace footprints, worker built runs instead; found the 3 MB model total has 3 kB left |
