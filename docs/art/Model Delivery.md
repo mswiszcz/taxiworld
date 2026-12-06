@@ -359,6 +359,32 @@ Two colours are compared by hue first: the distance is the turn between their hu
 > [!warning] Over the size call
 > Near files are 30 to 34 KB and far files 17 to 19 KB: 303 KB for the twelve, against the 250 KB the design called for. The atlas is 133 KB at 1,024 px and 54 KB at 512 px (the lossless 1,024 px source is about 530 KB); a player downloads one of the two. The old `pedestrians.glb` was 86 KB, so people now cost 436 KB to download on desktop and 357 KB on phone and low, 350 KB and 271 KB more. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
 
+## Crowd clips
+
+The crowd's animation is one Blender Python script, `tools/art/crowd_anims.py`. It is the source of truth: change a pose there and run
+
+```sh
+npm run art:crowd-anims
+```
+
+It writes `client/public/models/crowd_anims.glb`: the 18-bone skeleton with no mesh, and eight clips.
+
+| Clip      | Length | Keys | Loop | What                                               |
+| --------- | ------ | ---- | ---- | -------------------------------------------------- |
+| `idle`    | 4.0 s  | 12   | yes  | breathing, weight shift                            |
+| `walk`    | 1.0 s  | 16   | yes  | one full cycle over exactly 1 m, feet do not slide |
+| `chat`    | 4.8 s  | 24   | yes  | hand gesture, nod                                  |
+| `hail`    | 1.6 s  | 20   | yes  | arm waving overhead, one hop                       |
+| `cheer`   | 1.05 s | 12   | yes  | both arms pumping, hopping                         |
+| `leap`    | 0.5 s  | 10   | no   | crouch, arms up, knees tucked                      |
+| `recover` | 0.6 s  | 8    | no   | landing, arms out, standing up                     |
+| `sit`     | 1.0 s  | 1    | no   | seated passenger                                   |
+
+- Poses are written as turns about the figure's own axes (forward, left, up), each relative to the parent, so they do not depend on bone rolls and fit all six figures. Planted feet are solved with two-bone IK from where the foot must be on the ground.
+- The skeleton in the file stands at the reference landmarks (`CANON`), with every bone unrotated at rest. The game fits the clips to each figure's own joints ([[Vehicles and Characters#Drawing]]).
+- The file is written by hand, not by Blender's exporter: one time track per clip, rotations as 16-bit normalised quaternions, a translation track for the hips only, and no track for a bone that stays within 1.5° of rest. It is 37.9 KB (9 KB gzipped). The budget family is `crowd animation` in `budgets.json`.
+- To look at the clips, add `--strips <ped file> <folder>` after the output folder: it renders eight frames of every clip, from the side and from the front, on that figure with the game's own retarget.
+
 ## Dry run
 
 ```sh

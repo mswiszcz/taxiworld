@@ -120,9 +120,9 @@ Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9
 
 ### Passenger
 
-While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at full size: the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. Its legs are folded up to the hip (every vertex below the figure's hip joint is raised to it), so nothing pokes through the wheel arches. A test reads the six shipped files and fails if a figure outgrows those two numbers.
+While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at full size: the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. It holds the one-frame `sit` clip: thighs forward, shins down, hands on the knees. The intake weights put the hip joint at crotch height, so the top of the thigh does not bend fully; only the head and shoulders show through the windows, so this is not seen in play. A test reads the six shipped files and fails if a figure outgrows those two numbers.
 
-- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `crowdMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
+- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `crowdMaterial` and `crowdDepthMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
 - Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per crowd figure), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
 - When: `Riders` (`render/passengers.ts`) keeps the rider per cab. The passenger shows when the cab has a fare (`self.fare` / `hasFare`), a rider is booked to it, and that customer is not mid-jump: it appears when the boarding jump lands, goes at once on drop-off (the exit jump starts) or when the fare bails, and on a poach it moves to the poacher's cab once the jump out lands.
 
@@ -158,14 +158,19 @@ Groups with a leashed dog (`leashed`, at the active quality tier's `leashRate`: 
 
 People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[2026-12-06-crowd-swap-design]]). The layered character kit is for players only.
 
-**Parts**: three.js cannot skin an instanced mesh, so `cutFigure` (`models/people.ts`) cuts each near figure into five rigid parts when the level loads: body, two arms, two legs.
+**Skinning**: every figure is drawn skinned, as one instanced mesh per file. three.js cannot skin an instanced mesh itself, so the crowd has its own small skinning path.
 
-- A triangle belongs to the bone that holds most of its weight. Arm bones make an arm, leg bones make a leg, everything else is the body.
-- A limb is stored around its joint (the `upper_arm_*` or `thigh_*` bone), so it swings from the shoulder or the hip.
-- The figures are delivered with the arms held out about 35°. Each arm vertex is turned about its shoulder until the arm hangs 0.12 rad from vertical. This is done per vertex, so a body triangle that reaches onto the arm follows it down.
-- A leg swings only the pieces that reach its shin or foot, and nothing that joins both legs. A skirt, or a stray patch of a garment weighted to a thigh, stays on the body. Without this rule the skirt of `ped_casual_woman` tore into shards at every step.
-- The far file goes through the same cut and is merged back into one still mesh (`wholeFigure`), so far figures also have their arms down.
-- The positions in the files are packed integers that only make sense skinned. `cutFigure` reads every vertex through the skeleton (`SkinnedMesh.getVertexPosition`).
+- `skinnedFigure` (`models/people.ts`) turns a figure file into one indexed geometry when the level loads. Positions are in the figure's rest pose (read through the skeleton with `SkinnedMesh.getVertexPosition`, because the packed integers in the file only make sense skinned). Each vertex keeps its two strongest bones and their weights in the `skin` attribute.
+- The clips are authored in Blender ([[Model Delivery#Crowd clips]]) and ship in `crowd_anims.glb`. `crowdRig` (`models/crowdRig.ts`) reads them once and bakes one float texture, `crowdBones`: one row per clip frame, and in each row a 3×4 matrix for every bone of every figure (6 figures × 18 bones × 3 texels = 324 texels wide, 104 rows).
+- Each instance carries a `motion` attribute: two rows of the texture and a mix between them. The vertex shader reads the bone matrices of both rows with `texelFetch`, skins the vertex in each and mixes the two results. The shadow pass uses `crowdDepthMaterial`, which skins the same way, so shadows follow the limbs.
+- The clips describe turns about the figure's own axes, so one clip fits all six skeletons. `bakeBones` places each figure's own joints, scales the pelvis travel by its hip height, and turns each arm so it lies where the reference arm lies (the figures are delivered with their arms held out at different angles).
+- A skirt or a long coat joins both legs. Any connected piece of leg-weighted mesh that touches both legs, or that never reaches a shin or a foot, is hung between the two thighs (half of each) instead of following one leg. Without this the skirt of `ped_casual_woman` tore into shards at every step.
+- If `crowd_anims.glb` fails to load, the texture has one row and everybody stands in the rest pose.
+
+**Motion**: `crowdMood.ts` still decides the mood. `crowdMotion.ts` (pure) turns a mood into a `Motion` (a clip and a phase, and for blends a second clip and its share), and `motionRows` turns that into the two rows and the mix.
+
+- One clip: the two frames around the phase, mixed by the fraction between them.
+- Two clips (walking off from a stand, slowing to a stop, walking back after a dodge): the nearest frame of each, mixed by the share.
 
 **Colour**: all people share one material, `crowdMaterial` (`models/crowdMaterial.ts`), with the `crowd` atlas, loaded by `loadLibrary` through `loadKtx2`. The atlas follows the profile's `propAtlas` size like the character kit: `textures/crowd-1024.ktx2` on desktop and `crowd-512.ktx2` on phone. The low profile also loads the 512 px one, because faces turn to mush at 256 px.
 
@@ -177,23 +182,25 @@ People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[20
 
 **Height**: the figures are 1.75 m (men) and 1.68 m (women), not the 2.06 m of the old box people. The customer marker floats at 2.7 m, emblems at 4.3 m, a stamp above an emblem at 6 m, and the hail bubble at 1.8 m.
 
-Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still far figure. The per-frame path reuses one figure, placement and reaction object.
+Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) with the near mesh, further with the far mesh. Both play the same clips, because the two files share the skeleton. The per-frame path reuses one figure, placement, motion and reaction object.
 
-**Cost**: `Figures` keeps six layers per figure: body, two arms, two legs and the far figure. Body and legs cast shadows. Against the old box people that is one more draw call and one more shadow draw per figure on screen (the two legs used to share one mirrored geometry). Measured on the corner capture, phone profile: 209 → 220 draw calls, 793k → 778k triangles ([[Client#Busy scene]]).
+**Cost**: `Figures` keeps two layers per figure: near (casts shadows) and far. That is at most 12 draws plus 6 shadow draws for the whole crowd, against 36 and 18 for the rigid parts it replaces. Measured on the corner capture, phone profile: 224 → 188 draw calls, triangles and GPU time unchanged ([[Client#Busy scene]]).
 
-**Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). `strideAngle(distance, gait)` swings the legs ±0.45 rad over a 1.4 m cycle, so the legs keep pace with the ground speed (faster when hurrying across) and stop when the group stops; each member is offset by its own phase. Arms counter-swing at 0.8 of the leg angle. People who stand (`pause`, `wait`) keep their legs together.
+**Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). The walk clip covers exactly 1 m per cycle (`STRIDE_METRES`), and its planted foot moves back at that speed, so `strollMotion` sets the clip's phase to the metres travelled and the feet do not slide, whatever the walking speed. `gait` is the share of the walk against the standing clip; each member is offset by its own phase.
 
 Moods (`render/crowdMood.ts`):
 
-| Mood      | When                                                      | Pose                                                       |
-| --------- | --------------------------------------------------------- | ---------------------------------------------------------- |
-| `idle`    | default when standing alone                               | arms down, slight sway                                     |
-| `chat`    | a paused group of two or three (members face each other)  | one arm gestures now and then                              |
-| `walk`    | while walking or crossing, and walking back after a dodge | legs stride with the ground, arms counter-swing, small bob |
-| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff      | both arms pumping, hopping                                 |
-| `scatter` | a car about to hit them (see below)                       | leap with arms up and legs split, then arms out, startled  |
-| `hail`    | waiting customer while the own cab has no fare            | waving and hopping every 1.6 s                             |
-| `leap`    | customer boarding, alighting or poached                   | arms up, legs split while arcing                           |
+| Mood      | When                                                      | Clip                                                                                                          |
+| --------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `idle`    | default when standing alone                               | `idle`: breathing, weight shifting from foot to foot (4 s)                                                    |
+| `chat`    | a paused group of two or three (members face each other)  | `chat`: one hand gestures, the head nods (4.8 s)                                                              |
+| `walk`    | while walking or crossing, and walking back after a dodge | `walk`: heel strike, toe-off, arms counter-swing (1 s, 1 m)                                                   |
+| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff      | `cheer`: both arms pumping, hopping (1.05 s)                                                                  |
+| `scatter` | a car about to hit them (see below)                       | `leap` (0.5 s): crouch, arms thrown up, knees tucked; then `recover` (0.6 s): arms out, startled, standing up |
+| `hail`    | waiting customer while the own cab has no fare            | `hail`: one arm waving overhead, a hop every 1.6 s                                                            |
+| `leap`    | customer boarding, alighting or poached                   | `leap`, spread over the jump                                                                                  |
+
+The protest figures of [[Client#Daily events|daily events]] stand frozen in `cheer` (one in three) or `chat` at a phase of their own (`protestMotion`).
 
 Nobody waves at a passing cab: only customers hail. Only `cheer` turns a figure to face the cab (`facesCab`).
 
