@@ -26,11 +26,11 @@ interface Piece {
   out: number;
 }
 
-export interface Recipe {
+interface Recipe {
   pieces: readonly Piece[];
 }
 
-export const WALK_LINE = 2;
+const WALK_LINE = 2;
 const DOOR_SIDE = 1.5;
 const FRONT_EXTENT: Partial<Record<ScatterKind, number>> = {
   cafe_set: 0.45,
@@ -47,7 +47,7 @@ const TABLE: readonly Piece[] = [
   { kind: "parasol", along: 1.85, out: 0.65 },
 ];
 
-export const RECIPES: Record<Trade, readonly Recipe[]> = {
+const RECIPES: Record<Trade, readonly Recipe[]> = {
   cafe: [
     {
       pieces: [
@@ -81,9 +81,6 @@ const KEEP: Record<Trade, number> = { cafe: 0.85, deli: 0.8, florist: 0.85, othe
 const MIRROR_SALT = 71;
 const KEEP_SALT = 72;
 
-export const reachOf = (recipe: Recipe): number =>
-  Math.max(...recipe.pieces.map(({ kind, out }) => out + (FRONT_EXTENT[kind] ?? 0)));
-
 function pieceAt(shop: ShopSite, piece: Piece, mirror: number): Placement {
   const [nx, ny] = shop.normal;
   const along = piece.along * mirror;
@@ -111,7 +108,7 @@ function walkable(site: DressingSite, shop: ShopSite, recipe: Recipe, mirror: nu
   });
 }
 
-export function dressShop(site: DressingSite, shop: ShopSite, density: number): void {
+function dressShop(site: DressingSite, shop: ShopSite, density: number): void {
   const trade = shopTrade(shop.variant);
   const [x, y] = shop.position;
   if (hash2(x, y, KEEP_SALT) >= KEEP[trade] * density) return;
@@ -126,7 +123,7 @@ export function dressShop(site: DressingSite, shop: ShopSite, density: number): 
 const LANDING_RADIUS = 2.4;
 const LANDING_REACH = 1.5;
 
-export function keepZebraLandingsClear(site: DressingSite, crossings: readonly ZebraCrossing[]) {
+function keepZebraLandingsClear(site: DressingSite, crossings: readonly ZebraCrossing[]) {
   for (const { centre, tangent, kerbs, bridge } of crossings) {
     if (bridge) continue;
     kerbs.forEach((kerb, index) => {

@@ -33,6 +33,7 @@ import { findJunctions, type Junction, type ZebraCrossing } from "./streetMarkin
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
+import { instanceSize } from "./vegetation.ts";
 
 export const SCATTER_KINDS = [
   "tree_round",
@@ -166,6 +167,23 @@ const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
   tree_autumn: 0.35,
 };
 
+export const CANOPY_HALF_WIDTH: Partial<Record<ScatterKind, number>> = {
+  tree_round: 2.9,
+  tree_autumn: 2.9,
+  tree_small: 2.5,
+  tree_tall: 2.45,
+};
+
+const CANOPY_POLES: ReadonlySet<ScatterKind> = new Set([
+  "lamp_post",
+  "traffic_light",
+  "street_sign",
+  "banner_pole",
+]);
+
+const canopyReach = (kind: ScatterKind, [x, y]: Vec2): number =>
+  (CANOPY_HALF_WIDTH[kind] ?? 0) * instanceSize(kind, x, y);
+
 const groundShape = (kind: ScatterKind, position: Vec2, heading: number): GroundShape =>
   kind === "guard_rail"
     ? rail(position, heading)
@@ -173,12 +191,15 @@ const groundShape = (kind: ScatterKind, position: Vec2, heading: number): Ground
 
 const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
 
+const MAX_CANOPY_REACH = 3.5;
+export const CROWN_WALL_OVERLAP = 0.3;
 const LANDMARK_KEEPOUT = 9;
 const SPAWN_KEEPOUT = 3;
 const PROP_KEEPOUT = 1.5;
 const BLOCKADE_MARGIN = 4;
 const JUNCTION_KEEPOUT = 7;
 const SHORTCUT_KEEPOUT = 4;
+const GATE_POST_KEEPOUT = 0.8;
 const RAMP_RUN_UP = 40;
 const RAMP_LANDING = 20;
 
@@ -401,6 +422,7 @@ class Placer implements FurnitureSite, DressingSite {
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
   private readonly shortcuts = new SpatialGrid<[Vec2, Vec2]>(32);
+  private readonly walls = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly ramps: RampProp[];
   private readonly shopBuildings: ReadonlySet<number>;
   readonly junctionNodes: Junction[];
@@ -411,6 +433,18 @@ class Placer implements FurnitureSite, DressingSite {
     keepouts: readonly Keepout[],
   ) {
     this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
+    for (const { footprint } of city.buildings) {
+      footprint.forEach((a, i) => {
+        const b = footprint[(i + 1) % footprint.length]!;
+        this.walls.insertBox(
+          Math.min(a[0], b[0]),
+          Math.min(a[1], b[1]),
+          Math.max(a[0], b[0]),
+          Math.max(a[1], b[1]),
+          [a, b],
+        );
+      });
+    }
     this.shopBuildings = new Set(
       city.buildings.flatMap((building, index) => (facadeStyle(building).shops ? [index] : [])),
     );
@@ -457,7 +491,11 @@ class Placer implements FurnitureSite, DressingSite {
       } else this.addKeepout({ position: prop.position, radius: PROP_KEEPOUT });
     }
     for (const keepout of keepouts) this.addKeepout(keepout);
-    for (const { path } of city.shortcuts ?? []) {
+    for (const { path, gates } of city.shortcuts ?? []) {
+      for (const { left, right } of gates) {
+        this.addKeepout({ position: left, radius: GATE_POST_KEEPOUT });
+        this.addKeepout({ position: right, radius: GATE_POST_KEEPOUT });
+      }
       for (let i = 1; i < path.length; i++) {
         const [a, b] = [path[i - 1]!, path[i]!];
         this.shortcuts.insertBox(
@@ -582,8 +620,19 @@ class Placer implements FurnitureSite, DressingSite {
     for (const keepout of this.keepouts.near(x, y, radius + reach)) {
       if (shapeGap(shape, disc(keepout.position, 0)) < keepout.radius + radius) return false;
     }
-    if (this.onShortcut(x, y)) return false;
+    if (this.onShortcut(shape, position, reach)) return false;
+    if (this.crownTouchesWall(kind, position)) return false;
     return !this.inRampCorridor(x, y, radius);
+  }
+
+  private crownTouchesWall(kind: ScatterKind, position: Vec2): boolean {
+    const reach = canopyReach(kind, position);
+    if (reach === 0) return false;
+    for (const [a, b] of this.walls.near(position[0], position[1], reach)) {
+      if (distanceToSegment(position[0], position[1], a, b) < reach - CROWN_WALL_OVERLAP)
+        return true;
+    }
+    return false;
   }
 
   private crowded(kind: ScatterKind, position: Vec2, heading: number): boolean {
@@ -597,7 +646,29 @@ class Placer implements FurnitureSite, DressingSite {
           : Math.hypot(other.position[0] - x, other.position[1] - y) < RADIUS[other.kind] + radius;
       if (crowds) return true;
     }
-    return BUS_STOP_SHY.has(kind) && this.nearBusStop(x, y);
+    return (
+      this.crownSwallowsPole(kind, position) || (BUS_STOP_SHY.has(kind) && this.nearBusStop(x, y))
+    );
+  }
+
+  private crownSwallowsPole(kind: ScatterKind, position: Vec2): boolean {
+    const crown = canopyReach(kind, position);
+    if (crown === 0 && !CANOPY_POLES.has(kind)) return false;
+    for (const other of this.occupied.near(position[0], position[1], MAX_CANOPY_REACH)) {
+      const reach =
+        crown > 0
+          ? CANOPY_POLES.has(other.kind)
+            ? crown
+            : 0
+          : canopyReach(other.kind, other.position);
+      if (
+        reach > 0 &&
+        Math.hypot(other.position[0] - position[0], other.position[1] - position[1]) < reach
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private nearBusStop(x: number, y: number): boolean {
@@ -626,9 +697,10 @@ class Placer implements FurnitureSite, DressingSite {
     return true;
   }
 
-  private onShortcut(x: number, y: number): boolean {
-    for (const [a, b] of this.shortcuts.near(x, y, SHORTCUT_KEEPOUT)) {
-      if (distanceToSegment(x, y, a, b) < SHORTCUT_KEEPOUT) return true;
+  private onShortcut(shape: GroundShape, [x, y]: Vec2, reach: number): boolean {
+    const lane = SHORTCUT_KEEPOUT + shape.radius;
+    for (const [a, b] of this.shortcuts.near(x, y, lane + reach)) {
+      if (shapeGap(shape, { from: a, to: b, radius: 0 }) < lane) return true;
     }
     return false;
   }
@@ -685,6 +757,7 @@ export function scatterStreetLife(
   keepouts: readonly Keepout[] = [],
   crossings: readonly ZebraCrossing[] = [],
   shops: readonly ShopSite[] = [],
+  dressed = true,
 ): ScatterItem[] {
   const placer = new Placer(city, world, keepouts);
   for (const area of city.areas) {
@@ -699,9 +772,11 @@ export function scatterStreetLife(
   placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
-  dressShops(placer, shops, crossings, density);
-  for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
-  for (const road of city.roads) dressEmbankment(placer, road, density);
+  if (dressed) {
+    dressShops(placer, shops, crossings, density);
+    for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
+    for (const road of city.roads) dressEmbankment(placer, road, density);
+  }
   return placer.placed;
 }
 

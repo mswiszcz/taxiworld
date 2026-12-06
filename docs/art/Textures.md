@@ -139,7 +139,7 @@ The colour canvas is RGBA, so each new row costs `tile² × 4` bytes and the pai
 
 1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `walls_pack.png`, `roofs_pack.png`, `ground_pack.png`, `wallrelief_pack.png` and `walldetail_pack.png` in `tools/art/source/`, then the ten KTX2 files in `client/public/textures/surface/`. `basisu` output is not byte-for-byte stable between runs, so restore any pack whose tiles did not change (`git checkout -- client/public/textures/surface/<group>-*.ktx2`).
 2. Facade maps: `npm run art:facades` builds the kit, then `tools/art/facade_bake.py` renders the colour tiles and the maps through Blender in background mode.
-3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
+3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png` and the cell layout `tools/art/source/props_atlas.json`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
 
 The client loads these through `render/ktx2.ts`. See [[Client#Render pipeline]].
 
