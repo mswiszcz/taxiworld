@@ -38,8 +38,8 @@ Spec: [[Low-Poly Fidelity Plan#Phase 0 · Measure (enabler, about 1 week, parall
 
 ## Worker runs
 
-| #   | Task     | Outcome | Notes                                                                                                                                                                                    |
-| --- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #   | Task     | Outcome | Notes                                                                                                                          |
+| --- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1   | 0.1–0.6d | clean   | ~70 min, one opus run. Gate on 7867a91: 246 files / 3616 tests, lint, typecheck green. Lead untracked `tools/art/__pycache__`. |
 
 ## Findings for Phase 1
