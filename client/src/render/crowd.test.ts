@@ -108,6 +108,32 @@ describe("CrowdSpots", () => {
     });
   });
 
+  describe("when something stands on the carriageway", () => {
+    const site = {
+      isFree: (x: number, y: number) => Math.hypot(x - 100, y - 2) >= 1.5,
+      heightAt: () => 0,
+    };
+    const crowd = new CrowdSpots(
+      [
+        road([
+          [0, 0],
+          [200, 0],
+        ]),
+      ],
+      site,
+      everyone,
+    );
+    const lane = crowd.lane(0, 1, 0, 100)!;
+
+    it("lets nobody cross through it", () => {
+      expect(crowd.crossable(lane, 100)).toBe(false);
+    });
+
+    it("still lets people cross beside it", () => {
+      expect(crowd.crossable(lane, 105)).toBe(true);
+    });
+  });
+
   describe("when a spot lands on another road", () => {
     it("skips it", () => {
       const roads = [

@@ -135,9 +135,32 @@ While a fare is aboard, a seated customer rides in the rear kerbside seat: `pass
 
 ### Pavement lanes
 
-Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m) and water, and with no wall between the road edge and the lane (so no run hides inside a building). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.7 m at both ends so a whole group fits. A spot whose position is not on a run is skipped.
+Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m), water and street props ([[#Street obstacles]]), and with no wall or prop between the road edge and the lane (so no run hides inside a building). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.7 m at both ends so a whole group fits. A spot whose position is not on a run is skipped.
 
-A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road.
+A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road and nothing that blocks a lane (three lines of probes 0.7 m apart, every 1 m across), so nobody crosses through a roadworks barrier or a kerbside lamp post.
+
+### Street obstacles
+
+Nobody on foot walks, stands, waits or lands inside a street prop. `WorldView.obstructed(x, y, radius)` is the one query, and it reads the two indexes the cab already smashes props with, so there is no third:
+
+| Source                             | Index                                                                                         | Props                                                                                   | Body                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| City props, roadworks and ad slots | `CollisionWorld.hitsProp` (the `smashables` grid in `shared/src/physics.ts`)                  | stall, bin, bollard, cone, barrier; a billboard's two legs; an ad post's pole and panel | `SMASHABLE_RADIUS`; legs 0.25 m; the post panel as a 1.2 m line 0.2 m thick |
+| Street-life scatter                | `PropGrid.blocks` (`render/propHits.ts`), the grid `StreetLife` builds and `StreetSmash` hits | trees, lamp post, phone box, post box, bench, bus stop, planter                         | the circle `PROP_BODIES[kind].hitRadius` (a tree is its trunk)              |
+
+A point is blocked when it is nearer than the prop's body plus the person's radius. A billboard panel hangs above head height and blocks nothing, and a wall ad has no body. A broken prop still blocks: lanes are cached and the prop grows back.
+
+Who asks:
+
+- **Lanes, standing spots and chat pauses**: the `isFree` that `WorldView` gives `CrowdSpots` adds `obstructed` with 0.5 m. A prop on a lane line cuts the run in two, so walkers turn round before it, and a spot beside it is skipped. Lanes are sampled every 1 m with a 0.5 m radius, so no point of a run can lie inside a prop's body. Lanes are built once per segment, side and band, so this costs nothing per frame (London, every cell: 687 ms against 667 ms before, worst cell 20 ms both).
+- **Crossings**: see [[#Pavement lanes]].
+- **Leap landings**: `Reactions` tests the middle and the end of a leap with `WorldView.isFree`, which adds `obstructed` with `PERSON_WALL_RADIUS`; a blocked leap falls back to a shorter one, then to the other side.
+- **Waiting customers**: `WorldView.kerbPoint` passes the same test to `kerbside`, which then takes the other kerb or a bearing round the stop.
+- **Dogs on leads**: `Fauna` reads the `CrowdSpots` of `WorldView` (`WorldView.crowd`), so a dog never sits at a spot the crowd dropped.
+
+On London this drops 10.6 % of the standing spots (8767 to 7841): those whose place on the lane a prop takes. Before, 81 spots stood with their centre inside a prop.
+
+Not covered: a rider alighting from the cab lands 2.3 m beside it wherever the cab stopped (`Boarding.alight` checks walls and water only), a person pushed out of a car's footprint (`escapeCars`) or out of a wall (`keepOutside`) is not tested against props, the straight walk back after a leap is not tested, and protest marchers stand on a shut carriageway, where there is no scatter. Every scatter prop is a circle, so a prop longer than its circle is covered only that far.
 
 ### Walkers
 

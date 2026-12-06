@@ -15,7 +15,7 @@ import type { CityData, CollisionWorld, Vec2 } from "@taxiworld/shared";
 import { loadModel } from "../assets.ts";
 import { WATER_LIFT } from "../cityGeometry.ts";
 import { ContactShadows, type Footprint } from "../contactShadows.ts";
-import { CrowdSpots, FIGURE_SCALE, crowdLod, hash01, leashed } from "../crowd.ts";
+import { FIGURE_SCALE, crowdLod, hash01, leashed, type CrowdSpots } from "../crowd.ts";
 import {
   PUSH_RADIUS,
   Reactions,
@@ -61,6 +61,7 @@ import {
 export interface FaunaOptions {
   city: CityData;
   world: CollisionWorld;
+  crowd: CrowdSpots;
   waterLevel: (polygon: Vec2[]) => number;
   trees: readonly Vec2[];
   quality: QualityProfile["name"];
@@ -170,10 +171,7 @@ export class Fauna {
       isWater: (x, y) => world.isInWater(x, y),
     };
     const roads = new RoadIndex(city.roads);
-    this.crowd = new CrowdSpots(city.roads, {
-      isFree: (x, y) => !world.isBlocked(x, y, 0.5) && !world.isInWater(x, y),
-      heightAt: (x, y) => world.groundHeight(x, y),
-    });
+    this.crowd = options.crowd;
     this.flocks = pigeonFlocks(city, site, roads, density);
     this.cats = doorstepCats(city, site, roads, density);
     this.foxes = foxRoutes(city, site, density);

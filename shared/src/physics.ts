@@ -800,6 +800,14 @@ export class CollisionWorld {
     return out;
   }
 
+  hitsProp(x: number, y: number, radius: number): boolean {
+    for (const prop of this.smashables.at(x, y)) {
+      if (prop.floor > 0) continue;
+      if (distanceToSegment(x, y, prop).distance < radius + prop.radius) return true;
+    }
+    return false;
+  }
+
   private addWall = (a: Vec2, b: Vec2, top?: number): void => {
     this.walls.addSegment({ ax: a[0], ay: a[1], bx: b[0], by: b[1], halfWidth: 0, top });
   };

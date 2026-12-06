@@ -199,10 +199,10 @@ export class CrowdSpots {
     const opposite = this.lane(lane.segment, lane.side === 1 ? -1 : 1, lane.band, s);
     if (!opposite) return false;
     const seg = this.segments[lane.segment]!;
-    for (const along of [s - GROUP_HALF_WIDTH, s + GROUP_HALF_WIDTH]) {
+    for (const along of [s - GROUP_HALF_WIDTH, s, s + GROUP_HALF_WIDTH]) {
       for (let offset = -lane.out; offset <= lane.out; offset += LANE_STEP) {
-        this.point(lane.segment, along, offset, this.probe);
-        if (this.onRoad(this.probe.x, this.probe.y, seg.road)) return false;
+        const { x, y } = this.point(lane.segment, along, offset, this.probe);
+        if (this.onRoad(x, y, seg.road) || !this.site.isFree(x, y)) return false;
       }
     }
     return true;
