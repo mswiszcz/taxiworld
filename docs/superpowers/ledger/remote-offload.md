@@ -20,22 +20,27 @@ Ubuntu 24.04, x86_64, Ryzen 5 5600 (12 threads), 62 GB RAM, 64 GB free disk, Doc
 
 ## Tasks
 
-| #   | Task                                                               | Tier  | Branch                | Depends | Status     | Verified SHA | Next action   |
-| --- | ------------------------------------------------------------------ | ----- | --------------------- | ------- | ---------- | ------------ | ------------- |
-| T1  | `tools/remote/gate.sh` + `gate-steps.sh`                           | haiku | `ro-gate`             | —       | merged     | `af73708`    | —             |
-| T2  | Browser stack: image, `stack.sh`, `capture.sh`                     | opus  | `ro-stack`            | —       | merged     | `7343417`    | —             |
-| M   | Merge, add npm scripts, lead check                                 | lead  | `feat/remote-offload` | T1, T2  | done       | —            | —             |
-| T3  | Docs: `docs/architecture/Remote Offload.md`, `CLAUDE.md`, index    | haiku | `ro-docs`             | M       | dispatched | —            | verify report |
-| R   | Review of the merged range                                         | opus  | —                     | M       | dispatched | —            | read report   |
-| G   | Gate on the merge result with current `main`, then merge to `main` | lead  | —                     | R       | waiting    | —            | —             |
+| #   | Task                                                               | Tier  | Branch                | Depends | Status                                       | Verified SHA | Next action     |
+| --- | ------------------------------------------------------------------ | ----- | --------------------- | ------- | -------------------------------------------- | ------------ | --------------- |
+| T1  | `tools/remote/gate.sh` + `gate-steps.sh`                           | haiku | `ro-gate`             | —       | merged                                       | `af73708`    | —               |
+| T2  | Browser stack: image, `stack.sh`, `capture.sh`                     | opus  | `ro-stack`            | —       | merged                                       | `7343417`    | —               |
+| M   | Merge, add npm scripts, lead check                                 | lead  | `feat/remote-offload` | T1, T2  | done                                         | —            | —               |
+| T3  | Docs: `docs/architecture/Remote Offload.md`, `CLAUDE.md`, index    | haiku | `ro-docs`             | M       | merged                                       | `abf54e4`    | —               |
+| R   | Review of the merged range                                         | opus  | —                     | M       | done                                         | `ce99b64`    | —               |
+| G   | Gate on the merge result with current `main`, then merge to `main` | lead  | —                     | R       | green on `3c19808` (remote gate, second run) | `3c19808`    | merge to `main` |
 
 ## Worker runs
 
-| #   | Tier  | Kind         | Task             | Wall time | Outcome | Notes                                                                                                                                                                                                       |
-| --- | ----- | ------------ | ---------------- | --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | haiku | impl         | T1 gate script   | 6 min     | clean   | Script given in full; all 7 live checks done.                                                                                                                                                               |
-| 2   | opus  | spike + impl | T2 browser stack | 24 min    | clean   | GPU works through ANGLE on Vulkan with Mesa from backports. Lead reran `capture.sh`: 9 PNGs, city rendered, box left clean. Left `~/taxiworld-remote/spike/` on the box (the rm guard blocked its cleanup). |
+| #   | Tier  | Kind         | Task                      | Wall time | Outcome  | Notes                                                                                                                                                                                                       |
+| --- | ----- | ------------ | ------------------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | impl         | T1 gate script            | 6 min     | clean    | Script given in full; all 7 live checks done.                                                                                                                                                               |
+| 2   | opus  | spike + impl | T2 browser stack          | 24 min    | clean    | GPU works through ANGLE on Vulkan with Mesa from backports. Lead reran `capture.sh`: 9 PNGs, city rendered, box left clean. Left `~/taxiworld-remote/spike/` on the box (the rm guard blocked its cleanup). |
+| 3   | haiku | docs         | T3 docs                   | 3 min     | clean    | Corrected two brief slips (tag list style, which failures skip steps). Flagged the double `--out` in `capture.sh`.                                                                                          |
+| 4   | opus  | review       | merged range              | 6 min     | accurate | S1/S2/S3 0/1/8. S2: a dropped connection during `up` left containers running.                                                                                                                               |
+| 5   | opus  | fix round    | 8 review fixes (`ro-fix`) | 8 min     | clean    | Same worker as T2, resumed. Image moved to trixie, built first try.                                                                                                                                         |
 
 ## Findings
 
 - `server/src/http/parties.test.ts` › "plays through results and back to room" is load-sensitive on `main`: it passed twice on the idle box (trial, T1's run) and failed twice ("nothing arrived within 11s of game time") while T2 held the box at load 10 of 12 threads. `driveUntil` mixes fake timers with real I/O turns. Not caused by this branch. A gate that shares the box with a running stack can go red on it.
+- The same test failed in 4 of 8 gate runs on the box today, once with nothing else running there. The remote gate is only as stable as that test. Open: fix `driveUntil` so it waits for real I/O instead of one `setImmediate` turn per 500 ms of fake time.
+- Left on the box for the user to remove: `~/taxiworld-trial/` (the lead's first trial), `~/taxiworld-remote/spike/` (T2's probes; the Mac's rm guard blocked the cleanup), images `node:24.22.2-trixie` and `tw-browser:e7c5d92117ee` (superseded).
