@@ -3,24 +3,24 @@ import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { direction, hash2, lerp, pick } from "../cityMath.ts";
 import { BAY_METRES, wallSpan } from "../facadeAtlas.ts";
 import {
-  ROOFS,
-  TILE_ROOFS,
   WALL_PALETTES,
   WINDOW_PAIRS,
   jitterWall,
+  roofFamily,
   type FacadeKind,
   type FacadeStyle,
 } from "../facades.ts";
 import type { KeepOut } from "./decor/ledges.ts";
-import type { SliceEnvelope } from "./envelope.ts";
+import type { Edge, SliceEnvelope } from "./envelope.ts";
 import type { EdgeExposure } from "./exposure.ts";
 import type { Span } from "./quads.ts";
 import { gridTop, type StoreyGrid } from "./storeys.ts";
 
-export const PLOT_FRONTAGE = 24;
 export const PILASTER_WIDTH = 0.45;
 export const COLOUR_GAP = 10;
-export const COURSES = [0, 0.6, 1] as const;
+
+const PLOT_FRONTAGE = 24;
+const COURSES = [0, 0.6, 1] as const;
 
 const PLOT_WIDTHS = {
   townhouse: [8, 12],
@@ -53,6 +53,7 @@ export interface PlotLook {
 export interface Plot {
   look: PlotLook;
   spans: Span[][];
+  seed: number;
 }
 
 export interface Joint {
@@ -84,6 +85,20 @@ interface Chain {
   blocked: (edge: number, at: number) => boolean;
 }
 
+export interface Neighbour {
+  ring: readonly Vec2[];
+  style: FacadeStyle;
+  plan: SlicePlots;
+}
+
+export type Beside = (edge: number, at: 0 | 1) => string | undefined;
+
+interface Bounds {
+  previous?: PlotLook;
+  before?: string;
+  after?: string;
+}
+
 export function baseLook(style: FacadeStyle): PlotLook {
   return { wall: style.wall, windows: style.windows, roof: style.roof, course: 0 };
 }
@@ -94,6 +109,7 @@ export function planPlots(
   keepOuts: readonly KeepOut[],
   style: FacadeStyle,
   previous?: PlotLook,
+  beside: Beside = () => undefined,
 ): SlicePlots {
   const plan: SlicePlots = { plots: [], joints: [] };
   if (slice.owner !== "city" || !(style.kind in PLOT_WIDTHS)) return plan;
@@ -113,11 +129,18 @@ export function planPlots(
   const roofed = slice.roof.inner !== undefined;
   const flush = (edge: number) => roofed || slice.edges[(edge + n) % n]!.kind !== "party";
   for (const { edges, loop } of chains(slice, lengths)) {
+    const bounds: Bounds = loop
+      ? { previous }
+      : {
+          previous,
+          before: beside((edges[0]! - 1 + n) % n, 1),
+          after: beside((edges.at(-1)! + 1) % n, 0),
+        };
     const { plots, joints } = planChain(
       { edges, loop, ring: slice.ring, lengths, blocked },
       kind,
       style,
-      previous,
+      bounds,
     );
     const ends = [
       [plots[0], flush(edges[0]! - 1)],
@@ -133,6 +156,51 @@ export function planPlots(
 
 export function plotAt({ plots }: SlicePlots, edge: number, at: number): Plot | undefined {
   return plots.find((plot) => plot.spans[edge]!.some(([from, to]) => from <= at && at <= to));
+}
+
+export function nearestPlot(
+  { plots }: SlicePlots,
+  ring: readonly Vec2[],
+  [x, y]: Vec2,
+): Plot | undefined {
+  let best: Plot | undefined;
+  let gap = Infinity;
+  for (const plot of plots)
+    plot.spans.forEach((open, i) => {
+      const [a, b] = [ring[i]!, ring[(i + 1) % ring.length]!];
+      for (const [from, to] of open) {
+        const distance = segmentDistance(
+          [x, y],
+          [lerp(a[0], b[0], from), lerp(a[1], b[1], from)],
+          [lerp(a[0], b[0], to), lerp(a[1], b[1], to)],
+        );
+        if (distance < gap) [best, gap] = [plot, distance];
+      }
+    });
+  return best;
+}
+
+export function besideWalls(
+  ring: readonly Vec2[],
+  edges: readonly Pick<Edge, "kind">[],
+  exposure: readonly EdgeExposure[],
+  neighbour: (slice: number) => Neighbour | undefined,
+): Beside {
+  return (edge, at) => {
+    if (edges[edge]!.kind !== "party") return undefined;
+    const touching = exposure[edge]!.stretches.find(
+      ({ from, to, contact }) =>
+        (at === 0 ? from <= FIT : to >= 1 - FIT) &&
+        contact.kind === "solid" &&
+        !contact.sibling &&
+        contact.slice !== undefined,
+    );
+    const slice = touching?.contact.kind === "solid" ? touching.contact.slice : undefined;
+    const other = slice === undefined ? undefined : neighbour(slice);
+    if (!other) return undefined;
+    const corner = ring[(edge + at) % ring.length]!;
+    return nearestPlot(other.plan, other.ring, corner)?.look.wall ?? other.style.wall;
+  };
 }
 
 export function storeyBands(
@@ -170,6 +238,13 @@ function lab(color: Color): [number, number, number] {
   ].map((t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116));
   const [fx, fy, fz] = xyz as [number, number, number];
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+function segmentDistance([x, y]: Vec2, [ax, ay]: Vec2, [bx, by]: Vec2): number {
+  const [dx, dy] = [bx - ax, by - ay];
+  const length = dx * dx + dy * dy;
+  const t = length > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t);
 }
 
 function deepBehind(ring: Vec2[], spans: readonly Span[][]): boolean {
@@ -222,11 +297,11 @@ function planChain(
   { edges, loop, ring, lengths, blocked }: Chain,
   kind: PlotKind,
   style: FacadeStyle,
-  previous?: PlotLook,
+  plotBounds: Bounds,
 ): SlicePlots {
   const n = ring.length;
   const total = edges.reduce((sum, edge) => sum + lengths[edge]!, 0);
-  if (total <= PLOT_FRONTAGE && !previous) return { plots: [], joints: [] };
+  if (total <= PLOT_FRONTAGE && !plotBounds.previous) return { plots: [], joints: [] };
   const offsets: number[] = [];
   const cuts = edges.reduce<Cut[]>((found, edge, k) => {
     const offset = k > 0 ? offsets[k - 1]! + lengths[edges[k - 1]!]! : 0;
@@ -258,7 +333,7 @@ function planChain(
       : (partition(points, PLOT_WIDTHS[kind], roll) ?? partition(points, ANY_WIDTH, roll));
   if (!chosen) return { plots: [], joints: [] };
   const bounds = [0, ...chosen];
-  const looks = plotLooks(bounds.length - 1, kind, style, loop, roll, previous);
+  const looks = plotLooks(bounds.length - 1, kind, style, loop, roll, plotBounds);
   const plots = looks.map((look, p): Plot => {
     const [low, high] = [points[bounds[p]!]!, points[bounds[p + 1]!]!];
     const spans: Span[][] = ring.map(() => []);
@@ -271,7 +346,7 @@ function planChain(
       const [from, to] = [Math.max(low, start), Math.min(high, start + length)];
       if (to - from > FIT) spans[edge]!.push([(from - start) / length, (to - start) / length]);
     });
-    return { look, spans };
+    return { look, spans, seed: roll(900 + p) };
   });
   const joints = chosen.slice(0, -1).map((index) => {
     const { edge, at } = cuts[index - 1]!;
@@ -316,36 +391,36 @@ function plotLooks(
   style: FacadeStyle,
   loop: boolean,
   roll: (salt: number) => number,
-  before?: PlotLook,
+  { previous, before, after }: Bounds,
 ): PlotLook[] {
-  const own: PlotLook = { ...baseLook(style), course: pick(COURSES, roll(800)) };
-  const looks: PlotLook[] = before ? [] : [own];
-  const roofs = style.roofShape === "pitched" ? TILE_ROOFS : ROOFS;
-  for (let p = looks.length; p < count; p++) {
+  const looks: PlotLook[] = [];
+  const roofs = roofFamily(style);
+  for (let p = 0; p < count; p++) {
     const salt = (k: number) => roll(810 + p * 8 + k);
-    const previous = looks[p - 1] ?? before!;
-    const beside = [
-      previous.wall,
-      ...(loop && p > 0 && p === count - 1 ? [looks[0]!.wall] : []),
-    ].map((hex) => new Color(hex));
+    const last = looks[p - 1] ?? previous;
+    const avoid = [
+      last?.wall,
+      p === 0 ? before : undefined,
+      p === count - 1 && !loop ? after : undefined,
+      loop && p > 0 && p === count - 1 ? looks[0]!.wall : undefined,
+    ].flatMap((hex) => (hex === undefined ? [] : [new Color(hex)]));
     const gap = (hex: string) =>
-      Math.min(...beside.map((other) => colourDistance(new Color(hex), other)));
+      Math.min(Infinity, ...avoid.map((other) => colourDistance(new Color(hex), other)));
+    if (p === 0 && !previous && gap(style.wall) >= COLOUR_GAP) {
+      looks.push({ ...baseLook(style), course: pick(COURSES, roll(800)) });
+      continue;
+    }
     const tones = WALL_PALETTES[kind].map((hex) => jitterWall(hex, salt(0), salt(1)));
     const apart = tones.filter((hex) => gap(hex) >= COLOUR_GAP);
     const wall =
       apart.length > 0
         ? pick(apart, salt(2))
         : tones.reduce((best, hex) => (gap(hex) > gap(best) ? hex : best));
+    const other = roofs.filter((roof) => roof !== last?.roof);
     looks.push({
       wall,
       windows: pick(WINDOW_PAIRS[kind], salt(3)),
-      roof:
-        style.roofShape === "flat"
-          ? style.roof
-          : pick(
-              roofs.filter((roof) => roof !== previous.roof),
-              salt(4),
-            ),
+      roof: other.length > 0 ? pick(other, salt(4)) : style.roof,
       course: pick(COURSES, salt(5)),
     });
   }

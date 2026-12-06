@@ -185,8 +185,8 @@ export const SIGN_COLORS = [
   "#3A6B6A",
   "#93435B",
 ] as const;
-export const ROOFS = ["#5A6272", "#4F5868", "#6B5E57", "#596273"];
-export const TILE_ROOFS = ["#5A6272", "#4F5868", "#9A4A3A", "#6B5E57"];
+const ROOFS = ["#5A6272", "#4F5868", "#6B5E57", "#596273"];
+const TILE_ROOFS = ["#5A6272", "#4F5868", "#9A4A3A", "#6B5E57"];
 const FLAT_ROOFS = [
   "#636C7D",
   "#576172",
@@ -255,6 +255,12 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
   if (style.roofShape === "mansard" && area >= GREEN_ROOF_AREA)
     return { ...style, roof: pick(WARM_FLAT_ROOFS, roll(9)) };
   return style;
+}
+
+export function roofFamily({ roofShape, roof }: FacadeStyle): readonly string[] {
+  if (roofShape === "pitched") return TILE_ROOFS;
+  if (roofShape === "flat") return [roof];
+  return WARM_FLAT_ROOFS.includes(roof) ? WARM_FLAT_ROOFS : ROOFS;
 }
 
 export function flatRoof(area: number, unit: number): string {

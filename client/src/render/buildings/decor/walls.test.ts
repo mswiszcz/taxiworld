@@ -205,8 +205,8 @@ describe("bodyQuads", () => {
     const look = (wall: string, windows: number) => ({ wall, windows, roof: "#5A6272", course: 0 });
     const plots: SlicePlots = {
       plots: [
-        { look: look("#C8553D", ATLAS_ROWS.sash), spans: [[[0, 0.6]], [], [], []] },
-        { look: look("#9E4232", ATLAS_ROWS.arched), spans: [[[0.6, 1]], [], [], []] },
+        { look: look("#C8553D", ATLAS_ROWS.sash), spans: [[[0, 0.6]], [], [], []], seed: 0 },
+        { look: look("#9E4232", ATLAS_ROWS.arched), spans: [[[0.6, 1]], [], [], []], seed: 1 },
       ],
       joints: [{ edge: 0, at: 0.6 }],
     };
