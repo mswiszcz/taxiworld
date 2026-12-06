@@ -46,7 +46,7 @@ UNBAKED = (0.18, 0.18, 0.18, 1.0)
 KTX2_SIZES = (1024, 512, 256)
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
-SAMPLE_GRID = 6
+BAKE_LIMIT = 60000
 SURFACE_LIMIT = 6000
 FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E", "nose": "#FFFFFF"}
 FACE_PART = re.compile(rf"^({'|'.join((*core.FACE_PARTS, core.NOSE))})(\.\d+)?$")
@@ -94,25 +94,27 @@ def import_meshes(path):
     return meshes
 
 
-def surface_samples(mesh):
-    """Vertices plus a barycentric grid on every triangle, so a slice through a large low-poly triangle is still
-    sampled across its full width."""
+def triangle_corners(mesh):
     mesh.calc_loop_triangles()
     vertices = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
     mesh.vertices.foreach_get("co", vertices)
-    vertices = vertices.reshape(-1, 3)
     corners = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
     mesh.loop_triangles.foreach_get("vertices", corners)
-    a, b, c = (vertices[corners[i::3]] for i in range(3))
-    grid = np.array([(i, j, SAMPLE_GRID - i - j) for i in range(SAMPLE_GRID + 1) for j in range(SAMPLE_GRID + 1 - i)]) / SAMPLE_GRID
-    inside = np.einsum("gk,kti->gti", grid, np.stack([a, b, c])).reshape(-1, 3)
-    return np.concatenate([vertices, inside])
+    return vertices.reshape(-1, 3)[corners.reshape(-1, 3)]
 
 
 def points_of(objects):
-    points = np.concatenate([surface_samples(obj.data) for obj in objects])
-    stride = max(1, len(points) // POINT_LIMIT)
-    return [tuple(point) for point in points[::stride].tolist()]
+    """POINT_LIMIT surface points spread by area over the objects' triangles, however many triangles they have, so a
+    slice through a large low-poly triangle is sampled across its full width and a raw scan costs no more than a kit
+    mesh. Seeded, so a delivery always gives the same landmarks."""
+    corners = np.concatenate([triangle_corners(obj.data) for obj in objects])
+    a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    random = np.random.default_rng(0)
+    pick = random.choice(len(area), size=POINT_LIMIT, p=area / area.sum())
+    root, split = np.sqrt(random.random((POINT_LIMIT, 1))), random.random((POINT_LIMIT, 1))
+    points = (1 - root) * a[pick] + root * (1 - split) * b[pick] + root * split * c[pick]
+    return [tuple(point) for point in points.tolist()]
 
 
 def transform(objects, matrix):
@@ -426,11 +428,17 @@ def reference_skeleton(out, body):
     return points
 
 
-def export_checked(root, output, models, scratch, family):
-    """Exports `root` as `<output>.glb` into scratch and runs the art:check rules on it; returns (staged, final)."""
+def export_checked(root, output, models, scratch, family, fit=None):
+    """Exports `root` as `<output>.glb` into scratch, marks a female piece with how it was fitted and runs the art:check
+    rules on it; returns (staged, final)."""
     filename = f"{output}.glb"
     staged = os.path.join(scratch, filename)
     export_glb(root, staged)
+    if fit:
+        with open(staged, "rb") as file:
+            marked = core.with_fit(file.read(), fit)
+        with open(staged, "wb") as file:
+            file.write(marked)
     problems = art_check(staged, family)
     if problems:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -491,6 +499,9 @@ def main():
             fail("\n".join(problems) + "\nPieces must sit on the base body; see docs/art/Model Delivery.md")
 
     high = join("high", sources)
+    if tri_count(high) > BAKE_LIMIT:
+        raw, high = high, decimated(high, BAKE_LIMIT, "high")
+        bpy.data.objects.remove(raw)
     low = decimated(high, budget["trisPerRoot"] - face_tris, "low")
     image, atlas_path = load_atlas(args.source, spec.atlas, slot)
     unwrap(low, slot)
@@ -528,10 +539,19 @@ def main():
     shipped = kind != "animal"
     models = os.path.join(args.out, "models") if shipped else os.path.join(args.source, "animals")
     scratch = staging(models)
-    written = [export_checked(root, output, models, scratch, family)]
+    hand_fitted = piece and args.body == "female"
+    written = [export_checked(root, output, models, scratch, family, core.FIT_HAND if hand_fitted else None)]
     if female_points is not None:
-        refit(name, kind, low, root, weights, bones, female_points)
-        written.append(export_checked(root, f"{name}_f", models, scratch, family))
+        female_path = os.path.join(models, f"{name}_f.glb")
+        existing = None
+        if os.path.exists(female_path):
+            with open(female_path, "rb") as file:
+                existing = file.read()
+        if core.refit_replaces(existing):
+            refit(name, kind, low, root, weights, bones, female_points)
+            written.append(export_checked(root, f"{name}_f", models, scratch, family, core.FIT_AUTO))
+        else:
+            print(f"intake: {name}_f.glb is hand-fitted: kept (deliver with --body female to replace it, or delete it to refit)")
     moves = stage_atlas(image, atlas_path, os.path.join(args.out, "textures") if shipped else None, scratch)
     publish([*written, *moves], scratch)
     for _, path in written:

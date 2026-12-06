@@ -28,6 +28,8 @@ run "$work/in/body_base_female.glb"
 run "$work/in/hair_neat.glb"
 run "$work/in/top_tshirt.glb"
 run "$work/in/top_tshirt.glb" --body female
+run "$work/in/top_tshirt.glb"
+grep -q '^intake: top_tshirt_f.glb is hand-fitted: kept' "$work/intake.log" || { echo "intake_dryrun: the hand-fitted top_tshirt_f.glb was not kept" >&2; exit 1; }
 run "$work/in/top_bomber.glb"
 run "$work/in/cat.glb" --height 0.45
 
