@@ -1531,12 +1531,6 @@ h3 {
   font: 700 12px var(--body);
 }
 
-.hud-objective-distance {
-  --stroke: 0.18em;
-  color: var(--taxi);
-  font-size: clamp(16px, 1.8vw, 22px);
-}
-
 .hud-mission {
   background: var(--hud-surface);
   border: 1px solid transparent;
@@ -2045,6 +2039,13 @@ h3 {
   width: var(--minimap-size);
 }
 
+.hud-minimap-compass {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  transform: rotate(var(--minimap-north, 0rad));
+}
+
 .hud-minimap-north {
   background: var(--stop);
   border: 2px solid var(--outline);
@@ -2056,8 +2057,8 @@ h3 {
   position: absolute;
   text-align: center;
   text-shadow: 0 1px 0 var(--outline);
-  top: -9px;
-  transform: translateX(-50%);
+  top: 0;
+  transform: translateX(-50%) rotate(calc(-1 * var(--minimap-north, 0rad)));
   width: 22px;
 }
 
@@ -2089,7 +2090,11 @@ h3 {
   box-shadow: none;
 }
 
-.hud[data-map="overlay"] .hud-minimap-north {
+.hud[data-map="full"] .hud-minimap-north {
+  top: -9px;
+}
+
+.hud[data-map="overlay"] .hud-minimap-compass {
   display: none;
 }
 
@@ -2240,6 +2245,7 @@ h3 {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 14px;
+  scrollbar-color: var(--taxi) transparent;
 }
 
 .menu-actions {
@@ -2331,6 +2337,29 @@ h3 {
 .menu-option input:focus-visible + span {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
+}
+
+.menu-choice:disabled .menu-option {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.menu-choice-note {
+  align-self: center;
+  font-size: 13px;
+  margin: 0 0 0 4px;
+}
+
+.menu-panel[data-more="below"] {
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+
+.menu-panel[data-more="above"] {
+  mask-image: linear-gradient(transparent, #000 40px);
+}
+
+.menu-panel[data-more="both"] {
+  mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 
 .results-card {
@@ -3154,10 +3183,6 @@ html.touch .hud-objective-detail {
   font-size: 11px;
 }
 
-html.touch .hud-objective-distance {
-  font-size: 14px;
-}
-
 html.touch .hud-combo-label {
   font-size: clamp(18px, 6vh, 30px);
 }
@@ -3364,6 +3389,17 @@ html.touch .menu-option span {
 @media (max-height: 500px) {
   .modal-card {
     gap: 8px;
+  }
+
+  .menu-settings {
+    gap: 8px;
+  }
+
+  .menu-choice-legend {
+    float: left;
+    line-height: 40px;
+    margin: 0;
+    width: 7.5em;
   }
 
   .modal-card h2 {

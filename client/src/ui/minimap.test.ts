@@ -1,10 +1,17 @@
 import type { CityData, CityEvent, Shortcut } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FLAG_GLYPH } from "../game/minimapRoute.ts";
 import { Minimap, type MinimapState } from "./minimap.ts";
 
 const EVENT_RED = "#e5484d";
 const SHORTCUT_GOLD = "#ffd23f";
 const INK = "#1b1b1f";
+const CARRYING = "#3be37a";
+const HUNTING = "#ffc21a";
+const ROUTE_COLOURS = [CARRYING, HUNTING];
+const SMALL_DISC_SIZE = 256;
+const DISC_CENTRE = SMALL_DISC_SIZE / 2;
+const FLAG_RIM = 4;
 
 interface Stroke {
   lineWidth: number;
@@ -14,16 +21,29 @@ interface Stroke {
 }
 
 type SourceRect = [number, number, number, number];
+type Matrix = [number, number, number, number, number, number];
+
+interface Draw {
+  source: SourceRect;
+  transform: Matrix;
+}
 
 interface StubContext {
   strokes: Stroke[];
-  draws: SourceRect[];
+  draws: Draw[];
   dashes: number[][];
+  properties: Map<string, string>;
+}
+
+interface StubCanvas {
+  width: number;
+  height: number;
 }
 
 function stubContext(): StubContext {
   let dash: number[] = [];
   let path: [number, number][] = [];
+  let transform: Matrix = [1, 0, 0, 1, 0, 0];
   const state: Record<string | symbol, unknown> = {
     strokes: [],
     draws: [],
@@ -48,8 +68,12 @@ function stubContext(): StubContext {
       dash = next;
       (state.dashes as number[][]).push(next);
     },
+    setTransform: (...next: Matrix) => {
+      transform = next;
+    },
+    createLinearGradient: () => ({ addColorStop: () => {} }),
     drawImage: (_image: unknown, sx: number, sy: number, sw: number, sh: number) => {
-      (state.draws as SourceRect[]).push([sx, sy, sw, sh]);
+      (state.draws as Draw[]).push({ source: [sx, sy, sw, sh], transform });
     },
   };
   return new Proxy(state, {
@@ -57,14 +81,14 @@ function stubContext(): StubContext {
   }) as unknown as StubContext;
 }
 
-function stubDocument(): StubContext[] {
+function stubDocument(canvases: StubCanvas[] = []): StubContext[] {
   const contexts: StubContext[] = [];
   vi.stubGlobal("window", { devicePixelRatio: 1 });
   vi.stubGlobal("document", {
     createElement: () => {
       const context = stubContext();
       contexts.push(context);
-      return {
+      const canvas = {
         getContext: () => context,
         setAttribute: () => {},
         className: "",
@@ -73,6 +97,8 @@ function stubDocument(): StubContext[] {
         clientWidth: 400,
         clientHeight: 300,
       };
+      canvases.push(canvas);
+      return canvas;
     },
   });
   return contexts;
@@ -125,6 +151,29 @@ const shutEvent = (): CityEvent => ({
 
 const roadworksEvent = (): CityEvent => ({ ...shutEvent(), kind: "roadworks" });
 
+const EPSILON = 1e-6;
+
+const within = ([x, y, w, h]: SourceRect, canvas: StubCanvas) =>
+  x >= -EPSILON &&
+  y >= -EPSILON &&
+  x + w <= canvas.width + EPSILON &&
+  y + h <= canvas.height + EPSILON;
+
+const corners = ({ width, height }: StubCanvas): [number, number][] => [
+  [0, 0],
+  [width, 0],
+  [0, height],
+  [width, height],
+];
+
+const invert = ([a, b, c, d, e, f]: Matrix, [x, y]: [number, number]): [number, number] => {
+  const det = a * d - b * c;
+  return [(d * (x - e) - c * (y - f)) / det, (a * (y - f) - b * (x - e)) / det];
+};
+
+const covers = ([x, y, w, h]: SourceRect, [px, py]: [number, number]) =>
+  px >= x - 1 && py >= y - 1 && px <= x + w + 1 && py <= y + h + 1;
+
 const endBars = (strokes: Stroke[], width = 2) =>
   strokes.filter((stroke) => stroke.lineWidth === width && stroke.strokeStyle === EVENT_RED);
 
@@ -136,6 +185,7 @@ const state = (): MinimapState => ({
   parcels: [],
   destination: undefined,
   route: [],
+  routed: true,
   cabs: [],
   landmarks: [],
 });
@@ -162,21 +212,53 @@ describe("Minimap", () => {
       minimap.setMode(mode);
       minimap.draw(state());
       const layer = contexts.at(-1)!;
-      expect(contexts).toHaveLength(3);
+      expect(contexts).toHaveLength(4);
       expect(endBars(layer.strokes, 3.2)).toHaveLength(2);
     });
   });
 
-  describe("when following with a heading", () => {
-    it("samples the layer ahead of the cab", () => {
-      const contexts = stubDocument();
+  describe.each([0, 0.7, Math.PI / 2, 2.5, Math.PI, -1.2])("when heading %s", (heading) => {
+    const bigCity = city({ bounds: { minX: -5000, minY: -5000, maxX: 5000, maxY: 5000 } });
+
+    it.each(["small", "medium"] as const)("fills the %s disc", (mode) => {
+      const canvases: StubCanvas[] = [];
+      const contexts = stubDocument(canvases);
+      const minimap = new Minimap(bigCity, []);
+      minimap.setMode(mode);
+      minimap.draw({ ...state(), position: [120, -340], heading });
+      const ground = canvases[2]!;
+      for (const { source } of contexts[0]!.draws) expect(within(source, ground)).toBe(true);
+      const sample = contexts[2]!.draws[0]!;
+      for (const corner of corners(ground)) {
+        expect(covers(sample.source, invert(sample.transform, corner))).toBe(true);
+      }
+    });
+  });
+
+  describe("when the cab is at the city edge", () => {
+    it("samples only inside the city layer", () => {
+      const canvases: StubCanvas[] = [];
+      const contexts = stubDocument(canvases);
       const minimap = new Minimap(city(), []);
-      minimap.draw({ ...state(), heading: Math.PI / 2 });
-      const [sx, sy, sw, sh] = contexts[0]!.draws[0]!;
-      const centreColumn = 25;
-      const centreRow = 55;
-      expect(sx + sw / 2).toBeCloseTo(centreColumn);
-      expect(sy + sh / 2).toBeCloseTo(centreRow);
+      minimap.draw({ ...state(), position: [0, 0], heading: 0.4 });
+      const [left, top, width, height] = contexts[2]!.draws[0]!.source;
+      expect(left).toBe(0);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(left + width).toBeLessThanOrEqual(canvases[1]!.width);
+      expect(top + height).toBe(canvases[1]!.height);
+    });
+  });
+
+  describe("with the see-through map", () => {
+    it("paints no backdrop", () => {
+      const contexts = stubDocument();
+      const fills: string[] = [];
+      const minimap = new Minimap(city(), []);
+      minimap.setMode("overlay");
+      const visible = contexts[0]! as unknown as Record<string, unknown>;
+      visible.fillRect = () => fills.push(visible.fillStyle as string);
+      minimap.draw(state());
+      expect(fills).toEqual([]);
     });
   });
 
@@ -246,6 +328,64 @@ describe("Minimap", () => {
       const contexts = stubDocument();
       new Minimap(city(), []);
       expect(contexts[1]!.dashes.some((dash) => dash.length > 0)).toBe(false);
+    });
+  });
+
+  describe("without a route", () => {
+    const destination: [number, number] = [200, 0];
+    const POLE = [-1.5, -20, 3, 21];
+
+    const routeStrokes = (context: StubContext) =>
+      context.strokes.filter((stroke) => ROUTE_COLOURS.includes(stroke.strokeStyle));
+
+    const recordFills = (context: StubContext) => {
+      const fills: number[][] = [];
+      const visible = context as unknown as Record<string, unknown>;
+      visible.fillRect = (...args: number[]) => fills.push(args);
+      return fills;
+    };
+
+    describe.each(["small", "full"] as const)("with the %s map", (mode) => {
+      it("strokes no route line and still draws the flag", () => {
+        const contexts = stubDocument();
+        const minimap = new Minimap(city(), []);
+        const fills = recordFills(contexts[0]!);
+        minimap.setMode(mode);
+        minimap.draw({ ...state(), destination, routed: false });
+        expect(routeStrokes(contexts[0]!)).toEqual([]);
+        expect(fills).toContainEqual(POLE);
+      });
+    });
+
+    it("keeps the pinned flag inside the disc", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), []);
+      const visible = contexts[0]! as unknown as Record<string, unknown>;
+      const flags: [number, number][] = [];
+      let at: [number, number] = [NaN, NaN];
+      visible.translate = (x: number, y: number) => {
+        at = [x, y];
+      };
+      visible.fillRect = (...args: number[]) => {
+        if (args.every((value, index) => value === POLE[index])) flags.push(at);
+      };
+      minimap.setMode("small");
+      minimap.draw({ ...state(), destination: [50 + 2000, 0], routed: false });
+      expect(routeStrokes(contexts[0]!)).toEqual([]);
+      expect(flags).toHaveLength(1);
+      const [x, y] = flags[0]!;
+      const reach = FLAG_GLYPH.corners.map(([cx, cy]) =>
+        Math.hypot(x + cx - DISC_CENTRE, y + cy - DISC_CENTRE),
+      );
+      expect(Math.max(...reach)).toBeCloseTo(DISC_CENTRE - FLAG_RIM);
+    });
+
+    it("keeps the straight line when the route is on", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), []);
+      minimap.setMode("small");
+      minimap.draw({ ...state(), destination, routed: true });
+      expect(routeStrokes(contexts[0]!).map((stroke) => stroke.strokeStyle)).toEqual([CARRYING]);
     });
   });
 });

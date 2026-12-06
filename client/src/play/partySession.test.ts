@@ -354,6 +354,19 @@ describe("PartySession", () => {
     });
   });
 
+  describe("with party settings", () => {
+    it("has none before the first state", () => {
+      expect(harness().session.settings()).toBeUndefined();
+    });
+
+    it("follows the latest state", () => {
+      const { receive, session } = harness();
+      receive(state());
+      receive(state({ settings: { ...DEFAULT_PARTY_SETTINGS, gps: false } }));
+      expect(session.settings()?.gps).toBe(false);
+    });
+  });
+
   describe("with a fatal party error", () => {
     it("stops reconnecting and exits", () => {
       const { receive, socket, callbacks } = harness();

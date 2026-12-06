@@ -402,7 +402,7 @@ Seven named shortcuts sit in London. Each is a hand-authored path that the road 
 
 ### Marking and keep-out
 
-- At each end gate a sign reads `SHORTCUT` over the shortcut's name. Traffic cones stand at both ends of every gate, checkpoints included ([[UI and VFX#Markers]]).
+- Traffic cones stand at both ends of every gate, checkpoints included ([[UI and VFX#Markers]]).
 - A shut street or roadworks stretch never comes within **30 m** of an end gate's midpoint (checkpoints do not count) (`SHORTCUT_GATE_KEEPOUT`, `shared/src/cityEvents.ts`).
 
 ## Coins
@@ -656,6 +656,7 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 - Bots: `off` adds none; `few` (the default) fills to `fewBotsCabs` = **6** cabs in total; `busy` fills to the top of the map's suggested range. `partyBotTarget` is the total cab count, and bots are `max(0, target − humans)`. With 6 or more humans, `few` adds no bots.
 - Suggested cabs (`PARTY_MAPS`): districts **2–8**, All of Central London **4–12**. So `busy` is 8 cabs on a district and 12 on London.
 - Timer (`sharedClock`): `null` (the default) gives every human a **personal clock**. A number from `SHARED_CLOCK_CHOICES` (60, 90, 120, 180, 240 or 300 s) gives everyone one **shared clock** of that length, see [[#Shared clock]].
+- GPS (`gps`): a host checkbox, default **on**. Off hides the route ribbon, the guide arrow and the road route on the minimap for everyone in the party; the drop-off beacon, the minimap flag and the straight-line distance stay. See [[Navigation#GPS]].
 - Every cab, human or bot, waits held still at its own spread-out spawn until GO. Humans get the farthest-apart points first.
 
 ### Timing

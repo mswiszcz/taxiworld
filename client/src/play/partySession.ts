@@ -6,6 +6,7 @@ import {
   type HelloRequest,
   type PartyClientMessage,
   type PartyResultsMessage,
+  type PartySettings,
   type PartyStateMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
@@ -71,6 +72,7 @@ export class PartySession {
   private card: Card | undefined;
   private shown: PartyScreen["kind"] | undefined;
   private adFor: PartyResultsMessage | undefined;
+  private latestSettings: PartySettings | undefined;
   private adPending = false;
   private closed = false;
   private link: string | null = null;
@@ -101,6 +103,10 @@ export class PartySession {
 
   covered(): boolean {
     return this.card !== undefined;
+  }
+
+  settings(): PartySettings | undefined {
+    return this.latestSettings;
   }
 
   leave(): void {
@@ -152,7 +158,10 @@ export class PartySession {
     }
     this.run(this.flow.receive(message, this.options.now()));
     if (this.closed) return;
-    if (message.t === "partyState") this.options.callbacks.stateChanged(message);
+    if (message.t === "partyState") {
+      this.latestSettings = message.settings;
+      this.options.callbacks.stateChanged(message);
+    }
     if (
       message.t === "welcome" ||
       message.t === "snapshot" ||

@@ -21,6 +21,7 @@ import {
   type SlalomLesson,
   type Vec2,
 } from "@taxiworld/shared";
+import { dropoffLabel } from "../game/objective.ts";
 import { bearingTo } from "../game/navigation.ts";
 import { Cones, type PlacedCone } from "./cones.ts";
 import { toScene } from "./coords.ts";
@@ -153,7 +154,8 @@ export class LessonMarkers {
     const pickup = run.step % 2 === 0;
     if (target && pickup) this.ring.show(...this.ground(target), time);
     else this.ring.hide();
-    if (target && !pickup) this.beacon.show(...this.ground(target), DROPOFF_LABEL);
+    if (target && !pickup)
+      this.beacon.show(...this.ground(target), dropoffLabel(DROPOFF_LABEL, undefined));
     else this.beacon.hide();
     this.beacon.animate(time);
   }
