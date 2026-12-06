@@ -1,4 +1,12 @@
-import type { BlockadeProp, CityData, Road, SmashableKind, SmashableProp, Vec2 } from "./city.ts";
+import type {
+  BlockadeProp,
+  CityData,
+  Road,
+  ShortcutGate,
+  SmashableKind,
+  SmashableProp,
+  Vec2,
+} from "./city.ts";
 import { dropoffPoints } from "./dropoff.ts";
 import {
   blockadeSpan,
@@ -55,6 +63,7 @@ const ROADWORKS_MAX_LENGTH = 70;
 const ROADWORKS_MIN_WIDTH = 7;
 const PERIMETER_MARGIN = 30;
 const BLOCKADE_CLEARANCE = 30;
+const SHORTCUT_GATE_KEEPOUT = 30;
 const RAMP_CLEARANCE = 15;
 const BRIDGE_CLEARANCE = 20;
 const WATER_STEP = 1;
@@ -127,6 +136,7 @@ class EventPicker {
   private readonly blockades: BlockadeProp[];
   private readonly ramps: Vec2[];
   private readonly bridgePoints: Vec2[];
+  private readonly shortcutGates: Vec2[];
   private readonly shutSpans: Span[];
   private readonly roadworksSpans: Span[];
   private readonly spawnBudget: number;
@@ -145,6 +155,9 @@ class EventPicker {
     this.blockades = city.props.filter(isBlockade);
     this.ramps = city.props.filter((prop) => prop.kind === "ramp").map((prop) => prop.position);
     this.bridgePoints = city.roads.filter((road) => road.bridge).flatMap((road) => road.points);
+    this.shortcutGates = (city.shortcuts ?? []).flatMap(({ gates }) =>
+      [gates[0]!, gates.at(-1)!].map(gateMidpoint),
+    );
     this.spawnBudget = Math.floor(city.spawnPoints.length * MAX_SPAWN_SHARE);
     this.target = eventTarget(city.bounds);
     const spans = candidateSpans(city.roads);
@@ -255,6 +268,7 @@ class EventPicker {
       ) &&
       this.ramps.every((point) => distanceToPath(...point, path) >= RAMP_CLEARANCE) &&
       this.bridgePoints.every((point) => distanceToPath(...point, path) >= BRIDGE_CLEARANCE) &&
+      this.shortcutGates.every((gate) => distanceToPath(...gate, path) >= SHORTCUT_GATE_KEEPOUT) &&
       !samplePath(path, WATER_STEP).some(([x, y]) => this.world.isInWater(x, y))
     );
   }
@@ -590,6 +604,10 @@ function roundTenth(value: number): number {
 
 function roundPoint([x, y]: Vec2): Vec2 {
   return [roundTenth(x), roundTenth(y)];
+}
+
+function gateMidpoint({ left, right }: ShortcutGate): Vec2 {
+  return [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2];
 }
 
 function roundHeading(heading: number): number {

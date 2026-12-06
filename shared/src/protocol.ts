@@ -535,7 +535,7 @@ export type GameEvent =
   | { kind: "scare"; net: number; bonus: number }
   | { kind: "sight"; net: number; landmark: number; amount: number; bonus: number }
   | { kind: "fareFailed"; net: number }
-  | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number }
+  | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number; shortcut?: string }
   | { kind: "splash"; net: number }
   | {
       kind: "poach";

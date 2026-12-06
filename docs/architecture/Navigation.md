@@ -62,6 +62,15 @@ The route is planned on the day's road graph. The client builds it from the city
 - Roadworks ends are not props, and smashables are not walls: routes go through roadworks. The cones and barriers break on contact.
 - Drop-off points are computed again on the day's city (`dropoffPoints`). The picker keeps them 20 m from shut paths and rejects any day where one loses its route.
 
+## Shortcuts
+
+A shortcut path is never an edge of the road graph, so guidance, bot routes and traffic do not use shortcuts.
+
+- `RoadGraph` takes only `major`, `minor` and `service` roads, and the traffic network skips `pedestrian` roads (`server/src/game/roadNetwork.ts`). The two London footbridges are pedestrian roads, so they are outside both.
+- Fare time limits come from the graph route ([[Game Rules#Fare timer]]), so a shortcut changes no fare's time limit.
+- A shortcut has its own limit, `maxSeconds`. The London tests check that each path is shorter than the road route between its ends ([[Game Rules#Shortcuts]]).
+- The minimap draws each path as a dashed gold line. It is a marker, not a route.
+
 ## Minimap
 
 `M` cycles four sizes: small → medium → full → see-through → small (`nextMinimapMode` in `client/src/game/minimapMode.ts`). The size is not saved, and `M` does nothing in touch mode, even with a keyboard attached (`runCommand` checks `isTouchMode()`).

@@ -53,7 +53,7 @@ export interface Keepout {
 
 export type ScatterCity = Pick<
   CityData,
-  "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints"
+  "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints" | "shortcuts"
 >;
 
 export const RADIUS: Record<ScatterKind, number> = {
@@ -85,6 +85,7 @@ const SPAWN_KEEPOUT = 3;
 const PROP_KEEPOUT = 1.5;
 const BLOCKADE_MARGIN = 4;
 const JUNCTION_KEEPOUT = 7;
+const SHORTCUT_KEEPOUT = 4;
 const RAMP_RUN_UP = 40;
 const RAMP_LANDING = 20;
 
@@ -239,6 +240,7 @@ class Placer {
   private readonly footprints: FootprintIndex;
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
+  private readonly shortcuts = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly ramps: RampProp[];
 
   constructor(
@@ -289,6 +291,18 @@ class Placer {
       } else this.addKeepout({ position: prop.position, radius: PROP_KEEPOUT });
     }
     for (const keepout of keepouts) this.addKeepout(keepout);
+    for (const { path } of city.shortcuts ?? []) {
+      for (let i = 1; i < path.length; i++) {
+        const [a, b] = [path[i - 1]!, path[i]!];
+        this.shortcuts.insertBox(
+          Math.min(a[0], b[0]),
+          Math.min(a[1], b[1]),
+          Math.max(a[0], b[0]),
+          Math.max(a[1], b[1]),
+          [a, b],
+        );
+      }
+    }
   }
 
   get placed(): ScatterItem[] {
@@ -317,6 +331,7 @@ class Placer {
       }
     }
     if (this.inRampCorridor(x, y, radius)) return false;
+    if (this.onShortcut(x, y)) return false;
     for (const other of this.occupied.near(x, y, radius + 2.5)) {
       const gap = RADIUS[other.kind] + radius;
       if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return false;
@@ -338,6 +353,13 @@ class Placer {
       if (distanceToSegment(x, y, a, b) < half + clearance) return false;
     }
     return true;
+  }
+
+  private onShortcut(x: number, y: number): boolean {
+    for (const [a, b] of this.shortcuts.near(x, y, SHORTCUT_KEEPOUT)) {
+      if (distanceToSegment(x, y, a, b) < SHORTCUT_KEEPOUT) return true;
+    }
+    return false;
   }
 
   private inNarrowMedian(x: number, y: number): boolean {

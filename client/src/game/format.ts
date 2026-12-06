@@ -36,9 +36,16 @@ export function spokenCoins(amount: number): string {
   return `${Math.round(amount)} ${WALLET.currency}`;
 }
 
-export function tipPanel(tip: TipKind, amount: number, combo: number, airTime = 0): TipPanel {
+export function tipPanel(
+  tip: TipKind,
+  amount: number,
+  combo: number,
+  detail: { airTime?: number; shortcutName?: string } = {},
+): TipPanel {
   const label = TIPS[tip].label.toUpperCase();
-  const title = tip === "air" && airTime > 0 ? `${label} ${airTime.toFixed(1)} s` : label;
+  const airTime = detail.airTime ?? 0;
+  const timedLabel = tip === "air" && airTime > 0 ? `${label} ${airTime.toFixed(1)} s` : label;
+  const title = tip === "shortcut" ? (detail.shortcutName?.toUpperCase() ?? label) : timedLabel;
   return { key: tip, title, value: `+${formatMoney(amount)}`, combo };
 }
 

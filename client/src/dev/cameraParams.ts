@@ -16,6 +16,7 @@ const SHOTS = {
   traffic: { x: 244, y: -573, h: 2.4, yaw: 164, pitch: 7, fov: 55 },
   air: { x: -53, y: -630, h: 2.5, yaw: 95, pitch: 7, fov: 45 },
   stamps: { x: 38.3, y: -494, h: 5, yaw: -92, pitch: -10, fov: 60 },
+  shortcut: { x: 612, y: 663.5, h: 3, yaw: -158, pitch: 5, fov: 55 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
 const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
@@ -79,6 +80,7 @@ export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = 
     cabSide: [690, 468, 20, 16],
   },
   stamps: {},
+  shortcut: {},
 };
 
 export interface CameraParams {

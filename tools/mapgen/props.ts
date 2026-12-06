@@ -89,7 +89,10 @@ export function longestAxis(polygon: Vec2[]): { angle: number; extent: number } 
   return { angle: best.angle, extent: span(best.angle) };
 }
 
-function keepsDistance(site: PropSite, prop: Prop): boolean {
+export function keepsDistance(
+  site: Pick<PropSite, "landmarks" | "spawnPoints">,
+  prop: Prop,
+): boolean {
   const reach = propReach(prop);
   return (
     site.landmarks.every(

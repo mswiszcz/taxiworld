@@ -17,6 +17,7 @@ import type {
 import type { Leg } from "./customers.ts";
 import type { InputQueue } from "./inputQueue.ts";
 import type { Loadout } from "./progress.ts";
+import type { ShortcutTracker } from "./shortcuts.ts";
 import type { TipTracker } from "./tips.ts";
 
 export interface CabProfile {
@@ -80,6 +81,7 @@ export interface Cab {
   streak: number;
   fare: Fare | null;
   tips: TipTracker;
+  shortcuts: ShortcutTracker | null;
   item: ItemId | null;
   itemRequested: boolean;
   effects: ActiveEffect[];

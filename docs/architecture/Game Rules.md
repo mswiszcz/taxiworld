@@ -113,7 +113,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 
 ### Tips
 
-- Each style tip paid while carrying (drift, close shave, air, smash) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
+- Each style tip paid while carrying (drift, close shave, air, smash, shortcut) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
 - `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no nitro refill from tips, no tip stats. A smash pays nothing either.
 - The Poach tip is never multiplied.
 
@@ -346,6 +346,7 @@ Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are dou
 | Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                   | 1.5  |
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
+| Shortcut (`shortcut`)    | A clean run through one of London's named shortcuts, with a fare aboard. See [[#Shortcuts]].                                                                                                                                                          | 4    |
 
 ### Combo
 
@@ -359,6 +360,50 @@ amount     = base × multiplier   (rounded to pennies)
 The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
 
 Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS` in `server/src/game/tips.ts`.
+
+## Shortcuts
+
+Seven named shortcuts sit in London. Each is a hand-authored path that the road graph does not contain. The set is two footbridges, passages through buildings, a kicker ramp and a barrier slalom. The paths are `CityData.shortcuts` in `shared/data/london.json`, authored in `tools/mapgen/overlays/london.ts` ([[City Pipeline#Overlay]]). Districts have none, because only London has an overlay.
+
+| Shortcut                                | Place                                               | Risk                                                                                | Path                 | Time limit |
+| --------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------- | ---------- |
+| Jubilee Dash (`jubilee-dash`)           | Golden Jubilee Bridge footway                       | Open deck, no rails: leaving it over the water splashes                             | 335 m, 1 checkpoint  | 34 s       |
+| Birdcage Cut (`birdcage-cut`)           | Blue Bridge footway                                 | Open deck, no rails: leaving it over the water splashes                             | 339 m, 1 checkpoint  | 34 s       |
+| Horse Guards Arch (`horse-guards-arch`) | Whitehall to Horse Guards Parade, through the arch  | Passage 6 m wide between solid walls; a cab is up to 4.4 m across                   | 180 m, 1 checkpoint  | 18 s       |
+| Somerset Court (`somerset-court`)       | Somerset House courtyard, Strand to Lancaster Place | Two gateways 6 m wide between solid walls                                           | 142 m, 2 checkpoints | 15 s       |
+| Beadle Run (`beadle-run`)               | Burlington Arcade, Piccadilly to Burlington Gardens | A corridor 6 m wide between solid walls, no room to pass                            | 185 m, 1 checkpoint  | 19 s       |
+| Embankment Steps (`embankment-steps`)   | Buckingham Street to Victoria Embankment Gardens    | A kicker ramp on the path: the jump                                                 | 189 m, 1 checkpoint  | 19 s       |
+| Chinatown Gate (`chinatown-gate`)       | Gerrard Street                                      | `noSmash`: twelve barriers in four blocks to weave past; smashing one voids the run | 160 m, 1 checkpoint  | 17 s       |
+
+### Run rules
+
+- A run starts when a cab crosses either end gate. The cab then crosses the remaining gates in path order, checkpoints included. Crossing the far end gate completes it. Both directions work.
+- Gates crossed in one step are taken nearest first, measured from where the cab was on the previous step (`crossedGates`, `server/src/game/shortcuts.ts`).
+- Crossing an end gate that is not the run's next gate starts a new run from that gate. Crossing the start gate again restarts the clock. A checkpoint crossed out of order does nothing.
+- The time limit is the shortcut's `maxSeconds`, counted from the start gate. The mapgen value is the path length divided by 10 m/s, rounded up.
+- A run is void when the cab splashes, when its car state is replaced (the tracker compares the car object), when the time limit passes, or, on a `noSmash` shortcut, when any `smashed` entry appears in a step. A splash on the completing step also voids it.
+- A reconnect keeps the run.
+
+### Pay rules
+
+- A tip needs a fare aboard when the run completes. A run that started before pickup still pays. With no fare there is no tip and no event.
+- A Nervous fare (tip factor 0) pays nothing and does not use up the shortcut's claim. A Thrill-Seeker doubles the amount. Other kinds pay once.
+- Each customer is paid once per shortcut per cab. The cab remembers only the customer it last paid: paying a different customer clears the record, so a customer who comes back later can be paid again once the 60 s cooldown has passed.
+- Each shortcut has a **60 s** cooldown per cab. It applies across customers: a new customer 59 s after a payment is refused.
+- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. It refills nitro and counts toward the combo like the other tips.
+- A group fare pays once for the whole group, because the group keeps one customer id across its legs.
+- The tip goes onto the fare's tips, so it is lost if the fare fails or is poached.
+- Event: `tip` with `tip: "shortcut"`, `amount`, `combo` and `shortcut: <id>` ([[Protocol#Events]]).
+
+### Bots and parties
+
+- Bots never run shortcuts: `shortcutTracker` returns nothing for a bot, so bots pay no tip. Bot routes and traffic ignore shortcuts too ([[Navigation#Shortcuts]]).
+- Party rounds on "All of Central London" use the London data, so human cabs there run shortcuts. Party rounds on a district do not.
+
+### Marking and keep-out
+
+- At each end gate a sign reads `SHORTCUT` over the shortcut's name. Traffic cones stand at both ends of every gate, checkpoints included ([[UI and VFX#Markers]]).
+- A shut street or roadworks stretch never comes within **30 m** of an end gate's midpoint (checkpoints do not count) (`SHORTCUT_GATE_KEEPOUT`, `shared/src/cityEvents.ts`).
 
 ## Coins
 

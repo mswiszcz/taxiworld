@@ -1,34 +1,48 @@
-import type { CityData, CityEvent } from "@taxiworld/shared";
+import type { CityData, CityEvent, Shortcut } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Minimap, type MinimapState } from "./minimap.ts";
 
 const EVENT_RED = "#e5484d";
+const SHORTCUT_GOLD = "#ffd23f";
+const INK = "#1b1b1f";
 
 interface Stroke {
   lineWidth: number;
   strokeStyle: string;
   dash: number[];
+  points: [number, number][];
 }
 
 interface StubContext {
   strokes: Stroke[];
+  dashes: number[][];
 }
 
 function stubContext(): StubContext {
   let dash: number[] = [];
+  let path: [number, number][] = [];
   const state: Record<string | symbol, unknown> = {
     strokes: [],
+    dashes: [],
     lineWidth: 1,
     strokeStyle: "",
+    beginPath: () => {
+      path = [];
+    },
+    lineTo: (x: number, y: number) => {
+      path.push([x, y]);
+    },
     stroke: () => {
       (state.strokes as Stroke[]).push({
         lineWidth: state.lineWidth as number,
         strokeStyle: state.strokeStyle as string,
         dash,
+        points: [...path],
       });
     },
     setLineDash: (next: number[]) => {
       dash = next;
+      (state.dashes as number[][]).push(next);
     },
   };
   return new Proxy(state, {
@@ -57,7 +71,7 @@ function stubDocument(): StubContext[] {
   return contexts;
 }
 
-const city = (): CityData =>
+const city = (extra: Partial<CityData> = {}): CityData =>
   ({
     bounds: { minX: 0, minY: 0, maxX: 200, maxY: 200 },
     areas: [],
@@ -72,7 +86,16 @@ const city = (): CityData =>
         ],
       },
     ],
+    ...extra,
   }) as unknown as CityData;
+
+const shortcut = (id: string, path: [number, number][]): Shortcut => ({
+  id,
+  name: id,
+  path,
+  gates: [],
+  maxSeconds: 30,
+});
 
 const blockade = (x: number) => ({
   kind: "blockade" as const,
@@ -144,6 +167,65 @@ describe("Minimap", () => {
       const roads = contexts[1]!;
       expect(roads.strokes.some((stroke) => stroke.dash.length > 0)).toBe(true);
       expect(endBars(roads.strokes)).toHaveLength(0);
+    });
+  });
+
+  describe("when the city has shortcuts", () => {
+    it("paints a dashed gold stroke per shortcut", () => {
+      const contexts = stubDocument();
+      new Minimap(
+        city({
+          shortcuts: [
+            shortcut("a", [
+              [20, 50],
+              [120, 50],
+            ]),
+            shortcut("b", [
+              [40, 150],
+              [40, 190],
+            ]),
+          ],
+        }),
+        [],
+      );
+      const dashedGold = contexts[1]!.strokes.filter(
+        (stroke) => stroke.strokeStyle === SHORTCUT_GOLD && stroke.dash.length > 0,
+      );
+      expect(dashedGold.map((stroke) => stroke.points)).toEqual([
+        [
+          [10, 75],
+          [60, 75],
+        ],
+        [
+          [20, 25],
+          [20, 5],
+        ],
+      ]);
+      expect(dashedGold.every((stroke) => stroke.lineWidth === 5)).toBe(true);
+    });
+
+    it("cases each dash in a wider ink line", () => {
+      const contexts = stubDocument();
+      const path: [number, number][] = [
+        [20, 50],
+        [120, 50],
+      ];
+      new Minimap(city({ shortcuts: [shortcut("a", path)] }), []);
+      const strokes = contexts[1]!.strokes.filter((stroke) => stroke.dash.length > 0);
+      expect(strokes.map(({ strokeStyle, lineWidth }) => [strokeStyle, lineWidth])).toEqual([
+        [INK, 9],
+        [SHORTCUT_GOLD, 5],
+      ]);
+      expect(strokes[0]!.points).toEqual(strokes[1]!.points);
+      expect(strokes[0]!.dash).toEqual(strokes[1]!.dash);
+    });
+  });
+
+  describe("when the city has no shortcuts", () => {
+    it("sets no dash pattern for a shortcut", () => {
+      const contexts = stubDocument();
+      new Minimap(city(), []);
+      expect(contexts[1]!.dashes.some((dash) => dash.length > 0)).toBe(false);
     });
   });
 });

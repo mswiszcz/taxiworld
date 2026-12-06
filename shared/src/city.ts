@@ -7,6 +7,7 @@ export interface Road {
   kind: RoadKind;
   width: number;
   bridge: boolean;
+  parapets?: false;
   oneway?: true;
   name?: string;
   points: Vec2[];
@@ -75,6 +76,20 @@ export interface AdSlot {
   heading: number;
 }
 
+export interface ShortcutGate {
+  left: Vec2;
+  right: Vec2;
+}
+
+export interface Shortcut {
+  id: string;
+  name: string;
+  path: Vec2[];
+  gates: ShortcutGate[];
+  maxSeconds: number;
+  noSmash?: true;
+}
+
 export interface CityData {
   id: string;
   name: string;
@@ -91,4 +106,5 @@ export interface CityData {
   perimeter: Vec2[][];
   adSlots: AdSlot[];
   nextAdSlotId?: number;
+  shortcuts?: Shortcut[];
 }

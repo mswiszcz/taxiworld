@@ -64,6 +64,7 @@ export const TIPS = {
   air: { label: "Air Time", amount: 1.5, minAirSeconds: 0.5 },
   smash: { label: "Smash", amount: 0.5 },
   poach: { label: "Poach", amount: 3 },
+  shortcut: { label: "Shortcut", amount: 4 },
 } as const;
 export type TipKind = keyof typeof TIPS;
 

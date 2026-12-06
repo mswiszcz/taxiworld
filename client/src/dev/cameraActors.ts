@@ -70,6 +70,10 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     ],
     stampCustomers: [31, 32],
   },
+  shortcut: {
+    cab: [596, 657, -158],
+    traffic: [],
+  },
 };
 
 function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {

@@ -621,7 +621,13 @@ export class Match {
       case "tip":
         this.ownCab?.rig.celebrate();
         this.scene?.worldView.cheer(this.time);
-        hud.tip(tipPanel(event.tip, event.amount, event.combo, this.feel?.lastAirTime ?? 0));
+        hud.tip(
+          tipPanel(event.tip, event.amount, event.combo, {
+            airTime: this.feel?.lastAirTime ?? 0,
+            shortcutName: this.city?.shortcuts?.find((shortcut) => shortcut.id === event.shortcut)
+              ?.name,
+          }),
+        );
         this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
         buzz(BUZZ_SHORT);
         return;

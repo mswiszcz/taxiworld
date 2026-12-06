@@ -1301,15 +1301,18 @@ function spanOf(
   const endEdges = ends
     .filter(({ side }) => !outer.some(({ end }) => sideOf(end) === side))
     .map(({ bank }) => ({ points: [bank.left, bank.right], heights: [bank.height, bank.height] }));
-  const rails = [
-    ...lines.flatMap((line) =>
-      (["left", "right"] as const).map((key) => ({
-        points: line.map((station) => station[key]),
-        heights: line.map((station) => station.height),
-      })),
-    ),
-    ...endEdges,
-  ].flatMap((rail) => guarded(rail, heightAt));
+  const open = group.every((road) => road.parapets === false);
+  const rails = open
+    ? []
+    : [
+        ...lines.flatMap((line) =>
+          (["left", "right"] as const).map((key) => ({
+            points: line.map((station) => station[key]),
+            heights: line.map((station) => station.height),
+          })),
+        ),
+        ...endEdges,
+      ].flatMap((rail) => guarded(rail, heightAt));
   return { axis: [ux, uy], stations, abutments, rails };
 }
 

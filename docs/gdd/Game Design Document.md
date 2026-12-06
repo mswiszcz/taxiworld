@@ -135,13 +135,14 @@ Exact numbers: [[Game Rules#Passenger types]].
 
 Tips are the style reward. They pay only while carrying (except Poach), build up on the fare, and are lost if the fare fails or is stolen.
 
-| Tip         | Earned by                                                 |
-| ----------- | --------------------------------------------------------- |
-| Drift       | Holding a drift                                           |
-| Close Shave | Passing very close to a car at speed without touching     |
-| Air Time    | Real air off a crest or ramp                              |
-| Smash       | Breaking a food cart, bin or bollard                      |
-| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
+| Tip         | Earned by                                                         |
+| ----------- | ----------------------------------------------------------------- |
+| Drift       | Holding a drift                                                   |
+| Close Shave | Passing very close to a car at speed without touching             |
+| Air Time    | Real air off a crest or ramp                                      |
+| Smash       | Breaking a food cart, bin or bollard                              |
+| Shortcut    | Running one of London's named shortcuts clean, with a fare aboard |
+| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]])         |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
 - A Thrill-Seeker doubles every style tip. A Nervous passenger pays none.
@@ -243,6 +244,10 @@ Each city needs one feature that changes how it drives, so a week in it feels di
 | San Francisco     | Steep hills that launch you into big air                         | Candidate |
 | New York          | Dense traffic on a tight grid                                    | Candidate |
 | Tokyo, Rio, Paris | To be chosen when the city is added                              | Candidate |
+
+### Shortcuts
+
+London has seven named shortcuts: two footbridges, routes through passages in buildings, a kicker ramp and a barrier slalom. Each has a sign at both ends and a dashed line on the minimap, so a player can learn them. A clean run with a fare aboard pays a Shortcut tip, once per customer and with a cooldown per cab. The rules and numbers are in [[Game Rules#Shortcuts]].
 
 ### What is generated and what is city-specific
 

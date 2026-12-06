@@ -50,13 +50,31 @@ describe("tipPanel", () => {
 
   describe("with an air tip and air time", () => {
     it("adds the seconds to the title", () => {
-      expect(tipPanel("air", 1.5, 2, 1.64).title).toBe(`${TIPS.air.label.toUpperCase()} 1.6 s`);
+      expect(tipPanel("air", 1.5, 2, { airTime: 1.64 }).title).toBe(
+        `${TIPS.air.label.toUpperCase()} 1.6 s`,
+      );
     });
   });
 
   describe("with a ground tip and air time", () => {
     it("keeps the plain title", () => {
-      expect(tipPanel("nearMiss", 2, 1, 1.2).title).toBe(TIPS.nearMiss.label.toUpperCase());
+      expect(tipPanel("nearMiss", 2, 1, { airTime: 1.2 }).title).toBe(
+        TIPS.nearMiss.label.toUpperCase(),
+      );
+    });
+  });
+
+  describe("with a shortcut tip and a shortcut name", () => {
+    it("titles the panel with the shortcut name", () => {
+      expect(tipPanel("shortcut", 4, 1, { shortcutName: "Jubilee Dash" }).title).toBe(
+        "JUBILEE DASH",
+      );
+    });
+  });
+
+  describe("with a shortcut tip and no shortcut name", () => {
+    it("titles the panel with the shortcut label", () => {
+      expect(tipPanel("shortcut", 4, 1).title).toBe(TIPS.shortcut.label.toUpperCase());
     });
   });
 });

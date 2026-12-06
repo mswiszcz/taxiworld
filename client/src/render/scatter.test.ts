@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type CityData, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  pointInPolygon,
+  type CityData,
+  type Road,
+  type Shortcut,
+  type Vec2,
+} from "@taxiworld/shared";
 import { distanceToSegment } from "./cityMath.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { scatterStreetLife, type ScatterCity } from "./scatter.ts";
@@ -242,6 +248,48 @@ describe("scatterStreetLife", () => {
         ({ position }) => Math.abs(position[1] - 60) < 6 && position[0] > 15 && position[0] < 85,
       );
       expect(inLane).toEqual([]);
+    });
+  });
+
+  describe("with a shortcut across a park", () => {
+    const park: ScatterCity = {
+      ...empty,
+      roads: [avenue],
+      areas: [{ kind: "park", polygon: square(0, 10, 120) }],
+    };
+    const shortcut = (path: Vec2[]): Shortcut => ({
+      id: "park-dash",
+      name: "Park Dash",
+      path,
+      gates: [],
+      maxSeconds: 20,
+    });
+    const crossing: Vec2[] = [
+      [10, -20],
+      [60, 70],
+      [110, 140],
+    ];
+
+    it("keeps every item 4 m off the path", () => {
+      const before = scatterStreetLife(park, open);
+      const items = scatterStreetLife({ ...park, shortcuts: [shortcut(crossing)] }, open);
+      const offPath = ({ position: [x, y] }: { position: Vec2 }) =>
+        Math.min(
+          distanceToSegment(x, y, crossing[0]!, crossing[1]!),
+          distanceToSegment(x, y, crossing[1]!, crossing[2]!),
+        );
+      expect(before.filter((item) => offPath(item) < 4).length).toBeGreaterThan(5);
+      expect(items.filter((item) => offPath(item) < 4)).toEqual([]);
+    });
+
+    it("scatters as before without one in reach", () => {
+      const far = shortcut([
+        [900, 900],
+        [990, 990],
+      ]);
+      expect(scatterStreetLife({ ...park, shortcuts: [far] }, open)).toEqual(
+        scatterStreetLife(park, open),
+      );
     });
   });
 

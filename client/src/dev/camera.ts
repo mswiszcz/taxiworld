@@ -134,6 +134,7 @@ async function start(): Promise<void> {
     releaseKtx2();
   }
   const events = params.day ? pickCityEvents(base, params.day) : [];
+  const capture = shot && (await import("./cameraActors.ts"));
   const city = applyCityEvents(base, events);
 
   const canvas = document.createElement("canvas");
@@ -156,7 +157,6 @@ async function start(): Promise<void> {
   );
   stage.scene.add(cityView.root);
   const dressing = dressingStats(cityView.root);
-  const capture = shot && (await import("./cameraActors.ts"));
   const actors =
     shot &&
     capture &&

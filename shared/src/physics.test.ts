@@ -682,6 +682,50 @@ describe("stepCar on terrain", () => {
       });
     });
 
+    describe("with an open footbridge", () => {
+      const footbridge = (parapets?: false) =>
+        emptyCity({
+          terrain: terrainOf(bank),
+          areas: [river],
+          roads: [
+            {
+              kind: "pedestrian",
+              width: 2.5,
+              bridge: true,
+              ...(parapets === false ? { parapets } : {}),
+              points: [
+                [0, 0],
+                [200, 0],
+              ],
+            },
+          ],
+        });
+      const steerOff = (target: CollisionWorld) => {
+        const car = createCarState([100, 0], Math.PI / 2, target);
+        return drive(target, { throttle: 1 }, 4, car).results;
+      };
+
+      it("splashes when steered off", () => {
+        expect(steerOff(footbridge(false)).some((r) => r.splashed)).toBe(true);
+      });
+
+      it("blocks the cab with rails", () => {
+        const results = steerOff(footbridge());
+        expect(results.some((r) => r.hitWall)).toBe(true);
+        expect(results.some((r) => r.splashed)).toBe(false);
+      });
+
+      it("drives end to end", () => {
+        const open = footbridge(false);
+        const car = createCarState([-10, 0], 0, open);
+        for (let t = 0; t < 10 && car.x < 210; t += DT) {
+          const result = stepCar(car, { ...IDLE_INPUT, throttle: 1 }, spec, open, DT);
+          expect(result.splashed).toBe(false);
+        }
+        expect(car.x).toBeGreaterThan(210);
+      });
+    });
+
     describe("when the cab sails under the bridge", () => {
       it("passes the parapet line", () => {
         const car = createCarState([100, -40], Math.PI / 2, world);

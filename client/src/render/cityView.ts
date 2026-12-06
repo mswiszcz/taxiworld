@@ -49,6 +49,7 @@ import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
+import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
 import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
 import {
@@ -142,6 +143,7 @@ export class CityView {
   private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
   private readonly smashables: Smashables;
   private readonly landmarks: LandmarkView;
+  private readonly shortcuts: ShortcutMarkers;
   readonly streetLife: StreetLife;
   private readonly ambience: Ambience;
 
@@ -450,6 +452,13 @@ export class CityView {
       billboards: platform.billboards,
     });
     this.root.add(this.ads.group);
+    this.shortcuts = new ShortcutMarkers(
+      city.shortcuts ?? [],
+      (x, y) => world.groundHeight(x, y),
+      models,
+      shadows,
+    );
+    this.root.add(this.shortcuts.root);
   }
 
   setPropBroken(index: number, broken: boolean): void {
@@ -475,6 +484,7 @@ export class CityView {
     this.ambience.dispose();
     this.ads.dispose();
     this.smashables.dispose();
+    this.shortcuts.dispose();
     this.root.clear();
   }
 

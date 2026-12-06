@@ -33,6 +33,12 @@ const CARRYING = "#3be37a";
 const GOLD = "#ffc21a";
 const EVENT_RED = "#e5484d";
 const EVENT_AMBER = "#f5a524";
+const SHORTCUT_GOLD = "#ffd23f";
+const SHORTCUT_DASH = [10, 7];
+const SHORTCUT_STROKES = [
+  [INK, 9],
+  [SHORTCUT_GOLD, 5],
+] as const;
 const EVENT_DASH = 3;
 const EVENT_END_WIDTH = 2;
 const BACKGROUND = "#3c4456";
@@ -300,6 +306,7 @@ export class Minimap {
       context.stroke();
     }
     this.strokeEvents(context, frame, markerScale);
+    this.strokeShortcuts(context, frame, markerScale);
     return canvas;
   }
 
@@ -327,6 +334,26 @@ export class Minimap {
         for (const point of blockadeSpan(end)) context.lineTo(...project(point));
         context.stroke();
       }
+    }
+  }
+
+  private strokeShortcuts(
+    context: CanvasRenderingContext2D,
+    frame: MapFrame,
+    markerScale: number,
+  ): void {
+    const project = (point: Vec2) => toFramePoint(frame, point);
+    context.lineCap = "butt";
+    for (const shortcut of this.city.shortcuts ?? []) {
+      context.setLineDash(SHORTCUT_DASH.map((length) => length * markerScale));
+      for (const [color, width] of SHORTCUT_STROKES) {
+        context.strokeStyle = color;
+        context.lineWidth = width * markerScale;
+        context.beginPath();
+        for (const point of shortcut.path) context.lineTo(...project(point));
+        context.stroke();
+      }
+      context.setLineDash([]);
     }
   }
 

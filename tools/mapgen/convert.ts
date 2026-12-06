@@ -1,5 +1,6 @@
 import type {
   Area,
+  Prop,
   AreaKind,
   Building,
   CityData,
@@ -27,13 +28,14 @@ import {
   samplePolyline,
   signedArea,
   simplifyRing,
+  trimPolyline,
   type Rect,
 } from "./geometry.ts";
 import type { OsmElement, Tags } from "./osm.ts";
 import { ELEVATION_ATTRIBUTION, type ElevationSource } from "./elevation.ts";
 import {
   clearSolids,
-  clearWater,
+  clearPolygons,
   insetPiece,
   overlappingPairs,
   partyWalls,
@@ -52,7 +54,8 @@ import {
   simplifyKeeping,
   snapDanglingEnds,
 } from "./roads.ts";
-import { generateProps, type Sourced } from "./props.ts";
+import { NO_OVERLAY, buildShortcut, type CityOverlay, type PassageOverlay } from "./overlay.ts";
+import { generateProps, keepsDistance, type Sourced } from "./props.ts";
 import { buildTerrain } from "./terrain.ts";
 import { createSiteChecks, insidePolygons } from "./validate.ts";
 
@@ -69,6 +72,7 @@ const CARVE_MARGIN = 0.1;
 const CARVE_MIN_OVERLAP = 0.1;
 const MAX_LANDMARKS = 50;
 const LANDMARK_SPACING = 70;
+const NO_SMASH_CLEARANCE = 10;
 
 const ROAD_KINDS: Record<string, RoadKind> = {
   motorway: "major",
@@ -341,7 +345,7 @@ interface Corridor {
   maxY: number;
 }
 
-function corridorRing({ a, b }: Corridor, half: number): Polygon {
+function corridorRing({ a, b }: Pick<Corridor, "a" | "b">, half: number): Polygon {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const ux = ((b[0] - a[0]) / length) * half;
   const uy = ((b[1] - a[1]) / length) * half;
@@ -375,6 +379,18 @@ function carriageways(roads: readonly Road[]): Corridor[] {
         ];
       }),
     );
+}
+
+function passageCutouts(
+  passages: readonly PassageOverlay[],
+  lineOf: (osmWay: number) => Vec2[],
+): Vec2[][] {
+  return passages.flatMap((passage) => {
+    const line = "line" in passage ? passage.line : lineOf(passage.osmWay);
+    return line
+      .slice(1)
+      .map((b, i) => openRing(corridorRing({ a: line[i]!, b }, passage.width / 2)[0] as Vec2[]));
+  });
 }
 
 const polygonsArea = (polygons: Polygon[]): number =>
@@ -450,6 +466,7 @@ export function convertCity(
   elevation: ElevationSource,
   advertising: OsmElement[] = [],
   history?: SlotHistory,
+  overlay: CityOverlay = NO_OVERLAY,
 ): ConversionResult {
   const warnings: string[] = [];
   const { south, west, north, east } = config.bbox;
@@ -477,9 +494,33 @@ export function convertCity(
     ),
   );
 
+  const overlayBridges = new Map(overlay.bridges.map((bridge) => [bridge.osmWay, bridge]));
+  const wayLines = new Map(
+    elements.flatMap((element) =>
+      element.type === "way" ? [[element.id, projectLine(element.geometry, project)] as const] : [],
+    ),
+  );
+  const lineOf = (osmWay: number): Vec2[] => {
+    const line = wayLines.get(osmWay);
+    if (!line) throw new Error(`Overlay way ${osmWay} is not in the OSM data`);
+    return line;
+  };
+
   const roadWays = elements.flatMap((element) => {
     if (element.type !== "way") return [];
     const tags = element.tags ?? {};
+    const bridge = overlayBridges.get(element.id);
+    if (bridge) {
+      const [start, end] = bridge.trim ?? [0, 0];
+      const road: Omit<Road, "points"> = {
+        kind: "pedestrian",
+        width: bridge.width,
+        bridge: true,
+        parapets: false,
+        ...(tags.name ? { name: tags.name } : {}),
+      };
+      return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
+    }
     const road = classifyRoad(tags);
     if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
     const line = projectLine(element.geometry, project);
@@ -547,12 +588,12 @@ export function convertCity(
     bounds,
   );
   const resolved = resolveFootprints(
-    clearWater(
+    clearPolygons(
       [
         ...clearSolids(carved, solids, (message) => warnings.push(message)),
         ...solids.map(({ osmId, height, footprint }) => ({ osmId, height, footprint })),
       ],
-      water,
+      [...water, ...passageCutouts(overlay.passages, lineOf)],
     ),
     (message) => warnings.push(message),
   );
@@ -587,10 +628,27 @@ export function convertCity(
     (message) => warnings.push(message),
   );
   const spawnPoints = sampleSpawnPoints(cityRoads, isSpawnSite);
-  const props = [
-    ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }),
+  const authored = overlay.props.filter((prop) => {
+    if (keepsDistance({ landmarks, spawnPoints }, prop)) return true;
+    warnings.push(`Overlay ${prop.kind} at ${prop.position} crowds a landmark or spawn; dropped`);
+    return false;
+  });
+  const quietPaths = overlay.shortcuts.filter((s) => s.noSmash).map((s) => s.path);
+  const nearQuietPath = (point: Vec2): boolean =>
+    quietPaths.some((path) =>
+      path.slice(1).some((b, i) => {
+        const closest = closestPointOnSegment(point, path[i]!, b);
+        return Math.hypot(closest[0] - point[0], closest[1] - point[1]) < NO_SMASH_CLEARANCE;
+      }),
+    );
+  const props: Prop[] = [
+    ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }).filter(
+      (prop) => prop.kind === "ramp" || !nearQuietPath(prop.position),
+    ),
+    ...authored,
     ...perimeter.blockades,
   ];
+  const shortcuts = overlay.shortcuts.map(buildShortcut);
   const placements = generateAdSlots(
     {
       roads: cityRoads,
@@ -623,6 +681,7 @@ export function convertCity(
       perimeter: perimeter.lines,
       adSlots,
       nextAdSlotId,
+      ...(shortcuts.length > 0 ? { shortcuts } : {}),
     },
     warnings,
     elevation: { rawMin, rawMax },

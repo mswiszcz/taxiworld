@@ -829,6 +829,14 @@ describe("buildCityGeometry", () => {
       expect(Math.max(...points.map(([x, y]) => y - surface.deckHeight(x, 0)))).toBeLessThan(2);
     });
 
+    it("leaves an open span unframed", () => {
+      const open = { ...roads[0]!, parapets: false as const };
+      const bridge = buildCityGeometry({ ...emptyCity, roads: [open] }, surface).bridges!;
+      const points = vertices(bridge).filter(([x]) => x > 30 && x < 170);
+      expect(points.length).toBeGreaterThan(0);
+      expect(Math.max(...points.map(([x, y]) => y - surface.deckHeight(x, 0)))).toBeLessThan(1);
+    });
+
     it("clears the road under the frame", () => {
       for (let i = 0; i < above.length; i += 3) {
         const corners = above.slice(i, i + 3);

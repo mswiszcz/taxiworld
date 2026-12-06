@@ -230,3 +230,25 @@ export function samplePolyline(points: Vec2[], spacing: number): Vec2[] {
   }
   return samples;
 }
+
+export function polylineLength(points: readonly Vec2[]): number {
+  return points.slice(1).reduce((sum, p, i) => sum + distance(points[i]!, p), 0);
+}
+
+export function trimPolyline(points: readonly Vec2[], start: number, end: number): Vec2[] {
+  const to = polylineLength(points) - end;
+  const trimmed: Vec2[] = [];
+  let travelled = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const length = distance(a, b);
+    const next = travelled + length;
+    if (next > start && travelled < to) {
+      if (trimmed.length === 0) trimmed.push(lerp(a, b, Math.max(0, start - travelled) / length));
+      trimmed.push(lerp(a, b, Math.min(length, to - travelled) / length));
+    }
+    travelled = next;
+  }
+  return trimmed;
+}
