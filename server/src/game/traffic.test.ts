@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CollisionWorld,
@@ -6,10 +7,12 @@ import {
   speedOf,
   TRAFFIC_CONTACT_BODY,
   SHUT_MAX_LENGTH,
+  TRAFFIC_MAX_CARS,
   TRAFFIC_METRES_PER_CAR,
   isShutEvent,
   trafficCuts,
   type Building,
+  type CityData,
   type CarState,
   type Road,
   type Vec2,
@@ -80,8 +83,29 @@ describe("trafficCount", () => {
     expect(trafficCount(TRAFFIC_METRES_PER_CAR * 20, 100)).toBe(20);
   });
 
+  it("never gives fewer cars than the old 150 m density", () => {
+    for (const length of [10, 149, 151, 1200, 9000]) {
+      expect(trafficCount(length, 1000)).toBeGreaterThanOrEqual(Math.ceil(length / 150));
+    }
+  });
+
+  it("fits London's lanes under the cap", () => {
+    const count = trafficCount(54_500, TRAFFIC_MAX_CARS);
+    expect(count).toBeGreaterThan(700);
+    expect(count).toBeLessThan(TRAFFIC_MAX_CARS);
+  });
+
   it("caps at the maximum", () => {
     expect(trafficCount(TRAFFIC_METRES_PER_CAR * 500, 100)).toBe(100);
+  });
+});
+
+describe("Traffic in the Driving School city", () => {
+  it("has no cars", () => {
+    const school = JSON.parse(
+      readFileSync(new URL("../../../shared/data/school.json", import.meta.url), "utf8"),
+    ) as CityData;
+    expect(traffic(school.roads, TRAFFIC_MAX_CARS).cars).toEqual([]);
   });
 });
 

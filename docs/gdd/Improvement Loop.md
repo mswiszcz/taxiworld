@@ -267,6 +267,9 @@ Plan item 3.10, measured with `npm run density` ([[Client#Street density measure
 | Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 37.8 %          | 17.8 %   |
 | Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 22.5 %          | 10.4 %   |
 | After (`56eaea8`)  | desktop | 86.2 %      | 78.3 %     | 43.3 %       | 86.6 %      | 68.5 %          | 31.4 %   |
+| After, 75 m cars   | desktop | 86.2 %      | 78.3 %     | 67.9 %       | 86.6 %      | 68.5 %          | 49.1 %   |
+| After, 75 m cars   | phone   | 86.2 %      | 65.5 %     | 67.9 %       | 83.6 %      | 56.7 %          | 40.1 %   |
+| After, 75 m cars   | low     | 86.2 %      | 48.8 %     | 67.9 %       | 71.8 %      | 35.7 %          | 25.1 %   |
 | After (`56eaea8`)  | phone   | 86.2 %      | 65.5 %     | 43.3 %       | 83.6 %      | 56.7 %          | 26.4 %   |
 | After (`56eaea8`)  | low     | 86.2 %      | 48.8 %     | 43.3 %       | 71.8 %      | 35.7 %          | 16.6 %   |
 
@@ -274,7 +277,7 @@ What changed: major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`
 
 Cost on the corner, pickup and traffic presets (remote AMD capture, `__camera.stats`): draw calls are identical on all three profiles (desktop 226 / 215 / 217, phone 209 / 200 / 194, low 135 / 132 / 133). Triangles rise by 0.3 to 1.5 % (desktop corner 0.987 M to 1.002 M, pickup 0.944 M to 0.955 M, traffic 1.226 M to 1.230 M; phone and low within 1.5 %).
 
-Vehicles are the blocker for the 70 % goal and stay at 43.3 %: no unit or rule was changed, because London's traffic is one car per 150 m of lane on the server (`TRAFFIC_METRES_PER_CAR`, 300 cars) and parked cars are not in any document. Sensitivity of the vehicle share on desktop, measured by changing only that input: 75 m per car (about 730 cars) 67.9 %, 40 m per car (about 1,360 cars) 84.0 %; with the view range at 90 m instead of 60 m and no other change 57.8 %. With a vehicle in every frame the other three targets already give 68.5 % on desktop (`All but vehicle`), so 3.10 reaches 70 % only if vehicles are decided. Phone and low are held back by trees (their scatter density is 0.6 and 0.35) and, on low, accents; they were not raised, because desktop is the focus and their density is a performance budget.
+Decision (user, 2026-12-06): vehicles raised to one car per 75 m of lane (`TRAFFIC_METRES_PER_CAR` 75, `TRAFFIC_MAX_CARS` 800; London 703 cars, was 300), knowing roads get busier to drive. Vehicle share 43.3 % to 67.9 %. Server cost, London with 21 cabs over 2,000 ticks: whole tick 0.97 ms to 2.15 ms mean (p95 1.19 to 2.60 ms, 2.2 times; 6 % of the 33 ms tick), traffic step alone 0.29 to 0.74 ms; snapshot for a cab on a major road 1,256 to 2,248 bytes (1.8 times); cars inside one cab's 250 m interest radius 17 to 42 on average (max 39 to 92). Client: traffic is one instanced layer per body style, so draw calls do not change; the extra cars are at most about 55 more at 1.5k triangles each. The capture presets use fixed actors, so they do not show it. Sensitivity before the change: 40 m per car 84.0 %, view range 90 m 57.8 %. Trees stay lined on every major road (user decision); phone and low scatter density unchanged; no parked cars. All four stays under 70 % because trees (78 %) and people (86 %) and accents overlap imperfectly: 68.5 % without the vehicle target.
 
 ## Loop log
 
