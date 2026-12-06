@@ -77,6 +77,13 @@ import { kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
 import { SeatedPassengers, type Passenger } from "./passengers.ts";
 import {
+  EMBLEM_KINDS,
+  emblemFor,
+  emblemGeometry,
+  emblemTexture,
+  type EmblemKind,
+} from "./passengerEmblems.ts";
+import {
   DEFAULT_AXLES,
   TiltFollower,
   applyTilt,
@@ -104,6 +111,7 @@ export interface CabPose {
   look: CabLook;
   passenger?: Passenger | undefined;
   braking?: boolean;
+  vip?: boolean;
   frame?: Matrix4;
 }
 
@@ -228,6 +236,7 @@ export class WorldView {
   private cheerUntil = 0;
   private readonly customerRings: InstanceLayer;
   private readonly customerMarkers: InstanceLayer;
+  private readonly emblems = new Map<EmblemKind, InstanceLayer>();
   private readonly parcels: InstanceLayer;
   private readonly slicks: InstanceLayer;
   private readonly birds: InstanceLayer;
@@ -296,6 +305,19 @@ export class WorldView {
       ),
       { castShadow: true },
     );
+    for (const kind of EMBLEM_KINDS) {
+      const emblemMap = emblemTexture(kind);
+      this.owned.push(emblemMap);
+      const material = this.own(
+        new MeshBasicMaterial({
+          map: emblemMap,
+          transparent: true,
+          alphaTest: 0.5,
+          side: DoubleSide,
+        }),
+      );
+      this.emblems.set(kind, this.layer(emblemGeometry(), material, {}));
+    }
     this.slicks = this.layer(
       puddleGeometry(),
       this.own(
@@ -418,6 +440,14 @@ export class WorldView {
     return { rings: this.customerRings.drawn, markers: this.customerMarkers.drawn };
   }
 
+  get drawnEmblems(): Partial<Record<EmblemKind, number>> {
+    return Object.fromEntries(
+      [...this.emblems]
+        .filter(([, layer]) => layer.drawn > 0)
+        .map(([kind, layer]) => [kind, layer.drawn]),
+    );
+  }
+
   get drawnCabs(): number {
     let total = 0;
     for (const batch of this.cabBatches.values()) total += batch[0]?.drawn ?? 0;
@@ -448,6 +478,7 @@ export class WorldView {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
     }
+    if (!own && cab.vip) this.drawEmblem("vip", frame, cab.x, cab.y, cab.z + 3.4, 1.2);
     this.emitTrail(cab, frame.dt);
   }
 
@@ -693,6 +724,8 @@ export class WorldView {
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
         this.customerMarkers.push(x, z + 3 + bob, -y, frame.time * 2, 1, tint);
+        const emblem = emblemFor(waiting.passenger);
+        if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.6 + bob, 1);
       }
     }
     this.forgetCustomers(frame);
@@ -893,6 +926,18 @@ export class WorldView {
     for (const id of this.pigeonPositions.keys()) {
       if (!seen.has(id)) this.pigeonPositions.delete(id);
     }
+  }
+
+  private drawEmblem(
+    kind: EmblemKind,
+    frame: WorldViewFrame,
+    x: number,
+    y: number,
+    height: number,
+    scale: number,
+  ): void {
+    const yaw = frame.eye ? Math.atan2(frame.eye.x - x, frame.eye.z + y) : frame.time * 1.5;
+    this.emblems.get(kind)?.push(x, height, -y, yaw, scale);
   }
 
   private layer(
