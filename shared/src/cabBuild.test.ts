@@ -105,7 +105,7 @@ describe("encodeBuild", () => {
 
   it("packs a stock build into a short string", () => {
     const text = encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined });
-    expect(text).toMatch(/^1h0+$/);
+    expect(text).toMatch(/^2h0+$/);
     expect(text.length).toBeLessThanOrEqual(24);
   });
 });
@@ -113,8 +113,8 @@ describe("encodeBuild", () => {
 describe("cabBuildSchema", () => {
   const stock = encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined });
 
-  it("decodes a build string from 2026-12-06", () => {
-    expect(cabBuildSchema.parse("1h22020210001000102000").cosmetics).toEqual({
+  it("decodes a build string", () => {
+    expect(cabBuildSchema.parse("2h2202210001000102000").cosmetics).toEqual({
       paint: "paintPillarBoxRed",
       finish: "finishPearl",
       roofSign: "roofSignLime",
@@ -128,7 +128,7 @@ describe("cabBuildSchema", () => {
 
   describe("with an unknown index", () => {
     it("falls back to stock for that slot", () => {
-      const decoded = cabBuildSchema.parse(`1hz${stock.slice(3)}`);
+      const decoded = cabBuildSchema.parse(`2hz${stock.slice(3)}`);
       expect(decoded.cosmetics.paint).toBeUndefined();
     });
   });
@@ -141,12 +141,18 @@ describe("cabBuildSchema", () => {
 
   describe("with slots from an older server", () => {
     it("treats the missing slots as stock", () => {
-      expect(cabBuildSchema.parse("1l2").cosmetics).toEqual({ paint: "paintPillarBoxRed" });
+      expect(cabBuildSchema.parse("2l2").cosmetics).toEqual({ paint: "paintPillarBoxRed" });
+    });
+  });
+
+  describe("with a version-1 build", () => {
+    it("refuses the old string", () => {
+      expect(cabBuildSchema.safeParse("1h").success).toBe(false);
     });
   });
 
   it.each([
-    ["an unknown version", `2${stock.slice(1)}`],
+    ["an unknown version", `3${stock.slice(1)}`],
     ["a build without a version", stock.slice(1)],
     ["an unknown body", stock.replace("h", "x")],
     ["an upper-case slot", `${stock}A`],

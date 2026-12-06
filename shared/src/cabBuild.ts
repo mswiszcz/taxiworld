@@ -13,7 +13,7 @@ import type { CarId } from "./roster.ts";
 export const CAB_BODIES = ["hackney", "london"] as const;
 export type CabBody = (typeof CAB_BODIES)[number];
 
-export const LONDON_KINDS: readonly CosmeticKind[] = ["roofSign", "trail", "horn", "outfit"];
+export const LONDON_KINDS: readonly CosmeticKind[] = ["roofSign", "trail", "horn"];
 
 export interface CabBuild {
   body: CabBody;
@@ -25,8 +25,8 @@ const PLATE_PATTERN = /^[A-Z0-9][A-Z0-9 -]{0,6}[A-Z0-9]$/;
 const UK_PLATE = /^[A-Z]{2}[0-9]{2} ?[A-Z]{3}$/;
 const BODY_CODES: Record<CabBody, string> = { hackney: "h", london: "l" };
 const BASE = 36;
-const BUILD_VERSION = "1";
-const BUILD_PATTERN = /^1([hl])([0-9a-z]{0,64})$/;
+const BUILD_VERSION = "2";
+const BUILD_PATTERN = /^2([hl])([0-9a-z]{0,64})$/;
 
 export function slotItems<Kind extends string, Id extends string>(
   kinds: readonly Kind[],

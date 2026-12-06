@@ -31,7 +31,8 @@ import {
   type PartySettings,
   type RoundEndReason,
 } from "./party.ts";
-import { CAR_IDS, DRIVER_IDS, type CarId, type CarSpec, type DriverId } from "./roster.ts";
+import { CAR_IDS, type CarId, type CarSpec } from "./roster.ts";
+import { personaSchema } from "./persona.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -74,7 +75,7 @@ const helloFields = {
   t: z.literal("hello"),
   token: z.string().min(1).max(200),
   car: z.enum(CAR_IDS),
-  driver: z.enum(DRIVER_IDS),
+  persona: personaSchema,
   body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
 };
@@ -144,7 +145,7 @@ export interface RosterEntry {
   net: number;
   name: string;
   car: CarId;
-  driver: DriverId;
+  persona: string;
   bot: boolean;
   build: string;
 }
@@ -533,7 +534,7 @@ export interface PartyMemberView {
   id: string;
   name: string;
   car: CarId;
-  driver: DriverId;
+  persona: string;
   connected: boolean;
   isHost: boolean;
   inRound: boolean;
@@ -585,7 +586,6 @@ export interface PartyResultEntry {
   id: string;
   name: string;
   car: CarId;
-  driver: DriverId;
   place: number;
   total: number;
   rounds: (number | null)[];
@@ -631,6 +631,5 @@ export interface LeaderboardEntry {
   fares: number;
   grade: LicenceGrade;
   car: CarId;
-  driver: DriverId;
   playedAt: string;
 }
