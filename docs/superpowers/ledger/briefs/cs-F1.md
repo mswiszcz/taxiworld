@@ -6,7 +6,7 @@ Read first: `docs/superpowers/ledger/briefs/cs-common.md`.
 2. `client/src/game/format.ts` `guestKeepPrompt(accounts, _currency)`: remove the unused second parameter and update every caller (`rg -n "guestKeepPrompt\(" client/src`, including `client/src/ui/resultsCard.ts`) and its tests. Restore the two branches:
    - `accounts.allowsOwnAccounts` → `Register to keep your cabs on any device and join the leaderboard.`
    - otherwise → `Log in with CrazyGames to keep your cabs on any device and join the leaderboard.`
-   It still returns `undefined` when `canLogIn(accounts)` is false. Tests: one per branch plus the undefined case, in `client/src/game/format.test.ts`.
+     It still returns `undefined` when `canLogIn(accounts)` is false. Tests: one per branch plus the undefined case, in `client/src/game/format.test.ts`.
 3. `client/src/ui/garage.ts`: the CrazyGames call-to-action text `Log in with CrazyGames to keep your Cab Coins and shop.` becomes `Log in with CrazyGames to keep your cabs on any device and join the leaderboard.` Change no other string.
 4. `client/src/ui/personaEditor.ts`: the register button added for guests uses the whole sentence as its label. Make it a line of text (`Register to keep your cabs on any device and join the leaderboard.`, same element and class style as the existing `persona-locked-line` paragraph) followed by a button labelled `Register` that calls `options.register()`. Keep `data-key="register"` on the button.
 
