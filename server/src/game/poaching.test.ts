@@ -201,7 +201,7 @@ describe("poaching", () => {
       ["vip", VIP.pickupImmunitySeconds, 1],
       ["regular", POACH.pickupImmunitySeconds - 0.1, 0],
       ["regular", POACH.pickupImmunitySeconds, 1],
-    ] as const)("protects a %s %s s after pickup %i times", (passenger, aboard, poaches) => {
+    ] as const)("poaches a %s aboard %s s %i times", (passenger, aboard, poaches) => {
       const { sim, attacker, victim, fare } = duel();
       Object.assign(fare, { passenger, aboardSeconds: aboard });
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(poaches);

@@ -132,8 +132,9 @@ describe("passengers", () => {
     });
 
     it("starts the calm bonus at the base fare", () => {
-      const { fare, full } = nervous();
+      const { sim, cab, fare, full } = nervous();
       expect(fare.bonus).toBe(full);
+      expect(sim.selfState(cab).fare).toMatchObject({ passenger: "nervous", bonus: full });
     });
 
     it("pays no stunt tip", () => {
@@ -384,6 +385,7 @@ describe("passengers", () => {
 
     it("pays leg one and heads on", () => {
       const { sim, cab, fare, leg, first, from, to } = group();
+      expect(sim.selfState(cab).fare).toMatchObject({ passenger: "group", stopsLeft: 1 });
       fare.tips = 1.5;
       cab.tips.pay("drift", sim.now);
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
