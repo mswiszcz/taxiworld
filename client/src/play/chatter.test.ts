@@ -7,7 +7,7 @@ import { Chatter, hailTarget, type HailTarget, type Viewport } from "./chatter.t
 const HAIL_ID = 7;
 const WIDTH = 800;
 const HEIGHT = 600;
-const HEAD_HEIGHT = 2.1;
+const HEAD_HEIGHT = 1.8;
 const CAB = { x: -10, y: 0, z: 0, heading: 0 };
 const HAIL: HailTarget = { id: HAIL_ID, x: 0, y: 0, z: 0 };
 const HAIL_CLASS = "speech-bubble tone-hail";

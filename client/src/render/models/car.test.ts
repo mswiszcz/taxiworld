@@ -21,7 +21,10 @@ import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
 import { fixtureKit } from "../persona/testKit.ts";
 
-vi.mock("./library.ts", () => ({ modelNode: vi.fn() }));
+vi.mock(import("./library.ts"), async (original) => ({
+  ...(await original()),
+  modelNode: vi.fn(),
+}));
 
 describe("textured cabs", () => {
   it("keeps the atlas through a paint swap and bake", () => {

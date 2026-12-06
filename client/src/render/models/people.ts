@@ -1,7 +1,19 @@
-import { BufferAttribute, BufferGeometry, ConeGeometry, Group, RingGeometry, Vector3 } from "three";
-import type { CustomerColor } from "@taxiworld/shared";
-import { modelNode } from "./library.ts";
-import { bakeTinted } from "./tint.ts";
+import {
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  ConeGeometry,
+  RingGeometry,
+  SkinnedMesh,
+  Vector3,
+  type Material,
+  type Object3D,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { HAIR_COLORS, SKIN_TONES, mulberry32, type CustomerColor } from "@taxiworld/shared";
+import type { ZoneColours } from "../instanceLayer.ts";
+import { CROWD_FIGURES, modelNode } from "./library.ts";
 
 export const CUSTOMER_HEX: Record<CustomerColor, string> = {
   red: "#ff3b30",
@@ -23,115 +35,239 @@ export const SHIRT_HEX = [
   "#19b5a5",
 ] as const;
 
-export const PEDESTRIAN_VARIANTS = 6;
-const SHOULDER_HEIGHT = 1.36;
-const SHOULDER_WIDTH = 0.29;
-const LEG_TOP = 0.86;
-const LEG_OUTER = 0.195;
-const LEG_INNER = 0.005;
+export const BOTTOM_HEX = [
+  "#2d3e66",
+  "#3f6fb5",
+  "#2b2d33",
+  "#6f7680",
+  "#b9a27c",
+  "#556b2f",
+  "#7a5c3e",
+  "#e8e2d4",
+  "#8a2f3a",
+] as const;
 
-export interface PedestrianParts {
+export const PEDESTRIAN_VARIANTS = CROWD_FIGURES.length;
+export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
+const ARM_HANG = 0.12;
+const FORWARD = new Vector3(1, 0, 0);
+const STAND_IN = { depth: 0.3, height: 1.75, width: 0.5 } as const;
+
+export interface FigureParts {
   body: BufferGeometry;
   armLeft: BufferGeometry;
   armRight: BufferGeometry;
-  whole: BufferGeometry;
-  leg: BufferGeometry;
+  legLeft: BufferGeometry;
+  legRight: BufferGeometry;
   shoulderLeft: Vector3;
   shoulderRight: Vector3;
   hipLeft: Vector3;
   hipRight: Vector3;
 }
 
-type Side = -1 | 0 | 1;
+type Limb = "armLeft" | "armRight" | "legLeft" | "legRight";
+type Part = Limb | "body";
 
-function legSide(position: BufferAttribute, first: number): Side {
-  let side: Side = 0;
-  for (let i = first; i < first + 3; i++) {
-    const y = position.getY(i);
-    const z = position.getZ(i);
-    if (y > LEG_TOP || Math.abs(z) > LEG_OUTER || Math.abs(z) < LEG_INNER) return 0;
-    const sign = z < 0 ? -1 : 1;
-    if (side !== 0 && side !== sign) return 0;
-    side = sign;
+const LIMB_OF_BONE: Record<string, Limb> = {
+  upper_arm_l: "armLeft",
+  forearm_l: "armLeft",
+  hand_l: "armLeft",
+  upper_arm_r: "armRight",
+  forearm_r: "armRight",
+  hand_r: "armRight",
+  thigh_l: "legLeft",
+  shin_l: "legLeft",
+  foot_l: "legLeft",
+  thigh_r: "legRight",
+  shin_r: "legRight",
+  foot_r: "legRight",
+};
+
+const colour = new Color();
+const people = new Map<number, ZoneColours>();
+
+export function packedColour(hex: string): number {
+  return colour.set(hex).getHex();
+}
+
+function picked(palette: readonly string[], random: () => number): number {
+  return packedColour(palette[Math.floor(random() * palette.length)]!);
+}
+
+export function personColours(look: number): ZoneColours {
+  let person = people.get(look);
+  if (!person) {
+    const random = mulberry32(look);
+    person = {
+      skin: picked(SKIN_TONES, random),
+      hair: picked(HAIR_COLORS, random),
+      top: packedColour(SHIRT_HEX[look % SHIRT_HEX.length]!),
+      bottom: picked(BOTTOM_HEX, random),
+    };
+    people.set(look, person);
   }
-  return side;
+  return person;
 }
 
-function subset(source: BufferGeometry, triangles: readonly number[]): BufferGeometry {
-  const geometry = new BufferGeometry();
-  for (const [name, attribute] of Object.entries(source.attributes)) {
-    const size = attribute.itemSize;
-    const array = new Float32Array(triangles.length * 3 * size);
-    triangles.forEach((triangle, t) => {
-      for (let corner = 0; corner < 3; corner++) {
-        for (let k = 0; k < size; k++) {
-          array[(t * 3 + corner) * size + k] = attribute.getComponent(triangle * 3 + corner, k);
-        }
-      }
-    });
-    geometry.setAttribute(name, new BufferAttribute(array, size));
+class PartBuilder {
+  private readonly positions: number[] = [];
+  private readonly uvs: number[] = [];
+  private readonly zones: number[] = [];
+
+  add(position: Vector3, u: number, v: number, zone: number): void {
+    this.positions.push(position.x, position.y, position.z);
+    this.uvs.push(u, v);
+    this.zones.push(zone);
   }
-  return geometry;
-}
 
-function splitLegs(body: BufferGeometry): {
-  torso: BufferGeometry;
-  leg: BufferGeometry;
-  hip: Vector3;
-} {
-  const flat = body.index ? body.toNonIndexed() : body;
-  const position = flat.getAttribute("position") as BufferAttribute;
-  const torso: number[] = [];
-  const left: number[] = [];
-  for (let triangle = 0; triangle < position.count / 3; triangle++) {
-    const side = legSide(position, triangle * 3);
-    if (side === -1) left.push(triangle);
-    else if (side === 0) torso.push(triangle);
+  geometry(): BufferGeometry {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(this.positions), 3));
+    geometry.setAttribute("uv", new BufferAttribute(new Float32Array(this.uvs), 2));
+    geometry.setAttribute("zone", new BufferAttribute(new Float32Array(this.zones), 1));
+    return geometry;
   }
-  const leg = subset(flat, left);
-  const hip = new Vector3();
-  if (left.length > 0) {
-    leg.computeBoundingBox();
-    const box = leg.boundingBox!;
-    hip.set(0, box.max.y, (box.min.z + box.max.z) / 2);
-    leg.translate(-hip.x, -hip.y, -hip.z);
+}
+
+function zoneOf(material: Material | Material[]): number {
+  const name = Array.isArray(material) ? "" : material.name;
+  return name in ZONE ? ZONE[name as keyof typeof ZONE] : ZONE.detail;
+}
+
+function jointIn(root: Object3D, name: string): Vector3 {
+  const joint = root.getObjectByName(name);
+  if (!joint) throw new Error(`Crowd figure "${root.name}" has no ${name} bone`);
+  return root.worldToLocal(joint.getWorldPosition(new Vector3()));
+}
+
+function dominantLimb(mesh: SkinnedMesh, corners: readonly number[]): Limb | undefined {
+  const { skinIndex, skinWeight } = mesh.geometry.attributes;
+  const weights = new Map<number, number>();
+  for (const corner of corners) {
+    for (let k = 0; k < 4; k++) {
+      const bone = skinIndex!.getComponent(corner, k);
+      weights.set(bone, (weights.get(bone) ?? 0) + skinWeight!.getComponent(corner, k));
+    }
   }
-  const result = { torso: subset(flat, torso), leg, hip };
-  if (flat !== body) flat.dispose();
-  body.dispose();
-  return result;
+  let best = 0;
+  for (const [bone, weight] of weights) if (weight > (weights.get(best) ?? 0)) best = bone;
+  return LIMB_OF_BONE[mesh.skeleton.bones[best]?.name ?? ""];
 }
 
-function shoulder(arm: ReturnType<typeof modelNode>, side: number): Vector3 {
-  return arm?.position.clone() ?? new Vector3(0, SHOULDER_HEIGHT, -side * SHOULDER_WIDTH);
+function hangAngle(shoulder: Vector3, hand: Vector3): number {
+  const held = Math.atan2(hand.z - shoulder.z, shoulder.y - hand.y);
+  return held - Math.sign(held) * Math.min(Math.abs(held), ARM_HANG);
 }
 
-function pedestrianName(variant: number): string {
-  return `ped${variant % PEDESTRIAN_VARIANTS}`;
-}
-
-export function pedestrianFigure(variant: number): BufferGeometry {
-  return bakeTinted(modelNode("pedestrians", pedestrianName(variant)) ?? new Group());
-}
-
-export function pedestrianParts(variant: number): PedestrianParts {
-  const name = pedestrianName(variant);
-  const armLeft = modelNode("pedestrians", `${name}_arm_l`);
-  const armRight = modelNode("pedestrians", `${name}_arm_r`);
-  const { torso, leg, hip } = splitLegs(
-    bakeTinted(modelNode("pedestrians", `${name}_body`) ?? new Group()),
-  );
-  return {
-    body: torso,
-    armLeft: bakeTinted(armLeft ?? new Group()),
-    armRight: bakeTinted(armRight ?? new Group()),
-    whole: pedestrianFigure(variant),
-    leg,
-    shoulderLeft: shoulder(armLeft, 1),
-    shoulderRight: shoulder(armRight, -1),
-    hipLeft: hip,
-    hipRight: new Vector3(hip.x, hip.y, -hip.z),
+export function cutFigure(root: Object3D): FigureParts {
+  root.updateWorldMatrix(true, true);
+  const joints = {
+    armLeft: jointIn(root, "upper_arm_l"),
+    armRight: jointIn(root, "upper_arm_r"),
+    legLeft: jointIn(root, "thigh_l"),
+    legRight: jointIn(root, "thigh_r"),
   };
+  const builders: Record<Part, PartBuilder> = {
+    body: new PartBuilder(),
+    armLeft: new PartBuilder(),
+    armRight: new PartBuilder(),
+    legLeft: new PartBuilder(),
+    legRight: new PartBuilder(),
+  };
+  const hang = {
+    armLeft: hangAngle(joints.armLeft, jointIn(root, "hand_l")),
+    armRight: hangAngle(joints.armRight, jointIn(root, "hand_r")),
+    legLeft: 0,
+    legRight: 0,
+  };
+  const point = new Vector3();
+  const corner = [0];
+  root.traverse((object) => {
+    if (!(object instanceof SkinnedMesh)) return;
+    const { index, attributes } = object.geometry as BufferGeometry;
+    const zone = zoneOf(object.material);
+    const corners = [0, 0, 0];
+    const count = index ? index.count : attributes.position!.count;
+    for (let first = 0; first < count; first += 3) {
+      for (let k = 0; k < 3; k++) corners[k] = index ? index.getX(first + k) : first + k;
+      const limb = dominantLimb(object, corners);
+      for (corner[0] of corners) {
+        root.worldToLocal(object.localToWorld(object.getVertexPosition(corner[0], point)));
+        const own = dominantLimb(object, corner);
+        if (own) point.sub(joints[own]).applyAxisAngle(FORWARD, hang[own]).add(joints[own]);
+        if (limb) point.sub(joints[limb]);
+        builders[limb ?? "body"].add(
+          point,
+          attributes.uv!.getX(corner[0]),
+          attributes.uv!.getY(corner[0]),
+          zone,
+        );
+      }
+    }
+  });
+  return {
+    body: builders.body.geometry(),
+    armLeft: builders.armLeft.geometry(),
+    armRight: builders.armRight.geometry(),
+    legLeft: builders.legLeft.geometry(),
+    legRight: builders.legRight.geometry(),
+    shoulderLeft: joints.armLeft,
+    shoulderRight: joints.armRight,
+    hipLeft: joints.legLeft,
+    hipRight: joints.legRight,
+  };
+}
+
+export function wholeFigure(parts: FigureParts): BufferGeometry {
+  const limbs = (
+    [
+      [parts.armLeft, parts.shoulderLeft],
+      [parts.armRight, parts.shoulderRight],
+      [parts.legLeft, parts.hipLeft],
+      [parts.legRight, parts.hipRight],
+    ] as const
+  ).map(([limb, joint]) => limb.clone().translate(joint.x, joint.y, joint.z));
+  const whole = mergeGeometries([parts.body, ...limbs], false);
+  for (const limb of limbs) limb.dispose();
+  return whole;
+}
+
+function standIn(): FigureParts {
+  const { depth, height, width } = STAND_IN;
+  const body = new BoxGeometry(depth, height, width).translate(0, height / 2, 0).toNonIndexed();
+  body.deleteAttribute("normal");
+  const count = body.getAttribute("position").count;
+  body.setAttribute("zone", new BufferAttribute(new Float32Array(count).fill(ZONE.top), 1));
+  const none = () => new PartBuilder().geometry();
+  return {
+    body,
+    armLeft: none(),
+    armRight: none(),
+    legLeft: none(),
+    legRight: none(),
+    shoulderLeft: new Vector3(0, height * 0.8, -width / 2),
+    shoulderRight: new Vector3(0, height * 0.8, width / 2),
+    hipLeft: new Vector3(0, height * 0.45, -width / 4),
+    hipRight: new Vector3(0, height * 0.45, width / 4),
+  };
+}
+
+export function figureGeometries(parts: FigureParts): BufferGeometry[] {
+  return [parts.body, parts.armLeft, parts.armRight, parts.legLeft, parts.legRight];
+}
+
+export function pedestrianParts(variant: number, detail: "near" | "far" = "near"): FigureParts {
+  const name = CROWD_FIGURES[variant % PEDESTRIAN_VARIANTS]!;
+  const file = detail === "far" ? (`${name}_far` as const) : name;
+  const root = modelNode(file, file);
+  return root ? cutFigure(root) : standIn();
+}
+
+export function pedestrianFigure(variant: number, detail: "near" | "far" = "near"): BufferGeometry {
+  const parts = pedestrianParts(variant, detail);
+  const whole = wholeFigure(parts);
+  for (const part of figureGeometries(parts)) part.dispose();
+  return whole;
 }
 
 export function customerRingGeometry(): BufferGeometry {

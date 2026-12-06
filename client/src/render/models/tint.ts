@@ -57,7 +57,7 @@ function glowOf(material: MeshStandardMaterial, color: Color): [number, number] 
 }
 
 function tinted(name: string): boolean {
-  return name === "shirt" || name.startsWith("paint");
+  return name.startsWith("paint");
 }
 
 export function bakeTinted(

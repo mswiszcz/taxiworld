@@ -12,7 +12,6 @@ import {
 import { PASSENGER_HEIGHT, PASSENGER_SHOULDER } from "../passengers.ts";
 import { box, paint } from "./parts.ts";
 
-export const PASSENGER_SCALE = 0.8;
 const HEAD_ROOM = 0.2;
 const HEAD_CLEARANCE = 0.1;
 const SHOULDER_SHOWN = 0.04;
@@ -82,7 +81,7 @@ export function cabinLayout(model: Object3D): CabinLayout | undefined {
 export function passengerSpot(layout: CabinLayout): Vector3 {
   return new Vector3(
     layout.rear + HEAD_ROOM,
-    layout.roof - HEAD_CLEARANCE - PASSENGER_HEIGHT * PASSENGER_SCALE,
+    layout.roof - HEAD_CLEARANCE - PASSENGER_HEIGHT,
     -layout.seat.z,
   );
 }
@@ -108,7 +107,7 @@ export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
   const width = 2 * (halfWidth - BENCH.inset);
   const benchBack = spot.x - BENCH.back;
   const benchFront = Math.min(spot.x + BENCH.front, back - BENCH.gap);
-  const benchTop = spot.y + PASSENGER_SHOULDER * PASSENGER_SCALE - SHOULDER_SHOWN;
+  const benchTop = spot.y + PASSENGER_SHOULDER - SHOULDER_SHOWN;
   model.add(
     box([BENCH.depth, benchTop - seat.y, width], SEAT_LEATHER, [
       benchBack + BENCH.depth / 2,
@@ -129,7 +128,6 @@ export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
   const passengerSeat = new Group();
   passengerSeat.name = "passenger_seat";
   passengerSeat.position.copy(spot);
-  passengerSeat.scale.setScalar(PASSENGER_SCALE);
   model.add(passengerSeat);
   return passengerSeat;
 }

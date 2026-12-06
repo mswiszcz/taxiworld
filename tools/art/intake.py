@@ -9,7 +9,8 @@ The asset name is the file name and must be in the Tripo Queue (`intake_core.QUE
 Every asset: import, stand it in the contract frame (+X forward, Z up, feet on z = 0), decimate to the family budget,
 unwrap into its slot of the shared atlas and bake the Tripo base colour there (Cycles Emit), rename to the contract and
 export `<out>/models/<name>.glb` with UVs and an untextured white material. The atlas is `<source>/<atlas>_atlas.png`,
-encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit.
+encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit and to `<out>/textures/crowd-512.ktx2`
+for the crowd.
 
 Bodies: scaled to 1.75 m (male) or 1.68 m (female), facing checked, 18-bone armature fitted from the mesh, rigid
 segment weights, expression and eye and mouth preset shape keys when the file carries the face parts `eye_l`, `eye_r`,
@@ -23,7 +24,7 @@ Crowd figures (`ped_<name>`): a whole dressed figure, stood like a body and neve
 is decimated to a near and a far mesh, both unwrapped into the figure's cell of the `crowd` atlas and baked together.
 `intake_core.colour_zones` sorts the faces into skin, hair, top, bottom and detail; the zone texels turn neutral grey
 (`intake_core.neutral`), each zone gets its own white material and the colours the zones had go to
-`asset.extras.zones`. Both meshes are rigged as a body, without shape keys, and staged to `<source>/crowd/` as
+`asset.extras.zones`. Both meshes are rigged as a body, without shape keys, and written to `<out>/models/` as
 `<name>.glb` and `<name>_far.glb`.
 """
 
@@ -52,7 +53,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 PAD = 6
 MARGIN = 4
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
-KTX2_SIZES = (1024, 512, 256)
+KTX2_SIZES = {"character_kit": (1024, 512, 256), "crowd": (512,)}
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
 WELD = 1e-5
@@ -468,7 +469,7 @@ def stage_atlas(image, path, encode_to, scratch):
     moves = [(staged, path)]
     if encode_to:
         atlas = os.path.basename(path).removesuffix("_atlas.png")
-        for size in KTX2_SIZES:
+        for size in KTX2_SIZES[atlas]:
             name = f"{atlas}-{size}.ktx2"
             subprocess.run([KTX2_ENCODER, "color", staged, os.path.join(scratch, name), str(size)], check=True)
             moves.append((os.path.join(scratch, name), os.path.join(encode_to, name)))
@@ -797,7 +798,7 @@ def main_surface(high, share):
 
 
 def crowd_figure(name, high, args, budgets, slot):
-    """Stages a stood dressed figure as `<name>.glb` and `<name>_far.glb` with colour zones; see the module docstring."""
+    """Writes a stood dressed figure as `<name>.glb` and `<name>_far.glb` with colour zones; see the module docstring."""
     spec = core.KINDS["ped"]
     far_name = f"{name}{core.FAR_SUFFIX}"
     family, budget = core.family_for_kind(budgets, "ped")
@@ -835,7 +836,7 @@ def crowd_figure(name, high, args, budgets, slot):
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     rig = build_armature(bones, root)
-    models = os.path.join(args.source, "crowd")
+    models = os.path.join(args.out, "models")
     scratch = staging(models)
     written = []
     for output, obj, own in ((name, near, family), (far_name, far, far_family)):
@@ -847,7 +848,7 @@ def crowd_figure(name, high, args, budgets, slot):
         mesh = obj.data
         bpy.data.objects.remove(obj)
         bpy.data.meshes.remove(mesh)
-    publish([*(move[:2] for move in written), *stage_atlas(image, atlas_path, None, scratch)], scratch)
+    publish([*(move[:2] for move in written), *stage_atlas(image, atlas_path, os.path.join(args.out, "textures"), scratch)], scratch)
     for _, path, tris, own in written:
         print(
             f"intake: {os.path.basename(path)} {tris} tris ({own} budget {budgets['families'][own]['trisPerRoot']}), "
