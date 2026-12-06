@@ -48,6 +48,6 @@ Spec: [[Low-Poly Fidelity Plan#Phase 1 · Light, value and framing (about 1.5 we
 
 ## Status (2026-12-06 morning)
 
-Phase 1 + task 5.2 complete on `feat/fidelity-phase1`, full suite green. Waiting for user sign-off from [[Phase 1 Review]], then device tests (Poco M7, OnePlus 15R), then merge to `main`.
+Phase 1 + task 5.2 complete. **User signed off 2026-12-06** (open-sky choice A; B became plan task 3.11) and merged to `main`. Device tests (Poco M7, OnePlus 15R) follow.
 
 Follow-ups not in Phase 1: building/mapgen owner for the terracotta pavement stripe; rebuild wall packs without the unread A channels; tone-curve parity self-check; `multiDraw` on devices; open-sky overbright choice (A/B in the review note); long uniform façades (plan 3.1/3.2).

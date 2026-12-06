@@ -131,6 +131,9 @@ Texture flicker away from edges is 4–22 % lower. The storefronts flicker sligh
 
 ## Your call: open-sky presets
 
+> [!success] Decided 2026-12-06
+> User signed off Phase 1 and chose **A**: accept air and traffic slightly overbright now. **B** is scheduled as plan task 3.11.
+
 **Choose one:** (A) accept air and traffic slightly overbright (air median 0.59–0.65, traffic 0.55–0.56), or (B) let the next pass lower sunlit roofs and far pavements only beyond about 60 m, which keeps corner and pickup on target. **Recommendation: A for this sign-off, B in Phase 3 with the roof work.** Corner and pickup are the street views players spend most time in. Air is a jump moment, and it still reads clearly.
 
 ## What to test on the phones

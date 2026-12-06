@@ -181,6 +181,7 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
 - [ ] **3.8 Block dressing clusters.** Café sets, parasols, A-boards, crates and flower carts by shop trade. Plaza clusters; embankment rhythm of lamp, bench and bin. Keep 2 m walking lines and hail kerbs clear (ENV-17; AD-17; environment T10).
 - [ ] **3.9 Roof clutter.** Wire the built-but-unused `roofKit/dormers.ts`, `louvres.ts` and `pots.ts`. Add AC units, roof huts, aerials and vent stacks as atlas props. Chimneys also on phone (ENV-08; environment T4).
 - [ ] **3.10 Pedestrian density per Close-chase frame on major roads:** ≥ 8 people, ≥ 2 trees, ≥ 1 vehicle and one accent prop in ≥ 70 % of frames (AD-17; P1-07).
+- [ ] **3.11 Open-sky value balance.** Lower sunlit roofs and far pavements beyond about 60 m, so the air and traffic presets stop being overbright (air median 0.59–0.65 with 13–15 % above 0.85, target ≤ 9 %) while corner and pickup keep their highlight target. Do this with the roof work (3.9). Decided after Phase 1 sign-off ([[Phase 1 Review#Your call: open-sky presets]]).
 
 **Gate:** scorecard rows 5, 8 and 9 score 3. A 30 s Whitehall drive shows signals, a rail, a name plate and dressed shops. The P0-21 frame-time trace stays within budget on the D14 devices.
 
