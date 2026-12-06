@@ -58,7 +58,7 @@ afterAll(() => {
 });
 
 function customer(id: number): CustomerView {
-  return { id, x: 10 * id, y: 0, color: "green", destination: 0 };
+  return { id, x: 10 * id, y: 0, color: "green", destination: 0, passenger: "regular", stops: 1 };
 }
 
 function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
@@ -69,6 +69,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
     remotes: [],
     traffic: new Map(),
     customers: [],
+    stampCustomers: new Set(),
     carrying: false,
     hiddenCustomers: new Set(),
     jumpers: [],
@@ -82,6 +83,21 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
 function view(): WorldView {
   return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10);
 }
+
+const cab: CabPose = {
+  net: 1,
+  x: 0,
+  y: 0,
+  z: 0,
+  heading: 0,
+  vx: 0,
+  vy: 0,
+  tier: "plain",
+  effects: [],
+  car: "cabbie",
+  driver: "ruby",
+  look: DEFAULT_LOOK,
+};
 
 describe("WorldView customers", () => {
   describe("without a fare", () => {
@@ -110,6 +126,58 @@ describe("WorldView customers", () => {
       world.update(frame({ customers: [customer(1), customer(2)], carrying: true }));
       expect(world.drawnPeople).toBeGreaterThanOrEqual(2);
     });
+  });
+});
+
+describe("WorldView passenger emblems", () => {
+  const thrill: CustomerView = { ...customer(1), passenger: "thrill" };
+
+  it("shows one emblem for a waiting non-regular customer only", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill, customer(2)] }));
+    expect(world.drawnEmblems).toEqual({ thrill: 1 });
+  });
+
+  it("shows no emblem while carrying a fare", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill, customer(2)], carrying: true }));
+    expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows no emblem for a customer already boarding", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill], hiddenCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows a stamp badge when stamp is due", () => {
+    const world = view();
+    world.update(frame({ customers: [customer(1)], stampCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({ stamp: 1 });
+  });
+
+  it("shows no stamp badge when not in set", () => {
+    const world = view();
+    world.update(frame({ customers: [customer(1)], stampCustomers: new Set([2]) }));
+    expect(world.drawnEmblems).toEqual({});
+  });
+
+  it("shows both emblem and stamp badge", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill], stampCustomers: new Set([1]) }));
+    expect(world.drawnEmblems).toEqual({ thrill: 1, stamp: 1 });
+  });
+
+  it("shows a VIP emblem over a rival VIP cab", () => {
+    const world = view();
+    world.update(frame({ own: cab, remotes: [{ ...cab, net: 2, vip: true }] }));
+    expect(world.drawnEmblems).toEqual({ vip: 1 });
+  });
+
+  it("shows no emblem over the own VIP cab", () => {
+    const world = view();
+    world.update(frame({ own: { ...cab, vip: true } }));
+    expect(world.drawnEmblems).toEqual({});
   });
 });
 
@@ -183,21 +251,6 @@ describe("WorldView.kerbPoint", () => {
 });
 
 describe("WorldView traffic", () => {
-  const cab: CabPose = {
-    net: 1,
-    x: 0,
-    y: 0,
-    z: 0,
-    heading: 0,
-    vx: 0,
-    vy: 0,
-    tier: "plain",
-    effects: [],
-    car: "cabbie",
-    driver: "ruby",
-    look: DEFAULT_LOOK,
-  };
-
   function drawnTraffic(pose: Pose): Vector3 {
     const world = view();
     const counts = new Map<InstancedMesh, number>();

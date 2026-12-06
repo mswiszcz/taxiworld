@@ -251,7 +251,7 @@ The scorecard is scored on HUD-free 1600×900 captures of the three P0 presets a
   - the horizon sits 30–40 % from the top of the frame and road ahead is visible past 60 m at 30 m/s;
   - `CameraBoom` still clears walls in narrow streets.
 - **Phone:** same framing; check that the touch zones don't cover the cab.
-- **Depends on:** game design and game feel ([[Game Feel]]). Playtest against hop and drift readability.
+- **Depends on:** game design and game feel ([[Game Feel]]). Playtest against drift readability.
 
 **T6 · Cab silhouette and finish (AD-14, 15, 23). Art-director targets for P0-05.**
 

@@ -23,7 +23,7 @@ tags:
 > Decima's shared Redis requires a password and `decima env` emits no `REDIS_URL` for host runs. Inside a Decima box it is provided; on the host point `REDIS_URL` at a Redis you control.
 
 > [!note] Claude Code sandbox
-> `tsx` cannot open its IPC pipe inside the sandbox and `~/.npm` is read-only there — see `CLAUDE.md`. Run the dev server outside the sandbox.
+> `tsx` cannot open its IPC pipe inside the sandbox and `~/.npm` is read-only there — see `CLAUDE.md`. Run the dev server outside the sandbox. To run the gate and the browser off the Mac, see [[Remote Offload]].
 
 ## Dev camera
 

@@ -1,3 +1,4 @@
+import type { PassengerKind } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import {
   CalloutQueue,
@@ -7,6 +8,7 @@ import {
   resultsDone,
   resultsReveal,
   tickToward,
+  type DropoffResult,
 } from "./presentation.ts";
 
 describe("tickToward", () => {
@@ -52,16 +54,41 @@ describe("countUp", () => {
 });
 
 describe("fareQuote", () => {
-  it("adds the distance rate to the base", () => {
-    expect(fareQuote([0, 0], [300, 400])).toBeCloseTo(15);
+  it("adds the distance rate to the base for a regular passenger", () => {
+    expect(fareQuote([0, 0], [300, 400], "regular")).toBeCloseTo(15);
+  });
+
+  it("multiplies an impatient passenger's fare by 2.5", () => {
+    expect(fareQuote([0, 0], [300, 400], "impatient")).toBeCloseTo(37.5);
+  });
+
+  it("doubles a VIP passenger's fare", () => {
+    expect(fareQuote([0, 0], [300, 400], "vip")).toBeCloseTo(30);
   });
 });
+
+function dropoff(overrides: Partial<DropoffResult> = {}): DropoffResult {
+  return {
+    rating: "normal",
+    earned: 10,
+    timeBonus: 0,
+    overtimeCut: 0,
+    passenger: "regular",
+    tips: 0,
+    stamp: null,
+    stampCoins: 0,
+    bonus: 0,
+    stopsLeft: 0,
+    next: null,
+    landmark: 0,
+    ...overrides,
+  };
+}
 
 describe("dropoffBreakdown", () => {
   it("splits style tips out of the fare", () => {
     const breakdown = dropoffBreakdown(
-      { rating: "speedy", earned: 14, timeBonus: 5, overtimeCut: 0 },
-      4,
+      dropoff({ rating: "speedy", earned: 14, timeBonus: 5, tips: 4 }),
     );
     expect(breakdown.rows).toEqual([
       { label: "Fare", amount: 10, unit: "money" },
@@ -73,18 +100,54 @@ describe("dropoffBreakdown", () => {
 
   describe("without tips or bonus", () => {
     it("lists only the fare", () => {
-      expect(
-        dropoffBreakdown({ rating: "slow", earned: 9, timeBonus: 0, overtimeCut: 0 }, 0).rows,
-      ).toHaveLength(1);
+      expect(dropoffBreakdown(dropoff({ rating: "slow", earned: 9 })).rows).toHaveLength(1);
+    });
+  });
+
+  describe("with a nervous passenger's calm bonus", () => {
+    it("shows the smooth ride row and keeps fare, tips and bonus equal to gross", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({ earned: 20, passenger: "nervous", tips: 0, bonus: 6 }),
+      );
+      expect(breakdown.rows).toEqual([
+        { label: "Fare", amount: 14, unit: "money" },
+        { label: "Smooth ride", amount: 6, unit: "money" },
+      ]);
+      expect(breakdown.rows.reduce((sum, row) => sum + row.amount, 0)).toBe(20);
+    });
+  });
+
+  describe("with a group's last leg", () => {
+    it("labels the bonus as a group bonus", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({ earned: 20, passenger: "group", bonus: 8, stopsLeft: 0 }),
+      );
+      expect(breakdown.rows).toContainEqual({ label: "Group bonus", amount: 8, unit: "money" });
+    });
+  });
+
+  describe("with a bonus larger than the gross", () => {
+    it("clamps the bonus to what was earned", () => {
+      const breakdown = dropoffBreakdown(dropoff({ earned: 6, passenger: "nervous", bonus: 9 }));
+      expect(breakdown.rows).toEqual([
+        { label: "Fare", amount: 0, unit: "money" },
+        { label: "Smooth ride", amount: 6, unit: "money" },
+      ]);
+    });
+  });
+
+  describe("with a kind that has no bonus row", () => {
+    it("keeps the bonus inside the fare", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({ earned: 9, passenger: "mystery" as PassengerKind, bonus: 4 }),
+      );
+      expect(breakdown.rows).toEqual([{ label: "Fare", amount: 9, unit: "money" }]);
     });
   });
 
   describe("with an overtime cut", () => {
     it("shows the fare before the cut", () => {
-      const breakdown = dropoffBreakdown(
-        { rating: "normal", earned: 9, timeBonus: 0, overtimeCut: 3 },
-        2,
-      );
+      const breakdown = dropoffBreakdown(dropoff({ earned: 9, overtimeCut: 3, tips: 2 }));
       expect(breakdown.rows).toEqual([
         { label: "Fare", amount: 10, unit: "money" },
         { label: "Style tips", amount: 2, unit: "money" },
@@ -94,12 +157,9 @@ describe("dropoffBreakdown", () => {
     });
   });
 
-  describe("with stale tips above the total", () => {
+  describe("with tips above the total", () => {
     it("never shows a negative fare", () => {
-      const [fare] = dropoffBreakdown(
-        { rating: "normal", earned: 6, timeBonus: 2, overtimeCut: 0 },
-        9,
-      ).rows;
+      const [fare] = dropoffBreakdown(dropoff({ earned: 6, timeBonus: 2, tips: 9 })).rows;
       expect(fare!.amount).toBe(0);
     });
   });

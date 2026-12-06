@@ -210,6 +210,8 @@ describe("party hello", () => {
 });
 
 describe("full party game", () => {
+  const REAL_IO_GRACE_NS = 10_000_000_000n;
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -219,10 +221,13 @@ describe("full party game", () => {
     const result = pending.finally(() => {
       settled = true;
     });
+    const realTurn = () => new Promise((resolve) => setImmediate(resolve));
     for (let elapsed = 0; !settled && elapsed < maxSeconds * 2; elapsed++) {
       await vi.advanceTimersByTimeAsync(500);
-      await new Promise((resolve) => setImmediate(resolve));
+      await realTurn();
     }
+    const realDeadline = process.hrtime.bigint() + REAL_IO_GRACE_NS;
+    while (!settled && process.hrtime.bigint() < realDeadline) await realTurn();
     if (!settled) throw new Error(`nothing arrived within ${maxSeconds}s of game time`);
     return result;
   }

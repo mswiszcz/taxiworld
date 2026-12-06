@@ -10,9 +10,12 @@ import type {
   Platform,
   ItemId,
   Landmark,
+  PassengerKind,
   ShiftStats,
+  StampView,
   StepResult,
 } from "@taxiworld/shared";
+import type { Leg } from "./customers.ts";
 import type { InputQueue } from "./inputQueue.ts";
 import type { Loadout } from "./progress.ts";
 import type { TipTracker } from "./tips.ts";
@@ -27,6 +30,7 @@ export interface CabProfile {
   bot: boolean;
   platform: Platform;
   loadout: Loadout;
+  passport: StampView[] | null;
 }
 
 export interface Fare {
@@ -38,6 +42,12 @@ export interface Fare {
   timeLeft: number;
   tips: number;
   aboardSeconds: number;
+  passenger: PassengerKind;
+  bonus: number;
+  later: Leg[];
+  stops: number;
+  lastScareAt: number;
+  seen: Set<number>;
 }
 
 export interface Mission {
@@ -76,4 +86,6 @@ export interface Cab {
   effects: ActiveEffect[];
   lastPoachedAt: number;
   lastPoachAt: number;
+  passport: Map<string, boolean> | null;
+  stamps: Map<string, boolean>;
 }

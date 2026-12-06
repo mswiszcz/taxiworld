@@ -45,7 +45,7 @@ const world = new CollisionWorld({
 });
 
 function input(overrides: Partial<DriveInput> = {}): DriveInput {
-  return { throttle: 1, steer: 0.4, handbrake: false, hop: false, dash: false, ...overrides };
+  return { throttle: 1, steer: 0.4, handbrake: false, dash: false, ...overrides };
 }
 
 function snapshotOf(car: CarState): ServerCarState {

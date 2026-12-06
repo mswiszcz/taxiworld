@@ -1,4 +1,4 @@
-import { CITIES, LEADERBOARD_PERIODS, PUBLIC_CITIES } from "@taxiworld/shared";
+import { LEADERBOARD_PERIODS, LEVEL_IDS, PUBLIC_CITIES } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
@@ -15,7 +15,7 @@ const leaderboardQuery = z.object({
   limit: z.coerce.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).default(20),
 });
 
-const cityParams = z.object({ id: z.enum(CITIES) });
+const cityParams = z.object({ id: z.enum(LEVEL_IDS) });
 
 export interface PublicDeps {
   pool: Pick<Pool, "query">;

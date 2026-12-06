@@ -9,8 +9,21 @@ import {
 import { el, setText } from "./dom.ts";
 
 export type Callout =
-  | { kind: "pickup"; quote: number; destination: string; seconds: number; priority: number }
-  | { kind: "dropoff"; breakdown: DropoffBreakdown; seconds: number; priority: number }
+  | {
+      kind: "pickup";
+      quote: number;
+      destination: string;
+      passengerLine: string | undefined;
+      seconds: number;
+      priority: number;
+    }
+  | {
+      kind: "dropoff";
+      breakdown: DropoffBreakdown;
+      stampLine: string | undefined;
+      seconds: number;
+      priority: number;
+    }
   | { kind: "mission"; text: string; reward: number; seconds: number; priority: number };
 
 const PICKUP_SECONDS = 1.9;
@@ -21,12 +34,23 @@ const ROW_STEP = 0.28;
 const ROW_COUNT = 0.45;
 const TOTAL_COUNT = 0.6;
 
-export function pickupCallout(quote: number, destination: string): Callout {
-  return { kind: "pickup", quote, destination, seconds: PICKUP_SECONDS, priority: 1 };
+export function pickupCallout(
+  quote: number,
+  destination: string,
+  passengerLine: string | undefined,
+): Callout {
+  return {
+    kind: "pickup",
+    quote,
+    destination,
+    passengerLine,
+    seconds: PICKUP_SECONDS,
+    priority: 1,
+  };
 }
 
-export function dropoffCallout(breakdown: DropoffBreakdown): Callout {
-  return { kind: "dropoff", breakdown, seconds: DROPOFF_SECONDS, priority: 2 };
+export function dropoffCallout(breakdown: DropoffBreakdown, stampLine?: string): Callout {
+  return { kind: "dropoff", breakdown, stampLine, seconds: DROPOFF_SECONDS, priority: 2 };
 }
 
 export function missionCallout(text: string, reward: number): Callout {
@@ -116,6 +140,9 @@ export class Callouts {
           el("span", { class: "callout-quote ink" }, `+${formatMoney(callout.quote)}`),
           el("span", { class: "callout-to ink" }, `to ${callout.destination}`),
         ),
+        callout.passengerLine
+          ? el("div", { class: "callout-passenger ink" }, callout.passengerLine)
+          : undefined,
       );
     }
     if (callout.kind === "mission") {
@@ -134,7 +161,10 @@ export class Callouts {
     }
     const { breakdown } = callout;
     const rating = ratingLabel(breakdown.rating);
-    this.announce(`Drop-off complete! ${rating}. Earned ${formatMoney(breakdown.total)}`);
+    const stampLine = callout.stampLine;
+    this.announce(
+      `Drop-off complete! ${rating}. Earned ${formatMoney(breakdown.total)}${stampLine ? `. ${stampLine}` : ""}`,
+    );
     const rows = breakdown.rows.map((row, index) =>
       this.counterRow(row, ROW_START + index * ROW_STEP, ROW_COUNT, "callout-row"),
     );
@@ -150,6 +180,7 @@ export class Callouts {
       el("div", { class: "callout-title ink" }, "DROP-OFF COMPLETE!"),
       el("div", { class: "callout-rating ink" }, `${rating}!`),
       el("div", { class: "callout-panel" }, ...rows, total),
+      stampLine ? el("div", { class: "callout-passport ink" }, stampLine) : undefined,
     );
   }
 

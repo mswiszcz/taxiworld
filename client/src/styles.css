@@ -653,7 +653,8 @@ h3 {
     padding: 6px;
   }
 
-  .btn-friends {
+  .btn-friends,
+  .btn-school {
     font-size: 14px;
     padding: 7px 12px;
   }
@@ -931,6 +932,21 @@ h3 {
   font: italic 400 clamp(18px, 2.4vw, 28px) var(--display);
 }
 
+.callout-passenger {
+  --stroke: 0.2em;
+  animation: slide-up 0.3s 0.2s ease-out both;
+  font: italic 400 clamp(16px, 2vw, 22px) var(--display);
+  transform: rotate(-5deg);
+}
+
+.callout-passport {
+  --stroke: 0.2em;
+  color: #ffe066;
+  font: 400 16px var(--display);
+  margin-top: 6px;
+  text-align: center;
+}
+
 .callout-rating {
   --stroke: 0.16em;
   animation: stamp 0.35s 0.15s cubic-bezier(0.2, 1.8, 0.4, 1) both;
@@ -1195,6 +1211,63 @@ h3 {
 
 .hud-fare[data-rating="slow"] .hud-fare-rating {
   color: var(--stop);
+}
+
+.hud-fare .hud-fare-passenger {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hud-fare .hud-fare-kind {
+  border-radius: 3px;
+  font: 700 11px var(--body);
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.hud-fare .hud-fare-readout {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+  display: -webkit-box;
+  font: 700 11px / 1.2 var(--body);
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.hud-fare[data-passenger="impatient"] .hud-fare-kind {
+  background: #ff5a36;
+  color: #1b1b1b;
+}
+
+.hud-fare[data-passenger="thrill"] .hud-fare-kind {
+  background: #b04cff;
+  color: #000000;
+}
+
+.hud-fare[data-passenger="nervous"] .hud-fare-kind {
+  background: #3fb6ff;
+  color: #1b1b1b;
+}
+
+.hud-fare[data-passenger="group"] .hud-fare-kind {
+  background: #ffb300;
+  color: #1b1b1b;
+}
+
+.hud-fare[data-passenger="tourist"] .hud-fare-kind {
+  background: #19c37d;
+  color: #1b1b1b;
+}
+
+.hud-fare[data-passenger="vip"] .hud-fare-kind {
+  background: #ffd700;
+  color: #1b1b1b;
 }
 
 .hud-tips {
@@ -2363,6 +2436,19 @@ h3 {
   font: 400 18px var(--display);
 }
 
+.results-passport {
+  --stroke: 0.2em;
+  color: #ffffff;
+  font: 400 16px var(--display);
+  margin: 4px 0 0;
+  text-align: center;
+  transition: opacity 0.25s ease-out;
+}
+
+.is-staged .results-wallet:not(.is-shown) + .results-passport {
+  opacity: 0;
+}
+
 .results-wallet-total {
   --stroke: 0.18em;
   color: var(--go);
@@ -2841,11 +2927,6 @@ html.touch .touch-controls {
 .touch-dash.is-disabled {
   filter: grayscale(0.9);
   opacity: 0.45;
-}
-
-.touch-hop {
-  bottom: 88px;
-  right: 98px;
 }
 
 .touch-item {

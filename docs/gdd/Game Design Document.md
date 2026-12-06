@@ -4,7 +4,7 @@ tags:
   - gdd
   - design
 status: living
-updated: 2026-11-27
+updated: 2026-12-06
 ---
 
 # Taxiworld — Game Design Document
@@ -38,7 +38,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 ## Pillars
 
 1. **Every fare is a sprint.** A trip lasts from about 20 seconds to a couple of minutes, scaling with the driving route ([[Game Rules#Fare timer]]), and has a start, a route choice and a finish. Failure is cheap; the next customer is seconds away.
-2. **Show-off driving pays.** Drifts, close shaves, hops over cars, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
+2. **Show-off driving pays.** Drifts, close shaves, big air and smashed stalls earn tips that grow with combos. Reckless driving is rewarded as long as the passenger arrives on time.
 3. **Spectacle and joy.** Every action should look and sound bigger than real life: passengers leap into the cab, crowds cheer, the camera kicks, tips pop in loud type. A player who earns nothing should still grin.
 4. **Crowded, not lonely.** The city is full of rivals going for the same customers. You race them to a fare, ram them to steal it, and chase the crown. Other players are the replay value the single-player genre never had.
 5. **Know the real city.** The map is a real place. Learning that Waterloo Bridge beats Westminster Bridge from Soho to the South Bank is the skill ceiling, like a London cabbie's "The Knowledge". A new city every week keeps that skill fresh.
@@ -79,7 +79,7 @@ Art detail: [[Art Direction]].
 flowchart LR
   L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
   W --> S[On shift: 210 s first, 180 s after]
-  S --> F[Find a customer: colour = distance]
+  S --> F[Find a customer: colour = distance, badge = type]
   F --> P[Stop at the customer]
   P --> D[Drive to the landmark: tips, coins, rivals]
   D --> O{Stopped at the drop-off\nbefore the fare timer ends?}
@@ -108,11 +108,26 @@ Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [
 ### Customers and fares
 
 - Customers wait near roads, cluster at city **hotspots** (stations, squares, markets) and also appear near empty cabs, so nobody drives far to find work.
-- Their **colour** shows how far they want to go, red (short) to green (long). Longer fares pay more and give more time.
+- Their **colour** shows how far they want to go, red (short) to green (long). Longer fares pay more and give more time. For a group, the colour is the whole trip.
 - **Pickup and drop-off** need a near-stop inside a ring, on the ground. A near-stop rather than a full stop suits analogue physics and network latency. Drop-off rings are larger because landmarks have no single door.
 - Every customer is visible to everyone. The first cab to stop gets them; on a tie, the slower cab wins.
-- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more.
+- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more, except for a tourist, who pays for landmarks passed.
 - The **fare timer** scales with the driving route to the destination, with 10 % to spare. The share of time left at drop-off decides Speedy, Normal or Slow and the time bonus.
+
+### Passenger types
+
+Besides the regular passenger, six kinds of customer each change how you should drive their fare. Their badge shows the kind.
+
+| Type          | What they want             | How it changes your driving                                                                                    |
+| ------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| In a Hurry    | A quick drop-off           | Less time on the fare timer, and the fare pays much more.                                                      |
+| Thrill-Seeker | Style                      | Every style tip pays double.                                                                                   |
+| Nervous       | A smooth ride              | Hitting traffic, wall hits, splashes and hard landings shrink a calm bonus. No style tips at all, so no combo. |
+| Group         | Several drop-offs in a row | Each drop-off is a fare, with a bonus at the last one. The colour is the whole trip.                           |
+| Tourist       | Sightseeing                | Passing landmarks close by pays sightseeing tips. More time on the fare timer.                                 |
+| VIP           | A premium ride             | The fare pays double. Rivals see a crown on your cab and can steal the passenger with a softer hit.            |
+
+Exact numbers: [[Game Rules#Passenger types]].
 
 ### Tips
 
@@ -122,13 +137,13 @@ Tips are the style reward. They pay only while carrying (except Poach), build up
 | ----------- | --------------------------------------------------------- |
 | Drift       | Holding a drift                                           |
 | Close Shave | Passing very close to a car at speed without touching     |
-| Hop Over    | Hopping clean over another car                            |
 | Air Time    | Real air off a crest or ramp                              |
 | Smash       | Breaking a food cart, bin or bollard                      |
 | Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]]) |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
-- Air only pays when it comes from the world or clears a car. A hop on flat ground pays nothing, so the hop button is never a money button.
+- A Thrill-Seeker doubles every style tip. A Nervous passenger pays none.
+- Air only pays when it comes from the world: a terrain crest or a ramp.
 - **Combos:** tips close together raise a combo that multiplies each tip, capped. Hitting traffic, splashing, or the fare ending resets it. Walls and other cabs do not, so rivals cannot break your combo by bumping you.
 - Style must be **visible**: every tip pops in loud type with its amount, the combo counter grows, the driver fist-pumps and crowds cheer. A bigger combo should look and sound bigger.
 
@@ -163,6 +178,21 @@ A group of friends on a call, or in the same room, can play a private game toget
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
 - **Two players minimum.** A party needs at least two humans to start. A solo party would be a way to farm Cab Coins, so a round that drops below two humans ends the game early.
 - **Economy.** Party shifts pay the grade payout and street coins, as in public. They pay no placement bonus and stay off the public boards and personal bests.
+
+## Driving School
+
+Driving School is a solo mode that teaches the moves. It runs in the browser, so it needs nobody online and no server round trip per run. Rules and numbers: [[Game Rules#Driving School]].
+
+- **Who it's for.** Players who want to learn the controls before a shift, with no other cabs on the road.
+- **Lessons.** Three lessons, each rated in stars:
+  - Drift Slalom: drift through ten gates in 40 seconds.
+  - Bridge Jump: clear the water channel with a ramp jump in 30 seconds.
+  - Three Fares: drop three passengers in 60 seconds.
+- **Stars.** Each lesson keeps its best result as up to three stars. A star is a record. It is not a score and ranks nobody.
+- **Pay.** Cab Coins are the only currency. Each new star pays 10 Cab Coins once. A replay that earns no new star pays nothing. There are no leaderboards.
+- **Empty streets, simple fares.** A lesson has no other cabs. The fares in Three Fares are fixed stops, not generated customers. Lessons pay no tips and no fare money.
+- **Optional.** Nothing in public play or shifts depends on stars, and no lesson is needed to start a shift.
+- **Anti-goals.** Driving School respects both rules in [[#Anti-goals]]. It is opt-in, so it is not a forced tutorial. Its stars add no second score beside £, because a star only pays Cab Coins once.
 
 ## Cities
 
@@ -230,12 +260,18 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 - **Shift placement**: rank and licence grade pay out at shift end (S best). Payouts were raised by half when shifts got longer, so shop progress per minute of play stays about the same. See [[Game Rules#Shift payout]].
 - **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
 - **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
+- **Driving School**: each new star pays 10 Cab Coins once. See [[Game Rules#Driving School]].
+- **Passport**: a stamp for each landmark delivered to, gold for a Speedy drop-off. Stamps and page bonuses pay once, when the shift is saved. See [[Game Rules#Passport]].
 
 ### What the wallet buys
 
 - **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, driver outfits, window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
+
+### Passport
+
+The passport rewards going everywhere. Each landmark a cab delivers a fare to gets a stamp, and a Speedy drop-off makes it gold. Completing a page pays a bonus. Waiting customers whose destination is still missing from the passport carry a stamp badge, so a player can choose to go after them. Rules and reward numbers: [[Game Rules#Passport]].
 
 ### Real money and guests
 
@@ -273,30 +309,30 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 | Steer            | Analogue on gamepad and touch                                                                                                       |
 | Handbrake        | Starts drifts                                                                                                                       |
 | Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]).                      |
-| Hop              | Small jump with a cooldown; clears cars for a Hop Over tip                                                                          |
 | Use item         | Fires the held parcel item                                                                                                          |
 | Next shift       | Enter / Start / tap                                                                                                                 |
 | Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]). |
 
-- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash, drift and hop.
-- **Touch:** a floating stick on the left, DRIFT, DASH, HOP and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
+- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
+- **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
 - **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a north-up **minimap** shows roads, customers by colour, parcels, rivals, the route and the crown. See [[Navigation]].
 
 ## HUD and feel
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element             | Purpose                                                             |
-| ------------------- | ------------------------------------------------------------------- |
-| Shift clock         | Biggest number on screen; pulses red near zero; shows time bonuses  |
-| Money and rank      | Shift money, "#rank of N", fares and poaches                        |
-| Fare bar            | Time left on the current fare, coloured Speedy / Normal / Slow      |
-| Tip stack and combo | Each tip with its amount; combo counter                             |
-| Live board          | Top 5, your row highlighted, crown holder, BOT badges               |
-| Item slot           | Held item                                                           |
-| Minimap and route   | Where to go (guide arrow optional)                                  |
-| Results card        | Grade letter slam, money, fares, poaches, rank; one key to go again |
-| Pause menu (Esc)    | How to play, controls, settings (camera, guide arrow, sound)        |
+| Element                       | Purpose                                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses                              |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                    |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                  |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                         |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                           |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress |
+| Item slot                     | Held item                                                                                       |
+| Minimap and route             | Where to go (guide arrow optional)                                                              |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                             |
+| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                    |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

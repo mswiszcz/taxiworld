@@ -1,10 +1,12 @@
 import {
-  FARE_BASE,
-  FARE_PER_METER,
+  PASSENGERS,
+  baseFare,
   type FareRating,
   type GameEvent,
+  type PassengerKind,
   type Vec2,
 } from "@taxiworld/shared";
+import { bonusLabel, knownPassenger } from "./passengerCopy.ts";
 
 export function easeOut(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
@@ -26,8 +28,9 @@ export function tickToward(shown: number, target: number, dt: number): number {
   return Math.min(target, shown + step);
 }
 
-export function fareQuote(from: Vec2, to: Vec2): number {
-  return FARE_BASE + Math.hypot(to[0] - from[0], to[1] - from[1]) * FARE_PER_METER;
+export function fareQuote(from: Vec2, to: Vec2, passenger: PassengerKind): number {
+  const distance = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  return baseFare(distance) * PASSENGERS[knownPassenger(passenger)].fareFactor;
 }
 
 export interface BreakdownRow {
@@ -44,14 +47,25 @@ export interface DropoffBreakdown {
 
 export type DropoffResult = Omit<Extract<GameEvent, { kind: "dropoff" }>, "kind" | "net">;
 
-export function dropoffBreakdown(
-  { rating, earned, timeBonus, overtimeCut }: DropoffResult,
-  tips: number,
-): DropoffBreakdown {
+export function dropoffBreakdown({
+  rating,
+  earned,
+  timeBonus,
+  overtimeCut,
+  passenger,
+  tips,
+  bonus,
+}: DropoffResult): DropoffBreakdown {
   const gross = earned + overtimeCut;
   const tipped = Math.min(Math.max(0, tips), gross);
-  const rows: BreakdownRow[] = [{ label: "Fare", amount: gross - tipped, unit: "money" }];
+  const kindLabel = bonusLabel(passenger);
+  const kindBonus = kindLabel === undefined ? 0 : Math.min(Math.max(0, bonus), gross - tipped);
+  const rows: BreakdownRow[] = [
+    { label: "Fare", amount: gross - tipped - kindBonus, unit: "money" },
+  ];
   if (tipped > 0) rows.push({ label: "Style tips", amount: tipped, unit: "money" });
+  if (kindBonus > 0 && kindLabel !== undefined)
+    rows.push({ label: kindLabel, amount: kindBonus, unit: "money" });
   if (overtimeCut > 0) rows.push({ label: "Overtime", amount: -overtimeCut, unit: "money" });
   if (timeBonus > 0) rows.push({ label: "Time bonus", amount: timeBonus, unit: "seconds" });
   return { rating, rows, total: earned };

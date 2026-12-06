@@ -4,6 +4,7 @@ import {
   type HelloMessage,
   type PublicCityId,
   type ServerMessage,
+  type StampView,
 } from "@taxiworld/shared";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
@@ -16,7 +17,7 @@ import type { HostClient, LostReason, WorldHandle } from "../game/host/types.ts"
 import type { Lobby } from "../game/lobby.ts";
 import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
-import type { LoadoutSource } from "../game/progress.ts";
+import type { LoadoutSource, PassportSource } from "../game/progress.ts";
 import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
@@ -40,6 +41,7 @@ export interface GameSocketDeps {
   users: UserRepository;
   lobby: Lobby;
   loadouts: LoadoutSource;
+  passport: PassportSource;
   parties: PartyRegistry;
   origins: SocketOrigins;
   frames?: FrameMetrics;
@@ -136,7 +138,10 @@ class GameConnection implements HostClient {
     this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
     this.connections.set(player.id, this);
     this.userId = player.id;
-    const loadout = await this.deps.loadouts.load(player.id, player.guest, message.car);
+    const [loadout, passport] = await Promise.all([
+      this.deps.loadouts.load(player.id, player.guest, message.car),
+      message.party === undefined ? this.loadPassport(player.id, message.city) : null,
+    ]);
     if (this.phase !== "authenticating") return;
     const profile: CabProfile = {
       ...player,
@@ -146,9 +151,19 @@ class GameConnection implements HostClient {
       bot: false,
       platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,
+      passport,
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
     else await this.joinCity(message.city, profile);
+  }
+
+  private async loadPassport(ownerId: string, city: PublicCityId): Promise<StampView[]> {
+    try {
+      return await this.deps.passport.load(ownerId, city);
+    } catch (error) {
+      this.log.error({ err: error, ownerId, city }, "passport not loaded");
+      return [];
+    }
   }
 
   private async joinParty(code: string, profile: CabProfile): Promise<void> {

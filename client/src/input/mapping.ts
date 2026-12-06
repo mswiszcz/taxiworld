@@ -7,7 +7,6 @@ export type Action =
   | "right"
   | "handbrake"
   | "dash"
-  | "hop"
   | "startShift"
   | "useItem"
   | "menu"
@@ -27,9 +26,6 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   Space: "handbrake",
   ShiftLeft: "dash",
   ShiftRight: "dash",
-  KeyE: "hop",
-  ControlLeft: "hop",
-  ControlRight: "hop",
   Enter: "startShift",
   NumpadEnter: "startShift",
   KeyQ: "useItem",
@@ -58,7 +54,6 @@ export interface ControlState {
   throttle: number;
   steer: number;
   handbrake: boolean;
-  hopHeld: boolean;
   dashHeld: boolean;
   startHeld: boolean;
   itemHeld: boolean;
@@ -79,7 +74,6 @@ export const NEUTRAL_CONTROLS: ControlState = {
   throttle: 0,
   steer: 0,
   handbrake: false,
-  hopHeld: false,
   dashHeld: false,
   startHeld: false,
   itemHeld: false,
@@ -97,7 +91,6 @@ export function keyboardControls(held: ReadonlySet<Action>): ControlState {
     throttle: axis("throttle", "brake"),
     steer: axis("left", "right"),
     handbrake: held.has("handbrake"),
-    hopHeld: held.has("hop"),
     dashHeld: held.has("dash"),
     startHeld: held.has("startShift"),
     itemHeld: held.has("useItem"),
@@ -120,7 +113,6 @@ export function gamepadControls(pad: GamepadReading): ControlState {
     throttle: trigger(GAMEPAD_BUTTONS.rightTrigger) - trigger(GAMEPAD_BUTTONS.leftTrigger),
     steer: applyDeadZone(-(pad.axes[0] ?? 0), STICK_DEAD_ZONE),
     handbrake: pressed(GAMEPAD_BUTTONS.b),
-    hopHeld: pressed(GAMEPAD_BUTTONS.a),
     dashHeld: pressed(GAMEPAD_BUTTONS.x),
     startHeld: pressed(GAMEPAD_BUTTONS.start),
     itemHeld: pressed(GAMEPAD_BUTTONS.y),
@@ -134,7 +126,6 @@ export function mergeControls(a: ControlState, b: ControlState): ControlState {
     throttle: clampAxis(a.throttle + b.throttle),
     steer: clampAxis(a.steer + b.steer),
     handbrake: a.handbrake || b.handbrake,
-    hopHeld: a.hopHeld || b.hopHeld,
     dashHeld: a.dashHeld || b.dashHeld,
     startHeld: a.startHeld || b.startHeld,
     itemHeld: a.itemHeld || b.itemHeld,
@@ -159,13 +150,11 @@ export class EdgeTrigger {
 }
 
 export class DriveInputSampler {
-  private readonly hop = new EdgeTrigger();
   private readonly dash = new EdgeTrigger();
   private controls: ControlState = NEUTRAL_CONTROLS;
 
   update(controls: ControlState): void {
     this.controls = controls;
-    this.hop.update(controls.hopHeld);
     this.dash.update(controls.dashHeld);
   }
 
@@ -174,7 +163,6 @@ export class DriveInputSampler {
       throttle: this.controls.throttle,
       steer: this.controls.steer,
       handbrake: this.controls.handbrake,
-      hop: this.hop.consume(),
       dash: this.dash.consume(),
     };
   }

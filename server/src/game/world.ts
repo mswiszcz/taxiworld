@@ -19,6 +19,7 @@ import type { CabProfile } from "./cab.ts";
 import type { ShiftSink } from "./progress.ts";
 import {
   Simulation,
+  stampViews,
   type CityRuntime,
   type RoundResult,
   type SimulationOptions,
@@ -105,6 +106,7 @@ export class World {
       brokenProps: [...this.simulation.world.brokenProps],
       spec: cab.spec,
       ads: this.ads,
+      passport: cab.passport && stampViews(cab.passport),
     });
   }
 

@@ -1,4 +1,4 @@
-import { Group, Vector3 } from "three";
+import { Vector3 } from "three";
 import {
   CollisionWorld,
   DRIVERS,
@@ -12,10 +12,10 @@ import {
   coinSites,
   dropoffPoints,
   nameFromSeed,
+  passportPage,
   propAdSlot,
   forwardSpeedOf,
   speedOf,
-  type CabTier,
   type CarSpec,
   type CityData,
   type AdAssignment,
@@ -28,31 +28,31 @@ import {
   type SelfState,
   type ServerMessage,
   type Snapshot,
+  type StampView,
   type Vec2,
   type RosterEntry,
   type WelcomeMessage,
 } from "@taxiworld/shared";
 import { claimAdBonus, postFirstDrive } from "../app/api.ts";
-import {
-  loadGuideArrow,
-  loadMuted,
-  saveGuideArrow,
-  saveMuted,
-  type Loadout,
-  type Session,
-} from "../app/storage.ts";
+import { loadGuideArrow, saveGuideArrow, type Loadout, type Session } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
-import { effectiveMute, muteNotice, type MuteSources } from "../audio/mute.ts";
-import { Sound } from "../audio/sound.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
-import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
+import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
 import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
-import { itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
+import { formatMoney, itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
+import {
+  dropoffFollowUp,
+  fareReadout,
+  passengerLabel,
+  scareToast,
+  sightToast,
+} from "../game/passengerCopy.ts";
+import { stampLine } from "../game/passportCopy.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -67,6 +67,8 @@ import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
 import { PropMirror } from "../game/propMirror.ts";
+import { Passport } from "../game/passport.ts";
+import { stampCustomers } from "../game/passportMarks.ts";
 import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { Controls } from "../input/controls.ts";
@@ -77,37 +79,19 @@ import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/i
 import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
-import { platform, type Unsubscribe } from "../platform/index.ts";
-import { CameraDirector } from "../render/cameraDirector.ts";
+import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
-import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
 import { toScene } from "../render/coords.ts";
-import { faunaBudget } from "../render/fauna/budget.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
-import { emptyGround, wheelGround, type HeightAt } from "../render/groundTilt.ts";
-import { releaseKtx2 } from "../render/ktx2.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
-import { buildCar, type CarRig } from "../render/models/car.ts";
-import { loadFacadeTiles } from "../render/facadeAtlas.ts";
-import { loadLibrary } from "../render/models/library.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
-import { PassTimer } from "../render/passTimer.ts";
-import { deviceTraits, selectQuality } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
-import { CabEffects } from "../render/vfx/cabEffects.ts";
-import { CabFxTracker, type CabFx } from "../render/vfx/cabFx.ts";
-import {
-  BumpWatch,
-  ComicWords,
-  WallWatch,
-  propHitKind,
-  type Bump,
-  type HitKind,
-} from "../render/vfx/comicWords.ts";
+import type { CabFx } from "../render/vfx/cabFx.ts";
+import { BumpWatch, propHitKind, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import { Riders } from "../render/passengers.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
-import { WorldView, type CabPose, type Jumper as JumperPose } from "../render/worldView.ts";
+import type { CabPose, Jumper as JumperPose } from "../render/worldView.ts";
 import { riderArc, riderDoor, riderSide, type RiderTransfer } from "../game/riderMotion.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
@@ -119,8 +103,12 @@ import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
 import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
-import { cities } from "./cityCache.ts";
+import { CabFeel } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
+import { GameAudio } from "./gameAudio.ts";
+import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
+import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
+import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
 import { Presentation } from "./presentation.ts";
 import {
@@ -131,7 +119,6 @@ import {
   type SmashingCab,
 } from "./streetSmash.ts";
 
-const MAX_STEPS_PER_FRAME = 5;
 const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
 const JUMP_SECONDS = 0.6;
@@ -143,20 +130,15 @@ const ALIGHT_SECONDS = 0.45;
 const ALIGHT_HEIGHT = 0.75;
 const ALIGHT_DISTANCE = 2.3;
 const ALIGHT_CHEER = 1.5;
+const STAYING_JUMPER_ID_OFFSET = 1_000_000;
 const RIDER_TINT = "#ffd23f";
 const DOUBLE_DECKER_SCALE = 1.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
-const TELEPORT_METRES = 12;
-const DASH_KICK: [number, number] = [1, 0.35];
 const SMASH_SHAKE = 0.25;
 const PROP_CULPRIT_RANGE = 8;
-const WALL_WORD_AHEAD = 2;
-const BIG_LANDING = 0.8;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
-const LOAD_START = 0.06;
-const LOAD_BUILD = 0.9;
 
 export interface MatchCallbacks {
   exit: () => void;
@@ -188,31 +170,28 @@ export class Match {
   private readonly touchPad = new TouchPad();
   private readonly controls = new Controls([this.touchPad]);
   private readonly sampler = new DriveInputSampler();
-  private readonly mute: MuteSources = {
-    player: loadMuted(import.meta.env.DEV),
-    platform: platform.muted,
-    ad: false,
-  };
-  private readonly sound = new Sound(effectiveMute(this.mute));
-  private readonly unsubscribes: Unsubscribe[] = [];
+  private readonly audio = new GameAudio();
   private readonly roster = new Roster();
   private readonly cabBuffer = new InterpolationBuffer<number, RemoteCab>();
   private readonly trafficBuffer = new InterpolationBuffer<number, TrafficPose>();
-  private readonly dynamic = new Group();
   private readonly tags = new NameTags();
   private readonly projected = new Vector3();
   private readonly popups = new WorldPopups();
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
   private adSlots = new Map<number, AdSlot>();
-  private words: ComicWords | undefined;
+  private passport: Passport | null = null;
+  private readonly marked = new Set<number>();
+  private shiftFresh = 0;
+  private shiftGold = 0;
+  private shiftCoins = 0;
+  private page: string[] | null = null;
+  private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
   private readonly bumpHits: Bump[] = [];
-  private readonly wall = new WallWatch();
-  private stage: Stage | undefined;
-  private cityView: CityView | undefined;
+  private scene: LevelScene | undefined;
+  private feel: CabFeel | undefined;
   private fauna: Fauna | undefined;
-  private worldView: WorldView | undefined;
   private world: CollisionWorld | undefined;
   private props: PropMirror | undefined;
   private city: CityData | undefined;
@@ -222,25 +201,14 @@ export class Match {
   private loading: LoadingScreen | undefined;
   private touch: TouchControls | undefined;
   private minimap: Minimap | undefined;
-  private camera: CameraDirector | undefined;
   private link: MatchLink | undefined;
-  private ownRig: CarRig | undefined;
+  private ownCab: OwnCab | undefined;
   private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
-  private ownTier: CabTier = "plain";
-  private ownLook: CabLook = DEFAULT_LOOK;
   private spec: CarSpec | undefined;
   private readonly nitroGauge = new NitroGauge();
   private readonly arrow = new GuideArrow(loadGuideArrow());
   private beacon = new DestinationBeacon();
   private pickupRing = new PickupRing();
-  private readonly fxTracker = new CabFxTracker();
-  private readonly ownGround = emptyGround();
-  private ownGroundAbove = 0;
-  private readonly groundBelowOwn: HeightAt = (x, y) =>
-    this.world?.groundHeight(x, y, this.ownGroundAbove) ?? 0;
-  private effects: CabEffects | undefined;
-  private lastPose: Pose | undefined;
-  private lastAirTime = 0;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
   private readonly navigator = new Navigator();
@@ -286,41 +254,18 @@ export class Match {
     this.loading = loading;
     this.container.replaceChildren(loading.root);
     platform.loadingStart();
-    this.listenToPlatform();
-    this.sound.resume();
-    let city: CityData;
-    let cityAssets: CityAssets;
-    let ready = 0;
-    const track = <T>(task: Promise<T>, status: string): Promise<T> =>
-      task.then((value) => {
-        ready += 1;
-        loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / 3), status);
-        return value;
-      });
-    const quality = selectQuality(deviceTraits());
-    const maxTextureSize = probeMaxTextureSize() ?? Infinity;
-    loading.progress(LOAD_START, `Fetching the map of ${this.place}…`);
+    this.audio.start();
+    let level: LoadedLevel;
     try {
-      [city, cityAssets] = await Promise.all([
-        track(cities.load(this.setup.city), `Map of ${this.place} unfolded`),
-        track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
-        track(
-          Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
-          "Cabs washed and waxed",
-        ),
-      ]);
+      level = await loadLevel(this.setup.city, loading, this.place);
     } catch (error) {
       console.error(error);
       platform.loadingStop();
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());
       return;
-    } finally {
-      releaseKtx2();
     }
     if (this.disposed) return;
-    loading.progress(LOAD_BUILD, "Building the streets…");
-    await nextPaint();
-    if (this.disposed) return;
+    const { city, quality } = level;
     this.city = city;
     const world = new CollisionWorld(city);
     this.world = world;
@@ -328,7 +273,9 @@ export class Match {
     this.props = new PropMirror(world);
     this.adSlots = new Map(city.adSlots.map((slot) => [slot.id, slot]));
 
-    const canvas = el("canvas", { class: "game-canvas", "aria-label": "Taxiworld game view" });
+    const scene = new LevelScene(level, world);
+    this.scene = scene;
+    this.feel = new CabFeel(scene, this.audio.sound);
     this.minimap = new Minimap(city);
     this.hud = new Hud({
       minimap: this.minimap.canvas,
@@ -337,13 +284,13 @@ export class Match {
       driver: DRIVERS[this.loadout.driver],
       onPrompt: () => this.startShift(),
     });
-    this.show = new Presentation(this.hud, this.sound, Boolean(this.setup.party));
+    this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party));
     this.touch = new TouchControls(this.touchPad);
     this.container.replaceChildren(
       el(
         "div",
         { class: "game" },
-        canvas,
+        scene.canvas,
         el("div", { class: "game-vignette" }),
         this.touch.root,
         this.hud.root,
@@ -351,98 +298,63 @@ export class Match {
       ),
     );
 
-    this.stage = new Stage(canvas, quality);
-    this.stage.setSky(cityAssets.sky);
-    this.cityView = new CityView(
-      city,
-      world,
-      cityAssets,
-      quality,
-      this.stage.renderer.capabilities.maxTextureSize,
-    );
-    this.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
+    scene.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
     this.fauna = new Fauna({
       city,
       world,
-      waterLevel: this.cityView.surface.waterLevel,
-      trees: this.cityView.trees,
+      waterLevel: scene.cityView.surface.waterLevel,
+      trees: scene.cityView.trees,
       quality: quality.name,
-      bark: (volume) => this.sound.play((context, out) => bark(context, out, volume)),
+      bark: (volume) => this.audio.sound.play((context, out) => bark(context, out, volume)),
     });
-    this.camera = new CameraDirector(
-      this.stage.camera,
-      loadView(),
-      this.cityView.surface.surfaceHeight,
-      this.cityView.cameraObstacles,
-    );
-    this.worldView = new WorldView(
-      world,
-      city.roads,
-      faunaBudget(quality.name).leashRate,
-      quality.fullCabBuilds,
-    );
-    this.effects = new CabEffects(quality, this.worldView.particles);
     this.hud.layer(this.popups.root);
     this.coinRun = new CoinRun({
       sites: coinSites(city, world),
-      sound: this.sound,
+      sound: this.audio.sound,
       hud: this.hud,
       popups: this.popups,
-      particles: this.worldView.particles,
-      effects: () => this.effects,
+      particles: scene.worldView.particles,
+      effects: () => this.scene?.effects,
     });
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.words = new ComicWords(reducedMotion);
     this.smash = new StreetSmash({
-      streetLife: this.cityView.streetLife,
-      groundAt: this.cityView.surface.surfaceHeight,
-      sound: this.sound,
-      words: this.words,
-      effects: () => this.effects,
-      particles: this.worldView.particles,
-      shake: (amount) => this.camera?.kick(0, amount),
+      streetLife: scene.cityView.streetLife,
+      groundAt: scene.cityView.surface.surfaceHeight,
+      sound: this.audio.sound,
+      words: scene.words,
+      effects: () => this.scene?.effects,
+      particles: scene.worldView.particles,
+      shake: (amount) => this.scene?.camera.kick(0, amount),
       vfx: quality.vfx,
       shadows: quality.shadowMapSize > 0,
     });
     this.routeRibbon = new RouteRibbon(
       quality.name,
       (x, y, fromZ) => world.groundHeight(x, y, fromZ),
-      reducedMotion,
+      scene.reducedMotion,
     );
-    this.stage.scene.add(
-      this.cityView.root,
+    scene.stage.scene.add(
       this.fauna.root,
-      this.worldView.root,
-      this.dynamic,
       this.arrow.root,
       this.routeRibbon.mesh,
       this.beacon.root,
       this.pickupRing.root,
-      this.effects.root,
+      scene.effects.root,
       this.coinRun.view.root,
       this.smash.chunks.mesh,
       this.smash.shards.mesh,
-      this.words.root,
+      scene.words.root,
     );
-    this.rebuildOwnRig("plain");
-    exposeStats(this.stage, this.worldView);
+    this.ownCab = new OwnCab(scene, this.loadout);
     try {
-      world.insideBuilding(0, 0);
-      const words = await this.words.prepare();
-      if (this.disposed) return;
-      await this.stage.warm(words);
-      if (this.disposed) return;
-      this.stage.render();
+      await scene.warm();
     } finally {
       platform.loadingStop();
       loading.dispose();
       this.loading = undefined;
     }
+    if (this.disposed) return;
 
-    window.addEventListener("resize", this.onResize);
-    window.addEventListener("keydown", this.onFirstGesture);
-    window.addEventListener("pointerdown", this.onFirstGesture);
-    this.container.addEventListener("click", this.onClick);
+    this.audio.listen(this.container);
     this.link = this.setup.connect({
       message: (message) => this.onMessage(message),
       status: (status) => (this.status = status),
@@ -456,9 +368,14 @@ export class Match {
       (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
     );
     this.navigator.useGraph(graph);
-    this.dropoffs = dropoffPoints(city, world, graph).map(
-      (point, i) => point ?? city.landmarks[i]!.position,
-    );
+    const rawDropoffs = dropoffPoints(city, world, graph);
+    this.page = passportPage(city.landmarks, rawDropoffs);
+    this.dropoffs = rawDropoffs.map((point, i) => point ?? city.landmarks[i]!.position);
+    this.rebuildPassport();
+  }
+
+  private rebuildPassport(): void {
+    this.passport = this.page && this.stamps ? new Passport(this.page, this.stamps) : null;
   }
 
   dispose(): void {
@@ -466,45 +383,22 @@ export class Match {
     cancelAnimationFrame(this.frame);
     platform.loadingStop();
     platform.gameplayStop();
-    for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
     this.hud?.closeModal();
-    window.removeEventListener("resize", this.onResize);
-    window.removeEventListener("keydown", this.onFirstGesture);
-    window.removeEventListener("pointerdown", this.onFirstGesture);
-    this.container.removeEventListener("click", this.onClick);
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
     this.touch?.dispose();
-    this.sound.dispose();
-    this.camera?.dispose();
-    this.ownRig?.dispose();
-    this.effects?.dispose();
+    this.audio.dispose();
+    this.ownCab?.dispose();
     this.coinRun?.dispose();
     this.smash?.dispose();
-    this.words?.dispose();
     this.routeRibbon?.dispose();
     this.beacon.dispose();
     this.arrow.dispose();
     this.pickupRing.dispose();
-    this.worldView?.dispose();
     this.fauna?.dispose();
-    this.cityView?.dispose();
-    this.stage?.dispose();
+    this.scene?.dispose();
     this.container.replaceChildren();
-  }
-
-  private listenToPlatform(): void {
-    this.updateMute({ platform: platform.muted });
-    this.unsubscribes.push(
-      platform.onMutedChange((muted) => this.updateMute({ platform: muted })),
-      platform.onAdPlaying((ad) => this.updateMute({ ad })),
-    );
-  }
-
-  private updateMute(change: Partial<MuteSources>): void {
-    Object.assign(this.mute, change);
-    this.sound.setMuted(effectiveMute(this.mute));
   }
 
   private backButton(): HTMLButtonElement {
@@ -512,31 +406,6 @@ export class Match {
     button.addEventListener("click", () => this.callbacks.exit());
     return button;
   }
-
-  private rebuildOwnRig(tier: CabTier): void {
-    const visible = this.ownRig?.root.visible ?? false;
-    this.camera?.dispose();
-    if (this.ownRig) {
-      this.dynamic.remove(this.ownRig.root);
-      this.ownRig.dispose();
-    }
-    this.ownTier = tier;
-    this.ownRig = buildCar(this.loadout.car, this.loadout.driver, tier, this.ownLook);
-    this.ownRig.root.visible = visible;
-    this.dynamic.add(this.ownRig.root);
-  }
-
-  private readonly onResize = (): void => this.stage?.resize();
-
-  private readonly onFirstGesture = (): void => {
-    this.sound.resume();
-    window.removeEventListener("keydown", this.onFirstGesture);
-    window.removeEventListener("pointerdown", this.onFirstGesture);
-  };
-
-  private readonly onClick = (event: MouseEvent): void => {
-    if (event.target instanceof Element && event.target.closest("button")) this.sound.cue("click");
-  };
 
   private onMessage(message: ServerMessage): void {
     switch (message.t) {
@@ -550,7 +419,7 @@ export class Match {
         for (const event of message.events) this.onEvent(event);
         return;
       case "ads":
-        this.cityView?.ads.apply(message.ads);
+        this.scene?.cityView.ads.apply(message.ads);
         return;
       case "error":
         if (message.code === "unauthorized") this.callbacks.unauthorized();
@@ -565,6 +434,8 @@ export class Match {
     this.roster.reset(message.roster);
     for (const entry of message.roster) if (entry.net !== message.net) this.prepareCab(entry);
     this.spec = message.spec;
+    this.stamps = message.passport;
+    this.rebuildPassport();
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
     this.dressOwnCab({ ...this.roster.look(message.net), plate: message.plate });
     this.predictor = undefined;
@@ -572,12 +443,16 @@ export class Match {
     this.cabBuffer.clear();
     this.trafficBuffer.clear();
     this.props?.reset(message.brokenProps);
-    this.cityView?.ads.resetReports();
-    this.cityView?.ads.apply(message.ads);
+    this.scene?.cityView.ads.resetReports();
+    this.scene?.cityView.ads.apply(message.ads);
     this.coinRun?.reset();
     this.quietProps = true;
     this.show?.welcome(message.resumed);
-    if (!message.resumed) this.hud?.closeModal();
+    if (message.resumed) return;
+    this.hud?.closeModal();
+    this.shiftFresh = 0;
+    this.shiftGold = 0;
+    this.shiftCoins = 0;
   }
 
   private sendAdsLoaded(ads: AdAssignment[]): void {
@@ -585,10 +460,9 @@ export class Match {
   }
 
   private dressOwnCab(look: CabLook): void {
-    this.ownLook = look;
-    this.sound.setHorn(look.horn);
-    this.effects?.setTrailColor(look.trail);
-    this.rebuildOwnRig(this.ownTier);
+    this.audio.sound.setHorn(look.horn);
+    this.scene?.effects.setTrailColor(look.trail);
+    this.ownCab?.rebuild(this.ownCab.tier, look);
   }
 
   private onSnapshot(frame: ReturnType<typeof readSnapshot>): void {
@@ -606,7 +480,7 @@ export class Match {
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
         this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
-        this.camera?.reset();
+        this.scene?.camera.reset();
       }
     }
     this.cabBuffer.push(now, snapshot.tick, frame.remotes);
@@ -621,12 +495,14 @@ export class Match {
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
     this.coinRun?.snapshot(snapshot.coins, this.time);
-    this.show?.shift(snapshot.self.onShift, snapshot.self.fare?.tips, this.time);
-    if (snapshot.self.tier !== this.ownTier) this.rebuildOwnRig(snapshot.self.tier);
+    this.show?.shift(snapshot.self.onShift, this.time);
+    if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
+      this.ownCab.rebuild(snapshot.self.tier);
+    }
   }
 
   private prepareCab(entry: RosterEntry): void {
-    this.worldView?.prepareCab(entry.car, entry.driver, this.roster.look(entry.net));
+    this.scene?.worldView.prepareCab(entry.car, entry.driver, this.roster.look(entry.net));
   }
 
   private onEvent(event: GameEvent): void {
@@ -672,7 +548,7 @@ export class Match {
           });
           hud.flashItem();
           this.touch?.flashItem();
-          this.sound.blip(1.5);
+          this.audio.sound.blip(1.5);
         }
         return;
     }
@@ -681,18 +557,49 @@ export class Match {
       case "pickup":
         this.passengerColor = this.customerColor(event.customerId);
         this.passengerName = nameFromSeed(event.customerId);
-        this.announcePickup(event.customerId);
-        this.effectAtCab((x, y, z) => this.effects?.pickupBurst(x, y, z));
+        this.announcePickup(event);
+        this.effectAtCab((x, y, z) => this.scene?.effects.pickupBurst(x, y, z));
         buzz(BUZZ_SHORT);
         return;
-      case "dropoff":
-        this.show?.dropoff(this.time, event);
-        hud.resetCombo();
+      case "dropoff": {
+        const passport = this.passport;
+        const landmark = this.city?.landmarks[event.landmark];
+        let stampText: string | undefined;
+        if (event.stamp && passport && landmark) {
+          const before = { stamped: passport.stamped, gold: passport.gold };
+          passport.apply(landmark.id, event.stamp);
+          const after = { stamped: passport.stamped, gold: passport.gold };
+          stampText = stampLine(
+            event.stamp,
+            landmark.name,
+            event.stampCoins,
+            before,
+            after,
+            passport.total,
+          );
+          if (after.stamped > before.stamped) this.shiftFresh += 1;
+          if (after.gold > before.gold) this.shiftGold += 1;
+          this.shiftCoins += event.stampCoins;
+        }
+        this.show?.dropoff(this.time, event, stampText);
+        const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
+        if (followUp.resetCombo) hud.resetCombo();
+        if (followUp.toast) hud.toast(followUp.toast);
         this.effectAtCab((x, y, z) => {
-          this.effects?.dropoffBurst(x, y, z);
-          this.effects?.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
+          this.scene?.effects.dropoffBurst(x, y, z);
+          this.scene?.effects.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
         });
         buzz(BUZZ_LONG);
+        return;
+      }
+      case "scare":
+        hud.toast(scareToast(event.bonus, formatMoney), "bad");
+        return;
+      case "sight":
+        hud.toast(
+          sightToast(event.amount, this.landmarkName(event.landmark) ?? "a landmark", formatMoney),
+          "good",
+        );
         return;
       case "fareFailed":
         hud.toast("Too slow! Your customer bailed.", "bad");
@@ -700,10 +607,10 @@ export class Match {
         this.show?.cue("fail");
         return;
       case "tip":
-        this.ownRig?.celebrate();
-        this.worldView?.cheer(this.time);
-        hud.tip(tipPanel(event.tip, event.amount, event.combo, this.lastAirTime));
-        this.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
+        this.ownCab?.rig.celebrate();
+        this.scene?.worldView.cheer(this.time);
+        hud.tip(tipPanel(event.tip, event.amount, event.combo, this.feel?.lastAirTime ?? 0));
+        this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
         buzz(BUZZ_SHORT);
         return;
       case "splash":
@@ -719,7 +626,7 @@ export class Match {
           value: "USED!",
           combo: 0,
         });
-        this.sound.blip(0.6);
+        this.audio.sound.blip(0.6);
         return;
       case "missionDone":
         hud.celebrateMission();
@@ -747,9 +654,18 @@ export class Match {
         payout: event.payout,
         walletEarned: event.walletEarned,
         guest: this.session.user.guest,
+        passport: this.passport
+          ? {
+              stamped: this.passport.stamped,
+              total: this.passport.total,
+              fresh: this.shiftFresh,
+              gold: this.shiftGold,
+              coins: this.shiftCoins,
+            }
+          : undefined,
       },
       { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
-      { tick: () => this.sound.cue("tick"), slam: () => this.sound.cue("slam") },
+      { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
       this.resultsExtras(event.bonus),
     );
   }
@@ -777,7 +693,7 @@ export class Match {
     if (notice) {
       this.hud?.burst(notice.lines, notice.tone);
       if (event.victim === this.selfNet) this.hud?.resetCombo();
-      this.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
+      this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
       buzz(BUZZ_LONG);
     }
     if (event.victim === this.selfNet) {
@@ -812,8 +728,8 @@ export class Match {
   private animateRiders(event: GameEvent, mine: boolean): void {
     if (event.kind === "fareFailed") this.riders.leave(event.net);
     if (event.kind === "pickup") this.board(event.net, event.customerId);
-    if (event.kind === "dropoff") this.alight(event.net);
-    if (mine && event.kind === "dropoff") this.worldView?.cheer(this.time);
+    if (event.kind === "dropoff") this.alight(event.net, event.stopsLeft > 0);
+    if (mine && event.kind === "dropoff") this.scene?.worldView.cheer(this.time);
   }
 
   private board(net: number, customerId: number): void {
@@ -822,9 +738,9 @@ export class Match {
     this.riders.board(net, { customerId, tint });
     const cab = this.cabPose(net);
     if (!customer || !cab) return;
-    const kerb = this.worldView?.kerbPoint(customer) ?? [customer.x, customer.y];
+    const kerb = this.scene?.worldView.kerbPoint(customer) ?? [customer.x, customer.y];
     const side = riderSide(cab, kerb);
-    if (net === this.selfNet && side === 1) this.ownRig?.swingDoor();
+    if (net === this.selfNet && side === 1) this.ownCab?.rig.swingDoor();
     this.jumpers.push({
       customerId,
       from: kerb,
@@ -841,8 +757,11 @@ export class Match {
     });
   }
 
-  private alight(net: number): void {
-    const rider = this.riders.leave(net) ?? { customerId: net, tint: RIDER_TINT };
+  private alight(net: number, stays: boolean): void {
+    const rider = (stays ? this.riders.peek(net) : this.riders.leave(net)) ?? {
+      customerId: net,
+      tint: RIDER_TINT,
+    };
     const cab = this.cabPose(net);
     if (!cab) return;
     const clear = ([x, y]: Vec2) =>
@@ -853,9 +772,9 @@ export class Match {
     const side = clear(port) ? 1 : -1;
     const landing = side === 1 ? port : riderDoor(cab, side, ALIGHT_DISTANCE);
     if (side === -1 && !clear(landing)) return;
-    if (net === this.selfNet && side === 1) this.ownRig?.swingDoor();
+    if (net === this.selfNet && side === 1) this.ownCab?.rig.swingDoor();
     this.jumpers.push({
-      customerId: rider.customerId,
+      customerId: stays ? rider.customerId + STAYING_JUMPER_ID_OFFSET : rider.customerId,
       from: riderDoor(cab, side),
       to: () => landing,
       started: this.time,
@@ -877,16 +796,24 @@ export class Match {
     return cab && [cab.x, cab.y];
   }
 
-  private announcePickup(customerId: number): void {
-    const customer = this.snapshot?.customers.find((candidate) => candidate.id === customerId);
+  private landmarkName(index: number): string | undefined {
+    return this.city?.landmarks[index]?.name;
+  }
+
+  private announcePickup(event: Extract<GameEvent, { kind: "pickup" }>): void {
+    const customer = this.snapshot?.customers.find(
+      (candidate) => candidate.id === event.customerId,
+    );
     const landmark = customer && this.city?.landmarks[customer.destination];
     const from: Vec2 = customer ? [customer.x, customer.y] : [0, 0];
     this.show?.pickup(
       this.time,
-      customerId,
+      event.customerId,
       from,
       (customer && this.dropoffs[customer.destination]) ?? from,
       landmark?.name ?? "the destination",
+      event.passenger,
+      event.stops,
     );
   }
 
@@ -903,14 +830,17 @@ export class Match {
 
   private burstAtCab(net: number, colors: readonly string[], count: number): void {
     const at = this.cabPosition(net);
-    if (!at || !this.world || !this.worldView) return;
+    if (!at || !this.world || !this.scene) return;
     const z = this.world.groundHeight(at[0], at[1]) + 1.2;
-    this.worldView.particles.burst(at[0], z, -at[1], count, colors, 7, 0.9);
+    this.scene.worldView.particles.burst(at[0], z, -at[1], count, colors, 7, 0.9);
   }
 
   private startShift(): void {
     this.hud?.closeModal();
     if (this.setup.party || this.snapshot?.self.onShift || adBreakActive()) return;
+    this.shiftFresh = 0;
+    this.shiftGold = 0;
+    this.shiftCoins = 0;
     midgameThen("nextShift", () => {
       if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
     });
@@ -920,9 +850,9 @@ export class Match {
     const hud = this.hud;
     if (!hud) return;
     if (command === "mute") {
-      this.setMuted(!this.mute.player);
+      this.setMuted(!this.audio.playerMuted);
     } else if (command === "camera") {
-      if (this.camera) this.setView(nextView(this.camera.view));
+      if (this.scene) this.setView(nextView(this.scene.camera.view));
     } else if (command === "guideArrow") {
       this.setGuideArrow(!this.arrow.shown);
     } else if (command === "menu") {
@@ -945,15 +875,15 @@ export class Match {
 
   private settings(): MenuSettings {
     return {
-      view: this.camera?.view ?? loadView(),
+      view: this.scene?.camera.view ?? loadView(),
       guideArrow: this.arrow.shown,
-      muted: this.mute.player,
+      muted: this.audio.playerMuted,
     };
   }
 
   private setView(view: CameraView): void {
-    if (!this.camera) return;
-    this.camera.view = view;
+    if (!this.scene) return;
+    this.scene.camera.view = view;
     saveView(view);
     this.hud?.flashNotice(`Camera: ${VIEW_LABELS[view]}`);
     this.hud?.syncMenu(this.settings());
@@ -967,9 +897,7 @@ export class Match {
   }
 
   private setMuted(muted: boolean): void {
-    this.updateMute({ player: muted });
-    saveMuted(muted);
-    this.hud?.toast(muteNotice(this.mute));
+    this.hud?.toast(this.audio.setPlayerMuted(muted));
     this.hud?.syncMenu(this.settings());
   }
 
@@ -1044,7 +972,7 @@ export class Match {
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
-      if (this.wall.update(step.hitWall, before)) this.clang(predictor.state);
+      this.feel?.wall(step.hitWall, before, predictor.state, this.time, this.selfNet);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
@@ -1059,8 +987,9 @@ export class Match {
   }
 
   private render(now: number, dt: number): void {
-    const { stage, camera, hud, minimap, city, ownRig, worldView, world } = this;
-    if (!stage || !camera || !hud || !minimap || !city || !ownRig || !worldView || !world) return;
+    const { scene, feel, hud, minimap, city, ownCab, world } = this;
+    if (!scene || !feel || !hud || !minimap || !city || !ownCab || !world) return;
+    const { stage, camera, worldView } = scene;
     const self = this.snapshot?.self;
     const snapshot = this.snapshot;
 
@@ -1077,51 +1006,42 @@ export class Match {
         })
       : 0;
 
+    const ownRig = ownCab.rig;
     ownRig.root.visible = Boolean(this.predictor);
-    toScene(pose.x, pose.y, pose.z, ownRig.root.position);
-    ownRig.root.rotation.y = pose.heading + worldView.spinAngle(ownEffects, this.time);
-    ownRig.root.scale.setScalar(ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1);
     const state = this.predictor?.state;
-    this.ownGroundAbove = pose.z;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
-    ownRig.update(dt, {
-      forward,
-      heading: pose.heading,
-      z: pose.z,
-      steer: this.lastInput.steer,
-      braking,
-      reversing: this.lastInput.throttle < 0 && forward < -0.5,
-      airborne: state?.airborne ?? false,
-      drifting: state?.drifting ?? false,
-      ground: wheelGround(
-        this.groundBelowOwn,
-        pose.x,
-        pose.y,
-        pose.z,
-        ownRig.root.rotation.y,
-        ownRig.axles,
-        this.ownGround,
-      ),
-    });
-
-    ownRig.body.updateWorldMatrix(true, false);
+    ownCab.place(
+      pose,
+      dt,
+      {
+        forward,
+        steer: this.lastInput.steer,
+        braking,
+        reversing: this.lastInput.throttle < 0 && forward < -0.5,
+        airborne: state?.airborne ?? false,
+        drifting: state?.drifting ?? false,
+      },
+      worldView.spinAngle(ownEffects, this.time),
+      ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1,
+    );
     const own: CabPose | undefined = this.predictor
       ? {
           ...pose,
           net: this.selfNet,
           vx: this.predictor.state.vx,
           vy: this.predictor.state.vy,
-          tier: this.ownTier,
+          tier: ownCab.tier,
           effects: ownEffects,
           car: this.loadout.car,
           driver: this.loadout.driver,
-          look: this.ownLook,
+          look: ownCab.look,
           braking,
           frame: ownRig.body.matrixWorld,
         }
       : undefined;
     const jumping = this.animateJumpers();
     ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
+    stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
     worldView.update({
       eye: stage.camera.position,
       time: this.time,
@@ -1129,10 +1049,12 @@ export class Match {
       own,
       remotes: [...remotes.values()].map((cab) => ({
         ...cab,
+        vip: cab.vip,
         passenger: this.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       })),
       traffic,
       customers: snapshot?.customers ?? [],
+      stampCustomers: this.marked,
       carrying: Boolean(snapshot?.self.fare),
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
@@ -1146,7 +1068,7 @@ export class Match {
       traffic,
       world.groundHeight.bind(world),
     );
-    this.words?.focus(pose.x, pose.y);
+    this.scene?.words.focus(pose.x, pose.y);
     this.syncProps(smashers, stage.camera.position);
     this.wordBumps(smashers);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
@@ -1175,7 +1097,22 @@ export class Match {
       pose.z,
       Boolean(self?.fare),
     );
-    const fx = this.cabFx(pose, speed, dt, turbo);
+    const fx = feel.update(
+      pose,
+      {
+        speed,
+        topSpeed: this.spec?.maxSpeed ?? 0,
+        drifting: state?.drifting ?? false,
+        handbrake: this.lastInput.handbrake,
+        airborne: state?.airborne ?? false,
+        airTime: state?.airTime ?? 0,
+        dashCooldown: state?.dashCooldown ?? 0,
+        turbo,
+      },
+      dt,
+      this.time,
+      this.selfNet,
+    );
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = ownRig.lateral;
@@ -1201,10 +1138,10 @@ export class Match {
     }
     this.beacon.animate(this.time);
     this.showPickupRing(position, hailing, world);
-    this.cityView?.animate(this.time, stage.camera.position);
+    this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
-    this.effects?.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
-    this.words?.update(this.time, stage.camera);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    this.scene?.words.update(this.time, stage.camera);
 
     stage.focus(ownRig.root.position);
     stage.render();
@@ -1228,18 +1165,19 @@ export class Match {
         z: world.groundHeight(hailing.x, hailing.y),
       },
     );
-    this.sound.drive({
+    this.audio.sound.drive({
       speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
       throttle: this.predictor ? this.lastInput.throttle : 0,
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
     });
-    this.sound.tick();
+    this.audio.sound.tick();
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length);
     minimap.draw({
       position,
       heading: pose.heading,
       customers: waiting,
+      stampCustomers: this.marked,
       parcels: snapshot?.parcels ?? [],
       destination: destination?.position,
       route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
@@ -1252,8 +1190,9 @@ export class Match {
   }
 
   private syncProps(smashers: readonly SmashingCab[], listener: Vector3): void {
-    const { props, cityView, worldView } = this;
-    if (!props || !cityView || !worldView) return;
+    const { props, scene } = this;
+    if (!props || !scene) return;
+    const { cityView, worldView } = scene;
     const { hidden, shown } = props.changes();
     for (const index of shown) cityView.setPropBroken(index, false);
     for (const index of hidden) {
@@ -1266,8 +1205,8 @@ export class Match {
       const at = cityView.propPositions.get(index);
       if (at && !this.quietProps) {
         worldView.particles.burst(at.x, at.y + 0.6, at.z, 26, DEBRIS, 7, 1.1);
-        this.effects?.debrisPuff(at.x, at.y + 0.3, at.z);
-        this.camera?.kick(0, SMASH_SHAKE);
+        scene.effects.debrisPuff(at.x, at.y + 0.3, at.z);
+        scene.camera.kick(0, SMASH_SHAKE);
         this.wordAtProp(index, at.x, -at.z, at.y, smashers);
       }
     }
@@ -1289,7 +1228,7 @@ export class Match {
     const culprit = nearestSmasher(smashers, x, y, PROP_CULPRIT_RANGE);
     const kind = this.city?.props[index]?.kind;
     if (!culprit || !kind) return;
-    this.words?.hit(
+    this.scene?.words.hit(
       { kind: propHitKind(kind), seed: index, source: culprit.source, own: culprit.own, x, y, z },
       this.time,
     );
@@ -1297,30 +1236,15 @@ export class Match {
 
   private wordBumps(smashers: readonly SmashingCab[]): void {
     for (const bump of this.bumps.update(smashers, this.bumpHits)) {
-      this.words?.hit({ ...bump, kind: "bump" }, this.time);
+      this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
     }
   }
 
   private wordAtCab(net: number, kind: HitKind, source: number): void {
     const cab = net === this.selfNet ? this.predictor?.state : this.remotes.get(net);
     if (!cab) return;
-    this.words?.hit(
+    this.scene?.words.hit(
       { kind, seed: net, source, own: net === this.selfNet, x: cab.x, y: cab.y, z: cab.z },
-      this.time,
-    );
-  }
-
-  private clang(car: { x: number; y: number; z: number; heading: number }): void {
-    this.words?.hit(
-      {
-        kind: "wall",
-        seed: Math.floor(car.x) * 7919 + Math.floor(car.y),
-        source: this.selfNet,
-        own: true,
-        x: car.x + Math.cos(car.heading) * WALL_WORD_AHEAD,
-        y: car.y + Math.sin(car.heading) * WALL_WORD_AHEAD,
-        z: car.z,
-      },
       this.time,
     );
   }
@@ -1403,44 +1327,6 @@ export class Match {
       stage.canvas.clientWidth,
       stage.canvas.clientHeight,
     );
-  }
-
-  private cabFx(pose: Pose, speed: number, dt: number, turbo: boolean): CabFx {
-    const state = this.predictor?.state;
-    const last = this.lastPose;
-    if (last && Math.hypot(pose.x - last.x, pose.y - last.y) > TELEPORT_METRES) {
-      this.effects?.teleported();
-    }
-    this.lastPose = pose;
-    const fx = this.fxTracker.update(
-      {
-        speed,
-        topSpeed: this.spec?.maxSpeed ?? 0,
-        drifting: state?.drifting ?? false,
-        handbrake: this.lastInput.handbrake,
-        airborne: state?.airborne ?? false,
-        airTime: state?.airTime ?? 0,
-        dashCooldown: state?.dashCooldown ?? 0,
-        turbo,
-      },
-      dt,
-    );
-    if (fx.landedAfter > 0) {
-      this.lastAirTime = fx.landedAfter;
-      if (fx.landedAfter >= BIG_LANDING) {
-        this.words?.hit(
-          { kind: "landing", seed: 0, source: this.selfNet, own: true, ...pose },
-          this.time,
-        );
-      }
-      this.sound.thud(fx.landedAfter / 1.5);
-      this.camera?.kick(Math.min(0.6, fx.landedAfter * 0.3), Math.min(1, fx.landedAfter * 0.6));
-    }
-    if (fx.dashed) {
-      this.camera?.kick(...DASH_KICK);
-      this.sound.cue("whoosh");
-    }
-    return fx;
   }
 
   private showPickupRing(
@@ -1537,6 +1423,9 @@ export class Match {
             timeLeft: fare.timeLeft,
             timeLimit: fare.timeLimit,
             rating: ratingLabel(ratingWindow(fare.timeLeft, fare.timeLimit)),
+            passenger: fare.passenger,
+            label: passengerLabel(fare.passenger),
+            readout: fareReadout(fare, formatMoney),
           }
         : undefined,
       objective:
@@ -1592,37 +1481,4 @@ export class Match {
         return "Disconnected.";
     }
   }
-}
-
-function probeMaxTextureSize(): number | undefined {
-  const gl = document.createElement("canvas").getContext("webgl2");
-  if (!gl) return undefined;
-  const size = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
-  return size;
-}
-
-function nextPaint(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-}
-
-function exposeStats(stage: Stage, worldView: WorldView): void {
-  if (!import.meta.env.DEV) return;
-  const timer = PassTimer.create(stage.renderer);
-  if (timer) stage.measurePasses(timer);
-  Object.assign(window, {
-    __taxiworld: {
-      stats: () => ({
-        calls: stage.renderer.info.render.calls,
-        triangles: stage.renderer.info.render.triangles,
-        geometries: stage.renderer.info.memory.geometries,
-        cabsDrawn: worldView.drawnCabs,
-        peopleDrawn: worldView.drawnPeople,
-        customerCues: worldView.drawnCustomerCues,
-        particles: worldView.particles.count,
-        multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
-        gpu: timer?.times,
-      }),
-    },
-  });
 }

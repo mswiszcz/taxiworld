@@ -1,0 +1,448 @@
+import {
+  CollisionWorld,
+  IDLE_INPUT,
+  LESSONS,
+  SCHOOL_LEVEL_ID,
+  forwardSpeedOf,
+  lessonReadout,
+  speedOf,
+  starsFor,
+  type CarSpec,
+  type DriveInput,
+  type Lesson,
+  type LessonEvent,
+  type LessonRun,
+} from "@taxiworld/shared";
+import type { Loadout } from "../app/storage.ts";
+import type { CabLook } from "../game/cabLook.ts";
+import { NitroGauge } from "../game/nitro.ts";
+import { nextLessonId } from "../game/school.ts";
+import { Controls } from "../input/controls.ts";
+import { DriveInputSampler } from "../input/mapping.ts";
+import { buzz, isTouchMode } from "../input/touchMode.ts";
+import { TouchPad } from "../input/touchPad.ts";
+import { platform } from "../platform/index.ts";
+import type { CameraDrive } from "../render/chaseCamera.ts";
+import { LessonMarkers } from "../render/lessonMarkers.ts";
+import type { CabPose } from "../render/worldView.ts";
+import { el } from "../ui/dom.ts";
+import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
+import { LoadingScreen } from "../ui/loadingScreen.ts";
+import { SchoolHud } from "../ui/schoolHud.ts";
+import { TouchControls } from "../ui/touchControls.ts";
+import { CabFeel } from "./cabFeel.ts";
+import { GameAudio } from "./gameAudio.ts";
+import type { LessonSaver } from "./lessonSaver.ts";
+import { LessonSession } from "./lessonSession.ts";
+import { LevelScene, loadLevel, type LoadedLevel } from "./levelScene.ts";
+import { OwnCab } from "./ownCab.ts";
+
+const PLACE = "the Driving School";
+const SELF = 0;
+const BUZZ_SHORT = 25;
+const BUZZ_LONG = 60;
+const NO_TRAFFIC = new Map();
+const NOBODY = new Set<number>();
+
+export interface SchoolCab {
+  spec: CarSpec;
+  look: CabLook;
+}
+
+export interface SchoolRunSetup {
+  lesson: Lesson;
+  loadout: Loadout;
+  cab: Promise<SchoolCab>;
+  saver: LessonSaver;
+}
+
+export interface SchoolRunCallbacks {
+  back: () => void;
+}
+
+interface Ready {
+  spec: CarSpec;
+  scene: LevelScene;
+  cab: OwnCab;
+  feel: CabFeel;
+  markers: LessonMarkers;
+  touch: TouchControls;
+}
+
+export class SchoolRun {
+  private readonly touchPad = new TouchPad();
+  private readonly controls = new Controls([this.touchPad]);
+  private readonly sampler = new DriveInputSampler();
+  private readonly audio = new GameAudio();
+  private readonly nitro = new NitroGauge();
+  private readonly overlay = el("div", { class: "school-run" });
+  private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
+  private loading: LoadingScreen | undefined;
+  private ready: Ready | undefined;
+  private lesson: Lesson;
+  private session: LessonSession | undefined;
+  private hud: SchoolHud | undefined;
+  private results: LessonResultsView | undefined;
+  private input: DriveInput = IDLE_INPUT;
+  private countdownShown: number | null | undefined;
+  private playing = false;
+  private frame = 0;
+  private lastFrame = 0;
+  private time = 0;
+  private disposed = false;
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly setup: SchoolRunSetup,
+    private readonly callbacks: SchoolRunCallbacks,
+  ) {
+    this.lesson = setup.lesson;
+  }
+
+  async start(): Promise<void> {
+    const loading = new LoadingScreen({ kicker: "Driving School", name: this.lesson.name });
+    this.loading = loading;
+    this.container.replaceChildren(loading.root);
+    platform.loadingStart();
+    this.audio.start();
+    let level: LoadedLevel;
+    let ride: SchoolCab;
+    try {
+      [level, ride] = await Promise.all([
+        loadLevel(SCHOOL_LEVEL_ID, loading, PLACE),
+        this.setup.cab,
+      ]);
+    } catch (error) {
+      console.error(error);
+      platform.loadingStop();
+      if (!this.disposed) loading.fail("Couldn't load the driving school.", this.backButton());
+      return;
+    }
+    if (this.disposed) return;
+    const world = new CollisionWorld(level.city);
+    const scene = new LevelScene(level, world);
+    const cab = new OwnCab(scene, this.setup.loadout, ride.look);
+    cab.rig.root.visible = true;
+    const markers = new LessonMarkers(world, level.assets.models, level.quality.shadowMapSize > 0);
+    scene.stage.scene.add(markers.root, scene.effects.root, scene.words.root);
+    this.audio.sound.setHorn(ride.look.horn);
+    scene.effects.setTrailColor(ride.look.trail);
+    const touch = new TouchControls(this.touchPad, { items: false, pause: false });
+    this.ready = {
+      spec: ride.spec,
+      scene,
+      cab,
+      feel: new CabFeel(scene, this.audio.sound),
+      markers,
+      touch,
+    };
+    this.container.replaceChildren(
+      el(
+        "div",
+        { class: "game" },
+        scene.canvas,
+        el("div", { class: "game-vignette" }),
+        touch.root,
+        this.overlay,
+        touch.rotateOverlay,
+      ),
+    );
+    try {
+      await scene.warm();
+    } finally {
+      platform.loadingStop();
+      loading.dispose();
+      this.loading = undefined;
+    }
+    if (this.disposed) return;
+    this.audio.listen(this.container);
+    window.addEventListener("keydown", this.onKey);
+    this.begin(this.lesson);
+    this.lastFrame = performance.now();
+    this.frame = requestAnimationFrame(this.tick);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.setPlaying(false);
+    platform.loadingStop();
+    window.removeEventListener("keydown", this.onKey);
+    this.setup.saver.detach();
+    this.loading?.dispose();
+    this.controls.dispose();
+    this.audio.dispose();
+    if (this.ready) {
+      this.ready.touch.dispose();
+      this.ready.markers.dispose();
+      this.ready.cab.dispose();
+      this.ready.scene.dispose();
+    }
+    this.container.replaceChildren();
+  }
+
+  private begin(lesson: Lesson): void {
+    const ready = this.ready;
+    if (!ready) return;
+    this.lesson = lesson;
+    this.hud?.element.remove();
+    this.hud = new SchoolHud(
+      lesson,
+      { retry: () => this.retry(), quit: () => this.callbacks.back() },
+      { keyboard: !isTouchMode() },
+    );
+    this.overlay.replaceChildren(this.hud.element);
+    this.session = new LessonSession(lesson, ready.spec, ready.scene.world, {
+      step: (result, speedBefore, car) =>
+        ready.feel.wall(result.hitWall, speedBefore, car, this.time, SELF),
+      event: (event) => this.cheer(event),
+      done: (run) => this.finish(run),
+    });
+    ready.markers.setLesson(lesson);
+    this.restart();
+  }
+
+  private retry(): void {
+    this.session?.retry();
+    this.restart();
+  }
+
+  private restart(): void {
+    this.setup.saver.detach();
+    this.results?.element.remove();
+    this.results = undefined;
+    this.input = IDLE_INPUT;
+    this.countdownShown = undefined;
+    this.setPlaying(false);
+    this.ready?.scene.camera.reset();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && this.container.contains(focused)) focused.blur();
+  }
+
+  private finish(run: Readonly<LessonRun>): void {
+    this.setPlaying(false);
+    this.input = IDLE_INPUT;
+    const lesson = this.lesson;
+    const stars = run.score === null ? 0 : starsFor(lesson, run.score);
+    const next = nextLessonId(lesson.id);
+    this.celebrate(stars);
+    const results = renderLessonResults(
+      { lesson, score: run.score, stars },
+      {
+        retry: () => this.retry(),
+        ...(next && { next: () => this.begin(LESSONS[next]) }),
+        back: () => this.callbacks.back(),
+        saveAgain: () => this.setup.saver.saveAgain(),
+      },
+    );
+    this.results = results;
+    this.overlay.append(results.element);
+    results.focus();
+    this.setup.saver.begin({ lesson: lesson.id, score: run.score, stars }, results.setSave);
+  }
+
+  private cheer(event: LessonEvent): void {
+    const ready = this.ready;
+    const car = this.session?.car;
+    if (!ready || !car) return;
+    const { effects } = ready.scene;
+    const [x, y, z] = [car.x, car.z, -car.y];
+    const sound = this.audio.sound;
+    switch (event) {
+      case "gateHit":
+        sound.blip(1.5);
+        effects.pickupBurst(x, y, z);
+        buzz(BUZZ_SHORT);
+        return;
+      case "gateMiss":
+        sound.blip(0.5);
+        return;
+      case "pickup":
+        sound.cue("horn");
+        effects.pickupBurst(x, y, z);
+        buzz(BUZZ_SHORT);
+        return;
+      case "dropoff":
+        sound.cue("kaching");
+        effects.dropoffBurst(x, y, z);
+        buzz(BUZZ_LONG);
+        return;
+      case "launch":
+        sound.cue("whoosh");
+        return;
+      case "landed":
+      case "finished":
+      case "timeout":
+        return;
+    }
+  }
+
+  private celebrate(stars: number): void {
+    const ready = this.ready;
+    const car = this.session?.car;
+    if (!ready || !car) return;
+    if (stars === 0) {
+      this.audio.sound.cue("fail");
+      return;
+    }
+    this.audio.sound.cue("kaching");
+    ready.scene.effects.confetti(car.x, car.z, -car.y, stars / 3);
+    ready.cab.rig.celebrate();
+    ready.scene.worldView.cheer(this.time);
+    buzz(BUZZ_LONG);
+  }
+
+  private setPlaying(playing: boolean): void {
+    if (playing === this.playing) return;
+    this.playing = playing;
+    if (playing) platform.gameplayStart();
+    else platform.gameplayStop();
+  }
+
+  private backButton(): HTMLButtonElement {
+    const button = el("button", { type: "button", class: "btn" }, "Back to school");
+    button.addEventListener("click", () => this.callbacks.back());
+    return button;
+  }
+
+  private readonly onKey = (event: KeyboardEvent): void => {
+    if (event.code !== "KeyR" || event.repeat || this.results || isTextField(event.target)) return;
+    event.preventDefault();
+    this.retry();
+  };
+
+  private readonly tick = (now: number): void => {
+    this.frame = requestAnimationFrame(this.tick);
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    this.time += dt;
+    this.sampler.update(this.controls.poll());
+    const commands = this.controls.takeCommands();
+    const quit = commands.includes("menu");
+    if (commands.includes("mute")) this.audio.setPlayerMuted(!this.audio.playerMuted);
+    if (quit && !this.results && !isTextField(document.activeElement)) {
+      this.callbacks.back();
+      return;
+    }
+    const session = this.session;
+    const hud = this.hud;
+    if (!session || !hud) return;
+    session.frame(dt, () => (this.input = this.sampler.sample()));
+    this.showCountdown(session.countdown);
+    if (session.started && !session.run.done) this.setPlaying(true);
+    hud.update(
+      Math.max(0, this.lesson.timeLimit - session.run.elapsed),
+      lessonReadout(session.run),
+    );
+    this.render(session, dt);
+  };
+
+  private showCountdown(value: number | null): void {
+    if (value === this.countdownShown) return;
+    this.countdownShown = value;
+    this.hud?.setCountdown(value);
+    if (value !== null) this.audio.sound.cue(value === 0 ? "go" : "beep");
+  }
+
+  private render(session: LessonSession, dt: number): void {
+    const ready = this.ready;
+    if (!ready) return;
+    const { spec, scene, cab, feel, markers, touch } = ready;
+    const { stage, camera, worldView } = scene;
+    const car = session.car;
+    const pose = session.pose();
+    const input = this.input;
+    const forward = forwardSpeedOf({ vx: car.vx, vy: car.vy, heading: pose.heading });
+    const speed = speedOf(car);
+    const braking = input.handbrake || (input.throttle < 0 && forward > 0.5);
+    cab.place(pose, dt, {
+      forward,
+      steer: input.steer,
+      braking,
+      reversing: input.throttle < 0 && forward < -0.5,
+      airborne: car.airborne,
+      drifting: car.drifting,
+    });
+    const own: CabPose = {
+      ...pose,
+      net: SELF,
+      vx: car.vx,
+      vy: car.vy,
+      tier: cab.tier,
+      effects: [],
+      car: this.setup.loadout.car,
+      driver: this.setup.loadout.driver,
+      look: cab.look,
+      braking,
+      frame: cab.rig.body.matrixWorld,
+    };
+    worldView.update({
+      eye: stage.camera.position,
+      time: this.time,
+      dt,
+      own,
+      remotes: [],
+      traffic: NO_TRAFFIC,
+      customers: [],
+      carrying: false,
+      hiddenCustomers: NOBODY,
+      stampCustomers: NOBODY,
+      jumpers: [],
+      parcels: [],
+      slicks: [],
+      pigeons: [],
+    });
+    scene.words.focus(pose.x, pose.y);
+    const fx = feel.update(
+      pose,
+      {
+        speed,
+        topSpeed: spec.maxSpeed,
+        drifting: car.drifting,
+        handbrake: input.handbrake,
+        airborne: car.airborne,
+        airTime: car.airTime,
+        dashCooldown: car.dashCooldown,
+        turbo: false,
+      },
+      dt,
+      this.time,
+      SELF,
+    );
+    this.drive.speed = speed;
+    this.drive.forward = forward;
+    this.drive.lateral = cab.rig.lateral;
+    camera.update(cab.rig.root, pose, this.drive, dt, car.airborne);
+    camera.settle();
+    worldView.particles.update(dt, stage.camera.position);
+    markers.update(session.run, {
+      ...pose,
+      time: this.time,
+      dt,
+      viewer: stage.camera.position,
+      mountHeading: camera.seated ? pose.heading : undefined,
+    });
+    scene.cityView.animate(this.time, stage.camera.position);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    scene.words.update(this.time, stage.camera);
+    stage.focus(cab.rig.root.position);
+    stage.render();
+    this.audio.sound.drive({
+      speedRatio: speed / spec.maxSpeed,
+      throttle: input.throttle,
+      drifting: car.drifting,
+      airborne: car.airborne,
+    });
+    this.audio.sound.tick();
+    touch.setDashReady(this.nitro.update(car.nitro, dt).ready);
+  }
+}
+
+function isTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}

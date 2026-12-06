@@ -1,21 +1,33 @@
+import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
+import { SCHOOL_LEVEL_ID } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import type { CityStore } from "../cities/cityStore.ts";
+import { CityStore } from "../cities/cityStore.ts";
 import type { ShiftRepository } from "../db/shifts.ts";
 import { registerPublicRoutes } from "./public.ts";
 
-async function health(healthy: boolean) {
+const DATA_DIRECTORY = fileURLToPath(new URL("../../../shared/data", import.meta.url));
+
+async function request(url: string, { healthy = true, cities = {} as CityStore } = {}) {
   const app = Fastify();
   registerPublicRoutes(app, {
     pool: { query: async () => ({ rows: [] }) } as never,
     redis: { ping: async () => "PONG" },
-    cities: {} as CityStore,
+    cities,
     shifts: {} as ShiftRepository,
     worlds: { healthy: () => healthy },
   });
-  const response = await app.inject("/health");
+  const response = await app.inject(url);
   await app.close();
   return response;
+}
+
+function health(healthy: boolean) {
+  return request("/health", { healthy });
+}
+
+function withShippedLevels() {
+  return { cities: new CityStore(DATA_DIRECTORY, { warn: () => undefined }) };
 }
 
 describe("GET /health", () => {
@@ -31,6 +43,32 @@ describe("GET /health", () => {
     it("is ok", async () => {
       const response = await health(true);
       expect(response.statusCode).toBe(200);
+    });
+  });
+});
+
+describe("GET /api/cities/:id", () => {
+  describe("with the school level", () => {
+    it("serves the level", async () => {
+      const response = await request(`/api/cities/${SCHOOL_LEVEL_ID}`, withShippedLevels());
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ id: SCHOOL_LEVEL_ID, adSlots: [] });
+    });
+  });
+
+  describe("with an unknown id", () => {
+    it("is not found", async () => {
+      const response = await request("/api/cities/nope", withShippedLevels());
+      expect(response.statusCode).toBe(404);
+    });
+  });
+});
+
+describe("GET /api/leaderboard", () => {
+  describe("with the school level as city", () => {
+    it("rejects it", async () => {
+      const response = await request(`/api/leaderboard?city=${SCHOOL_LEVEL_ID}`);
+      expect(response.statusCode).toBe(400);
     });
   });
 });

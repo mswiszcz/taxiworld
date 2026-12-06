@@ -24,6 +24,8 @@ Run at the repo root:
 - `npm run dev` — server on :3000, client on :5173.
 - `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender).
 - `npm run lint`, `npm run typecheck`.
+- `npm run remote:gate -- [ref]` — the default gate for agents: install, tests, typecheck and lint for a commit on the homelab box (sandbox off). Exit 75 means the box is unreachable: only then run the three commands locally. Uncommitted changes are not shipped.
+- `npm run remote:capture -- [ref]` and `tools/remote/stack.sh` — headless captures and browser e2e on the box's GPU instead of the Mac. See `docs/architecture/Remote Offload.md`.
 - `npm run mapgen -- london` — regenerate a city from OSM.
 
 In the Claude Code sandbox `~/.npm` is not writable: prefix npm commands with `npm_config_cache=$TMPDIR/npm-cache`.

@@ -3,7 +3,9 @@ import {
   ITEMS,
   PICKUP_RADIUS,
   POACH,
+  forwardSpeedOf,
   speedOf,
+  wrapAngle,
   type DriveInput,
   type RoadGraph,
   type Vec2,
@@ -52,17 +54,13 @@ export interface BotWorld {
 
 type Goal =
   | { kind: "customer"; customerId: number; position: Vec2 }
-  | { kind: "dropoff"; position: Vec2 }
+  | { kind: "dropoff"; destinationIndex: number; position: Vec2 }
   | { kind: "chase"; net: number; position: Vec2 }
   | { kind: "roam"; position: Vec2 };
 
 export interface BotDecision {
   input: DriveInput;
   useItem: boolean;
-}
-
-function wrapAngle(angle: number): number {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 function gap(a: Vec2, x: number, y: number): number {
@@ -103,7 +101,7 @@ export class BotPilot {
     if (!goal) return false;
     switch (goal.kind) {
       case "dropoff":
-        return cab.fare !== null;
+        return cab.fare?.destinationIndex === goal.destinationIndex;
       case "customer": {
         const customer = world.customers.find((c) => c.id === goal.customerId);
         if (!customer || cab.fare) return false;
@@ -123,7 +121,10 @@ export class BotPilot {
   }
 
   private chooseGoal(cab: Cab, world: BotWorld): Goal {
-    if (cab.fare) return { kind: "dropoff", position: world.dropoffs[cab.fare.destinationIndex]! };
+    if (cab.fare) {
+      const { destinationIndex } = cab.fare;
+      return { kind: "dropoff", destinationIndex, position: world.dropoffs[destinationIndex]! };
+    }
     return (
       this.chaseGoal(cab, world) ??
       this.customerGoal(cab, world) ??
@@ -235,7 +236,7 @@ export class BotPilot {
     const point = this.aimPoint(cab);
     const angle = wrapAngle(Math.atan2(point[1] - car.y, point[0] - car.x) - car.heading);
     const targetSpeed = this.targetSpeed(cab, angle);
-    const forward = car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
+    const forward = forwardSpeedOf(car);
     if (targetSpeed === 0) {
       this.slowSeconds = 0;
       const throttle = forward > STOP_DEADBAND ? -1 : forward < -STOP_DEADBAND ? 1 : 0;

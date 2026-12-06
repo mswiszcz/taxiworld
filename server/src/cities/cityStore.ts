@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CityData, CityId } from "@taxiworld/shared";
+import { passportPage, type CityData, type CityId, type LevelId } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
 import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
 
@@ -11,7 +11,7 @@ export interface LoadedCity {
 }
 
 export class CityStore {
-  private readonly loaded = new Map<CityId, Promise<LoadedCity | null>>();
+  private readonly loaded = new Map<LevelId, Promise<LoadedCity | null>>();
   private readonly runtimes = new Map<CityId, Promise<CityRuntime | null>>();
 
   constructor(
@@ -19,7 +19,7 @@ export class CityStore {
     private readonly log: Pick<FastifyBaseLogger, "warn">,
   ) {}
 
-  load(id: CityId): Promise<LoadedCity | null> {
+  load(id: LevelId): Promise<LoadedCity | null> {
     return memoised(this.loaded, id, () => this.read(id));
   }
 
@@ -28,6 +28,11 @@ export class CityStore {
       const city = await this.load(id);
       return city && this.build(id, city);
     });
+  }
+
+  async page(id: CityId): Promise<string[] | null> {
+    const runtime = await this.runtime(id);
+    return runtime && passportPage(runtime.data.landmarks, runtime.dropoffs);
   }
 
   private build(id: CityId, city: LoadedCity): CityRuntime | null {
@@ -39,7 +44,7 @@ export class CityStore {
     }
   }
 
-  private async read(id: CityId): Promise<LoadedCity | null> {
+  private async read(id: LevelId): Promise<LoadedCity | null> {
     const path = join(this.directory, `${id}.json`);
     try {
       const json = await readFile(path, "utf8");
@@ -56,9 +61,9 @@ export class CityStore {
   }
 }
 
-function memoised<T>(
-  cache: Map<CityId, Promise<T | null>>,
-  id: CityId,
+function memoised<K, T>(
+  cache: Map<K, Promise<T | null>>,
+  id: K,
   build: () => Promise<T | null>,
 ): Promise<T | null> {
   const cached = cache.get(id);

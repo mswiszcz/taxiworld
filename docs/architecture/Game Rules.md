@@ -28,7 +28,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ### Persistence
 
-A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; challenge progress for every human shift. Bots are never recorded.
+A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; the shift's [[#Passport]] stamps and their coins; challenge progress for every human shift. Bots are never recorded.
 
 ### Licence grade
 
@@ -74,7 +74,103 @@ Once a second (`CustomerPool.refresh`), in this order:
 Nobody is reserved for a cab. Ignored people disappear behind or beside the cab and new ones appear elsewhere along the roads around it, so the set keeps changing while the cab drives empty.
 
 - Destination: a random landmark that has a drop-off point (see [[#Drop-off point]]) whose drop-off point is ≥ 150 m (`CUSTOMERS.minFareDistance`) from the stop in a straight line. That straight-line `distance`, stop to drop-off point, sets the colour and the pay. Landmarks without a drop-off point are never destinations.
-- Colour = first `CUSTOMER_TIERS` entry whose `maxDistance` ≥ that distance: red ≤ 400, orange ≤ 700, yellow ≤ 1000, lime ≤ 1400, green beyond.
+- Colour = first `CUSTOMER_TIERS` entry whose `maxDistance` ≥ that distance: red ≤ 400, orange ≤ 700, yellow ≤ 1000, lime ≤ 1400, green beyond. A group's colour is its whole trip ([[#Passenger types]]).
+
+## Passenger types
+
+Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The roster is `PASSENGERS`. `regular` is the baseline; the other six change the timer, pay, tips or drive rules as set out below. The numbers are the values of the named constants.
+
+| Kind (`PASSENGERS` key) | Label         | `share` | `timeFactor` | `fareFactor` | `tipFactor` |
+| ----------------------- | ------------- | ------- | ------------ | ------------ | ----------- |
+| `regular`               | Regular       | 44      | 1            | 1            | 1           |
+| `impatient`             | In a Hurry    | 12      | 0.7          | 2.5          | 1           |
+| `thrill`                | Thrill-Seeker | 12      | 1            | 1            | 2           |
+| `nervous`               | Nervous       | 10      | 1.2          | 1            | 0           |
+| `group`                 | Group         | 8       | 1            | 1            | 1           |
+| `tourist`               | Tourist       | 8       | 1.6          | 1            | 1           |
+| `vip`                   | VIP           | 6       | 1            | 2            | 1           |
+
+`share` is a weight; the seven weights add up to 100. Each kind's `pitch` string is shown on pickup, in the fare readout and in How to play.
+
+### Roll
+
+`CustomerPool.spawnAt` rolls the kind for each new customer with `pickPassenger(random())`. The weights are walked in roster order by cumulative share. A roll outside [0, 1) or NaN gives `regular`.
+
+### Group legs
+
+- A group wants `GROUP.minStops` = **2** or `GROUP.maxStops` = **3** stops in total, the first drop-off included, picked at random.
+- Each later leg is a random landmark with a drop-off point that is not already in the group. Its drop-off point must be `GROUP.legMinDistance` = **150 m** to `GROUP.legMaxDistance` = **700 m** away in a straight line from the previous leg's drop-off. When no landmark fits, the group keeps the legs it has.
+- A group with no later leg becomes `regular`.
+- `stops` sent to clients = 1 + the number of later legs.
+- The colour is the tier of the straight-line total of all legs (`tripColor`). Each leg is paid on its own straight-line distance.
+
+### Pickup
+
+- Fare time = the fare timer above × `PASSENGERS[kind].timeFactor`. A poached passenger keeps the time it had and gets no factor again.
+- Nervous: the calm bonus starts at the base fare for the fare distance × `NERVOUS.calmShare` = **1**, rounded to pennies.
+- Tourist: every landmark within `TOURIST.sightRadius` = **45 m** of the cab at pickup is marked as seen. Nothing is paid for them.
+
+### Tips
+
+- Each style tip paid while carrying (drift, close shave, air, smash) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
+- `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no nitro refill from tips, no tip stats. A smash pays nothing either.
+- The Poach tip is never multiplied.
+
+### Scares (Nervous)
+
+- A scare happens on a tick when a Nervous fare's cab touched a traffic car (a bump with another cab does not count), hit a wall, splashed, or landed after `TIPS.air.minAirSeconds` = **0.5 s** in the air.
+- At most one scare per `NERVOUS.scareCooldownSeconds` = **1.5 s**.
+- Each scare takes `NERVOUS.scareShare` = **25 %** of the base fare for the fare distance (rounded) off the calm bonus. The bonus does not go below £0. A scare with the bonus already at £0 does nothing and sends no event.
+- No effect (Brolly Shield, Double-Decker) stops a scare.
+- A fare taken by a ram in the same tick is already gone, so it cannot be scared.
+- Event: `scare { net, bonus }`.
+
+### Sights (Tourist)
+
+- On each tick, a landmark within `TOURIST.sightRadius` = **45 m** of the cab is checked. It counts once per fare when it is not the fare's destination and was not already seen.
+- A counted landmark adds `TOURIST.sightTip` = **£4** to the bonus while the bonus is below `TOURIST.sightTip × TOURIST.maxSights` = **£16**. Above that, the landmark is marked seen and nothing is paid.
+- Event: `sight { landmark, amount, bonus }`.
+
+### Drop-off pay
+
+For each drop-off:
+
+```
+fareMoney = roundCents(baseFare(distance) × fareFactor + tips + bonus)
+earned    = fareMoney − overtimeCut
+```
+
+- `bonus` is the calm bonus left (Nervous), the sightseeing money earned (Tourist), or the group bonus (Group). Other kinds have no bonus.
+- Group bonus: `GROUP.bonusPerStop` = **£4** × stops, paid on the last drop-off only. Earlier drop-offs carry 0.
+- Time bonus: `TIME_BONUS[rating]` on every drop-off, times `GROUP.timeBonusFactor` = **0.5** for a group. Under a shared clock the time bonus is 0.
+- `overtimeCut` is the shared-clock cut ([[#Shared clock]]).
+
+### Group continuation
+
+- After a leg is paid, a group fare with legs left continues. Except in shared-clock overtime, where a group drop-off ends the fare with no group bonus.
+- The next leg is the next landmark, with a new timer = time left = the route time from the previous drop-off to the next one (`legTime`). No kind factor is applied.
+- Reset on every leg: tips, bonus, and the rating and time bonus used for that leg.
+- Kept across legs: the combo, the shift clock, the time on board and the streak. A middle drop-off does not reset the combo.
+- `stats.fares` and the mission check count only the last drop-off. `stats.speedy` counts every speedy leg.
+- Failure ([[#Fare timer]]) ends the rest of the fare. Money from legs already paid stays. Unpaid legs are lost.
+
+### Poaching a passenger
+
+- The released passenger keeps its kind, its destination, its unpaid legs, and its carried time limit and time left.
+- It loses the fare's tips, bonus and seen landmarks. The next pickup starts them fresh, so a Nervous passenger gets a full calm bonus again.
+
+### VIP
+
+While a cab carries a VIP fare:
+
+- a ram needs closing speed `POACH.minClosingSpeed` × `VIP.closingSpeedFactor` = 12 × **0.5** = **6 m/s**;
+- the victim's pickup immunity is `VIP.pickupImmunitySeconds` = **1 s** instead of `POACH.pickupImmunitySeconds` = **3 s**. Pigeon strikes use the same immunity.
+
+A Double-Decker attacker still skips the closing speed. Brolly Shield, a Double-Decker victim and the 6 s victim cooldown still protect the passenger. The car's `vip` flag is set on the wire for every cab that carries a VIP ([[Protocol#Tuples]]), and rivals see a crown emblem over it ([[UI and VFX#Markers]]).
+
+### Bots
+
+A bot carrying a group goes to the current leg. Its goal is valid only while the fare's `destinationIndex` matches, so after each leg it plans to the next drop-off. Bots chase a VIP under the same rules as humans.
 
 ## Pickup
 
@@ -100,6 +196,8 @@ No fare gets less time than the old straight-line timer `12 + distance / 8`: a r
 
 The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait. Pay and the customer colour use the straight-line `distance` from the stop to the drop-off point (see [[#Customers]] and [[#Dropoff]]).
 
+At pickup, the time above is multiplied by the passenger kind's `timeFactor` ([[#Passenger types]]).
+
 > [!example]
 > A stop 600 m from its destination as the crow flies, 850 m by road, gives 1.10 × (850 / 8.8 + 11) = **118 s** (the old timer gave 87 s).
 
@@ -116,6 +214,8 @@ Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destina
 ```
 earned = FARE_BASE + distance × FARE_PER_METER + tips     (5 + d × 0.02 + tips)
 ```
+
+This is the regular fare. Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
 
 ### Drop-off point
 
@@ -186,6 +286,8 @@ Effect:
 - The attacker gets a **Poach** tip of £3 × its combo multiplier ([[#Combo]]), plus the crown bounty when the victim wore the crown. Both are paid straight into the attacker's money (the attacker rarely carries a fare to attach tips to). `poaches` increments.
 - Event: `poach { net, victim, customerId, tip, bounty, cause: "ram" }`.
 
+A VIP passenger changes the ram threshold and the pickup immunity, and the released passenger keeps its kind and unpaid legs ([[#Passenger types]]).
+
 Constants: `POACH` in `shared/src/constants.ts`; rules in `server/src/game/poaching.ts`.
 
 ## Parcels and items
@@ -231,12 +333,13 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 Tips are paid only while carrying a fare (except the Poach tip, above). They accumulate in `fare.tips`, pay out at dropoff and are lost if the fare fails or is poached.
 
+Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are doubled, and a Nervous passenger pays none, not even a combo or nitro refill ([[#Passenger types]]).
+
 | Tip                      | Trigger                                                                                                                                                                                                                                               | Base |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | Drift (`drift`)          | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                 | 1.5  |
 | Close Shave (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
-| Hop Over (`hop`)         | While airborne the cab passes over another cab or traffic car (horizontal centre distance < both radii, and its height above that car > 1 m `HOP_CLEARANCE`); paid on landing, once per hop, if airborne ≥ 0.5 s.                                     | 1    |
-| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp, never a hop) lands after ≥ 0.5 s airborne.                                                                                                                                      | 1.5  |
+| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                   | 1.5  |
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
 
@@ -251,7 +354,7 @@ amount     = base × multiplier   (rounded to pennies)
 
 The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
 
-Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS`, `HOP_CLEARANCE` in `server/src/game/tips.ts`.
+Constants: `COMBO_WINDOW_SECONDS`, `COMBO_STEP`, `MAX_COMBO_MULTIPLIER`, `NEAR_MISS_COOLDOWN_SECONDS` in `server/src/game/tips.ts`.
 
 ## Coins
 
@@ -305,7 +408,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 - One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
 - Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
 - At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
-- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, hops and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
+- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
 - The cab takes the other share: a glancing hit costs it far less speed than the old immovable traffic did, a head-on at speed still stops it hard.
 - A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
 - A knocked car that slides into another traffic car knocks that one too; walls stop it.
@@ -345,20 +448,21 @@ Server-only tuning in `server/src/game/bots.ts`.
 ## Inputs
 
 - The newest input is used every tick until the next one arrives; inputs with a lower `seq` than the last one are ignored. `lastInputSeq` is echoed in `self` and resets to 0 on resume.
-- `hop` and `dash` are edge-triggered: applied on the next tick only.
-- Hop has a **1 s cooldown** from takeoff (`HOP_COOLDOWN` in shared physics).
+- `dash` is edge-triggered: applied on the next tick only.
 
 ## Wallet
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                 | Paid when                                                               | Reason in ledger |
-| ---------------------- | ----------------------------------------------------------------------- | ---------------- |
-| Street coins, trails   | Collected during the shift                                              | `shift`          |
-| [[#Shift payout]]      | Shift banked                                                            | `shift`          |
-| [[#Missions]] reward   | Mission completed                                                       | `shift`          |
-| [[#Challenges]] reward | Goal completed for the period                                           | `challenge`      |
-| [[#Ad bonus]]          | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`        |
+| Source                    | Paid when                                                               | Reason in ledger                                                   |
+| ------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Street coins, trails      | Collected during the shift                                              | `shift`                                                            |
+| [[#Shift payout]]         | Shift banked                                                            | `shift`                                                            |
+| [[#Missions]] reward      | Mission completed                                                       | `shift`                                                            |
+| [[#Challenges]] reward    | Goal completed for the period                                           | `challenge`                                                        |
+| [[#Driving School]] stars | A lesson reaches a star it has not paid before                          | `school`                                                           |
+| [[#Ad bonus]]             | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`                                                          |
+| [[#Passport]] coins       | Shift saved, for the stamps and page bonuses that shift earned          | `passport`, `passport-gold`, `passport-page`, `passport-gold-page` |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -392,6 +496,31 @@ The CrazyGames build offers "Double coins" on the results card of a **public** s
 - On completion the cab gets the mission's reward into its shift wallet and the `missionDone { mission, reward }` event is sent. A mission completes at most once per shift.
 - Rewards are 8–15 Cab Coins, paid through the wallet at bank time like any other shift coins.
 
+## Passport
+
+A stamp per landmark that a cab delivers a paid fare to. Only public worlds stamp: a party world and a bot never do. A cab in those has `passport: null`; a player with no stamps yet has `[]` (see [[Server#Passport]]).
+
+- **Page.** The page is every landmark that has a drop-off point ([[#Drop-off point]]), in landmark order. A landmark without one never stamps. Stamps are keyed by the landmark's string id, not its index.
+- **Which drop-offs count.** Every paid drop-off counts, Slow and Normal too: each leg of a group fare, and a passenger the cab picked up after a poach. A failed fare pays nothing and stamps nothing.
+- **Stamp rules.**
+  - An unstamped landmark gets a stamp. A Speedy drop-off makes that stamp gold at once.
+  - A stamped landmark that is not gold becomes gold on a Speedy drop-off.
+  - Any other drop-off to a landmark does nothing.
+
+| Reward    | Cab Coins                          | Paid when                                                                      |
+| --------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| Stamp     | `PASSPORT.stampCoins` = **10**     | A new stamp                                                                    |
+| Gold      | `PASSPORT.goldCoins` = **10**      | A stamp becomes gold, on top of the stamp coins (a Speedy first stamp pays 20) |
+| Full page | `PASSPORT.pageCoins` = **150**     | The drop-off that gives the page its last missing stamp                        |
+| All gold  | `PASSPORT.goldPageCoins` = **300** | The drop-off that makes the page's last landmark gold                          |
+
+A drop-off can earn a stamp, a page bonus, or both.
+
+- **Not the wallet yet.** The drop-off event carries `stampCoins` for the callout and the results line. The cab's `wallet` does not change then.
+- **Paid at shift save.** The [[Server#Shift sink]] credits the coins when the shift is saved. Reasons: `passport` and `passport-gold` with ref `<city>:<landmark>`; `passport-page` and `passport-gold-page` with ref `<city>`. The ledger's unique `(owner, reason, ref)` key means each reward pays once, even when a landmark is stamped again later.
+- **Not in the shift numbers.** Passport coins are not in `walletEarned`, `stats.coins` or shift money. The [[#Ad bonus]] doubles `walletEarned + payout` only, so it never doubles them.
+- **Guests.** Guest stamps and their ledger rows move to the account on registering ([[Server#Guest handover]]).
+
 ## Challenges
 
 - Three **daily** and three **weekly** goals, the same for every player. Pools: `DAILY_CHALLENGES` and `WEEKLY_CHALLENGES` in `shared/src/challenges.ts`.
@@ -416,7 +545,7 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 | Dash cooldown    | 0.5 s                                     |
 
 - A dash needs `nitro ≥ dashCost` and the cooldown at 0. It spends `dashCost` and starts the cooldown. Without enough nitro the dash input is ignored.
-- Every tip paid during a fare (drift, close shave, hop, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
+- Every tip paid during a fare (drift, close shave, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
 - The meter is sent to the owner as `self.nitro`.
 
 ## Tuning parts
@@ -533,6 +662,57 @@ Party shifts are banked like public shifts, with `party = true` ([[Server#Postgr
 | Leaderboard, personal bests      | Excluded (`party = false` filters in `server/src/db/shifts.ts`).          |
 | Metrics (`npm run metrics`)      | Reported as a separate party count, excluded from the public signals.     |
 | Party total and place            | Sum of round money. Results sort by total, and tied totals share a place. |
+
+## Driving School
+
+Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and thresholds are in `shared/src/schoolLessons.ts`. A lesson runs in the browser. The server receives only the result ([[Protocol#Driving School]]).
+
+### Run rules
+
+- A run ends when its score is set or its time limit runs out.
+- A Drift Slalom run that times out scores the gates hit so far.
+- A Three Fares run that times out has no score.
+- A Bridge Jump run that times out before a launch has no score. A run in the air does not time out: it continues until it lands.
+
+### Lessons
+
+| Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
+| ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
+| Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 40 m    |
+| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 37 s    |
+
+### Drift Slalom
+
+- Ten gates, 9 m wide. Gate `i` sits at `x = −110 m + 22 m × i`. Even gates are centred at `y = −110 m + 3.5 m`, odd gates at `y = −110 m − 3.5 m`.
+- The run starts at (−175 m, −110 m), heading east.
+- A gate is crossed when the car's path over one tick crosses the gate line between its ends.
+- Gates are taken in order. A crossing takes the first untaken gate the path crosses, and gates passed on the way are not counted.
+- A crossing is a hit when the car is drifting on that tick, otherwise a miss.
+- The run ends after the tenth gate. Its score is the hit count.
+
+### Bridge Jump
+
+- The lip is at (−126 m, 110 m), heading east. A ramp 9 m long, 8 m wide and 2.2 m high ends at the lip.
+- The water channel starts 3 m past the lip, is 14 m long and 36 m wide.
+- The run arms on the first physics launch. Its score is set on the next landing.
+- Distance is the car's centre measured along the heading from the lip, to 0.1 m, capped at 200 m.
+- A landing less than 1 m past the lip does not end the run. The run waits for another launch.
+- The 1-star threshold is the channel's far edge (17 m past the lip) plus the 5 m car length.
+
+### Three Fares
+
+- The cab starts at (−140 m, −50 m), heading north.
+- Fares alternate pickup and dropoff: (−140 m, 30 m) to (−60 m, 50 m), then (−40 m, −10 m) to (40 m, −50 m), then (60 m, 30 m) to (−20 m, 50 m).
+- A stop counts when the car is within 6 m of the target, at 1.5 m/s or less, and not airborne.
+- The run ends at the last dropoff. Its score is the seconds left, to 0.1 s, never below 0.
+
+### Stars and payout
+
+- Stars are the number of thresholds the score reaches. A score equal to a threshold earns it. Three Fares has a 0 s threshold, so any finished run earns one star.
+- Each star pays `SCHOOL.coinsPerStar` = 10 Cab Coins, once per owner and lesson star: [[Server#Driving School]].
+- The server checks the score with `isPossibleScore`: it must be finite, from 0 up to the lesson maximum, and a Drift Slalom score must be a whole number. The check does not prove the run was real. The browser measures the score, so the server only rejects impossible values.
+- `POST /api/school/results` accepts 30 requests per minute per IP.
 
 ## Related
 

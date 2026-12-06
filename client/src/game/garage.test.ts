@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CARS, type ChallengeView, type ShopState } from "@taxiworld/shared";
+import { CARS, type ChallengeView, type PassportResponse, type ShopState } from "@taxiworld/shared";
 import {
   challengeRow,
   endsIn,
   formatCoins,
   itemView,
   partDeltas,
+  passportView,
   styleLock,
   tryOn,
 } from "./garage.ts";
@@ -177,6 +178,65 @@ describe("endsIn", () => {
 describe("formatCoins", () => {
   it("groups thousands", () => {
     expect(formatCoins(12345)).toBe("12,345 Cab Coins");
+  });
+});
+
+describe("passportView", () => {
+  const response = (stamps: PassportResponse["stamps"], total = 50): PassportResponse => ({
+    city: "london",
+    total,
+    stamps,
+  });
+
+  describe("with an empty passport", () => {
+    it("shows no progress and empty tiles", () => {
+      const page = passportView(
+        response([
+          { landmark: "big-ben", name: "Big Ben", gold: null },
+          { landmark: "tower", name: "Tower Bridge", gold: null },
+        ]),
+      );
+      expect(page).toMatchObject({ gold: 0, progress: "0 / 50" });
+      expect(page.tiles.map((tile) => tile.state)).toEqual(["empty", "empty"]);
+    });
+  });
+
+  describe("with stamps and gold", () => {
+    const page = passportView(
+      response([
+        { landmark: "big-ben", name: "Big Ben", gold: true },
+        { landmark: "tower", name: "Tower Bridge", gold: false },
+        { landmark: "eye", name: "London Eye", gold: null },
+      ]),
+    );
+
+    it("counts stamped and gold separately", () => {
+      expect(page).toMatchObject({ gold: 1, progress: "2 / 50" });
+    });
+
+    it("maps each state to its label", () => {
+      expect(page.tiles.map((tile) => tile.label)).toEqual([
+        "Big Ben: gold stamp",
+        "Tower Bridge: stamped",
+        "London Eye: not stamped",
+      ]);
+    });
+
+    it("keeps response order", () => {
+      expect(page.tiles.map((tile) => tile.landmark)).toEqual(["big-ben", "tower", "eye"]);
+    });
+  });
+
+  it("builds rewards text from constants", () => {
+    const page = passportView(response([], 0));
+    expect(page.rewards).toBe("Stamp +10 · Gold +10 · Full page +150 · All gold +300");
+  });
+
+  describe("with no landmarks in the city", () => {
+    it("shows zero of zero without crashing", () => {
+      const page = passportView(response([], 0));
+      expect(page).toMatchObject({ gold: 0, progress: "0 / 0", tiles: [] });
+    });
   });
 });
 

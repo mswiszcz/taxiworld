@@ -17,10 +17,10 @@ const ramp: Prop = {
 const bin: Prop = { kind: "bin", position: [-250, 0], heading: 0 };
 const billboard: AdSlot = { id: 4, kind: "billboard", position: [-250, 0], heading: Math.PI };
 
-function launch(sim: Simulation, cab: Cab, hop = false) {
+function launch(sim: Simulation, cab: Cab) {
   park(cab, [-300, 200]);
   cab.car.vx = 30;
-  send(sim, cab.profile.id, { throttle: 1, hop });
+  send(sim, cab.profile.id, { throttle: 1 });
   return run(sim, 3);
 }
 
@@ -51,15 +51,6 @@ describe("stunts", () => {
         seen = sim.carView(cab).airborne;
       }
       expect(seen).toBe(true);
-    });
-  });
-
-  describe("without a ramp", () => {
-    it("pays no Air Time for a hop", () => {
-      const { sim } = setup();
-      const cab = carrier(sim);
-      const tips = ofKind(launch(sim, cab, true), "tip");
-      expect(tips.filter((tip) => tip.tip === "air")).toEqual([]);
     });
   });
 

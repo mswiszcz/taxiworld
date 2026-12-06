@@ -1,4 +1,4 @@
-import { POACH, hasEffect, type CarState } from "@taxiworld/shared";
+import { POACH, VIP, hasEffect, type CarState } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
 
 function normal(from: CarState, to: CarState): [number, number] {
@@ -23,10 +23,15 @@ export function rammer(a: Cab, b: Cab): { attacker: Cab; victim: Cab } {
     : { attacker: b, victim: a };
 }
 
+function carriesVip(cab: Cab): boolean {
+  return cab.fare?.passenger === "vip";
+}
+
 export function canBePoached(victim: Cab, now: number): boolean {
+  const immunity = carriesVip(victim) ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
   return (
     victim.fare !== null &&
-    victim.fare.aboardSeconds >= POACH.pickupImmunitySeconds &&
+    victim.fare.aboardSeconds >= immunity &&
     !hasEffect(victim.effects, "shield") &&
     !hasEffect(victim.effects, "doubleDecker") &&
     now - victim.lastPoachedAt >= POACH.victimCooldownSeconds
@@ -39,7 +44,7 @@ export function canPoach(attacker: Cab, now: number): boolean {
 }
 
 export function ramPoaches(attacker: Cab, victim: Cab, closing: number, now: number): boolean {
-  const hardEnough =
-    closing >= POACH.minClosingSpeed || hasEffect(attacker.effects, "doubleDecker");
+  const threshold = POACH.minClosingSpeed * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
+  const hardEnough = closing >= threshold || hasEffect(attacker.effects, "doubleDecker");
   return hardEnough && canPoach(attacker, now) && canBePoached(victim, now);
 }

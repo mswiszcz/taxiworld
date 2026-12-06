@@ -18,6 +18,7 @@
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit && tsc -p portal --noEmit",
     "format": "prettier --write .",
     "mapgen": "tsx tools/mapgen/index.ts",
+    "schoolgen": "tsx tools/schoolgen/index.ts",
     "citycheck": "tsx client/src/render/buildings/checkCli.ts",
     "metrics": "npm run metrics -w server --",
     "art:vehicles": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/vehicles.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/characters.py -- client/public/models",
@@ -31,7 +32,10 @@
     "art:intake:dryrun": "tools/art/intake_dryrun.sh",
     "art:check": "node tools/art/check.ts",
     "art:capture": "node tools/art/capture.ts",
-    "art:diff": "node tools/art/diff.ts"
+    "art:diff": "node tools/art/diff.ts",
+    "remote:gate": "tools/remote/gate.sh",
+    "remote:capture": "tools/remote/capture.sh",
+    "remote:stack": "tools/remote/stack.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -25,6 +25,7 @@ function outcome(overrides: Partial<ShiftOutcome> = {}): ShiftOutcome {
     party: false,
     playedAt: new Date("2026-12-03T10:00:00.000Z"),
     metrics: { carryingSeconds: 0, contestedPickups: 0, crowdAvg: 0 },
+    stamps: [],
     ...overrides,
   };
 }

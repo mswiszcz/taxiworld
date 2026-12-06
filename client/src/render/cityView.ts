@@ -34,6 +34,7 @@ import {
   CLOSURE_MODELS,
   blockadeLayout,
   closureChunks,
+  closureMaterial,
   hoardingLayout,
   type ClosureModel,
 } from "./closures.ts";
@@ -556,13 +557,7 @@ export class CityView {
       ...city.props.filter(isBlockade).flatMap(blockadeLayout),
       ...hoardingLayout(city.perimeter),
     ];
-    const material = withVertexAo(
-      new MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.7,
-        flatShading: true,
-      }),
-    );
+    const material = closureMaterial();
     for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
       this.add(chunk, material, { cast: shadows, receive: true });
     }
