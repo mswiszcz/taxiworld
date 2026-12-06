@@ -1,4 +1,5 @@
 import {
+  cabBuildSchema,
   encodeBuild,
   AD_ROTATION_MS,
   CARS,
@@ -154,6 +155,15 @@ describe("World", () => {
       spec: CARS.cabbie,
       ads: [],
     });
+  });
+
+  it("welcomes the driver with their own plate", () => {
+    const world = quietWorld();
+    const { messages, client } = recorder();
+    world.add(profileFor("a", { loadout: { tuning: {}, cosmetics: {}, plate: "CAB 9" } }), client);
+    const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
+    expect(welcome.plate).toBe("CAB 9");
+    expect(cabBuildSchema.parse(welcome.roster[0]!.build).plate).toBeUndefined();
   });
 
   it("welcomes with the tuned spec", () => {

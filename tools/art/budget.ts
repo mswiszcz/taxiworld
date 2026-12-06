@@ -1,4 +1,5 @@
 import type { BufferGeometry, Material, Mesh, Object3D } from "three";
+import { partNode } from "../../shared/src/cosmetics.ts";
 
 export type ProfileName = "desktop" | "phone" | "low";
 
@@ -23,6 +24,7 @@ export interface RootReport {
   tris: number;
   nodes: string[];
   parts: Record<string, Record<number, number>>;
+  unmergeable: string[];
 }
 
 export interface ModelReport {
@@ -64,14 +66,51 @@ function geometryTriangles(geometry: BufferGeometry): number {
   return count / 3;
 }
 
-const PART_NODE = /^([a-z][A-Za-z]*)_(\d+)(?:_[a-z]+)?$/;
-
 function partOf(node: Object3D, root: Object3D): [string, number] | undefined {
   for (let at: Object3D | null = node; at && at !== root; at = at.parent) {
-    const match = PART_NODE.exec(at.name);
-    if (match) return [match[1]!, Number(match[2])];
+    const part = partNode(at.name);
+    if (part) return part;
   }
   return undefined;
+}
+
+function attributeSet(geometry: BufferGeometry): string {
+  const names = Object.keys(geometry.attributes).sort();
+  return [...names, geometry.index ? "indexed" : "not indexed"].join(", ");
+}
+
+function materialName(mesh: Mesh): string {
+  return ([mesh.material].flat()[0] as Material).name;
+}
+
+function unmergeableParts(root: Object3D): string[] {
+  const body = root.getObjectByName("body");
+  const problems: string[] = [];
+  root.traverse((part) => {
+    const host = part.parent === root ? body : part.parent;
+    if (!partNode(part.name) || !host) return;
+    const targets = new Map<string, Mesh>();
+    for (const node of [host, ...host.children]) {
+      if ((node as Mesh).isMesh && !partNode(node.name)) {
+        targets.set(materialName(node as Mesh), node as Mesh);
+      }
+    }
+    part.traverse((node) => {
+      const mesh = node as Mesh;
+      if (!mesh.isMesh) return;
+      const material = materialName(mesh);
+      const target = targets.get(material);
+      if (!target || material === "plate") return;
+      const own = attributeSet(mesh.geometry);
+      const theirs = attributeSet(target.geometry);
+      if (own !== theirs) {
+        problems.push(
+          `part "${mesh.name}" (${material}) has ${own}, its host "${target.name}" has ${theirs}`,
+        );
+      }
+    });
+  });
+  return problems;
 }
 
 function kitOf(root: RootReport, slots: readonly string[]): { stock: number; heaviest: number } {
@@ -104,7 +143,7 @@ export function describeModel(file: string, bytes: number, scene: Object3D): Mod
       }
       for (const material of [mesh.material].flat() as Material[]) materials.add(material.name);
     });
-    return { name: root.name, tris, nodes, parts };
+    return { name: root.name, tris, nodes, parts, unmergeable: unmergeableParts(root) };
   });
   return { file, bytes, roots, materials: [...materials] };
 }
@@ -145,6 +184,9 @@ function modelProblems(model: ModelReport, family: string, budget: FamilyBudget)
         `${model.file}: root "${root.name}" has ${kit.heaviest} tris with the heaviest kit, over the ${family} budget of ${budget.heaviestTris}`,
       );
     }
+    for (const problem of root.unmergeable) {
+      problems.push(`${model.file}: root "${root.name}" cannot merge ${problem}`);
+    }
     for (const node of missing(budget.nodes, root.nodes)) {
       problems.push(`${model.file}: root "${root.name}" lacks node "${node}"`);
     }
@@ -155,17 +197,24 @@ function modelProblems(model: ModelReport, family: string, budget: FamilyBudget)
   return problems;
 }
 
+export function checkModel(
+  model: ModelReport,
+  budgets: Budgets,
+  family = familyOf(budgets, model.file),
+): string[] {
+  const budget = family && budgets.families[family];
+  if (!family || !budget)
+    return [`${model.file}: not listed in any family of tools/art/budgets.json`];
+  return modelProblems(model, family, budget);
+}
+
 export function checkModels(models: readonly ModelReport[], budgets: Budgets): string[] {
   const problems: string[] = [];
   const bytesByFamily = new Map<string, number>();
   for (const model of models) {
     const family = familyOf(budgets, model.file);
-    if (!family) {
-      problems.push(`${model.file}: not listed in any family of tools/art/budgets.json`);
-      continue;
-    }
-    bytesByFamily.set(family, (bytesByFamily.get(family) ?? 0) + model.bytes);
-    problems.push(...modelProblems(model, family, budgets.families[family]!));
+    if (family) bytesByFamily.set(family, (bytesByFamily.get(family) ?? 0) + model.bytes);
+    problems.push(...checkModel(model, budgets, family));
   }
   const shipped = new Set(models.map((model) => model.file));
   for (const [family, budget] of Object.entries(budgets.families)) {

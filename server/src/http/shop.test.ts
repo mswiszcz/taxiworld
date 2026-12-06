@@ -217,6 +217,14 @@ describe("POST /api/shop/equip", () => {
       expect(roadster.cosmetics).toEqual({});
     });
 
+    it("refuses a part not owned", async () => {
+      const response = await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
+      expect(response.statusCode).toBe(403);
+      expect(
+        (await new LoadoutRepository(database.pool).load(userId, false, "cabbie")).cosmetics,
+      ).toEqual({});
+    });
+
     it("refuses it without a car", async () => {
       await own("hoodScoop");
       expect((await post("/api/shop/equip", { item: "hoodScoop" })).statusCode).toBe(400);
@@ -227,6 +235,20 @@ describe("POST /api/shop/equip", () => {
       const response = await post("/api/shop/equip", { item: "hoodScoop", car: "roadster" });
       expect(response.statusCode).toBe(400);
       expect(response.json()).toEqual({ error: "That part doesn't fit this car" });
+    });
+  });
+});
+
+describe("a stored plate", () => {
+  describe("with text the filter now refuses", () => {
+    it("is neither loaded nor shown", async () => {
+      await database.pool.query("INSERT INTO cab_plates (user_id, plate) VALUES ($1, $2)", [
+        userId,
+        "AB12 CDE",
+      ]);
+      const loadouts = new LoadoutRepository(database.pool);
+      expect((await loadouts.load(userId, false, "cabbie")).plate).toBeUndefined();
+      expect((await loadouts.state(userId, false)).plate).toBeNull();
     });
   });
 });

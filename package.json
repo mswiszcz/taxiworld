@@ -13,7 +13,7 @@
     "build": "npm run build -w client && npm run build -w portal",
     "build:crazygames": "npm run build -w client -- --mode crazygames && node tools/crazygames/package.ts crazygames",
     "build:poki": "npm run build -w client -- --mode poki && node tools/crazygames/package.ts poki",
-    "test": "vitest run",
+    "test": "vitest run && python3 tools/art/intake_test.py",
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit && tsc -p portal --noEmit",
     "format": "prettier --write .",

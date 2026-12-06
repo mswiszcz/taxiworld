@@ -116,6 +116,7 @@ export class InstanceLayer {
   private grow(): void {
     const previous = this.mesh;
     const previousBrake = this.brake;
+    if (previousBrake) this.geometry.dispose();
     const next = this.create(this.capacity * 2);
     if (previousBrake) this.brake!.array.set(previousBrake.array);
     for (let i = 0; i < this.count; i++) {

@@ -81,7 +81,7 @@ const STYLE_NOTES: Record<StyleTab, string> = {
   paint: "Paint, finish and tints show on every car you drive.",
   decals: "Decals layer in order: chequer band, then stripes, then a graphic.",
   bodyKit: "Body-kit parts are fitted per car and change looks only, never handling.",
-  extras: "Roof sign, trail, horn and outfit show on every car, the London cab too.",
+  extras: "Roof sign, trail, horn, outfit and your plate show on every car, the London cab too.",
 };
 
 function isStyleTab(tab: Tab): tab is StyleTab {
@@ -411,7 +411,7 @@ export function garage({
         { class: "field-hint", id: "garage-plate-hint" },
         guest || !token
           ? "Register to set your own plate."
-          : "2–8 letters, digits, spaces or hyphens. Free. Real plate formats are refused.",
+          : "2–8 letters, digits, spaces or hyphens. Free. The current UK plate format is refused.",
       ),
     );
     form.addEventListener("submit", (event) => {
@@ -461,7 +461,7 @@ export function garage({
         const ids = COSMETIC_IDS.filter((id) => COSMETICS[id].kind === kind && fitsCar(id, car()));
         return ids.length > 0 ? [group(KIND_LABELS[kind], ids.map(cosmeticCard))] : [];
       }),
-      ...(style === "paint" ? [plateForm()] : []),
+      ...(style === "extras" ? [plateForm()] : []),
     ];
   }
 

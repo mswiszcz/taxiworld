@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -33,6 +34,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import intake_core as core  # noqa: E402
+from contract import art_check, publish, staging  # noqa: E402
 from common import BUDGETS, descendants, hex_color, reset_scene, triangles  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -88,16 +90,22 @@ def import_meshes(path):
     return meshes
 
 
+def surface_samples(mesh):
+    """Vertices plus each triangle's centroid and edge midpoints, enough density for the slice tests."""
+    mesh.calc_loop_triangles()
+    vertices = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
+    mesh.vertices.foreach_get("co", vertices)
+    vertices = vertices.reshape(-1, 3)
+    corners = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
+    mesh.loop_triangles.foreach_get("vertices", corners)
+    a, b, c = (vertices[corners[i::3]] for i in range(3))
+    return np.concatenate([vertices, (a + b) / 2, (b + c) / 2, (c + a) / 2, (a + b + c) / 3])
+
+
 def points_of(objects):
-    points = []
-    for obj in objects:
-        mesh = obj.data
-        mesh.calc_loop_triangles()
-        vertices = [tuple(v.co) for v in mesh.vertices]
-        triangles_ = [tuple(t.vertices) for t in mesh.loop_triangles]
-        points += core.surface_samples(vertices, triangles_)
+    points = np.concatenate([surface_samples(obj.data) for obj in objects])
     stride = max(1, len(points) // POINT_LIMIT)
-    return points[::stride]
+    return [tuple(point) for point in points[::stride].tolist()]
 
 
 def transform(objects, matrix):
@@ -240,19 +248,23 @@ def bake(low, high, image, extrusion):
         )
 
 
-def save_atlas(image, path, encode_to):
+def stage_atlas(image, path, encode_to, scratch):
+    """Renders the atlas PNG and its KTX2 levels into scratch; returns (staged, final) pairs."""
     scene = bpy.context.scene
     scene.view_settings.view_transform = "Standard"
     settings = scene.render.image_settings
     settings.file_format = "PNG"
     settings.color_mode = "RGB"
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    image.save_render(path, scene=scene)
+    staged = os.path.join(scratch, os.path.basename(path))
+    image.save_render(staged, scene=scene)
+    moves = [(staged, path)]
     if encode_to:
-        os.makedirs(encode_to, exist_ok=True)
         atlas = os.path.basename(path).removesuffix("_atlas.png")
         for size in KTX2_SIZES:
-            subprocess.run([KTX2_ENCODER, "color", path, os.path.join(encode_to, f"{atlas}-{size}.ktx2"), str(size)], check=True)
+            name = f"{atlas}-{size}.ktx2"
+            subprocess.run([KTX2_ENCODER, "color", staged, os.path.join(scratch, name), str(size)], check=True)
+            moves.append((os.path.join(scratch, name), os.path.join(encode_to, name)))
+    return moves
 
 
 def plain(name, colour):
@@ -418,6 +430,12 @@ def main():
     objects = import_meshes(os.path.abspath(args.input))
     parts = [o for o in objects if FACE_PART.match(o.name)]
     sources = [o for o in objects if o not in parts]
+    face_tris = sum(len(p.vertices) - 2 for o in parts for p in o.data.polygons)
+    problem = core.face_parts_problem(name, {FACE_PART.match(o.name).group(1) for o in parts}) or core.face_budget_problem(
+        name, face_tris, budget["trisPerRoot"]
+    )
+    if problem:
+        fail(problem)
     if kind in ("body", "animal"):
         stand_body(name, kind, objects, args)
     else:
@@ -427,7 +445,6 @@ def main():
             fail("\n".join(problems) + "\nPieces must sit on the base body; see docs/art/Model Delivery.md")
 
     high = join("high", sources)
-    face_tris = sum(len(p.vertices) - 2 for o in parts for p in o.data.polygons)
     low = decimated(high, budget["trisPerRoot"] - face_tris, "low")
     image, atlas_path = load_atlas(args.source, spec.atlas, slot)
     unwrap(low, slot)
@@ -458,18 +475,18 @@ def main():
                 print(f"intake: {name} has no face parts ({', '.join(core.FACE_PARTS)}): no expression shape keys")
 
     filename = f"{name}.glb"
-    node_names = {o.name for o in descendants(root)} | {b.name for o in descendants(root) if o.type == "ARMATURE" for b in o.data.bones}
-    mats = {m.name for o in descendants(root) if o.type == "MESH" for m in o.data.materials}
-    problems = core.contract_problems(filename, {name: triangles(root)}, node_names, mats, budget, family)
-    if problems:
-        fail("\n".join(problems) + f"\n{filename} not written")
-
     shipped = kind != "animal"
     models = os.path.join(args.out, "models") if shipped else os.path.join(args.source, "animals")
-    os.makedirs(models, exist_ok=True)
     path = os.path.join(models, filename)
-    export_glb(root, path)
-    save_atlas(image, atlas_path, os.path.join(args.out, "textures") if kind != "animal" else None)
+    scratch = staging(models)
+    staged = os.path.join(scratch, filename)
+    export_glb(root, staged)
+    problems = art_check(staged, family)
+    if problems:
+        shutil.rmtree(scratch, ignore_errors=True)
+        fail("\n".join(problems) + f"\n{filename} not written")
+    moves = stage_atlas(image, atlas_path, os.path.join(args.out, "textures") if shipped else None, scratch)
+    publish([(staged, path), *moves], scratch)
     print(f"intake: {filename} {triangles(root)} tris ({family} budget {budget['trisPerRoot']}), {os.path.getsize(path)} bytes, atlas slot {slot}")
     if keys:
         print(f"intake: shape keys {', '.join(keys)}")

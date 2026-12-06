@@ -29,6 +29,7 @@ import {
   type ServerMessage,
   type Snapshot,
   type Vec2,
+  type RosterEntry,
   type WelcomeMessage,
 } from "@taxiworld/shared";
 import { claimAdBonus, postFirstDrive } from "../app/api.ts";
@@ -374,7 +375,12 @@ export class Match {
       this.cityView.surface.surfaceHeight,
       this.cityView.cameraObstacles,
     );
-    this.worldView = new WorldView(world, city.roads, faunaBudget(quality.name).leashRate);
+    this.worldView = new WorldView(
+      world,
+      city.roads,
+      faunaBudget(quality.name).leashRate,
+      quality.fullCabBuilds,
+    );
     this.effects = new CabEffects(quality, this.worldView.particles);
     this.hud.layer(this.popups.root);
     this.coinRun = new CoinRun({
@@ -557,9 +563,10 @@ export class Match {
     this.selfNet = message.net;
     this.tickRate = message.tickRate;
     this.roster.reset(message.roster);
+    for (const entry of message.roster) if (entry.net !== message.net) this.prepareCab(entry);
     this.spec = message.spec;
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
-    this.dressOwnCab(this.roster.look(message.net));
+    this.dressOwnCab({ ...this.roster.look(message.net), plate: message.plate });
     this.predictor = undefined;
     this.seq = 0;
     this.cabBuffer.clear();
@@ -618,8 +625,13 @@ export class Match {
     if (snapshot.self.tier !== this.ownTier) this.rebuildOwnRig(snapshot.self.tier);
   }
 
+  private prepareCab(entry: RosterEntry): void {
+    this.worldView?.prepareCab(entry.car, entry.driver, this.roster.look(entry.net));
+  }
+
   private onEvent(event: GameEvent): void {
     this.roster.apply(event);
+    if (event.kind === "joined") this.prepareCab(event.player);
     if (event.kind === "propRestored") {
       this.props?.restored(event.prop);
       return;

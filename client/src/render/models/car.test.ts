@@ -137,6 +137,7 @@ describe("cab builds", () => {
     const lamp = new MeshStandardMaterial({ name: "light_reverse" });
     root.add(new Mesh(new BoxGeometry(), glass), named(new Mesh(new BoxGeometry(), lamp), "lamp"));
     vi.mocked(modelNode).mockReturnValueOnce(root);
+    return root;
   }
 
   function build(parts: Partial<CabLook["parts"]>, look: Partial<CabLook> = {}) {
@@ -155,10 +156,12 @@ describe("cab builds", () => {
     rig.dispose();
   });
 
-  it("when a slot is empty drops every node", () => {
-    const rig = build({ spoiler: 2 });
-    expect(rig.root.getObjectByName("spoiler_0")).toBeUndefined();
-    rig.dispose();
+  describe("with an empty slot variant", () => {
+    it("drops every node of the slot", () => {
+      const rig = build({ spoiler: 2 });
+      expect(rig.root.getObjectByName("spoiler_0")).toBeUndefined();
+      rig.dispose();
+    });
   });
 
   it("keeps the stock kit by default", () => {
@@ -183,6 +186,21 @@ describe("cab builds", () => {
     expect(body.geometry.getAttribute("position").count).toBe(48);
     expect(rig.root.getObjectByName("skirts_1")).toBeUndefined();
     rig.dispose();
+  });
+
+  describe("with a part unlike its host", () => {
+    it("keeps the part as its own mesh", () => {
+      const root = kitCab();
+      (root.getObjectByName("skirts_1") as Mesh).geometry.deleteAttribute("_ao");
+      const rig = buildCar("cabbie", undefined, "plain", {
+        ...DEFAULT_LOOK,
+        parts: { ...DEFAULT_LOOK.parts, skirts: 1 },
+      });
+      const body = rig.root.getObjectByName("body") as Mesh;
+      expect(rig.root.getObjectByName("skirts_1")).toBeDefined();
+      expect(body.geometry.getAttribute("position").count).toBe(24);
+      rig.dispose();
+    });
   });
 
   it("tints the glass", () => {

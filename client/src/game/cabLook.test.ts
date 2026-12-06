@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CabBuild, CosmeticLoadout } from "@taxiworld/shared";
-import { DEFAULT_LOOK, LONDON_PAINT, bodyLookKey, cabLook } from "./cabLook.ts";
+import { DEFAULT_LOOK, LONDON_PAINT, bodyLookKey, cabLook, paintOnlyLook } from "./cabLook.ts";
 
 function build(cosmetics: CosmeticLoadout, overrides: Partial<CabBuild> = {}): CabBuild {
   return { body: "hackney", cosmetics, plate: undefined, ...overrides };
@@ -98,5 +98,40 @@ describe("bodyLookKey", () => {
 
   it("differs per part variant", () => {
     expect(bodyLookKey(cabLook(build({ hood: "hoodScoop" })))).not.toBe(bodyLookKey(DEFAULT_LOOK));
+  });
+
+  it("ignores window tint and plain finishes", () => {
+    const look = cabLook(build({ windowTint: "windowTintSmoke", finish: "finishMatte" }));
+    expect(bodyLookKey(look)).toBe(bodyLookKey(DEFAULT_LOOK));
+    expect(bodyLookKey(cabLook(build({ finish: "finishMetallic" })))).toBe(
+      bodyLookKey(DEFAULT_LOOK),
+    );
+  });
+
+  it("keeps the pearl sheen apart", () => {
+    expect(bodyLookKey(cabLook(build({ finish: "finishPearl" })))).not.toBe(
+      bodyLookKey(DEFAULT_LOOK),
+    );
+  });
+});
+
+describe("paintOnlyLook", () => {
+  it("keeps the paint and drops the rest", () => {
+    const full = cabLook(
+      build({ paint: "paintThamesTeal", hood: "hoodScoop", decalStripe: "stripeSpeed" }),
+    );
+    const paintOnly = cabLook(build({ paint: "paintThamesTeal" }));
+    expect(bodyLookKey(paintOnlyLook(full))).toBe(bodyLookKey(paintOnly));
+  });
+
+  it("leaves a stock look as it is", () => {
+    expect(bodyLookKey(paintOnlyLook(DEFAULT_LOOK))).toBe(bodyLookKey(DEFAULT_LOOK));
+  });
+
+  describe("with the London body", () => {
+    it("stays black without decals", () => {
+      const london = cabLook(build({ hood: "hoodScoop" }, { body: "london" }));
+      expect(paintOnlyLook(london)).toMatchObject({ paint: LONDON_PAINT, decals: [] });
+    });
   });
 });

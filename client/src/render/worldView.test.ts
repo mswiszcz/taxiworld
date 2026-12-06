@@ -80,7 +80,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
 }
 
 function view(): WorldView {
-  return new WorldView(new CollisionWorld(CITY), ROADS, 0);
+  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10);
 }
 
 describe("WorldView customers", () => {
@@ -259,7 +259,7 @@ describe("WorldView customers inside a building", () => {
         },
       ],
     });
-    const world = new WorldView(collision, ROADS, 0);
+    const world = new WorldView(collision, ROADS, 0, 10);
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
     expect(collision.insideBuilding(at.x, -at.z)).toBe(false);

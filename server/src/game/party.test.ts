@@ -95,6 +95,7 @@ class FakeWorld implements RoundWorld {
       tickRate: TICK_RATE,
       resumed,
       roster: [],
+      plate: undefined,
       brokenProps: [],
       spec: CARS[profile.car],
       ads: [],

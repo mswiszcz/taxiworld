@@ -133,7 +133,8 @@ async function start(): Promise<void> {
   );
   stage.scene.add(cityView.root);
   const capture = shot && (await import("./cameraActors.ts"));
-  const actors = shot && capture && capture.cameraActors(shot, world, city.roads);
+  const actors =
+    shot && capture && capture.cameraActors(shot, world, city.roads, quality.fullCabBuilds);
   if (actors) {
     stage.scene.add(actors.root);
     maskLayer(actors.cab);

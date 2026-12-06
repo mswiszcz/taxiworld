@@ -1,7 +1,6 @@
-import json
 import math
 import os
-import re
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -10,6 +9,7 @@ import bmesh  # noqa: E402
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
+from contract import PART_NODE, art_check, publish, staging  # noqa: E402
 from common import (  # noqa: E402
     Builder,
     bake_vertex_ao_groups,
@@ -58,7 +58,6 @@ PLATE = (0.46, 0.12)
 PLATE_Z = 0.56
 SIGN_X = -0.2
 BONNET = ((HALF_LENGTH - 0.08, 1.04), (1.0, 1.18))
-PART_NODE = re.compile(r"^([a-z][A-Za-z]*)_(\d+)(?:_[a-z]+)?$")
 DECAL_HALF_LENGTH = 2.4
 DECAL_HEIGHT = 2.0
 
@@ -521,20 +520,31 @@ def decal_uv(point, normal):
     return (0.5 + (1 - across) * 0.5, 0.875 + min(max(face, 0.0), 1.0) * 0.125)
 
 
+def decal_space(obj, root):
+    """Painted meshes, plus the body and the parts that merge into it, which must share its attributes."""
+    if any(m and m.name.startswith("paint_") for m in obj.data.materials):
+        return True
+    top = obj
+    while top.parent is not None and top.parent is not root:
+        top = top.parent
+    return top.name == "body" or PART_NODE.match(top.name) is not None
+
+
 def unwrap(root):
     bpy.context.view_layer.update()
     for obj in descendants(root):
-        if obj.type != "MESH":
+        if obj.type != "MESH" or not decal_space(obj, root):
             continue
         mesh = obj.data
         matrix = obj.matrix_world
         turn = matrix.to_3x3()
         layers = [mesh.uv_layers.new(name="atlas"), mesh.uv_layers.new(name="decal")]
         for poly in mesh.polygons:
+            painted = mesh.materials[poly.material_index].name.startswith("paint_")
             normal = (turn @ poly.normal).normalized()
             for index in poly.loop_indices:
                 point = matrix @ mesh.vertices[mesh.loops[index].vertex_index].co
-                uv = decal_uv(point, normal)
+                uv = decal_uv(point, normal) if painted else (0.0, 0.0)
                 for layer in layers:
                     layer.data[index].uv = uv
 
@@ -546,25 +556,6 @@ def part_key(obj):
             return match.group(1), int(match.group(2))
         obj = obj.parent
     return None
-
-
-def kit_triangles(root):
-    base = 0
-    variants = {}
-    for obj in descendants(root):
-        if obj.type != "MESH":
-            continue
-        count = sum(len(p.vertices) - 2 for p in obj.data.polygons)
-        key = part_key(obj)
-        if key is None:
-            base += count
-        else:
-            slot, variant = key
-            variants.setdefault(slot, {}).setdefault(variant, 0)
-            variants[slot][variant] += count
-    stock = base + sum(tris.get(0, 0) for tris in variants.values())
-    heaviest = base + sum(max(tris.values()) for tris in variants.values())
-    return stock, heaviest
 
 
 def bake_cab_ao(root):
@@ -583,20 +574,16 @@ def export_cabbie():
     reset_scene()
     clear_materials()
     root = cabbie()
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "budgets.json")) as file:
-        budget = json.load(file)["families"]["cab"]
-    stock, heaviest = kit_triangles(root)
-    print(f"cabbie.glb: default kit {stock} tris, heaviest kit {heaviest} tris")
-    if stock > budget["trisPerRoot"] or heaviest > budget["heaviestTris"]:
-        sys.exit("cabbie.glb is over the cab budget in budgets.json; not exported")
     bake_cab_ao(root)
     unwrap(root)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in descendants(root):
         obj.select_set(True)
     path = os.path.abspath(os.path.join(output_dir(), "cabbie.glb"))
+    scratch = staging(os.path.dirname(path))
+    staged = os.path.join(scratch, "cabbie.glb")
     bpy.ops.export_scene.gltf(
-        filepath=path,
+        filepath=staged,
         export_format="GLB",
         use_selection=True,
         export_texcoords=True,
@@ -607,6 +594,11 @@ def export_cabbie():
         export_animations=False,
         export_attributes=True,
     )
+    problems = art_check(staged)
+    if problems:
+        shutil.rmtree(scratch, ignore_errors=True)
+        sys.exit("\n".join(problems) + "\ncabbie.glb not exported")
+    publish([(staged, path)], scratch)
     print(f"wrote {path} ({os.path.getsize(path)} bytes)")
 
 

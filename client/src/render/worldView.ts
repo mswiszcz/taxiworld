@@ -26,7 +26,8 @@ import {
   type Vec2,
   type SlickView,
 } from "@taxiworld/shared";
-import { bodyLookKey, type CabLook } from "../game/cabLook.ts";
+import { bodyLookKey, paintOnlyLook, type CabLook } from "../game/cabLook.ts";
+import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
 import { CrowdSpots, crowdLod } from "./crowd.ts";
@@ -183,6 +184,34 @@ function tintedMaterial(options: ConstructorParameters<typeof MeshStandardMateri
   return new MeshStandardMaterial({ vertexColors: true, ...options });
 }
 
+interface CabBatch {
+  layers: InstanceLayer[];
+  resources: { dispose(): void }[];
+}
+
+interface LookKeys {
+  full: string;
+  paint: string;
+  paintLook: CabLook;
+}
+
+const lookKeys = new WeakMap<CabLook, LookKeys>();
+
+function keysOf(look: CabLook): LookKeys {
+  let keys = lookKeys.get(look);
+  if (!keys) {
+    const paintLook = paintOnlyLook(look);
+    keys = { full: bodyLookKey(look), paint: bodyLookKey(paintLook), paintLook };
+    lookKeys.set(look, keys);
+  }
+  return keys;
+}
+
+const whenIdle: (task: () => void) => void =
+  typeof requestIdleCallback === "function"
+    ? (task) => requestIdleCallback(task)
+    : (task) => setTimeout(task, 1);
+
 interface TrafficTrack {
   motion: Mover;
   shove: Shove;
@@ -192,9 +221,14 @@ interface TrafficTrack {
 export class WorldView {
   readonly root = new Group();
   readonly particles = new Particles();
-  private readonly cabBatches = new Map<string, InstanceLayer[]>();
-  private readonly cabMaterials = new Map<Texture, MeshStandardMaterial>();
-  private readonly cabGlass = new Map<string, { layer: InstanceLayer; geometry: BufferGeometry }>();
+  private readonly cabBatches = new Map<string, CabBatch>();
+  private readonly batchSeen = new Map<string, number>();
+  private readonly idleBakes = new Set<string>();
+  private fullBuildKeys: ReadonlySet<string> = new Set();
+  private now = 0;
+  private disposed = false;
+  private readonly cabGlass = new Map<string, InstanceLayer>();
+  private readonly glassShapes = new Map<CarId, BufferGeometry>();
   private readonly layers: InstanceLayer[] = [];
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
   private readonly traffic: Map<TrafficVariant, InstanceLayer>;
@@ -261,6 +295,7 @@ export class WorldView {
     private readonly world: CollisionWorld,
     private readonly roads: readonly Road[],
     leashRate: number,
+    private readonly fullBuildLimit: number,
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
@@ -370,9 +405,12 @@ export class WorldView {
   }
 
   update(frame: WorldViewFrame): void {
+    this.now = frame.time;
+    this.evictStaleBuilds();
+    this.fullBuildKeys = this.chooseFullBuilds(frame);
     for (const layer of this.layers) layer.begin();
-    for (const batch of this.cabBatches.values()) for (const layer of batch) layer.begin();
-    for (const glass of this.cabGlass.values()) glass.layer.begin();
+    for (const batch of this.cabBatches.values()) for (const layer of batch.layers) layer.begin();
+    for (const glass of this.cabGlass.values()) glass.begin();
     this.figures.begin();
     this.passengers.begin();
     this.shadows.begin();
@@ -390,8 +428,8 @@ export class WorldView {
     this.drawPigeons(frame);
 
     for (const layer of this.layers) layer.end();
-    for (const batch of this.cabBatches.values()) for (const layer of batch) layer.end();
-    for (const glass of this.cabGlass.values()) glass.layer.end();
+    for (const batch of this.cabBatches.values()) for (const layer of batch.layers) layer.end();
+    for (const glass of this.cabGlass.values()) glass.end();
     this.figures.end();
     this.passengers.end();
     this.shadows.end();
@@ -408,11 +446,11 @@ export class WorldView {
 
   dispose(): void {
     for (const layer of this.layers) layer.dispose();
-    for (const batch of this.cabBatches.values()) for (const layer of batch) layer.dispose();
-    for (const glass of this.cabGlass.values()) {
-      glass.layer.dispose();
-      glass.geometry.dispose();
-    }
+    this.disposed = true;
+    for (const batch of this.cabBatches.values()) disposeBatch(batch);
+    this.cabBatches.clear();
+    for (const glass of this.cabGlass.values()) glass.dispose();
+    for (const geometry of this.glassShapes.values()) geometry.dispose();
     for (const resource of this.owned) resource.dispose();
     this.figures.dispose();
     this.passengers.dispose();
@@ -432,7 +470,7 @@ export class WorldView {
 
   get drawnCabs(): number {
     let total = 0;
-    for (const batch of this.cabBatches.values()) total += batch[0]?.drawn ?? 0;
+    for (const batch of this.cabBatches.values()) total += batch.layers[0]?.drawn ?? 0;
     return total;
   }
 
@@ -443,10 +481,10 @@ export class WorldView {
     if (own) {
       if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
-      const batch = this.cabBatch(cab.car, cab.driver, cab.tier, cab.look);
+      const batch = this.remoteBatch(cab);
       const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
-      for (const layer of batch) layer.pushMatrix(body);
-      this.cabGlass.get(glassKey(cab.car, cab.look))?.layer.pushMatrix(body);
+      for (const layer of batch.layers) layer.pushMatrix(body);
+      this.glassLayer(cab.car, cab.look.windowTint)?.pushMatrix(body);
       const seat = this.cabSeats.get(cab.car);
       if (cab.passenger && seat) this.passengers.push(body, seat, cab.passenger);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
@@ -559,25 +597,77 @@ export class WorldView {
     }
   }
 
-  private cabBatch(car: CarId, driver: DriverId, tier: CabTier, look: CabLook): InstanceLayer[] {
-    const key = `${car}:${driver}:${tier}:${bodyLookKey(look)}`;
+  prepareCab(car: CarId, driver: DriverId, look: CabLook): void {
+    this.bakeWhenIdle(car, driver, "plain", keysOf(look).paintLook);
+    this.bakeWhenIdle(car, driver, "plain", look);
+  }
+
+  private chooseFullBuilds(frame: WorldViewFrame): ReadonlySet<string> {
+    const { eye } = frame;
+    return fullBuilds(
+      frame.remotes.map((cab) => {
+        const { full, paint } = keysOf(cab.look);
+        const prefix = batchPrefix(cab.car, cab.driver, cab.tier);
+        const distance = eye ? (cab.x - eye.x) ** 2 + (cab.y + eye.z) ** 2 : 0;
+        return { full: prefix + full, paint: prefix + paint, distance };
+      }),
+      this.fullBuildLimit,
+    );
+  }
+
+  private remoteBatch(cab: CabPose): CabBatch {
+    const keys = keysOf(cab.look);
+    const prefix = batchPrefix(cab.car, cab.driver, cab.tier);
+    const full = prefix + keys.full;
+    let look = keys.paintLook;
+    if (this.fullBuildKeys.has(full)) {
+      if (full === prefix + keys.paint || this.cabBatches.has(full)) look = cab.look;
+      else this.bakeWhenIdle(cab.car, cab.driver, cab.tier, cab.look);
+    }
+    return this.cabBatch(cab.car, cab.driver, cab.tier, look);
+  }
+
+  private bakeWhenIdle(car: CarId, driver: DriverId, tier: CabTier, look: CabLook): void {
+    const key = batchPrefix(car, driver, tier) + keysOf(look).full;
+    if (this.cabBatches.has(key) || this.idleBakes.has(key)) return;
+    this.idleBakes.add(key);
+    whenIdle(() => {
+      this.idleBakes.delete(key);
+      if (!this.disposed) this.cabBatch(car, driver, tier, look);
+    });
+  }
+
+  private evictStaleBuilds(): void {
+    for (const key of staleBuilds(this.batchSeen, this.now)) {
+      const batch = this.cabBatches.get(key);
+      if (batch) disposeBatch(batch);
+      this.cabBatches.delete(key);
+      this.batchSeen.delete(key);
+    }
+  }
+
+  private cabBatch(car: CarId, driver: DriverId, tier: CabTier, look: CabLook): CabBatch {
+    const key = batchPrefix(car, driver, tier) + keysOf(look).full;
+    this.batchSeen.set(key, this.now);
     let batch = this.cabBatches.get(key);
     if (batch) return batch;
-    const rig = buildCar(car, driver, tier, look);
+    const rig = buildCar(car, driver, tier, look, "baked");
+    const resources: CabBatch["resources"] = [];
     try {
       if (!this.cabLamps.has(car)) this.cabLamps.set(car, carLamps(rig.root));
-      this.keepGlass(car, look, takeGlass(rig.root));
+      this.keepGlass(car, takeGlass(rig.root));
       this.cabAxles.set(car, rig.axles);
       if (rig.passengerSeat) this.cabSeats.set(car, rig.passengerSeat);
-      batch = bakeCabParts(rig.root).map(({ geometry, map }) => {
-        const material = map ? this.cabMaterial(map) : withBakedAo(bakedMaterial);
-        this.owned.push(geometry);
+      const layers = bakeCabParts(rig.root).map(({ geometry, map }) => {
+        resources.push(geometry);
+        const material = map ? cabMaterial(map, resources) : withBakedAo(bakedMaterial);
         const layer = new InstanceLayer(this.root, geometry, material, {
           castShadow: true,
         });
         layer.begin();
         return layer;
       });
+      batch = { layers, resources };
     } finally {
       rig.dispose();
     }
@@ -596,28 +686,22 @@ export class WorldView {
     return lamps;
   }
 
-  private cabMaterial(map: Texture): MeshStandardMaterial {
-    let material = this.cabMaterials.get(map);
-    if (!material) {
-      material = this.own(withVertexAo(reflectSky(bakedMaterial.clone(), REFLECTION.baked)));
-      material.map = map.channel ? map.clone() : map;
-      if (material.map !== map) this.owned.push(material.map);
-      material.map.channel = 0;
-      this.cabMaterials.set(map, material);
-    }
-    return material;
+  private keepGlass(car: CarId, geometry: BufferGeometry | undefined): void {
+    if (!geometry) return;
+    if (this.glassShapes.has(car)) geometry.dispose();
+    else this.glassShapes.set(car, geometry);
   }
 
-  private keepGlass(car: CarId, look: CabLook, geometry: BufferGeometry | undefined): void {
-    if (!geometry) return;
-    const key = glassKey(car, look);
-    if (this.cabGlass.has(key)) {
-      geometry.dispose();
-      return;
+  private glassLayer(car: CarId, tint: string | undefined): InstanceLayer | undefined {
+    const key = `${car}|${tint ?? ""}`;
+    let layer = this.cabGlass.get(key);
+    const geometry = this.glassShapes.get(car);
+    if (!layer && geometry) {
+      layer = new InstanceLayer(this.root, geometry, glassMaterial(tint));
+      layer.begin();
+      this.cabGlass.set(key, layer);
     }
-    const layer = new InstanceLayer(this.root, geometry, glassMaterial(look.windowTint));
-    layer.begin();
-    this.cabGlass.set(key, { layer, geometry });
+    return layer;
   }
 
   private drawTraffic(frame: WorldViewFrame): void {
@@ -929,6 +1013,20 @@ export class WorldView {
   }
 }
 
-function glassKey(car: CarId, look: CabLook): string {
-  return `${car}|${look.windowTint ?? ""}`;
+function batchPrefix(car: CarId, driver: DriverId, tier: CabTier): string {
+  return `${car}:${driver}:${tier}:`;
+}
+
+function cabMaterial(map: Texture, resources: CabBatch["resources"]): MeshStandardMaterial {
+  const material = withVertexAo(reflectSky(bakedMaterial.clone(), REFLECTION.baked));
+  material.map = map.channel ? map.clone() : map;
+  material.map.channel = 0;
+  resources.push(material);
+  if (material.map !== map) resources.push(material.map);
+  return material;
+}
+
+function disposeBatch(batch: CabBatch): void {
+  for (const layer of batch.layers) layer.dispose();
+  for (const resource of batch.resources) resource.dispose();
 }

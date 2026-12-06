@@ -106,7 +106,7 @@ describe("Simulation", () => {
       expect(cabBuildSchema.parse(joined!.player.build)).toEqual({
         body: "london",
         cosmetics: { horn: "hornBus" },
-        plate: "CAB 9",
+        plate: undefined,
       });
     });
 

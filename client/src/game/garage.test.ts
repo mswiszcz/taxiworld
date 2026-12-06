@@ -201,6 +201,12 @@ describe("styleLock", () => {
       expect(styleLock("bodyKit", "roadster", "hackney")).toMatch(/Hackney Classic only/);
     });
 
+    it("explains decals are cab-only", () => {
+      expect(styleLock("decals", "hatch", "hackney")).toBe(
+        "Decals fit the Hackney Classic only for now.",
+      );
+    });
+
     it("ignores a stale London body", () => {
       expect(styleLock("paint", "hatch", "london")).toBeUndefined();
     });

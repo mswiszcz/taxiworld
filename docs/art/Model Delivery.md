@@ -62,7 +62,8 @@ Faces are 3D ([[Low-Poly Fidelity Plan]] D2 and the ledger: hero figures get exp
 
 - `_l` is the figure's **left** (+Y when it looks along +X), which is the viewer's right when it faces the camera.
 - Neutral expression; materials do not matter (intake gives eyes, brows and mouth their own flat colours).
-- The face parts count toward the body's triangle budget; about 60–120 triangles for all five is plenty.
+- The face parts count toward the body's triangle budget; about 60–120 triangles for all five is plenty. Intake refuses a body whose face parts alone fill the budget.
+- Deliver all five parts or none: intake refuses a body with only some of them and names the ones it found.
 - Intake joins them to the body and builds the `excited`, `wink`, `surprised`, `determined`, `laugh`, `scared` and `cheer` shape keys (neutral is the basis). Strengths scale with the body height.
 - **Face as a region** (eyes modelled into the head, no separate objects): intake prints `no face parts` and skips the expression keys, nothing else changes. Faces then need to be cut out later; deliver separate parts if you can.
 
@@ -95,8 +96,8 @@ Run it outside the Claude Code sandbox (Blender, `basisu`, ImageMagick). Do the 
 5. Renames to the contract; the material is white and untextured, so the atlas is never duplicated into 36 files.
 6. Bodies and pieces: fits an 18-bone armature, rigid-segment weights.
 7. Bodies: shape keys.
-8. Checks tris, nodes and materials against `budgets.json` **before writing**; a violation exits non-zero and writes nothing.
-9. Writes `client/public/models/<name>.glb`, the atlas PNG and the KTX2 encodings.
+8. Exports the GLB into a `.staging-*` directory next to its destination and runs `node tools/art/check.ts --family <family>` on it (the same rules as `art:check`, so `node` must be on `PATH`); a violation exits non-zero and writes nothing.
+9. Renders the atlas PNG and its KTX2 encodings into the same staging directory, then moves the GLB, PNG and KTX2 files into place together, so a failed encode never leaves a new GLB next to an old atlas.
 
 Then `npm run art:check` and commit the GLB, `tools/art/source/character_kit_atlas.png` and the KTX2 files.
 
@@ -170,7 +171,7 @@ Bones, parent in brackets: `root`, `hips` (root), `spine` (hips), `chest` (spine
 npm run art:intake:dryrun
 ```
 
-Builds a mannequin, two pieces and a cat inside Blender (`intake_standin.py`: no downloads), runs every path of intake into `tools/art/tripo/models/_dryrun/`, and refreshes the two fixtures in `tools/art/intake_fixtures/` that `intake.test.ts` loads and runs through the `art:check` rules. Unit tests: `cd tools/art && python3 -m unittest intake_test`.
+Builds a mannequin, two pieces and a cat inside Blender (`intake_standin.py`: no downloads), runs every path of intake into `tools/art/tripo/models/_dryrun/` (a custom work directory must be inside `tools/art/tripo/`, because it is deleted first), and refreshes the two fixtures in `tools/art/intake_fixtures/` that `intake.test.ts` loads and runs through the `art:check` rules. Unit tests: `python3 tools/art/intake_test.py` (plain Python, part of `npm test`).
 
 ## Related
 

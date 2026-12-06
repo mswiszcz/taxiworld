@@ -1,3 +1,4 @@
+import partNodePattern from "./partNode.json" with { type: "json" };
 import type { CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
@@ -29,6 +30,16 @@ export const PART_SLOTS = [
 ] as const;
 export type PartSlot = (typeof PART_SLOTS)[number];
 
+const PART_NODE = new RegExp(partNodePattern.pattern);
+
+export function partNode(name: string): [PartSlot, number] | undefined {
+  const match = PART_NODE.exec(name);
+  const slot = PART_SLOTS.find((candidate) => candidate === match?.[1]);
+  return slot && [slot, Number(match![2])];
+}
+
+// Append-only (see encodeBuild): never remove or reorder kinds or ids. A new kind goes at the end of
+// COSMETIC_KINDS, after PART_SLOTS; a new id goes at the end of COSMETIC_IDS. At most 35 ids per kind.
 export const COSMETIC_KINDS = [...STYLE_KINDS, ...PART_SLOTS] as const;
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
 
@@ -254,13 +265,21 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     price: 120,
     value: "#c7a3ff",
   },
-  bandOff: { id: "bandOff", kind: "decalBand", name: "No Chequers", price: 40, value: "off" },
+  bandOff: {
+    id: "bandOff",
+    kind: "decalBand",
+    name: "No Chequers",
+    price: 40,
+    value: "off",
+    cars: CAB_ONLY,
+  },
   bandRacing: {
     id: "bandRacing",
     kind: "decalBand",
     name: "Racing Chequers",
     price: 160,
     value: "racing",
+    cars: CAB_ONLY,
   },
   stripeTwinWhite: {
     id: "stripeTwinWhite",
@@ -268,6 +287,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Twin Stripes White",
     price: 180,
     value: "twin:#f5f5f5",
+    cars: CAB_ONLY,
   },
   stripeTwinBlack: {
     id: "stripeTwinBlack",
@@ -275,6 +295,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Twin Stripes Black",
     price: 180,
     value: "twin:#1b1b1f",
+    cars: CAB_ONLY,
   },
   stripeSpeed: {
     id: "stripeSpeed",
@@ -282,6 +303,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Speed Stripe",
     price: 140,
     value: "speed:#1b1b1f",
+    cars: CAB_ONLY,
   },
   graphicFlames: {
     id: "graphicFlames",
@@ -289,6 +311,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Flames",
     price: 260,
     value: "flames:#ff6a00",
+    cars: CAB_ONLY,
   },
   graphicNumber: {
     id: "graphicNumber",
@@ -296,6 +319,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Race Number 07",
     price: 150,
     value: "number:#1b1b1f",
+    cars: CAB_ONLY,
   },
   graphicBolt: {
     id: "graphicBolt",
@@ -303,6 +327,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Lightning Bolt",
     price: 200,
     value: "bolt:#5b2bc2",
+    cars: CAB_ONLY,
   },
   frontBumperSport: {
     id: "frontBumperSport",

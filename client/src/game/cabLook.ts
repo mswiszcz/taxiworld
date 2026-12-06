@@ -50,7 +50,7 @@ const STOCK_PARTS = Object.fromEntries(PART_SLOTS.map((slot) => [slot, 0])) as R
 >;
 const STOCK_BAND: Decal = { design: "checker", color: "#1b1b1f" };
 const DECAL_KINDS = ["decalStripe", "decalGraphic"] as const;
-const UNBAKED = new Set(["trail", "horn", "plate"]);
+const UNBAKED = new Set(["trail", "horn", "plate", "windowTint"]);
 export const LONDON_PAINT = "#1b1b1f";
 
 export const DEFAULT_LOOK: CabLook = {
@@ -116,5 +116,18 @@ export function cabLook(build: CabBuild | undefined): CabLook {
 }
 
 export function bodyLookKey(look: CabLook): string {
-  return JSON.stringify(look, (key, value: unknown) => (UNBAKED.has(key) ? undefined : value));
+  return JSON.stringify(look, (key, value: unknown) => {
+    if (key === "finish") return value === "pearl" ? value : undefined;
+    return UNBAKED.has(key) ? undefined : value;
+  });
+}
+
+export function paintOnlyLook(look: CabLook): CabLook {
+  return {
+    ...DEFAULT_LOOK,
+    body: look.body,
+    paint: look.paint,
+    finish: look.finish,
+    decals: look.body === "london" ? [] : DEFAULT_LOOK.decals,
+  };
 }
