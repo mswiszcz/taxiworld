@@ -21,6 +21,7 @@ export interface Bay {
 }
 
 export interface FrameBays {
+  bays: number;
   run: number;
   colours: number;
 }
@@ -133,7 +134,7 @@ export class BayIndex {
   }
 }
 
-export function identical(first: Bay, second: Bay): boolean {
+function identical(first: Bay, second: Bay): boolean {
   return first.row === second.row && colourDistance(first.colour, second.colour) < COLOUR_GAP;
 }
 
@@ -157,7 +158,7 @@ export function frameBays(view: View, occluders: Occluders, index: BayIndex): Fr
   const palette: Color[] = [];
   for (const { colour } of seen)
     if (palette.every((other) => colourDistance(other, colour) >= COLOUR_GAP)) palette.push(colour);
-  return { run, colours: palette.length };
+  return { bays: seen.size, run, colours: palette.length };
 }
 
 function visible(view: View, occluders: Occluders, bay: Bay): boolean {

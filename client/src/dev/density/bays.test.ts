@@ -45,6 +45,7 @@ const frame = (bays: Bay[]) => frameBays(view, clear, new BayIndex(bays));
 describe("frameBays", () => {
   it("counts a plain terrace as one run", () => {
     expect(frame(street(10, [{ from: 0, to: 20, colour: "#C8553D" }]))).toEqual({
+      bays: 5,
       run: 5,
       colours: 1,
     });
@@ -56,7 +57,7 @@ describe("frameBays", () => {
         { from: 0, to: 12, colour: "#C8553D" },
         { from: 12, to: 20, colour: "#F7C6D3" },
       ]);
-      expect(frame(bays)).toEqual({ run: 3, colours: 2 });
+      expect(frame(bays)).toEqual({ bays: 5, run: 3, colours: 2 });
     });
   });
 
@@ -66,7 +67,7 @@ describe("frameBays", () => {
         { from: 0, to: 12, colour: "#C8553D" },
         { from: 12, to: 20, colour: "#CA573F" },
       ]);
-      expect(frame(bays)).toEqual({ run: 5, colours: 1 });
+      expect(frame(bays)).toEqual({ bays: 5, run: 5, colours: 1 });
     });
   });
 
@@ -83,6 +84,7 @@ describe("frameBays", () => {
   describe("with a wall facing away", () => {
     it("counts nothing", () => {
       expect(frame(street(10, [{ from: 0, to: 20, colour: "#C8553D" }], "north"))).toEqual({
+        bays: 0,
         run: 0,
         colours: 0,
       });
