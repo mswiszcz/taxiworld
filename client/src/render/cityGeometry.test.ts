@@ -1506,6 +1506,31 @@ describe("buildCityGeometry", () => {
       });
     });
 
+    describe("with a landmark model beside it", () => {
+      it("starts the rows above the model", () => {
+        const [footprint, height] = brick;
+        const walls: BufferGeometry[] = [];
+        buildCityGeometry(pair([footprint, height], 9), flat, {
+          hidden: new Set([1]),
+          record: (building, piece) => {
+            if (building === 0 && piece.kind === "body") walls.push(piece.geometry);
+          },
+        });
+        const bands = walls.flatMap((geometry) => {
+          const position = geometry.getAttribute("position");
+          const facade = geometry.getAttribute("facade");
+          return Array.from({ length: position.count / 3 }, (_, k) => k * 3)
+            .filter((i) => [0, 1, 2].every((v) => position.getX(i + v) > 9.9))
+            .map((i) => readGroundBand(facade.getY(i)));
+        });
+        expect(bands.length).toBeGreaterThan(0);
+        for (const band of bands) {
+          expect(band.kind).toBe("blank");
+          if (band.kind === "blank") expect(band.below).toBeGreaterThan(9);
+        }
+      });
+    });
+
     describe("with a neighbour covering 70 % of the wall", () => {
       const long = (y: number): Vec2[] => [
         [0, y],
