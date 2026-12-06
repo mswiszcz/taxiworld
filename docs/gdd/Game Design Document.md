@@ -282,7 +282,9 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### What the wallet buys
 
-- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, hats, clothes, bags), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
+- **Cabs:** four paid cabs, 400 to 900 Cab Coins each (see [[#Cars and drivers]]). They are a coin sink, not a reward track.
+- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, hats, clothes, bags), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts and bonnet. Rims, tyre profile, spoilers and exhaust tips fit every cab. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
+- **New garage content**, one line per kind: paint (six more colours), roof sign (two), trail (two), horn (two voices), window tint (one), lamp tint (one), decal band (one), decal stripe (two), decal graphic (three, Hackney Classic only), rims (Wire Wheels) and spoiler (Big Wing).
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
@@ -293,12 +295,19 @@ The passport rewards going everywhere. Each landmark a cab delivers a fare to ge
 ### Real money and guests
 
 - **Not built.** No premium currency and no real-money checkout exist yet. Both need a payment provider decision. The design intent is a **premium currency** that buys cosmetics only (**current design**).
-- **Guests** earn wallet currency under a guest id. Registering moves it to the account. Shop purchases need an account. The results card nudges them to register (**current design**).
+- **Guests** earn, keep and spend Cab Coins, cabs and items under a guest id, for as long as their browser keeps its session (400 days, sliding). Registering or logging in moves it all to the account. The garage and persona editor invite them to register (**current design**).
 - Shop prices and challenge rewards are tuning values in code. Open questions live in the [[Improvement Loop]], not here.
 
 ### Cars and drivers
 
-Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Three cars cover the classic archetypes: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). All are available from the start. Stats: `shared/src/roster.ts`. The player's figure is built in [[Persona]].
+Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Seven cabs, each with its own stats (`shared/src/roster.ts`). Three are free from the start: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Four are bought with Cab Coins:
+
+- **Double Decker** (900): heavy, slow off the line, and nothing argues with it.
+- **Dawn Float** (400): silent, slow, and gone before the lights change.
+- **Brick Lane Tuk-Tuk** (550): fits anywhere, and gets shoved by everything.
+- **Ninety-Nine Van** (700): tall, tippy, born to slide.
+
+Every paid cab is a sidegrade. Its performance index sits inside the band the free cabs set, so no paid cab is measurably faster than the best free one, and that keeps the no-pay-to-win line. `shared/src/roster.test.ts` enforces the band and the radius cap. There is no career track: no level, XP or licence unlocks a cab. The player's figure is built in [[Persona]].
 
 ### Persistent boards
 

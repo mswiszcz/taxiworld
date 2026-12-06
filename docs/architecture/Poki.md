@@ -153,7 +153,7 @@ The SDK turns debug mode on by itself on `localhost`, `127.0.0.1` and `[::1]`, a
 
 ## Known limits
 
-- **Poki players are guests.** No Poki account sign-in until we have a team API key ([[#Settings]]). Guest progress lives on the guest pass.
+- **Poki players are guests.** No Poki account sign-in until we have a team API key ([[#Settings]]). Guest progress lives on the guest pass: coins, cabs, purchases and persona stay on the server for as long as this browser keeps its session, 400 days and sliding on use ([[Server#Sessions]]).
 - **Cloud saves.** Poki syncs `localStorage` across devices for logged-in Poki users. Our keys are `taxiworld.*`, not `poki_ignore*`, so a session token could roam. Not changed in this build.
 - **Pointer lock and space-to-pause.** The game uses no pointer lock. The pause key is Esc or P, not Space.
 - **The shareable URL path is untested end to end.** `?gdparty=` forwarding into the iframe is read from SDK code. Verify it in Preview.

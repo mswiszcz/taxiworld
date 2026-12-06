@@ -523,7 +523,7 @@ Cab Coins are the only in-game currency. Nothing else pays into them.
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
 - Every credit and spend is a row in `wallet_ledger` keyed by `(owner, reason, ref)`, so a shift or challenge reward cannot be paid twice. Ref for a shift is `<owner>:<played at ISO>`; for a challenge `<period key>:<goal id>`.
-- Guests earn under their guest id. Registering while holding a guest session moves the ledger rows (and their coins) to the new account, merges challenge progress (keeping the higher value and any completion), and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
+- Guests earn, keep and spend under their guest id. Registering, logging in or signing in with CrazyGames while holding a guest session moves the ledger rows (and their coins), challenge progress, school stars, passport stamps, shop items and persona to the account, and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
 
 ### Shift payout
 
@@ -575,7 +575,7 @@ A drop-off can earn a stamp, a page bonus, or both.
 - **Not the wallet yet.** The drop-off event carries `stampCoins` for the callout and the results line. The cab's `wallet` does not change then.
 - **Paid at shift save.** The [[Server#Shift sink]] credits the coins when the shift is saved. Reasons: `passport` and `passport-gold` with ref `<city>:<landmark>`; `passport-page` and `passport-gold-page` with ref `<city>`. The ledger's unique `(owner, reason, ref)` key means each reward pays once, even when a landmark is stamped again later.
 - **Not in the shift numbers.** Passport coins are not in `walletEarned`, `stats.coins` or shift money. The [[#Ad bonus]] doubles `walletEarned + payout` only, so it never doubles them.
-- **Guests.** Guest stamps and their ledger rows move to the account on registering ([[Server#Guest handover]]).
+- **Guests.** Guest stamps and their ledger rows move to the account on registering, logging in or CrazyGames sign-in ([[Server#Guest handover]]).
 
 ## Challenges
 
@@ -610,12 +610,12 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 - A part multiplies some of a car's `CarSpec` stats (`TunableStat`). Each part trades one stat up and one down (a sidegrade). `tunedSpec` applies the multipliers and rounds each stat to 3 decimals.
 - A part only applies in its own slot. Parts fit any car. The loadout is per car: `TuningLoadout` maps slot to part, stored per account and car.
 - Balance: `performanceIndex` is a weighted product of the stats, mass included (exponent 0.05, so heavier is a gain and lighter a cost). Each single part's index ratio must stay within `[1 - MAX_PART_COST, 1]` with `MAX_PART_COST` = **1 %**, so a part may cost a little but never gains. Therefore no loadout of any car raises the index above stock. Tests enforce this (`shared/src/tuning.test.ts`).
-- The server is authoritative. It loads the account's loadout for the car at join and sends the tuned spec to the client in `welcome.spec`. Guests have no loadout and drive stock.
+- The server is authoritative. It loads the owner's loadout for the car at join (`LoadoutRepository.load`, guests included) and sends the tuned spec to the client in `welcome.spec`.
 
 ## Cosmetics
 
 - `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
-- Style is per account: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`; only the Hackney Classic today). Equipping a part on a car it doesn't fit is refused.
+- Style is per owner: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`). Rims, tyres, spoilers and exhaust tips have no `cars` list, so they fit every cab. Bumpers, skirts, hood and all decals list only the Hackney Classic (`cabbie`). Equipping a part on a car it doesn't fit is refused.
 - The number plate is free text per account (`plateError`: 2–8 of A–Z, 0–9, space, hyphen; the real UK format and offensive words are refused).
 - The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail and horn (`LONDON_KINDS`); `cabBuild` drops the rest.
 - Every player sees the effective build through `RosterEntry.build` ([[Protocol#Net ids and the roster]]).
@@ -623,18 +623,21 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 
 ## Shop
 
-Buying and equipping need an account. Guests can read the shop but get `403` on every write.
+Guests and accounts use the same shop. Each owner (account id or guest id) has its own inventory, equipped items and persona.
 
-| Route                    | Body                                           | Result                                                                                                                 |
-| ------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/shop`          | –                                              | `ShopState`: balance, owned items, tuning per car, equipped style, body-kit parts per car, plate. Guests get no items. |
-| `POST /api/shop/buy`     | `{ item }`                                     | `200` new state. `400` unknown item, `402` not enough Cab Coins, `409` already owned.                                  |
-| `POST /api/shop/equip`   | `{ item, car? }`                               | `200` new state. Tuning and body-kit parts need `car`; a part that doesn't fit the car is `400`. `403` not owned.      |
-| `POST /api/shop/unequip` | `{ slot, car }`, `{ part, car }` or `{ kind }` | `200` new state.                                                                                                       |
-| `POST /api/shop/plate`   | `{ plate }`                                    | `200` new state. Trimmed and upper-cased; `400` with the reason when `plateError` refuses it.                          |
+| Route                    | Body                                           | Result                                                                                                                                                                         |
+| ------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/shop`          | –                                              | `ShopState`: balance, owned items, tuning per car, equipped style, body-kit parts per car, plate, persona.                                                                     |
+| `POST /api/shop/buy`     | `{ item }`                                     | `200` new state. `400 "Unknown item"`, `400 "That item is free."` (free persona piece), `400 "That cab is free."`, `402 "Not enough Cab Coins"`, `409 "You already own that"`. |
+| `POST /api/shop/equip`   | `{ item, car? }`                               | `200` new state. Tuning and body-kit parts need `car`; a part that doesn't fit the car is `400`. A cab id is `400 "Unknown item"`. `403 "You don't own that"`.                 |
+| `POST /api/shop/unequip` | `{ slot, car }`, `{ part, car }` or `{ kind }` | `200` new state.                                                                                                                                                               |
+| `POST /api/shop/plate`   | `{ plate }`                                    | `200` new state. Trimmed and upper-cased; `400` with the reason when `plateError` refuses it.                                                                                  |
 
-- Every write returns `403` for guests (`Register to use the shop`). Writes are rate-limited to **30 per minute**.
+- Writes are rate-limited to **30 per minute**.
 - Prices come from `shopPrice`, in Cab Coins only. There is no premium currency and no real-money checkout.
+- **Cabs are shop items.** A cab id is a `ShopItemId` (`isCar`). `ownsCar(owned, car)` is true for every cab with `price` 0 and for a paid cab in the owner's inventory. `ShopState.owned` lists paid cabs only; free cabs are never bought, so they are never in it.
+- **Sidegrade band.** Paid cabs have `price` > 0 in `CARS` (`shared/src/roster.ts`); `shared/src/roster.test.ts` checks each paid cab's performance index against the free cabs.
+- **Locked cab at join.** A `hello` whose `car` the owner does not own is answered `error carLocked` ("You don't own that cab") and the socket closes with `4403` ("car locked"). The check runs after the loadout loads and before the player's live connection is replaced, so a refused hello evicts nobody ([[Protocol#Close codes]]).
 
 ## Parties
 

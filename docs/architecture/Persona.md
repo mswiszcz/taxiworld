@@ -79,7 +79,7 @@ Lists are append-only. A new item row goes at the end of `ITEM_ROWS`, whatever i
 - Out-of-range indices fall back to the default trait value.
 - An unknown body becomes `male`.
 
-`owned` is the set of item ids in the player's inventory (`ownsItem`). Owning one item never covers its siblings: owning `top_blazer_navy` does not allow `top_blazer_gold`. Guests have an empty set, so they wear free items only.
+`owned` is the set of item ids in the player's inventory (`ownsItem`). Owning one item never covers its siblings: owning `top_blazer_navy` does not allow `top_blazer_gold`. Guests own and buy items under their guest id, the same as accounts. A new guest owns none, so it wears free items only.
 
 `randomPersona` builds a persona from free items only. Hair is always worn; each other optional slot with a free item is filled three times in ten. Bots, and a player with no saved persona, use it.
 
@@ -126,7 +126,7 @@ Client rules, as they stand:
 
 The editor (`client/src/game/personaEditor.ts`, `client/src/ui/personaEditor.ts`) has tabs for body, hair, face, top, bottom, shoes and extras. Face holds eyes, mouth and nose. Extras holds hat, glasses, gloves and bag.
 
-Each slot lists one tile per item (`slotItems`): the item's name, a dot in its colour (none for hair), and a lock with the price when it is not owned. Hair has a hair colour row under it; skin tone and eye colour sit on the body and face tabs. There is no clothing colour row. Locked items can be tried on in the preview. Done stays disabled while one is worn; the footer names them and offers one buy button per item, or sign-up for a guest.
+Each slot lists one tile per item (`slotItems`): the item's name, a dot in its colour (none for hair), and a lock with the price when it is not owned. Hair has a hair colour row under it; skin tone and eye colour sit on the body and face tabs. There is no clothing colour row. Locked items can be tried on in the preview. Done stays disabled while one is worn; the footer names them and offers one buy button per item. A guest can buy and save pieces the same way; the footer also carries the register invitation.
 
 `lockedItems` lists the items a persona wears that the owner does not own.
 
