@@ -364,5 +364,130 @@ class TestHands(unittest.TestCase):
             core.hand_offset("wave", self.tip, self.wrist, self.tip, self.forward)
 
 
+class TestFacePresets(unittest.TestCase):
+    centre, half, height = (0.15, 0.06, 1.62), (0.018, 0.02, 0.02), 1.75
+
+    def offset(self, preset, part, vertex, centre=None, height=None):
+        return core.preset_offset(preset, part, vertex, centre or self.centre, self.half, height or self.height)
+
+    def test_eye_presets_mirror_left_and_right(self):
+        vertex = (0.16, 0.075, 1.635)
+        for preset in core.PRESET_KEYS:
+            for part in ("eye", "brow"):
+                left = self.offset(preset, f"{part}_l", vertex)
+                right = self.offset(preset, f"{part}_r", (vertex[0], -vertex[1], vertex[2]), (0.15, -0.06, 1.62))
+                for got, want in zip(right, (left[0], -left[1], left[2])):
+                    self.assertAlmostEqual(got, want, places=9, msg=preset)
+
+    def test_a_preset_leaves_other_parts_alone(self):
+        vertex = (0.16, 0.075, 1.635)
+        self.assertEqual(self.offset("eyes_big", "mouth", vertex), (0.0, 0.0, 0.0))
+        self.assertEqual(self.offset("eyes_big", "nose", vertex), (0.0, 0.0, 0.0))
+        self.assertEqual(self.offset("mouth_wide", "eye_l", vertex), (0.0, 0.0, 0.0))
+        self.assertEqual(self.offset("nose_long", "brow_r", vertex), (0.0, 0.0, 0.0))
+
+    def test_every_preset_moves_its_part(self):
+        vertex = (0.16, 0.075, 1.635)
+        for preset in core.PRESET_KEYS:
+            part = {"eyes": "eye_l", "mouth": "mouth", "nose": "nose"}[preset.split("_")[0]]
+            self.assertGreater(core.length(self.offset(preset, part, vertex)), 0.002, preset)
+
+    def test_offsets_scale_with_the_body(self):
+        vertex = (0.16, 0.075, 1.635)
+        for preset in core.PRESET_KEYS:
+            for part in ("eye_l", "brow_r", "mouth", "nose"):
+                small = self.offset(preset, part, vertex)
+                big = core.preset_offset(preset, part, core.mul(vertex, 2), core.mul(self.centre, 2), core.mul(self.half, 2), 2 * self.height)
+                for got, want in zip(big, core.mul(small, 2)):
+                    self.assertAlmostEqual(got, want, places=9)
+
+    def test_an_unknown_part_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.offset("eyes_big", "ear", self.centre)
+
+
+def face(nose=True):
+    shapes = {
+        "eye_l": block((0.13, 0.04, 1.60), (0.17, 0.08, 1.64), 1),
+        "eye_r": block((0.13, -0.08, 1.60), (0.17, -0.04, 1.64), 1),
+        "brow_l": block((0.14, 0.025, 1.66), (0.16, 0.095, 1.68), 1),
+        "brow_r": block((0.14, -0.095, 1.66), (0.16, -0.025, 1.68), 1),
+        "mouth": block((0.15, -0.045, 1.52), (0.165, 0.045, 1.545), 2),
+    }
+    if nose:
+        shapes["nose"] = block((0.15, -0.018, 1.55), (0.19, 0.018, 1.60), 1)
+    points, parts = [], {}
+    for part, shape in shapes.items():
+        parts[part] = list(range(len(points), len(points) + len(shape)))
+        points += shape
+    return points, parts
+
+
+class TestFaceKeys(unittest.TestCase):
+    def test_with_a_nose_every_key_is_built(self):
+        keys = core.face_keys(*face(), 1.75)
+        self.assertEqual(set(keys), {*core.EXPRESSION, *core.PRESET_KEYS})
+
+    def test_without_a_nose_no_nose_preset_is_built(self):
+        keys = core.face_keys(*face(nose=False), 1.75)
+        self.assertEqual(set(keys), {*core.EXPRESSION, *(k for k in core.PRESET_KEYS if not k.startswith("nose_"))})
+
+    def test_a_nose_alone_gets_nose_presets(self):
+        points, parts = face()
+        keys = core.face_keys(points, {"nose": parts["nose"]}, 1.75)
+        self.assertEqual(set(keys), {k for k in core.PRESET_KEYS if k.startswith("nose_")})
+
+    def test_an_expression_and_a_preset_add_up(self):
+        points, parts = face()
+        keys = core.face_keys(points, parts, 1.75)
+        for i in parts["mouth"]:
+            centre, half = (0.1575, 0.0, 1.5325), (0.0075, 0.045, 0.0125)
+            expected = core.add(
+                core.expression_offset("cheer", "mouth", points[i], centre, half, 1.75),
+                core.preset_offset("mouth_smirk", "mouth", points[i], centre, half, 1.75),
+            )
+            combined = core.add(keys["cheer"][i], keys["mouth_smirk"][i])
+            for got, want in zip(combined, expected):
+                self.assertAlmostEqual(got, want, places=9)
+
+
+class TestRefit(unittest.TestCase):
+    male = {b.name: b for b in core.skeleton(core.fit_landmarks(mannequin()))}
+
+    @staticmethod
+    def bone(head, tail, radius):
+        return core.Bone("shin_l", "thigh_l", head, tail, radius)
+
+    def assertClose(self, got, want):
+        for a, b in zip(got, want):
+            self.assertAlmostEqual(a, b, places=9)
+
+    def test_the_same_skeleton_moves_nothing(self):
+        for point in mannequin()[::97]:
+            weights = core.segment_weights(point, list(self.male.values()), 1.75)
+            self.assertClose(core.refit_point(point, weights, self.male, self.male), point)
+
+    def test_a_point_on_a_bone_stays_on_it(self):
+        source = {"shin_l": self.bone((0.0, 0.1, 0.8), (0.0, 0.1, 0.1), 0.07)}
+        target = {"shin_l": self.bone((0.0, 0.12, 0.9), (0.05, 0.1, 0.05), 0.06)}
+        moved = core.refit_point((0.0, 0.1, 0.45), {"shin_l": 1.0}, source, target)
+        self.assertClose(moved, core.lerp(target["shin_l"].head, target["shin_l"].tail, 0.5))
+
+    def test_length_and_radius_ratios_apply(self):
+        source = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 0.05)}
+        target = {"shin_l": self.bone((0.0, 0.0, 2.0), (0.0, 0.0, 0.0), 0.1)}
+        self.assertClose(core.refit_point((0.04, 0.0, 0.75), {"shin_l": 1.0}, source, target), (0.08, 0.0, 1.5))
+
+    def test_a_turned_bone_turns_the_offset(self):
+        source = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 0.05)}
+        target = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 1.0, 1.0), 0.05)}
+        self.assertClose(core.refit_point((0.0, 0.03, 0.5), {"shin_l": 1.0}, source, target), (0.0, 0.5, 1.03))
+
+    def test_joint_points_blend_by_weight(self):
+        source = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 0.05), "thigh_l": core.Bone("thigh_l", "hips", (0.0, 0.0, 2.0), (0.0, 0.0, 1.0), 0.05)}
+        target = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 0.05), "thigh_l": core.Bone("thigh_l", "hips", (0.0, 0.0, 2.2), (0.0, 0.0, 1.2), 0.05)}
+        self.assertClose(core.refit_point((0.0, 0.0, 1.0), {"shin_l": 0.5, "thigh_l": 0.5}, source, target), (0.0, 0.0, 1.1))
+
+
 if __name__ == "__main__":
     unittest.main()

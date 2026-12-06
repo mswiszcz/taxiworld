@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Box3, type BufferAttribute, type Object3D, type SkinnedMesh } from "three";
+import { Box3, type BufferAttribute, type Material, type Object3D, type SkinnedMesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
+import { FACE_PRESETS, PERSONA_PIECE_IDS } from "../../shared/src/persona.ts";
 import { checkModels, describeModel, type Budgets, type ModelReport } from "./budget.ts";
 
 const FIXTURES = new URL("intake_fixtures/", import.meta.url);
@@ -40,11 +42,40 @@ function extent(scene: Object3D): Box3 {
   return box;
 }
 
+const PRESET_KEYS = Object.entries(FACE_PRESETS).flatMap(([feature, presets]) =>
+  presets.slice(1).map((preset) => `${feature}_${preset}`),
+);
+const PRESET_PARTS: Record<string, string[]> = {
+  eyes: ["eye", "brow"],
+  mouth: ["mouth"],
+  nose: ["nose"],
+};
+
+function moves(mesh: SkinnedMesh, key: string): boolean {
+  const delta = mesh.geometry.morphAttributes.position![mesh.morphTargetDictionary![key]!]!;
+  return Array.from(delta.array as Float32Array).some((value) => Math.abs(value) > 1e-6);
+}
+
+describe("intake queue", () => {
+  it("lists every persona piece", () => {
+    const listed = execFileSync(
+      "python3",
+      [
+        "-c",
+        "import json, intake_core as c; print(json.dumps([n for k in c.PIECE_KINDS for n in c.QUEUE[k]]))",
+      ],
+      { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" },
+    );
+    expect([...(JSON.parse(listed) as string[])].sort()).toEqual([...PERSONA_PIECE_IDS].sort());
+  });
+});
+
 describe("intake output", () => {
   it("passes the art:check rules for its family", async () => {
     const reports: ModelReport[] = [
       (await load("body_base_male.glb")).report,
       (await load("hair_neat.glb")).report,
+      (await load("hair_neat_f.glb")).report,
     ];
     const own = checkModels(reports, BUDGETS).filter((problem) =>
       reports.some((report) => problem.startsWith(report.file)),
@@ -73,6 +104,24 @@ describe("intake output", () => {
       );
     });
 
+    it("carries exactly the face preset keys", async () => {
+      const { gltf } = await load("body_base_male.glb");
+      const keys = Object.keys(skinned(gltf.scene).morphTargetDictionary ?? {});
+      expect(keys.filter((key) => /^(eyes|mouth|nose)_/.test(key)).sort()).toEqual(
+        [...PRESET_KEYS].sort(),
+      );
+    });
+
+    it("moves only the preset's own face parts", async () => {
+      const { gltf } = await load("body_base_male.glb");
+      for (const key of PRESET_KEYS) {
+        const moved = skinnedMeshes(gltf.scene)
+          .filter((mesh) => moves(mesh, key))
+          .map((mesh) => (mesh.material as Material).name);
+        expect(new Set(moved), key).toEqual(new Set(PRESET_PARTS[key.split("_")[0]!]));
+      }
+    });
+
     it("weights every vertex to bones", async () => {
       const { gltf } = await load("body_base_male.glb");
       const weights = skinned(gltf.scene).geometry.getAttribute("skinWeight");
@@ -91,6 +140,13 @@ describe("intake output", () => {
       const box = extent(gltf.scene);
       expect(box.min.y).toBeGreaterThan(1.3);
       expect(box.max.y).toBeLessThan(1.85);
+    });
+
+    it("with the female refit, sits lower", async () => {
+      const male = extent((await load("hair_neat.glb")).gltf.scene);
+      const female = extent((await load("hair_neat_f.glb")).gltf.scene);
+      expect(female.max.y).toBeLessThan(male.max.y - 0.03);
+      expect(female.min.y).toBeGreaterThan(1.25);
     });
 
     it("shares the body's skeleton names", async () => {

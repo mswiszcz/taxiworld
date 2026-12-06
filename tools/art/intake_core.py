@@ -13,6 +13,7 @@ MALE_HEIGHT = 1.75
 FEMALE_HEIGHT = 1.68
 
 FACE_PARTS = ("eye_l", "eye_r", "brow_l", "brow_r", "mouth")
+NOSE = "nose"
 FACING_TURN = {"+X": 0, "+Y": -90, "-X": 180, "-Y": 90}
 HAND_SHAPES = ("fist", "thumbs_up", "point")
 SIDES = ("l", "r")
@@ -41,8 +42,8 @@ KINDS = {
     "hair": Kind("hair_", "hair", "piece", "character_kit", 128),
     "hat": Kind("hat_", "hat", "piece", "character_kit", 128),
     "glasses": Kind("glasses_", "glasses", "piece", "character_kit", 64),
-    "top": Kind("top_", "top", "piece", "character_kit", 192),
-    "bottom": Kind("bottom_", "bottom", "piece", "character_kit", 192),
+    "top": Kind("top_", "top", "piece", "character_kit", 160),
+    "bottom": Kind("bottom_", "bottom", "piece", "character_kit", 160),
     "shoes": Kind("shoes_", "shoes", "piece", "character_kit", 128),
     "gloves": Kind("gloves_", "gloves", "piece", "character_kit", 64),
     "bag": Kind("bag_", "bag", "piece", "character_kit", 128),
@@ -63,7 +64,19 @@ QUEUE = {
     ],
     "hat": ["hat_flat_cap", "hat_cap_plain", "hat_cap_checker", "hat_beanie"],
     "glasses": ["glasses_sunglasses", "glasses_rimmed", "glasses_heart"],
-    "top": ["top_tshirt", "top_open_shirt", "top_crop_jacket", "top_bomber", "top_tank", "top_hoodie", "top_crop_star"],
+    "top": [
+        "top_tshirt",
+        "top_open_shirt",
+        "top_crop_jacket",
+        "top_bomber",
+        "top_tank",
+        "top_hoodie",
+        "top_crop_star",
+        "top_blazer",
+        "top_tweed_jacket",
+        "top_hivis",
+        "top_oxford",
+    ],
     "bottom": ["bottom_jeans", "bottom_cargo", "bottom_chinos", "bottom_denim_shorts", "bottom_pleated_skirt"],
     "shoes": ["shoes_lightning", "shoes_sneakers", "shoes_dress", "shoes_boots"],
     "gloves": ["gloves_fingerless"],
@@ -152,6 +165,10 @@ def sub(a, b):
 
 def add(a, b):
     return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 def mul(a, k):
@@ -461,6 +478,120 @@ def expression_offset(expression, part, vertex, centre, half, height):
         sideways = smile * 0.008 * height * local[1] - pucker * 0.35 * (vertex[1] - centre[1])
         return (0.0, sideways, down + corners)
     raise ValueError(f"unknown face part {part}")
+
+
+@dataclass(frozen=True)
+class Shape:
+    """One face part's change in a preset: `scale` per axis about `anchor` (in half-sizes from the part's centre),
+    `shift` in body heights and `tilt` (body heights per half-width) lifting the outer end. Y is mirrored for `_r` parts."""
+
+    scale: Vec = (1.0, 1.0, 1.0)
+    anchor: Vec = (0.0, 0.0, 0.0)
+    shift: Vec = (0.0, 0.0, 0.0)
+    tilt: float = 0.0
+
+
+FACE_PRESETS = {
+    "eyes": {
+        "round": {},
+        "wide": {
+            "eye": Shape(scale=(1.0, 1.5, 0.85), shift=(0.0, 0.006, 0.0)),
+            "brow": Shape(scale=(1.0, 1.25, 1.0), shift=(0.0, 0.006, 0.0)),
+        },
+        "narrow": {"eye": Shape(scale=(1.0, 1.1, 0.4)), "brow": Shape(shift=(0.0, 0.0, -0.005))},
+        "sleepy": {
+            "eye": Shape(scale=(1.0, 1.05, 0.5), anchor=(0.0, 0.0, -1.0), tilt=-0.003),
+            "brow": Shape(shift=(0.0, 0.0, -0.004), tilt=-0.004),
+        },
+        "sharp": {"eye": Shape(scale=(1.0, 1.25, 0.65), tilt=0.007), "brow": Shape(tilt=0.009)},
+        "big": {"eye": Shape(scale=(1.1, 1.45, 1.5), anchor=(-1.0, 0.0, 0.0)), "brow": Shape(shift=(0.0, 0.002, 0.007))},
+    },
+    "mouth": {
+        "neutral": {},
+        "wide": {"mouth": Shape(scale=(1.0, 1.55, 1.0))},
+        "small": {"mouth": Shape(scale=(1.0, 0.5, 0.8))},
+        "full": {"mouth": Shape(scale=(1.3, 1.1, 2.1), anchor=(-1.0, 0.0, 1.0))},
+        "smirk": {"mouth": Shape(scale=(1.0, 0.9, 1.0), shift=(0.0, 0.004, 0.0), tilt=0.007)},
+    },
+    "nose": {
+        "button": {},
+        "long": {"nose": Shape(scale=(1.5, 0.9, 1.25), anchor=(-1.0, 0.0, 1.0))},
+        "broad": {"nose": Shape(scale=(1.0, 1.9, 0.9), anchor=(-1.0, 0.0, 0.0))},
+        "pointed": {"nose": Shape(scale=(1.9, 0.7, 1.0), anchor=(-1.0, 0.0, 0.0))},
+        "flat": {"nose": Shape(scale=(0.7, 1.5, 0.7), anchor=(-1.0, 0.0, 0.0))},
+    },
+}
+PRESET_KEYS = {
+    f"{feature}_{name}": shapes for feature, presets in FACE_PRESETS.items() for name, shapes in list(presets.items())[1:]
+}
+
+
+def preset_offset(preset, part, vertex, centre, half, height):
+    """Displacement of one face-part vertex for a face preset key (`eyes_big`); zero for parts the preset leaves alone."""
+    if part not in (*FACE_PARTS, NOSE):
+        raise ValueError(f"unknown face part {part}")
+    shape = PRESET_KEYS[preset].get(part.split("_")[0])
+    if shape is None:
+        return (0.0, 0.0, 0.0)
+    mirror = (1.0, -1.0 if part.endswith("_r") else 1.0, 1.0)
+    offset = [
+        (shape.scale[i] - 1) * (vertex[i] - centre[i] - mirror[i] * shape.anchor[i] * half[i]) + mirror[i] * shape.shift[i] * height
+        for i in range(3)
+    ]
+    offset[2] += shape.tilt * height * mirror[1] * (vertex[1] - centre[1]) / max(half[1], 1e-6)
+    return tuple(offset)
+
+
+def face_keys(points, parts, height):
+    """Shape key offsets {key: {vertex index: offset}} for the face parts present ({part: vertex indices}). Every key is
+    measured from the basis alone, so expressions and presets add up. Eyes and mouth need the five parts, nose keys the nose."""
+    spans = {}
+    for part, indices in parts.items():
+        lows, highs = bounds([points[i] for i in indices])
+        spans[part] = (indices, mul(add(lows, highs), 0.5), mul(sub(highs, lows), 0.5))
+    needs = {"eyes": FACE_PARTS, "mouth": FACE_PARTS, "nose": (NOSE,)}
+
+    def offsets(shape, names):
+        moved = {}
+        for part in names:
+            indices, centre, half = spans[part]
+            for i in indices:
+                moved[i] = shape(part, points[i], centre, half)
+        return moved
+
+    keys = {}
+    if all(part in spans for part in FACE_PARTS):
+        for expression in EXPRESSION:
+            keys[expression] = offsets(lambda part, *rest, e=expression: expression_offset(e, part, *rest, height), FACE_PARTS)
+    for key in PRESET_KEYS:
+        names = needs[key.split("_")[0]]
+        if all(part in spans for part in names):
+            keys[key] = offsets(lambda part, *rest, k=key: preset_offset(k, part, *rest, height), names)
+    return keys
+
+
+def rotate(v, a, b):
+    """`v` turned by the smallest rotation that takes unit vector `a` onto unit vector `b` (Rodrigues)."""
+    c = dot(a, b)
+    w = cross(a, b)
+    return add(add(mul(v, c), cross(w, v)), mul(w, dot(w, v) / (1 + c)))
+
+
+def refit_point(point, weights, source, target):
+    """`point` moved from the `source` skeleton to `target` ({bone name: Bone}): in each weighted bone's frame it is scaled
+    along the bone by the length ratio and across it by the radius ratio, placed in the target bone's frame, then
+    blended by weight."""
+    placed = (0.0, 0.0, 0.0)
+    for name, weight in weights.items():
+        a, b = source[name], target[name]
+        axis_a, axis_b = sub(a.tail, a.head), sub(b.tail, b.head)
+        ua, ub = unit(axis_a), unit(axis_b)
+        rel = sub(point, a.head)
+        along = dot(rel, ua)
+        across = sub(rel, mul(ua, along))
+        moved = add(b.head, add(mul(ub, along * length(axis_b) / length(axis_a)), mul(rotate(across, ua, ub), b.radius / a.radius)))
+        placed = add(placed, mul(moved, weight))
+    return placed
 
 
 def hand_offset(shape, vertex, wrist, tip, forward):
