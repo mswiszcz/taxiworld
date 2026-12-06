@@ -20,7 +20,7 @@ The Thames wall gets a 1.1 m stone parapet with a coping along its top and a cop
    - body: 0.0 to 0.40 m out, 0 to 0.95 m up;
    - coping: −0.0 to 0.48 m out (0.08 m overhang on the river side only), 0.95 to 1.10 m up, lighter stone;
    - nothing at all on the land side of the edge: every parapet vertex satisfies `(p − a)·n ≤ 1e-6`. This is the physics agreement and it gets an invariant test.
-   The wall face moves out to the body's river face, so the parapet does not float.
+     The wall face moves out to the body's river face, so the parapet does not float.
 2. **Face coping band.** One horizontal band on the river face of the wall, 0.25 m tall, 0.06 m proud, its top 0.3 m below `top`, lighter stone.
 3. **Where a road crosses the shore.** A bridge approach must stay open. Find how cars pass the shore line today (they do: bridges work; read `resolveShore`, `waterAt`, decks) and leave the parapet out over exactly the stretch a car can cross, plus 0.5 m each side. Derive the gap from the same shared data physics uses, in one exported pure function in `shared/src/waterfront.ts` (for example `openShore(edges, roads): BankEdge[]` or a flag on `BankEdge`), so drawing and collision read one rule. If physics turns out to block a stretch the drawn road crosses, stop and report: do not change physics.
 4. **Ends.** At a map cut and at each side of a gap the parapet ends in a closed cap, not an open section.

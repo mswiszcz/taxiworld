@@ -28,20 +28,21 @@ The user set the goal and asked not to be stopped for questions; these are the l
 
 ## Tasks
 
-| #   | Task                                                        | Tier   | Branch         | Depends | Status  | Verified SHA | Next action |
-| --- | ----------------------------------------------------------- | ------ | -------------- | ------- | ------- | ------------ | ----------- |
-| T1  | Landmark models: tower, Eye, pinnacles, palace turrets      | opus   | `wl-landmarks` |         | pending |              | dispatch    |
-| T2  | Landmark viewpoints, measured, fed to fare routes           | opus   | `wl-viewpoints`|         | pending |              | dispatch    |
-| T3  | River-wall parapet and coping                               | opus   | `wl-parapet`   |         | pending |              | dispatch    |
-| T4  | Water colour                                                | haiku  | `wl-water`     |         | pending |              | dispatch    |
-| T5  | Embankment lamps and piers                                  | opus   | `wl-lamps`     | T3      | pending |              | after T3    |
-| T6  | Visual pass on the GPU box, all three profiles              | opus   | integration    | T1–T5   | pending |              |             |
-| T7  | Review of the merged range                                  | opus   | integration    | T1–T5   | pending |              |             |
-| T8  | Docs                                                        | haiku  | integration    | T7      | pending |              |             |
+| #   | Task                                                   | Tier  | Branch          | Depends | Status     | Verified SHA | Next action |
+| --- | ------------------------------------------------------ | ----- | --------------- | ------- | ---------- | ------------ | ----------- |
+| T1  | Landmark models: tower, Eye, pinnacles, palace turrets | opus  | `wl-landmarks`  |         | dispatched |              | verify      |
+| T2  | Landmark viewpoints, measured, fed to fare routes      | opus  | `wl-viewpoints` |         | dispatched |              | verify      |
+| T3  | River-wall parapet and coping                          | opus  | `wl-parapet`    |         | dispatched |              | verify      |
+| T4  | Water colour                                           | haiku | `wl-water`      |         | merged     | 6a975fc0     | none        |
+| T5  | Embankment lamps and piers                             | opus  | `wl-lamps`      | T3      | pending    |              | after T3    |
+| T6  | Visual pass on the GPU box, all three profiles         | opus  | integration     | T1–T5   | pending    |              |             |
+| T7  | Review of the merged range                             | opus  | integration     | T1–T5   | pending    |              |             |
+| T8  | Docs                                                   | haiku | integration     | T7      | pending    |              |             |
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes |
-| --- | ----- | ----- | ----------------------- | --------- | -------- | ----- |
-| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |       |
-| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |       |
+| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                  |
+| --- | ----- | ----- | ----------------------- | --------- | -------- | -------------------------------------------------------------------------------------- |
+| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |                                                                                        |
+| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |                                                                                        |
+| 3   | haiku | impl  | T4 water colour         | 4 min     | clean    | brief gap: lead's ledger files were not prettier-clean, worker's lint run flagged them |

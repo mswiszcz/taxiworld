@@ -21,9 +21,9 @@ Contract (in `shared`, exported from `shared/src/index.ts`):
 
 ```ts
 export interface LandmarkViewpoint {
-  landmark: string;      // CityData.landmarks id, e.g. "big-ben"
-  at: LatLon;            // on a drivable road
-  heading: number;       // degrees, 0 = east, counter-clockwise: direction of travel facing the landmark
+  landmark: string; // CityData.landmarks id, e.g. "big-ben"
+  at: LatLon; // on a drivable road
+  heading: number; // degrees, 0 = east, counter-clockwise: direction of travel facing the landmark
 }
 export const LANDMARK_VIEWPOINTS: Record<string, readonly LandmarkViewpoint[]>; // keyed by city id, like CITY_HOTSPOTS
 ```
