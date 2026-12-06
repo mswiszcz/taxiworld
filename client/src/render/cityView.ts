@@ -9,6 +9,7 @@ import {
   MeshStandardMaterial,
   Quaternion,
   Vector3,
+  type BatchedMesh,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -40,6 +41,7 @@ import { WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.
 import { CITY_QUALITY } from "./cityQuality.ts";
 import { facadeAtlas, facadeMaterial, loadFacadeMaps, shopfrontAtlas } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
+import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
@@ -150,7 +152,7 @@ export class CityView {
   readonly trees: Vec2[];
   readonly ads: AdView;
   private readonly water: Texture;
-  private readonly owned: (BufferGeometry | Material | Texture)[] = [];
+  private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
   private readonly props = new Map<number, PropSlot>();
   private readonly landmarks: LandmarkView;
   readonly streetLife: StreetLife;
@@ -222,13 +224,13 @@ export class CityView {
       heights,
     );
     setHaze(terrain, city.bounds, settings.outskirts);
-    this.add(terrain, hazed(terrainMaterial), { cast: false, receive: true });
+    this.addChunked(terrain, hazed(terrainMaterial), { cast: false, receive: true });
     const occlusion = groundOcclusionGeometry(
       city.buildings.filter((_, index) => !plan.hidden.has(index)),
       this.surface.surfaceHeight,
     );
     if (occlusion) {
-      this.add(
+      this.addChunked(
         occlusion,
         new MeshBasicMaterial({
           vertexColors: true,
@@ -267,14 +269,20 @@ export class CityView {
         polygonOffsetUnits: -2,
       });
       applyGroundDetail(areaMaterial, groundSurfaces);
-      this.add(geometry.areas, areaMaterial, { cast: false, receive: true }, GROUND_LAYERS.areas);
+      this.addChunked(
+        geometry.areas,
+        areaMaterial,
+        { cast: false, receive: true },
+        GROUND_LAYERS.areas,
+      );
     }
 
     if (geometry.grass) {
-      this.add(geometry.grass, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), {
-        cast: false,
-        receive: false,
-      });
+      this.addChunked(
+        geometry.grass,
+        new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }),
+        { cast: false, receive: false },
+      );
     }
     if (geometry.bankPaving) {
       const paving = new MeshStandardMaterial({
@@ -285,7 +293,7 @@ export class CityView {
         polygonOffsetUnits: -2,
       });
       applyGroundDetail(paving, groundSurfaces);
-      this.add(geometry.bankPaving, paving, { cast: false, receive: true });
+      this.addChunked(geometry.bankPaving, paving, { cast: false, receive: true });
     }
     if (geometry.banks) {
       const bankMaterial = new MeshStandardMaterial({
@@ -294,7 +302,7 @@ export class CityView {
         side: DoubleSide,
       });
       applyGroundDetail(bankMaterial, groundSurfaces, { triplanar: true, stoneCourses: true });
-      this.add(geometry.banks, bankMaterial, { cast: false, receive: true });
+      this.addChunked(geometry.banks, bankMaterial, { cast: false, receive: true });
     }
 
     if (geometry.roads) {
@@ -307,10 +315,15 @@ export class CityView {
         polygonOffsetUnits: -4,
       });
       applyGroundDetail(roadMaterial, groundSurfaces);
-      this.add(geometry.roads, roadMaterial, { cast: false, receive: true }, GROUND_LAYERS.roads);
+      this.addChunked(
+        geometry.roads,
+        roadMaterial,
+        { cast: false, receive: true },
+        GROUND_LAYERS.roads,
+      );
     }
     if (geometry.markings) {
-      this.add(
+      this.addChunked(
         geometry.markings,
         new MeshStandardMaterial({
           vertexColors: true,
@@ -327,10 +340,7 @@ export class CityView {
     if (geometry.bridges) {
       const bridgeMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
       applyGroundDetail(bridgeMaterial, groundSurfaces, { triplanar: true });
-      this.add(geometry.bridges, bridgeMaterial, {
-        cast: shadows,
-        receive: true,
-      });
+      this.addChunked(geometry.bridges, bridgeMaterial, { cast: shadows, receive: true });
     }
 
     const waterMaterial = new MeshStandardMaterial({
@@ -537,12 +547,31 @@ export class CityView {
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
   ): void {
-    const mesh = new Mesh(geometry, material);
+    this.place(new Mesh(geometry, material), shadows, renderOrder);
+    this.owned.push(geometry, ...(Array.isArray(material) ? material : [material]));
+  }
+
+  private addChunked(
+    geometry: BufferGeometry,
+    material: Material,
+    shadows: { cast: boolean; receive: boolean },
+    renderOrder = 0,
+  ): void {
+    const batch = batchByChunk(geometry, material);
+    geometry.dispose();
+    this.place(batch, shadows, renderOrder);
+    this.owned.push(batch, material);
+  }
+
+  private place(
+    mesh: Mesh | BatchedMesh,
+    shadows: { cast: boolean; receive: boolean },
+    renderOrder: number,
+  ): void {
     mesh.renderOrder = renderOrder;
     mesh.castShadow = shadows.cast;
     mesh.receiveShadow = shadows.receive;
     mesh.matrixAutoUpdate = false;
     this.root.add(mesh);
-    this.owned.push(geometry, ...(Array.isArray(material) ? material : [material]));
   }
 }

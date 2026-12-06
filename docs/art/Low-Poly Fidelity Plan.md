@@ -207,7 +207,7 @@ This is P0-04, P0-14 and P0-18. Global VFX budget: ≤ 14 / 10 / 8 draw calls an
 This is P0-09, P0-21, P1-09…P1-11 and P1-19.
 
 - [ ] **5.1 Static baked sun shadow map.** One render at load over the city bounds: 2048² on desktop and phone, 1024² on low. It blends in past the dynamic box and is low's only shadow (GFX-07; Rendering T9; D9, D10).
-- [ ] **5.2 Cullable ground.** Split roads, markings and terrain (about 490k tris that are never culled) into the 256 m chunk grid. Target −40 % chase-view tris (GFX-16; Rendering T10).
+- [x] **5.2 Cullable ground.** Split roads, markings and terrain (about 490k tris that are never culled) into the 256 m chunk grid. Target −40 % chase-view tris (GFX-16; Rendering T10). Done in Phase 1: terrain, roads, markings, areas, contact shading, grass, banks, paving and bridges are `BatchedMesh`es with one culled instance per chunk and draw tier; chase-view triangles −36 to −60 % on every profile, draw calls unchanged (see [[Client#Performance]]).
 - [ ] **5.3 Crowd renderer migration.**
   - One `InstancedMesh` per variant with baked pose morphs replaces the 5-layer split.
   - Add `crowd: {near, far, limit, variants}` to `QualityProfile`, with limits 160 / 100 / 60.

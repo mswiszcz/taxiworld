@@ -1724,8 +1724,13 @@ class RibbonBuilder {
   private colors: number[] = [];
   private surfaces: number[] = [];
   private indices: number[] = [];
+  private tierStarts: number[] = [];
 
   constructor(private readonly textured = false) {}
+
+  tier(): void {
+    this.tierStarts.push(this.indices.length);
+  }
 
   add(
     points: readonly Vec2[],
@@ -1832,6 +1837,15 @@ class RibbonBuilder {
       geometry.setAttribute("surface", new BufferAttribute(new Uint8Array(this.surfaces), 4, true));
     }
     geometry.setIndex(this.indices);
+    const starts = [...new Set([0, ...this.tierStarts])].filter(
+      (start) => start < this.indices.length,
+    );
+    starts.sort((a, b) => a - b);
+    if (starts.length > 1) {
+      starts.forEach((start, k) => {
+        geometry.addGroup(start, (starts[k + 1] ?? this.indices.length) - start, 0);
+      });
+    }
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
     return geometry;
@@ -2003,6 +2017,7 @@ function buildAreas(
   for (const kind of ["plaza", "park"] as const) {
     const color = new Color(AREA_COLORS[kind]);
     const surf: Surface = kind === "plaza" ? "plaza" : "grass";
+    builder.tier();
     for (const area of areas) {
       if (area.kind !== kind) continue;
       let ring = cleanRing(area.polygon);
@@ -2038,6 +2053,7 @@ function buildAreas(
     }
   }
   if (parkRings.length > 0) {
+    builder.tier();
     const edgeColor = new Color(AREA_COLORS.parkEdge);
     const edgeSections: Section[] = [
       [PARK_EDGE_WIDTH / 2, PARK_EDGE_LIFT],
@@ -2544,6 +2560,7 @@ function buildRoads(
     }
   }
   for (const kind of ROAD_DRAW_ORDER) {
+    builder.tier();
     const color = new Color(ROAD_COLORS[kind]);
     const gutter = color.clone().multiplyScalar(GUTTER_AO);
     for (const road of roads) {
@@ -2637,6 +2654,7 @@ function buildRoads(
         color,
       );
     }
+    builder.tier();
     for (const patch of patches) {
       if (patch.kind !== kind) continue;
       const ring = signedArea(patch.ring) < 0 ? [...patch.ring].reverse() : patch.ring;
