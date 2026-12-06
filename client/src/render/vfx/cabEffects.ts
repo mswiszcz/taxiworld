@@ -22,6 +22,7 @@ const DUST = "#e8dcc2";
 const SMOKE = "#eeeae4";
 const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 220;
+const SMOKE_CLUMP = 3;
 const PHONE_PUFF_SIZE = 1.3;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
@@ -100,17 +101,19 @@ export class CabEffects {
       this.smokeDebt -= 1;
       const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
       const point = at(REAR_AXLE + 0.3, wheel * 1.1, 0.3, this.anchors[0]!);
-      this.puff(
-        point.x,
-        point.y,
-        point.z,
-        (this.random() - 0.5) * 2 - cos * 1.5,
-        0.6 + this.random() * 0.8,
-        (this.random() - 0.5) * 2 + sin * 1.5,
-        SMOKE,
-        0.7 + this.random() * 0.4,
-        0.9,
-      );
+      for (let clump = 0; clump < SMOKE_CLUMP; clump++) {
+        this.puff(
+          point.x + (this.random() - 0.5) * 0.5,
+          point.y + this.random() * 0.2,
+          point.z + (this.random() - 0.5) * 0.5,
+          (this.random() - 0.5) * 2 - cos * 1.5,
+          0.6 + this.random() * 0.8,
+          (this.random() - 0.5) * 2 + sin * 1.5,
+          SMOKE,
+          0.7 + this.random() * 0.4,
+          0.5 + this.random() * 0.3,
+        );
+      }
     }
 
     this.flameDebt += (fx.boost ? 90 : 0) * this.scale * dt;
