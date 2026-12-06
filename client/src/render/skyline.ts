@@ -7,6 +7,7 @@ import {
   type PieceKind,
   type RecordedPiece,
 } from "./cityGeometry.ts";
+import { BAND } from "./buildings/decor/ledges.ts";
 import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.ts";
 import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
@@ -224,6 +225,7 @@ function blockPieces(
           ),
         },
         detail.roofDetail,
+        BAND,
       );
   const deck: Quad = {
     corners: ring.map((p) => at(p, top)),

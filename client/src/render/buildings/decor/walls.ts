@@ -14,6 +14,7 @@ import { PLAIN, planUv, type Quad } from "../quads.ts";
 import { gridTop, gridUv, lineAbove, type StoreyGrid } from "../storeys.ts";
 
 const OVERLAP = 1e-3;
+const DEGENERATE = 1e-3;
 
 interface Run {
   from: number;
@@ -34,6 +35,7 @@ export function bodyQuads(
   const walls = ring.flatMap((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
     const { length, stretches } = exposure[i]!;
+    if (length < DEGENERATE) return [];
     const span = wallSpan(length);
     const point = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     return wallRuns(length, stretches, facades[i]!, grid).map(({ from, to, facade }): Quad => ({

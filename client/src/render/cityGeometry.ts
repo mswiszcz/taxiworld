@@ -34,6 +34,7 @@ import {
   dedupe,
   direction,
   distanceToSegment,
+  facesStreet,
   lerp,
   miterNormal,
   ringArea,
@@ -63,7 +64,7 @@ import {
   type RoofEnvelope,
   type SliceEnvelope,
 } from "./buildings/envelope.ts";
-import { exposeCity, type EdgeExposure } from "./buildings/exposure.ts";
+import { clearOf, exposeCity, type EdgeExposure } from "./buildings/exposure.ts";
 import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
 import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
 import { junctionPatches } from "./junctionPatches.ts";
@@ -79,6 +80,16 @@ import {
 } from "./buildings/decor/shopLayout.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
+import {
+  CORNICE,
+  ledgeLines,
+  ledgeQuads,
+  profileQuads,
+  solidParts,
+  type KeepOut,
+  type LedgeSet,
+  type Profile,
+} from "./buildings/decor/ledges.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
 import {
   type RoofDeck,
@@ -109,10 +120,11 @@ import {
   type MarkingLayout,
   type ZebraCrossing,
 } from "./streetMarkings.ts";
-import { mountWallAds, type WallAdMount } from "./buildings/wallAds.ts";
+import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
 import { waterfrontGeometry } from "./waterfrontGeometry.ts";
 
 export const CHUNK_SIZE = 256;
+const FRONTAGE_REACH = 12;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
 export const KERB_RISE = 0.1;
@@ -220,6 +232,7 @@ export interface CitySurface {
 
 export interface CityDetail {
   cornices: boolean;
+  ledges: LedgeSet;
   awnings: boolean;
   roofDetail: boolean;
   roadSpan: number;
@@ -227,6 +240,7 @@ export interface CityDetail {
 
 export const FULL_DETAIL: CityDetail = {
   cornices: true,
+  ledges: "every",
   awnings: true,
   roofDetail: true,
   roadSpan: ROAD_SPAN,
@@ -252,7 +266,8 @@ export type PieceKind =
   | "chimney"
   | "roofBox"
   | "awning"
-  | "shopSign";
+  | "shopSign"
+  | "ledge";
 
 export interface SliceOutline {
   id: number;
@@ -626,6 +641,8 @@ function classifyBridgeBuildings(
 
 interface BuildingContext {
   roads: RoadIndex;
+  slices: readonly SliceEnvelope[];
+  keepOuts: ReadonlyMap<number, readonly KeepOut[]>;
   surface: CitySurface;
   detail: CityDetail;
   footprints: SpatialGrid<Vec2[]>;
@@ -762,12 +779,28 @@ function sliceParts(
   drawn("plinth", plinthPart);
   drawn("coping", copingPart);
   const parts = [body, plinthPart, copingPart].filter((part) => part !== undefined);
+  if (!slice.undercroft && style.kind !== "glass") {
+    const ledges = quadGeometry(
+      ledgeQuads(
+        frontages(slice, context.roads),
+        exposed,
+        ledgeLines(grid, context.detail.ledges),
+        context.slices,
+        context.keepOuts.get(slice.id) ?? [],
+        new Color(style.trim),
+      ),
+    );
+    if (ledges) parts.push(ledges);
+    drawn("ledge", ledges);
+  }
   const shops = shopfrontMeshes(ring, shopfronts, start);
   if (shops) parts.push(shops);
   drawn("shopSign", shops);
   const { detail } = context;
+  const corniceSpans =
+    attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
   const line = roofline(
-    { ring, party, spans, style, start, top, attic, roof: slice.roof },
+    { ring, party, spans: corniceSpans, style, start, top, attic, roof: slice.roof },
     detail.roofDetail && !slice.undercroft?.low,
   );
   parts.push(...line.parapets);
@@ -797,7 +830,7 @@ function sliceParts(
   const corniced = attic > 0;
   const edged = line.edges.length > 0;
   const crowned = corniced
-    ? unfolded(ring, spans, PARAPET_OVERHANG)
+    ? unfolded(ring, corniceSpans, PARAPET_OVERHANG)
     : ring.map((_, i): Span[] => (edged && !party.has(i) ? [[0, 1]] : []));
   const exposure: Exposure = {
     ring,
@@ -876,7 +909,6 @@ function crownExposedWalls(
           low: top - PARAPET_DROP,
           high: top + rise,
           overhang: FLUSH_OVERHANG,
-          soffit: false,
           band,
         })
       : []),
@@ -884,7 +916,6 @@ function crownExposedWalls(
       low: top,
       high: top + rise,
       overhang: 0,
-      soffit: false,
       band,
     }),
   ];
@@ -935,21 +966,22 @@ export interface RooflineParts {
 export function roofline(
   { ring, party, spans, style, start, top, attic, roof: shape }: RooflineFrame,
   detail: boolean,
+  profile: Profile = CORNICE,
 ): RooflineParts {
   const roof = shape.inner
     ? roofGeometry(ring, party, shape, shape.inner, [top, start], style)
     : undefined;
   const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const corniced = attic > 0;
-  const parapets = corniced
-    ? parapet(ring, spans, style, {
-        low: top - attic,
-        high: top + PARAPET_RISE,
-        overhang: PARAPET_OVERHANG,
-        soffit: detail,
-        band,
-      })
-    : [];
+  const cornice = corniced
+    ? quadGeometry(
+        profileQuads(ring, spans, top - attic, detail ? profile : profile.slice(1), {
+          color: new Color(style.trim),
+          band,
+        }),
+      )
+    : undefined;
+  const parapets = cornice ? [cornice] : [];
   const line = { parapets, roof, edges: [], chimneys: [], boxes: [] };
   if (!detail) return line;
   const deck: RoofDeck = { height: roof ? shape.crest : top, heightAt: shape.heightAt };
@@ -1163,7 +1195,6 @@ interface ParapetShape {
   low: number;
   high: number;
   overhang: number;
-  soffit: boolean;
   band?: { surface: WallSurface; start: number };
 }
 
@@ -1171,12 +1202,11 @@ function parapet(
   ring: Vec2[],
   spans: readonly Span[][],
   style: FacadeStyle,
-  { low, high, overhang, soffit, band }: ParapetShape,
+  { low, high, overhang, band }: ParapetShape,
 ): BufferGeometry[] {
   if (spans.every((open) => open.length === 0)) return [];
   const outer = slabRing(ring, spans, overhang);
   const trim = new Color(style.trim);
-  const shadow = trim.clone().multiplyScalar(0.62);
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const flat = FLAT_UV;
   const quads: Quad[] = [];
@@ -1196,16 +1226,8 @@ function parapet(
         color: trim,
         facade: PLAIN,
       });
-    if (soffit) {
-      quads.push({
-        corners: [at(ra, low), at(rb, low), at(ob, low), at(oa, low)],
-        uv: flat,
-        color: shadow,
-        facade: PLAIN,
-      });
-    }
   }
-  const geometry = quadGeometry(quads);
+  const geometry = quadGeometry(quads.flatMap(solidParts));
   return geometry ? [geometry] : [];
 }
 
@@ -1271,6 +1293,20 @@ function chunkKey(ring: readonly Vec2[]): string {
   return `${Math.floor(cx / CHUNK_SIZE)},${Math.floor(cy / CHUNK_SIZE)}`;
 }
 
+function frontages(slice: SliceEnvelope, roads: RoadIndex): SliceEnvelope {
+  const { ring, edges } = slice;
+  const near = (x: number, y: number) => roads.near(x, y, FRONTAGE_REACH);
+  return {
+    ...slice,
+    edges: edges.map((edge, i) => ({
+      ...edge,
+      street:
+        edge.street ||
+        (edge.kind === "open" && facesStreet(ring[i]!, ring[(i + 1) % ring.length]!, near)),
+    })),
+  };
+}
+
 function buildBuildingChunks(
   buildings: readonly Building[],
   roads: readonly Road[],
@@ -1299,21 +1335,25 @@ function buildBuildingChunks(
       footprint,
     );
   });
-  const context: BuildingContext = {
-    roads: new RoadIndex(roads),
-    surface,
-    detail: decor.detail ?? FULL_DETAIL,
-    footprints,
-  };
+  const roadIndex = new RoadIndex(roads);
   const env = buildEnvelope({
     buildings,
-    roads: context.roads,
+    roads: roadIndex,
     heightAt: surface.surfaceHeight,
     hidden: skipped,
     restyled: decor.restyled,
     ceilings,
     cutouts: decor.cutouts,
   });
+  const wallAdMounts = mountWallAds(adSlots, env.slices);
+  const context: BuildingContext = {
+    roads: roadIndex,
+    slices: env.slices,
+    keepOuts: wallAdKeepOuts(wallAdMounts, env.slices),
+    surface,
+    detail: decor.detail ?? FULL_DETAIL,
+    footprints,
+  };
   const exposed = exposeCity(
     env,
     solidGrid([...sliceSolids(env), ...landmarkSolids(buildings, decor.hidden ?? new Set())]),
@@ -1357,7 +1397,7 @@ function buildBuildingChunks(
   return {
     chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
     drawnTops: env.tops,
-    wallAdMounts: mountWallAds(adSlots, env.slices),
+    wallAdMounts,
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
     shops: shopSites(env.slices, shopfronts),
   };

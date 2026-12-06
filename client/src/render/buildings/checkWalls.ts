@@ -106,21 +106,29 @@ function faceDefects(
     const t = (s + 0.5) / steps;
     const [x, y]: Vec2 = [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
     const p: Point3 = [x, y, top];
-    let crownLow = Infinity;
     let closed = false;
     const rising: number[] = [];
+    const crowns: number[] = [];
+    const closing = new Set<number>();
     store.nearIn(local, x, y, CROWN_REACH, (triangle) => {
       const [low, high] = [store.low(triangle), store.high(triangle)];
-      const crown = CROWNS.has(components[store.owner[triangle]!]!.kind);
+      const owner = store.owner[triangle]!;
+      const crown = CROWNS.has(components[owner]!.kind);
       const rises = crown && high >= top + TOLERANCE;
       const closes = low <= top + TOLERANCE && high >= top + CROWN_RISE;
-      if (!(rises || closes) || !store.within(triangle, p, CROWN_REACH)) return false;
+      if (!(crown || closes) || !store.within(triangle, p, CROWN_REACH)) return false;
+      if (crown) crowns.push(triangle);
       if (rises) rising.push(triangle);
       if (!closes) return false;
       closed = true;
-      if (crown) crownLow = Math.min(crownLow, low);
+      if (crown) closing.add(owner);
       return false;
     });
+    const crownLow = Math.min(
+      ...crowns
+        .filter((triangle) => closing.has(store.owner[triangle]!))
+        .map((triangle) => store.low(triangle)),
+    );
     const beside = neighbourTop(t);
     const hidden = Math.max(beside, ...SIDES.map((shift) => neighbourTop(t + shift / length)));
     if (hidden < top - TOLERANCE && !closed) {

@@ -1,6 +1,7 @@
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { direction, distanceToSegment, lerp } from "../cityMath.ts";
 import type { CityEnvelope, SliceEnvelope } from "./envelope.ts";
+import type { Span } from "./quads.ts";
 import { insideStretches, type Solid, type SolidGrid } from "./solids.ts";
 
 export const PROBE_OUT = 0.3;
@@ -161,6 +162,53 @@ function exposeEdge(
       }));
     }),
   };
+}
+
+export function visibleAt(
+  exposure: readonly EdgeExposure[],
+  slices: readonly SliceEnvelope[],
+  height: number,
+): Span[][] {
+  return exposure.map(({ stretches }) =>
+    stretches
+      .filter((stretch) => coverTop(stretch, slices) < height - EXPOSED)
+      .reduce<Span[]>((merged, { from, to }) => {
+        const last = merged.at(-1);
+        if (last && from - last[1] < 1e-6) merged[merged.length - 1] = [last[0], to];
+        else merged.push([from, to]);
+        return merged;
+      }, []),
+  );
+}
+
+export function clearOf(
+  spans: readonly Span[][],
+  exposure: readonly EdgeExposure[],
+  slices: readonly SliceEnvelope[],
+  height: number,
+): Span[][] {
+  return spans.map((open, i) =>
+    exposure[i]!.stretches.filter(
+      (stretch) => stretch.contact.kind === "solid" && coverTop(stretch, slices) >= height,
+    ).reduce<Span[]>(
+      (kept, { from, to }) =>
+        kept.flatMap(([low, high]) => {
+          const pieces: Span[] = [
+            [low, Math.min(high, from)],
+            [Math.max(low, to), high],
+          ];
+          return pieces.filter(([start, end]) => end - start > 1e-6);
+        }),
+      [...open],
+    ),
+  );
+}
+
+export function coverTop({ contact, hiddenTo }: Stretch, slices: readonly SliceEnvelope[]): number {
+  if (contact.kind === "street" || contact.kind === "nothing" || contact.slice === undefined)
+    return hiddenTo;
+  const { roof, wallTop } = slices[contact.slice]!;
+  return roof.inner ? hiddenTo : hiddenTo + roof.eaves - wallTop;
 }
 
 function closeWedge(runs: Piece[][], end: "first" | "last", corner: Vec2, length: number): void {

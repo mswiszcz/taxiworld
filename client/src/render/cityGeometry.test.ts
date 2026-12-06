@@ -229,6 +229,7 @@ const cityOf = (...buildings: Building[]): CityFixture => ({ ...emptyCity, build
 const bare: BuildingDecor = {
   detail: {
     cornices: false,
+    ledges: "shelf" as const,
     awnings: false,
     roofDetail: false,
     roadSpan: ROAD_SPAN,
@@ -253,7 +254,7 @@ describe("buildCityGeometry", () => {
 
     it("emits walls, roof and edge, no floor", () => {
       const total = buildingChunks.reduce((sum, chunk) => sum + triangles(chunk), 0);
-      expect(total).toBe(110);
+      expect(total).toBe(158);
     });
 
     it("maps north to negative z", () => {
@@ -390,6 +391,7 @@ describe("buildCityGeometry", () => {
     };
     const detail = {
       cornices: false,
+      ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
       roadSpan: ROAD_SPAN,
@@ -410,6 +412,7 @@ describe("buildCityGeometry", () => {
     )!;
     const detail = {
       cornices: false,
+      ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
       roadSpan: ROAD_SPAN,
@@ -1184,6 +1187,7 @@ describe("buildCityGeometry", () => {
       it("still trims the roof edge", () => {
         const detail = {
           cornices: true,
+          ledges: "shelf" as const,
           awnings: true,
           roofDetail: false,
           roadSpan: ROAD_SPAN,
@@ -1384,6 +1388,7 @@ describe("buildCityGeometry", () => {
           {
             detail: {
               cornices: true,
+              ledges: "shelf" as const,
               awnings: false,
               roofDetail: false,
               roadSpan: ROAD_SPAN,
@@ -2375,5 +2380,46 @@ describe("Pass 2 road, plaza, and bridge fixes", () => {
     );
     expect(roadVerts.some(([x]) => x > 42)).toBe(true);
     expect(roadVerts.some(([x]) => x < -2)).toBe(true);
+  });
+});
+
+describe("storey ledges", () => {
+  const ledgeTris = (roadY: number) => {
+    const road = {
+      kind: "minor" as const,
+      width: 8,
+      bridge: false,
+      points: [
+        [-40, roadY],
+        [50, roadY],
+      ] as Vec2[],
+    };
+    let tris = 0;
+    buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ height: 15, base: 0, footprint: square(0, 0, 10) }],
+        roads: [road],
+      },
+      flat,
+      {
+        record: (_, piece) => {
+          if (piece.kind === "ledge") tris += piece.geometry.getAttribute("position").count / 3;
+        },
+      },
+    );
+    return tris;
+  };
+
+  describe("with a wall behind a wide pavement", () => {
+    it("still draws its ledges", () => {
+      expect(ledgeTris(-13)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("without a street in reach", () => {
+    it("draws none", () => {
+      expect(ledgeTris(-40)).toBe(0);
+    });
   });
 });

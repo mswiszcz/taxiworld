@@ -3,13 +3,14 @@ import type { Vec2 } from "@taxiworld/shared";
 import { lerp } from "../../cityMath.ts";
 import { WALL_SURFACE } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
-import { STEP, type EdgeExposure, type Stretch } from "../exposure.ts";
+import { STEP, coverTop, type EdgeExposure, type Stretch } from "../exposure.ts";
 import { PLAIN, quadGeometry, type Quad, type Span } from "../quads.ts";
 import type { HeightOnRoof, RoofPoint } from "../roofShape.ts";
 
 export const GABLE_COPING = { overhang: 0.05, depth: 0.08 };
 const SEAT_STEP = 0.1;
 const SEAT_SLACK = 1e-3;
+const OPEN_END = 1e-3;
 
 export interface Gable {
   edge: number;
@@ -78,13 +79,6 @@ function heightOn(profile: Profile, t: number): number {
   const [t0, h0] = profile[Math.max(0, k - 1)]!;
   const [t1, h1] = profile[Math.max(0, k)]!;
   return t1 - t0 < 1e-9 ? Math.max(h0, h1) : lerp(h0, h1, (t - t0) / (t1 - t0));
-}
-
-function coverTop({ contact, hiddenTo }: Stretch, slices: readonly SliceEnvelope[]): number {
-  if (contact.kind === "street" || contact.kind === "nothing" || contact.slice === undefined)
-    return hiddenTo;
-  const { roof, wallTop } = slices[contact.slice]!;
-  return roof.inner ? hiddenTo : hiddenTo + roof.eaves - wallTop;
 }
 
 function copedSpans(
@@ -161,5 +155,22 @@ function copingGeometry(
       },
     ];
   });
+  const cap = (t: number, side: number): Quad => {
+    const h = heightOn(profile, t);
+    return {
+      corners: [at(t, -side, h), at(t, side, h), at(t, side, h + depth), at(t, -side, h + depth)],
+      uv: [
+        [0, h],
+        [2 * overhang, h],
+        [2 * overhang, h + depth],
+        [0, h + depth],
+      ],
+      color: stone,
+      facade: PLAIN,
+      surface: WALL_SURFACE.stone,
+    };
+  };
+  if (from * length > OPEN_END) quads.push(cap(from, 1));
+  if ((1 - to) * length > OPEN_END) quads.push(cap(to, -1));
   return quadGeometry(quads);
 }

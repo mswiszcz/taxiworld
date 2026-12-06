@@ -88,7 +88,7 @@ Impact is on matching the reference look (H/M/L). Effort: S < 1 day, M 2 to 4 da
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------ | ------ | --------------------------- |
 | ENV-01 | Walls are grimy: soot patches, drips and mottle desaturate clean pastels. The references have none.                                                                          | `current-corner` (yellow stucco), `trafalgar` left wall, `coventroofs` yellow block vs NY/SF boards | H      | S      | Tune                        |
 | ENV-02 | Long identical façades: one style, window row and colour across a 60 to 120 m OSM footprint                                                                                  | `current-corner`, `trafalgar`, `aerial` (pink/blue block)                                           | H      | L      | Build (extends Phase 4)     |
-| ENV-03 | Upper floors have no geometric relief: no string courses or ledges per storey, and the cornice is the only projection. Relief comes from a parallax bake that fades by 70 m. | `current-corner`, `current-drive-start` vs NY board                                                 | H      | M      | Build                       |
+| ENV-03 | Upper floors have no geometric relief: no string courses or ledges per storey, and the cornice is the only projection. Relief comes from a parallax bake that fades by 70 m. | `current-corner`, `current-drive-start` vs NY board                                                 | H      | M      | Built 2026-12-06 (3.1)      |
 | ENV-04 | No bay windows, balconies or canted corners on upper floors                                                                                                                  | NY board 4th building, SF board houses vs all captures                                              | M      | L      | Build                       |
 | ENV-05 | Storefront art is noisy and high-frequency. 192 px ImageGen elevations with busy displays read as texture noise; the signs are small and low-contrast.                       | `current-pickup` (Parkside Grocer, blue shop), `current-drive-moving`                               | H      | M      | Build (art) + tune          |
 | ENV-06 | Awnings are too rare and too muted. The references put a saturated striped awning on most shops.                                                                             | `current-pickup`, `current-drive-start` vs NY board, `sf-dropoff`                                   | M      | S      | Tune                        |
@@ -110,7 +110,7 @@ Impact is on matching the reference look (H/M/L). Effort: S < 1 day, M 2 to 4 da
 | ENV-22 | Civic/office façades: a uniform arched window grid over huge frontages, plus speckle on curtain walls                                                                        | `trafalgar`, `aerial`                                                                               | M      | M      | Tune                        |
 | ENV-23 | Corner treatment: corners are sharp box edges with nothing to mark them. The references use canted corners, a corner shop or a turret.                                       | `current-drive-moving`, `current-drive-start`                                                       | M      | M      | Build (shop part in flight) |
 | ENV-24 | Wall ads are dark low-contrast panels                                                                                                                                        | `current-corner` (blue poster by the lamp)                                                          | L      | S      | Tune                        |
-| ENV-25 | Phone and low lose depth cues (no shadow map on low). Geometry relief (ENV-03) is the only cue that survives.                                                                | `cornerphone`, [[Client]] quality table                                                             | M      | —      | Covered by ENV-03           |
+| ENV-25 | Phone and low lose depth cues (no shadow map on low). Geometry relief (ENV-03) is the only cue that survives.                                                                | `cornerphone`, [[Client]] quality table                                                             | M      | —      | Built 2026-12-06 (3.1)      |
 | ENV-26 | SF/NY kits do not exist: painted ladies with bay windows and stoops, fire escapes, water towers, hill road modules, tram rails, pier kit, palms                              | SF/NY boards                                                                                        | H (P2) | XL     | Build (P2-02/03)            |
 
 ## 4. Implementation tasks (ordered)
@@ -143,6 +143,8 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 
 ### T2 · Storey ledges and stepped cornices: ENV-03, 25 (M, build)
 
+> Built 2026-12-06 as plan item 3.1, see [[City and Landmarks#Buildings]]. The budget below is the measured one. Ledges also run on short open jogs between street walls, never on party or cut walls.
+
 - **Do:**
   - Add a new `ledge` piece kind:
     - a string course 0.12 m out and 0.18 m tall on every storey line of exposed street stretches;
@@ -151,7 +153,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - Inputs are the `StoreyGrid` (`buildings/storeys.ts`) and the exposure `Stretch`es (`buildings/exposure.ts`), so ledges stop at neighbours.
   - Record ledges to the checker and extend I3/I4 to them.
 - **Pipeline:** procedural TS, like `coping`.
-- **Budget:** about 8 tris per ledge stretch, so about 60 to 90k tris on London desktop. Merged, 0 calls.
+- **Budget:** measured on London: ledges 205k tris on desktop (36k of them end caps), 110k on phone, 49k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
 - **Accept:**
   - The corner and drive-start framings show a shadow line at every floor on desktop.
   - Low (no shadow map) still shows the ledges by flat shading.
@@ -159,6 +161,8 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 - **Mobile:**
   - Phone: the ground shelf, every second storey line and the cornice.
   - Low: the shelf and the cornice.
+- **Known limits:**
+  - A wall counts as a frontage when its point 4 m out lies within 12 m of a road (`FRONTAGE_REACH`). The test is distance only: another footprint between the wall and the road does not stop it, so a back wall behind a low shed can get ledges.
 - **Deps:** World engineering for the checker (P1-02). Share the piece with façades-plan Phase 4 cornice steps.
 
 ### T3 · Plot subdivision of long frontages: ENV-02, 22 (L, build; extends façades-plan Phase 4)

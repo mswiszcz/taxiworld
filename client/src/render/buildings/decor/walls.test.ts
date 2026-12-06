@@ -141,6 +141,30 @@ describe("bodyQuads", () => {
     });
   });
 
+  describe("with a zero-length ring edge", () => {
+    it("draws no wall on it", () => {
+      const doubled: Vec2[] = [
+        [0, 0],
+        [20, 0],
+        [20, 0],
+        [20, 10],
+        [0, 10],
+      ];
+      const quads = bodyQuads(
+        { ...slice(), ring: doubled, edges: doubled.map(() => edge) },
+        doubled.map((a, i) => ({
+          length: Math.hypot(doubled[(i + 1) % 5]![0] - a[0], doubled[(i + 1) % 5]![1] - a[1]),
+          stretches: [open()],
+        })),
+        doubled.map(() => WINDOWS),
+        style,
+      ).filter(({ corners }) => corners.length === 4);
+      expect(quads.map(({ corners: [a, b] }) => Math.hypot(b![0] - a![0], b![2] - a![2]))).toEqual([
+        20, 10, 20, 10,
+      ]);
+    });
+  });
+
   describe("with a flat roof", () => {
     it("caps the body in felt", () => {
       const caps = bodyQuads(
