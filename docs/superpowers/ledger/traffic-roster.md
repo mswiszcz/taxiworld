@@ -1,0 +1,58 @@
+# Ledger: Low-Poly Fidelity Plan 5.5, traffic roster rebuild
+
+Spec: [[Low-Poly Fidelity Plan#Phase 5 · Scale it: performance and production kits (about 6–8 weeks)]] item 5.5, and [[Fidelity Gap - Vehicles and Characters]] VC-23, VC-24, VC-25 and task T8. Integration branch `feat/traffic-roster` (worktree `.claude/worktrees/tr-int`), base `0f37ed81`.
+
+## Decisions
+
+User (2026-12-07):
+
+- Low-end devices are the target. Every choice below is judged on the low and phone profiles first.
+- Tripo may be used only for smaller elements. Vehicle bodies are not small elements.
+
+Lead calls (2026-12-07):
+
+- **Bodies stay Blender.** The seven traffic shapes are rebuilt in `tools/art/vehicles.py` with the cab's chamfer, lamp and wheel functions. No Tripo call is planned; a worker asks the lead before making one.
+- **Triangles.** Cars 2,000–2,400 per root, the double-decker ≤ 2,900, wheels included. The `traffic` family in `tools/art/budgets.json` drops from 3,000 to 2,900 per root.
+- **Detail where seen.** No geometry or atlas area on undersides or inner faces the chase camera never sees. Atlas detail carries what would otherwise cost triangles (pane dividers, door lines, grille slats, plates).
+- **One draw call for wheels.** Near wheels are one instanced layer shared by all seven variants. The body's baked wheels are hidden in the vertex shader for near cars, so no second body geometry and no second layer per variant exist. Total cost: one draw call.
+- **Wheel range.** 40 m on desktop and phone, 25 m on low.
+- **No wire change.** The client derives wheel spin and steer from the traffic track it already keeps (position and heading deltas). The server and protocol are untouched.
+- **Atlas.** One vehicle atlas, 512² on desktop and phone, 256² on low, KTX2 through `tools/art/ktx2.sh`. It multiplies the vertex colour, and white means unchanged. Paint tint, `glow`, brake and vertex AO keep working as they do today.
+- **Triangle growth gate.** The busy-scene triangle count grows by ≤ 40k (T8).
+
+## Contract: `traffic.glb`
+
+- Roots, unchanged: `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus`.
+- Wheel nodes, unchanged: `{root}_wheel_fl`, `_fr`, `_rl`, `_rr`; front wheels under `{root}_steer_fl` and `{root}_steer_fr` empties. Exactly four wheel nodes per root (a bus twin rear axle is one node per side).
+- Materials, unchanged names: `paint_*`, `interior`, `light_head`, `light_brake`, plus whatever `budgets.json` already lists.
+- New: `TEXCOORD_0` on every mesh, addressing the vehicle atlas. Texels are an albedo multiplier in sRGB. A mesh with no atlas detail maps to a white texel.
+- New files: `client/public/textures/vehicles-512.ktx2` and `vehicles-256.ktx2`.
+- Vertex AO (`_ao`) stays on every mesh.
+
+## Pitfalls (every brief)
+
+- Before changing a signature, `rg` the whole repo for its callers, tests included. Every hit is in the fence or the done check.
+- `traffic.glb` is the only model file task A may change. Every other GLB must come out byte-identical; restore it otherwise.
+- Generated art is judged from a rendered contact sheet at full size (front, back, side, three-quarter), not from tri counts.
+- No per-frame allocation in draw paths. No new draw call beyond the one wheel layer.
+- No new dependencies. No comments in code. No tests for constants.
+- Browser and capture work runs on the homelab box: `docs/superpowers/ledger/briefs/remote-browser.md`.
+
+## Tasks
+
+| ID  | Model  | Task                                                                                          | Fence                                                                                                                                              | Branch      | Status  | SHA | Next        |
+| --- | ------ | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------- | --- | ----------- |
+| A   | opus   | Rebuild the six car shapes, atlas generator, UV export, KTX2 files, budget, contact sheet     | `tools/art/vehicles.py`, new `tools/art/vehicle_atlas.py`, `tools/art/common.py` (export flags), `budgets.json`, art tests, `traffic.glb`, new KTX2 | `tr-art`    | pending |     | dispatch    |
+| B   | opus   | Double-decker ≤ 2,900: pane rows, rounded roof, cream band, emissive blind, arches            | same as A                                                                                                                                          | `tr-art`    | pending |     | after A     |
+| W   | opus   | Instanced wheel layer: spin, steer, baked-wheel hide, `trafficWheelRange` quality field       | `client/src/render/**` traffic and tint files, `quality.ts`, their tests                                                                           | `tr-wheels` | pending |     | dispatch    |
+| M   | haiku  | Tint path takes the atlas map; load `vehicles-{size}.ktx2`; wheel layer uses it too           | `tint.ts`, `models/traffic.ts`, loader, tests                                                                                                      | `tr-map`    | pending |     | after A, W  |
+| V   | opus   | Visual pass on the box: traffic preset before and after, greyscale 64 px test, stats per profile | —                                                                                                                                               | —           | pending |     | after M, B  |
+| R   | opus   | Review of the merged range                                                                    | —                                                                                                                                                  | —           | pending |     | after M, B  |
+| D   | haiku  | Docs: plan tick, gap rows, `Vehicles and Characters`, `Client`, budgets table                 | `docs/**`                                                                                                                                          | `tr-docs`   | pending |     | after R     |
+
+## Worker runs
+
+| #   | Tier  | Kind  | Task               | Wall time | Outcome  | Notes |
+| --- | ----- | ----- | ------------------ | --------- | -------- | ----- |
+| 1   | haiku | recon | spec text          | 1 min     | accurate |       |
+| 2   | haiku | recon | code touch-points  | 3 min     | accurate |       |
