@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
+import { TREE_MODELS, checkBark, checkTrunks } from "./treeTrunks.ts";
 import {
   checkModel,
   checkModels,
@@ -79,6 +80,33 @@ export async function checkFiles(paths: readonly string[], family?: string): Pro
   return models.flatMap((model) => checkModel(model, budgets, family));
 }
 
+export async function checkTreeTrunks(repo = REPO): Promise<string[]> {
+  const scenes = new Map<string, Mesh[]>();
+  for (const name of TREE_MODELS) {
+    const gltf = await new GLTFLoader().parseAsync(
+      arrayBuffer(readFileSync(join(repo, "client/public/models", `${name}.glb`))),
+      "",
+    );
+    gltf.scene.updateMatrixWorld(true);
+    const meshes: Mesh[] = [];
+    gltf.scene.traverse((node) => {
+      if ((node as Mesh).isMesh) meshes.push(node as Mesh);
+    });
+    scenes.set(name, meshes);
+  }
+  const bark = TREE_MODELS.flatMap((name) =>
+    scenes.get(name)!.flatMap((mesh) => {
+      const position = mesh.geometry.getAttribute("position");
+      const tint = mesh.geometry.getAttribute("_tint");
+      return checkBark(name, {
+        heights: Array.from({ length: position.count }, (_, i) => position.getY(i)),
+        tint: tint && Array.from({ length: tint.count }, (_, i) => tint.getX(i)),
+      });
+    }),
+  );
+  return [...checkTrunks((name) => scenes.get(name)!), ...bark];
+}
+
 export async function checkArt(repo = REPO): Promise<string[]> {
   const budgets = readBudgets();
   const publicDir = join(repo, "client/public");
@@ -87,6 +115,7 @@ export async function checkArt(repo = REPO): Promise<string[]> {
     ...checkModels(models, budgets),
     ...checkTextures(loadTextures(publicDir), budgets),
     ...(await checkAtlas(repo)),
+    ...(await checkTreeTrunks(repo)),
   ];
 }
 
