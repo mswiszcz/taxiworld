@@ -2,7 +2,7 @@ import { MathUtils, Vector3, type PerspectiveCamera } from "three";
 import { wrapAngle } from "@taxiworld/shared";
 import { CHASE_FRAMINGS, type ChaseFraming } from "../game/framings.ts";
 import { STOCK_HEIGHTS, stockScale } from "./cabSize.ts";
-import { CameraBoom, type GroundAt } from "./cameraBoom.ts";
+import { BOOM_RAISE, CameraBoom, type GroundAt } from "./cameraBoom.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 import { toScene } from "./coords.ts";
 import { Spring, type SpringSettings } from "./suspension.ts";
@@ -19,6 +19,7 @@ const SMOOTH_RATE = 6;
 const AIR_RATE = 3;
 const YAW_RATE = 4;
 const PIVOT_HEIGHT = 1.5;
+const LIFT_POWER = 1.5;
 const ROLL_PER_ACCEL = 0.004;
 const MAX_ROLL = MathUtils.degToRad(3);
 const ROLL_FADE_IN = 4;
@@ -48,20 +49,23 @@ export interface RollInput {
 export interface ChaseFit {
   framing: ChaseFraming;
   pivotHeight: number;
+  raise: number;
 }
 
 export function fitFraming(framing: ChaseFraming, cabHeight: number): ChaseFit {
   const scale = stockScale(cabHeight, STOCK_HEIGHTS);
+  const lift = scale ** LIFT_POWER;
   return {
     framing: {
       distance: framing.distance * scale,
       lag: framing.lag * scale,
-      height: framing.height * scale,
-      airHeight: framing.airHeight * scale,
+      height: framing.height * lift,
+      airHeight: framing.airHeight * lift,
       lookAhead: framing.lookAhead * scale,
       lookHeight: framing.lookHeight * scale,
     },
     pivotHeight: PIVOT_HEIGHT * scale,
+    raise: BOOM_RAISE * lift,
   };
 }
 
@@ -130,7 +134,7 @@ export class ChaseCamera {
     this.fovKick *= Math.exp(-KICK_DECAY * dt);
     this.shake *= Math.exp(-SHAKE_DECAY * dt);
 
-    const { framing, pivotHeight } = this.fitted;
+    const { framing, pivotHeight, raise } = this.fitted;
     const { distance, lag, height, airHeight, lookAhead, lookHeight } = framing;
     const back = distance + lag * this.speedRatio;
     const cos = Math.cos(this.yaw);
@@ -141,7 +145,7 @@ export class ChaseCamera {
       y: pose.y - sin * back,
       z: pose.z + MathUtils.lerp(height, airHeight, this.air),
     });
-    const { x, y, z } = this.boom.place(this.pivot, this.desired, dt, this.placed);
+    const { x, y, z } = this.boom.place(this.pivot, this.desired, dt, this.placed, raise);
     toScene(x, y, z, this.camera.position);
     toScene(
       pose.x + cos * lookAhead,
