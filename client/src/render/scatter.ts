@@ -20,7 +20,7 @@ import {
 } from "./cityMath.ts";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { facadeStyle } from "./facades.ts";
-import { dressShops, type DressingSite } from "./blockDressing.ts";
+import { dressEmbankment, dressPlaza, dressShops, type DressingSite } from "./blockDressing.ts";
 import {
   placeCrossingRails,
   placeJunctionFurniture,
@@ -79,6 +79,7 @@ export interface ScatterItem {
 
 export interface ScatterWorld {
   isFree(x: number, y: number, radius: number): boolean;
+  isWater?(x: number, y: number): boolean;
 }
 
 export interface Keepout {
@@ -512,6 +513,15 @@ class Placer implements FurnitureSite, DressingSite {
     return PAVEMENT_REACH;
   }
 
+  waterAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined {
+    if (!this.world.isWater) return undefined;
+    for (let d = PAVEMENT_PROBE; d <= reach; d += PAVEMENT_PROBE) {
+      if (this.footprints.containing(x + nx * d, y + ny * d).length > 0) return undefined;
+      if (this.world.isWater(x + nx * d, y + ny * d)) return d;
+    }
+    return undefined;
+  }
+
   placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean {
     if (!positions.every((position) => this.fits(kind, position))) return false;
     for (const position of positions) this.place(kind, position, heading);
@@ -660,6 +670,8 @@ export function scatterStreetLife(
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
   dressShops(placer, shops, crossings, density);
+  for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
+  for (const road of city.roads) dressEmbankment(placer, road, density);
   return placer.placed;
 }
 

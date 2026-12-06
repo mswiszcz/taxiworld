@@ -1,6 +1,7 @@
-import type { Vec2 } from "@taxiworld/shared";
+import type { Area, Road, Vec2 } from "@taxiworld/shared";
+import { pointInPolygon } from "@taxiworld/shared";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
-import { hash2 } from "./cityMath.ts";
+import { cumulativeLengths, dedupe, hash2, pointAlong, signedArea, tangentAt } from "./cityMath.ts";
 import { shopTrade, type Trade } from "./facades.ts";
 import type { ScatterKind } from "./scatter.ts";
 import type { ZebraCrossing } from "./streetMarkings.ts";
@@ -14,6 +15,7 @@ export interface Placement {
 export interface DressingSite {
   placeCluster(pieces: readonly Placement[]): boolean;
   pavementDepth(x: number, y: number, nx: number, ny: number): number;
+  waterAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined;
   reserve(position: Vec2, radius: number): void;
   standOff(kind: ScatterKind): number;
 }
@@ -145,4 +147,98 @@ export function dressShops(
 ): void {
   keepZebraLandingsClear(site, crossings);
   for (const shop of shops) dressShop(site, shop, density);
+}
+
+const PLAZA_CELL = 14;
+const PLAZA_KEEP = 0.9;
+const PLAZA_SALT = 73;
+const PLAZA_TERRACE: readonly Piece[] = [
+  { kind: "cafe_set", along: -1.1, out: 0 },
+  { kind: "parasol", along: -1.1, out: 0 },
+  { kind: "cafe_set", along: 1.1, out: 0 },
+  { kind: "parasol", along: 1.1, out: 0 },
+  { kind: "a_board", along: 0, out: -1.4 },
+];
+const PLAZA_MARKET: readonly Piece[] = [
+  { kind: "flower_cart", along: -1.4, out: 0 },
+  { kind: "crate_stack", along: 1.4, out: 0 },
+  { kind: "barrel", along: 2.4, out: 0 },
+  { kind: "a_board", along: 0, out: 1.7 },
+];
+
+export function dressPlaza(site: DressingSite, plaza: Area, density: number): void {
+  const ring = signedArea(plaza.polygon) < 0 ? [...plaza.polygon].reverse() : plaza.polygon;
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+  for (let gx = Math.ceil(Math.min(...xs) / PLAZA_CELL) * PLAZA_CELL; gx < maxX; gx += PLAZA_CELL) {
+    for (
+      let gy = Math.ceil(Math.min(...ys) / PLAZA_CELL) * PLAZA_CELL;
+      gy < maxY;
+      gy += PLAZA_CELL
+    ) {
+      if (hash2(gx, gy, PLAZA_SALT) >= PLAZA_KEEP * density) continue;
+      const x = gx + (hash2(gx, gy, PLAZA_SALT + 1) - 0.5) * PLAZA_CELL * 0.6;
+      const y = gy + (hash2(gx, gy, PLAZA_SALT + 2) - 0.5) * PLAZA_CELL * 0.6;
+      const turn = Math.floor(hash2(gx, gy, PLAZA_SALT + 3) * 4) * (Math.PI / 2);
+      const pieces = hash2(gx, gy, PLAZA_SALT + 4) < 0.5 ? PLAZA_TERRACE : PLAZA_MARKET;
+      const placed = pieces.map(({ kind, along, out }): Placement => {
+        const dx = out * Math.cos(turn) - along * Math.sin(turn);
+        const dy = out * Math.sin(turn) + along * Math.cos(turn);
+        return { kind, position: [x + dx, y + dy], heading: turn };
+      });
+      if (placed.every(({ position }) => pointInPolygon(position[0], position[1], ring))) {
+        site.placeCluster(placed);
+      }
+    }
+  }
+}
+
+const EMBANKMENT_ROADS: readonly Road["kind"][] = ["major", "minor"];
+const EMBANKMENT_PITCH = 12;
+const EMBANKMENT_STEP = 4;
+const EMBANKMENT_START = 6;
+const EMBANKMENT_REACH = 14;
+const EMBANKMENT_MIN_WALK = 4.8;
+const EMBANKMENT_BENCH_SETBACK = 1;
+const EMBANKMENT_BIN_OFFSET = 1.3;
+const EMBANKMENT_KEEP = 0.9;
+const EMBANKMENT_SALT = 74;
+
+export function dressEmbankment(site: DressingSite, road: Road, density: number): void {
+  if (road.bridge || !EMBANKMENT_ROADS.includes(road.kind)) return;
+  const line = dedupe(road.points);
+  if (line.length < 2) return;
+  const lengths = cumulativeLengths(line);
+  const total = lengths.at(-1)!;
+  const half = road.width / 2;
+  const keep = EMBANKMENT_KEEP * Math.min(1, density * 1.6);
+  const at = (s: number, side: number, lateral: number) => {
+    const [px, py] = pointAlong(line, lengths, s);
+    const [tx, ty] = tangentAt(line, lengths, s);
+    return { x: px - ty * side * lateral, y: py + tx * side * lateral, tx, ty };
+  };
+  for (let s = EMBANKMENT_START; s + 2 * EMBANKMENT_STEP < total - 2; s += EMBANKMENT_PITCH) {
+    for (const side of [1, -1]) {
+      const edge = at(s, side, half);
+      if (hash2(edge.x, edge.y, EMBANKMENT_SALT) >= keep) continue;
+      const toWater = [-edge.ty * side, edge.tx * side] as const;
+      const water = site.waterAlong(edge.x, edge.y, toWater[0], toWater[1], EMBANKMENT_REACH);
+      if (water === undefined || water < EMBANKMENT_MIN_WALK) continue;
+      const toRoad = (tx: number, ty: number) => Math.atan2(-tx * side, ty * side);
+      const lamp = at(s, side, half + site.standOff("lamp_post"));
+      const bench = at(s + EMBANKMENT_STEP, side, half + water - EMBANKMENT_BENCH_SETBACK);
+      const bin = at(s + 2 * EMBANKMENT_STEP, side, half + EMBANKMENT_BIN_OFFSET);
+      site.placeCluster([
+        { kind: "lamp_post", position: [lamp.x, lamp.y], heading: toRoad(lamp.tx, lamp.ty) },
+        {
+          kind: "bench",
+          position: [bench.x, bench.y],
+          heading: Math.atan2(bench.tx * side, -bench.ty * side),
+        },
+        { kind: "bin", position: [bin.x, bin.y], heading: toRoad(bin.tx, bin.ty) },
+      ]);
+    }
+  }
 }

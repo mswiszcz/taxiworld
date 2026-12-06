@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Road } from "@taxiworld/shared";
+import type { Area, Road, Vec2 } from "@taxiworld/shared";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { SHOP_VARIANTS, shopTrade, type Trade } from "./facades.ts";
 import {
@@ -206,5 +206,112 @@ describe("shop dressing on the pavement", () => {
     for (const { position } of marked) {
       expect(Math.hypot(position[0] - x, position[1] - y)).toBeGreaterThanOrEqual(1);
     }
+  });
+});
+
+describe("plaza dressing", () => {
+  const plaza = (size: number): Area => ({
+    kind: "plaza",
+    polygon: [
+      [-size / 2, 100],
+      [size / 2, 100],
+      [size / 2, 100 + size],
+      [-size / 2, 100 + size],
+    ],
+  });
+  const inside = (position: Vec2, size: number) =>
+    Math.abs(position[0]) <= size / 2 && position[1] >= 100 && position[1] <= 100 + size;
+  const farStreet: Road = {
+    ...street,
+    points: [
+      [-400, -300],
+      [400, -300],
+    ],
+  };
+
+  it("sets out clusters inside a plaza with room", () => {
+    const items = dressing(
+      scatterStreetLife({ ...empty, roads: [farStreet], areas: [plaza(40)] }, open),
+    );
+    expect(items.length).toBeGreaterThan(4);
+    for (const { position } of items) expect(inside(position, 40)).toBe(true);
+  });
+
+  it("puts about two clusters in every 400 square metres", () => {
+    const boards = scatterStreetLife(
+      { ...empty, roads: [farStreet], areas: [plaza(60)] },
+      open,
+    ).filter((item) => item.kind === "a_board");
+    expect(boards.length).toBeGreaterThanOrEqual(9);
+    expect(boards.length).toBeLessThanOrEqual(18);
+  });
+
+  it("sets out nothing in a plaza with no room", () => {
+    const items = scatterStreetLife({ ...empty, roads: [farStreet], areas: [plaza(3)] }, open);
+    expect(dressing(items)).toEqual([]);
+  });
+
+  it("sets out nothing in a park", () => {
+    const park: Area = { ...plaza(40), kind: "park" };
+    const items = scatterStreetLife({ ...empty, roads: [farStreet], areas: [park] }, open);
+    expect(dressing(items)).toEqual([]);
+  });
+});
+
+describe("embankment rhythm", () => {
+  const embankment: Road = {
+    kind: "major",
+    width: 8,
+    bridge: false,
+    points: [
+      [-200, 0],
+      [200, 0],
+    ],
+  };
+  const waterAt = (distance: number): ScatterWorld => ({
+    isFree: () => true,
+    isWater: (_x, y) => y > 4 + distance,
+  });
+  const dry = scatterStreetLife({ ...empty, roads: [embankment] }, open);
+  const wet = (distance: number) =>
+    scatterStreetLife({ ...empty, roads: [embankment] }, waterAt(distance));
+  const bins = (items: ScatterItem[]) => items.filter((item) => item.kind === "bin");
+
+  it("repeats a lamp, a bench and a bin along a river wall", () => {
+    const items = wet(9);
+    expect(bins(items).length).toBeGreaterThan(5);
+    expect(items.filter((item) => item.kind === "bench").length).toBeGreaterThan(
+      dry.filter((item) => item.kind === "bench").length,
+    );
+    expect(items.filter((item) => item.kind === "lamp_post").length).toBeGreaterThan(
+      dry.filter((item) => item.kind === "lamp_post").length,
+    );
+  });
+
+  it("turns each new bench to face the water", () => {
+    const known = new Set(dry.map((item) => `${item.kind}${item.position}`));
+    const added = wet(9).filter(
+      (item) => item.kind === "bench" && !known.has(`${item.kind}${item.position}`),
+    );
+    expect(added.length).toBeGreaterThan(0);
+    for (const { heading } of added) expect(Math.abs(Math.sin(heading))).toBeGreaterThan(0.99);
+  });
+
+  it("keeps the bins on the kerb line, the benches by the water", () => {
+    for (const bin of bins(wet(9))) expect(Math.abs(bin.position[1]) - 4).toBeLessThan(2);
+  });
+
+  it("sets out nothing without water behind the road", () => {
+    expect(bins(dry)).toEqual([]);
+  });
+
+  it("sets out nothing where the water is too close to walk beside", () => {
+    expect(bins(wet(2.5))).toEqual([]);
+  });
+
+  it("sets out nothing on a bridge", () => {
+    const bridge: Road = { ...embankment, bridge: true };
+    const items = scatterStreetLife({ ...empty, roads: [bridge] }, waterAt(9));
+    expect(bins(items)).toEqual([]);
   });
 });

@@ -319,6 +319,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - At least half of the shops in the pickup frame have dressing.
 - **Mobile:** scatter density per profile, as now.
 - **Deps:** Façades-plan Phase 3 entrances. Level design and crowd work keep hail kerbs clear (P0-13/14).
+- **Status (Phase 3.8):** ENV-17 mostly done. Six props, shop clusters by trade, plaza clusters and the embankment rhythm are in; see [[Client#Block dressing]]. Open: 39 % (not 50 %) of the shops in the pickup frame are dressed because their pavement is narrower than 2 m plus the cluster, and the `trafalgar` bare-area check has no city to run on. The atlas stays 1024.
 
 ### T11 · Waterfront kit and water tune: ENV-18, 19 (M, build + tune)
 

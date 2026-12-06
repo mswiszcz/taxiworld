@@ -414,6 +414,7 @@ export class CityView {
       city,
       {
         isFree: (x, y, r) => !world.isBlocked(x, y, r) && !world.isInWater(x, y),
+        isWater: (x, y) => world.isInWater(x, y),
       },
       settings.density,
       keepouts,
