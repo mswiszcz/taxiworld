@@ -127,6 +127,40 @@ The look baseline for the [[Low-Poly Fidelity Plan]], captured on 2026-12-05 at 
 - Low, which has no post chain, renders the asphalt lilac-grey (`#615D63`, L 0.37) and scores 3–4 points higher on corner and pickup.
 - **Root cause of the navy road (found in Phase 1):** not the post chain. The corner and pickup cameras look almost into the south-west sun, and the "sunlit" asphalt and pavement probes sat in real building shadow. `low` has no shadow map, so it lights the same ground with the full sun. Evidence on the same frames: desktop with the composer bypassed (direct render) still reads `#2A3349` 0.20; desktop with `castShadow` off reads `#5F5C62` 0.36; phone pickup goes 0.21 → 0.40 with `castShadow` off. The post chain moves road probes by ≤ 0.02 (the vignette darkens the sky corner probe). The navy hue and the crush come from the shade light: a near-white hemisphere fill at 1.6, the blue sky environment at 0.26, a dark road albedo and Neutral's toe. The Phase 1 rig fixes that. The corner and pickup probe boxes now sit on ground that is lit or shaded as named (see [[Client#Look metrics]]), so their Phase 0 `sunlitAsphalt` and `sunlitPavement` values are shade values.
 
+### Phase 1 light track (before → after)
+
+Track L of [[Low-Poly Fidelity Plan#Phase 1 · Light, value and framing (about 1.5 weeks; biggest win per hour)]]: the dark-road root cause, the graded tone curve, the daylight rig, sky reflections, aerial perspective and lamp glow, measured alone on branch `p1-light` (the wall, ground and camera tracks are not in these numbers). Both runs use the corrected probe boxes; "before" is `bbbfd1d` plus that fix. Calls drop by 3–4 on every frame: the own cab's four halo sprites become one shared layer.
+
+| Preset  | Profile | Median L    | p95 L       | L > 0.85    | L < 0.15      | Sat > 0.5     | Calls     |
+| ------- | ------- | ----------- | ----------- | ----------- | ------------- | ------------- | --------- |
+| corner  | desktop | 0.25 → 0.35 | 0.63 → 0.75 | 0.0 → 0.4 % | 4.7 → 3.6 %   | 14.3 → 13.7 % | 239 → 236 |
+| corner  | phone   | 0.26 → 0.35 | 0.64 → 0.75 | 0.0 → 0.4 % | 4.1 → 3.4 %   | 14.7 → 13.2 % | 219 → 215 |
+| corner  | low     | 0.40 → 0.49 | 0.73 → 0.81 | 0.8 → 1.2 % | 3.2 → 3.4 %   | 10.4 → 12.9 % | 140 → 137 |
+| pickup  | desktop | 0.39 → 0.48 | 0.63 → 0.72 | 0.1 → 0.5 % | 13.4 → 11.7 % | 27.6 → 23.3 % | 228 → 225 |
+| pickup  | phone   | 0.39 → 0.44 | 0.63 → 0.73 | 0.0 → 0.5 % | 12.7 → 11.6 % | 26.3 → 23.6 % | 209 → 205 |
+| pickup  | low     | 0.44 → 0.51 | 0.75 → 0.83 | 0.1 → 0.7 % | 11.9 → 11.2 % | 25.7 → 23.7 % | 137 → 134 |
+| traffic | desktop | 0.49 → 0.55 | 0.84 → 0.88 | 4.0 → 7.8 % | 4.7 → 3.6 %   | 31.4 → 34.7 % | 223 → 220 |
+| traffic | phone   | 0.50 → 0.56 | 0.84 → 0.88 | 4.0 → 7.8 % | 4.1 → 3.3 %   | 30.7 → 34.2 % | 199 → 195 |
+| traffic | low     | 0.52 → 0.56 | 0.85 → 0.88 | 4.5 → 8.1 % | 3.7 → 3.3 %   | 27.9 → 34.1 % | 135 → 132 |
+
+| Preset  | Profile | Asphalt lit                     | Asphalt shade                   | Pavement lit                    | Pavement shade                  | Wall sun                        | Wall shade                      | Sky zenith                      | Cab side                        |
+| ------- | ------- | ------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- |
+| corner  | desktop | `#636066` 0.38 → `#87747E` 0.47 | `#222C44` 0.17 → `#4B4767` 0.29 | `#B3A8A1` 0.67 → `#E4C5B3` 0.79 | `#727682` 0.46 → `#A398A4` 0.61 | `#A3A276` 0.62 → `#DAB973` 0.73 | —                               | `#7E9EDF` 0.61 → `#8DB3FF` 0.69 | `#856D0B` 0.42 → `#CDAF3C` 0.68 |
+| corner  | phone   | `#625E65` 0.37 → `#85727C` 0.47 | `#222C44` 0.17 → `#4B4767` 0.29 | `#B2A7A1` 0.66 → `#E3C4B3` 0.79 | `#727682` 0.46 → `#A499A4` 0.61 | `#A3A276` 0.62 → `#DAB973` 0.73 | —                               | `#7E9EDF` 0.61 → `#8DB3FF` 0.69 | `#856D0B` 0.42 → `#CBAD3D` 0.67 |
+| corner  | low     | `#646167` 0.38 → `#84717B` 0.46 | `#605C63` 0.37 → `#806E78` 0.45 | `#C0B5AE` 0.72 → `#E4C4B3` 0.79 | `#C3B7B0` 0.73 → `#E7C7B6` 0.80 | `#A2A177` 0.62 → `#DAB873` 0.73 | —                               | `#8CACF0` 0.67 → `#8DB3FF` 0.69 | `#836C11` 0.42 → `#CBAD3D` 0.67 |
+| pickup  | desktop | —                               | `#303A52` 0.23 → `#595372` 0.34 | —                               | `#7B7E8A` 0.50 → `#AA9EA8` 0.63 | `#6886A4` 0.51 → `#8D99AF` 0.60 | —                               | `#C5D6ED` 0.83 → `#D1E1F9` 0.88 | `#67530D` 0.32 → `#967719` 0.47 |
+| pickup  | phone   | —                               | `#2F3952` 0.22 → `#575272` 0.33 | —                               | `#7B7E8A` 0.50 → `#AA9EA8` 0.63 | `#6886A4` 0.51 → `#8C99AF` 0.60 | —                               | `#C5D6ED` 0.83 → `#D1E1F9` 0.88 | `#69550E` 0.33 → `#99781A` 0.47 |
+| pickup  | low     | —                               | `#6D696E` 0.42 → `#8C777F` 0.49 | —                               | `#CABDB4` 0.75 → `#F0CDBA` 0.83 | `#6986A2` 0.51 → `#8C99AF` 0.60 | —                               | `#C9D9F0` 0.84 → `#D1E1F9` 0.88 | `#675513` 0.33 → `#99781A` 0.47 |
+| traffic | desktop | `#5D5960` 0.35 → `#826F7A` 0.45 | —                               | `#B0A591` 0.65 → `#E4BE94` 0.76 | —                               | `#7F704A` 0.44 → `#B08149` 0.53 | `#413C2D` 0.24 → `#664B31` 0.31 | `#1B7EF5` 0.45 → `#1B83FF` 0.46 | `#CC960F` 0.60 → `#FAC141` 0.77 |
+| traffic | phone   | `#5D5960` 0.35 → `#826F7A` 0.45 | —                               | `#B3A893` 0.66 → `#E8C297` 0.78 | —                               | `#82734D` 0.45 → `#B3844B` 0.54 | `#423C2E` 0.24 → `#674C32` 0.31 | `#1B7EF5` 0.45 → `#1B83FF` 0.46 | `#CC970F` 0.60 → `#F9C041` 0.76 |
+| traffic | low     | `#615D63` 0.37 → `#826F7A` 0.45 | —                               | `#C4B8A3` 0.73 → `#EBC498` 0.79 | —                               | `#837451` 0.46 → `#B3844B` 0.54 | `#474233` 0.26 → `#664B31` 0.31 | `#217FF1` 0.45 → `#1B83FF` 0.46 | `#C89616` 0.59 → `#F9C041` 0.76 |
+
+**What changed.**
+
+- Phone now matches desktop within ΔE 1.6 on every lit probe except the cab roof (3.6–4.1, desktop's GTAO darkens it), with one render pass and no composer. Low matches desktop within ΔE 2.3 on every probe that is sunlit on desktop; it was 4.8–7.1 on pavement and 5.4 on sky. Low's shaded probes still read sunlit ground because low has no shadow map (static shadows are Phase 5, D9).
+- Road value is on target everywhere: lit 0.45–0.47, shade 0.29–0.34 in the palette's blue-violet (`#4B4767`, `#595372` against `#5A5470`). The cab side gains 0.17–0.26 and is now 0.21–0.32 over lit asphalt where the cab is lit.
+- Still short: p95 and the bright share on corner and pickup (0.72–0.75 and 0.4–0.5 %), because both look into the sun and most of their frame is shade; and the saturated share on corner (13 %), where the olive walls belong to the wall track. Traffic meets rows 1, 2 and 5.
+
 ## Loop log
 
 | Date       | Branch               | Item                                                                        | Before | After                           | Notes                           |
