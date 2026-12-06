@@ -484,3 +484,71 @@ describe("passenger kinds", () => {
     });
   });
 });
+
+describe("viewpoint approaches", () => {
+  const route: Pick<CityData, "spawnPoints" | "landmarks"> = {
+    spawnPoints: [
+      [0, 0],
+      [40, 0],
+      [80, 0],
+      [600, 0],
+      [760, 0],
+    ],
+    landmarks: [
+      { id: "near", name: "Near", position: [400, 0] },
+      { id: "tower", name: "Tower", position: [800, 40] },
+    ],
+  };
+  const routeDropoffs: Vec2[] = [
+    [400, 0],
+    [800, 0],
+  ];
+  const towerStop = { landmark: 1, stop: 3 };
+  const always = () => 0;
+
+  function approachPool(approaches = [towerStop], share: number = CUSTOMERS.approachShare) {
+    return new CustomerPool(route, routeDropoffs, [], always, approaches, share);
+  }
+
+  function spawned(customers: CustomerPool, count: number) {
+    customers.replenish(count, [], 0);
+    return customers.all;
+  }
+
+  describe("with an approach stop", () => {
+    it("spawns there bound for the landmark", () => {
+      const [first] = spawned(approachPool(), 1);
+      expect(first).toMatchObject({ position: [600, 0], destinationIndex: 1 });
+      expect(first!.destination.id).toBe("tower");
+    });
+
+    it("keeps one customer per stop", () => {
+      const customers = spawned(approachPool(), 3);
+      expect(customers.filter((customer) => customer.position[0] === 600)).toHaveLength(1);
+    });
+  });
+
+  describe("with a zero share", () => {
+    it("spawns nobody there", () => {
+      const customers = spawned(approachPool([towerStop], 0), 3);
+      expect(customers.map((customer) => customer.position[0])).toEqual([0, 40, 80]);
+    });
+  });
+
+  describe("with a stop near the drop-off", () => {
+    it("ignores the approach", () => {
+      const close = { landmark: 1, stop: 4 };
+      expect(Math.hypot(760 - 800, 0)).toBeLessThan(CUSTOMERS.minFareDistance);
+      const [first] = spawned(approachPool([close]), 1);
+      expect(first!.position).toEqual([0, 0]);
+    });
+  });
+
+  describe("without the landmark's drop-off", () => {
+    it("ignores the approach", () => {
+      const customers = new CustomerPool(route, [routeDropoffs[0]!, null], [], always, [towerStop]);
+      const [first] = spawned(customers, 1);
+      expect(first!.position).toEqual([0, 0]);
+    });
+  });
+});
