@@ -38,7 +38,7 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 - `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.37, metalness 0.12, reflecting the sky environment, for a toy-glossy look.
 - Hemisphere light (pale lilac `#DCD6E2` sky, warm `#BFA07F` ground, intensity 2.75) + one warm directional sun (`#FFE0B8`, intensity 3.0, about 53° elevation from the south-west, a fixed midday) with soft shadows; a graded tone curve (Neutral, then saturation 1.18, contrast 1.06, cool shadows and warm highlights) on every profile, exposure 1.1, sRGB output. Targets: lit road L 0.38–0.48, shaded road 0.26–0.34 and blue-violet, sunlit stone about 0.70 (see [[Fidelity Gap - Art Direction#Look scorecard]]).
-- Post: desktop runs GTAO and bloom on emissive/bright; phone and low render direct. The grade is in the tone curve, so all three match; the vignette is a CSS overlay. Speed lines and FOV kick at high speed.
+- Post: desktop runs bloom on emissive/bright; phone and low render direct. There is no screen-space AO: models carry baked vertex AO on every profile (see Assets pipeline). The grade is in the tone curve, so all three match; the vignette is a CSS overlay. Speed lines and FOV kick at high speed.
 - Distance: light-blue linear fog from 300 m, matching the horizon colour.
 
 ## Characters
@@ -64,6 +64,8 @@ Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box lim
   `tools/art/check.test.ts` runs the same check, so `npm test` fails on a regression. The pure rules live in `tools/art/budget.ts`.
 
 - **Export gate:** `export(roots, filename)` in `tools/art/common.py` reads the family's `trisPerRoot` from `budgets.json`, prints each root's count and exits non-zero without writing the file when a root is over budget, or when no family lists the file. `citykit.py` exports (landmarks, street props) are only covered by `art:check`.
+- **Vertex AO:** `bake_vertex_ao(roots)` in `tools/art/common.py` runs a Cycles AO bake (48 samples, 0.9 m distance, strength 0.8) into the float point attribute `_ao` (1 = open) of every mesh under each root, one root at a time over a ground plane when the root rests on z = 0. Call it before `export`; the exporter writes it as `_AO` (`export_attributes`), GLTFLoader exposes it as `_ao`, and the client renames it `ao`. `vehicles.py` (not `cabbie.glb`), `characters.py` (pedestrians), `animals.py`, `city_props.py` and `prop_atlas.py` call it. The cab track calls it from `cabbie.py` itself. The attribute costs 4 bytes per vertex plus an accessor per primitive, and stops the exporter sharing identical wheels: `traffic.glb` 153 → 250 KB, all models together 1.90 → 2.14 MB (budget 3 MB) (see [[UI and VFX]] for the render side).
+- **Client contract:** `bakeModel`, `bakeTinted` and `bakeAnimal` always output `ao` (1 where nothing was baked), so merged, `BatchedMesh` and instanced geometry stays consistent. A material opts in with `withVertexAo(material)` (`render/vertexAo.ts`): the `USE_VERTEX_AO` define makes `aomap_fragment` multiply indirect diffuse and specular by `vAo`. Direct sun light is untouched. Opted in: traffic, figures and passengers (`tintMaterial`), animals, street props and trees, smashable props, closures, boats and gulls.
 
 ## Related
 

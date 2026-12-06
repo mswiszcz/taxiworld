@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from "three";
+import { BoxGeometry, BufferAttribute, Group, Mesh, MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { bakeModel } from "./modelBake.ts";
 
@@ -32,6 +32,34 @@ describe("bakeModel", () => {
       const { solid } = bakeModel(root);
       expect(solid?.getAttribute("uv")).toBeUndefined();
       expect(solid?.getAttribute("color").getX(0)).toBe(1);
+    });
+  });
+
+  describe("with a baked occlusion attribute", () => {
+    function occluded(): Mesh {
+      const geometry = new BoxGeometry();
+      geometry.setAttribute("_ao", new BufferAttribute(new Float32Array(24).fill(0.4), 1));
+      return new Mesh(geometry, new MeshStandardMaterial());
+    }
+
+    it("keeps it as ao", () => {
+      const { solid } = bakeModel(occluded());
+      expect(solid?.getAttribute("ao").getX(5)).toBeCloseTo(0.4);
+    });
+
+    it("keeps it on glowing faces", () => {
+      const root = new Group();
+      const lamp = occluded();
+      lamp.material = new MeshStandardMaterial({ emissive: "#ffffff" });
+      root.add(lamp);
+      expect(bakeModel(root).glow?.getAttribute("ao").getX(5)).toBeCloseTo(0.4);
+    });
+  });
+
+  describe("without a baked occlusion attribute", () => {
+    it("leaves every vertex fully open", () => {
+      const { solid } = bakeModel(new Mesh(new BoxGeometry(), new MeshStandardMaterial()));
+      expect(solid?.getAttribute("ao").getX(7)).toBe(1);
     });
   });
 });

@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import (  # noqa: E402
     Builder,
+    bake_vertex_ao,
     beam,
     box,
     clear_materials,
@@ -405,6 +406,7 @@ def build():
     reset_scene()
     clear_materials()
     roots = [dog(), cat(), fox(), squirrel(), pigeon(), duck(), swan(), horse(), ball()]
+    bake_vertex_ao(roots)
     export(roots, "animals.glb")
 
 

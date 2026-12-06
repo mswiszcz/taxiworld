@@ -20,6 +20,7 @@ import {
   type Texture,
 } from "three";
 import "./flatNormals.ts";
+import "./vertexAo.ts";
 import { EXPOSURE } from "./toneCurve.ts";
 import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";

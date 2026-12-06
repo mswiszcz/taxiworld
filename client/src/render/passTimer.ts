@@ -1,6 +1,6 @@
 import type { WebGLRenderer } from "three";
 
-export type PassName = "scene" | "gtao" | "bloom" | "output";
+export type PassName = "scene" | "bloom" | "output";
 export type PassTimes = Partial<Record<PassName, number>>;
 
 export interface PassTiming {

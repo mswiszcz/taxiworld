@@ -7,36 +7,18 @@ export interface BloomSettings {
   ceiling: number;
 }
 
-export interface OcclusionSettings {
-  resolution: number;
-  radius: number;
-  thickness: number;
-  distanceFallOff: number;
-  samples: number;
-  intensity: number;
-}
-
 export interface PostSettings {
   bloom: BloomSettings;
-  occlusion: OcclusionSettings;
   samples: number;
 }
 
 const BLOOM: BloomSettings = { strength: 0.45, radius: 0.35, threshold: 1.7, ceiling: 16 };
-const OCCLUSION: OcclusionSettings = {
-  resolution: 0.5,
-  radius: 1.6,
-  thickness: 1.5,
-  distanceFallOff: 1,
-  samples: 12,
-  intensity: 0.85,
-};
 const MSAA_SAMPLES = 4;
 
 export function postSettings(level: PostLevel): PostSettings | undefined {
   switch (level) {
     case "full":
-      return { bloom: BLOOM, occlusion: OCCLUSION, samples: MSAA_SAMPLES };
+      return { bloom: BLOOM, samples: MSAA_SAMPLES };
     case "off":
       return undefined;
   }

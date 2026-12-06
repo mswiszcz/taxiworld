@@ -15,6 +15,7 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { bakedAo, withVertexAo } from "../vertexAo.ts";
 
 const PARTS = [
   "body",
@@ -74,6 +75,7 @@ export function animalMaterial(bound: boolean): MeshStandardMaterial {
     flatShading: true,
   });
   if (bound) material.defines = { BOUND_GAIT: "" };
+  withVertexAo(material);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -112,6 +114,7 @@ export function bakeAnimal(root: Object3D): BufferGeometry {
     pivot.setFromMatrixPosition(matrix.multiplyMatrices(toRoot, node.matrixWorld));
     const geometry = (object.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(matrix.multiplyMatrices(toRoot, object.matrixWorld));
+    const ao = bakedAo(geometry);
     for (const name of Object.keys(geometry.attributes)) {
       if (name !== "position") geometry.deleteAttribute(name);
     }
@@ -128,6 +131,7 @@ export function bakeAnimal(root: Object3D): BufferGeometry {
     geometry.setAttribute("tint", fill(1, [tint]));
     geometry.setAttribute("part", fill(1, [id]));
     geometry.setAttribute("pivot", fill(3, pivot.toArray()));
+    geometry.setAttribute("ao", ao);
     parts.push(geometry);
   });
   const merged = parts.length > 0 ? mergeGeometries(parts, false) : null;
@@ -148,6 +152,7 @@ function standIn(): BufferGeometry {
   ] as const) {
     box.setAttribute(name, new BufferAttribute(new Float32Array(count * size), size));
   }
+  box.setAttribute("ao", new BufferAttribute(new Float32Array(count).fill(1), 1));
   return box;
 }
 
