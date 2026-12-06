@@ -9,6 +9,8 @@ import {
   LICENCE_GRADES,
   NEXT_SHIFT_SECONDS,
   NITRO,
+  PASSENGERS,
+  PASSENGER_KINDS,
   PICKUP_RADIUS,
   POACH,
   SPLASH_PENALTY_SECONDS,
@@ -63,6 +65,14 @@ export function howToPlay(): HTMLElement {
         "Want an arrow above your cab too? Press G or switch it on in Settings.",
         "Want an arrow above your cab too? Switch it on in Settings.",
       ),
+    ),
+    section(
+      "Passengers",
+      "A badge above a customer shows what kind of passenger they are.",
+      ...PASSENGER_KINDS.filter((kind) => kind !== "regular").map((kind) => {
+        const { label, pitch } = PASSENGERS[kind];
+        return `${label}: ${pitch.replace(/\.$/, "")}.`;
+      }),
     ),
     section(
       "Pick up",

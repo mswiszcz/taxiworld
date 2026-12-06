@@ -50,8 +50,9 @@ import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
 import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
-import { itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
+import { formatMoney, itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
+import { fareReadout, passengerLabel, scareToast, sightToast } from "../game/passengerCopy.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -614,7 +615,7 @@ export class Match {
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
     this.coinRun?.snapshot(snapshot.coins, this.time);
-    this.show?.shift(snapshot.self.onShift, snapshot.self.fare?.tips, this.time);
+    this.show?.shift(snapshot.self.onShift, this.time);
     if (snapshot.self.tier !== this.ownTier) this.rebuildOwnRig(snapshot.self.tier);
   }
 
@@ -669,18 +670,29 @@ export class Match {
       case "pickup":
         this.passengerColor = this.customerColor(event.customerId);
         this.passengerName = nameFromSeed(event.customerId);
-        this.announcePickup(event.customerId);
+        this.announcePickup(event);
         this.effectAtCab((x, y, z) => this.effects?.pickupBurst(x, y, z));
         buzz(BUZZ_SHORT);
         return;
       case "dropoff":
         this.show?.dropoff(this.time, event);
-        hud.resetCombo();
+        if (event.stopsLeft === 0) hud.resetCombo();
+        if (event.stopsLeft > 0 && event.next !== null)
+          hud.toast(`Next stop: ${this.landmarkName(event.next) ?? "the next stop"}`);
         this.effectAtCab((x, y, z) => {
           this.effects?.dropoffBurst(x, y, z);
           this.effects?.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
         });
         buzz(BUZZ_LONG);
+        return;
+      case "scare":
+        hud.toast(scareToast(event.bonus, formatMoney), "bad");
+        return;
+      case "sight":
+        hud.toast(
+          sightToast(event.amount, this.landmarkName(event.landmark) ?? "a landmark", formatMoney),
+          "good",
+        );
         return;
       case "fareFailed":
         hud.toast("Too slow! Your customer bailed.", "bad");
@@ -865,16 +877,24 @@ export class Match {
     return cab && [cab.x, cab.y];
   }
 
-  private announcePickup(customerId: number): void {
-    const customer = this.snapshot?.customers.find((candidate) => candidate.id === customerId);
+  private landmarkName(index: number): string | undefined {
+    return this.city?.landmarks[index]?.name;
+  }
+
+  private announcePickup(event: Extract<GameEvent, { kind: "pickup" }>): void {
+    const customer = this.snapshot?.customers.find(
+      (candidate) => candidate.id === event.customerId,
+    );
     const landmark = customer && this.city?.landmarks[customer.destination];
     const from: Vec2 = customer ? [customer.x, customer.y] : [0, 0];
     this.show?.pickup(
       this.time,
-      customerId,
+      event.customerId,
       from,
       (customer && this.dropoffs[customer.destination]) ?? from,
       landmark?.name ?? "the destination",
+      event.passenger,
+      event.stops,
     );
   }
 
@@ -1525,6 +1545,9 @@ export class Match {
             timeLeft: fare.timeLeft,
             timeLimit: fare.timeLimit,
             rating: ratingLabel(ratingWindow(fare.timeLeft, fare.timeLimit)),
+            passenger: fare.passenger,
+            label: passengerLabel(fare.passenger),
+            readout: fareReadout(fare, formatMoney),
           }
         : undefined,
       objective:
