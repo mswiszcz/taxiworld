@@ -55,12 +55,12 @@ Guest ownership: the inventory tables key on `owner_id text` like wallets, stars
 | cabbie   | (unchanged)        | (unchanged)                                           |         | 0     |          |              |              |         |          |      |           |      |        |             |
 | roadster | (unchanged)        | (unchanged)                                           |         | 0     |          |              |              |         |          |      |           |      |        |             |
 | hatch    | (unchanged)        | (unchanged)                                           |         | 0     |          |              |              |         |          |      |           |      |        |             |
-| bus      | Double Decker      | Heavy, slow off the line, and nothing argues with it. | #d2232a | 900   | 41       | 8            | 12           | 24      | 2.1      | 8    | 3.4       | 2.6  | 2.5    | 16          |
-| float    | Dawn Float         | Silent, slow, and gone before the lights change.      | #f3ead2 | 400   | 30       | 9            | 22           | 30      | 3.0      | 9    | 3.8       | 1.2  | 2.0    | 10          |
+| bus      | Double Decker      | Heavy, slow off the line, and nothing argues with it. | #d2232a | 900   | 41       | 8            | 12           | 24      | 2.3      | 8    | 3.4       | 2.6  | 2.5    | 16          |
+| float    | Dawn Float         | Silent, slow, and gone before the lights change.      | #f3ead2 | 400   | 33.5     | 9            | 20           | 30      | 3.0      | 8    | 3.8       | 1.2  | 2.0    | 11          |
 | tuktuk   | Brick Lane Tuk-Tuk | Fits anywhere. Gets shoved by everything.             | #f6c21a | 550   | 35       | 10           | 18           | 30      | 3.4      | 8    | 4.0       | 0.6  | 1.5    | 10          |
 | icecream | Ninety-Nine Van    | Tall, tippy, born to slide.                           | #ff9ec4 | 700   | 37       | 9            | 15           | 27      | 2.7      | 7    | 4.6       | 1.5  | 2.3    | 13          |
 
-`performanceIndex` (from `shared/src/tuning.ts`): cabbie 14.515, roadster 13.980, hatch 15.172, bus 14.108, float 15.010, tuktuk 14.694, icecream 14.498.
+`performanceIndex` (from `shared/src/tuning.ts`): cabbie 14.515, roadster 13.980, hatch 15.172, bus 14.301, float 15.128, tuktuk 14.694, icecream 14.498.
 
 **Sidegrade rule (invariant test):** for every cab with `price > 0`, `performanceIndex` is not above the highest and not below the lowest `performanceIndex` among cabs with `price === 0`. `radius` never exceeds `MAX_CAR_RADIUS` (`shared/src/physics.ts`).
 
