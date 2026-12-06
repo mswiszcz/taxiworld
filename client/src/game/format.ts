@@ -106,9 +106,11 @@ function canLogIn(accounts: Accounts): boolean {
   return accounts.allowsOwnAccounts || accounts.accountsAvailable;
 }
 
-export function guestKeepPrompt(accounts: Accounts, _currency: string): string | undefined {
+export function guestKeepPrompt(accounts: Accounts): string | undefined {
   if (!canLogIn(accounts)) return undefined;
-  return "Register to keep your cabs on any device and join the leaderboard.";
+  return accounts.allowsOwnAccounts
+    ? "Register to keep your cabs on any device and join the leaderboard."
+    : "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.";
 }
 
 export function guestLoginHint(accounts: Accounts): string | undefined {

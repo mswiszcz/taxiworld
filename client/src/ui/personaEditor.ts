@@ -292,10 +292,15 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   }
 
   const randomise = button({}, () => update(randomPersona(Math.random)), "Randomise");
-  const registerCta = button(
-    { class: "persona-buy", "data-key": "register" },
-    () => options.register(),
-    "Register to keep your cabs on any device and join the leaderboard.",
+  const registerCta = el(
+    "div",
+    {},
+    el(
+      "p",
+      { class: "persona-locked-line" },
+      "Register to keep your cabs on any device and join the leaderboard.",
+    ),
+    button({ class: "persona-buy", "data-key": "register" }, () => options.register(), "Register"),
   );
   const done = button(
     { class: "persona-done" },

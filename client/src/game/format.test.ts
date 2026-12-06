@@ -161,24 +161,24 @@ describe("poachNotice", () => {
 describe("guestKeepPrompt", () => {
   describe("with own accounts", () => {
     it("asks to register", () => {
-      expect(
-        guestKeepPrompt({ allowsOwnAccounts: true, accountsAvailable: false }, "Cab Coins"),
-      ).toBe("Register to keep your cabs on any device and join the leaderboard.");
+      expect(guestKeepPrompt({ allowsOwnAccounts: true, accountsAvailable: false })).toBe(
+        "Register to keep your cabs on any device and join the leaderboard.",
+      );
     });
   });
 
   describe("with portal accounts", () => {
-    it("asks to register", () => {
-      expect(
-        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: true }, "Cab Coins"),
-      ).toBe("Register to keep your cabs on any device and join the leaderboard.");
+    it("asks to log in with CrazyGames", () => {
+      expect(guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: true })).toBe(
+        "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.",
+      );
     });
   });
 
   describe("without any accounts", () => {
     it("asks nothing", () => {
       expect(
-        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: false }, "Cab Coins"),
+        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: false }),
       ).toBeUndefined();
     });
   });

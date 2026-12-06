@@ -224,7 +224,7 @@ export function garage({
 
   function ctaPrompt(): string {
     if (!platform.allowsOwnAccounts)
-      return "Log in with CrazyGames to keep your Cab Coins and shop.";
+      return "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.";
     return "Register to keep your cabs on any device and join the leaderboard.";
   }
 
@@ -319,7 +319,7 @@ export function garage({
   }
 
   function itemFooter(item: ShopItemId, name: string): HTMLElement {
-    const view = itemView(shop, item, car(), !token);
+    const view = itemView(shop, item, car());
     const verb = ACTION_VERBS[view.action];
     const button = verb
       ? el(
