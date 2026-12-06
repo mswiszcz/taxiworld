@@ -112,7 +112,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 
 ### Tips
 
-- Each style tip paid while carrying (drift, close shave, hop, air, smash) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
+- Each style tip paid while carrying (drift, close shave, air, smash) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
 - `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no nitro refill from tips, no tip stats. A smash pays nothing either.
 - The Poach tip is never multiplied.
 
