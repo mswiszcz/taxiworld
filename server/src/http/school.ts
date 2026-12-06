@@ -1,7 +1,7 @@
 import {
   LESSONS,
-  LESSON_IDS,
   SCHOOL,
+  isLessonId,
   isPossibleScore,
   starsFor,
   type LessonResultResponse,
@@ -16,9 +16,9 @@ import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { WalletRepository } from "../db/wallet.ts";
 import { authenticate, sessionOf } from "./authenticate.ts";
 
-export const SCHOOL_RATE_LIMIT = { max: 30, timeWindow: "1 minute" } as const;
+const SCHOOL_RATE_LIMIT = { max: 30, timeWindow: "1 minute" } as const;
 
-const resultSchema = z.object({ lesson: z.enum(LESSON_IDS), score: z.number() });
+const resultSchema = z.object({ lesson: z.string(), score: z.number() });
 
 export interface SchoolDeps {
   pool: Pool;
@@ -45,7 +45,10 @@ export function registerSchoolRoutes(
     async (request, reply) => {
       const ownerId = sessionOf(request).identity.id;
       const parsed = resultSchema.safeParse(request.body);
-      if (!parsed.success) return reply.code(400).send({ error: "Unknown lesson" });
+      if (!parsed.success) return reply.code(400).send({ error: "Invalid result" });
+      if (!isLessonId(parsed.data.lesson)) {
+        return reply.code(400).send({ error: "Unknown lesson" });
+      }
       const lesson = LESSONS[parsed.data.lesson];
       const { score } = parsed.data;
       if (!isPossibleScore(lesson, score)) {

@@ -154,7 +154,8 @@ describe("POST /api/school/results", () => {
     it("rejects a wrong-shaped body", async () => {
       const response = await post({ lesson: slalom.id, score: "lots" });
       expect(response.statusCode).toBe(400);
-      expect(response.json()).toEqual({ error: "Unknown lesson" });
+      expect(response.json()).toEqual({ error: "Invalid result" });
+      expect(await storedStars(userId)).toEqual([]);
     });
 
     it.each([
