@@ -273,6 +273,14 @@ describe("hello", () => {
     expect(clientMessageSchema.parse(sent)).toMatchObject({ persona: defaultPersona("male") });
   });
 
+  it.each([
+    ["a missing persona", undefined],
+    ["a number persona", 42],
+  ])("rejects %s", (_case, persona) => {
+    const sent = { ...hello, city: "london", day: "2026-12-06", persona };
+    expect(clientMessageSchema.safeParse(sent).success).toBe(false);
+  });
+
   it("rejects a city and a party together", () => {
     const both = { ...hello, city: "london", day: "2026-12-06", party: "K7QX" };
     expect(clientMessageSchema.safeParse(both).success).toBe(false);

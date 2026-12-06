@@ -224,6 +224,7 @@ Intake for a piece:
 - Frame time against `main` is not measured: the headless browser renders in software.
 - Tall hair and hats reach into the cab's headliner when seated. From the chase camera the seat back hides most of the driver.
 - Party records in Redis written before the persona deploy have no persona for up to 10 minutes.
+- Party records in Redis (`server/src/game/partyStore.ts`) written before the item deploy hold version-1 persona strings. Clients draw those members as the default persona until they rejoin, which overwrites the member's persona (`Party.join` in `server/src/game/party.ts`), or the record expires after 10 minutes.
 - Rival figures show hair, hat and top only.
 - The end-of-round drift shot is not built. It has its own design.
 

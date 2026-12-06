@@ -77,7 +77,10 @@ const helloFields = {
   t: z.literal("hello"),
   token: z.string().min(1).max(200),
   car: z.enum(CAR_IDS),
-  persona: personaSchema.catch(() => defaultPersona("male")),
+  persona: z.string().transform((text) => {
+    const parsed = personaSchema.safeParse(text);
+    return parsed.success ? parsed.data : defaultPersona("male");
+  }),
   body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
 };
