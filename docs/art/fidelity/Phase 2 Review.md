@@ -199,3 +199,16 @@ On the phones (Poco M7 and OnePlus 15R), in a normal London shift:
 - [[Model Delivery]]
 - [[Low-Poly Fidelity Plan]]
 - [[Fidelity Gap - Vehicles and Characters]]
+
+## How to run the phone test
+
+The crowd test page measures the three crowd rendering paths on your phones ([[Client#Crowd test page]], plan 2.3). It takes about 10 minutes per phone.
+
+1. On the laptop, in the repo root: `npm run dev -w client -- --host`. Vite prints a `Network:` URL.
+2. Put the phone on the same Wi-Fi and open `http://<laptop-ip>:5173/dev/crowd.html` (`ipconfig getifaddr en0` gives the IP). Landscape is easiest.
+3. Let it settle for 15 s. Note the **Device** block: GPU, `WEBGL_multi_draw`, float and half-float linear, quality profile.
+4. For each variant (**A morph**, **B VAT**, **C static**) and each count (**60**, **100**, **160**), with **Shadows** on and then off: tap the buttons, wait 15 s, then tap **Copy results**.
+5. Paste each line into one message to me. If the paste fails, long-press the selected line in the box above the buttons and copy it.
+6. Repeat on the other phone. Also note whether A shows any popping, wrong shapes or a blank crowd (that is a failure on its own).
+
+What decides it: a variant is fine when `fps_10s` stays near the screen's refresh rate and `p95_ms` stays under about 25 ms at 160 figures with shadows on. If A fails and B passes, the crowd uses vertex animation textures; if both fail, it uses C2 frozen poses. The stand-in figure is about 1,300 triangles, more than a crowd figure will be, so a pass here is conservative.
