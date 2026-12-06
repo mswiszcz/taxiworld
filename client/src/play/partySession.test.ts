@@ -83,7 +83,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     code: "K7QX",
     link,
     session: { token: "t0k", user: { id: "me", username: "me", guest: true } },
-    loadout: { car: "cabbie", driver: "pearl" },
+    loadout: { car: "cabbie", driver: "pearl", body: "hackney" },
     platform: "crazygames",
     host,
     connect: (next) => {
@@ -128,6 +128,7 @@ describe("PartySession", () => {
       party: "K7QX",
       car: "cabbie",
       driver: "pearl",
+      body: "hackney",
       platform: "crazygames",
     });
   });

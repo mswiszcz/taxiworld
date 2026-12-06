@@ -1,8 +1,15 @@
 import {
+  CARS,
+  COSMETIC_IDS,
   COSMETICS,
+  LONDON_KINDS,
+  PART_SLOTS,
   TUNING_PARTS,
   WALLET,
+  cabBody,
   cabBuild,
+  fitsCar,
+  isPartSlot,
   isTuningPart,
   shopPrice,
   tunedSpec,
@@ -12,6 +19,7 @@ import {
   type CarSpec,
   type ChallengeView,
   type CosmeticId,
+  type CosmeticKind,
   type CosmeticLoadout,
   type ShopItemId,
   type ShopState,
@@ -41,6 +49,32 @@ function isEquipped(shop: ShopState, item: ShopItemId, car: CarId): boolean {
 
 export function shopCosmetics(shop: ShopState, car: CarId): CosmeticLoadout {
   return { ...shop.cosmetics, ...shop.parts[car] };
+}
+
+export const STYLE_TABS = {
+  paint: ["paint", "finish", "windowTint", "lightTint"],
+  decals: ["decalBand", "decalStripe", "decalGraphic"],
+  bodyKit: PART_SLOTS,
+  extras: ["roofSign", "trail", "horn", "outfit"],
+} as const satisfies Record<string, readonly CosmeticKind[]>;
+export type StyleTab = keyof typeof STYLE_TABS;
+
+export function styleLock(tab: StyleTab, car: CarId, body: CabBody): string | undefined {
+  const kinds: readonly CosmeticKind[] = STYLE_TABS[tab];
+  if (cabBody(car, body) === "london" && kinds.some((kind) => !LONDON_KINDS.includes(kind))) {
+    return "The London black cab keeps its black livery and stock body, so paint, decals and body kit are off. Pick the Hackney livery on the main screen to use them. Roof sign, trail and horn still apply.";
+  }
+  if (
+    tab === "bodyKit" &&
+    !COSMETIC_IDS.some((id) => isPartSlot(COSMETICS[id].kind) && fitsCar(id, car))
+  ) {
+    return `Body kits fit the ${CARS.cabbie.name} only for now.`;
+  }
+  return undefined;
+}
+
+export function tryOn(shop: ShopState, car: CarId, item: CosmeticId): CosmeticLoadout {
+  return { ...shopCosmetics(shop, car), [COSMETICS[item].kind]: item };
 }
 
 export function shopBuild(shop: ShopState, car: CarId, body: CabBody): CabBuild {

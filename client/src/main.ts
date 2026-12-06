@@ -370,6 +370,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
             city: "london",
             car: loadout.car,
             driver: loadout.driver,
+            body: loadout.body,
             platform: platform.id,
           }),
         }),

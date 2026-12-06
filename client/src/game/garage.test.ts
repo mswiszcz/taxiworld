@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { CARS, type ChallengeView, type ShopState } from "@taxiworld/shared";
-import { challengeRow, endsIn, formatCoins, itemView, partDeltas } from "./garage.ts";
+import {
+  challengeRow,
+  endsIn,
+  formatCoins,
+  itemView,
+  partDeltas,
+  styleLock,
+  tryOn,
+} from "./garage.ts";
 
 function shop(overrides: Partial<ShopState> = {}): ShopState {
   return {
@@ -169,5 +177,47 @@ describe("endsIn", () => {
 describe("formatCoins", () => {
   it("groups thousands", () => {
     expect(formatCoins(12345)).toBe("12,345 Cab Coins");
+  });
+});
+
+describe("styleLock", () => {
+  it("leaves the hackney cab open", () => {
+    expect(styleLock("paint", "cabbie", "hackney")).toBeUndefined();
+    expect(styleLock("bodyKit", "cabbie", "hackney")).toBeUndefined();
+  });
+
+  describe("with the London body", () => {
+    it.each(["paint", "decals", "bodyKit"] as const)("locks %s", (tab) => {
+      expect(styleLock(tab, "cabbie", "london")).toMatch(/London black cab/);
+    });
+
+    it("leaves extras open", () => {
+      expect(styleLock("extras", "cabbie", "london")).toBeUndefined();
+    });
+  });
+
+  describe("with another car", () => {
+    it("explains body kits are cab-only", () => {
+      expect(styleLock("bodyKit", "roadster", "hackney")).toMatch(/Hackney Classic only/);
+    });
+
+    it("ignores a stale London body", () => {
+      expect(styleLock("paint", "hatch", "london")).toBeUndefined();
+    });
+  });
+});
+
+describe("tryOn", () => {
+  it("swaps one slot over the equipped build", () => {
+    const state = shop({ cosmetics: { paint: "paintRacingGreen", horn: "hornDuck" } });
+    expect(tryOn(state, "cabbie", "paintThamesTeal")).toEqual({
+      paint: "paintThamesTeal",
+      horn: "hornDuck",
+    });
+  });
+
+  it("adds a part for the chosen car", () => {
+    const state = shop({ parts: { cabbie: { hood: "hoodScoop" }, roadster: {}, hatch: {} } });
+    expect(tryOn(state, "cabbie", "rimsDish")).toEqual({ hood: "hoodScoop", rims: "rimsDish" });
   });
 });
