@@ -276,10 +276,7 @@
   font-weight: 700;
   grid-column: 1;
   max-width: 100%;
-  overflow: hidden;
   padding: 1px 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .garage-state-unequip {
