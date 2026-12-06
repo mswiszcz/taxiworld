@@ -26,6 +26,8 @@ const RIM_EDGE = 0.055;
 const FIELD_RADIUS = 0.47;
 const LIP_RADIUS = 0.54;
 const HOOP_TUBE = 0.16;
+const HOOP_GAP = 0.2;
+const HOOP_RADIUS = COINS.ringRadius + COIN_RADIUS + HOOP_GAP;
 const BULB_RADIUS = 0.2;
 const FACE_TEXTURE_SIZE = 128;
 const TUBE_TEXEL = 0.25;
@@ -81,12 +83,12 @@ export function coinGeometry(): { rim: BufferGeometry; faces: BufferGeometry } {
 }
 
 export function hoopGeometry(): BufferGeometry {
-  const tube = new TorusGeometry(COINS.ringRadius, HOOP_TUBE, 6, 40);
+  const tube = new TorusGeometry(HOOP_RADIUS, HOOP_TUBE, 6, 40);
   const bulbs = Array.from({ length: HOOP_BULBS }, (_, index) => {
     const angle = (index / HOOP_BULBS) * Math.PI * 2;
     return new SphereGeometry(BULB_RADIUS, 4, 2).translate(
-      Math.cos(angle) * COINS.ringRadius,
-      Math.sin(angle) * COINS.ringRadius,
+      Math.cos(angle) * HOOP_RADIUS,
+      Math.sin(angle) * HOOP_RADIUS,
       0,
     );
   });
@@ -105,7 +107,7 @@ export function hoopGeometry(): BufferGeometry {
 export function hoopBulbOffsets(): { right: number; up: number }[] {
   return Array.from({ length: HOOP_BULBS }, (_, index) => {
     const angle = (index / HOOP_BULBS) * Math.PI * 2;
-    return { right: Math.cos(angle) * COINS.ringRadius, up: Math.sin(angle) * COINS.ringRadius };
+    return { right: Math.cos(angle) * HOOP_RADIUS, up: Math.sin(angle) * HOOP_RADIUS };
   });
 }
 

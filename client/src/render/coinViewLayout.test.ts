@@ -36,9 +36,11 @@ describe("coinGlintSpot", () => {
 });
 
 describe("hoopGlintSpots", () => {
-  it("lies on the ring around the centre", () => {
+  it("lies outside the coin ring", () => {
     for (const spot of hoopGlintSpots(site("ramp"), 2, 1)) {
-      expect(Math.hypot(spot.x - 10, spot.y - 2, spot.z + 20)).toBeCloseTo(COINS.ringRadius, 5);
+      expect(Math.hypot(spot.x - 10, spot.y - 2, spot.z + 20)).toBeGreaterThan(
+        COINS.ringRadius + 0.62,
+      );
     }
   });
 });

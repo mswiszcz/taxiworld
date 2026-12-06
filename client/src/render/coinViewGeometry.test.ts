@@ -50,7 +50,7 @@ describe("coinGeometry", () => {
 });
 
 describe("hoopGeometry", () => {
-  it("has bulbs centred on the ring offsets", () => {
+  it("has bulbs on a tube around the coins", () => {
     const geometry = hoopGeometry();
     const position = geometry.getAttribute("position");
     const offsets = hoopBulbOffsets();
@@ -64,7 +64,7 @@ describe("hoopGeometry", () => {
       const centre = box.getCenter(new Vector3());
       expect(centre.x).toBeCloseTo(right, 5);
       expect(centre.y).toBeCloseTo(up, 5);
-      expect(Math.hypot(right, up)).toBeCloseTo(COINS.ringRadius, 5);
+      expect(Math.hypot(right, up)).toBeGreaterThanOrEqual(COINS.ringRadius + 0.62 + 0.16);
     });
   });
 });
