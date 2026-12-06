@@ -72,7 +72,8 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
+import { CUSTOMER_HEX, customerRingGeometry } from "./models/people.ts";
+import { customerMarkerGeometry, customerMarkerMaterial } from "./models/peoplePin.ts";
 import { tintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
 import {
@@ -345,9 +346,13 @@ export class WorldView {
       this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false })),
       { colored: true },
     );
-    this.customerMarkers = this.layer(customerMarkerGeometry(), this.own(new MeshBasicMaterial()), {
-      colored: true,
-    });
+    this.customerMarkers = this.layer(
+      customerMarkerGeometry(),
+      this.own(customerMarkerMaterial()),
+      {
+        colored: true,
+      },
+    );
     const parcelMap = parcelTexture();
     this.owned.push(parcelMap);
     this.parcels = this.layer(

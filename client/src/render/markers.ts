@@ -1,8 +1,6 @@
 import {
   AdditiveBlending,
-  BoxGeometry,
   CanvasTexture,
-  CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
   Group,
@@ -13,7 +11,6 @@ import {
   MeshStandardMaterial,
   NearestFilter,
   PerspectiveCamera,
-  RingGeometry,
   Shape,
   SRGBColorSpace,
   Sprite,
@@ -28,6 +25,19 @@ import { DROPOFF_RADIUS } from "@taxiworld/shared";
 import { approachAngle } from "../game/angles.ts";
 import type { DropoffLabel } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
+import {
+  ATLAS_SIZE,
+  beaconGlowGeometry,
+  beaconSolidGeometry,
+  FENCE_CELLS,
+  fencePostCount,
+  FLAG_CELLS,
+  pickupGlow,
+  pickupGlowCount,
+  PLAIN_CELL,
+  poseGlow,
+  type PickupGlowLayout,
+} from "./markerGeometry.ts";
 
 const ARROW_HEIGHT = 3.1;
 const MOUNT_AHEAD = 7;
@@ -37,10 +47,8 @@ const ARROW_FULL = 4;
 const ARROW_SCALE = 0.62;
 const NOSE_DIP = 0.3;
 const TURN_RATE = 9;
-const COLUMN_HEIGHT = 60;
-const POLE_HEIGHT = 9;
-const FLAG_SIZE: [number, number] = [4.2, 2.8];
 const PICKUP_RADIUS = 2.4;
+const FROZEN_TIME = 0.37;
 export const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
 
 export function canvasTexture(
@@ -59,19 +67,35 @@ export function canvasTexture(
   return texture;
 }
 
-function checkerTexture(): Texture {
-  const texture = canvasTexture(6, 4, (context) => {
-    for (let x = 0; x < 6; x++) {
-      for (let y = 0; y < 4; y++) {
-        context.fillStyle = (x + y) % 2 === 0 ? "#1b1b1f" : "#ffffff";
-        context.fillRect(x, y, 1, 1);
+function markerAtlas(): Texture {
+  const [cols, rows] = ATLAS_SIZE;
+  const texture = canvasTexture(cols, rows, (context) => {
+    const fill = (col: number, row: number, color: string) => {
+      context.fillStyle = color;
+      context.fillRect(col, row, 1, 1);
+    };
+    for (let x = 0; x < FLAG_CELLS.cols; x++) {
+      for (let y = 0; y < FLAG_CELLS.rows; y++)
+        fill(x, y, (x + y) % 2 === 0 ? "#1b1b1f" : "#ffffff");
+    }
+    for (let x = 0; x < FENCE_CELLS.cols; x++) {
+      for (let y = 0; y < FENCE_CELLS.rows; y++) {
+        fill(FENCE_CELLS.col + x, FENCE_CELLS.row + y, (x + y) % 2 === 0 ? "#1b1b1f" : "#ffc21a");
       }
     }
+    for (let x = 0; x < FENCE_CELLS.cols; x++) fill(PLAIN_CELL.col + x, PLAIN_CELL.row, "#f4f1ea");
   });
   texture.magFilter = NearestFilter;
   texture.minFilter = NearestFilter;
   return texture;
 }
+
+export interface MarkerEffects {
+  vfx: number;
+  reducedMotion: boolean;
+}
+
+const FULL_EFFECTS: MarkerEffects = { vfx: 1, reducedMotion: false };
 
 const LABEL_WIDTH = 512;
 const LABEL_HEIGHT = 160;
@@ -260,9 +284,7 @@ export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
   private drawnLabel: DropoffLabel | undefined;
-  private readonly column: Mesh;
-  private readonly rings: Mesh[];
-  private readonly flag: Group;
+  private readonly glow: Mesh;
   private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
   private readonly viewport = new Vector2();
   private readonly eye = new Vector3();
@@ -270,72 +292,28 @@ export class DestinationBeacon {
   private readonly eyePoint: Point3 = [0, 0, 0];
   private readonly anchorPoint: Point3 = [0, 0, 0];
 
-  constructor(radius = DROPOFF_RADIUS) {
-    const glow = new MeshBasicMaterial({
-      color: "#3be37a",
+  constructor(
+    radius = DROPOFF_RADIUS,
+    private readonly effects: MarkerEffects = FULL_EFFECTS,
+  ) {
+    const glowMaterial = new MeshBasicMaterial({
+      vertexColors: true,
       transparent: true,
-      opacity: 0.22,
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
       fog: false,
     });
-    const columnGeometry = new CylinderGeometry(
-      radius * 0.55,
-      radius * 0.75,
-      COLUMN_HEIGHT,
-      24,
-      1,
-      true,
-    );
-    this.column = new Mesh(columnGeometry, glow);
-    this.column.position.y = COLUMN_HEIGHT / 2;
-    const ringMaterial = new MeshBasicMaterial({
-      color: "#5dff95",
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      side: DoubleSide,
-    });
-    const ringGeometry = new RingGeometry(radius - 1.1, radius, 64);
-    const innerGeometry = new RingGeometry(radius * 0.5, radius * 0.58, 48);
-    this.rings = [ringGeometry, innerGeometry].map((geometry) => {
-      const ring = new Mesh(geometry, ringMaterial);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.3;
-      return ring;
-    });
+    const glowGeometry = beaconGlowGeometry(radius);
+    this.glow = new Mesh(glowGeometry, glowMaterial);
 
-    const checker = checkerTexture();
-    const flagMaterial = new MeshStandardMaterial({
-      map: checker,
-      side: DoubleSide,
-      roughness: 0.7,
-    });
-    const poleMaterial = new MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.4 });
-    this.flag = new Group();
-    const poleGeometry = new CylinderGeometry(0.12, 0.12, POLE_HEIGHT, 8);
-    const pole = new Mesh(poleGeometry, poleMaterial);
-    pole.position.y = POLE_HEIGHT / 2;
-    const clothGeometry = new BoxGeometry(FLAG_SIZE[0], FLAG_SIZE[1], 0.05);
-    const cloth = new Mesh(clothGeometry, flagMaterial);
-    cloth.position.set(FLAG_SIZE[0] / 2 + 0.1, POLE_HEIGHT - FLAG_SIZE[1] / 2, 0);
-    this.flag.add(pole, cloth);
-    this.flag.position.set(radius * 0.6, 0, 0);
-    this.owned.push(
-      glow,
-      columnGeometry,
-      ringMaterial,
-      ringGeometry,
-      innerGeometry,
-      checker,
-      flagMaterial,
-      poleMaterial,
-      poleGeometry,
-      clothGeometry,
-    );
+    const atlas = markerAtlas();
+    const solidMaterial = new MeshBasicMaterial({ map: atlas, side: DoubleSide });
+    const solidGeometry = beaconSolidGeometry(radius, fencePostCount(effects.vfx));
+    const solid = new Mesh(solidGeometry, solidMaterial);
+    this.owned.push(glowMaterial, glowGeometry, atlas, solidMaterial, solidGeometry);
 
-    this.root.add(this.column, ...this.rings, this.flag);
+    this.root.add(this.glow, solid);
     this.root.visible = false;
   }
 
@@ -353,11 +331,8 @@ export class DestinationBeacon {
   }
 
   animate(time: number): void {
-    const pulse = 1 + Math.sin(time * 4) * 0.06;
-    this.rings[0]!.scale.set(pulse, pulse, 1);
-    this.rings[1]!.scale.set(2 - pulse, 2 - pulse, 1);
-    this.column.rotation.y = time * 0.5;
-    this.flag.rotation.y = Math.sin(time * 1.3) * 0.4;
+    const pulse = this.effects.reducedMotion ? 1 : 1 + Math.sin(time * 4) * 0.06;
+    this.glow.scale.set(pulse, 1, pulse);
   }
 
   dispose(): void {
@@ -416,46 +391,41 @@ export class DestinationBeacon {
 
 export class PickupRing {
   readonly root = new Group();
-  private readonly ring: Mesh;
-  private readonly halo: Mesh;
+  private readonly glow: Mesh;
+  private readonly positions: Float32Array;
+  private readonly layout: PickupGlowLayout;
   private readonly resources: { dispose: () => void }[];
 
-  constructor(radius = PICKUP_RADIUS) {
-    const ringMaterial = new MeshBasicMaterial({
-      color: "#b6ff3b",
+  constructor(
+    private readonly radius = PICKUP_RADIUS,
+    private readonly effects: MarkerEffects = FULL_EFFECTS,
+  ) {
+    const material = new MeshBasicMaterial({
+      vertexColors: true,
       transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-      side: DoubleSide,
-      fog: false,
-    });
-    const haloMaterial = new MeshBasicMaterial({
-      color: "#7dff4f",
-      transparent: true,
-      opacity: 0.35,
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
       fog: false,
     });
-    const ringGeometry = new RingGeometry(radius - 0.35, radius, 48);
-    const haloGeometry = new CylinderGeometry(radius, radius, 1.6, 32, 1, true);
-    this.ring = new Mesh(ringGeometry, ringMaterial);
-    this.ring.rotation.x = -Math.PI / 2;
-    this.ring.position.y = 0.25;
-    this.halo = new Mesh(haloGeometry, haloMaterial);
-    this.halo.position.y = 0.8;
-    this.resources = [ringMaterial, haloMaterial, ringGeometry, haloGeometry];
-    this.root.add(this.ring, this.halo);
+    const { geometry, layout } = pickupGlow(radius, pickupGlowCount(effects.vfx));
+    this.layout = layout;
+    this.positions = geometry.getAttribute("position").array as Float32Array;
+    this.glow = new Mesh(geometry, material);
+    this.glow.frustumCulled = false;
+    this.resources = [material, geometry];
+    this.root.add(this.glow);
     this.root.visible = false;
   }
 
   show(x: number, y: number, z: number, time: number): void {
     this.root.visible = true;
     toScene(x, y, z, this.root.position);
-    const pulse = 1 + Math.sin(time * 5) * 0.08;
-    this.ring.scale.set(pulse, pulse, 1);
-    this.halo.scale.set(pulse, 0.8 + Math.sin(time * 5) * 0.2, pulse);
+    const still = this.effects.reducedMotion;
+    const pulse = still ? 1 : 1 + Math.sin(time * 5) * 0.08;
+    this.glow.scale.set(pulse, 1, pulse);
+    poseGlow(this.positions, this.layout, this.radius, still ? FROZEN_TIME : time);
+    this.glow.geometry.getAttribute("position").needsUpdate = true;
   }
 
   hide(): void {
