@@ -12,6 +12,7 @@ import {
   type Platform,
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
+import { regularCustomers } from "../test/fixtures.ts";
 import {
   carrying,
   join,
@@ -110,6 +111,7 @@ describe("shift economy", () => {
     it("tracks progress on the HUD", () => {
       const { sim } = setup();
       const cab = onMission(sim);
+      regularCustomers(sim);
       pickUp(sim, cab);
       deliver(sim, cab);
       expect(sim.selfState(cab).mission).toEqual({
@@ -127,6 +129,7 @@ describe("shift economy", () => {
       const cab = onMission(sim);
       const events: GameEvent[] = [];
       for (let fare = 0; fare < 4; fare++) {
+        regularCustomers(sim);
         pickUp(sim, cab);
         events.push(...deliver(sim, cab));
       }
@@ -144,12 +147,15 @@ describe("shift economy", () => {
       const victim = join(sim, "v");
       victim.timeLeft = 999;
       const events: GameEvent[] = [];
+      regularCustomers(sim);
       pickUp(sim, cab);
       events.push(...passNear(sim, cab).events);
       events.push(...deliver(sim, cab));
+      regularCustomers(sim);
       const late = pickUp(sim, cab);
       late.timeLeft = late.timeLimit * 0.05;
       events.push(...deliver(sim, cab));
+      regularCustomers(sim);
       carrying(sim, victim);
       events.push(...ram(sim, cab, victim));
       events.push(...finish(sim, cab));
@@ -177,6 +183,7 @@ describe("shift economy", () => {
     it("records a paid outcome", () => {
       const { sim, recorded } = setup();
       const cab = join(sim, "a", { car: "roadster" });
+      regularCustomers(sim);
       pickUp(sim, cab);
       deliver(sim, cab);
       const [over] = ofKind(finish(sim, cab), "shiftOver");
@@ -228,6 +235,7 @@ describe("shift economy", () => {
       function leaderOfFive(sim: Simulation): Cab {
         const cab = join(sim, "a");
         for (const id of ["b", "c", "d", "e"]) join(sim, id).timeLeft = 999;
+        regularCustomers(sim);
         pickUp(sim, cab);
         deliver(sim, cab);
         return cab;

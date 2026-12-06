@@ -207,7 +207,6 @@ describe("WebSocket /ws", () => {
         throttle: 1,
         steer: 0,
         handbrake: false,
-        hop: false,
         dash: false,
       });
       client.send(input);

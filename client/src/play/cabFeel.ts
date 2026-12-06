@@ -1,0 +1,73 @@
+import type { Sound } from "../audio/sound.ts";
+import type { Pose } from "../net/interpolation.ts";
+import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
+import { WallWatch } from "../render/vfx/comicWords.ts";
+import type { LevelScene } from "./levelScene.ts";
+
+const TELEPORT_METRES = 12;
+const DASH_KICK: [number, number] = [1, 0.35];
+const WALL_WORD_AHEAD = 2;
+const BIG_LANDING = 0.8;
+
+export class CabFeel {
+  private readonly tracker = new CabFxTracker();
+  private readonly wallWatch = new WallWatch();
+  private lastPose: Pose | undefined;
+  private airTime = 0;
+
+  constructor(
+    private readonly scene: LevelScene,
+    private readonly sound: Sound,
+  ) {}
+
+  get lastAirTime(): number {
+    return this.airTime;
+  }
+
+  update(pose: Pose, input: CabFxInput, dt: number, time: number, source: number): CabFx {
+    const last = this.lastPose;
+    if (last && Math.hypot(pose.x - last.x, pose.y - last.y) > TELEPORT_METRES) {
+      this.scene.effects.teleported();
+    }
+    this.lastPose = pose;
+    const fx = this.tracker.update(input, dt);
+    if (fx.landedAfter > 0) {
+      this.airTime = fx.landedAfter;
+      if (fx.landedAfter >= BIG_LANDING) {
+        this.scene.words.hit({ kind: "landing", seed: 0, source, own: true, ...pose }, time);
+      }
+      this.sound.thud(fx.landedAfter / 1.5);
+      this.scene.camera.kick(
+        Math.min(0.6, fx.landedAfter * 0.3),
+        Math.min(1, fx.landedAfter * 0.6),
+      );
+    }
+    if (fx.dashed) {
+      this.scene.camera.kick(...DASH_KICK);
+      this.sound.cue("whoosh");
+    }
+    return fx;
+  }
+
+  wall(
+    hitWall: boolean,
+    speedBefore: number,
+    car: { x: number; y: number; z: number; heading: number },
+    time: number,
+    source: number,
+  ): void {
+    if (!this.wallWatch.update(hitWall, speedBefore)) return;
+    this.scene.words.hit(
+      {
+        kind: "wall",
+        seed: Math.floor(car.x) * 7919 + Math.floor(car.y),
+        source,
+        own: true,
+        x: car.x + Math.cos(car.heading) * WALL_WORD_AHEAD,
+        y: car.y + Math.sin(car.heading) * WALL_WORD_AHEAD,
+        z: car.z,
+      },
+      time,
+    );
+  }
+}

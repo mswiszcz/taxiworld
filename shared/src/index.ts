@@ -25,3 +25,7 @@ export * from "./adsApi.ts";
 export * from "./landmarkSolids.ts";
 export * from "./waterfront.ts";
 export * from "./persona.ts";
+export * from "./passengers.ts";
+export * from "./school.ts";
+export * from "./schoolLessons.ts";
+export * from "./schoolApi.ts";

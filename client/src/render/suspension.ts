@@ -1,4 +1,4 @@
-import { wrapAngle } from "../game/angles.ts";
+import { wrapAngle } from "@taxiworld/shared";
 
 export interface SpringSettings {
   stiffness: number;

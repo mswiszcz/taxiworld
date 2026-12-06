@@ -84,11 +84,9 @@ describe("gamepadControls", () => {
     expect(controls.throttle).toBeCloseTo(1 - applyDeadZone(0.5, TRIGGER_DEAD_ZONE));
   });
 
-  it("maps A, B, X to hop, handbrake, dash", () => {
-    const controls = gamepadControls(
-      pad([0], { [GAMEPAD_BUTTONS.a]: 1, [GAMEPAD_BUTTONS.b]: 1, [GAMEPAD_BUTTONS.x]: 1 }),
-    );
-    expect([controls.hopHeld, controls.handbrake, controls.dashHeld]).toEqual([true, true, true]);
+  it("maps B and X to handbrake and dash", () => {
+    const controls = gamepadControls(pad([0], { [GAMEPAD_BUTTONS.b]: 1, [GAMEPAD_BUTTONS.x]: 1 }));
+    expect([controls.handbrake, controls.dashHeld]).toEqual([true, true]);
   });
 
   it("maps Y to the item", () => {
@@ -114,16 +112,6 @@ describe("mergeControls", () => {
 });
 
 describe("DriveInputSampler", () => {
-  describe("when hop is held across samples", () => {
-    it("fires once", () => {
-      const sampler = new DriveInputSampler();
-      sampler.update({ ...NEUTRAL_CONTROLS, hopHeld: true });
-      const first = sampler.sample();
-      sampler.update({ ...NEUTRAL_CONTROLS, hopHeld: true });
-      expect([first.hop, sampler.sample().hop]).toEqual([true, false]);
-    });
-  });
-
   describe("when dash is tapped between ticks", () => {
     it("still fires on the next sample", () => {
       const sampler = new DriveInputSampler();
@@ -137,9 +125,9 @@ describe("DriveInputSampler", () => {
     it("fires again", () => {
       const sampler = new DriveInputSampler();
       for (const held of [true, false, true])
-        sampler.update({ ...NEUTRAL_CONTROLS, hopHeld: held });
-      expect(sampler.sample().hop).toBe(true);
-      expect(sampler.sample().hop).toBe(false);
+        sampler.update({ ...NEUTRAL_CONTROLS, dashHeld: held });
+      expect(sampler.sample().dash).toBe(true);
+      expect(sampler.sample().dash).toBe(false);
     });
   });
 });

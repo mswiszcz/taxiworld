@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CityData, CityId } from "@taxiworld/shared";
+import type { CityData, LevelId } from "@taxiworld/shared";
 import { CityCache } from "./cityCache.ts";
 
 vi.mock("../app/api.ts", () => ({ fetchCity: vi.fn() }));
 
 function loader() {
-  return vi.fn((city: CityId) => Promise.resolve({ id: city } as unknown as CityData));
+  return vi.fn((city: LevelId) => Promise.resolve({ id: city } as unknown as CityData));
 }
 
 describe("CityCache", () => {
@@ -37,7 +37,7 @@ describe("CityCache", () => {
   describe("when a fetch fails", () => {
     it("retries on the next load", async () => {
       const fetch = vi
-        .fn<(city: CityId) => Promise<CityData>>()
+        .fn<(city: LevelId) => Promise<CityData>>()
         .mockRejectedValueOnce(new Error("offline"))
         .mockResolvedValueOnce({} as CityData);
       const cache = new CityCache(fetch, 2);

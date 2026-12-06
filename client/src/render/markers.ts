@@ -37,9 +37,9 @@ const COLUMN_HEIGHT = 60;
 const POLE_HEIGHT = 9;
 const FLAG_SIZE: [number, number] = [4.2, 2.8];
 const PICKUP_RADIUS = 2.4;
-const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
+export const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
 
-function canvasTexture(
+export function canvasTexture(
   width: number,
   height: number,
   draw: (context: CanvasRenderingContext2D) => void,

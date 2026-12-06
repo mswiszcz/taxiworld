@@ -27,7 +27,7 @@ import {
 } from "./navigation.ts";
 
 function customer(id: number, x: number, y: number): CustomerView {
-  return { id, x, y, color: "red", destination: 0 };
+  return { id, x, y, color: "red", destination: 0, passenger: "regular", stops: 1 };
 }
 
 const eye: Landmark = { id: "eye", name: "London Eye", position: [0, 500] };
@@ -82,7 +82,16 @@ describe("navigationTarget", () => {
   });
 
   describe("with a fare", () => {
-    const fare = { customerId: 9, destination: 0, timeLeft: 20, timeLimit: 40, tips: 0 };
+    const fare = {
+      customerId: 9,
+      destination: 0,
+      timeLeft: 20,
+      timeLimit: 40,
+      tips: 0,
+      passenger: "regular" as const,
+      bonus: 0,
+      stopsLeft: 0,
+    };
 
     it("points at the drop-off point", () => {
       expect(navigationTarget({ fare }, landmarks, dropoffs)?.position).toEqual([3, 480]);
@@ -214,7 +223,16 @@ describe("remainingRoute", () => {
 });
 
 describe("Navigator", () => {
-  const fare = { customerId: 9, destination: 0, timeLeft: 20, timeLimit: 40, tips: 0 };
+  const fare = {
+    customerId: 9,
+    destination: 0,
+    timeLeft: 20,
+    timeLimit: 40,
+    tips: 0,
+    passenger: "regular" as const,
+    bonus: 0,
+    stopsLeft: 0,
+  };
   const corner: Landmark = { id: "corner", name: "Corner", position: [200, 200] };
 
   describe("without a fare", () => {

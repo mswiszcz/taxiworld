@@ -1,6 +1,7 @@
-import { Matrix4, Quaternion, Vector3, type BufferGeometry } from "three";
+import { Matrix4, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { blockadeSpan, type BlockadeProp, type Vec2 } from "@taxiworld/shared";
+import { withVertexAo } from "./vertexAo.ts";
 
 export const CLOSURE_MODELS = [
   "road_barrier",
@@ -29,6 +30,12 @@ const SPANS: Partial<Record<ClosureModel, number>> = {
   hoarding_panel: PANEL_LENGTH,
 };
 const UP = new Vector3(0, 1, 0);
+
+export function closureMaterial(): MeshStandardMaterial {
+  return withVertexAo(
+    new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true }),
+  );
+}
 
 const along = (a: Vec2, b: Vec2, t: number, out = 0, heading = 0): Vec2 => [
   a[0] + (b[0] - a[0]) * t + Math.cos(heading) * out,

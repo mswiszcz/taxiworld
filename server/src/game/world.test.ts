@@ -205,7 +205,6 @@ describe("World", () => {
         throttle: 0,
         steer: 0,
         handbrake: false,
-        hop: false,
         dash: false,
       });
       steps(world, 3);

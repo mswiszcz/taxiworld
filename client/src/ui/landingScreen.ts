@@ -26,6 +26,7 @@ import { PersonaStage } from "../render/persona/stage.ts";
 import { renderAuthForm } from "./authForm.ts";
 import { bannerSlot } from "./bannerSlot.ts";
 import { cityCard } from "./cityCard.ts";
+import { chosenAction } from "../game/landingChoice.ts";
 import { el } from "./dom.ts";
 import { garage } from "./garage.ts";
 import { leaderboardPanel } from "./leaderboard.ts";
@@ -38,6 +39,7 @@ export type LandingAction = (name: string | undefined, loadout: Loadout) => Prom
 export interface LandingCallbacks {
   drive: LandingAction;
   friends?: LandingAction;
+  school?: LandingAction;
   authenticated: (session: Session) => void;
   logout: () => void;
   login?: () => void;
@@ -338,7 +340,11 @@ export function renderLandingScreen(
     callbacks.friends && !options.party
       ? el("button", { type: "submit", class: "btn btn-friends" }, "Play with friends")
       : undefined;
-  const actions = friends ? [drive, friends] : [drive];
+  const school =
+    callbacks.school && !options.party
+      ? el("button", { type: "submit", class: "btn btn-school" }, "Driving School")
+      : undefined;
+  const actions = [drive, friends, school].filter((button) => button !== undefined);
   const form = el(
     "form",
     { class: "panel garage-picks", novalidate: true, "aria-label": "Your cab" },
@@ -386,10 +392,10 @@ export function renderLandingScreen(
       nameInput.setAttribute("aria-invalid", String(Boolean(error)));
       if (error) return nameInput.focus();
     }
-    const action =
-      friends && event.submitter === friends && callbacks.friends
-        ? callbacks.friends
-        : callbacks.drive;
+    const action = chosenAction(
+      callbacks,
+      event.submitter === friends ? "friends" : event.submitter === school ? "school" : "drive",
+    );
     if (!platform.ownsFullscreen) enterPlayMode();
     for (const button of actions) button.disabled = true;
     form.setAttribute("aria-busy", "true");

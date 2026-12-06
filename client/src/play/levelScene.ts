@@ -1,0 +1,162 @@
+import { Group } from "three";
+import type { CityData, CollisionWorld, LevelId } from "@taxiworld/shared";
+import { loadView } from "../game/cameraView.ts";
+import { CameraDirector } from "../render/cameraDirector.ts";
+import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
+import { loadFacadeTiles } from "../render/facadeAtlas.ts";
+import { faunaBudget } from "../render/fauna/budget.ts";
+import { releaseKtx2 } from "../render/ktx2.ts";
+import { loadLibrary } from "../render/models/library.ts";
+import { PassTimer } from "../render/passTimer.ts";
+import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
+import { Stage } from "../render/stage.ts";
+import { CabEffects } from "../render/vfx/cabEffects.ts";
+import { ComicWords } from "../render/vfx/comicWords.ts";
+import { WorldView } from "../render/worldView.ts";
+import { el } from "../ui/dom.ts";
+import type { LoadingScreen } from "../ui/loadingScreen.ts";
+import { cities } from "./cityCache.ts";
+
+const LOAD_START = 0.06;
+const LOAD_BUILD = 0.9;
+
+export interface LoadedLevel {
+  city: CityData;
+  assets: CityAssets;
+  quality: QualityProfile;
+}
+
+export async function loadLevel(
+  level: LevelId,
+  loading: LoadingScreen,
+  place: string,
+): Promise<LoadedLevel> {
+  let ready = 0;
+  const track = <T>(task: Promise<T>, status: string): Promise<T> =>
+    task.then((value) => {
+      ready += 1;
+      loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / 3), status);
+      return value;
+    });
+  const quality = selectQuality(deviceTraits());
+  const maxTextureSize = probeMaxTextureSize() ?? Infinity;
+  loading.progress(LOAD_START, `Fetching the map of ${place}…`);
+  try {
+    const [city, assets] = await Promise.all([
+      track(cities.load(level), `Map of ${place} unfolded`),
+      track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
+      track(
+        Promise.all([loadLibrary(), loadFacadeTiles(quality.facadeTile)]),
+        "Cabs washed and waxed",
+      ),
+    ]);
+    loading.progress(LOAD_BUILD, "Building the streets…");
+    await nextPaint();
+    return { city, assets, quality };
+  } finally {
+    releaseKtx2();
+  }
+}
+
+export class LevelScene {
+  readonly canvas = el("canvas", { class: "game-canvas", "aria-label": "Taxiworld game view" });
+  readonly stage: Stage;
+  readonly cityView: CityView;
+  readonly camera: CameraDirector;
+  readonly worldView: WorldView;
+  readonly effects: CabEffects;
+  readonly words: ComicWords;
+  readonly dynamic = new Group();
+  readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private disposed = false;
+
+  constructor(
+    { city, assets, quality }: LoadedLevel,
+    readonly world: CollisionWorld,
+    kit: PersonaKit,
+  ) {
+    this.stage = new Stage(this.canvas, quality);
+    this.stage.setSky(assets.sky);
+    this.cityView = new CityView(
+      city,
+      world,
+      assets,
+      quality,
+      this.stage.renderer.capabilities.maxTextureSize,
+    );
+    this.camera = new CameraDirector(
+      this.stage.camera,
+      loadView(),
+      this.cityView.surface.surfaceHeight,
+      this.cityView.cameraObstacles,
+    );
+    this.worldView = new WorldView(
+      world,
+      city.roads,
+      faunaBudget(quality.name).leashRate,
+      quality.fullCabBuilds,
+      kit,
+    );
+    this.effects = new CabEffects(quality, this.worldView.particles);
+    this.words = new ComicWords(this.reducedMotion);
+    this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
+    exposeStats(this.stage, this.worldView);
+    window.addEventListener("resize", this.onResize);
+  }
+
+  async warm(): Promise<void> {
+    this.world.insideBuilding(0, 0);
+    const words = await this.words.prepare();
+    if (this.disposed) return;
+    await this.stage.warm(words);
+    if (this.disposed) return;
+    this.stage.render();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    window.removeEventListener("resize", this.onResize);
+    this.camera.dispose();
+    this.effects.dispose();
+    this.words.dispose();
+    this.worldView.dispose();
+    this.cityView.dispose();
+    this.stage.dispose();
+  }
+
+  private readonly onResize = (): void => this.stage.resize();
+}
+
+export function nextPaint(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+function probeMaxTextureSize(): number | undefined {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return undefined;
+  const size = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return size;
+}
+
+function exposeStats(stage: Stage, worldView: WorldView): void {
+  if (!import.meta.env.DEV) return;
+  const timer = PassTimer.create(stage.renderer);
+  if (timer) stage.measurePasses(timer);
+  Object.assign(window, {
+    __taxiworld: {
+      stats: () => ({
+        calls: stage.renderer.info.render.calls,
+        triangles: stage.renderer.info.render.triangles,
+        geometries: stage.renderer.info.memory.geometries,
+        cabsDrawn: worldView.drawnCabs,
+        peopleDrawn: worldView.drawnPeople,
+        customerCues: worldView.drawnCustomerCues,
+        particles: worldView.particles.count,
+        multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
+        gpu: timer?.times,
+      }),
+    },
+  });
+}

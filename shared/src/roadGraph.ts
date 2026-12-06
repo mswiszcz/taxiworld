@@ -3,7 +3,6 @@ import type { Road, RoadKind, Vec2 } from "./city.ts";
 export const BOT_ROAD_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
 const NODE_SNAP = 0.5;
 const GRID_CELL = 50;
-const PATH_CACHE_SIZE = 1024;
 const CLEARANCE_STEP = 2;
 const CLEARANCE_RADIUS = 1.5;
 
@@ -22,7 +21,7 @@ export interface RoadSnap {
   distance: number;
 }
 
-export interface Seed {
+interface Seed {
   node: number;
   cost: number;
 }
@@ -74,9 +73,7 @@ class MinHeap {
 export class RoadGraph {
   readonly nodes: Vec2[] = [];
   private readonly edges: Edge[][] = [];
-  private readonly grid = new Map<string, number[]>();
   private readonly edgeGrid = new Map<string, [number, number][]>();
-  private readonly cache = new Map<string, Vec2[] | null>();
 
   constructor(
     roads: readonly Road[],
@@ -122,29 +119,6 @@ export class RoadGraph {
     return true;
   }
 
-  nearestNode(x: number, y: number): number {
-    const cx = Math.floor(x / GRID_CELL);
-    const cy = Math.floor(y / GRID_CELL);
-    let best = -1;
-    let bestDistance = Infinity;
-    for (let ring = 0; ring < 64 && (best === -1 || ring <= 1 + bestDistance / GRID_CELL); ring++) {
-      for (let dx = -ring; dx <= ring; dx++) {
-        for (let dy = -ring; dy <= ring; dy++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
-          for (const node of this.grid.get(`${cx + dx},${cy + dy}`) ?? []) {
-            const [nx, ny] = this.nodes[node]!;
-            const distance = Math.hypot(nx - x, ny - y);
-            if (distance < bestDistance) {
-              bestDistance = distance;
-              best = node;
-            }
-          }
-        }
-      }
-    }
-    return best;
-  }
-
   snap(x: number, y: number): RoadSnap | undefined {
     const cx = Math.floor(x / GRID_CELL);
     const cy = Math.floor(y / GRID_CELL);
@@ -183,29 +157,7 @@ export class RoadGraph {
     return [start.point, ...nodes.map((node) => this.nodes[node]!), goal.point];
   }
 
-  route(from: Vec2, to: Vec2): Vec2[] | null {
-    if (this.nodes.length === 0) return null;
-    const start = this.nearestNode(from[0], from[1]);
-    const goal = this.nearestNode(to[0], to[1]);
-    const key = `${start}:${goal}`;
-    if (this.cache.has(key)) {
-      const cached = this.cache.get(key)!;
-      this.cache.delete(key);
-      this.cache.set(key, cached);
-      return cached;
-    }
-    const path = this.findPath(start, goal);
-    const waypoints = path && path.map((node) => this.nodes[node]!);
-    this.cache.set(key, waypoints);
-    if (this.cache.size > PATH_CACHE_SIZE) this.cache.delete(this.cache.keys().next().value!);
-    return waypoints;
-  }
-
-  findPath(start: number, goal: number): number[] | null {
-    return this.search([{ node: start, cost: 0 }], [{ node: goal, cost: 0 }]);
-  }
-
-  search(starts: readonly Seed[], goals: readonly Seed[]): number[] | null {
+  private search(starts: readonly Seed[], goals: readonly Seed[]): number[] | null {
     const heuristic = (node: number) => {
       const [x, y] = this.nodes[node]!;
       let best = Infinity;
@@ -295,11 +247,6 @@ export class RoadGraph {
     points.forEach((_, old) => {
       if (remap[old] === -1) return;
       this.edges.push(links[old]!.map((edge) => ({ to: remap[edge.to]!, cost: edge.cost })));
-      const [x, y] = this.nodes[remap[old]!]!;
-      const key = `${Math.floor(x / GRID_CELL)},${Math.floor(y / GRID_CELL)}`;
-      const cell = this.grid.get(key);
-      if (cell) cell.push(remap[old]!);
-      else this.grid.set(key, [remap[old]!]);
     });
     this.edges.forEach((edges, from) => {
       for (const { to } of edges) if (from < to) this.indexEdge(from, to);

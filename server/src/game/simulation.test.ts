@@ -21,14 +21,19 @@ import {
   encodePersona,
   personaSchema,
   sanitisePersona,
-  type CarId,
   type CosmeticLoadout,
   type GameEvent,
   type InputMessage,
   type Prop,
 } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TEST_PERSONA, buildTestCity, profileFor, seededRandom } from "../test/fixtures.ts";
+import {
+  TEST_PERSONA,
+  buildTestCity,
+  profileFor,
+  regularCustomers,
+  seededRandom,
+} from "../test/fixtures.ts";
 import {
   join,
   ofKind,
@@ -295,13 +300,13 @@ describe("Simulation", () => {
         const held = 2;
         const stalled = INPUT_QUEUE.graceTicks + held;
 
-        function stall(sims: Simulation[], hopSeq = 0): void {
+        function stall(sims: Simulation[], dashSeq = 0): void {
           for (let i = 0; i < stalled; i++) {
             clock += TICK_DT * 1000;
             for (const sim of sims) sim.step();
           }
           for (let seq = 11; seq <= 11 + stalled; seq++) {
-            send(sims[0]!, "a", { throttle: 1, hop: seq === hopSeq, seq });
+            send(sims[0]!, "a", { throttle: 1, dash: seq === dashSeq, seq });
           }
         }
 
@@ -315,13 +320,13 @@ describe("Simulation", () => {
           expect(next - 1 - acked(sim, cab)).toBe(0);
         });
 
-        it("keeps a hop from shed inputs", () => {
+        it("keeps a dash from shed inputs", () => {
           const { sim, cab } = clocked();
           stall([sim], 10 + stalled);
           clock += TICK_DT * 1000;
           sim.step();
           tick(sim, 1, 12 + stalled);
-          expect(cab.car.z).toBeGreaterThan(0);
+          expect(cab.car.nitro).toBeLessThan(1);
         });
       });
 
@@ -359,12 +364,12 @@ describe("Simulation", () => {
         expect(acked(sim, cab)).toBe(12);
       });
 
-      it("keeps a hop from a dropped input", () => {
+      it("keeps a dash from a dropped input", () => {
         const { sim, cab } = rolling();
-        send(sim, "a", { seq: 11, hop: true });
+        send(sim, "a", { seq: 11, dash: true });
         queue(sim, 12, INPUT_QUEUE.cap, { throttle: 1 });
         sim.step();
-        expect(cab.car.z).toBeGreaterThan(0);
+        expect(cab.car.nitro).toBeLessThan(1);
       });
     });
 
@@ -404,16 +409,14 @@ describe("Simulation", () => {
       expect(cab.input.handbrake).toBe(true);
     });
 
-    it("applies a hop only once per input", () => {
+    it("applies a dash only once per input", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      send(sim, "a", { hop: true });
+      send(sim, "a", { dash: true });
       sim.step();
-      expect(cab.car.z).toBeGreaterThan(0);
+      const afterDash = cab.car.nitro;
       run(sim, 1);
-      expect(cab.car.z).toBe(0);
-      run(sim, 1);
-      expect(cab.car.z).toBe(0);
+      expect(cab.car.nitro).toBeGreaterThan(afterDash);
     });
   });
 
@@ -425,7 +428,8 @@ describe("Simulation", () => {
         const [x, y] = landmarks[customer.destinationIndex]!.position;
         const distance = Math.hypot(x - customer.position[0], y - customer.position[1]);
         expect(distance).toBeGreaterThanOrEqual(CUSTOMERS.minFareDistance);
-        const tier = CUSTOMER_TIERS.find((t) => distance <= t.maxDistance)!;
+        const total = customer.later.reduce((sum, leg) => sum + leg.distance, distance);
+        const tier = CUSTOMER_TIERS.find((t) => total <= t.maxDistance)!;
         expect(customer.color).toBe(tier.color);
       }
     });
@@ -435,10 +439,11 @@ describe("Simulation", () => {
     it("picks up when stopped nearby", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      regularCustomers(sim);
       const customer = waitingCustomer(sim);
       park(cab, [customer.position[0] + 3, customer.position[1]]);
       expect(ofKind(sim.step(), "pickup")).toEqual([
-        { kind: "pickup", net: cab.net, customerId: customer.id },
+        { kind: "pickup", net: cab.net, customerId: customer.id, passenger: "regular", stops: 1 },
       ]);
       expect(sim.customers.all).not.toContain(customer);
       expect(sim.selfState(cab).fare).toMatchObject({ customerId: customer.id, tips: 0 });
@@ -473,12 +478,15 @@ describe("Simulation", () => {
       const { sim } = setup();
       const a = join(sim, "a");
       const b = join(sim, "b", { car: "hatch" });
+      regularCustomers(sim);
       const customer = waitingCustomer(sim);
       park(a, [customer.position[0], customer.position[1] + 4.5]);
       park(b, [customer.position[0], customer.position[1] - 4.5]);
       a.car.vx = 2;
       const pickups = ofKind(sim.step(), "pickup");
-      expect(pickups).toEqual([{ kind: "pickup", net: b.net, customerId: customer.id }]);
+      expect(pickups).toEqual([
+        { kind: "pickup", net: b.net, customerId: customer.id, passenger: "regular", stops: 1 },
+      ]);
     });
   });
 
@@ -486,6 +494,7 @@ describe("Simulation", () => {
     it("pays and rates a speedy fare", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      regularCustomers(sim);
       const fare = pickUp(sim, cab);
       const timeBefore = cab.timeLeft;
       const [x, y] = dropoffOf(cab);
@@ -499,6 +508,11 @@ describe("Simulation", () => {
         earned,
         timeBonus: TIME_BONUS.speedy,
         overtimeCut: 0,
+        passenger: "regular",
+        tips: 0,
+        bonus: 0,
+        stopsLeft: 0,
+        next: null,
       });
       expect(cab.timeLeft).toBeCloseTo(timeBefore + TIME_BONUS.speedy - TICK_DT);
       expect(sim.selfState(cab)).toMatchObject({ money: earned, fares: 1, fare: null });
@@ -666,8 +680,9 @@ describe("Simulation", () => {
       return run(sim, 2.5);
     }
 
-    function carrier(sim: Simulation, car: CarId = "cabbie"): Cab {
-      const cab = join(sim, "a", { car });
+    function carrier(sim: Simulation): Cab {
+      const cab = join(sim, "a");
+      regularCustomers(sim);
       pickUp(sim, cab);
       return cab;
     }
@@ -704,23 +719,6 @@ describe("Simulation", () => {
       run(sim, 2.5);
       send(sim, "a", { throttle: 1, steer: 1, handbrake: true });
       expect(ofKind(run(sim, 2), "tip").map((tip) => tip.tip)).toEqual(["drift"]);
-    });
-
-    it("tips a hop over another car", () => {
-      const { sim } = setup();
-      const cab = carrier(sim, "hatch");
-      park(join(sim, "b", { car: "hatch" }), [0, 0]);
-      park(cab, [-11, 0]);
-      cab.car.vx = 30;
-      send(sim, "a", { hop: true });
-      expect(ofKind(run(sim, 1), "tip").map((tip) => tip.tip)).toEqual(["hop"]);
-    });
-
-    it("pays no hop on open ground", () => {
-      const { sim } = setup();
-      carrier(sim);
-      send(sim, "a", { hop: true });
-      expect(ofKind(run(sim, 1.5), "tip")).toEqual([]);
     });
 
     describe("with consecutive tips", () => {
@@ -810,6 +808,7 @@ describe("Simulation", () => {
 
   describe("when the shift clock runs out", () => {
     function earnAndFinish(sim: Simulation, cab: Cab): GameEvent[] {
+      regularCustomers(sim);
       pickUp(sim, cab);
       deliver(sim, cab);
       return run(sim, FIRST_SHIFT_SECONDS + TIME_BONUS.speedy);

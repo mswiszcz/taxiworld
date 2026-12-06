@@ -9,6 +9,8 @@ import {
   LICENCE_GRADES,
   NEXT_SHIFT_SECONDS,
   NITRO,
+  PASSENGERS,
+  PASSENGER_KINDS,
   PICKUP_RADIUS,
   POACH,
   SPLASH_PENALTY_SECONDS,
@@ -65,6 +67,14 @@ export function howToPlay(): HTMLElement {
       ),
     ),
     section(
+      "Passengers",
+      "A badge above a customer shows what kind of passenger they are.",
+      ...PASSENGER_KINDS.filter((kind) => kind !== "regular").map((kind) => {
+        const { label, pitch } = PASSENGERS[kind];
+        return `${label}: ${pitch.replace(/\.$/, "")}.`;
+      }),
+    ),
+    section(
       "Pick up",
       `Come to a stop within ${PICKUP_RADIUS} m of the customer, wheels on the ground, and they hop in.`,
     ),
@@ -80,7 +90,7 @@ export function howToPlay(): HTMLElement {
       "Tips and stunts",
       `With a passenger aboard, stunts earn tips: ${stuntTips}. Tips close together build a combo.`,
       "Tips are paid at drop-off and lost if the fare fails or is poached.",
-      `Crazy Hop (${key("E", "HOP")}) jumps. Crazy Dash (${key("Shift", "DASH")}) bursts forward on one of ${Math.round(1 / NITRO.dashCost)} nitro charges; nitro refills over time and with every tip.`,
+      `Crazy Dash (${key("Shift", "DASH")}) bursts forward on one of ${Math.round(1 / NITRO.dashCost)} nitro charges; nitro refills over time and with every tip.`,
       `Hitting a traffic car ends your combo. Driving into the river or a lake (water over ${DEEP_WATER_M2} m²) puts you back on a road, ends your combo and costs ${SPLASH_PENALTY_SECONDS} s. Fountains and ponds only slow you down.`,
     ),
     section(
