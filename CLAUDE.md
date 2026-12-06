@@ -39,3 +39,4 @@ In the Claude Code sandbox `~/.npm` is not writable: prefix npm commands with `n
 
 - After any atlas bake, check that every cell holds baked texels and not the fill colour (`npm run art:check` enforces it).
 - Any new placement rule keyed on area or road kind must be checked against `shared/data/school.json`, which is made entirely of plazas and service roads.
+- Never pin whole-city prop or defect counts in a test: `main` edits the map often and every edit moves them. Assert the rule on a small synthetic city instead.
