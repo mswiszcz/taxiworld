@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { emptyShiftStats, periodKey, pickCityEvents, type CityData } from "@taxiworld/shared";
 import type { ShiftOutcome } from "../game/progress.ts";
 import { ChallengeRepository } from "../db/challenges.ts";
+import { LoadoutRepository } from "../db/loadouts.ts";
 import { DatabaseShiftSink } from "../db/shiftSink.ts";
 import { PassportRepository } from "../db/passport.ts";
 import { ShiftRepository, type ShiftRecord } from "../db/shifts.ts";
@@ -42,8 +43,18 @@ function bearer(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
-function login(username: string, password: string) {
-  return app.inject({ method: "POST", url: "/api/auth/login", payload: { username, password } });
+function login(username: string, password: string, token?: string) {
+  return app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    payload: { username, password },
+    headers: token ? bearer(token) : {},
+  });
+}
+
+async function sessionTtl(): Promise<number[]> {
+  const keys = await testApp.redis.keys("session:*");
+  return Promise.all(keys.map((key) => testApp.redis.ttl(key)));
 }
 
 describe("migrations", () => {
@@ -274,6 +285,51 @@ describe("POST /api/auth/login", () => {
     }
     expect(statuses.at(-1)).toBe(429);
   });
+
+  describe("with a guest session", () => {
+    const loadouts = () => new LoadoutRepository(database.pool);
+
+    async function guestWithCab(): Promise<{ token: string; id: string }> {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/auth/guest",
+        payload: { name: "Night_Owl" },
+      });
+      const { token, user } = response.json();
+      await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ($1, 'float')", [
+        user.id,
+      ]);
+      await new WalletRepository(database.pool).credit(database.pool, user.id, 37, "shift", "s1");
+      return { token, id: user.id };
+    }
+
+    it("moves a guest's cabs on login", async () => {
+      const guest = await guestWithCab();
+      const { token, user } = (await login("night_owl", "correct-horse", guest.token)).json();
+      expect(await loadouts().owned(user.id)).toEqual(["float"]);
+      expect(await loadouts().owned(guest.id)).toEqual([]);
+      expect((await app.inject({ url: "/api/me", headers: bearer(token) })).json().wallet).toBe(37);
+      const me = await app.inject({ url: "/api/me", headers: bearer(guest.token) });
+      expect(me.statusCode).toBe(401);
+    });
+
+    it("hands nothing over on a wrong password", async () => {
+      const guest = await guestWithCab();
+      expect((await login("night_owl", "wrong-horse", guest.token)).statusCode).toBe(401);
+      expect(await loadouts().owned(guest.id)).toEqual(["float"]);
+      const me = await app.inject({ url: "/api/me", headers: bearer(guest.token) });
+      expect(me.statusCode).toBe(200);
+    });
+
+    it("ignores a guest token it cannot resolve", async () => {
+      const { token: account } = await registerUser(app, "day_owl");
+      for (const token of ["unknown-token", account]) {
+        expect((await login("night_owl", "correct-horse", token)).statusCode).toBe(200);
+      }
+      const { rows } = await database.pool.query("SELECT 1 FROM owner_aliases");
+      expect(rows).toHaveLength(0);
+    });
+  });
 });
 
 describe("POST /api/auth/guest", () => {
@@ -305,11 +361,27 @@ describe("POST /api/auth/guest", () => {
     expect((await guest("night_owl")).statusCode).toBe(201);
   });
 
-  it("expires the session after a day", async () => {
+  it("keeps the session for 400 days", async () => {
+    await guest("Night_Owl");
+    expect(await sessionTtl()).toEqual([400 * 24 * 60 * 60]);
+  });
+
+  it("slides the session on use", async () => {
     const { token } = (await guest("Night_Owl")).json();
-    const keys = await testApp.redis.keys("session:*");
-    expect(await testApp.redis.ttl(keys[0]!)).toBe(24 * 60 * 60);
-    expect(token).toEqual(expect.any(String));
+    const [key] = await testApp.redis.keys("session:*");
+    await testApp.redis.expire(key!, 60);
+    expect((await app.inject({ url: "/api/me", headers: bearer(token) })).statusCode).toBe(200);
+    expect(await sessionTtl()).toEqual([400 * 24 * 60 * 60]);
+  });
+
+  describe("with an account session", () => {
+    it("does not slide it", async () => {
+      const { token } = await registerUser(app);
+      const [key] = await testApp.redis.keys("session:*");
+      await testApp.redis.expire(key!, 60);
+      expect((await app.inject({ url: "/api/me", headers: bearer(token) })).statusCode).toBe(200);
+      expect(await sessionTtl()).toEqual([60]);
+    });
   });
 
   it.each([
