@@ -179,7 +179,7 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
 - [ ] **3.7 Vegetation.**
   - Tree LOWs rebuilt at 320–420 tris with two-tone bakes and 5–6 m canopies, plus a 90-tri far LOD.
   - New props: autumn tree, bush, hedge, window box, flower planter.
-  - Lined-street share 0.35 to 0.6 on major roads.
+  - Lined-street share 0.35 to 0.6 on major roads (all major roads from Phase 3.10; minor roads stay at 0.43).
   - Per-instance scale and hue; lime-top and blossom accents.
   - (ENV-15, 16; AD-18; environment T9.)
   - Status: done except placing `window_box` on ground-floor bays. The model and atlas cell exist, but placement needs the façade code (`cityGeometry.ts`, `render/buildings/*`). See [[Client#Street life LOD]] and [[City and Landmarks#Prop atlas]].
