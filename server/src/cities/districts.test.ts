@@ -26,7 +26,7 @@ describe.each(DISTRICTS)("district %s", (id) => {
     const dropOff = data.landmarks.find(
       ({ position }) =>
         Math.hypot(position[0] - start[0], position[1] - start[1]) >= CUSTOMERS.minFareDistance &&
-        graph.route(start, position) !== null,
+        graph.path(start, position) !== null,
     );
 
     expect(dropOff).toBeDefined();
