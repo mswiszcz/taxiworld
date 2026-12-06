@@ -38,22 +38,22 @@ Spec: [[2026-12-06-cab-shop-design]]. Integration branch `feat/cab-shop`, worktr
 
 ## Tasks
 
-| #   | Tier  | Task                                                                 | Depends | Status          | Next action      |
-| --- | ----- | -------------------------------------------------------------------- | ------- | --------------- | ---------------- |
-| B   | gp    | builder check of the spec                                            | —       | done            | none             |
-| T0  | haiku | shared contract (roster, shop items, kit ids, error code) + compile  | —       | merged 171a052d | none             |
-| T1  | opus  | four cab models, wheels for three-wheelers, budgets, sidegrade test  | T0      | running         | verify on report |
-| T1b | opus  | kit nodes (rims, spoiler, exhaust) on every cab                      | T1      | pending         | resume T1 worker |
-| T2  | opus  | server: owner tables, guest shop, sliding sessions, handover, hello  | T0      | running         | verify on report |
-| T3  | opus  | client: picker locks and buy, carLocked, results line, garage guests | T0      | running         | verify on report |
-| T4  | haiku | client: guest copy and item gating (pure modules, persona, privacy)  | T0      | running         | verify on report |
-| T5  | opus  | garage content: catalogue rows, decal designs, horn voices           | T0      | running         | verify on report |
-| T6  | opus  | tune new cab stats: every lesson and jump works in every cab         | T0      | running         | verify on report |
-| P   | haiku | browser preview with screenshots on the remote box                   | T1–T5   | pending         |                  |
-| V   | opus  | visual pass: picker, each cab from the chase camera, kit parts       | P       | pending         |                  |
-| R   | opus  | review of the merged range                                           | T1–T5   | pending         |                  |
-| D   | haiku | docs                                                                 | R fixes | pending         |                  |
-| G   | lead  | gate on the merge result with main                                   | all     | pending         |                  |
+| #   | Tier  | Task                                                                 | Depends | Status          | Next action             |
+| --- | ----- | -------------------------------------------------------------------- | ------- | --------------- | ----------------------- |
+| B   | gp    | builder check of the spec                                            | —       | done            | none                    |
+| T0  | haiku | shared contract (roster, shop items, kit ids, error code) + compile  | —       | merged 171a052d | none                    |
+| T1  | opus  | four cab models, wheels for three-wheelers, budgets, sidegrade test  | T0      | merged 8bc20424 | none                    |
+| T1b | opus  | kit nodes (rims, spoiler, exhaust) on every cab                      | T1      | running         | verify on report        |
+| T2  | opus  | server: owner tables, guest shop, sliding sessions, handover, hello  | T0      | merged 49208336 | none                    |
+| T3  | opus  | client: picker locks and buy, carLocked, results line, garage guests | T0      | merged ac45d61d | none                    |
+| T4  | haiku | client: guest copy and item gating (pure modules, persona, privacy)  | T0      | merged 158a1c7b | none                    |
+| T5  | opus  | garage content: catalogue rows, decal designs, horn voices           | T0      | merged e65447bd | none                    |
+| T6  | opus  | tune new cab stats: every lesson and jump works in every cab         | T0      | merged 75677a27 | none                    |
+| P   | haiku | browser preview with screenshots on the remote box                   | T1–T5   | folded into V   | none                    |
+| V   | opus  | visual pass: picker, each cab from the chase camera, kit parts       | P       | running         | verify on report        |
+| R   | opus  | review of the merged range                                           | T1–T5   | running         | fix round from findings |
+| D   | haiku | docs                                                                 | R fixes | pending         |                         |
+| G   | lead  | gate on the merge result with main                                   | all     | pending         |                         |
 
 ## Worker runs
 
@@ -66,3 +66,10 @@ Spec: [[2026-12-06-cab-shop-design]]. Integration branch `feat/cab-shop`, worktr
 | 5   | haiku  | recon | results card, wallet client, docs map | 2 min     | accurate |                                                                                                                                          |
 | 6   | sonnet | check | builder check of the spec             | 3 min     | accurate | 16 findings, 12 changed the spec or a brief                                                                                              |
 | 7   | haiku  | impl  | T0 shared contract + compile-through  | 12 min    | clean    | brief gap ×2 (lead): stats never run through the school lessons (3 red tests, became T6); tab-level kit lock went stale (folded into T3) |
+| 8   | haiku  | impl  | T4 guest copy and gating              | 4 min     | fixed    | brief gap: fence kept two callers out, left unused params; CrazyGames copy not specified. Fixed in F1                                    |
+| 9   | opus   | impl  | T6 stat tuning                        | 8 min     | clean    | 31 candidate sets; found one London ramp, all cabs clear it                                                                              |
+| 10  | opus   | impl  | T5 garage content                     | 9 min     | clean    | livery drawings have no node test seam; left to the visual pass                                                                          |
+| 11  | opus   | impl  | T2 server guest ownership             | 11 min    | clean    | ran 011 on a dump copy; dev DB migration history is already off (pre-existing)                                                           |
+| 12  | opus   | impl  | T3 client picker, buy, results        | 14 min    | clean    | dropped shopSettled from the view signature with a reason                                                                                |
+| 13  | haiku  | impl  | F1 cleanup of guest params and copy   | 3 min     | clean    | flagged two duplicate tests; lead removed them                                                                                           |
+| 14  | opus   | impl  | T1 four cab models                    | 21 min    | clean    | flagged tag and bubble heights outside its fence (brief gap), moved into T1b                                                             |
