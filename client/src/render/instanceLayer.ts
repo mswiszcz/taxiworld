@@ -19,13 +19,23 @@ export interface LayerOptions {
   receiveShadow?: boolean;
   colored?: boolean;
   braking?: boolean;
+  zoned?: boolean;
   initialCapacity?: number;
   renderOrder?: number;
+  name?: string;
+}
+
+export interface ZoneColours {
+  skin: number;
+  hair: number;
+  top: number;
+  bottom: number;
 }
 
 export class InstanceLayer {
   private mesh: InstancedMesh;
   private brake: InstancedBufferAttribute | undefined;
+  private zones: InstancedBufferAttribute | undefined;
   private capacity = 0;
   private count = 0;
   private readonly matrix = new Matrix4();
@@ -82,12 +92,20 @@ export class InstanceLayer {
     this.count++;
   }
 
+  pushZoned(matrix: Matrix4, { skin, hair, top, bottom }: ZoneColours): void {
+    if (this.count >= this.capacity) this.grow();
+    this.mesh.setMatrixAt(this.count, matrix);
+    this.zones?.setXYZW(this.count, skin, hair, top, bottom);
+    this.count++;
+  }
+
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     if (this.brake) this.brake.needsUpdate = true;
+    if (this.zones) this.zones.needsUpdate = true;
     if (this.count > 0) this.mesh.computeBoundingSphere();
   }
 
@@ -99,12 +117,10 @@ export class InstanceLayer {
   private create(capacity: number): InstancedMesh {
     const mesh = new InstancedMesh(this.geometry, this.material, capacity);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    if (this.options.braking) {
-      this.brake = new InstancedBufferAttribute(new Float32Array(capacity), 1);
-      this.brake.setUsage(DynamicDrawUsage);
-      this.geometry.setAttribute("brake", this.brake);
-    }
+    if (this.options.braking) this.brake = this.perInstance("brake", 1, capacity, this.brake);
+    if (this.options.zoned) this.zones = this.perInstance("zones", 4, capacity, this.zones);
     if (this.options.colored) mesh.setColorAt(0, this.color.set("#ffffff"));
+    mesh.name = this.options.name ?? "";
     mesh.renderOrder = this.options.renderOrder ?? 0;
     mesh.castShadow = this.options.castShadow ?? false;
     mesh.receiveShadow = this.options.receiveShadow ?? false;
@@ -115,12 +131,23 @@ export class InstanceLayer {
     return mesh;
   }
 
+  private perInstance(
+    name: string,
+    size: number,
+    capacity: number,
+    previous: InstancedBufferAttribute | undefined,
+  ): InstancedBufferAttribute {
+    const attribute = new InstancedBufferAttribute(new Float32Array(capacity * size), size);
+    attribute.setUsage(DynamicDrawUsage);
+    if (previous) attribute.array.set(previous.array);
+    this.geometry.setAttribute(name, attribute);
+    return attribute;
+  }
+
   private grow(): void {
     const previous = this.mesh;
-    const previousBrake = this.brake;
-    if (previousBrake) this.geometry.dispose();
+    if (this.brake || this.zones) this.geometry.dispose();
     const next = this.create(this.capacity * 2);
-    if (previousBrake) this.brake!.array.set(previousBrake.array);
     for (let i = 0; i < this.count; i++) {
       previous.getMatrixAt(i, this.matrix);
       next.setMatrixAt(i, this.matrix);

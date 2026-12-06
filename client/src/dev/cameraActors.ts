@@ -12,6 +12,7 @@ import { riderArc, riderDoor } from "../game/riderMotion.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
+import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { WorldView, type Jumper } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
@@ -23,6 +24,8 @@ interface Tableau {
   lift?: number;
   passenger?: Pick<Jumper, "id" | "tint"> & { kerb: [number, number] };
   rival?: Placement;
+  rider?: Passenger;
+  rivalRider?: Passenger;
   traffic: readonly (readonly [id: number, placement: Placement])[];
   customers?: readonly CustomerView[];
   stampCustomers?: readonly number[];
@@ -74,6 +77,13 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     cab: [596, 657, -158],
     traffic: [],
   },
+  fare: {
+    cab: [38, -502, -92],
+    rider: { customerId: 2, tint: "#ff3b30" },
+    rival: [38.4, -511, -92],
+    rivalRider: { customerId: 5, tint: "#22c55e" },
+    traffic: [],
+  },
 };
 
 function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
@@ -98,6 +108,7 @@ export function cameraActors(
   rig.root.position.set(cab.x, cab.z, -cab.y);
   rig.root.rotation.y = cab.heading;
   if (tableau.passenger) rig.swingDoor();
+  rig.seat(tableau.rider);
   rig.update(0.35, {
     ...PARKED,
     heading: cab.heading,
@@ -144,6 +155,7 @@ export function cameraActors(
             tier: "plain",
             effects: [],
             look: { ...DEFAULT_LOOK, paint: "#395D8B" },
+            passenger: tableau.rivalRider,
           },
         ]
       : [],

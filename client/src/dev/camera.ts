@@ -5,7 +5,7 @@ import {
   type CityData,
   type CityId,
 } from "@taxiworld/shared";
-import { Mesh, Vector3, type Object3D } from "three";
+import { InstancedMesh, Mesh, Vector3, type Object3D } from "three";
 import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
@@ -98,7 +98,8 @@ function dressingStats(root: Object3D): DressingStats {
   root.traverse((object) => {
     if (!(object instanceof Mesh) || object.name !== EVENT_DRESSING) return;
     stats.meshes += 1;
-    stats.triangles += object.geometry.getAttribute("position").count / 3;
+    const copies = object instanceof InstancedMesh ? object.count : 1;
+    stats.triangles += (copies * object.geometry.getAttribute("position").count) / 3;
     if (object.castShadow) stats.shadowCasters += 1;
   });
   return stats;
@@ -128,7 +129,7 @@ async function start(): Promise<void> {
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
-      (shot || params.day) && loadLibrary(),
+      (shot || params.day) && loadLibrary(quality.propAtlas),
     ]);
   } finally {
     releaseKtx2();

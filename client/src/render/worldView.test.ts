@@ -27,7 +27,10 @@ import { modelNode } from "./models/library.ts";
 import { fixtureKit } from "./persona/testKit.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
 
-vi.mock("./models/library.ts", () => ({ modelNode: vi.fn() }));
+vi.mock(import("./models/library.ts"), async (original) => ({
+  ...(await original()),
+  modelNode: vi.fn(),
+}));
 
 const ROADS: Road[] = [
   {

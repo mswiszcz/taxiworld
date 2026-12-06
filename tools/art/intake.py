@@ -9,7 +9,8 @@ The asset name is the file name and must be in the Tripo Queue (`intake_core.QUE
 Every asset: import, stand it in the contract frame (+X forward, Z up, feet on z = 0), decimate to the family budget,
 unwrap into its slot of the shared atlas and bake the Tripo base colour there (Cycles Emit), rename to the contract and
 export `<out>/models/<name>.glb` with UVs and an untextured white material. The atlas is `<source>/<atlas>_atlas.png`,
-encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit.
+encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit and to
+`<out>/textures/crowd-{1024,512}.ktx2` for the crowd.
 
 Bodies: scaled to 1.75 m (male) or 1.68 m (female), facing checked, 18-bone armature fitted from the mesh, rigid
 segment weights, expression and eye and mouth preset shape keys when the file carries the face parts `eye_l`, `eye_r`,
@@ -21,9 +22,11 @@ with `--body female` intake writes only `<name>_f.glb`. Animals are staged to `<
 
 Crowd figures (`ped_<name>`): a whole dressed figure, stood like a body and never split into face parts. The same model
 is decimated to a near and a far mesh, both unwrapped into the figure's cell of the `crowd` atlas and baked together.
-`intake_core.colour_zones` sorts the faces into skin, hair, top, bottom and detail; the zone texels turn neutral grey
-(`intake_core.neutral`), each zone gets its own white material and the colours the zones had go to
-`asset.extras.zones`. Both meshes are rigged as a body, without shape keys, and staged to `<source>/crowd/` as
+The far mesh gets `intake_core.FAR_SHARE` of the cell and the front of the near head `intake_core.FACE_TEXELS` times
+the texel density of the body (`intake_core.texel_scales`). `intake_core.colour_zones` sorts the faces into skin, hair,
+top, bottom and detail; the zone texels turn neutral grey (`intake_core.neutral_texel`), the texels no face covers
+take the colour of the nearest one that is covered, each zone gets its own white material and the colours the zones
+had go to `asset.extras.zones`. Both meshes are rigged as a body, without shape keys, and written to `<out>/models/` as
 `<name>.glb` and `<name>_far.glb`.
 """
 
@@ -52,17 +55,17 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 PAD = 6
 MARGIN = 4
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
-KTX2_SIZES = (1024, 512, 256)
+KTX2_SIZES = {"character_kit": (1024, 512, 256), "crowd": (1024, 512)}
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
 WELD = 1e-5
 BAKE_LIMIT = 60000
 SURFACE_LIMIT = 6000
 CROWD_ANGLE = 89
-CROWD_PAD = 3
+CROWD_PAD = 4
+TEXEL_SAMPLE = 48
 CAGE_START = 0.002
 CHART_STEP = 4.0
-FAR_TEXELS = 0.5
 FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E", "nose": "#FFFFFF"}
 FACE_PART = re.compile(rf"^({'|'.join((*core.FACE_PARTS, core.NOSE))})(\.\d+)?$")
 
@@ -361,9 +364,9 @@ def emit_base_colour(obj):
         links.new(emit.outputs["Emission"], out.inputs["Surface"])
 
 
-def unwrap(obj, slot, angle=60, pad=PAD, minor=None):
-    """Unwraps `obj` into `slot`. The islands of the faces from index `minor` on get `FAR_TEXELS` of the texel density
-    of the rest: the far half of a crowd figure."""
+def unwrap(obj, slot, angle=60, pad=PAD, scales=None):
+    """Unwraps `obj` into `slot`. With `scales` every island is first brought to one texel density, then the UVs of
+    each face are scaled by its entry (`core.texel_scales`); faces that part ways become islands of their own."""
     mesh = obj.data
     for layer in list(mesh.uv_layers):
         mesh.uv_layers.remove(layer)
@@ -374,12 +377,14 @@ def unwrap(obj, slot, angle=60, pad=PAD, minor=None):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=0.0, scale_to_bounds=False)
-    if minor is not None:
+    if scales is not None:
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.average_islands_scale()
         bpy.ops.object.mode_set(mode="OBJECT")
         uvs = mesh.uv_layers.active.data
-        for polygon in mesh.polygons[minor:]:
+        for polygon, scale in zip(mesh.polygons, scales):
             for i in polygon.loop_indices:
-                uvs[i].uv *= FAR_TEXELS
+                uvs[i].uv *= scale
         spread_charts(mesh)
         bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.select_all(action="SELECT")
@@ -468,7 +473,7 @@ def stage_atlas(image, path, encode_to, scratch):
     moves = [(staged, path)]
     if encode_to:
         atlas = os.path.basename(path).removesuffix("_atlas.png")
-        for size in KTX2_SIZES:
+        for size in KTX2_SIZES[atlas]:
             name = f"{atlas}-{size}.ktx2"
             subprocess.run([KTX2_ENCODER, "color", staged, os.path.join(scratch, name), str(size)], check=True)
             moves.append((os.path.join(scratch, name), os.path.join(encode_to, name)))
@@ -704,8 +709,8 @@ def grown(owner, steps):
 
 
 def baked_faces(mesh, slot, cell, owner):
-    """(centre, linear rgb, area) of every face: the median of its texels in the baked `cell`, or the texel under its
-    middle when it covers none."""
+    """(centre, linear rgb, area, texels) of every face: the median of its texels in the baked `cell` and up to
+    `TEXEL_SAMPLE` of them, or the texel under its middle when it covers none."""
     uvs = mesh.uv_layers.active.data
     faces = []
     for polygon in mesh.polygons:
@@ -715,16 +720,30 @@ def baked_faces(mesh, slot, cell, owner):
         else:
             u, v = np.mean([uvs[i].uv for i in polygon.loop_indices], axis=0) * core.ATLAS_SIZE
             colour = cell[min(max(int(v) - slot.y, 0), slot.size - 1), min(max(int(u) - slot.x, 0), slot.size - 1)]
-        faces.append((tuple(polygon.center), tuple(float(channel) for channel in colour), polygon.area))
+            texels = colour[None]
+        sample = [tuple(texel) for texel in texels[:: -(-len(texels) // TEXEL_SAMPLE)].tolist()]
+        faces.append((tuple(polygon.center), tuple(float(channel) for channel in colour), polygon.area, sample))
     return faces
 
 
-def neutral_zones(cell, owner, zones, medians):
-    """Turns the texels of every recoloured zone, with their margin, into the neutral grey that keeps their shading."""
-    spread = grown(owner, MARGIN)
-    for zone, median in medians.items():
-        mask = np.isin(spread, [i for i, own in enumerate(zones) if own == zone])
-        cell[mask] = np.array([core.neutral(texel, median) for texel in cell[mask].tolist()]).reshape(-1, 3)
+def neutral_zones(cell, owner, zones, medians, mixed=(), margin=MARGIN):
+    """Turns the texels of every recoloured zone, with `margin` texels around them, into the neutral grey that keeps
+    their shading (`core.neutral_texel`; `mixed` are the faces of `core.mixed_faces`)."""
+    spread = grown(owner, margin)
+    for strays in (False, True):
+        for zone in medians:
+            mask = np.isin(spread, [i for i, own in enumerate(zones) if own == zone and (i in mixed) == strays])
+            texels = [core.neutral_texel(texel, zone, medians, strays) for texel in cell[mask].tolist()]
+            cell[mask] = np.array(texels).reshape(-1, 3)
+
+
+def flooded(cell, owner):
+    """`cell` with every texel no face covers given the colour of the nearest covered one, so that no unbaked texel
+    is left to bleed into an island when the atlas is shrunk."""
+    source = np.where(owner.reshape(-1) >= 0, np.arange(owner.size), -1).reshape(owner.shape)
+    while (source < 0).any():
+        source = grown(source, 1)
+    return cell.reshape(-1, 3)[source]
 
 
 def slot_cell(image, slot):
@@ -797,7 +816,7 @@ def main_surface(high, share):
 
 
 def crowd_figure(name, high, args, budgets, slot):
-    """Stages a stood dressed figure as `<name>.glb` and `<name>_far.glb` with colour zones; see the module docstring."""
+    """Writes a stood dressed figure as `<name>.glb` and `<name>_far.glb` with colour zones; see the module docstring."""
     spec = core.KINDS["ped"]
     far_name = f"{name}{core.FAR_SUFFIX}"
     family, budget = core.family_for_kind(budgets, "ped")
@@ -813,7 +832,12 @@ def crowd_figure(name, high, args, budgets, slot):
     count = len(near.data.polygons)
     low = join("low", [near, far])
     image, atlas_path = load_atlas(args.source, spec.atlas, slot)
-    unwrap(low, slot, CROWD_ANGLE, CROWD_PAD, count)
+    polygons = low.data.polygons
+    shown = [
+        polygon.center.z > landmarks.neck_top and polygon.center.x > landmarks.cx and polygon.normal.x > 0
+        for polygon in polygons
+    ]
+    unwrap(low, slot, CROWD_ANGLE, CROWD_PAD, core.texel_scales([polygon.area for polygon in polygons], shown, count))
     extrusion = 0.012 * landmarks.height
     bake(low, high, image, extrusion, clear_cage(low, count, 4 * extrusion))
     bpy.data.objects.remove(high)
@@ -825,8 +849,9 @@ def crowd_figure(name, high, args, budgets, slot):
     problem = core.zones_problem(name, zones[:count]) or core.zones_problem(far_name, zones[count:])
     if problem:
         fail(problem)
-    neutral_zones(cell, owner, zones, core.zone_medians(faces, zones))
-    store_cell(image, slot, grid, cell)
+    medians = core.zone_medians(faces, zones)
+    neutral_zones(cell, owner, zones, medians, core.mixed_faces(faces, zones, medians), 0)
+    store_cell(image, slot, grid, flooded(cell, owner))
     colours = core.zone_colours(faces, zones)
     zone_materials(low.data, zones, (*core.ZONES, core.DETAIL))
     near, far = halves(low, count)
@@ -835,7 +860,7 @@ def crowd_figure(name, high, args, budgets, slot):
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     rig = build_armature(bones, root)
-    models = os.path.join(args.source, "crowd")
+    models = os.path.join(args.out, "models")
     scratch = staging(models)
     written = []
     for output, obj, own in ((name, near, family), (far_name, far, far_family)):
@@ -847,7 +872,7 @@ def crowd_figure(name, high, args, budgets, slot):
         mesh = obj.data
         bpy.data.objects.remove(obj)
         bpy.data.meshes.remove(mesh)
-    publish([*(move[:2] for move in written), *stage_atlas(image, atlas_path, None, scratch)], scratch)
+    publish([*(move[:2] for move in written), *stage_atlas(image, atlas_path, os.path.join(args.out, "textures"), scratch)], scratch)
     for _, path, tris, own in written:
         print(
             f"intake: {os.path.basename(path)} {tris} tris ({own} budget {budgets['families'][own]['trisPerRoot']}), "

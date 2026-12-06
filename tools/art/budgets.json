@@ -1,5 +1,5 @@
 {
-  "totalBytes": 3407872,
+  "totalBytes": 3670016,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -98,10 +98,6 @@
       "trisPerRoot": 3000,
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
       "materials": ["paint_*", "interior", "light_head", "light_brake"]
-    },
-    "pedestrian": {
-      "assets": ["pedestrians.glb"],
-      "trisPerRoot": 600
     },
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],
@@ -242,8 +238,8 @@
   },
   "groups": {
     "vehicles and characters": {
-      "families": ["cab", "car", "trike", "traffic", "pedestrian"],
-      "maxBytes": 1835008
+      "families": ["cab", "car", "trike", "traffic", "crowd figure", "crowd figure far"],
+      "maxBytes": 2097152
     },
     "character kit": {
       "families": [

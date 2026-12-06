@@ -15,7 +15,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR_IDS } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
-import { PASSENGER_SCALE, cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
+import { cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
 
 const DRIVER_SEAT = { x: 0.1, y: 1, z: 0.42 };
 const HEADREST_HEIGHT = 0.14;
@@ -68,11 +68,11 @@ describe("passengerSpot", () => {
   });
 
   it("keeps the head under the roof", () => {
-    expect(spot.y + PASSENGER_HEIGHT * PASSENGER_SCALE).toBeLessThan(layout.roof!.height);
+    expect(spot.y + PASSENGER_HEIGHT).toBeLessThan(layout.roof!.height);
   });
 
   it("shows the shoulders above the belt", () => {
-    expect(spot.y + PASSENGER_SHOULDER * PASSENGER_SCALE).toBeGreaterThan(layout.belt);
+    expect(spot.y + PASSENGER_SHOULDER).toBeGreaterThan(layout.belt);
   });
 });
 
@@ -92,7 +92,7 @@ describe("cabinLayout", () => {
     });
 
     it("sits the rider on the seat height", () => {
-      expect(spot.y + PASSENGER_HIP * PASSENGER_SCALE).toBeCloseTo(DRIVER_SEAT.y);
+      expect(spot.y + PASSENGER_HIP).toBeCloseTo(DRIVER_SEAT.y);
     });
 
     it("sits behind the driver in the tub", () => {
@@ -252,7 +252,7 @@ describe("real car models", () => {
         });
       } else {
         it("shows the rider above the belt", () => {
-          expect(spot.y + PASSENGER_SHOULDER * PASSENGER_SCALE).toBeGreaterThan(layout.belt);
+          expect(spot.y + PASSENGER_SHOULDER).toBeGreaterThan(layout.belt);
         });
       }
     });
