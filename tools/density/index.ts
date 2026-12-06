@@ -12,6 +12,7 @@ import { samplePoses } from "../../client/src/dev/density/poses.ts";
 import { SHARE_GOAL, TARGETS, shares, type Counts } from "../../client/src/dev/density/targets.ts";
 import {
   Occluders,
+  VIEW_FOV,
   VIEW_RANGE,
   chaseView,
   type CabPose,
@@ -137,15 +138,20 @@ console.log(`all but vehicles: ${percent(withoutVehicles.all).padStart(7)}`);
 console.log(`all      : ${percent(result.all).padStart(7)}  (goal ${percent(SHARE_GOAL)})`);
 
 const ranked = [...staticShortfall].sort((a, b) => a[1] - b[1]);
-const pick = (index: number) => ranked[Math.min(ranked.length - 1, Math.max(0, index))];
-for (const [label, entry] of [
-  ["pass", pick(0)],
-  ["median", pick(Math.floor(ranked.length / 2))],
-  ["fail", pick(ranked.length - 1)],
-] as const) {
-  if (!entry) continue;
+const at = (share: number) =>
+  ranked[Math.min(ranked.length - 1, Math.floor(ranked.length * share))];
+const views = (
+  [
+    ["pass", at(0)],
+    ["median", at(0.75)],
+    ["fail", at(0.9)],
+  ] as const
+).flatMap(([label, entry]) => {
+  if (!entry) return [];
   const [pose, shortfall] = entry;
-  console.log(
-    `${label.padEnd(6)} x ${pose.x.toFixed(1)} y ${pose.y.toFixed(1)} heading ${((pose.heading * 180) / Math.PI).toFixed(0)} deg  static shortfall ${shortfall}`,
-  );
-}
+  const { eye, forward } = chaseView(pose);
+  const degrees = (radians: number) => ((radians * 180) / Math.PI).toFixed(0);
+  console.log(`${label}: shortfall ${shortfall} of people, trees and accents`);
+  return `${label}:${eye[0].toFixed(1)}/${eye[1].toFixed(1)}/${eye[2].toFixed(1)}/${degrees(pose.heading)}/${degrees(Math.asin(forward[2]))}/${VIEW_FOV}`;
+});
+console.log(`--views "${views.join(";")}"`);
