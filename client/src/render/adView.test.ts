@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InstancedMesh, Matrix4, Quaternion, Texture, Vector3 } from "three";
+import { InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Texture, Vector3 } from "three";
 import type { AdSlot } from "@taxiworld/shared";
 import { AdView, type GroundHeight, type TextureLoad } from "./adView.ts";
 
@@ -81,6 +81,32 @@ describe("AdView", () => {
       view.apply([[2, "neon"]]);
       view.apply([[1, "neon"]]);
       expect(load).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("with a wall mural", () => {
+    const wallMaterial = (view: AdView, key: string): MeshStandardMaterial => {
+      const mesh = view.group.getObjectByName(key) as InstancedMesh;
+      return mesh.material as MeshStandardMaterial;
+    };
+
+    it("starts with a map and an emissive map", () => {
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
+      const material = wallMaterial(view, "wall:");
+      expect(material.map).not.toBeNull();
+      expect(material.emissiveMap).toBe(material.map);
+    });
+
+    it("swaps its creative in without a recompile", async () => {
+      const creative = new Texture();
+      const view = new AdView(slots, flat, { wallMounts, loader: () => Promise.resolve(creative) });
+      view.apply([[3, "bank"]]);
+      const material = wallMaterial(view, "wall:bank");
+      const version = material.version;
+      await flush();
+      expect(material.map).toBe(creative);
+      expect(material.emissiveMap).toBe(creative);
+      expect(material.version).toBe(version);
     });
   });
 

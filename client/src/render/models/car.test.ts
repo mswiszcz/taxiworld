@@ -1,7 +1,8 @@
-import { BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Texture } from "three";
+import { BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Texture, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_LOOK } from "../../game/cabLook.ts";
-import { buildCar, CAB_GLASS, takeGlass } from "./car.ts";
+import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
+import { buildCar, CAB_GLASS, PARKED, takeGlass } from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
 
@@ -72,5 +73,24 @@ describe("takeGlass", () => {
       pane.removeFromParent();
       expect(takeGlass(root)).toBeUndefined();
     });
+  });
+});
+
+describe("body frame", () => {
+  const tail = new Vector3(-2, 0.5, 0);
+
+  function tailHeight(slope: number): number {
+    const rig = buildCar("cabbie", undefined);
+    const ground = wheelGround((x) => slope * x, 0, 0, 0, 0, DEFAULT_AXLES);
+    for (let i = 0; i < 60; i++) rig.update(1 / 30, { ...PARKED, ground });
+    rig.root.updateMatrixWorld(true);
+    const height = tail.clone().applyMatrix4(rig.body.matrixWorld).y;
+    rig.dispose();
+    return height;
+  }
+
+  it("follows the ground tilt", () => {
+    expect(tailHeight(0)).toBeCloseTo(0.5);
+    expect(tailHeight(0.25)).toBeLessThan(0.5 - 0.3);
   });
 });

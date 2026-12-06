@@ -78,6 +78,7 @@ import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform, type Unsubscribe } from "../platform/index.ts";
 import { CameraDirector } from "../render/cameraDirector.ts";
+import type { CameraDrive } from "../render/chaseCamera.ts";
 import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
 import { toScene } from "../render/coords.ts";
 import { faunaBudget } from "../render/fauna/budget.ts";
@@ -223,6 +224,7 @@ export class Match {
   private camera: CameraDirector | undefined;
   private link: MatchLink | undefined;
   private ownRig: CarRig | undefined;
+  private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
   private ownTier: CabTier = "plain";
   private ownLook: CabLook = DEFAULT_LOOK;
   private spec: CarSpec | undefined;
@@ -1056,8 +1058,11 @@ export class Match {
     const pose = this.ownPose(city, world);
     const ownEffects = this.predictor?.activeEffects.map((effect) => effect.kind) ?? [];
     const forward = this.predictor
-      ? this.predictor.state.vx * Math.cos(pose.heading) +
-        this.predictor.state.vy * Math.sin(pose.heading)
+      ? forwardSpeedOf({
+          vx: this.predictor.state.vx,
+          vy: this.predictor.state.vy,
+          heading: pose.heading,
+        })
       : 0;
 
     ownRig.root.visible = Boolean(this.predictor);
@@ -1087,6 +1092,7 @@ export class Match {
       ),
     });
 
+    ownRig.body.updateWorldMatrix(true, false);
     const own: CabPose | undefined = this.predictor
       ? {
           ...pose,
@@ -1099,11 +1105,13 @@ export class Match {
           driver: this.loadout.driver,
           look: this.ownLook,
           braking,
+          frame: ownRig.body.matrixWorld,
         }
       : undefined;
     const jumping = this.animateJumpers();
     ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
     worldView.update({
+      eye: stage.camera.position,
       time: this.time,
       dt,
       own,
@@ -1156,8 +1164,10 @@ export class Match {
       Boolean(self?.fare),
     );
     const fx = this.cabFx(pose, speed, dt, turbo);
-    const forwardSpeed = this.predictor ? forwardSpeedOf(this.predictor.state) : 0;
-    camera.update(ownRig.root, pose, forwardSpeed, dt, this.predictor?.state.airborne ?? false);
+    this.drive.speed = speed;
+    this.drive.forward = forward;
+    this.drive.lateral = ownRig.lateral;
+    camera.update(ownRig.root, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
     if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
     worldView.particles.update(dt, stage.camera.position);
@@ -1598,6 +1608,7 @@ function exposeStats(stage: Stage, worldView: WorldView): void {
         peopleDrawn: worldView.drawnPeople,
         customerCues: worldView.drawnCustomerCues,
         particles: worldView.particles.count,
+        multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
         gpu: timer?.times,
       }),
     },

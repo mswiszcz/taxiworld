@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   CylinderGeometry,
+  DataTexture,
   Group,
   InstancedMesh,
   Material,
@@ -45,6 +46,17 @@ const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 const WALL_AD_FLOOR = 0.25;
+
+let blank: Texture | undefined;
+
+function blankTexture(): Texture {
+  if (!blank) {
+    blank = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    blank.colorSpace = SRGBColorSpace;
+    blank.needsUpdate = true;
+  }
+  return blank;
+}
 const REPORT_DELAY_MS = 500;
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const FRAME_PARTS = ["legs", "panels", "poles"] as const;
@@ -356,7 +368,13 @@ export class AdView {
         color: PLACEHOLDER_COLOR,
         roughness: 0.6,
         ...(kind === "wall"
-          ? { ...WALL_OFFSET, emissive: WHITE, emissiveIntensity: WALL_AD_FLOOR }
+          ? {
+              ...WALL_OFFSET,
+              map: blankTexture(),
+              emissive: WHITE,
+              emissiveMap: blankTexture(),
+              emissiveIntensity: WALL_AD_FLOOR,
+            }
           : {}),
       }),
     );
@@ -371,7 +389,7 @@ export class AdView {
       material.map = texture;
       if (floor) material.emissiveMap = texture;
       material.color.setHex(WHITE);
-      material.needsUpdate = true;
+      if (!floor) material.needsUpdate = true;
       this.loaded.add(creativeId);
       this.scheduleReport();
     });

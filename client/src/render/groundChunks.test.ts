@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BufferAttribute, BufferGeometry, MeshBasicMaterial, Sphere, Vector3 } from "three";
 import { CHUNK_SIZE } from "./cityGeometry.ts";
-import { batchByChunk, partitionByChunk } from "./groundChunks.ts";
+import { batchByChunk, partitionByChunk, type GroundChunk } from "./groundChunks.ts";
 import { buildTerrainGeometry } from "./terrainGeometry.ts";
 
 type Triangle = [Vector3, Vector3, Vector3];
@@ -30,6 +30,14 @@ function label([a, b, c]: Triangle): string {
   return [a, b, c].map((v) => v.toArray().join(",")).join("|");
 }
 
+function chunksOf(source: BufferGeometry): GroundChunk[] {
+  return [...partitionByChunk(source).chunks()];
+}
+
+function cellOf({ geometry }: GroundChunk): string {
+  return centroidKey(trianglesOf(geometry)[0]!);
+}
+
 function centroidKey(triangle: Triangle): string {
   const x = (triangle[0].x + triangle[1].x + triangle[2].x) / 3;
   const y = -(triangle[0].z + triangle[1].z + triangle[2].z) / 3;
@@ -51,25 +59,27 @@ describe("partitionByChunk", () => {
       near(-20, -20),
       near(10, CHUNK_SIZE + 10),
     ]);
-    const chunks = partitionByChunk(source);
+    const chunks = chunksOf(source);
 
     it("puts every triangle in exactly one chunk", () => {
       const seen = chunks.flatMap(({ geometry }) => trianglesOf(geometry).map(label));
       expect(seen.toSorted()).toEqual(trianglesOf(source).map(label).toSorted());
     });
 
-    it("keys each triangle by its centroid cell", () => {
-      for (const { key, geometry } of chunks) {
-        for (const triangle of trianglesOf(geometry)) expect(centroidKey(triangle)).toBe(key);
+    it("groups triangles by their centroid cell", () => {
+      for (const chunk of chunks) {
+        for (const triangle of trianglesOf(chunk.geometry)) {
+          expect(centroidKey(triangle)).toBe(cellOf(chunk));
+        }
       }
     });
 
     it("uses floor for negative coordinates", () => {
-      expect(chunks.map(({ key }) => key)).toEqual(["-1,-1", "0,0", "0,1", "1,0"]);
+      expect(chunks.map(cellOf)).toEqual(["-1,-1", "0,0", "0,1", "1,0"]);
     });
 
     it("keeps source order inside a chunk", () => {
-      const origin = chunks.find(({ key }) => key === "0,0")!;
+      const origin = chunks.find((chunk) => cellOf(chunk) === "0,0")!;
       const colour = origin.geometry.getAttribute("color");
       expect([colour.getX(0), colour.getX(3)]).toEqual([0, 0.2].map(Math.fround));
     });
@@ -87,7 +97,7 @@ describe("partitionByChunk", () => {
 
   describe("with a triangle across a chunk border", () => {
     const border = CHUNK_SIZE;
-    const [chunk] = partitionByChunk(
+    const [chunk] = chunksOf(
       soup([
         [
           [border - 30, 10],
@@ -109,7 +119,7 @@ describe("partitionByChunk", () => {
     const grid = { cellSize: 64, cols: 12, rows: 12, minX: -300, minY: -300 };
     const heights = Float32Array.from({ length: 144 }, (_, i) => (i % 7) * 0.5);
     const source = buildTerrainGeometry(grid, heights, []);
-    const chunks = partitionByChunk(source);
+    const chunks = chunksOf(source);
 
     it("splits it into several chunks", () => {
       expect(chunks.length).toBeGreaterThan(1);
@@ -118,6 +128,17 @@ describe("partitionByChunk", () => {
     it("puts every triangle in exactly one chunk", () => {
       const seen = chunks.flatMap(({ geometry }) => trianglesOf(geometry).map(label));
       expect(seen.toSorted()).toEqual(trianglesOf(source).map(label).toSorted());
+    });
+
+    it("sizes the batch for exactly its chunks", () => {
+      const partition = partitionByChunk(source);
+      const sum = (read: (chunk: GroundChunk) => number) =>
+        chunks.reduce((total, chunk) => total + read(chunk), 0);
+      expect(partition.count).toBe(chunks.length);
+      expect(partition.vertices).toBe(
+        sum(({ geometry }) => geometry.getAttribute("position").count),
+      );
+      expect(partition.indices).toBe(sum(({ geometry }) => geometry.getIndex()!.count));
     });
 
     it("keeps vertex data matching its position", () => {
@@ -145,7 +166,12 @@ describe("partitionByChunk", () => {
 
   describe("without triangles", () => {
     it("returns no chunks", () => {
-      expect(partitionByChunk(soup([]))).toEqual([]);
+      expect(chunksOf(soup([]))).toEqual([]);
+    });
+
+    it("still batches into an empty mesh", () => {
+      const batch = batchByChunk(soup([]), new MeshBasicMaterial());
+      expect(batch.instanceCount).toBe(0);
     });
   });
 
@@ -153,10 +179,14 @@ describe("partitionByChunk", () => {
     const source = soup([near(CHUNK_SIZE + 10, 10), near(10, 10), near(CHUNK_SIZE + 14, 14)]);
     source.addGroup(0, 3, 0);
     source.addGroup(3, 6, 0);
-    const chunks = partitionByChunk(source);
+    const chunks = chunksOf(source);
 
     it("orders chunks by tier before position", () => {
-      expect(chunks.map(({ tier, key }) => `${tier}:${key}`)).toEqual(["0:1,0", "1:0,0", "1:1,0"]);
+      expect(chunks.map((chunk) => `${chunk.tier}:${cellOf(chunk)}`)).toEqual([
+        "0:1,0",
+        "1:0,0",
+        "1:1,0",
+      ]);
     });
 
     it("keeps each triangle in its own tier", () => {
@@ -177,13 +207,13 @@ describe("partitionByChunk", () => {
       near(10, border + 10),
     ]);
     const batch = batchByChunk(source, new MeshBasicMaterial());
-    const chunks = partitionByChunk(source);
+    const chunks = chunksOf(source);
 
     it("adds one instance per chunk", () => {
       expect(batch.instanceCount).toBe(chunks.length);
     });
 
-    it("draws in insertion order, not by depth", () => {
+    it("keeps tiers in painter order, not depth order", () => {
       expect(batch.sortObjects).toBe(false);
     });
 

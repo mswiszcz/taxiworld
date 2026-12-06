@@ -10,6 +10,7 @@ export interface QualityProfile {
   propAtlas: PropAtlasSize;
   groundTexture: number;
   anisotropy: number;
+  groundAnisotropy: number;
   skyTexture: SkyTextureSize;
 }
 
@@ -36,6 +37,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     propAtlas: 1024,
     groundTexture: 1024,
     anisotropy: 16,
+    groundAnisotropy: 16,
     skyTexture: 4096,
   },
   phone: {
@@ -50,6 +52,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     propAtlas: 512,
     groundTexture: 512,
     anisotropy: 4,
+    groundAnisotropy: 8,
     skyTexture: 2048,
   },
   low: {
@@ -64,6 +67,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     propAtlas: 256,
     groundTexture: 256,
     anisotropy: 2,
+    groundAnisotropy: 2,
     skyTexture: 2048,
   },
 };

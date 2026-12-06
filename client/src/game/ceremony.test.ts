@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { CHASE_FRAMINGS } from "../render/chaseCamera.ts";
 import { GO, ceremonyFrame, ceremonyPlan, goAt, punchEnvelope, swoopPose } from "./ceremony.ts";
 
 describe("ceremonyFrame", () => {
@@ -68,12 +67,6 @@ describe("swoopPose", () => {
 
   it("ends behind the cab", () => {
     expect(swoopPose(1)).toMatchObject({ angle: Math.PI, blend: 1 });
-  });
-
-  it("ends on the close chase pose", () => {
-    const end = swoopPose(1);
-    expect(end.distance).toBeCloseTo(CHASE_FRAMINGS.close.distance);
-    expect(end.height).toBeCloseTo(CHASE_FRAMINGS.close.height);
   });
 
   it("hands over to the chase cam after the midpoint", () => {

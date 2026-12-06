@@ -12,7 +12,7 @@ const CONTRAST = 1.06;
 const SHADOWS = { tint: "#5C6BFF", amount: 0.08 } as const;
 const HIGHLIGHTS = { tint: "#FFC98A", amount: 0.06 } as const;
 
-type Rgb = [number, number, number];
+export type Rgb = [number, number, number];
 
 const luma = ([r, g, b]: Rgb): number => r * LUMA[0] + g * LUMA[1] + b * LUMA[2];
 
@@ -55,8 +55,8 @@ function grade(linear: Rgb): Rgb {
   return tone.map((value) => Math.min(Math.max(value, 0), 1) ** GAMMA) as Rgb;
 }
 
-export function gradedToneMapped(color: Color, exposure = EXPOSURE): Color {
-  const exposed: Rgb = [color.r * exposure, color.g * exposure, color.b * exposure];
+export function gradedToneMapped(color: Color): Color {
+  const exposed: Rgb = [color.r * EXPOSURE, color.g * EXPOSURE, color.b * EXPOSURE];
   return new Color().fromArray(grade(neutral(exposed)));
 }
 

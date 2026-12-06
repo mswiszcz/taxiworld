@@ -6,13 +6,14 @@ import {
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  Vector3,
   type BufferGeometry,
   type Material,
   type Texture,
+  type Vector3,
 } from "three";
 import {
   ITEMS,
+  forwardSpeedOf,
   type CabTier,
   type CarId,
   type CollisionWorld,
@@ -60,7 +61,7 @@ import {
   puddleGeometry,
   umbrellaGeometry,
 } from "./models/effects.ts";
-import { bakeCabParts, bakedMaterial } from "./models/parts.ts";
+import { bakeCabParts, bakedMaterial, REFLECTION, reflectSky } from "./models/parts.ts";
 import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
 import { tintMaterial } from "./models/tint.ts";
 import {
@@ -103,6 +104,7 @@ export interface CabPose {
   look: CabLook;
   passenger?: Passenger | undefined;
   braking?: boolean;
+  frame?: Matrix4;
 }
 
 export interface Jumper {
@@ -116,6 +118,7 @@ export interface Jumper {
 }
 
 export interface WorldViewFrame {
+  eye?: Vector3;
   time: number;
   dt: number;
   own: CabPose | undefined;
@@ -192,8 +195,6 @@ export class WorldView {
   private readonly trafficLamps = new Map<TrafficVariant, readonly CarLamp[]>();
   private readonly cabLamps = new Map<CarId, readonly CarLamp[]>();
   private readonly halos: LampHalos;
-  private readonly ownMatrix = new Matrix4();
-  private readonly ownScale = new Vector3();
   private readonly trafficPoses: TrafficPoses;
   private readonly trafficMatrix = new Matrix4();
   private readonly trafficShove = new Matrix4();
@@ -363,7 +364,7 @@ export class WorldView {
     this.figures.begin();
     this.passengers.begin();
     this.shadows.begin();
-    this.halos.begin();
+    this.halos.begin(frame.eye);
 
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
     this.pruneBodies(frame.remotes);
@@ -428,11 +429,7 @@ export class WorldView {
     const decker = cab.effects.includes("doubleDecker");
     this.shadows.push(cab.x, cab.y, cab.z, yaw, CAB_FOOTPRINT);
     if (own) {
-      const body = this.ownMatrix
-        .makeRotationY(yaw)
-        .scale(this.ownScale.setScalar(decker ? DOUBLE_DECKER_SCALE : 1))
-        .setPosition(cab.x, cab.z, -cab.y);
-      this.halos.push(body, this.lampsOf(cab.car), cab.braking);
+      if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
       const batch = this.cabBatch(cab.car, cab.driver, cab.tier, cab.look);
       const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
@@ -467,7 +464,7 @@ export class WorldView {
     const airborne = cab.z - this.groundBelow(cab.x, cab.y) > AIR_GAP;
     const pose = body.update(
       {
-        forward: cab.vx * Math.cos(cab.heading) + cab.vy * Math.sin(cab.heading),
+        forward: forwardSpeedOf(cab),
         heading: cab.heading,
         z: cab.z,
         airborne,
@@ -590,7 +587,7 @@ export class WorldView {
   private cabMaterial(map: Texture): MeshStandardMaterial {
     let material = this.cabMaterials.get(map);
     if (!material) {
-      material = this.own(bakedMaterial.clone());
+      material = this.own(reflectSky(bakedMaterial.clone(), REFLECTION.paint));
       material.map = map;
       this.cabMaterials.set(map, material);
     }

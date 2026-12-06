@@ -1,7 +1,8 @@
-import { ShaderChunk } from "three";
+import { Color, ShaderChunk, SRGBColorSpace } from "three";
 import { describe, expect, it } from "vitest";
-import { wallHazedFog } from "./fogTint.ts";
+import { aerialTint, wallHazedFog } from "./fogTint.ts";
 import { FAR_BEYOND_FOG } from "./sky.ts";
+import { gradedToneMapped } from "./toneCurve.ts";
 
 describe("wall-hazed fog", () => {
   describe("with the patch loaded", () => {
@@ -44,6 +45,32 @@ describe("wall-hazed fog", () => {
       expect(() => wallHazedFog("#ifdef USE_FOG\n#endif", 0.85, [1, 1, 1])).toThrow(
         /no longer mixes/,
       );
+    });
+  });
+});
+
+describe("aerialTint", () => {
+  const rgbOf = (color: Color) => color.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+
+  describe("with post processing on", () => {
+    it("stays linear for the graded composer", () => {
+      const tint = aerialTint("full");
+      const linear = new Color().fromArray(tint);
+      const encoded = rgbOf(linear);
+      expect(encoded.b).toBeGreaterThan(tint[2]);
+      expect(encoded.b).toBeGreaterThan(encoded.r);
+    });
+  });
+
+  describe("with post processing off", () => {
+    it("is graded and sRGB encoded for the direct canvas", () => {
+      const [r, g, b] = aerialTint("off");
+      const graded = rgbOf(gradedToneMapped(new Color().fromArray(aerialTint("full"))));
+      expect([r, g, b]).toEqual([graded.r, graded.g, graded.b]);
+    });
+
+    it("differs from the linear tint", () => {
+      expect(aerialTint("off")).not.toEqual(aerialTint("full"));
     });
   });
 });

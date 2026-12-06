@@ -215,7 +215,7 @@ export function speedOf(car: CarState): number {
   return Math.hypot(car.vx, car.vy);
 }
 
-export function forwardSpeedOf(car: CarState): number {
+export function forwardSpeedOf(car: Pick<CarState, "vx" | "vy" | "heading">): number {
   return car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
 }
 

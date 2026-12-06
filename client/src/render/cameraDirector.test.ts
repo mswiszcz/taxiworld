@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "../game/cameraView.ts";
 import { CameraDirector } from "./cameraDirector.ts";
 
+const PARKED = { speed: 0, forward: 0, lateral: 0 };
+
 const FRAME = 1 / 60;
 const pose = { x: 10, y: 20, z: 2, heading: 0.7 };
 let reducedMotion = false;
@@ -84,12 +86,12 @@ function rollOf(camera: PerspectiveCamera): number {
 }
 
 function settle(cameraDirector: CameraDirector, rig: Rig, frames = 120) {
-  for (let i = 0; i < frames; i++) cameraDirector.update(rig.root, pose, 0, FRAME, false);
+  for (let i = 0; i < frames; i++) cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
 }
 
 function placed(view: CameraView): Vector3 {
   const { camera, director: cameraDirector } = director(view);
-  cameraDirector.update(buildRig().root, pose, 0, FRAME, false);
+  cameraDirector.update(buildRig().root, pose, PARKED, FRAME, false);
   return camera.position.clone();
 }
 
@@ -122,7 +124,7 @@ describe("CameraDirector mounted views", () => {
   it("puts hood ahead of the windscreen", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
-    cameraDirector.update(rig.root, pose, 0, FRAME, false);
+    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
     const expected = new Vector3(0.95, 1.55, 0).applyMatrix4(rig.root.matrixWorld);
     expect(camera.position.distanceTo(expected)).toBeLessThan(1e-6);
   });
@@ -130,7 +132,7 @@ describe("CameraDirector mounted views", () => {
   it("puts cockpit at the driver's eyes", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("cockpit");
-    cameraDirector.update(rig.root, pose, 0, FRAME, false);
+    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
     const expected = new Vector3(-0.1, 1.84, 0.42).applyMatrix4(rig.root.matrixWorld);
     expect(camera.position.distanceTo(expected)).toBeLessThan(1e-6);
   });
@@ -138,7 +140,7 @@ describe("CameraDirector mounted views", () => {
   it("looks along the cab's heading", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
-    cameraDirector.update(rig.root, pose, 0, FRAME, false);
+    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
     expect(forwardOf(camera).distanceTo(cabForward(rig))).toBeLessThan(1e-6);
   });
 
@@ -146,13 +148,13 @@ describe("CameraDirector mounted views", () => {
     it("follows with mild smoothing", () => {
       const rig = buildRig();
       const { camera, director: cameraDirector } = director("hood");
-      cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       rig.chassis.rotation.set(0, 0, 0.2);
-      cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       const lagging = forwardOf(camera).y;
       expect(lagging).toBeGreaterThan(0);
       expect(lagging).toBeLessThan(cabForward(rig).y * 0.5);
-      for (let i = 0; i < 120; i++) cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      for (let i = 0; i < 120; i++) cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       expect(forwardOf(camera).distanceTo(cabForward(rig))).toBeLessThan(1e-3);
     });
 
@@ -161,7 +163,7 @@ describe("CameraDirector mounted views", () => {
       const rig = buildRig();
       rig.chassis.rotation.set(0, 0, 0.2);
       const { camera, director: cameraDirector } = director("hood");
-      cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       expect(forwardOf(camera).y).toBeCloseTo(0, 6);
     });
   });
@@ -224,7 +226,7 @@ describe("CameraDirector mounted views", () => {
       const rig = buildRig();
       const { director: cameraDirector } = director("cockpit");
       rig.root.rotation.y = pose.heading + 2.4;
-      cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       cameraDirector.settle();
       expect(cameraDirector.seated).toBe(true);
       expect(rig.driver.visible).toBe(false);
@@ -248,7 +250,7 @@ describe("CameraDirector mounted views", () => {
         cameraDirector.update(
           rig.root,
           { ...pose, heading: pose.heading + 0.02 * i },
-          15,
+          { speed: 15, forward: 15, lateral: 18 },
           FRAME,
           false,
         );
@@ -268,9 +270,10 @@ describe("CameraDirector mounted views", () => {
   it("widens the view a little with speed", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
-    cameraDirector.update(rig.root, pose, 0, FRAME, false);
+    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
     const still = camera.fov;
-    for (let i = 0; i < 120; i++) cameraDirector.update(rig.root, pose, 45, FRAME, false);
+    for (let i = 0; i < 120; i++)
+      cameraDirector.update(rig.root, pose, { ...PARKED, speed: 45 }, FRAME, false);
     expect(camera.fov - still).toBeGreaterThan(2);
     expect(camera.fov - still).toBeLessThan(8);
   });
@@ -278,7 +281,7 @@ describe("CameraDirector mounted views", () => {
 
 describe("CameraDirector own cab trim", () => {
   function frameIn(cameraDirector: CameraDirector, rig: Rig) {
-    cameraDirector.update(rig.root, pose, 0, FRAME, false);
+    cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
     cameraDirector.settle();
   }
 
@@ -394,7 +397,7 @@ describe("CameraDirector own cab trim", () => {
       const rig = buildRig();
       const { camera, director: cameraDirector } = director("hood");
       frameIn(cameraDirector, rig);
-      cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       camera.position.x += 5;
       cameraDirector.settle();
       expect(rig.lights.visible).toBe(false);
@@ -404,7 +407,7 @@ describe("CameraDirector own cab trim", () => {
       const rig = buildRig();
       const { camera, director: cameraDirector } = director("cockpit");
       frameIn(cameraDirector, rig);
-      cameraDirector.update(rig.root, pose, 0, FRAME, false);
+      cameraDirector.update(rig.root, pose, PARKED, FRAME, false);
       camera.position.x += 5;
       cameraDirector.settle();
       expect([rig.glass.visible, rig.driver.visible]).toEqual([true, true]);

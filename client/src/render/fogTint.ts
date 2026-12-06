@@ -1,7 +1,7 @@
 import { Color, ShaderChunk, SRGBColorSpace } from "three";
 import type { PostLevel } from "./quality.ts";
 import { FAR_BEYOND_FOG } from "./sky.ts";
-import { gradedToneMapped } from "./toneCurve.ts";
+import { gradedToneMapped, type Rgb } from "./toneCurve.ts";
 
 const FOG_MIX = "gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );";
 const THREE_FOG = ShaderChunk.fog_fragment;
@@ -10,8 +10,6 @@ const WALL_HAZE: Record<PostLevel, number> = { full: 0.85, off: 0.92 };
 const AERIAL = { color: "#B4CCF2", near: 150, far: 650, strength: 0.32 } as const;
 
 let wallHazeNow = WALL_HAZE.full;
-
-export type Rgb = readonly [number, number, number];
 
 export function aerialTint(post: PostLevel): Rgb {
   const linear = new Color(AERIAL.color);

@@ -1,10 +1,16 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChaseCamera, chaseRollTarget, type ChasePose, type RollInput } from "./chaseCamera.ts";
+import {
+  ChaseCamera,
+  chaseRollTarget,
+  type CameraDrive,
+  type ChasePose,
+  type RollInput,
+} from "./chaseCamera.ts";
+import { BodyDynamics } from "./suspension.ts";
 
-const FRAME = 1 / 60;
 const MAX_ROLL = MathUtils.degToRad(3);
-const CRUISE: RollInput = { forward: 15, yawRate: 0.4, airborne: false, calm: false };
+const CRUISE: RollInput = { forward: 15, lateral: 6, airborne: false, calm: false };
 let calm = false;
 
 beforeEach(() => {
@@ -26,26 +32,26 @@ describe("chaseRollTarget", () => {
   });
 
   it("leans the other way out of a right turn", () => {
-    expect(chaseRollTarget({ ...CRUISE, yawRate: -0.4 })).toBeLessThan(0);
+    expect(chaseRollTarget({ ...CRUISE, lateral: -6 })).toBeLessThan(0);
   });
 
   it("caps the lean at 3 degrees", () => {
-    expect(chaseRollTarget({ ...CRUISE, yawRate: 5 })).toBeCloseTo(MAX_ROLL);
-    expect(chaseRollTarget({ ...CRUISE, yawRate: -5 })).toBeCloseTo(-MAX_ROLL);
+    expect(chaseRollTarget({ ...CRUISE, lateral: 50 })).toBeCloseTo(MAX_ROLL);
+    expect(chaseRollTarget({ ...CRUISE, lateral: -50 })).toBeCloseTo(-MAX_ROLL);
   });
 
   it("grows with lateral acceleration", () => {
-    expect(chaseRollTarget({ ...CRUISE, yawRate: 0.1 })).toBeLessThan(
-      chaseRollTarget({ ...CRUISE, yawRate: 0.2 }),
+    expect(chaseRollTarget({ ...CRUISE, lateral: 1.5 })).toBeLessThan(
+      chaseRollTarget({ ...CRUISE, lateral: 3 }),
     );
   });
 
   it("stays level when driving straight", () => {
-    expect(chaseRollTarget({ ...CRUISE, yawRate: 0 })).toBe(0);
+    expect(chaseRollTarget({ ...CRUISE, lateral: 0 })).toBe(0);
   });
 
   it("stays level at walking pace", () => {
-    expect(chaseRollTarget({ ...CRUISE, forward: 2, yawRate: 1 })).toBe(0);
+    expect(chaseRollTarget({ ...CRUISE, forward: 2, lateral: 20 })).toBe(0);
   });
 
   it("fades in from low speed without jitter", () => {
@@ -69,36 +75,63 @@ describe("chaseRollTarget", () => {
 });
 
 describe("ChaseCamera roll", () => {
-  function turnFor(
+  const turning = (t: number): ChasePose => ({ x: 0, y: 0, z: 0, heading: 1.2 * t });
+  const straight: (t: number) => ChasePose = () => ({ x: 0, y: 0, z: 0, heading: 0 });
+  const TICK = 1 / 30;
+
+  function horizonAfter(
     seconds: number,
     pose: (t: number) => ChasePose,
-    forward = 15,
-    airborne = false,
+    { forward = 15, airborne = false, repeat = 1 } = {},
   ) {
     const camera = new PerspectiveCamera(50, 1, 1, 1000);
     const chase = new ChaseCamera(camera);
-    for (let t = 0; t < seconds; t += FRAME) chase.update(pose(t), forward, FRAME, airborne);
+    const suspension = new BodyDynamics();
+    const drive: CameraDrive = { speed: Math.abs(forward), forward, lateral: 0 };
+    const dt = TICK / repeat;
+    for (let t = 0; t < seconds; t += TICK) {
+      const { heading } = pose(t);
+      for (let frame = 0; frame < repeat; frame++) {
+        suspension.update({ forward, heading, z: 0, airborne, drifting: false }, dt);
+        drive.lateral = suspension.lateralAccel;
+        chase.update(pose(t), drive, dt, airborne);
+      }
+    }
     const horizon = new Vector3(0, 1, 0).applyQuaternion(camera.quaternion.clone().invert());
     return horizon.x;
   }
 
-  const turning = (t: number): ChasePose => ({ x: 0, y: 0, z: 0, heading: 1.2 * t });
-  const straight: (t: number) => ChasePose = () => ({ x: 0, y: 0, z: 0, heading: 0 });
-
   it("when cornering tilts the horizon against the turn", () => {
-    expect(turnFor(2, turning)).toBeLessThan(-0.01);
+    expect(horizonAfter(2, turning)).toBeLessThan(-0.01);
   });
 
   it("when driving straight keeps the horizon level", () => {
-    expect(Math.abs(turnFor(2, straight))).toBeLessThan(1e-6);
+    expect(Math.abs(horizonAfter(2, straight))).toBeLessThan(1e-6);
   });
 
   it("when airborne in a turn keeps the horizon level", () => {
-    expect(Math.abs(turnFor(2, turning, 15, true))).toBeLessThan(1e-6);
+    expect(Math.abs(horizonAfter(2, turning, { airborne: true }))).toBeLessThan(1e-6);
   });
 
   it("with reduced motion keeps the horizon level in a turn", () => {
     calm = true;
-    expect(Math.abs(turnFor(2, turning))).toBeLessThan(1e-6);
+    expect(Math.abs(horizonAfter(2, turning))).toBeLessThan(1e-6);
+  });
+
+  it("in a hard turn never leans past 3 degrees", () => {
+    const hard = (t: number): ChasePose => ({ x: 0, y: 0, z: 0, heading: 2.2 * t });
+    expect(Math.abs(horizonAfter(3, hard, { forward: 30 }))).toBeLessThanOrEqual(
+      Math.sin(MAX_ROLL) + 1e-9,
+    );
+  });
+
+  describe("when each pose repeats across frames", () => {
+    const settled = (repeat: number) => horizonAfter(3, turning, { repeat });
+
+    it("leans the same at 60 and 120 frames per second", () => {
+      const reference = settled(1);
+      expect(settled(2)).toBeCloseTo(reference, 3);
+      expect(settled(4)).toBeCloseTo(reference, 3);
+    });
   });
 });

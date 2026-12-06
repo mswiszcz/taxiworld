@@ -35,7 +35,8 @@ import { BodyDynamics } from "../suspension.ts";
 import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
-import { box, paint, reflectSky } from "./parts.ts";
+import { carLamps } from "../lampHalos.ts";
+import { box, canvasTexture, paint, REFLECTION, reflectSky } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
@@ -51,6 +52,7 @@ const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
 const REVERSE_LIGHT = new Color("#ffffff").multiplyScalar(3);
+const REVERSE_DROP = 0.17;
 const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
 const WHEELS = [
   ["wheel_fl", "steer_fl"],
@@ -63,7 +65,6 @@ const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
 const PAINT_ROUGHNESS = 0.37;
 const PAINT_METALNESS = 0.12;
-const REFLECTION = { paint: 1, chrome: 1.3, glass: 1.4 } as const;
 const GOLD_PAINT = reflectSky(paint("#d9a930", 0.25, 0.85), REFLECTION.paint);
 const CHROME = reflectSky(paint("#e3e7ec", 0.2, 0.9), REFLECTION.chrome);
 const ROYAL_TRIM = new MeshStandardMaterial({
@@ -122,6 +123,8 @@ export const PARKED: CarFrame = {
 
 export interface CarRig {
   root: Group;
+  body: Object3D;
+  lateral: number;
   axles: Axles;
   passengerSeat: Matrix4 | undefined;
   update(dt: number, frame: CarFrame): void;
@@ -136,17 +139,6 @@ const plateUvs = new WeakSet<BufferGeometry>();
 const signs = new Map<string, MeshStandardMaterial>();
 let blurMap: Texture | undefined;
 let hackneyMap: Texture | undefined;
-
-function canvasTexture(size: number, draw: (context: CanvasRenderingContext2D) => void): Texture {
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext("2d");
-  if (context) draw(context);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
 
 function blurTexture(): Texture {
   blurMap ??= canvasTexture(128, (context) => {
@@ -323,22 +315,6 @@ function onChassis(model: Object3D): Group {
   return chassis;
 }
 
-function lightBounds(model: Object3D, material: Material): Box3 | undefined {
-  let bounds: Box3 | undefined;
-  model.updateMatrixWorld(true);
-  model.traverse((object) => {
-    if (object instanceof Mesh && object.material === material) {
-      bounds = (bounds ?? new Box3()).union(new Box3().setFromObject(object));
-    }
-  });
-  return bounds;
-}
-
-function pairAcross(bounds: Box3, x: number, inset: number, lift = 0): Vector3[] {
-  const y = (bounds.min.y + bounds.max.y) / 2 + lift;
-  return [new Vector3(x, y, bounds.min.z + inset), new Vector3(x, y, bounds.max.z - inset)];
-}
-
 export function takeGlass(root: Object3D): BufferGeometry | undefined {
   root.updateMatrixWorld(true);
   const panes: Mesh[] = [];
@@ -446,7 +422,7 @@ export function buildCar(
   const seatMatrix = passengerSeat?.matrixWorld.clone();
   let rider: Passenger | undefined;
   let figure: InstancedMesh | undefined;
-  const body = new BodyDynamics();
+  const suspension = new BodyDynamics();
   const tilt = new TiltFollower();
   const lamps = typeof document === "undefined" ? undefined : buildLamps();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
@@ -455,26 +431,22 @@ export function buildCar(
   let steerShown = 0;
 
   function buildLamps() {
-    const tail = lightBounds(chassis, brake);
     const reverseMaterial = new MeshBasicMaterial({ color: REVERSE_LIGHT });
     const reverseGeometry = new BoxGeometry(0.05, 0.1, 0.16);
     owned.push(reverseMaterial, reverseGeometry);
     const reverse = new Group();
     reverse.visible = false;
-    if (tail) {
-      for (const at of pairAcross(tail, tail.min.x - 0.01, 0.15, -0.17)) {
-        const lamp = new Mesh(reverseGeometry, reverseMaterial);
-        lamp.position.copy(at);
-        reverse.add(lamp);
-      }
+    const frame = chassis.children[0]!;
+    for (const { kind, at } of carLamps(frame)) {
+      if (kind !== "tail") continue;
+      const lamp = new Mesh(reverseGeometry, reverseMaterial);
+      lamp.position.copy(at).y -= REVERSE_DROP;
+      reverse.add(lamp);
     }
     const lights = new Group();
     lights.name = "lights";
     lights.add(reverse);
-    const frame = chassis.children[0]!;
     frame.add(lights);
-    frame.updateMatrixWorld(true);
-    for (const light of reverse.children) frame.worldToLocal(light.position);
     return { reverse };
   }
 
@@ -503,6 +475,10 @@ export function buildCar(
 
   return {
     root,
+    body: chassis.children[0]!,
+    get lateral() {
+      return suspension.lateralAccel;
+    },
     axles,
     passengerSeat: seatMatrix,
     seat(passenger) {
@@ -531,7 +507,7 @@ export function buildCar(
       const ground = tilt.step(frame.ground, frame.airborne, dt);
       model.position.y = ground.lift;
       model.rotation.set(ground.roll, 0, ground.pitch);
-      const pose = body.update(frame, dt);
+      const pose = suspension.update(frame, dt);
       chassis.rotation.set(pose.roll, 0, pose.pitch);
       chassis.position.y = BODY_PIVOT + pose.heave;
       chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);

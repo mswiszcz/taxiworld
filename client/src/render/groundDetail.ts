@@ -6,7 +6,6 @@ import type { QualityProfile } from "./quality.ts";
 const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
 const SURFACE_PACK_MAX = 512;
-const GROUND_ANISOTROPY: Record<QualityProfile["name"], number> = { desktop: 16, phone: 8, low: 2 };
 const STRENGTH = { asphalt: 0.22, slab: 0.44, plaza: 0.42, grass: 0.32, patch: 0.34, paving: 0.26 };
 const PAVING_WARMTH = 0.06;
 const RELIEF_STRENGTH = 0.14;
@@ -37,17 +36,17 @@ export function surfaceWeights(surface: Surface): readonly [number, number, numb
 export async function loadSurfacePack(
   pack: SurfacePack,
   {
-    name,
     groundTexture,
     anisotropy,
-  }: Pick<QualityProfile, "name" | "groundTexture" | "anisotropy">,
+    groundAnisotropy,
+  }: Pick<QualityProfile, "groundTexture" | "anisotropy" | "groundAnisotropy">,
   load: TextureLoad = loadKtx2,
 ): Promise<Texture> {
   const size = Math.min(groundTexture, SURFACE_PACK_MAX);
   const texture = await load(`${import.meta.env.BASE_URL}textures/surface/${pack}-${size}.ktx2`);
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
-  texture.anisotropy = pack === "ground" ? GROUND_ANISOTROPY[name] : anisotropy;
+  texture.anisotropy = pack === "ground" ? groundAnisotropy : anisotropy;
   return texture;
 }
 

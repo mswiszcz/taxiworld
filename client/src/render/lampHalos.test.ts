@@ -128,6 +128,48 @@ describe("LampHalos", () => {
     });
   });
 
+  describe("with an eye position", () => {
+    const eye = new Vector3(0, 0, 0);
+
+    it("skips lamps beyond the fade distance", () => {
+      const { halos, mesh } = layer();
+      halos.begin(eye);
+      halos.push(new Matrix4().makeTranslation(60, 0, 0), [HEAD, TAIL]);
+      halos.push(new Matrix4().makeTranslation(130, 0, 0), [HEAD, TAIL]);
+      halos.end();
+      expect(mesh().count).toBe(2);
+    });
+
+    it("keeps lamps just inside it", () => {
+      const { halos, mesh } = layer();
+      halos.begin(eye);
+      halos.push(new Matrix4().makeTranslation(115, 0, 0), [HEAD]);
+      halos.end();
+      expect(mesh().count).toBe(1);
+    });
+  });
+
+  describe("when uploading", () => {
+    it("sends only the lamps drawn", () => {
+      const { halos, mesh } = layer();
+      halos.begin();
+      halos.push(new Matrix4(), [HEAD, TAIL]);
+      halos.end();
+      expect(mesh().instanceMatrix.updateRanges).toEqual([{ start: 0, count: 2 * 16 }]);
+      expect(mesh().instanceColor!.updateRanges).toEqual([{ start: 0, count: 2 * 3 }]);
+    });
+
+    it("does not pile up ranges across frames", () => {
+      const { halos, mesh } = layer();
+      for (let frame = 0; frame < 3; frame++) {
+        halos.begin();
+        halos.push(new Matrix4(), [HEAD]);
+        halos.end();
+      }
+      expect(mesh().instanceMatrix.updateRanges).toHaveLength(1);
+    });
+  });
+
   describe("without cars", () => {
     it("hides the layer", () => {
       const { halos, mesh } = layer();

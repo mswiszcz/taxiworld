@@ -121,6 +121,10 @@ export class BodyDynamics {
     };
   }
 
+  get lateralAccel(): number {
+    return this.lateral;
+  }
+
   reset(): void {
     this.roll.reset();
     this.pitch.reset();
