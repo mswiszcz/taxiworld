@@ -1,0 +1,102 @@
+import type { PassengerKind } from "@taxiworld/shared";
+import { describe, expect, it } from "vitest";
+import {
+  bonusLabel,
+  fareReadout,
+  passengerLabel,
+  pickupPitch,
+  scareToast,
+  sightToast,
+} from "./passengerCopy.ts";
+
+const money = (amount: number) => `£${amount}`;
+const unknownKind = "mystery" as PassengerKind;
+
+describe("fareReadout", () => {
+  it.each([
+    ["impatient", 0, 1, "Short timer, big pay"],
+    ["thrill", 0, 1, "Tips doubled"],
+    ["nervous", 3, 1, "Calm bonus £3"],
+    ["group", 0, 2, "2 more stops"],
+    ["group", 0, 1, "1 more stop"],
+    ["group", 0, 0, "Last stop"],
+    ["tourist", 5, 1, "Sightseeing £5"],
+    ["vip", 0, 1, "Double fare. Easy to steal"],
+  ] as const)("reads %s with bonus %d and %d stops left", (passenger, bonus, stopsLeft, text) => {
+    expect(fareReadout({ passenger, bonus, stopsLeft }, money)).toBe(text);
+  });
+
+  describe("when the tourist has earned nothing yet", () => {
+    it("reads a zero sightseeing total", () => {
+      expect(fareReadout({ passenger: "tourist", bonus: 0, stopsLeft: 1 }, money)).toBe(
+        "Sightseeing £0",
+      );
+    });
+  });
+
+  describe("without a readout", () => {
+    it.each([
+      ["a regular passenger", "regular"],
+      ["an unknown kind from a newer server", unknownKind],
+    ] as const)("returns undefined for %s", (_, passenger) => {
+      expect(fareReadout({ passenger, bonus: 9, stopsLeft: 2 }, money)).toBeUndefined();
+    });
+  });
+});
+
+describe("scareToast", () => {
+  it("reports the calm bonus left", () => {
+    expect(scareToast(4, money)).toBe("Careful! Calm bonus down to £4.");
+  });
+
+  it("reports a gone bonus when none is left", () => {
+    expect(scareToast(0, money)).toBe("Your passenger is rattled. Calm bonus gone.");
+  });
+});
+
+describe("sightToast", () => {
+  it("names the landmark and the amount", () => {
+    expect(sightToast(7, "Tower", money)).toBe("Sightseeing +£7: Tower");
+  });
+});
+
+describe("bonusLabel", () => {
+  it.each([
+    ["nervous", "Smooth ride"],
+    ["tourist", "Sightseeing"],
+    ["group", "Group bonus"],
+  ] as const)("labels the %s bonus", (passenger, label) => {
+    expect(bonusLabel(passenger)).toBe(label);
+  });
+
+  it.each(["regular", "impatient", "thrill", "vip", unknownKind] as const)(
+    "has no label for %s",
+    (passenger) => {
+      expect(bonusLabel(passenger)).toBeUndefined();
+    },
+  );
+});
+
+describe("pickupPitch", () => {
+  it("counts the drop-offs for a group", () => {
+    expect(pickupPitch("group", 3)).toBe("3 drop-offs");
+  });
+
+  it("uses the roster pitch for other kinds", () => {
+    expect(pickupPitch("thrill", 1)).toBe("Tips doubled");
+  });
+
+  it.each(["regular", unknownKind] as const)("is empty for %s", (passenger) => {
+    expect(pickupPitch(passenger, 1)).toBe("");
+  });
+});
+
+describe("passengerLabel", () => {
+  it("gives the roster label", () => {
+    expect(passengerLabel("vip")).toBe("VIP");
+  });
+
+  it.each(["regular", unknownKind] as const)("is empty for %s", (passenger) => {
+    expect(passengerLabel(passenger)).toBe("");
+  });
+});
