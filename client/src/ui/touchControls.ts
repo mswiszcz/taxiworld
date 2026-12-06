@@ -6,7 +6,6 @@ import { controlIcon, itemIcon } from "./icons.ts";
 
 const ACTION_BUTTONS: readonly [Exclude<TouchButton, "item" | "pause">, string][] = [
   ["drift", "Drift"],
-  ["hop", "Hop"],
   ["dash", "Dash"],
 ];
 

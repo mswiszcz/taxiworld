@@ -25,10 +25,10 @@ export class InputQueue {
   private standing = 0;
   private held = 0;
 
-  push({ seq, throttle, steer, handbrake, hop, dash }: InputMessage): void {
+  push({ seq, throttle, steer, handbrake, dash }: InputMessage): void {
     if (seq <= this.newest) return;
     this.newest = seq;
-    this.queued.push({ seq, input: { throttle, steer, handbrake, hop, dash } });
+    this.queued.push({ seq, input: { throttle, steer, handbrake, dash } });
     if (this.queued.length > INPUT_QUEUE.cap) this.drop(0, 1);
   }
 
@@ -75,7 +75,6 @@ export class InputQueue {
     if (count <= 0) return;
     const dropped = this.queued.splice(start, count);
     const next = this.queued[start]!.input;
-    next.hop ||= dropped.some(({ input }) => input.hop);
     next.dash ||= dropped.some(({ input }) => input.dash);
   }
 

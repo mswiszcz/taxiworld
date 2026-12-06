@@ -670,7 +670,6 @@ const TOUCH_CONTROLS: [string, string][] = [
   ["Drive", "Left thumb: drag anywhere on the left half"],
   ["Handbrake", "Hold DRIFT"],
   ["Crazy Dash", "Tap DASH"],
-  ["Crazy Hop", "Tap HOP"],
   ["Use item", "Tap ITEM"],
   ["Menu", "Pause button, top right"],
 ];
@@ -679,7 +678,6 @@ const CONTROLS: [string, string][] = [
   ["Drive", "W A S D / arrows · RT/LT + stick"],
   ["Handbrake", "Space · B"],
   ["Crazy Dash", "Shift · X"],
-  ["Crazy Hop", "E or Ctrl · A"],
   ["Use item", "Q · Y"],
   ["Next shift", "Enter · Start"],
   ["Menu", "Esc / P"],

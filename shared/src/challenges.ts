@@ -8,7 +8,6 @@ export interface ShiftStats {
   drifts: number;
   closeShaves: number;
   airTimes: number;
-  hopOvers: number;
   smashes: number;
   poaches: number;
   coins: number;
@@ -26,7 +25,6 @@ export function emptyShiftStats(): ShiftStats {
     drifts: 0,
     closeShaves: 0,
     airTimes: 0,
-    hopOvers: 0,
     smashes: 0,
     poaches: 0,
     coins: 0,
@@ -84,14 +82,6 @@ export const MISSIONS: readonly Goal[] = [
     stat: "airTimes",
     target: 2,
     reward: 15,
-    scope: "shift",
-  },
-  {
-    id: "m-hop-over-1",
-    text: "Hop over a car",
-    stat: "hopOvers",
-    target: 1,
-    reward: 12,
     scope: "shift",
   },
   {
@@ -200,14 +190,6 @@ export const DAILY_CHALLENGES: readonly Goal[] = [
     stat: "smashes",
     target: 10,
     reward: 30,
-    scope: "total",
-  },
-  {
-    id: "d-hop-3",
-    text: "Hop over 3 cars",
-    stat: "hopOvers",
-    target: 3,
-    reward: 25,
     scope: "total",
   },
   {
