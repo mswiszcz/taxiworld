@@ -15,7 +15,7 @@ export interface FamilyBudget {
 export interface Budgets {
   totalBytes: number;
   families: Record<string, FamilyBudget>;
-  groups: Record<string, { families: string[]; maxBytes: number }>;
+  groups: Record<string, { families: string[]; maxBytes: number; onDemand?: boolean }>;
   textures: { profiles: Record<ProfileName, number>; strips: Record<string, number> };
 }
 
@@ -228,7 +228,12 @@ export function checkModels(models: readonly ModelReport[], budgets: Budgets): s
       problems.push(`${group}: ${kilobytes(bytes)} of models, over ${kilobytes(maxBytes)}`);
     }
   }
-  const total = models.reduce((sum, model) => sum + model.bytes, 0);
+  const onDemand = new Set(
+    Object.values(budgets.groups).flatMap((group) => (group.onDemand ? group.families : [])),
+  );
+  const total = models
+    .filter((model) => !onDemand.has(familyOf(budgets, model.file) ?? ""))
+    .reduce((sum, model) => sum + model.bytes, 0);
   if (total > budgets.totalBytes) {
     problems.push(`models: ${kilobytes(total)} in total, over ${kilobytes(budgets.totalBytes)}`);
   }

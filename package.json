@@ -28,6 +28,7 @@
     "art:city": "npm run art:landmarks && npm run art:props && npm run art:facades",
     "art:intake": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/art/intake.py --",
     "art:intake:dryrun": "tools/art/intake_dryrun.sh",
+    "art:kit:standin": "python3 tools/art/intake_kit.py",
     "art:check": "node tools/art/check.ts",
     "art:capture": "node tools/art/capture.ts",
     "art:diff": "node tools/art/diff.ts"
