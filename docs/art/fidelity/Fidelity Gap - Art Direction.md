@@ -287,7 +287,7 @@ The scorecard is scored on HUD-free 1600×900 captures of the three P0 presets a
   - ≥ 1 non-player vehicle;
   - one accent prop such as an awning, cart or bus stop.
 - **Foliage palette:** add the lime top and blossom variants to the prop atlas tree slots.
-- **Budget:** trees ≤ 200 tris on phone (existing rule), within the batched-mesh draw counts.
+- **Budget:** trees ≤ 420 tris with a ≤ 90-tri far LOD (Phase 3.7), within the batched-mesh draw counts.
 - **Acceptance:** rows 5 and 9 score 3.
 - **Depends on:** environment art and level design.
 

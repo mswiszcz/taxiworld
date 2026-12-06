@@ -7,6 +7,7 @@ export interface CityQuality {
   detail: CityDetail;
   density: number;
   scatterRadius: number;
+  treeLodDistance: number;
   outskirts: number;
   outskirtRoofs: OutskirtRoofs;
   ambience: Omit<AmbienceOptions, "horizon">;
@@ -19,6 +20,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     detail: FULL_DETAIL,
     density: 1,
     scatterRadius: 300,
+    treeLodDistance: 80,
     outskirts: 650,
     outskirtRoofs: { detail: SHAPED_ROOFS, reach: 250 },
     ambience: { boats: 6, flocks: 5 },
@@ -27,6 +29,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     detail: { cornices: true, awnings: true, roofDetail: false, roadSpan: 3.5 },
     density: 0.6,
     scatterRadius: 240,
+    treeLodDistance: 50,
     outskirts: 450,
     outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
     ambience: { boats: 4, flocks: 3 },
@@ -40,6 +43,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     },
     density: 0.35,
     scatterRadius: 170,
+    treeLodDistance: 30,
     outskirts: 300,
     outskirtRoofs: {
       detail: { cornices: true, roofShapes: false, roofDetail: false },

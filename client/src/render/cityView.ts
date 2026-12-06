@@ -54,7 +54,7 @@ import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { loadSky } from "./sky.ts";
-import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
+import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName, scatterStreetLife } from "./scatter.ts";
 import {
   blocksGeometry,
   exitRects,
@@ -81,6 +81,7 @@ export const CITY_MODELS: readonly string[] = [
   "fountain",
   "palace_pinnacle",
   ...SCATTER_KINDS,
+  ...FAR_LOD_KINDS.map(farModelName),
   ...SMASHABLE_KINDS,
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
@@ -413,10 +414,10 @@ export class CityView {
       keepouts,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
-    const scatterModels = new Map<ScatterKind, BakedModel>();
-    for (const kind of SCATTER_KINDS) {
-      const model = models.get(kind);
-      if (model) scatterModels.set(kind, bakeModel(model));
+    const scatterModels = new Map<string, BakedModel>();
+    for (const name of [...SCATTER_KINDS, ...FAR_LOD_KINDS.map(farModelName)]) {
+      const model = models.get(name);
+      if (model) scatterModels.set(name, bakeModel(model));
     }
     const streetGround = { height: 0, gx: 0, gy: 0 };
     const streetHeight = (x: number, y: number) =>
@@ -426,6 +427,7 @@ export class CityView {
     this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
+      lodDistance: settings.treeLodDistance,
     });
     for (const { solid, glow } of scatterModels.values()) {
       solid?.dispose();

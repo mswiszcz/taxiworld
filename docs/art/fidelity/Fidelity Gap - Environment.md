@@ -303,6 +303,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - The P0-21 trace rises by no more than 1 ms.
 - **Mobile:** the LOD distances above, and scatter density per profile as now.
 - **Deps:** Tech art for the LOD switch in `streetLife.ts`. Performance.
+- **Status (Phase 3.7):** ENV-15 done. ENV-16 done except `window_box` placement, which waits for the façade work.
 
 ### T10 · Block dressing clusters: ENV-17 (M, build)
 

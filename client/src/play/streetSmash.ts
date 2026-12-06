@@ -95,7 +95,7 @@ export class StreetSmash {
 
   constructor(private readonly deps: StreetSmashDeps) {
     const { streetLife, groundAt } = deps;
-    this.grid = new PropGrid(streetLife.items, groundAt);
+    this.grid = new PropGrid(streetLife.items, groundAt, (index) => streetLife.sizeOf(index));
     this.bases = streetLife.items.map((item) => groundAt(item.position[0], item.position[1]));
     this.chunks = new ChunkPool(deps.vfx, deps.shadows);
     this.shards = new ChunkPool(deps.vfx, deps.shadows, "slab", SHARD_CAPACITY);
@@ -179,7 +179,10 @@ export class StreetSmash {
     const base = this.bases[index]!;
     streetLife.setBroken(index, true);
     const impact = { x, y, base, vx: cab.vx, vy: cab.vy };
-    this.chunks.emit(shatterChunks(item.kind, impact, this.deps.vfx, Math.random), base);
+    this.chunks.emit(
+      shatterChunks(item.kind, impact, this.deps.vfx, Math.random, streetLife.sizeOf(index)),
+      base,
+    );
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y);
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);

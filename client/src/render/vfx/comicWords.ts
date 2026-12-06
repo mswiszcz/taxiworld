@@ -36,7 +36,14 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   pigeon: { texts: ["SPLAT!"], fill: WHITE, burst: ORANGE },
 };
 
-const SOFT_PROPS: ReadonlySet<string> = new Set(["planter", "tree_small", "stall"]);
+const SOFT_PROPS: ReadonlySet<string> = new Set([
+  "planter",
+  "flower_planter",
+  "tree_small",
+  "bush",
+  "hedge",
+  "stall",
+]);
 
 export function propHitKind(kind: string): HitKind {
   return SOFT_PROPS.has(kind) ? "soft" : "smash";

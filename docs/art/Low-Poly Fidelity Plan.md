@@ -180,6 +180,7 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
   - Lined-street share 0.35 to 0.6 on major roads.
   - Per-instance scale and hue; lime-top and blossom accents.
   - (ENV-15, 16; AD-18; environment T9.)
+  - Status: done except placing `window_box` on ground-floor bays. The model and atlas cell exist, but placement needs the façade code (`cityGeometry.ts`, `render/buildings/*`). See [[Client#Street life LOD]] and [[City and Landmarks#Prop atlas]].
 - [ ] **3.8 Block dressing clusters.** Café sets, parasols, A-boards, crates and flower carts by shop trade. Plaza clusters; embankment rhythm of lamp, bench and bin. Keep 2 m walking lines and hail kerbs clear (ENV-17; AD-17; environment T10).
 - [ ] **3.9 Roof clutter.** Wire the built-but-unused `roofKit/dormers.ts`, `louvres.ts` and `pots.ts`. Add AC units, roof huts, aerials and vent stacks as atlas props. Chimneys also on phone (ENV-08; environment T4).
 - [ ] **3.10 Pedestrian density per Close-chase frame on major roads:** ≥ 8 people, ≥ 2 trees, ≥ 1 vehicle and one accent prop in ≥ 70 % of frames (AD-17; P1-07).

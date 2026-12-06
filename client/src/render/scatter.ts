@@ -18,6 +18,7 @@ import {
   signedArea,
   tangentAt,
 } from "./cityMath.ts";
+import { facadeStyle } from "./facades.ts";
 import { findJunctions } from "./streetMarkings.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
@@ -27,6 +28,10 @@ export const SCATTER_KINDS = [
   "tree_round",
   "tree_tall",
   "tree_small",
+  "tree_autumn",
+  "bush",
+  "hedge",
+  "flower_planter",
   "lamp_post",
   "phone_box",
   "post_box",
@@ -35,6 +40,15 @@ export const SCATTER_KINDS = [
   "planter",
 ] as const;
 export type ScatterKind = (typeof SCATTER_KINDS)[number];
+
+export const FAR_LOD_KINDS: readonly ScatterKind[] = [
+  "tree_round",
+  "tree_tall",
+  "tree_small",
+  "tree_autumn",
+];
+
+export const farModelName = (kind: ScatterKind): string => `${kind}_far`;
 
 export interface ScatterItem {
   kind: ScatterKind;
@@ -57,9 +71,13 @@ export type ScatterCity = Pick<
 >;
 
 export const RADIUS: Record<ScatterKind, number> = {
-  tree_round: 2.2,
-  tree_tall: 1.8,
-  tree_small: 1.4,
+  tree_round: 2.4,
+  tree_tall: 2,
+  tree_small: 1.8,
+  tree_autumn: 2.4,
+  bush: 0.8,
+  hedge: 1,
+  flower_planter: 1.1,
   lamp_post: 0.5,
   phone_box: 0.7,
   post_box: 0.45,
@@ -69,9 +87,13 @@ export const RADIUS: Record<ScatterKind, number> = {
 };
 
 const ROAD_CLEARANCE: Record<ScatterKind, number> = {
-  tree_round: 1.4,
+  tree_round: 1.3,
   tree_tall: 1.2,
   tree_small: 0.9,
+  tree_autumn: 1.3,
+  bush: 0.5,
+  hedge: 0.6,
+  flower_planter: 0.7,
   lamp_post: 0.4,
   phone_box: 0.6,
   post_box: 0.5,
@@ -79,6 +101,8 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   bus_stop: 0.5,
   planter: 0.8,
 };
+
+const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
 
 const LANDMARK_KEEPOUT = 9;
 const SPAWN_KEEPOUT = 3;
@@ -102,8 +126,16 @@ interface RoadSideRule {
   lined?: number;
 }
 
+const plazaPlanter = (unit: number): ScatterKind => (unit < 0.5 ? "planter" : "flower_planter");
+
 const treeKind = (unit: number): ScatterKind =>
-  unit < 0.62 ? "tree_round" : unit < 0.76 ? "tree_small" : "tree_tall";
+  unit < 0.1
+    ? "tree_autumn"
+    : unit < 0.58
+      ? "tree_round"
+      : unit < 0.72
+        ? "tree_small"
+        : "tree_tall";
 
 const ROAD_RULES: readonly RoadSideRule[] = [
   {
@@ -161,7 +193,7 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     salt: 2,
     dense: true,
     uniform: 0.75,
-    lined: 0.35,
+    lined: 0.6,
   },
   {
     kinds: ["minor"],
@@ -174,7 +206,7 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     salt: 3,
     dense: true,
     uniform: 0.75,
-    lined: 0.2,
+    lined: 0.43,
   },
   {
     kinds: ["pedestrian"],
@@ -183,30 +215,34 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     offset: -1.2,
     keep: 0.7,
     sides: "alternate",
-    pick: (unit) => (unit < 0.5 ? "bench" : "planter"),
+    pick: (unit) => (unit < 0.5 ? "bench" : unit < 0.75 ? "planter" : "flower_planter"),
     salt: 7,
     dense: true,
   },
 ];
+
+type Orient = "facing" | "along" | "random";
 
 interface EdgeRule {
   spacing: number;
   inset: number;
   keep: number;
   pick: (unit: number) => ScatterKind;
-  facing: boolean;
+  orient: Orient;
   salt: number;
 }
 
 const PARK_EDGE: readonly EdgeRule[] = [
-  { spacing: 8, inset: 3.5, keep: 0.9, pick: treeKind, facing: false, salt: 11 },
-  { spacing: 34, inset: 6, keep: 0.8, pick: () => "bench", facing: true, salt: 12 },
+  { spacing: 8, inset: 3.5, keep: 0.9, pick: treeKind, orient: "random", salt: 11 },
+  { spacing: 34, inset: 6, keep: 0.8, pick: () => "bench", orient: "facing", salt: 12 },
+  { spacing: 4.1, inset: 1.6, keep: 0.5, pick: () => "hedge", orient: "along", salt: 13 },
+  { spacing: 11, inset: 5.5, keep: 0.6, pick: () => "bush", orient: "random", salt: 14 },
 ];
 
 const PLAZA_EDGE: readonly EdgeRule[] = [
-  { spacing: 14, inset: 2.5, keep: 0.75, pick: () => "planter", facing: true, salt: 21 },
-  { spacing: 28, inset: 4, keep: 0.5, pick: () => "bench", facing: true, salt: 22 },
-  { spacing: 30, inset: 4.5, keep: 0.4, pick: treeKind, facing: false, salt: 23 },
+  { spacing: 14, inset: 2.5, keep: 0.75, pick: plazaPlanter, orient: "facing", salt: 21 },
+  { spacing: 28, inset: 4, keep: 0.5, pick: () => "bench", orient: "facing", salt: 22 },
+  { spacing: 30, inset: 4.5, keep: 0.4, pick: treeKind, orient: "random", salt: 23 },
 ];
 
 const PLAZA_GRID = 13;
@@ -222,13 +258,22 @@ const SHOPFRONT_KEEP = 0.55;
 const MID_ROW_MIN = 11;
 const OPEN_ROW = 8;
 const MID_ROW_KEEP = 0.6;
-const MID_ROW_TREE_LINED = 0.25;
+const MID_ROW_TREE_LINED = 0.4;
+
+const GARDEN_ROADS: readonly Road["kind"][] = ["minor"];
+const GARDEN_MIN = 12;
+const GARDEN_SETBACK = 1;
+const GARDEN_KEEP = 0.5;
+const HEDGE_PITCH = 2.05;
+const HEDGE_RUN = 4;
+const BUS_STOP_CLEAR = 7;
 
 const shopfrontKind = (unit: number): ScatterKind =>
-  unit < 0.5 ? "planter" : unit < 0.85 ? "bench" : "post_box";
+  unit < 0.3 ? "planter" : unit < 0.55 ? "flower_planter" : unit < 0.85 ? "bench" : "post_box";
 
 const PARK_GRID = 11;
 const PARK_GRID_KEEP = 0.75;
+const PARK_BUSH_SHARE = 0.2;
 const FLOWER_BED_AREA = 1500;
 
 class Placer {
@@ -240,6 +285,7 @@ class Placer {
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
   private readonly ramps: RampProp[];
+  private readonly shopBuildings: ReadonlySet<number>;
 
   constructor(
     city: ScatterCity,
@@ -247,6 +293,9 @@ class Placer {
     keepouts: readonly Keepout[],
   ) {
     this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
+    this.shopBuildings = new Set(
+      city.buildings.flatMap((building, index) => (facadeStyle(building).shops ? [index] : [])),
+    );
     const snappedRoads = snapRoadEndpoints(
       city.roads,
       (x, y) => this.footprints.containing(x, y).length > 0,
@@ -302,7 +351,25 @@ class Placer {
     return undefined;
   }
 
+  hasShops(x: number, y: number): boolean {
+    return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
+  }
+
+  placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean {
+    if (!positions.every((position) => this.fits(kind, position))) return false;
+    for (const position of positions) this.place(kind, position, heading);
+    return true;
+  }
+
   place(kind: ScatterKind, position: Vec2, heading: number): boolean {
+    if (!this.fits(kind, position)) return false;
+    const item = { kind, position, heading };
+    this.items.push(item);
+    this.occupied.insertBox(position[0], position[1], position[0], position[1], item);
+    return true;
+  }
+
+  private fits(kind: ScatterKind, position: Vec2): boolean {
     const [x, y] = position;
     const radius = RADIUS[kind];
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + radius * 0.5)) return false;
@@ -321,10 +388,20 @@ class Placer {
       const gap = RADIUS[other.kind] + radius;
       if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return false;
     }
-    const item = { kind, position, heading };
-    this.items.push(item);
-    this.occupied.insertBox(x, y, x, y, item);
+    if (kind === "hedge" && this.nearBusStop(x, y)) return false;
     return true;
+  }
+
+  private nearBusStop(x: number, y: number): boolean {
+    for (const other of this.occupied.near(x, y, BUS_STOP_CLEAR)) {
+      if (
+        other.kind === "bus_stop" &&
+        Math.hypot(other.position[0] - x, other.position[1] - y) < BUS_STOP_CLEAR
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private addKeepout(keepout: Keepout): void {
@@ -433,14 +510,21 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
           ? [step % 2 === 0 ? 1 : -1]
           : [hash2(px, py, rule.salt + 50) < 0.5 ? 1 : -1];
     for (const side of sides) {
-      const offset = road.width / 2 + rule.offset;
-      const x = px - ty * side * offset;
-      const y = py + tx * side * offset;
-      if (hash2(x, y, rule.salt) >= keep) continue;
-      const heading = Math.atan2(-tx * side, ty * side);
+      const baseOffset = road.width / 2 + rule.offset;
+      const baseX = px - ty * side * baseOffset;
+      const baseY = py + tx * side * baseOffset;
+      if (hash2(baseX, baseY, rule.salt) >= keep) continue;
       const unit =
-        hash2(x, y, rule.salt + 150) < (rule.uniform ?? 0) ? species : hash2(x, y, rule.salt + 100);
-      placer.place(rule.pick(unit), [x, y], heading);
+        hash2(baseX, baseY, rule.salt + 150) < (rule.uniform ?? 0)
+          ? species
+          : hash2(baseX, baseY, rule.salt + 100);
+      const kind = rule.pick(unit);
+      const offset = road.width / 2 + Math.max(rule.offset, standOff(kind));
+      placer.place(
+        kind,
+        [px - ty * side * offset, py + tx * side * offset],
+        Math.atan2(-tx * side, ty * side),
+      );
     }
   }
 }
@@ -463,7 +547,22 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
       const toRoad = Math.atan2(-tx * side, ty * side);
       const front = placer.buildingAlong(px, py, nx, ny, edge + FRONTAGE_REACH);
       const pavement = front === undefined ? undefined : front - edge;
-      if (front !== undefined && pavement! >= SHOPFRONT_MIN) {
+      const garden =
+        front !== undefined &&
+        GARDEN_ROADS.includes(road.kind) &&
+        pavement! >= GARDEN_MIN &&
+        hash2(px + nx * front, py + ny * front, 44) < GARDEN_KEEP * density;
+      if (garden) {
+        const d = front - GARDEN_SETBACK;
+        const run = Array.from({ length: HEDGE_RUN }, (_, k): Vec2 => {
+          const along = (k - (HEDGE_RUN - 1) / 2) * HEDGE_PITCH;
+          return [px + nx * d + tx * along, py + ny * d + ty * along];
+        });
+        const shopsBehind = run.some(([x, y]) =>
+          placer.hasShops(x + nx * (GARDEN_SETBACK + 0.3), y + ny * (GARDEN_SETBACK + 0.3)),
+        );
+        if (!shopsBehind) placer.placeRun("hedge", run, Math.atan2(ty, tx));
+      } else if (front !== undefined && pavement! >= SHOPFRONT_MIN) {
         const d = front - SHOPFRONT_GAP;
         const x = px + nx * d;
         const y = py + ny * d;
@@ -530,9 +629,12 @@ function placeAlongEdges(
         const y = a[1] + ty * s + tx * rule.inset;
         if (hash2(x, y, rule.salt) >= keep) continue;
         if (!pointInPolygon(x, y, ring as Vec2[])) continue;
-        const heading = rule.facing
-          ? Math.atan2(tx, -ty)
-          : hash2(x, y, rule.salt + 9) * Math.PI * 2;
+        const heading =
+          rule.orient === "facing"
+            ? Math.atan2(tx, -ty)
+            : rule.orient === "along"
+              ? Math.atan2(ty, tx)
+              : hash2(x, y, rule.salt + 9) * Math.PI * 2;
         placer.place(rule.pick(hash2(x, y, rule.salt + 100)), [x, y], heading);
       }
     }
@@ -547,7 +649,8 @@ function placeInPark(placer: Placer, park: Area, density: number): void {
     const x = gx + (hash2(gx, gy, 31) - 0.5) * PARK_GRID * 0.7;
     const y = gy + (hash2(gx, gy, 32) - 0.5) * PARK_GRID * 0.7;
     if (hash2(x, y, 33) >= keep || !pointInPolygon(x, y, ring)) continue;
-    placer.place(treeKind(hash2(x, y, 34)), [x, y], hash2(x, y, 35) * Math.PI * 2);
+    const kind = hash2(x, y, 36) < PARK_BUSH_SHARE ? "bush" : treeKind(hash2(x, y, 34));
+    placer.place(kind, [x, y], hash2(x, y, 35) * Math.PI * 2);
   }
   if (Math.abs(signedArea(ring)) >= FLOWER_BED_AREA) {
     const centre = ringCentroid(ring);

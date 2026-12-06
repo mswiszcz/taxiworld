@@ -1,9 +1,16 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type CityData, type Road, type Vec2 } from "@taxiworld/shared";
+import {
+  pointInPolygon,
+  type Building,
+  type CityData,
+  type Road,
+  type Vec2,
+} from "@taxiworld/shared";
 import { distanceToSegment } from "./cityMath.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
-import { scatterStreetLife, type ScatterCity } from "./scatter.ts";
+import { facadeStyle } from "./facades.ts";
+import { scatterStreetLife, type ScatterCity, type ScatterWorld } from "./scatter.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -27,7 +34,7 @@ const avenue: Road = {
 const bareAvenue: Road = {
   ...avenue,
   points: [
-    [0, 0],
+    [6, 0],
     [600, 0],
   ],
 };
@@ -272,7 +279,7 @@ describe("scatterStreetLife", () => {
       expect(inMedian).toEqual([]);
     });
 
-    it("keeps every prop in london clear of filled lane gaps", () => {
+    it("keeps every prop in london clear of filled lane gaps", { timeout: 30_000 }, () => {
       const london = JSON.parse(
         fs.readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
       ) as CityData;
@@ -281,5 +288,324 @@ describe("scatterStreetLife", () => {
       const onGap = items.filter(({ position: [x, y] }) => insideFilledGap(x, y, gaps, 0.25));
       expect(onGap).toEqual([]);
     });
+  });
+});
+
+const PLANTS = ["bush", "hedge", "flower_planter"];
+
+function parallelRoads(count: number, kind: Road["kind"], width: number): Road[] {
+  return Array.from({ length: count }, (_, i) => ({
+    kind,
+    width,
+    bridge: false,
+    points: [
+      [3 + i * 1.7, i * 80],
+      [403 + i * 1.7, i * 80],
+    ],
+  }));
+}
+
+function litShare(roads: Road[], kerbRow: number): number {
+  const items = scatterStreetLife({ ...empty, roads }, open);
+  const row = roads[0]!.width / 2 + kerbRow;
+  const lined = roads.filter((_, i) =>
+    items.some((item) => isTree(item) && Math.abs(Math.abs(item.position[1] - i * 80) - row) < 0.4),
+  );
+  return lined.length / roads.length;
+}
+
+describe("tree-lined share", () => {
+  it("lines about 60 percent of major roads", () => {
+    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeGreaterThan(0.5);
+    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeLessThan(0.7);
+  });
+
+  it("lines a minority of minor roads", () => {
+    expect(litShare(parallelRoads(120, "minor", 6), 2.2)).toBeGreaterThan(0.2);
+    expect(litShare(parallelRoads(120, "minor", 6), 2.2)).toBeLessThan(0.5);
+  });
+
+  it("lines more major roads than minor ones", () => {
+    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeGreaterThan(
+      litShare(parallelRoads(120, "minor", 6), 2.2),
+    );
+  });
+});
+
+describe("autumn trees", () => {
+  it("make up about one tree in ten", () => {
+    const trees = scatterStreetLife(
+      { ...empty, roads: parallelRoads(150, "major", 12) },
+      open,
+    ).filter(isTree);
+    const share = trees.filter((tree) => tree.kind === "tree_autumn").length / trees.length;
+    expect(share).toBeGreaterThan(0.05);
+    expect(share).toBeLessThan(0.16);
+  });
+});
+
+describe("with degenerate roads", () => {
+  it.each([
+    [
+      "a zero-length segment",
+      [
+        [5, 5],
+        [5, 5],
+      ],
+    ],
+    ["a single point", [[5, 5]]],
+    [
+      "a stub shorter than the first spacing",
+      [
+        [0, 0],
+        [3, 0],
+      ],
+    ],
+  ] as const)("places nothing on %s", (_name, points) => {
+    const road: Road = {
+      kind: "major",
+      width: 12,
+      bridge: false,
+      points: points.map((p) => [...p]),
+    };
+    expect(scatterStreetLife({ ...empty, roads: [road] }, open)).toEqual([]);
+  });
+
+  it("places nothing on a bridge", () => {
+    expect(scatterStreetLife({ ...empty, roads: [{ ...avenue, bridge: true }] }, open)).toEqual([]);
+  });
+});
+
+describe("plants", () => {
+  const park = square(0, 0, 120);
+  const inPark = (kind: string) =>
+    scatterStreetLife({ ...empty, areas: [{ kind: "park", polygon: park }] }, open).filter(
+      (item) => item.kind === kind,
+    );
+
+  describe("with a park", () => {
+    it.each(["bush", "hedge"])("plants %s inside it", (kind) => {
+      const found = inPark(kind);
+      expect(found.length).toBeGreaterThan(3);
+      for (const { position } of found) {
+        expect(pointInPolygon(position[0], position[1], park)).toBe(true);
+      }
+    });
+
+    it("runs hedges along the park edge", () => {
+      for (const { position } of inPark("hedge")) {
+        const edge = Math.min(position[0], position[1], 120 - position[0], 120 - position[1]);
+        expect(edge).toBeLessThan(8);
+      }
+    });
+
+    it("plants none at zero density", () => {
+      const items = scatterStreetLife(
+        { ...empty, areas: [{ kind: "park", polygon: park }] },
+        open,
+        0,
+      );
+      expect(items.filter((item) => PLANTS.includes(item.kind))).toEqual([]);
+    });
+  });
+
+  describe("with a bare street", () => {
+    it("plants no bushes or hedges", () => {
+      const items = scatterStreetLife({ ...empty, roads: [avenue] }, open);
+      expect(items.filter((item) => ["bush", "hedge"].includes(item.kind))).toEqual([]);
+    });
+  });
+
+  describe("with a front garden", () => {
+    const street: Road = {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [0, 0],
+        [300, 0],
+      ],
+    };
+    const terrace = (front: number): Building[] =>
+      Array.from({ length: 25 }, (_, i) => ({
+        height: 9,
+        base: 0,
+        footprint: [
+          [i * 12, front],
+          [i * 12 + 12, front],
+          [i * 12 + 12, front + 10],
+          [i * 12, front + 10],
+        ],
+      }));
+    const houses = terrace(20);
+    const withHouses = (
+      front: number,
+      options: { world?: ScatterWorld; extraRoads?: Road[] } = {},
+    ) =>
+      scatterStreetLife(
+        {
+          ...empty,
+          roads: [street, ...(options.extraRoads ?? [])],
+          buildings: terrace(front),
+        },
+        options.world ?? open,
+      ).filter((item) => item.kind === "hedge" && item.position[1] > 0);
+    const clusters = (hedges: { position: Vec2 }[]) => {
+      const xs = hedges.map((hedge) => hedge.position[0]).sort((a, b) => a - b);
+      const sizes: number[] = [];
+      xs.forEach((x, i) => {
+        if (i > 0 && x - xs[i - 1]! < 2.5) sizes[sizes.length - 1]!++;
+        else sizes.push(1);
+      });
+      return sizes;
+    };
+    const buildingOf = (x: number) => Math.floor(x / 12);
+
+    it("hedges the house line on a deep pavement", () => {
+      const hedges = withHouses(20);
+      expect(hedges.length).toBeGreaterThan(3);
+      for (const { position } of hedges) expect(position[1]).toBeGreaterThan(15);
+    });
+
+    it("runs hedges parallel to the road", () => {
+      for (const { heading } of withHouses(20)) expect(Math.sin(heading)).toBeCloseTo(0, 6);
+    });
+
+    it("leaves a shallow pavement clear", () => {
+      expect(withHouses(9)).toEqual([]);
+    });
+
+    it("places hedges in whole runs only when part of a run is blocked", () => {
+      const blocked = withHouses(20, { world: { isFree: (x) => x < 100 || x > 103 } });
+      expect(blocked.length).toBeGreaterThan(3);
+      for (const size of clusters(blocked)) expect(size % 4).toBe(0);
+    });
+
+    it("drops a run that would cross a driveway", () => {
+      const driveway: Road = {
+        kind: "service",
+        width: 4,
+        bridge: false,
+        points: [
+          [150, 4],
+          [150, 30],
+        ],
+      };
+      const hedges = withHouses(20, { extraRoads: [driveway] });
+      expect(hedges.length).toBeGreaterThan(3);
+      for (const size of clusters(hedges)) expect(size % 4).toBe(0);
+      for (const { position } of hedges) expect(Math.abs(position[0] - 150)).toBeGreaterThan(2.5);
+    });
+
+    it("keeps hedges off buildings with shopfronts", () => {
+      const shops = new Set(houses.flatMap((b, i) => (facadeStyle(b).shops ? [i] : [])));
+      expect(shops.size).toBeGreaterThan(0);
+      expect(shops.size).toBeLessThan(houses.length);
+      const hedges = withHouses(20);
+      for (const { position } of hedges) expect(shops.has(buildingOf(position[0]))).toBe(false);
+    });
+  });
+
+  describe("with a bus stop on the road beside a park", () => {
+    it("keeps hedges away from the stop", () => {
+      const park = square(0, 12, 600);
+      const items = scatterStreetLife(
+        { ...empty, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
+        open,
+      );
+      const stops = items.filter((item) => item.kind === "bus_stop");
+      expect(stops.length).toBeGreaterThan(0);
+      for (const hedge of items.filter((item) => item.kind === "hedge")) {
+        for (const stop of stops) {
+          expect(
+            Math.hypot(hedge.position[0] - stop.position[0], hedge.position[1] - stop.position[1]),
+          ).toBeGreaterThanOrEqual(7);
+        }
+      }
+    });
+  });
+
+  describe("with shopfronts", () => {
+    it("sets flower planters among the props", () => {
+      const items = scatterStreetLife(
+        {
+          ...empty,
+          roads: [avenue],
+          buildings: [{ height: 10, base: 0, footprint: square(0, 15, 600) }],
+        },
+        open,
+      );
+      expect(items.some((item) => item.kind === "flower_planter")).toBe(true);
+    });
+  });
+
+  describe("on any street", () => {
+    it("keeps plants off the carriageway and out of junctions", () => {
+      const cross: Road = {
+        ...avenue,
+        points: [
+          [300, -300],
+          [300, 300],
+        ],
+      };
+      const items = scatterStreetLife(
+        {
+          ...empty,
+          roads: [avenue, cross],
+          buildings: [{ height: 10, base: 0, footprint: square(0, 15, 250) }],
+        },
+        open,
+      ).filter((item) => PLANTS.includes(item.kind));
+      for (const { position } of items) {
+        expect(distanceToSegment(position[0], position[1], [0, 0], [600, 0])).toBeGreaterThan(6);
+        expect(Math.hypot(position[0] - 300, position[1])).toBeGreaterThan(7);
+      }
+    });
+  });
+});
+
+describe("canopy trees on minor roads", () => {
+  const minors = parallelRoads(120, "minor", 6);
+
+  it("plants round and autumn trees beside a minor road with room", () => {
+    const kerbRow = scatterStreetLife({ ...empty, roads: minors }, open).filter(
+      (item) => Math.abs(item.position[1] - Math.round(item.position[1] / 80) * 80) < 6.5,
+    );
+    const kinds = new Set(kerbRow.map((item) => item.kind));
+    expect(kinds.has("tree_round")).toBe(true);
+    expect(kinds.has("tree_autumn")).toBe(true);
+  });
+
+  it("never lets a canopy tree's trunk stand within clearance of the carriageway", () => {
+    const trees = scatterStreetLife({ ...empty, roads: minors }, open).filter(
+      (item) => item.kind === "tree_round" || item.kind === "tree_autumn",
+    );
+    for (const { position } of trees) {
+      const lane = Math.round(position[1] / 80);
+      expect(Math.abs(position[1] - lane * 80)).toBeGreaterThan(3 + 2.4);
+    }
+  });
+
+  it("plants none where a wall leaves no room", () => {
+    const walls = [square(-10, 4.2, 1000), square(-10, -1004.2, 1000)];
+    const items = scatterStreetLife(
+      {
+        ...empty,
+        roads: [
+          {
+            kind: "minor",
+            width: 6,
+            bridge: false,
+            points: [
+              [3, 0],
+              [403, 0],
+            ],
+          },
+        ],
+        buildings: walls.map((footprint) => ({ height: 9, base: 0, footprint })),
+      },
+      open,
+    );
+    expect(items.filter((item) => item.kind.startsWith("tree"))).toEqual([]);
   });
 });

@@ -182,8 +182,25 @@
       "trisPerRoot": 250
     },
     "tree": {
-      "assets": ["tree_round.glb", "tree_small.glb", "tree_tall.glb"],
-      "trisPerRoot": 200
+      "assets": ["tree_autumn.glb", "tree_round.glb", "tree_small.glb", "tree_tall.glb"],
+      "trisPerRoot": 420
+    },
+    "tree far lod": {
+      "assets": [
+        "tree_autumn_far.glb",
+        "tree_round_far.glb",
+        "tree_small_far.glb",
+        "tree_tall_far.glb"
+      ],
+      "trisPerRoot": 90
+    },
+    "plant prop": {
+      "assets": ["bush.glb", "flower_planter.glb", "hedge.glb"],
+      "trisPerRoot": 120
+    },
+    "window box": {
+      "assets": ["window_box.glb"],
+      "trisPerRoot": 30
     }
   },
   "groups": {

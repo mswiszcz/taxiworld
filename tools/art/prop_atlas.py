@@ -239,36 +239,101 @@ def umbrella_low(radius, top, segments):
     return _object("umbrella", bm, M("red"))
 
 
-def tree_round_low():
+def broad_low(seed):
     return [
-        cylinder("trunk", 0.42, 3.4, (0, 0, 0), M("trunk"), segments=5, top_radius=0.16),
-        blob("crown", (0.0, 0.0, 4.55), (1.75, 1.75, 1.55), 11, rings=5, segments=8),
-        blob("lobe_a", (1.15, 0.95, 3.85), (1.15, 1.1, 1.05), 12),
-        blob("lobe_b", (-1.2, -0.9, 3.9), (1.15, 1.1, 1.05), 13),
-        blob("lobe_c", (-1.0, 1.05, 4.25), (1.05, 1.05, 0.95), 14),
+        cylinder("trunk", 0.42, 3.6, (0, 0, 0), M("trunk"), segments=5, top_radius=0.16),
+        blob("crown", (0.0, 0.0, 5.35), (2.1, 2.1, 1.6), seed, rings=7, segments=10),
+        blob("lobe_a", (1.45, 1.1, 4.4), (1.4, 1.35, 1.2), seed + 1, segments=8),
+        blob("lobe_b", (-1.5, -1.05, 4.5), (1.4, 1.35, 1.2), seed + 2, segments=8),
+        blob("lobe_c", (1.25, -1.5, 4.9), (1.3, 1.25, 1.1), seed + 3, segments=8),
+        blob("lobe_d", (-1.15, 1.5, 4.8), (1.3, 1.3, 1.1), seed + 4, segments=8),
+        blob("top", (0.0, 0.2, 6.0), (1.1, 1.1, 0.8), seed + 5, rings=5, segments=7),
     ]
 
 
+def tree_round_low():
+    return broad_low(11)
+
+
+def tree_autumn_low():
+    return broad_low(71)
+
+
 def tree_tall_low():
-    rings = [(2.2, 0.35), (2.6, 1.0), (3.4, 1.25), (4.4, 1.2), (5.4, 1.1), (6.4, 0.95), (7.3, 0.75), (8.1, 0.5), (8.85, 0.12)]
+    rings = [(2.6, 0.9), (3.7, 2.1), (4.9, 2.4), (6.1, 2.3), (7.3, 2.0), (8.4, 1.5), (9.3, 0.9), (10.3, 0.15)]
     return [
-        cylinder("trunk", 0.3, 2.6, (0, 0, 0), M("trunk"), segments=5, top_radius=0.13),
-        column("crown", rings, 23, segments=8, jitter=0.08),
-        blob("bump", (0.75, 0.35, 3.0), (0.6, 0.6, 0.62), 24),
+        cylinder("trunk", 0.34, 2.8, (0, 0, 0), M("trunk"), segments=5, top_radius=0.14),
+        column("crown", rings, 23, segments=10, jitter=0.08),
+        blob("bump_a", (1.5, 0.6, 4.2), (0.9, 0.9, 0.9), 24, segments=8),
+        blob("bump_b", (-1.4, -0.9, 6.4), (0.9, 0.9, 0.9), 25, segments=8),
+        blob("bump_c", (0.4, 1.5, 8.0), (0.7, 0.7, 0.7), 26, rings=5, segments=7),
     ]
 
 
 def tree_small_low():
     parts = [
-        cylinder("trunk", 0.36, 2.0, (0, 0, 0), M("trunk"), segments=5, top_radius=0.13),
-        blob("crown", (0.05, 0.0, 2.85), (1.4, 1.4, 0.75), 37, rings=5, segments=8),
-        blob("lobe_a", (0.55, 0.6, 3.25), (0.65, 0.65, 0.5), 38),
-        blob("lobe_b", (-0.6, -0.45, 3.2), (0.65, 0.65, 0.5), 39),
+        cylinder("trunk", 0.34, 2.4, (0, 0, 0), M("trunk"), segments=5, top_radius=0.14),
+        blob("crown", (0.05, 0.0, 3.8), (1.9, 1.9, 1.0), 37, rings=7, segments=10),
+        blob("lobe_a", (1.6, 0.6, 3.3), (1.0, 1.0, 0.8), 38, segments=8),
+        blob("lobe_b", (-1.5, -0.7, 3.4), (1.0, 1.0, 0.8), 39, segments=8),
+        blob("lobe_c", (0.2, -1.6, 3.2), (0.95, 0.95, 0.75), 40, segments=8),
+        blob("lobe_d", (0.3, 0.2, 4.45), (1.0, 1.0, 0.6), 41, rings=5, segments=7),
     ]
     for i in range(3):
         a = i * 2 * math.pi / 3 + 0.3
-        parts.append(strut(f"branch{i}", (0.05, 0, 1.75), (1.0 * math.cos(a), 1.0 * math.sin(a), 2.45), 0.07, "trunk", 3, 0.035))
+        parts.append(strut(f"branch{i}", (0.05, 0, 2.0), (1.3 * math.cos(a), 1.3 * math.sin(a), 3.0), 0.08, "trunk", 3, 0.04))
     return parts
+
+
+def far_tree(crown, trunk_height, trunk_radius):
+    return [
+        cylinder("trunk", trunk_radius, trunk_height, (0, 0, 0), M("trunk"), segments=4, top_radius=trunk_radius * 0.4),
+        blob("crown", *crown, 5, rings=5, segments=8),
+    ]
+
+
+def tree_round_far():
+    return far_tree(((0.0, 0.0, 4.9), (2.7, 2.7, 2.1)), 3.6, 0.35)
+
+
+def tree_autumn_far():
+    return far_tree(((0.0, 0.0, 4.9), (2.7, 2.7, 2.1)), 3.6, 0.35)
+
+
+def tree_tall_far():
+    return far_tree(((0.0, 0.0, 6.4), (2.4, 2.4, 4.0)), 2.8, 0.3)
+
+
+def tree_small_far():
+    return far_tree(((0.0, 0.0, 3.6), (2.5, 2.5, 1.5)), 2.4, 0.3)
+
+
+def bush_low():
+    return [
+        blob("body", (0.0, 0.0, 0.5), (0.85, 0.8, 0.5), 81, rings=4, segments=7),
+        blob("lobe_a", (0.5, 0.35, 0.4), (0.55, 0.55, 0.38), 82, rings=3, segments=6),
+        blob("lobe_b", (-0.5, -0.3, 0.42), (0.55, 0.5, 0.4), 83, rings=3, segments=6),
+    ]
+
+
+def hedge_low():
+    outline = [(-0.42, 0.0), (-0.46, 0.5), (-0.36, 0.95), (-0.15, 1.12), (0.15, 1.12), (0.36, 0.95), (0.46, 0.5), (0.42, 0.0)]
+    return [drop_floor(prism("body", outline, "YZ", 2.0, "leaf_dark"))]
+
+
+def flower_planter_low():
+    return [
+        drop_floor(block("box", (1.8, 0.62, 0.62), (0, 0, 0.31), "sandstone")),
+        block("rim", (1.9, 0.72, 0.08), (0, 0, 0.66), "sandstone_dark"),
+        blob("bed", (0, 0, 0.7), (0.85, 0.28, 0.3), 95, rings=4, segments=8, jitter=0.06),
+    ]
+
+
+def window_box_low():
+    return [
+        drop_floor(block("box", (0.24, 1.2, 0.22), (0, 0, 0.11), "wood")),
+        box("foliage", (0.2, 1.1, 0.14), (0, 0, 0.22), M("leaf"), taper=0.8),
+    ]
 
 
 LOW = {
@@ -281,11 +346,23 @@ LOW = {
     "stall": (stall_low, 0.12, 1.3),
     "bin": (bin_low, 0.06, 1.2),
     "bollard": (bollard_low, 0.06, 1.2),
-    "tree_round": (tree_round_low, 0.35, 0.45),
-    "tree_tall": (tree_tall_low, 0.35, 0.45),
-    "tree_small": (tree_small_low, 0.3, 0.5),
+    "tree_round": (tree_round_low, 0.5, 0.2),
+    "tree_autumn": (tree_autumn_low, 0.5, 0.2),
+    "tree_tall": (tree_tall_low, 0.5, 0.2),
+    "tree_small": (tree_small_low, 0.5, 0.2),
+    "tree_round_far": (tree_round_far, 0.6, 0.04),
+    "tree_autumn_far": (tree_autumn_far, 0.6, 0.04),
+    "tree_tall_far": (tree_tall_far, 0.6, 0.04),
+    "tree_small_far": (tree_small_far, 0.6, 0.04),
+    "bush": (bush_low, 0.2, 0.5),
+    "hedge": (hedge_low, 0.15, 0.7),
+    "flower_planter": (flower_planter_low, 0.15, 1.0),
+    "window_box": (window_box_low, 0.08, 1.0),
 }
 """name -> (low builder, cage extrusion in metres, texel density weight)."""
+
+BAKE_SOURCE = {"tree_round_far": "tree_round", "tree_autumn_far": "tree_autumn", "tree_tall_far": "tree_tall", "tree_small_far": "tree_small"}
+"""Far LODs bake from the high model of the tree they stand in for."""
 
 
 def bake_materials(image):
@@ -517,7 +594,7 @@ def main():
     scene.cycles.samples = 24
     highs, lows = {}, {}
     for name in LOW:
-        highs[name] = HIGH[name]()
+        highs[name] = HIGH[BAKE_SOURCE.get(name, name)]()
         highs[name].name = f"{name}_high"
         lows[name] = build_low(name)
         if previews:
@@ -554,7 +631,7 @@ def main():
         street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
 
 
-SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall"]
+SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "window_box", "tree_round_far"]
 
 if __name__ == "__main__":
     main()

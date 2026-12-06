@@ -36,7 +36,12 @@ from common import bake_vertex_ao  # noqa: E402
 PALETTE = {
     "leaf": ("#4CBB4A", 0.85),
     "leaf_dark": ("#2E9E45", 0.85),
-    "leaf_light": ("#7BD35A", 0.85),
+    "leaf_light": ("#9BE04F", 0.85),
+    "leaf_under": ("#1F8A5A", 0.85),
+    "autumn": ("#F2A21D", 0.85),
+    "autumn_dark": ("#D4601C", 0.85),
+    "autumn_light": ("#FFD84A", 0.85),
+    "autumn_under": ("#A8431B", 0.85),
     "trunk": ("#7A5233", 0.9),
     "red": ("#E2231A", 0.6),
     "pillar_red": ("#D21F1A", 0.55),
@@ -206,10 +211,17 @@ def triangulate_ngons(obj):
     bm.free()
 
 
-def sunlit(normal, current):
-    if normal.z <= 0.72:
-        return None
-    return {"leaf": "leaf_light", "blossom": "blossom_light"}.get(current)
+LIT = {"leaf": "leaf_light", "blossom": "blossom_light", "autumn": "autumn_light"}
+UNDER = {"leaf": "leaf_under", "leaf_dark": "leaf_under", "blossom": "blossom_dark", "autumn": "autumn_under", "autumn_dark": "autumn_under"}
+
+
+def two_tone(normal, current):
+    """Lit tops take the light accent of their role, undersides the cool shade."""
+    if normal.z > 0.72:
+        return LIT.get(current)
+    if normal.z < -0.3:
+        return UNDER.get(current)
+    return None
 
 
 def leafy(clusters, seed):
@@ -223,63 +235,139 @@ def trunk(points, radii, flare):
     return parts
 
 
-def tree_round():
-    parts = trunk([(0, 0, 0.3), (0.3, 0.05, 1.3), (-0.05, 0, 2.3), (0.05, 0.05, 3.1)], (0.38, 0.3, 0.25, 0.18), 0.62)
+def broad_tree(name, light, dark, seed):
+    parts = trunk([(0, 0, 0.3), (0.3, 0.05, 1.4), (-0.05, 0, 2.5), (0.05, 0.05, 3.4)], (0.4, 0.32, 0.26, 0.2), 0.66)
     parts += [
-        strut("fork_a", (0, 0, 2.4), (0.8, 0.7, 3.5), 0.15, "trunk", 6, 0.08),
-        strut("fork_b", (0, 0, 2.5), (-0.85, -0.5, 3.6), 0.14, "trunk", 6, 0.08),
+        strut("fork_a", (0, 0, 2.7), (1.0, 0.8, 4.0), 0.16, "trunk", 6, 0.08),
+        strut("fork_b", (0, 0, 2.8), (-1.0, -0.6, 4.1), 0.15, "trunk", 6, 0.08),
     ]
     parts += leafy(
         [
-            ((0.0, 0.0, 4.7), (1.45, 1.45, 1.3), "leaf", 2),
-            ((1.1, 0.9, 3.85), (1.1, 1.05, 1.0), "leaf_dark", 2),
-            ((-1.15, -0.85, 3.9), (1.1, 1.05, 1.0), "leaf_dark", 2),
-            ((1.0, -1.0, 4.2), (1.0, 0.95, 0.9), "leaf", 2),
-            ((-0.95, 1.0, 4.3), (1.0, 1.0, 0.9), "leaf", 1),
-            ((0.3, 1.3, 5.2), (0.8, 0.75, 0.7), "leaf", 1),
-            ((-0.35, -1.2, 5.25), (0.8, 0.75, 0.7), "leaf", 1),
-            ((0.0, 0.1, 3.5), (1.0, 1.0, 0.6), "leaf_dark", 1),
+            ((0.0, 0.0, 5.4), (2.1, 2.1, 1.6), light, 2),
+            ((1.45, 1.1, 4.4), (1.4, 1.35, 1.2), dark, 2),
+            ((-1.5, -1.05, 4.5), (1.4, 1.35, 1.2), dark, 2),
+            ((1.25, -1.5, 4.9), (1.3, 1.25, 1.1), light, 2),
+            ((-1.15, 1.5, 4.8), (1.3, 1.3, 1.1), light, 1),
+            ((0.4, 1.9, 5.9), (1.0, 0.95, 0.85), light, 1),
+            ((-0.5, -1.8, 5.9), (1.0, 0.95, 0.85), light, 1),
+            ((0.0, 0.1, 3.9), (1.5, 1.5, 0.8), dark, 1),
         ],
-        seed=11,
+        seed=seed,
     )
-    obj = join("tree_round", parts)
-    paint_by_normal(obj, sunlit)
+    obj = join(name, parts)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
+def tree_round():
+    return broad_tree("tree_round", "leaf", "leaf_dark", 11)
+
+
+def tree_autumn():
+    return broad_tree("tree_autumn", "autumn", "autumn_dark", 71)
+
+
 def tree_tall():
-    parts = trunk([(0, 0, 0.3), (0.05, 0, 2.6)], (0.2, 0.14), 0.32)
-    column = [(2.4, 1.05, 0.95), (3.4, 1.2, 1.0), (4.45, 1.15, 1.0), (5.5, 1.05, 0.95), (6.5, 0.9, 0.85), (7.4, 0.7, 0.7), (8.2, 0.45, 0.6)]
+    parts = trunk([(0, 0, 0.3), (0.05, 0, 2.8)], (0.22, 0.15), 0.34)
+    column = [(2.6, 1.5, 1.0), (3.7, 2.1, 1.1), (4.9, 2.4, 1.2), (6.1, 2.3, 1.2), (7.3, 2.0, 1.1), (8.4, 1.5, 1.0), (9.3, 0.9, 0.8)]
     clusters = []
     for i, (z, r, h) in enumerate(column):
         a = i * 2.3
         clusters.append(((0.12 * math.cos(a), 0.12 * math.sin(a), z + h * 0.5), (r, r * 0.95, h), "leaf_dark" if i < 3 else "leaf", 2 if i % 2 == 0 else 1))
-    for i, z in enumerate((2.9, 3.8, 4.7, 5.6, 6.5, 7.3)):
+    for i, z in enumerate((3.2, 4.3, 5.4, 6.5, 7.6, 8.5)):
         a = 1.1 + i * 2.1
-        r = 0.8 - 0.06 * i
-        clusters.append(((r * math.cos(a), r * math.sin(a), z), (0.55, 0.55, 0.6), "leaf_dark" if i < 2 else "leaf", 1))
+        r = 1.5 - 0.1 * i
+        clusters.append(((r * math.cos(a), r * math.sin(a), z), (0.8, 0.8, 0.8), "leaf_dark" if i < 2 else "leaf", 1))
     parts += leafy(clusters, seed=23)
     obj = join("tree_tall", parts)
-    paint_by_normal(obj, sunlit)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
 def tree_small():
-    parts = trunk([(0, 0, 0.3), (0.22, 0.05, 1.0), (-0.08, -0.05, 1.6), (0.08, 0, 2.1)], (0.3, 0.24, 0.19, 0.14), 0.5)
+    parts = trunk([(0, 0, 0.3), (0.22, 0.05, 1.1), (-0.08, -0.05, 1.8), (0.08, 0, 2.4)], (0.32, 0.26, 0.2, 0.15), 0.52)
     tips = []
     for i in range(6):
         a = i * math.pi / 3 + 0.3
-        reach = 1.15 if i % 2 == 0 else 0.95
-        tip = (reach * math.cos(a), reach * math.sin(a), 2.45 + 0.15 * (i % 3))
+        reach = 1.7 if i % 2 == 0 else 1.4
+        tip = (reach * math.cos(a), reach * math.sin(a), 2.9 + 0.15 * (i % 3))
         tips.append(tip)
-        parts.append(strut(f"branch{i}", (0.05, 0, 1.75 + 0.08 * (i % 3)), tip, 0.08, "trunk", 5, 0.035))
-    clusters = [((0.05, 0.0, 3.1), (0.8, 0.8, 0.6), "blossom", 2)]
+        parts.append(strut(f"branch{i}", (0.05, 0, 2.0 + 0.08 * (i % 3)), tip, 0.09, "trunk", 5, 0.04))
+    clusters = [((0.05, 0.0, 3.8), (1.5, 1.5, 0.95), "blossom", 2)]
     for i, (x, y, z) in enumerate(tips):
-        clusters.append(((x, y, z + 0.15), (0.45, 0.45, 0.35), "blossom_dark" if i % 2 else "blossom", 1))
-        clusters.append(((x * 0.55, y * 0.55, z + 0.45), (0.38, 0.38, 0.3), "blossom", 1))
+        clusters.append(((x, y, z + 0.2), (0.85, 0.85, 0.65), "blossom_dark" if i % 2 else "blossom", 1))
+        clusters.append(((x * 0.55, y * 0.55, z + 0.75), (0.7, 0.7, 0.55), "blossom", 1))
     parts += leafy(clusters, seed=37)
     obj = join("tree_small", parts)
-    paint_by_normal(obj, sunlit)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def bush():
+    parts = leafy(
+        [
+            ((0.0, 0.0, 0.5), (0.85, 0.8, 0.5), "leaf", 2),
+            ((0.5, 0.35, 0.4), (0.55, 0.55, 0.38), "leaf_dark", 1),
+            ((-0.5, -0.3, 0.42), (0.55, 0.5, 0.4), "leaf_dark", 1),
+            ((0.1, -0.5, 0.35), (0.45, 0.45, 0.32), "leaf", 1),
+            ((-0.2, 0.5, 0.5), (0.5, 0.45, 0.4), "leaf", 1),
+        ],
+        seed=81,
+    )
+    obj = join("bush", parts)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def hedge():
+    outline = [(-0.42, 0.0), (-0.46, 0.5), (-0.36, 0.95), (-0.15, 1.12), (0.15, 1.12), (0.36, 0.95), (0.46, 0.5), (0.42, 0.0)]
+    body = prism("body", outline, "YZ", 2.0, "leaf_dark")
+    parts = [body]
+    for i in range(5):
+        x = -0.8 + i * 0.4
+        parts.append(lump(f"tuft{i}", (x, 0.0, 1.0), (0.32, 0.4, 0.2), "leaf", 90 + i, subdivisions=1))
+    obj = join("hedge", parts)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def flower_planter():
+    w, d = 1.8, 0.62
+    parts = [
+        block("plinth", (w + 0.08, d + 0.08, 0.08), (0, 0, 0.04), "sandstone_dark"),
+        block("box", (w, d, 0.5), (0, 0, 0.33), "sandstone"),
+        block("rim", (w + 0.1, d + 0.1, 0.08), (0, 0, 0.62), "sandstone_dark"),
+        block("soil", (w - 0.1, d - 0.1, 0.04), (0, 0, 0.66), "trunk"),
+        lump("foliage", (0, 0, 0.78), (0.82, 0.26, 0.2), "leaf", 95, subdivisions=2, jitter=0.1),
+        lump("foliage_a", (0.45, 0.05, 0.84), (0.34, 0.24, 0.2), "leaf_dark", 96, subdivisions=1),
+        lump("foliage_b", (-0.45, -0.05, 0.84), (0.34, 0.24, 0.2), "leaf_dark", 97, subdivisions=1),
+    ]
+    rng = random.Random(53)
+    roles = ["red", "white", "yellow", "pink", "red", "orange"]
+    for i in range(18):
+        x = -0.78 + 1.56 * ((i * 7) % 18) / 17
+        y = 0.2 * math.sin(i * 2.1)
+        z = 0.88 + 0.04 * ((i * 5) % 4)
+        role = roles[i % len(roles)]
+        parts.append(block(f"flower{i}", (0.17, 0.17, 0.05), (x, y, z), role, (rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), rng.uniform(0, 1.5))))
+        parts.append(block(f"heart{i}", (0.06, 0.06, 0.04), (x, y, z + 0.03), "yellow" if role != "yellow" else "orange"))
+    obj = join("flower_planter", parts)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def window_box():
+    parts = [
+        block("box", (0.24, 1.2, 0.22), (0, 0, 0.11), "wood"),
+        block("rim", (0.28, 1.24, 0.04), (0, 0, 0.24), "trunk"),
+        lump("foliage", (0, 0, 0.36), (0.12, 0.55, 0.14), "leaf", 98, subdivisions=1, jitter=0.1),
+    ]
+    roles = ["red", "pink", "white", "yellow"]
+    for i in range(7):
+        y = -0.5 + i / 6
+        parts.append(block(f"flower{i}", (0.1, 0.1, 0.04), (0.04, y, 0.46), roles[i % 4], (0, 0, 0.4 * i)))
+    obj = join("window_box", parts)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
@@ -525,7 +613,7 @@ def planter():
         parts.append(block(f"flower{i}", (0.19, 0.19, 0.05), (x, y, z), role, (-tilt * math.sin(a), tilt * math.cos(a), rng.uniform(0, 1.5))))
         parts.append(block(f"heart{i}", (0.07, 0.07, 0.04), (x * 1.02, y * 1.02, z + 0.03), "yellow" if role == "pink" else "orange"))
     obj = join("planter", parts)
-    paint_by_normal(obj, sunlit)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
@@ -859,6 +947,11 @@ HIGH = {
     "tree_round": tree_round,
     "tree_tall": tree_tall,
     "tree_small": tree_small,
+    "tree_autumn": tree_autumn,
+    "bush": bush,
+    "hedge": hedge,
+    "flower_planter": flower_planter,
+    "window_box": window_box,
     "lamp_post": lamp_post,
     "phone_box": phone_box,
     "post_box": post_box,
