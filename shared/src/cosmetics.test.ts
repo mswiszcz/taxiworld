@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { COSMETIC_IDS, COSMETICS, isShopItemId, isTuningPart, shopPrice } from "./cosmetics.ts";
-import { PERSONA_PIECES } from "./persona.ts";
+import {
+  COSMETIC_IDS,
+  COSMETICS,
+  isShopItemId,
+  isTuningPart,
+  ownsCar,
+  shopPrice,
+} from "./cosmetics.ts";
+import { PERSONA_ITEMS } from "./persona.ts";
 import { TUNING_PARTS, TUNING_PART_IDS } from "./tuning.ts";
 
 describe("isTuningPart", () => {
@@ -10,6 +17,20 @@ describe("isTuningPart", () => {
 
   it("refuses a cosmetic id", () => {
     expect(isTuningPart(COSMETIC_IDS[0]!)).toBe(false);
+  });
+});
+
+describe("ownsCar", () => {
+  it("owns a free cab without any purchase", () => {
+    expect(ownsCar(new Set(), "cabbie")).toBe(true);
+  });
+
+  it("refuses a paid cab that was not bought", () => {
+    expect(ownsCar(new Set(), "bus")).toBe(false);
+  });
+
+  it("owns a paid cab that is in the owned set", () => {
+    expect(ownsCar(new Set(["bus"]), "bus")).toBe(true);
   });
 });
 
@@ -42,7 +63,7 @@ describe("shopPrice", () => {
     expect(shopPrice(id)).toBe(COSMETICS[id].price);
   });
 
-  it("returns the catalogue price of a persona piece", () => {
-    expect(shopPrice("top_hoodie")).toBe(PERSONA_PIECES.top_hoodie.price);
+  it("returns the price of a persona item", () => {
+    expect(shopPrice("top_blazer_gold")).toBe(PERSONA_ITEMS.top_blazer_gold.price);
   });
 });

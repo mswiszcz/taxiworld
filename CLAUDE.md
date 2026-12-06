@@ -2,6 +2,10 @@
 
 3D multiplayer arcade taxi game in the browser, set in real cities generated from OpenStreetMap. Inspired by Crazy Taxi 1 and 3 — see `docs/gdd/` for the game design.
 
+## Status
+
+In development, not released: there are no real players and no production data. Change data models, wire formats and stored data freely; a migration may reset or drop data rather than carry it over. Revisit this section at launch.
+
 ## Layout
 
 - `shared/` — code and types used by both sides: constants, car roster, persona, city data format, WebSocket protocol (zod schemas for client→server), arcade car physics. Server tick rate and message formats live here only.
@@ -15,6 +19,7 @@
 - World coordinates are metres in a local plane: `x` = east, `y` = north, origin at the city's `origin` lat/lon. Heading is radians, 0 = east, counter-clockwise. three.js mapping: `(x, z_height, -y)` → `Vector3(x, height, -y)`.
 - Server is authoritative. Client messages are validated with the zod schemas in `shared/src/protocol.ts`.
 - Persistent data → Postgres (`DATABASE_URL`). Realtime/ephemeral state (auth sessions) → Redis (`REDIS_URL`). Never hardcode connection settings; see `.env.example`.
+- 3D models: Tripo only generates (or regenerates) a model. Everything after that is done in Blender through the scripts in `tools/art/`: rescaling, orientation, placing a piece on the body, repairing or rebuilding bad geometry, cleanup. Before regenerating a model, check whether a Blender fix does the job. See `docs/art/Model Delivery.md`.
 
 ## Commands
 
@@ -22,7 +27,7 @@ Run at the repo root:
 
 - `npm install` — once before first start.
 - `npm run dev` — server on :3000, client on :5173.
-- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender).
+- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender). Whole-city tests (`*.city.test.ts`) run in the `city` project; `--project client` skips them.
 - `npm run lint`, `npm run typecheck`.
 - `npm run remote:gate -- [ref]` — the default gate for agents: install, tests, typecheck and lint for a commit on the homelab box (sandbox off). Exit 75 means the box is unreachable: only then run the three commands locally. Uncommitted changes are not shipped.
 - `npm run remote:capture -- [ref]` and `tools/remote/stack.sh` — headless captures and browser e2e on the box's GPU. Agents do browser work there, not with a local dev server and browser: follow `docs/superpowers/ledger/briefs/remote-browser.md` and point worker briefs at it. Local only on exit 75. See `docs/architecture/Remote Offload.md`.

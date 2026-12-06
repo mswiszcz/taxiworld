@@ -51,7 +51,7 @@ Each step prints a `::: <name>` header. At the end it prints `:::` and one line 
 
 On exit the gate removes its run directory and any container it started. The npm cache stays.
 
-One gate runs on the box at a time. A second gate ships its commit, prints `gate: waiting for another gate on the box` and waits for the lock `~/taxiworld-remote/gate.lock`. Gates that ran side by side each started a full set of test workers, and the heavy client tests (`check.london.*`, `riverBank`) timed out.
+One gate runs on the box at a time. A second gate ships its commit, prints `gate: waiting for another gate on the box` and waits for the lock `~/taxiworld-remote/gate.lock`. Gates that ran side by side each started a full set of test workers, and the heavy client tests (`check.london.city.test.ts`, `riverBank.city.test.ts`) timed out.
 
 Measured on an idle box: about 1 min 40 s in total (install 3 s, tests 59 s, typecheck 14 s, lint 15 s).
 

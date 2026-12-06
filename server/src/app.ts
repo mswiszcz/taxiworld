@@ -184,6 +184,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     challenges,
     school,
     passport,
+    loadouts,
   });
   if (options.crazyGames) {
     registerCrazyGamesAuthRoutes(app, {
@@ -194,6 +195,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       challenges,
       passport,
       school,
+      loadouts,
       crazyGames: options.crazyGames,
     });
   }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_PARTY_SETTINGS,
   RoadGraph,
   type CustomerView,
   type Landmark,
+  type PartySettings,
   type Road,
   type Vec2,
 } from "@taxiworld/shared";
@@ -15,6 +17,7 @@ import {
   RETRY_SECONDS,
   aimPoint,
   bearingTo,
+  gpsOn,
   metresLeft,
   navigationTarget,
   nearestCustomer,
@@ -264,14 +267,23 @@ describe("Navigator", () => {
     it("guides nowhere", () => {
       const nav = new Navigator();
       nav.useGraph(grid);
-      expect(nav.update(0, [100, 2], { fare: null }, [corner], [corner.position])).toBeUndefined();
+      expect(
+        nav.update(0, [100, 2], { fare: null }, [corner], [corner.position], true),
+      ).toBeUndefined();
       expect(nav.route).toBeUndefined();
     });
   });
 
   describe("without a road graph", () => {
     it("aims straight at the target", () => {
-      const guidance = new Navigator().update(0, [10, 2], { fare }, [corner], [corner.position])!;
+      const guidance = new Navigator().update(
+        0,
+        [10, 2],
+        { fare },
+        [corner],
+        [corner.position],
+        true,
+      )!;
       expect(guidance.route).toBeUndefined();
       expect(guidance.aim).toEqual([200, 200]);
     });
@@ -285,32 +297,117 @@ describe("Navigator", () => {
     }
 
     it("routes to the destination", () => {
-      const guidance = navigator().update(0, [100, 2], { fare }, [corner], [corner.position])!;
+      const guidance = navigator().update(
+        0,
+        [100, 2],
+        { fare },
+        [corner],
+        [corner.position],
+        true,
+      )!;
       expect(guidance.target.landmark).toBe(corner);
       expect(guidance.route?.points.at(-1)).toEqual([200, 200]);
     });
 
     it("aims along the route", () => {
-      const guidance = navigator().update(0, [100, 2], { fare }, [corner], [corner.position])!;
+      const guidance = navigator().update(
+        0,
+        [100, 2],
+        { fare },
+        [corner],
+        [corner.position],
+        true,
+      )!;
       expect(guidance.aim[1]).toBeCloseTo(0);
       expect(guidance.aim[0]).toBeGreaterThan(100);
     });
 
     it("keeps the route between replans", () => {
       const nav = navigator();
-      nav.update(0, [100, 2], { fare }, [corner], [corner.position]);
+      nav.update(0, [100, 2], { fare }, [corner], [corner.position], true);
       const revision = nav.revision;
-      nav.update(REPLAN_SECONDS / 2, [110, 2], { fare }, [corner], [corner.position]);
+      nav.update(REPLAN_SECONDS / 2, [110, 2], { fare }, [corner], [corner.position], true);
       expect(nav.revision).toBe(revision);
+    });
+
+    describe("without GPS", () => {
+      it("aims straight at the target", () => {
+        const guidance = navigator().update(
+          0,
+          [100, 2],
+          { fare },
+          [corner],
+          [corner.position],
+          false,
+        )!;
+        expect(guidance.route).toBeUndefined();
+        expect(guidance.aim).toEqual([200, 200]);
+      });
+
+      it("measures the straight line", () => {
+        const guidance = navigator().update(
+          0,
+          [100, 2],
+          { fare },
+          [corner],
+          [corner.position],
+          false,
+        )!;
+        expect(metresLeft(guidance, [100, 2])).toBeCloseTo(Math.hypot(100, 198));
+      });
+
+      it("drops a planned route", () => {
+        const nav = navigator();
+        nav.update(0, [100, 2], { fare }, [corner], [corner.position], true);
+        nav.update(0.1, [100, 2], { fare }, [corner], [corner.position], false);
+        expect(nav.route).toBeUndefined();
+      });
+
+      it("plans a new route when GPS comes back", () => {
+        const nav = navigator();
+        nav.update(0, [100, 2], { fare }, [corner], [corner.position], true);
+        const planned = nav.revision;
+        nav.update(0.1, [100, 2], { fare }, [corner], [corner.position], false);
+        nav.update(0.2, [100, 2], { fare }, [corner], [corner.position], true);
+        expect(nav.route).toBeDefined();
+        expect(nav.revision).toBeGreaterThan(planned);
+      });
     });
 
     describe("when the fare is delivered", () => {
       it("drops the route", () => {
         const nav = navigator();
-        nav.update(0, [100, 2], { fare }, [corner], [corner.position]);
-        nav.update(0.1, [100, 2], { fare: null }, [corner], [corner.position]);
+        nav.update(0, [100, 2], { fare }, [corner], [corner.position], true);
+        nav.update(0.1, [100, 2], { fare: null }, [corner], [corner.position], true);
         expect(nav.route).toBeUndefined();
       });
+    });
+  });
+});
+
+describe("gpsOn", () => {
+  const party = (gps: boolean): PartySettings => ({ ...DEFAULT_PARTY_SETTINGS, gps });
+
+  it("is on when both allow it", () => {
+    expect(gpsOn(true, party(true))).toBe(true);
+  });
+
+  it("is off when the player turns it off", () => {
+    expect(gpsOn(false, party(true))).toBe(false);
+  });
+
+  it("is off when the party turns it off", () => {
+    expect(gpsOn(true, party(false))).toBe(false);
+  });
+
+  it("is off when both turn it off", () => {
+    expect(gpsOn(false, party(false))).toBe(false);
+  });
+
+  describe("without a party", () => {
+    it("follows the player", () => {
+      expect(gpsOn(true, undefined)).toBe(true);
+      expect(gpsOn(false, undefined)).toBe(false);
     });
   });
 });

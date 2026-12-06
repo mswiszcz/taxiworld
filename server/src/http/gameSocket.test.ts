@@ -20,6 +20,7 @@ import { TEST_DAY, TEST_YESTERDAY } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { SessionStore } from "../auth/sessions.ts";
 import { UserRepository } from "../db/users.ts";
+import { WalletRepository } from "../db/wallet.ts";
 import { InProcessWorldHost } from "../game/host/inProcessHost.ts";
 import { Lobby } from "../game/lobby.ts";
 import { Party } from "../game/party.ts";
@@ -257,15 +258,72 @@ describe("WebSocket /ws", () => {
     });
   });
 
-  describe("with a persona in the hello", () => {
-    const hoodie: Persona = {
-      ...defaultPersona("male"),
-      wear: { top: { piece: "top_hoodie", color: 4 } },
-    };
-
-    async function rosterPersona(token: string, persona: Persona): Promise<Persona> {
+  describe("with a paid cab", () => {
+    async function helloIn(token: string, car: string) {
       const client = await connectSocket(url);
-      client.send({ ...hello(token), persona: encodePersona(persona) });
+      client.send({ ...hello(token), car });
+      return client;
+    }
+
+    async function guestOwning(car: string): Promise<string> {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/auth/guest",
+        payload: { name: "Visitor" },
+      });
+      const { token, user } = response.json();
+      await new WalletRepository(database.pool).credit(database.pool, user.id, 2000, "test", "s");
+      const bought = await app.inject({
+        method: "POST",
+        url: "/api/shop/buy",
+        payload: { item: car },
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(bought.statusCode).toBe(200);
+      return token;
+    }
+
+    it("refuses it when not owned", async () => {
+      const client = await helloIn(await guestToken(), "bus");
+      expect(await client.next("error")).toEqual({
+        t: "error",
+        code: "carLocked",
+        message: "You don't own that cab",
+      });
+      expect(await client.closed).toBe(CLOSE_CODES.carLocked);
+    });
+
+    it("accepts a free cab with no inventory", async () => {
+      const client = await helloIn(await guestToken(), "cabbie");
+      expect(await client.next("welcome")).toMatchObject(WELCOMED);
+      client.socket.close();
+    });
+
+    it("accepts it after purchase", async () => {
+      const client = await helloIn(await guestOwning("bus"), "bus");
+      expect(await client.next("welcome")).toMatchObject(WELCOMED);
+      client.socket.close();
+    });
+
+    it("keeps the live connection when refused", async () => {
+      const token = await guestToken();
+      const live = await helloIn(token, "hatch");
+      await live.next("welcome");
+      const refused = await helloIn(token, "bus");
+      expect(await refused.closed).toBe(CLOSE_CODES.carLocked);
+      await live.next("snapshot");
+      expect(live.socket.readyState).toBe(WebSocket.OPEN);
+      live.socket.close();
+    });
+  });
+
+  describe("with a persona in the hello", () => {
+    const blazer: Persona = { ...defaultPersona("male"), wear: { top: "top_blazer_gold" } };
+
+    async function rosterPersona(token: string, persona: Persona | string): Promise<Persona> {
+      const client = await connectSocket(url);
+      const sent = typeof persona === "string" ? persona : encodePersona(persona);
+      client.send({ ...hello(token), persona: sent });
       const welcome = await client.next("welcome");
       client.socket.close();
       if (welcome.t !== "welcome") throw new Error("no welcome");
@@ -276,7 +334,7 @@ describe("WebSocket /ws", () => {
     async function account(...items: string[]): Promise<string> {
       const { token, user } = await registerUser(app);
       for (const item of items) {
-        await database.pool.query("INSERT INTO inventory (user_id, item) VALUES ($1, $2)", [
+        await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ($1, $2)", [
           user.id,
           item,
         ]);
@@ -285,28 +343,35 @@ describe("WebSocket /ws", () => {
     }
 
     it("wears an owned paid top", async () => {
-      const persona = await rosterPersona(await account("top_hoodie"), hoodie);
-      expect(persona.wear.top).toEqual({ piece: "top_hoodie", color: 4 });
+      const persona = await rosterPersona(await account("top_blazer_gold"), blazer);
+      expect(persona.wear.top).toBe("top_blazer_gold");
     });
 
     it("swaps an unowned top for the default", async () => {
-      const persona = await rosterPersona(await account(), hoodie);
-      expect(persona.wear.top).toEqual(defaultPersona("male").wear.top);
+      const persona = await rosterPersona(await account(), blazer);
+      expect(persona.wear.top).toBe(defaultPersona("male").wear.top);
+    });
+
+    it("swaps a top whose sibling is owned", async () => {
+      const persona = await rosterPersona(await account("top_blazer_navy"), blazer);
+      expect(persona.wear.top).toBe(defaultPersona("male").wear.top);
     });
 
     it("gives a guest the default top", async () => {
-      const persona = await rosterPersona(await guestToken(), hoodie);
-      expect(persona.wear.top).toEqual(defaultPersona("male").wear.top);
+      const persona = await rosterPersona(await guestToken(), blazer);
+      expect(persona.wear.top).toBe(defaultPersona("male").wear.top);
     });
 
     it("empties an unowned optional slot", async () => {
-      const beanie: Persona = {
-        ...defaultPersona("female"),
-        wear: { hat: { piece: "hat_beanie", color: 1 } },
-      };
+      const beanie: Persona = { ...defaultPersona("female"), wear: { hat: "hat_beanie_pink" } };
       const persona = await rosterPersona(await account(), beanie);
       expect(persona.wear.hat).toBeUndefined();
       expect(persona.body).toBe("female");
+    });
+
+    it("joins a version-1 persona as default", async () => {
+      const persona = await rosterPersona(await account(), "1m2100001000001819100000");
+      expect(persona).toEqual(defaultPersona("male"));
     });
   });
 

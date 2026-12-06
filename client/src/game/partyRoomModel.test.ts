@@ -19,6 +19,7 @@ import {
   memberRows,
   timerName,
   withBots,
+  withGps,
   withLocked,
   withMap,
   withRounds,
@@ -52,6 +53,7 @@ function settings(overrides: Partial<PartySettings> = {}): PartySettings {
     bots: "few",
     sharedClock: null,
     locked: false,
+    gps: true,
     ...overrides,
   };
 }
@@ -153,6 +155,12 @@ describe("when changing bots or lock", () => {
 
   it("changes only the lock", () => {
     expect(withLocked(settings(), true)).toEqual(settings({ locked: true }));
+  });
+
+  it("changes only GPS", () => {
+    expect(withGps(settings({ locked: true }), false)).toEqual(
+      settings({ locked: true, gps: false }),
+    );
   });
 });
 

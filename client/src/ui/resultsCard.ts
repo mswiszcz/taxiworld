@@ -1,4 +1,4 @@
-import { WALLET, type LicenceGrade } from "@taxiworld/shared";
+import type { LicenceGrade } from "@taxiworld/shared";
 import { doubleCoinsNotice, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
 import {
   formatCoins,
@@ -9,6 +9,7 @@ import {
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
+import { nextCab, nextCabLine } from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
@@ -27,6 +28,7 @@ export interface ResultsCard {
   walletEarned: number;
   guest: boolean;
   passport: ShiftPassport | undefined;
+  shop: { balance: number; owned: ReadonlySet<string> };
 }
 
 export interface ResultsCues {
@@ -92,9 +94,16 @@ export function resultsView(
     { class: "results-wallet", "aria-hidden": "true" },
     ...walletLines(payout),
   );
-  const keepPrompt = guestKeepPrompt(platform, WALLET.currency);
+  const keepPrompt = guestKeepPrompt(platform);
   const loginHint = guestLoginHint(platform);
   const notice = el("p", { class: "results-notice ink", role: "status" });
+  const nextCabNote = el("p", { class: "results-next-cab ink" });
+  const showNextCab = (balance: number) => {
+    const next = nextCab(balance, results.shop.owned);
+    setText(nextCabNote, next ? nextCabLine(next) : "");
+    nextCabNote.hidden = !next;
+  };
+  showNextCab(results.shop.balance);
   let disposed = false;
   const double =
     extras.doubleCoins &&
@@ -107,6 +116,7 @@ export function resultsView(
       }
       const doubled = shiftPayoutLines(results.walletEarned, results.payout, payout.total);
       wallet.replaceChildren(...walletLines(doubled));
+      showNextCab(outcome.wallet);
       setText(
         notice,
         `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
@@ -137,6 +147,7 @@ export function resultsView(
       el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
     ),
     wallet,
+    nextCabNote,
     passportLine && el("p", { class: "results-passport ink", "aria-hidden": "true" }, passportLine),
     results.guest && keepPrompt && el("p", { class: "results-register ink" }, keepPrompt),
     results.guest

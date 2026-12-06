@@ -39,14 +39,25 @@ While carrying a fare, the cab is guided along real roads to the drop-off point:
 
 The route is `[snapped start, …graph nodes, snapped goal, target]`. Before the graph exists, or when no path is found, guidance falls back to the straight line to the drop-off point.
 
-`metresLeft` (`navigation.ts`) gives the objective chip's "N m left" while carrying: the rest of the planned route, or the straight line to the target when there is no route. It is hidden while the player is fogged (`!fogged` in `client/src/play/match.ts`).
+`metresLeft` (`navigation.ts`) gives the distance in the drop-off label while carrying (`dropoffLabel` in `client/src/game/objective.ts`): the rest of the planned route, or the straight line to the target when there is no route. It is hidden while the player is fogged (`!fogged` in `client/src/play/match.ts`).
+
+## GPS
+
+GPS is a route on or off switch with two levels. `gpsOn(personal, party)` (`client/src/game/navigation.ts`) is on only when both are on.
+
+- **Party**: `PartySettings.gps` (`shared/src/party.ts`), default on. The host sets it with a checkbox in the party room, and it can be changed only in the room phase ([[Protocol]]).
+- **Personal**: a GPS row in the pause menu's Settings tab, saved as `taxiworld.gps` (`loadGps` / `saveGps` in `client/src/app/storage.ts`), default on. When the host has GPS off, that row is disabled with "Off for this party".
+
+With GPS off, `Match` passes `routed: false` to `Navigator.update`, so no road route is planned. The route ribbon and the guide arrow get no aim and hide. The minimap draws no route line, only the flag at the destination (pinned to the rim on a disc). The beacon, the minimap flag and the straight-line distance stay.
+
+The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`client/src/game/menuContext.ts`) gives the note: "Off for this party" when the party has GPS off, otherwise "Needs GPS" when the player's own GPS is off. The party note wins when both apply. `G` with GPS off flashes "GPS is off" and does not change the saved arrow choice.
 
 ## Guide arrow
 
 - Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`). The route ribbon and minimap route do not depend on it.
 - Aim: the point 32 m further along the route than the cab's projection on it; within 40 m of the target, the target itself.
 - Yaw: `atan2(dy, dx)` in world space (0 = east, counter-clockwise), mapped to three.js as `(cos, -sin)` on `x/z`; the shown yaw eases toward it at rate 9/s (`approachAngle`) so replans never snap it.
-- Hidden while fogged and while the cab is empty; green while carrying.
+- Hidden while fogged, with GPS off ([[#GPS]]) and while the cab is empty; green while carrying.
 
 ## Route ribbon (`client/src/render/routeRibbon.ts`)
 
@@ -75,12 +86,12 @@ A shortcut path is never an edge of the road graph, so guidance, bot routes and 
 
 `M` cycles four sizes: small → medium → full → see-through → small (`nextMinimapMode` in `client/src/game/minimapMode.ts`). The size is not saved, and `M` does nothing in touch mode, even with a keyboard attached (`runCommand` checks `isTouchMode()`).
 
-- **Small**: a north-up disc of 600 m that follows the cab. Its centre sits 30 % of the disc radius ahead of the cab along its heading, so the cab's arrow is drawn behind the centre (`followFrame` and `LOOK_AHEAD` in `client/src/game/minimapMode.ts`).
-- **Medium**: a north-up disc of 1000 m that follows the cab with the same look-ahead, sized `clamp(240px, 26vw, 340px)` (`.hud[data-map="medium"]`).
-- **Full**: the whole city, north up, in a rectangle inset 20 px from each screen edge.
-- **See-through**: the full map with a 10 % black fill and roads only at 70 % opacity, so the game shows through. The map is a box half the screen's width and height, centred (`.hud[data-map="overlay"] .hud-minimap`, `inset: 25%`), with no border or shadow.
+- **Small**: a sat-nav disc of 600 m that follows the cab. It is heading-up, so the driving direction is up, and tilted 50° away from the driver (`DISC_TILT` in `client/src/game/minimapMode.ts`, eye distance `DISC_DEPTH` = 2 view radii). The cab sits in the centre, and ground further ahead is drawn smaller (`stretchAt`): the far edge of the disc is about 4× smaller than the near edge, and a dark haze covers the top 42 % of the disc. Landmark glyphs, customers and cabs shrink and grow with the ground under them, between 0.5× and 1.2× (`depthScale`). The N badge rides the rim at north's bearing (`northAngle`, `--minimap-north` set on the minimap's parent, `.hud-minimap-compass` in `client/src/styles.css`).
+- **Medium**: the same sat-nav disc at 1000 m, sized `clamp(240px, 26vw, 340px)` (`.hud[data-map="medium"]`).
+- **Full**: the whole city, north up, in a rectangle inset 20 px from each screen edge. The N badge sits on the top edge.
+- **See-through**: the full map with no fill behind it, its roads and areas at 70 % opacity, so the game shows through. The map is a box half the screen's width and height, centred (`.hud[data-map="overlay"] .hud-minimap`, `inset: 25%`), with no border or shadow. The N badge is hidden (`.hud[data-map="overlay"] .hud-minimap-compass`).
 
-The minimap draws the remaining route (from the cab's projection to the target) with the same colours, stopping at the rim; while carrying, the checkered flag sits at the destination or where the route leaves the disc.
+The minimap draws the remaining route (from the cab's projection to the target) with the same colours, stopping at the rim; while carrying, the checkered flag sits at the destination or where the route leaves the disc. On a disc the flag is pulled towards the centre until its whole glyph is at least 4 px inside the rim (`pinFlag` in `client/src/game/minimapRoute.ts`). On the sat-nav discs, a route point nearer than the disc's near edge (`nearestForward`) is slid onto that edge (`inFront` in `client/src/game/minimapRoute.ts`), so a waypoint behind the cab never draws over it.
 
 Landmarks come from the [[Game Rules#Passport]] state (`landmarkMarks` in `client/src/game/landmarkMarks.ts`): ○ not stamped, ● stamped, ★ gold. Small and medium show the glyphs inside the disc; full and see-through also show the landmark names. The crown is not drawn on the minimap. It shows on the name tags and the live board.
 

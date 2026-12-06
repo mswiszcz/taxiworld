@@ -13,7 +13,7 @@ import { passengerLabel, pickupPitch } from "../game/passengerCopy.ts";
 import { CameraMoments, type MomentPose } from "../render/cameraMoments.ts";
 import { Callouts, dropoffCallout, missionCallout, pickupCallout } from "../ui/callouts.ts";
 import type { Hud } from "../ui/hud.ts";
-import { Chatter, type HailTarget, type Viewport } from "./chatter.ts";
+import { Chatter, type ChatterCab, type HailTarget, type Viewport } from "./chatter.ts";
 
 const CALLOUT_FADE = 0.85;
 const COUNTDOWN_KEY = -1;
@@ -120,7 +120,7 @@ export class Presentation {
     this.moments.apply(camera, pose, frame?.swoop, time);
   }
 
-  overlay(time: number, view: Viewport, cab: MomentPose | undefined, hail: HailTarget | undefined) {
+  overlay(time: number, view: Viewport, cab: ChatterCab | undefined, hail: HailTarget | undefined) {
     this.runCeremony(time);
     this.callouts.update(time);
     this.chatter.update(time, view, cab, hail);

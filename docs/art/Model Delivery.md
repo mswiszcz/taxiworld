@@ -121,13 +121,13 @@ Before decimating, intake welds the vertices Tripo splits along UV seams, and un
 
 What is checked (`regions` and `fit_problems` in `intake_core.py`, sizes as shares of the body height):
 
-| Check         | Rule                                                                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Height        | inside the region of the kind. Hair and hats may rise 10 % above the top of the head (a beanie, piled hair); glasses 6 %                                                                         |
-| Width         | inside the region of the kind                                                                                                                                                                    |
-| Side to side  | centred on the body within 5 %. A bag may sit as far out as the hand tips plus 5 %, because a shopping bag hangs from a hand                                                                     |
-| Front to back | centred on the body axis within 20 %; a bag within 25 %, because a backpack sits behind the back                                                                                                 |
-| Hat front     | no lower than 50 % of the head (from the top of the neck to the top of the head). The eyes of the real 1.75 m body sit at 51 %, so a brim may come down to the middle of the eyes and no further |
+| Check         | Rule                                                                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Height        | inside the region of the kind. Hats may rise 10 % above the top of the head (a beanie); hair 14 % (spikes, a topknot) and may hang 22 % below the top of the neck (long hair, a ponytail); glasses 6 % |
+| Width         | inside the region of the kind: hair up to 38 % wide; a top up to the span between the hand tips plus 10 %, as sleeves follow the A-pose arms to the wrists                                             |
+| Side to side  | centred on the body within 5 %. A bag may sit as far out as the hand tips plus 5 %, because a shopping bag hangs from a hand                                                                           |
+| Front to back | centred on the body axis within 20 %; a bag within 25 %, because a backpack sits behind the back                                                                                                       |
+| Hat front     | no lower than 42 % of the head (from the top of the neck to the top of the head). The eyes of the real 1.75 m body sit at 51 %, so a peak may come down over the eyes a little, as a cap's does        |
 
 ### Female fit
 
@@ -146,7 +146,58 @@ A file without the marker counts as hand-fitted. `--body female` writes only `<n
 > The `_f` files are rigged to the skeleton fitted from the current `body_base_female.glb` (and the male pieces from `body_base_male.glb`). After replacing a body, run intake again for every piece, or the pieces keep the old body's proportions.
 
 > [!question] No Blender?
-> If fitting by hand is not possible, say so: an automatic fit from each piece's bounding box to the body regions is the next step, but it needs a decision on how garments cropped differently (crop top, long hoodie) are sized.
+> Deliver the raw piece as Tripo made it and run the [[#Automatic fit]]: it puts the piece on the body and writes the file intake expects. Fit by hand only a piece the automatic fit rejects or that looks wrong on the sheet.
+
+### Automatic fit
+
+```sh
+npm run art:fit -- tools/art/tripo/models/hair_neat.glb --body <body_base_male.glb> --out tools/art/tripo/models/_fitted/male
+npm run art:fit:sheet -- tools/art/tripo/models/_fitted/male --body <body_base_male.glb> --out fit-sheet-male.png
+npm run art:intake -- tools/art/tripo/models/_fitted/male/hair_neat.glb
+```
+
+`tools/art/fit.py` takes one raw Tripo piece (any size, centred anywhere, Y up) and the body it goes on, an intake output with a mesh `body` and eye parts in material `eye`. `--kind-body male|female` (default `male`) names that body; the run refuses a body whose height is more than 2% off. The asset name is the file name and must be in the [[Tripo Queue]].
+
+The rules live in `tools/art/fit_core.py` (pure Python, tested by `python3 tools/art/fit_test.py`, part of `npm test`). Landmarks, regions, kinds and facing turns come from `intake_core`. The result is checked against the region of its kind, as intake checks it: a piece inside writes `<out>/<name>.glb`; a piece outside writes `<out>/_rejected/<name>.glb` for the sheet only, prints the region it missed, and exits non-zero. A piece that cannot be measured (for example a top without shoulders) fails with its name and the reason and writes nothing.
+
+`tools/art/fit_sheet.py` renders two cells per fitted piece on the grey body, front three-quarter and back three-quarter, the camera at the piece's height, evenly lit, piece in its texture and smooth-shaded (fitted files carry no normals), rejected pieces labelled `REJECTED` in red. Each cell frames the piece and what it sits on: head and shoulders for hair, hats and glasses, the left hand for gloves, the lower legs for shoes, the whole figure otherwise. The sheet is what the fit is judged by.
+
+#### Facing
+
+The mirror plane of the piece gives its left-right axis (a tie keeps Y, Tripo's own). The sign along the other axis comes from a cue per kind; a cue that leads by 4% of the depth or less counts as none.
+
+| Kind     | Front cue                                                    |
+| -------- | ------------------------------------------------------------ |
+| hair     | the lower half hangs behind the face opening                 |
+| hat      | the rim reaches further from the crown at the front (a peak) |
+| top      | the neckline on the centre line dips at the front            |
+| shoes    | the collar is behind the toes                                |
+| glasses  | the frame is at the front, the arms behind                   |
+| backpack | seen from the side, the strap half is emptier than the pack  |
+
+Bottoms have no reliable cue, and a cue too weak to decide counts as none: the delivered facing (+X) is trusted and the run prints `no cue: delivered facing`. The shopping bag has no front: its narrow side is turned to the leg.
+
+#### Per kind
+
+- **Hair and hats.** The head opening is found from the inner surface (faces turned toward the axis of the cap over the skull, nearest wall only; the axis is the middle of the widest slab side to side in the piece's upper half, over the run front to back where that slab is at least half its widest, so a topknot or a ponytail arching behind never moves it), so spikes, curls, a brim or a ponytail never change the scale. Hair's opening is fitted to the cranium width above the eyes (the ears do not count) plus 3%. A hat's opening is fitted snugly to the forehead (the head 2.5% of the body height above the eye centres), so the band cannot slide down past the brows: side to side and in height by its width, front to back by its depth (never less), centred on it. Hair scales uniformly and its opening's back meets the back of the head. The piece is then lowered onto the head until what lies over the opening touches it, and grows (by 10% steps, up to twice the first guess) until it sits on the crown instead of its rim. Nothing lifts it afterwards: a cap band rests where the head is as wide as its opening, and the region check reports what it reports.
+- **Shells.** Hair made of its outer surface only (no inner surface in the top 30% of the piece, as an afro or spiky hair) has nothing to measure: its opening is taken as 75% of its width and depth around the crown, and its top surface, lowered by the remaining quarter of the width split over both sides, rests on the head.
+- **Glasses.** The inner faces of the arms near the hinges (15% to 45% of the depth behind the front; the tips may curve in behind the ears) sit 0.5% of the body height outside the cranium's sides. Lenses at eye height, the bridge just ahead of the face on the centre line. The frame is turned only about the vertical axis, so the lens plane stays upright. Glasses are rigid: they are never refined or pushed (a push bent the lenses and twisted the heart frame). Where the arms still pass through the head, the whole frame grows uniformly about the bridge in 2% steps, up to 8%, to the first size at which no head sample shows through; if none clears, the fitted size is kept.
+- **Tops.** The torso (the lower quartile of the slab widths between 5% and 45% of the garment's height, where the sleeves hang clear) is fitted to the body's trunk width plus 3%; front to back to the chest depth (never less). The garment's shoulders sit on the body's shoulders, so the hem lands where the garment's own proportions put it: a crop top ends above the waist, a hoodie below it.
+- **Sleeves.** In each slab the torso is the garment's own run out from the centre line, kept between the body's trunk and 2.5% of the body height beyond it; what lies further out is sleeve, fading in across 2% of the body height. A sleeve more than 5° off the A-pose arm angle turns rigidly onto the arm about the shoulder joint. A long sleeve (its cuff past the elbow) is then stretched along the arm, cross-section kept, so the cuff meets the wrist; a short sleeve keeps its length. Last, each sleeve is moved front to back and across the arm axis so its middle over the upper arm (20% to 80% of the way to the elbow) meets the middle of the body's arm there, measured again after each move, four times.
+- **Bottoms.** The waistband (its top 5%) is fitted to the body's waist, the narrowest trunk slab above the hips, plus 3%; front to back never less than the waist's depth. Trousers, whose hem would land below the knee, are stretched or shrunk in height only so the hem meets the ankle; shorts and the skirt keep their own length. Where the garment has two separate legs, each leg is then moved onto the body's leg (matched at the knee, or just above the hem of shorts), the move fading in from nothing at the crotch; the skirt (one tube) is left as it is.
+- **Shoes.** A pair (a nearly empty middle side to side) is split; each shoe goes on its foot, soles on the floor, centred on the foot, 12% longer, wider and taller at the toe than the foot, the width and height scales kept within 15% of the length scale. A single shoe goes on the left foot and is mirrored.
+- **Gloves.** Not fitted: the raw Tripo glove gives only its colour (the median of its texture). Each glove is cut from the body's own hand, so it fits both bodies exactly. Faces whose corners are all weighted at least half to one hand and its forearm are kept; they are cut across the hand (the line from the hand bone's head at the wrist to the landmarks' fingertip) at 15% of its length up the forearm and 70% down the hand, the first finger joints, and the faces between the cuts stay. The body is welded along its UV seams first so the shell stays closed. The faces are pushed out along their normals by 0.4% of the body height, the cuff and finger openings closed, and given the material `gloves` in that flat colour.
+- **Bags.** The backpack is as wide as the shoulder joints are apart, its strap side on the back of the chest, its top at the shoulders. The shopping bag hangs from the middle of the right hand down to the knee.
+
+#### Repairs
+
+Some Tripo pieces are broken in a way no fit mends, and they are repaired in Blender, after the push, rather than regenerated. `hat_cap_checker` arrives with its brim as a tube outline only: the outline (the part of the cap furthest forward) is filled into a solid curved slab 0.4% of the body height thick in the outline's own colour, its edge the outline's farthest point from its middle in each of 64 directions, in 6 rings from that middle, so it follows the outline's curve. The outline stays as the brim's rim. Nothing else of the cap sticks out: the loop seen at the back of the old sheet was this outline. Neither the outline nor the slab droops below 2 mm over the hat line (42% of the head, the Hat front check); the slab keeps its thickness there. `hair_bob` arrives with the inside of its side curtains painted teal, which shows round the face: faces whose colour lies more than 0.3 (linear RGB) from the piece's median face colour get that median colour, flat.
+
+#### Penetration
+
+Skin pokes through where the piece passes under a body sample's skin (a ray going inward meets the piece within 4% of the body height) and nothing of the piece covers it (a ray going outward meets nothing). A sole under a foot covers the foot and does not count.
+
+The push is local. Each vertex of the piece closer to the skin than 0.6% of the body height, or under it, needs to move out to that clearance, at most 6% of the height. The need spreads to every vertex within 3% of the height, fading to nothing at that distance, and each vertex takes the largest need that reaches it: the outer shell of a garment comes along with its lining, and the move blends into the cloth around it. Vertices move along the body's normal averaged over the skin within 3% of the height. For hair and hats nothing ahead of the front of the forehead (2.5% of the height above the eye centres) moves or counts: a thin brim would tear and a fringe would lift into a visor. Tripo's meshes are decimated, with faces wider than a shoulder whose corners clear the skin while the flat face cuts through it, so before each push every edge longer than 1.5% of the height is split (up to four times, UVs interpolated). Refining and pushing repeat up to three times, each round measured afresh, because a move stretches faces and the averaged normal is off the needed direction where the skin curves sharply. The run prints the poke, the largest push and the worst left, with how many skin samples still show through.
 
 ## What intake does
 

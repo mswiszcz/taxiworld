@@ -19,63 +19,97 @@ A persona is the human figure a player wears in the game. Each player builds one
 
 - `body`: `male` or `female`.
 - Traits, each an index into a fixed palette or preset list: `skin` (8 tones), `hairColor` (10), `eyeColor` (6), `eyes` (6 presets), `mouth` (5), `nose` (5).
-- `wear`: at most one piece per slot. Slots are `hair`, `hat`, `glasses`, `top`, `bottom`, `shoes`, `gloves` and `bag`. Each entry has a piece id and a colour index. Hair takes `hairColor`, so its colour index is always 0.
+- `wear`: at most one item per slot. Slots are `hair`, `hat`, `glasses`, `top`, `bottom`, `shoes`, `gloves` and `bag`. Each entry is a `PersonaItemId`.
 
 The first preset of each face feature is the modelled face. The others are shape keys named `<feature>_<preset>` on the body.
 
-`PERSONA_PIECE_IDS` lists 38 pieces. Each piece has a slot, a name and a price. Price 0 means free. Non-zero prices run from 80 to 260 cabcoins.
+### Pieces and items
 
-Required slots are `top`, `bottom` and `shoes`. Each has at least one free piece.
+A **piece** is a model file. `PERSONA_PIECE_IDS` lists 38 of them, and the renderer loads files by piece id.
+
+An **item** is what the shop sells and the player wears: one piece in one fixed colour, with its own name, price and ownership. The player never picks a clothing colour; a Blue Cap and a Red Cap are two items. `PERSONA_ITEMS` holds 106 items, built from the row list `ITEM_ROWS`:
+
+| Field   | Hair item                   | Every other item                        |
+| ------- | --------------------------- | --------------------------------------- |
+| `id`    | the piece id (`hair_curly`) | `<piece>_<variant>` (`top_blazer_gold`) |
+| `piece` | the model file              | the model file                          |
+| `slot`  | `hair`                      | the piece's slot                        |
+| `name`  | `Curly`                     | `Gold Blazer`                           |
+| `color` | `null`: takes `hairColor`   | `#rrggbb`, fixed                        |
+| `price` | cabcoins, 0 = free          | cabcoins, 0 = free                      |
+
+`PersonaItemId` is a literal union derived from the rows' types (`RowId` in `persona.ts`), so a misspelt item id fails the type check. `SLOT_ITEMS` lists each slot's items and `PIECE_ITEMS` each piece's items, both in row order.
+
+Hair colour, skin and eye colour stay free traits.
+
+Required slots are `top`, `bottom` and `shoes`. Each has free items. The defaults are `hair_neat`, `top_tshirt_blue`, `bottom_jeans_blue` and `shoes_sneakers_white` for `male`, and `hair_bob`, `top_tshirt_red`, `bottom_jeans_blue` and `shoes_sneakers_white` for `female`.
 
 ## Wire string
 
 `encodePersona` writes a fixed-length base-36 string of 24 characters:
 
-| Part    | Characters | Meaning                                                                                                               |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| Version | 1          | Always `1` (`PERSONA_VERSION`)                                                                                        |
-| Body    | 1          | `m` or `f`                                                                                                            |
-| Traits  | 6          | One digit per trait, in `TRAITS` order                                                                                |
-| Slots   | 16         | Per slot, in `PERSONA_SLOTS` order: the piece's position in `SLOT_PIECES` plus one (0 = empty), then the colour index |
+| Part    | Characters | Meaning                                                                                                                       |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Version | 1          | Always `2` (`PERSONA_VERSION`)                                                                                                |
+| Body    | 1          | `m` or `f`                                                                                                                    |
+| Traits  | 6          | One digit per trait, in `TRAITS` order                                                                                        |
+| Slots   | 16         | Per slot, in `PERSONA_SLOTS` order, one two-digit base-36 number: the item's position in `SLOT_ITEMS` plus one (`00` = empty) |
 
-`personaSchema` checks the pattern and decodes the string. Its result is untrusted. Pass it through `sanitisePersona` before use.
+A slot holds at most 1,295 items; `persona.ts` throws at load past that. A position past the end of the slot's list decodes as an empty slot.
 
-Lists are append-only. Reordering a slot, a piece list or a palette changes the meaning of stored strings.
+`personaSchema` checks the pattern and decodes the string. Its result is untrusted. Pass it through `sanitisePersona` before use. A version-1 string (piece plus colour digit) does not match the pattern, and no reader for it exists. Where it ends up:
+
+| Path                                                | Result                                                                                                           |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `hello` (`helloSchema` in `shared/src/protocol.ts`) | The persona field falls back to `defaultPersona("male")` for any value that does not parse, so the player joins. |
+| `PUT /api/persona`                                  | Answers 400; the stored persona is unchanged.                                                                    |
+| Account copy in `ShopState.persona`                 | `PersonaSync` ignores it and saves the local copy. Migration 011 empties the table anyway.                       |
+| Local storage (`loadLoadout`)                       | Replaced by a random free persona and saved.                                                                     |
+| Drawing (`parsedPersona`)                           | Draws `defaultPersona("male")`.                                                                                  |
+
+Lists are append-only. A new item row goes at the end of `ITEM_ROWS`, whatever its piece. Reordering a slot, a piece list, an item list or a palette changes the meaning of stored strings.
 
 ## Sanitising and ownership
 
 `sanitisePersona(input, owned)` returns a persona the owner may wear:
 
-- A piece that does not exist, sits in the wrong slot, or is neither free nor in `owned` is dropped.
-- A dropped required slot takes the default piece for its body.
+- An item that does not exist, sits in the wrong slot, or is neither free nor in `owned` is dropped.
+- A dropped required slot takes the default item for its body.
 - A dropped optional slot stays empty.
 - Out-of-range indices fall back to the default trait value.
 - An unknown body becomes `male`.
 
-`owned` is the set of piece ids in the player's inventory. Guests have an empty set, so they wear free pieces only.
+`owned` is the set of item ids in the player's inventory (`ownsItem`). Owning one item never covers its siblings: owning `top_blazer_navy` does not allow `top_blazer_gold`. Guests own and buy items under their guest id, the same as accounts. A new guest owns none, so it wears free items only.
 
-`randomPersona` builds a persona from free pieces only. Bots, and a player with no saved persona, use it.
+`randomPersona` builds a persona from free items only. Hair is always worn; each other optional slot with a free item is filled three times in ten. Bots, and a player with no saved persona, use it.
 
 ## Storage
 
 | Owner   | Where                                                  | Notes                                                                                              |
 | ------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | Account | `personas` table (`server/migrations/010_persona.sql`) | One row per user. Written by `PUT /api/persona` after sanitising. Returned as `ShopState.persona`. |
-| Guest   | Local storage, key `taxiworld.loadout`                 | Holds the persona with the car and body. Free pieces only.                                         |
+| Guest   | Local storage, key `taxiworld.loadout`                 | Holds the persona with the car and body. Free items only.                                          |
 
 Guests get a random free persona the first time they load the client. When an account's save fails, the local persona is kept and the loadout carries `personaUnsaved` until a later save succeeds.
 
-Pieces are shop items. `ShopItemId` includes every `PersonaPieceId`. They are bought through `POST /api/shop/buy` and held in `inventory`, the same as other shop items. The buy route refuses free pieces. The equip route refuses persona pieces, because a piece is worn through the persona.
+Persona items are shop items. `ShopItemId` includes every `PersonaItemId`; a bare piece id other than a hair id is not a shop item. Items are bought through `POST /api/shop/buy` and held in `inventory`, the same as other shop items. The buy route refuses free items ("That item is free."). The equip route refuses persona items, because an item is worn through the persona.
 
-Migration 009 does three things:
+Migration 010 does three things:
 
 - Owned outfits become the matching tops: `outfitNavyBlazer` gives `top_blazer`, `outfitTweedBrown` gives `top_tweed_jacket`, `outfitHiVis` gives `top_hivis` and `outfitOxfordRed` gives `top_oxford`.
 - Equipped outfits are removed. An equipped outfit is not carried into a persona.
 - `shifts.driver` is dropped.
 
+Migration 011 (`server/migrations/011_persona_items.sql`) moves to items:
+
+- Each owned non-hair piece id becomes the id of that piece's first item, keeping its `acquired_at`: `top_blazer` gives `top_blazer_navy`, `top_hoodie` gives `top_hoodie_purple`, and so on (the mapping is written out in the file). Hair ids are already item ids and stay.
+- A player who already owns that first item keeps the existing row; the piece row is not copied (`ON CONFLICT DO NOTHING`).
+- The piece rows are then deleted.
+- Every row of `personas` is deleted, which is the state the code reads as "no persona" (`ShopState.persona` is `null`). The next save from the client writes a version-2 string.
+
 ## Join and sync
 
-On `hello`, the server sanitises the sent persona against the player's owned pieces. It then stores the encoded result on the cab profile (`server/src/http/gameSocket.ts`). The sent persona is never trusted as is.
+On `hello`, the server sanitises the sent persona against the player's owned items. It then stores the encoded result on the cab profile (`server/src/http/gameSocket.ts`). The sent persona is never trusted as is.
 
 Clients send the persona as a string in `hello`. The server returns it in the roster (`RosterEntry.persona`) and in party member views. It is sent once per player. Snapshots do not carry it.
 
@@ -85,14 +119,16 @@ Client rules, as they stand:
 
 - After a persona is saved in a session, a later shop response never replaces it.
 - Signing in to an existing account replaces a guest's persona and shows a notice.
-- Without an account, the stored persona holds free pieces only.
+- Without an account, the stored persona holds free items only.
 - A failed model load is retried on the next request.
 
 ## Shop and editor
 
-The editor (`client/src/game/personaEditor.ts`, `client/src/ui/personaEditor.ts`) has tabs for body, hair, face, top, bottom, shoes and extras. Face holds eyes, mouth and nose. Extras holds hat, glasses, gloves and bag. Colours come from fixed palettes. Locked pieces show their price and can be tried on in the preview. Choosing one offers a purchase.
+The editor (`client/src/game/personaEditor.ts`, `client/src/ui/personaEditor.ts`) has tabs for body, hair, face, top, bottom, shoes and extras. Face holds eyes, mouth and nose. Extras holds hat, glasses, gloves and bag.
 
-`lockedPieces` lists the pieces a persona wears that the owner does not own.
+Each slot lists one tile per item (`slotItems`): the item's name, a dot in its colour (none for hair), and a lock with the price when it is not owned. Hair has a hair colour row under it; skin tone and eye colour sit on the body and face tabs. There is no clothing colour row. Locked items can be tried on in the preview. Done stays disabled while one is worn; the footer names them and offers one buy button per item. A guest can buy and save pieces the same way; the footer also carries the register invitation.
+
+`lockedItems` lists the items a persona wears that the owner does not own.
 
 ## How the client draws it
 
@@ -103,14 +139,25 @@ The renderer is in `client/src/render/persona/`.
 `kit.ts` loads the files a figure needs:
 
 - Body: `body_base_male` or `body_base_female`.
-- Piece: `<piece>.glb` for male, `<piece>_f.glb` for female.
+- Piece: `<piece>.glb` for male, `<piece>_f.glb` for female. The piece is `PERSONA_ITEMS[item].piece`, so sibling items share one file.
 - Atlas: `textures/character_kit-{1024,512,256}.ktx2`, one shared texture.
 
 One material exists per (material kind, colour). Figures share it. A failed load logs one warning per file. The next request tries again.
 
+### Piece tint
+
+A piece file may hold two materials, loaded as two meshes on the same skeleton:
+
+- `tint`: the main area. The item's colour multiplies the atlas, whose texels there are a neutral light grey.
+- `detail`: trim that keeps its own colours (an undershirt, buttons, soles). It never takes the item colour and renders white × atlas.
+
+`itemTint` (`kit.ts`) gives the item's `color`, or `HAIR_COLORS[persona.hairColor]` for a hair item. `pieceMaterialTint` applies it: every piece material that is not `detail` takes the item's tint, so a file with one material under any other name is tinted whole. Body materials do not go through this rule.
+
+On figures, multiply tinting darkens: an atlas grey of 0.8 (sRGB) turns hair `#6b4423` into `#54341a` and cloth `#f4f1ea` into `#c3c1bb` before lighting. There is no brightness compensation. Rival layers draw without the atlas, so their colours stay the item value.
+
 ### Figure and pose
 
-`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
+`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. Every skinned mesh of a piece file is bound to the body skeleton and gets its material by the piece tint rule for the worn item; a mesh whose bones the body lacks is skipped. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
 
 ### Detail levels
 
@@ -129,7 +176,7 @@ The own cab's driver never drops below `cab`. `cabFigureDetail` keeps it at `ful
 
 ### Rivals
 
-`RivalDrivers` (`rivals.ts`) draws other players' drivers as pre-posed instanced figures. It makes one instanced layer per model file it has seen. The draw calls therefore depend on the catalogue, not on the number of players. Each rival gets its persona's tints.
+`RivalDrivers` (`rivals.ts`) draws other players' drivers as pre-posed instanced figures. It makes one instanced layer per model file it has seen, with per-instance colour. A piece file with a `detail` material gets a second layer without per-instance colour, so its trim stays white. The draw calls therefore depend on the catalogue, not on the number of players. Each rival gets its items' tints.
 
 Rival cabs are not baked with a driver. The cab batch key is `car:tier:look`.
 
@@ -177,6 +224,7 @@ Intake for a piece:
 - Frame time against `main` is not measured: the headless browser renders in software.
 - Tall hair and hats reach into the cab's headliner when seated. From the chase camera the seat back hides most of the driver.
 - Party records in Redis written before the persona deploy have no persona for up to 10 minutes.
+- Party records in Redis (`server/src/game/partyStore.ts`) written before the item deploy hold version-1 persona strings. Clients draw those members as the default persona until they rejoin, which overwrites the member's persona (`Party.join` in `server/src/game/party.ts`), or the record expires after 10 minutes.
 - Rival figures show hair, hat and top only.
 - The end-of-round drift shot is not built. It has its own design.
 

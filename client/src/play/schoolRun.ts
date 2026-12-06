@@ -34,7 +34,7 @@ import type { CabPose } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
-import type { MenuSettings } from "../ui/modalLayer.ts";
+import type { MenuSettings } from "../game/menuContext.ts";
 import { SchoolHud } from "../ui/schoolHud.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
@@ -567,7 +567,7 @@ export class SchoolRun {
     this.chatter.update(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
-      pose,
+      { ...pose, size: cab.rig },
       waiting && {
         id: waiting.id,
         x: waiting.x,

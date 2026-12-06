@@ -6,13 +6,13 @@ import {
   type ShopState,
 } from "@taxiworld/shared";
 
-const NO_PIECES: ReadonlySet<string> = new Set();
+const NO_ITEMS: ReadonlySet<string> = new Set();
 
 export interface PersonaSyncOptions {
   persona: string;
   unsaved: boolean;
-  /** The signed-in account; undefined for guests, who keep the persona on this device only. */
-  account: { id: string; put(persona: string): Promise<ShopState> } | undefined;
+  /** The session's owner, an account or a guest; undefined without a session (device only). */
+  owner: { id: string; put(persona: string): Promise<ShopState> } | undefined;
   session: PersonaSession;
   store(persona: string, unsaved: boolean): void;
   show(persona: string): void;
@@ -21,20 +21,20 @@ export interface PersonaSyncOptions {
 }
 
 /**
- * What this page session did to the persona. It outlives each garage screen. Each switch of account
+ * What this page session did to the persona. It outlives each garage screen. Each switch of owner
  * starts a new generation; a sync of an older generation stops writing.
  */
 export class PersonaSession {
   edited = false;
-  private account: string | undefined;
+  private owner: string | undefined;
   private generation = 0;
-  private guestEdit = false;
+  private leftEdit = false;
 
-  /** Switches to an account (undefined for a guest) and returns the current generation. */
-  enter(account: string | undefined): number {
-    if (account !== this.account) {
-      this.guestEdit = this.account === undefined && this.edited;
-      this.account = account;
+  /** Switches to an owner (undefined without a session) and returns the current generation. */
+  enter(owner: string | undefined): number {
+    if (owner !== this.owner) {
+      this.leftEdit = this.edited;
+      this.owner = owner;
       this.edited = false;
       this.generation++;
     }
@@ -45,11 +45,11 @@ export class PersonaSession {
     return generation === this.generation;
   }
 
-  /** True once after a guest's edit was left behind for an account. */
-  takeGuestEdit(): boolean {
-    const guestEdit = this.guestEdit;
-    this.guestEdit = false;
-    return guestEdit;
+  /** True once after an edit was left behind for the next owner. */
+  takeLeftEdit(): boolean {
+    const leftEdit = this.leftEdit;
+    this.leftEdit = false;
+    return leftEdit;
   }
 }
 
@@ -58,17 +58,17 @@ function serverPersona(shop: ShopState): string | undefined {
   return persona !== null && personaSchema.safeParse(persona).success ? persona : undefined;
 }
 
-function guestPersona(persona: string): string {
+function freePersona(persona: string): string {
   const parsed = personaSchema.safeParse(persona);
-  return parsed.success ? encodePersona(sanitisePersona(parsed.data, NO_PIECES)) : persona;
+  return parsed.success ? encodePersona(sanitisePersona(parsed.data, NO_ITEMS)) : persona;
 }
 
 /**
- * Keeps the local persona and the account's copy in step. The local copy changes at once and is
- * what the game joins with. Saves run one at a time; while one runs, only the newest request
+ * Keeps the local persona and the owner's server copy in step. The local copy changes at once and
+ * is what the game joins with. Saves run one at a time; while one runs, only the newest request
  * waits, and a response is applied only when no newer persona was chosen meanwhile. Once the
- * player has edited in this session, the account's copy from a shop state is never adopted.
- * Without an account only free pieces are kept. After the account changes, the sync applies no
+ * player has edited in this session, the server copy from a shop state is never adopted.
+ * Without a session only free items are kept. After the owner changes, the sync applies no
  * response and sends no further save.
  */
 export class PersonaSync {
@@ -79,11 +79,11 @@ export class PersonaSync {
   private readonly generation: number;
 
   constructor(private readonly options: PersonaSyncOptions) {
-    this.generation = options.session.enter(options.account?.id);
+    this.generation = options.session.enter(options.owner?.id);
     this.local = options.persona;
     this.unsaved = options.unsaved;
-    if (!options.account) {
-      this.local = guestPersona(options.persona);
+    if (!options.owner) {
+      this.local = freePersona(options.persona);
       this.unsaved = false;
       if (this.local !== options.persona || options.unsaved) options.store(this.local, false);
     }
@@ -102,15 +102,15 @@ export class PersonaSync {
   }
 
   shop(shop: ShopState): void {
-    if (!this.options.account || this.running || !this.current) return;
-    const guestEdit = this.options.session.takeGuestEdit();
+    if (!this.options.owner || this.running || !this.current) return;
+    const leftEdit = this.options.session.takeLeftEdit();
     if (this.unsaved) return this.save();
     if (this.options.session.edited) return;
     const server = serverPersona(shop);
     if (server === undefined) return this.save();
     if (server === this.local) return;
     this.adopt(server);
-    if (guestEdit) this.options.replaced();
+    if (leftEdit) this.options.replaced();
   }
 
   private save(): void {
@@ -120,14 +120,14 @@ export class PersonaSync {
 
   private next(): void {
     const persona = this.wanted;
-    const account = this.options.account;
+    const owner = this.options.owner;
     this.wanted = undefined;
-    if (persona === undefined || !account || !this.current) {
+    if (persona === undefined || !owner || !this.current) {
       this.running = false;
       return;
     }
     this.running = true;
-    account.put(persona).then(
+    owner.put(persona).then(
       (shop) => this.settle(() => this.saved(shop)),
       () => this.settle(() => this.fail()),
     );

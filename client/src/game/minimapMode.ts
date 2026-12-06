@@ -17,12 +17,24 @@ export function nextMinimapMode(mode: MinimapMode): MinimapMode {
 
 export interface MapFrame {
   centre: Vec2;
+  facing: Vec2;
+  tilt: number;
+  depth: number;
   metresPerPixel: number;
   width: number;
   height: number;
 }
 
-export const LOOK_AHEAD = 0.3;
+export interface GroundRow {
+  forward: number;
+  stretch: number;
+}
+
+export const NORTH_UP: Vec2 = [0, 1];
+const DISC_TILT = (50 * Math.PI) / 180;
+const DISC_DEPTH = 2;
+const NEAR_SHARE = 0.5;
+const DEPTH_SCALE: [number, number] = [0.5, 1.2];
 
 export function followFrame(
   position: Vec2,
@@ -30,12 +42,15 @@ export function followFrame(
   viewMetres: number,
   size: number,
 ): MapFrame {
-  const ahead = (viewMetres / 2) * LOOK_AHEAD;
-  const centre: Vec2 = [
-    position[0] + Math.cos(heading) * ahead,
-    position[1] + Math.sin(heading) * ahead,
-  ];
-  return { centre, metresPerPixel: viewMetres / size, width: size, height: size };
+  return {
+    centre: position,
+    facing: [Math.cos(heading), Math.sin(heading)],
+    tilt: DISC_TILT,
+    depth: (DISC_DEPTH * viewMetres) / 2,
+    metresPerPixel: viewMetres / size,
+    width: size,
+    height: size,
+  };
 }
 
 export function cityFrame(
@@ -53,15 +68,52 @@ export function cityFrame(
     ) || 1;
   return {
     centre: [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2],
+    facing: NORTH_UP,
+    tilt: 0,
+    depth: Infinity,
     metresPerPixel,
     width,
     height,
   };
 }
 
-export function toFramePoint(frame: MapFrame, [x, y]: Vec2): Vec2 {
+export function toFrameGround(frame: MapFrame, [x, y]: Vec2): Vec2 {
+  const dx = x - frame.centre[0];
+  const dy = y - frame.centre[1];
+  const [cos, sin] = frame.facing;
+  return [dx * sin - dy * cos, dx * cos + dy * sin];
+}
+
+export function toFramePoint(frame: MapFrame, point: Vec2): Vec2 {
+  const [right, forward] = toFrameGround(frame, point);
+  const scale = frame.metresPerPixel * stretchAt(frame, forward);
   return [
-    frame.width / 2 + (x - frame.centre[0]) / frame.metresPerPixel,
-    frame.height / 2 - (y - frame.centre[1]) / frame.metresPerPixel,
+    frame.width / 2 + right / scale,
+    frame.height / 2 - (forward * Math.cos(frame.tilt)) / scale,
   ];
+}
+
+export function groundRow(frame: MapFrame, row: number): GroundRow {
+  const up = (frame.height / 2 - row) * frame.metresPerPixel;
+  const forward = up / (Math.cos(frame.tilt) - (up * Math.sin(frame.tilt)) / frame.depth);
+  return { forward, stretch: stretchAt(frame, forward) };
+}
+
+export function nearestForward(frame: MapFrame): number {
+  return (-NEAR_SHARE * frame.depth) / Math.sin(frame.tilt);
+}
+
+export function northAngle(frame: MapFrame): number {
+  const [cos, sin] = frame.facing;
+  return Math.atan2(-cos, sin * Math.cos(frame.tilt));
+}
+
+export function depthScale(frame: MapFrame, point: Vec2): number {
+  const stretch = stretchAt(frame, toFrameGround(frame, point)[1]);
+  const scale = stretch > 0 ? 1 / stretch : Infinity;
+  return Math.min(DEPTH_SCALE[1], Math.max(DEPTH_SCALE[0], scale));
+}
+
+function stretchAt(frame: MapFrame, forward: number): number {
+  return 1 + (forward * Math.sin(frame.tilt)) / frame.depth;
 }

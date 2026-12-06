@@ -121,7 +121,7 @@ Physics, bridge decks and ramp surfaces built on this grid are described in [[Te
 - OSM maps dual carriageways (Whitehall, the Strand, Northumberland Avenue …) as two parallel one-way ways. With the two-way 12 m default each half overlapped its twin and both drew a double yellow line. With one-way widths, London has 61 major segments whose asphalt still overlaps a side-by-side major road (was 284 of 321 side-by-side segments). They are halves meeting at forks and merges or touching without a median; the asphalt is one colour drawn without depth writes and the lane lines stop short of the junction node, so nothing z-fights or doubles.
 - Roads stay drivable both ways: the server's traffic and bots ignore `oneway` (traffic cars run both directions on a one-way half).
 - `bridge` other than `no` → `bridge: true`; the [[Terrain and Physics#Bridge decks|physics]] turns each crossing into one straight deck between its bank heights with a gentle crest.
-- Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings); `area=yes` pedestrian ways (they become plazas).
+- Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings), except street archways ([[#Street archways]]); `area=yes` pedestrian ways (they become plazas).
 - Bridge pieces of a road that also has tunnel pieces (same `name`) are dropped: with the tunnel skipped they would float as orphaned decks (e.g. the Strand Underpass).
 - Polylines are simplified with Douglas–Peucker at 0.4 m, except at **junction nodes** (a point shared by two or more kept road ways): the line is simplified piece by piece between them, so a side street meeting a straight road keeps its shared node. Before this, 219 London side streets ended on a road that had lost the node, so the client found no junction there and drew centre lines and no crossings through it.
 - Road cleanup (`roads.ts`), after clipping, before the perimeter:
@@ -153,6 +153,14 @@ OSM draws some streets under buildings (Westminster Bridge Road under the buildi
 Before → after: buildings reaching over 1 m into a major/minor carriageway London 79 → 0, Westminster 7 → 0, Covent Garden 9 → 0, Soho 28 → 0; metres of major-road centreline under a footprint London 96 (Westminster Bridge Road 91, Waterloo Road 5) → 0, other cities 0. Building count London 2942 → 2949, Covent Garden 759 → 761 (carved buildings split in two), Westminster and Soho unchanged.
 
 Tightening the margin to 0.1 m (2026-12-01): walls within 8 m of a major/minor road edge that reach more than 0.1 m into the carriageway London 3.8 % → 0.1 %, Westminster 2.1 % → 0 %, Covent Garden 2.6 % → 0 %, Soho 3.7 % → 0.1 %. Footprint area lost London 1129 m² (0.08 %), Westminster 32 m², Covent Garden 196 m², Soho 485 m²; one 11 m² building dropped in London and in Soho (its piece fell under 12 m²), no other building removed. Road smoothness (`bumps.mjs`) and mapgen warnings unchanged.
+
+#### Street archways
+
+A major or minor road tagged `tunnel=building_passage` is a street under an arch or a bridging wing of a building, not an underpass. `classifyRoad` keeps it as an ordinary road, so it joins the street on both sides and carves its carriageway out of the building above it ([[#Carriageways under buildings]]). The building is left as blocks either side of the carriageway, open to the sky: mapgen has no roofed passages. Every other tunnel value (`yes`, `covered`: the Strand Underpass, Upper Marsh and Carlisle Lane under Waterloo) is still skipped, and so are service and pedestrian building passages, which end at the wall ([[#Roads]] step 3) unless the overlay cuts them ([[#Overlay]]).
+
+London has twelve such ways: The Mall under Admiralty Arch (three carriageways, ways 537932905, 537932911 and 817967121), Air Street under the Regent Street Quadrant (two), Corner House Street, Cockspur Court, King Charles Street, Dean's Yard, Station Approach Road, Crown Office Row and Middle Temple Lane.
+
+Before → after (2026-12-06): street-class building passages left as a gap with a wall across it London 12 → 0, Westminster 5 → 0, Soho 6 → 0, Covent Garden 1 → 0. Road count London 1274 → 1265, Westminster 248 → 243, Soho 461 → 457, Covent Garden 325 → 324 (the pieces either side of each arch merge). Building count London 2933 → 2938, Westminster 227 → 230, Soho 1345 → 1348, Covent Garden 757 (carved buildings split). Spawn points London 1332 → 1362, Westminster 203 → 211, Soho 461 → 471, Covent Garden 282 → 284. Cockspur Court and Crown Office Row are no longer cut-off stubs, so their full length is kept. No centreline sample of an opened road lies inside a footprint or within 1.2 m of a wall. The three district files had not been regenerated since 2026-12-04, so their diff also carries what the generator changed since then: one building in Westminster and re-placed props in all three.
 
 #### Overlaps and party walls
 
@@ -300,7 +308,7 @@ The shortcut checks in [[#Validation]] run on the result.
 
 Cache: `MAPGEN_CACHE_DIR` sets the directory for Overpass responses and elevation tiles. It defaults to `tools/mapgen/.cache` (gitignored). A cached file is read before any request is made (`fetchOverpass`, `fetchTile`), so a city regenerates offline once its files are cached. Delete a cached file to fetch it again. Regenerate London with `npm run mapgen -- london`.
 
-London after the overlay: 1274 roads (7 bridge pieces, 2 of them open decks), 2933 buildings, 537 props (41 ramps, 395 generated smashables, 12 authored barriers, 89 blockades) and 7 shortcuts. See [[#Current cities]].
+London after the overlay: 1265 roads (7 bridge pieces, 2 of them open decks), 2938 buildings, 538 props (41 ramps, 395 generated smashables, 12 authored barriers, 90 blockades) and 7 shortcuts. See [[#Current cities]].
 
 ### Validation
 

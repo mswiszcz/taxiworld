@@ -17,6 +17,10 @@ export const MODEL_FILES = [
   "cabbie",
   "roadster",
   "hatch",
+  "bus",
+  "float",
+  "tuktuk",
+  "icecream",
   "traffic",
   ...CROWD_FIGURES.flatMap((name) => [name, `${name}_far`] as const),
 ] as const;

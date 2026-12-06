@@ -18,6 +18,7 @@ export class CameraDirector {
   private readonly chaseNear: number;
   private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   private cab: Object3D | undefined;
+  private fitted: Object3D | undefined;
   private mounts: CabMounts | undefined;
   private driver: ShotDriver | undefined;
   private trimmed: CabTrim | undefined;
@@ -120,6 +121,10 @@ export class CameraDirector {
       }
     }
     this.camera.near = this.chaseNear;
+    if (cab.root !== this.fitted) {
+      this.fitted = cab.root;
+      this.chase.fit(cab.height);
+    }
     this.chase.update(pose, drive, dt, airborne);
   }
 

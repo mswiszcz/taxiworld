@@ -18,9 +18,26 @@ const FACE = { top: 0, bottom: SIZE * 0.125, low: 0.3, high: 1.4 };
 const HIGHLIGHT = "#ffd84a";
 const LIVERY_CACHE = 24;
 const ROUNDEL = "#f5f5f5";
+const BAND_HEIGHT = 0.16;
+const FLAG_RED = "#c8102e";
+const FLAG_BLUE = "#012169";
+const FLAG = { front: 1.7, rear: 2.4, low: 0.62, high: 0.97 };
+const FINISH = { front: 3.62, rear: 4.43, low: 0.62, high: 1.16, square: 0.09 };
+const STARS = [
+  [0.62, 1.08, 0.08],
+  [1.65, 0.8, 0.16],
+  [1.98, 0.6, 0.08],
+  [2.18, 1.04, 0.08],
+  [2.48, 0.68, 0.11],
+  [2.9, 0.92, 0.16],
+  [3.3, 0.66, 0.08],
+  [3.48, 1.08, 0.11],
+  [4.1, 1.0, 0.11],
+] as const;
 
 type Side = (typeof SIDES)[number];
 type Draw = (context: CanvasRenderingContext2D, side: Side) => void;
+type Design = (color: string, paint: string) => Draw;
 
 const liveries = new LruCache<string, Texture>(LIVERY_CACHE, (texture) => texture.dispose());
 
@@ -164,6 +181,193 @@ function raceNumber(color: string): Draw {
   };
 }
 
+function chevronRow(
+  context: CanvasRenderingContext2D,
+  [left, right]: [number, number],
+  [top, bottom]: [number, number],
+  pointsLeft: boolean,
+): void {
+  const height = bottom - top;
+  const depth = height * 0.6;
+  const thick = height * 0.5;
+  const step = height * 1.4;
+  const middle = (top + bottom) / 2;
+  const sign = pointsLeft ? 1 : -1;
+  for (
+    let tip = pointsLeft ? left : right;
+    tip >= left - step && tip <= right + step;
+    tip += sign * step
+  ) {
+    context.beginPath();
+    context.moveTo(tip, middle);
+    context.lineTo(tip + sign * depth, top);
+    context.lineTo(tip + sign * (depth + thick), top);
+    context.lineTo(tip + sign * thick, middle);
+    context.lineTo(tip + sign * (depth + thick), bottom);
+    context.lineTo(tip + sign * depth, bottom);
+    context.closePath();
+    context.fill();
+  }
+}
+
+function chevrons(context: CanvasRenderingContext2D, color: string): void {
+  const faceRow = ((BAND_HEIGHT / (FACE.high - FACE.low)) * (FACE.bottom - FACE.top)) | 0;
+  const faceBase = FACE.bottom - ((BAND_Z - FACE.low) / (FACE.high - FACE.low)) * FACE.bottom;
+  const strips = [
+    ...SIDES.map((side) => ({
+      across: [0, SIZE] as [number, number],
+      along: [y(side, BAND_Z + BAND_HEIGHT), y(side, BAND_Z)] as [number, number],
+      pointsLeft: !side.mirrored,
+    })),
+    {
+      across: [0, SIZE * 0.5] as [number, number],
+      along: [faceBase - faceRow, faceBase] as [number, number],
+      pointsLeft: true,
+    },
+  ];
+  for (const { across, along, pointsLeft } of strips) {
+    context.fillStyle = ROUNDEL;
+    context.fillRect(across[0], along[0], across[1] - across[0], along[1] - along[0]);
+    context.save();
+    context.beginPath();
+    context.rect(across[0], along[0], across[1] - across[0], along[1] - along[0]);
+    context.clip();
+    context.fillStyle = color;
+    chevronRow(context, across, along, pointsLeft);
+    context.restore();
+  }
+}
+
+function sweep(color: string): Draw {
+  return (context, side) => {
+    context.fillStyle = color;
+    context.beginPath();
+    context.moveTo(x(side, 1.35), y(side, 0.6));
+    context.quadraticCurveTo(x(side, 3.05), y(side, 0.72), x(side, 3.56), y(side, 1.21));
+    context.lineTo(x(side, 3.3), y(side, 1.72));
+    context.lineTo(x(side, 3.42), y(side, 1.72));
+    context.lineTo(x(side, 3.72), y(side, 1.21));
+    context.quadraticCurveTo(x(side, 3.15), y(side, 0.56), x(side, 1.35), y(side, 0.6));
+    context.closePath();
+    context.fill();
+  };
+}
+
+function unionFlag(color: string): Draw {
+  const diagonals = (context: CanvasRenderingContext2D) => {
+    context.beginPath();
+    context.moveTo(0, 0);
+    context.lineTo(60, 30);
+    context.moveTo(60, 0);
+    context.lineTo(0, 30);
+  };
+  const cross = (context: CanvasRenderingContext2D) => {
+    context.beginPath();
+    context.moveTo(30, 0);
+    context.lineTo(30, 30);
+    context.moveTo(0, 15);
+    context.lineTo(60, 15);
+  };
+  return (context, side) => {
+    const left = x(side, FLAG.front);
+    context.save();
+    context.translate(left, y(side, FLAG.high));
+    context.scale((x(side, FLAG.rear) - left) / 60, (y(side, FLAG.low) - y(side, FLAG.high)) / 30);
+    context.beginPath();
+    context.rect(0, 0, 60, 30);
+    context.clip();
+    context.fillStyle = FLAG_BLUE;
+    context.fillRect(0, 0, 60, 30);
+    context.strokeStyle = color;
+    context.lineWidth = 6;
+    diagonals(context);
+    context.stroke();
+    context.save();
+    context.beginPath();
+    for (const [[ax, ay], [bx, by]] of [
+      [
+        [60, 15],
+        [60, 30],
+      ],
+      [
+        [30, 30],
+        [0, 30],
+      ],
+      [
+        [0, 15],
+        [0, 0],
+      ],
+      [
+        [30, 0],
+        [60, 0],
+      ],
+    ] as const) {
+      context.moveTo(30, 15);
+      context.lineTo(ax, ay);
+      context.lineTo(bx, by);
+      context.closePath();
+    }
+    context.clip();
+    context.strokeStyle = FLAG_RED;
+    context.lineWidth = 4;
+    diagonals(context);
+    context.stroke();
+    context.restore();
+    context.strokeStyle = color;
+    context.lineWidth = 10;
+    cross(context);
+    context.stroke();
+    context.strokeStyle = FLAG_RED;
+    context.lineWidth = 6;
+    cross(context);
+    context.stroke();
+    context.restore();
+  };
+}
+
+function finishLine(color: string, paint: string): Draw {
+  const { front, rear, low, high, square } = FINISH;
+  return (context, side) => {
+    context.fillStyle = paint;
+    polygon(context, side, [
+      [front, low],
+      [rear, low],
+      [rear, high],
+      [front, high],
+    ]);
+    context.fillStyle = color;
+    for (let row = 0; low + (row + 1) * square <= high + 1e-6; row++) {
+      for (let column = row % 2; front + (column + 1) * square <= rear + 1e-6; column += 2) {
+        const s = front + column * square;
+        const z = low + row * square;
+        polygon(context, side, [
+          [s, z],
+          [s + square, z],
+          [s + square, z + square],
+          [s, z + square],
+        ]);
+      }
+    }
+  };
+}
+
+function stars(color: string): Draw {
+  return (context, side) => {
+    context.fillStyle = color;
+    for (const [s, z, radius] of STARS) {
+      polygon(
+        context,
+        side,
+        Array.from({ length: 10 }, (_, point): [number, number] => {
+          const reach = point % 2 === 0 ? radius : radius * 0.42;
+          const angle = Math.PI / 2 + (point * Math.PI) / 5;
+          return [s + Math.cos(angle) * reach, z + Math.sin(angle) * reach];
+        }),
+      );
+    }
+  };
+}
+
 function twinStripes(context: CanvasRenderingContext2D, color: string): void {
   context.fillStyle = color;
   const across = (value: number) => TOP.bottom - value * (TOP.bottom - SIZE * 0.125);
@@ -183,15 +387,34 @@ function twinStripes(context: CanvasRenderingContext2D, color: string): void {
   }
 }
 
-function paintDecal(context: CanvasRenderingContext2D, { design, color }: Decal): void {
+const SIDE_DESIGNS: Record<
+  Exclude<Decal["design"], "twin" | "checker" | "racing" | "chevron">,
+  Design
+> = {
+  speed: speedStripe,
+  flames,
+  bolt,
+  number: raceNumber,
+  sweep,
+  flag: unionFlag,
+  finish: finishLine,
+  stars,
+};
+
+function paintDecal(
+  context: CanvasRenderingContext2D,
+  { design, color }: Decal,
+  paint: string,
+): void {
   if (design === "twin") return twinStripes(context, color);
+  if (design === "chevron") return chevrons(context, color);
   if (design === "checker" || design === "racing") {
-    const [rows, square] = design === "checker" ? [2, 0.08] : [3, 0.06];
+    const [rows, square] = design === "checker" ? [2, BAND_HEIGHT / 2] : [3, 0.06];
     rearChequers(context, rows, square, color);
     for (const side of SIDES) chequers(rows, square, color)(context, side);
     return;
   }
-  const draw = { speed: speedStripe, flames, bolt, number: raceNumber }[design](color);
+  const draw = SIDE_DESIGNS[design](color, paint);
   for (const side of SIDES) draw(context, side);
 }
 
@@ -201,7 +424,7 @@ export function liveryTexture(paint: string, decals: readonly Decal[]): Texture 
       context.fillStyle = paint;
       context.fillRect(0, 0, SIZE, SIZE);
       for (const side of SIDES) sill(context, side);
-      for (const decal of decals) paintDecal(context, decal);
+      for (const decal of decals) paintDecal(context, decal, paint);
     });
     texture.channel = 1;
     texture.flipY = false;

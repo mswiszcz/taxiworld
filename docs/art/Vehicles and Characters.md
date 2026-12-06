@@ -7,7 +7,7 @@ tags:
 
 # Vehicles and Characters
 
-Everything that moves or is alive: the three player taxis, the persona figures in them, traffic, the double-decker bus, pedestrians, pavement crowds and customers. Look and palette follow [[Art Direction]].
+Everything that moves or is alive: the seven player cabs (three taxis and four paid cabs), the persona figures in them, traffic, the double-decker bus, pedestrians, pavement crowds and customers. Look and palette follow [[Art Direction]].
 
 ## Regenerate
 
@@ -37,7 +37,7 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `common.py`       | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `cabbie.py`       | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: 7 cm chamfered body, rounded wheel arches with flares and dark wells, proud r 0.45 wheels, tapered glasshouse, twin chrome-bezel headlamps, wraparound tail clusters (brake, glowing core, reverse cell), grille, `TAXI` sign, yellow `#FFD22E`. Exports the body-kit slot variants of [[Cab Customisation]] (`<slot>_<variant>` nodes, rims per wheel) and writes UV0 + UV1 decal space; the checker band is a decal, not geometry. Run alone: `Blender --background --factory-startup --python tools/art/cabbie.py` |
-| `vehicles.py`     | `Shape` dataclass per vehicle (roadster, hatch, traffic; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door, a `light_reverse` cell under each brake lamp), traffic variants, bus                                                                                                                                                                                                                                                                                                                                                                                            |
+| `vehicles.py`     | `Shape` dataclass per vehicle (the taxis in `TAXIS`, the paid cabs in `CABS`, traffic in `TRAFFIC`; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door, a `light_reverse` cell under each brake lamp), traffic variants, bus                                                                                                                                                                                                                                                                                                                                                 |
 | `turntable.py`    | Eevee renders for review                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -48,11 +48,15 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
 
 Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z, UK).
 
-| File           | Roots      | Named nodes                                                                                                                                                                                                                                                                                                                            |
-| -------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cabbie.glb`   | `cabbie`   | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l` (hinge at its front edge); part variants `frontBumper_0/1`, `rearBumper_0/1`, `skirts_0/1`, `hood_0/1`, `spoiler_0/1`, `mirrors_0`, `exhaust_0/1`, `rims_0…2_<wheel>` ([[Cab Customisation#Part contract]]) |
-| `roadster.glb` | `roadster` | as `cabbie`                                                                                                                                                                                                                                                                                                                            |
-| `hatch.glb`    | `hatch`    | as `cabbie`                                                                                                                                                                                                                                                                                                                            |
+| File           | Roots      | Named nodes                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cabbie.glb`   | `cabbie`   | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l` (hinge at its front edge); part variants `frontBumper_0/1`, `rearBumper_0/1`, `skirts_0/1`, `hood_0/1`, `spoiler_0/1/3`, `mirrors_0`, `exhaust_0/1`, `rims_0…3_<wheel>` ([[Cab Customisation#Part contract]]) |
+| `roadster.glb` | `roadster` | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_0/1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                       |
+| `hatch.glb`    | `hatch`    | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
+| `bus.glb`      | `bus`      | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
+| `float.glb`    | `float`    | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_1` (`exhaust_0` is empty: the stock float has no exhaust tip), `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                |
+| `icecream.glb` | `icecream` | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
+| `tuktuk.glb`   | `tuktuk`   | `body`, `wheel_fl` (the single centred front wheel), `wheel_rl/rr`, `steer_fl`, `door_l`, `driver_seat`, `steering_wheel`. No `wheel_fr` or `steer_fr`. Part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>` on `fl`, `rl` and `rr`.                                                                                           |
 
 | `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name (baked whole, never animated) |
 | `ped_<name>.glb`, `ped_<name>_far.glb` | `ped_<name>`, `ped_<name>_far` | `rig` with the 18 bones and the skinned mesh `figure`; six figures, a near and a far file each, made by intake ([[Model Delivery#Crowd figures]]) |
@@ -74,18 +78,21 @@ Material names are part of the contract:
 
 ## Budgets
 
-| Model                 | Triangles   | Budget |
-| --------------------- | ----------- | ------ |
-| `cabbie` default kit  | 5402        | 6000   |
-| `cabbie` heaviest kit | 5922        | 7500   |
-| `roadster` / `hatch`  | 2124 / 1736 | 3000   |
-| traffic cars          | 1456–1628   | 3000   |
-| bus                   | 1120        | 3000   |
+| Model                         | Triangles (default / heaviest kit) | Budget                 |
+| ----------------------------- | ---------------------------------- | ---------------------- |
+| `cabbie`                      | 5402 / 5922                        | 6000 / 7500 (heaviest) |
+| `roadster`                    | 2212 / 2600                        | 3000                   |
+| `hatch`                       | 1824 / 2272                        | 3000                   |
+| `bus` (Double Decker)         | 2444 / 2892                        | 3000                   |
+| `float` (Dawn Float)          | 2416 / 2884                        | 3000                   |
+| `icecream` (Ninety-Nine Van)  | 2168 / 2616                        | 3000                   |
+| `tuktuk` (Brick Lane Tuk-Tuk) | 1652 / 2148                        | 3000                   |
+| traffic cars                  | 1456–1628                          | 3000                   |
+| traffic `bus`                 | 1120                               | 3000                   |
+| crowd figures, near           | 599–600                            | 600                    |
+| crowd figures, far            | 199–200                            | 200                    |
 
-| crowd figure, near | 599–600 | 600 |
-| crowd figure, far | 199–200 | 200 |
-
-The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The four vehicle GLBs (`cabbie`, `roadster`, `hatch`, `traffic`) and the twelve crowd figure files are about 938 KB together (the figures are 303 KB of that, plus an atlas in `textures/`: 133 KB on desktop, 54 KB on phone and low); they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
+The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The twenty GLBs of the "vehicles and characters" group (`cabbie`, `roadster`, `hatch`, `bus`, `float`, `icecream`, `tuktuk`, `traffic` and the twelve crowd figure files) total 1,533,364 bytes against its 1,572,864-byte cap, of which the figures are 302,548; their atlas in `textures/` is 133 KB on desktop and 54 KB on phone and low; the cap for all models is 3,145,728 bytes. The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
 
 ## Client side
 

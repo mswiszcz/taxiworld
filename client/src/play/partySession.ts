@@ -6,6 +6,7 @@ import {
   type HelloRequest,
   type PartyClientMessage,
   type PartyResultsMessage,
+  type PartySettings,
   type PartyStateMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
@@ -13,7 +14,13 @@ import type { Loadout, Session } from "../app/storage.ts";
 import type { BoardRow } from "../game/board.ts";
 import { partyBoard } from "../game/partyBoard.ts";
 import { PartyFlow, type PartyEffect, type PartyScreen } from "../game/partyFlow.ts";
-import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import {
+  ANOTHER_TAB_NOTICE,
+  CAR_LOCKED_NOTICE,
+  CLOSE_CAR_LOCKED,
+  CLOSE_REPLACED,
+  type GameSocketHandlers,
+} from "../net/socket.ts";
 import { midgameThen } from "../ui/adBreak.ts";
 import {
   renderInterlude,
@@ -40,6 +47,7 @@ export interface PartyCallbacks {
   leave: () => void;
   fatal: (message: string) => void;
   unauthorized: () => void;
+  carLocked: (message: string) => void;
   stateChanged: (state: PartyStateMessage) => void;
 }
 
@@ -71,6 +79,7 @@ export class PartySession {
   private card: Card | undefined;
   private shown: PartyScreen["kind"] | undefined;
   private adFor: PartyResultsMessage | undefined;
+  private latestSettings: PartySettings | undefined;
   private adPending = false;
   private closed = false;
   private link: string | null = null;
@@ -103,6 +112,10 @@ export class PartySession {
     return this.card !== undefined;
   }
 
+  settings(): PartySettings | undefined {
+    return this.latestSettings;
+  }
+
   leave(): void {
     this.dispose();
     this.options.callbacks.leave();
@@ -121,6 +134,10 @@ export class PartySession {
   private ended(code: number): void {
     if (this.closed) return;
     this.dispose();
+    if (code === CLOSE_CAR_LOCKED) {
+      this.options.callbacks.carLocked(CAR_LOCKED_NOTICE);
+      return;
+    }
     this.options.callbacks.fatal(
       code === CLOSE_REPLACED ? ANOTHER_TAB_NOTICE : PARTY_ERRORS.notFound.message,
     );
@@ -142,17 +159,21 @@ export class PartySession {
   private receive(message: ServerMessage): void {
     if (this.closed) return;
     if (message.t === "error") {
-      if (message.code !== "unauthorized") {
+      if (message.code === "badMessage") {
         console.warn("Server rejected a message:", message.message);
         return;
       }
       this.dispose();
-      this.options.callbacks.unauthorized();
+      if (message.code === "carLocked") this.options.callbacks.carLocked(message.message);
+      else this.options.callbacks.unauthorized();
       return;
     }
     this.run(this.flow.receive(message, this.options.now()));
     if (this.closed) return;
-    if (message.t === "partyState") this.options.callbacks.stateChanged(message);
+    if (message.t === "partyState") {
+      this.latestSettings = message.settings;
+      this.options.callbacks.stateChanged(message);
+    }
     if (
       message.t === "welcome" ||
       message.t === "snapshot" ||

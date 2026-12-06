@@ -11,6 +11,7 @@ import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
   FACE_FEATURES,
   FACE_PRESETS,
+  PERSONA_ITEMS,
   PERSONA_SLOTS,
   type Persona,
   type PersonaSlot,
@@ -22,7 +23,7 @@ import {
   FACE_KINDS,
   materialKind,
   pieceFile,
-  pieceTint,
+  pieceMaterialTint,
   type PersonaKit,
 } from "./kit.ts";
 import { Rig, type PersonaPose } from "./pose.ts";
@@ -186,7 +187,7 @@ export class PersonaFigure {
   private wear(slot: PersonaSlot): Promise<void> {
     let pending = this.loading.get(slot);
     if (!pending) {
-      const file = pieceFile(this.persona.wear[slot]!.piece, this.persona.body);
+      const file = pieceFile(PERSONA_ITEMS[this.persona.wear[slot]!].piece, this.persona.body);
       pending = Promise.all([this.body, this.kit.model(file)]).then(([body, source]) => {
         if (!source) this.missing = true;
         else if (body && !this.disposed) this.attach(slot, body, source);
@@ -230,11 +231,12 @@ export class PersonaFigure {
   }
 
   private attach(slot: PersonaSlot, body: Body, source: Object3D): void {
-    const tint = pieceTint(slot, this.persona);
     const meshes = skinnedMeshes(source).flatMap((piece) => {
       const skeleton = skeletonFor(piece.skeleton, body.skeleton);
       if (!skeleton) return [];
-      const material = this.kit.material(piece.material as Material, tint, true);
+      const authored = piece.material as Material;
+      const tint = pieceMaterialTint(authored, this.persona.wear[slot]!, this.persona);
+      const material = this.kit.material(authored, tint, true);
       const mesh = new SkinnedMesh(piece.geometry, material);
       mesh.name = `${slot}:${piece.name}`;
       mesh.castShadow = true;

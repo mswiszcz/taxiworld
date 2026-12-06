@@ -35,7 +35,7 @@ import {
   type RoundEndReason,
 } from "./party.ts";
 import { CAR_IDS, type CarId, type CarSpec } from "./roster.ts";
-import { personaSchema } from "./persona.ts";
+import { defaultPersona, personaSchema } from "./persona.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -64,6 +64,7 @@ export const partySettingsSchema = z
     bots: z.enum(PARTY_BOT_LEVELS),
     sharedClock: z.literal(SHARED_CLOCK_CHOICES).nullable(),
     locked: z.boolean(),
+    gps: z.boolean(),
   })
   .refine((settings) => settings.maps.length === settings.rounds, {
     message: "Pick one map per round",
@@ -77,7 +78,10 @@ const helloFields = {
   t: z.literal("hello"),
   token: z.string().min(1).max(200),
   car: z.enum(CAR_IDS),
-  persona: personaSchema,
+  persona: z.string().transform((text) => {
+    const parsed = personaSchema.safeParse(text);
+    return parsed.success ? parsed.data : defaultPersona("male");
+  }),
   body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
 };
@@ -665,7 +669,7 @@ export type ServerMessage =
   | SnapshotMessage
   | { t: "events"; events: GameEvent[] }
   | { t: "ads"; ads: AdAssignment[] }
-  | { t: "error"; code: "unauthorized" | "badMessage"; message: string }
+  | { t: "error"; code: "unauthorized" | "badMessage" | "carLocked"; message: string }
   | PartyStateMessage
   | RoundStartMessage
   | RoundEndMessage

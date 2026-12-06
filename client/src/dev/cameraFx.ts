@@ -9,6 +9,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
+import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CoinView } from "../render/coinView.ts";
 import { DestinationBeacon, PickupRing } from "../render/markers.ts";
@@ -151,7 +152,7 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
     case "dropoff": {
       const beacon = new DestinationBeacon();
       const landmark = nearest(city.landmarks, at, (mark) => mark.position);
-      beacon.show(cab.x, cab.y, cab.z, landmark?.name ?? "");
+      beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
       beacon.animate(time);
       effects.dropoffBurst(cab.x, cab.z, -cab.y);
       effects.confetti(cab.x, cab.z, -cab.y, 1);

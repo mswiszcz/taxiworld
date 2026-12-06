@@ -1,6 +1,6 @@
 import partNodePattern from "./partNode.json" with { type: "json" };
-import { PERSONA_PIECE_IDS, PERSONA_PIECES, type PersonaPieceId } from "./persona.ts";
-import type { CarId } from "./roster.ts";
+import { PERSONA_ITEM_IDS, PERSONA_ITEMS, isPersonaItem, type PersonaItemId } from "./persona.ts";
+import { CAR_IDS, CARS, type CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
 export const STYLE_KINDS = [
@@ -91,6 +91,28 @@ export const COSMETIC_IDS = [
   "tyresLow",
   "tyresBalloon",
   "exhaustOval",
+  "rimsWire",
+  "spoilerWing",
+  "paintTaxiBlack",
+  "paintRoyalBlue",
+  "paintBubblegum",
+  "paintCream",
+  "paintBurntOrange",
+  "paintMint",
+  "roofSignViolet",
+  "roofSignWhite",
+  "trailGold",
+  "trailWhite",
+  "hornChime",
+  "hornTuk",
+  "windowTintGreen",
+  "lightTintRose",
+  "bandChevron",
+  "stripeTwinGold",
+  "stripeSide",
+  "graphicUnionJack",
+  "graphicCheckers",
+  "graphicStars",
 ] as const;
 export type CosmeticId = (typeof COSMETIC_IDS)[number];
 
@@ -335,7 +357,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Lip Spoiler",
     price: 120,
     value: "1",
-    cars: CAB_ONLY,
   },
   spoilerDelete: {
     id: "spoilerDelete",
@@ -343,7 +364,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Spoiler Delete",
     price: 60,
     value: "2",
-    cars: CAB_ONLY,
   },
   rimsDish: {
     id: "rimsDish",
@@ -351,7 +371,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Dish Rims",
     price: 200,
     value: "1",
-    cars: CAB_ONLY,
   },
   rimsSplit: {
     id: "rimsSplit",
@@ -359,7 +378,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Split Six Rims",
     price: 260,
     value: "2",
-    cars: CAB_ONLY,
   },
   tyresLow: {
     id: "tyresLow",
@@ -367,7 +385,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Low Profile",
     price: 140,
     value: "1",
-    cars: CAB_ONLY,
   },
   tyresBalloon: {
     id: "tyresBalloon",
@@ -375,7 +392,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Balloon Tyres",
     price: 140,
     value: "2",
-    cars: CAB_ONLY,
   },
   exhaustOval: {
     id: "exhaustOval",
@@ -383,6 +399,165 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Oval Tip",
     price: 110,
     value: "1",
+  },
+  rimsWire: {
+    id: "rimsWire",
+    kind: "rims",
+    name: "Wire Wheels",
+    price: 240,
+    value: "3",
+  },
+  spoilerWing: {
+    id: "spoilerWing",
+    kind: "spoiler",
+    name: "Big Wing",
+    price: 180,
+    value: "3",
+  },
+  paintTaxiBlack: {
+    id: "paintTaxiBlack",
+    kind: "paint",
+    name: "Taxi Black",
+    price: 200,
+    value: "#17181c",
+  },
+  paintRoyalBlue: {
+    id: "paintRoyalBlue",
+    kind: "paint",
+    name: "Royal Blue",
+    price: 220,
+    value: "#1f3fa8",
+  },
+  paintBubblegum: {
+    id: "paintBubblegum",
+    kind: "paint",
+    name: "Bubblegum",
+    price: 240,
+    value: "#ff6fb1",
+  },
+  paintCream: {
+    id: "paintCream",
+    kind: "paint",
+    name: "Clotted Cream",
+    price: 200,
+    value: "#f2e6c9",
+  },
+  paintBurntOrange: {
+    id: "paintBurntOrange",
+    kind: "paint",
+    name: "Burnt Orange",
+    price: 230,
+    value: "#e2621b",
+  },
+  paintMint: {
+    id: "paintMint",
+    kind: "paint",
+    name: "Mint Choc",
+    price: 240,
+    value: "#7fd8b4",
+  },
+  roofSignViolet: {
+    id: "roofSignViolet",
+    kind: "roofSign",
+    name: "Violet Sign",
+    price: 100,
+    value: "#a66bff",
+  },
+  roofSignWhite: {
+    id: "roofSignWhite",
+    kind: "roofSign",
+    name: "Bright White",
+    price: 90,
+    value: "#f4f7ff",
+  },
+  trailGold: {
+    id: "trailGold",
+    kind: "trail",
+    name: "Gold Trail",
+    price: 400,
+    value: "#ffcf33",
+  },
+  trailWhite: {
+    id: "trailWhite",
+    kind: "trail",
+    name: "Ghost Trail",
+    price: 260,
+    value: "#eef4ff",
+  },
+  hornChime: {
+    id: "hornChime",
+    kind: "horn",
+    name: "Ice-Cream Chime",
+    price: 150,
+    value: "chime",
+  },
+  hornTuk: {
+    id: "hornTuk",
+    kind: "horn",
+    name: "Tuk-Tuk Beep",
+    price: 110,
+    value: "tuk",
+  },
+  windowTintGreen: {
+    id: "windowTintGreen",
+    kind: "windowTint",
+    name: "Bottle Green",
+    price: 100,
+    value: "#0f3a26",
+  },
+  lightTintRose: {
+    id: "lightTintRose",
+    kind: "lightTint",
+    name: "Rose Lamps",
+    price: 110,
+    value: "#ff9fc0",
+  },
+  bandChevron: {
+    id: "bandChevron",
+    kind: "decalBand",
+    name: "Chevron Band",
+    price: 160,
+    value: "chevron",
+    cars: CAB_ONLY,
+  },
+  stripeTwinGold: {
+    id: "stripeTwinGold",
+    kind: "decalStripe",
+    name: "Gold Twin",
+    price: 180,
+    value: "twin:#d4af37",
+    cars: CAB_ONLY,
+  },
+  stripeSide: {
+    id: "stripeSide",
+    kind: "decalStripe",
+    name: "Side Sweep",
+    price: 160,
+    value: "sweep:#f5f5f5",
+    cars: CAB_ONLY,
+  },
+  graphicUnionJack: {
+    id: "graphicUnionJack",
+    kind: "decalGraphic",
+    name: "Union Flag",
+    price: 260,
+    value: "flag:#ffffff",
+    cars: CAB_ONLY,
+  },
+  graphicCheckers: {
+    id: "graphicCheckers",
+    kind: "decalGraphic",
+    name: "Finish Line",
+    price: 200,
+    value: "finish:#1b1b1f",
+    cars: CAB_ONLY,
+  },
+  graphicStars: {
+    id: "graphicStars",
+    kind: "decalGraphic",
+    name: "Star Shower",
+    price: 220,
+    value: "stars:#ffd23f",
     cars: CAB_ONLY,
   },
 };
@@ -399,12 +574,13 @@ export function fitsCar(id: CosmeticId, car: CarId): boolean {
   return COSMETICS[id].cars?.includes(car) ?? true;
 }
 
-export type ShopItemId = TuningPartId | CosmeticId | PersonaPieceId;
+export type ShopItemId = TuningPartId | CosmeticId | PersonaItemId | CarId;
 
 export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
   ...TUNING_PART_IDS,
   ...COSMETIC_IDS,
-  ...PERSONA_PIECE_IDS,
+  ...PERSONA_ITEM_IDS,
+  ...CAR_IDS,
 ];
 
 export function isShopItemId(value: string): value is ShopItemId {
@@ -415,12 +591,17 @@ export function isTuningPart(id: ShopItemId): id is TuningPartId {
   return id in TUNING_PARTS;
 }
 
-export function isPersonaPiece(id: ShopItemId): id is PersonaPieceId {
-  return id in PERSONA_PIECES;
+export function isCar(id: ShopItemId): id is CarId {
+  return id in CARS;
+}
+
+export function ownsCar(owned: ReadonlySet<string>, car: CarId): boolean {
+  return CARS[car].price === 0 || owned.has(car);
 }
 
 export function shopPrice(id: ShopItemId): number {
+  if (isCar(id)) return CARS[id].price;
   if (isTuningPart(id)) return TUNING_PARTS[id].price;
-  if (isPersonaPiece(id)) return PERSONA_PIECES[id].price;
+  if (isPersonaItem(id)) return PERSONA_ITEMS[id].price;
   return COSMETICS[id].price;
 }

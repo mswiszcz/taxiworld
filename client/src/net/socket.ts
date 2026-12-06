@@ -5,8 +5,14 @@ const MAX_DELAY_MS = 8000;
 
 export const CLOSE_REPLACED = 4409;
 export const CLOSE_PARTY_REJECTED = 4404;
-const TERMINAL_CLOSES: ReadonlySet<number> = new Set([CLOSE_REPLACED, CLOSE_PARTY_REJECTED]);
+export const CLOSE_CAR_LOCKED = 4403;
+const TERMINAL_CLOSES: ReadonlySet<number> = new Set([
+  CLOSE_REPLACED,
+  CLOSE_PARTY_REJECTED,
+  CLOSE_CAR_LOCKED,
+]);
 export const ANOTHER_TAB_NOTICE = "You're playing in another tab.";
+export const CAR_LOCKED_NOTICE = "You don't own that cab";
 
 export function reconnectDelay(attempt: number): number {
   return Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** attempt);

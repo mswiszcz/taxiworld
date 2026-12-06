@@ -5,16 +5,16 @@ import { PersonaSession, PersonaSync, type PersonaSyncOptions } from "./personaS
 const MALE = defaultPersona("male");
 const FEMALE = defaultPersona("female");
 const BLUE: Persona = { ...MALE, skin: 5 };
-const BOMBER: Persona = { ...MALE, wear: { ...MALE.wear, top: { piece: "top_bomber", color: 2 } } };
-const TANK: Persona = { ...MALE, wear: { ...MALE.wear, top: { piece: "top_tank", color: 3 } } };
+const BOMBER: Persona = { ...MALE, wear: { ...MALE.wear, top: "top_bomber_black" } };
+const TANK: Persona = { ...MALE, wear: { ...MALE.wear, top: "top_tank_black" } };
 
 function shopWith(persona: string | null): ShopState {
   return {
     balance: 100,
     owned: [],
-    tuning: { cabbie: {}, roadster: {}, hatch: {} },
+    tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
     cosmetics: {},
-    parts: { cabbie: {}, roadster: {}, hatch: {} },
+    parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
     plate: null,
     persona,
   };
@@ -27,7 +27,7 @@ interface Call {
 }
 
 interface HarnessOptions {
-  account?: string | false;
+  owner?: string | false;
   unsaved?: boolean;
   persona?: Persona;
   session?: PersonaSession;
@@ -44,11 +44,11 @@ function harness(options: HarnessOptions = {}) {
   const failed = vi.fn();
   const replaced = vi.fn();
   const session = options.session ?? new PersonaSession();
-  const account = options.account ?? "driver-1";
+  const owner = options.owner ?? "driver-1";
   const sync: PersonaSyncOptions = {
     persona: encodePersona(options.persona ?? MALE),
     unsaved: options.unsaved ?? false,
-    account: account === false ? undefined : { id: account, put },
+    owner: owner === false ? undefined : { id: owner, put },
     session,
     store: (persona, unsaved) => stored.push([persona, unsaved]),
     show: (persona) => shown.push(persona),
@@ -254,7 +254,7 @@ describe("PersonaSync", () => {
       it("adopts that account's persona", () => {
         const { sync, session } = harness();
         sync.done(FEMALE);
-        const other = harness({ session, account: "driver-2", persona: FEMALE });
+        const other = harness({ session, owner: "driver-2", persona: FEMALE });
         other.sync.shop(shopWith(encodePersona(BLUE)));
         expect(other.sync.persona).toBe(encodePersona(BLUE));
       });
@@ -264,7 +264,7 @@ describe("PersonaSync", () => {
       it("adopts the account's persona", () => {
         const { sync, session } = harness();
         sync.done(FEMALE);
-        harness({ session, account: false, persona: FEMALE });
+        harness({ session, owner: false, persona: FEMALE });
         const back = harness({ session, persona: FEMALE });
         back.sync.shop(shopWith(encodePersona(BLUE)));
         expect(back.sync.persona).toBe(encodePersona(BLUE));
@@ -272,9 +272,9 @@ describe("PersonaSync", () => {
     });
   });
 
-  describe("when a guest signs in after editing", () => {
+  describe("when a session starts after editing", () => {
     function signedIn(server: Persona | null) {
-      const guest = harness({ account: false });
+      const guest = harness({ owner: false });
       guest.sync.done(FEMALE);
       const account = harness({ session: guest.session, persona: FEMALE });
       account.sync.shop(shopWith(server && encodePersona(server)));
@@ -304,7 +304,7 @@ describe("PersonaSync", () => {
     });
 
     it("tells after the screen re-renders", () => {
-      const guest = harness({ account: false });
+      const guest = harness({ owner: false });
       guest.sync.done(FEMALE);
       harness({ session: guest.session, persona: FEMALE });
       const again = harness({ session: guest.session, persona: FEMALE });
@@ -317,7 +317,7 @@ describe("PersonaSync", () => {
     function switched(to: string | false) {
       const before = harness({ persona: BOMBER });
       before.sync.done(FEMALE);
-      const after = harness({ session: before.session, account: to, persona: FEMALE });
+      const after = harness({ session: before.session, owner: to, persona: FEMALE });
       return { before, after };
     }
 
@@ -353,7 +353,7 @@ describe("PersonaSync", () => {
       const before = harness();
       before.sync.done(FEMALE);
       before.sync.done(BLUE);
-      harness({ session: before.session, account: false });
+      harness({ session: before.session, owner: false });
       before.calls[0]!.resolve(shopWith(encodePersona(FEMALE)));
       await settled();
       expect(before.put).toHaveBeenCalledOnce();
@@ -361,16 +361,16 @@ describe("PersonaSync", () => {
 
     it("ignores a late shop state", () => {
       const before = harness();
-      harness({ session: before.session, account: false });
+      harness({ session: before.session, owner: false });
       before.sync.shop(shopWith(encodePersona(BLUE)));
       expect(before.stored).toEqual([]);
       expect(before.put).not.toHaveBeenCalled();
     });
   });
 
-  describe("when a guest signs in without editing", () => {
+  describe("when a session starts without editing", () => {
     it("takes the account's persona quietly", () => {
-      const guest = harness({ account: false });
+      const guest = harness({ owner: false });
       const account = harness({ session: guest.session });
       account.sync.shop(shopWith(encodePersona(BLUE)));
       expect(account.sync.persona).toBe(encodePersona(BLUE));
@@ -378,9 +378,34 @@ describe("PersonaSync", () => {
     });
   });
 
-  describe("without an account", () => {
-    it("never calls the route", () => {
-      const { sync, put, stored } = harness({ account: false });
+  describe("with a guest session", () => {
+    it("keeps a guest's bought pieces", () => {
+      const { sync, stored } = harness({ owner: "guest-1", persona: BOMBER });
+      expect(sync.persona).toBe(encodePersona(BOMBER));
+      expect(stored).toEqual([]);
+    });
+
+    it("saves a guest's persona", () => {
+      const { sync, put } = harness({ owner: "guest-1" });
+      sync.done(BOMBER);
+      expect(put).toHaveBeenCalledWith(encodePersona(BOMBER));
+    });
+
+    describe("when the guest signs in after editing", () => {
+      it("takes the account's persona and tells", () => {
+        const guest = harness({ owner: "guest-1" });
+        guest.sync.done(FEMALE);
+        const account = harness({ session: guest.session, persona: FEMALE });
+        account.sync.shop(shopWith(encodePersona(BLUE)));
+        expect(account.sync.persona).toBe(encodePersona(BLUE));
+        expect(account.replaced).toHaveBeenCalledOnce();
+      });
+    });
+  });
+
+  describe("without a session", () => {
+    it("keeps local edits without a session", () => {
+      const { sync, put, stored } = harness({ owner: false });
       sync.done(FEMALE);
       sync.shop(shopWith(null));
       sync.shop(shopWith(encodePersona(BLUE)));
@@ -389,19 +414,19 @@ describe("PersonaSync", () => {
     });
 
     it("stores the default for a paid top", () => {
-      const { sync, stored } = harness({ account: false, persona: BOMBER });
+      const { sync, stored } = harness({ owner: false, persona: BOMBER });
       expect(sync.persona).toBe(encodePersona(MALE));
       expect(stored).toEqual([[encodePersona(MALE), false]]);
     });
 
     it("keeps a guest's free pieces", () => {
-      const { sync, stored } = harness({ account: false, persona: TANK });
+      const { sync, stored } = harness({ owner: false, persona: TANK });
       expect(sync.persona).toBe(encodePersona(TANK));
       expect(stored).toEqual([]);
     });
 
     it("drops the account's unsaved mark", () => {
-      const { stored } = harness({ account: false, persona: TANK, unsaved: true });
+      const { stored } = harness({ owner: false, persona: TANK, unsaved: true });
       expect(stored).toEqual([[encodePersona(TANK), false]]);
     });
   });

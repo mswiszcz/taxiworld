@@ -68,7 +68,7 @@ export function authenticate(
   return request(
     `/api/auth/${mode}`,
     { method: "POST", body: JSON.stringify({ username, password }) },
-    mode === "register" ? guestToken : undefined,
+    guestToken,
   );
 }
 

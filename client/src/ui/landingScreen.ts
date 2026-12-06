@@ -14,6 +14,7 @@ import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
 import { cabLook, LONDON_PAINT } from "../game/cabLook.ts";
+import { cabPickerView, settledCar, type CabPickerView } from "../game/cabPicker.ts";
 import { carStats } from "../game/carStats.ts";
 import { shopCosmetics } from "../game/garage.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
@@ -34,7 +35,11 @@ import { personaEditor } from "./personaEditor.ts";
 import { personaImage } from "./portrait.ts";
 import { privacyNotice } from "./privacy.ts";
 
-export type LandingAction = (name: string | undefined, loadout: Loadout) => Promise<void>;
+export type LandingAction = (
+  name: string | undefined,
+  loadout: Loadout,
+  shop: ShopState | null,
+) => Promise<void>;
 
 export interface LandingCallbacks {
   drive: LandingAction;
@@ -123,6 +128,7 @@ function optionGroup<T extends string>(
   art: (id: T) => SVGSVGElement,
   selected: T,
   onChange: (id: T) => void,
+  extra?: (id: T) => HTMLElement,
 ): HTMLElement {
   const options = ids.map((id) => {
     const input = el("input", {
@@ -142,6 +148,7 @@ function optionGroup<T extends string>(
         { class: "choice-card" },
         art(id),
         el("span", { class: "choice-name" }, label(id)),
+        extra?.(id),
       ),
     );
   });
@@ -208,7 +215,7 @@ export function renderLandingScreen(
   callbacks: LandingCallbacks,
 ): LandingScreen {
   const loadout = { ...options.loadout };
-  const account = options.account;
+  const { account, session } = options;
   const ownAccounts = platform.allowsOwnAccounts;
   const canvas = el("canvas", {
     class: "preview-canvas",
@@ -220,14 +227,17 @@ export function renderLandingScreen(
   const formError = el("p", { class: "form-error", role: "alert", "aria-live": "assertive" });
   if (options.notice) formError.textContent = options.notice;
   let preview: GaragePreview | undefined;
-  let shopState: ShopState | undefined;
+  let shopState: ShopState | null = null;
+  let shopSettled = false;
+  let shown = loadout.car;
+  let buying = false;
   let trying: CosmeticLoadout | undefined;
   const previewBox = el("div", { class: "preview" }, canvas);
 
   function showLook(): void {
-    const owned = account && shopState ? shopCosmetics(shopState, loadout.car) : {};
-    const plate = account ? (shopState?.plate ?? undefined) : undefined;
-    preview?.setLook(cabLook(cabBuild(loadout.car, loadout.body, trying ?? owned, plate)));
+    const owned = shopState ? shopCosmetics(shopState, shown) : {};
+    const plate = shopState?.plate ?? undefined;
+    preview?.setLook(cabLook(cabBuild(shown, loadout.body, trying ?? owned, plate)));
   }
 
   const nameInput = el("input", {
@@ -292,9 +302,9 @@ export function renderLandingScreen(
   const sync = new PersonaSync({
     persona: loadout.persona,
     unsaved: loadout.personaUnsaved ?? false,
-    account: account && {
-      id: account.user.id,
-      put: (persona) => savePersona(account.token, persona),
+    owner: session && {
+      id: session.user.id,
+      put: (persona) => savePersona(session.token, persona),
     },
     session: options.personaSession,
     store: (persona, unsaved) => {
@@ -315,11 +325,17 @@ export function renderLandingScreen(
     },
   });
 
+  function pickerView(): CabPickerView {
+    return cabPickerView({ selected: shown, driving: loadout.car, shop: shopState });
+  }
+
   function update(): void {
-    renderCar(loadout.car);
-    preview?.show(loadout.car, parsedPersona(loadout.persona));
+    const view = pickerView();
+    renderCar(shown);
+    renderPicker(view);
+    preview?.show(shown, parsedPersona(loadout.persona));
     showLook();
-    bodyGroup.hidden = loadout.car !== "cabbie";
+    bodyGroup.hidden = shown !== "cabbie";
     saveLoadout(loadout);
   }
 
@@ -335,7 +351,69 @@ export function renderLandingScreen(
       update();
     },
   );
-  bodyGroup.hidden = loadout.car !== "cabbie";
+  bodyGroup.hidden = shown !== "cabbie";
+
+  const carTags = new Map(CAR_IDS.map((id) => [id, el("span", { class: "choice-price" })]));
+  const carGroup = optionGroup(
+    "Car",
+    "car",
+    CAR_IDS,
+    (id) => CARS[id].name,
+    (id) => carBadge(CARS[id].color),
+    shown,
+    (id) => {
+      shown = id;
+      if (pickerView().buyRow === null) loadout.car = id;
+      update();
+    },
+    (id) => carTags.get(id)!,
+  );
+  carGroup.classList.add("choices-cars");
+  const buyButton = el("button", { type: "button", class: "btn btn-primary btn-buy-cab" });
+  const buyRow = el("div", { class: "buy-row" }, buyButton);
+
+  function renderPicker(view: CabPickerView): void {
+    const radio = carGroup.querySelector<HTMLInputElement>(`#car-${view.selected}`);
+    if (radio) radio.checked = true;
+    for (const option of view.options) {
+      const tag = carTags.get(option.car)!;
+      tag.closest(".choice")?.classList.toggle("is-locked", !option.owned);
+      tag.replaceChildren(
+        ...(option.owned
+          ? []
+          : [
+              el("span", { "aria-hidden": "true" }, `🔒 ${option.price}`),
+              el("span", { class: "sr-only" }, `Locked, ${option.price} Cab Coins`),
+            ]),
+      );
+    }
+    buyRow.hidden = view.buyRow === null;
+    buyButton.textContent = view.buyRow?.label ?? "";
+    buyButton.disabled = buying || view.buyRow?.kind !== "buy";
+    drive.textContent = options.party ? "Join party" : view.driveLabel;
+    drive.classList.toggle("is-standin", !options.party && view.selected !== view.driving);
+  }
+
+  async function buyShown(): Promise<void> {
+    const row = pickerView().buyRow;
+    const token = options.session?.token;
+    if (buying || row?.kind !== "buy" || !token) return;
+    buying = true;
+    buyButton.disabled = true;
+    formError.textContent = "";
+    try {
+      shop.receive(await buyItem(token, row.car));
+      loadout.car = row.car;
+      shown = row.car;
+    } catch (error) {
+      formError.textContent =
+        error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
+    } finally {
+      buying = false;
+      update();
+    }
+  }
+  buyButton.addEventListener("click", () => void buyShown());
 
   const editPersona = el("button", { type: "button", class: "btn" }, "Edit persona");
   editPersona.addEventListener("click", () => editor.open(parsedPersona(loadout.persona)));
@@ -361,18 +439,8 @@ export function renderLandingScreen(
     el(
       "div",
       { class: "picks-scroll" },
-      optionGroup(
-        "Car",
-        "car",
-        CAR_IDS,
-        (id) => CARS[id].name,
-        (id) => carBadge(CARS[id].color),
-        loadout.car,
-        (id) => {
-          loadout.car = id;
-          update();
-        },
-      ),
+      carGroup,
+      buyRow,
       bodyGroup,
       el(
         "section",
@@ -409,7 +477,7 @@ export function renderLandingScreen(
     for (const button of actions) button.disabled = true;
     form.setAttribute("aria-busy", "true");
     try {
-      await action(name, { ...loadout });
+      await action(name, { ...loadout, car: pickerView().driving }, shopState);
     } catch (error) {
       formError.textContent =
         error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
@@ -429,8 +497,12 @@ export function renderLandingScreen(
     register,
     onShopState: (state) => {
       shopState = state;
-      showLook();
-      sync.shop(state);
+      shopSettled = true;
+      const car = settledCar(loadout.car, state);
+      if (shown === loadout.car) shown = car;
+      loadout.car = car;
+      update();
+      if (state) sync.shop(state);
     },
     onTryOn: (cosmetics) => {
       trying = cosmetics;
@@ -438,13 +510,17 @@ export function renderLandingScreen(
     },
     preview: previewBox,
   });
+  shop.entry.addEventListener("click", () => {
+    shown = loadout.car;
+    update();
+  });
   const editor = personaEditor({
     owned: () => new Set(shopState?.owned ?? []),
-    balance: () => shopState?.balance,
+    balance: () => (shopSettled ? (shopState?.balance ?? 0) : undefined),
     guest: !account,
     preview: () => new PersonaStage(options.kit),
     buy: async (piece) => {
-      if (account) shop.receive(await buyItem(account.token, piece));
+      if (options.session) shop.receive(await buyItem(options.session.token, piece));
     },
     register: () => {
       editor.dialog.close();

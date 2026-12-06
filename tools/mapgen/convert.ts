@@ -116,9 +116,12 @@ function isOneway(tags: Tags): boolean {
   return ONEWAY_JUNCTIONS.has(tags.junction ?? "") || ONEWAY_HIGHWAYS.has(tags.highway ?? "");
 }
 
+const isArchway = (kind: RoadKind, tags: Tags): boolean =>
+  tags.tunnel === "building_passage" && (kind === "major" || kind === "minor");
+
 export function classifyRoad(tags: Tags): Omit<Road, "points"> | null {
   const kind = ROAD_KINDS[tags.highway ?? ""];
-  if (!kind || tags.area === "yes" || isYes(tags.tunnel)) return null;
+  if (!kind || tags.area === "yes" || (isYes(tags.tunnel) && !isArchway(kind, tags))) return null;
   const oneway = isOneway(tags);
   return {
     kind,
