@@ -302,6 +302,70 @@ describe("PersonaSync", () => {
       sync.shop(shopWith(encodePersona(MALE)));
       expect(replaced).toHaveBeenCalledOnce();
     });
+
+    it("tells after the screen re-renders", () => {
+      const guest = harness({ account: false });
+      guest.sync.done(FEMALE);
+      harness({ session: guest.session, persona: FEMALE });
+      const again = harness({ session: guest.session, persona: FEMALE });
+      again.sync.shop(shopWith(encodePersona(BLUE)));
+      expect(again.replaced).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("when the account changes during a put", () => {
+    function switched(to: string | false) {
+      const before = harness({ persona: BOMBER });
+      before.sync.done(FEMALE);
+      const after = harness({ session: before.session, account: to, persona: FEMALE });
+      return { before, after };
+    }
+
+    it("ignores a success after sign-out", async () => {
+      const { before, after } = switched(false);
+      before.stored.length = 0;
+      before.calls[0]!.resolve(shopWith(encodePersona(BLUE)));
+      await settled();
+      expect(before.stored).toEqual([]);
+      expect(before.shown).toEqual([encodePersona(FEMALE)]);
+      expect(after.stored).toEqual([]);
+    });
+
+    it("ignores a failure after sign-out", async () => {
+      const { before } = switched(false);
+      before.stored.length = 0;
+      before.calls[0]!.reject(new Error("offline"));
+      await settled();
+      expect(before.stored).toEqual([]);
+      expect(before.failed).not.toHaveBeenCalled();
+    });
+
+    it("ignores a response after A to B", async () => {
+      const { before } = switched("driver-2");
+      before.stored.length = 0;
+      before.calls[0]!.reject(new Error("offline"));
+      await settled();
+      expect(before.stored).toEqual([]);
+      expect(before.put).toHaveBeenCalledOnce();
+    });
+
+    it("sends no queued save", async () => {
+      const before = harness();
+      before.sync.done(FEMALE);
+      before.sync.done(BLUE);
+      harness({ session: before.session, account: false });
+      before.calls[0]!.resolve(shopWith(encodePersona(FEMALE)));
+      await settled();
+      expect(before.put).toHaveBeenCalledOnce();
+    });
+
+    it("ignores a late shop state", () => {
+      const before = harness();
+      harness({ session: before.session, account: false });
+      before.sync.shop(shopWith(encodePersona(BLUE)));
+      expect(before.stored).toEqual([]);
+      expect(before.put).not.toHaveBeenCalled();
+    });
   });
 
   describe("when a guest signs in without editing", () => {
