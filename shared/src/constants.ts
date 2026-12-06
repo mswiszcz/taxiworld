@@ -14,7 +14,7 @@ export const NEXT_SHIFT_SECONDS = 180;
 export const SPLASH_PENALTY_SECONDS = 3;
 export const DEEP_WATER_M2 = 2000;
 export const TRAFFIC_MAX_CARS = 800;
-export const TRAFFIC_METRES_PER_CAR = 75;
+export const TRAFFIC_METRES_PER_CAR = 110;
 export const TRAFFIC_CONTACT_BODY = {
   heavy: { radius: 2.2, mass: 1000 },
   knocked: { radius: 2.2, mass: 0.8 },
