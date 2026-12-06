@@ -32,7 +32,7 @@ The user set the goal and asked not to be stopped for questions; these are the l
 | --- | ------------------------------------------------------ | ----- | --------------- | ------- | ---------- | ------------ | ----------- |
 | T1  | Landmark models: tower, Eye, pinnacles, palace turrets | opus  | `wl-landmarks`  |         | merged     | 55f18b51     | none        |
 | T2  | Landmark viewpoints, measured, fed to fare routes      | opus  | `wl-viewpoints` |         | dispatched |              | verify      |
-| T3  | River-wall parapet and coping                          | opus  | `wl-parapet`    |         | dispatched |              | verify      |
+| T3  | River-wall parapet and coping                          | opus  | `wl-parapet`    |         | merged     | 4227c3e4     | none        |
 | T4  | Water colour                                           | haiku | `wl-water`      |         | merged     | 6a975fc0     | none        |
 | T5  | Embankment lamps and piers                             | opus  | `wl-lamps`      | T3      | pending    |              | after T3    |
 | T6  | Visual pass on the GPU box, all three profiles         | opus  | integration     | T1–T5   | pending    |              |             |
@@ -41,9 +41,10 @@ The user set the goal and asked not to be stopped for questions; these are the l
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                                                                                       |
-| --- | ----- | ----- | ----------------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |                                                                                                                                                             |
-| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |                                                                                                                                                             |
-| 3   | haiku | impl  | T4 water colour         | 4 min     | clean    | brief gap: lead's ledger files were not prettier-clean, worker's lint run flagged them                                                                      |
-| 4   | opus  | impl  | T1 landmark models      | 30 min    | clean    | brief gap: `roofline` named in the wrong file and unfit for sawtooth palace footprints, worker built runs instead; found the 3 MB model total has 3 kB left |
+| #   | Tier  | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                                                                                                                   |
+| --- | ----- | ----- | ----------------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | recon | landmarks touch points  | 2 min     | accurate |                                                                                                                                                                                         |
+| 2   | haiku | recon | waterfront touch points | 3 min     | accurate |                                                                                                                                                                                         |
+| 3   | haiku | impl  | T4 water colour         | 4 min     | clean    | brief gap: lead's ledger files were not prettier-clean, worker's lint run flagged them                                                                                                  |
+| 4   | opus  | impl  | T1 landmark models      | 30 min    | clean    | brief gap: `roofline` named in the wrong file and unfit for sawtooth palace footprints, worker built runs instead; found the 3 MB model total has 3 kB left                             |
+| 5   | opus  | impl  | T3 parapet              | 45 min    | clean    | low profile lost 9,474 triangles by merging runs; `openShore` repeats physics' private deck builder (fence kept physics.ts out: brief gap), one 6 cm mitre onto land at a polygon spike |
