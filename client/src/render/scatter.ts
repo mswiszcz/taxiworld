@@ -230,6 +230,7 @@ const treeKind = (unit: number): ScatterKind =>
         ? "tree_small"
         : "tree_tall";
 
+const SIGNAL_RESERVE = 0.6;
 const BANNER_PAVEMENT = 1.8;
 const RACK_PAVEMENT = 2.6;
 
@@ -315,13 +316,12 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     spacing: 14,
     start: 5,
     offset: 2.6,
-    keep: 0.75,
+    keep: 1,
     sides: "both",
     pick: treeKind,
     salt: 2,
     dense: true,
     uniform: 0.75,
-    lined: 0.6,
   },
   {
     kinds: ["minor"],
@@ -421,6 +421,7 @@ class Placer implements FurnitureSite, DressingSite {
   private readonly footprints: FootprintIndex;
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
+  private held = new SpatialGrid<Keepout>(32);
   private readonly shortcuts = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly walls = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly ramps: RampProp[];
@@ -617,8 +618,11 @@ class Placer implements FurnitureSite, DressingSite {
     const samples = shape.from === shape.to ? [position] : [shape.from, position, shape.to];
     if (!samples.every(([sx, sy]) => this.world.isFree(sx, sy, radius))) return false;
     const reach = Math.hypot(shape.to[0] - shape.from[0], shape.to[1] - shape.from[1]) / 2;
-    for (const keepout of this.keepouts.near(x, y, radius + reach)) {
-      if (shapeGap(shape, disc(keepout.position, 0)) < keepout.radius + radius) return false;
+    const grids = kind.startsWith("tree") ? [this.keepouts, this.held] : [this.keepouts];
+    for (const grid of grids) {
+      for (const keepout of grid.near(x, y, radius + reach)) {
+        if (shapeGap(shape, disc(keepout.position, 0)) < keepout.radius + radius) return false;
+      }
     }
     if (this.onShortcut(shape, position, reach)) return false;
     if (this.crownTouchesWall(kind, position)) return false;
@@ -681,6 +685,17 @@ class Placer implements FurnitureSite, DressingSite {
       }
     }
     return false;
+  }
+
+  hold({ position: [x, y], radius }: Keepout): void {
+    this.held.insertBox(x - radius, y - radius, x + radius, y + radius, {
+      position: [x, y],
+      radius,
+    });
+  }
+
+  releaseHeld(): void {
+    this.held = new SpatialGrid<Keepout>(32);
   }
 
   private addKeepout(keepout: Keepout): void {
@@ -765,10 +780,12 @@ export function scatterStreetLife(
     if (area.kind === "plaza") placeInPlaza(placer, area, density);
   }
   placeRoadRules(placer, city.roads, CIVIC_RULES, density);
+  reserveSignalSpots(placer);
   placeRoadRules(placer, city.roads, ROAD_RULES, density);
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
   }
+  placer.releaseHeld();
   placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
@@ -778,6 +795,22 @@ export function scatterStreetLife(
     for (const road of city.roads) dressEmbankment(placer, road, density);
   }
   return placer.placed;
+}
+
+function reserveSignalSpots(placer: Placer): void {
+  placeJunctionFurniture(
+    {
+      place: (kind, position) => {
+        if (kind === "traffic_light") placer.hold({ position, radius: SIGNAL_RESERVE });
+        return true;
+      },
+      placeRun: () => true,
+      unobstructed: () => [],
+      buildingAlong: (x, y, nx, ny, reach) => placer.buildingAlong(x, y, nx, ny, reach),
+      standOff: (kind) => placer.standOff(kind),
+    },
+    placer.junctionNodes,
+  );
 }
 
 function placeRoadRules(

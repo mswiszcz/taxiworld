@@ -461,7 +461,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 
 ## Traffic
 
-- One AI car per `TRAFFIC_METRES_PER_CAR` (150 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (300) per world; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
+- One AI car per `TRAFFIC_METRES_PER_CAR` (75 m) of linked major and minor road, at most `TRAFFIC_MAX_CARS` (800) per world (London 703; busier than the 150 m of earlier builds so that a car is in view on about two thirds of close-chase frames on major roads); cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
 - Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
 - At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
 - Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.

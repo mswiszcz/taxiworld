@@ -45,10 +45,11 @@ const avenue: Road = {
   ],
 };
 
-const bareAvenue: Road = {
+const bareStreet: Road = {
   ...avenue,
+  kind: "minor",
   points: [
-    [6, 0],
+    [9, 0],
     [600, 0],
   ],
 };
@@ -145,7 +146,7 @@ describe("scatterStreetLife", () => {
 
   describe("with a street not picked as tree-lined", () => {
     it("leaves its pavements without trees", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareAvenue] }, openWorld);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareStreet] }, openWorld);
       expect(items.filter(isTree)).toEqual([]);
     });
   });
@@ -407,9 +408,8 @@ function litShare(roads: Road[], kerbRow: number): number {
 }
 
 describe("tree-lined share", () => {
-  it("lines about 60 percent of major roads", () => {
-    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeGreaterThan(0.5);
-    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeLessThan(0.7);
+  it("lines every major road", () => {
+    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBe(1);
   });
 
   it("lines a minority of minor roads", () => {
@@ -844,6 +844,13 @@ describe("london at city scale", () => {
   }, WHOLE_CITY_TIMEOUT);
 
   const near = ([x, y]: Vec2, reach: number) => neighbours.near(x, y, reach);
+
+  it("lines the avenues without costing older props", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+    const count = (kind: ScatterKind) => items.filter((item) => item.kind === kind).length;
+    expect(count("traffic_light")).toBeGreaterThanOrEqual(233);
+    expect(count("bus_stop")).toBe(67);
+    expect(count("lamp_post")).toBe(2140);
+  });
 
   it("dresses the blocks", { timeout: WHOLE_CITY_TIMEOUT }, () => {
     const kinds = new Set<string>(items.map((item) => item.kind));

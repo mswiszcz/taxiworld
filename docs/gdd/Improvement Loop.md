@@ -257,6 +257,36 @@ Targets from the plan: at most 5 identical bays, at least 3 building colours per
 
 Against the close-chase targets: corner meets people only (trees and vehicles short); pickup meets trees; traffic meets trees and vehicles but has 3 people; air meets trees and people. No preset meets all three, and none meets the bay target.
 
+### Phase 3 density
+
+Plan item 3.10, measured with `npm run density` ([[Client#Street density measure]]): London, major roads, every 30 m in both directions, 1189 poses times eight traffic snapshots, 60 m view range. Share of close-chase frames meeting each target; the goal is 70 % for all four together.
+
+| Stage              | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All but vehicle | All four |
+| ------------------ | ------- | ----------- | ---------- | ------------ | ----------- | --------------- | -------- |
+| Before (`220b568`) | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 49.0 %          | 23.0 %   |
+| Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 37.8 %          | 17.8 %   |
+| Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 22.5 %          | 10.4 %   |
+| After (`56eaea8`)  | desktop | 86.2 %      | 78.3 %     | 43.3 %       | 86.6 %      | 68.5 %          | 31.4 %   |
+| After, 75 m cars   | desktop | 86.2 %      | 78.3 %     | 67.9 %       | 86.6 %      | 68.5 %          | 49.1 %   |
+| After, 75 m cars   | phone   | 86.2 %      | 65.5 %     | 67.9 %       | 83.6 %      | 56.7 %          | 40.1 %   |
+| After, 75 m cars   | low     | 86.2 %      | 48.8 %     | 67.9 %       | 71.8 %      | 35.7 %          | 25.1 %   |
+| After merge        | desktop | 86.2 %      | 73.3 %     | 67.9 %       | 86.0 %      | 63.8 %          | 45.8 %   |
+| After merge        | phone   | 86.2 %      | 60.5 %     | 67.9 %       | 82.8 %      | 51.6 %          | 36.5 %   |
+| After merge        | low     | 86.2 %      | 46.0 %     | 67.9 %       | 71.2 %      | 32.9 %          | 22.9 %   |
+| Final, one accent  | desktop | 86.2 %      | 74.2 %     | 67.9 %       | 82.9 %      | 61.4 %          | 44.2 %   |
+| Final, one accent  | phone   | 86.2 %      | 61.6 %     | 67.9 %       | 80.1 %      | 49.9 %          | 35.2 %   |
+| Final, one accent  | low     | 86.2 %      | 46.8 %     | 67.9 %       | 67.1 %      | 29.9 %          | 21.0 %   |
+
+"After merge" is with the review fixes of `fbbc1e0` (tree crowns kept out of façades and off poles, which removed 322 trees in London). "Final, one accent" also counts every item once: an autumn tree is a tree only and a café terrace (`cafe_set` with its `parasol`) is one accent; the earlier rows counted both twice, and the "Before" rows were not re-measured with this rule. The accent column and the view range are the only inputs that changed from "After merge". Trees: every major-road tree rule is unchanged, but the signal spots are now reserved against trees only (`reserveSignalSpots`, [[Client#Block dressing]] placement order), so the older rules keep their old positions. London on desktop, per kind, integration base `fbbc1e0` / lining with the old order / lining with signal spots held (final): traffic lights 233 / 225 / 235, bus stops 56 / 56 / 56, lamp posts 2,093 / 2,090 / 2,090, post boxes 448 / 446 / 446, trees 4,184 / 4,711 / 4,686. Only trees near signal spots (−25), the signals they used to take (+10) and four guard rails differ from the old-order state.
+| After (`56eaea8`) | phone | 86.2 % | 65.5 % | 43.3 % | 83.6 % | 56.7 % | 26.4 % |
+| After (`56eaea8`) | low | 86.2 % | 48.8 % | 43.3 % | 71.8 % | 35.7 % | 16.6 % |
+
+What changed: major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`, [[Vehicles and Characters#Crowds and customers]]) and every major road is tree-lined every 14 m at full keep rate (was 60 % of roads at 0.75). The crowd limit and radius are unchanged, so people drawn stay at 160 at most. London has 4,788 trees on desktop (was 4,232, +13 %); bus stops (56) and phone boxes (99) did not move.
+
+Cost on the corner, pickup and traffic presets (remote AMD capture, `__camera.stats`): draw calls are identical on all three profiles (desktop 226 / 215 / 217, phone 209 / 200 / 194, low 135 / 132 / 133). Triangles rise by 0.3 to 1.5 % (desktop corner 0.987 M to 1.002 M, pickup 0.944 M to 0.955 M, traffic 1.226 M to 1.230 M; phone and low within 1.5 %).
+
+Decision (user, 2026-12-06): vehicles raised to one car per 75 m of lane (`TRAFFIC_METRES_PER_CAR` 75, `TRAFFIC_MAX_CARS` 800; London 703 cars, was 300), knowing roads get busier to drive. Vehicle share 43.3 % to 67.9 %. Server cost, London with 21 cabs over 2,000 ticks: whole tick 0.97 ms to 2.15 ms mean (p95 1.19 to 2.60 ms, 2.2 times; 6 % of the 33 ms tick), traffic step alone 0.29 to 0.74 ms; snapshot for a cab on a major road 1,256 to 2,248 bytes (1.8 times); cars inside one cab's 250 m interest radius 17 to 42 on average (max 39 to 92). Client: traffic is one instanced layer per body style, so draw calls do not change; the extra cars are at most about 55 more at 1.5k triangles each. The capture presets use fixed actors, so they do not show it. Sensitivity before the change: 40 m per car 84.0 %, view range 90 m 57.8 %. Trees stay lined on every major road (user decision); phone and low scatter density unchanged; no parked cars. All four stays under 70 % because trees (78 %) and people (86 %) and accents overlap imperfectly: 68.5 % without the vehicle target.
+
 ## Loop log
 
 | Date       | Branch               | Item                                                                                  | Before                    | After                             | Notes                                |

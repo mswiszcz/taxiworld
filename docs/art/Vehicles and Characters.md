@@ -124,7 +124,7 @@ While a fare is aboard, a seated customer rides in the rear kerbside seat: `pass
 
 ## Crowds and customers
 
-`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads, shifted up to ±1.8 m along the road. Each spot is a group of one (45 %), two (35 %) or three (20 %) people standing 0.7 m apart in a row along the pavement. Its band (0–7) puts it 1.6 m beyond the road edge plus 0.5 m per band. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people. Bridges get none. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
+`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads, shifted up to ±1.8 m along the road. Each spot is a group of one (45 %), two (35 %) or three (20 %) people standing 0.7 m apart in a row along the pavement. Its band (0–7) puts it 1.6 m beyond the road edge plus 0.5 m per band. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people, times 1.5 on major roads (`MAJOR_WEIGHT`, Phase 3.10: 78.7 % to 86.2 % of close-chase frames on major roads show 8 or more people). The drawn crowd stays capped at `CROWD_LIMIT` (160) within `CROWD_RADIUS` (100 m), so the extra spots add no people, instances or calls. Bridges get none. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
 
 ### Pavement lanes
 

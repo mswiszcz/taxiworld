@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CollisionWorld,
@@ -6,16 +7,19 @@ import {
   speedOf,
   TRAFFIC_CONTACT_BODY,
   SHUT_MAX_LENGTH,
+  TRAFFIC_MAX_CARS,
   TRAFFIC_METRES_PER_CAR,
+  isBlockade,
   isShutEvent,
   trafficCuts,
   type Building,
+  type CityData,
   type CarState,
   type Road,
   type Vec2,
 } from "@taxiworld/shared";
 import { stretchEvent } from "../test/fixtures.ts";
-import { RoadNetwork, insideStretch } from "./roadNetwork.ts";
+import { RoadNetwork, insideStretch, polylineLength } from "./roadNetwork.ts";
 import {
   TRAFFIC_BODY,
   TRAFFIC_SPACING,
@@ -34,12 +38,12 @@ function road(points: Vec2[], oneway = false): Road {
   return { kind: "major", width: 8, bridge: false, points, ...(oneway ? { oneway: true } : {}) };
 }
 
-function loop(oneway: boolean): Road[] {
+function loop(oneway: boolean, side = SIDE): Road[] {
   const corners: Vec2[] = [
     [0, 0],
-    [SIDE, 0],
-    [SIDE, SIDE],
-    [0, SIDE],
+    [side, 0],
+    [side, side],
+    [0, side],
   ];
   return corners.map((corner, i) => road([corner, corners[(i + 1) % 4]!], oneway));
 }
@@ -82,6 +86,50 @@ describe("trafficCount", () => {
 
   it("caps at the maximum", () => {
     expect(trafficCount(TRAFFIC_METRES_PER_CAR * 500, 100)).toBe(100);
+  });
+});
+
+describe("Traffic density", () => {
+  it("doubles the cars when the lanes double", () => {
+    const small = traffic(loop(true), 1000).cars.length;
+    const large = traffic(loop(true, SIDE * 2), 1000).cars.length;
+    expect(large).toBeGreaterThanOrEqual(small * 2 - 1);
+    expect(large).toBeLessThanOrEqual(small * 2);
+  });
+
+  it("stops at the cap in a city with more lanes than it allows", () => {
+    expect(traffic(loop(true, SIDE * 4), 10).cars).toHaveLength(10);
+  });
+
+  it("spawns in London what its lane length asks for", () => {
+    const london = JSON.parse(
+      readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
+    ) as CityData;
+    const network = new RoadNetwork(london.roads, london.props.filter(isBlockade));
+    const connected = network.lanes
+      .map((lane, index) => ({ lane, index }))
+      .filter(
+        ({ index }) =>
+          network.exitsFrom(index, "end").length + network.exitsFrom(index, "start").length > 0,
+      )
+      .reduce((sum, { lane }) => sum + polylineLength(lane.points), 0);
+    const cars = new Traffic(
+      network,
+      TRAFFIC_MAX_CARS,
+      seeded(3),
+      ground(() => 0),
+    ).cars.length;
+    expect(cars).toBe(trafficCount(connected, TRAFFIC_MAX_CARS));
+    expect(cars).toBeLessThan(TRAFFIC_MAX_CARS);
+  });
+});
+
+describe("Traffic in the Driving School city", () => {
+  it("has no cars", () => {
+    const school = JSON.parse(
+      readFileSync(new URL("../../../shared/data/school.json", import.meta.url), "utf8"),
+    ) as CityData;
+    expect(traffic(school.roads, TRAFFIC_MAX_CARS).cars).toEqual([]);
   });
 });
 

@@ -48,6 +48,31 @@ describe("CrowdSpots", () => {
     });
   });
 
+  describe("with the same street as major and minor", () => {
+    const count = (overrides: Partial<Road>) =>
+      new CrowdSpots(
+        [
+          road(
+            [
+              [0, 0],
+              [3000, 0],
+            ],
+            overrides,
+          ),
+        ],
+        open,
+        { density: 0.25, spacing: 4 },
+      ).near(1500, 0, 1600, 5000).length;
+
+    it("puts more people on the major road", () => {
+      expect(count({ kind: "major" })).toBeGreaterThan(count({ kind: "minor" }) * 1.2);
+    });
+
+    it("keeps pedestrian streets as busy as minor roads", () => {
+      expect(count({ kind: "pedestrian" })).toBe(count({ kind: "minor" }));
+    });
+  });
+
   describe("with small groups", () => {
     const spots = new CrowdSpots(
       [
