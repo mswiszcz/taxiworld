@@ -34,6 +34,7 @@ import {
   dedupe,
   direction,
   distanceToSegment,
+  facesStreet,
   lerp,
   miterNormal,
   ringArea,
@@ -116,6 +117,7 @@ import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wall
 import { waterfrontGeometry } from "./waterfrontGeometry.ts";
 
 export const CHUNK_SIZE = 256;
+const FRONTAGE_REACH = 12;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
 export const KERB_RISE = 0.1;
@@ -771,7 +773,7 @@ function sliceParts(
   if (!slice.undercroft && style.kind !== "glass") {
     const ledges = quadGeometry(
       ledgeQuads(
-        slice,
+        frontages(slice, context.roads),
         exposed,
         ledgeLines(grid, context.detail.ledges),
         context.slices,
@@ -1277,6 +1279,20 @@ function chunkKey(ring: readonly Vec2[]): string {
   const cx = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
   const cy = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
   return `${Math.floor(cx / CHUNK_SIZE)},${Math.floor(cy / CHUNK_SIZE)}`;
+}
+
+function frontages(slice: SliceEnvelope, roads: RoadIndex): SliceEnvelope {
+  const { ring, edges } = slice;
+  const near = (x: number, y: number) => roads.near(x, y, FRONTAGE_REACH);
+  return {
+    ...slice,
+    edges: edges.map((edge, i) => ({
+      ...edge,
+      street:
+        edge.street ||
+        (edge.kind === "open" && facesStreet(ring[i]!, ring[(i + 1) % ring.length]!, near)),
+    })),
+  };
 }
 
 function buildBuildingChunks(

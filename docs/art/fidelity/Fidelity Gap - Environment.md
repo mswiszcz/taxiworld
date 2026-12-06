@@ -153,7 +153,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - Inputs are the `StoreyGrid` (`buildings/storeys.ts`) and the exposure `Stretch`es (`buildings/exposure.ts`), so ledges stop at neighbours.
   - Record ledges to the checker and extend I3/I4 to them.
 - **Pipeline:** procedural TS, like `coping`.
-- **Budget:** measured on London: ledges 125k tris on desktop, 72k on phone, 37k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
+- **Budget:** measured on London: ledges 169k tris on desktop, 97k on phone, 51k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
 - **Accept:**
   - The corner and drive-start framings show a shadow line at every floor on desktop.
   - Low (no shadow map) still shows the ledges by flat shading.

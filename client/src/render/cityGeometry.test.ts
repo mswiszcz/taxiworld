@@ -2374,3 +2374,44 @@ describe("Pass 2 road, plaza, and bridge fixes", () => {
     expect(roadVerts.some(([x]) => x < -2)).toBe(true);
   });
 });
+
+describe("storey ledges", () => {
+  const ledgeTris = (roadY: number) => {
+    const road = {
+      kind: "minor" as const,
+      width: 8,
+      bridge: false,
+      points: [
+        [-40, roadY],
+        [50, roadY],
+      ] as Vec2[],
+    };
+    let tris = 0;
+    buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ height: 15, base: 0, footprint: square(0, 0, 10) }],
+        roads: [road],
+      },
+      flat,
+      {
+        record: (_, piece) => {
+          if (piece.kind === "ledge") tris += piece.geometry.getAttribute("position").count / 3;
+        },
+      },
+    );
+    return tris;
+  };
+
+  describe("with a wall behind a wide pavement", () => {
+    it("still draws its ledges", () => {
+      expect(ledgeTris(-13)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("without a street in reach", () => {
+    it("draws none", () => {
+      expect(ledgeTris(-40)).toBe(0);
+    });
+  });
+});
