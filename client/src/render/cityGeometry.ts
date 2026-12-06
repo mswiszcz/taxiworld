@@ -82,30 +82,37 @@ import { bodyQuads } from "./buildings/decor/walls.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
   CORNICE,
-  steppedCornice,
   ledgeLines,
   ledgeQuads,
-  profileQuads,
   solidParts,
   type KeepOut,
   type LedgeSet,
   type Profile,
 } from "./buildings/decor/ledges.ts";
+import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
-import { baseLook, planPlots, plotAt, type PlotLook, type SlicePlots } from "./buildings/plots.ts";
+import {
+  baseLook,
+  besideWalls,
+  planPlots,
+  type Neighbour,
+  type PlotLook,
+  type SlicePlots,
+} from "./buildings/plots.ts";
+import { plotRoof } from "./buildings/roofPlots.ts";
 import {
   type RoofDeck,
   insetRing,
   roofFaces,
   sameShape,
-  splitFace,
   type HeightOnRoof,
   type RoofPoint,
 } from "./buildings/roofShape.ts";
 import {
   FLAT_UV,
   PLAIN,
+  clipSpans,
   faceUv,
   overhangRing,
   planUv,
@@ -684,26 +691,6 @@ function slabSpans(
   });
 }
 
-function clipSpans(current: readonly Span[], allowed: readonly Span[]): Span[] {
-  return current.flatMap(([from, to]) =>
-    allowed.flatMap(([low, high]): Span[] => {
-      const [start, end] = [Math.max(from, low), Math.min(to, high)];
-      return end - start > 1e-6 ? [[start, end]] : [];
-    }),
-  );
-}
-
-function withoutSpans(current: readonly Span[], removed: readonly Span[]): Span[] {
-  return removed.reduce<Span[]>(
-    (kept, [low, high]) =>
-      clipSpans(kept, [
-        [0, low],
-        [high, 1],
-      ]),
-    [...current],
-  );
-}
-
 function openSpans(
   [a, b]: [Vec2, Vec2],
   [oa, ob]: [Vec2, Vec2],
@@ -814,7 +801,9 @@ function sliceParts(
     if (ledges) parts.push(ledges);
     drawn("ledge", ledges);
   }
-  const pilasters = quadGeometry(pilasterQuads(slice, plots.joints, new Color(style.trim)));
+  const pilasters = quadGeometry(
+    pilasterQuads(slice, plots.joints, shopfronts, new Color(style.trim)),
+  );
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
   const shops = shopfrontMeshes(ring, shopfronts, start);
@@ -998,31 +987,17 @@ export function roofline(
     : undefined;
   const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const corniced = attic > 0;
-  const section = detail ? profile : profile.slice(1);
-  const finish = { color: new Color(style.trim), band };
-  const raised = plots.plots.flatMap(({ look, spans: own }) =>
-    look.course > 0
-      ? [{ height: look.course, spans: spans.map((open, i) => clipSpans(open, own[i]!)) }]
-      : [],
-  );
-  const level = spans.map((open, i) =>
-    raised.reduce((kept, { spans: steps }) => withoutSpans(kept, steps[i]!), [...open]),
-  );
   const cornice = corniced
-    ? quadGeometry([
-        ...profileQuads(ring, level, top - attic, section, finish),
-        ...raised.flatMap(({ height, spans: steps }) =>
-          profileQuads(
-            ring,
-            steps,
-            top - attic,
-            steppedCornice(section, height),
-            finish,
-            undefined,
-            () => true,
-          ),
+    ? quadGeometry(
+        corniceQuads(
+          ring,
+          spans,
+          top - attic,
+          detail ? profile : profile.slice(1),
+          { color: new Color(style.trim), band },
+          plots,
         ),
-      ])
+      )
     : undefined;
   const parapets = cornice ? [cornice] : [];
   const line = { parapets, roof, edges: [], chimneys: [], boxes: [] };
@@ -1159,7 +1134,6 @@ function roofGeometry(
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const gables: Gable[] = [];
   const quads: Quad[] = [];
-  const strips: BufferGeometry[] = [];
   for (const i of party) {
     const j = (i + 1) % ring.length;
     const [a, b] = [ring[i]!, ring[j]!];
@@ -1196,45 +1170,50 @@ function roofGeometry(
     style.roofShape === "mansard"
       ? { color: ZINC, surface: WALL_SURFACE.zinc }
       : { color: tiles.clone().multiplyScalar(0.9), surface: tileSurface };
-  for (const { edge, points } of roofFaces(ring, party, inner, eaves, ridge)) {
-    const corners = points.map(([p, h]) => at(p, h));
+  const cut: Quad[] = [];
+  for (const { edge, points, look, cut: split } of plotRoof(
+    ring,
+    roofFaces(ring, party, inner, eaves, ridge),
+    plots,
+  )) {
     if (edge < 0) {
-      quads.push({ corners, uv: points.map(([p]) => planUv(p)), facade: PLAIN, ...deck });
+      quads.push(...fan(points, ([p]) => planUv(p), deck.color, deck.surface));
       continue;
     }
     const a = ring[edge]!;
-    const b = ring[(edge + 1) % ring.length]!;
-    const d = direction(a, b);
+    const d = direction(a, ring[(edge + 1) % ring.length]!);
     const up: Vec2 = [-d[1], d[0]];
-    const joints = plots.joints.flatMap(({ edge: other, at }) =>
-      other === edge && at > 0 && at < 1 ? [at] : [],
+    const roof = look?.roof ?? style.roof;
+    (split ? cut : quads).push(
+      ...fan(
+        points,
+        ([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)],
+        new Color(roof),
+        roofSurface(roof),
+      ),
     );
-    const split = splitFace(points, [a, b], joints);
-    const bounds = split.length > 1 ? [0, ...joints.sort((p, q) => p - q), 1] : [0, 1];
-    const pieces = split.flatMap((piece, k): Quad[] => {
-      const roofColour = plotAt(plots, edge, (bounds[k]! + bounds[k + 1]!) / 2)?.look.roof;
-      const color = roofColour ? new Color(roofColour) : tiles;
-      const surface = roofColour ? roofSurface(roofColour) : tileSurface;
-      const uv = ([p, h]: RoofPoint): [number, number] => [
-        along(a, d, p),
-        Math.hypot(along(a, up, p), h - eaves),
-      ];
-      return piece.slice(2).map((_, m) => {
-        const fan = [piece[0]!, piece[m + 1]!, piece[m + 2]!];
-        return {
-          corners: fan.map(([p, h]) => at(p, h)),
-          uv: fan.map(uv),
-          color,
-          facade: PLAIN,
-          surface,
-        };
-      });
-    });
-    if (split.length === 1) quads.push(...pieces);
-    else strips.push(...[quadGeometry(pieces)].filter((strip) => strip !== undefined));
   }
-  const geometries = [quadGeometry(quads), ...strips].filter((part) => part !== undefined);
+  const geometries = [quadGeometry(quads), quadGeometry(cut)].filter((part) => part !== undefined);
   return geometries.length > 0 ? { geometries, rise, top: inner, gables } : undefined;
+}
+
+function fan(
+  points: readonly RoofPoint[],
+  uv: (point: RoofPoint) => [number, number],
+  color: Color,
+  surface: WallSurface,
+): Quad[] {
+  const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
+  return points.slice(2).map((_, m) => {
+    const corners = [points[0]!, points[m + 1]!, points[m + 2]!];
+    return {
+      corners: corners.map(([p, h]) => at(p, h)),
+      uv: corners.map(uv),
+      color,
+      facade: PLAIN,
+      surface,
+    };
+  });
 }
 
 export function parapetRing(ring: readonly Vec2[], party: ReadonlySet<number>): Vec2[] {
@@ -1429,6 +1408,19 @@ function buildBuildingChunks(
   const { record } = decor;
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints);
   const looks = new Map<number, PlotLook>();
+  const planned = new Map<number, Neighbour>();
+  const byId = new Map(env.slices.map((slice) => [slice.id, slice]));
+  const neighbour = (id: number): Neighbour | undefined => {
+    const other = byId.get(id);
+    return (
+      planned.get(id) ??
+      (other && {
+        ring: other.ring,
+        style: env.styles[other.building]!,
+        plan: { plots: [], joints: [] },
+      })
+    );
+  };
   for (const slice of env.slices) {
     const index = slice.building;
     const outline: SliceOutline = { id: slice.id, ring: slice.ring };
@@ -1436,8 +1428,17 @@ function buildBuildingChunks(
     const style = env.styles[index]!;
     const fronts = frontages(slice, context.roads);
     const keepOuts = context.keepOuts.get(slice.id) ?? [];
-    const plots = planPlots(fronts, exposed.get(slice.id)!, keepOuts, style, looks.get(index));
+    const exposure = exposed.get(slice.id)!;
+    const plots = planPlots(
+      fronts,
+      exposure,
+      keepOuts,
+      style,
+      looks.get(index),
+      besideWalls(slice.ring, slice.edges, exposure, neighbour),
+    );
     looks.set(index, plots.plots.at(-1)?.look ?? baseLook(style));
+    planned.set(slice.id, { ring: slice.ring, style, plan: plots });
     const drawing = sliceParts(
       slice,
       exposed.get(slice.id)!,

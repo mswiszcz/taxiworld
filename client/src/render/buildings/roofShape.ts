@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from "three";
 import type { Vec2 } from "@taxiworld/shared";
-import { direction, lerp } from "../cityMath.ts";
+import { direction } from "../cityMath.ts";
 import type { FacadeStyle } from "../facades.ts";
 
 export const PITCH_SLOPE = 0.75;
@@ -16,8 +16,6 @@ const MANSARD_INSET = 1.3;
 const ROOF_MAX_CORNERS = 12;
 
 const ROOF_TRIES = 3;
-const CONVEX_SLACK = 1e-6;
-const EAVE_SLACK = 0.5;
 
 export interface PitchedRoof {
   ring: Vec2[];
@@ -153,51 +151,6 @@ export function roofFaces(
     return { edge: -1, points: (upward ? [a, b, c] : [a, c, b]).map((p) => [p, ridge]) };
   });
   return [...slopes, ...cap];
-}
-
-export function splitFace(
-  points: readonly RoofPoint[],
-  [a, b]: readonly [Vec2, Vec2],
-  cuts: readonly number[],
-): RoofPoint[][] {
-  const axis = direction(a, b);
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const along = ([[x, y]]: RoofPoint) => (x - a[0]) * axis[0] + (y - a[1]) * axis[1];
-  const overEave = points.every(
-    (point) => along(point) > -EAVE_SLACK && along(point) < length + EAVE_SLACK,
-  );
-  if (!overEave || !convex(points)) return [[...points]];
-  const bounds = [-Infinity, ...cuts.map((at) => at * length), Infinity];
-  return bounds.slice(1).map((high, k) =>
-    keepSide(
-      keepSide(points, (point) => along(point) - bounds[k]!),
-      (point) => high - along(point),
-    ),
-  );
-}
-
-function convex(points: readonly RoofPoint[]): boolean {
-  const turns = points.map(([p], k) => {
-    const [q] = points[(k + 1) % points.length]!;
-    const [r] = points[(k + 2) % points.length]!;
-    return (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]);
-  });
-  return (
-    turns.every((turn) => turn >= -CONVEX_SLACK) || turns.every((turn) => turn <= CONVEX_SLACK)
-  );
-}
-
-function keepSide(points: readonly RoofPoint[], side: (point: RoofPoint) => number): RoofPoint[] {
-  return points.flatMap((p, k) => {
-    const q = points[(k + 1) % points.length]!;
-    const [sp, sq] = [side(p), side(q)];
-    const kept: RoofPoint[] = sp >= 0 ? [p] : [];
-    if (sp >= 0 !== sq >= 0) {
-      const t = sp / (sp - sq);
-      kept.push([[lerp(p[0][0], q[0][0], t), lerp(p[0][1], q[0][1], t)], lerp(p[1], q[1], t)]);
-    }
-    return kept;
-  });
 }
 
 export function surfaceUnder(faces: readonly RoofFace[]): HeightOnRoof {
