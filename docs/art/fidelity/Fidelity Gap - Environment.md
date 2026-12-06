@@ -312,13 +312,14 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - **Props:** `cafe_set` ≤ 120, `parasol` ≤ 60, `a_board` ≤ 16, `crate_stack`, `barrel` and `flower_cart`.
   - **Clusters per shop trade** (café, deli, florist), placed at the assigned bay with at least 2 m of walking line kept clear.
   - **Plazas:** 2 clusters per 400 m².
-  - **Embankment:** a lamp + bench + bin rhythm every 12 m.
+  - **Embankment:** a lamp + bench rhythm every 12 m (no bin: bins are server smashables).
 - **Budget:** about 1.5k instances, about 120k tris on desktop.
 - **Accept:**
   - No bare paved area over 25 × 25 m in `trafalgar`.
   - At least half of the shops in the pickup frame have dressing.
 - **Mobile:** scatter density per profile, as now.
 - **Deps:** Façades-plan Phase 3 entrances. Level design and crowd work keep hail kerbs clear (P0-13/14).
+- **Status (Phase 3.8):** ENV-17 mostly done. Six props, shop clusters by trade, plaza clusters and the embankment rhythm are in; see [[Client#Block dressing]]. Open: 39 % (not 50 %) of the shops in the pickup frame are dressed because their pavement is narrower than 2 m plus the cluster, and the `trafalgar` bare-area check has no city to run on. The atlas stays 1024.
 
 ### T11 · Waterfront kit and water tune: ENV-18, 19 (M, build + tune)
 

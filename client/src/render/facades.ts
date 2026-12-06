@@ -25,6 +25,49 @@ export const SHOP_PACKS: readonly ShopPack[] = [
   { tile: "london-shopfronts-9", fascia: [0.26, 0.26, 0.25, 0.25] },
 ];
 export const SHOP_VARIANTS = SHOP_PACKS.length * 4;
+
+export type Trade = "cafe" | "deli" | "florist" | "other";
+
+const SHOP_TRADES: readonly Trade[] = [
+  "cafe",
+  "other",
+  "florist",
+  "other",
+  "cafe",
+  "other",
+  "other",
+  "deli",
+  "other",
+  "cafe",
+  "other",
+  "other",
+  "other",
+  "other",
+  "deli",
+  "other",
+  "other",
+  "deli",
+  "cafe",
+  "other",
+  "other",
+  "florist",
+  "deli",
+  "other",
+  "other",
+  "other",
+  "other",
+  "cafe",
+  "cafe",
+  "other",
+  "other",
+  "cafe",
+  "florist",
+  "other",
+  "cafe",
+  "other",
+];
+
+export const shopTrade = (variant: number): Trade => SHOP_TRADES[variant] ?? "other";
 export const SHOP_SIGN_LINE = 0.75;
 export const SHOP_MASONRY_PERIOD = 5;
 

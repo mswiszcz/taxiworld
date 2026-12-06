@@ -10,7 +10,7 @@ import {
 import { distanceToSegment } from "./cityMath.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { facadeStyle } from "./facades.ts";
-import { scatterStreetLife, type ScatterCity, type ScatterWorld } from "./scatter.ts";
+import { RADIUS, scatterStreetLife, type ScatterCity, type ScatterWorld } from "./scatter.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -607,5 +607,23 @@ describe("canopy trees on minor roads", () => {
       open,
     );
     expect(items.filter((item) => item.kind.startsWith("tree"))).toEqual([]);
+  });
+});
+
+describe("tree clearance from a keepout", () => {
+  const city = { ...empty, roads: [avenue] };
+
+  it("keeps a whole crown away from the marked spot", () => {
+    const tree = scatterStreetLife(city, open).find(isTree)!;
+    const keepout = { position: [tree.position[0] + 1.5, tree.position[1]] as Vec2, radius: 0.1 };
+    const trees = scatterStreetLife(city, open, 1, [keepout]).filter(isTree);
+    expect(trees.length).toBeGreaterThan(0);
+    for (const item of trees) {
+      const gap = Math.hypot(
+        item.position[0] - keepout.position[0],
+        item.position[1] - keepout.position[1],
+      );
+      expect(gap).toBeGreaterThanOrEqual(RADIUS[item.kind] + keepout.radius);
+    }
   });
 });

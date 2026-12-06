@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { parseViews } from "./captureViews.ts";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const SIZE = { width: 1600, height: 900 };
@@ -13,6 +14,7 @@ const { values } = parseArgs({
   options: {
     url: { type: "string", default: "http://localhost:5173" },
     shots: { type: "string", default: "corner,pickup,traffic" },
+    views: { type: "string", default: "" },
     fx: { type: "string", default: "none" },
     profiles: { type: "string", default: "desktop,phone,low" },
     session: { type: "string", default: "tw-capture" },
@@ -61,19 +63,34 @@ const entries = [];
 try {
   browser("open", "about:blank");
   browser("set", "viewport", String(SIZE.width), String(SIZE.height));
-  for (const shot of list(values.shots)) {
-    for (const fx of list(values.fx)) {
-      for (const profile of list(values.profiles)) {
-        const name = [shot, fx === "none" ? undefined : fx, profile].filter(Boolean).join("-");
-        const query = new URLSearchParams({ shot, profile, ...(fx === "none" ? {} : { fx }) });
-        browser("open", `${values.url}/dev/camera.html?${query}`);
-        await waitForCamera();
-        const measured = evaluate("{ look: window.__camera.look(), stats: window.__camera.stats }");
-        browser("screenshot", join(out, `${name}.png`));
-        entries.push({ name, shot, fx, profile, ...(measured as object) });
-        console.log(`captured ${name}`);
-      }
-    }
+  const targets = list(values.shots).flatMap((shot) =>
+    list(values.fx).flatMap((fx) =>
+      list(values.profiles).map((profile) => ({
+        name: [shot, fx === "none" ? undefined : fx, profile].filter(Boolean).join("-"),
+        shot,
+        fx,
+        profile,
+        query: new URLSearchParams({ shot, profile, ...(fx === "none" ? {} : { fx }) }),
+      })),
+    ),
+  );
+  const views = parseViews(values.views).map(({ name, ...camera }) => ({
+    name,
+    shot: "free",
+    fx: "none",
+    profile: "desktop",
+    query: new URLSearchParams({
+      profile: "desktop",
+      ...Object.fromEntries(Object.entries(camera).map(([key, value]) => [key, String(value)])),
+    }),
+  }));
+  for (const { query, ...target } of [...targets, ...views]) {
+    browser("open", `${values.url}/dev/camera.html?${query}`);
+    await waitForCamera();
+    const measured = evaluate("{ look: window.__camera.look(), stats: window.__camera.stats }");
+    browser("screenshot", join(out, `${target.name}.png`));
+    entries.push({ ...target, ...(measured as object) });
+    console.log(`captured ${target.name}`);
   }
 } finally {
   browser("close");

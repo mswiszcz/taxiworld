@@ -400,10 +400,12 @@ export class CityView {
       {
         isFree: (x, y, r) =>
           !world.isBlocked(x, y, r) && !world.isInWater(x, y) && !shut.contains(x, y, r),
+        isWater: (x, y) => world.isInWater(x, y),
       },
       settings.density,
       keepouts,
       geometry.crossings,
+      geometry.shops,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();

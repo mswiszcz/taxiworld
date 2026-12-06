@@ -80,6 +80,10 @@ PALETTE = {
     "sausage": ("#B5452B", 0.7),
     "void": ("#08090B", 0.9),
     "banner": ("#1FB8B0", 0.8),
+    "crate_wood": ("#C99A5B", 0.85),
+    "crate_dark": ("#8A5E34", 0.85),
+    "tomato": ("#E8412B", 0.8),
+    "chalk": ("#2B3036", 0.9),
 }
 
 
@@ -1061,6 +1065,155 @@ def bike_rack():
     return join("bike_rack", bike_rack_parts())
 
 
+def cafe_chair(name, y, facing, detailed):
+    """A bistro chair centred at `y`, its back on the far side from the table (`facing` = -1 for y > 0)."""
+    back_y = y - facing * 0.19
+    parts = [
+        block(f"{name}_seat", (0.42, 0.42, 0.05), (0, y, 0.45), "bench_wood"),
+        block(f"{name}_back", (0.42, 0.05, 0.4), (0, back_y, 0.7), "bench_wood"),
+    ]
+    if detailed:
+        parts += [block(f"{name}_leg{sx}{sy}", (0.04, 0.04, 0.43), (0.18 * sx, y + 0.18 * sy, 0.215), "wood") for sx in (-1, 1) for sy in (-1, 1)]
+        parts.append(block(f"{name}_rail", (0.36, 0.03, 0.05), (0, back_y, 0.56), "iron"))
+    else:
+        for sy in (-1, 1):
+            side = [(-0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.43), (-0.21, y + 0.18 * sy, 0.43)]
+            parts += [face_quad(f"{name}_leg{sy}", side, "wood"), face_quad(f"{name}_leg_back{sy}", list(reversed(side)), "wood")]
+    return parts
+
+
+def cafe_set_parts(detailed=True):
+    segments = 10 if detailed else 5
+    parts = [
+        cylinder("table_top", 0.4, 0.04, (0, 0, 0.7), M("white"), segments=segments),
+        strut("pedestal", (0, 0, 0.04), (0, 0, 0.7), 0.035, "iron", 4 if detailed else 3),
+    ]
+    if detailed:
+        parts.append(cylinder("table_base", 0.22, 0.04, (0, 0, 0), M("iron"), segments=10))
+    else:
+        parts.append(block("table_base", (0.3, 0.3, 0.04), (0, 0, 0.02), "iron"))
+    parts += cafe_chair("chair_a", 0.62, -1, detailed) + cafe_chair("chair_b", -0.62, 1, detailed)
+    return parts
+
+
+def cafe_set():
+    return join("cafe_set", cafe_set_parts())
+
+
+def parasol_parts(detailed=True):
+    segments = 8
+    bm = bmesh.new()
+    apex = bm.verts.new((0, 0, 2.62))
+    under = bm.verts.new((0, 0, 2.5))
+    mid = [bm.verts.new((0.6 * math.cos(2 * math.pi * i / segments), 0.6 * math.sin(2 * math.pi * i / segments), 2.5)) for i in range(segments)]
+    rim = [bm.verts.new((1.2 * math.cos(2 * math.pi * i / segments), 1.2 * math.sin(2 * math.pi * i / segments), 2.1)) for i in range(segments)]
+    for i in range(segments):
+        k = (i + 1) % segments
+        bm.faces.new((apex, mid[i], mid[k]))
+        bm.faces.new((mid[i], rim[i], rim[k], mid[k]))
+        bm.faces.new((under, rim[k], rim[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    parts = [
+        _object("canopy", bm, M("white")),
+        strut("pole", (0, 0, 0.06), (0, 0, 2.55), 0.035, "iron", 4 if detailed else 3),
+        block("base", (0.5, 0.5, 0.06), (0, 0, 0.03), "iron"),
+    ]
+    if detailed:
+        parts.append(sphere("finial", 0.05, (0, 0, 2.66), M("iron"), subdivisions=1))
+    return parts
+
+
+def parasol():
+    return join("parasol", parasol_parts())
+
+
+def a_board_parts(detailed=True):
+    height = 0.86
+
+    def on_panel(side, z, lift):
+        return (0.28 - 0.26 * z / height) * side + lift * side
+
+    parts = []
+    for side in (1, -1):
+        corners = [(on_panel(side, 0.0, 0), -0.26, 0.0), (on_panel(side, 0.0, 0), 0.26, 0.0), (on_panel(side, height, 0), 0.26, height), (on_panel(side, height, 0), -0.26, height)]
+        facing = corners if side > 0 else list(reversed(corners))
+        parts += [face_quad(f"panel_{side}", facing, "wood"), face_quad(f"panel_back_{side}", list(reversed(facing)), "wood")]
+        for name, half, z0, z1, lift, role in (("chalk", 0.21, 0.12, 0.74, 0.012, "chalk"), ("scrawl", 0.13, 0.36, 0.52, 0.02, "white")):
+            quad = [(on_panel(side, z0, lift), -half, z0), (on_panel(side, z0, lift), half, z0), (on_panel(side, z1, lift), half, z1), (on_panel(side, z1, lift), -half, z1)]
+            parts.append(face_quad(f"{name}_{side}", quad if side > 0 else list(reversed(quad)), role))
+    if detailed:
+        parts.append(block("hinge", (0.08, 0.5, 0.04), (0, 0, 0.84), "wood"))
+    return parts
+
+
+def a_board():
+    return join("a_board", a_board_parts())
+
+
+def crate(name, size, centre, role="crate_wood", rot=(0, 0, 0), detailed=True):
+    parts = [block(name, size, centre, role, rot)]
+    if detailed:
+        for dz in (-0.08, 0.08):
+            parts.append(block(f"{name}_slat{dz}", (size[0] + 0.02, size[1] + 0.02, 0.03), (centre[0], centre[1], centre[2] + dz), "crate_dark", rot))
+    return parts
+
+
+def crate_stack_parts(detailed=True):
+    parts = []
+    for i, y in enumerate((-0.32, 0.32)):
+        parts += crate(f"crate{i}", (0.42, 0.6, 0.32), (0, y, 0.16), detailed=detailed)
+    parts += crate("crate_top", (0.42, 0.6, 0.3), (0, 0.0, 0.47), rot=(0, 0, 0.2), detailed=detailed)
+    for i, (y, role) in enumerate(((-0.32, "tomato"), (0.32, "orange"))):
+        if detailed:
+            parts.append(lump(f"produce{i}", (0, y, 0.36), (0.18, 0.26, 0.09), role, 160 + i, subdivisions=1, jitter=0.06))
+        else:
+            parts.append(box(f"produce{i}", (0.34, 0.5, 0.08), (0, y, 0.32), M(role), taper=0.7))
+    return parts
+
+
+def crate_stack():
+    return join("crate_stack", crate_stack_parts())
+
+
+def barrel_parts(detailed=True):
+    segments = 12 if detailed else 8
+    if detailed:
+        profile = [(0.27, 0.0, "wood"), (0.33, 0.14, "iron"), (0.34, 0.22, "wood"), (0.36, 0.42, "wood"), (0.355, 0.5, "iron"), (0.34, 0.62, "wood"), (0.33, 0.72, "iron"), (0.27, 0.85, "wood")]
+    else:
+        profile = [(0.27, 0.0, "wood"), (0.355, 0.34, "iron"), (0.355, 0.52, "wood"), (0.27, 0.85, "wood")]
+    return [lathe("barrel", profile, segments, "crate_dark", math.pi / segments)]
+
+
+def barrel():
+    return join("barrel", barrel_parts())
+
+
+def flower_cart_parts(detailed=True):
+    parts = [
+        block("bed", (0.8, 1.5, 0.3), (0, 0, 0.62), "cart_yellow"),
+        block("lip", (0.88, 1.58, 0.05), (0, 0, 0.79), "cart_yellow_dark"),
+        block("bed_floor", (0.7, 1.4, 0.04), (0, 0, 0.46), "cart_yellow_dark"),
+        strut("handle_a", (-0.4, 0.55, 0.7), (-1.0, 0.55, 0.78), 0.025, "iron", 4 if detailed else 3),
+        strut("handle_b", (-0.4, -0.55, 0.7), (-1.0, -0.55, 0.78), 0.025, "iron", 4 if detailed else 3),
+        strut("prop_leg", (0.3, 0, 0.0), (0.3, 0, 0.47), 0.025, "iron", 4 if detailed else 3),
+        block("greens", (0.7, 1.35, 0.06), (0, 0, 0.84), "leaf_dark"),
+    ]
+    for y in (-0.84, 0.84):
+        parts.append(cylinder(f"tyre{y}", 0.33, 0.14, (0, y - 0.07, 0.33), M("black"), segments=10 if detailed else 6, axis="Y"))
+    for i, (x, y, role) in enumerate(((0.18, -0.48, "red"), (-0.16, -0.16, "yellow"), (0.18, 0.16, "pink"), (-0.16, 0.48, "lilac"))):
+        if detailed:
+            parts.append(lump(f"bloom{i}", (x, y, 0.98), (0.2, 0.2, 0.17), role, 170 + i, subdivisions=1, jitter=0.1))
+        else:
+            parts.append(box(f"bloom{i}", (0.32, 0.3, 0.2), (x, y, 0.87), M(role), taper=0.5))
+    parts.append(strut("pole", (-0.3, 0, 0.84), (-0.3, 0, 2.05), 0.03, "chrome", 4 if detailed else 3))
+    parts.append(block("awning", (1.0, 1.7, 0.05), (-0.3, 0, 2.05), "orange"))
+    return parts
+
+
+def flower_cart():
+    return join("flower_cart", flower_cart_parts())
+
+
 HIGH = {
     "tree_round": tree_round,
     "tree_tall": tree_tall,
@@ -1084,6 +1237,12 @@ HIGH = {
     "street_sign": street_sign,
     "banner_pole": banner_pole,
     "bike_rack": bike_rack,
+    "cafe_set": cafe_set,
+    "parasol": parasol,
+    "a_board": a_board,
+    "crate_stack": crate_stack,
+    "barrel": barrel,
+    "flower_cart": flower_cart,
     **{role: (lambda role=role: join(role, signal_lamp(role))) for role in SIGNAL_LENSES},
 }
 

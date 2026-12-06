@@ -31,13 +31,19 @@ from city_props import (  # noqa: E402
     HIGH,
     M,
     SIGNAL_LENSES,
+    a_board_parts,
+    barrel_parts,
     block,
     banner_pole_parts,
     bike_rack_parts,
+    cafe_set_parts,
     canopy_arc,
+    crate_stack_parts,
     face_quad,
+    flower_cart_parts,
     guard_rail_parts,
     lathe,
+    parasol_parts,
     preview,
     prism,
     signal_lamp,
@@ -380,6 +386,12 @@ LOW = {
     "street_sign": (furniture(street_sign_parts, capped_at=2.3), 0.05, 1.0),
     "banner_pole": (furniture(banner_pole_parts), 0.08, 1.0),
     "bike_rack": (furniture(bike_rack_parts), 0.1, 1.0),
+    "cafe_set": (furniture(cafe_set_parts), 0.06, 0.3),
+    "parasol": (furniture(parasol_parts), 0.08, 0.1),
+    "a_board": (furniture(a_board_parts), 0.04, 0.4),
+    "crate_stack": (furniture(crate_stack_parts), 0.05, 0.3),
+    "barrel": (furniture(barrel_parts), 0.05, 0.25),
+    "flower_cart": (furniture(flower_cart_parts), 0.06, 0.3),
     **{role: ((lambda role=role: signal_lamp(role)), 0.03, 12.0) for role in SIGNAL_LENSES},
 }
 """name -> (low builder, cage extrusion in metres, texel density weight)."""
@@ -477,6 +489,7 @@ def layout(weights):
     while high - low > 0.25:
         mid = (low + high) / 2
         low, high = (mid, high) if place(mid) else (low, mid)
+    print(f"[atlas] layout scale {low:.2f}")
     return place(low)
 
 
@@ -655,7 +668,7 @@ def main():
         street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
 
 
-SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "window_box", "tree_round_far", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack"]
+SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "window_box", "tree_round_far", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"]
 
 if __name__ == "__main__":
     main()
