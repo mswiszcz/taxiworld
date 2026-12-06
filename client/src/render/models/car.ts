@@ -35,7 +35,7 @@ import { BodyDynamics } from "../suspension.ts";
 import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
-import { box, paint, reflectSky } from "./parts.ts";
+import { box, paint, REFLECTION, reflectSky } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
@@ -63,7 +63,6 @@ const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
 const PAINT_ROUGHNESS = 0.37;
 const PAINT_METALNESS = 0.12;
-const REFLECTION = { paint: 1, chrome: 1.3, glass: 1.4 } as const;
 const GOLD_PAINT = reflectSky(paint("#d9a930", 0.25, 0.85), REFLECTION.paint);
 const CHROME = reflectSky(paint("#e3e7ec", 0.2, 0.9), REFLECTION.chrome);
 const ROYAL_TRIM = new MeshStandardMaterial({

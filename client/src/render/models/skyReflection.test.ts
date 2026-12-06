@@ -1,6 +1,7 @@
 import { MeshStandardMaterial, Texture } from "three";
 import { afterEach, describe, expect, it } from "vitest";
-import { reflectSky, setSkyReflection } from "./parts.ts";
+import { bakedMaterial, reflectSky, setSkyReflection } from "./parts.ts";
+import { tintMaterial } from "./tint.ts";
 
 describe("reflectSky", () => {
   afterEach(() => setSkyReflection(null));
@@ -28,6 +29,16 @@ describe("reflectSky", () => {
       const material = reflectSky(new MeshStandardMaterial(), 1);
       setSkyReflection(null);
       expect(material.envMap).toBeNull();
+    });
+  });
+
+  describe("with the shared rival cab and traffic paint", () => {
+    it("takes the sky with the own cab", () => {
+      const sky = new Texture();
+      setSkyReflection(sky);
+      expect(bakedMaterial.envMap).toBe(sky);
+      expect(tintMaterial.envMap).toBe(sky);
+      expect(bakedMaterial.envMapIntensity).toBe(tintMaterial.envMapIntensity);
     });
   });
 

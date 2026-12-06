@@ -60,7 +60,7 @@ import {
   puddleGeometry,
   umbrellaGeometry,
 } from "./models/effects.ts";
-import { bakeCabParts, bakedMaterial } from "./models/parts.ts";
+import { bakeCabParts, bakedMaterial, REFLECTION, reflectSky } from "./models/parts.ts";
 import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
 import { tintMaterial } from "./models/tint.ts";
 import {
@@ -585,7 +585,7 @@ export class WorldView {
   private cabMaterial(map: Texture): MeshStandardMaterial {
     let material = this.cabMaterials.get(map);
     if (!material) {
-      material = this.own(bakedMaterial.clone());
+      material = this.own(reflectSky(bakedMaterial.clone(), REFLECTION.paint));
       material.map = map;
       this.cabMaterials.set(map, material);
     }

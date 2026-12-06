@@ -9,13 +9,17 @@ import {
   type BufferGeometry,
   type Object3D,
 } from "three";
+import { REFLECTION, reflectSky } from "./parts.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-export const tintMaterial = new MeshStandardMaterial({
-  vertexColors: true,
-  roughness: 0.6,
-  flatShading: true,
-});
+export const tintMaterial = reflectSky(
+  new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.6,
+    flatShading: true,
+  }),
+  REFLECTION.paint,
+);
 tintMaterial.onBeforeCompile = (shader) => {
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "#include <common>\nattribute float tint;")

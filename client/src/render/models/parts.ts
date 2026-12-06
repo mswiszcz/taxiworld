@@ -14,6 +14,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+export const REFLECTION = { paint: 1, chrome: 1.3, glass: 1.4 } as const;
+
 const materials = new Map<string, MeshStandardMaterial>();
 const skyReflective = new Set<MeshStandardMaterial>();
 let skyReflection: Texture | null = null;
@@ -82,11 +84,14 @@ export function cylinder(
   return mesh(new CylinderGeometry(radiusTop, radiusBottom, height, segments), material, position);
 }
 
-export const bakedMaterial = new MeshStandardMaterial({
-  vertexColors: true,
-  roughness: 0.55,
-  flatShading: true,
-});
+export const bakedMaterial = reflectSky(
+  new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.55,
+    flatShading: true,
+  }),
+  REFLECTION.paint,
+);
 
 export function bakeGeometry(group: Object3D): BufferGeometry {
   const [part] = bakeParts(group, false);
