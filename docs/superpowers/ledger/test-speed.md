@@ -16,15 +16,24 @@ A full local run on 2026-12-06 (load average 95): 5,855 tests, 3:01 wall, about 
 
 ## Tasks
 
-| #   | Task                                                      | Tier   | Branch    | Status     | Verified SHA | Next action |
-| --- | --------------------------------------------------------- | ------ | --------- | ---------- | ------------ | ----------- |
-| A   | `city` project, one ratchet file per city, shared drawing | haiku  | `ts-city` | dispatched |              | verify      |
-| B   | Measure PGlite start and migrations, snapshot if it pays  | opus   | `ts-db`   | dispatched |              | verify      |
-| C   | Docs                                                      | haiku  |           | blocked    |              | after A, B  |
-| D   | Review of the merged range                                | sonnet |           | blocked    |              | after A, B  |
-| E   | Remote gate on the merge result                           | lead   |           | blocked    |              | after D     |
+| #   | Task                                                      | Tier   | Branch      | Status     | Verified SHA | Next action |
+| --- | --------------------------------------------------------- | ------ | ----------- | ---------- | ------------ | ----------- |
+| A   | `city` project, one ratchet file per city, shared drawing | haiku  | `ts-city`   | merged     | 79253b39     | none        |
+| B   | Measure PGlite start and migrations, snapshot if it pays  | opus   | `ts-db`     | merged     | ae0bac7f     | none        |
+| C   | Docs                                                      | haiku  | integration | dispatched |              | verify      |
+| D   | Review of the merged range                                | sonnet |             | dispatched |              | read report |
+| E   | Remote gate on the merge result                           | lead   |             | blocked    |              | after C, D  |
+
+## Measurements
+
+Laptop under load (load average 45–63), so compare ratios.
+
+- City tests: 15 files, 142 s CPU, 53 s wall before; 5 files, 98 s CPU, 104 s wall after. London's four checks now run in one file, one after another.
+- `startTestDatabase()`: 2.1–2.9 s per call before (`PGlite.create` 1.8–2.5 s, `migrate` 0.2–0.3 s); loading the migrated dump 0.2–0.4 s. Server project 48 s before, 34–41 s after.
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier  | Kind | Task                | Wall time | Outcome | Notes                                                                                                           |
+| --- | ----- | ---- | ------------------- | --------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | impl | A city project      | 9 min     | clean   | deleted the old files by explicit list after the brief's glob also matched the new names (brief gap, no effect) |
+| 2   | opus  | impl | B database snapshot | 11 min    | clean   | kept `migrate` on every call so a bad snapshot cannot yield an unmigrated database                              |
