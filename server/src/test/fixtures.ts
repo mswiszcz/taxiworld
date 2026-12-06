@@ -7,7 +7,8 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import type { CabProfile } from "../game/cab.ts";
-import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
+import { tierColor } from "../game/customers.ts";
+import { createCityRuntime, type CityRuntime, type Simulation } from "../game/simulation.ts";
 
 const SQUARE = 400;
 
@@ -129,4 +130,14 @@ export function seededRandom(seed = 42): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
   };
+}
+
+export function regularCustomers(sim: Simulation): void {
+  for (const customer of sim.customers.all) {
+    Object.assign(customer, {
+      passenger: "regular",
+      later: [],
+      color: tierColor(customer.distance),
+    });
+  }
 }

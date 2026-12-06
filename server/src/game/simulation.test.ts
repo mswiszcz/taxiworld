@@ -20,7 +20,7 @@ import {
   type Prop,
 } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildTestCity, profileFor, seededRandom } from "../test/fixtures.ts";
+import { buildTestCity, profileFor, regularCustomers, seededRandom } from "../test/fixtures.ts";
 import {
   join,
   ofKind,
@@ -396,7 +396,8 @@ describe("Simulation", () => {
         const [x, y] = landmarks[customer.destinationIndex]!.position;
         const distance = Math.hypot(x - customer.position[0], y - customer.position[1]);
         expect(distance).toBeGreaterThanOrEqual(CUSTOMERS.minFareDistance);
-        const tier = CUSTOMER_TIERS.find((t) => distance <= t.maxDistance)!;
+        const total = customer.later.reduce((sum, leg) => sum + leg.distance, distance);
+        const tier = CUSTOMER_TIERS.find((t) => total <= t.maxDistance)!;
         expect(customer.color).toBe(tier.color);
       }
     });
@@ -406,6 +407,7 @@ describe("Simulation", () => {
     it("picks up when stopped nearby", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      regularCustomers(sim);
       const customer = waitingCustomer(sim);
       park(cab, [customer.position[0] + 3, customer.position[1]]);
       expect(ofKind(sim.step(), "pickup")).toEqual([
@@ -444,6 +446,7 @@ describe("Simulation", () => {
       const { sim } = setup();
       const a = join(sim, "a");
       const b = join(sim, "b", { car: "hatch" });
+      regularCustomers(sim);
       const customer = waitingCustomer(sim);
       park(a, [customer.position[0], customer.position[1] + 4.5]);
       park(b, [customer.position[0], customer.position[1] - 4.5]);
@@ -459,6 +462,7 @@ describe("Simulation", () => {
     it("pays and rates a speedy fare", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      regularCustomers(sim);
       const fare = pickUp(sim, cab);
       const timeBefore = cab.timeLeft;
       const [x, y] = dropoffOf(cab);
@@ -646,6 +650,7 @@ describe("Simulation", () => {
 
     function carrier(sim: Simulation, car: CarId = "cabbie"): Cab {
       const cab = join(sim, "a", { car });
+      regularCustomers(sim);
       pickUp(sim, cab);
       return cab;
     }
@@ -788,6 +793,7 @@ describe("Simulation", () => {
 
   describe("when the shift clock runs out", () => {
     function earnAndFinish(sim: Simulation, cab: Cab): GameEvent[] {
+      regularCustomers(sim);
       pickUp(sim, cab);
       deliver(sim, cab);
       return run(sim, FIRST_SHIFT_SECONDS + TIME_BONUS.speedy);

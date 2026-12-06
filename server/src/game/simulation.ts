@@ -5,8 +5,6 @@ import {
   CollisionWorld,
   DRIVER_IDS,
   DROPOFF_RADIUS,
-  FARE_BASE,
-  FARE_PER_METER,
   FIRST_SHIFT_SECONDS,
   IDLE_INPUT,
   INTEREST_RADIUS,
@@ -24,8 +22,8 @@ import {
   STOPPED_SPEED,
   TICK_DT,
   TICK_RATE,
-  TIME_BONUS,
   TIPS,
+  TOURIST,
   TRAFFIC_MAX_CARS,
   WALLET,
   WORLD_BOT_FILL,
@@ -63,7 +61,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
-import type { Cab, CabProfile } from "./cab.ts";
+import type { Cab, CabProfile, Fare } from "./cab.ts";
 import { CoinField, coinTarget } from "./coins.ts";
 import { InputQueue } from "./inputQueue.ts";
 import {
@@ -74,6 +72,16 @@ import {
   type Watcher,
 } from "./customers.ts";
 import { FareTimes, fareTimeLimit } from "./fareTime.ts";
+import {
+  fareTip,
+  nextLeg,
+  openFare,
+  roundCents,
+  scare,
+  settle,
+  sight,
+  tipFactor,
+} from "./fares.ts";
 import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
 import type { AdBonusIssuer, ShiftOutcome, ShiftSink } from "./progress.ts";
 import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
@@ -206,10 +214,6 @@ function mergeSteps(first: StepResult, second: StepResult): StepResult {
     airTime: Math.max(first.airTime, second.airTime),
     smashed: [...first.smashed, ...second.smashed],
   };
-}
-
-function roundCents(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 interface BankedShift {
@@ -441,7 +445,11 @@ export class Simulation implements ItemContext {
     );
     this.restoreProps();
     const collisions = this.collide();
-    for (const cab of this.byNet.values()) this.observeTips(cab, collisions.get(cab.net)!);
+    for (const cab of this.byNet.values()) {
+      const collided = collisions.get(cab.net)!;
+      this.observeTips(cab, collided);
+      this.observePassenger(cab, collided);
+    }
     this.collectParcels();
     this.collectCoins();
     this.items.step(TICK_DT);
@@ -488,7 +496,7 @@ export class Simulation implements ItemContext {
       onShift: cab.onShift,
       parked: cab.parked,
       airborne: car.airborne,
-      vip: false,
+      vip: cab.fare?.passenger === "vip",
       tier: cabTier(cab.streak),
       effects: cab.effects.map((effect) => effect.kind),
     };
@@ -508,9 +516,9 @@ export class Simulation implements ItemContext {
         timeLeft: cab.fare.timeLeft,
         timeLimit: cab.fare.timeLimit,
         tips: cab.fare.tips,
-        passenger: "regular",
-        bonus: 0,
-        stopsLeft: 0,
+        passenger: cab.fare.passenger,
+        bonus: cab.fare.bonus,
+        stopsLeft: cab.fare.later.length,
       },
       item: cab.item,
       effects: cab.effects.map((effect) => ({ ...effect })),
@@ -730,11 +738,8 @@ export class Simulation implements ItemContext {
       this.restores.push({ index, at: this.now + PROP_RESPAWN_SECONDS });
     }
     for (const prop of props) this.events.push({ kind: "propBroken", net: cab.net, prop });
-    if (!cab.fare) return;
-    const award = cab.tips.pay("smash", this.now);
-    cab.fare.tips = roundCents(cab.fare.tips + award.amount);
-    this.events.push({ kind: "tip", net: cab.net, ...award });
-    this.rewardTip(cab, award);
+    if (!cab.fare || tipFactor(cab.fare) === 0) return;
+    this.payFareTip(cab, cab.fare, cab.tips.pay("smash", this.now));
   }
 
   private restoreProps(): void {
@@ -815,6 +820,8 @@ export class Simulation implements ItemContext {
       destination: fare.destination,
       destinationIndex: fare.destinationIndex,
       distance: fare.distance,
+      passenger: fare.passenger,
+      later: fare.later,
       carried: { timeLimit: fare.timeLimit, timeLeft: fare.timeLeft },
       position,
       reservedFor: attacker.net,
@@ -879,15 +886,39 @@ export class Simulation implements ItemContext {
       landed: cab.lastStep.landed,
       airTime: cab.lastStep.airTime,
       airborne: cab.car.airborne,
-      carryingFare: cab.fare !== null,
+      carryingFare: tipFactor(cab.fare) > 0,
       clearedObstacle,
       nearObstacles: near,
       collidedObstacles: collided,
     });
-    for (const award of awards) {
-      cab.fare!.tips = roundCents(cab.fare!.tips + award.amount);
-      this.events.push({ kind: "tip", net: cab.net, ...award });
-      this.rewardTip(cab, award);
+    for (const award of awards) this.payFareTip(cab, cab.fare!, award);
+  }
+
+  private payFareTip(cab: Cab, fare: Fare, award: TipAward): void {
+    const tip = fareTip(fare, award);
+    fare.tips = roundCents(fare.tips + tip.amount);
+    this.events.push({ kind: "tip", net: cab.net, ...tip });
+    this.rewardTip(cab, tip);
+  }
+
+  private observePassenger(cab: Cab, collided: ReadonlySet<string>): void {
+    const fare = cab.fare;
+    if (!fare) return;
+    const { hitWall, splashed, landed, airTime } = cab.lastStep;
+    const shaken =
+      collided.size > 0 || hitWall || splashed || (landed && airTime >= TIPS.air.minAirSeconds);
+    if (shaken && scare(fare, this.now)) {
+      this.events.push({ kind: "scare", net: cab.net, bonus: fare.bonus });
+    }
+    const { landmarks } = this.options.city.data;
+    for (const landmark of sight(fare, landmarks, [cab.car.x, cab.car.y])) {
+      this.events.push({
+        kind: "sight",
+        net: cab.net,
+        landmark,
+        amount: TOURIST.sightTip,
+        bonus: fare.bonus,
+      });
     }
   }
 
@@ -969,23 +1000,18 @@ export class Simulation implements ItemContext {
     const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
     if (!customer) return;
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
-    const timeLimit = customer.carried?.timeLimit ?? this.fareTimeFor(customer);
-    cab.fare = {
-      customerId: customer.id,
-      destination: customer.destination,
-      destinationIndex: customer.destinationIndex,
-      distance: customer.distance,
-      timeLimit,
-      timeLeft: customer.carried?.timeLeft ?? timeLimit,
-      tips: 0,
-      aboardSeconds: 0,
-    };
+    cab.fare = openFare(
+      customer,
+      () => this.fareTimeFor(customer),
+      this.options.city.data.landmarks,
+      [cab.car.x, cab.car.y],
+    );
     this.events.push({
       kind: "pickup",
       net: cab.net,
       customerId: customer.id,
-      passenger: "regular",
-      stops: 1,
+      passenger: customer.passenger,
+      stops: cab.fare.stops,
     });
   }
 
@@ -1001,15 +1027,18 @@ export class Simulation implements ItemContext {
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
     const shared = this.sharesClock(cab);
-    const fareMoney = roundCents(FARE_BASE + fare.distance * FARE_PER_METER + fare.tips);
-    const overtimeCut =
-      shared && this.inOvertime(cab) ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
+    const overtime = shared && this.inOvertime(cab);
+    const { fareMoney, tips, bonus, timeBonus: earnedTime } = settle(fare, rating);
+    const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
     const earned = roundCents(fareMoney - overtimeCut);
-    const timeBonus = shared ? 0 : TIME_BONUS[rating];
+    const timeBonus = shared ? 0 : earnedTime;
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
-    this.endFare(cab);
+    if (rating === "speedy") cab.stats.speedy++;
+    const continues = fare.later.length > 0 && !overtime;
+    if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
+    else this.endFare(cab);
     this.events.push({
       kind: "dropoff",
       net: cab.net,
@@ -1017,15 +1046,20 @@ export class Simulation implements ItemContext {
       earned,
       timeBonus,
       overtimeCut,
-      passenger: "regular",
-      tips: fare.tips,
-      bonus: 0,
-      stopsLeft: 0,
-      next: null,
+      passenger: fare.passenger,
+      tips,
+      bonus,
+      stopsLeft: continues ? fare.later.length + 1 : 0,
+      next: continues ? fare.destinationIndex : null,
     });
+    if (continues) return;
     cab.stats.fares++;
-    if (rating === "speedy") cab.stats.speedy++;
     this.checkMission(cab);
+  }
+
+  private legTime(from: number, to: number): number {
+    const { graph, dropoffs } = this.options.city;
+    return fareTimeLimit(graph, dropoffs[from]!, dropoffs[to]!);
   }
 
   private contested(cab: Cab, [x, y]: Vec2): boolean {

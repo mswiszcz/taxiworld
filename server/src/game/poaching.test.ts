@@ -1,7 +1,18 @@
-import { POACH, PICKUP_RADIUS, TIPS, type GameEvent } from "@taxiworld/shared";
+import {
+  NERVOUS,
+  POACH,
+  PICKUP_RADIUS,
+  TICK_DT,
+  TIPS,
+  VIP,
+  baseFare,
+  type GameEvent,
+} from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
+import { buildTestCity, regularCustomers } from "../test/fixtures.ts";
 import { carrying, join, ofKind, park, run, setup } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
+import { tierColor, type Leg } from "./customers.ts";
 import type { Simulation } from "./simulation.ts";
 
 function ram(sim: Simulation, attacker: Cab, victim: Cab, speed: number): GameEvent[] {
@@ -15,6 +26,7 @@ function duel(attackerOverrides = {}) {
   const { sim } = setup();
   const victim = join(sim, "victim");
   const attacker = join(sim, "attacker", attackerOverrides);
+  regularCustomers(sim);
   const fare = carrying(sim, victim);
   attacker.fare = null;
   return { sim, attacker, victim, fare };
@@ -162,6 +174,115 @@ describe("poaching", () => {
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
       attacker.lastPoachAt = sim.now - POACH.botCooldownSeconds;
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(1);
+    });
+  });
+
+  describe("with a VIP aboard", () => {
+    function vipDuel(aboardSeconds = 5) {
+      const setup = duel();
+      Object.assign(setup.fare, { passenger: "vip", aboardSeconds });
+      return setup;
+    }
+
+    const softRam = POACH.minClosingSpeed * 0.6;
+
+    it("falls to a softer ram", () => {
+      const { sim, attacker, victim } = vipDuel();
+      expect(ofKind(ram(sim, attacker, victim, softRam), "poach")).toHaveLength(1);
+    });
+
+    it("keeps a regular aboard at that speed", () => {
+      const { sim, attacker, victim } = duel();
+      expect(ofKind(ram(sim, attacker, victim, softRam), "poach")).toEqual([]);
+    });
+
+    it.each([
+      ["vip", VIP.pickupImmunitySeconds - 0.1, 0],
+      ["vip", VIP.pickupImmunitySeconds, 1],
+      ["regular", POACH.pickupImmunitySeconds - 0.1, 0],
+      ["regular", POACH.pickupImmunitySeconds, 1],
+    ] as const)("poaches a %s aboard %s s %i times", (passenger, aboard, poaches) => {
+      const { sim, attacker, victim, fare } = duel();
+      Object.assign(fare, { passenger, aboardSeconds: aboard });
+      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(poaches);
+    });
+
+    it("lets a pigeon strike after the short immunity", () => {
+      const { sim, attacker, victim } = vipDuel(VIP.pickupImmunitySeconds + 0.5);
+      sim.pigeonStrike(attacker, victim);
+      expect(victim.fare).toBeNull();
+    });
+
+    it("still respects a shield", () => {
+      const { sim, attacker, victim } = vipDuel();
+      victim.effects.push({ kind: "shield", remaining: 3 });
+      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
+    });
+
+    it("shows the VIP on the cab", () => {
+      const { sim, victim, attacker } = vipDuel();
+      expect(sim.carView(victim).vip).toBe(true);
+      ram(sim, attacker, victim, 15);
+      expect(sim.carView(victim).vip).toBe(false);
+    });
+
+    it("hides it for a regular", () => {
+      const { sim, victim } = duel();
+      expect(sim.carView(victim).vip).toBe(false);
+    });
+  });
+
+  describe("when the passenger jumps out", () => {
+    function jumpOut(passenger: "nervous" | "impatient" | "group", later: Leg[] = []) {
+      const setup = duel();
+      Object.assign(setup.fare, { passenger, later, bonus: 0.5 });
+      const [poach] = ofKind(ram(setup.sim, setup.attacker, setup.victim, 15), "poach");
+      const customer = setup.sim.customers.all.find((c) => c.id === poach!.customerId)!;
+      park(setup.attacker, [customer.position[0] + 2, customer.position[1]]);
+      setup.sim.step();
+      return { ...setup, customer };
+    }
+
+    it("keeps a group's unpaid legs", () => {
+      const leg: Leg = {
+        destination: buildTestCity().landmarks[1]!,
+        destinationIndex: 1,
+        distance: 600,
+      };
+      const { customer, fare, attacker } = jumpOut("group", [leg]);
+      expect(customer).toMatchObject({
+        passenger: "group",
+        later: [leg],
+        color: tierColor(fare.distance + 600),
+      });
+      expect(attacker.fare).toMatchObject({ passenger: "group", stops: 2, later: [leg] });
+    });
+
+    it("calms a nervous rider afresh", () => {
+      const { attacker, fare } = jumpOut("nervous");
+      expect(attacker.fare).toMatchObject({
+        passenger: "nervous",
+        bonus: Math.round(baseFare(fare.distance) * NERVOUS.calmShare * 100) / 100,
+      });
+    });
+
+    it("keeps a rushed rider's clock", () => {
+      const { attacker, fare } = jumpOut("impatient");
+      expect(attacker.fare).toMatchObject({
+        passenger: "impatient",
+        timeLimit: fare.timeLimit,
+      });
+      expect(attacker.fare!.timeLeft).toBeCloseTo(fare.timeLeft - TICK_DT);
+    });
+  });
+
+  describe("when the attacker carries a thrill-seeker", () => {
+    it("pays the plain poach tip", () => {
+      const { sim, attacker, victim } = duel();
+      attacker.fare = { ...victim.fare!, passenger: "thrill" };
+      const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      expect(poach!.tip).toBe(TIPS.poach.amount);
+      expect(attacker.stats.tipMoney).toBe(TIPS.poach.amount);
     });
   });
 });

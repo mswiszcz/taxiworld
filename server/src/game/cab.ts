@@ -9,9 +9,11 @@ import type {
   Platform,
   ItemId,
   Landmark,
+  PassengerKind,
   ShiftStats,
   StepResult,
 } from "@taxiworld/shared";
+import type { Leg } from "./customers.ts";
 import type { InputQueue } from "./inputQueue.ts";
 import type { Loadout } from "./progress.ts";
 import type { TipTracker } from "./tips.ts";
@@ -36,6 +38,12 @@ export interface Fare {
   timeLeft: number;
   tips: number;
   aboardSeconds: number;
+  passenger: PassengerKind;
+  bonus: number;
+  later: Leg[];
+  stops: number;
+  lastScareAt: number;
+  seen: Set<number>;
 }
 
 export interface Mission {

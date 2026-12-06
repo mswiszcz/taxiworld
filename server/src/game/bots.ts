@@ -37,7 +37,7 @@ export interface BotWorld {
 
 type Goal =
   | { kind: "customer"; customerId: number; position: Vec2 }
-  | { kind: "dropoff"; position: Vec2 }
+  | { kind: "dropoff"; destinationIndex: number; position: Vec2 }
   | { kind: "chase"; net: number; position: Vec2 }
   | { kind: "roam"; position: Vec2 };
 
@@ -84,7 +84,7 @@ export class BotPilot {
     if (!goal) return false;
     switch (goal.kind) {
       case "dropoff":
-        return cab.fare !== null;
+        return cab.fare?.destinationIndex === goal.destinationIndex;
       case "customer": {
         const customer = world.customers.find((c) => c.id === goal.customerId);
         if (!customer || cab.fare) return false;
@@ -103,7 +103,10 @@ export class BotPilot {
   }
 
   private chooseGoal(cab: Cab, world: BotWorld): Goal {
-    if (cab.fare) return { kind: "dropoff", position: world.dropoffs[cab.fare.destinationIndex]! };
+    if (cab.fare) {
+      const { destinationIndex } = cab.fare;
+      return { kind: "dropoff", destinationIndex, position: world.dropoffs[destinationIndex]! };
+    }
     const { x, y } = cab.car;
     if (world.now - cab.lastPoachAt >= POACH.botCooldownSeconds) {
       for (const other of world.cabs()) {

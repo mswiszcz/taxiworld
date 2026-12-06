@@ -1,17 +1,26 @@
 import {
   CUSTOMERS,
   CUSTOMER_TIERS,
+  GROUP,
   INTEREST_RADIUS,
+  pickPassenger,
   type CityData,
   type CustomerColor,
   type CustomerView,
   type Landmark,
+  type PassengerKind,
   type Vec2,
 } from "@taxiworld/shared";
 
 export interface CarriedFare {
   timeLimit: number;
   timeLeft: number;
+}
+
+export interface Leg {
+  destination: Landmark;
+  destinationIndex: number;
+  distance: number;
 }
 
 export interface Customer {
@@ -26,6 +35,8 @@ export interface Customer {
   reservedUntil: number;
   expiresAt: number;
   carried: CarriedFare | null;
+  passenger: PassengerKind;
+  later: Leg[];
 }
 
 export interface Watcher {
@@ -54,6 +65,8 @@ export interface Release {
   position: Vec2;
   reservedFor: number;
   reservedUntil: number;
+  passenger: PassengerKind;
+  later: Leg[];
 }
 
 export const CAB_CLEARANCE = 30;
@@ -68,6 +81,10 @@ export function reservedForOther(customer: Customer, net: number, now: number): 
 
 export function tierColor(distance: number): CustomerColor {
   return CUSTOMER_TIERS.find((tier) => distance <= tier.maxDistance)!.color;
+}
+
+function tripColor(distance: number, later: readonly Leg[]): CustomerColor {
+  return tierColor(later.reduce((total, leg) => total + leg.distance, distance));
 }
 
 export function customerTarget(cabs: number): number {
@@ -128,14 +145,16 @@ export class CustomerPool {
   private readonly stops: Stop[];
   private readonly hotspotStops: Stop[];
   private readonly waiting: Customer[] = [];
+  private readonly landmarks: readonly Landmark[];
   private nextId = 1;
 
   constructor(
     city: Pick<CityData, "spawnPoints" | "landmarks">,
-    dropoffs: readonly (Vec2 | null)[],
+    private readonly dropoffs: readonly (Vec2 | null)[],
     hotspotIds: readonly string[],
     private readonly random: () => number,
   ) {
+    this.landmarks = city.landmarks;
     this.stops = city.spawnPoints
       .map((position, stopIndex) => ({
         index: stopIndex,
@@ -221,11 +240,13 @@ export class CustomerPool {
       destination: release.destination,
       destinationIndex: release.destinationIndex,
       distance: release.distance,
-      color: tierColor(release.distance),
+      color: tripColor(release.distance, release.later),
       reservedFor: release.reservedFor,
       reservedUntil: release.reservedUntil,
       expiresAt: Infinity,
       carried: release.carried,
+      passenger: release.passenger,
+      later: release.later,
     };
     this.waiting.push(customer);
     return customer;
@@ -238,8 +259,8 @@ export class CustomerPool {
       y: customer.position[1],
       color: customer.color,
       destination: customer.destinationIndex,
-      passenger: "regular",
-      stops: 1,
+      passenger: customer.passenger,
+      stops: 1 + customer.later.length,
     };
   }
 
@@ -345,6 +366,8 @@ export class CustomerPool {
     const { landmark, index, distance } = this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
+    const rolled = pickPassenger(this.random());
+    const later = rolled === "group" ? this.laterLegs(index) : [];
     const customer: Customer = {
       id: this.nextId++,
       position: [stop.position[0], stop.position[1]],
@@ -352,13 +375,38 @@ export class CustomerPool {
       destination: landmark,
       destinationIndex: index,
       distance,
-      color: tierColor(distance),
+      color: tripColor(distance, later),
       reservedFor: null,
       reservedUntil: 0,
       expiresAt: now + lifetime,
       carried: null,
+      passenger: rolled === "group" && later.length === 0 ? "regular" : rolled,
+      later,
     };
     this.waiting.push(customer);
+  }
+
+  private laterLegs(firstIndex: number): Leg[] {
+    const wanted =
+      GROUP.minStops + Math.floor(this.random() * (GROUP.maxStops - GROUP.minStops + 1));
+    const legs: Leg[] = [];
+    const used = new Set([firstIndex]);
+    let from = this.dropoffs[firstIndex]!;
+    while (1 + legs.length < wanted) {
+      const candidates = this.landmarks.flatMap((destination, destinationIndex) => {
+        const dropoff = this.dropoffs[destinationIndex];
+        if (!dropoff || used.has(destinationIndex)) return [];
+        const gap = distance(from, dropoff);
+        const fits = gap >= GROUP.legMinDistance && gap <= GROUP.legMaxDistance;
+        return fits ? [{ destination, destinationIndex, distance: gap }] : [];
+      });
+      if (candidates.length === 0) break;
+      const leg = this.pick(candidates);
+      legs.push(leg);
+      used.add(leg.destinationIndex);
+      from = this.dropoffs[leg.destinationIndex]!;
+    }
+    return legs;
   }
 
   private pick<T>(items: readonly T[]): T {
