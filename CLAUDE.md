@@ -4,7 +4,7 @@
 
 ## Layout
 
-- `shared/` — code and types used by both sides: constants, car/driver roster, city data format, WebSocket protocol (zod schemas for client→server), arcade car physics. Server tick rate and message formats live here only.
+- `shared/` — code and types used by both sides: constants, car roster, persona, city data format, WebSocket protocol (zod schemas for client→server), arcade car physics. Server tick rate and message formats live here only.
 - `server/` — Node + TypeScript. Fastify for HTTP (auth, leaderboard, health), `ws` via `@fastify/websocket` for gameplay. Authoritative for positions, scoring, fares.
 - `client/` — Vite + TypeScript + three.js. Sends inputs, renders snapshots (with local prediction from `shared` physics).
 - `tools/mapgen/` — generates `shared/data/<city>.json` from OpenStreetMap (Overpass API). Cities are data, never hardcoded geometry.
