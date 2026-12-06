@@ -9,12 +9,14 @@ no lights, so the game still does the lighting). Faces of glowing materials bake
 and keep a separate emissive material, so the client draws them unlit.
 
 Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`), the lossless
-atlas `tools/art/source/props_atlas.png`, and `props_atlas-1024/512/256.ktx2` in `<textures_dir>`, encoded by
+atlas `tools/art/source/props_atlas.png`, its cell layout `props_atlas.json` (pixels from the top left, read by
+tools/art/check.ts to prove every cell is baked), and `props_atlas-1024/512/256.ktx2` in `<textures_dir>`, encoded by
 tools/art/ktx2.sh; the client loads one KTX2 per quality profile.
 `--preview` also writes high and textured low GLBs for tools/art/board_render.py and a street sheet.
 """
 
 import itertools
+import json
 import math
 import os
 import random
@@ -58,10 +60,11 @@ from common import bake_vertex_ao  # noqa: E402
 
 ATLAS = 1024
 GAP = 12
-PAD = 4
+PAD = 2
 MARGIN = 6
 KTX2_SIZES = (1024, 512, 256)
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+ATLAS_LAYOUT = os.path.join(REPO, "tools", "art", "source", "props_atlas.json")
 ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "props_atlas.png")
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
@@ -637,6 +640,9 @@ def main():
             export_glb(os.path.join(previews, f"high-{name}.glb"), highs[name], texcoords=False)
     regions = layout({name: surface_area(low) * LOW[name][2] for name, low in lows.items()})
     print(f"[atlas] atlas {ATLAS} px")
+    with open(ATLAS_LAYOUT, "w") as out:
+        json.dump({name: {"x": x, "y": ATLAS - y - side, "side": side} for name, (x, y, side) in regions.items()}, out, indent=2)
+        out.write("\n")
     image = bpy.data.images.new("props_atlas", ATLAS, ATLAS, alpha=False)
     image.generated_color = UNBAKED
     bake_mats = bake_materials(image)
