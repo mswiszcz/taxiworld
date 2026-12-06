@@ -18,6 +18,7 @@ const SMOOTH_RATE = 6;
 const AIR_RATE = 3;
 const YAW_RATE = 4;
 const PIVOT_HEIGHT = 1.5;
+const STOCK_HEIGHTS = { low: 2.05, high: 2.4 } as const;
 const ROLL_PER_ACCEL = 0.004;
 const MAX_ROLL = MathUtils.degToRad(3);
 const ROLL_FADE_IN = 4;
@@ -44,6 +45,27 @@ export interface RollInput {
   calm: boolean;
 }
 
+export interface ChaseFit {
+  framing: ChaseFraming;
+  pivotHeight: number;
+}
+
+export function fitFraming(framing: ChaseFraming, cabHeight: number): ChaseFit {
+  const { low, high } = STOCK_HEIGHTS;
+  const scale = Math.max(1, cabHeight / high) * Math.min(1, cabHeight / low);
+  return {
+    framing: {
+      distance: framing.distance * scale,
+      lag: framing.lag * scale,
+      height: framing.height * scale,
+      airHeight: framing.airHeight * scale,
+      lookAhead: framing.lookAhead * scale,
+      lookHeight: framing.lookHeight * scale,
+    },
+    pivotHeight: PIVOT_HEIGHT * scale,
+  };
+}
+
 export function chaseRollTarget({ forward, lateral, airborne, calm }: RollInput): number {
   if (calm || airborne || forward <= 0) return 0;
   const fade = MathUtils.smoothstep(forward, ROLL_FADE_IN, ROLL_FULL);
@@ -64,6 +86,8 @@ export class ChaseCamera {
   private readonly boom: CameraBoom;
   private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   private framing: ChaseFraming = CHASE_FRAMINGS.close;
+  private cabHeight: number = STOCK_HEIGHTS.low;
+  private fitted = fitFraming(this.framing, this.cabHeight);
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -75,7 +99,13 @@ export class ChaseCamera {
 
   frame(framing: ChaseFraming): void {
     this.framing = framing;
+    this.fitted = fitFraming(framing, this.cabHeight);
     this.reset();
+  }
+
+  fit(cabHeight: number): void {
+    this.cabHeight = cabHeight;
+    this.fitted = fitFraming(this.framing, cabHeight);
   }
 
   kick(fov: number, shake: number): void {
@@ -101,11 +131,12 @@ export class ChaseCamera {
     this.fovKick *= Math.exp(-KICK_DECAY * dt);
     this.shake *= Math.exp(-SHAKE_DECAY * dt);
 
-    const { distance, lag, height, airHeight, lookAhead, lookHeight } = this.framing;
+    const { framing, pivotHeight } = this.fitted;
+    const { distance, lag, height, airHeight, lookAhead, lookHeight } = framing;
     const back = distance + lag * this.speedRatio;
     const cos = Math.cos(this.yaw);
     const sin = Math.sin(this.yaw);
-    Object.assign(this.pivot, { x: pose.x, y: pose.y, z: pose.z + PIVOT_HEIGHT });
+    Object.assign(this.pivot, { x: pose.x, y: pose.y, z: pose.z + pivotHeight });
     Object.assign(this.desired, {
       x: pose.x - cos * back,
       y: pose.y - sin * back,

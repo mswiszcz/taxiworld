@@ -86,6 +86,12 @@ def cylinder(radius, depth, segments=10, loc=(0, 0, 0), axis="Z", radius_top=Non
     return bm
 
 
+def ball(radius, loc=(0, 0, 0), segments=8):
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=segments // 2 + 1, radius=radius)
+    return place(bm, loc)
+
+
 def place(bm, loc, rot=None):
     if rot:
         bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(rot[1], 3, rot[0]))

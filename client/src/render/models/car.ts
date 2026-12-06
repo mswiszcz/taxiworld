@@ -59,6 +59,7 @@ const BLUR_FROM = 16;
 const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
+const CENTRED_WHEEL = 0.01;
 const REVERSE_GLOW = 3;
 const PLATES: Record<CarId, string> = {
   cabbie: "TXW-01",
@@ -175,6 +176,7 @@ export interface SeatedDriver {
 export interface CarRig {
   root: Group;
   body: Object3D;
+  height: number;
   lateral: number;
   axles: Axles;
   passengerSeat: Matrix4 | undefined;
@@ -394,6 +396,11 @@ function wheelRadius(wheel: Object3D | undefined): number {
   return new Box3().setFromObject(wheel).getSize(new Vector3()).y / 2 || DEFAULT_WHEEL_RADIUS;
 }
 
+export function discSides(wheelZ: number): number[] {
+  if (Math.abs(wheelZ) < CENTRED_WHEEL) return [1, -1];
+  return [Math.sign(wheelZ)];
+}
+
 function ramp(value: number, from: number, to: number): number {
   return Math.min(1, Math.max(0, (value - from) / (to - from)));
 }
@@ -449,6 +456,7 @@ export function buildCar(
   const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
   root.updateMatrixWorld(true);
+  const height = new Box3().setFromObject(model).max.y;
 
   const brake = new MeshStandardMaterial({
     name: "light_brake",
@@ -565,19 +573,22 @@ export function buildCar(
         side: DoubleSide,
       });
       owned.push(material);
-      const disc = new Mesh(geometry, material);
-      const side = Math.sign(spin.getWorldPosition(new Vector3()).z) || 1;
-      disc.position.z = side * DISC_OFFSET;
-      disc.visible = false;
-      spin.add(disc);
+      const faces = discSides(spin.getWorldPosition(new Vector3()).z).map((side) => {
+        const disc = new Mesh(geometry, material);
+        disc.position.z = side * DISC_OFFSET;
+        disc.visible = false;
+        spin.add(disc);
+        return disc;
+      });
       const parts = rims.filter((rim) => rim.parent === spin || rim.parent?.parent === spin);
-      return [{ disc, material, parts }];
+      return [{ faces, material, parts }];
     });
   }
 
   return {
     root,
     body: chassis.children[0]!,
+    height,
     get lateral() {
       return suspension.lateralAccel;
     },
@@ -601,8 +612,8 @@ export function buildCar(
         if (wheel.steer) wheel.steer.rotation.y = steerShown * MAX_WHEEL_ANGLE;
       }
       const blur = ramp(Math.abs(spin), BLUR_FROM, BLUR_FULL);
-      for (const { disc, material, parts } of discs) {
-        disc.visible = blur > 0;
+      for (const { faces, material, parts } of discs) {
+        for (const disc of faces) disc.visible = blur > 0;
         material.opacity = blur;
         for (const part of parts) part.visible = blur < BLUR_SWAP;
       }

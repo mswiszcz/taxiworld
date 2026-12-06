@@ -53,7 +53,23 @@ describe("axlesFrom", () => {
     expect(axlesFrom(wheels)).toEqual({ front: 1.45, rear: -1.38, halfTrack: 0.81 });
   });
 
-  describe("with fewer than four wheels", () => {
+  describe("with a single front wheel", () => {
+    const wheels = [
+      { x: 1, z: 0 },
+      { x: -0.85, z: -0.56 },
+      { x: -0.85, z: 0.56 },
+    ];
+
+    it("puts the front axle at that wheel", () => {
+      expect(axlesFrom(wheels).front).toBe(1);
+    });
+
+    it("takes the track from the rear pair", () => {
+      expect(axlesFrom(wheels)).toEqual({ front: 1, rear: -0.85, halfTrack: 0.56 });
+    });
+  });
+
+  describe("with fewer than three wheels", () => {
     it("falls back to default axles", () => {
       expect(axlesFrom([{ x: 2, z: 1 }])).toBe(DEFAULT_AXLES);
       expect(axlesFrom([])).toBe(DEFAULT_AXLES);
