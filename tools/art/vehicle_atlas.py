@@ -40,7 +40,7 @@ CELLS = {
     "tail": (224, 344, 44, 44),
     "bus_blind": (4, 344, 160, 80),
     "bus_cream": (172, 400, 336, 24),
-    "bus_panes": (4, 432, 504, 76),
+    "bus_front": (4, 432, 240, 76),
 }
 
 
@@ -194,9 +194,9 @@ def draw(sides):
     for i in range(7):
         sheet.fill("bus_blind", 1.0, 0.28 + i * 0.095, 0.38, 0.34 + i * 0.095, 0.62)
     sheet.border("bus_cream", 0.55)
-    sheet.fill("bus_panes", 0.35)
-    for i in range(8):
-        sheet.fill("bus_panes", 1.0, 0.01 + i * 0.124, 0.12, 0.125 + i * 0.124, 0.88)
+    sheet.paint("bus_front", glass)
+    sheet.fill("bus_front", 0.35, 0.49, 0, 0.51, 1)
+    sheet.border("bus_front", 0.35)
     sheet.gutters()
     return sheet
 

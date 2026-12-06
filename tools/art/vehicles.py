@@ -371,8 +371,8 @@ def sign(s, builder, mats):
         lettering("TAXI", (face, 0, roof_top + 0.2), right, (0, 0, 1), 0.17, builder, mats["sign_text"])
 
 
-def wheel(name, parent, loc, radius, mats, width=0.34, faces=None, blank=None):
-    builder = Builder(blank)
+def wheel(name, parent, loc, radius, mats, width=0.34, faces=None):
+    builder = Builder()
     builder.add(cylinder(radius, width, 10, axis="Y"), mats["tyre"])
     if faces is None:
         builder.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
@@ -785,18 +785,18 @@ def fit(cell, axis="X"):
     return factory
 
 
-def side_panels(name, c):
-    """The lower body: sides into the car's side cell, undersides and arches dark, the rest white."""
-    x0, z0, x1, z1 = c.frame
+def panel_uv(axles, hub, arch, side=None):
+    """A body shell: undersides and arches dark, sides into the side cell (cell, frame) if given, the rest white."""
     dark = atlas.centre("dark")
 
     def mapping(co, face):
         n, middle = face.normal, face.calc_center_median()
-        arch = any(math.hypot(middle.x - a, middle.z - c.wheel_radius) < c.arch + 0.03 for a in (c.front_axle, c.rear_axle))
-        if n.z < -0.5 or (arch and abs(n.y) < 0.9):
+        in_arch = any(math.hypot(middle.x - a, middle.z - hub) < arch + 0.06 for a in axles)
+        if n.z < -0.5 or (in_arch and abs(n.y) < 0.9):
             return dark
-        if abs(n.y) > max(abs(n.x), abs(n.z)):
-            return atlas.at(f"side_{name}", (co.x - x0) / (x1 - x0), (co.z - z0) / (z1 - z0))
+        if side and abs(n.y) > max(abs(n.x), abs(n.z)):
+            cell, (x0, z0, x1, z1) = side
+            return atlas.at(cell, (co.x - x0) / (x1 - x0), (co.z - z0) / (z1 - z0))
         return WHITE
 
     return lambda part: mapping
@@ -936,23 +936,27 @@ def cabin_fittings(c, body, mats):
             lettering("TAXI", (face, 0, roof + 0.18), right, (0, 0, 1), 0.14, body, mats["sign_text"])
 
 
-def car_wheels(name, c, root, mats):
+def shared_wheels(name, root, mats, radius, width, axles, track, segments=TYRE_SEGMENTS):
     """Four wheel nodes sharing one mesh, a rim face on both sides, so the file holds it once."""
     builder = Builder(WHITE)
-    builder.add(tyre(c.wheel_radius, c.tyre_width, TYRE_SEGMENTS, 0.04), mats["tyre"])
+    builder.add(tyre(radius, width, segments, 0.04), mats["tyre"])
     for side in (1, -1):
-        face = (0, side * (c.tyre_width / 2 + 0.008), 0)
-        builder.add(cylinder(c.wheel_radius * 0.66, 0.03, 10, face, axis="Y"), mats["rim"], fit("rim", "Y"))
+        face = (0, side * (width / 2 + 0.008), 0)
+        builder.add(cylinder(radius * 0.66, 0.03, 10, face, axis="Y"), mats["rim"], fit("rim", "Y"))
     shared = builder.object(f"{name}_wheel_fl").data
     bpy.data.objects.remove(bpy.data.objects[f"{name}_wheel_fl"])
-    for axle, tag in ((c.front_axle, "f"), (c.rear_axle, "r")):
+    for axle, tag in zip(axles, "fr"):
         for side, label in ((1, "l"), (-1, "r")):
-            loc = (axle, side * c.track, c.wheel_radius)
+            loc = (axle, side * track, radius)
             parent = empty(f"{name}_steer_f{label}", root, loc) if tag == "f" else root
             wheel_obj = bpy.data.objects.new(f"{name}_wheel_{tag}{label}", shared)
             bpy.context.scene.collection.objects.link(wheel_obj)
             wheel_obj.parent = parent
             wheel_obj.location = (0, 0, 0) if tag == "f" else loc
+
+
+def well(axle, hub, arch, foot, half):
+    return profile([(axle + arch, foot), *arc((axle, hub), arch - 0.005, 0.0, math.pi, ARCH_STEPS), (axle - arch, foot)], half)
 
 
 def car(name, c):
@@ -965,10 +969,11 @@ def car(name, c):
     for axle in (c.rear_axle, c.front_axle):
         outline += wheel_arch(axle, c.wheel_radius, c.arch, b, ARCH_STEPS)
     outline += [(e - 0.12, b), (e, b + 0.12), *c.top]
-    body.add(profile(outline, c.half_width, bevel=CHAMFER), mats["paint"], side_panels(name, c))
+    side = (f"side_{name}", c.frame)
+    arches = panel_uv((c.front_axle, c.rear_axle), c.wheel_radius, c.arch, side)
+    body.add(profile(outline, c.half_width, bevel=CHAMFER), mats["paint"], arches)
     for axle in (c.rear_axle, c.front_axle):
-        well = [(axle + c.arch, b), *arc((axle, c.wheel_radius), c.arch - 0.005, 0.0, math.pi, ARCH_STEPS), (axle - c.arch, b)]
-        body.add(profile(well, c.half_width - 0.06), mats["tyre"])
+        body.add(well(axle, c.wheel_radius, c.arch, b, c.half_width - 0.06), mats["tyre"])
     if c.cabin:
         body.add(cabin_shell(c), mats["paint"])
     screen(c, body, mats, *c.windscreen, 1)
@@ -978,7 +983,7 @@ def car(name, c):
     mirrors(c, body, mats)
     cabin_fittings(c, body, mats)
     body.object(f"{name}_body", root)
-    car_wheels(name, c, root, mats)
+    shared_wheels(name, root, mats, c.wheel_radius, c.tyre_width, (c.front_axle, c.rear_axle), c.track)
     return root
 
 
@@ -1073,43 +1078,121 @@ TRAFFIC = {
 }
 
 
+BUS_LENGTH = 8.0
+BUS_HALF = 1.25
+BUS_ROOF = 4.3
+BUS_AXLES = (2.6, -2.4)
+BUS_WHEEL = 0.5
+BUS_TYRE = 0.4
+BUS_ARCH = 0.62
+BUS_ROOF_RADIUS = 0.42
+BUS_CORNER_RADIUS = 0.28
+BUS_TYRE_SEGMENTS = 22
+BUS_DECKS = ((1.25, 2.0), (2.62, 3.52))
+BUS_PANES = ((-3.55, 3.15, 7), (-3.75, 3.75, 8))
+BUS_CREAM = (2.36, 2.46)
+PANE_GAP = 0.12
+
+
+def bevel_edges(bm, edges, offset, segments):
+    bmesh.ops.bevel(bm, geom=edges, offset=offset, segments=segments, profile=0.5, affect="EDGES", clamp_overlap=True)
+
+
+def bus_shell():
+    """One extruded side profile: rounded front and rear corners, chamfered sides, and the roof rounded in three
+    steps along its long edges and both ends."""
+    half, end, b = BUS_HALF, BUS_LENGTH / 2, 0.3
+    outline = [(-end, b + 0.12), (-end + 0.12, b)]
+    for axle in reversed(BUS_AXLES):
+        outline += wheel_arch(axle, BUS_WHEEL, BUS_ARCH, b, ARCH_STEPS)
+    outline += [(end - 0.12, b), (end, b + 0.12), (end, BUS_ROOF), (-end, BUS_ROOF)]
+    bm = profile(outline, half)
+    corners = [e for e in bm.edges if all(abs(abs(v.co.x) - end) < 1e-4 and abs(abs(v.co.y) - half) < 1e-4 for v in e.verts)]
+    bevel_edges(bm, corners, BUS_CORNER_RADIUS, 2)
+    sides = [e for e in bm.edges if all(abs(abs(v.co.y) - half) < 1e-4 for v in e.verts)]
+    bevel_edges(bm, [e for e in sides if not all(abs(v.co.z - BUS_ROOF) < 1e-4 for v in e.verts)], CHAMFER, 1)
+    roof = [e for e in bm.edges if all(abs(v.co.z - BUS_ROOF) < 1e-4 for v in e.verts)]
+    bevel_edges(bm, roof, BUS_ROOF_RADIUS, 4)
+    return bm
+
+
+def bus_panes(body, glass):
+    for (z0, z1), (x0, x1, count) in zip(BUS_DECKS, BUS_PANES):
+        pitch = (x1 - x0) / count
+        for i in range(count):
+            a, b = x0 + i * pitch + PANE_GAP / 2, x0 + (i + 1) * pitch - PANE_GAP / 2
+            for side in (1, -1):
+                origin = (0, side * (BUS_HALF + GLASS_LIFT), 0)
+                points = [(-side * a, z0), (-side * b, z0), (-side * b, z1), (-side * a, z1)]
+                body.add(decal(origin, (-side, 0, 0), (0, 0, 1), points[::-side]), glass, fit("glass", "Y"))
+
+
+def bus_ends(body, mats):
+    end, half = BUS_LENGTH / 2, BUS_HALF
+    inner = half - 0.2
+    front, rear = (end + GLASS_LIFT, 0, 0), (-end - GLASS_LIFT, 0, 0)
+    (low0, low1), (up0, up1) = BUS_DECKS
+    body.add(decal(front, (0, 1, 0), (0, 0, 1), rect(-inner, up0, inner, up1)), mats["glazing"], fit("bus_front"))
+    body.add(decal(front, (0, 1, 0), (0, 0, 1), rect(-inner, low0 + 0.05, inner, low1)), mats["glazing"], fit("glass"))
+    body.add(decal(rear, (0, -1, 0), (0, 0, 1), rect(-inner, up0, inner, up1)), mats["glazing"], fit("bus_front"))
+    body.add(decal(rear, (0, -1, 0), (0, 0, 1), rect(-0.55, low0 + 0.1, 0.55, low1)), mats["glazing"], fit("glass"))
+    blind_z = (low1 + BUS_CREAM[0]) / 2
+    for width, y in ((1.2, -0.2), (0.36, 0.72)):
+        body.add(box((0.05, width, 0.26), (end + 0.01, y, blind_z)), mats["display"], fit("bus_blind"))
+    z0, z1 = BUS_CREAM
+    for facing in (1, -1):
+        strip = rect(-(end - 0.1), z0, end - 0.1, z1)
+        body.add(decal((0, facing * (half + GLASS_LIFT), 0), (-facing, 0, 0), (0, 0, 1), strip), mats["cream"], fit("bus_cream", "Y"))
+        cap = rect(-(half - 0.1), z0, half - 0.1, z1)
+        body.add(decal((facing * (end + GLASS_LIFT), 0, 0), (0, facing, 0), (0, 0, 1), cap), mats["cream"], fit("bus_cream"))
+
+
+def bus_nose_and_tail(body, mats):
+    end, half = BUS_LENGTH / 2, BUS_HALF
+    plate = rect(-PLATE[0] / 2, -PLATE[1] / 2, PLATE[0] / 2, PLATE[1] / 2)
+    for facing in (1, -1):
+        body.add(box((0.18, half * 2 + 0.04, 0.24), (facing * (end + 0.09), 0, 0.42), bevel=0.06), mats["trim"])
+        body.add(decal((facing * (end + 0.186), 0, 0.42), (0, facing, 0), (0, 0, 1), plate), mats["plate"], fit("plate"))
+    body.add(box((0.04, 0.8, 0.42), (end + 0.01, 0, 0.86)), mats["trim"], fit("grille"))
+    for x in (1.6, -1.9):
+        body.add(box((0.7, 0.9, 0.08), (x, 0, BUS_ROOF + 0.02), bevel=0.03), mats["red"])
+    for side in (1, -1):
+        strip = box((BUS_LENGTH - 0.9, 0.05, 0.06), (0.1, side * (half + 0.02), BUS_DECKS[0][0] - 0.08), bevel=0.02)
+        body.add(strip, mats["trim"])
+    lenses = ((half - 0.16, 0.2, mats["light_brake"]), (half - 0.31, 0.1, mats["light_brake"]))
+    for side in (1, -1):
+        lamp(body, (end, side * (half - 0.3), 0.86), (0.26, 0.2), mats["chrome"], mats["light_head"], uv=fit("head"))
+        wraparound_tail(body, side, -end, half, 0.95, (half - 0.22, 0.36), lenses, mats, 0.34, fit("tail"))
+        head = (end - 0.25, side * (half + 0.05), 2.05)
+        body.add(beam((end - 0.1, side * (half - 0.05), 1.95), head, 0.04), mats["trim"])
+        body.add(box((0.06, 0.1, 0.24), head), mats["trim"])
+
+
 def bus():
     root = empty("bus")
-    red = material("bus_red", "#E2231A", 0.45, 0.1)
-    cream = material("bus_cream", "#F4ECD8", 0.6)
-    glass = material("bus_glass", "#1E2A36", 0.15)
-    trim = material("trim", "#2A2A30", 0.5)
-    head = material("light_head", "#FFF6D8", 0.3, emission="#FFF0C0", strength=1.5)
-    brake = material("light_brake", "#C0101A", 0.4, emission="#FF2A2A", strength=0.3)
-    display = material("bus_display", "#1B1B1F", 0.4, emission="#FFB21A", strength=0.4)
-    mats = {"tyre": material("tyre", "#1A1A1C", 0.95), "rim": material("rim", "#C8CDD3", 0.35, 0.6)}
-    mats["chrome"] = material("chrome", "#E3E7EC", 0.2, 0.85)
-    length, half = 8.0, 1.25
+    mats = {
+        "red": material("bus_red", "#E2231A", 0.45, 0.1),
+        "cream": material("bus_cream", "#F4ECD8", 0.6),
+        "glazing": material("glazing", "#3A5570", 0.15),
+        "trim": material("trim", "#2A2A30", 0.5),
+        "chrome": material("chrome", "#E3E7EC", 0.2, 0.85),
+        "light_head": material("light_head", "#FFF6D8", 0.3, emission="#FFF0C0", strength=1.5),
+        "light_brake": material("light_brake", "#C0101A", 0.4, emission="#FF2A2A", strength=0.3),
+        "display": material("bus_display", "#1B1B1F", 0.4, emission="#FFB21A", strength=0.4),
+        "plate": material("plate", "#F4F1E6", 0.5),
+        "tyre": material("tyre", "#1A1A1C", 0.95),
+        "rim": material("rim", "#C8CDD3", 0.35, 0.6),
+    }
     body = Builder(WHITE)
-    lower = [(-length / 2, 0.3)]
-    for axle in (-2.4, 2.6):
-        lower += [(axle - 0.65, 0.3), (axle - 0.5, 1.08), (axle + 0.5, 1.08), (axle + 0.65, 0.3)]
-    lower += [(length / 2, 0.3), (length / 2, 1.8), (-length / 2, 1.8)]
-    body.add(profile(lower, half, bevel=0.08), red)
-    body.add(box((length - 0.2, half * 2 + 0.02, 0.75), (0, 0, 2.15), bevel=0.04), glass)
-    body.add(box((length, half * 2, 0.55), (0, 0, 2.8), bevel=0.06), red)
-    body.add(box((length - 0.2, half * 2 + 0.02, 0.75), (0, 0, 3.45), bevel=0.04), glass)
-    body.add(box((length, half * 2, 0.5), (0, 0, 4.05), bevel=0.12), red)
-    body.add(box((length + 0.02, half * 2 + 0.02, 0.08), (0, 0, 2.58)), cream)
-    for x in range(-3, 4):
-        for z in (2.15, 3.45):
-            body.add(box((0.1, half * 2 + 0.04, 0.75), (x * 1.1, 0, z)), red)
-    body.add(box((0.06, 1.6, 0.32), (length / 2 + 0.01, 0, 3.0)), display)
-    for side in (1, -1):
-        body.add(box((0.06, 0.3, 0.2), (length / 2, side * 0.85, 0.75), bevel=0.02), head)
-        body.add(box((0.06, 0.24, 0.3), (-length / 2, side * 0.95, 0.85), bevel=0.02), brake)
-    for x in (length / 2 + 0.08, -length / 2 - 0.08):
-        body.add(box((0.2, half * 2 + 0.04, 0.24), (x, 0, 0.42), bevel=0.05), trim)
-    body.add(box((0.5, 0.08, 1.3), (2.7, -half - 0.01, 1.15)), glass)
+    body.add(bus_shell(), mats["red"], panel_uv(BUS_AXLES, BUS_WHEEL, BUS_ARCH))
+    for axle in BUS_AXLES:
+        body.add(well(axle, BUS_WHEEL, BUS_ARCH, 0.3, BUS_HALF - 0.06), mats["tyre"])
+    bus_panes(body, mats["glazing"])
+    bus_ends(body, mats)
+    bus_nose_and_tail(body, mats)
     body.object("bus_body", root)
-    for x, tag in ((2.6, "f"), (-2.4, "r")):
-        for y, side in ((half - 0.1, "l"), (-(half - 0.1), "r")):
-            wheel(f"bus_wheel_{tag}{side}", root, (x, y, 0.5), 0.5, mats, blank=WHITE)
+    track = BUS_HALF - BUS_TYRE / 2 + 0.03
+    shared_wheels("bus", root, mats, BUS_WHEEL, BUS_TYRE, BUS_AXLES, track, BUS_TYRE_SEGMENTS)
     return root
 
 
