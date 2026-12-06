@@ -22,7 +22,7 @@ Ubuntu 24.04, x86_64, Ryzen 5 5600 (12 threads), 62 GB RAM, 64 GB free disk, Doc
 
 | #   | Task                                                               | Tier  | Branch                | Depends | Status  | Verified SHA | Next action |
 | --- | ------------------------------------------------------------------ | ----- | --------------------- | ------- | ------- | ------------ | ----------- |
-| T1  | `tools/remote/gate.sh` + `gate-steps.sh`                           | haiku | `ro-gate`             | —       | ready   | —            | dispatch    |
+| T1  | `tools/remote/gate.sh` + `gate-steps.sh`                           | haiku | `ro-gate`             | —       | merged  | `af73708`    | —           |
 | T2  | Browser stack: image, `stack.sh`, `capture.sh`                     | opus  | `ro-stack`            | —       | ready   | —            | dispatch    |
 | M   | Merge, add npm scripts, lead check                                 | lead  | `feat/remote-offload` | T1, T2  | waiting | —            | —           |
 | T3  | Docs: `docs/architecture/Remote Offload.md`, `CLAUDE.md`, index    | haiku | `ro-docs`             | M       | waiting | —            | —           |
@@ -31,5 +31,10 @@ Ubuntu 24.04, x86_64, Ryzen 5 5600 (12 threads), 62 GB RAM, 64 GB free disk, Doc
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier  | Kind | Task           | Wall time | Outcome | Notes                                         |
+| --- | ----- | ---- | -------------- | --------- | ------- | --------------------------------------------- |
+| 1   | haiku | impl | T1 gate script | 6 min     | clean   | Script given in full; all 7 live checks done. |
+
+## Findings
+
+- `server/src/http/parties.test.ts` › "plays through results and back to room" is load-sensitive on `main`: it passed twice on the idle box (trial, T1's run) and failed twice ("nothing arrived within 11s of game time") while T2 held the box at load 10 of 12 threads. `driveUntil` mixes fake timers with real I/O turns. Not caused by this branch. A gate that shares the box with a running stack can go red on it.
