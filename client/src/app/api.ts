@@ -7,6 +7,7 @@ import type {
   CityId,
   LessonId,
   LevelId,
+  LessonResultRequest,
   LessonResultResponse,
   PartSlot,
   SchoolState,
@@ -158,7 +159,7 @@ export function postLessonResult(
   lesson: LessonId,
   score: number,
 ): Promise<LessonResultResponse> {
-  return post("/api/school/results", token, { lesson, score });
+  return post("/api/school/results", token, { lesson, score } satisfies LessonResultRequest);
 }
 
 export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {

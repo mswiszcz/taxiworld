@@ -44,11 +44,15 @@ const BUZZ_LONG = 60;
 const NO_TRAFFIC = new Map();
 const NOBODY = new Set<number>();
 
+export interface SchoolCab {
+  spec: CarSpec;
+  look: CabLook;
+}
+
 export interface SchoolRunSetup {
   lesson: Lesson;
   loadout: Loadout;
-  spec: CarSpec;
-  look: CabLook;
+  cab: Promise<SchoolCab>;
   saver: LessonSaver;
 }
 
@@ -57,6 +61,7 @@ export interface SchoolRunCallbacks {
 }
 
 interface Ready {
+  spec: CarSpec;
   scene: LevelScene;
   cab: OwnCab;
   feel: CabFeel;
@@ -101,8 +106,12 @@ export class SchoolRun {
     platform.loadingStart();
     this.audio.start();
     let level: LoadedLevel;
+    let ride: SchoolCab;
     try {
-      level = await loadLevel(SCHOOL_LEVEL_ID, loading, PLACE);
+      [level, ride] = await Promise.all([
+        loadLevel(SCHOOL_LEVEL_ID, loading, PLACE),
+        this.setup.cab,
+      ]);
     } catch (error) {
       console.error(error);
       platform.loadingStop();
@@ -112,14 +121,21 @@ export class SchoolRun {
     if (this.disposed) return;
     const world = new CollisionWorld(level.city);
     const scene = new LevelScene(level, world);
-    const cab = new OwnCab(scene, this.setup.loadout, this.setup.look);
+    const cab = new OwnCab(scene, this.setup.loadout, ride.look);
     cab.rig.root.visible = true;
     const markers = new LessonMarkers(world, level.assets.models, level.quality.shadowMapSize > 0);
     scene.stage.scene.add(markers.root, scene.effects.root, scene.words.root);
-    this.audio.sound.setHorn(this.setup.look.horn);
-    scene.effects.setTrailColor(this.setup.look.trail);
+    this.audio.sound.setHorn(ride.look.horn);
+    scene.effects.setTrailColor(ride.look.trail);
     const touch = new TouchControls(this.touchPad, { items: false, pause: false });
-    this.ready = { scene, cab, feel: new CabFeel(scene, this.audio.sound), markers, touch };
+    this.ready = {
+      spec: ride.spec,
+      scene,
+      cab,
+      feel: new CabFeel(scene, this.audio.sound),
+      markers,
+      touch,
+    };
     this.container.replaceChildren(
       el(
         "div",
@@ -176,7 +192,7 @@ export class SchoolRun {
       { keyboard: !isTouchMode() },
     );
     this.overlay.replaceChildren(this.hud.element);
-    this.session = new LessonSession(lesson, this.setup.spec, ready.scene.world, {
+    this.session = new LessonSession(lesson, ready.spec, ready.scene.world, {
       step: (result, speedBefore, car) =>
         ready.feel.wall(result.hitWall, speedBefore, car, this.time, SELF),
       event: (event) => this.cheer(event),
@@ -199,6 +215,8 @@ export class SchoolRun {
     this.countdownShown = undefined;
     this.setPlaying(false);
     this.ready?.scene.camera.reset();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && this.container.contains(focused)) focused.blur();
   }
 
   private finish(run: Readonly<LessonRun>): void {
@@ -327,7 +345,7 @@ export class SchoolRun {
   private render(session: LessonSession, dt: number): void {
     const ready = this.ready;
     if (!ready) return;
-    const { scene, cab, feel, markers, touch } = ready;
+    const { spec, scene, cab, feel, markers, touch } = ready;
     const { stage, camera, worldView } = scene;
     const car = session.car;
     const pose = session.pose();
@@ -376,7 +394,7 @@ export class SchoolRun {
       pose,
       {
         speed,
-        topSpeed: this.setup.spec.maxSpeed,
+        topSpeed: spec.maxSpeed,
         drifting: car.drifting,
         handbrake: input.handbrake,
         airborne: car.airborne,
@@ -407,7 +425,7 @@ export class SchoolRun {
     stage.focus(cab.rig.root.position);
     stage.render();
     this.audio.sound.drive({
-      speedRatio: speed / this.setup.spec.maxSpeed,
+      speedRatio: speed / spec.maxSpeed,
       throttle: input.throttle,
       drifting: car.drifting,
       airborne: car.airborne,

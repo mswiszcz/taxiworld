@@ -95,6 +95,7 @@ import { CabFeel } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
+import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
 import { Presentation } from "./presentation.ts";
@@ -106,7 +107,6 @@ import {
   type SmashingCab,
 } from "./streetSmash.ts";
 
-const MAX_STEPS_PER_FRAME = 5;
 const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
 const JUMP_SECONDS = 0.6;
