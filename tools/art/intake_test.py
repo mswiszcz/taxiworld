@@ -504,12 +504,12 @@ class TestPieceFit(unittest.TestCase):
         hair = tube((0.0, 0.0, self.lm.neck_top - 0.25 * 1.75), (0.0, 0.0, 1.8), 0.15)
         self.assertTrue(any("spans z" in p for p in core.fit_problems("hair_long_wavy", "hair", hair, self.lm)))
 
-    def test_spikes_up_to_13_percent_fit(self):
-        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.13 * 1.75), 0.15)
+    def test_spikes_up_to_14_percent_fit(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.14 * 1.75), 0.15)
         self.assertEqual(core.fit_problems("hair_spiky", "hair", hair, self.lm), [])
 
-    def test_spikes_up_to_15_percent_do_not(self):
-        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.15 * 1.75), 0.15)
+    def test_spikes_up_to_16_percent_do_not(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.16 * 1.75), 0.15)
         self.assertTrue(any("spans z" in p for p in core.fit_problems("hair_spiky", "hair", hair, self.lm)))
 
     def test_hair_37_percent_wide_fits(self):

@@ -27,6 +27,7 @@ UPPER_ARM = (0.2, 0.8)
 CENTRING_ROUNDS = 4
 FLARE = 0.025
 ARM_JUMP = 1.15
+LONG_SLEEVE = 0.25
 SHOE_SPREAD = 0.15
 SHOE_WALL = 0.003
 SHOE_BINS = 10
@@ -64,6 +65,9 @@ CROWN = 0.3
 SEAT_GROWTH = 1.1
 SEAT_LIMIT = 2.0
 SEAT_STEPS = 4
+CONTACT_SLABS = 20
+CONTACT_BINS = 16
+CONTACT_SHARE = 0.5
 
 
 @dataclass(frozen=True)
@@ -708,7 +712,8 @@ def fit_top(points, normals, body):
 def sleeves(moved, body):
     """The `Sleeve` laying the sleeves of a placed top (`moved`: its surface samples) onto the arms of `body`, or None
     for a top without sleeves: turned rigidly when they hang more than `SLEEVE_TOLERANCE` degrees off the arm, and a
-    long sleeve (its cuff past the elbow) stretched along the arm to the wrist; a short sleeve keeps its length. Each
+    long sleeve (its cuff more than `LONG_SLEEVE` of the forearm past the elbow) stretched along the arm to the wrist;
+    a short sleeve keeps its length, even when the body's shorter upper arm puts its cuff at the elbow. Each
     sleeve is then centred on the arm (`arm_middle` of both over the upper arm, `UPPER_ARM`), the way trouser legs are
     centred on the legs; a move changes which points lie wholly on the sleeve, so it is measured again,
     `CENTRING_ROUNDS` times."""
@@ -727,7 +732,7 @@ def sleeves(moved, body):
     wrist = elbow + core.length(core.sub(bones["forearm_l"].tail, bones["forearm_l"].head))
     reach = [arm_reach(sleeve_point(p, sleeve), sleeve) for p in moved if sleeve_share(p, sleeve) >= 1.0]
     cuff = percentile(reach, 0.99)
-    sleeve = replace(sleeve, stretch=wrist / cuff if cuff > elbow else 1.0)
+    sleeve = replace(sleeve, stretch=wrist / cuff if cuff > elbow + LONG_SLEEVE * (wrist - elbow) else 1.0)
     span = (UPPER_ARM[0] * elbow, UPPER_ARM[1] * elbow)
     skin = arm_middle(body.points, sleeve, span)
     for _ in range(CENTRING_ROUNDS):
@@ -1245,9 +1250,12 @@ def pushes(depths, near, height):
     """How far each vertex of a fitted piece moves out along the body's normal. A vertex less than `CLEARANCE` of
     the height outside the skin (or under it: `depths` are signed, negative under the skin) needs to reach that
     clearance, at most `PUSH_LIMIT` of the height. The need spreads to every vertex within `PUSH_RADIUS` of the
-    height, fading linearly to nothing at that radius, and each vertex takes the largest need that reaches it: the
-    outer shell of a garment comes along with its lining, and the move blends into the untouched cloth around it.
-    `near(i)` lists (vertex, distance) pairs within the radius of vertex `i`, itself included."""
+    height, fading linearly to nothing at that radius, and each vertex takes the largest need that reaches it, so the
+    move blends into the untouched cloth around it. A vertex further out than the needy one (an outer shell over its
+    lining) takes at least the need less its height above that vertex beyond `CLEARANCE`, fading along the skin (the
+    distance less the difference in depth): it stays outside the lining, so the lining never comes out through it,
+    while a layer standing well off it moves no more than the plain fade. `near(i)` lists
+    (vertex, distance) pairs within the radius of vertex `i`, itself included."""
     clearance, radius = CLEARANCE * height, PUSH_RADIUS * height
     moves = [0.0] * len(depths)
     for i, depth in enumerate(depths):
@@ -1255,7 +1263,10 @@ def pushes(depths, near, height):
         if need <= 0:
             continue
         for j, distance in near(i):
-            moves[j] = max(moves[j], need * (1 - distance / radius))
+            rise = max(0.0, depths[j] - depth) if math.isfinite(depths[j]) else 0.0
+            along = math.sqrt(max(0.0, distance * distance - rise * rise))
+            over = max(0.0, need - max(0.0, rise - clearance)) * (1 - along / radius)
+            moves[j] = max(moves[j], need * (1 - distance / radius), over)
     return moves
 
 
@@ -1361,6 +1372,23 @@ def anchors(body):
     chest_back = min(p[0] for p in slab(body.points, mid, lm.shoulder - mid) if abs(p[1] - lm.cy) < lm.shoulder_y)
     frames["back"] = Frame((chest_back, lm.cy, lm.shoulder), world, (2 * lm.shoulder_y,) * 3)
     return frames
+
+
+def contact(points, axis=0):
+    """Where a pack's own face, the side worn against the body (`axis` 0, +X) or its top (`axis` 2, +Z), begins
+    along `axis`: cut into `CONTACT_SLABS` slabs from that end, the outer side of the first slab that fills at least
+    `CONTACT_SHARE` as many cells of a `CONTACT_BINS` grid over the two other axes as the fullest slab does. Straps
+    standing off the pack fill only a few cells."""
+    lows, highs = core.bounds(points)
+    size = [max(highs[i] - lows[i], 1e-9) for i in range(3)]
+    across = [i for i in range(3) if i != axis]
+    slabs = [set() for _ in range(CONTACT_SLABS)]
+    for p in points:
+        k = min(CONTACT_SLABS - 1, int((highs[axis] - p[axis]) / size[axis] * CONTACT_SLABS))
+        slabs[k].add(tuple(min(CONTACT_BINS - 1, int((p[i] - lows[i]) / size[i] * CONTACT_BINS)) for i in across))
+    fullest = max(len(cells) for cells in slabs)
+    first = next(k for k, cells in enumerate(slabs) if len(cells) >= CONTACT_SHARE * fullest)
+    return highs[axis] - first * size[axis] / CONTACT_SLABS
 
 
 def matmul(a, b):

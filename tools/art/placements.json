@@ -94,10 +94,14 @@
           "anchor": "back",
           "rotation": [0.0, 0.0, 0.0],
           "scale": [1.366692, 1.366692, 1.366692],
-          "offset": [-0.195328, -2.7e-5, -0.654871]
+          "offset": [-0.178065, -2.7e-5, -0.654871]
         }
       ],
-      "steps": []
+      "steps": [
+        {
+          "step": "strapless"
+        }
+      ]
     },
     "bag_shopping": {
       "raw": "86d60f8cfbe3",

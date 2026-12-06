@@ -366,8 +366,9 @@ def hands(raw, ctx):
     """Step `hands`, for a built piece: a pair of fingerless gloves cut from the body's own hands, so they fit any body exactly. The body is welded where
     it is split along UV seams (so the shell stays closed); only faces whose every corner is weighted to the same hand
     are kept (`fit_core.hand_side`); they are cut across each hand (wrist to fingertip) at the cuff and the finger joints (a low-poly
-    hand's faces run from the wrist to the fingertips; the cut's new corners carry no weights, hence the order); the
-    faces whose every corner lies along the nearer hand between the cuts stay (`fit_core.on_glove`). They are pushed
+    hand's faces run from the wrist to the fingertips; the cut's new corners carry no weights, hence the order); after
+    the cut every face lies wholly on one side of each plane, so the faces whose centre lies along the nearer hand
+    between the cuts stay (`fit_core.on_glove`), and the edges are the straight cut lines. They are pushed
     out along their normals by `GLOVE_OFFSET` of the height, the cuff and finger openings closed, in the material
     `gloves` coloured flat with the median texture colour of the raw Tripo glove `raw` (whose shape is not used)."""
     name, body_obj, lm = ctx.name, ctx.body_obj, ctx.body.lm
@@ -394,15 +395,12 @@ def hands(raw, ctx):
             geom = mesh.verts[:] + mesh.edges[:] + mesh.faces[:]
             bmesh.ops.bisect_plane(mesh, geom=geom, plane_co=Vector(wrist) + axis * reach, plane_no=axis)
 
-    def covered(v):
-        side = min(middles, key=lambda s: (v.co - middles[s]).length)
-        return fit_core.on_glove(tuple(v.co), *hands[side])
+    def covered(face):
+        centre = face.calc_center_median()
+        side = min(middles, key=lambda s: (centre - middles[s]).length)
+        return fit_core.on_glove(tuple(centre), *hands[side])
 
-    bmesh.ops.delete(
-        mesh,
-        geom=[f for f in mesh.faces if not all(covered(v) for v in f.verts)],
-        context="FACES",
-    )
+    bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if not covered(f)], context="FACES")
     bmesh.ops.delete(mesh, geom=[v for v in mesh.verts if not v.link_faces], context="VERTS")
     if not mesh.faces:
         fail(f"{name}: no hand faces found on the body")
@@ -435,6 +433,22 @@ def lining(piece, ctx):
     for polygon, colour in zip(piece.data.polygons, colours, strict=True):
         if np.linalg.norm(np.array(colour) - hair) > LINING_DISTANCE:
             polygon.material_index = slot
+    return piece
+
+
+def strapless(piece, ctx):
+    """Step `strapless`: a pack worn on the back loses every face ahead of the face it turns to the body and above
+    its top (`fit_core.contact`): straps that stand off it as rigid loops instead of wrapping the shoulders."""
+    points, _ = samples(piece, PIECE_SAMPLES)
+    front, top = fit_core.contact(points, 0), fit_core.contact(points, 2)
+    mesh = bmesh.new()
+    mesh.from_mesh(piece.data)
+    loose = [f for f in mesh.faces if (c := f.calc_center_median()).x > front or c.z > top]
+    bmesh.ops.delete(mesh, geom=loose, context="FACES")
+    mesh.to_mesh(piece.data)
+    mesh.free()
+    piece.data.update()
+    ctx.notes.append(f"straps cut ahead of x {front:.3f} and above z {top:.3f}")
     return piece
 
 
@@ -1161,6 +1175,7 @@ STEPS = {
     "scalp": scalped,
     "lining": lining,
     "closed_back": closed_back,
+    "strapless": strapless,
     "dome": rebuilt_hat,
     "glasses": rebuilt_glasses,
     "sleeves": sleeves,

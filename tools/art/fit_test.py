@@ -501,6 +501,10 @@ class TestTops(unittest.TestCase):
         result, _ = fitted("top_tshirt", top(arm=0.25))
         self.assertEqual(result.sleeve.stretch if result.sleeve else 1.0, 1.0)
 
+    def test_a_cuff_at_the_elbow_stays_short(self):
+        result, _ = fitted("top_tshirt", top(arm=0.45))
+        self.assertEqual(result.sleeve.stretch, 1.0)
+
     def test_a_sleeve_is_centred_on_the_arm(self):
         result, moved = fitted("top_blazer", top(arm=0.6))
         elbow = core.length(core.sub(*[(b.tail, b.head) for b in core.skeleton(MALE.lm) if b.name == "upper_arm_l"][0]))
@@ -834,6 +838,16 @@ class TestBags(unittest.TestCase):
         _, moved = fitted("bag_backpack", backpack())
         self.assertLess(max(p[0] for p in moved), MALE.lm.cx)
 
+    def test_the_contact_face_ignores_straps(self):
+        pack = [s[0] for s in box((-0.3, -0.15, 0.0), (-0.1, 0.15, 0.4), steps=12)]
+        straps = [s[0] for y in (-0.1, 0.1) for s in box((-0.1, y - 0.02, 0.1), (0.05, y + 0.02, 0.4), steps=12)]
+        self.assertAlmostEqual(fit.contact(pack + straps), -0.1, delta=0.02)
+
+    def test_the_pack_top_ignores_strap_loops(self):
+        pack = [s[0] for s in box((-0.3, -0.15, 0.0), (-0.1, 0.15, 0.4), steps=12)]
+        loops = [s[0] for y in (-0.1, 0.1) for s in box((-0.2, y - 0.02, 0.4), (-0.15, y + 0.02, 0.5), steps=12)]
+        self.assertAlmostEqual(fit.contact(pack + loops, 2), 0.4, delta=0.03)
+
     def test_the_shopping_bag_hangs_at_right(self):
         _, moved = fitted("bag_shopping", shopping_bag())
         middle = core.mean([p[1] for p in moved])
@@ -866,10 +880,16 @@ class TestPush(unittest.TestCase):
         self.assertAlmostEqual(moves[10], 0.01 + fit.CLEARANCE * self.height)
 
     def test_the_move_fades_with_distance(self):
-        moves = self.moves([0.02] * 10 + [-0.01] + [0.02] * 10)
+        moves = self.moves([0.012] * 10 + [-0.005] + [0.012] * 10)
         self.assertGreater(moves[10], moves[12])
         self.assertGreater(moves[12], 0.0)
         self.assertEqual(moves[0], 0.0)
+
+    def test_a_shell_keeps_its_gap_to_the_lining(self):
+        depths = [-0.02, -0.012]
+        moves = fit.pushes(depths, lambda i: [(0, abs(i) * 0.008), (1, abs(1 - i) * 0.008)], self.height)
+        gap = (depths[1] + moves[1]) - (depths[0] + moves[0])
+        self.assertGreater(gap, 0.9 * (depths[1] - depths[0]))
 
     def test_the_deepest_need_wins(self):
         moves = self.moves([0.02] * 5 + [-0.03, -0.01] + [0.02] * 5)
