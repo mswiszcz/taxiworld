@@ -20,20 +20,21 @@ Ubuntu 24.04, x86_64, Ryzen 5 5600 (12 threads), 62 GB RAM, 64 GB free disk, Doc
 
 ## Tasks
 
-| #   | Task                                                               | Tier  | Branch                | Depends | Status  | Verified SHA | Next action |
-| --- | ------------------------------------------------------------------ | ----- | --------------------- | ------- | ------- | ------------ | ----------- |
-| T1  | `tools/remote/gate.sh` + `gate-steps.sh`                           | haiku | `ro-gate`             | —       | merged  | `af73708`    | —           |
-| T2  | Browser stack: image, `stack.sh`, `capture.sh`                     | opus  | `ro-stack`            | —       | ready   | —            | dispatch    |
-| M   | Merge, add npm scripts, lead check                                 | lead  | `feat/remote-offload` | T1, T2  | waiting | —            | —           |
-| T3  | Docs: `docs/architecture/Remote Offload.md`, `CLAUDE.md`, index    | haiku | `ro-docs`             | M       | waiting | —            | —           |
-| R   | Review of the merged range                                         | opus  | —                     | T3      | waiting | —            | —           |
-| G   | Gate on the merge result with current `main`, then merge to `main` | lead  | —                     | R       | waiting | —            | —           |
+| #   | Task                                                               | Tier  | Branch                | Depends | Status     | Verified SHA | Next action   |
+| --- | ------------------------------------------------------------------ | ----- | --------------------- | ------- | ---------- | ------------ | ------------- |
+| T1  | `tools/remote/gate.sh` + `gate-steps.sh`                           | haiku | `ro-gate`             | —       | merged     | `af73708`    | —             |
+| T2  | Browser stack: image, `stack.sh`, `capture.sh`                     | opus  | `ro-stack`            | —       | merged     | `7343417`    | —             |
+| M   | Merge, add npm scripts, lead check                                 | lead  | `feat/remote-offload` | T1, T2  | done       | —            | —             |
+| T3  | Docs: `docs/architecture/Remote Offload.md`, `CLAUDE.md`, index    | haiku | `ro-docs`             | M       | dispatched | —            | verify report |
+| R   | Review of the merged range                                         | opus  | —                     | M       | dispatched | —            | read report   |
+| G   | Gate on the merge result with current `main`, then merge to `main` | lead  | —                     | R       | waiting    | —            | —             |
 
 ## Worker runs
 
-| #   | Tier  | Kind | Task           | Wall time | Outcome | Notes                                         |
-| --- | ----- | ---- | -------------- | --------- | ------- | --------------------------------------------- |
-| 1   | haiku | impl | T1 gate script | 6 min     | clean   | Script given in full; all 7 live checks done. |
+| #   | Tier  | Kind         | Task             | Wall time | Outcome | Notes                                                                                                                                                                                                       |
+| --- | ----- | ------------ | ---------------- | --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | impl         | T1 gate script   | 6 min     | clean   | Script given in full; all 7 live checks done.                                                                                                                                                               |
+| 2   | opus  | spike + impl | T2 browser stack | 24 min    | clean   | GPU works through ANGLE on Vulkan with Mesa from backports. Lead reran `capture.sh`: 9 PNGs, city rendered, box left clean. Left `~/taxiworld-remote/spike/` on the box (the rm guard blocked its cleanup). |
 
 ## Findings
 
