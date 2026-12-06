@@ -5,16 +5,18 @@ import {
   Group,
   Mesh,
   MeshStandardMaterial,
+  Object3D,
   Texture,
   Vector3,
-  type Object3D,
 } from "three";
+import { defaultPersona } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
 import { buildCar, glassMaterial, PARKED, takeGlass } from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
+import { fixtureKit } from "../persona/testKit.ts";
 
 vi.mock("./library.ts", () => ({ modelNode: vi.fn() }));
 
@@ -302,5 +304,56 @@ describe("bakeCabParts", () => {
       expect(part!.geometry.getAttribute("uv").getX(0)).toBe(0.25);
       part!.geometry.dispose();
     });
+  });
+});
+
+describe("seated driver", () => {
+  function seatedCab(): Object3D {
+    const root = new Group();
+    const body = new Mesh(new BoxGeometry(4, 1, 1.9), new MeshStandardMaterial({ name: "paint" }));
+    body.name = "body";
+    const seat = new Object3D();
+    seat.name = "driver_seat";
+    seat.position.set(0.1, 1, 0.42);
+    root.add(body, seat);
+    vi.mocked(modelNode).mockReturnValueOnce(root);
+    return root;
+  }
+
+  function seated() {
+    seatedCab();
+    return buildCar("cabbie", { persona: defaultPersona("male"), kit: fixtureKit() });
+  }
+
+  function handHeight(rig: ReturnType<typeof buildCar>): number {
+    rig.root.updateMatrixWorld(true);
+    return rig.driver!.root.getObjectByName("hand_r")!.getWorldPosition(new Vector3()).y;
+  }
+
+  it("sits the persona on the driver seat", () => {
+    const rig = seated();
+    expect(rig.driver!.root.parent?.name).toBe("driver_seat");
+    rig.dispose();
+  });
+
+  it("leaves the baked cab without a driver", () => {
+    seatedCab();
+    const rig = buildCar("cabbie", undefined, "plain", DEFAULT_LOOK, "baked");
+    expect(rig.driver).toBeUndefined();
+    expect(rig.root.getObjectByName("driver_seat")!.children).toEqual([]);
+    expect(rig.driverSeat).toBeDefined();
+    rig.dispose();
+  });
+
+  it("pumps the fist on celebrate", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const rig = seated();
+    await rig.driver!.ready;
+    const resting = handHeight(rig);
+    rig.celebrate();
+    rig.update(0.5, PARKED);
+    expect(handHeight(rig)).toBeGreaterThan(resting + 0.3);
+    rig.dispose();
+    vi.restoreAllMocks();
   });
 });

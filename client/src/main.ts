@@ -26,6 +26,7 @@ import {
   type Loadout,
   type Session,
 } from "./app/storage.ts";
+import { parsedPersona } from "./game/parsedPersona.ts";
 import { parseRoute, partyPath, rejoinSession, type Route } from "./game/partyRoute.ts";
 import { setTouchMode, watchTouchMode } from "./input/touchMode.ts";
 import { gameSocketUrl } from "./net/serverUrl.ts";
@@ -35,6 +36,9 @@ import { Match } from "./play/match.ts";
 import { PartyStage } from "./play/partyHost.ts";
 import { PartySession } from "./play/partySession.ts";
 import { initPlatform, platform } from "./platform/index.ts";
+import { personaBadge } from "./render/persona/badge.ts";
+import { createPersonaKit } from "./render/persona/kit.ts";
+import { deviceTraits, selectQuality } from "./render/quality.ts";
 import { el } from "./ui/dom.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
@@ -48,6 +52,8 @@ let refreshLanding: (() => void) | undefined;
 let signInPending = false;
 const signIn = pendingGate();
 let activeParty: string | undefined;
+const kit = createPersonaKit(selectQuality(deviceTraits()).propAtlas);
+const PARTY_BADGE_PIXELS = 80;
 
 function mount(element: HTMLElement, dispose?: () => void): void {
   teardown?.();
@@ -136,6 +142,7 @@ function showLanding(notice?: string): void {
       name: cabName(),
       loadout: loadLoadout(),
       notice,
+      kit,
     },
     {
       drive: async (name, loadout) => play(await sessionFor(name), loadout),
@@ -177,6 +184,7 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
       loadout: loadLoadout(),
       notice: notice ?? (party.locked ? PARTY_ERRORS.locked.message : undefined),
       party: { code, hostName: party.hostName },
+      kit,
     },
     {
       drive: async (name, loadout) => joinParty(code, party.ws, await sessionFor(name), loadout),
@@ -289,6 +297,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
         stage.stage,
         session,
         loadout,
+        kit,
         { exit: () => party.leave(), unauthorized },
         {
           city: round.map,
@@ -302,6 +311,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
       ),
     prefetch: (map) => void cities.load(map).catch(() => undefined),
     copy: async (text) => navigator.clipboard.writeText(text),
+    badge: (persona) => personaBadge(parsedPersona(persona), PARTY_BADGE_PIXELS, kit),
     now: Date.now,
     callbacks: {
       leave: () => {
@@ -345,6 +355,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
     container,
     session,
     loadout,
+    kit,
     {
       exit: () => showLanding(),
       unauthorized: () => {
@@ -369,7 +380,7 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
             token: session.token,
             city: "london",
             car: loadout.car,
-            driver: loadout.driver,
+            persona: loadout.persona,
             body: loadout.body,
             platform: platform.id,
           }),

@@ -377,11 +377,20 @@ h3 {
   width: 56px;
 }
 
-.choice-portrait {
+.persona-card {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.persona-card-badge {
+  background: var(--taxi);
   border: 2px solid var(--outline);
   border-radius: 50%;
-  height: 44px;
-  width: 44px;
+  flex: none;
+  height: 64px;
+  width: 64px;
 }
 
 .choice-name {
@@ -637,11 +646,6 @@ h3 {
   .choice-art {
     height: 30px;
     width: 44px;
-  }
-
-  .choice-portrait {
-    height: 34px;
-    width: 34px;
   }
 
   .choice-name {
@@ -1130,10 +1134,11 @@ h3 {
   width: 36px;
 }
 
-.hud-portrait {
+.persona-badge {
   border-radius: 50%;
-  display: block;
   height: 100%;
+  object-fit: cover;
+  vertical-align: top;
   width: 100%;
 }
 

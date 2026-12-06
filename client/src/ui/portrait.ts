@@ -1,4 +1,4 @@
-import type { DriverSpec } from "@taxiworld/shared";
+import { el } from "./dom.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -23,79 +23,6 @@ function svg(className: string, label: string | undefined, shapes: Shape[]): SVG
 }
 
 const INK = "#1b1b1f";
-
-function hatShapes(spec: DriverSpec): Shape[] {
-  if (spec.hat === "flatcap") {
-    return [
-      ["path", { d: "M14 24c2-10 34-12 37 0z", fill: "#6b5a45", stroke: INK, "stroke-width": 2 }],
-      ["path", { d: "M44 23c6 0 11 2 11 4H40z", fill: "#56483a", stroke: INK, "stroke-width": 2 }],
-    ];
-  }
-  if (spec.hat === "beanie") {
-    return [
-      ["path", { d: "M13 26c0-16 38-16 38 0z", fill: spec.jacket, stroke: INK, "stroke-width": 2 }],
-      ["rect", { x: 12, y: 22, width: 40, height: 6, rx: 3, fill: "#f4f1ea", stroke: INK }],
-      ["circle", { cx: 32, cy: 9, r: 4, fill: "#f4f1ea", stroke: INK, "stroke-width": 2 }],
-    ];
-  }
-  return [
-    [
-      "path",
-      {
-        d: "M14 30c-2-14 10-20 20-19 12 1 18 8 16 19-4-6-10-8-18-8s-14 2-18 8z",
-        fill: spec.hair,
-        stroke: INK,
-        "stroke-width": 2,
-      },
-    ],
-  ];
-}
-
-export function driverPortrait(spec: DriverSpec, className: string): SVGSVGElement {
-  return svg(className, `${spec.name} portrait`, [
-    ["circle", { cx: 32, cy: 32, r: 31, fill: "#7fd0ff" }],
-    [
-      "path",
-      {
-        d: "M6 64c2-14 12-18 26-18s24 4 26 18z",
-        fill: spec.jacket,
-        stroke: INK,
-        "stroke-width": 2,
-      },
-    ],
-    ["rect", { x: 27, y: 38, width: 10, height: 9, fill: spec.skin }],
-    [
-      "rect",
-      {
-        x: 15,
-        y: 16,
-        width: 34,
-        height: 30,
-        rx: 9,
-        fill: spec.skin,
-        stroke: INK,
-        "stroke-width": 2,
-      },
-    ],
-    ["path", { d: "M15 26c0-8 6-11 17-11s17 3 17 11c-5-3-11-4-17-4s-12 1-17 4z", fill: spec.hair }],
-    ["rect", { x: 18, y: 28, width: 12, height: 6, rx: 2, fill: INK }],
-    ["rect", { x: 34, y: 28, width: 12, height: 6, rx: 2, fill: INK }],
-    ["rect", { x: 29, y: 29, width: 6, height: 2, fill: INK }],
-    ["rect", { x: 20, y: 29, width: 4, height: 1.5, fill: "#9ad7ff" }],
-    ["rect", { x: 36, y: 29, width: 4, height: 1.5, fill: "#9ad7ff" }],
-    [
-      "path",
-      {
-        d: "M26 39c3 3 9 3 12 0",
-        fill: "none",
-        stroke: INK,
-        "stroke-width": 2.2,
-        "stroke-linecap": "round",
-      },
-    ],
-    ...hatShapes(spec),
-  ]);
-}
 
 export function passengerAvatar(color: string, className: string): SVGSVGElement {
   return svg(className, undefined, [
@@ -131,4 +58,21 @@ export function passengerAvatar(color: string, className: string): SVGSVGElement
       },
     ],
   ]);
+}
+
+/** An `<img>` that stays hidden until the badge resolves; a failed badge leaves it hidden. */
+export function personaImage(
+  badge: Promise<string>,
+  alt: string,
+  className: string,
+): HTMLImageElement {
+  const image = el("img", { class: className, alt, hidden: true });
+  badge.then(
+    (src) => {
+      image.src = src;
+      image.hidden = false;
+    },
+    (error: unknown) => console.warn("Persona badge did not render", error),
+  );
+  return image;
 }

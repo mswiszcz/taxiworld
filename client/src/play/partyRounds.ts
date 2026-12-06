@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "@taxiworld/shared";
+import type { ClientRequest, ServerMessage } from "@taxiworld/shared";
 import type { PartyRound } from "../game/partyFlow.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 
@@ -8,7 +8,7 @@ export interface MatchLinkHandlers {
 }
 
 export interface MatchLink {
-  send: (message: ClientMessage) => void;
+  send: (message: ClientRequest) => void;
   close: () => void;
 }
 
@@ -33,7 +33,7 @@ export class PartyRounds {
 
   constructor(
     private readonly create: RoundFactory,
-    private readonly send: (message: ClientMessage) => void,
+    private readonly send: (message: ClientRequest) => void,
   ) {}
 
   mount(round: PartyRound): void {

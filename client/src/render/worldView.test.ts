@@ -1,11 +1,33 @@
-import { InstancedMesh, Matrix4, MeshBasicMaterial, Vector3 } from "three";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { CollisionWorld, type CityData, type CustomerView, type Road } from "@taxiworld/shared";
+import {
+  BoxGeometry,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  Vector3,
+} from "three";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CollisionWorld,
+  defaultPersona,
+  encodePersona,
+  type CityData,
+  type CustomerView,
+  type Persona,
+  type Road,
+} from "@taxiworld/shared";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
+import { modelNode } from "./models/library.ts";
+import { fixtureKit } from "./persona/testKit.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
+
+vi.mock("./models/library.ts", () => ({ modelNode: vi.fn() }));
 
 const ROADS: Road[] = [
   {
@@ -80,7 +102,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
 }
 
 function view(): WorldView {
-  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10);
+  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10, fixtureKit());
 }
 
 describe("WorldView customers", () => {
@@ -194,7 +216,7 @@ describe("WorldView traffic", () => {
     tier: "plain",
     effects: [],
     car: "cabbie",
-    driver: "ruby",
+    persona: encodePersona(defaultPersona("male")),
     look: DEFAULT_LOOK,
   };
 
@@ -259,9 +281,121 @@ describe("WorldView customers inside a building", () => {
         },
       ],
     });
-    const world = new WorldView(collision, ROADS, 0, 10);
+    const world = new WorldView(collision, ROADS, 0, 10, fixtureKit());
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
     expect(collision.insideBuilding(at.x, -at.z)).toBe(false);
+  });
+});
+
+describe("WorldView rival drivers", () => {
+  const EYE = new Vector3(0, 3, 8);
+  const LENS = { fov: 65, height: 900 };
+  const MALE = defaultPersona("male");
+
+  function seatedCab(): Object3D {
+    const model = new Group();
+    const body = new Mesh(new BoxGeometry(4, 1, 1.9), new MeshStandardMaterial({ name: "paint" }));
+    body.name = "body";
+    const seat = new Object3D();
+    seat.name = "driver_seat";
+    seat.position.set(0.1, 1, 0.42);
+    model.add(body, seat);
+    return model;
+  }
+
+  function rival(net: number, persona: Persona = MALE): CabPose {
+    return {
+      net,
+      x: net * 0.5,
+      y: 0,
+      z: 0,
+      heading: 0,
+      vx: 0,
+      vy: 0,
+      tier: "plain",
+      effects: [],
+      car: "cabbie",
+      persona: encodePersona(persona),
+      look: DEFAULT_LOOK,
+    };
+  }
+
+  function draw(world: WorldView, remotes: CabPose[], eye = EYE): void {
+    world.update(frame({ eye, lens: LENS, remotes }));
+  }
+
+  function drawn(world: WorldView): InstancedMesh[] {
+    return world.root.children.filter(
+      (child): child is InstancedMesh => child instanceof InstancedMesh && child.visible,
+    );
+  }
+
+  function drivers(world: WorldView): InstancedMesh[] {
+    return drawn(world).filter((mesh) => /^(body_base|hair)_/.test(mesh.geometry.name));
+  }
+
+  async function seated(remotes: CabPose[]): Promise<WorldView> {
+    const world = view();
+    draw(world, remotes);
+    await vi.waitFor(() => {
+      draw(world, remotes);
+      expect(drivers(world)).toHaveLength(2);
+    });
+    return world;
+  }
+
+  function rivals(count: number): CabPose[] {
+    return Array.from({ length: count }, (_, index) => rival(index + 1));
+  }
+
+  beforeEach(() => {
+    vi.mocked(modelNode).mockImplementation((file) =>
+      file === "cabbie" ? seatedCab() : undefined,
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it("seats each rival's driver", async () => {
+    const world = await seated(rivals(3));
+    expect(drivers(world).map((mesh) => mesh.count)).toEqual([3, 3]);
+  });
+
+  it("shares one batch across personas", async () => {
+    const world = await seated([rival(1)]);
+    const meshes = world.root.children.length;
+    draw(world, [rival(1), rival(2, { ...defaultPersona("male"), skin: 6 })]);
+    expect(world.root.children.length).toBe(meshes);
+    expect(world.drawnCabs).toBe(2);
+  });
+
+  it("draws 4 calls for 1 or 50 rivals", async () => {
+    const world = await seated(rivals(1));
+    expect(drawn(world)).toHaveLength(4);
+    draw(world, rivals(50));
+    expect(drawn(world)).toHaveLength(4);
+    expect(drivers(world).map((mesh) => mesh.count)).toEqual([50, 50]);
+  });
+
+  describe("when a rival is too small to see", () => {
+    it("leaves its driver out", async () => {
+      const world = await seated([rival(1)]);
+      draw(world, [rival(1)], new Vector3(0, 3, 400));
+      expect(drivers(world)).toEqual([]);
+      expect(world.drawnCabs).toBe(1);
+    });
+  });
+
+  describe("without a lens", () => {
+    it("draws no drivers", () => {
+      const world = view();
+      world.update(frame({ eye: EYE, remotes: [rival(1)] }));
+      expect(drivers(world)).toEqual([]);
+    });
   });
 });

@@ -63,6 +63,8 @@ export interface GarageOptions {
 export interface Garage {
   entry: HTMLButtonElement;
   dialog: HTMLDialogElement;
+  /** Takes a shop state answered elsewhere (a persona piece bought in the editor). */
+  receive(state: ShopState): void;
 }
 
 const TABS = ["tuning", "paint", "decals", "bodyKit", "extras", "challenges"] as const;
@@ -235,12 +237,16 @@ export function garage({
     entry.setAttribute("aria-label", `Garage, ${text}`);
   }
 
+  function accept(state: ShopState): void {
+    shop = state;
+    loaded = true;
+    onShopState(shop);
+  }
+
   async function loadShop(): Promise<void> {
     if (!token) return showBalance();
     try {
-      shop = await fetchShop(token);
-      loaded = true;
-      onShopState(shop);
+      accept(await fetchShop(token));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) token = undefined;
       else setText(status, errorMessage(error));
@@ -258,9 +264,7 @@ export function garage({
     }
     setText(status, "Working…");
     try {
-      shop = await request();
-      loaded = true;
-      onShopState(shop);
+      accept(await request());
       setText(status, done);
     } catch (error) {
       setText(status, errorMessage(error));
@@ -582,5 +586,13 @@ export function garage({
 
   showBalance();
   void loadShop();
-  return { entry, dialog };
+  return {
+    entry,
+    dialog,
+    receive(state) {
+      accept(state);
+      showBalance();
+      if (dialog.open && tab !== "challenges") render();
+    },
+  };
 }

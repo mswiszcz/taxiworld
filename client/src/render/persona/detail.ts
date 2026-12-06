@@ -34,3 +34,27 @@ export function selectDetail(pixels: number, previous: PersonaDetail = "none"): 
   });
   return level ?? "none";
 }
+
+/** Height in metres of a seated figure from the seat to the top of the head. */
+export const SEATED_HEIGHT = 1;
+
+/** The own cab's driver is never hidden by distance: anything below `full` draws at `cab`. */
+export function cabFigureDetail(pixels: number, previous: "full" | "cab"): "full" | "cab" {
+  return selectDetail(pixels, previous) === "full" ? "full" : "cab";
+}
+
+/** Each tracked figure's level, held between frames so `selectDetail` gets its previous value. */
+export class DetailLevels<Key> {
+  private readonly levels = new Map<Key, PersonaDetail>();
+
+  level(key: Key, pixels: number): PersonaDetail {
+    const level = selectDetail(pixels, this.levels.get(key));
+    if (level === "none") this.levels.delete(key);
+    else this.levels.set(key, level);
+    return level;
+  }
+
+  forget(key: Key): void {
+    this.levels.delete(key);
+  }
+}
