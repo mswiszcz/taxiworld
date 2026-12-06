@@ -31,7 +31,6 @@ export const PROP_BODIES: Record<ScatterKind, PropBody> = {
   crate_stack: { hitRadius: 0.55, height: 0.65 },
   barrel: { hitRadius: 0.35, height: 0.85 },
   flower_cart: { hitRadius: 0.85, height: 2.1 },
-  bin: { hitRadius: 0.3, height: 1.1 },
 };
 
 export const BODY_FACTOR = 0.75;

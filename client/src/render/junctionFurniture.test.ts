@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { Road, Vec2 } from "@taxiworld/shared";
 import { facadeStyle } from "./facades.ts";
 import { distanceToSegment } from "./cityMath.ts";
-import { scatterStreetLife, type Keepout, type ScatterCity, type ScatterItem } from "./scatter.ts";
+import { disc, occupySameGround, rail } from "./groundFootprint.ts";
+import {
+  RADIUS,
+  scatterStreetLife,
+  type Keepout,
+  type ScatterCity,
+  type ScatterItem,
+} from "./scatter.ts";
 import { ZEBRA_LENGTH, findJunctions, hasZebra, roadMarkings } from "./streetMarkings.ts";
 
 const open = { isFree: () => true };
@@ -534,21 +541,47 @@ describe("zebra guard rails", () => {
     });
   });
 
-  describe("beside a lamp post on the kerb", () => {
-    it("leaves a gap rather than overlap it", () => {
-      for (const x of starts.slice(0, 20)) {
-        const items = furnish(roads(x));
-        const lamps = items.filter((item) => item.kind === "lamp_post");
-        for (const rail of rails(items)) {
-          for (const lamp of lamps) {
-            const gap = Math.hypot(
-              rail.position[0] - lamp.position[0],
-              rail.position[1] - lamp.position[1],
-            );
-            expect(gap).toBeGreaterThan(0.7);
-          }
+  describe("beside the poles on the kerb", () => {
+    const POLES = ["lamp_post", "street_sign", "traffic_light", "bus_stop", "phone_box"];
+    const bodies = (x: number) => {
+      const items = furnish(roads(x));
+      return {
+        pieces: rails(items).map((item) => rail(item.position, item.heading)),
+        poles: items
+          .filter((item) => POLES.includes(item.kind))
+          .map((item) => disc(item.position, RADIUS[item.kind])),
+      };
+    };
+
+    it("never stands a pole inside a rail", () => {
+      let checked = 0;
+      for (const x of starts) {
+        const { pieces, poles } = bodies(x);
+        checked += pieces.length;
+        for (const piece of pieces) {
+          for (const pole of poles) expect(occupySameGround(piece, pole)).toBe(false);
         }
       }
+      expect(checked).toBeGreaterThan(0);
+    });
+  });
+
+  describe("beside the rails of a neighbouring crossing", () => {
+    const pair = (x: number) => [...roads(x), northSouth(undefined, "minor", x + 9)];
+
+    it("never overlaps two rails", () => {
+      let checked = 0;
+      for (const x of starts) {
+        const pieces = rails(furnish(pair(x), {}, [], BARE)).map((item) =>
+          rail(item.position, item.heading),
+        );
+        checked += pieces.length;
+        pieces.forEach((piece, i) => {
+          for (const other of pieces.slice(i + 1))
+            expect(occupySameGround(piece, other)).toBe(false);
+        });
+      }
+      expect(checked).toBeGreaterThan(0);
     });
   });
 

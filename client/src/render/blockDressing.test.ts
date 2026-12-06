@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Area, Road, Vec2 } from "@taxiworld/shared";
+import { CARS, type Area, type Road, type Vec2 } from "@taxiworld/shared";
+import { closestPointOnSegment } from "./cityMath.ts";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { SHOP_VARIANTS, shopTrade, type Trade } from "./facades.ts";
 import {
@@ -111,6 +112,15 @@ describe("shop dressing on the pavement", () => {
     }
   });
 
+  it("fits against a wall that collides within a prop's own radius", () => {
+    const wallY = KERB + 7;
+    const walled: ScatterWorld = { isFree: (_x, y, radius) => y + radius < wallY };
+    for (const trade of ["cafe", "deli", "florist", "other"] as const) {
+      const shops = along.map((x) => shopAt(x, 7, variantOf(trade)));
+      expect(dressing(run(shops, {}, { world: walled })).length).toBeGreaterThan(0);
+    }
+  });
+
   it("leaves the middle of the bay, where the door is, clear", () => {
     for (const trade of ["cafe", "deli", "florist", "other"] as const) {
       const { shop, items } = firstDressed(trade, 7)!;
@@ -122,7 +132,16 @@ describe("shop dressing on the pavement", () => {
 
   it("turns each piece to face the street", () => {
     const { items } = firstDressed("cafe", 7)!;
-    for (const { heading } of items) expect(Math.sin(heading)).toBeCloseTo(-1, 5);
+    for (const { position, heading } of items) {
+      const [nearestX, nearestY] = closestPointOnSegment(
+        position[0],
+        position[1],
+        street.points[0]!,
+        street.points[1]!,
+      );
+      const toRoad = [nearestX - position[0], nearestY - position[1]] as const;
+      expect(toRoad[0] * Math.cos(heading) + toRoad[1] * Math.sin(heading)).toBeGreaterThan(0);
+    }
   });
 
   it("drops to a plainer set where the pavement is shallower", () => {
@@ -275,11 +294,10 @@ describe("embankment rhythm", () => {
   const dry = scatterStreetLife({ ...empty, roads: [embankment] }, open);
   const wet = (distance: number) =>
     scatterStreetLife({ ...empty, roads: [embankment] }, waterAt(distance));
-  const bins = (items: ScatterItem[]) => items.filter((item) => item.kind === "bin");
+  const kinds = (items: ScatterItem[]) => items.map((item) => item.kind);
 
-  it("repeats a lamp, a bench and a bin along a river wall", () => {
+  it("repeats a lamp and a bench along a river wall", () => {
     const items = wet(9);
-    expect(bins(items).length).toBeGreaterThan(5);
     expect(items.filter((item) => item.kind === "bench").length).toBeGreaterThan(
       dry.filter((item) => item.kind === "bench").length,
     );
@@ -297,21 +315,70 @@ describe("embankment rhythm", () => {
     for (const { heading } of added) expect(Math.abs(Math.sin(heading))).toBeGreaterThan(0.99);
   });
 
-  it("keeps the bins on the kerb line, the benches by the water", () => {
-    for (const bin of bins(wet(9))) expect(Math.abs(bin.position[1]) - 4).toBeLessThan(2);
+  it("never sets out a bin that the server does not count", () => {
+    expect(kinds(wet(9))).not.toContain("bin");
   });
 
   it("sets out nothing without water behind the road", () => {
-    expect(bins(dry)).toEqual([]);
+    expect(kinds(dry)).not.toContain("bin");
   });
 
   it("sets out nothing where the water is too close to walk beside", () => {
-    expect(bins(wet(2.5))).toEqual([]);
+    expect(wet(2.5)).toEqual(dry);
+  });
+
+  it("sets out nothing when the world has no water data", () => {
+    const blind: ScatterWorld = { isFree: () => true };
+    expect(scatterStreetLife({ ...empty, roads: [embankment] }, blind)).toEqual(dry);
   });
 
   it("sets out nothing on a bridge", () => {
     const bridge: Road = { ...embankment, bridge: true };
     const items = scatterStreetLife({ ...empty, roads: [bridge] }, waterAt(9));
-    expect(bins(items)).toEqual([]);
+    expect(items).toEqual(scatterStreetLife({ ...empty, roads: [bridge] }, open));
+  });
+});
+
+describe("dressing on a pedestrian street", () => {
+  const HALF = 8;
+  const mall: Road = {
+    kind: "pedestrian",
+    width: 2 * HALF,
+    bridge: false,
+    points: [
+      [-400, 0],
+      [400, 0],
+    ],
+  };
+  const laneHalf = Math.max(...Object.values(CARS).map((car) => car.radius)) + 1;
+  const shop = (x: number, half: number): ShopSite => ({
+    position: [x, half + 0.2],
+    normal: [0, -1],
+    width: 4,
+    variant: variantOf("cafe"),
+  });
+  const dressed = (road: Road) =>
+    along.flatMap((x) =>
+      dressing(
+        scatterStreetLife({ ...empty, roads: [road] }, open, 1, [], [], [shop(x, road.width / 2)]),
+      ),
+    );
+
+  it("treats the paving beside the cab lane as pavement", () => {
+    expect(dressed(mall).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the cab lane clear with a metre each side", () => {
+    for (const { position } of dressed(mall)) {
+      expect(Math.abs(position[1])).toBeGreaterThanOrEqual(laneHalf);
+    }
+  });
+
+  it("still counts a carriageway as road", () => {
+    expect(dressed({ ...mall, kind: "service" })).toEqual([]);
+  });
+
+  it("leaves a street narrower than the cab lane bare", () => {
+    expect(dressed({ ...mall, width: 2 * laneHalf })).toEqual([]);
   });
 });

@@ -242,14 +242,6 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
       { color: IRON, share: 0.1, from: 0, to: 0.4, size: 0.14 },
     ],
   },
-  bin: {
-    count: 10,
-    sound: "metal",
-    parts: [
-      { color: IRON, share: 0.85, from: 0, to: 1, size: 0.16 },
-      { color: GOLD, share: 0.15, from: 0.6, to: 0.8, size: 0.1 },
-    ],
-  },
 };
 
 const FRAME = "#2B2F3A";

@@ -15,7 +15,7 @@ import {
 export interface FurnitureSite {
   place(kind: ScatterKind, position: Vec2, heading: number, signal?: SignalPlan): boolean;
   placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean;
-  unobstructed(kind: ScatterKind, positions: readonly Vec2[]): Vec2[];
+  unobstructed(kind: ScatterKind, positions: readonly Vec2[], heading: number): Vec2[];
   buildingAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined;
   standOff(kind: ScatterKind): number;
 }
@@ -121,7 +121,7 @@ function placeRails(site: FurnitureSite, crossing: ZebraCrossing): void {
         ([x, y]) =>
           site.buildingAlong(x, y, -ty * outward, tx * outward, RAIL_PAVEMENT) !== undefined,
       );
-      const open = site.unobstructed("guard_rail", wall < 0 ? run : run.slice(0, wall));
+      const open = site.unobstructed("guard_rail", wall < 0 ? run : run.slice(0, wall), heading);
       site.placeRun("guard_rail", open, heading);
     }
   });

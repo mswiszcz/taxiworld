@@ -1,4 +1,5 @@
 import {
+  CARS,
   pointInPolygon,
   type Area,
   type CityData,
@@ -18,6 +19,7 @@ import {
   signedArea,
   tangentAt,
 } from "./cityMath.ts";
+import { disc, occupySameGround, rail, shapeGap, type GroundShape } from "./groundFootprint.ts";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { facadeStyle } from "./facades.ts";
 import { dressEmbankment, dressPlaza, dressShops, type DressingSite } from "./blockDressing.ts";
@@ -57,7 +59,6 @@ export const SCATTER_KINDS = [
   "crate_stack",
   "barrel",
   "flower_cart",
-  "bin",
 ] as const;
 export type ScatterKind = (typeof SCATTER_KINDS)[number];
 
@@ -117,7 +118,6 @@ export const RADIUS: Record<ScatterKind, number> = {
   crate_stack: 0.65,
   barrel: 0.4,
   flower_cart: 1,
-  bin: 0.35,
 };
 
 const ROAD_CLEARANCE: Record<ScatterKind, number> = {
@@ -145,12 +145,10 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   crate_stack: 0.3,
   barrel: 0.3,
   flower_cart: 0.3,
-  bin: 0.4,
 };
 
-const RAIL_FOOTPRINT = 0.25;
-const LOW_PROFILE: ReadonlySet<ScatterKind> = new Set([
-  "guard_rail",
+const RAIL_SIDE_CLEARANCE = 0.25;
+const DRESSING: ReadonlySet<ScatterKind> = new Set([
   "cafe_set",
   "parasol",
   "a_board",
@@ -158,6 +156,9 @@ const LOW_PROFILE: ReadonlySet<ScatterKind> = new Set([
   "barrel",
   "flower_cart",
 ]);
+const LOW_PROFILE: ReadonlySet<ScatterKind> = new Set(["guard_rail", ...DRESSING]);
+const DRESSING_FREE_RADIUS = 0.3;
+const CAB_LANE_HALF = Math.max(...Object.values(CARS).map((car) => car.radius)) + 1;
 const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
   tree_round: 0.35,
   tree_tall: 0.35,
@@ -165,8 +166,10 @@ const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
   tree_autumn: 0.35,
 };
 
-const groundFootprint = (kind: ScatterKind): number =>
-  kind === "guard_rail" ? RAIL_FOOTPRINT : (TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
+const groundShape = (kind: ScatterKind, position: Vec2, heading: number): GroundShape =>
+  kind === "guard_rail"
+    ? rail(position, heading)
+    : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
 
 const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
 
@@ -377,12 +380,7 @@ const BUS_STOP_SHY: ReadonlySet<ScatterKind> = new Set([
   "hedge",
   "bike_rack",
   "banner_pole",
-  "cafe_set",
-  "parasol",
-  "a_board",
-  "crate_stack",
-  "barrel",
-  "flower_cart",
+  ...DRESSING,
 ]);
 
 const shopfrontKind = (unit: number): ScatterKind =>
@@ -479,17 +477,19 @@ class Placer implements FurnitureSite, DressingSite {
     return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
   }
 
-  unobstructed(kind: ScatterKind, positions: readonly Vec2[]): Vec2[] {
+  unobstructed(kind: ScatterKind, positions: readonly Vec2[], heading: number): Vec2[] {
     const open: Vec2[] = [];
     for (const position of positions) {
-      if (!this.clear(kind, position)) break;
-      if (!this.crowded(kind, position)) open.push(position);
+      if (!this.clear(kind, position, heading)) break;
+      if (!this.crowded(kind, position, heading)) open.push(position);
     }
     return open;
   }
 
   placeCluster(pieces: readonly { kind: ScatterKind; position: Vec2; heading: number }[]): boolean {
-    if (!pieces.every(({ kind, position }) => this.fits(kind, position))) return false;
+    if (!pieces.every(({ kind, position, heading }) => this.fits(kind, position, heading))) {
+      return false;
+    }
     for (const { kind, position, heading } of pieces) this.insert({ kind, position, heading });
     return true;
   }
@@ -503,7 +503,7 @@ class Placer implements FurnitureSite, DressingSite {
       const px = x + nx * d;
       const py = y + ny * d;
       if (
-        !this.clearOfRoads(px, py, 0) ||
+        !this.clearOfRoads(px, py, 0, true) ||
         this.junctions.containing(px, py).length > 0 ||
         this.footprints.containing(px, py).length > 0
       ) {
@@ -523,7 +523,7 @@ class Placer implements FurnitureSite, DressingSite {
   }
 
   placeRun(kind: ScatterKind, positions: readonly Vec2[], heading: number): boolean {
-    if (!positions.every((position) => this.fits(kind, position))) return false;
+    if (!positions.every((position) => this.fits(kind, position, heading))) return false;
     for (const position of positions) this.place(kind, position, heading);
     return true;
   }
@@ -533,7 +533,7 @@ class Placer implements FurnitureSite, DressingSite {
   }
 
   place(kind: ScatterKind, position: Vec2, heading: number, signal?: SignalPlan): boolean {
-    if (!this.fits(kind, position)) return false;
+    if (!this.fits(kind, position, heading)) return false;
     this.insert(signal ? { kind, position, heading, signal } : { kind, position, heading });
     return true;
   }
@@ -544,36 +544,43 @@ class Placer implements FurnitureSite, DressingSite {
     this.occupied.insertBox(x, y, x, y, item);
   }
 
-  private fits(kind: ScatterKind, position: Vec2): boolean {
-    return this.clear(kind, position) && !this.crowded(kind, position);
+  private fits(kind: ScatterKind, position: Vec2, heading: number): boolean {
+    return this.clear(kind, position, heading) && !this.crowded(kind, position, heading);
   }
 
-  private clear(kind: ScatterKind, position: Vec2): boolean {
+  private clear(kind: ScatterKind, position: Vec2, heading: number): boolean {
     const [x, y] = position;
-    const radius = kind === "guard_rail" ? RAIL_FOOTPRINT : RADIUS[kind];
-    if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5)) return false;
+    const shape = groundShape(kind, position, heading);
+    const radius = DRESSING.has(kind)
+      ? DRESSING_FREE_RADIUS
+      : kind === "guard_rail"
+        ? RAIL_SIDE_CLEARANCE
+        : shape.radius;
+    const walkable = DRESSING.has(kind);
+    if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5, walkable)) return false;
     if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
     if (this.inNarrowMedian(x, y)) return false;
     if (this.footprints.containing(x, y).length > 0) return false;
     if (this.junctions.containing(x, y).length > 0) return false;
-    if (!this.world.isFree(x, y, radius)) return false;
-    for (const keepout of this.keepouts.near(x, y, radius)) {
-      if (Math.hypot(keepout.position[0] - x, keepout.position[1] - y) < keepout.radius + radius) {
-        return false;
-      }
+    const samples = shape.from === shape.to ? [position] : [shape.from, position, shape.to];
+    if (!samples.every(([sx, sy]) => this.world.isFree(sx, sy, radius))) return false;
+    const reach = Math.hypot(shape.to[0] - shape.from[0], shape.to[1] - shape.from[1]) / 2;
+    for (const keepout of this.keepouts.near(x, y, radius + reach)) {
+      if (shapeGap(shape, disc(keepout.position, 0)) < keepout.radius + radius) return false;
     }
     return !this.inRampCorridor(x, y, radius);
   }
 
-  private crowded(kind: ScatterKind, position: Vec2): boolean {
+  private crowded(kind: ScatterKind, position: Vec2, heading: number): boolean {
     const [x, y] = position;
+    const shape = groundShape(kind, position, heading);
     const radius = RADIUS[kind];
-    for (const other of this.occupied.near(x, y, radius + 2.5)) {
-      const gap =
+    for (const other of this.occupied.near(x, y, radius + 3.5)) {
+      const crowds =
         LOW_PROFILE.has(kind) || LOW_PROFILE.has(other.kind)
-          ? groundFootprint(other.kind) + groundFootprint(kind)
-          : RADIUS[other.kind] + radius;
-      if (Math.hypot(other.position[0] - x, other.position[1] - y) < gap) return true;
+          ? occupySameGround(shape, groundShape(other.kind, other.position, other.heading))
+          : Math.hypot(other.position[0] - x, other.position[1] - y) < RADIUS[other.kind] + radius;
+      if (crowds) return true;
     }
     return BUS_STOP_SHY.has(kind) && this.nearBusStop(x, y);
   }
@@ -596,9 +603,10 @@ class Placer implements FurnitureSite, DressingSite {
     this.keepouts.insertBox(x - r, y - r, x + r, y + r, keepout);
   }
 
-  private clearOfRoads(x: number, y: number, clearance: number): boolean {
-    for (const [a, b, half] of this.roads.near(x, y, clearance + 10)) {
-      if (distanceToSegment(x, y, a, b) < half + clearance) return false;
+  private clearOfRoads(x: number, y: number, clearance: number, walkable = false): boolean {
+    for (const [a, b, half, road] of this.roads.near(x, y, clearance + 10)) {
+      const reach = walkable && road.kind === "pedestrian" ? Math.min(half, CAB_LANE_HALF) : half;
+      if (distanceToSegment(x, y, a, b) < reach + clearance) return false;
     }
     return true;
   }
