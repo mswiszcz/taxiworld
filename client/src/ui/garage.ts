@@ -6,6 +6,8 @@ import {
   TUNING_PART_IDS,
   TUNING_PARTS,
   TUNING_SLOTS,
+  fitsCar,
+  isPartSlot,
   type CarId,
   type CarSpec,
   type ChallengeBoard,
@@ -14,6 +16,7 @@ import {
   type CosmeticKind,
   type ShopItemId,
   type ShopState,
+  type StyleKind,
   type TuningPartId,
   type TuningSlot,
 } from "@taxiworld/shared";
@@ -24,6 +27,7 @@ import {
   fetchChallenges,
   fetchShop,
   unequipCosmetic,
+  unequipPart,
   unequipTuning,
 } from "../app/api.ts";
 import type { Session } from "../app/storage.ts";
@@ -33,6 +37,7 @@ import {
   formatCoins,
   itemView,
   partDeltas,
+  shopCosmetics,
   type ItemView,
 } from "../game/garage.ts";
 import { platform } from "../platform/index.ts";
@@ -73,6 +78,21 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   trail: "Trail",
   horn: "Horn",
   outfit: "Outfit",
+  finish: "Paint finish",
+  windowTint: "Window tint",
+  lightTint: "Lamp tint",
+  decalBand: "Chequer band",
+  decalStripe: "Stripes",
+  decalGraphic: "Graphics",
+  frontBumper: "Front bumper",
+  rearBumper: "Rear bumper",
+  skirts: "Side skirts",
+  hood: "Bonnet",
+  spoiler: "Spoiler",
+  rims: "Rims",
+  tyres: "Tyre profile",
+  mirrors: "Mirrors",
+  exhaust: "Exhaust tips",
 };
 
 const ACTION_VERBS: Partial<Record<ItemView["action"], string>> = {
@@ -87,6 +107,8 @@ const EMPTY_SHOP: ShopState = {
   owned: [],
   tuning: { cabbie: {}, roadster: {}, hatch: {} },
   cosmetics: {},
+  parts: { cabbie: {}, roadster: {}, hatch: {} },
+  plate: null,
 };
 
 function errorMessage(error: unknown): string {
@@ -217,14 +239,18 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
     const auth = token;
     const target = car();
     const part = item in TUNING_PARTS ? TUNING_PARTS[item as TuningPartId] : undefined;
+    const kind = part ? undefined : COSMETICS[item as CosmeticId].kind;
+    const perCar = part || (kind && isPartSlot(kind));
     if (view.action === "buy") {
       void run(item, () => buyItem(auth, item), `Bought ${name}. Equip it to use it.`);
     } else if (view.action === "equip") {
-      void run(item, () => equipItem(auth, item, part ? target : undefined), `${name} equipped.`);
+      void run(item, () => equipItem(auth, item, perCar ? target : undefined), `${name} equipped.`);
     } else if (view.action === "unequip") {
       const request = part
         ? () => unequipTuning(auth, part.slot, target)
-        : () => unequipCosmetic(auth, COSMETICS[item as CosmeticId].kind);
+        : kind && isPartSlot(kind)
+          ? () => unequipPart(auth, kind, target)
+          : () => unequipCosmetic(auth, kind as StyleKind);
       void run(item, request, `${name} taken off.`);
     }
   }
@@ -282,7 +308,7 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
 
   function cosmeticCard(id: CosmeticId): HTMLElement {
     const cosmetic = COSMETICS[id];
-    const equipped = shop.cosmetics[cosmetic.kind] === id;
+    const equipped = shopCosmetics(shop, car())[cosmetic.kind] === id;
     const swatch = cosmetic.value.startsWith("#")
       ? el("span", { class: "garage-swatch", style: `--swatch:${cosmetic.value}` })
       : el("span", { class: "garage-swatch garage-swatch-horn" }, "♪");
@@ -327,12 +353,10 @@ export function garage({ session, car, register, onShopState }: GarageOptions): 
   function renderStyle(): HTMLElement[] {
     return [
       el("p", { class: "muted garage-note" }, "Style shows on every car you drive."),
-      ...COSMETIC_KINDS.map((kind) =>
-        group(
-          KIND_LABELS[kind],
-          COSMETIC_IDS.filter((id) => COSMETICS[id].kind === kind).map(cosmeticCard),
-        ),
-      ),
+      ...COSMETIC_KINDS.flatMap((kind) => {
+        const ids = COSMETIC_IDS.filter((id) => COSMETICS[id].kind === kind && fitsCar(id, car()));
+        return ids.length > 0 ? [group(KIND_LABELS[kind], ids.map(cosmeticCard))] : [];
+      }),
     ];
   }
 

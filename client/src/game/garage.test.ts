@@ -8,6 +8,8 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     owned: [],
     tuning: { cabbie: {}, roadster: {}, hatch: {} },
     cosmetics: {},
+    parts: { cabbie: {}, roadster: {}, hatch: {} },
+    plate: null,
     ...overrides,
   };
 }

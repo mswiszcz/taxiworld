@@ -1,9 +1,15 @@
 import {
   CAR_IDS,
-  COSMETIC_KINDS,
+  COSMETICS,
+  PART_SLOTS,
+  STYLE_KINDS,
   TUNING_SLOTS,
+  fitsCar,
+  isPartSlot,
   isShopItemId,
   isTuningPart,
+  plateError,
+  type CosmeticId,
 } from "@taxiworld/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
@@ -18,8 +24,10 @@ const buySchema = z.object({ item: itemSchema });
 const equipSchema = z.object({ item: itemSchema, car: z.enum(CAR_IDS).optional() });
 const unequipSchema = z.union([
   z.strictObject({ slot: z.enum(TUNING_SLOTS), car: z.enum(CAR_IDS) }),
-  z.strictObject({ kind: z.enum(COSMETIC_KINDS) }),
+  z.strictObject({ part: z.enum(PART_SLOTS), car: z.enum(CAR_IDS) }),
+  z.strictObject({ kind: z.enum(STYLE_KINDS) }),
 ]);
+const plateSchema = z.object({ plate: z.string().max(16) });
 
 export interface ShopDeps {
   sessions: SessionStore;
@@ -61,13 +69,18 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
     const { item, car } = parsed.data;
     if (!isShopItemId(item)) return reply.code(400).send({ error: "Unknown item" });
-    if (isTuningPart(item) && !car) {
-      return reply.code(400).send({ error: "Choose a car for tuning parts" });
+    const part = !isTuningPart(item) && isPartSlot(COSMETICS[item].kind);
+    if ((isTuningPart(item) || part) && !car) {
+      return reply.code(400).send({ error: "Choose a car for this part" });
+    }
+    if (part && !fitsCar(item as CosmeticId, car!)) {
+      return reply.code(400).send({ error: "That part doesn't fit this car" });
     }
     if (!(await loadouts.owns(userId, item))) {
       return reply.code(403).send({ error: "You don't own that" });
     }
     if (isTuningPart(item)) await loadouts.equipTuning(userId, car!, item);
+    else if (part) await loadouts.equipPart(userId, car!, item);
     else await loadouts.equipCosmetic(userId, item);
     return loadouts.state(userId, false);
   });
@@ -78,6 +91,17 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     const parsed = unequipSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "Name a car slot or cosmetic kind" });
     await loadouts.unequip(userId, parsed.data);
+    return loadouts.state(userId, false);
+  });
+
+  app.post("/api/shop/plate", writeRoute, async (request, reply) => {
+    const userId = accountId(sessionOf(request), reply);
+    if (!userId) return reply;
+    const parsed = plateSchema.safeParse(request.body);
+    const plate = parsed.success ? parsed.data.plate.trim().toUpperCase() : "";
+    const error = parsed.success ? plateError(plate) : "Send a plate";
+    if (error) return reply.code(400).send({ error });
+    await loadouts.setPlate(userId, plate);
     return loadouts.state(userId, false);
   });
 }

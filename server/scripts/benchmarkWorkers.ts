@@ -129,6 +129,7 @@ const worlds = Array.from({ length: WORLDS }, (_, w) => {
         guest: true,
         bot: false,
         platform: "web",
+        body: "hackney",
         loadout: { tuning: {}, cosmetics: {} },
       },
       benchClient(),

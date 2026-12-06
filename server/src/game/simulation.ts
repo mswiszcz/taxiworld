@@ -1,6 +1,8 @@
 import {
   CARS,
   CAR_IDS,
+  cabBuild,
+  encodeBuild,
   CITY_HOTSPOTS,
   CollisionWorld,
   DRIVER_IDS,
@@ -529,8 +531,9 @@ export class Simulation implements ItemContext {
   }
 
   private rosterEntry(cab: Cab): RosterEntry {
-    const { name, car, driver, bot, loadout } = cab.profile;
-    return { net: cab.net, name, car, driver, bot, cosmetics: loadout.cosmetics };
+    const { name, car, driver, body, bot, loadout } = cab.profile;
+    const build = encodeBuild(cabBuild(car, body, loadout.cosmetics, loadout.plate));
+    return { net: cab.net, name, car, driver, bot, build };
   }
 
   private get held(): boolean {
@@ -661,6 +664,7 @@ export class Simulation implements ItemContext {
       name: this.botName(),
       car: pick(CAR_IDS),
       driver: pick(DRIVER_IDS),
+      body: "hackney",
       guest: false,
       bot: true,
       platform: "web",

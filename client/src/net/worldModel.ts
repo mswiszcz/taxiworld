@@ -1,4 +1,5 @@
 import {
+  cabBuildSchema,
   decodeSnapshot,
   type CarView,
   type GameEvent,
@@ -22,7 +23,7 @@ export interface WorldFrame {
   remotes: Map<number, RemoteCab>;
 }
 
-const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name" | "cosmetics"> = {
+const UNKNOWN_CAB: Omit<RosterEntry, "net" | "name" | "build"> = {
   car: "cabbie",
   driver: "pearl",
   bot: false,
@@ -64,7 +65,8 @@ export class Roster {
 
   private add(entry: RosterEntry): void {
     this.entries.set(entry.net, entry);
-    this.looks.set(entry.net, cabLook(entry.cosmetics));
+    const build = cabBuildSchema.safeParse(entry.build);
+    this.looks.set(entry.net, cabLook(build.success ? build.data : undefined));
   }
 }
 

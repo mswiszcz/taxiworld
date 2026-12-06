@@ -13,6 +13,7 @@ import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
 import { cabLook, DEFAULT_LOOK } from "../game/cabLook.ts";
 import { carStats } from "../game/carStats.ts";
+import { shopBuild } from "../game/garage.ts";
 import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { renderAuthForm } from "./authForm.ts";
@@ -355,7 +356,8 @@ export function renderLandingScreen(
     session: options.session,
     car: () => loadout.car,
     register: auth ? () => auth.open("register") : callbacks.login,
-    onShopState: (state) => preview?.setLook(account ? cabLook(state.cosmetics) : DEFAULT_LOOK),
+    onShopState: (state) =>
+      preview?.setLook(account ? cabLook(shopBuild(state, loadout.car, "hackney")) : DEFAULT_LOOK),
   });
   const accountArea = !ownAccounts
     ? platformAccountArea(shop.entry, account, callbacks.login)

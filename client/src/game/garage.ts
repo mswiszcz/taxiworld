@@ -2,13 +2,17 @@ import {
   COSMETICS,
   TUNING_PARTS,
   WALLET,
+  cabBuild,
   isTuningPart,
   shopPrice,
   tunedSpec,
+  type CabBody,
+  type CabBuild,
   type CarId,
   type CarSpec,
   type ChallengeView,
   type CosmeticId,
+  type CosmeticLoadout,
   type ShopItemId,
   type ShopState,
   type StatKey,
@@ -32,7 +36,15 @@ export function formatCoins(amount: number): string {
 
 function isEquipped(shop: ShopState, item: ShopItemId, car: CarId): boolean {
   if (isTuningPart(item)) return shop.tuning[car]?.[TUNING_PARTS[item].slot] === item;
-  return shop.cosmetics[COSMETICS[item as CosmeticId].kind] === item;
+  return shopCosmetics(shop, car)[COSMETICS[item as CosmeticId].kind] === item;
+}
+
+export function shopCosmetics(shop: ShopState, car: CarId): CosmeticLoadout {
+  return { ...shop.cosmetics, ...shop.parts[car] };
+}
+
+export function shopBuild(shop: ShopState, car: CarId, body: CabBody): CabBuild {
+  return cabBuild(car, body, shopCosmetics(shop, car), shop.plate ?? undefined);
 }
 
 export function itemView(shop: ShopState, item: ShopItemId, car: CarId, guest: boolean): ItemView {

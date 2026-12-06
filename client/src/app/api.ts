@@ -5,7 +5,8 @@ import type {
   ChallengesResponse,
   CityData,
   CityId,
-  CosmeticKind,
+  PartSlot,
+  StyleKind,
   CreatePartyResponse,
   LeaderboardEntry,
   LeaderboardPeriod,
@@ -128,8 +129,16 @@ export function unequipTuning(token: string, slot: TuningSlot, car: CarId): Prom
   return post("/api/shop/unequip", token, { slot, car });
 }
 
-export function unequipCosmetic(token: string, kind: CosmeticKind): Promise<ShopState> {
+export function unequipCosmetic(token: string, kind: StyleKind): Promise<ShopState> {
   return post("/api/shop/unequip", token, { kind });
+}
+
+export function unequipPart(token: string, part: PartSlot, car: CarId): Promise<ShopState> {
+  return post("/api/shop/unequip", token, { part, car });
+}
+
+export function savePlate(token: string, plate: string): Promise<ShopState> {
+  return post("/api/shop/plate", token, { plate });
 }
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {

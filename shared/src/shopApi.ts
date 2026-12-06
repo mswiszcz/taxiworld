@@ -1,5 +1,5 @@
 import type { ChallengePeriod, Goal } from "./challenges.ts";
-import type { CosmeticLoadout, ShopItemId } from "./cosmetics.ts";
+import type { PartLoadout, ShopItemId, StyleLoadout } from "./cosmetics.ts";
 import type { CarId } from "./roster.ts";
 import type { TuningLoadout } from "./tuning.ts";
 
@@ -7,7 +7,9 @@ export interface ShopState {
   balance: number;
   owned: ShopItemId[];
   tuning: Record<CarId, TuningLoadout>;
-  cosmetics: CosmeticLoadout;
+  cosmetics: StyleLoadout;
+  parts: Record<CarId, PartLoadout>;
+  plate: string | null;
 }
 
 export interface ChallengeView extends Goal {
