@@ -452,7 +452,7 @@ export class Simulation implements ItemContext {
     for (const cab of this.byNet.values()) {
       const collided = collisions.get(cab.net)!;
       this.observeTips(cab, collided);
-      if (this.solid(cab)) this.observePassenger(cab, collided);
+      this.observePassenger(cab, collided);
     }
     this.collectParcels();
     this.collectCoins();
@@ -612,7 +612,6 @@ export class Simulation implements ItemContext {
     cab.parked = true;
     cab.input = { ...IDLE_INPUT, handbrake: true };
     cab.effects = [];
-    cab.lastStep = STILL_STEP;
     const position: Vec2 = [cab.car.x, cab.car.y];
     cab.car = createCarState(position, cab.car.heading, this.world);
   }

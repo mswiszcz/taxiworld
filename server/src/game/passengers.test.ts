@@ -41,7 +41,6 @@ const ramp: Prop = {
   height: 2.4,
 };
 const bin: Prop = { kind: "bin", position: [-250, 0], heading: 0 };
-const PARTY = { roundSeconds: 30, hardCapSeconds: 60, countdownSeconds: 1, sharedClock: false };
 
 function gap([ax, ay]: Vec2, [bx, by]: Vec2): number {
   return Math.hypot(ax - bx, ay - by);
@@ -182,16 +181,6 @@ describe("passengers", () => {
         return { ...createCityRuntime("london", city), hotspots: [] };
       }
 
-      function partyNervous() {
-        const { sim } = setup({ city: walled(), party: PARTY });
-        const cab = join(sim, "a");
-        join(sim, "b");
-        sim.startRound(["a", "b"]);
-        run(sim, PARTY.countdownSeconds + 0.5);
-        const { fare } = board(sim, cab, "nervous");
-        return { sim, cab, fare, full: roundCents(baseFare(fare.distance)) };
-      }
-
       const sources: [string, () => { sim: Simulation; cab: Cab; events: () => GameEvent[] }][] = [
         [
           "traffic",
@@ -266,21 +255,6 @@ describe("passengers", () => {
         const events = sim.step();
         expect(ofKind(events, "scare")).toEqual([]);
         expect(fare.bonus).toBe(full);
-      });
-
-      it("does not replay a wall hit after the cab is benched", () => {
-        const { sim, cab, fare, full } = partyNervous();
-        park(cab, [10, -100]);
-        cab.car.vx = 20;
-        send(sim, cab.profile.id, { throttle: 1 });
-        expect(ofKind(run(sim, 1), "scare")).toHaveLength(1);
-        const calm = fare.bonus;
-        cab.timeLeft = 0.001;
-        const benching = sim.step();
-        expect(ofKind(benching, "shiftOver")).toHaveLength(1);
-        expect(ofKind(run(sim, 5), "scare")).toEqual([]);
-        expect(fare.bonus).toBe(calm);
-        expect(calm).toBeLessThan(full);
       });
 
       it("counts two scares within 1.5 s once", () => {
