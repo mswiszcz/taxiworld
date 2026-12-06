@@ -15,32 +15,34 @@ The mesh source today is the Blender placeholder (`tools/art/cabbie.py`). The us
 
 ## Slots
 
-| Slot         | Kind id                                    | What changes                                    | Variants now                              | Mesh?                  |
-| ------------ | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------- | ---------------------- |
-| Front bumper | `frontBumper`                              | nose bumper and valance                         | 0 stock, 1 sport splitter                 | part node              |
-| Rear bumper  | `rearBumper`                               | tail bumper and valance                         | 0 stock, 1 diffuser                       | part node              |
-| Side skirts  | `skirts`                                   | sill trim between the arches                    | 0 stock rubbing strip, 1 deep sport skirt | part node              |
-| Hood         | `hood`                                     | bonnet panel                                    | 0 plain, 1 scoop                          | part node              |
-| Spoiler      | `spoiler`                                  | boot spoiler                                    | 0 wing (stock), 1 lip, 2 none             | part node (2 has none) |
-| Roof         | `roofSign`                                 | roof sign colour (sign shape stays in the body) | sign colours                              | material               |
-| Rims         | `rims`                                     | wheel face                                      | 0 five-spoke, 1 dish, 2 split six-spoke   | part node per wheel    |
-| Tyre profile | `tyres`                                    | rim scale inside the tyre                       | 0 stock, 1 low profile, 2 balloon         | client scale           |
-| Mirrors      | `mirrors`                                  | mirror head on a stalk                          | 0 only (no shop items yet)                | part node              |
-| Exhaust tips | `exhaust`                                  | tail pipes                                      | 0 twin round, 1 single oval               | part node              |
-| Lights       | `lightTint`                                | headlamp lens colour                            | tints                                     | material               |
-| Window tint  | `windowTint`                               | glass colour and opacity                        | tints                                     | material               |
-| Paint        | `paint`                                    | body colour                                     | colours                                   | livery texture         |
-| Paint finish | `finish`                                   | roughness and metalness                         | gloss (stock), metallic, pearl, matte     | material               |
-| Decals       | `decalBand`, `decalStripe`, `decalGraphic` | three layers, painted in that order             | see below                                 | livery texture         |
-| Number plate | (free text)                                | plate text on both plates of your own cab only  | any original text                         | plate texture          |
+| Slot         | Kind id                                    | What changes                                    | Variants now                                                     | Mesh?                  |
+| ------------ | ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------- | ---------------------- |
+| Front bumper | `frontBumper`                              | nose bumper and valance                         | 0 stock, 1 sport splitter                                        | part node              |
+| Rear bumper  | `rearBumper`                               | tail bumper and valance                         | 0 stock, 1 diffuser                                              | part node              |
+| Side skirts  | `skirts`                                   | sill trim between the arches                    | 0 stock rubbing strip, 1 deep sport skirt                        | part node              |
+| Hood         | `hood`                                     | bonnet panel                                    | 0 plain, 1 scoop                                                 | part node              |
+| Spoiler      | `spoiler`                                  | boot spoiler                                    | 0 wing (stock, where the cab has one), 1 lip, 2 none, 3 big wing | part node (2 has none) |
+| Roof         | `roofSign`                                 | roof sign colour (sign shape stays in the body) | sign colours                                                     | material               |
+| Rims         | `rims`                                     | wheel face                                      | 0 five-spoke, 1 dish, 2 split six-spoke, 3 wire wheels           | part node per wheel    |
+| Tyre profile | `tyres`                                    | rim scale inside the tyre                       | 0 stock, 1 low profile, 2 balloon                                | client scale           |
+| Mirrors      | `mirrors`                                  | mirror head on a stalk                          | 0 only (no shop items yet)                                       | part node              |
+| Exhaust tips | `exhaust`                                  | tail pipes                                      | 0 twin round, 1 single oval (the Dawn Float's stock is empty)    | part node              |
+| Lights       | `lightTint`                                | headlamp lens colour                            | tints                                                            | material               |
+| Window tint  | `windowTint`                               | glass colour and opacity                        | tints                                                            | material               |
+| Paint        | `paint`                                    | body colour                                     | colours                                                          | livery texture         |
+| Paint finish | `finish`                                   | roughness and metalness                         | gloss (stock), metallic, pearl, matte                            | material               |
+| Decals       | `decalBand`, `decalStripe`, `decalGraphic` | three layers, painted in that order             | see below                                                        | livery texture         |
+| Number plate | (free text)                                | plate text on both plates of your own cab only  | any original text                                                | plate texture          |
 
 No item equipped means variant 0, the stock paint, gloss and the stock checker band. A missing node (spoiler 2) means the slot is empty.
 
+Which cabs take which slots: rims, tyres, spoilers and exhaust tips fit every cab. Bumpers, skirts, the hood and all decals fit the Hackney Classic only. Mirrors have no shop items yet.
+
 Decals are original procedural canvas shapes, drawn in code (no image files):
 
-- `decalBand` (stock: the two-row checker along the belt and across the boot): `bandOff` (no band), `bandRacing` (three-row chequer).
-- `decalStripe`: twin bonnet-to-boot racing stripes (white, black), a side speed stripe.
-- `decalGraphic`: side flames, race number 07, lightning bolt.
+- `decalBand` (stock: the two-row checker along the belt and across the boot): `bandOff` (no band), `bandRacing` (three-row chequer), `chevron` (Chevron Band).
+- `decalStripe`: twin bonnet-to-boot racing stripes (white, black), a side speed stripe, `twin` (Gold Twin, a twin stripe in the item's colour) and `sweep` (Side Sweep).
+- `decalGraphic`: side flames, race number 07, lightning bolt, `flag` (Union Flag), `finish` (Finish Line chequers) and `stars` (Star Shower).
 
 ## Part contract
 
@@ -87,7 +89,7 @@ Why not generate every part separately: separate generations never share a surfa
 Shared, in `shared/src/cosmetics.ts`:
 
 - `COSMETIC_KINDS` covers every slot. `PART_SLOTS` (body-kit kinds: bumpers, skirts, hood, spoiler, rims, tyres, mirrors, exhaust) are equipped per car; the rest (paint, finish, tints, decals, roof sign, trail, horn) are global.
-- A `Cosmetic` has `id`, `kind`, `name`, `price`, `value` (colour, variant index, finish or decal design) and, for parts, `cars` (compatible cars; only `cabbie` today).
+- A `Cosmetic` has `id`, `kind`, `name`, `price`, `value` (colour, variant index, finish or decal design) and, for parts, `cars` (compatible cars; no `cars` list means every cab, as for rims, tyres, spoilers and exhaust tips).
 - `CAB_BODIES = ["hackney", "london"]`. The London body takes only `roofSign`, `trail` and `horn` (`LONDON_KINDS`).
 - `effectiveCosmetics(car, body, cosmetics, parts)` returns what is drawn: incompatible parts and London-forbidden kinds are dropped.
 - `encodeBuild` / `cabBuildSchema` (zod) pack a build into a short string for the roster.
@@ -96,14 +98,14 @@ Shared, in `shared/src/cosmetics.ts`:
 
 ### Persistence
 
-- Livery kinds stay in `equipped_cosmetics (user_id, kind)`.
-- Body-kit parts go in `equipped_parts (user_id, car, slot, item)`, mirroring `equipped_tuning` (migration `007_cab_parts.sql`).
-- The plate goes in `cab_plates (user_id, plate)`.
+- Livery kinds stay in `equipped_cosmetics (owner_id, kind)`.
+- Body-kit parts go in `equipped_parts (owner_id, car, slot, item)`, mirroring `equipped_tuning` (migration `007_cab_parts.sql`).
+- The plate goes in `cab_plates (owner_id, plate)`. `owner_id` is text since migration `012_owner_loadouts.sql`: an account id or a guest id ([[Server#Postgres schema]]).
 - Buying uses the shared `inventory` and wallet. The body choice is not stored server-side: like the car, the client keeps it in its saved loadout and sends it in `hello`.
 
 ### Shop API
 
-- `POST /api/shop/equip { item, car }`: parts need `car` and must list it in `cars`; otherwise 400.
+- `POST /api/shop/equip { item, car }`: parts need `car`; a part that does not fit that car is `400 "That part doesn't fit this car"`.
 - `POST /api/shop/unequip { part, car }` clears a body-kit slot; `{ kind }` still clears a livery kind.
 - `POST /api/shop/plate { plate }` sets the plate (400 on a bad pattern).
 - `GET /api/shop` returns `parts` (per car) and `plate` next to `cosmetics`.
@@ -131,5 +133,12 @@ Shared, in `shared/src/cosmetics.ts`:
 
 - A body option on the landing screen for the Hackney Classic's handling. It uses the cab mesh in the existing black-cab traffic look: black gloss paint, no checker band, stock kit, amber sign.
 - The garage disables the paint, decal and body-kit tabs with an explanation. Roof sign, trail, horn and the plate (Extras tab) still apply.
-- Decals and body-kit parts list only the cab in `cars` (roadster and hatch have no UV1 decal space), so their tabs are locked on other cars and `cabBuild` drops them there.
+- Decals, bumpers, skirts and the hood list only the cab in `cars` (roadster and hatch have no UV1 decal space). On other cars the Decals tab is locked and `cabBuild` drops decals; bumpers, skirts and hood are never fitted there.
+
+## Cab shop additions
+
+- **Wire Wheels** (`rimsWire`) is rims variant 3, `rims_3_<wheel>` on every wheel. **Big Wing** (`spoilerWing`) is spoiler variant 3, `spoiler_3`. Both fit every cab.
+- **Dawn Float**: its stock exhaust is an empty `exhaust_0` node, so a float with no tip shows nothing. `exhaust_1` is the oval tip.
+- **Horn voices**: `chime` (Ice-Cream Chime) and `tuk` (Tuk-Tuk Beep) are the new `horn` values.
+- **Decal designs**: `chevron`, `sweep`, `flag`, `finish` and `stars`, drawn in `render/models/livery.ts`, with the colour after the colon in the item's `value`.
 - The server drops everything else from the effective build, so other players see the same.
