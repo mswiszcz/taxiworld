@@ -25,7 +25,10 @@ interface BreakRecipe {
 
 const LEAF = "#4CBB4A";
 const LEAF_DARK = "#2E9E45";
-const LEAF_LIGHT = "#7BD35A";
+const LEAF_LIGHT = "#9BE04F";
+const AUTUMN = "#F2A21D";
+const AUTUMN_DARK = "#D4601C";
+const AUTUMN_LIGHT = "#FFD84A";
 const TRUNK = "#7A5233";
 const IRON = "#1E2124";
 const GOLD = "#E8B84A";
@@ -43,10 +46,36 @@ const TREE: readonly ChunkPart[] = [
   { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45 },
 ];
 
+const AUTUMN_TREE: readonly ChunkPart[] = [
+  { color: AUTUMN, share: 0.35, from: 0.55, to: 1, size: 0.8 },
+  { color: AUTUMN_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7 },
+  { color: AUTUMN_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55 },
+  { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45 },
+];
+
+const FOLIAGE: readonly ChunkPart[] = [
+  { color: LEAF, share: 0.45, from: 0.2, to: 1, size: 0.3 },
+  { color: LEAF_DARK, share: 0.35, from: 0, to: 0.8, size: 0.28 },
+  { color: LEAF_LIGHT, share: 0.2, from: 0.5, to: 1, size: 0.22 },
+];
+
 export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
   tree_round: { count: 26, sound: "wood", parts: TREE },
   tree_tall: { count: 28, sound: "wood", parts: TREE },
   tree_small: { count: 18, sound: "wood", parts: TREE },
+  tree_autumn: { count: 26, sound: "wood", parts: AUTUMN_TREE },
+  bush: { count: 14, sound: "wood", parts: FOLIAGE },
+  hedge: { count: 16, sound: "wood", parts: FOLIAGE },
+  flower_planter: {
+    count: 14,
+    sound: "wood",
+    parts: [
+      { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
+      { color: LEAF, share: 0.3, from: 0.6, to: 1, size: 0.28 },
+      { color: PINK, share: 0.15, from: 0.7, to: 1, size: 0.18 },
+      { color: RED, share: 0.1, from: 0.7, to: 1, size: 0.18 },
+    ],
+  },
   lamp_post: {
     count: 16,
     sound: "glass",
