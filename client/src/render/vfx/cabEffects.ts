@@ -27,8 +27,8 @@ const CALM_SMOKE = 0.5;
 const LANDING_ALONG = 2.7;
 const LANDING_ACROSS = 1.6;
 const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
-const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1.6 } as const;
-const SMOKE_CLUMP = 3;
+const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1.3 } as const;
+const SMOKE_CLUMP = 5;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
 
@@ -113,9 +113,9 @@ export class CabEffects {
       const point = at(REAR_AXLE, wheel, 0.2, this.anchors[0]!);
       for (let clump = 0; clump < SMOKE_CLUMP; clump++) {
         this.puff(
-          point.x + (this.random() - 0.5) * 0.25,
+          point.x + (this.random() - 0.5) * 0.6,
           point.y + this.random() * 0.1,
-          point.z + (this.random() - 0.5) * 0.25,
+          point.z + (this.random() - 0.5) * 0.6,
           (this.random() - 0.5) * 2 - cos * 1.5,
           0.6 + this.random() * 0.8,
           (this.random() - 0.5) * 2 + sin * 1.5,
