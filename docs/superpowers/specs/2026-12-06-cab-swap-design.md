@@ -30,13 +30,13 @@ The user asked to remove the Double Decker and add four cabs: an electric car in
 
 `bus` is removed everywhere as a playable cab. The traffic bus, the `bus` horn voice and the Double-Decker pickup effect are other things and stay.
 
-Stats below are the starting point. Task T6 retunes them; the table is updated from its result.
+Stats as tuned by task T6. Performance index: ecar 14.974, cabrio 14.965, limo 14.483, pickup 14.408 (free cabs 13.980 to 15.172).
 
 | id     | name            | tagline                                        | color   | price | maxSpeed | reverseSpeed | acceleration | braking | turnRate | grip | driftGrip | mass | radius | dashImpulse |
 | ------ | --------------- | ---------------------------------------------- | ------- | ----- | -------- | ------------ | ------------ | ------- | -------- | ---- | --------- | ---- | ------ | ----------- |
-| ecar   | Shoreditch Volt | Silent, instant, and it stops on a sixpence.   | #d5dae2 | 800   | 39       | 9            | 16.5         | 33.5    | 2.5      | 8    | 3.2       | 1.7  | 2.1    | 12          |
+| ecar   | Shoreditch Volt | Silent, instant, and it stops on a sixpence.   | #d5dae2 | 800   | 39       | 9            | 16.5         | 33.5    | 2.5      | 8    | 2.8       | 1.7  | 2.1    | 12          |
 | cabrio | Chelsea Cabrio  | Roof down, glued to the road.                  | #e63946 | 650   | 40       | 10           | 15           | 31      | 2.6      | 9.5  | 3.6       | 1.2  | 2.1    | 12          |
-| limo   | Mayfair Stretch | Fast in a straight line. Corners by committee. | #20222b | 1200  | 44       | 8            | 13.5         | 25      | 2.0      | 8    | 3.2       | 2.0  | 2.5    | 15          |
+| limo   | Mayfair Stretch | Fast in a straight line. Corners by committee. | #20222b | 1200  | 44       | 8            | 13.5         | 25      | 2.0      | 8    | 3.0       | 2.0  | 2.5    | 15          |
 | pickup | Big Tex         | Heavy, loud, and it hits like a freight train. | #2f6fde | 900   | 40       | 9            | 12.5         | 24      | 2.3      | 8    | 3.6       | 2.6  | 2.4    | 17          |
 
 Characters (each pinned by a test computed from `CARS`):

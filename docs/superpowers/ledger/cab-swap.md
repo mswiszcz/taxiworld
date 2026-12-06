@@ -35,7 +35,7 @@ Spec: [[2026-12-06-cab-swap-design]]. Integration branch `feat/cab-swap`, worktr
 | #   | Tier   | Task                                                          | Depends | Status | Next action |
 | --- | ------ | ------------------------------------------------------------- | ------- | ------ | ----------- |
 | T0  | haiku  | roster swap, per-cab tables, tests that used the bus          | —       | merged | none        |
-| T6  | opus   | tune the four new cabs, character tests                       | T0      | wait   |             |
+| T6  | opus   | tune the four new cabs, character tests                       | T0      | merged | none        |
 | T1  | opus   | ecar, cabrio, limo, pickup models with kit; bus model removed | T0      | wait   |             |
 | V   | opus   | browser pass on the box: picker, each new cab driving         | T1      | wait   |             |
 | R   | sonnet | review of the merged range                                    | T1      | wait   |             |
@@ -44,8 +44,9 @@ Spec: [[2026-12-06-cab-swap-design]]. Integration branch `feat/cab-swap`, worktr
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                                | Wall time | Outcome  | Notes                                                                        |
-| --- | ----- | ----- | ----------------------------------- | --------- | -------- | ---------------------------------------------------------------------------- |
-| 1   | haiku | recon | art pipeline, budgets, nodes, docs  | 1 min     | accurate |                                                                              |
-| 2   | haiku | recon | bus references, two wheels, seating | 2 min     | accurate | spot-checked on merge                                                        |
-| 3   | haiku | impl  | T0 roster swap                      | 9 min     | clean    | lead renamed the bike to a car after the user's correction; not a worker fix |
+| #   | Tier  | Kind  | Task                                | Wall time | Outcome  | Notes                                                                                       |
+| --- | ----- | ----- | ----------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------- |
+| 1   | haiku | recon | art pipeline, budgets, nodes, docs  | 1 min     | accurate |                                                                                             |
+| 2   | haiku | recon | bus references, two wheels, seating | 2 min     | accurate | spot-checked on merge                                                                       |
+| 3   | haiku | impl  | T0 roster swap                      | 9 min     | clean    | lead renamed the bike to a car after the user's correction; not a worker fix                |
+| 4   | opus  | impl  | T6 tuning                           | 5 min     | clean    | two drift-grip numbers; flagged that the drift-slalom smash test flips on tiny stat changes |
