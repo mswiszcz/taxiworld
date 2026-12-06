@@ -486,7 +486,7 @@ The guide arrow is a player setting, **off by default**: **G** or the pause menu
 
 ### Chase camera
 
-The three chase framings are fitted to the own cab's height: `fitFraming` (`render/chaseCamera.ts`) scales distance, lag, heights, look-ahead and pivot by `stockScale(cab height)`. That scale is 1 between the stock heights of 2.05 m and 2.4 m (`STOCK_HEIGHTS`, `render/cabSize.ts`), grows above and shrinks below. `CameraDirector` calls `ChaseCamera.fit(cab.height)` for the own cab.
+The three chase framings are fitted to the own cab's height: `fitFraming` (`render/chaseCamera.ts`) scales the distances by `stockScale(cab height)` and the camera heights and the boom's rise when a wall pulls it in by that scale to the power 1.5 (`LIFT_POWER`), so a tall cab is seen from above and the road stays visible over its roof. That scale is 1 between the stock heights of 2.05 m and 2.4 m (`STOCK_HEIGHTS`, `render/cabSize.ts`), grows above and shrinks below. The landing preview is staged the same way: `previewShot` (`render/previewStage.ts`) backs the camera off by the cab's footprint, and `figureSpot` stands the persona 0.44 m outside the body's half width. `CameraDirector` calls `ChaseCamera.fit(cab.height)` for the own cab.
 
 Five views, cycled with **C** (gamepad **View**) in the order Close → Far → Further → Hood → Cockpit. The choice is kept in localStorage (`taxiworld.camera`) and announced as a `Camera: <view>` notice for 1.5 s of game time (`CameraDirector`, `game/cameraView.ts`, `ui/notice.ts`); a new press replaces the notice. The three chase views share `ChaseCamera` with the framings in `CHASE_FRAMINGS`:
 
