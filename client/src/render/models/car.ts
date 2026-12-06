@@ -90,13 +90,20 @@ const ROYAL_TRIM = new MeshStandardMaterial({
   flatShading: true,
 });
 const glasses = new Map<string, MeshStandardMaterial>();
+
+function memo<Key, Value>(cache: Map<Key, Value>, key: Key, make: () => Value): Value {
+  let value = cache.get(key);
+  if (value === undefined) {
+    value = make();
+    cache.set(key, value);
+  }
+  return value;
+}
 const headlights = new Map<string, MeshStandardMaterial>();
 
 export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
-  const key = tint ?? "";
-  let material = glasses.get(key);
-  if (!material) {
-    material = reflectSky(
+  return memo(glasses, tint ?? "", () =>
+    reflectSky(
       new MeshStandardMaterial({
         name: "glass",
         color: tint ?? "#0d1820",
@@ -108,27 +115,24 @@ export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
         side: DoubleSide,
       }),
       REFLECTION.glass,
-    );
-    glasses.set(key, material);
-  }
-  return material;
+    ),
+  );
 }
 
 function headlight(tint: string | undefined): MeshStandardMaterial {
-  const key = tint ?? "";
-  let material = headlights.get(key);
-  if (!material) {
-    material = new MeshStandardMaterial({
-      name: "light_head",
-      color: tint ?? "#fff6d8",
-      emissive: tint ?? "#fff0c0",
-      emissiveIntensity: HEADLIGHT_GLOW,
-      roughness: 0.3,
-      flatShading: true,
-    });
-    headlights.set(key, material);
-  }
-  return material;
+  return memo(
+    headlights,
+    tint ?? "",
+    () =>
+      new MeshStandardMaterial({
+        name: "light_head",
+        color: tint ?? "#fff6d8",
+        emissive: tint ?? "#fff0c0",
+        emissiveIntensity: HEADLIGHT_GLOW,
+        roughness: 0.3,
+        flatShading: true,
+      }),
+  );
 }
 
 export interface CarFrame {
@@ -223,17 +227,17 @@ function plateTexture(text: string): CanvasTexture {
 }
 
 function plateMaterial(text: string): MeshStandardMaterial {
-  let material = plates.get(text);
-  if (!material) {
-    material = new MeshStandardMaterial({
-      name: "plate",
-      map: plateTexture(text),
-      roughness: 0.5,
-      flatShading: true,
-    });
-    plates.set(text, material);
-  }
-  return material;
+  return memo(
+    plates,
+    text,
+    () =>
+      new MeshStandardMaterial({
+        name: "plate",
+        map: plateTexture(text),
+        roughness: 0.5,
+        flatShading: true,
+      }),
+  );
 }
 
 function mapPlate(geometry: BufferGeometry): void {
@@ -349,19 +353,19 @@ function shadeWithAo(root: Object3D): void {
 }
 
 function signMaterial(color: string): MeshStandardMaterial {
-  let material = signs.get(color);
-  if (!material) {
-    material = new MeshStandardMaterial({
-      name: "sign",
-      color,
-      emissive: color,
-      emissiveIntensity: SIGN_GLOW,
-      roughness: 0.4,
-      flatShading: true,
-    });
-    signs.set(color, material);
-  }
-  return material;
+  return memo(
+    signs,
+    color,
+    () =>
+      new MeshStandardMaterial({
+        name: "sign",
+        color,
+        emissive: color,
+        emissiveIntensity: SIGN_GLOW,
+        roughness: 0.4,
+        flatShading: true,
+      }),
+  );
 }
 
 function standIn(carId: CarId): Object3D {
