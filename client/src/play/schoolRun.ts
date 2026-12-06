@@ -427,7 +427,7 @@ export class SchoolRun {
       mountHeading: camera.seated ? pose.heading : undefined,
     });
     scene.cityView.animate(this.time, stage.camera.position);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
     stage.focus(cab.rig.root.position);
     stage.render();

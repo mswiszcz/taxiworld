@@ -60,7 +60,7 @@ export const PERSONA_PIECE_IDS = [
 ] as const;
 export type PersonaPieceId = (typeof PERSONA_PIECE_IDS)[number];
 
-export interface PersonaPiece {
+interface PersonaPiece {
   id: PersonaPieceId;
   slot: PersonaSlot;
   name: string;
@@ -175,10 +175,10 @@ export const FACE_PRESETS = {
   mouth: ["neutral", "wide", "small", "full", "smirk"],
   nose: ["button", "long", "broad", "pointed", "flat"],
 } as const;
-export type FaceFeature = keyof typeof FACE_PRESETS;
+type FaceFeature = keyof typeof FACE_PRESETS;
 export const FACE_FEATURES = ["eyes", "mouth", "nose"] as const satisfies readonly FaceFeature[];
 
-export interface PersonaWear {
+interface PersonaWear {
   piece: PersonaPieceId;
   color: number;
 }

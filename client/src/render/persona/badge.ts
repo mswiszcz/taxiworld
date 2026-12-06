@@ -7,7 +7,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { Persona } from "@taxiworld/shared";
-import { BadgeQueue, badgeKey } from "./badgeQueue.ts";
+import { BadgeQueue, badgeKey, type RenderedBadge } from "./badgeQueue.ts";
 import { PersonaFigure } from "./figure.ts";
 import type { PersonaKit } from "./kit.ts";
 
@@ -39,7 +39,7 @@ function stage(figure: PersonaFigure): { scene: Scene; camera: PerspectiveCamera
   return { scene, camera };
 }
 
-async function render(persona: Persona, size: number, kit: PersonaKit): Promise<string> {
+async function render(persona: Persona, size: number, kit: PersonaKit): Promise<RenderedBadge> {
   const figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, kit);
   try {
     await figure.ready;
@@ -49,7 +49,7 @@ async function render(persona: Persona, size: number, kit: PersonaKit): Promise<
     renderer.setClearColor("#000000", 0);
     const { scene, camera } = stage(figure);
     renderer.render(scene, camera);
-    return renderer.domElement.toDataURL("image/png");
+    return { url: renderer.domElement.toDataURL("image/png"), complete: figure.complete };
   } finally {
     figure.dispose();
   }

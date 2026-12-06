@@ -17,6 +17,7 @@ export function loadModel(name: string): Promise<Object3D> {
   let scene = scenes.get(name);
   if (!scene) {
     scene = loader.loadAsync(modelUrl(name)).then((gltf) => gltf.scene);
+    scene.catch(() => scenes.delete(name));
     scenes.set(name, scene);
   }
   return scene;

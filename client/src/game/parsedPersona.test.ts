@@ -27,7 +27,7 @@ describe("parsedPersona", () => {
     });
   });
 
-  it("decodes each string once", () => {
+  it("returns one object per string", () => {
     const text = encodePersona(randomPersona(seeded(11)));
     expect(parsedPersona(text)).toBe(parsedPersona(text));
   });

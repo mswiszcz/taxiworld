@@ -22,7 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUMP_SECONDS } from "../carMotion.ts";
 import { faceKeys, PersonaFigure, setKeys, skeletonFor, type FigureOptions } from "./figure.ts";
-import { FACE_KINDS, materialKind, type PersonaKit } from "./kit.ts";
+import { FACE_KINDS, materialKind, PersonaKit } from "./kit.ts";
 import { FIXTURE_ATLAS, fixtureKit } from "./testKit.ts";
 
 const FULL: FigureOptions = { pose: "standing", detail: "full" };
@@ -143,6 +143,21 @@ describe("PersonaFigure", () => {
       const figure = await built(defaultPersona("female"), FULL);
       expect(figure.root.children).toHaveLength(0);
     });
+
+    it("is not complete", async () => {
+      expect((await built(dressed(), FULL)).complete).toBe(false);
+    });
+  });
+
+  describe("when every file loads", () => {
+    it("is complete", async () => {
+      const fixture = fixtureKit();
+      const kit = new PersonaKit({
+        model: async (file) => (await fixture.model(file.startsWith("body") ? file : "hair_neat"))!,
+        atlas: () => Promise.resolve(FIXTURE_ATLAS),
+      });
+      expect((await built(dressed(), FULL, kit)).complete).toBe(true);
+    });
   });
 
   describe("with cab detail", () => {
@@ -223,6 +238,29 @@ describe("PersonaFigure", () => {
       figure.dispose();
       await figure.ready;
       expect(figure.root.children).toHaveLength(0);
+    });
+
+    it("attaches no piece loaded after it", async () => {
+      const fixture = fixtureKit();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const kit = new PersonaKit({
+        model: async (file) => {
+          if (file !== "body_base_male") await held;
+          const scene = await fixture.model(file);
+          if (!scene) throw new Error(`404 ${file}`);
+          return scene;
+        },
+        atlas: () => Promise.resolve(FIXTURE_ATLAS),
+      });
+      const figure = new PersonaFigure(dressed(), FULL, kit);
+      await vi.waitFor(() => expect(figure.root.children).toHaveLength(1));
+      const body = figure.root.children[0]!;
+      const pieces = () => meshes(body).filter((mesh) => mesh.name.includes(":"));
+      figure.dispose();
+      release();
+      await figure.ready;
+      expect(pieces()).toEqual([]);
     });
   });
 
