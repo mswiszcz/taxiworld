@@ -206,6 +206,56 @@ All four Phase 1 tracks, the review fixes and the visual pass (integration head 
 - Rows 5 (corner saturation) and 6 (hero cab size, by decision) still fail.
 - GPU time fell about 32 % on desktop and 40 % on phone; triangles roughly halved.
 
+## Phase 3 baseline
+
+The starting state for Phase 3 of the [[Low-Poly Fidelity Plan]] ("A street worth driving"), captured on 2026-12-06 at `d292307` (Phase 2 merged). Its gate is scorecard rows 5, 8 and 9 at 3, plus a frame-cost check. Rows 8 and 9 had never been scored.
+
+**How it was captured.** `npm run remote:capture -- d292307` on the homelab box (see [[Remote Offload]]): corner, pickup, traffic and air on desktop, and corner on phone and low, 1600 × 900. Renderer: `ANGLE (AMD, Vulkan 1.4.305 (AMD Radeon Graphics (RADV GFX1201)), radv)`. This is not the Apple M3 Pro of the Phase 1 numbers and not SwiftShader, so compare only against captures from the same renderer. A first local SwiftShader capture was abandoned (the Mac was overloaded) but showed pickup's storefronts as dither noise, as in [[#Phase 1 integrated scorecard]]; the GPU frame has none. PNGs stay in `tools/art/captures/` (gitignored). Reference copies: `docs/art/fidelity/phase3/baseline-<preset>.jpg`.
+
+**Scoring.**
+
+- Row 5 is the `saturatedShare` of the crop metrics, scored as in Phase 0: 3 = 30–40 %, 1 = under 22 %, 2 between and above 40 %. The accent-hue count is not measured.
+- Rows 8 and 9 are judged by eye on the 1600 × 900 frame, because no metric for either exists and none is invented here. A still frame cannot show shimmer, so row 8 only catches detail that is visibly finer than the 4 px period or visible grime. Row 9 takes the worse of its two halves.
+
+### Rows 5, 8 and 9 (desktop)
+
+| Preset  | Sat > 0.5 | 5 Saturation | 8 Surface calm | 9 Rhythm | Reason for 8 and 9                                                                                                                                                                               |
+| ------- | --------- | ------------ | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| corner  | 10.0 %    | 1            | 2              | 1        | 8: a thin dashed line runs across the left façade, a visible artefact. 9: one cream slab repeats the same window 25+ times along the street; colours are cream, pink and brick, so 3 in view.    |
+| pickup  | 24.0 %    | 2            | 3              | 1        | 8: clean on GPU, the shopfront art is busy but every period is over 4 px. 9: the pale blue block repeats one upper window about 12 times; shopfronts and the sandstone hall vary, so 4+ colours. |
+| traffic | 33.9 %    | 3            | 3              | 1        | 8: far window grids sit around 8–10 px, no noise. 9: the red block shows one bay about 14 times and the cream block about 16; red, cream, sandstone and grey give 4 colours.                     |
+| air     | 58.9 %    | 2            | 3              | 1        | 8: flat grass and trees, calm. 9: the cream block behind the ramp repeats one window about 13 times; 4 colours in view. Saturation is above the band (grass and sky), so row 5 is 2, not 3.      |
+
+For the gate: row 5 needs corner and pickup up from 10 % and 24 %. Row 8 needs the corner artefact gone and must stay 3 when the ledge and sign detail lands. Row 9 is 1 on all four, and the target is at most 5 identical bays.
+
+### Cost
+
+Calls and triangles come from `__camera.stats`. GPU ms are the timer-query passes (scene, bloom, output) on the AMD box. They are not comparable to the Phase 1 Metal values, and bloom varies a lot between frames (0.16–1.9 ms), so treat the sum as indicative only. No phone or low frame time has been measured on a real device.
+
+| Preset  | Profile | Calls | Triangles | GPU ms (scene / bloom / output) |
+| ------- | ------- | ----- | --------- | ------------------------------- |
+| corner  | desktop | 222   | 0.95 M    | 0.73 / 1.77 / 0.03              |
+| corner  | phone   | 205   | 0.77 M    | 0.55 (one pass, no bloom)       |
+| corner  | low     | 132   | 0.51 M    | 0.40 (one pass, no bloom)       |
+| pickup  | desktop | 211   | 0.90 M    | 0.66 / 0.16 / 0.03              |
+| traffic | desktop | 211   | 1.18 M    | 0.79 / 1.91 / 0.03              |
+| air     | desktop | 234   | 1.32 M    | 0.78 / 0.15 / 0.03              |
+
+The plan expects Phase 3 to add 0.6–0.9 M desktop triangles on these frames of 0.9–1.3 M.
+
+### Street counts (by eye, desktop)
+
+Targets from the plan: at most 5 identical bays, at least 3 building colours per street view, and in a close-chase frame at least 8 people, 2 trees and 1 vehicle. Counts include small far figures; "vehicles" excludes the hero cab.
+
+| Preset  | Trees | People | Vehicles | Street furniture                         | Identical bays (max run) | Building colours |
+| ------- | ----- | ------ | -------- | ---------------------------------------- | ------------------------ | ---------------- |
+| corner  | 2     | 11     | 0        | 7 (4 lamps, 2 benches, 1 barrier)        | 25+                      | 3                |
+| pickup  | 8     | 9      | 0        | 3 (1 lamp, 2 awnings or parasols)        | 12                       | 4+               |
+| traffic | 11    | 3      | 3        | 8 (6 lamps, 2 post boxes)                | 16                       | 4                |
+| air     | 10    | 20     | 0        | 12 (5 benches, 5 lamps, 2 bins or boxes) | 13                       | 4                |
+
+Against the close-chase targets: corner meets people only (trees and vehicles short); pickup meets trees; traffic meets trees and vehicles but has 3 people; air meets trees and people. No preset meets all three, and none meets the bay target.
+
 ## Loop log
 
 | Date       | Branch               | Item                                                                        | Before                    | After                             | Notes                                |
@@ -215,6 +265,7 @@ All four Phase 1 tracks, the review fixes and the visual pass (integration head 
 | 2026-12-05 | feat/fidelity-phase0 | Fidelity Phase 0: look metrics, probes, fx staging, budgets, capture + diff | —                         | [[#Phase 0 baseline scorecard]]   | look baseline, no visual change      |
 | 2026-12-06 | feat/fidelity-phase1 | Fidelity Phase 1: light, grade, ground culling, clean walls, camera roll    | corner 9/21, pickup 11/21 | [[#Phase 1 integrated scorecard]] | corner 17/21, pickup 18/21; gate met |
 | 2026-12-06 | feat/passport        | Landmark passport: stamps, gold, marked customers, garage tab               | —                         | —                                 | Feature only; no measurement         |     |
+| 2026-12-06 | p3-baseline          | Fidelity Phase 3 baseline: rows 5, 8 and 9, cost and street counts          | —                         | [[#Phase 3 baseline]]             | row 9 is 1 on all four presets       |
 
 ## Related
 
