@@ -21,6 +21,8 @@ Spec: [[2026-12-06-cab-shop-design]]. Integration branch `feat/cab-shop`, worktr
 - Lead: a locked cab at `hello` is rejected with `carLocked`, not silently swapped (client prediction uses the client's cab).
 - Lead: bots drive all seven cabs.
 - Lead: bumpers, skirts, hoods and decals stay Hackney Classic only.
+- Lead, after the builder check: no guest session on landing load; `carLocked` closes with 4403 (terminal); a guest is handed over on login too; `buy` locks the owner; results-line balance is start balance plus the card's coin lines.
+- Lead, after T0: a paid cab must be able to earn every school star and clear every jump (T6 retunes stats; the spec's roster table is updated from T6's result).
 
 ## Pitfalls (paste into every brief)
 
@@ -36,28 +38,31 @@ Spec: [[2026-12-06-cab-shop-design]]. Integration branch `feat/cab-shop`, worktr
 
 ## Tasks
 
-| #   | Tier  | Task                                                                 | Depends    | Status  | Next action        |
-| --- | ----- | -------------------------------------------------------------------- | ---------- | ------- | ------------------ |
-| B   | gp    | builder check of the spec                                            | —          | pending | dispatch           |
-| T0  | haiku | shared contract (roster, shop items, kit ids, error code) + compile  | —          | pending | dispatch           |
-| T1  | opus  | four cab models, wheels for three-wheelers, budgets, sidegrade test  | T0         | pending | dispatch after T0  |
-| T1b | opus  | kit nodes (rims, spoiler, exhaust) on every cab                      | T1         | pending | resume T1 worker   |
-| T2  | opus  | server: owner tables, guest shop, sliding sessions, handover, hello  | T0         | pending | dispatch after T0  |
-| T3  | opus  | client: picker locks and buy, carLocked, results line, garage guests | T0         | pending | dispatch after T0  |
-| T4  | haiku | client: guest copy and item gating (pure modules, persona, privacy)  | T0         | pending | dispatch after T0  |
-| T5  | opus  | garage content: catalogue rows, decal designs, horn voices           | T0         | pending | dispatch after T0  |
-| P   | haiku | browser preview with screenshots on the remote box                   | T1–T5      | pending |                    |
-| V   | opus  | visual pass: picker, each cab from the chase camera, kit parts       | P          | pending |                    |
-| R   | opus  | review of the merged range                                           | T1–T5      | pending |                    |
-| D   | haiku | docs                                                                 | R fixes    | pending |                    |
-| G   | lead  | gate on the merge result with main                                   | all        | pending |                    |
+| #   | Tier  | Task                                                                 | Depends | Status          | Next action      |
+| --- | ----- | -------------------------------------------------------------------- | ------- | --------------- | ---------------- |
+| B   | gp    | builder check of the spec                                            | —       | done            | none             |
+| T0  | haiku | shared contract (roster, shop items, kit ids, error code) + compile  | —       | merged 171a052d | none             |
+| T1  | opus  | four cab models, wheels for three-wheelers, budgets, sidegrade test  | T0      | running         | verify on report |
+| T1b | opus  | kit nodes (rims, spoiler, exhaust) on every cab                      | T1      | pending         | resume T1 worker |
+| T2  | opus  | server: owner tables, guest shop, sliding sessions, handover, hello  | T0      | running         | verify on report |
+| T3  | opus  | client: picker locks and buy, carLocked, results line, garage guests | T0      | running         | verify on report |
+| T4  | haiku | client: guest copy and item gating (pure modules, persona, privacy)  | T0      | running         | verify on report |
+| T5  | opus  | garage content: catalogue rows, decal designs, horn voices           | T0      | running         | verify on report |
+| T6  | opus  | tune new cab stats: every lesson and jump works in every cab         | T0      | running         | verify on report |
+| P   | haiku | browser preview with screenshots on the remote box                   | T1–T5   | pending         |                  |
+| V   | opus  | visual pass: picker, each cab from the chase camera, kit parts       | P       | pending         |                  |
+| R   | opus  | review of the merged range                                           | T1–T5   | pending         |                  |
+| D   | haiku | docs                                                                 | R fixes | pending         |                  |
+| G   | lead  | gate on the merge result with main                                   | all     | pending         |                  |
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                                  | Wall time | Outcome  | Notes |
-| --- | ----- | ----- | ------------------------------------- | --------- | -------- | ----- |
-| 1   | haiku | recon | guest identity and auth               | 1.5 min   | accurate |       |
-| 2   | haiku | recon | cosmetics catalogue and garage        | 2 min     | accurate |       |
-| 3   | haiku | recon | car id touch points                   | 1.5 min   | accurate | hit its own 300-line caps; said so |
-| 4   | haiku | recon | car art pipeline                      | 1 min     | accurate |       |
-| 5   | haiku | recon | results card, wallet client, docs map | 2 min     | accurate |       |
+| #   | Tier   | Kind  | Task                                  | Wall time | Outcome  | Notes                                                                                                                                    |
+| --- | ------ | ----- | ------------------------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku  | recon | guest identity and auth               | 1.5 min   | accurate |                                                                                                                                          |
+| 2   | haiku  | recon | cosmetics catalogue and garage        | 2 min     | accurate |                                                                                                                                          |
+| 3   | haiku  | recon | car id touch points                   | 1.5 min   | accurate | hit its own 300-line caps; said so                                                                                                       |
+| 4   | haiku  | recon | car art pipeline                      | 1 min     | accurate |                                                                                                                                          |
+| 5   | haiku  | recon | results card, wallet client, docs map | 2 min     | accurate |                                                                                                                                          |
+| 6   | sonnet | check | builder check of the spec             | 3 min     | accurate | 16 findings, 12 changed the spec or a brief                                                                                              |
+| 7   | haiku  | impl  | T0 shared contract + compile-through  | 12 min    | clean    | brief gap ×2 (lead): stats never run through the school lessons (3 red tests, became T6); tab-level kit lock went stale (folded into T3) |
