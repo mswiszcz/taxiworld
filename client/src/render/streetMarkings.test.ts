@@ -7,8 +7,10 @@ import {
   findJunctions,
   freeIntervals,
   hasZebra,
-  roadMarkings,
+  roadMarkings as layoutMarkings,
 } from "./streetMarkings.ts";
+
+const roadMarkings = (roads: Road[]) => layoutMarkings(roads).strips;
 
 function road(kind: Road["kind"], points: Vec2[], width = kind === "major" ? 12 : 8): Road {
   return { kind, width, bridge: false, points };
@@ -114,6 +116,10 @@ describe("roadMarkings", () => {
     it("makes each dash a dash long", () => {
       for (const strip of strips) expect(length(strip.points)).toBeCloseTo(DASH_LENGTH);
     });
+
+    it("draws dashes at least 4 m long", () => {
+      for (const strip of strips) expect(length(strip.points)).toBeGreaterThanOrEqual(4.5);
+    });
   });
 
   describe("with a major road", () => {
@@ -126,7 +132,27 @@ describe("roadMarkings", () => {
 
     it("draws a double yellow centre", () => {
       const yellow = strips.filter((strip) => strip.color === "yellow");
-      expect(yellow.map((strip) => strip.points[0]![1]).sort()).toEqual([-0.22, 0.22]);
+      const sides = yellow.map((strip) => strip.points[0]![1]).sort((a, b) => a - b);
+      expect(sides).toHaveLength(2);
+      expect(sides[0]).toBeCloseTo(-sides[1]!);
+    });
+
+    it("keeps the two yellow lines apart", () => {
+      const [a, b] = strips.filter((strip) => strip.color === "yellow");
+      const gap = Math.abs(a!.points[0]![1] - b!.points[0]![1]) - a!.width;
+      expect(gap).toBeGreaterThanOrEqual(0.3 - 1e-9);
+    });
+
+    it("draws the yellow lines bold", () => {
+      for (const strip of strips.filter((s) => s.color === "yellow")) {
+        expect(strip.width).toBeGreaterThanOrEqual(0.25);
+      }
+    });
+
+    it("draws the lane lines bold", () => {
+      for (const strip of strips.filter((s) => s.color === "white")) {
+        expect(strip.width).toBeGreaterThanOrEqual(0.4);
+      }
     });
 
     it("dashes lane lines on both halves", () => {
@@ -189,6 +215,81 @@ describe("roadMarkings", () => {
         strip.points.some(([x, y]) => Math.hypot(x - plainAt, y) < 4 + 2),
       );
       expect(near).toEqual([]);
+    });
+
+    it("rolls a zebra on most crossings", () => {
+      const rolls = Array.from({ length: 300 }, (_, k) => k * 10 + 5).map((x) =>
+        hasZebra(findJunctions(crossing(x)).get(`${x},0`)!),
+      );
+      const share = rolls.filter(Boolean).length / rolls.length;
+      expect(share).toBeGreaterThan(0.72);
+      expect(share).toBeLessThan(0.88);
+    });
+
+    describe("with a short stem", () => {
+      it("still paints a zebra on it", () => {
+        const stem = (x: number) => [
+          road("minor", [
+            [x - 100, 0],
+            [x, 0],
+            [x + 100, 0],
+          ]),
+          road("minor", [
+            [x, 0],
+            [x, 12],
+          ]),
+        ];
+        const x = zebraAt;
+        const onStem = roadMarkings(stem(x)).filter(
+          (strip) => strip.width > 0.5 && strip.points[0]![1] > 4,
+        );
+        expect(onStem.length).toBeGreaterThan(0);
+      });
+    });
+
+    describe("with two stems side by side", () => {
+      const stems = (x: number, gap: number) => [
+        road("minor", [
+          [x - 5, 0],
+          [x, 0],
+          [x + 5, 0],
+        ]),
+        road("minor", [
+          [x, -100],
+          [x, 0],
+        ]),
+        road("minor", [
+          [x + gap - 5, 0],
+          [x + gap, 0],
+          [x + gap + 5, 0],
+        ]),
+        road("minor", [
+          [x + gap, -100],
+          [x + gap, 0],
+        ]),
+      ];
+      const rolls = (x: number, gap: number) =>
+        [x, x + gap].every((at) => hasZebra(findJunctions(stems(x, gap)).get(`${at},0`)!));
+      const atWide = Array.from({ length: 300 }, (_, k) => k * 10).find((x) => rolls(x, 24))!;
+      const atNarrow = Array.from({ length: 300 }, (_, k) => k * 10).find((x) => rolls(x, 18))!;
+
+      it("paints both crossings 24 m apart", () => {
+        const xs = roadMarkings(stems(atWide, 24))
+          .filter((strip) => strip.width > 0.5)
+          .map((strip) => strip.points[0]![0]);
+        expect(xs.some((x) => Math.abs(x - atWide) < 8)).toBe(true);
+        expect(xs.some((x) => Math.abs(x - atWide - 24) < 8)).toBe(true);
+      });
+
+      it("paints only one crossing 18 m apart", () => {
+        const xs = roadMarkings(stems(atNarrow, 18))
+          .filter((strip) => strip.width > 0.5)
+          .map((strip) => strip.points[0]![0]);
+        const near = xs.some((x) => Math.abs(x - atNarrow) < 8);
+        const far = xs.some((x) => Math.abs(x - atNarrow - 18) < 8);
+        expect(near || far).toBe(true);
+        expect(near && far).toBe(false);
+      });
     });
 
     it("paints zebra stripes across arms", () => {
@@ -328,7 +429,7 @@ describe("roadMarkings", () => {
         ]),
       ]);
       const stopLines = strips.filter((s) => Math.abs(s.width - 0.45) < 0.01);
-      const lineStrips = strips.filter((s) => s.width < 0.4);
+      const lineStrips = strips.filter((s) => s.width < 0.42);
       expect(stopLines.length).toBeGreaterThan(0);
       for (const sl of stopLines) {
         const mx = (sl.points[0]![0] + sl.points[1]![0]) * 0.5;
@@ -380,7 +481,7 @@ describe("roadMarkings", () => {
         ],
         6,
       );
-      const dashes = roadMarkings([a, b]).filter((s) => s.width < 0.4);
+      const dashes = roadMarkings([a, b]).filter((s) => s.width < 0.42);
       const nearJoin = dashes.filter((s) => s.points.some(([x]) => Math.abs(x) < 4));
       expect(nearJoin.length).toBeGreaterThan(0);
     });
@@ -424,5 +525,130 @@ describe("roadMarkings", () => {
         else expect(sy).toBeGreaterThan(6);
       }
     });
+  });
+});
+
+describe("decals from roadMarkings", () => {
+  const crossing = (x: number, kind: Road["kind"] = "minor", width = 8) => [
+    road(
+      kind,
+      [
+        [x - 150, 0],
+        [x, 0],
+        [x + 150, 0],
+      ],
+      width,
+    ),
+    road(
+      kind,
+      [
+        [x, -150],
+        [x, 0],
+        [x, 150],
+      ],
+      width,
+    ),
+  ];
+  const kinds = (roads: Road[]) => new Set(layoutMarkings(roads).decals.map((d) => d.kind));
+  const zebraAt = Array.from({ length: 50 }, (_, k) => k * 10).find((x) =>
+    hasZebra(findJunctions(crossing(x)).get(`${x},0`)!),
+  )!;
+
+  describe("with a lone road", () => {
+    const decals = layoutMarkings([
+      road("minor", [
+        [0, 0],
+        [300, 0],
+      ]),
+    ]).decals;
+
+    it("lays manholes and gullies", () => {
+      expect(new Set(decals.map((d) => d.kind))).toEqual(new Set(["manhole", "gully"]));
+    });
+
+    it("paints no arrows without a junction", () => {
+      expect(decals.some((d) => d.kind === "arrow")).toBe(false);
+    });
+  });
+
+  describe("with a zebra junction", () => {
+    const found = kinds(crossing(zebraAt));
+
+    it("adds the crossing furniture", () => {
+      for (const kind of ["tactile", "zigzag", "lookRight", "arrow"]) expect(found).toContain(kind);
+    });
+
+    it("keeps manholes and gullies out of the junction", () => {
+      const near = layoutMarkings(crossing(zebraAt)).decals.filter(
+        (d) =>
+          (d.kind === "manhole" || d.kind === "gully") &&
+          Math.hypot(d.centre[0] - zebraAt, d.centre[1]) < 8,
+      );
+      expect(near).toEqual([]);
+    });
+  });
+
+  describe("with two major roads crossing", () => {
+    it("hatches the box", () => {
+      const tiles = layoutMarkings(crossing(zebraAt, "major", 14)).decals.filter(
+        (d) => d.kind === "hatch",
+      );
+      expect(tiles.length).toBeGreaterThan(0);
+      for (const tile of tiles) expect(tile.tint).toBe("yellow");
+    });
+  });
+
+  describe("with minor roads crossing", () => {
+    it("leaves the box unhatched", () => {
+      expect(kinds(crossing(zebraAt))).not.toContain("hatch");
+    });
+  });
+
+  describe("with a T junction of major roads", () => {
+    it("leaves the box unhatched", () => {
+      const roads = [
+        road(
+          "major",
+          [
+            [-150, 0],
+            [0, 0],
+            [150, 0],
+          ],
+          14,
+        ),
+        road(
+          "major",
+          [
+            [0, 0],
+            [0, 150],
+          ],
+          14,
+        ),
+      ];
+      expect(kinds(roads)).not.toContain("hatch");
+    });
+  });
+
+  describe("with a bridge", () => {
+    it("lays no manholes or gullies on the deck", () => {
+      const deck = {
+        ...road("major", [
+          [0, 0],
+          [300, 0],
+        ]),
+        bridge: true,
+      };
+      expect(layoutMarkings([deck]).decals).toEqual([]);
+    });
+  });
+
+  describe("without roads", () => {
+    it("places nothing", () => {
+      expect(layoutMarkings([])).toEqual({ strips: [], decals: [] });
+    });
+  });
+
+  it("repeats exactly for the same roads", () => {
+    expect(layoutMarkings(crossing(zebraAt))).toEqual(layoutMarkings(crossing(zebraAt)));
   });
 });

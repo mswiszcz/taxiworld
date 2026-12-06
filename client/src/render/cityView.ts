@@ -48,6 +48,7 @@ import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
+import { loadDecalAtlas } from "./decalAtlas.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
@@ -88,6 +89,7 @@ export const CITY_MODELS: readonly string[] = [
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  decalAtlas: Texture;
   facadeMaps: Texture;
   wallSurfaces: Texture;
   wallRelief: Texture;
@@ -104,6 +106,7 @@ export async function loadCityAssets(
   const [
     entries,
     propAtlas,
+    decalAtlas,
     facadeMaps,
     wallSurfaces,
     wallRelief,
@@ -114,6 +117,7 @@ export async function loadCityAssets(
   ] = await Promise.all([
     Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
+    loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
     loadSurfacePack("wallrelief", quality),
@@ -125,6 +129,7 @@ export async function loadCityAssets(
   return {
     models: new Map(entries),
     propAtlas,
+    decalAtlas,
     facadeMaps,
     wallSurfaces,
     wallRelief,
@@ -167,6 +172,7 @@ export class CityView {
     {
       models,
       propAtlas,
+      decalAtlas,
       facadeMaps,
       wallSurfaces,
       wallRelief,
@@ -329,6 +335,8 @@ export class CityView {
       this.addChunked(
         geometry.markings,
         new MeshStandardMaterial({
+          map: decalAtlas,
+          alphaTest: 0.5,
           vertexColors: true,
           roughness: 0.7,
           depthWrite: false,
