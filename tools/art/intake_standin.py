@@ -1,11 +1,13 @@
-"""Stand-in Tripo deliveries for intake.py: both mannequins, every kit piece of the Tripo Queue and a cat, no downloads.
+"""Stand-in Tripo deliveries for intake.py: both mannequins, every kit piece of the Tripo Queue, two dressed crowd
+figures and a cat, no downloads.
 
 Run: Blender --background --factory-startup --python tools/art/intake_standin.py -- <out_dir>
 
-Writes the way Tripo exports: a body GLB looks at +Z (Blender -Y), at its own size and off-centre, with one textured
+Writes the way Tripo exports: a body GLB looks at +X (in Blender too), at its own size and off-centre, with one textured
 material in a neutral light skin tone. The face parts `eye_l`, `eye_r`, `brow_l`, `brow_r`, `mouth` and `nose` travel in
 the body file. Pieces are built straight in the contract frame, as if fitted on `body_base_male`, each in one light
-colour so tints read; silhouettes tell them apart, detail does not.
+colour so tints read; silhouettes tell them apart, detail does not. A crowd figure is a mannequin wearing some of those
+pieces in loud colours, delivered whole as `ped_<name>.glb`.
 """
 
 import math
@@ -21,11 +23,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import output_dir  # noqa: E402
 
-TURN_TO_TRIPO = Matrix.Rotation(math.radians(-90), 4, "Z")
 SIZE_IN_TRIPO = 1.31
 OFFSET_IN_TRIPO = Vector((0.3, 0.2, 0.15))
 SKIN = (0.93, 0.85, 0.78)
 CLOTH = (0.88, 0.88, 0.86)
+BROWN = (0.25, 0.12, 0.05)
+ORANGE = (0.9, 0.4, 0.1)
+WHITE = (0.95, 0.95, 0.95)
+BLUE = (0.1, 0.25, 0.8)
+RED = (0.8, 0.05, 0.05)
+PINK = (0.9, 0.35, 0.55)
+GREY = (0.4, 0.4, 0.42)
 ARM_ANGLE = math.radians(35)
 
 
@@ -259,7 +267,7 @@ def body(name, height, figure, folder):
     for part, bm in face_parts(figure).items():
         objects.append(new_object(part, bm, coloured("tripo_face", (0.8, 0.8, 0.8))))
     for obj in objects:
-        obj.data.transform(Matrix.Translation(OFFSET_IN_TRIPO) @ Matrix.Scale(SIZE_IN_TRIPO * k, 4) @ TURN_TO_TRIPO)
+        obj.data.transform(Matrix.Translation(OFFSET_IN_TRIPO) @ Matrix.Scale(SIZE_IN_TRIPO * k, 4))
     export(objects, os.path.join(folder, f"{name}.glb"))
 
 
@@ -666,6 +674,51 @@ PIECES = {
 }
 
 
+def chest_panel(bm):
+    cube(bm, (front(0.03), 0, 1.1), (0.03, 0.2, 0.25))
+
+
+def built(build):
+    """The bmesh of one stand-in piece; head pieces are moved onto the stand-in head."""
+    bm = bmesh.new()
+    build(bm)
+    if build.__name__.startswith(("hair_", "hat_", "glasses_")):
+        place(bm, bm.verts, ONTO_HEAD)
+    return bm
+
+
+CROWD = {
+    "ped_casual_man": (
+        1.75,
+        MALE,
+        ((hair_neat, BROWN), (top_tshirt, ORANGE), (chest_panel, WHITE), (bottom_jeans, BLUE), (shoes_sneakers, RED)),
+    ),
+    "ped_casual_woman": (1.68, FEMALE, ((hair_bob, BROWN), (top_tshirt, PINK), (bottom_pleated_skirt, GREY))),
+}
+
+
+def ped(name, height, figure, outfit, folder):
+    """A dressed crowd figure: the mannequin under stand-in pieces, each in one colour, exported as Tripo would."""
+    reset()
+    objects = [new_object("tripo_figure", mannequin_bm(figure), coloured("tripo_skin", SKIN))]
+    for build, rgb in outfit:
+        objects.append(new_object(build.__name__, built(build), coloured(f"tripo_{build.__name__}", rgb)))
+    for obj in objects:
+        obj.data.transform(Matrix.Translation(OFFSET_IN_TRIPO) @ Matrix.Scale(SIZE_IN_TRIPO * height / 1.75, 4))
+    export(objects, os.path.join(folder, f"{name}.glb"))
+
+
+TWO_COLOUR = {"top_tshirt": ((top_tshirt, ORANGE), (chest_panel, WHITE))}
+
+
+def two_colour(name, outfit, folder):
+    """A piece delivered in two colours, as Tripo paints a print or a trim: written to `two_colour/<name>.glb`."""
+    reset()
+    os.makedirs(os.path.join(folder, "two_colour"), exist_ok=True)
+    objects = [new_object(build.__name__, built(build), coloured(f"tripo_{build.__name__}", rgb)) for build, rgb in outfit]
+    export(objects, os.path.join(folder, "two_colour", f"{name}.glb"))
+
+
 def cat(folder):
     reset()
     image = test_image()
@@ -678,7 +731,7 @@ def cat(folder):
     tube(bm, (-0.3, 0, 0.26), (-0.55, 0, 0.4), 0.025, segments=8)
     obj = new_object("tripo_cat", bm, textured(image))
     unwrap(obj)
-    obj.data.transform(Matrix.Translation((1.0, 0.5, 0.0)) @ Matrix.Scale(2.0, 4) @ TURN_TO_TRIPO)
+    obj.data.transform(Matrix.Translation((1.0, 0.5, 0.0)) @ Matrix.Scale(2.0, 4))
     export([obj], os.path.join(folder, "cat.glb"))
 
 
@@ -688,11 +741,11 @@ def main():
     body("body_base_male", 1.75, MALE, folder)
     body("body_base_female", 1.68, FEMALE, folder)
     for name, build in PIECES.items():
-        bm = bmesh.new()
-        build(bm)
-        if name.startswith(("hair_", "hat_", "glasses_")):
-            place(bm, bm.verts, ONTO_HEAD)
-        piece(name, bm, folder)
+        piece(name, built(build), folder)
+    for name, outfit in TWO_COLOUR.items():
+        two_colour(name, outfit, folder)
+    for name, (height, figure, outfit) in CROWD.items():
+        ped(name, height, figure, outfit, folder)
     cat(folder)
 
 

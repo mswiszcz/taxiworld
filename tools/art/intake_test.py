@@ -2,6 +2,7 @@ import dataclasses
 import json
 import math
 import os
+import struct
 import unittest
 
 import intake_core as core
@@ -68,8 +69,44 @@ def mannequin(height=1.75, facing=1.0):
     return [(p[0] * k * facing, p[1] * k, p[2] * k) for p in pts]
 
 
+def chinned():
+    """The mannequin with a chin that dips below the widest part of the jaw, in front of the neck."""
+    return mannequin() + sphere((0.13, 0.0, 1.445), 0.025, steps=6)
+
+
 def moved(points, offset):
     return [core.add(p, offset) for p in points]
+
+
+def tripo_shell(height, x, y, z):
+    """A shell box measured in Tripo's raw frame (height 1, z -0.5..0.5), stood on the floor at `height`."""
+    return ((x[0] * height, y[0] * height, (z[0] + 0.5) * height), (x[1] * height, y[1] * height, (z[1] + 0.5) * height))
+
+
+def tripo_shells(height, **boxes):
+    return {name: tripo_shell(height, *box) for name, box in boxes.items()}
+
+
+FEMALE_SHELLS = tripo_shells(
+    core.FEMALE_HEIGHT,
+    body=((-0.094, 0.094), (-0.242, 0.242), (-0.5, 0.5)),
+    eye_l=((0.061, 0.076), (0.023, 0.046), (0.374, 0.414)),
+    eye_r=((0.061, 0.076), (-0.046, -0.023), (0.374, 0.414)),
+    brow_l=((0.057, 0.077), (0.021, 0.056), (0.419, 0.427)),
+    brow_r=((0.057, 0.077), (-0.056, -0.021), (0.419, 0.427)),
+    mouth=((0.073, 0.077), (-0.015, 0.015), (0.342, 0.347)),
+)
+MALE_SHELLS = tripo_shells(
+    core.MALE_HEIGHT,
+    body=((-0.102, 0.086), (-0.277, 0.277), (-0.5, 0.5)),
+    eye_l=((0.073, 0.081), (0.021, 0.035), (0.391, 0.406)),
+    eye_r=((0.073, 0.081), (-0.035, -0.021), (0.391, 0.406)),
+    brow_l=((0.059, 0.088), (0.010, 0.048), (0.411, 0.418)),
+    brow_r=((0.059, 0.088), (-0.048, -0.010), (0.411, 0.418)),
+    nose=((0.080, 0.102), (-0.009, 0.009), (0.368, 0.406)),
+    ear_l=((-0.037, -0.002), (0.057, 0.081), (0.371, 0.419)),
+    ear_r=((-0.037, -0.002), (-0.081, -0.057), (0.371, 0.419)),
+)
 
 
 class TestNaming(unittest.TestCase):
@@ -138,6 +175,56 @@ class TestFaceParts(unittest.TestCase):
         self.assertIn("200 tris", core.face_budget_problem("body_a", 200, 200))
 
 
+class TestFaceShells(unittest.TestCase):
+    def found(self, shells, height):
+        names = list(shells)
+        indices = core.face_shells(list(shells.values()), core.fit_landmarks(mannequin(height)))
+        return {part: names[index] for part, index in indices.items()}
+
+    def test_the_female_layout_gives_all_five(self):
+        self.assertEqual(self.found(FEMALE_SHELLS, core.FEMALE_HEIGHT), {part: part for part in core.FACE_PARTS})
+
+    def test_the_male_layout_has_no_mouth(self):
+        found = self.found(MALE_SHELLS, core.MALE_HEIGHT)
+        self.assertEqual(found, {part: part for part in ("eye_l", "eye_r", "brow_l", "brow_r")})
+
+    def test_left_is_the_plus_y_side(self):
+        shells = list(FEMALE_SHELLS.values())
+        found = core.face_shells(shells, core.fit_landmarks(mannequin(core.FEMALE_HEIGHT)))
+        for part in ("eye", "brow"):
+            self.assertGreater(shells[found[f"{part}_l"]][0][1], 0)
+            self.assertLess(shells[found[f"{part}_r"]][1][1], 0)
+
+    def test_the_order_of_the_shells_does_not_matter(self):
+        backwards = dict(reversed(FEMALE_SHELLS.items()))
+        self.assertEqual(self.found(backwards, core.FEMALE_HEIGHT), {part: part for part in core.FACE_PARTS})
+
+    def test_no_shells_give_no_parts(self):
+        self.assertEqual(core.face_shells([], core.fit_landmarks(mannequin())), {})
+
+    def test_a_body_alone_gives_no_parts(self):
+        self.assertEqual(self.found({"body": MALE_SHELLS["body"]}, core.MALE_HEIGHT), {})
+
+    def test_a_stray_shell_stays_with_the_body(self):
+        stray = tripo_shell(core.FEMALE_HEIGHT, (0.070, 0.076), (0.050, 0.058), (0.350, 0.358))
+        found = self.found({**FEMALE_SHELLS, "stray": stray}, core.FEMALE_HEIGHT)
+        self.assertEqual(found, {part: part for part in core.FACE_PARTS})
+
+    def test_a_pair_on_the_chest_is_not_a_face(self):
+        buttons = tripo_shells(
+            core.MALE_HEIGHT,
+            button_l=((0.07, 0.08), (0.02, 0.04), (0.20, 0.22)),
+            button_r=((0.07, 0.08), (-0.04, -0.02), (0.20, 0.22)),
+        )
+        self.assertEqual(self.found({"body": MALE_SHELLS["body"], **buttons}, core.MALE_HEIGHT), {})
+
+    def test_the_layout_follows_a_moved_body(self):
+        offset = (3.0, -2.0, 0.5)
+        shells = [(core.add(lows, offset), core.add(highs, offset)) for lows, highs in FEMALE_SHELLS.values()]
+        found = core.face_shells(shells, core.fit_landmarks(moved(mannequin(core.FEMALE_HEIGHT), offset)))
+        self.assertEqual({part: list(FEMALE_SHELLS)[index] for part, index in found.items()}, {part: part for part in core.FACE_PARTS})
+
+
 class TestAtlas(unittest.TestCase):
     def test_every_asset_has_a_slot_inside_the_atlas(self):
         for atlas in ("character_kit", "animals"):
@@ -181,6 +268,11 @@ class TestLandmarks(unittest.TestCase):
         self.assertAlmostEqual(shifted.crotch - shifted.floor, base.crotch - base.floor, delta=0.03)
         self.assertAlmostEqual(shifted.cx - 3.0, base.cx, delta=0.01)
         self.assertAlmostEqual(shifted.cy + 2.0, base.cy, delta=0.01)
+
+    def test_the_neck_ends_under_a_chin_that_dips_beside_it(self):
+        lm = core.fit_landmarks(chinned())
+        self.assertLess(lm.neck_top, 1.425)
+        self.assertGreater(lm.neck_top, lm.neck_bottom)
 
     def test_an_empty_point_set_is_refused(self):
         with self.assertRaises(ValueError):
@@ -249,6 +341,88 @@ class TestWeights(unittest.TestCase):
     def test_the_crown_follows_the_head(self):
         self.assertEqual(self.weights((0.0, 0.0, 1.74)), {"head": 1.0})
 
+    def test_hair_hanging_beside_the_arm_stays_off_the_arm(self):
+        arm = self.by["upper_arm_l"]
+        lock = core.add(core.lerp(arm.head, arm.tail, 0.3), (-0.2, 0.02, 0.0))
+        self.assertTrue(core.on_limb_side(lock, arm, core.DOWN))
+        self.assertTrue(set(self.weights(lock)) <= set(core.TORSO))
+
+    def test_the_palm_of_an_arm_hanging_close_follows_the_hand(self):
+        lm = dataclasses.replace(self.lm, shoulder_y=0.2, tip_l=(0.0, 0.33, 0.75), tip_r=(0.0, -0.33, 0.75))
+        by = {b.name: b for b in core.skeleton(lm)}
+        palm = core.add(core.lerp(by["hand_l"].head, by["hand_l"].tail, 0.5), (0.05, -0.07, 0.0))
+        self.assertFalse(core.on_limb_side(palm, by["upper_arm_l"], core.DOWN))
+        self.assertEqual(core.segment_weights(palm, list(by.values()), lm.height), {"hand_l": 1.0})
+
+    def test_the_hip_beside_a_hanging_hand_stays_off_the_arm(self):
+        lm = dataclasses.replace(self.lm, shoulder_y=0.2, tip_l=(0.0, 0.33, 0.75), tip_r=(0.0, -0.33, 0.75))
+        weights = core.segment_weights((0.0, 0.17, 0.8), core.skeleton(lm), lm.height)
+        self.assertFalse(any(name.endswith("_l") and name.split("_")[0] in ("hand", "forearm", "upper") for name in weights))
+
+    def test_shorts_beside_a_hanging_hand_stay_on_the_torso(self):
+        lm = dataclasses.replace(self.lm, shoulder_y=0.2, tip_l=(0.0, 0.33, 0.75), tip_r=(0.0, -0.33, 0.75))
+        weights = core.segment_weights((0.0, 0.2, lm.hip + 0.03), core.skeleton(lm), lm.height)
+        self.assertTrue(set(weights) <= set(core.TORSO), weights)
+
+    def test_a_loose_sleeve_follows_the_arm(self):
+        arm = self.by["forearm_l"]
+        cuff = core.add(core.lerp(arm.head, arm.tail, 0.5), (-0.09, 0.0, 0.0))
+        self.assertEqual(self.weights(cuff), {"forearm_l": 1.0})
+
+    def test_the_chin_of_a_big_head_follows_the_head(self):
+        self.assertEqual(self.weights((0.15, 0.0, self.lm.neck_top + 0.03)), {"head": 1.0})
+
+    def test_a_chin_dipping_beside_the_neck_follows_the_head(self):
+        lm = core.fit_landmarks(chinned())
+        chin = (0.13, 0.0, 1.43)
+        self.assertEqual(core.segment_weights(chin, core.skeleton(lm), lm.height), {"head": 1.0})
+
+    def test_everything_above_the_neck_is_the_head(self):
+        for point in mannequin():
+            if point[2] > self.lm.neck_top:
+                self.assertEqual(self.weights(point), {"head": 1.0}, point)
+
+    def test_the_neck_still_blends_below_the_head(self):
+        weights = self.weights((0.03, 0.0, self.lm.neck_top - 0.01))
+        self.assertEqual(len(weights), 2)
+        self.assertIn("neck", weights)
+
+    def test_the_collar_below_the_neck_still_follows_the_chest(self):
+        self.assertEqual(self.weights((0.10, 0.0, self.lm.neck_bottom - 0.08)), {"chest": 1.0})
+
+    def test_the_back_of_an_arm_beside_a_wide_torso_follows_the_arm(self):
+        for bone in ("upper_arm_l", "forearm_r"):
+            middle = core.lerp(self.by[bone].head, self.by[bone].tail, 0.5)
+            self.assertEqual(self.weights(core.add(middle, (-0.07, 0.0, 0.0))), {bone: 1.0})
+
+    def test_the_shoulder_cap_follows_the_arm(self):
+        cap = core.add(self.by["upper_arm_l"].head, (0.0, 0.04, 0.03))
+        self.assertEqual(self.weights(cap), {"upper_arm_l": 1.0})
+
+    def test_a_wide_flank_under_the_armpit_stays_on_the_torso(self):
+        shoulder = self.by["upper_arm_l"].head
+        flank = (0.0, shoulder[1] + 0.03, shoulder[2] - 0.30)
+        self.assertLessEqual(set(self.weights(flank)), {"chest", "spine"})
+
+    def test_a_thigh_under_wide_hips_follows_the_leg(self):
+        hip = self.by["thigh_l"].head
+        self.assertEqual(self.weights((hip[0] - 0.13, hip[1] + 0.12, hip[2] - 0.03)), {"thigh_l": 1.0})
+        self.assertEqual(self.weights((hip[0] - 0.13, -hip[1] - 0.12, hip[2] - 0.03)), {"thigh_r": 1.0})
+
+    def test_the_waist_above_the_hip_joint_stays_on_the_torso(self):
+        hip = self.by["thigh_l"].head
+        self.assertLessEqual(set(self.weights((hip[0], hip[1] + 0.08, hip[2] + 0.04))), {"hips", "spine"})
+
+    def test_a_hand_beside_the_hip_is_not_a_leg(self):
+        hand = self.by["hand_l"]
+        inner = core.add(core.lerp(hand.head, hand.tail, 0.5), (0.0, -0.05, 0.0))
+        self.assertEqual(self.weights(inner), {"hand_l": 1.0})
+
+    def test_every_weight_stays_inside_one_chain(self):
+        chains = [set(core.TORSO), *(set(chain) for chain, _ in core.LIMBS)]
+        for point in mannequin()[::7]:
+            self.assertTrue(any(set(self.weights(point)) <= chain for chain in chains), point)
+
     def test_a_hand_follows_its_own_side(self):
         self.assertEqual(self.weights(self.lm.tip_r), {"hand_r": 1.0})
 
@@ -260,6 +434,11 @@ class TestPlacement(unittest.TestCase):
     def test_a_backward_figure_is_detected(self):
         self.assertTrue(core.feet_face_forward(mannequin()))
         self.assertFalse(core.feet_face_forward(mannequin(facing=-1.0)))
+
+    def test_a_sideways_figure_is_not_forward(self):
+        for sign in (1.0, -1.0):
+            sideways = [(-sign * p[1], sign * p[0], p[2]) for p in mannequin()]
+            self.assertFalse(core.feet_face_forward(sideways))
 
     def test_placement_stands_the_body_on_the_floor_at_height(self):
         points = moved(mannequin(2.45), (4.0, 3.0, 1.0))
@@ -305,6 +484,44 @@ class TestPieceFit(unittest.TestCase):
 
     def test_sleeves_past_the_hands_are_too_wide(self):
         self.assertTrue(any("wide" in p for p in self.sleeved(0.75)))
+
+    def test_a_tall_beanie_fits(self):
+        hat = tube((0.0, 0.0, 1.68), (0.0, 0.0, 1.75 + 0.097 * 1.75), 0.15)
+        self.assertEqual(core.fit_problems("hat_beanie", "hat", hat, self.lm), [])
+
+    def test_hair_piled_a_tenth_of_the_height_fits(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.08 * 1.75), 0.15)
+        self.assertEqual(core.fit_problems("hair_neat", "hair", hair, self.lm), [])
+
+    def test_a_hat_towering_over_the_head_does_not_fit(self):
+        hat = tube((0.0, 0.0, 1.68), (0.0, 0.0, 1.75 + 0.13 * 1.75), 0.15)
+        self.assertTrue(any("spans z" in p for p in core.fit_problems("hat_beanie", "hat", hat, self.lm)))
+
+    def test_glasses_keep_the_lower_head_region(self):
+        glasses = block((0.1, -0.08, 1.6), (0.18, 0.08, 1.75 + 0.08 * 1.75))
+        self.assertTrue(any("spans z" in p for p in core.fit_problems("glasses_rimmed", "glasses", glasses, self.lm)))
+
+    def test_a_backpack_behind_the_back_fits(self):
+        pack = block((-0.22 * 1.75 - 0.1, -0.15, 1.0), (-0.22 * 1.75 + 0.1, 0.15, 1.4))
+        self.assertEqual(core.fit_problems("bag_backpack", "bag", pack, self.lm), [])
+
+    def test_a_backpack_trailing_far_behind_does_not_fit(self):
+        pack = block((-0.3 * 1.75 - 0.1, -0.15, 1.0), (-0.3 * 1.75 + 0.1, 0.15, 1.4))
+        self.assertTrue(any("front to back" in p for p in core.fit_problems("bag_backpack", "bag", pack, self.lm)))
+
+    def test_a_top_that_far_behind_does_not_fit(self):
+        top = block((-0.22 * 1.75 - 0.14, -0.30, 0.95), (-0.22 * 1.75 + 0.14, 0.30, 1.42))
+        self.assertTrue(any("front to back" in p for p in core.fit_problems("top_tshirt", "top", top, self.lm)))
+
+    def test_a_bag_in_the_hand_fits(self):
+        reach = abs(self.lm.tip_r[1] - self.lm.cy)
+        bag = block((-0.1, -reach - 0.1, 0.45), (0.1, -reach + 0.2, 0.85))
+        self.assertEqual(core.fit_problems("bag_shopping", "bag", bag, self.lm), [])
+
+    def test_a_bag_out_past_the_hand_is_off_the_centre_line(self):
+        reach = abs(self.lm.tip_r[1] - self.lm.cy)
+        bag = block((-0.1, -reach - 0.35, 0.45), (0.1, -reach - 0.05, 0.85))
+        self.assertTrue(any("centre line" in p for p in core.fit_problems("bag_shopping", "bag", bag, self.lm)))
 
     def test_a_piece_off_to_the_side_is_reported(self):
         top = block((-0.14, 0.5, 0.95), (0.14, 1.1, 1.42))
@@ -551,6 +768,11 @@ class TestHatFront(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("below the eye line", problems[0])
 
+    def test_a_brim_down_to_the_middle_of_real_eyes_fits(self):
+        """Eyes of the real 1.75 m body sit at 0.51 of the head; a cap may come down to them."""
+        line = self.lm.neck_top + 0.52 * (self.lm.top - self.lm.neck_top)
+        self.assertEqual(self.problems(tube((0.0, 0.0, line), (0.0, 0.0, 1.72), 0.19)), [])
+
     def test_ear_flaps_at_the_sides_fit(self):
         flaps = block((-0.05, 0.17, 1.5), (0.05, 0.2, 1.68)) + block((-0.05, -0.2, 1.5), (0.05, -0.17, 1.68))
         self.assertEqual(self.problems(tube((0.0, 0.0, 1.67), (0.0, 0.0, 1.72), 0.19) + flaps), [])
@@ -624,8 +846,9 @@ class TestPieceWeights(unittest.TestCase):
         by_name = {b.name: b for b in self.bones}
         for side in ("l", "r"):
             head = by_name[f"thigh_{side}"].head
-            weights = core.segment_weights(core.add(head, (0.0, 0.0, -0.01)), self.bones, 1.75)
-            self.assertFalse(any(name.startswith("thigh") for name in weights), weights)
+            for forward in (0.0, 0.12):
+                weights = self.piece_weights("top", core.add(head, (forward, 0.0, -0.01)))
+                self.assertLessEqual(set(weights), set(core.TORSO), weights)
 
     def test_mid_shin_follows_the_shin(self):
         self.assertEqual(self.weights((0.0, 0.1 + 0.075, 0.27)), {"shin_l": 1.0})
@@ -644,6 +867,472 @@ class TestPieceWeights(unittest.TestCase):
 
     def test_a_shoe_follows_the_foot(self):
         self.assertEqual(self.weights((0.17, 0.1, 0.06)), {"foot_l": 1.0})
+
+
+SKIN, BROWN, ORANGE, BLUE, RED, WHITE = (0.9, 0.7, 0.6), (0.3, 0.15, 0.05), (0.9, 0.4, 0.1), (0.1, 0.2, 0.8), (0.8, 0.05, 0.05), (0.95, 0.95, 0.95)
+FACE = [(0.15, y, z) for y in (0.03, -0.03) for z in (1.50, 1.55, 1.60)]
+SCALP = [(0.0, 0.0, 1.74), (-0.12, 0.05, 1.66), (-0.12, -0.05, 1.66), (0.0, 0.14, 1.68), (0.0, -0.14, 1.68)]
+TORSO = [(x, y, z) for x in (0.11, -0.11) for y in (0.1, -0.1) for z in (1.0, 1.1, 1.2, 1.3)][:10]
+LEGS = [(0.0, y, z) for y in (0.1, -0.1) for z in (0.3, 0.5, 0.7)]
+FOREARMS = [(0.0, 0.42, 0.98), (0.0, -0.42, 0.98)]
+HANDS = [(0.0, 0.51, 0.87), (0.0, -0.51, 0.87)]
+SHINS = [(0.0, 0.1, 0.2), (0.0, -0.1, 0.2)]
+FEET = [(0.1, 0.1, 0.03), (0.1, -0.1, 0.03)]
+
+
+def painted(*groups):
+    """Faces (centre, colour) from (centres, colour) groups."""
+    return [(centre, colour) for centres, colour in groups for centre in centres]
+
+
+class CrowdFigureRules(unittest.TestCase):
+    lm = core.fit_landmarks(mannequin())
+
+    def zones(self, faces):
+        return core.colour_zones(faces, self.lm, self.lm.height)
+
+    def test_a_ped_is_a_known_kind(self):
+        self.assertEqual(core.kind_of("ped_cap_man"), "ped")
+        self.assertNotIn("ped", core.PIECE_KINDS)
+        with self.assertRaisesRegex(ValueError, "not in the Tripo Queue"):
+            core.kind_of("ped_unknown")
+
+    def test_women_get_the_female_height(self):
+        self.assertEqual(core.body_height("ped_casual_woman"), 1.68)
+        self.assertEqual(core.body_height("ped_cap_man"), 1.75)
+        self.assertEqual(core.body_height("body_base_female"), 1.68)
+
+    def test_crowd_cells_fit_the_atlas(self):
+        slots = list(core.atlas_slots("crowd").values())
+        self.assertEqual(len(slots), 6)
+        for slot in slots:
+            self.assertEqual(slot.size, 320)
+            self.assertGreaterEqual(min(slot.x, slot.y), 0)
+            self.assertLessEqual(max(slot.x, slot.y) + slot.size, 1024)
+        for i, a in enumerate(slots):
+            for b in slots[i + 1 :]:
+                apart = a.x + a.size <= b.x or b.x + b.size <= a.x or a.y + a.size <= b.y or b.y + b.size <= a.y
+                self.assertTrue(apart, (a, b))
+
+    def test_zones_follow_region_and_colour(self):
+        faces = painted((SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE), (FACE, SKIN), (HANDS, SKIN), (FEET, RED))
+        expected = ["hair"] * 5 + ["top"] * 10 + ["bottom"] * 6 + ["skin"] * 8 + ["detail"] * 2
+        self.assertEqual(self.zones(faces), expected)
+
+    def test_bare_arms_and_legs_are_skin(self):
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (FOREARMS, SKIN), (SHINS, SKIN))
+        self.assertEqual(self.zones(faces)[-4:], ["skin"] * 4)
+
+    def test_sleeves_and_low_hands_are_upper(self):
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (FOREARMS, ORANGE), (HANDS, ORANGE))
+        self.assertEqual(self.zones(faces)[-4:], ["top"] * 4)
+
+    def test_same_colour_top_and_bottom_keep_their_zones(self):
+        faces = painted((FACE, SKIN), (TORSO, BLUE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces), ["skin"] * 6 + ["top"] * 10 + ["bottom"] * 6)
+
+    def test_a_layered_top_tints_only_its_main_colour(self):
+        faces = painted((FACE, SKIN), (TORSO[:7], ORANGE), (TORSO[7:], WHITE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[6:16], ["top"] * 7 + ["detail"] * 3)
+
+    def test_area_outweighs_count(self):
+        faces = painted((FACE, SKIN), (LEGS, BLUE))
+        faces += [(TORSO[2], ORANGE, 1.0), (TORSO[3], WHITE, 0.1), (TORSO[6], WHITE, 0.1)]
+        self.assertEqual(self.zones(faces)[-3:], ["top", "detail", "detail"])
+
+    def test_a_bald_head_has_no_hair_zone(self):
+        faces = painted((FACE, SKIN), (SCALP, SKIN), (TORSO, ORANGE), (LEGS, BLUE))
+        zones = self.zones(faces)
+        self.assertNotIn("hair", zones)
+        self.assertNotIn("hair", core.zone_colours(faces, zones))
+
+    def test_without_a_face_nothing_is_skin(self):
+        self.assertNotIn("skin", self.zones(painted((TORSO, SKIN), (LEGS, BLUE))))
+
+    def test_sunglasses_do_not_set_the_skin_colour(self):
+        black = (0.02, 0.02, 0.02)
+        faces = painted((FACE[:3], SKIN), (FACE[3:], black), (HANDS, SKIN), (SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[:8], ["skin"] * 3 + ["detail"] * 3 + ["skin"] * 2)
+
+    def test_a_waistband_above_the_hips_is_bottom(self):
+        waist = [(0.11, 0.1, self.lm.hip + 0.08), (-0.11, -0.1, self.lm.hip + 0.08)]
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (waist, BLUE))
+        self.assertEqual(self.zones(faces)[-2:], ["bottom"] * 2)
+
+    def test_a_hem_below_the_hips_is_top(self):
+        hem = [(0.11, 0.1, self.lm.hip - 0.08), (-0.11, -0.1, self.lm.hip - 0.08)]
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (hem, ORANGE))
+        self.assertEqual(self.zones(faces)[-2:], ["top"] * 2)
+
+    def test_long_hair_on_the_shoulders_is_hair(self):
+        locks = [(-0.1, 0.12, self.lm.neck_bottom - 0.1), (-0.1, -0.12, self.lm.neck_bottom - 0.1)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE), (locks, BROWN))
+        self.assertEqual(self.zones(faces)[-2:], ["hair"] * 2)
+
+    def test_a_far_patch_of_another_zones_colour_stays_detail(self):
+        patch = [(0.11, 0.0, 1.25)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (TORSO, ORANGE), (LEGS, BLUE), (patch, BLUE), ([(0.0, 0.1, 0.4)], BROWN))
+        self.assertEqual(self.zones(faces)[-2:], ["detail"] * 2)
+
+    def test_high_shorts_do_not_become_the_top(self):
+        dark = (0.05, 0.05, 0.06)
+        torso = self.lm.neck_bottom - self.lm.hip
+        shorts = [(0.11, y, self.lm.hip + share * torso) for y in (0.1, 0.0, -0.1) for share in (0.1, 0.3, 0.5)]
+        crop = [(0.11, y, self.lm.hip + 0.8 * torso) for y in (0.1, -0.1)]
+        faces = painted((FACE, SKIN), (LEGS, SKIN), (shorts, dark), (crop, WHITE))
+        self.assertEqual(self.zones(faces)[-11:], ["bottom"] * 9 + ["top"] * 2)
+
+    def test_hair_over_the_chest_does_not_become_the_top(self):
+        locks = [(0.13, y, z) for y in (0.12, 0.08, -0.08, -0.12) for z in (1.25, 1.3, 1.35)]
+        crop = [(0.11, y, 1.3) for y in (0.03, 0.0, -0.03)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (locks, BROWN), (crop, WHITE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[6:26], ["hair"] * 17 + ["top"] * 3)
+
+    def test_straps_over_a_crop_top_are_not_the_top(self):
+        dark, purple = (0.05, 0.05, 0.06), (0.13, 0.03, 0.18)
+        torso = self.lm.neck_bottom - self.lm.hip
+        straps = [(0.12, y, self.lm.hip + 0.8 * torso) for y in (0.1, 0.08, -0.1)]
+        crop = [(0.11, y, self.lm.hip + share * torso) for y in (0.03, -0.03) for share in (0.8, 0.6, 0.5)]
+        shorts = [(0.11, y, z) for y in (0.1, 0.0, -0.1) for z in (self.lm.hip + 0.05, self.lm.hip - 0.05)]
+        faces = painted((FACE, SKIN), (LEGS, SKIN), (straps, purple), (crop, WHITE), (shorts, dark))
+        self.assertEqual(self.zones(faces)[-15:], ["detail"] * 3 + ["top"] * 6 + ["bottom"] * 6)
+
+    def test_shoes_of_the_trouser_colour_stay_detail(self):
+        soles = [(0.05, y, 0.04) for y in (0.1, -0.1)]
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (soles, BLUE))
+        self.assertEqual(self.zones(faces)[-2:], ["detail"] * 2)
+
+    def test_long_hair_down_the_back_is_hair(self):
+        mane = [(-0.13, y, z) for y in (0.05, -0.05) for z in (1.15, 1.05)]
+        faces = painted((FACE, SKIN), (SCALP, BROWN), (mane, BROWN), (TORSO, ORANGE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[11:15], ["hair"] * 4)
+
+    def test_a_backpack_does_not_become_the_top(self):
+        grey = (0.1, 0.1, 0.11)
+        pack = [(-0.14, y, z) for y in (0.1, 0.0, -0.1) for z in (1.0, 1.1, 1.2, 1.3)]
+        shirt = [(0.11, y, z) for y in (0.1, -0.1) for z in (1.0, 1.1, 1.2)] + [(-0.11, 0.16, 1.1)]
+        faces = painted((FACE, SKIN), (pack, grey), (shirt, ORANGE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[6:25], ["detail"] * 12 + ["top"] * 7)
+
+    def test_a_shaded_fold_stays_in_its_zone(self):
+        faces = painted((FACE, SKIN), (TORSO[:6], ORANGE), (TORSO[6:], core.mul(ORANGE, 0.55)), (LEGS, BLUE), (HANDS, core.mul(SKIN, 0.8)))
+        self.assertEqual(self.zones(faces)[6:], ["top"] * 10 + ["bottom"] * 6 + ["skin"] * 2)
+
+    def test_black_and_white_are_not_one_colour(self):
+        faces = painted((FACE, SKIN), (TORSO[:6], WHITE), (TORSO[6:], (0.02, 0.02, 0.02)), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[6:16], ["top"] * 6 + ["detail"] * 4)
+
+    def test_shorts_are_the_bottom_not_the_shoes(self):
+        dark = (0.05, 0.05, 0.06)
+        shorts = [(0.1, 0.1, self.lm.hip + 0.05), (0.1, -0.1, self.lm.hip + 0.05), (0.0, 0.1, self.lm.hip - 0.05)]
+        shoes = [(0.05, y, z) for y in (0.1, -0.1) for z in (0.12, 0.15, 0.03)]
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, SKIN), (shorts, dark), (shoes, WHITE))
+        self.assertEqual(self.zones(faces)[-9:], ["bottom"] * 3 + ["detail"] * 6)
+
+    def test_trouser_ends_at_the_shoes_are_bottom(self):
+        ends = [(0.0, 0.1, 0.12), (0.0, -0.1, 0.12)]
+        faces = painted((FACE, SKIN), (TORSO, ORANGE), (LEGS, BLUE), (ends, BLUE), (FEET, RED))
+        self.assertEqual(self.zones(faces)[-4:], ["bottom"] * 2 + ["detail"] * 2)
+
+    def test_glasses_on_the_face_are_not_hair(self):
+        black = (0.02, 0.02, 0.02)
+        glasses = [(0.16, 0.03, 1.58), (0.16, -0.03, 1.58)]
+        faces = painted((FACE, SKIN), (HANDS, SKIN), (SCALP, black), (glasses, black), (TORSO, ORANGE), (LEGS, BLUE))
+        self.assertEqual(self.zones(faces)[8:15], ["hair"] * 5 + ["detail"] * 2)
+
+    def test_zone_colours_are_the_zone_medians(self):
+        dark = core.mul(ORANGE, 0.5)
+        faces = painted((FACE, SKIN), (TORSO[:1], dark), (TORSO[1:4], ORANGE), (TORSO[4:5], dark), (LEGS, (0.0, 0.0, 1.0)))
+        colours = core.zone_colours(faces, ["skin"] * 6 + ["top"] * 5 + ["bottom"] * 6)
+        self.assertEqual(set(colours), {"skin", "top", "bottom"})
+        self.assertEqual(colours["bottom"], "#0000ff")
+        red, green, blue = (int(colours["top"][i : i + 2], 16) for i in (1, 3, 5))
+        self.assertGreater(red, green)
+        self.assertGreater(green, blue)
+        self.assertEqual(colours["top"], core.zone_colours(painted((TORSO[:1], ORANGE)), ["top"])["top"])
+
+    def test_neutral_keeps_shading(self):
+        for got in core.neutral(ORANGE, ORANGE):
+            self.assertAlmostEqual(got, 0.8)
+        for got in core.neutral(core.mul(ORANGE, 0.5), ORANGE):
+            self.assertAlmostEqual(got, 0.4)
+        self.assertEqual(core.neutral(core.mul(ORANGE, 2.0), ORANGE), (1.0, 1.0, 1.0))
+
+    def test_a_figure_with_skin_top_and_bottom_passes(self):
+        self.assertIsNone(core.zones_problem("ped_a", ["skin", "top", "bottom", "detail"]))
+
+    def test_a_missing_zone_is_named(self):
+        problem = core.zones_problem("ped_a", ["skin", "hair", "top", "detail"])
+        self.assertEqual(
+            problem,
+            "ped_a: no faces in the bottom zone; a crowd figure needs skin, top and bottom, see docs/art/Model Delivery.md",
+        )
+        self.assertIn("the skin, bottom zone", core.zones_problem("ped_a", ["top"]))
+
+
+class CrowdShells(unittest.TestCase):
+    def test_small_shells_are_left_to_the_bake(self):
+        areas = [3.2, 0.005, 2.5, 0.1, 0.012, 0.0]
+        self.assertEqual(core.main_shells(areas, core.MAIN_SHELL), [0, 2, 3])
+
+    def test_the_far_figure_keeps_fewer_shells(self):
+        areas = [3.2, 0.005, 2.5, 0.1, 0.012, 0.0]
+        self.assertEqual(core.main_shells(areas, core.FAR_SHELL), [0, 2])
+
+    def test_a_single_shell_is_kept(self):
+        self.assertEqual(core.main_shells([0.7], core.MAIN_SHELL), [0])
+
+    def test_no_shells_give_none(self):
+        self.assertEqual(core.main_shells([], core.MAIN_SHELL), [])
+
+
+def skinned_glb(positions, uvs, weights, bind):
+    """A GLB of one skinned triangle list: float positions, UVs and weights, byte joints, short indices, one joint."""
+    count = len(positions)
+    parts = [
+        struct.pack(f"<{count * 3}f", *[c for p in positions for c in p]),
+        struct.pack(f"<{count * 2}f", *[c for uv in uvs for c in uv]),
+        bytes(4 * count),
+        struct.pack(f"<{count * 4}f", *[c for w in weights for c in w]),
+        struct.pack(f"<{count}H", *range(count)) + bytes(-2 * count % 4),
+        struct.pack("<16f", *bind),
+    ]
+    views, offset = [], 0
+    for part in parts:
+        views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(part)})
+        offset += len(part)
+    kinds = (("VEC3", 5126), ("VEC2", 5126), ("VEC4", 5121), ("VEC4", 5126), ("SCALAR", 5123), ("MAT4", 5126))
+    accessors = [{"bufferView": i, "componentType": component, "count": 1 if kind == "MAT4" else count, "type": kind} for i, (kind, component) in enumerate(kinds)]
+    accessors[0]["min"] = [min(p[i] for p in positions) for i in range(3)]
+    accessors[0]["max"] = [max(p[i] for p in positions) for i in range(3)]
+    document = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": offset}],
+        "bufferViews": views,
+        "accessors": accessors,
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1, "JOINTS_0": 2, "WEIGHTS_0": 3}, "indices": 4}]}],
+        "skins": [{"joints": [1], "inverseBindMatrices": 5}],
+        "nodes": [{"mesh": 0, "skin": 0}, {"name": "root"}],
+    }
+    text = json.dumps(document).encode()
+    text += b" " * (-len(text) % 4)
+    binary = b"".join(parts)
+    body = core.GLB_CHUNK.pack(len(text), b"JSON") + text + core.GLB_CHUNK.pack(len(binary), b"BIN\0") + binary
+    return core.GLB_HEADER.pack(b"glTF", 2, core.GLB_HEADER.size + len(body)) + body
+
+
+class CrowdQuantization(unittest.TestCase):
+    positions = [(0.1, 0.0, -0.2), (0.4, 1.7, 0.2), (-0.3, 0.9, 0.05)]
+    uvs = [(0.0, 0.25), (1.0, 0.5), (0.3125, 0.75)]
+    weights = [(1.0, 0.0, 0.0, 0.0), (0.5, 0.5, 0.0, 0.0), (0.34, 0.33, 0.33, 0.0)]
+    bind = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, -1.0, 2.0, 1)
+    packed = core.quantized(skinned_glb(positions, uvs, weights, bind))
+    document = core.glb_json(packed)
+
+    def read(self, index):
+        return core.accessor_values(self.document, core.glb_binary(self.packed), index)
+
+    def test_it_declares_the_extension_as_required(self):
+        self.assertIn("KHR_mesh_quantization", self.document["extensionsUsed"])
+        self.assertIn("KHR_mesh_quantization", self.document["extensionsRequired"])
+
+    def test_the_bind_matrix_puts_positions_back(self):
+        m = self.read(5)[0]
+        for stored, (x, y, z) in zip(self.read(0), self.positions):
+            q = [c / 32767 for c in stored]
+            placed = [m[i] * q[0] + m[4 + i] * q[1] + m[8 + i] * q[2] + m[12 + i] for i in range(3)]
+            for got, want in zip(placed, (x + 0.5, y - 1.0, z + 2.0)):
+                self.assertAlmostEqual(got, want, delta=1e-4)
+
+    def test_positions_are_normalized_shorts_on_four_byte_steps(self):
+        accessor = self.document["accessors"][0]
+        self.assertEqual((accessor["componentType"], accessor["normalized"]), (5122, True))
+        self.assertEqual(self.document["bufferViews"][accessor["bufferView"]]["byteStride"], 8)
+        self.assertEqual(accessor["max"], [max(c) for c in zip(*self.read(0))])
+
+    def test_uvs_are_normalized_unsigned_shorts(self):
+        accessor = self.document["accessors"][1]
+        self.assertEqual((accessor["componentType"], accessor["normalized"]), (5123, True))
+        for stored, uv in zip(self.read(1), self.uvs):
+            for got, want in zip(stored, uv):
+                self.assertAlmostEqual(got / 65535, want, delta=1 / 65535)
+
+    def test_weights_are_bytes_that_sum_to_one(self):
+        accessor = self.document["accessors"][3]
+        self.assertEqual((accessor["componentType"], accessor["normalized"]), (5121, True))
+        self.assertEqual([sum(w) for w in self.read(3)], [255, 255, 255])
+        self.assertEqual(sorted(self.read(3)[1]), [0, 0, 127, 128])
+
+    def test_joints_and_indices_are_kept(self):
+        self.assertEqual(self.read(4), [(0,), (1,), (2,)])
+        self.assertEqual(self.read(2), [(0, 0, 0, 0)] * 3)
+
+    def test_the_file_is_whole_and_smaller(self):
+        self.assertEqual(core.GLB_HEADER.unpack_from(self.packed)[2], len(self.packed))
+        self.assertEqual(self.document["buffers"][0]["byteLength"], len(core.glb_binary(self.packed)))
+
+    def test_uvs_outside_the_unit_square_are_refused(self):
+        with self.assertRaises(ValueError):
+            core.quantized(skinned_glb(self.positions, [(0.0, 0.0), (1.5, 0.0), (0.0, 1.0)], self.weights, self.bind))
+
+    def test_an_unskinned_mesh_is_refused(self):
+        data = skinned_glb(self.positions, self.uvs, self.weights, self.bind)
+        document = core.glb_json(data)
+        del document["nodes"][0]["skin"]
+        with self.assertRaises(ValueError):
+            core.quantized(core.glb_with(data, document, core.glb_binary(data)))
+
+
+class MouthBar(unittest.TestCase):
+    """A crooked mouth shell: 5 cm wide, 1 cm thick, tilted so one corner hangs 1.5 cm lower, off the centre line."""
+
+    shell = [(0.15 + dx, 0.004 + y, 1.5 + 0.3 * y + dz) for y in (-0.025, -0.01, 0.0, 0.01, 0.025) for dx in (0.0, 0.01) for dz in (-0.005, 0.005)]
+    vertices, triangles = core.mouth_bar(shell, 0.0)
+
+    def test_it_is_mirrored_about_the_centre_line(self):
+        self.assertEqual(sorted(self.vertices), sorted((x, -y, z) for x, y, z in self.vertices))
+
+    def test_it_is_level(self):
+        self.assertEqual(len({round(z, 9) for _, _, z in self.vertices}), 2)
+
+    def test_it_spans_the_shell_from_corner_to_corner(self):
+        self.assertAlmostEqual(max(y for _, y, _ in self.vertices), 0.029)
+
+    def test_it_is_as_thick_as_the_shell_at_its_middle(self):
+        heights = [z for _, _, z in self.vertices]
+        self.assertAlmostEqual(max(heights) - min(heights), 0.01, delta=0.004)
+        self.assertAlmostEqual((max(heights) + min(heights)) / 2, 1.5, delta=0.003)
+
+    def test_it_stands_out_as_far_as_the_shell(self):
+        self.assertAlmostEqual(max(x for x, _, _ in self.vertices), 0.16)
+        self.assertAlmostEqual(min(x for x, _, _ in self.vertices), 0.15)
+
+    def test_it_fits_the_face_part_budget(self):
+        self.assertLessEqual(len(self.triangles), core.FACE_PART_TRIS)
+
+    def test_it_has_inner_columns_so_a_smile_can_curve(self):
+        self.assertGreater(len({round(abs(y), 9) for _, y, _ in self.vertices}), 1)
+
+    def test_every_face_looks_outwards(self):
+        lows, highs = core.bounds(self.vertices)
+        middle = core.lerp(lows, highs, 0.5)
+        for a, b, c in self.triangles:
+            pa, pb, pc = (self.vertices[i] for i in (a, b, c))
+            u, v = core.sub(pb, pa), core.sub(pc, pa)
+            normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            centre = core.mul(core.add(core.add(pa, pb), pc), 1 / 3)
+            self.assertGreater(core.dot(normal, core.sub(centre, (lows[0], middle[1], middle[2]))), 0)
+
+
+class CrowdUnwrap(unittest.TestCase):
+    def test_triangles_sharing_an_edge_do_not_overlap(self):
+        self.assertFalse(core.uv_overlap(((0, 0), (1, 0), (0, 1)), ((1, 0), (1, 1), (0, 1))))
+
+    def test_crossing_triangles_overlap(self):
+        self.assertTrue(core.uv_overlap(((0, 0), (1, 0), (0, 1)), ((0.2, 0.2), (1.2, 0.2), (0.2, 1.2))))
+
+    def test_a_triangle_inside_another_overlaps(self):
+        self.assertTrue(core.uv_overlap(((0, 0), (4, 0), (0, 4)), ((1, 1), (2, 1), (1, 2))))
+
+    def test_a_flat_chart_stays_one_chart(self):
+        strip = [((i, 0), (i + 1, 0), (i, 1)) for i in range(4)]
+        self.assertEqual(core.unfolded(strip, [{1}, {0, 2}, {1, 3}, {2}]), [0, 0, 0, 0])
+
+    def test_a_chart_folded_over_itself_is_cut_where_it_overlaps(self):
+        """An arm projected onto the torso it is joined to: faces 0-1 are the torso, 2 the shoulder, 3 lies on 0."""
+        chart = [((0, 0), (1, 0), (0, 1)), ((1, 0), (1, 1), (0, 1)), ((1, 0), (2, 0), (1, 1)), ((0.1, 0.1), (0.6, 0.1), (0.1, 0.6))]
+        chunks = core.unfolded(chart, [{1}, {0, 2}, {1, 3}, {2}])
+        self.assertEqual(chunks[:3], [0, 0, 0])
+        self.assertNotEqual(chunks[3], 0)
+
+    def test_separate_charts_get_separate_numbers(self):
+        chunks = core.unfolded([((0, 0), (1, 0), (0, 1)), ((5, 5), (6, 5), (5, 6))], [set(), set()])
+        self.assertEqual(len(set(chunks)), 2)
+
+
+class CrowdLandmarks(unittest.TestCase):
+    skirted = mannequin() + tube((0.0, 0.0, 0.5), (0.0, 0.0, 0.85), 0.25)
+    chested = mannequin() + block((-0.11, -0.17, 1.2), (0.11, 0.17, 1.38), steps=40) + sphere((0.0, 0.0, 1.585), 0.165, steps=40)
+
+    def test_legs_apart_keep_the_found_crotch(self):
+        self.assertEqual(core.crowd_landmarks(mannequin()).crotch, core.fit_landmarks(mannequin()).crotch)
+
+    def test_long_hair_does_not_hide_the_neck(self):
+        bare = core.fit_landmarks(mannequin())
+        hair = block((-0.2, -0.22, 1.25), (0.0, 0.22, 1.52), steps=30)
+        self.assertGreater(core.fit_landmarks(self.chested + hair).neck_bottom, bare.neck_bottom + 0.1)
+        lm = core.crowd_landmarks(self.chested + hair)
+        self.assertAlmostEqual(lm.neck_bottom, bare.neck_bottom, delta=0.03)
+        self.assertAlmostEqual(lm.neck_top, bare.neck_top, delta=0.03)
+        self.assertAlmostEqual(lm.shoulder, bare.shoulder, delta=0.03)
+
+    def test_a_bare_neck_is_found_where_the_body_rule_finds_it(self):
+        bare, lm = core.fit_landmarks(mannequin()), core.crowd_landmarks(self.chested)
+        self.assertAlmostEqual(lm.neck_bottom, bare.neck_bottom, delta=0.03)
+        self.assertAlmostEqual(lm.neck_top, bare.neck_top, delta=0.03)
+
+    def test_a_skirt_hem_is_not_the_crotch(self):
+        self.assertLess(core.fit_landmarks(self.skirted).crotch, 0.55)
+        self.assertAlmostEqual(core.crowd_landmarks(self.skirted).crotch, core.CROTCH_FALLBACK * 1.75)
+
+    def test_the_fallback_follows_a_moved_figure(self):
+        lm = core.crowd_landmarks(moved(self.skirted, (1.0, 2.0, 3.0)))
+        self.assertAlmostEqual(lm.crotch, 3.0 + core.CROTCH_FALLBACK * 1.75)
+
+
+class PieceZones(unittest.TestCase):
+    BLUE, WHITE, GREY, YELLOW, SILVER = (0.05, 0.1, 0.5), (0.9, 0.9, 0.9), (0.2, 0.2, 0.2), (0.8, 0.7, 0.02), (0.6, 0.6, 0.65)
+
+    @staticmethod
+    def patch(colour, count, area=1.0, start=(0.0, 0.0, 0.0), step=(0.0, 0.01, 0.0)):
+        return [(core.add(start, core.mul(step, i)), colour, area) for i in range(count)]
+
+    def test_a_two_colour_top_tints_the_bigger_colour(self):
+        faces = self.patch(self.BLUE, 30) + self.patch(self.WHITE, 6)
+        self.assertEqual(core.piece_zones("top", faces), ["top"] * 30 + [core.DETAIL] * 6)
+
+    def test_a_single_colour_piece_is_all_its_kind(self):
+        self.assertEqual(set(core.piece_zones("bottom", self.patch(self.BLUE, 20))), {"bottom"})
+
+    def test_shaded_folds_stay_in_the_zone(self):
+        shaded = tuple(0.7 * channel for channel in self.BLUE)
+        faces = self.patch(self.BLUE, 20) + self.patch(shaded, 5)
+        self.assertEqual(set(core.piece_zones("top", faces)), {"top"})
+
+    def test_area_counts_not_the_number_of_faces(self):
+        faces = self.patch(self.BLUE, 4, area=10.0) + self.patch(self.WHITE, 12)
+        self.assertEqual(core.piece_zones("top", faces), ["top"] * 4 + [core.DETAIL] * 12)
+
+    def test_a_hi_vis_vest_over_grey_tints_the_grey_alone(self):
+        faces = self.patch(self.GREY, 30) + self.patch(self.YELLOW, 20) + self.patch(self.SILVER, 5)
+        self.assertEqual(core.piece_zones("top", faces), ["top"] * 30 + [core.DETAIL] * 25)
+
+    def test_glasses_tint_the_frame_not_the_lenses(self):
+        red, dark = (0.6, 0.05, 0.05), (0.02, 0.02, 0.03)
+        lenses = self.patch(dark, 8, area=4.0, start=(0.1, -0.05, 1.6))
+        frame = self.patch(red, 6, start=(0.1, -0.07, 1.6), step=(0.0, 0.028, 0.0))
+        temples = self.patch(red, 6, start=(-0.05, 0.07, 1.6), step=(0.03, 0.0, 0.0))
+        self.assertEqual(core.piece_zones("glasses", lenses + frame + temples), [core.DETAIL] * 8 + ["glasses"] * 12)
+
+    def test_glasses_of_one_colour_are_all_tinted(self):
+        self.assertEqual(set(core.piece_zones("glasses", self.patch(self.GREY, 12))), {"glasses"})
+
+    def test_hair_with_highlights_is_all_hair(self):
+        brown, light = (0.2, 0.1, 0.04), (0.45, 0.28, 0.12)
+        faces = self.patch(brown, 30) + self.patch(light, 10)
+        self.assertEqual(set(core.piece_zones("hair", faces)), {"hair"})
+
+    def test_a_hair_band_is_detail(self):
+        brown, pink = (0.2, 0.1, 0.04), (0.9, 0.2, 0.5)
+        faces = self.patch(brown, 30) + self.patch(pink, 4)
+        self.assertEqual(core.piece_zones("hair", faces), ["hair"] * 30 + [core.DETAIL] * 4)
+
+    def test_no_faces_no_zones(self):
+        self.assertEqual(core.piece_zones("top", []), [])
+
+    def test_the_zone_colour_is_its_median_as_hex(self):
+        faces = self.patch((1.0, 0.0, 0.0), 3) + self.patch((0.0, 0.0, 1.0), 1)
+        self.assertEqual(core.zone_colour(faces, ["top"] * 3 + [core.DETAIL], "top"), "#ff0000")
 
 
 if __name__ == "__main__":
