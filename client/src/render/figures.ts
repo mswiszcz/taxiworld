@@ -36,8 +36,13 @@ interface VariantLayers {
   whole: InstanceLayer;
 }
 
-export function dressed(look: number, top: string | undefined, target: ZoneColours): ZoneColours {
-  const person = personColours(look);
+export function dressed(
+  variant: number,
+  look: number,
+  top: string | undefined,
+  target: ZoneColours,
+): ZoneColours {
+  const person = personColours(variant, look);
   target.skin = person.skin;
   target.hair = person.hair;
   target.top = top === undefined ? person.top : packedColour(top);
@@ -88,7 +93,7 @@ export class Figures {
 
   push(figure: Figure): void {
     const v = this.variants[figure.variant % PEDESTRIAN_VARIANTS]!;
-    const colours = dressed(figure.look, figure.top, this.colours);
+    const colours = dressed(figure.variant, figure.look, figure.top, this.colours);
     this.compose(figure, figure.lift);
     v.body.pushZoned(this.base, colours);
     const swing = figure.stride * ARM_SWING;
@@ -101,7 +106,7 @@ export class Figures {
   pushStill(figure: Omit<Figure, keyof FigurePose>): void {
     const v = this.variants[figure.variant % PEDESTRIAN_VARIANTS]!;
     this.compose(figure, 0);
-    v.whole.pushZoned(this.base, dressed(figure.look, figure.top, this.colours));
+    v.whole.pushZoned(this.base, dressed(figure.variant, figure.look, figure.top, this.colours));
   }
 
   dispose(): void {

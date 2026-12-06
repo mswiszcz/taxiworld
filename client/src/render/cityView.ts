@@ -559,7 +559,7 @@ export class CityView {
         layers.set(variant, layer);
         this.owned.push(layer, geometry);
       }
-      layer.pushZoned(at, dressed(look, undefined, colours));
+      layer.pushZoned(at, dressed(variant, look, undefined, colours));
     }
     for (const layer of layers.values()) layer.end();
   }

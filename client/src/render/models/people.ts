@@ -13,7 +13,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HAIR_COLORS, SKIN_TONES, mulberry32, type CustomerColor } from "@taxiworld/shared";
 import type { ZoneColours } from "../instanceLayer.ts";
-import { CROWD_FIGURES, modelNode } from "./library.ts";
+import { CROWD_FIGURES, modelExtras, modelNode } from "./library.ts";
 
 export const CUSTOMER_HEX: Record<CustomerColor, string> = {
   red: "#ff3b30",
@@ -23,16 +23,18 @@ export const CUSTOMER_HEX: Record<CustomerColor, string> = {
   green: "#22c55e",
 };
 
-export const SHIRT_HEX = [
-  "#ff8a00",
-  "#3ba3ff",
-  "#f29bb4",
-  "#3be37a",
-  "#ffd23f",
-  "#9b6bff",
-  "#ff4d4d",
-  "#f5f5f5",
-  "#19b5a5",
+export const TOP_HEX = [
+  "#c97b63",
+  "#7fa3c7",
+  "#d9a5b3",
+  "#8fb996",
+  "#e3c770",
+  "#9d8cc2",
+  "#b5544f",
+  "#ece7dc",
+  "#5f9ea0",
+  "#4f5d75",
+  "#d98e4a",
 ] as const;
 
 export const BOTTOM_HEX = [
@@ -47,7 +49,11 @@ export const BOTTOM_HEX = [
   "#8a2f3a",
 ] as const;
 
+export const NATURAL_HAIR = HAIR_COLORS.slice(0, 8);
 export const PEDESTRIAN_VARIANTS = CROWD_FIGURES.length;
+const OWN_SHARE = 0.5;
+
+export type OwnColours = Partial<Record<keyof ZoneColours, string>>;
 export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
 const ARM_HANG = 0.12;
 const WELD = 1e-4;
@@ -96,17 +102,28 @@ function picked(palette: readonly string[], random: () => number): number {
   return packedColour(palette[Math.floor(random() * palette.length)]!);
 }
 
-export function personColours(look: number): ZoneColours {
-  let person = people.get(look);
+export function dressedPerson(look: number, own: OwnColours | undefined): ZoneColours {
+  const random = mulberry32(look);
+  const person = {
+    skin: picked(SKIN_TONES, random),
+    hair: picked(NATURAL_HAIR, random),
+    top: picked(TOP_HEX, random),
+    bottom: picked(BOTTOM_HEX, random),
+  };
+  if (!own || random() >= OWN_SHARE) return person;
+  for (const zone of ["skin", "hair", "top", "bottom"] as const) {
+    if (own[zone]) person[zone] = packedColour(own[zone]);
+  }
+  return person;
+}
+
+export function personColours(variant: number, look: number): ZoneColours {
+  const figure = variant % PEDESTRIAN_VARIANTS;
+  const key = look * PEDESTRIAN_VARIANTS + figure;
+  let person = people.get(key);
   if (!person) {
-    const random = mulberry32(look);
-    person = {
-      skin: picked(SKIN_TONES, random),
-      hair: picked(HAIR_COLORS, random),
-      top: packedColour(SHIRT_HEX[look % SHIRT_HEX.length]!),
-      bottom: picked(BOTTOM_HEX, random),
-    };
-    people.set(look, person);
+    person = dressedPerson(look, modelExtras(CROWD_FIGURES[figure]!)?.zones as OwnColours);
+    people.set(key, person);
   }
   return person;
 }

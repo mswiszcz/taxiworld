@@ -86,7 +86,12 @@ function seatedView(customerId: number): BufferGeometry {
 }
 
 function colours(passenger: Passenger): ZoneColours {
-  return dressed(passenger.customerId, passenger.tint, { skin: 0, hair: 0, top: 0, bottom: 0 });
+  return dressed(passenger.customerId, passenger.customerId, passenger.tint, {
+    skin: 0,
+    hair: 0,
+    top: 0,
+    bottom: 0,
+  });
 }
 
 export function passengerFigure(passenger: Passenger): InstancedMesh {

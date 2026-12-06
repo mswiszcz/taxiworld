@@ -14,15 +14,16 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
-import { HAIR_COLORS, SKIN_TONES } from "@taxiworld/shared";
+import { SKIN_TONES } from "@taxiworld/shared";
 import { PASSENGER_HEIGHT, PASSENGER_SHOULDER } from "../passengers.ts";
 import { CROWD_FIGURES } from "./library.ts";
 import {
   BOTTOM_HEX,
-  SHIRT_HEX,
+  NATURAL_HAIR,
+  TOP_HEX,
   ZONE,
   cutFigure,
-  personColours,
+  dressedPerson,
   wholeFigure,
   type FigureParts,
 } from "./people.ts";
@@ -262,40 +263,70 @@ describe("cutFigure", () => {
   });
 });
 
-describe("personColours", () => {
+describe("dressedPerson", () => {
   const hex = (colour: string) => new Color(colour).getHex();
-  const looks = Array.from({ length: 48 }, (_, look) => look);
+  const looks = Array.from({ length: 400 }, (_, look) => look);
+  const own = { skin: "#fdb56d", hair: "#ba245d", top: "#f2dde5", bottom: "#483f41" };
+  const worn = {
+    skin: hex(own.skin),
+    hair: hex(own.hair),
+    top: hex(own.top),
+    bottom: hex(own.bottom),
+  };
 
   it("dresses one person the same every time", () => {
-    expect(personColours(417)).toEqual(personColours(417));
+    expect(dressedPerson(417, own)).toEqual(dressedPerson(417, own));
   });
 
-  it("keeps the crowd shirt for the top", () => {
-    for (const look of looks) {
-      expect(personColours(look).top).toBe(hex(SHIRT_HEX[look % SHIRT_HEX.length]!));
-    }
+  describe("with the figure's own colours", () => {
+    const people = looks.map((look) => dressedPerson(look, own));
+    const originals = people.filter((person) => person.top === worn.top);
+
+    it("wears them about half the time", () => {
+      expect(originals.length).toBeGreaterThan(160);
+      expect(originals.length).toBeLessThan(240);
+    });
+
+    it("wears all four of them together", () => {
+      for (const person of originals) expect(person).toEqual(worn);
+    });
+
+    it("picks the other looks from the palettes", () => {
+      for (const person of people.filter((other) => other.top !== worn.top)) {
+        expect(SKIN_TONES.map(hex)).toContain(person.skin);
+        expect(NATURAL_HAIR.map(hex)).toContain(person.hair);
+        expect(TOP_HEX.map(hex)).toContain(person.top);
+        expect(BOTTOM_HEX.map(hex)).toContain(person.bottom);
+      }
+    });
   });
 
-  it("picks each zone from its palette", () => {
-    for (const look of looks) {
-      const { skin, hair, bottom } = personColours(look);
-      expect(SKIN_TONES.map(hex)).toContain(skin);
-      expect(HAIR_COLORS.map(hex)).toContain(hair);
-      expect(BOTTOM_HEX.map(hex)).toContain(bottom);
-    }
+  describe("with a figure that has no hair zone", () => {
+    it("gives its own look a natural hair colour", () => {
+      const bald = { skin: own.skin, top: own.top, bottom: own.bottom };
+      for (const person of looks.map((look) => dressedPerson(look, bald))) {
+        expect(NATURAL_HAIR.map(hex)).toContain(person.hair);
+      }
+    });
   });
 
-  it("varies neighbours in every zone", () => {
-    const people = looks.map(personColours);
-    for (const zone of ["skin", "hair", "bottom"] as const) {
-      expect(new Set(people.map((person) => person[zone])).size).toBeGreaterThanOrEqual(5);
-    }
-  });
+  describe("without own colours", () => {
+    const people = looks.map((look) => dressedPerson(look, undefined));
 
-  it("mixes the zones independently", () => {
-    const people = looks.map(personColours);
-    const pairs = new Set(people.map(({ skin, hair }) => `${skin}:${hair}`));
-    expect(pairs.size).toBeGreaterThan(24);
+    it("always picks from the palettes", () => {
+      for (const person of people) expect(TOP_HEX.map(hex)).toContain(person.top);
+    });
+
+    it("varies neighbours in every zone", () => {
+      for (const zone of ["skin", "hair", "top", "bottom"] as const) {
+        expect(new Set(people.map((person) => person[zone])).size).toBeGreaterThanOrEqual(5);
+      }
+    });
+
+    it("mixes the zones independently", () => {
+      const pairs = new Set(people.map(({ skin, hair }) => `${skin}:${hair}`));
+      expect(pairs.size).toBeGreaterThan(24);
+    });
   });
 });
 
