@@ -153,7 +153,7 @@ This is P0-05…P0-08. Characters have the longest lead time, so the spike runs 
 
 **Gate:** the pickup preset reads like `london-pickup`: thumbs up, leap with feet to the sill, no clipping. Driver, hailing fare and bystander are told apart at 48 px tall on phone. Scorecard rows 6–7 score 3.
 
-**Review:** [[Phase 2 Review]]. Vertex AO, the traffic lamps, the cab yellow, the first half of the finish pass, modular customisation with garage try-on, the London black cab and the model intake pipeline are in. Desktop GPU time halves (about 20 → 10.5 ms) with GTAO gone. The gate is not met: it needs the characters from the Tripo models. Pickup's darks tip to 10.3–10.5 % (row 3 drops to 2). Awaiting the user's sign-off.
+**Review:** [[Phase 2 Review]]. Vertex AO, soft contact shadows under cars, the traffic lamps, the cab yellow (more orange, so the shade reads amber), the first half of the finish pass, modular customisation with garage try-on, the London black cab and the model intake pipeline are in. Desktop GPU time halves (about 24 → 12 ms on the second measurement) with GTAO gone. The gate is not met: it needs the characters from the Tripo models. Pickup's darks tip to 10.6–10.8 % (row 3 drops to 2). Awaiting the user's sign-off.
 
 ### Phase 3 · A street worth driving (about 5–7 weeks; London reference route first)
 

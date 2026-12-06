@@ -20,6 +20,7 @@ export interface LayerOptions {
   colored?: boolean;
   braking?: boolean;
   initialCapacity?: number;
+  renderOrder?: number;
 }
 
 export class InstanceLayer {
@@ -104,6 +105,7 @@ export class InstanceLayer {
       this.geometry.setAttribute("brake", this.brake);
     }
     if (this.options.colored) mesh.setColorAt(0, this.color.set("#ffffff"));
+    mesh.renderOrder = this.options.renderOrder ?? 0;
     mesh.castShadow = this.options.castShadow ?? false;
     mesh.receiveShadow = this.options.receiveShadow ?? false;
     mesh.count = 0;
