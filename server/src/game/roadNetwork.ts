@@ -1,18 +1,21 @@
 import {
+  TRAFFIC_METRES_PER_CAR,
   blockadeSpan,
   segmentsCross,
   type BlockadeProp,
   type Road,
-  type RoadKind,
+  type TrafficRoadKind,
   type Vec2,
 } from "@taxiworld/shared";
 
-export const TRAFFIC_ROAD_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
+export const isTrafficKind = (kind: string): kind is TrafficRoadKind =>
+  kind in TRAFFIC_METRES_PER_CAR;
 export const JOIN_DISTANCE = 2;
 const MIN_CUT_LANE = 25;
 const MIN_NETWORK_SHARE = 0.1;
 
 export interface Lane {
+  kind: TrafficRoadKind;
   points: Vec2[];
   width: number;
   bridge: boolean;
@@ -197,9 +200,10 @@ export class RoadNetwork {
   ) {
     const spans = blockades.map(blockadeSpan);
     const lanes = roads
-      .filter((road) => TRAFFIC_ROAD_KINDS.has(road.kind))
+      .filter((road): road is Road & { kind: TrafficRoadKind } => isTrafficKind(road.kind))
       .flatMap((road) =>
         cutAtBlockades(withoutRepeatedPoints(road.points), spans).map((points) => ({
+          kind: road.kind,
           points,
           width: road.width,
           bridge: road.bridge,

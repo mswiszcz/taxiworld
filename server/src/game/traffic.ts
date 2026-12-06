@@ -6,6 +6,7 @@ import {
   speedOf,
   TRAFFIC_METRES_PER_CAR,
   type CarSpec,
+  type TrafficRoadKind,
   type CarState,
   type CollisionWorld,
   type TrafficView,
@@ -76,8 +77,11 @@ const TURN_WEIGHT = 0.25;
 const JUNCTION_MEMORY = 4;
 const STUB_LENGTH = 30;
 
-export function trafficCount(laneLength: number, maxCars: number): number {
-  return Math.min(maxCars, Math.ceil(laneLength / TRAFFIC_METRES_PER_CAR));
+export const carsOn = (laneLength: number, kind: TrafficRoadKind): number =>
+  laneLength / TRAFFIC_METRES_PER_CAR[kind];
+
+export function trafficCount(targetCars: number, maxCars: number): number {
+  return Math.min(maxCars, Math.ceil(targetCars));
 }
 
 export interface Positioned {
@@ -154,7 +158,7 @@ export class Traffic {
   readonly cars: TrafficCar[] = [];
   private readonly paths: Path[];
   private readonly laneStarts: number[] = [];
-  private readonly totalLength: number;
+  private readonly totalCars: number;
 
   constructor(
     private readonly network: RoadNetwork,
@@ -172,10 +176,10 @@ export class Traffic {
       }
       const length = starts[starts.length - 1]!;
       this.laneStarts.push(total);
-      if (this.connected(index)) total += length;
+      if (this.connected(index)) total += carsOn(length, lane.kind);
       return { starts, length };
     });
-    this.totalLength = total;
+    this.totalCars = total;
     if (total === 0) return;
     const count = trafficCount(total, maxCars);
     for (let id = 0; id < count; id++) this.cars.push(this.spawn(id));
@@ -393,10 +397,11 @@ export class Traffic {
   private drop(car: TrafficCar, cabs: readonly Positioned[]): void {
     let best = { score: -Infinity, lane: 0, forward: true, along: 0 };
     for (let attempt = 0; attempt < SPAWN_TRIES; attempt++) {
-      const distance = this.random() * this.totalLength;
+      const distance = this.random() * this.totalCars;
       car.lane = this.laneAt(distance);
-      car.forward = this.network.lanes[car.lane]!.oneway || this.random() < 0.5;
-      const from = distance - this.laneStarts[car.lane]!;
+      const lane = this.network.lanes[car.lane]!;
+      car.forward = lane.oneway || this.random() < 0.5;
+      const from = (distance - this.laneStarts[car.lane]!) * TRAFFIC_METRES_PER_CAR[lane.kind];
       car.along = car.forward ? from : this.paths[car.lane]!.length - from;
       this.place(car);
       const clearance = this.clearance(car, cabs);
@@ -475,7 +480,7 @@ export class Traffic {
     const arrival = this.spotOn(car.lane, car.forward, this.paths[car.lane]!.length).heading;
     const weighted = choices.map((exit) => {
       const turn = angleTo(arrival, this.spotOn(exit.lane, exit.forward, 0).heading);
-      return { exit, weight: (1 + Math.cos(turn)) ** 2 + TURN_WEIGHT };
+      return { exit, weight: ((1 + Math.cos(turn)) ** 2 + TURN_WEIGHT) * this.appeal(exit.lane) };
     });
     let pick = this.random() * weighted.reduce((sum, { weight }) => sum + weight, 0);
     for (const { exit, weight } of weighted) {
@@ -483,6 +488,10 @@ export class Traffic {
       if (pick <= 0) return exit;
     }
     return weighted[weighted.length - 1]!.exit;
+  }
+
+  private appeal(lane: number): number {
+    return 1 / TRAFFIC_METRES_PER_CAR[this.network.lanes[lane]!.kind];
   }
 
   private onwardExits(lane: number, forward: boolean): LaneEntry[] {

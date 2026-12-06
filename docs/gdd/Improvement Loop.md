@@ -261,34 +261,44 @@ Against the close-chase targets: corner meets people only (trees and vehicles sh
 
 Plan item 3.10, measured with `npm run density` ([[Client#Street density measure]]): London, major roads, every 30 m in both directions, 1189 poses times eight traffic snapshots, 60 m view range. Share of close-chase frames meeting each target; the goal is 70 % for all four together.
 
-| Stage                      | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All but vehicle | All four |
-| -------------------------- | ------- | ----------- | ---------- | ------------ | ----------- | --------------- | -------- |
-| Before (`220b568`)         | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 49.0 %          | 23.0 %   |
-| Before (`220b568`)         | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 37.8 %          | 17.8 %   |
-| Before (`220b568`)         | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 22.5 %          | 10.4 %   |
-| After (`56eaea8`)          | desktop | 86.2 %      | 78.3 %     | 43.3 %       | 86.6 %      | 68.5 %          | 31.4 %   |
-| After, 75 m cars           | desktop | 86.2 %      | 78.3 %     | 67.9 %       | 86.6 %      | 68.5 %          | 49.1 %   |
-| After, 75 m cars           | phone   | 86.2 %      | 65.5 %     | 67.9 %       | 83.6 %      | 56.7 %          | 40.1 %   |
-| After, 75 m cars           | low     | 86.2 %      | 48.8 %     | 67.9 %       | 71.8 %      | 35.7 %          | 25.1 %   |
-| After merge                | desktop | 86.2 %      | 73.3 %     | 67.9 %       | 86.0 %      | 63.8 %          | 45.8 %   |
-| After merge                | phone   | 86.2 %      | 60.5 %     | 67.9 %       | 82.8 %      | 51.6 %          | 36.5 %   |
-| After merge                | low     | 86.2 %      | 46.0 %     | 67.9 %       | 71.2 %      | 32.9 %          | 22.9 %   |
-| Final, one accent          | desktop | 86.2 %      | 74.2 %     | 67.9 %       | 82.9 %      | 61.4 %          | 44.2 %   |
-| Final, one accent          | phone   | 86.2 %      | 61.6 %     | 67.9 %       | 80.1 %      | 49.9 %          | 35.2 %   |
-| Final, one accent          | low     | 86.2 %      | 46.8 %     | 67.9 %       | 67.1 %      | 29.9 %          | 21.0 %   |
-| After playtest, 110 m cars | desktop | 86.2 %      | 74.2 %     | 58.2 %       | 82.9 %      | 61.4 %          | 37.8 %   |
-| After playtest, 110 m cars | phone   | 86.2 %      | 61.6 %     | 58.2 %       | 80.1 %      | 49.9 %          | 30.6 %   |
-| After playtest, 110 m cars | low     | 86.2 %      | 46.8 %     | 58.2 %       | 67.1 %      | 29.9 %          | 18.3 %   |
+| Stage              | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All but vehicle | All four |
+| ------------------ | ------- | ----------- | ---------- | ------------ | ----------- | --------------- | -------- |
+| Before (`220b568`) | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 49.0 %          | 23.0 %   |
+| Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 37.8 %          | 17.8 %   |
+| Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 22.5 %          | 10.4 %   |
+| After (`56eaea8`)  | desktop | 86.2 %      | 78.3 %     | 43.3 %       | 86.6 %      | 68.5 %          | 31.4 %   |
+| After, 75 m cars   | desktop | 86.2 %      | 78.3 %     | 67.9 %       | 86.6 %      | 68.5 %          | 49.1 %   |
+| After, 75 m cars   | phone   | 86.2 %      | 65.5 %     | 67.9 %       | 83.6 %      | 56.7 %          | 40.1 %   |
+| After, 75 m cars   | low     | 86.2 %      | 48.8 %     | 67.9 %       | 71.8 %      | 35.7 %          | 25.1 %   |
+| After merge        | desktop | 86.2 %      | 73.3 %     | 67.9 %       | 86.0 %      | 63.8 %          | 45.8 %   |
+| After merge        | phone   | 86.2 %      | 60.5 %     | 67.9 %       | 82.8 %      | 51.6 %          | 36.5 %   |
+| After merge        | low     | 86.2 %      | 46.0 %     | 67.9 %       | 71.2 %      | 32.9 %          | 22.9 %   |
+| Final, one accent  | desktop | 86.2 %      | 74.2 %     | 67.9 %       | 82.9 %      | 61.4 %          | 44.2 %   |
+| Final, one accent  | phone   | 86.2 %      | 61.6 %     | 67.9 %       | 80.1 %      | 49.9 %          | 35.2 %   |
+| Final, one accent  | low     | 86.2 %      | 46.8 %     | 67.9 %       | 67.1 %      | 29.9 %          | 21.0 %   |
+| After playtest     | desktop | 83.0 %      | 57.9 %     | 60.4 %       | 83.4 %      | 45.1 %          | 28.8 %   |
+| After playtest     | phone   | 83.0 %      | 45.1 %     | 60.4 %       | 80.5 %      | 34.3 %          | 21.8 %   |
+| After playtest     | low     | 83.0 %      | 32.9 %     | 60.4 %       | 67.5 %      | 19.6 %          | 12.4 %   |
 
 "After merge" is with the review fixes of `fbbc1e0` (tree crowns kept out of façades and off poles, which removed 322 trees in London). "Final, one accent" also counts every item once: an autumn tree is a tree only and a café terrace (`cafe_set` with its `parasol`) is one accent; the earlier rows counted both twice, and the "Before" rows were not re-measured with this rule. The accent column and the view range are the only inputs that changed from "After merge". Trees: every major-road tree rule is unchanged, but the signal spots are now reserved against trees only (`reserveSignalSpots`, [[Client#Block dressing]] placement order), so the older rules keep their old positions. London on desktop, per kind, integration base `fbbc1e0` / lining with the old order / lining with signal spots held (final): traffic lights 233 / 225 / 235, bus stops 56 / 56 / 56, lamp posts 2,093 / 2,090 / 2,090, post boxes 448 / 446 / 446, trees 4,184 / 4,711 / 4,686. Only trees near signal spots (−25), the signals they used to take (+10) and four guard rails differ from the old-order state.
 | After (`56eaea8`) | phone | 86.2 % | 65.5 % | 43.3 % | 83.6 % | 56.7 % | 26.4 % |
 | After (`56eaea8`) | low | 86.2 % | 48.8 % | 43.3 % | 71.8 % | 35.7 % | 16.6 % |
 
-What changed: major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`, [[Vehicles and Characters#Crowds and customers]]) and every major road is tree-lined every 14 m at full keep rate (was 60 % of roads at 0.75). The crowd limit and radius are unchanged, so people drawn stay at 160 at most. London has 4,788 trees on desktop (was 4,232, +13 %); bus stops (56) and phone boxes (99) did not move.
+What changed (reduced again after the user's playtest, [[#After the playtest]]): major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`, [[Vehicles and Characters#Crowds and customers]]) and every major road is tree-lined every 14 m at full keep rate (was 60 % of roads at 0.75). The crowd limit and radius are unchanged, so people drawn stay at 160 at most. London had 4,788 trees on desktop (was 4,232, +13 %); bus stops (56) and phone boxes (99) did not move.
 
 Cost on the corner, pickup and traffic presets (remote AMD capture, `__camera.stats`): draw calls are identical on all three profiles (desktop 226 / 215 / 217, phone 209 / 200 / 194, low 135 / 132 / 133). Triangles rise by 0.3 to 1.5 % (desktop corner 0.987 M to 1.002 M, pickup 0.944 M to 0.955 M, traffic 1.226 M to 1.230 M; phone and low within 1.5 %).
 
-Decision (user, 2026-12-06): vehicles raised to one car per 75 m of lane (`TRAFFIC_METRES_PER_CAR` 75, `TRAFFIC_MAX_CARS` 800; London 703 cars, was 300), knowing roads get busier to drive. Vehicle share 43.3 % to 67.9 %. Server cost, London with 21 cabs over 2,000 ticks: whole tick 0.97 ms to 2.15 ms mean (p95 1.19 to 2.60 ms, 2.2 times; 6 % of the 33 ms tick), traffic step alone 0.29 to 0.74 ms; snapshot for a cab on a major road 1,256 to 2,248 bytes (1.8 times); cars inside one cab's 250 m interest radius 17 to 42 on average (max 39 to 92). Client: traffic is one instanced layer per body style, so draw calls do not change; the extra cars are at most about 55 more at 1.5k triangles each. The capture presets use fixed actors, so they do not show it. Reduced after the user's playtest, 2026-12-06 ("too dense, hard to move around sometimes"): 110 m per car (`TRAFFIC_METRES_PER_CAR` 110, cap unchanged; London 480 cars, Westminster 77, Covent Garden 112, Soho 168, school 0). Vehicle share 67.9 % to 58.2 % on all profiles, all four on desktop 44.2 % to 37.8 % (phone 30.6 %, low 18.3 %); 3.10 stays unmet. Sensitivity before the change: 40 m per car 84.0 %, view range 90 m 57.8 %. Trees stay lined on every major road (user decision); phone and low scatter density unchanged; no parked cars. All four stays under 70 % because trees (78 %) and people (86 %) and accents overlap imperfectly: 68.5 % without the vehicle target.
+Decision (user, 2026-12-06): vehicles raised to one car per 75 m of lane (`TRAFFIC_METRES_PER_CAR` 75, `TRAFFIC_MAX_CARS` 800; London 703 cars, was 300), knowing roads get busier to drive. Vehicle share 43.3 % to 67.9 %. Server cost, London with 21 cabs over 2,000 ticks: whole tick 0.97 ms to 2.15 ms mean (p95 1.19 to 2.60 ms, 2.2 times; 6 % of the 33 ms tick), traffic step alone 0.29 to 0.74 ms; snapshot for a cab on a major road 1,256 to 2,248 bytes (1.8 times); cars inside one cab's 250 m interest radius 17 to 42 on average (max 39 to 92). Client: traffic is one instanced layer per body style, so draw calls do not change; the extra cars are at most about 55 more at 1.5k triangles each. The capture presets use fixed actors, so they do not show it. Reduced after the user's playtest, 2026-12-06 ("too dense, hard to move around sometimes"), see [[#After the playtest]]. Sensitivity before the change: 40 m per car 84.0 %, view range 90 m 57.8 %. Phone and low scatter density unchanged; no parked cars. All four stays under 70 % because trees (78 %) and people (86 %) and accents overlap imperfectly: 68.5 % without the vehicle target.
+
+### After the playtest
+
+User playtest, 2026-12-06: "it feels too dense, hard to move around sometimes". Three reductions, then the density measure was run again (`After playtest` rows of the table above):
+
+- **Traffic by road class.** The user: main roads every 75 m, side roads every 200 to 250 m. `TRAFFIC_METRES_PER_CAR` is now `{ major: 75, minor: 225 }` and the cap stays 800. The count is the sum over connected lanes of length divided by the lane's metres per car; cars spawn and respawn in proportion to each lane's target and pick exits weighted by the target of the lane they enter, so the density holds while they drive ([[Server#Traffic]]). London 703 to 461 cars (Westminster 85, Covent Garden 112, Soho 161, school 0). After 5 simulated minutes with 21 cabs: 13.0 cars per km of lane on major roads and 4.8 on minor roads (2.7 times; the old flat 75 m gave 15.8 and 11.1); cars within 250 m of a point on a major road 29 on average (max 43, was 42 and 65), on a minor road 26 (max 45, was 38 and 74); snapshot for a cab on a major road 1,646 bytes (was 1,916); whole tick 2.3 to 2.9 ms mean and 4.6 to 5.5 ms p95 on a quiet machine (flat 75 m in the same harness: 2.65 and 4.21 ms; runs on a busy machine read two to three times higher).
+- **Trees.** Major roads are back to 60 % lined at keep 0.75 (the 3.7 values). The tree-only signal marks (`reserveSignalSpots`) stay. London 4,686 trees to 4,170 (round 1,892, tall 1,299, small 608, autumn 371). The scatter rules are identical to the integration base `fbbc1e0` except for the signal marks.
+- **People.** The major-road pavement weight is 1.2 instead of 1.5 (`MAJOR_WEIGHT`). London spots 6,970 to 6,676, on major roads 3,267 to 2,973; mean people in a close-chase frame on desktop 16.7 to 15.3. Crowd limit and radius are unchanged.
+
+Shares of close-chase frames on desktop: people 86.2 to 83.0 %, trees 74.2 to 57.9 %, vehicle 67.9 to 60.4 %, accent 82.9 to 83.4 %, all four 44.2 to 28.8 %. 3.10 stays unmet.
 
 ## Loop log
 
