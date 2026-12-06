@@ -102,6 +102,43 @@ function rigged(weights: readonly (readonly [string, number, string, number])[])
   return root;
 }
 
+const LEG_BONES = ["hips", "thigh_l", "thigh_r", "shin_l", "shin_r"];
+
+function legged(corners: readonly (readonly [number, number, number])[], bones: readonly string[]) {
+  const root = new Group();
+  const skeleton = new Skeleton(
+    LEG_BONES.map((name) => {
+      const bone = new Bone();
+      bone.name = name;
+      root.add(bone);
+      return bone;
+    }),
+  );
+  root.updateMatrixWorld(true);
+  skeleton.calculateInverses();
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(corners.flat(), 3));
+  geometry.setAttribute("uv", new Float32BufferAttribute(corners.length * 2, 2));
+  geometry.setAttribute(
+    "skinIndex",
+    new Uint16BufferAttribute(
+      bones.flatMap((bone) => [LEG_BONES.indexOf(bone), 0, 0, 0]),
+      4,
+    ),
+  );
+  geometry.setAttribute(
+    "skinWeight",
+    new Float32BufferAttribute(
+      bones.flatMap(() => [1, 0, 0, 0]),
+      4,
+    ),
+  );
+  const mesh = new SkinnedMesh(geometry, new MeshStandardMaterial({ name: "bottom" }));
+  root.add(mesh);
+  mesh.bind(skeleton);
+  return root;
+}
+
 const column = (name: string) => RIG_BONES.indexOf(name);
 
 describe("skinnedFigure", () => {
@@ -150,10 +187,84 @@ describe("skinnedFigure", () => {
     });
   });
 
+  describe("with a skirt joining both legs", () => {
+    const panels = [
+      [0, 0.9, -0.1],
+      [0, 0.6, -0.1],
+      [0, 0.6, 0],
+      [0, 0.6, 0],
+      [0, 0.9, 0.1],
+      [0, 0.9, -0.1],
+    ] as const;
+    const sides = ["shin_l", "shin_l", "shin_l", "shin_r", "shin_r", "shin_r"];
+
+    it("hangs it between the two thighs", () => {
+      const skin = values(skinnedFigure(legged(panels, sides), 0), "skin");
+      for (let vertex = 0; vertex < 6; vertex++) {
+        expect(skin.slice(vertex * 4, vertex * 4 + 4)).toEqual([
+          column("thigh_l"),
+          column("thigh_r"),
+          0.5,
+          0.5,
+        ]);
+      }
+    });
+  });
+
+  describe("with legs that only meet at a point", () => {
+    const tubes = [
+      [0, 0.9, 0],
+      [0, 0.6, -0.1],
+      [0, 0.6, -0.05],
+      [0, 0.9, 0],
+      [0, 0.6, 0.1],
+      [0, 0.6, 0.05],
+    ] as const;
+    const sides = ["shin_l", "shin_l", "shin_l", "shin_r", "shin_r", "shin_r"];
+
+    it("leaves each leg on its own bone", () => {
+      const skin = values(skinnedFigure(legged(tubes, sides), 0), "skin");
+      expect([skin[0], skin[12]]).toEqual([column("shin_l"), column("shin_r")]);
+    });
+  });
+
+  describe("with a thigh patch", () => {
+    const thigh = [
+      [0, 0.9, -0.1],
+      [0, 0.7, -0.1],
+      [0.1, 0.7, -0.1],
+    ] as const;
+    const shin = [
+      [0, 0.7, -0.1],
+      [0.1, 0.7, -0.1],
+      [0, 0.4, -0.1],
+    ] as const;
+    const apart = shin.map(([x, y, z]) => [x, y - 0.1, z] as const);
+    const bones = ["thigh_l", "thigh_l", "thigh_l", "shin_l", "shin_l", "shin_l"];
+
+    it("swings it with the leg it reaches down", () => {
+      const skin = values(skinnedFigure(legged([...thigh, ...shin], bones), 0), "skin");
+      expect(skin.slice(0, 4)).toEqual([column("thigh_l"), column("thigh_l"), 1, 0]);
+    });
+
+    it("hangs it between the thighs when it floats", () => {
+      const skin = values(skinnedFigure(legged([...thigh, ...apart], bones), 0), "skin");
+      expect(skin.slice(0, 4)).toEqual([column("thigh_l"), column("thigh_r"), 0.5, 0.5]);
+    });
+  });
+
   describe.each(CROWD_FIGURES)("with the shipped %s", (name) => {
     it("keeps every triangle", async () => {
       const root = await shipped(name);
       expect(triangles(skinnedFigure(root, 0))).toBe(shippedTriangles(root));
+    });
+
+    it("keeps both legs on their own bones", async () => {
+      const skin = values(skinnedFigure(await shipped(name), 0), "skin");
+      for (const bone of ["thigh_l", "thigh_r", "shin_l", "shin_r"]) {
+        const own = skin.filter((value, at) => at % 4 === 0 && value === column(bone));
+        expect(own.length).toBeGreaterThan(5);
+      }
     });
 
     it("stands on the ground under the roof line", async () => {

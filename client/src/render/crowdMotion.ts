@@ -58,10 +58,6 @@ export function layoutClips(sampled: readonly SampledClip[]): ClipTable {
   return { clips, rows: rows + (missing.length > 0 ? 1 : 0) };
 }
 
-export function restTable(): ClipTable {
-  return layoutClips([]);
-}
-
 export function idleMotion(): Motion {
   return { clip: "idle", phase: 0, other: "idle", otherPhase: 0, share: 0 };
 }

@@ -58,6 +58,8 @@ export type OwnColours = Partial<Record<keyof ZoneColours, string>>;
 export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
 const STAND_IN = { depth: 0.3, height: 1.75, width: 0.5 } as const;
 const REACH = new Sphere(new Vector3(0, 1.1, 0), 2.2);
+const WELD = 1e-4;
+const LEG = /^(thigh|shin|foot)_([lr])$/;
 
 const colour = new Color();
 const people = new Map<number, ZoneColours>();
@@ -101,17 +103,81 @@ function zoneOf(material: Material | Material[]): number {
   return name in ZONE ? ZONE[name as keyof typeof ZONE] : ZONE.detail;
 }
 
-function strongest(mesh: SkinnedMesh, vertex: number, columns: readonly number[]): number[] {
+interface Held {
+  bone: string;
+  weight: number;
+}
+
+function strongest(mesh: SkinnedMesh, vertex: number): [Held, Held] {
   const { skinIndex, skinWeight } = mesh.geometry.attributes;
   const held = [0, 1, 2, 3]
     .map((k) => ({
-      column: columns[skinIndex!.getComponent(vertex, k)] ?? columns[0]!,
+      bone: mesh.skeleton.bones[skinIndex!.getComponent(vertex, k)]?.name ?? "",
       weight: skinWeight!.getComponent(vertex, k),
     }))
     .sort((a, b) => b.weight - a.weight);
   const [first, second] = [held[0]!, held[1]!];
   const total = first.weight + second.weight || 1;
-  return [first.column, second.column, first.weight / total, second.weight / total];
+  return [
+    { bone: first.bone, weight: first.weight / total },
+    { bone: second.weight > 0 ? second.bone : first.bone, weight: second.weight / total },
+  ];
+}
+
+function legOf(corners: readonly [Held, Held][]): { side: string; lower: boolean } | undefined {
+  const weights = new Map<string, number>();
+  for (const held of corners) {
+    for (const { bone, weight } of held) weights.set(bone, (weights.get(bone) ?? 0) + weight);
+  }
+  let best = "";
+  for (const [bone, weight] of weights) if (weight > (weights.get(best) ?? 0)) best = bone;
+  const leg = LEG.exec(best);
+  return leg ? { side: leg[2]!, lower: leg[1] !== "thigh" } : undefined;
+}
+
+function bridgeVertices(
+  positions: readonly number[],
+  indices: readonly number[],
+  held: readonly [Held, Held][],
+): Set<number> {
+  const welded = (vertex: number) =>
+    [0, 1, 2].map((k) => Math.round(positions[vertex * 3 + k]! / WELD)).join(",");
+  const legs: { corners: number[]; side: string; lower: boolean }[] = [];
+  for (let first = 0; first < indices.length; first += 3) {
+    const corners = indices.slice(first, first + 3);
+    const leg = legOf(corners.map((vertex) => held[vertex]!));
+    if (leg) legs.push({ corners, ...leg });
+  }
+  const group = legs.map((_, index) => index);
+  const find = (index: number): number => {
+    let top = index;
+    while (group[top] !== top) top = group[top]!;
+    group[index] = top;
+    return top;
+  };
+  const byEdge = new Map<string, number>();
+  legs.forEach(({ corners }, index) => {
+    const keys = corners.map(welded);
+    keys.forEach((key, k) => {
+      const edge = [key, keys[(k + 1) % 3]!].sort().join("|");
+      const neighbour = byEdge.get(edge);
+      if (neighbour === undefined) byEdge.set(edge, index);
+      else group[find(index)] = find(neighbour);
+    });
+  });
+  const sides = new Map<number, Set<string>>();
+  const grounded = new Set<number>();
+  legs.forEach(({ side, lower }, index) => {
+    const top = find(index);
+    sides.set(top, (sides.get(top) ?? new Set()).add(side));
+    if (lower) grounded.add(top);
+  });
+  const bridges = new Set<number>();
+  legs.forEach(({ corners }, index) => {
+    const top = find(index);
+    if (sides.get(top)!.size > 1 || !grounded.has(top)) for (const c of corners) bridges.add(c);
+  });
+  return bridges;
 }
 
 function figureAttributes(
@@ -136,7 +202,7 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const zones: number[] = [];
-  const skins: number[] = [];
+  const held: [Held, Held][] = [];
   const indices: number[] = [];
   const point = new Vector3();
   root.traverse((object) => {
@@ -144,22 +210,26 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
     const { index, attributes } = object.geometry as BufferGeometry;
     const zone = zoneOf(object.material);
     const first = positions.length / 3;
-    const columns = object.skeleton.bones.map(
-      (bone) => figure * RIG_BONES.length + Math.max(0, RIG_BONES.indexOf(bone.name)),
-    );
     const count = attributes.position!.count;
     for (let vertex = 0; vertex < count; vertex++) {
       root.worldToLocal(object.localToWorld(object.getVertexPosition(vertex, point)));
       positions.push(point.x, point.y, point.z);
       uvs.push(attributes.uv!.getX(vertex), attributes.uv!.getY(vertex));
       zones.push(zone);
-      skins.push(...strongest(object, vertex, columns));
+      held.push(strongest(object, vertex));
     }
     const corners = index ? index.count : count;
     for (let corner = 0; corner < corners; corner++) {
       indices.push(first + (index ? index.getX(corner) : corner));
     }
   });
+  const bridges = bridgeVertices(positions, indices, held);
+  const column = (bone: string) => figure * RIG_BONES.length + Math.max(0, RIG_BONES.indexOf(bone));
+  const skins = held.flatMap(([first, second], vertex) =>
+    bridges.has(vertex)
+      ? [column("thigh_l"), column("thigh_r"), 0.5, 0.5]
+      : [column(first.bone), column(second.bone), first.weight, second.weight],
+  );
   return figureAttributes(positions, uvs, zones, skins, indices);
 }
 

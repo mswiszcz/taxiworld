@@ -7,7 +7,6 @@ import {
   layoutClips,
   motionRows,
   protestMotion,
-  restTable,
   strollMotion,
   type Motion,
 } from "./crowdMotion.ts";
@@ -37,20 +36,20 @@ describe("layoutClips", () => {
     expect(TABLE.rows).toBe(104);
   });
 
+  describe("without any clip", () => {
+    it("keeps one rest row for all of them", () => {
+      const table = layoutClips([]);
+      expect(table.rows).toBe(1);
+      expect(table.clips.cheer).toEqual({ start: 0, frames: 1, seconds: 1 });
+    });
+  });
+
   describe("without a clip the game plays", () => {
     it("stands it on the rest row", () => {
       const table = layoutClips([{ name: "walk", frames: 16, seconds: 1 }]);
       expect(table.clips.idle).toEqual({ start: 16, frames: 1, seconds: 1 });
       expect(table.rows).toBe(17);
     });
-  });
-});
-
-describe("restTable", () => {
-  it("has one row for every clip", () => {
-    const table = restTable();
-    expect(table.rows).toBe(1);
-    expect(table.clips.cheer).toEqual({ start: 0, frames: 1, seconds: 1 });
   });
 });
 
@@ -132,7 +131,7 @@ describe("motionRows", () => {
 
   describe("with a single-row table", () => {
     it("stays on the rest row", () => {
-      const rows = motionRows(restTable(), motion({ clip: "hail", phase: 0.4 }));
+      const rows = motionRows(layoutClips([]), motion({ clip: "hail", phase: 0.4 }));
       expect([rows.a, rows.b]).toEqual([0, 0]);
     });
   });
