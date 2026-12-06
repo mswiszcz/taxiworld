@@ -3,7 +3,7 @@ import { isMounted, type CameraView } from "../game/cameraView.ts";
 import type { GroundAt } from "./cameraBoom.ts";
 import { findCabMounts, releaseCab, trimCab, type CabMounts, type CabTrim } from "./cabMounts.ts";
 import type { CameraObstacles } from "./cameraObstacles.ts";
-import { CHASE_FRAMINGS, ChaseCamera, type ChasePose } from "./chaseCamera.ts";
+import { CHASE_FRAMINGS, ChaseCamera, type CameraDrive, type ChasePose } from "./chaseCamera.ts";
 import { MountedCamera } from "./mountedCamera.ts";
 
 const SNUG = 0.6;
@@ -48,17 +48,17 @@ export class CameraDirector {
     if (!isMounted(this.current)) this.chase.kick(fov, shake);
   }
 
-  update(cab: Object3D, pose: ChasePose, forward: number, dt: number, airborne: boolean): void {
+  update(cab: Object3D, pose: ChasePose, drive: CameraDrive, dt: number, airborne: boolean): void {
     const view = this.current;
     if (isMounted(view)) {
       const mounts = this.mountsOf(cab);
       if (mounts) {
-        this.mounted.update(mounts, view, pose.heading, forward, dt);
+        this.mounted.update(mounts, view, pose.heading, drive.speed, dt);
         return;
       }
     }
     this.camera.near = this.chaseNear;
-    this.chase.update(pose, forward, dt, airborne);
+    this.chase.update(pose, drive, dt, airborne);
   }
 
   settle(): void {

@@ -76,7 +76,7 @@ gantt
 
 ## Chase camera roll
 
-Close, Far and Further lean with the cab's lateral acceleration (forward speed × yaw rate): 0.004 rad per m/s², capped at 3°, faded in between 4 and 10 m/s so walking pace does not jitter, and spring-smoothed (stiffness 40, damping 10). The camera rolls with the body, so the horizon tilts against the turn. The roll is zero when airborne, when reversing and with reduced motion. Hood and Cockpit are mounted and do not roll. The rule is `chaseRollTarget` in `render/chaseCamera.ts`.
+Close, Far and Further lean with the cab's lateral acceleration (the suspension's smoothed forward speed × yaw rate, so the lean is the same at any frame rate): 0.004 rad per m/s², capped at 3°, faded in between 4 and 10 m/s so walking pace does not jitter, and spring-smoothed (stiffness 40, damping 10). The camera rolls with the body, so the horizon tilts against the turn. The roll is zero when airborne, when reversing and with reduced motion. Hood and Cockpit are mounted and do not roll. The rule is `chaseRollTarget` in `render/chaseCamera.ts`.
 
 ## Pickup and drop-off moments
 

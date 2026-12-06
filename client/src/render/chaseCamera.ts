@@ -45,23 +45,27 @@ export interface ChasePose {
   heading: number;
 }
 
+export interface CameraDrive {
+  speed: number;
+  forward: number;
+  lateral: number;
+}
+
 export interface RollInput {
   forward: number;
-  yawRate: number;
+  lateral: number;
   airborne: boolean;
   calm: boolean;
 }
 
-export function chaseRollTarget({ forward, yawRate, airborne, calm }: RollInput): number {
+export function chaseRollTarget({ forward, lateral, airborne, calm }: RollInput): number {
   if (calm || airborne || forward <= 0) return 0;
-  const lateral = forward * yawRate;
   const fade = MathUtils.smoothstep(forward, ROLL_FADE_IN, ROLL_FULL);
   return MathUtils.clamp(lateral * ROLL_PER_ACCEL, -MAX_ROLL, MAX_ROLL) * fade;
 }
 
 export class ChaseCamera {
   private yaw: number | undefined;
-  private lastHeading: number | undefined;
   private readonly roll = new Spring(ROLL_SPRING);
   private speedRatio = 0;
   private air = 0;
@@ -93,21 +97,20 @@ export class ChaseCamera {
     if (!this.calm.matches) this.shake = Math.max(this.shake, shake);
   }
 
-  update(pose: ChasePose, forward: number, dt: number, airborne = false): void {
+  update(pose: ChasePose, drive: CameraDrive, dt: number, airborne = false): void {
     const blend = 1 - Math.exp(-SMOOTH_RATE * dt);
     this.yaw =
       this.yaw === undefined ? pose.heading : approachAngle(this.yaw, pose.heading, YAW_RATE, dt);
-    const yawRate =
-      this.lastHeading === undefined || !(dt > 0)
-        ? 0
-        : wrapAngle(pose.heading - this.lastHeading) / dt;
-    this.lastHeading = pose.heading;
-    this.roll.step(chaseRollTarget({ forward, yawRate, airborne, calm: this.calm.matches }), dt);
-    this.speedRatio = MathUtils.lerp(
-      this.speedRatio,
-      Math.min(Math.abs(forward) / TOP_SPEED, 1),
-      blend,
+    this.roll.step(
+      chaseRollTarget({
+        forward: drive.forward,
+        lateral: drive.lateral,
+        airborne,
+        calm: this.calm.matches,
+      }),
+      dt,
     );
+    this.speedRatio = MathUtils.lerp(this.speedRatio, Math.min(drive.speed / TOP_SPEED, 1), blend);
     this.air = MathUtils.lerp(this.air, airborne ? 1 : 0, 1 - Math.exp(-AIR_RATE * dt));
     this.fovKick *= Math.exp(-KICK_DECAY * dt);
     this.shake *= Math.exp(-SHAKE_DECAY * dt);
@@ -136,14 +139,13 @@ export class ChaseCamera {
       this.camera.position.y += (Math.random() - 0.5) * jitter;
     }
     this.camera.lookAt(this.target);
-    this.camera.rotateZ(-this.roll.value);
+    this.camera.rotateZ(-MathUtils.clamp(this.roll.value, -MAX_ROLL, MAX_ROLL));
     this.camera.fov = MathUtils.lerp(BASE_FOV, MAX_FOV, this.speedRatio) + KICK_FOV * this.fovKick;
     this.camera.updateProjectionMatrix();
   }
 
   reset(): void {
     this.yaw = undefined;
-    this.lastHeading = undefined;
     this.roll.reset();
     this.boom.reset();
     this.fovKick = 0;

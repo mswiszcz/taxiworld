@@ -12,6 +12,7 @@ import {
 } from "three";
 import {
   ITEMS,
+  forwardSpeedOf,
   type CabTier,
   type CarId,
   type CollisionWorld,
@@ -461,7 +462,7 @@ export class WorldView {
     const airborne = cab.z - this.groundBelow(cab.x, cab.y) > AIR_GAP;
     const pose = body.update(
       {
-        forward: cab.vx * Math.cos(cab.heading) + cab.vy * Math.sin(cab.heading),
+        forward: forwardSpeedOf(cab),
         heading: cab.heading,
         z: cab.z,
         airborne,

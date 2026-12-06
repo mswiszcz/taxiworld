@@ -123,6 +123,7 @@ export const PARKED: CarFrame = {
 export interface CarRig {
   root: Group;
   body: Object3D;
+  lateral: number;
   axles: Axles;
   passengerSeat: Matrix4 | undefined;
   update(dt: number, frame: CarFrame): void;
@@ -447,7 +448,7 @@ export function buildCar(
   const seatMatrix = passengerSeat?.matrixWorld.clone();
   let rider: Passenger | undefined;
   let figure: InstancedMesh | undefined;
-  const body = new BodyDynamics();
+  const suspension = new BodyDynamics();
   const tilt = new TiltFollower();
   const lamps = typeof document === "undefined" ? undefined : buildLamps();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
@@ -505,6 +506,9 @@ export function buildCar(
   return {
     root,
     body: chassis.children[0]!,
+    get lateral() {
+      return suspension.lateralAccel;
+    },
     axles,
     passengerSeat: seatMatrix,
     seat(passenger) {
@@ -533,7 +537,7 @@ export function buildCar(
       const ground = tilt.step(frame.ground, frame.airborne, dt);
       model.position.y = ground.lift;
       model.rotation.set(ground.roll, 0, ground.pitch);
-      const pose = body.update(frame, dt);
+      const pose = suspension.update(frame, dt);
       chassis.rotation.set(pose.roll, 0, pose.pitch);
       chassis.position.y = BODY_PIVOT + pose.heave;
       chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);
