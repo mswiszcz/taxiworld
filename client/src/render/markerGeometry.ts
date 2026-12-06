@@ -15,7 +15,7 @@ export const FLAG_SIZE: [number, number] = [4.2, 2.8];
 export const FENCE_POSTS = 16;
 export const FENCE_HEIGHT = 1.5;
 export const GLINT_RISE = 2.8;
-export const SHAFT_HEIGHT = 2.6;
+export const SHAFT_HEIGHT = 3;
 
 const ATLAS = { cols: 8, rows: 4 };
 const FENCE_GAP = 0.35;
@@ -24,9 +24,9 @@ const FENCE_FILL = 0.62;
 const FENCE_WIDTH = { min: 0.7, max: 2.2 };
 const POLE_RADIUS = 0.12;
 const FLAG_THICKNESS = 0.05;
-const SHAFT_WIDTH = 0.4;
+const SHAFT_WIDTH = 0.55;
 const SHAFT_REACH = 0.82;
-const GLINT_SIZE = 0.3;
+const GLINT_SIZE = 0.4;
 const GLINT_STRETCH = 1.7;
 const GLINT_REACH = [0.3, 0.9] as const;
 const GLINT_BASE = 0.35;
@@ -130,8 +130,8 @@ export function beaconSolidGeometry(radius: number, posts: number): BufferGeomet
 }
 
 const COLUMN_TINT: Rgb = [0.05, 0.2, 0.11];
-const RING_TINT: Rgb = [0.33, 0.9, 0.52];
-const GLOW_TINT: Rgb = [0.5, 0.4, 0.1];
+const RING_TINT: Rgb = [0.2, 1.3, 0.58];
+const GLOW_TINT: Rgb = [0.85, 0.65, 0.12];
 const COLUMN_TOP_SHARE = 0.45;
 
 function scaled(tint: Rgb, share: number): Rgb {
@@ -153,11 +153,11 @@ export function beaconGlowGeometry(radius: number): BufferGeometry {
   return merge([column, ...rings, glow]);
 }
 
-const LIME: Rgb = [0.71, 1, 0.23];
-const HALO_TINT: Rgb = [0.18, 0.37, 0.12];
+const LIME: Rgb = [1.07, 1.5, 0.35];
+const HALO_TINT: Rgb = [0.3, 0.6, 0.2];
 const GLINT_TIP: Rgb = [1, 1, 0.75];
 const GLINT_BELLY: Rgb = [0.55, 0.9, 0.25];
-const SHAFT_FOOT: Rgb = [0.3, 0.55, 0.12];
+const SHAFT_FOOT: Rgb = [0.6, 1.1, 0.25];
 const DARK: Rgb = [0, 0, 0];
 
 export interface PickupGlowLayout {
@@ -218,7 +218,7 @@ export function pickupGlow(radius: number, count: number): PickupGlow {
   const ring = new RingGeometry(radius - 0.35, radius, 48).rotateX(-Math.PI / 2);
   paint(ring.translate(0, 0.25, 0), () => LIME);
   const halo = new CylinderGeometry(radius, radius, 1.6, 32, 1, true);
-  paint(halo.translate(0, 0.8, 0), (_x, y) => scaled(HALO_TINT, 1 - y / 1.6));
+  paint(halo.translate(0, 0.8, 0), (_x, y) => scaled(HALO_TINT, 1 - 0.75 * (y / 1.6)));
   const shafts = shaftGeometry(count);
   const glints = glintGeometry(count);
   const first = ring.getAttribute("position").count + halo.getAttribute("position").count;
