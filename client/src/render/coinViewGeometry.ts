@@ -1,5 +1,6 @@
 import {
   CanvasTexture,
+  CircleGeometry,
   DataTexture,
   LatheGeometry,
   NearestFilter,
@@ -16,15 +17,15 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { COINS } from "@taxiworld/shared";
 
-export const COIN_RADIUS = 0.62;
-export const HOOP_BULBS = 12;
+const COIN_RADIUS = 0.62;
+const HOOP_BULBS = 12;
 const COIN_SEGMENTS = 16;
 const FACE_FIELD = 0.09;
 const FACE_LIP = 0.11;
 const RIM_EDGE = 0.055;
 const FIELD_RADIUS = 0.47;
 const LIP_RADIUS = 0.54;
-const HOOP_TUBE = 0.1;
+const HOOP_TUBE = 0.16;
 const BULB_RADIUS = 0.2;
 const FACE_TEXTURE_SIZE = 128;
 const TUBE_TEXEL = 0.25;
@@ -47,21 +48,23 @@ export function coinGeometry(): { rim: BufferGeometry; faces: BufferGeometry } {
     profile([
       [LIP_RADIUS, FACE_LIP],
       [FIELD_RADIUS, FACE_FIELD],
-      [0, FACE_FIELD],
     ]),
     COIN_SEGMENTS,
   );
   const back = new LatheGeometry(
     profile([
-      [0, -FACE_FIELD],
       [FIELD_RADIUS, -FACE_FIELD],
       [LIP_RADIUS, -FACE_LIP],
     ]),
     COIN_SEGMENTS,
   );
-  const faces = mergeGeometries([front, back], false);
-  front.dispose();
-  back.dispose();
+  const frontField = new CircleGeometry(FIELD_RADIUS, COIN_SEGMENTS).rotateX(-Math.PI / 2);
+  frontField.translate(0, FACE_FIELD, 0);
+  const backField = new CircleGeometry(FIELD_RADIUS, COIN_SEGMENTS).rotateX(Math.PI / 2);
+  backField.translate(0, -FACE_FIELD, 0);
+  const parts = [front, frontField, back, backField];
+  const faces = mergeGeometries(parts, false);
+  for (const part of parts) part.dispose();
   rim.rotateX(Math.PI / 2);
   faces.rotateX(Math.PI / 2);
   const position = faces.getAttribute("position");

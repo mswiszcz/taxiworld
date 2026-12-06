@@ -1,3 +1,4 @@
+import { WARM_HIDDEN } from "./warmHidden.ts";
 import {
   BackSide,
   CustomToneMapping,
@@ -69,7 +70,7 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
 function revealWarmHidden(scene: Scene): Object3D[] {
   const revealed: Object3D[] = [];
   scene.traverse((object) => {
-    if (!object.userData.warmHidden) return;
+    if (!object.userData[WARM_HIDDEN]) return;
     object.traverse((child) => {
       if (child.visible) return;
       child.visible = true;

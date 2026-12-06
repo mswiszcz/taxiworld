@@ -14,10 +14,10 @@ const ON_SHARE = 0.3;
 const STILL_SCALE = 0.6;
 const CAPACITY = 512;
 const MAX_POINT_PIXELS = 96;
-export const GLINT_SIZE = 0.7;
+const GLINT_SIZE = 0.7;
 export const GLINT_SHARE = 1 / 6;
 
-export function glintHash(a: number, b: number): number {
+function glintHash(a: number, b: number): number {
   let h = Math.imul(Math.floor(a) ^ 0x9e3779b9, 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13) ^ Math.floor(b), 0xc2b2ae35);
   h ^= h >>> 16;
@@ -77,11 +77,11 @@ export class Glints {
     this.points.visible = false;
     const drawingBuffer = new Vector2();
     this.points.onBeforeRender = (renderer: WebGLRenderer, _scene, camera: Camera) => {
-      renderer.getDrawingBufferSize(drawingBuffer);
+      const target = renderer.getRenderTarget();
+      const height = target ? target.height : renderer.getDrawingBufferSize(drawingBuffer).y;
       this.material.uniforms.pixelScale!.value =
-        drawingBuffer.y * 0.5 * camera.projectionMatrix.elements[5]!;
+        height * 0.5 * camera.projectionMatrix.elements[5]!;
     };
-    this.root.userData.warmHidden = true;
     this.root.add(this.points);
   }
 
@@ -90,9 +90,10 @@ export class Glints {
   }
 
   push(x: number, y: number, z: number, phase: number, time: number): void {
-    if (this.count >= CAPACITY) return;
+    const scale = glintScale(time, phase, this.reducedMotion);
+    if (this.count >= CAPACITY || scale <= 0) return;
     this.positions.set([x, y, z], this.count * 3);
-    this.sizes[this.count] = GLINT_SIZE * glintScale(time, phase, this.reducedMotion);
+    this.sizes[this.count] = GLINT_SIZE * scale;
     this.count++;
   }
 

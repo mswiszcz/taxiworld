@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GLINT_SHARE, glintPhase, glintScale } from "./glint.ts";
+import { Points } from "three";
+import { GLINT_SHARE, Glints, glintPhase, glintScale } from "./glint.ts";
 
 describe("glintPhase", () => {
   it("is stable for a coin", () => {
@@ -50,6 +51,29 @@ describe("glintScale", () => {
       const sizes = new Set([0, 0.4, 1.1, 9].map((time) => glintScale(time, 0.5, true)));
       expect(sizes.size).toBe(1);
       expect([...sizes][0]).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe("Glints", () => {
+  const drawn = (glints: Glints) => (glints.root.children[0] as Points).geometry.drawRange.count;
+
+  it("draws only glints that are lit", () => {
+    const glints = new Glints(false);
+    glints.begin();
+    glints.push(0, 0, 0, 0, 0.27);
+    glints.push(0, 0, 0, 0, 1.2);
+    glints.end();
+    expect(drawn(glints)).toBe(1);
+  });
+
+  describe("with no glint lit", () => {
+    it("hides the cloud", () => {
+      const glints = new Glints(false);
+      glints.begin();
+      glints.push(0, 0, 0, 0, 1.2);
+      glints.end();
+      expect((glints.root.children[0] as Points).visible).toBe(false);
     });
   });
 });

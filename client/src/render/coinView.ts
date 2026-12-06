@@ -9,20 +9,18 @@ import { coinPresent, type CoinGroupView, type CoinSite } from "@taxiworld/share
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { coinKey } from "../game/coinPrediction.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
+import { coinFaceTextures, coinGeometry, hoopGeometry, hoopTexture } from "./coinViewGeometry.ts";
 import {
-  coinFaceTextures,
-  coinGeometry,
-  hoopBulbOffsets,
-  hoopGeometry,
-  hoopTexture,
-} from "./coinViewGeometry.ts";
-import { GLINT_SHARE, Glints, glintPhase } from "./vfx/glint.ts";
+  coinBob,
+  coinGlintSpot,
+  coinSpinPhase,
+  hasHoop,
+  hoopGlintSpots,
+} from "./coinViewLayout.ts";
+import { WARM_HIDDEN } from "./warmHidden.ts";
+import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
 const SPIN_RATE = 3.2;
-const BOB = 0.12;
-const GLINT_LIFT = 0.55;
-const GLINT_SIDE = 0.25;
-const HOOP_GLINT_SALT = 4096;
 
 export interface CoinFrame {
   time: number;
@@ -37,7 +35,6 @@ export class CoinView {
   private readonly glints: Glints;
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
 
-  private readonly bulbs = hoopBulbOffsets();
   private readonly glintShare: number;
 
   constructor(
@@ -87,7 +84,7 @@ export class CoinView {
     });
     this.hoops = new InstanceLayer(this.root, hoop, glow, {});
     this.root.add(this.glints.root);
-    this.root.userData.warmHidden = true;
+    this.root.userData[WARM_HIDDEN] = true;
   }
 
   update(frame: CoinFrame): void {
@@ -103,35 +100,18 @@ export class CoinView {
         height += coin.z;
         if (!coinPresent(group.mask, index) || frame.hidden(coinKey(site.index, index))) return;
         shown++;
-        const phase = site.index * 0.7 + index * 0.45;
-        const bob = Math.sin(frame.time * 2.4 + phase) * BOB;
-        this.coins.push(coin.x, coin.z + bob, -coin.y, frame.time * SPIN_RATE + phase);
-        const glint = glintPhase(site.index, index, this.glintShare);
-        if (glint !== undefined) {
-          this.glints.push(
-            coin.x + GLINT_SIDE,
-            coin.z + bob + GLINT_LIFT,
-            -coin.y,
-            glint,
-            frame.time,
-          );
-        }
+        const bob = coinBob(site.index, index, frame.time);
+        const spin = frame.time * SPIN_RATE + coinSpinPhase(site.index, index);
+        this.coins.push(coin.x, coin.z + bob, -coin.y, spin);
+        const spot = coinGlintSpot(site, index, frame.time, this.glintShare);
+        if (spot) this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
       });
-      if (shown === 0 || (site.kind !== "ramp" && site.kind !== "bridge")) continue;
+      if (shown === 0 || !hasHoop(site)) continue;
       const centre = height / site.coins.length;
-      const yaw = site.heading + Math.PI / 2;
-      this.hoops.push(site.anchor[0], centre, -site.anchor[1], yaw);
-      this.bulbs.forEach(({ right, up }, bulb) => {
-        const glint = glintPhase(site.index + HOOP_GLINT_SALT, bulb, this.glintShare * 1.5);
-        if (glint === undefined) return;
-        this.glints.push(
-          site.anchor[0] + right * Math.cos(yaw),
-          centre + up,
-          -site.anchor[1] - right * Math.sin(yaw),
-          glint,
-          frame.time,
-        );
-      });
+      this.hoops.push(site.anchor[0], centre, -site.anchor[1], site.heading + Math.PI / 2);
+      for (const spot of hoopGlintSpots(site, centre, this.glintShare)) {
+        this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
+      }
     }
     this.coins.end();
     this.hoops.end();

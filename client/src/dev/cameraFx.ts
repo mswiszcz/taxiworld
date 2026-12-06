@@ -11,6 +11,7 @@ import {
 import { Group, type Object3D, type PerspectiveCamera } from "three";
 import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
+import { hasHoop } from "../render/coinViewLayout.ts";
 import { CoinView } from "../render/coinView.ts";
 import { DestinationBeacon, PickupRing } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
@@ -162,7 +163,7 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
     }
     case "coins": {
       const sites = coinSites(city, world);
-      const hooped = sites.filter((site) => site.kind === "ramp" || site.kind === "bridge");
+      const hooped = sites.filter(hasHoop);
       const site = nearest(hooped.length > 0 ? hooped : sites, at, (candidate) => candidate.anchor);
       if (!site) return [];
       const view = new CoinView(sites, false, context.quality.vfx);
