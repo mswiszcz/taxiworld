@@ -1,16 +1,22 @@
 import { expect, it } from "vitest";
 import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import {
+  bridgeSpans,
   CARS,
   CollisionWorld,
   createCarState,
+  DECK_STEP,
+  distanceToSegment,
   IDLE_INPUT,
+  PARAPET_CLEARANCE,
+  SHORE_PARAPET,
   stepCar,
   throughRiver,
 } from "@taxiworld/shared";
 import { loadScene } from "./buildings/checkCity.ts";
 import { buildCityGeometry, WATER_LIFT } from "./cityGeometry.ts";
 import { pointInsideRing } from "./river.ts";
+import { waterfrontGeometry } from "./waterfrontGeometry.ts";
 
 it.each([
   ["london", [[377, 270]], [164.12667, -561.79407]],
@@ -29,7 +35,7 @@ it.each([
     const { city, surface } = loadScene(id);
     const world = new CollisionWorld(city);
     const river = throughRiver(city.areas, city.bounds)!;
-    const { banks, bankPaving, roads } = buildCityGeometry(city, {
+    const { banks, bankPaving, roads, parapetRuns } = buildCityGeometry(city, {
       ...surface,
       waterfront: world.waterfront,
     });
@@ -83,19 +89,42 @@ it.each([
     }
     material.dispose();
 
+    const level = surface.waterLevel(river.polygon) + WATER_LIFT;
+    const edges = world.waterfront!.edges;
+    const { minX, minY, maxX, maxY } = city.bounds;
     const wall = banks!.getAttribute("position");
-    for (let i = 0; i < wall.count; i += 3) {
+    for (let i = 0; i < wall.count; i++) {
       const x = wall.getX(i);
       const y = -wall.getZ(i);
-      const ground = { height: 0, gx: 0, gy: 0 };
-      if (!world.waterfront?.sample(x, y, ground)) continue;
-      const level = surface.waterLevel(river.polygon) + WATER_LIFT;
-      expect(wall.getY(i)).toBeLessThan(level);
-      expect(wall.getY(i + 1), `${x}, ${y}`).toBeCloseTo(
-        Math.max(level + 0.2, ground.height + 0.045),
-        2,
-      );
+      if (Math.min(x - minX, maxX - x, y - minY, maxY - y) < 0.6) continue;
+      if (pointInsideRing(river.polygon, x, y)) continue;
+      const nearest = Math.min(...edges.map(({ a, b }) => distanceToSegment(x, y, a, b)));
+      expect(nearest, `${x}, ${y}`).toBeLessThan(0.06);
     }
+    const bank = { height: 0, gx: 0, gy: 0 };
+    for (const { a, b, topA } of parapetRuns) {
+      world.waterfront!.sample(a[0], a[1], bank);
+      expect(topA).toBeCloseTo(Math.max(level + 0.2, bank.height + 0.045) + SHORE_PARAPET, 1);
+      const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25);
+      for (let k = 0; k <= steps; k++) {
+        const x = a[0] + ((b[0] - a[0]) * k) / steps;
+        const y = a[1] + ((b[1] - a[1]) * k) / steps;
+        const floor = world.groundAt(x, y, -Infinity).height;
+        const reach = floor + SHORE_PARAPET + PARAPET_CLEARANCE - DECK_STEP - 1e-6;
+        expect(world.groundAt(x, y, reach).onDeck, `${x}, ${y}`).toBe(false);
+      }
+    }
+    const plain = waterfrontGeometry(world.waterfront!, level, surface.surfaceHeight, {
+      spans: bridgeSpans(
+        city.roads.filter((r) => r.bridge),
+        surface.terrainHeight,
+      ),
+      style: "plain",
+    }).banks!;
+    const before = edges.length * 4;
+    expect(banks!.index!.count / 3 - before).toBeLessThanOrEqual(25_000);
+    expect(plain.index!.count / 3 - before).toBeLessThanOrEqual(10_000);
+    plain.dispose();
     banks!.dispose();
     bankPaving!.dispose();
   },
