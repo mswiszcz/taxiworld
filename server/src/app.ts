@@ -22,6 +22,7 @@ import { CityStore } from "./cities/cityStore.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
 import { LoadoutRepository } from "./db/loadouts.ts";
 import { MetricsRepository } from "./db/metrics.ts";
+import { SchoolRepository } from "./db/school.ts";
 import { DatabaseShiftSink } from "./db/shiftSink.ts";
 import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
@@ -47,6 +48,7 @@ import { registerMetricsRoutes } from "./http/metrics.ts";
 import { originMatcher } from "./http/origins.ts";
 import { registerPartyRoutes } from "./http/parties.ts";
 import { registerPublicRoutes } from "./http/public.ts";
+import { registerSchoolRoutes } from "./http/school.ts";
 import { registerShopRoutes } from "./http/shop.ts";
 import { registerWalletRoutes } from "./http/wallet.ts";
 
@@ -82,6 +84,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const wallet = new WalletRepository(options.pool);
   const loadouts = new LoadoutRepository(options.pool);
   const challenges = new ChallengeRepository(options.pool);
+  const school = new SchoolRepository(options.pool);
   const metrics = new MetricsRepository(options.pool);
   const adAdmins = options.adAdmins ?? [];
   const advertisers = new AdvertiserRepository(options.pool);
@@ -161,7 +164,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     shifts,
     worlds: worldHost,
   });
-  registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges });
+  registerAuthRoutes(app, { pool: options.pool, users, sessions, wallet, challenges, school });
   if (options.crazyGames) {
     registerCrazyGamesAuthRoutes(app, {
       pool: options.pool,
@@ -169,6 +172,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       sessions,
       wallet,
       challenges,
+      school,
       crazyGames: options.crazyGames,
     });
   }
@@ -176,6 +180,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerShopRoutes(app, { sessions, loadouts });
   registerWalletRoutes(app, { pool: options.pool, sessions, users, wallet, adBonus });
   registerChallengeRoutes(app, { sessions, challenges });
+  registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet });
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
   registerGameSocket(app, {
