@@ -1,8 +1,10 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHASE_FRAMINGS } from "../game/framings.ts";
 import {
   ChaseCamera,
   chaseRollTarget,
+  fitFraming,
   type CameraDrive,
   type ChasePose,
   type RollInput,
@@ -71,6 +73,37 @@ describe("chaseRollTarget", () => {
 
   it("stays level with reduced motion", () => {
     expect(chaseRollTarget({ ...CRUISE, calm: true })).toBe(0);
+  });
+});
+
+describe("fitFraming", () => {
+  const close = CHASE_FRAMINGS.close;
+
+  it("keeps the framing for stock heights", () => {
+    for (const height of [2.05, 2.2, 2.4]) {
+      expect(fitFraming(close, height)).toEqual({ framing: close, pivotHeight: 1.5 });
+    }
+  });
+
+  describe("with a taller cab", () => {
+    const fit = fitFraming(close, 3.6);
+
+    it("backs off in proportion", () => {
+      expect(fit.framing.distance).toBeCloseTo(close.distance * 1.5);
+      expect(fit.pivotHeight).toBeCloseTo(2.25);
+    });
+
+    it("keeps the angle over the roof", () => {
+      expect(fit.framing.height / fit.framing.distance).toBeCloseTo(close.height / close.distance);
+    });
+  });
+
+  describe("with a smaller cab", () => {
+    it("closes in", () => {
+      const fit = fitFraming(close, 1.8);
+      expect(fit.framing.distance).toBeLessThan(close.distance);
+      expect(fit.framing.height).toBeLessThan(close.height);
+    });
   });
 });
 

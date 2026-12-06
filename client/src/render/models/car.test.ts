@@ -13,10 +13,12 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it, vi } from "vitest";
-import { CAR_IDS, defaultPersona } from "@taxiworld/shared";
+import { CAR_IDS, defaultPersona, type CarId } from "@taxiworld/shared";
+import { CHASE_FRAMINGS } from "../../game/framings.ts";
+import { fitFraming } from "../chaseCamera.ts";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
-import { buildCar, glassMaterial, PARKED, takeGlass } from "./car.ts";
+import { buildCar, discSides, glassMaterial, PARKED, takeGlass, type CarRig } from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
 import { fixtureKit } from "../persona/testKit.ts";
@@ -408,7 +410,100 @@ async function carModel(id: string): Promise<Object3D | undefined> {
   return gltf.scene.getObjectByName(id);
 }
 
+describe("three-wheeled cabs", () => {
+  function wheel(name: string, x: number, y: number, z: number): Mesh {
+    const mesh = new Mesh(
+      new BoxGeometry(0.44, 0.44, 0.18),
+      new MeshStandardMaterial({ name: "rim" }),
+    );
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    return mesh;
+  }
+
+  function trike(): CarRig {
+    const model = new Group();
+    const body = new Mesh(
+      new BoxGeometry(2.8, 1, 1.4),
+      new MeshStandardMaterial({ name: "paint" }),
+    );
+    body.name = "body";
+    const steer = new Group();
+    steer.name = "steer_fl";
+    steer.position.set(1, 0.22, 0);
+    steer.add(wheel("wheel_fl", 0, 0, 0));
+    model.add(
+      body,
+      steer,
+      wheel("wheel_rl", -0.85, 0.22, -0.56),
+      wheel("wheel_rr", -0.85, 0.22, 0.56),
+    );
+    vi.mocked(modelNode).mockReturnValueOnce(model);
+    return buildCar("tuktuk", undefined);
+  }
+
+  it("takes its axles from three wheels", () => {
+    const rig = trike();
+    expect(rig.axles).toEqual({ front: 1, rear: -0.85, halfTrack: 0.56 });
+    rig.dispose();
+  });
+
+  it("steers the single front wheel", () => {
+    const rig = trike();
+    rig.update(0.5, { ...PARKED, steer: 1 });
+    expect(rig.root.getObjectByName("steer_fl")!.rotation.y).toBeGreaterThan(0.1);
+    rig.dispose();
+  });
+
+  it("spins all three wheels", () => {
+    const rig = trike();
+    rig.update(0.1, { ...PARKED, forward: 10 });
+    for (const name of ["wheel_fl", "wheel_rl", "wheel_rr"]) {
+      expect(rig.root.getObjectByName(name)!.rotation.z).toBeLessThan(0);
+    }
+    rig.dispose();
+  });
+});
+
+describe("discSides", () => {
+  it("shows a side wheel's blur outside", () => {
+    expect(discSides(0.8)).toEqual([1]);
+    expect(discSides(-0.8)).toEqual([-1]);
+  });
+
+  describe("with a centred wheel", () => {
+    it("shows the blur on both sides", () => {
+      expect(discSides(0)).toEqual([1, -1]);
+    });
+  });
+});
+
+const STOCK_CABS: readonly CarId[] = ["cabbie", "roadster", "hatch"];
+
 describe("real car models", () => {
+  for (const id of STOCK_CABS) {
+    describe(`with the stock ${id}`, () => {
+      it("keeps today's chase framing", async () => {
+        vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+        const rig = buildCar(id, undefined);
+        for (const framing of Object.values(CHASE_FRAMINGS)) {
+          expect(fitFraming(framing, rig.height)).toEqual({ framing, pivotHeight: 1.5 });
+        }
+        rig.dispose();
+      });
+    });
+  }
+
+  describe("with the double decker", () => {
+    it("pulls the chase camera back", async () => {
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("bus"));
+      const rig = buildCar("bus", undefined);
+      const { distance } = fitFraming(CHASE_FRAMINGS.close, rig.height).framing;
+      expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.3);
+      rig.dispose();
+    });
+  });
+
   for (const id of CAR_IDS) {
     describe(`with the ${id}`, () => {
       it("has a passenger seat", async () => {

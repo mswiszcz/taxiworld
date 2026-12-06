@@ -63,7 +63,7 @@ function minmod(a: number, b: number): number {
 }
 
 export function axlesFrom(wheels: readonly { x: number; z: number }[]): Axles {
-  if (wheels.length < 4) return DEFAULT_AXLES;
+  if (wheels.length < 3) return DEFAULT_AXLES;
   const along = wheels.map((wheel) => wheel.x);
   return {
     front: Math.max(...along),
