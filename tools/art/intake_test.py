@@ -119,26 +119,6 @@ class TestBudgets(unittest.TestCase):
         self.assertLessEqual(total, 3200)
 
 
-class TestContract(unittest.TestCase):
-    budget = {"trisPerRoot": 100, "nodes": ["body", "hips"], "materials": ["skin"]}
-
-    def test_a_conforming_file_has_no_problems(self):
-        self.assertEqual(core.contract_problems("a.glb", {"a": 100}, {"body", "hips"}, {"skin"}, self.budget, "f"), [])
-
-    def test_too_many_tris_is_reported(self):
-        problems = core.contract_problems("a.glb", {"a": 101}, {"body", "hips"}, {"skin"}, self.budget, "f")
-        self.assertEqual(len(problems), 1)
-        self.assertIn("101 tris", problems[0])
-
-    def test_missing_node_and_material_are_reported(self):
-        problems = core.contract_problems("a.glb", {"a": 1}, {"body"}, {"hair"}, self.budget, "f")
-        self.assertEqual(len(problems), 2)
-
-    def test_wildcards_match_materials(self):
-        budget = {"materials": ["paint_*"]}
-        self.assertEqual(core.contract_problems("a.glb", {"a": 1}, set(), {"paint_red"}, budget, "f"), [])
-
-
 class TestFaceParts(unittest.TestCase):
     def test_all_five_parts_pass(self):
         self.assertIsNone(core.face_parts_problem("body_a", set(core.FACE_PARTS)))
@@ -382,14 +362,6 @@ class TestHands(unittest.TestCase):
     def test_an_unknown_shape_is_refused(self):
         with self.assertRaises(ValueError):
             core.hand_offset("wave", self.tip, self.wrist, self.tip, self.forward)
-
-
-class TestSamples(unittest.TestCase):
-    def test_a_triangle_adds_centroid_and_edge_midpoints(self):
-        vertices = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0), (0.0, 3.0, 0.0)]
-        points = core.surface_samples(vertices, [(0, 1, 2)])
-        self.assertEqual(len(points), 3 + 4)
-        self.assertIn((1.0, 1.0, 0.0), [tuple(round(c, 9) for c in p) for p in points])
 
 
 if __name__ == "__main__":

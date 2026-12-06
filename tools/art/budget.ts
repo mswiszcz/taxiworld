@@ -197,17 +197,24 @@ function modelProblems(model: ModelReport, family: string, budget: FamilyBudget)
   return problems;
 }
 
+export function checkModel(
+  model: ModelReport,
+  budgets: Budgets,
+  family = familyOf(budgets, model.file),
+): string[] {
+  const budget = family && budgets.families[family];
+  if (!family || !budget)
+    return [`${model.file}: not listed in any family of tools/art/budgets.json`];
+  return modelProblems(model, family, budget);
+}
+
 export function checkModels(models: readonly ModelReport[], budgets: Budgets): string[] {
   const problems: string[] = [];
   const bytesByFamily = new Map<string, number>();
   for (const model of models) {
     const family = familyOf(budgets, model.file);
-    if (!family) {
-      problems.push(`${model.file}: not listed in any family of tools/art/budgets.json`);
-      continue;
-    }
-    bytesByFamily.set(family, (bytesByFamily.get(family) ?? 0) + model.bytes);
-    problems.push(...modelProblems(model, family, budgets.families[family]!));
+    if (family) bytesByFamily.set(family, (bytesByFamily.get(family) ?? 0) + model.bytes);
+    problems.push(...checkModel(model, budgets, family));
   }
   const shipped = new Set(models.map((model) => model.file));
   for (const [family, budget] of Object.entries(budgets.families)) {

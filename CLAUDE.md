@@ -22,7 +22,7 @@ Run at the repo root:
 
 - `npm install` — once before first start.
 - `npm run dev` — server on :3000, client on :5173.
-- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one).
+- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender).
 - `npm run lint`, `npm run typecheck`.
 - `npm run mapgen -- london` — regenerate a city from OSM.
 

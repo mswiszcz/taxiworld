@@ -1,3 +1,4 @@
+import partNodePattern from "./partNode.json" with { type: "json" };
 import type { CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
@@ -29,7 +30,7 @@ export const PART_SLOTS = [
 ] as const;
 export type PartSlot = (typeof PART_SLOTS)[number];
 
-const PART_NODE = /^([a-z][A-Za-z]*)_(\d+)(?:_[a-z]+)?$/;
+const PART_NODE = new RegExp(partNodePattern.pattern);
 
 export function partNode(name: string): [PartSlot, number] | undefined {
   const match = PART_NODE.exec(name);

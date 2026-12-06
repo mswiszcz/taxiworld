@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Usage: tools/art/intake_dryrun.sh [WORKDIR]
 # Proves intake.py on stand-ins built in Blender (tools/art/intake_standin.py): runs every asset path into WORKDIR
-# (default tools/art/tripo/models/_dryrun, git-ignored) and refreshes the two fixtures behind tools/art/intake.test.ts.
+# (default tools/art/tripo/models/_dryrun, git-ignored; it is deleted first, so it must be inside tools/art/tripo/) and refreshes the two fixtures behind tools/art/intake.test.ts.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=${1:-$root/tools/art/tripo/models/_dryrun}
 blender=/Applications/Blender.app/Contents/MacOS/Blender
 fixtures=$root/tools/art/intake_fixtures
+
+work=$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$work")
+case "$work" in
+  "$root"/tools/art/tripo/?*) ;;
+  *) echo "intake_dryrun: WORKDIR must be inside tools/art/tripo/ (got $work)" >&2; exit 1 ;;
+esac
 
 rm -rf "$work"
 mkdir -p "$work" "$fixtures"

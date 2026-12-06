@@ -52,7 +52,7 @@ The contract binds the placeholder and the Tripo cab alike. `npm run art:check` 
 - **Seams:** a part's open edge sits on the body's seam line. The body under a part is closed, so swapping a part never shows a hole.
 - **Materials** (by name; the client swaps them): `paint_*` (painted panels, carry the livery), `trim`, `chrome`, `glass`, `light_head`, `light_brake`, `light_reverse`, `light_indicator`, `rim`, `tyre`, `interior`, `plate`, `sign_*`, `sign_text`.
 - **UVs:** UV0 is the neutral base-colour atlas (the placeholder writes the decal projection there too, until the Tripo atlas exists). UV1 is the decal space below; every `paint_*` face needs it.
-- **Triangles:** the whole cab with the default kit is ≤ 6,000; the heaviest legal combination (heaviest variant per slot) is ≤ 7,500. `art:check` builds both kits from the slots listed in the `cab` family of `budgets.json` (`slots`, `heaviestTris`), counting rims once per wheel; `cabbie.py` refuses to export over budget. Today: 5,402 default, 5,922 heaviest.
+- **Triangles:** the whole cab with the default kit is ≤ 6,000; the heaviest legal combination (heaviest variant per slot) is ≤ 7,500. `art:check` builds both kits from the slots listed in the `cab` family of `budgets.json` (`slots`, `heaviestTris`), counting rims once per wheel; `cabbie.py` exports into a staging directory, runs `tools/art/check.ts` on that file and only moves it into place when the check passes, so the kit rule lives in `budget.ts` alone. Part node names come from `shared/src/partNode.json`, which `partNode` and the Blender scripts (`tools/art/contract.py`) both read. Today: 5,402 default, 5,922 heaviest.
 
 ### Decal space (UV1)
 

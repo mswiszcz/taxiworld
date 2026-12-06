@@ -175,15 +175,6 @@ def unit(a):
     return (0.0, 0.0, 1.0) if size < 1e-12 else mul(a, 1 / size)
 
 
-def surface_samples(vertices, triangles):
-    """Vertices plus every triangle's centroid and edge midpoints: enough density for the slice tests."""
-    points = list(vertices)
-    for a, b, c in triangles:
-        pa, pb, pc = vertices[a], vertices[b], vertices[c]
-        points += [lerp(pa, pb, 0.5), lerp(pb, pc, 0.5), lerp(pc, pa, 0.5), mul(add(add(pa, pb), pc), 1 / 3)]
-    return points
-
-
 def bounds(points):
     lows = tuple(min(p[i] for p in points) for i in range(3))
     highs = tuple(max(p[i] for p in points) for i in range(3))
@@ -505,21 +496,3 @@ def face_budget_problem(name, face_tris, budget_tris):
     if face_tris < budget_tris:
         return None
     return f"{name}: face parts have {face_tris} tris, leaving nothing of the {budget_tris}-tri budget for the body"
-
-
-def _matches(patterns, names):
-    return [p for p in patterns if not any(fnmatch.fnmatchcase(n, p) for n in names)]
-
-
-def contract_problems(filename, roots, nodes, materials, budget, family):
-    """The budget.ts checks for one file: tris per root, required nodes and materials."""
-    problems = []
-    limit = budget.get("trisPerRoot")
-    for root, tris in roots.items():
-        if limit is not None and tris > limit:
-            problems.append(f"{filename}: root \"{root}\" has {tris} tris, over the {family} budget of {limit}")
-        for node in _matches(budget.get("nodes", []), nodes):
-            problems.append(f"{filename}: root \"{root}\" lacks node \"{node}\"")
-    for material in _matches(budget.get("materials", []), materials):
-        problems.append(f"{filename}: lacks material \"{material}\"")
-    return problems

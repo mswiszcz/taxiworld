@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
+import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
+  checkModel,
   checkModels,
   checkTextures,
   describeModel,
@@ -19,16 +21,15 @@ function arrayBuffer(bytes: Buffer): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-async function loadModels(dir: string): Promise<ModelReport[]> {
-  const loader = new GLTFLoader();
+async function loadModel(path: string): Promise<ModelReport> {
+  const bytes = readFileSync(path);
+  const gltf = await new GLTFLoader().parseAsync(arrayBuffer(bytes), "");
+  return describeModel(basename(path), bytes.length, gltf.scene);
+}
+
+function loadModels(dir: string): Promise<ModelReport[]> {
   const files = readdirSync(dir).filter((file) => file.endsWith(".glb"));
-  return Promise.all(
-    files.map(async (file) => {
-      const bytes = readFileSync(join(dir, file));
-      const gltf = await loader.parseAsync(arrayBuffer(bytes), "");
-      return describeModel(file, bytes.length, gltf.scene);
-    }),
-  );
+  return Promise.all(files.map((file) => loadModel(join(dir, file))));
 }
 
 function loadTextures(dir: string): TextureReport[] {
@@ -40,15 +41,31 @@ function loadTextures(dir: string): TextureReport[] {
     }));
 }
 
+function readBudgets(): Budgets {
+  return JSON.parse(readFileSync(BUDGETS, "utf8")) as Budgets;
+}
+
+export async function checkFiles(paths: readonly string[], family?: string): Promise<string[]> {
+  const budgets = readBudgets();
+  const models = await Promise.all(paths.map(loadModel));
+  return models.flatMap((model) => checkModel(model, budgets, family));
+}
+
 export async function checkArt(repo = REPO): Promise<string[]> {
-  const budgets = JSON.parse(readFileSync(BUDGETS, "utf8")) as Budgets;
+  const budgets = readBudgets();
   const publicDir = join(repo, "client/public");
   const models = await loadModels(join(publicDir, "models"));
   return [...checkModels(models, budgets), ...checkTextures(loadTextures(publicDir), budgets)];
 }
 
 if (import.meta.main) {
-  const problems = await checkArt();
+  const { values, positionals } = parseArgs({
+    options: { family: { type: "string" } },
+    allowPositionals: true,
+  });
+  const problems = positionals.length
+    ? await checkFiles(positionals, values.family)
+    : await checkArt();
   for (const problem of problems) console.error(problem);
   console.log(problems.length ? `art:check: ${problems.length} problems` : "art:check: ok");
   process.exitCode = problems.length ? 1 : 0;
