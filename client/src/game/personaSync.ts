@@ -20,17 +20,35 @@ export interface PersonaSyncOptions {
   replaced(): void;
 }
 
-/** What this page session did to the persona. It outlives each garage screen. */
+/**
+ * What this page session did to the persona. It outlives each garage screen. Each switch of account
+ * starts a new generation; a sync of an older generation stops writing.
+ */
 export class PersonaSession {
   edited = false;
   private account: string | undefined;
+  private generation = 0;
+  private guestEdit = false;
 
-  /** Switches to an account (undefined for a guest). True when a guest's edit is left behind for an account. */
-  enter(account: string | undefined): boolean {
-    if (account === this.account) return false;
-    const guestEdit = this.account === undefined && this.edited;
-    this.account = account;
-    this.edited = false;
+  /** Switches to an account (undefined for a guest) and returns the current generation. */
+  enter(account: string | undefined): number {
+    if (account !== this.account) {
+      this.guestEdit = this.account === undefined && this.edited;
+      this.account = account;
+      this.edited = false;
+      this.generation++;
+    }
+    return this.generation;
+  }
+
+  current(generation: number): boolean {
+    return generation === this.generation;
+  }
+
+  /** True once after a guest's edit was left behind for an account. */
+  takeGuestEdit(): boolean {
+    const guestEdit = this.guestEdit;
+    this.guestEdit = false;
     return guestEdit;
   }
 }
@@ -50,17 +68,18 @@ function guestPersona(persona: string): string {
  * what the game joins with. Saves run one at a time; while one runs, only the newest request
  * waits, and a response is applied only when no newer persona was chosen meanwhile. Once the
  * player has edited in this session, the account's copy from a shop state is never adopted.
- * Without an account only free pieces are kept.
+ * Without an account only free pieces are kept. After the account changes, the sync applies no
+ * response and sends no further save.
  */
 export class PersonaSync {
   private local: string;
   private unsaved: boolean;
   private running = false;
   private wanted: string | undefined;
-  private guestEdit: boolean;
+  private readonly generation: number;
 
   constructor(private readonly options: PersonaSyncOptions) {
-    this.guestEdit = options.session.enter(options.account?.id);
+    this.generation = options.session.enter(options.account?.id);
     this.local = options.persona;
     this.unsaved = options.unsaved;
     if (!options.account) {
@@ -83,9 +102,8 @@ export class PersonaSync {
   }
 
   shop(shop: ShopState): void {
-    if (!this.options.account || this.running) return;
-    const guestEdit = this.guestEdit;
-    this.guestEdit = false;
+    if (!this.options.account || this.running || !this.current) return;
+    const guestEdit = this.options.session.takeGuestEdit();
     if (this.unsaved) return this.save();
     if (this.options.session.edited) return;
     const server = serverPersona(shop);
@@ -104,7 +122,7 @@ export class PersonaSync {
     const persona = this.wanted;
     const account = this.options.account;
     this.wanted = undefined;
-    if (persona === undefined || !account) {
+    if (persona === undefined || !account || !this.current) {
       this.running = false;
       return;
     }
@@ -115,8 +133,12 @@ export class PersonaSync {
     );
   }
 
+  private get current(): boolean {
+    return this.options.session.current(this.generation);
+  }
+
   private settle(apply: () => void): void {
-    if (this.wanted === undefined) apply();
+    if (this.wanted === undefined && this.current) apply();
     this.next();
   }
 
