@@ -356,7 +356,7 @@ export class AdView {
       this.track(this.faceInstances, mesh, pieces);
       return mesh;
     });
-    this.group.add(...this.faceMeshes);
+    if (this.faceMeshes.length > 0) this.group.add(...this.faceMeshes);
   }
 
   private material(kind: AdSlotKind, creativeId: string): MeshStandardMaterial {

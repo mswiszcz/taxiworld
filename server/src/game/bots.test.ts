@@ -1,12 +1,22 @@
 import { readFile } from "node:fs/promises";
-import { TICK_RATE, type DriveInput, type Vec2 } from "@taxiworld/shared";
-import { describe, expect, it } from "vitest";
+import { TICK_RATE, type DriveInput, type GameEvent, type Vec2 } from "@taxiworld/shared";
+import { describe, expect, it, vi } from "vitest";
 import { BotPilot } from "./bots.ts";
 import type { Cab } from "./cab.ts";
 import type { Customer } from "./customers.ts";
 import { createCityRuntime, Simulation } from "./simulation.ts";
 import { buildTestCity, buildTestRuntime, seededRandom } from "../test/fixtures.ts";
-import { carrying, dropoffOf, join, ofKind, park, run, setup } from "../test/simulation.ts";
+import {
+  carrying,
+  dropoffOf,
+  join,
+  ofKind,
+  park,
+  run,
+  setup,
+  waitingCustomer,
+} from "../test/simulation.ts";
+import { openFare } from "./fares.ts";
 
 const ORBIT_WINDOW_SECONDS = 12;
 const ORBIT_TURN = Math.PI * 4;
@@ -123,6 +133,8 @@ describe("bots", () => {
       destination: buildTestCity().landmarks[0]!,
       destinationIndex: 0,
       distance: 500,
+      passenger: "regular",
+      later: [],
       carried: { timeLimit: 60, timeLeft: 60 },
       position: [bot!.car.x + 3, bot!.car.y],
       reservedFor: 99,
@@ -143,6 +155,8 @@ describe("bots", () => {
           destination: buildTestCity().landmarks[0]!,
           destinationIndex: 0,
           distance: 500,
+          passenger: "regular",
+          later: [],
           carried: { timeLimit: 60, timeLeft: 60 },
           position: [3, -300],
           reservedFor: 0,
@@ -172,6 +186,31 @@ describe("bots", () => {
     });
   });
 
+  describe("with a group fare", () => {
+    it("heads for the next stop when the leg changes", () => {
+      const { sim } = setup({ botTarget: 1 });
+      const [bot] = [...sim.cabs()];
+      const { graph, dropoffs } = buildTestRuntime();
+      const fare = openFare(waitingCustomer(sim), () => 60, [], [0, 0]);
+      bot!.fare = fare;
+      park(bot!, [0, 50]);
+      const path = vi.spyOn(graph, "path");
+      const world = {
+        now: 0,
+        graph,
+        dropoffs,
+        customers: [],
+        cabs: () => [bot!],
+        takePlanSlot: () => true,
+      };
+      const pilot = new BotPilot(seededRandom());
+      pilot.decide(bot!, world, 1 / 30);
+      fare.destinationIndex = 1 - fare.destinationIndex;
+      pilot.decide(bot!, world, 1 / 30);
+      expect(path).toHaveBeenLastCalledWith(expect.anything(), dropoffs[fare.destinationIndex]);
+    });
+  });
+
   describe("with a customer chosen", () => {
     function decisions(first: Vec2, second: Vec2): number[] {
       const { sim } = setup({ botTarget: 1 });
@@ -182,6 +221,8 @@ describe("bots", () => {
           destination: buildTestCity().landmarks[0]!,
           destinationIndex: 0,
           distance: 500,
+          passenger: "regular",
+          later: [],
           carried: { timeLimit: 60, timeLeft: 60 },
           position,
           reservedFor: 0,
@@ -236,15 +277,17 @@ describe("bots", () => {
       const sim = new Simulation({
         city,
         shifts: { record: () => {} },
-        random: seededRandom(),
+        random: seededRandom(1),
         botTarget: 6,
       });
       const watches = [...sim.cabs()].map((cab) => new OrbitWatch(cab));
+      const events: GameEvent[] = [];
       for (let tick = 0; tick < 120 * TICK_RATE; tick++) {
-        sim.step();
+        events.push(...sim.step());
         for (const watch of watches) watch.sample();
       }
       expect(watches.map((watch) => watch.orbitTicks)).toEqual(watches.map(() => 0));
+      expect(ofKind(events, "dropoff").length).toBeGreaterThan(0);
     }, 60_000);
   });
 });

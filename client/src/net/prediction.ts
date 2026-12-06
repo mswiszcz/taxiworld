@@ -15,8 +15,8 @@ import {
   type StepResult,
   TRAFFIC_CONTACT_BODY,
   type TrafficView,
+  wrapAngle,
 } from "@taxiworld/shared";
-import { wrapAngle } from "../game/angles.ts";
 import { TELEPORT_DISTANCE } from "./interpolation.ts";
 
 export const SNAP_DISTANCE = 12;

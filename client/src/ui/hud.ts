@@ -1,4 +1,4 @@
-import type { DriverSpec, ItemId } from "@taxiworld/shared";
+import type { DriverSpec, ItemId, PassengerKind } from "@taxiworld/shared";
 import type { BoardRow } from "../game/board.ts";
 import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import {
@@ -51,7 +51,16 @@ export interface HudFrame {
   mission: MissionCard | undefined;
   rank: number;
   ranked: number;
-  fare: { timeLeft: number; timeLimit: number; rating: string } | undefined;
+  fare:
+    | {
+        timeLeft: number;
+        timeLimit: number;
+        rating: string;
+        passenger: PassengerKind;
+        label: string;
+        readout: string | undefined;
+      }
+    | undefined;
   objective: Objective;
   passengerColor: string | undefined;
   passengerName: string | undefined;
@@ -128,6 +137,8 @@ export class Hud {
   private readonly fareFill = el("span", { class: "hud-fare-fill" });
   private readonly fareTime = outlined("hud-fare-time");
   private readonly fareRating = outlined("hud-fare-rating");
+  private readonly fareKind = el("span", { class: "hud-fare-kind", hidden: true });
+  private readonly fareReadout = el("span", { class: "hud-fare-readout", hidden: true });
   private readonly objectiveChip = el("div", { class: "hud-objective", "aria-live": "polite" });
   private readonly passengerName = el("span", { class: "hud-passenger-name ink", hidden: true });
   private readonly objectiveTitle = el("span", { class: "hud-objective-title ink" });
@@ -198,6 +209,7 @@ export class Hud {
     this.fareMeter.append(
       el("span", { class: "hud-fare-track" }, this.fareFill),
       el("span", { class: "hud-fare-row" }, this.fareTime, this.fareRating),
+      el("span", { class: "hud-fare-passenger" }, this.fareKind, this.fareReadout),
     );
     this.objectiveChip.append(
       this.objectiveAvatar,
@@ -559,12 +571,20 @@ export class Hud {
 
   private renderFare(fare: HudFrame["fare"]): void {
     this.fareMeter.hidden = !fare;
-    if (!fare) return;
+    if (!fare) {
+      delete this.fareMeter.dataset.passenger;
+      return;
+    }
     const share = fare.timeLimit > 0 ? Math.max(0, fare.timeLeft / fare.timeLimit) : 0;
     this.fareFill.style.transform = `scaleX(${share.toFixed(3)})`;
     setText(this.fareTime, formatClock(fare.timeLeft));
     setText(this.fareRating, fare.rating);
     this.fareMeter.dataset.rating = fare.rating.toLowerCase();
+    this.fareMeter.dataset.passenger = fare.passenger;
+    setText(this.fareKind, fare.label);
+    this.fareKind.hidden = fare.label === "";
+    setText(this.fareReadout, fare.readout ?? "");
+    this.fareReadout.hidden = fare.readout === undefined;
   }
 
   private renderObjective(
@@ -670,7 +690,6 @@ const TOUCH_CONTROLS: [string, string][] = [
   ["Drive", "Left thumb: drag anywhere on the left half"],
   ["Handbrake", "Hold DRIFT"],
   ["Crazy Dash", "Tap DASH"],
-  ["Crazy Hop", "Tap HOP"],
   ["Use item", "Tap ITEM"],
   ["Menu", "Pause button, top right"],
 ];
@@ -679,7 +698,6 @@ const CONTROLS: [string, string][] = [
   ["Drive", "W A S D / arrows · RT/LT + stick"],
   ["Handbrake", "Space · B"],
   ["Crazy Dash", "Shift · X"],
-  ["Crazy Hop", "E or Ctrl · A"],
   ["Use item", "Q · Y"],
   ["Next shift", "Enter · Start"],
   ["Menu", "Esc / P"],

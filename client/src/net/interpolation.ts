@@ -1,5 +1,4 @@
-import { TICK_DT } from "@taxiworld/shared";
-import { wrapAngle } from "../game/angles.ts";
+import { TICK_DT, wrapAngle } from "@taxiworld/shared";
 
 export interface Pose {
   x: number;

@@ -7,7 +7,13 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
-import { buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
+import {
+  buildTestCity,
+  buildTestRuntime,
+  profileFor,
+  regularCustomers,
+  seededRandom,
+} from "../test/fixtures.ts";
 import {
   carrying,
   deliver,
@@ -165,6 +171,7 @@ describe("Simulation party mode", () => {
     it("extends only that human's clock", () => {
       const { sim, cabs } = started(["a", "b"]);
       const [a, b] = cabs;
+      regularCustomers(sim);
       carrying(sim, a!);
       park(a!, dropoffOf(a!));
       const dropoff = ofKind(sim.step(), "dropoff")[0]!;
@@ -199,6 +206,7 @@ describe("Simulation party mode", () => {
     it("gives no time bonus on drop-off", () => {
       const { sim, cabs } = shared(["a", "b"]);
       const [a, b] = cabs;
+      regularCustomers(sim);
       carrying(sim, a!);
       const dropoff = ofKind(deliver(sim, a!), "dropoff")[0]!;
       expect(dropoff).toMatchObject({ timeBonus: 0, overtimeCut: 0 });
@@ -259,6 +267,20 @@ describe("Simulation party mode", () => {
         const events = deliver(sim, a);
         expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([a.net]);
         expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
+      });
+
+      it("ends a group fare without the bonus", () => {
+        const { sim, a } = overtime();
+        const next = 1 - a.fare!.destinationIndex;
+        const leg = {
+          destination: buildTestCity().landmarks[next]!,
+          destinationIndex: next,
+          distance: 500,
+        };
+        Object.assign(a.fare!, { passenger: "group", later: [leg], stops: 2 });
+        const [dropoff] = ofKind(deliver(sim, a), "dropoff");
+        expect(dropoff).toMatchObject({ passenger: "group", bonus: 0, stopsLeft: 0, next: null });
+        expect(a.fare).toBeNull();
       });
 
       it("clocks out when overtime runs out", () => {

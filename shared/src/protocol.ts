@@ -20,6 +20,7 @@ import {
 } from "./ads.ts";
 import { CAB_BODIES } from "./cabBuild.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
+import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
 import {
   PARTY,
   PARTY_BOT_LEVELS,
@@ -39,7 +40,6 @@ export const inputSchema = z.object({
   throttle: z.number().min(-1).max(1),
   steer: z.number().min(-1).max(1),
   handbrake: z.boolean(),
-  hop: z.boolean(),
   dash: z.boolean(),
 });
 export type InputMessage = z.infer<typeof inputSchema>;
@@ -162,6 +162,7 @@ export interface CarView {
   onShift: boolean;
   parked: boolean;
   airborne: boolean;
+  vip: boolean;
   tier: CabTier;
   effects: EffectKind[];
 }
@@ -182,6 +183,8 @@ export interface CustomerView {
   y: number;
   color: CustomerColor;
   destination: number;
+  passenger: PassengerKind;
+  stops: number;
 }
 
 export interface ParcelView {
@@ -233,6 +236,9 @@ export interface SelfState {
     timeLeft: number;
     timeLimit: number;
     tips: number;
+    passenger: PassengerKind;
+    bonus: number;
+    stopsLeft: number;
   };
   item: ItemId | null;
   effects: ActiveEffect[];
@@ -285,7 +291,17 @@ export type TrafficTuple =
 
 const TRAFFIC_KNOCKED = 1;
 const TRAFFIC_DECK = 2;
-export type CustomerTuple = [id: number, x: number, y: number, color: number, destination: number];
+export type CustomerTuple =
+  | [id: number, x: number, y: number, color: number, destination: number]
+  | [
+      id: number,
+      x: number,
+      y: number,
+      color: number,
+      destination: number,
+      passenger: number,
+      stops: number,
+    ];
 export type ParcelTuple = [id: number, x: number, y: number];
 export type SlickTuple = [id: number, x: number, y: number, remaining: number];
 export type PigeonTuple = [id: number, x: number, y: number, target: number];
@@ -308,7 +324,14 @@ export interface SnapshotMessage {
   s: SelfState;
 }
 
-const CAR_FLAGS = { drifting: 1, hasFare: 2, onShift: 4, parked: 8, airborne: 16 } as const;
+const CAR_FLAGS = {
+  drifting: 1,
+  hasFare: 2,
+  onShift: 4,
+  parked: 8,
+  airborne: 16,
+  vip: 32,
+} as const;
 const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
 
 const cm = (value: number) => Math.round(value * 100) / 100;
@@ -329,7 +352,8 @@ export function encodeCar(car: CarView): CarTuple {
     (car.hasFare ? CAR_FLAGS.hasFare : 0) |
     (car.onShift ? CAR_FLAGS.onShift : 0) |
     (car.parked ? CAR_FLAGS.parked : 0) |
-    (car.airborne ? CAR_FLAGS.airborne : 0);
+    (car.airborne ? CAR_FLAGS.airborne : 0) |
+    (car.vip ? CAR_FLAGS.vip : 0);
   return [
     car.net,
     cm(car.x),
@@ -369,6 +393,7 @@ export function decodeCar([
     onShift: (flags & CAR_FLAGS.onShift) !== 0,
     parked: (flags & CAR_FLAGS.parked) !== 0,
     airborne: (flags & CAR_FLAGS.airborne) !== 0,
+    vip: (flags & CAR_FLAGS.vip) !== 0,
     tier: TIER_NAMES[tier] ?? "plain",
     effects: effectsFromBits(effects),
   };
@@ -381,13 +406,15 @@ export function encodeTraffic(car: TrafficView): TrafficTuple {
 }
 
 export function encodeCustomer(customer: CustomerView): CustomerTuple {
-  return [
+  const base: [number, number, number, number, number] = [
     customer.id,
     cm(customer.x),
     cm(customer.y),
     CUSTOMER_COLORS.indexOf(customer.color),
     customer.destination,
   ];
+  if (customer.passenger === "regular" && customer.stops === 1) return base;
+  return [...base, PASSENGER_KINDS.indexOf(customer.passenger), customer.stops];
 }
 
 export function encodeParcel(parcel: ParcelView): ParcelTuple {
@@ -415,6 +442,7 @@ export function encodeSelf(self: SelfState): SelfState {
       ...self.fare,
       timeLeft: cm(self.fare.timeLeft),
       timeLimit: cm(self.fare.timeLimit),
+      bonus: cm(self.fare.bonus),
     },
     effects: self.effects.map((effect) => ({ kind: effect.kind, remaining: cm(effect.remaining) })),
   };
@@ -450,12 +478,14 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       knocked: (flags & TRAFFIC_KNOCKED) !== 0,
       deck: (flags & TRAFFIC_DECK) !== 0,
     })),
-    customers: message.u.map(([id, x, y, color, destination]) => ({
+    customers: message.u.map(([id, x, y, color, destination, passenger, stops]) => ({
       id,
       x,
       y,
       color: CUSTOMER_COLORS[color] ?? "red",
       destination,
+      passenger: PASSENGER_KINDS[passenger ?? 0] ?? "regular",
+      stops: stops ?? 1,
     })),
     parcels: message.p.map(([id, x, y]) => ({ id, x, y })),
     slicks: message.o.map(([id, x, y, remaining]) => ({ id, x, y, remaining })),
@@ -470,7 +500,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
 export type SpinCause = "slick" | "pigeon";
 
 export type GameEvent =
-  | { kind: "pickup"; net: number; customerId: number }
+  | { kind: "pickup"; net: number; customerId: number; passenger: PassengerKind; stops: number }
   | {
       kind: "dropoff";
       net: number;
@@ -478,7 +508,14 @@ export type GameEvent =
       earned: number;
       timeBonus: number;
       overtimeCut: number;
+      passenger: PassengerKind;
+      tips: number;
+      bonus: number;
+      stopsLeft: number;
+      next: number | null;
     }
+  | { kind: "scare"; net: number; bonus: number }
+  | { kind: "sight"; net: number; landmark: number; amount: number; bonus: number }
   | { kind: "fareFailed"; net: number }
   | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number }
   | { kind: "splash"; net: number }

@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from "three";
-import { nameFromSeed, type Vec2 } from "@taxiworld/shared";
+import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
 import type { Cue, Sound } from "../audio/sound.ts";
 import {
   ceremonyFrame,
@@ -9,6 +9,7 @@ import {
   type CeremonyPlan,
 } from "../game/ceremony.ts";
 import { dropoffBreakdown, fareQuote, type DropoffResult } from "../game/presentation.ts";
+import { passengerLabel, pickupPitch } from "../game/passengerCopy.ts";
 import { SpeechPicker, hailShown, type SpeechMoment } from "../game/speech.ts";
 import { CameraMoments, type MomentPose } from "../render/cameraMoments.ts";
 import { toScene } from "../render/coords.ts";
@@ -61,7 +62,6 @@ export class Presentation {
   private rider: RiderLine | undefined;
   private wasOnShift = false;
   private shifts = 0;
-  private fareTips = 0;
   private countdownBeat = -1;
 
   constructor(
@@ -76,8 +76,7 @@ export class Presentation {
     this.wasOnShift = resumed;
   }
 
-  shift(onShift: boolean, tips: number | undefined, time: number): void {
-    if (tips !== undefined) this.fareTips = tips;
+  shift(onShift: boolean, time: number): void {
     if (onShift && !this.wasOnShift && !this.synced)
       this.begin(this.shifts === 0 ? "first" : "next", time);
     if (!onShift && this.wasOnShift) this.end();
@@ -95,9 +94,20 @@ export class Presentation {
     return ceremony ? ceremonyFrame(ceremony.plan, time - ceremony.started).inputLocked : false;
   }
 
-  pickup(time: number, customerId: number, from: Vec2, to: Vec2, destination: string): void {
-    this.fareTips = 0;
-    const callout = pickupCallout(fareQuote(from, to), destination);
+  pickup(
+    time: number,
+    customerId: number,
+    from: Vec2,
+    to: Vec2,
+    destination: string,
+    passenger: PassengerKind,
+    stops: number,
+  ): void {
+    const pitch = pickupPitch(passenger, stops);
+    const passengerLine = pitch
+      ? `${passengerLabel(passenger).toUpperCase()}: ${pitch}`
+      : undefined;
+    const callout = pickupCallout(fareQuote(from, to, passenger), destination, passengerLine);
     this.callouts.push(callout, time);
     this.say("board", customerId, time + callout.seconds * CALLOUT_FADE, nameFromSeed(customerId));
     this.moments.punch(time);
@@ -105,10 +115,9 @@ export class Presentation {
   }
 
   dropoff(time: number, result: DropoffResult): void {
-    const callout = dropoffCallout(dropoffBreakdown(result, this.fareTips));
+    const callout = dropoffCallout(dropoffBreakdown(result));
     this.callouts.push(callout, time);
     this.say("thanks", Math.round(result.earned * 100), time + callout.seconds * CALLOUT_FADE);
-    this.fareTips = 0;
     this.moments.punch(time);
     this.sound.cue("kaching");
   }

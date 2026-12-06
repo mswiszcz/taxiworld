@@ -10,7 +10,7 @@ import type { HostedWorldOptions } from "./types.ts";
 const runtime = buildTestRuntime();
 const party = { roundSeconds: 1, hardCapSeconds: 2, countdownSeconds: 0, sharedClock: false };
 
-const input = { t: "input", throttle: 1, steer: 0, handbrake: false, hop: false, dash: false };
+const input = { t: "input", throttle: 1, steer: 0, handbrake: false, dash: false };
 
 let host: InProcessWorldHost;
 let shifts: { record: Mock<ShiftSink["record"]> };
