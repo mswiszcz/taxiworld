@@ -12,10 +12,12 @@ import {
 } from "three";
 import type { BakedModel } from "./modelBake.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
+import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
 import { plantVariation } from "./vegetation.ts";
 import { withVertexAo } from "./vertexAo.ts";
 
 const RECULL_DISTANCE = 8;
+const SIGNAL_TICKS_PER_SECOND = 4;
 const UP = new Vector3(0, 1, 0);
 
 export function batchFor(
@@ -51,6 +53,12 @@ function parts(
   return found;
 }
 
+interface Signal {
+  glowId: number;
+  plan: SignalPlan;
+  aspect: SignalAspect;
+}
+
 export class StreetLife {
   readonly root = new Group();
   readonly items: readonly ScatterItem[];
@@ -61,6 +69,9 @@ export class StreetLife {
   private readonly near: boolean[] = [];
   private readonly far: boolean[] = [];
   private readonly broken = new Set<number>();
+  private readonly signals: Signal[] = [];
+  private readonly lamps: Partial<Record<SignalAspect, number>> = {};
+  private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
   private readonly radiusSq: number;
   private readonly lodSq: number;
@@ -84,8 +95,14 @@ export class StreetLife {
       usable.length,
       withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
     );
-    const lit = usable.filter((item) => glows.has(item.kind)).length;
-    const glow = batchFor(glows, lit, new MeshBasicMaterial({ map: atlas }));
+    const glow = batchFor(
+      glows,
+      usable.filter((item) => glows.has(item.kind) || item.signal).length,
+      new MeshBasicMaterial({ map: atlas }),
+    );
+    for (const [aspect, name] of Object.entries(SIGNAL_LAMPS)) {
+      this.lamps[aspect as SignalAspect] = glow.ids.get(name);
+    }
     this.mesh = solid.mesh;
     this.glow = glow.mesh;
     this.mesh.castShadow = shadows;
@@ -102,6 +119,7 @@ export class StreetLife {
       if (tint) this.mesh.setColorAt(id, tint);
       const glowGeometry = glow.ids.get(item.kind);
       if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
+      else if (item.signal) this.addSignal(id, item.signal);
       this.placements.push({
         position,
         heading: item.heading,
@@ -124,7 +142,19 @@ export class StreetLife {
   setBroken(id: number, broken: boolean): void {
     if (broken) this.broken.add(id);
     else this.broken.delete(id);
-    this.mesh.setVisibleAt(id, this.near[id]! && !broken);
+    this.show(id, this.near[id]! && !broken);
+  }
+
+  cycleSignals(time: number): void {
+    const tick = Math.floor(time * SIGNAL_TICKS_PER_SECOND);
+    if (tick === this.lastSignalTick) return;
+    this.lastSignalTick = tick;
+    for (const signal of this.signals) {
+      const aspect = signalAspect(time, signal.plan);
+      if (aspect === signal.aspect) continue;
+      signal.aspect = aspect;
+      this.glow.setGeometryIdAt(signal.glowId, this.lamps[aspect]!);
+    }
   }
 
   setGrowth(id: number, growth: number): void {
@@ -160,6 +190,15 @@ export class StreetLife {
       mesh.dispose();
       (mesh.material as Material).dispose();
     }
+  }
+
+  private addSignal(id: number, plan: SignalPlan): void {
+    const aspect = signalAspect(0, plan);
+    const lamp = this.lamps[aspect];
+    if (lamp === undefined) return;
+    const glowId = this.glow.addInstance(lamp);
+    this.glowIds.set(id, glowId);
+    this.signals.push({ glowId, plan, aspect });
   }
 
   private show(id: number, visible: boolean): void {

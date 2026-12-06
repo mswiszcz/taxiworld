@@ -32,9 +32,16 @@ export interface MarkingStrip {
   road: Road;
 }
 
+export interface ZebraCrossing {
+  centre: Vec2;
+  tangent: Vec2;
+  kerbs: readonly [low: number, high: number];
+}
+
 export interface MarkingLayout {
   strips: MarkingStrip[];
   decals: DecalPlacement[];
+  crossings: ZebraCrossing[];
 }
 
 export interface Junction {
@@ -102,6 +109,8 @@ export interface OutgoingArm {
   length: number;
   half: number;
   angle: number;
+  inbound: boolean;
+  path: Vec2[];
 }
 
 export function outgoingArms(junction: Junction): OutgoingArm[] {
@@ -112,12 +121,16 @@ export function outgoingArms(junction: Junction): OutgoingArm[] {
     const half = road.width / 2;
     line.forEach((vertex, i) => {
       if (vertex[0] !== jx || vertex[1] !== jy) return;
-      for (const nb of [line[i - 1], line[i + 1]]) {
+      for (const [nb, leaving, path] of [
+        [line[i - 1], false, line.slice(0, i + 1).reverse()],
+        [line[i + 1], true, line.slice(i)],
+      ] as const) {
         if (!nb) continue;
         const length = Math.hypot(nb[0] - jx, nb[1] - jy);
         if (length < 1e-6) continue;
         const [ux, uy] = direction(junction.point, nb);
-        arms.push({ road, ux, uy, length, half, angle: Math.atan2(uy, ux) });
+        const inbound = !(road.oneway && leaving);
+        arms.push({ road, ux, uy, length, half, angle: Math.atan2(uy, ux), inbound, path });
       }
     });
   }
@@ -131,7 +144,7 @@ export function isContinuation(junction: Junction): boolean {
   return arms[0]!.ux * arms[1]!.ux + arms[0]!.uy * arms[1]!.uy <= -0.82;
 }
 
-function isTrueCrossing(junction: Junction): boolean {
+export function isTrueCrossing(junction: Junction): boolean {
   if (junction.arms < 3) return false;
   const arms = outgoingArms(junction);
   for (let i = 0; i < arms.length; i++) {
@@ -315,7 +328,7 @@ export function roadMarkings(roads: readonly Road[]): MarkingLayout {
   const segGrid = buildJoiningGrid(roads);
   const strips: MarkingStrip[] = [];
   const decals: DecalPlacement[] = [];
-  const crossings: { point: Vec2; junction: Junction }[] = [];
+  const crossings: { point: Vec2; junction: Junction; zebra: ZebraCrossing }[] = [];
   roads.forEach((road, roadIdx) => {
     if (!MARKED.has(road.kind)) return;
     const line = dedupe(road.points);
@@ -406,7 +419,11 @@ export function roadMarkings(roads: readonly Road[]): MarkingLayout {
             exclude,
           );
         if (crowded || hitsOther) continue;
-        crossings.push({ point: checkPt, junction });
+        crossings.push({
+          point: checkPt,
+          junction,
+          zebra: { centre: point, tangent: [tx, ty], kerbs: [vMin, vMax] },
+        });
         const { strips: zStrips, spanMin, spanMax } = zebraSpan(road, point, tx, ty, vMin, vMax);
         strips.push(...zStrips);
         const clearOfOthers: Clear = (p) => !landsOnOtherRoad(segGrid, road, p, 0.5, exclude);
@@ -470,7 +487,11 @@ export function roadMarkings(roads: readonly Road[]): MarkingLayout {
     }
   });
   for (const junction of junctions.values()) decals.push(...crossingHatch(junction));
-  return { strips, decals: dropBlockedManholes(decals, strips) };
+  return {
+    strips,
+    decals: dropBlockedManholes(decals, strips),
+    crossings: crossings.map(({ zebra }) => zebra),
+  };
 }
 
 export function freeIntervals(

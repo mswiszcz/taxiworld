@@ -102,6 +102,8 @@ import {
   outgoingArms,
   roadMarkings,
   type MarkingColor,
+  type MarkingLayout,
+  type ZebraCrossing,
 } from "./streetMarkings.ts";
 import { mountWallAds, type WallAdMount } from "./buildings/wallAds.ts";
 import { waterfrontGeometry } from "./waterfrontGeometry.ts";
@@ -281,6 +283,7 @@ export interface CityGeometry {
   bankPaving: BufferGeometry | undefined;
   roads: BufferGeometry | undefined;
   markings: BufferGeometry | undefined;
+  crossings: readonly ZebraCrossing[];
   bridges: BufferGeometry | undefined;
   water: BufferGeometry | undefined;
   ramps: BufferGeometry | undefined;
@@ -314,6 +317,7 @@ export function buildCityGeometry(
     city.buildings.flatMap((b, i) => (skipped.has(i) ? [] : [b.footprint])),
   );
   const snappedRoads = snapRoadEndpoints(city.roads, (x, y) => buildingPolys.contains(x, y));
+  const markings = roadMarkings(snappedRoads);
   const roadWidths = buildRoadWidths(snappedRoads);
   const roadIndex = new DrivableRoadIndex(snappedRoads, roadWidths.effWidth);
   const plazas = new PolygonGrid(
@@ -375,7 +379,8 @@ export function buildCityGeometry(
     ),
     ...banks,
     roads,
-    markings: buildMarkings(snappedRoads, surface, plazas, buildingPolys),
+    markings: buildMarkings(markings, surface, plazas, buildingPolys),
+    crossings: markings.crossings,
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     water: buildWater(water, surface),
     ramps: buildRamps(ramps, surface),
@@ -2704,14 +2709,13 @@ function buildRoads(
 }
 
 function buildMarkings(
-  roads: readonly Road[],
+  { strips, decals }: MarkingLayout,
   surface: CitySurface,
   plazas: PolygonGrid,
   buildingPolys: PolygonGrid,
 ): BufferGeometry | undefined {
   const { u0, v0, u1, v1 } = uvRect("solid");
   const builder = new RibbonBuilder(false, [(u0 + u1) / 2, (v0 + v1) / 2]);
-  const { strips, decals } = roadMarkings(roads);
   const covered = (road: Pick<Road, "bridge">, x: number, y: number): boolean =>
     !road.bridge && (plazas.contains(x, y) || buildingPolys.contains(x, y));
   for (const strip of strips) {

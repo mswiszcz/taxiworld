@@ -64,6 +64,7 @@ import {
   rectsGeometry,
   setHaze,
 } from "./skyline.ts";
+import { SIGNAL_LAMPS } from "./signals.ts";
 import { StreetLife } from "./streetLife.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -82,6 +83,7 @@ export const CITY_MODELS: readonly string[] = [
   "palace_pinnacle",
   ...SCATTER_KINDS,
   ...FAR_LOD_KINDS.map(farModelName),
+  ...Object.values(SIGNAL_LAMPS),
   ...SMASHABLE_KINDS,
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
@@ -412,10 +414,15 @@ export class CityView {
       { isFree: (x, y, r) => !world.isBlocked(x, y, r) && !world.isInWater(x, y) },
       settings.density,
       keepouts,
+      geometry.crossings,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();
-    for (const name of [...SCATTER_KINDS, ...FAR_LOD_KINDS.map(farModelName)]) {
+    for (const name of [
+      ...SCATTER_KINDS,
+      ...FAR_LOD_KINDS.map(farModelName),
+      ...Object.values(SIGNAL_LAMPS),
+    ]) {
       const model = models.get(name);
       if (model) scatterModels.set(name, bakeModel(model));
     }
@@ -474,6 +481,7 @@ export class CityView {
     this.water.offset.set(time * 0.022, time * 0.008);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
+    this.streetLife.cycleSignals(time);
     this.ambience.update(time);
   }
 

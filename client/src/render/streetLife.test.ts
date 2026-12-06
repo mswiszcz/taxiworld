@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { BakedModel } from "./modelBake.ts";
 import type { ScatterItem } from "./scatter.ts";
+import { signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
 import { StreetLife } from "./streetLife.ts";
 
 function geometry(vertices: number): BufferGeometry {
@@ -29,7 +30,12 @@ const models = new Map<string, BakedModel>([
   ["tree_round", { solid: geometry(NEAR), glow: undefined }],
   ["tree_round_far", { solid: geometry(FAR), glow: undefined }],
   ["lamp_post", { solid: geometry(12), glow: geometry(6) }],
+  ["traffic_light", { solid: geometry(21), glow: undefined }],
+  ["signal_red", { solid: undefined, glow: geometry(3) }],
+  ["signal_amber", { solid: undefined, glow: geometry(4) }],
+  ["signal_green", { solid: undefined, glow: geometry(5) }],
 ]);
+const LAMP_VERTICES: Record<SignalAspect, number> = { red: 3, amber: 4, green: 5 };
 
 const tree: ScatterItem = { kind: "tree_round", position: [0, 0], heading: 0 };
 const lamp: ScatterItem = { kind: "lamp_post", position: [3, 0], heading: 0 };
@@ -41,8 +47,11 @@ function build(items: readonly ScatterItem[], lodDistance = 80, radius = 300) {
     lodDistance,
   });
   const solid = life.root.children[0] as BatchedMesh;
+  const glow = life.root.children[1] as BatchedMesh;
   const vertices = (id: number) => solid.getGeometryRangeAt(solid.getGeometryIdAt(id)).vertexCount;
-  return { life, solid, vertices };
+  const glowVertices = (id: number) =>
+    glow.getGeometryRangeAt(glow.getGeometryIdAt(id)).vertexCount;
+  return { life, solid, glow, vertices, glowVertices };
 }
 
 const eye = (distance: number) => new Vector3(0, 0, -distance);
@@ -129,6 +138,79 @@ describe("StreetLife", () => {
       const scale = (id: number) =>
         new Vector3().setFromMatrixScale(solid.getMatrixAt(id, new Matrix4()));
       expect(scale(0).x).not.toBeCloseTo(scale(1).x, 3);
+    });
+  });
+
+  describe("with a lamp post that is smashed", () => {
+    it("takes its glow down with it and brings it back when restored", () => {
+      const { life, glow } = build([lamp]);
+      life.update(eye(20));
+      life.setBroken(0, true);
+      expect(glow.getVisibleAt(0)).toBe(false);
+      life.setBroken(0, false);
+      expect(glow.getVisibleAt(0)).toBe(true);
+    });
+  });
+
+  describe("with a traffic light", () => {
+    const plan: SignalPlan = { offset: 4, group: 0 };
+    const light: ScatterItem = {
+      kind: "traffic_light",
+      position: [0, 0],
+      heading: 0,
+      signal: plan,
+    };
+    const lampVertices = (time: number) => LAMP_VERTICES[signalAspect(time, plan)];
+
+    it("lights the lamp of the aspect it starts on", () => {
+      const { glow, glowVertices } = build([light]);
+      expect(glow.instanceCount).toBe(1);
+      expect(glowVertices(0)).toBe(lampVertices(0));
+    });
+
+    it("changes lamp as time passes", () => {
+      const { life, glowVertices } = build([light]);
+      const seen = new Set<number>();
+      for (let time = 0; time < 40; time += 1) {
+        life.cycleSignals(time);
+        expect(glowVertices(0)).toBe(lampVertices(time));
+        seen.add(glowVertices(0));
+      }
+      expect(seen).toEqual(new Set([3, 4, 5]));
+    });
+
+    it("shows the other lamp on the crossing street's light", () => {
+      const across: ScatterItem = { ...light, signal: { ...plan, group: 1 } };
+      const { life, glowVertices } = build([light, across]);
+      life.cycleSignals(2);
+      expect(glowVertices(0)).not.toBe(glowVertices(1));
+    });
+
+    it("hides its lamp while smashed", () => {
+      const { life, glow } = build([light]);
+      life.update(eye(20));
+      life.setBroken(0, true);
+      expect(glow.getVisibleAt(0)).toBe(false);
+    });
+
+    it("keeps the pole when the lamp models are missing", () => {
+      const bare = new Map(models);
+      for (const name of ["signal_red", "signal_amber", "signal_green"]) bare.delete(name);
+      const life = new StreetLife([light], bare, new Texture(), () => 0, {
+        radius: 300,
+        shadows: false,
+        lodDistance: 80,
+      });
+      expect(() => life.cycleSignals(5)).not.toThrow();
+      expect(life.items).toHaveLength(1);
+    });
+  });
+
+  describe("without any traffic lights", () => {
+    it("has nothing to cycle", () => {
+      const { life, glow } = build([lamp]);
+      life.cycleSignals(12);
+      expect(glow.instanceCount).toBe(1);
     });
   });
 });

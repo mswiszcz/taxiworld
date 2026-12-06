@@ -19,7 +19,9 @@ import {
   tangentAt,
 } from "./cityMath.ts";
 import { facadeStyle } from "./facades.ts";
-import { findJunctions } from "./streetMarkings.ts";
+import { placeJunctionFurniture, type FurnitureSite } from "./junctionFurniture.ts";
+import type { SignalPlan } from "./signals.ts";
+import { findJunctions, type Junction, type ZebraCrossing } from "./streetMarkings.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
@@ -38,6 +40,11 @@ export const SCATTER_KINDS = [
   "bench",
   "bus_stop",
   "planter",
+  "traffic_light",
+  "guard_rail",
+  "street_sign",
+  "banner_pole",
+  "bike_rack",
 ] as const;
 export type ScatterKind = (typeof SCATTER_KINDS)[number];
 
@@ -54,6 +61,7 @@ export interface ScatterItem {
   kind: ScatterKind;
   position: Vec2;
   heading: number;
+  signal?: SignalPlan;
 }
 
 export interface ScatterWorld {
@@ -84,6 +92,11 @@ export const RADIUS: Record<ScatterKind, number> = {
   bench: 1.1,
   bus_stop: 2,
   planter: 1.2,
+  traffic_light: 0.5,
+  guard_rail: 1,
+  street_sign: 0.35,
+  banner_pole: 0.5,
+  bike_rack: 0.7,
 };
 
 const ROAD_CLEARANCE: Record<ScatterKind, number> = {
@@ -100,6 +113,11 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   bench: 0.8,
   bus_stop: 0.5,
   planter: 0.8,
+  traffic_light: 0.4,
+  guard_rail: 0.3,
+  street_sign: 0.4,
+  banner_pole: 0.4,
+  bike_rack: 0.5,
 };
 
 const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
@@ -124,6 +142,7 @@ interface RoadSideRule {
   dense: boolean;
   uniform?: number;
   lined?: number;
+  pavement?: number;
 }
 
 const plazaPlanter = (unit: number): ScatterKind => (unit < 0.5 ? "planter" : "flower_planter");
@@ -137,7 +156,10 @@ const treeKind = (unit: number): ScatterKind =>
         ? "tree_small"
         : "tree_tall";
 
-const ROAD_RULES: readonly RoadSideRule[] = [
+const BANNER_PAVEMENT = 1.8;
+const RACK_PAVEMENT = 2.6;
+
+const CIVIC_RULES: readonly RoadSideRule[] = [
   {
     kinds: ["major"],
     spacing: 190,
@@ -170,6 +192,33 @@ const ROAD_RULES: readonly RoadSideRule[] = [
     pick: () => "post_box",
     salt: 6,
     dense: false,
+  },
+];
+
+const ROAD_RULES: readonly RoadSideRule[] = [
+  {
+    kinds: ["major"],
+    spacing: 70,
+    start: 35,
+    offset: 0.9,
+    keep: 0.4,
+    sides: "one",
+    pick: () => "banner_pole",
+    salt: 8,
+    dense: false,
+    pavement: BANNER_PAVEMENT,
+  },
+  {
+    kinds: ["major", "minor"],
+    spacing: 55,
+    start: 20,
+    offset: 1.4,
+    keep: 0.35,
+    sides: "one",
+    pick: () => "bike_rack",
+    salt: 9,
+    dense: false,
+    pavement: RACK_PAVEMENT,
   },
   {
     kinds: ["major", "minor"],
@@ -276,7 +325,7 @@ const PARK_GRID_KEEP = 0.75;
 const PARK_BUSH_SHARE = 0.2;
 const FLOWER_BED_AREA = 1500;
 
-class Placer {
+class Placer implements FurnitureSite {
   private readonly items: ScatterItem[] = [];
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
   private readonly roads = new SpatialGrid<[Vec2, Vec2, number, Road]>(32);
@@ -286,6 +335,7 @@ class Placer {
   private readonly keepouts = new SpatialGrid<Keepout>(32);
   private readonly ramps: RampProp[];
   private readonly shopBuildings: ReadonlySet<number>;
+  readonly junctionNodes: Junction[];
 
   constructor(
     city: ScatterCity,
@@ -322,7 +372,8 @@ class Placer {
         (x, y) => this.footprints.containing(x, y).length > 0 || areas.containing(x, y).length > 0,
       ).map((patch) => patch.ring),
     );
-    for (const junction of findJunctions(snappedRoads).values()) {
+    this.junctionNodes = [...findJunctions(snappedRoads).values()];
+    for (const junction of this.junctionNodes) {
       this.addKeepout({ position: junction.point, radius: JUNCTION_KEEPOUT });
     }
     for (const landmark of city.landmarks) {
@@ -361,9 +412,15 @@ class Placer {
     return true;
   }
 
-  place(kind: ScatterKind, position: Vec2, heading: number): boolean {
+  standOff(kind: ScatterKind): number {
+    return standOff(kind);
+  }
+
+  place(kind: ScatterKind, position: Vec2, heading: number, signal?: SignalPlan): boolean {
     if (!this.fits(kind, position)) return false;
-    const item = { kind, position, heading };
+    const item: ScatterItem = signal
+      ? { kind, position, heading, signal }
+      : { kind, position, heading };
     this.items.push(item);
     this.occupied.insertBox(position[0], position[1], position[0], position[1], item);
     return true;
@@ -467,22 +524,34 @@ export function scatterStreetLife(
   world: ScatterWorld,
   density = 1,
   keepouts: readonly Keepout[] = [],
+  crossings: readonly ZebraCrossing[] = [],
 ): ScatterItem[] {
   const placer = new Placer(city, world, keepouts);
   for (const area of city.areas) {
     if (area.kind === "park") placeInPark(placer, area, density);
     if (area.kind === "plaza") placeInPlaza(placer, area, density);
   }
-  for (const rule of ROAD_RULES) {
-    for (const road of city.roads) {
-      if (road.bridge || !rule.kinds.includes(road.kind)) continue;
-      placeAlongRoad(placer, road, rule, density);
-    }
-  }
+  placeRoadRules(placer, city.roads, CIVIC_RULES, density);
+  placeJunctionFurniture(placer, placer.junctionNodes, crossings);
+  placeRoadRules(placer, city.roads, ROAD_RULES, density);
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
   }
   return placer.placed;
+}
+
+function placeRoadRules(
+  placer: Placer,
+  roads: readonly Road[],
+  rules: readonly RoadSideRule[],
+  density: number,
+): void {
+  for (const rule of rules) {
+    for (const road of roads) {
+      if (road.bridge || !rule.kinds.includes(road.kind)) continue;
+      placeAlongRoad(placer, road, rule, density);
+    }
+  }
 }
 
 function keepRate(keep: number, dense: boolean, density: number): number {
@@ -520,11 +589,15 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
           : hash2(baseX, baseY, rule.salt + 100);
       const kind = rule.pick(unit);
       const offset = road.width / 2 + Math.max(rule.offset, standOff(kind));
-      placer.place(
-        kind,
-        [px - ty * side * offset, py + tx * side * offset],
-        Math.atan2(-tx * side, ty * side),
-      );
+      const x = px - ty * side * offset;
+      const y = py + tx * side * offset;
+      if (
+        rule.pavement !== undefined &&
+        placer.buildingAlong(x, y, -ty * side, tx * side, rule.pavement) !== undefined
+      ) {
+        continue;
+      }
+      placer.place(kind, [x, y], Math.atan2(-tx * side, ty * side));
     }
   }
 }
