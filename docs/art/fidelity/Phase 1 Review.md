@@ -109,7 +109,7 @@ GPU ms is the sum of the timed passes (`scene`, `gtao`, `bloom`, `output`/`grade
 
 - Every profile holds the display's 75 Hz (13.3 ms per frame, p99 13.4 ms) on the M3 Pro, standing still and during a 20 s, 480 m dev-camera flight on desktop. A real 30 s drive was not possible: the only game server on this machine belongs to another session.
 - Phone renders one pass (`scene` only); desktop renders four (`scene`, `gtao`, `bloom`, `output`).
-- Phone GPU time is about 40 % lower (corner 7.6 → 4.5 ms): the `light` composer is gone. Desktop is about 32 % cheaper on corner and pickup, mostly from ground culling. On this head, phone and low `scene` time is 0.8–1.2 ms higher than on the first Phase 1 capture (`519bc6c`); it is not caused by the halo or reflection constants of this pass (checked by reverting them), so it came in with the review-fix commits.
+- Phone GPU time is about 40 % lower (corner 7.6 → 4.5 ms): the `light` composer is gone. Desktop is about 32 % cheaper on corner and pickup, mostly from ground culling. An apparent 0.8–1.2 ms rise of phone and low `scene` time between `519bc6c` and the review-fix head was a measurement artefact, not a code regression: every commit from `1fc7c15` (before the review fixes) through each review-fix commit to the head measures the same, phone 4.3–5.1 ms and low 3.5–4.3 ms on corner and pickup, with 0.3 ms run-to-run noise (`519bc6c` and the head interleaved three times: phone 4.3–5.0 against 4.7–5.0, low 3.5–4.0 against 3.6–4.3). Compare builds only in interleaved runs with the display awake (see [[#Known gaps]]).
 
 ### Storefront shimmer
 
@@ -148,6 +148,7 @@ Test on the Poco M7 (phone and low class) and the OnePlus 15R. Use a normal shif
 ## Known gaps
 
 - **Headless captures lie about storefronts.** SwiftShader draws the shop atlas as pixel noise; the real GPU draws it clean. The shop packs have no alpha at all (lossy WebP, no alpha chunk), so the "dithered alpha" seen in the surfaces track is a SwiftShader sampling artefact, not an upload, premultiply, mipmap or atlas fault. Judge storefronts only on real-GPU or phone captures.
+- **A sleeping display stops `requestAnimationFrame` in headed Chrome**, so awaited evals hang and the readiness poll never ends. `caffeinate -d` only prevents sleep; wake the display first with `caffeinate -u -t 3`. GPU times drift by about 1 ms between sessions, so only interleaved A/B runs count.
 - **Row 6, hero cab, still fails everywhere** (the cab is 23–25 % of frame height against 45–55 %). That is by decision: no closer chase framing in Phase 1.
 - **Row 5, saturation, fails on corner** (10–11 % of pixels against 30–40 %). The corner street is mostly cream stone, lilac road and pale pavement. More colour needs saturated props, signs and shopfronts, not a stronger grade.
 - **Open-sky presets are overbright.** Air's median luma is 0.59–0.65 and 13–15 % of its pixels are above 0.85 (target ≤ 9 %); traffic's median is 0.55–0.56 (target ≤ 0.55). Sunlit pavements and roofs sit right at L 0.85 under the higher sun. Corner and pickup need those pavements to reach their highlight target, so lowering them trades one preset against the other. Air scores 11/18 against 11–13 in Phase 0.
