@@ -134,24 +134,26 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] {
     (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
   );
   const from: Vec2 = [cab.x, cab.y];
-  for (const turn of ROUTE_BEARINGS) {
-    const heading = cab.heading + turn;
+  const toward = (bearing: number): Vec2[] => {
+    const heading = cab.heading + bearing;
     const path = graph.path(from, [
       cab.x + Math.cos(heading) * ROUTE_AHEAD,
       cab.y + Math.sin(heading) * ROUTE_AHEAD,
     ]);
-    const points: Vec2[] = [from, ...(path ?? [])];
-    if (
-      routeTurns(points).some(
-        (corner) => corner.along >= ROUTE_TURN_FROM && corner.along <= SIGN_RANGE,
-      )
-    ) {
+    return [from, ...(path ?? [])];
+  };
+  for (const bearing of ROUTE_BEARINGS) {
+    const points = toward(bearing);
+    const turns = routeTurns(points);
+    if (turns.some((turn) => turn.along >= ROUTE_TURN_FROM && turn.along <= SIGN_RANGE)) {
+      console.info(
+        `route fx: bearing ${bearing} rad turns ${ROUTE_TURN_FROM}-${SIGN_RANGE} m ahead`,
+      );
       return points;
     }
   }
-  throw new Error(
-    `route fx: no route from the cab turns ${ROUTE_TURN_FROM}-${SIGN_RANGE} m ahead on any of ${ROUTE_BEARINGS.length} bearings`,
-  );
+  console.warn(`route fx: no bearing turns within ${SIGN_RANGE} m, showing the straight route`);
+  return toward(0);
 }
 
 function props(
