@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
     Builder,
     bake_vertex_ao,
+    bake_vertex_ao_groups,
     beam,
     box,
     clear_materials,
@@ -78,6 +79,14 @@ def driver():
         spikes.add(box((0.14, 0.13, h), (x, y, 0.9 + h / 2), rot=("Y", -0.35)), mats["hair"])
     spikes.object("hair_spiky", root)
     return root
+
+
+def bake_driver_ao(root):
+    parts = {child.name: [child] for child in root.children}
+    worn = [name for name in parts if name.startswith(("hat_", "hair_"))]
+    fixed = [parts[name][0] for name in parts if name not in worn]
+    groups = [(fixed, fixed)] + [(parts[name], fixed + parts[name]) for name in worn]
+    bake_vertex_ao_groups(groups)
 
 
 @dataclass
@@ -174,7 +183,9 @@ def pedestrian(index, look):
 def build():
     reset_scene()
     clear_materials()
-    export([driver()], "driver.glb")
+    root = driver()
+    bake_driver_ao(root)
+    export([root], "driver.glb")
     reset_scene()
     clear_materials()
     roots = [pedestrian(i, look) for i, look in enumerate(LOOKS)]

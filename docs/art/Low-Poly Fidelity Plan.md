@@ -148,7 +148,7 @@ This is P0-05…P0-08. Characters have the longest lead time, so the spike runs 
 
   The driver's head and shoulders clear the belt line by ≥ 0.25 m. (VC-06…11; vehicles T6; P0-08.)
 
-- [ ] **2.6 Vertex AO bake.** (Done for traffic, props, trees, animals and pedestrians, GTAO deleted; the cab and driver wait for the cab track.) A Cycles AO bake into an `ao` vertex attribute for the cab, characters, traffic, props and trees. A `USE_VERTEX_AO` patch in `aomap_fragment` makes it work on every profile (GFX-08; Rendering T8). Then A/B test GTAO and delete it if the bake matches (D8).
+- [x] **2.6 Vertex AO bake.** (Done: traffic, props, trees, animals, pedestrians, the cab with every part variant, and the driver; GTAO deleted. Checked on a real GPU, 2026-12-06.) A Cycles AO bake into an `ao` vertex attribute for the cab, characters, traffic, props and trees. A `USE_VERTEX_AO` patch in `aomap_fragment` makes it work on every profile (GFX-08; Rendering T8). Then A/B test GTAO and delete it if the bake matches (D8).
 - [x] **2.7 Traffic lamps emit and brake.** Write a `glow` attribute instead of folding emissive into vertex colour at ×0.5, and add a per-instance brake flag (VC-22; vehicles T7).
 
 **Gate:** the pickup preset reads like `london-pickup`: thumbs up, leap with feet to the sill, no clipping. Driver, hailing fare and bystander are told apart at 48 px tall on phone. Scorecard rows 6–7 score 3.

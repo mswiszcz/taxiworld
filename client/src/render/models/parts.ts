@@ -15,6 +15,7 @@ import {
   type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { bakedAo, withVertexAo } from "../vertexAo.ts";
 
 export const REFLECTION = { paint: 1, baked: 0.4, chrome: 1.3, glass: 1.4 } as const;
 
@@ -40,6 +41,19 @@ export function reflectSky<T extends MeshStandardMaterial>(material: T, intensit
     material.addEventListener("dispose", () => skyReflective.delete(material));
   }
   return material;
+}
+
+const aoVariants = new WeakMap<MeshStandardMaterial, MeshStandardMaterial>();
+
+export function withBakedAo<T extends MeshStandardMaterial>(material: T): T {
+  if (material.defines?.USE_VERTEX_AO !== undefined) return material;
+  let variant = aoVariants.get(material);
+  if (!variant) {
+    variant = withVertexAo(material.clone());
+    if (skyReflective.has(material)) reflectSky(variant, material.envMapIntensity);
+    aoVariants.set(material, variant);
+  }
+  return variant as T;
 }
 
 export function setSkyReflection(map: Texture | null): void {
@@ -137,6 +151,7 @@ function bakeParts(group: Object3D, retainMaps: boolean): CabPart[] {
     const mapped = material.map ? source.getAttribute(material.map.channel ? "uv1" : "uv") : null;
     const map = retainMaps && material.name !== "plate" && mapped ? material.map : null;
     const geometry = source.index ? source.toNonIndexed() : source.clone();
+    const ao = bakedAo(geometry);
     if (map?.channel) geometry.setAttribute("uv", geometry.getAttribute("uv1"));
     geometry.applyMatrix4(object.matrixWorld);
     const vertexTint = material.vertexColors ? geometry.getAttribute("color") : undefined;
@@ -145,6 +160,7 @@ function bakeParts(group: Object3D, retainMaps: boolean): CabPart[] {
         geometry.deleteAttribute(name);
       }
     }
+    geometry.setAttribute("ao", ao);
     if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
     color
       .copy(material.color)

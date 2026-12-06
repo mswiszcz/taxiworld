@@ -51,6 +51,7 @@ import {
 } from "./crowdMood.ts";
 import { Figures, type Figure } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
+import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
@@ -62,7 +63,13 @@ import {
   puddleGeometry,
   umbrellaGeometry,
 } from "./models/effects.ts";
-import { bakeCabParts, bakedMaterial, REFLECTION, reflectSky } from "./models/parts.ts";
+import {
+  bakeCabParts,
+  bakedMaterial,
+  REFLECTION,
+  reflectSky,
+  withBakedAo,
+} from "./models/parts.ts";
 import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
 import { tintMaterial } from "./models/tint.ts";
 import {
@@ -563,7 +570,7 @@ export class WorldView {
       this.cabAxles.set(car, rig.axles);
       if (rig.passengerSeat) this.cabSeats.set(car, rig.passengerSeat);
       batch = bakeCabParts(rig.root).map(({ geometry, map }) => {
-        const material = map ? this.cabMaterial(map) : bakedMaterial;
+        const material = map ? this.cabMaterial(map) : withBakedAo(bakedMaterial);
         this.owned.push(geometry);
         const layer = new InstanceLayer(this.root, geometry, material, {
           castShadow: true,
@@ -592,7 +599,7 @@ export class WorldView {
   private cabMaterial(map: Texture): MeshStandardMaterial {
     let material = this.cabMaterials.get(map);
     if (!material) {
-      material = this.own(reflectSky(bakedMaterial.clone(), REFLECTION.baked));
+      material = this.own(withVertexAo(reflectSky(bakedMaterial.clone(), REFLECTION.baked)));
       material.map = map.channel ? map.clone() : map;
       if (material.map !== map) this.owned.push(material.map);
       material.map.channel = 0;

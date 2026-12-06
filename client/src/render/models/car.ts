@@ -43,7 +43,8 @@ import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
-import { box, canvasTexture, paint, REFLECTION, reflectSky } from "./parts.ts";
+import { bakedAo, withVertexAo } from "../vertexAo.ts";
+import { box, canvasTexture, paint, REFLECTION, reflectSky, withBakedAo } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
@@ -334,6 +335,22 @@ function mergeParts(model: Object3D): BufferGeometry[] {
   return owned;
 }
 
+function carryAo(root: Object3D): void {
+  root.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    const geometry = node.geometry as BufferGeometry;
+    if (!geometry.getAttribute("ao")) geometry.setAttribute("ao", bakedAo(geometry));
+  });
+}
+
+function shadeWithAo(root: Object3D): void {
+  carryAo(root);
+  root.traverse((node) => {
+    if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return;
+    if (node.material.name !== "glass") node.material = withBakedAo(node.material);
+  });
+}
+
 function signMaterial(color: string): MeshStandardMaterial {
   let material = signs.get(color);
   if (!material) {
@@ -410,6 +427,7 @@ export function buildCar(
   root.name = `car:${carId}`;
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
+  carryAo(model);
   fitParts(model, look.parts);
   const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
@@ -422,6 +440,7 @@ export function buildCar(
     emissiveIntensity: BRAKE_IDLE,
     flatShading: true,
   });
+  withVertexAo(brake);
   const reverse = new MeshStandardMaterial({
     name: "light_reverse",
     color: "#f4f1e6",
@@ -430,6 +449,7 @@ export function buildCar(
     roughness: 0.3,
     flatShading: true,
   });
+  withVertexAo(reverse);
   owned.push(brake, reverse);
   let livery: MeshStandardMaterial | undefined;
   const painted = new Map<MeshStandardMaterial, MeshStandardMaterial>();
@@ -440,7 +460,7 @@ export function buildCar(
       if (material instanceof MeshStandardMaterial && material.map) {
         let finish = painted.get(material);
         if (!finish) {
-          finish = reflectSky(material.clone(), REFLECTION.paint);
+          finish = withVertexAo(reflectSky(material.clone(), REFLECTION.paint));
           finish.color.copy(color.color);
           if (!finish.roughnessMap) finish.roughness = color.roughness;
           if (!finish.metalnessMap) finish.metalness = color.metalness;
@@ -452,7 +472,7 @@ export function buildCar(
       const decalSpace = (object.geometry as BufferGeometry).getAttribute("uv1");
       if (!decalSpace || typeof document === "undefined") return color;
       if (!livery) {
-        livery = liveryPaint(carId, tier, look);
+        livery = withVertexAo(liveryPaint(carId, tier, look));
         owned.push(livery);
       }
       return livery;
@@ -487,6 +507,7 @@ export function buildCar(
   if (driverId && seat) seat.add(buildDriver(DRIVERS[driverId], look.outfit));
   const cabin = cabinLayout(model);
   const passengerSeat = cabin && furnishCabin(model, cabin);
+  shadeWithAo(model);
   const arm = model.getObjectByName("driver_arm");
   const door = model.getObjectByName("door_l");
   const steering = model.getObjectByName("steering_wheel");
