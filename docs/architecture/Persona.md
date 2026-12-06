@@ -108,9 +108,20 @@ The renderer is in `client/src/render/persona/`.
 
 One material exists per (material kind, colour). Figures share it. A failed load logs one warning per file. The next request tries again.
 
+### Piece tint
+
+A piece file may hold two materials, loaded as two meshes on the same skeleton:
+
+- `tint`: the main area. The player's slot colour multiplies the atlas, whose texels there are a neutral light grey.
+- `detail`: trim that keeps its own colours (an undershirt, buttons, soles). It never takes the slot colour and renders white × atlas.
+
+`pieceMaterialTint` (`kit.ts`) holds this rule. Every piece material that is not `detail` takes the slot colour, so a file with one material under any other name is tinted as before. Body materials do not go through this rule.
+
+On figures, multiply tinting darkens: an atlas grey of 0.8 (sRGB) turns hair `#6b4423` into `#54341a` and cloth `#f4f1ea` into `#c3c1bb` before lighting. Rival layers draw without the atlas, so their colours stay the palette value.
+
 ### Figure and pose
 
-`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
+`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. Every skinned mesh of a piece file is bound to the body skeleton and gets its material by the piece tint rule; a mesh whose bones the body lacks is skipped. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
 
 ### Detail levels
 
@@ -129,7 +140,7 @@ The own cab's driver never drops below `cab`. `cabFigureDetail` keeps it at `ful
 
 ### Rivals
 
-`RivalDrivers` (`rivals.ts`) draws other players' drivers as pre-posed instanced figures. It makes one instanced layer per model file it has seen. The draw calls therefore depend on the catalogue, not on the number of players. Each rival gets its persona's tints.
+`RivalDrivers` (`rivals.ts`) draws other players' drivers as pre-posed instanced figures. It makes one instanced layer per model file it has seen, with per-instance colour. A piece file with a `detail` material gets a second layer without per-instance colour, so its trim stays white. The draw calls therefore depend on the catalogue, not on the number of players. Each rival gets its persona's tints.
 
 Rival cabs are not baked with a driver. The cab batch key is `car:tier:look`.
 

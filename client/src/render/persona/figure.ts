@@ -22,7 +22,7 @@ import {
   FACE_KINDS,
   materialKind,
   pieceFile,
-  pieceTint,
+  pieceMaterialTint,
   type PersonaKit,
 } from "./kit.ts";
 import { Rig, type PersonaPose } from "./pose.ts";
@@ -230,11 +230,12 @@ export class PersonaFigure {
   }
 
   private attach(slot: PersonaSlot, body: Body, source: Object3D): void {
-    const tint = pieceTint(slot, this.persona);
     const meshes = skinnedMeshes(source).flatMap((piece) => {
       const skeleton = skeletonFor(piece.skeleton, body.skeleton);
       if (!skeleton) return [];
-      const material = this.kit.material(piece.material as Material, tint, true);
+      const authored = piece.material as Material;
+      const tint = pieceMaterialTint(authored, slot, this.persona);
+      const material = this.kit.material(authored, tint, true);
       const mesh = new SkinnedMesh(piece.geometry, material);
       mesh.name = `${slot}:${piece.name}`;
       mesh.castShadow = true;

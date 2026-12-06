@@ -19,7 +19,7 @@ import {
 import { InstanceLayer } from "../instanceLayer.ts";
 import { tintMaterial } from "../models/tint.ts";
 import { bakedAo } from "../vertexAo.ts";
-import { bodyFile, materialKind, pieceFile, pieceTint, type PersonaKit } from "./kit.ts";
+import { bodyFile, isDetail, materialKind, pieceFile, pieceTint, type PersonaKit } from "./kit.ts";
 import { skeletonFor, skinnedMeshes } from "./figure.ts";
 import { Rig } from "./pose.ts";
 
@@ -30,6 +30,13 @@ interface RivalPart {
   piece: PersonaPieceId | undefined;
   tint: string | undefined;
 }
+
+export interface BakedPart {
+  geometry: BufferGeometry;
+  tinted: boolean;
+}
+
+const NO_LAYERS: readonly InstanceLayer[] = [];
 
 const partsOf = new WeakMap<Persona, readonly RivalPart[]>();
 
@@ -75,26 +82,35 @@ function bakeMesh(mesh: SkinnedMesh): BufferGeometry {
   return geometry;
 }
 
+function merged(meshes: SkinnedMesh[], name: string): BufferGeometry | undefined {
+  const parts = meshes.map(bakeMesh);
+  const geometry = parts.length > 1 ? mergeGeometries(parts) : parts[0];
+  if (parts.length > 1) for (const part of parts) part.dispose();
+  if (geometry) geometry.name = name;
+  return geometry ?? undefined;
+}
+
 /**
  * Static geometry of the body's skin, or of one piece, in the seated pose with the hips at the
- * origin (the seat). Face parts are left out. Undefined when a file is missing.
+ * origin (the seat): one tinted part, plus an untinted one for a piece's `detail` faces. Face parts
+ * are left out. Empty when a file is missing.
  */
 export async function bakeSeated(
   kit: PersonaKit,
   body: PersonaBody,
   piece?: PersonaPieceId,
-): Promise<BufferGeometry | undefined> {
+): Promise<BakedPart[]> {
   const [bodySource, pieceSource] = await Promise.all([
     kit.model(bodyFile(body)),
     piece ? kit.model(pieceFile(piece, body)) : undefined,
   ]);
-  if (!bodySource || (piece && !pieceSource)) return undefined;
+  if (!bodySource || (piece && !pieceSource)) return [];
   const model = clone(bodySource);
   const skin = skinnedMeshes(model).filter(
     (mesh) => materialKind(mesh.material as Material) === "skin",
   );
   const skeleton = skin[0]?.skeleton;
-  if (!skeleton) return undefined;
+  if (!skeleton) return [];
   const rig = new Rig(skeleton, model);
   model.position.copy(rig.seat).negate();
   rig.pose("seated");
@@ -116,21 +132,25 @@ export async function bakeSeated(
     mesh.morphTargetInfluences?.fill(0);
     mesh.skeleton.update();
   }
-  const parts = baked.map(bakeMesh);
-  const geometry = parts.length > 1 ? mergeGeometries(parts) : parts[0];
-  if (parts.length > 1) for (const part of parts) part.dispose();
-  if (geometry) geometry.name = piece ? pieceFile(piece, body) : bodyFile(body);
-  return geometry ?? undefined;
+  const name = piece ? pieceFile(piece, body) : bodyFile(body);
+  const parts: BakedPart[] = [];
+  for (const tinted of [true, false]) {
+    const meshes = baked.filter((mesh) => isDetail(mesh.material as Material) !== tinted);
+    const geometry = merged(meshes, tinted ? name : `${name}:detail`);
+    if (geometry) parts.push({ geometry, tinted });
+  }
+  return parts;
 }
 
 /**
- * Rival drivers as instanced, pre-posed figures: one layer per (body, piece) actually seen, so draw
- * calls are bounded by the catalogue, never by the number of players. Use like SeatedPassengers:
+ * Rival drivers as instanced, pre-posed figures: one tinted layer per (body, piece) actually seen,
+ * plus an untinted one for a piece with `detail` faces, so draw calls are bounded by the catalogue,
+ * never by the number of players. Use like SeatedPassengers:
  * `begin()`, `add()` per rival cab, `end()` once per frame. A part appears from the first frame
  * after its files have loaded.
  */
 export class RivalDrivers {
-  private readonly layers = new Map<string, InstanceLayer | undefined>();
+  private readonly layers = new Map<string, readonly InstanceLayer[]>();
   private readonly geometries: BufferGeometry[] = [];
   private disposed = false;
 
@@ -140,37 +160,42 @@ export class RivalDrivers {
   ) {}
 
   begin(): void {
-    for (const layer of this.layers.values()) layer?.begin();
+    for (const layers of this.layers.values()) for (const layer of layers) layer.begin();
   }
 
   add(persona: Persona, seat: Matrix4): void {
     for (const part of rivalParts(persona)) {
       if (!this.layers.has(part.file)) this.load(part.file, persona.body, part.piece);
-      this.layers.get(part.file)?.pushMatrix(seat, part.tint);
+      for (const layer of this.layers.get(part.file)!) layer.pushMatrix(seat, part.tint);
     }
   }
 
   end(): void {
-    for (const layer of this.layers.values()) layer?.end();
+    for (const layers of this.layers.values()) for (const layer of layers) layer.end();
   }
 
   dispose(): void {
     this.disposed = true;
-    for (const layer of this.layers.values()) layer?.dispose();
+    for (const layers of this.layers.values()) for (const layer of layers) layer.dispose();
     for (const geometry of this.geometries) geometry.dispose();
     this.layers.clear();
     this.geometries.length = 0;
   }
 
   private load(file: string, body: PersonaBody, piece: PersonaPieceId | undefined): void {
-    this.layers.set(file, undefined);
-    void bakeSeated(this.kit, body, piece).then((geometry) => {
-      if (!geometry) return;
-      if (this.disposed) return geometry.dispose();
-      this.geometries.push(geometry);
-      const layer = new InstanceLayer(this.parent, geometry, tintMaterial, { colored: true });
-      layer.begin();
-      this.layers.set(file, layer);
+    this.layers.set(file, NO_LAYERS);
+    void bakeSeated(this.kit, body, piece).then((parts) => {
+      if (this.disposed) {
+        for (const { geometry } of parts) geometry.dispose();
+        return;
+      }
+      const layers = parts.map(({ geometry, tinted }) => {
+        this.geometries.push(geometry);
+        const layer = new InstanceLayer(this.parent, geometry, tintMaterial, { colored: tinted });
+        layer.begin();
+        return layer;
+      });
+      this.layers.set(file, layers);
     });
   }
 }
