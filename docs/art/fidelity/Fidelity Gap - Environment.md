@@ -237,6 +237,8 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 
 ### T7 · Street markings and decal kit: ENV-11, 13 (M, tune + build)
 
+**Status: done in Phase 3 item 3.5.** ENV-11 is tuned (0.4 m centre, 0.25 m double yellow with a 0.3 m gap, 4.5 m dashes on a 9 m period, zebras on 80 % of crossings at 20 m spacing) and has arrows and LOOK RIGHT. ENV-13 has manholes, gullies and tactile pads from one 512² atlas in the markings mesh: 0 extra calls, about 9.5k decals (19k triangles), 10 KB texture. Open: road studs, chevrons, and box hatching on more than 8 London junctions. See the Markings and ground decals item in [[Client]].
+
 - **Do:**
   - **Tune** (`streetMarkings.ts:31-47`):
     - `CENTRE_WIDTH` 0.3 → 0.4, `DOUBLE_WIDTH` 0.18 → 0.25, `DOUBLE_GAP` 0.22 → 0.3;

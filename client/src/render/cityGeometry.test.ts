@@ -680,6 +680,22 @@ describe("buildCityGeometry", () => {
       for (const lift of lifts) expect(lift).toBeCloseTo(ROAD_LIFT.major + MARKING_LIFT, 4);
     });
 
+    it("samples the decal atlas for every marking vertex", () => {
+      const uv = geometry.markings!.getAttribute("uv");
+      expect(uv.count).toBe(geometry.markings!.getAttribute("position").count);
+      for (let i = 0; i < uv.count; i++) {
+        expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
+        expect(uv.getX(i)).toBeLessThanOrEqual(1);
+        expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
+        expect(uv.getY(i)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    it("faces decal quads up", () => {
+      const normal = geometry.markings!.getAttribute("normal");
+      for (let i = 0; i < normal.count; i++) expect(normal.getY(i)).toBeGreaterThan(0.9);
+    });
+
     it("keeps bridges out of road ribbons", () => {
       const zs = vertices(geometry.roads!).map(([, , z]) => z);
       expect(Math.min(...zs)).toBeGreaterThan(-100);

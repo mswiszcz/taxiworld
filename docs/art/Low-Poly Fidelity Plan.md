@@ -168,7 +168,7 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
   - Sequence after the façades-plan Phase 3 locks slots.
   - (ENV-05; AD-11; environment T6.)
 - [ ] **3.4 Upper-floor depth kit.** Bay windows, balconies, 3D window frames and canted corners, each ≤ 150 tris. Driven by the façades-plan Phase 2 detail cells, with a baked far row (ENV-04, 23; environment T5).
-- [ ] **3.5 Street markings and decal atlas.**
+- [x] **3.5 Street markings and decal atlas.** Done on `p3-markings`. Partial: LOOK RIGHT and the zig-zags are only laid at zebra arms, and London's data has few perpendicular four-way major junctions, so box hatching lands on 8 junctions (32 tiles). No separate road-stud or chevron decals.
   - Thicker centre and double-yellow lines; longer dashes.
   - Zebras on 80 % of eligible junctions from 9 m roads.
   - A 512² ground-decal atlas: arrows, LOOK RIGHT, zig-zags, manholes, gullies, tactile pads, box hatching.

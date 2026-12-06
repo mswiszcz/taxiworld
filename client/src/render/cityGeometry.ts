@@ -95,6 +95,7 @@ import {
   type Quad,
   type Span,
 } from "./buildings/quads.ts";
+import { decalQuad, uvRect, type DecalTint } from "./decalLayout.ts";
 import {
   findJunctions,
   isContinuation,
@@ -192,6 +193,7 @@ const KERB_SHADE = [
 const KERB_SHADE_REV = [...KERB_SHADE].reverse();
 const GUTTER_AO = 0.86;
 const MARKING_COLORS: Record<MarkingColor, string> = { white: "#F5F5F5", yellow: "#FFD23F" };
+const DECAL_TINTS: Record<DecalTint, string> = { ...MARKING_COLORS, none: "#FFFFFF" };
 const FOOTWAY = "#CBC5BA";
 const BRIDGE_KERB = "#928C82";
 const FASCIA = "#C0B6A2";
@@ -1725,8 +1727,12 @@ class RibbonBuilder {
   private surfaces: number[] = [];
   private indices: number[] = [];
   private tierStarts: number[] = [];
+  private uvs: number[] = [];
 
-  constructor(private readonly textured = false) {}
+  constructor(
+    private readonly textured = false,
+    private readonly flatUv?: Vec2,
+  ) {}
 
   tier(): void {
     this.tierStarts.push(this.indices.length);
@@ -1765,6 +1771,7 @@ class RibbonBuilder {
         this.positions.push(px, level + lift, -py);
         this.colors.push(c.r, c.g, c.b);
         if (this.textured) this.surfaces.push(...weights);
+        if (this.flatUv) this.uvs.push(...this.flatUv);
       });
     }
     const stride = sections.length;
@@ -1808,6 +1815,22 @@ class RibbonBuilder {
     }
   }
 
+  quad(
+    corners: readonly Vec2[],
+    uvs: readonly Vec2[],
+    lift: number,
+    heightAt: HeightAt,
+    color: Color,
+  ): void {
+    const base = this.positions.length / 3;
+    corners.forEach(([x, y], i) => {
+      this.positions.push(x, heightAt(x, y) + lift, -y);
+      this.colors.push(color.r, color.g, color.b);
+      this.uvs.push(...uvs[i]!);
+    });
+    this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
   polygon(
     ring: readonly Vec2[],
     lift: number,
@@ -1836,6 +1859,8 @@ class RibbonBuilder {
     if (this.textured) {
       geometry.setAttribute("surface", new BufferAttribute(new Uint8Array(this.surfaces), 4, true));
     }
+    if (this.flatUv)
+      geometry.setAttribute("uv", new BufferAttribute(new Float32Array(this.uvs), 2));
     geometry.setIndex(this.indices);
     const starts = [...new Set([0, ...this.tierStarts])].filter(
       (start) => start < this.indices.length,
@@ -2684,16 +2709,19 @@ function buildMarkings(
   plazas: PolygonGrid,
   buildingPolys: PolygonGrid,
 ): BufferGeometry | undefined {
-  const builder = new RibbonBuilder();
-  for (const strip of roadMarkings(roads)) {
-    if (!strip.road.bridge && strip.points.length >= 2) {
-      const mid = strip.points[Math.floor(strip.points.length / 2)]!;
-      const mx =
-        strip.points.length === 2 ? (strip.points[0]![0] + strip.points[1]![0]) * 0.5 : mid[0];
-      const my =
-        strip.points.length === 2 ? (strip.points[0]![1] + strip.points[1]![1]) * 0.5 : mid[1];
-      if (plazas.contains(mx, my) || buildingPolys.contains(mx, my)) continue;
-    }
+  const { u0, v0, u1, v1 } = uvRect("solid");
+  const builder = new RibbonBuilder(false, [(u0 + u1) / 2, (v0 + v1) / 2]);
+  const { strips, decals } = roadMarkings(roads);
+  const covered = (road: Pick<Road, "bridge">, x: number, y: number): boolean =>
+    !road.bridge && (plazas.contains(x, y) || buildingPolys.contains(x, y));
+  for (const strip of strips) {
+    if (strip.points.length < 2) continue;
+    const mid = strip.points[Math.floor(strip.points.length / 2)]!;
+    const mx =
+      strip.points.length === 2 ? (strip.points[0]![0] + strip.points[1]![0]) * 0.5 : mid[0];
+    const my =
+      strip.points.length === 2 ? (strip.points[0]![1] + strip.points[1]![1]) * 0.5 : mid[1];
+    if (covered(strip.road, mx, my)) continue;
     const lift = (strip.road.bridge ? DECK_LIFT : ROAD_LIFT[strip.road.kind]) + MARKING_LIFT;
     const half = strip.width / 2;
     builder.add(
@@ -2707,6 +2735,13 @@ function buildMarkings(
       "none",
       !strip.road.bridge,
     );
+  }
+  for (const decal of decals) {
+    if (covered(decal.road, ...decal.centre)) continue;
+    const { corners, uvs } = decalQuad(decal);
+    const lift = (decal.road.bridge ? DECK_LIFT : ROAD_LIFT[decal.road.kind]) + MARKING_LIFT;
+    const heightAt = decal.road.bridge ? surface.deckHeight : surface.surfaceHeight;
+    builder.quad(corners, uvs, lift, heightAt, new Color(DECAL_TINTS[decal.tint]));
   }
   return builder.build();
 }

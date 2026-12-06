@@ -11,6 +11,16 @@ import {
   sliceLine,
   tangentAt,
 } from "./cityMath.ts";
+import type { DecalPlacement } from "./decalLayout.ts";
+import {
+  boxHatch,
+  kerbDecals,
+  laneArrows,
+  turnsFor,
+  zebraDecals,
+  type Clear,
+  type RoadLine,
+} from "./streetDecals.ts";
 
 export type MarkingColor = "white" | "yellow";
 
@@ -19,6 +29,11 @@ export interface MarkingStrip {
   width: number;
   color: MarkingColor;
   road: Road;
+}
+
+export interface MarkingLayout {
+  strips: MarkingStrip[];
+  decals: DecalPlacement[];
 }
 
 export interface Junction {
@@ -272,10 +287,33 @@ function clipStripToOwnRoad(
   return kept;
 }
 
-export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
+function junctionArrows(
+  frame: RoadLine,
+  s: number,
+  junction: Junction,
+  clear: Clear,
+): DecalPlacement[] {
+  const exits = outgoingArms(junction).map((arm): Vec2 => [arm.ux, arm.uy]);
+  const [tx, ty] = tangentAt(frame.line, frame.lengths, s);
+  return ([-1, 1] as const).flatMap((side) => {
+    const travel: Vec2 = [-side * tx, -side * ty];
+    return laneArrows(frame, s, junction.clearance, side, turnsFor(travel, exits), clear);
+  });
+}
+
+function crossingHatch(junction: Junction): DecalPlacement[] {
+  const arms = outgoingArms(junction).map(({ road, ux, uy }) => ({
+    road,
+    heading: [ux, uy] as Vec2,
+  }));
+  return arms.some(({ road }) => road.bridge) ? [] : boxHatch(junction.point, arms);
+}
+
+export function roadMarkings(roads: readonly Road[]): MarkingLayout {
   const junctions = findJunctions(roads);
   const segGrid = buildJoiningGrid(roads);
   const strips: MarkingStrip[] = [];
+  const decals: DecalPlacement[] = [];
   const crossings: { point: Vec2; junction: Junction }[] = [];
   roads.forEach((road, roadIdx) => {
     if (!MARKED.has(road.kind)) return;
@@ -283,6 +321,8 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
     if (line.length < 2) return;
     const lengths = cumulativeLengths(line);
     const total = lengths.at(-1)!;
+    const frame: RoadLine = { road, line, lengths };
+    const clearOfRoads: Clear = (point) => !landsOnOtherRoad(segGrid, road, point, 0.5);
     const stops: { s: number; junction: Junction }[] = [];
     line.forEach((point, i) => {
       const junction = junctions.get(keyOf(point));
@@ -298,6 +338,10 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       for (const strip of lineMarkings(road, line, lengths, from, to)) {
         strips.push(...clipStripToOwnRoad(strip, roadIdx, segGrid));
       }
+      decals.push(...kerbDecals(frame, from, to, clearOfRoads));
+    }
+    for (const { s, junction } of stops) {
+      decals.push(...junctionArrows(frame, s, junction, clearOfRoads));
     }
     for (const { s, junction } of stops) {
       if (!hasZebra(junction) || total < ZEBRA_MIN_ROAD || (road.oneway && road.width < 5)) {
@@ -364,6 +408,8 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
         crossings.push({ point: checkPt, junction });
         const { strips: zStrips, spanMin, spanMax } = zebraSpan(road, point, tx, ty, vMin, vMax);
         strips.push(...zStrips);
+        const clearOfOthers: Clear = (p) => !landsOnOtherRoad(segGrid, road, p, 0.5, exclude);
+        decals.push(...zebraDecals(frame, centre, side as -1 | 1, vMin, vMax, clearOfOthers));
 
         const emitStop = (
           atS: number,
@@ -422,7 +468,8 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       }
     }
   });
-  return strips;
+  for (const junction of junctions.values()) decals.push(...crossingHatch(junction));
+  return { strips, decals };
 }
 
 export function freeIntervals(

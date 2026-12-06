@@ -7,8 +7,10 @@ import {
   findJunctions,
   freeIntervals,
   hasZebra,
-  roadMarkings,
+  roadMarkings as layoutMarkings,
 } from "./streetMarkings.ts";
+
+const roadMarkings = (roads: Road[]) => layoutMarkings(roads).strips;
 
 function road(kind: Road["kind"], points: Vec2[], width = kind === "major" ? 12 : 8): Road {
   return { kind, width, bridge: false, points };
@@ -478,5 +480,130 @@ describe("roadMarkings", () => {
         else expect(sy).toBeGreaterThan(6);
       }
     });
+  });
+});
+
+describe("decals from roadMarkings", () => {
+  const crossing = (x: number, kind: Road["kind"] = "minor", width = 8) => [
+    road(
+      kind,
+      [
+        [x - 150, 0],
+        [x, 0],
+        [x + 150, 0],
+      ],
+      width,
+    ),
+    road(
+      kind,
+      [
+        [x, -150],
+        [x, 0],
+        [x, 150],
+      ],
+      width,
+    ),
+  ];
+  const kinds = (roads: Road[]) => new Set(layoutMarkings(roads).decals.map((d) => d.kind));
+  const zebraAt = Array.from({ length: 50 }, (_, k) => k * 10).find((x) =>
+    hasZebra(findJunctions(crossing(x)).get(`${x},0`)!),
+  )!;
+
+  describe("with a lone road", () => {
+    const decals = layoutMarkings([
+      road("minor", [
+        [0, 0],
+        [300, 0],
+      ]),
+    ]).decals;
+
+    it("lays manholes and gullies", () => {
+      expect(new Set(decals.map((d) => d.kind))).toEqual(new Set(["manhole", "gully"]));
+    });
+
+    it("paints no arrows without a junction", () => {
+      expect(decals.some((d) => d.kind === "arrow")).toBe(false);
+    });
+  });
+
+  describe("with a zebra junction", () => {
+    const found = kinds(crossing(zebraAt));
+
+    it("adds the crossing furniture", () => {
+      for (const kind of ["tactile", "zigzag", "lookRight", "arrow"]) expect(found).toContain(kind);
+    });
+
+    it("keeps manholes and gullies out of the junction", () => {
+      const near = layoutMarkings(crossing(zebraAt)).decals.filter(
+        (d) =>
+          (d.kind === "manhole" || d.kind === "gully") &&
+          Math.hypot(d.centre[0] - zebraAt, d.centre[1]) < 8,
+      );
+      expect(near).toEqual([]);
+    });
+  });
+
+  describe("with two major roads crossing", () => {
+    it("hatches the box", () => {
+      const tiles = layoutMarkings(crossing(zebraAt, "major", 14)).decals.filter(
+        (d) => d.kind === "hatch",
+      );
+      expect(tiles.length).toBeGreaterThan(0);
+      for (const tile of tiles) expect(tile.tint).toBe("yellow");
+    });
+  });
+
+  describe("with minor roads crossing", () => {
+    it("leaves the box unhatched", () => {
+      expect(kinds(crossing(zebraAt))).not.toContain("hatch");
+    });
+  });
+
+  describe("with a T junction of major roads", () => {
+    it("leaves the box unhatched", () => {
+      const roads = [
+        road(
+          "major",
+          [
+            [-150, 0],
+            [0, 0],
+            [150, 0],
+          ],
+          14,
+        ),
+        road(
+          "major",
+          [
+            [0, 0],
+            [0, 150],
+          ],
+          14,
+        ),
+      ];
+      expect(kinds(roads)).not.toContain("hatch");
+    });
+  });
+
+  describe("with a bridge", () => {
+    it("lays no manholes or gullies on the deck", () => {
+      const deck = {
+        ...road("major", [
+          [0, 0],
+          [300, 0],
+        ]),
+        bridge: true,
+      };
+      expect(layoutMarkings([deck]).decals).toEqual([]);
+    });
+  });
+
+  describe("without roads", () => {
+    it("places nothing", () => {
+      expect(layoutMarkings([])).toEqual({ strips: [], decals: [] });
+    });
+  });
+
+  it("repeats exactly for the same roads", () => {
+    expect(layoutMarkings(crossing(zebraAt))).toEqual(layoutMarkings(crossing(zebraAt)));
   });
 });
