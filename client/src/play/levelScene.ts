@@ -112,7 +112,7 @@ export class LevelScene {
       kit,
       events,
     );
-    this.effects = new CabEffects(quality, this.worldView.particles);
+    this.effects = new CabEffects(quality, this.worldView.particles, Math.random, this.reducedMotion);
     this.words = new ComicWords(this.reducedMotion);
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
     exposeStats(this.stage, this.worldView);

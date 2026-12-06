@@ -2,6 +2,7 @@ import { Group, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
+import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { SoftPoints } from "./softPoints.ts";
@@ -19,9 +20,12 @@ const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
 const STREAK_TURBO = "#ff7a2f";
 const STREAK_FAST = "#9ef0ff";
 const DUST = "#e8dcc2";
-const SMOKE = "#eeeae4";
+const SMOKE = "#edeaf4";
 const PICKUP_PUFF = "#c9e8d4";
-const SMOKE_CAPACITY = 220;
+const SMOKE_CAPACITY = 200;
+const CALM_SMOKE = 0.5;
+const LANDING_RADIUS = 2.6;
+const LANDING_FLATTEN = [1.4, 0.55, 1.4] as const;
 const SMOKE_CLUMP = 3;
 const PHONE_PUFF_SIZE = 1.3;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
@@ -45,6 +49,8 @@ export class CabEffects {
   private readonly anchors = [new Vector3(), new Vector3()];
   private readonly scale: number;
   private readonly puffSize: number;
+  private readonly smokeScale: number;
+  private readonly smokeMotion: number;
   private trailColor: string | undefined;
   private smokeDebt = 0;
   private flameDebt = 0;
@@ -54,13 +60,16 @@ export class CabEffects {
     quality: QualityProfile,
     private readonly sparks: Particles,
     private readonly random: () => number = Math.random,
+    readonly reducedMotion = false,
   ) {
     this.scale = quality.vfx;
+    this.smokeScale = quality.vfx * (reducedMotion ? CALM_SMOKE : 1);
+    this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = quality.name === "phone" ? PHONE_PUFF_SIZE : 1;
     const coin = coinTexture();
     const confetti = confettiTexture();
     this.textures = [coin, confetti];
-    this.smoke = new ChunkPool(quality.vfx, random, "puff", SMOKE_CAPACITY);
+    this.smoke = new ChunkPool(quality.vfx, random, "puff", SMOKE_CAPACITY, reducedMotion);
     this.coins = new SoftPoints({ map: coin, capacity: 64, gravity: 16, drag: 0.4 });
     this.confettiBits = new SoftPoints({
       map: confetti,
@@ -96,22 +105,22 @@ export class CabEffects {
       else this.skids.lift(wheel);
     }
 
-    this.smokeDebt += fx.smokeRate * this.scale * dt;
+    this.smokeDebt += fx.smokeRate * this.smokeScale * dt;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
       const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
-      const point = at(REAR_AXLE + 0.3, wheel * 1.1, 0.3, this.anchors[0]!);
+      const point = at(REAR_AXLE + 0.3, wheel * 1.1, 0.1, this.anchors[0]!);
       for (let clump = 0; clump < SMOKE_CLUMP; clump++) {
         this.puff(
-          point.x + (this.random() - 0.5) * 0.5,
-          point.y + this.random() * 0.2,
-          point.z + (this.random() - 0.5) * 0.5,
+          point.x + (this.random() - 0.5) * 0.25,
+          point.y + this.random() * 0.1,
+          point.z + (this.random() - 0.5) * 0.25,
           (this.random() - 0.5) * 2 - cos * 1.5,
           0.6 + this.random() * 0.8,
           (this.random() - 0.5) * 2 + sin * 1.5,
           SMOKE,
           0.7 + this.random() * 0.4,
-          0.5 + this.random() * 0.3,
+          0.7,
         );
       }
     }
@@ -150,7 +159,8 @@ export class CabEffects {
 
     this.coins.setViewport(height, camera.fov);
     this.confettiBits.setViewport(height, camera.fov);
-    this.smoke.update(dt, camera.position);
+    this.smoke.fadeNearEye(camera.position);
+    this.smoke.update(dt);
     this.coins.update(dt, camera.position);
     this.confettiBits.update(dt, camera.position);
   }
@@ -175,18 +185,18 @@ export class CabEffects {
 
   pickupBurst(x: number, y: number, z: number): void {
     this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);
-    for (let i = 0; i < 10 * this.scale; i++) {
+    for (let i = 0; i < 10 * this.smokeScale; i++) {
       const angle = (i / 10) * Math.PI * 2;
       this.puff(
-        x + Math.cos(angle) * 1.6,
+        x + Math.cos(angle) * 2,
         y + 0.2,
-        z + Math.sin(angle) * 1.6,
+        z + Math.sin(angle) * 2,
         Math.cos(angle) * 2,
         1.2,
         Math.sin(angle) * 2,
         PICKUP_PUFF,
         0.7,
-        0.85,
+        0.7,
       );
     }
   }
@@ -249,7 +259,7 @@ export class CabEffects {
   }
 
   debrisPuff(x: number, y: number, z: number): void {
-    for (let i = 0; i < 6 * this.scale; i++) {
+    for (let i = 0; i < 6 * this.smokeScale; i++) {
       this.puff(
         x + (this.random() - 0.5),
         y,
@@ -259,7 +269,7 @@ export class CabEffects {
         (this.random() - 0.5) * 3,
         DUST,
         0.8,
-        1.2,
+        0.9,
       );
     }
   }
@@ -305,28 +315,44 @@ export class CabEffects {
     color: string,
     life: number,
     size: number,
+    dims?: Chunk["dims"],
   ): void {
+    const motion = this.smokeMotion;
     this.smoke.emit(
-      [{ x, y: -z, z: height, vx, vy: -vz, vz: vHeight, color, life, size: size * this.puffSize }],
+      [
+        {
+          x,
+          y: -z,
+          z: height,
+          vx: vx * motion,
+          vy: -vz * motion,
+          vz: vHeight * motion,
+          color,
+          life,
+          size: size * this.puffSize,
+          dims,
+        },
+      ],
       0,
     );
   }
 
   private dust(pose: CabPoseFx, strength: number): void {
-    const count = Math.ceil((10 + 14 * strength) * this.scale);
+    const count = Math.ceil((10 + 14 * strength) * this.smokeScale);
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
-      const pace = 3 + strength * 4;
+      const pace = 4 + strength * 5;
       this.puff(
-        pose.x + Math.cos(angle) * 1.2,
-        pose.z + 0.2,
-        -pose.y + Math.sin(angle) * 1.2,
+        pose.x + Math.cos(angle) * LANDING_RADIUS,
+        pose.z + 0.15,
+        -pose.y + Math.sin(angle) * LANDING_RADIUS,
         Math.cos(angle) * pace,
-        0.4 + this.random() * 0.6,
+        0.1 + this.random() * 0.3,
         Math.sin(angle) * pace,
         DUST,
         0.8 + this.random() * 0.4,
-        0.9 + strength * 0.5,
+        0.7 + strength * 0.3,
+        LANDING_FLATTEN,
       );
     }
   }

@@ -183,6 +183,28 @@ describe("ChunkPool puffs", () => {
     });
   });
 
+  describe("when full of longer-lived puffs", () => {
+    it("replaces the one with the least life left", () => {
+      const pool = puffPool(1, 2);
+      pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
+      pool.emit([puff({ life: 5 })], 0);
+      run(pool, 0.2);
+      expect(pool.count).toBe(2);
+    });
+  });
+
+  describe("when calm", () => {
+    it("swells less than a lively puff", () => {
+      const peak = (calm: boolean): number => {
+        const pool = new ChunkPool(1, mulberry32(1), "puff", 8, calm);
+        pool.emit([puff({ life: 1 })], 0);
+        run(pool, 0.5);
+        return sizeOf(pool);
+      };
+      expect(peak(true)).toBeLessThan(peak(false));
+    });
+  });
+
   describe("with the same seed", () => {
     it("repeats pixel for pixel", () => {
       const frames = (seed: number): Float32Array => {
@@ -200,25 +222,32 @@ describe("ChunkPool puffs", () => {
     it("shrinks to nothing", () => {
       const pool = puffPool();
       pool.emit([puff({ x: 0, y: 0, z: 1 })], 0);
-      pool.update(STEP, new Vector3(0, 1.2, 0));
+      pool.fadeNearEye(new Vector3(0, 1.2, 0));
+      pool.update(STEP);
       expect(sizeOf(pool)).toBe(0);
     });
 
     it("keeps full size when far away", () => {
       const pool = puffPool();
       pool.emit([puff()], 0);
-      pool.update(STEP, new Vector3(0, 1, 30));
-      expect(sizeOf(pool)).toBeGreaterThan(0.3);
+      pool.fadeNearEye(new Vector3(0, 1, 30));
+      pool.update(STEP);
+      expect(sizeOf(pool)).toBeGreaterThan(0);
     });
   });
 });
 
 describe("puffScale", () => {
-  it("starts small, peaks at full size and ends at zero", () => {
-    expect(puffScale(0)).toBeCloseTo(0.3);
-    expect(puffScale(0.3)).toBeCloseTo(1);
+  it("swells from small to a peak, then to zero", () => {
+    expect(puffScale(0.5)).toBeGreaterThan(puffScale(0));
+    expect(puffScale(0.5)).toBeGreaterThan(puffScale(0.9));
     expect(puffScale(1)).toBe(0);
     expect(puffScale(1.5)).toBe(0);
+  });
+
+  it("starts larger and swells less when calm", () => {
+    expect(puffScale(0, true)).toBeGreaterThan(puffScale(0));
+    expect(puffScale(0.5, true)).toBeLessThan(puffScale(0.5));
   });
 });
 

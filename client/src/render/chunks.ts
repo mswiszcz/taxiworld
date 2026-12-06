@@ -1,9 +1,10 @@
 import {
   BoxGeometry,
-  type BufferGeometry,
+  BufferGeometry,
+  BufferAttribute,
   Color,
   DodecahedronGeometry,
-  type InstancedBufferAttribute,
+  InstancedBufferAttribute,
   DynamicDrawUsage,
   Euler,
   IcosahedronGeometry,
@@ -39,23 +40,37 @@ const DX = 13;
 const DY = 14;
 const DZ = 15;
 const TOTAL = 16;
-const STRIDE = 17;
+const PICK = 17;
+const STRIDE = 18;
 
-const PUFF_BUOYANCY = 0.6;
+const PUFF_BUOYANCY = 2.2;
 const PUFF_DRAG = 1.8;
 const PUFF_SPIN = 1.5;
-const PUFF_JITTER = 0.12;
-const PUFF_BASE_SCALE = 0.3;
-const PUFF_PEAK = 0.3;
+const PUFF_JITTER = 0.2;
+const PUFF_VARIANTS = 4;
+const PUFF_SIZE_SPREAD = [0.5, 1.5] as const;
+const PUFF_SQUASH = {
+  x: [0.8, 1.3],
+  y: [0.5, 1.1],
+  z: [0.8, 1.3],
+} as const;
+const PUFF_BASE_SCALE = 0.2;
+const PUFF_PEAK_SCALE = 1.5;
+const PUFF_PEAK = 0.5;
+const CALM_BASE_SCALE = 0.8;
+const CALM_PEAK_SCALE = 1;
 const CAMERA_HIDES = 1.5;
 const CAMERA_SHOWS = 4;
+const PUFF_TINT = 0x2a2840;
 
 export type ChunkShape = "rock" | "slab" | "puff";
 
-export function puffScale(age: number): number {
+export function puffScale(age: number, calm = false): number {
   if (age >= 1) return 0;
-  if (age < PUFF_PEAK) return PUFF_BASE_SCALE + (1 - PUFF_BASE_SCALE) * (age / PUFF_PEAK);
-  return 1 - (age - PUFF_PEAK) / (1 - PUFF_PEAK);
+  const base = calm ? CALM_BASE_SCALE : PUFF_BASE_SCALE;
+  const peak = calm ? CALM_PEAK_SCALE : PUFF_PEAK_SCALE;
+  if (age < PUFF_PEAK) return base + (peak - base) * (age / PUFF_PEAK);
+  return peak * (1 - (age - PUFF_PEAK) / (1 - PUFF_PEAK));
 }
 
 export function cameraFade(distance: number): number {
@@ -86,6 +101,37 @@ function jitteredIcosahedron(random: () => number): BufferGeometry {
   return geometry;
 }
 
+function puffVariants(random: () => number): BufferGeometry {
+  const variants = Array.from({ length: PUFF_VARIANTS }, () => jitteredIcosahedron(random));
+  const vertices = variants[0]!.getAttribute("position").count;
+  const position = new Float32Array(PUFF_VARIANTS * vertices * 3);
+  const variant = new Float32Array(PUFF_VARIANTS * vertices);
+  variants.forEach((geometry, index) => {
+    position.set(geometry.getAttribute("position").array, index * vertices * 3);
+    variant.fill(index, index * vertices, (index + 1) * vertices);
+    geometry.dispose();
+  });
+  const merged = new BufferGeometry();
+  merged.setAttribute("position", new BufferAttribute(position, 3));
+  merged.setAttribute("variant", new BufferAttribute(variant, 1));
+  return merged;
+}
+
+function pickVariant(material: MeshLambertMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float variant;\nattribute float pick;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nif (variant != pick) transformed = vec3(0.0);",
+      );
+  };
+  material.customProgramCacheKey = () => "puff-variants";
+}
+
+const between = (range: readonly [number, number], t: number): number =>
+  range[0] + (range[1] - range[0]) * t;
+
 export class ChunkPool {
   readonly mesh: InstancedMesh;
   private readonly capacity: number;
@@ -96,6 +142,9 @@ export class ChunkPool {
   private readonly geometry: BufferGeometry;
   private readonly material: MeshStandardMaterial | MeshLambertMaterial;
   private readonly puff: boolean;
+  private readonly picks: InstancedBufferAttribute | undefined;
+  private readonly eye = new Vector3();
+  private eyeKnown = false;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -108,18 +157,25 @@ export class ChunkPool {
     private readonly random: () => number,
     shape: ChunkShape = "rock",
     capacity = BASE_CAPACITY,
+    private readonly calm = false,
   ) {
     this.puff = shape === "puff";
     this.material = this.puff
-      ? new MeshLambertMaterial({ flatShading: true })
+      ? new MeshLambertMaterial({ flatShading: true, emissive: PUFF_TINT })
       : new MeshStandardMaterial({ roughness: 0.75, flatShading: true });
+    if (this.material instanceof MeshLambertMaterial) pickVariant(this.material);
     this.geometry = {
       rock: () => new DodecahedronGeometry(0.5, 0),
       slab: () => new BoxGeometry(1, 1, 1),
-      puff: () => jitteredIcosahedron(random),
+      puff: () => puffVariants(random),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
     this.state = new Float32Array(this.capacity * STRIDE);
+    if (this.puff) {
+      this.picks = new InstancedBufferAttribute(new Float32Array(this.capacity), 1);
+      this.picks.setUsage(DynamicDrawUsage);
+      this.geometry.setAttribute("pick", this.picks);
+    }
     this.mesh = new InstancedMesh(this.geometry, this.material, this.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.castShadow = false;
@@ -129,6 +185,7 @@ export class ChunkPool {
     for (let i = 0; i < this.capacity; i++) this.colors.push(new Color());
     this.mesh.setColorAt(0, this.colors[0]!);
     this.uploads = [this.mesh.instanceMatrix, this.mesh.instanceColor!.setUsage(DynamicDrawUsage)];
+    if (this.picks) this.uploads.push(this.picks);
   }
 
   get count(): number {
@@ -152,16 +209,22 @@ export class ChunkPool {
       s[k + SY] = (this.random() - 0.5) * (this.puff ? PUFF_SPIN : SPIN);
       s[k + LIFE] = chunk.life;
       s[k + TOTAL] = chunk.life;
-      s[k + SIZE] = chunk.size;
+      s[k + SIZE] = this.puff ? chunk.size * between(PUFF_SIZE_SPREAD, this.random()) : chunk.size;
+      s[k + PICK] = this.puff ? Math.floor(this.random() * PUFF_VARIANTS) : 0;
       s[k + FLOOR] = floor;
-      s[k + DX] = chunk.dims?.[0] ?? (this.puff ? 0.85 + this.random() * 0.3 : 1);
-      s[k + DY] = chunk.dims?.[1] ?? (this.puff ? 0.7 + this.random() * 0.3 : 1);
-      s[k + DZ] = chunk.dims?.[2] ?? (this.puff ? 0.85 + this.random() * 0.3 : 1);
+      s[k + DX] = chunk.dims?.[0] ?? (this.puff ? between(PUFF_SQUASH.x, this.random()) : 1);
+      s[k + DY] = chunk.dims?.[1] ?? (this.puff ? between(PUFF_SQUASH.y, this.random()) : 1);
+      s[k + DZ] = chunk.dims?.[2] ?? (this.puff ? between(PUFF_SQUASH.z, this.random()) : 1);
       this.colors[slot]!.set(chunk.color);
     }
   }
 
-  update(dt: number, eye?: Vector3): void {
+  fadeNearEye(position: Vector3): void {
+    this.eye.copy(position);
+    this.eyeKnown = true;
+  }
+
+  update(dt: number): void {
     if (this.alive === 0 && this.mesh.count === 0) return;
     const s = this.state;
     let i = 0;
@@ -174,7 +237,7 @@ export class ChunkPool {
       }
       if (this.puff) {
         this.driftPuff(k, dt);
-        this.place(i, k, puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!) * this.nearEye(k, eye));
+        this.place(i, k, puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) * this.nearEye(k));
         i++;
         continue;
       }
@@ -229,10 +292,11 @@ export class ChunkPool {
     s[k + RY]! += s[k + SY]! * dt;
   }
 
-  private nearEye(k: number, eye: Vector3 | undefined): number {
-    if (!eye) return 1;
+  private nearEye(k: number): number {
+    if (!this.eyeKnown) return 1;
     const s = this.state;
-    return cameraFade(Math.hypot(s[k + X]! - eye.x, s[k + Z]! - eye.y, -s[k + Y]! - eye.z));
+    const { x, y, z } = this.eye;
+    return cameraFade(Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z));
   }
 
   private place(slot: number, k: number, shrink: number): void {
@@ -243,11 +307,21 @@ export class ChunkPool {
     this.scale.set(scale * s[k + DX]!, scale * s[k + DY]!, scale * s[k + DZ]!);
     this.mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.rotation, this.scale));
     this.mesh.setColorAt(slot, this.colors[slot]!);
+    this.picks?.setX(slot, s[k + PICK]!);
   }
 
   private recycle(): number {
+    if (this.puff) return this.shortestLived();
     this.cursor = (this.cursor + 1) % this.capacity;
     return this.cursor;
+  }
+
+  private shortestLived(): number {
+    let shortest = 0;
+    for (let i = 1; i < this.capacity; i++) {
+      if (this.state[i * STRIDE + LIFE]! < this.state[shortest * STRIDE + LIFE]!) shortest = i;
+    }
+    return shortest;
   }
 
   private kill(index: number): void {
