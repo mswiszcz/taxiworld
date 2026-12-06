@@ -4,18 +4,22 @@ import {
   beaconGlowGeometry,
   beaconSolidGeometry,
   COLUMN_HEIGHT,
-  fencePostCount,
+  beaconColumnGeometry,
+  fencePanelCount,
+  fencePanelWidth,
+  flagSway,
+  motionTime,
+  ringBreath,
   glintPhase,
   pickupGlow,
-  pickupGlowCount,
   poseGlow,
 } from "./markerGeometry.ts";
 import { PickupRing } from "./markers.ts";
 
 const RADIUS = 14;
 
-function triangles(posts: number): number {
-  const index = beaconSolidGeometry(RADIUS, posts).getIndex();
+function triangles(panels: number): number {
+  const index = beaconSolidGeometry(RADIUS, panels).getIndex();
   return (index?.count ?? 0) / 3;
 }
 
@@ -31,27 +35,30 @@ function glintVertices(count: number, time: number, radius = RADIUS): number[][]
   ]);
 }
 
-describe("fencePostCount", () => {
-  it("keeps 16 posts at full effects", () => {
-    expect(fencePostCount(1)).toBe(16);
+describe("fence panels", () => {
+  it.each([
+    [6, 1],
+    [14, 1],
+    [14, 0.35],
+    [6, 0.35],
+  ])("never overlap at radius %d and vfx %d", (radius, vfx) => {
+    const count = fencePanelCount(radius, vfx);
+    const spacing = (2 * Math.PI * radius) / count;
+    expect(fencePanelWidth(radius, count)).toBeLessThan(spacing);
   });
 
-  it("thins the fence with the profile", () => {
-    expect(fencePostCount(0.6)).toBeLessThan(fencePostCount(1));
-  });
-
-  it("never drops below half a fence", () => {
-    expect(fencePostCount(0)).toBe(8);
+  it("thin out with the profile", () => {
+    expect(fencePanelCount(14, 0.35)).toBeLessThan(fencePanelCount(14, 1));
   });
 });
 
 describe("beaconSolidGeometry", () => {
-  it("adds one slab of 12 triangles per post", () => {
-    expect(triangles(16) - triangles(8)).toBe(8 * 12);
+  it("adds one two-triangle panel per post", () => {
+    expect(triangles(30) - triangles(20)).toBe(10 * 2);
   });
 
   it("keeps UVs inside the atlas", () => {
-    const uv = beaconSolidGeometry(RADIUS, 16).getAttribute("uv");
+    const uv = beaconSolidGeometry(RADIUS, 24).getAttribute("uv");
     for (let i = 0; i < uv.count; i++) {
       expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
       expect(uv.getX(i)).toBeLessThanOrEqual(1);
@@ -61,17 +68,86 @@ describe("beaconSolidGeometry", () => {
   });
 
   it("stands just outside the stop zone", () => {
-    const geometry = beaconSolidGeometry(RADIUS, 16);
+    const geometry = beaconSolidGeometry(RADIUS, 24);
     geometry.computeBoundingBox();
-    const box = geometry.boundingBox!;
-    expect(box.max.z).toBeGreaterThan(RADIUS);
-    expect(box.max.z).toBeLessThan(RADIUS + 2);
+    expect(geometry.boundingBox!.max.z).toBeGreaterThan(RADIUS);
+    expect(geometry.boundingBox!.max.z).toBeLessThan(RADIUS + 2);
+  });
+
+  it("keeps the fence below bumper height", () => {
+    const position = beaconSolidGeometry(RADIUS, 24).getAttribute("position");
+    const sway = beaconSolidGeometry(RADIUS, 24).getAttribute("sway");
+    for (let i = 0; i < position.count; i++) {
+      if (sway.getX(i) === 0 && position.getY(i) < 8) expect(position.getY(i)).toBeLessThan(1);
+    }
+  });
+
+  it("sways only the cloth, more toward its free edge", () => {
+    const sway = beaconSolidGeometry(RADIUS, 24).getAttribute("sway");
+    const values = Array.from({ length: sway.count }, (_, i) => sway.getX(i));
+    expect(Math.min(...values)).toBe(0);
+    expect(Math.max(...values)).toBeGreaterThan(4);
   });
 
   it("keeps the flag pole tall", () => {
-    const geometry = beaconSolidGeometry(RADIUS, 16);
+    const geometry = beaconSolidGeometry(RADIUS, 24);
     geometry.computeBoundingBox();
     expect(geometry.boundingBox!.max.y).toBeGreaterThanOrEqual(9);
+  });
+});
+
+describe("flag sway", () => {
+  it("leaves the pole edge still", () => {
+    expect(flagSway(0, 1.3)).toBeCloseTo(0, 9);
+  });
+
+  it("moves the free edge more than the middle", () => {
+    const peak = (distance: number) =>
+      Math.max(...Array.from({ length: 60 }, (_, i) => Math.abs(flagSway(distance, i / 10))));
+    expect(peak(4)).toBeGreaterThan(peak(2));
+  });
+
+  it("changes over time", () => {
+    expect(flagSway(3, 0.2)).not.toBeCloseTo(flagSway(3, 0.5), 3);
+  });
+});
+
+describe("ring breath", () => {
+  it("moves the two rings in opposite directions", () => {
+    expect(ringBreath(0.3, 1) - 1).toBeCloseTo(-(ringBreath(0.3, -1) - 1), 9);
+  });
+
+  it("leaves the glow alone", () => {
+    expect(ringBreath(0.3, 0)).toBe(1);
+  });
+});
+
+describe("motionTime", () => {
+  it("passes the clock through", () => {
+    expect(motionTime(2.5, false)).toBe(2.5);
+  });
+
+  it("freezes the clock with reduced motion", () => {
+    expect(motionTime(2.5, true)).toBe(motionTime(9, true));
+    expect(flagSway(3, motionTime(2.5, true))).toBe(flagSway(3, motionTime(9, true)));
+  });
+});
+
+describe("beaconColumnGeometry", () => {
+  const geometry = beaconColumnGeometry(RADIUS);
+  geometry.computeBoundingBox();
+  const color = geometry.getAttribute("color");
+
+  it("keeps the tall column", () => {
+    expect(geometry.boundingBox!.max.y).toBe(COLUMN_HEIGHT);
+  });
+
+  it("stays a strong translucent beam at the top", () => {
+    const position = geometry.getAttribute("position");
+    const top = Array.from({ length: color.count }, (_, i) => i).filter(
+      (i) => position.getY(i) === COLUMN_HEIGHT,
+    );
+    for (const i of top) expect(color.getW(i)).toBeGreaterThanOrEqual(0.35);
   });
 });
 
@@ -80,10 +156,6 @@ describe("beaconGlowGeometry", () => {
   geometry.computeBoundingBox();
   const position = geometry.getAttribute("position");
   const color = geometry.getAttribute("color");
-
-  it("keeps the tall column", () => {
-    expect(geometry.boundingBox!.max.y).toBe(COLUMN_HEIGHT);
-  });
 
   it("paints a gold glow on the ground", () => {
     const gold = Array.from({ length: color.count }, (_, i) => i).filter(
@@ -100,16 +172,6 @@ describe("beaconGlowGeometry", () => {
     );
     expect(rim.length).toBeGreaterThan(0);
     for (const i of rim) expect(color.getX(i)).toBeCloseTo(0, 6);
-  });
-});
-
-describe("pickupGlowCount", () => {
-  it("is six at full effects", () => {
-    expect(pickupGlowCount(1)).toBe(6);
-  });
-
-  it("never drops below three", () => {
-    expect(pickupGlowCount(0)).toBe(3);
   });
 });
 

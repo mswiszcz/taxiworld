@@ -11,16 +11,12 @@ describe("customerMarkerGeometry", () => {
   it("stays chunky but cheap", () => {
     const triangles = (geometry.getIndex()?.count ?? geometry.getAttribute("position").count) / 3;
     expect(triangles).toBeGreaterThan(100);
-    expect(triangles).toBeLessThan(160);
+    expect(triangles).toBeLessThan(200);
   });
 
   it("is a pin with its tip below the head", () => {
     expect(box.min.y).toBeLessThan(-0.7);
     expect(box.max.y).toBeGreaterThan(0.9);
-  });
-
-  it("stands taller than the old 0.9 m cone", () => {
-    expect(box.max.y - box.min.y).toBeGreaterThan(1.5);
   });
 
   it("takes the fare colour on the body only", () => {

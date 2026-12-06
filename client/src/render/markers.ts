@@ -26,11 +26,20 @@ import { approachAngle } from "../game/angles.ts";
 import type { DropoffLabel } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
 import {
+  breathingMaterial,
+  columnMaterial,
+  swayingMaterial,
+  type Clock,
+} from "./markerMaterials.ts";
+import { WARM_HIDDEN } from "./warmHidden.ts";
+import {
   ATLAS_SIZE,
+  beaconColumnGeometry,
   beaconGlowGeometry,
   beaconSolidGeometry,
   FENCE_CELLS,
-  fencePostCount,
+  fencePanelCount,
+  motionTime,
   FLAG_CELLS,
   pickupGlow,
   pickupGlowCount,
@@ -284,7 +293,8 @@ export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
   private drawnLabel: DropoffLabel | undefined;
-  private readonly glow: Mesh;
+  private readonly glowClock: Clock;
+  private readonly swayClock: Clock;
   private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
   private readonly viewport = new Vector2();
   private readonly eye = new Vector3();
@@ -296,24 +306,32 @@ export class DestinationBeacon {
     radius = DROPOFF_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
   ) {
-    const glowMaterial = new MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      side: DoubleSide,
-      fog: false,
-    });
+    const glowing = breathingMaterial();
     const glowGeometry = beaconGlowGeometry(radius);
-    this.glow = new Mesh(glowGeometry, glowMaterial);
+    this.glowClock = glowing.clock;
+    const glow = new Mesh(glowGeometry, glowing.material);
+
+    const columnMat = columnMaterial();
+    const columnGeometry = beaconColumnGeometry(radius);
+    const column = new Mesh(columnGeometry, columnMat);
 
     const atlas = markerAtlas();
-    const solidMaterial = new MeshBasicMaterial({ map: atlas, side: DoubleSide });
-    const solidGeometry = beaconSolidGeometry(radius, fencePostCount(effects.vfx));
-    const solid = new Mesh(solidGeometry, solidMaterial);
-    this.owned.push(glowMaterial, glowGeometry, atlas, solidMaterial, solidGeometry);
+    const swaying = swayingMaterial(atlas);
+    this.swayClock = swaying.clock;
+    const solidGeometry = beaconSolidGeometry(radius, fencePanelCount(radius, effects.vfx));
+    const solid = new Mesh(solidGeometry, swaying.material);
+    this.owned.push(
+      glowing.material,
+      glowGeometry,
+      columnMat,
+      columnGeometry,
+      atlas,
+      swaying.material,
+      solidGeometry,
+    );
 
-    this.root.add(this.glow, solid);
+    this.root.userData[WARM_HIDDEN] = true;
+    this.root.add(column, glow, solid);
     this.root.visible = false;
   }
 
@@ -331,8 +349,9 @@ export class DestinationBeacon {
   }
 
   animate(time: number): void {
-    const pulse = this.effects.reducedMotion ? 1 : 1 + Math.sin(time * 4) * 0.06;
-    this.glow.scale.set(pulse, 1, pulse);
+    const moving = motionTime(time, this.effects.reducedMotion);
+    this.glowClock.value = moving;
+    this.swayClock.value = moving;
   }
 
   dispose(): void {
@@ -414,6 +433,7 @@ export class PickupRing {
     this.glow = new Mesh(geometry, material);
     this.glow.frustumCulled = false;
     this.resources = [material, geometry];
+    this.root.userData[WARM_HIDDEN] = true;
     this.root.add(this.glow);
     this.root.visible = false;
   }

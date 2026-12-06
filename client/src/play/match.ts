@@ -283,10 +283,8 @@ export class Match {
     const scene = new LevelScene(level, world, this.kit);
     this.scene = scene;
     const markerEffects = { vfx: quality.vfx, reducedMotion: scene.reducedMotion };
-    const beacon = new DestinationBeacon(undefined, markerEffects);
-    const pickupRing = new PickupRing(undefined, markerEffects);
-    this.beacon = beacon;
-    this.pickupRing = pickupRing;
+    const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
+    const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
     this.feel = new CabFeel(scene, this.audio.sound);
     this.minimap = new Minimap(city, level.events);
     this.hud = new Hud({

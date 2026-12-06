@@ -80,34 +80,59 @@ function plates(shape: Shape, z: number, tint: Tint, grey: number): BufferGeomet
   });
 }
 
+const GLYPH = { scale: 1.25, centre: HEAD_CENTRE, discRadius: 0.5 };
+const WHITE = 1;
+
+function place(points: readonly [number, number][]): [number, number][] {
+  return points.map(([x, y]) => [x * GLYPH.scale, GLYPH.centre + y * GLYPH.scale]);
+}
+
 function glyph(): BufferGeometry[] {
-  const body = polygon([
-    [-0.36, -0.12],
-    [-0.36, 0.06],
-    [-0.22, 0.1],
-    [-0.14, 0.26],
-    [0.14, 0.26],
-    [0.22, 0.1],
-    [0.36, 0.06],
-    [0.36, -0.12],
-  ]);
-  const sign = polygon([
-    [-0.08, 0.26],
-    [-0.08, 0.34],
-    [0.08, 0.34],
-    [0.08, 0.26],
-  ]);
-  const window = polygon([
-    [-0.1, 0.08],
-    [-0.06, 0.21],
-    [0.06, 0.21],
-    [0.1, 0.08],
-  ]);
-  const wheels = [hexagon(-0.2, -0.13, 0.085), hexagon(0.2, -0.13, 0.085)];
+  const disc = polygon(
+    Array.from({ length: 14 }, (_, i) => {
+      const angle = (i / 14) * Math.PI * 2;
+      return [
+        Math.cos(angle) * GLYPH.discRadius,
+        GLYPH.centre + Math.sin(angle) * GLYPH.discRadius,
+      ];
+    }),
+  );
+  const body = polygon(
+    place([
+      [-0.32, -0.1],
+      [-0.32, 0.04],
+      [-0.2, 0.08],
+      [-0.12, 0.22],
+      [0.12, 0.22],
+      [0.2, 0.08],
+      [0.32, 0.04],
+      [0.32, -0.1],
+    ]),
+  );
+  const sign = polygon(
+    place([
+      [-0.07, 0.22],
+      [-0.07, 0.3],
+      [0.07, 0.3],
+      [0.07, 0.22],
+    ]),
+  );
+  const window = polygon(
+    place([
+      [-0.09, 0.06],
+      [-0.05, 0.18],
+      [0.05, 0.18],
+      [0.09, 0.06],
+    ]),
+  );
+  const wheels = [-0.18, 0.18].map((x) =>
+    hexagon(x * GLYPH.scale, GLYPH.centre - 0.11 * GLYPH.scale, 0.075 * GLYPH.scale),
+  );
   const layers: [Shape, number, number][] = [
-    [body, 0, 1],
-    [sign, 0, 1],
-    [window, 1, DARK],
+    [disc, 0, WHITE],
+    [body, 1, DARK],
+    [sign, 1, DARK],
+    [window, 2, WHITE],
     ...wheels.map((wheel): [Shape, number, number] => [wheel, 1, DARK]),
   ];
   return [1, -1].flatMap((side) =>

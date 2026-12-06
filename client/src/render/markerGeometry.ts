@@ -5,6 +5,7 @@ import {
   CircleGeometry,
   CylinderGeometry,
   DynamicDrawUsage,
+  PlaneGeometry,
   RingGeometry,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -12,16 +13,15 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 export const COLUMN_HEIGHT = 60;
 export const POLE_HEIGHT = 9;
 export const FLAG_SIZE: [number, number] = [4.2, 2.8];
-export const FENCE_POSTS = 16;
-export const FENCE_HEIGHT = 1.5;
+export const FENCE_HEIGHT = 0.75;
+export const FENCE_PANEL = 1.2;
+export const FENCE_SPACING = 1.6;
+export const FENCE_MIN_PANELS = 12;
 export const GLINT_RISE = 2.8;
 export const SHAFT_HEIGHT = 3;
 
 const ATLAS = { cols: 8, rows: 4 };
 const FENCE_GAP = 0.35;
-const FENCE_THICKNESS = 0.22;
-const FENCE_FILL = 0.62;
-const FENCE_WIDTH = { min: 0.7, max: 2.2 };
 const POLE_RADIUS = 0.12;
 const FLAG_THICKNESS = 0.05;
 const SHAFT_WIDTH = 0.55;
@@ -55,7 +55,7 @@ export function atlasCell(col: number, row: number, cols = 1, rows = 1, inset = 
 
 export const ATLAS_SIZE: [number, number] = [ATLAS.cols, ATLAS.rows];
 export const FLAG_CELLS = { col: 0, row: 0, cols: 6, rows: 4 };
-export const FENCE_CELLS = { col: 6, row: 0, cols: 2, rows: 3 };
+export const FENCE_CELLS = { col: 6, row: 0, cols: 2, rows: 2 };
 export const PLAIN_CELL = { col: 6, row: 3 };
 
 const FLAG_UV = atlasCell(FLAG_CELLS.col, FLAG_CELLS.row, FLAG_CELLS.cols, FLAG_CELLS.rows);
@@ -95,21 +95,30 @@ function merge(parts: BufferGeometry[]): BufferGeometry {
   return whole;
 }
 
-export function fencePostCount(vfx: number): number {
-  return Math.max(FENCE_POSTS / 2, Math.round(FENCE_POSTS * vfx));
+export function fencePanelCount(radius: number, vfx: number): number {
+  return Math.max(FENCE_MIN_PANELS, Math.round(((2 * Math.PI * radius) / FENCE_SPACING) * vfx));
+}
+
+export function fencePanelWidth(radius: number, count: number): number {
+  return Math.min(FENCE_PANEL, ((2 * Math.PI * radius) / count) * 0.75);
+}
+
+function withSway(geometry: BufferGeometry, sway: (x: number) => number): BufferGeometry {
+  const position = geometry.getAttribute("position");
+  const values = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) values[i] = sway(position.getX(i));
+  geometry.setAttribute("sway", new BufferAttribute(values, 1));
+  return geometry;
 }
 
 function fence(radius: number, count: number): BufferGeometry[] {
   const reach = radius + FENCE_GAP;
-  const width = Math.min(
-    FENCE_WIDTH.max,
-    Math.max(FENCE_WIDTH.min, ((2 * Math.PI * reach) / count) * FENCE_FILL),
-  );
+  const width = fencePanelWidth(reach, count);
   return Array.from({ length: count }, (_, i) => {
     const angle = (i / count) * Math.PI * 2;
-    const post = new BoxGeometry(width, FENCE_HEIGHT, FENCE_THICKNESS);
-    remapUv(post, (vertex) => (FRONT_FACES.includes(Math.floor(vertex / 4)) ? FENCE_UV : PLAIN_UV));
-    return strip(post, ["position", "uv"])
+    const panel = new PlaneGeometry(width, FENCE_HEIGHT);
+    remapUv(panel, () => FENCE_UV);
+    return withSway(strip(panel, ["position", "uv"]), () => 0)
       .rotateY(Math.PI / 2 - angle)
       .translate(Math.cos(angle) * reach, FENCE_HEIGHT / 2, Math.sin(angle) * reach);
   });
@@ -119,42 +128,84 @@ function flag(radius: number): BufferGeometry[] {
   const pole = new CylinderGeometry(POLE_RADIUS, POLE_RADIUS, POLE_HEIGHT, 8);
   remapUv(pole, () => PLAIN_UV);
   pole.translate(0, POLE_HEIGHT / 2, 0);
-  const cloth = new BoxGeometry(FLAG_SIZE[0], FLAG_SIZE[1], FLAG_THICKNESS);
+  const cloth = new BoxGeometry(FLAG_SIZE[0], FLAG_SIZE[1], FLAG_THICKNESS, 6, 1, 1);
   remapUv(cloth, (vertex) => (FRONT_FACES.includes(Math.floor(vertex / 4)) ? FLAG_UV : PLAIN_UV));
   cloth.translate(FLAG_SIZE[0] / 2 + 0.1, POLE_HEIGHT - FLAG_SIZE[1] / 2, 0);
-  return [pole, cloth].map((part) => strip(part, ["position", "uv"]).translate(radius * 0.6, 0, 0));
+  return [
+    withSway(strip(pole, ["position", "uv"]), () => 0),
+    withSway(strip(cloth, ["position", "uv"]), (x) => x),
+  ].map((part) => part.translate(radius * 0.6, 0, 0));
 }
 
-export function beaconSolidGeometry(radius: number, posts: number): BufferGeometry {
-  return merge([...fence(radius, posts), ...flag(radius)]);
+export function beaconSolidGeometry(radius: number, panels: number): BufferGeometry {
+  return merge([...fence(radius, panels), ...flag(radius)]);
 }
 
-const COLUMN_TINT: Rgb = [0.05, 0.2, 0.11];
+export const SWAY = { amplitude: 0.14, speed: 3, ripple: 1.6 };
+export const BREATH = { amplitude: 0.06, speed: 4 };
+
+export function flagSway(distanceFromPole: number, time: number): number {
+  return (
+    Math.sin(time * SWAY.speed - distanceFromPole * SWAY.ripple) * distanceFromPole * SWAY.amplitude
+  );
+}
+
+export function ringBreath(time: number, side: number): number {
+  return 1 + side * Math.sin(time * BREATH.speed) * BREATH.amplitude;
+}
+
+export function motionTime(time: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : time;
+}
+
+const COLUMN_RGB: Rgb = [0.2, 1, 0.42];
+const COLUMN_ALPHA = { foot: 0.55, top: 0.38 };
 const RING_TINT: Rgb = [0.2, 1.3, 0.58];
 const GLOW_TINT: Rgb = [0.85, 0.65, 0.12];
-const COLUMN_TOP_SHARE = 0.45;
 
 function scaled(tint: Rgb, share: number): Rgb {
   return [tint[0] * share, tint[1] * share, tint[2] * share];
 }
 
-export function beaconGlowGeometry(radius: number): BufferGeometry {
+export function beaconColumnGeometry(radius: number): BufferGeometry {
   const column = new CylinderGeometry(radius * 0.55, radius * 0.75, COLUMN_HEIGHT, 24, 1, true);
   column.translate(0, COLUMN_HEIGHT / 2, 0);
-  paint(column, (_x, y) => scaled(COLUMN_TINT, 1 - (1 - COLUMN_TOP_SHARE) * (y / COLUMN_HEIGHT)));
-  const rings = [
-    new RingGeometry(radius - 1.1, radius, 64),
-    new RingGeometry(radius * 0.5, radius * 0.58, 48),
-  ].map((ring) => paint(ring.rotateX(-Math.PI / 2).translate(0, 0.3, 0), () => RING_TINT));
+  const position = column.getAttribute("position");
+  const colors = new Float32Array(position.count * 4);
+  for (let i = 0; i < position.count; i++) {
+    const height = position.getY(i) / COLUMN_HEIGHT;
+    const alpha = COLUMN_ALPHA.foot + (COLUMN_ALPHA.top - COLUMN_ALPHA.foot) * height;
+    colors.set([...COLUMN_RGB, alpha], i * 4);
+  }
+  column.setAttribute("color", new BufferAttribute(colors, 4));
+  return strip(column, ["position", "color"]);
+}
+
+function breathing(geometry: BufferGeometry, side: number): BufferGeometry {
+  const count = geometry.getAttribute("position").count;
+  geometry.setAttribute("breath", new BufferAttribute(new Float32Array(count).fill(side), 1));
+  return geometry;
+}
+
+function flatRing(inner: number, outer: number, segments: number): BufferGeometry {
+  const ring = new RingGeometry(inner, outer, segments).rotateX(-Math.PI / 2).translate(0, 0.3, 0);
+  return paint(ring, () => RING_TINT);
+}
+
+export function beaconGlowGeometry(radius: number): BufferGeometry {
   const glow = new CircleGeometry(radius, 32);
   paint(glow.rotateX(-Math.PI / 2).translate(0, 0.12, 0), (x, _y, z) =>
     scaled(GLOW_TINT, Math.max(0, 1 - Math.hypot(x, z) / radius)),
   );
-  return merge([column, ...rings, glow]);
+  return merge([
+    breathing(flatRing(radius - 1.1, radius, 64), 1),
+    breathing(flatRing(radius * 0.5, radius * 0.58, 48), -1),
+    breathing(glow, 0),
+  ]);
 }
 
 const LIME: Rgb = [1.07, 1.5, 0.35];
-const HALO_TINT: Rgb = [0.3, 0.6, 0.2];
+const HALO_TINT: Rgb = [0.12, 0.24, 0.08];
 const GLINT_TIP: Rgb = [1, 1, 0.75];
 const GLINT_BELLY: Rgb = [0.55, 0.9, 0.25];
 const SHAFT_FOOT: Rgb = [0.6, 1.1, 0.25];
@@ -217,8 +268,8 @@ function glintGeometry(count: number): BufferGeometry {
 export function pickupGlow(radius: number, count: number): PickupGlow {
   const ring = new RingGeometry(radius - 0.35, radius, 48).rotateX(-Math.PI / 2);
   paint(ring.translate(0, 0.25, 0), () => LIME);
-  const halo = new CylinderGeometry(radius, radius, 1.6, 32, 1, true);
-  paint(halo.translate(0, 0.8, 0), (_x, y) => scaled(HALO_TINT, 1 - 0.75 * (y / 1.6)));
+  const halo = new CylinderGeometry(radius, radius, 1.2, 32, 1, true);
+  paint(halo.translate(0, 0.6, 0), (_x, y) => scaled(HALO_TINT, 1 - y / 1.2));
   const shafts = shaftGeometry(count);
   const glints = glintGeometry(count);
   const first = ring.getAttribute("position").count + halo.getAttribute("position").count;
@@ -247,6 +298,12 @@ export function poseGlow(
   poseGlints(positions, layout.glints, radius, time);
 }
 
+function put(target: Float32Array, at: number, x: number, y: number, z: number): void {
+  target[at] = x;
+  target[at + 1] = y;
+  target[at + 2] = z;
+}
+
 function poseShafts(
   positions: Float32Array,
   { first, count }: PickupGlowLayout["shafts"],
@@ -261,23 +318,11 @@ function poseShafts(
     const sideZ = Math.cos(angle) * SHAFT_WIDTH;
     const tall = SHAFT_HEIGHT * (0.65 + (0.35 * ((i * 2) % 3)) / 2);
     const top = 0.2 + tall * (0.8 + 0.2 * Math.sin(time * SHAFT_BREATH + i * 1.7));
-    positions.set(
-      [
-        centreX - sideX,
-        0.2,
-        centreZ - sideZ,
-        centreX + sideX,
-        0.2,
-        centreZ + sideZ,
-        centreX - sideX,
-        top,
-        centreZ - sideZ,
-        centreX + sideX,
-        top,
-        centreZ + sideZ,
-      ],
-      (first + i * 4) * 3,
-    );
+    const at = (first + i * 4) * 3;
+    put(positions, at, centreX - sideX, 0.2, centreZ - sideZ);
+    put(positions, at + 3, centreX + sideX, 0.2, centreZ + sideZ);
+    put(positions, at + 6, centreX - sideX, top, centreZ - sideZ);
+    put(positions, at + 9, centreX + sideX, top, centreZ + sideZ);
   }
 }
 
@@ -301,28 +346,12 @@ function poseGlints(
     const z = Math.sin(angle) * reach;
     const y = GLINT_BASE + phase * GLINT_RISE;
     const long = size * GLINT_STRETCH;
-    positions.set(
-      [
-        x,
-        y + long,
-        z,
-        x,
-        y - long,
-        z,
-        x + size,
-        y,
-        z,
-        x,
-        y,
-        z + size,
-        x - size,
-        y,
-        z,
-        x,
-        y,
-        z - size,
-      ],
-      (first + i * 6) * 3,
-    );
+    const at = (first + i * 6) * 3;
+    put(positions, at, x, y + long, z);
+    put(positions, at + 3, x, y - long, z);
+    put(positions, at + 6, x + size, y, z);
+    put(positions, at + 9, x, y, z + size);
+    put(positions, at + 12, x - size, y, z);
+    put(positions, at + 15, x, y, z - size);
   }
 }
