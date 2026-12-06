@@ -86,9 +86,10 @@
     },
     "traffic": {
       "assets": ["traffic.glb"],
-      "trisPerRoot": 3000,
+      "trisPerRoot": 2900,
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
-      "materials": ["paint_*", "interior", "light_head", "light_brake"]
+      "materials": ["paint_*", "interior", "light_head", "light_brake"],
+      "attributes": ["uv", "_ao"]
     },
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],

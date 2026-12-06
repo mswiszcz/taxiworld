@@ -10,6 +10,7 @@ export interface FamilyBudget {
   slots?: string[];
   nodes?: string[];
   materials?: string[];
+  attributes?: string[];
 }
 
 export interface Budgets {
@@ -25,6 +26,7 @@ export interface RootReport {
   nodes: string[];
   parts: Record<string, Record<number, number>>;
   unmergeable: string[];
+  attributes: string[];
 }
 
 export interface ModelReport {
@@ -130,10 +132,13 @@ export function describeModel(file: string, bytes: number, scene: Object3D): Mod
     let tris = 0;
     const parts: RootReport["parts"] = {};
     const nodes: string[] = [];
+    let attributes: string[] | undefined;
     root.traverse((node) => {
       nodes.push(node.name);
       const mesh = node as Mesh;
       if (!mesh.isMesh) return;
+      const own = Object.keys(mesh.geometry.attributes);
+      attributes = attributes ? attributes.filter((name) => own.includes(name)) : own;
       const count = geometryTriangles(mesh.geometry);
       tris += count;
       const part = partOf(node, root);
@@ -143,7 +148,14 @@ export function describeModel(file: string, bytes: number, scene: Object3D): Mod
       }
       for (const material of [mesh.material].flat() as Material[]) materials.add(material.name);
     });
-    return { name: root.name, tris, nodes, parts, unmergeable: unmergeableParts(root) };
+    return {
+      name: root.name,
+      tris,
+      nodes,
+      parts,
+      unmergeable: unmergeableParts(root),
+      attributes: attributes ?? [],
+    };
   });
   return { file, bytes, roots, materials: [...materials] };
 }
@@ -189,6 +201,11 @@ function modelProblems(model: ModelReport, family: string, budget: FamilyBudget)
     }
     for (const node of missing(budget.nodes, root.nodes)) {
       problems.push(`${model.file}: root "${root.name}" lacks node "${node}"`);
+    }
+    for (const attribute of missing(budget.attributes, root.attributes)) {
+      problems.push(
+        `${model.file}: root "${root.name}" has a mesh without attribute "${attribute}"`,
+      );
     }
   }
   for (const material of missing(budget.materials, model.materials)) {

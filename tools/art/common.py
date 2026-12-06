@@ -132,17 +132,30 @@ def beam(start, end, thickness, width=None):
 
 
 class Builder:
-    def __init__(self):
+    """Collects parts into one mesh. With `blank`, the mesh carries UVs: a part added with `uv`, a factory that
+    takes the part and returns (co, face) -> (u, v), is mapped by it; every other part sits on `blank`."""
+
+    def __init__(self, blank=None):
         self.bm = bmesh.new()
         self.mats = []
+        self.blank = blank
+        self.uv = self.bm.loops.layers.uv.new("UVMap") if blank else None
 
-    def add(self, part, mat):
+    def add(self, part, mat, uv=None):
         if mat not in self.mats:
             self.mats.append(mat)
         index = self.mats.index(mat)
+        mapping = None
+        if uv:
+            part.normal_update()
+            mapping = uv(part)
         vmap = {v: self.bm.verts.new(v.co) for v in part.verts}
         for face in part.faces:
-            self.bm.faces.new([vmap[v] for v in face.verts]).material_index = index
+            made = self.bm.faces.new([vmap[v] for v in face.verts])
+            made.material_index = index
+            if self.uv:
+                for loop, source in zip(made.loops, face.loops):
+                    loop[self.uv].uv = mapping(source.vert.co, face) if mapping else self.blank
         part.free()
         return self
 
@@ -259,16 +272,17 @@ def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, stre
         plane = ground_plane(list(visible))
         if plane:
             plane.hide_render = False
-        for obj in targets:
-            obj.data.color_attributes.new("ao_bake", "FLOAT_COLOR", "POINT")
-            obj.data.color_attributes.active_color = obj.data.color_attributes["ao_bake"]
+        meshes = list(dict.fromkeys(obj.data for obj in targets))
+        for mesh in meshes:
+            mesh.color_attributes.new("ao_bake", "FLOAT_COLOR", "POINT")
+            mesh.color_attributes.active_color = mesh.color_attributes["ao_bake"]
         bpy.ops.object.select_all(action="DESELECT")
         for obj in targets:
             obj.select_set(True)
         bpy.context.view_layer.objects.active = targets[0]
         bpy.ops.object.bake(type="AO", target="VERTEX_COLORS", use_clear=True)
-        for obj in targets:
-            store_ao(obj.data, strength)
+        for mesh in meshes:
+            store_ao(mesh, strength)
         if plane:
             bpy.data.objects.remove(plane)
     for obj, hidden in visibility.items():
@@ -286,6 +300,46 @@ def bake_kit_ao(root):
         others = [obj for obj in fitted_stock if not keys[obj] or keys[obj][0] != slot]
         groups.append((fitted, others + fitted))
     bake_vertex_ao_groups(groups)
+
+
+def arc(centre, radius, start=math.pi, stop=0.0, steps=6):
+    cx, cz = centre
+    return [
+        (cx + radius * math.cos(a), cz + radius * math.sin(a))
+        for a in (start + (stop - start) * i / steps for i in range(steps + 1))
+    ]
+
+
+def wheel_arch(axle, hub, radius, foot, steps=6):
+    """A side-profile notch over the wheel at x = axle: a half circle about (axle, hub) down to the sill at foot."""
+    return [(axle - radius, foot), *arc((axle, hub), radius, steps=steps), (axle + radius, foot)]
+
+
+def tyre(radius, width, segments=16, bevel=0.045):
+    """A tyre on the Y axis, its sidewalls chamfered."""
+    return chamfer(cylinder(radius, width, segments, axis="Y"), bevel)
+
+
+def lamp(builder, at, size, bezel, lens, facing=1, uv=None):
+    """A lens of size (width, height) in a bezel 3 cm larger, on a face at x = at[0] looking along facing * X."""
+    x, y, z = at
+    width, height = size
+    builder.add(box((0.03, width + 0.03, height + 0.03), (x + facing * 0.02, y, z), bevel=0.01), bezel)
+    builder.add(box((0.03, width, height), (x + facing * 0.035, y, z), bevel=0.01), lens, uv)
+
+
+def wraparound_tail(builder, side, rear, half_width, z, housing, lenses, mats, height=0.2, uv=None):
+    """A tail cluster on the rear face at x = rear that wraps round the corner onto the side at half_width.
+
+    housing is (centre y, width) of the trim housing; lenses are (centre y, width, material), the first one
+    also wrapping round the side."""
+    centre, width = housing
+    builder.add(box((0.05, width, height + 0.06), (rear, side * centre, z), bevel=0.015), mats["trim"])
+    side_housing = box((0.18, 0.04, height + 0.06), (rear + 0.08, side * (half_width - 0.005), z + 0.01), bevel=0.01)
+    builder.add(side_housing, mats["trim"])
+    for y, lens_width, mat in lenses:
+        builder.add(box((0.03, lens_width, height), (rear - 0.02, side * y, z)), mat, uv)
+    builder.add(box((0.14, 0.03, height), (rear + 0.08, side * (half_width + 0.02), z + 0.01)), lenses[0][2], uv)
 
 
 def spoke(builder, y, side, start, end, width, mat):
@@ -332,7 +386,7 @@ def store_ao(mesh, strength):
     mesh.color_attributes.remove(baked)
 
 
-def export(roots, filename):
+def export(roots, filename, texcoords=False):
     family, budget = tris_budget(filename)
     over = False
     for root in roots:
@@ -352,7 +406,7 @@ def export(roots, filename):
         filepath=path,
         export_format="GLB",
         use_selection=True,
-        export_texcoords=False,
+        export_texcoords=texcoords,
         export_normals=False,
         export_yup=True,
         export_apply=True,
