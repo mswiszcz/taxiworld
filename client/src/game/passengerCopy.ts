@@ -12,8 +12,20 @@ export function passengerLabel(passenger: PassengerKind): string {
 export function pickupPitch(passenger: PassengerKind, stops: number): string {
   const kind = knownPassenger(passenger);
   if (kind === "regular") return "";
-  if (kind === "group") return `${stops} drop-offs`;
+  if (kind === "group") return stops === 1 ? "Last drop-off" : `${stops} drop-offs`;
   return PASSENGERS[kind].pitch;
+}
+
+const NEXT_STOP_FALLBACK = "the next stop";
+
+export function dropoffFollowUp(
+  event: { stopsLeft: number; next: number | null },
+  landmarkName: (index: number) => string | undefined,
+): { resetCombo: boolean; toast: string | undefined } {
+  if (event.stopsLeft === 0) return { resetCombo: true, toast: undefined };
+  if (event.next === null) return { resetCombo: false, toast: undefined };
+  const name = landmarkName(event.next) ?? NEXT_STOP_FALLBACK;
+  return { resetCombo: false, toast: `Next stop: ${name}` };
 }
 
 function groupReadout(stopsLeft: number): string {

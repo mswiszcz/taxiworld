@@ -52,7 +52,13 @@ import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import { formatMoney, itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
-import { fareReadout, passengerLabel, scareToast, sightToast } from "../game/passengerCopy.ts";
+import {
+  dropoffFollowUp,
+  fareReadout,
+  passengerLabel,
+  scareToast,
+  sightToast,
+} from "../game/passengerCopy.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -143,6 +149,7 @@ const ALIGHT_SECONDS = 0.45;
 const ALIGHT_HEIGHT = 0.75;
 const ALIGHT_DISTANCE = 2.3;
 const ALIGHT_CHEER = 1.5;
+const STAYING_JUMPER_ID_OFFSET = 1_000_000;
 const RIDER_TINT = "#ffd23f";
 const DOUBLE_DECKER_SCALE = 1.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
@@ -674,17 +681,18 @@ export class Match {
         this.effectAtCab((x, y, z) => this.effects?.pickupBurst(x, y, z));
         buzz(BUZZ_SHORT);
         return;
-      case "dropoff":
+      case "dropoff": {
         this.show?.dropoff(this.time, event);
-        if (event.stopsLeft === 0) hud.resetCombo();
-        if (event.stopsLeft > 0 && event.next !== null)
-          hud.toast(`Next stop: ${this.landmarkName(event.next) ?? "the next stop"}`);
+        const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
+        if (followUp.resetCombo) hud.resetCombo();
+        if (followUp.toast) hud.toast(followUp.toast);
         this.effectAtCab((x, y, z) => {
           this.effects?.dropoffBurst(x, y, z);
           this.effects?.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
         });
         buzz(BUZZ_LONG);
         return;
+      }
       case "scare":
         hud.toast(scareToast(event.bonus, formatMoney), "bad");
         return;
@@ -812,7 +820,7 @@ export class Match {
   private animateRiders(event: GameEvent, mine: boolean): void {
     if (event.kind === "fareFailed") this.riders.leave(event.net);
     if (event.kind === "pickup") this.board(event.net, event.customerId);
-    if (event.kind === "dropoff") this.alight(event.net);
+    if (event.kind === "dropoff") this.alight(event.net, event.stopsLeft > 0);
     if (mine && event.kind === "dropoff") this.worldView?.cheer(this.time);
   }
 
@@ -841,8 +849,11 @@ export class Match {
     });
   }
 
-  private alight(net: number): void {
-    const rider = this.riders.leave(net) ?? { customerId: net, tint: RIDER_TINT };
+  private alight(net: number, stays: boolean): void {
+    const rider = (stays ? this.riders.peek(net) : this.riders.leave(net)) ?? {
+      customerId: net,
+      tint: RIDER_TINT,
+    };
     const cab = this.cabPose(net);
     if (!cab) return;
     const clear = ([x, y]: Vec2) =>
@@ -855,7 +866,7 @@ export class Match {
     if (side === -1 && !clear(landing)) return;
     if (net === this.selfNet && side === 1) this.ownRig?.swingDoor();
     this.jumpers.push({
-      customerId: rider.customerId,
+      customerId: stays ? rider.customerId + STAYING_JUMPER_ID_OFFSET : rider.customerId,
       from: riderDoor(cab, side),
       to: () => landing,
       started: this.time,
@@ -1137,6 +1148,7 @@ export class Match {
       own,
       remotes: [...remotes.values()].map((cab) => ({
         ...cab,
+        vip: cab.vip,
         passenger: this.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       })),
       traffic,

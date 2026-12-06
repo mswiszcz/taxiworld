@@ -2,6 +2,7 @@ import type { PassengerKind } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import {
   bonusLabel,
+  dropoffFollowUp,
   fareReadout,
   passengerLabel,
   pickupPitch,
@@ -82,12 +83,49 @@ describe("pickupPitch", () => {
     expect(pickupPitch("group", 3)).toBe("3 drop-offs");
   });
 
+  it("says last drop-off for a group on its final leg", () => {
+    expect(pickupPitch("group", 1)).toBe("Last drop-off");
+  });
+
   it("uses the roster pitch for other kinds", () => {
     expect(pickupPitch("thrill", 1)).toBe("Tips doubled");
   });
 
   it.each(["regular", unknownKind] as const)("is empty for %s", (passenger) => {
     expect(pickupPitch(passenger, 1)).toBe("");
+  });
+});
+
+describe("dropoffFollowUp", () => {
+  const names = ["Tower", "Abbey"];
+  const landmarkName = (index: number) => names[index];
+
+  it("resets the combo when the fare is finished", () => {
+    expect(dropoffFollowUp({ stopsLeft: 0, next: null }, landmarkName)).toEqual({
+      resetCombo: true,
+      toast: undefined,
+    });
+  });
+
+  it("names the next stop while the fare runs on", () => {
+    expect(dropoffFollowUp({ stopsLeft: 1, next: 1 }, landmarkName)).toEqual({
+      resetCombo: false,
+      toast: "Next stop: Abbey",
+    });
+  });
+
+  it("falls back to a generic name for an unnamed next stop", () => {
+    expect(dropoffFollowUp({ stopsLeft: 2, next: 5 }, landmarkName)).toEqual({
+      resetCombo: false,
+      toast: "Next stop: the next stop",
+    });
+  });
+
+  it("keeps the combo and stays quiet with a run-on fare and no next stop", () => {
+    expect(dropoffFollowUp({ stopsLeft: 1, next: null }, landmarkName)).toEqual({
+      resetCombo: false,
+      toast: undefined,
+    });
   });
 });
 
