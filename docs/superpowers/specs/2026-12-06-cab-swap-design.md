@@ -12,7 +12,7 @@ Follows [[2026-12-06-cab-shop-design]]. Everything there still holds unless this
 
 ## Intent
 
-The user asked to remove the Double Decker and add four cabs: an electric motorbike in the style of a modern electric car maker, a cabriolet, a limousine and an American pickup. The roster goes from seven cabs to ten. The three free cabs stay free; every other cab is bought with Cab Coins and is a sidegrade.
+The user asked to remove the Double Decker and add four cabs: an electric car in the style of a modern electric car maker, a cabriolet, a limousine and an American pickup. The roster goes from seven cabs to ten. The three free cabs stay free; every other cab is bought with Cab Coins and is a sidegrade.
 
 ## Non-goals
 
@@ -26,7 +26,7 @@ The user asked to remove the Double Decker and add four cabs: an electric motorb
 
 `CAR_IDS`, in this order:
 
-`["cabbie", "roadster", "hatch", "float", "tuktuk", "icecream", "ebike", "cabrio", "limo", "pickup"]`
+`["cabbie", "roadster", "hatch", "float", "tuktuk", "icecream", "ecar", "cabrio", "limo", "pickup"]`
 
 `bus` is removed everywhere as a playable cab. The traffic bus, the `bus` horn voice and the Double-Decker pickup effect are other things and stay.
 
@@ -34,17 +34,17 @@ Stats below are the starting point. Task T6 retunes them; the table is updated f
 
 | id     | name            | tagline                                        | color   | price | maxSpeed | reverseSpeed | acceleration | braking | turnRate | grip | driftGrip | mass | radius | dashImpulse |
 | ------ | --------------- | ---------------------------------------------- | ------- | ----- | -------- | ------------ | ------------ | ------- | -------- | ---- | --------- | ---- | ------ | ----------- |
-| ebike  | Shoreditch Volt | Two wheels, no noise, no mercy from buses.     | #d5dae2 | 600   | 42       | 7            | 18.5         | 28      | 2.9      | 6.5  | 3.0       | 0.45 | 1.2    | 9           |
-| cabrio | Chelsea Cabrio  | Roof down, glued to the road.                  | #e63946 | 800   | 40       | 10           | 15           | 31      | 2.6      | 9.5  | 3.6       | 1.2  | 2.1    | 12          |
+| ecar   | Shoreditch Volt | Silent, instant, and it stops on a sixpence.   | #d5dae2 | 800   | 39       | 9            | 16.5         | 33.5    | 2.5      | 8    | 3.2       | 1.7  | 2.1    | 12          |
+| cabrio | Chelsea Cabrio  | Roof down, glued to the road.                  | #e63946 | 650   | 40       | 10           | 15           | 31      | 2.6      | 9.5  | 3.6       | 1.2  | 2.1    | 12          |
 | limo   | Mayfair Stretch | Fast in a straight line. Corners by committee. | #20222b | 1200  | 44       | 8            | 13.5         | 25      | 2.0      | 8    | 3.2       | 2.0  | 2.5    | 15          |
 | pickup | Big Tex         | Heavy, loud, and it hits like a freight train. | #2f6fde | 900   | 40       | 9            | 12.5         | 24      | 2.3      | 8    | 3.6       | 2.6  | 2.4    | 17          |
 
 Characters (each pinned by a test computed from `CARS`):
 
 - Dawn Float: lowest top speed, highest acceleration (unchanged).
-- Brick Lane Tuk-Tuk: highest turn rate; lighter and narrower than every four-wheeled cab.
+- Brick Lane Tuk-Tuk: lightest, narrowest, highest turn rate (unchanged).
 - Ninety-Nine Van: highest drift grip (unchanged).
-- Shoreditch Volt: lightest and narrowest of all.
+- Shoreditch Volt: highest braking.
 - Chelsea Cabrio: highest grip.
 - Mayfair Stretch: lowest turn rate, widest (radius 2.5).
 - Big Tex: heaviest, highest dash impulse, slowest acceleration.
@@ -55,23 +55,16 @@ Plates (`PLATES` in `client/src/render/models/car.ts`): the bus's `TXW-04` goes 
 
 ### Art
 
-Four GLBs in `client/public/models/`: `ebike.glb`, `cabrio.glb`, `limo.glb`, `pickup.glb`. `bus.glb` is deleted. Root node named after the id, +X forward, origin on the ground at the centre. Every cab is a taxi: roof sign (`sign_#…`), checker band, plate, `paint_*` slots over the main body, the kit nodes (`rims_0..3_<corner>`, `spoiler_1`, `spoiler_3`, `exhaust_0`, `exhaust_1`).
+Four GLBs in `client/public/models/`: `ecar.glb`, `cabrio.glb`, `limo.glb`, `pickup.glb`. `bus.glb` is deleted. Root node named after the id, +X forward, origin on the ground at the centre. Every cab is a taxi: roof sign (`sign_#…`), checker band, plate, `paint_*` slots over the main body, the kit nodes (`rims_0..3_<corner>`, `spoiler_1`, `spoiler_3`, `exhaust_0`, `exhaust_1`).
 
-| id     | look                                                                                                                                                                                                                                                                                                   | length × width × height (m) |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| ebike  | angular electric motorbike: flat brushed-steel panels, a solid battery block where an engine would be, no exhaust, a full-width light bar front and rear, a long flat seat for rider and pillion, the taxi sign on a short mast behind the pillion seat. The rider (the player's persona) sits in view | 2.3 × 0.8 × 1.3             |
-| cabrio | two-door convertible, roof down, folded soft top behind the rear seats, low windscreen with a frame, open cabin with driver and rear passenger in view; the taxi sign sits on the windscreen frame                                                                                                     | 4.4 × 1.9 × 1.35            |
-| limo   | stretched saloon, long row of dark side windows, long bonnet, chrome trim, boot aerial; the taxi sign on the roof                                                                                                                                                                                      | 6.0 × 2.0 × 1.5             |
-| pickup | full-size American pickup: tall square bonnet, chrome bull bar and grille, big wheels, crew cab, open load bed with a toolbox; the taxi sign on the cab roof                                                                                                                                           | 5.4 × 2.2 × 2.1             |
+| id     | look                                                                                                                                                                                                          | length × width × height (m) |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| ecar   | angular electric saloon: a low wedge of flat brushed-steel panels with sharp creases, no grille, a full-width light bar front and rear, a dark glass roof, flush door handles, smooth disc wheels, no exhaust | 4.6 × 2.0 × 1.5             |
+| cabrio | two-door convertible, roof down, folded soft top behind the rear seats, low windscreen with a frame, open cabin with driver and rear passenger in view; the taxi sign sits on the windscreen frame            | 4.4 × 1.9 × 1.35            |
+| limo   | stretched saloon, long row of dark side windows, long bonnet, chrome trim, boot aerial; the taxi sign on the roof                                                                                             | 6.0 × 2.0 × 1.5             |
+| pickup | full-size American pickup: tall square bonnet, chrome bull bar and grille, big wheels, crew cab, open load bed with a toolbox; the taxi sign on the cab roof                                                  | 5.4 × 2.2 × 2.1             |
 
-The bike is its own family `bike` in `tools/art/budgets.json`: the `car` rules with only `wheel_fl`/`steer_fl` (front) and `wheel_rl` (rear), both on the centre line, kit rims at `fl` and `rl`. Its `exhaust_0` is an empty node and `exhaust_1` is the oval tip, as on the Dawn Float. The vehicles-and-characters group limit rises from 1,572,864 to 1,835,008 bytes (seven cabs become ten).
-
-### Two wheels in the client
-
-- Axles: front and rear from the two wheels' x; the track is a nominal narrow one so the ground tilt still pitches and banks with the road.
-- Lean: the bike rolls into a turn, by an angle that grows with speed × steering and is capped (about 30°). Upright when stopped or going straight. No other cab leans.
-- The rider sits on `driver_seat` in a riding pose that reaches the bars; the fare sits behind on a pillion `passenger_seat`. Both lean with the bike.
-- Chase camera, name tag, bubble and preview fit the bike through the existing size functions; the three free cabs keep today's numbers.
+All four are in the `car` family in `tools/art/budgets.json`. The electric car's `exhaust_0` is an empty node and its `exhaust_1` is the oval tip, as on the Dawn Float. The vehicles-and-characters group limit rises from 1,572,864 to 1,835,008 bytes (seven cabs become ten).
 
 ### Open cabs
 
@@ -85,6 +78,6 @@ The cabrio shows its driver and its fare. The pickup's fare rides in the cab, no
 ## Lead's calls
 
 - Ids, names, taglines, colours, prices and starting stats above.
-- "Tesla-like" is read as a look (angular, steel, electric), not a brand.
+- "Tesla-like" is read as a look (angular, steel, electric), not a brand. The user corrected an early reading: it is a car, not a bike.
 - The limo is 6 m, not a real limo's 8 m: the collision shape is a circle of radius 2.5 m at most.
 - The group byte limit goes up by 256 KiB.
