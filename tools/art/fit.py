@@ -18,7 +18,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Color, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
@@ -37,6 +37,10 @@ POKE_REACH = 0.04
 PUSH_ROUNDS = 3
 REFINE_ROUNDS = 4
 LONGEST_EDGE = 0.015
+BRIM_THICKNESS = 0.004
+WELD = 1e-5
+BRIM_BINS = 64
+BRIM_RINGS = 6
 HEIGHT_TOLERANCE = 0.02
 REJECTED = "_rejected"
 
@@ -192,17 +196,17 @@ def refine(piece, longest):
     piece.data.update()
 
 
-def push_out(piece, body, height):
+def push_out(piece, body, height, front):
     """Every vertex of the piece moved by `fit_core.pushes` along the body's normal averaged over the skin within
     `SMOOTHING` of the height of its nearest skin point, a smooth field, so neighbouring vertices move alike. Returns
-    the largest move. Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
+    the largest move. Vertices ahead of `front` (x) neither move nor need to. Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
     direction, and a move stretches the faces around it, so `main` refines and pushes up to `PUSH_ROUNDS` times, each
     round measured afresh."""
     tree = bvh(body)
     vertices = piece.data.vertices
     nearest = [tree.find_nearest(v.co) for v in vertices]
     depths = [
-        (v.co - hit[0]).dot(hit[1]) if hit[0] is not None else math.inf
+        (v.co - hit[0]).dot(hit[1]) if hit[0] is not None and v.co.x <= front else math.inf
         for v, hit in zip(vertices, nearest, strict=True)
     ]
     index = KDTree(len(vertices))
@@ -212,7 +216,7 @@ def push_out(piece, body, height):
     radius = fit_core.PUSH_RADIUS * height
     moves = fit_core.pushes(depths, lambda i: [(j, d) for _, j, d in index.find_range(vertices[i].co, radius)], height)
     for vertex, hit, move in zip(vertices, nearest, moves, strict=True):
-        if move <= 0 or hit[0] is None:
+        if move <= 0 or hit[0] is None or vertex.co.x > front:
             continue
         around = tree.find_nearest_range(hit[0], SMOOTHING * height)
         normal = sum((n for _, n, _, _ in around), Vector())
@@ -220,6 +224,156 @@ def push_out(piece, body, height):
             vertex.co += normal.normalized() * move
     piece.data.update()
     return max(moves, default=0.0)
+
+
+def median_colour(obj, polygons):
+    """Linear RGB median of the base colour texture at the corners of `polygons` of `obj`; the material's flat base
+    colour when it has no texture."""
+    for mat in obj.data.materials:
+        bsdf = next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
+        if bsdf is None:
+            continue
+        links = bsdf.inputs["Base Color"].links
+        image = getattr(links[0].from_node, "image", None) if links else None
+        uvs = obj.data.uv_layers.active
+        if image is None or uvs is None:
+            return tuple(bsdf.inputs["Base Color"].default_value[:3])
+        width, height = image.size
+        pixels = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        pixels = pixels.reshape(height, width, 4)
+        corners = [uvs.data[i].uv for p in polygons for i in p.loop_indices]
+        texels = [pixels[int(uv[1] * height) % height, int(uv[0] * width) % width, :3] for uv in corners]
+        return tuple(Color(np.median(texels, axis=0).tolist()).from_srgb_to_scene_linear())
+    return (0.8, 0.8, 0.8)
+
+
+def flat_material(name, colour):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*colour, 1.0)
+    return mat
+
+
+def build_gloves(name, raw, body_obj, lm):
+    """A pair of fingerless gloves cut from the body's own hands, so they fit any body exactly. The body is welded where
+    it is split along UV seams (so the shell stays closed); only faces whose every corner is weighted to the same hand
+    are kept (`fit_core.hand_side`); they are cut across each hand (wrist to fingertip) at the cuff and the finger joints (a low-poly
+    hand's faces run from the wrist to the fingertips; the cut's new corners carry no weights, hence the order); the
+    faces whose every corner lies along the nearer hand between the cuts stay (`fit_core.on_glove`). They are pushed
+    out along their normals by `GLOVE_OFFSET` of the height, the cuff and finger openings closed, in the material
+    `gloves` coloured flat with the median texture colour of the raw Tripo glove `raw` (whose shape is not used)."""
+    colour = median_colour(raw, raw.data.polygons)
+    bones = {bone.name: bone for bone in core.skeleton(lm)}
+    hands = {"l": (bones["hand_l"].head, lm.tip_l), "r": (bones["hand_r"].head, lm.tip_r)}
+    middles = {side: Vector(core.lerp(wrist, tip, 0.5)) for side, (wrist, tip) in hands.items()}
+    groups = {group.index: group.name for group in body_obj.vertex_groups}
+    mesh = bmesh.new()
+    mesh.from_mesh(body_obj.data)
+    bmesh.ops.remove_doubles(mesh, verts=mesh.verts, dist=WELD)
+    deform = mesh.verts.layers.deform.active
+    if deform is None:
+        fail(f"{name}: the body has no bone weights to find its hands by")
+    sides = {v: fit_core.hand_side({groups[g]: w for g, w in v[deform].items()}) for v in mesh.verts}
+    stray = [f for f in mesh.faces if len({sides[v] for v in f.verts}) > 1 or sides[f.verts[0]] is None]
+    bmesh.ops.delete(mesh, geom=stray, context="FACES")
+    for wrist, tip in hands.values():
+        axis = Vector(core.sub(tip, wrist))
+        for reach in (-fit_core.WRIST_CUFF, fit_core.FINGER_JOINT):
+            geom = mesh.verts[:] + mesh.edges[:] + mesh.faces[:]
+            bmesh.ops.bisect_plane(mesh, geom=geom, plane_co=Vector(wrist) + axis * reach, plane_no=axis)
+
+    def covered(v):
+        side = min(middles, key=lambda s: (v.co - middles[s]).length)
+        return fit_core.on_glove(tuple(v.co), *hands[side])
+
+    bmesh.ops.delete(mesh, geom=[f for f in mesh.faces if not all(covered(v) for v in f.verts)], context="FACES")
+    bmesh.ops.delete(mesh, geom=[v for v in mesh.verts if not v.link_faces], context="VERTS")
+    if not mesh.faces:
+        fail(f"{name}: no hand faces found on the body")
+    mesh.normal_update()
+    for v in mesh.verts:
+        v.co += v.normal * fit_core.GLOVE_OFFSET * lm.height
+    bmesh.ops.holes_fill(mesh, edges=[e for e in mesh.edges if e.is_boundary], sides=0)
+    bmesh.ops.triangulate(mesh, faces=mesh.faces)
+    for face in mesh.faces:
+        face.material_index = 0
+    mesh.verts.layers.deform.remove(deform)
+    data = bpy.data.meshes.new(name)
+    mesh.to_mesh(data)
+    mesh.free()
+    data.materials.append(flat_material("gloves", colour))
+    gloves = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(gloves)
+    return gloves
+
+
+def islands(obj):
+    """Vertex index sets of the connected parts of `obj`, vertices at the same spot (split along UV seams) joined."""
+    parent = list(range(len(obj.data.vertices)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    spots = {}
+    for v in obj.data.vertices:
+        spot = tuple(round(c, 6) for c in v.co)
+        parent[root(v.index)] = root(spots.setdefault(spot, v.index))
+    for edge in obj.data.edges:
+        parent[root(edge.vertices[0])] = root(edge.vertices[1])
+    parts = {}
+    for v in obj.data.vertices:
+        parts.setdefault(root(v.index), set()).add(v.index)
+    return list(parts.values())
+
+
+def fill_brim(piece, lm):
+    """A brim delivered as a tube outline only (`hat_cap_checker`) filled into a solid curved slab `BRIM_THICKNESS` of
+    the height thick, in the outline's own colour. The outline is the part of the cap furthest forward; its edge is its
+    farthest vertex from its middle in each of `BRIM_BINS` directions around it, and the slab runs in `BRIM_RINGS`
+    rings from that middle out to the edge, so it follows the outline's curve. The outline stays as the brim's
+    rim."""
+    outline = max(islands(piece), key=lambda part: sum(piece.data.vertices[i].co.x for i in part) / len(part))
+    points = [piece.data.vertices[i].co for i in outline]
+    middle = sum(points, Vector()) / len(points)
+    bins = {}
+    for p in points:
+        key = int((math.atan2(p.y - middle.y, p.x - middle.x) + math.pi) / (2 * math.pi) * BRIM_BINS) % BRIM_BINS
+        if key not in bins or (p - middle).xy.length > (bins[key] - middle).xy.length:
+            bins[key] = p
+    rim = [bins[k] for k in sorted(bins)]
+    colour = median_colour(piece, [p for p in piece.data.polygons if p.vertices[0] in outline])
+    piece.data.materials.append(flat_material("hat", colour))
+    slot = len(piece.data.materials) - 1
+    mesh = bmesh.new()
+    mesh.from_mesh(piece.data)
+    half = Vector((0.0, 0.0, BRIM_THICKNESS * lm.height / 2))
+    for side in (1, -1):
+        centre = mesh.verts.new(middle + side * half)
+        rings = [
+            [mesh.verts.new(middle + (p - middle) * r / BRIM_RINGS + side * half) for p in rim]
+            for r in range(1, BRIM_RINGS + 1)
+        ]
+        faces = [(centre, rings[0][i - 1], rings[0][i]) for i in range(len(rim))]
+        faces += [(a[i - 1], b[i - 1], b[i], a[i]) for a, b in zip(rings, rings[1:]) for i in range(len(rim))]
+        for corners in faces:
+            face = mesh.faces.new(corners if side > 0 else corners[::-1])
+            face.material_index = slot
+        if side > 0:
+            top = rings[-1]
+        else:
+            for i in range(len(rim)):
+                face = mesh.faces.new((top[i - 1], top[i], rings[-1][i], rings[-1][i - 1]))
+                face.material_index = slot
+    mesh.to_mesh(piece.data)
+    mesh.free()
+    piece.data.update()
+
+
+REPAIRS = {"hat_cap_checker": fill_brim}
 
 
 def export(piece, path):
@@ -244,42 +398,30 @@ def export(piece, path):
     )
 
 
-def main():
-    args = parse()
-    name = os.path.splitext(os.path.basename(args.input))[0]
-    try:
-        kind = core.kind_of(name)
-    except ValueError as error:
-        fail(str(error))
-    if kind not in core.PIECE_KINDS:
-        fail(f"{name}: a {kind} is not a kit piece; only pieces are fitted")
-
-    reset_scene()
-    body_obj, body = load_body(os.path.abspath(args.body), args.kind_body)
+def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
+    """The raw `piece` placed by `fit_core.fit`, refined and pushed clear of the skin up to `PUSH_ROUNDS` times, then
+    repaired (`REPAIRS`), so a built part is not crumpled by the push. Returns (piece, fit, poke before, largest push, poke after)."""
     lm = body.lm
-    piece = join(name, import_meshes(os.path.abspath(args.input)))
-    for obj in [o for o in bpy.data.objects if o not in (piece, body_obj)]:
-        bpy.data.objects.remove(obj)
     points, normals = samples(piece, PIECE_SAMPLES)
     try:
         fitted = fit_core.fit(kind, name, points, normals, body)
     except ValueError as error:
         fail(f"{name}: cannot be fitted: {error}")
     piece = apply_fit(piece, fitted, lm.cy)
-
-    step = max(1, len(body.points) // POKE_SAMPLES)
-    pokes = body.points[::step], body.normals[::step]
-    reach = POKE_REACH * lm.height
     before = worst_poke(*pokes, piece, reach)
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
         refine(piece, LONGEST_EDGE * lm.height)
-        move = push_out(piece, body_obj, lm.height)
+        move = push_out(piece, body_obj, lm.height, fit_core.held_front(kind, body))
         margin = max(margin, move)
         if move == 0.0:
             break
-    after = worst_poke(*pokes, piece, reach)
+    if name in REPAIRS:
+        REPAIRS[name](piece, lm)
+    return piece, fitted, before, margin, worst_poke(*pokes, piece, reach)
 
+
+def describe(fitted):
     placement = fitted.placements[0]
     scale = (
         "x".join(f"{v:.3f}" for v in placement.scale) if len(set(placement.scale)) > 1 else f"{placement.scale[0]:.3f}"
@@ -299,9 +441,38 @@ def main():
     pair = (
         f", {len(fitted.placements)} parts" if len(fitted.placements) > 1 else (", mirrored" if fitted.mirror else "")
     )
+    return f"facing {fitted.facing} ({fitted.cue}), scale {scale}{pair}{sleeve}{legs}"
+
+
+def main():
+    args = parse()
+    name = os.path.splitext(os.path.basename(args.input))[0]
+    try:
+        kind = core.kind_of(name)
+    except ValueError as error:
+        fail(str(error))
+    if kind not in core.PIECE_KINDS:
+        fail(f"{name}: a {kind} is not a kit piece; only pieces are fitted")
+
+    reset_scene()
+    body_obj, body = load_body(os.path.abspath(args.body), args.kind_body)
+    lm = body.lm
+    piece = join(name, import_meshes(os.path.abspath(args.input)))
+    for obj in [o for o in bpy.data.objects if o not in (piece, body_obj)]:
+        bpy.data.objects.remove(obj)
+    step = max(1, len(body.points) // POKE_SAMPLES)
+    pokes = body.points[::step], body.normals[::step]
+    reach = POKE_REACH * lm.height
+    if kind == "gloves":
+        raw, piece = piece, build_gloves(name, piece, body_obj, lm)
+        bpy.data.objects.remove(raw)
+        after = worst_poke(*pokes, piece, reach)
+        summary = f"built from the body's hands, {1000 * fit_core.GLOVE_OFFSET * lm.height:.0f} mm off the skin"
+    else:
+        piece, fitted, before, margin, after = fit_and_push(name, kind, piece, body_obj, body, pokes, reach)
+        summary = f"{describe(fitted)}; poke {1000 * before[0]:.0f} mm, pushed up to {1000 * margin:.0f} mm"
     print(
-        f"fit: {name} facing {fitted.facing} ({fitted.cue}), scale {scale}{pair}{sleeve}{legs}; "
-        f"poke {1000 * before[0]:.0f} mm, pushed up to {1000 * margin:.0f} mm, worst left {1000 * after[0]:.0f} mm "
+        f"fit: {name} {summary}, worst left {1000 * after[0]:.0f} mm "
         f"({after[1]} of {len(pokes[0])} skin samples under the piece)"
     )
 

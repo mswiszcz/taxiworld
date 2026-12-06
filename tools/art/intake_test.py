@@ -482,8 +482,11 @@ class TestPieceFit(unittest.TestCase):
     def test_sleeves_to_the_wrists_fit(self):
         self.assertEqual(self.sleeved(0.48), [])
 
+    def test_sleeves_to_the_hand_tips_fit(self):
+        self.assertEqual(self.sleeved(0.6), [])
+
     def test_sleeves_past_the_hands_are_too_wide(self):
-        self.assertTrue(any("wide" in p for p in self.sleeved(0.75)))
+        self.assertTrue(any("wide" in p for p in self.sleeved(0.85)))
 
     def test_a_tall_beanie_fits(self):
         hat = tube((0.0, 0.0, 1.68), (0.0, 0.0, 1.75 + 0.097 * 1.75), 0.15)
@@ -492,6 +495,30 @@ class TestPieceFit(unittest.TestCase):
     def test_hair_piled_a_tenth_of_the_height_fits(self):
         hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.08 * 1.75), 0.15)
         self.assertEqual(core.fit_problems("hair_neat", "hair", hair, self.lm), [])
+
+    def test_long_hair_to_the_shoulders_fits(self):
+        hair = tube((0.0, 0.0, self.lm.neck_top - 0.2 * 1.75), (0.0, 0.0, 1.8), 0.15)
+        self.assertEqual(core.fit_problems("hair_long_wavy", "hair", hair, self.lm), [])
+
+    def test_hair_down_the_back_is_too_long(self):
+        hair = tube((0.0, 0.0, self.lm.neck_top - 0.25 * 1.75), (0.0, 0.0, 1.8), 0.15)
+        self.assertTrue(any("spans z" in p for p in core.fit_problems("hair_long_wavy", "hair", hair, self.lm)))
+
+    def test_spikes_up_to_13_percent_fit(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.13 * 1.75), 0.15)
+        self.assertEqual(core.fit_problems("hair_spiky", "hair", hair, self.lm), [])
+
+    def test_spikes_up_to_15_percent_do_not(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.15 * 1.75), 0.15)
+        self.assertTrue(any("spans z" in p for p in core.fit_problems("hair_spiky", "hair", hair, self.lm)))
+
+    def test_hair_35_percent_wide_fits(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.8), 0.35 * 1.75 / 2)
+        self.assertEqual(core.fit_problems("hair_tousled", "hair", hair, self.lm), [])
+
+    def test_hair_37_percent_wide_does_not(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.8), 0.37 * 1.75 / 2)
+        self.assertTrue(any("wide" in p for p in core.fit_problems("hair_tousled", "hair", hair, self.lm)))
 
     def test_a_hat_towering_over_the_head_does_not_fit(self):
         hat = tube((0.0, 0.0, 1.68), (0.0, 0.0, 1.75 + 0.13 * 1.75), 0.15)
@@ -764,13 +791,18 @@ class TestHatFront(unittest.TestCase):
         self.assertEqual(self.problems(tube((0.0, 0.0, 1.67), (0.0, 0.0, 1.72), 0.19)), [])
 
     def test_a_hat_over_the_eyes_fails(self):
-        problems = self.problems(tube((0.0, 0.0, 1.58), (0.0, 0.0, 1.66), 0.19))
+        line = self.lm.neck_top + 0.38 * (self.lm.top - self.lm.neck_top)
+        problems = self.problems(tube((0.0, 0.0, line), (0.0, 0.0, 1.66), 0.19))
         self.assertEqual(len(problems), 1)
         self.assertIn("below the eye line", problems[0])
 
     def test_a_brim_down_to_the_middle_of_real_eyes_fits(self):
         """Eyes of the real 1.75 m body sit at 0.51 of the head; a cap may come down to them."""
         line = self.lm.neck_top + 0.52 * (self.lm.top - self.lm.neck_top)
+        self.assertEqual(self.problems(tube((0.0, 0.0, line), (0.0, 0.0, 1.72), 0.19)), [])
+
+    def test_a_peak_just_over_the_eyes_fits(self):
+        line = self.lm.neck_top + 0.44 * (self.lm.top - self.lm.neck_top)
         self.assertEqual(self.problems(tube((0.0, 0.0, line), (0.0, 0.0, 1.72), 0.19)), [])
 
     def test_ear_flaps_at_the_sides_fit(self):

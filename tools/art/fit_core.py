@@ -29,13 +29,15 @@ FLARE = 0.025
 ARM_JUMP = 1.15
 SHOE_SPREAD = 0.15
 PAIR_GAP = 0.25
-THUMB_BAND = (0.3, 0.7)
-CUFF = 0.15
+GLOVE_OFFSET = 0.004
+WRIST_CUFF = 0.15
+FINGER_JOINT = 0.7
 UP_FACING = 0.6
 PROFILE_STEP = 0.01
 PROFILE_BINS = 24
 REST_POINTS = 2000
 WALL_BINS = 12
+AXIS_SLABS = 20
 SHELL_OPENING = 0.75
 HAT_BAND = 0.025
 CEILING = 0.7
@@ -59,15 +61,12 @@ class Body:
 
 @dataclass(frozen=True)
 class Placement:
-    """Turned by `spin` degrees about Z and then by the smallest rotation that takes straight down onto `down` (none
-    when None), then per-axis scale, then offset. `side` 0 moves the whole piece; +1 / -1 moves only the points left /
-    right of the piece's centre line (one shoe or glove of a pair)."""
+    """Per-axis scale then offset. `side` 0 moves the whole piece; +1 / -1 moves only the points left / right of the
+    piece's centre line (one shoe of a pair)."""
 
     scale: core.Vec
     offset: core.Vec
     side: int = 0
-    spin: float = 0.0
-    down: core.Vec | None = None
 
 
 @dataclass(frozen=True)
@@ -312,9 +311,7 @@ def cavity(name, points, normals):
     that far under its top."""
     lows, highs = core.bounds(points)
     width = highs[1] - lows[1]
-    crown = [p for p in points if p[2] > highs[2] - 0.3 * width]
-    clo, chi = core.bounds(crown)
-    axis = (centre(clo, chi, 0), centre(clo, chi, 1))
+    axis = cap_axis(points)
     ceiling = [
         p[2]
         for p, n in zip(points, normals)
@@ -350,6 +347,33 @@ def cavity(name, points, normals):
         raise ValueError(f"{name}: no inner side walls under the crown")
     spans = [(percentile([p[i] for p in inner], 0.02), percentile([p[i] for p in inner], 0.98)) for i in (0, 1)]
     return Cavity(apex, floor, tuple(lo for lo, _ in spans), tuple(hi for _, hi in spans))
+
+
+def cap_axis(points):
+    """(x, y) middle of the cap over the skull: in the piece's widest slab side to side in its upper half (`AXIS_SLABS`
+    slabs), the run front to back where the slab is at least half as wide as at its widest. A topknot or a ponytail
+    arching behind is narrower and never moves it."""
+    lows, highs = core.bounds(points)
+    height = highs[2] - lows[2]
+    step = height / (2 * AXIS_SLABS)
+    best = None
+    for i in range(AXIS_SLABS):
+        layer = [p for p in points if lows[2] + height / 2 + i * step <= p[2] < lows[2] + height / 2 + (i + 1) * step]
+        if not layer:
+            continue
+        lo, hi = core.bounds(layer)
+        if best is None or hi[1] - lo[1] > best[0]:
+            best = (hi[1] - lo[1], layer)
+    widest, layer = best
+    lo, hi = core.bounds(layer)
+    size = (hi[0] - lo[0]) / AXIS_SLABS or 1.0
+    columns = {}
+    for p in layer:
+        key = min(AXIS_SLABS - 1, int((p[0] - lo[0]) / size))
+        low, high = columns.get(key, (p[1], p[1]))
+        columns[key] = (min(low, p[1]), max(high, p[1]))
+    cap = [key for key, (low, high) in columns.items() if high - low >= 0.5 * widest]
+    return lo[0] + (min(cap) + max(cap) + 1) / 2 * size, centre(lo, hi, 1)
 
 
 def uniform(s):
@@ -793,7 +817,7 @@ def halves(points, split):
 
 
 def is_pair(points):
-    """True when the middle of the piece side to side is nearly empty: two shoes or gloves side by side. The fuller of
+    """True when the middle of the piece side to side is nearly empty: two shoes side by side. The fuller of
     the two middle twentieths of the width holds fewer than `PAIR_GAP` of the points of the fullest twentieth."""
     lows, highs = core.bounds(points)
     width = max(highs[1] - lows[1], 1e-9)
@@ -869,47 +893,22 @@ def fit_bag(name, points, body):
     return Placement(uniform(s), (grip[0] - s * cx, grip[1] - s * cy, grip[2] - s * highs[2]))
 
 
-def fit_gloves(points, body):
-    """Each glove of a pair (the one on +Y is the left) laid along its hand bone: turned about Z so its thumb points
-    forward (`thumb_spin`), as an A-pose hand hangs with the palm to the thigh, then tilted so its fingers point down
-    the bone, its middle on the middle of the bone, its height `SHOE_EASE` times the hand's length. A single glove goes
-    on the left hand and is mirrored."""
-    lm = body.lm
-    lows, highs = core.bounds(points)
-    split = centre(lows, highs, 1)
-    pair = is_pair(points)
-    gloves = halves(points, split) if pair else {1: points}
-    bones = {bone.name: bone for bone in core.skeleton(lm)}
-    placements = []
-    hand_length = core.length(core.sub(bones["hand_l"].tail, bones["hand_l"].head))
-    s = hand_length * SHOE_EASE / core.mean([span(g, 2) for g in gloves.values()])
-    for side, glove in gloves.items():
-        hand = bones["hand_l" if side > 0 else "hand_r"]
-        middle = core.lerp(hand.head, hand.tail, 0.5)
-        turn = Placement(uniform(s), (0.0, 0.0, 0.0), 0, thumb_spin(glove), core.unit(core.sub(hand.tail, hand.head)))
-        glo, ghi = core.bounds(glove)
-        mid = oriented(tuple(centre(glo, ghi, i) for i in range(3)), turn)
-        offset = tuple(middle[i] - s * mid[i] for i in range(3))
-        placements.append(replace(turn, offset=offset, side=side if pair else 0))
-    return split, tuple(placements), not pair
+def hand_side(weights):
+    """ "l" or "r" when a body vertex is weighted at least half to that hand and its forearm (`weights` {bone name:
+    weight}), else None: only those can lie under a glove."""
+    for side in ("l", "r"):
+        if weights.get(f"hand_{side}", 0.0) + weights.get(f"forearm_{side}", 0.0) >= 0.5:
+            return side
+    return None
 
 
-def thumb_spin(glove):
-    """Degrees about Z that turn the glove's thumb to +X. The thumb is the way (+X, +Y, -X or -Y) the glove's middle
-    band (`THUMB_BAND` of its height down from the top) reaches farthest out from the middle of its cuff (the top
-    `CUFF` of its height)."""
-    lows, highs = core.bounds(glove)
-    height = highs[2] - lows[2]
-    clo, chi = core.bounds([p for p in glove if p[2] >= highs[2] - CUFF * height])
-    mx, my = centre(clo, chi, 0), centre(clo, chi, 1)
-    band = [p for p in glove if highs[2] - THUMB_BAND[1] * height <= p[2] <= highs[2] - THUMB_BAND[0] * height]
-    reach = {
-        0.0: max(p[0] - mx for p in band),
-        -90.0: max(p[1] - my for p in band),
-        180.0: max(mx - p[0] for p in band),
-        90.0: max(my - p[1] for p in band),
-    }
-    return max(reach, key=reach.get)
+def on_glove(point, wrist, tip):
+    """True when a point of the hand lies under a glove: along the line from the `wrist` (the hand bone's head) to the
+    fingertip `tip` (the landmarks' hand tip; the bone stops short of it), between `WRIST_CUFF` of that length up the
+    forearm and `FINGER_JOINT` of it down the hand, the first finger joints."""
+    axis = core.sub(tip, wrist)
+    reach = core.dot(core.sub(point, wrist), axis) / core.dot(axis, axis)
+    return -WRIST_CUFF <= reach <= FINGER_JOINT
 
 
 def fit(kind, name, points, normals, body):
@@ -934,7 +933,7 @@ def fit(kind, name, points, normals, body):
     elif kind == "shoes":
         split, placements, mirror = fit_shoes(points, body)
     elif kind == "gloves":
-        split, placements, mirror = fit_gloves(points, body)
+        raise ValueError(f"{name}: gloves are built from the body's hands (`hand_side`, `on_glove`), not fitted")
     else:
         placements = (fit_bag(name, points, body),)
     return Fit(look, cue, split, placements, mirror, sleeve, trousers)
@@ -944,23 +943,24 @@ def placed(point, fitted):
     """A raw `point` (already turned by `fitted.facing`) moved by the placement that owns it."""
     for placement in fitted.placements:
         if placement.side == 0 or (point[1] > fitted.split) == (placement.side > 0):
-            moved = tuple(oriented(point, placement)[i] * placement.scale[i] + placement.offset[i] for i in range(3))
+            moved = tuple(point[i] * placement.scale[i] + placement.offset[i] for i in range(3))
             if fitted.sleeve:
                 moved = sleeve_point(moved, fitted.sleeve)
             return leg_point(moved, fitted.legs) if fitted.legs else moved
     raise ValueError("no placement owns the point")
 
 
-def oriented(point, placement):
-    """`point` turned by the placement's `spin` and `down`, before its scale and offset."""
-    a = math.radians(placement.spin)
-    c, s = math.cos(a), math.sin(a)
-    point = (point[0] * c - point[1] * s, point[0] * s + point[1] * c, point[2])
-    return core.rotate(point, (0.0, 0.0, -1.0), placement.down) if placement.down else point
-
-
 def mirrored(point, cy):
     return (point[0], 2 * cy - point[1], point[2])
+
+
+def held_front(kind, body):
+    """The x ahead of which the push leaves a piece as it is: for hair and hats the front of the forehead (`band`), so a
+    thin brim or a fringe hanging before the face is not torn or lifted into a visor; nothing for other kinds."""
+    if kind not in ("hair", "hat"):
+        return math.inf
+    _, depth, _, back = band(body)
+    return back + depth
 
 
 def pushes(depths, near, height):

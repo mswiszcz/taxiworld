@@ -44,8 +44,11 @@ FACE_PART_TRIS = 24
 MOUTH_MIDDLE = 0.25
 FACE_SKIN_MARGIN = 0.01
 EYE_LINE = 0.6
-HAT_LINE = 0.5
+HAT_LINE = 0.42
 CROWN = 0.10
+HAIR_DROP = 0.22
+HAIR_RISE = 0.14
+HAIR_WIDTH = 0.36
 BAG_DEPTH = 0.25
 FACE_FRONT = 0.05
 
@@ -778,10 +781,10 @@ def regions(lm):
     head = (lm.neck_top - 0.03 * h, lm.top + 0.06 * h)
     crown = (head[0], lm.top + CROWN * h)
     return {
-        "hair": Region(crown, (0.10 * h, 0.30 * h)),
+        "hair": Region((lm.neck_top - HAIR_DROP * h, lm.top + HAIR_RISE * h), (0.10 * h, HAIR_WIDTH * h)),
         "hat": Region(crown, (0.10 * h, 0.30 * h)),
         "glasses": Region(head, (0.06 * h, 0.30 * h)),
-        "top": Region((lm.hip - 0.12 * h, lm.neck_bottom + 0.08 * h), (0.20 * h, 1.6 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
+        "top": Region((lm.hip - 0.12 * h, lm.neck_bottom + 0.08 * h), (0.20 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
         "bottom": Region((lm.floor, lm.hip + 0.12 * h), (0.15 * h, 0.40 * h)),
         "shoes": Region((lm.floor - 0.03 * h, lm.ankle + 0.12 * h), (0.12 * h, 0.45 * h)),
         "gloves": Region((lm.tip_l[2] - 0.05 * h, lm.shoulder), (0.30 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
