@@ -91,6 +91,13 @@ import {
 } from "./buildings/decor/ledges.ts";
 import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
+import {
+  PROJECTION_KINDS,
+  planProjections,
+  projectionQuads,
+  type ProjectionKind,
+  type ProjectionSet,
+} from "./buildings/decor/projections.ts";
 import { roofChimneys, roofDetail } from "./buildings/decor/roofDetail.ts";
 import { DORMER_RISE, slopeDormers } from "./roofKit/dormers.ts";
 import {
@@ -250,6 +257,7 @@ export interface CityDetail {
   roofDetail: boolean;
   chimneys: number;
   dormers: boolean;
+  projections: ProjectionSet;
   roadSpan: number;
 }
 
@@ -260,6 +268,7 @@ export const FULL_DETAIL: CityDetail = {
   roofDetail: true,
   chimneys: 1,
   dormers: true,
+  projections: "all",
   roadSpan: ROAD_SPAN,
 };
 
@@ -285,7 +294,8 @@ export type PieceKind =
   | "awning"
   | "shopSign"
   | "ledge"
-  | "pilaster";
+  | "pilaster"
+  | ProjectionKind;
 
 export interface SliceOutline {
   id: number;
@@ -791,6 +801,22 @@ function sliceParts(
   drawn("plinth", plinthPart);
   drawn("coping", copingPart);
   const parts = [body, plinthPart, copingPart].filter((part) => part !== undefined);
+  const projections = slice.undercroft
+    ? []
+    : planProjections(
+        {
+          slice: fronts,
+          exposure: exposed,
+          plots,
+          style,
+          facades,
+          keepOuts,
+          roads: context.roads,
+          footprints: context.footprints,
+          own,
+        },
+        context.detail.projections,
+      );
   if (!slice.undercroft && style.kind !== "glass") {
     const ledges = quadGeometry(
       ledgeQuads(
@@ -798,7 +824,7 @@ function sliceParts(
         exposed,
         ledgeLines(grid, context.detail.ledges),
         context.slices,
-        keepOuts,
+        [...keepOuts, ...projections],
         fasciaSpans(shopfronts),
         new Color(style.trim),
       ),
@@ -811,6 +837,12 @@ function sliceParts(
   );
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
+  const depth = projectionQuads(ring, grid, style, projections);
+  for (const kind of PROJECTION_KINDS) {
+    const geometry = quadGeometry(depth[kind]);
+    if (geometry) parts.push(geometry);
+    drawn(kind, geometry);
+  }
   const shops = shopfrontMeshes(ring, shopfronts, start);
   if (shops) parts.push(shops);
   drawn("shopSign", shops);
