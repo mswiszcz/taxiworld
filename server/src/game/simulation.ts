@@ -38,11 +38,13 @@ import {
   emptyShiftStats,
   hasEffect,
   isBlockade,
+  passportPage,
   pickMission,
   randomName,
   resolveCarPair,
   shiftPayout,
   speedOf,
+  stampLandmark,
   stepCar,
   tickEffects,
   tunedSpec,
@@ -57,6 +59,8 @@ import {
   type RosterEntry,
   type RoundEndReason,
   type SelfState,
+  type StampResult,
+  type StampView,
   type StatKey,
   type StepResult,
   type TipKind,
@@ -197,6 +201,10 @@ interface Obstacle {
   radius: number;
 }
 
+export function stampViews(stamps: ReadonlyMap<string, boolean>): StampView[] {
+  return [...stamps].map(([landmark, gold]) => ({ landmark, gold }));
+}
+
 function touchedTraffic(collided: ReadonlySet<string>): boolean {
   return [...collided].some((key) => key.startsWith("traffic:"));
 }
@@ -246,6 +254,7 @@ export class Simulation implements ItemContext {
   private readonly random: () => number;
   private readonly shiftSpawns: Vec2[];
   private readonly botTarget: number;
+  private readonly page: string[];
   private readonly benched = new Set<Cab>();
   private readonly benchedAway = new Set<Cab>();
   private round: PartyRound | null = null;
@@ -257,6 +266,7 @@ export class Simulation implements ItemContext {
     this.random = options.random ?? Math.random;
     this.botTarget = options.botTarget ?? WORLD_BOT_FILL;
     const { data, hotspots } = options.city;
+    this.page = passportPage(data.landmarks, options.city.dropoffs);
     this.customers = new CustomerPool(data, options.city.dropoffs, hotspots, this.random);
     this.parcels = new ParcelField(data.spawnPoints, this.random);
     const hotspotSpots = data.landmarks
@@ -325,6 +335,8 @@ export class Simulation implements ItemContext {
       effects: [],
       lastPoachedAt: -Infinity,
       lastPoachAt: -Infinity,
+      passport: this.passportFor(profile),
+      stamps: new Map(),
     };
     this.byId.set(profile.id, cab);
     this.byNet.set(cab.net, cab);
@@ -334,6 +346,11 @@ export class Simulation implements ItemContext {
     this.events.push({ kind: "joined", net: cab.net, player: this.rosterEntry(cab) });
     if (!profile.bot) this.balanceBots();
     return cab;
+  }
+
+  private passportFor({ passport, bot }: CabProfile): Map<string, boolean> | null {
+    if (!passport || bot || this.options.party) return null;
+    return new Map(passport.map(({ landmark, gold }) => [landmark, gold]));
   }
 
   park(id: string): void {
@@ -639,6 +656,7 @@ export class Simulation implements ItemContext {
       fare: null,
       item: null,
       effects: [],
+      stamps: new Map(),
     });
     cab.tips.resetCombo();
   }
@@ -684,6 +702,7 @@ export class Simulation implements ItemContext {
       bot: true,
       platform: "web",
       loadout: { tuning: {}, cosmetics: {} },
+      passport: null,
     });
   }
 
@@ -1027,6 +1046,7 @@ export class Simulation implements ItemContext {
 
   private tryDropoff(cab: Cab): void {
     const fare = cab.fare!;
+    const landmark = fare.destinationIndex;
     const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
@@ -1040,6 +1060,7 @@ export class Simulation implements ItemContext {
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
     if (rating === "speedy") cab.stats.speedy++;
+    const { stamp, coins: stampCoins } = this.stampPassport(cab, landmark, rating);
     const continues = fare.later.length > 0 && !overtime;
     if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
     else this.endFare(cab);
@@ -1055,10 +1076,21 @@ export class Simulation implements ItemContext {
       bonus,
       stopsLeft: continues ? fare.later.length + 1 : 0,
       next: continues ? fare.destinationIndex : null,
+      landmark,
+      stamp,
+      stampCoins,
     });
     if (continues) return;
     cab.stats.fares++;
     this.checkMission(cab);
+  }
+
+  private stampPassport(cab: Cab, landmark: number, rating: FareRating): StampResult {
+    if (!cab.passport) return { stamp: null, coins: 0 };
+    const id = this.options.city.data.landmarks[landmark]!.id;
+    const result = stampLandmark(cab.passport, this.page, id, rating === "speedy");
+    if (result.stamp) cab.stamps.set(id, cab.passport.get(id)!);
+    return result;
   }
 
   private legTime(from: number, to: number): number {
@@ -1189,6 +1221,7 @@ export class Simulation implements ItemContext {
       payout,
       party,
       playedAt: new Date(),
+      stamps: stampViews(cab.stamps),
       metrics: {
         carryingSeconds: roundCents(cab.carryingSeconds),
         contestedPickups: cab.contestedPickups,

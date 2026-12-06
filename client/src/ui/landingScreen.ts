@@ -397,6 +397,7 @@ export function renderLandingScreen(
   const auth = ownAccounts ? authDialog(callbacks, guestToken) : undefined;
   const shop = garage({
     session: options.session,
+    city: "london",
     car: () => loadout.car,
     body: () => loadout.body,
     register: auth ? () => auth.open("register") : callbacks.login,

@@ -396,6 +396,9 @@ describe("passengers", () => {
         bonus: 0,
         stopsLeft: 1,
         next: leg.destinationIndex,
+        landmark: first.index,
+        stamp: null,
+        stampCoins: 0,
       });
       expect(cab.fare).toBe(fare);
       const limit = fareTimeLimit(runtime.graph, from, to);
@@ -485,6 +488,9 @@ describe("passengers", () => {
         bonus: 0,
         stopsLeft: 0,
         next: null,
+        landmark: 0,
+        stamp: null,
+        stampCoins: 0,
       };
       expect(eventVisible(event, b, sim)).toBe(true);
     });

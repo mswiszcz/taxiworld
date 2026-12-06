@@ -1,6 +1,7 @@
 import { LESSON_IDS, SCHOOL } from "@taxiworld/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ChallengeRepository } from "../db/challenges.ts";
+import { PassportRepository } from "../db/passport.ts";
 import { SchoolRepository } from "../db/school.ts";
 import { inTransaction } from "../db/transaction.ts";
 import { UserRepository } from "../db/users.ts";
@@ -46,7 +47,13 @@ function handOver(): Promise<void> {
   return inTransaction(database.pool, (client) =>
     handOverGuest(
       client,
-      { users, wallet, challenges: new ChallengeRepository(database.pool), school },
+      {
+        users,
+        wallet,
+        challenges: new ChallengeRepository(database.pool),
+        school,
+        passport: new PassportRepository(database.pool),
+      },
       GUEST,
       userId,
     ),

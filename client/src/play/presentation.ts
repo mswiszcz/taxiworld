@@ -114,8 +114,8 @@ export class Presentation {
     this.sound.cue("horn");
   }
 
-  dropoff(time: number, result: DropoffResult): void {
-    const callout = dropoffCallout(dropoffBreakdown(result));
+  dropoff(time: number, result: DropoffResult, stampLine?: string): void {
+    const callout = dropoffCallout(dropoffBreakdown(result), stampLine);
     this.callouts.push(callout, time);
     this.say("thanks", Math.round(result.earned * 100), time + callout.seconds * CALLOUT_FADE);
     this.moments.punch(time);

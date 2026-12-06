@@ -386,6 +386,7 @@ export class SchoolRun {
       customers: [],
       carrying: false,
       hiddenCustomers: NOBODY,
+      stampCustomers: NOBODY,
       jumpers: [],
       parcels: [],
       slicks: [],

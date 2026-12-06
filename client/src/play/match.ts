@@ -12,6 +12,7 @@ import {
   coinSites,
   dropoffPoints,
   nameFromSeed,
+  passportPage,
   propAdSlot,
   forwardSpeedOf,
   speedOf,
@@ -27,6 +28,7 @@ import {
   type SelfState,
   type ServerMessage,
   type Snapshot,
+  type StampView,
   type Vec2,
   type RosterEntry,
   type WelcomeMessage,
@@ -50,6 +52,7 @@ import {
   scareToast,
   sightToast,
 } from "../game/passengerCopy.ts";
+import { stampLine } from "../game/passportCopy.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -64,6 +67,8 @@ import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
 import { PropMirror } from "../game/propMirror.ts";
+import { Passport } from "../game/passport.ts";
+import { stampCustomers } from "../game/passportMarks.ts";
 import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { Controls } from "../input/controls.ts";
@@ -175,6 +180,13 @@ export class Match {
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
   private adSlots = new Map<number, AdSlot>();
+  private passport: Passport | null = null;
+  private readonly marked = new Set<number>();
+  private shiftFresh = 0;
+  private shiftGold = 0;
+  private shiftCoins = 0;
+  private page: string[] | null = null;
+  private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
   private readonly bumpHits: Bump[] = [];
   private scene: LevelScene | undefined;
@@ -356,9 +368,14 @@ export class Match {
       (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
     );
     this.navigator.useGraph(graph);
-    this.dropoffs = dropoffPoints(city, world, graph).map(
-      (point, i) => point ?? city.landmarks[i]!.position,
-    );
+    const rawDropoffs = dropoffPoints(city, world, graph);
+    this.page = passportPage(city.landmarks, rawDropoffs);
+    this.dropoffs = rawDropoffs.map((point, i) => point ?? city.landmarks[i]!.position);
+    this.rebuildPassport();
+  }
+
+  private rebuildPassport(): void {
+    this.passport = this.page && this.stamps ? new Passport(this.page, this.stamps) : null;
   }
 
   dispose(): void {
@@ -417,6 +434,8 @@ export class Match {
     this.roster.reset(message.roster);
     for (const entry of message.roster) if (entry.net !== message.net) this.prepareCab(entry);
     this.spec = message.spec;
+    this.stamps = message.passport;
+    this.rebuildPassport();
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
     this.dressOwnCab({ ...this.roster.look(message.net), plate: message.plate });
     this.predictor = undefined;
@@ -429,7 +448,11 @@ export class Match {
     this.coinRun?.reset();
     this.quietProps = true;
     this.show?.welcome(message.resumed);
-    if (!message.resumed) this.hud?.closeModal();
+    if (message.resumed) return;
+    this.hud?.closeModal();
+    this.shiftFresh = 0;
+    this.shiftGold = 0;
+    this.shiftCoins = 0;
   }
 
   private sendAdsLoaded(ads: AdAssignment[]): void {
@@ -539,7 +562,26 @@ export class Match {
         buzz(BUZZ_SHORT);
         return;
       case "dropoff": {
-        this.show?.dropoff(this.time, event);
+        const passport = this.passport;
+        const landmark = this.city?.landmarks[event.landmark];
+        let stampText: string | undefined;
+        if (event.stamp && passport && landmark) {
+          const before = { stamped: passport.stamped, gold: passport.gold };
+          passport.apply(landmark.id, event.stamp);
+          const after = { stamped: passport.stamped, gold: passport.gold };
+          stampText = stampLine(
+            event.stamp,
+            landmark.name,
+            event.stampCoins,
+            before,
+            after,
+            passport.total,
+          );
+          if (after.stamped > before.stamped) this.shiftFresh += 1;
+          if (after.gold > before.gold) this.shiftGold += 1;
+          this.shiftCoins += event.stampCoins;
+        }
+        this.show?.dropoff(this.time, event, stampText);
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
         if (followUp.resetCombo) hud.resetCombo();
         if (followUp.toast) hud.toast(followUp.toast);
@@ -612,6 +654,15 @@ export class Match {
         payout: event.payout,
         walletEarned: event.walletEarned,
         guest: this.session.user.guest,
+        passport: this.passport
+          ? {
+              stamped: this.passport.stamped,
+              total: this.passport.total,
+              fresh: this.shiftFresh,
+              gold: this.shiftGold,
+              coins: this.shiftCoins,
+            }
+          : undefined,
       },
       { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
       { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
@@ -787,6 +838,9 @@ export class Match {
   private startShift(): void {
     this.hud?.closeModal();
     if (this.setup.party || this.snapshot?.self.onShift || adBreakActive()) return;
+    this.shiftFresh = 0;
+    this.shiftGold = 0;
+    this.shiftCoins = 0;
     midgameThen("nextShift", () => {
       if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
     });
@@ -987,6 +1041,7 @@ export class Match {
       : undefined;
     const jumping = this.animateJumpers();
     ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
+    stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
     worldView.update({
       eye: stage.camera.position,
       time: this.time,
@@ -999,6 +1054,7 @@ export class Match {
       })),
       traffic,
       customers: snapshot?.customers ?? [],
+      stampCustomers: this.marked,
       carrying: Boolean(snapshot?.self.fare),
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
@@ -1121,6 +1177,7 @@ export class Match {
       position,
       heading: pose.heading,
       customers: waiting,
+      stampCustomers: this.marked,
       parcels: snapshot?.parcels ?? [],
       destination: destination?.position,
       route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],

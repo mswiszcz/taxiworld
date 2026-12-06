@@ -21,6 +21,7 @@ import {
 import { CAB_BODIES } from "./cabBuild.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
+import type { StampKind, StampView } from "./passport.ts";
 import {
   PARTY,
   PARTY_BOT_LEVELS,
@@ -513,6 +514,9 @@ export type GameEvent =
       bonus: number;
       stopsLeft: number;
       next: number | null;
+      landmark: number;
+      stamp: StampKind | null;
+      stampCoins: number;
     }
   | { kind: "scare"; net: number; bonus: number }
   | { kind: "sight"; net: number; landmark: number; amount: number; bonus: number }
@@ -564,6 +568,7 @@ export interface WelcomeMessage {
   brokenProps: number[];
   spec: CarSpec;
   ads: AdAssignment[];
+  passport: StampView[] | null;
 }
 
 export interface PartyMemberView {

@@ -16,6 +16,7 @@ import type {
   LeaderboardEntry,
   LeaderboardPeriod,
   PartyLookupResponse,
+  PassportResponse,
   ShopItemId,
   ShopState,
   TuningSlot,
@@ -148,6 +149,10 @@ export function savePlate(token: string, plate: string): Promise<ShopState> {
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
+}
+
+export function fetchPassport(token: string, city: CityId): Promise<PassportResponse> {
+  return request(`/api/passport?city=${city}`, {}, token);
 }
 
 export function fetchSchool(token: string): Promise<SchoolState> {

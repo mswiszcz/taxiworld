@@ -1,8 +1,15 @@
-import { activeChallenges, periodKey, type ChallengePeriod } from "@taxiworld/shared";
+import {
+  activeChallenges,
+  PASSPORT,
+  periodKey,
+  type ChallengePeriod,
+  type CityId,
+} from "@taxiworld/shared";
 import type { Pool } from "pg";
 import { shiftWalletRef, type ShiftOutcome, type ShiftSink } from "../game/progress.ts";
 import { ChallengeRepository } from "./challenges.ts";
 import { MetricsRepository } from "./metrics.ts";
+import { PassportRepository } from "./passport.ts";
 import { ShiftRepository } from "./shifts.ts";
 import { inTransaction, lockOwner, type Queryable } from "./transaction.ts";
 import { UserRepository } from "./users.ts";
@@ -12,6 +19,8 @@ export interface SinkLogger {
   error(details: object, message: string): void;
 }
 
+export type PassportPages = (city: CityId) => Promise<readonly string[] | null>;
+
 const PERIODS: readonly ChallengePeriod[] = ["day", "week"];
 
 export class DatabaseShiftSink implements ShiftSink {
@@ -19,17 +28,20 @@ export class DatabaseShiftSink implements ShiftSink {
   private readonly metrics: MetricsRepository;
   private readonly wallet: WalletRepository;
   private readonly challenges: ChallengeRepository;
+  private readonly passport: PassportRepository;
   private readonly users: UserRepository;
   private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
     private readonly pool: Pool,
     private readonly log: SinkLogger,
+    private readonly pages: PassportPages,
   ) {
     this.shifts = new ShiftRepository(pool);
     this.metrics = new MetricsRepository(pool);
     this.wallet = new WalletRepository(pool);
     this.challenges = new ChallengeRepository(pool);
+    this.passport = new PassportRepository(pool);
     this.users = new UserRepository(pool);
   }
 
@@ -55,9 +67,32 @@ export class DatabaseShiftSink implements ShiftSink {
     return { ...outcome, ownerId: userId, guest: false };
   }
 
+  private async payStamps(
+    client: Queryable,
+    { ownerId, city, stamps }: ShiftOutcome,
+  ): Promise<void> {
+    if (stamps.length === 0) return;
+    for (const { landmark, gold } of stamps) {
+      const ref = `${city}:${landmark}`;
+      await this.wallet.credit(client, ownerId, PASSPORT.stampCoins, "passport", ref);
+      if (gold) await this.wallet.credit(client, ownerId, PASSPORT.goldCoins, "passport-gold", ref);
+    }
+    const page = await this.pages(city);
+    if (!page || page.length === 0) return;
+    const held = await this.passport.pageProgress(client, ownerId, city, page);
+    if (held.stamped === page.length)
+      await this.wallet.credit(client, ownerId, PASSPORT.pageCoins, "passport-page", city);
+    if (held.gold === page.length)
+      await this.wallet.credit(client, ownerId, PASSPORT.goldPageCoins, "passport-gold-page", city);
+  }
+
   private async persist(client: Queryable, shift: ShiftOutcome): Promise<void> {
     const outcome = await this.resolveOwner(client, shift);
     if (!(await this.metrics.recordShift(client, outcome))) return;
+    if (!outcome.party) {
+      await this.passport.save(client, outcome.ownerId, outcome.city, outcome.stamps);
+      await this.payStamps(client, outcome);
+    }
     if (!outcome.guest && outcome.money > 0) {
       await this.shifts.record({ ...outcome, userId: outcome.ownerId }, client);
     }
