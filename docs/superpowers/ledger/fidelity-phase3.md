@@ -10,6 +10,8 @@ Spec: [[Low-Poly Fidelity Plan#Phase 3 · A street worth driving (about 5–7 we
 - **Budgets:** fidelity first, desktop is the focus. Phone and low may grow; optimisation comes later (Phase 5).
 - **Traffic density (3.10):** one car per 75 m of lane on the server (about 730 cars in London), chosen knowing roads get busier to drive. No parked cars.
 - **Tree lining (3.10 over 3.7):** every major road is tree-lined, not the plan's 60 %.
+- **Storefront signs (3.3):** keep the current shops; no bold re-brief (2026-12-06).
+- **Roof clutter (3.9):** nothing on roofs players cannot see; detail goes only where the chase camera sees it (2026-12-06).
 - **After the playtest (2026-12-06), replacing the two lines above:** trees back to 60 % of major roads lined; crowd weighting on major pavements 1.2; traffic density by road class, major roads one car per 75 m of lane, side roads one per 200–250 m (lead: 225 m). The 3.10 target is knowingly left unmet.
 
 ## Lead calls (2026-12-06)
