@@ -551,6 +551,29 @@ class TestOnGlove(unittest.TestCase):
         self.assertIsNone(fit.hand_side({"hand_l": 0.3, "hips": 0.7}))
 
 
+class TestRigidGlasses(unittest.TestCase):
+    def test_clear_glasses_do_not_grow(self):
+        self.assertEqual(fit.widening(lambda growth: True), 1.0)
+
+    def test_they_grow_until_clear(self):
+        self.assertAlmostEqual(fit.widening(lambda growth: growth >= 1.03), 1.04)
+
+    def test_growth_stops_at_the_limit(self):
+        self.assertAlmostEqual(fit.widening(lambda growth: growth >= 1.08), 1.0 + fit.GLASSES_WIDEN)
+
+    def test_never_clear_is_left_as_fitted(self):
+        self.assertEqual(fit.widening(lambda growth: growth > 1.0 + fit.GLASSES_WIDEN), 1.0)
+
+
+class TestBrimFloor(unittest.TestCase):
+    def test_a_brim_stays_above_the_hat_line(self):
+        lm = MALE.lm
+        line = lm.neck_top + core.HAT_LINE * (lm.top - lm.neck_top)
+        self.assertAlmostEqual(fit.brim_floor(lm) - line, fit.BRIM_CLEARANCE)
+        problems = core.fit_problems("hat_x", "hat", [(lm.cx + 0.2, lm.cy, fit.brim_floor(lm))], lm)
+        self.assertFalse([p for p in problems if "eye line" in p])
+
+
 class TestBags(unittest.TestCase):
     def test_a_backpack_sits_behind_the_back(self):
         _, moved = fitted("bag_backpack", backpack())

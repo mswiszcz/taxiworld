@@ -512,12 +512,12 @@ class TestPieceFit(unittest.TestCase):
         hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.75 + 0.15 * 1.75), 0.15)
         self.assertTrue(any("spans z" in p for p in core.fit_problems("hair_spiky", "hair", hair, self.lm)))
 
-    def test_hair_35_percent_wide_fits(self):
-        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.8), 0.35 * 1.75 / 2)
+    def test_hair_37_percent_wide_fits(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.8), 0.37 * 1.75 / 2)
         self.assertEqual(core.fit_problems("hair_tousled", "hair", hair, self.lm), [])
 
-    def test_hair_37_percent_wide_does_not(self):
-        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.8), 0.37 * 1.75 / 2)
+    def test_hair_39_percent_wide_does_not(self):
+        hair = tube((0.0, 0.0, 1.5), (0.0, 0.0, 1.8), 0.39 * 1.75 / 2)
         self.assertTrue(any("wide" in p for p in core.fit_problems("hair_tousled", "hair", hair, self.lm)))
 
     def test_a_hat_towering_over_the_head_does_not_fit(self):

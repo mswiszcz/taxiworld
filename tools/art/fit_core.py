@@ -30,6 +30,9 @@ ARM_JUMP = 1.15
 SHOE_SPREAD = 0.15
 PAIR_GAP = 0.25
 GLOVE_OFFSET = 0.004
+GLASSES_WIDEN = 0.08
+WIDEN_STEP = 0.02
+BRIM_CLEARANCE = 0.002
 WRIST_CUFF = 0.15
 FINGER_JOINT = 0.7
 UP_FACING = 0.6
@@ -952,6 +955,22 @@ def placed(point, fitted):
 
 def mirrored(point, cy):
     return (point[0], 2 * cy - point[1], point[2])
+
+
+def widening(clear):
+    """Glasses are rigid: where their arms would pass through the head the whole frame grows uniformly, in
+    `WIDEN_STEP` steps up to `GLASSES_WIDEN`, to the first growth at which `clear(growth)` holds; when none does it is
+    accepted as fitted (1.0)."""
+    for i in range(round(GLASSES_WIDEN / WIDEN_STEP) + 1):
+        growth = 1.0 + i * WIDEN_STEP
+        if clear(growth):
+            return growth
+    return 1.0
+
+
+def brim_floor(lm):
+    """The lowest a built brim may reach: `BRIM_CLEARANCE` above the hat line (`intake_core.HAT_LINE` of the head)."""
+    return lm.neck_top + core.HAT_LINE * (lm.top - lm.neck_top) + BRIM_CLEARANCE
 
 
 def held_front(kind, body):

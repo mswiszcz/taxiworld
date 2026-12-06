@@ -38,6 +38,7 @@ PUSH_ROUNDS = 3
 REFINE_ROUNDS = 4
 LONGEST_EDGE = 0.015
 BRIM_THICKNESS = 0.004
+LINING_DISTANCE = 0.3
 WELD = 1e-5
 BRIM_BINS = 64
 BRIM_RINGS = 6
@@ -226,9 +227,9 @@ def push_out(piece, body, height, front):
     return max(moves, default=0.0)
 
 
-def median_colour(obj, polygons):
-    """Linear RGB median of the base colour texture at the corners of `polygons` of `obj`; the material's flat base
-    colour when it has no texture."""
+def face_colours(obj):
+    """Linear RGB of each face of `obj`: the median of its base colour texture at the face's corners, or the
+    material's flat base colour when it has no texture."""
     for mat in obj.data.materials:
         bsdf = next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
         if bsdf is None:
@@ -237,15 +238,23 @@ def median_colour(obj, polygons):
         image = getattr(links[0].from_node, "image", None) if links else None
         uvs = obj.data.uv_layers.active
         if image is None or uvs is None:
-            return tuple(bsdf.inputs["Base Color"].default_value[:3])
+            return [tuple(bsdf.inputs["Base Color"].default_value[:3])] * len(obj.data.polygons)
         width, height = image.size
         pixels = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(pixels)
         pixels = pixels.reshape(height, width, 4)
-        corners = [uvs.data[i].uv for p in polygons for i in p.loop_indices]
-        texels = [pixels[int(uv[1] * height) % height, int(uv[0] * width) % width, :3] for uv in corners]
-        return tuple(Color(np.median(texels, axis=0).tolist()).from_srgb_to_scene_linear())
-    return (0.8, 0.8, 0.8)
+        colours = []
+        for polygon in obj.data.polygons:
+            corners = [uvs.data[i].uv for i in polygon.loop_indices]
+            texels = [pixels[int(uv[1] * height) % height, int(uv[0] * width) % width, :3] for uv in corners]
+            colours.append(tuple(Color(np.median(texels, axis=0).tolist()).from_srgb_to_scene_linear()))
+        return colours
+    return [(0.8, 0.8, 0.8)] * len(obj.data.polygons)
+
+
+def median_colour(obj, polygons):
+    colours = face_colours(obj)
+    return tuple(np.median([colours[p.index] for p in polygons], axis=0).tolist())
 
 
 def flat_material(name, colour):
@@ -335,7 +344,7 @@ def fill_brim(piece, lm):
     the height thick, in the outline's own colour. The outline is the part of the cap furthest forward; its edge is its
     farthest vertex from its middle in each of `BRIM_BINS` directions around it, and the slab runs in `BRIM_RINGS`
     rings from that middle out to the edge, so it follows the outline's curve. The outline stays as the brim's
-    rim."""
+    rim. Nothing of the brim (outline or slab, keeping its thickness) droops below `fit_core.brim_floor`."""
     outline = max(islands(piece), key=lambda part: sum(piece.data.vertices[i].co.x for i in part) / len(part))
     points = [piece.data.vertices[i].co for i in outline]
     middle = sum(points, Vector()) / len(points)
@@ -351,10 +360,19 @@ def fill_brim(piece, lm):
     mesh = bmesh.new()
     mesh.from_mesh(piece.data)
     half = Vector((0.0, 0.0, BRIM_THICKNESS * lm.height / 2))
+    floor = fit_core.brim_floor(lm)
+
+    def above(point, side):
+        lowest = floor + (2 * half.z if side > 0 else 0.0)
+        return Vector((point.x, point.y, max(point.z, lowest)))
+
+    for v in mesh.verts:
+        if v.index in outline:
+            v.co.z = max(v.co.z, floor)
     for side in (1, -1):
-        centre = mesh.verts.new(middle + side * half)
+        centre = mesh.verts.new(above(middle + side * half, side))
         rings = [
-            [mesh.verts.new(middle + (p - middle) * r / BRIM_RINGS + side * half) for p in rim]
+            [mesh.verts.new(above(middle + (p - middle) * r / BRIM_RINGS + side * half, side)) for p in rim]
             for r in range(1, BRIM_RINGS + 1)
         ]
         faces = [(centre, rings[0][i - 1], rings[0][i]) for i in range(len(rim))]
@@ -373,7 +391,19 @@ def fill_brim(piece, lm):
     piece.data.update()
 
 
-REPAIRS = {"hat_cap_checker": fill_brim}
+def recolour_lining(piece, lm):
+    """Faces painted far off the piece's own colour (`LINING_DISTANCE` in linear RGB from its median face colour) get
+    that colour, flat: `hair_bob` arrives with the inside of its side curtains painted teal, showing round the face."""
+    colours = face_colours(piece)
+    hair = np.median(colours, axis=0)
+    piece.data.materials.append(flat_material(f"{piece.name}_lining", tuple(hair.tolist())))
+    slot = len(piece.data.materials) - 1
+    for polygon, colour in zip(piece.data.polygons, colours, strict=True):
+        if np.linalg.norm(np.array(colour) - hair) > LINING_DISTANCE:
+            polygon.material_index = slot
+
+
+REPAIRS = {"hat_cap_checker": fill_brim, "hair_bob": recolour_lining}
 
 
 def export(piece, path):
@@ -400,7 +430,8 @@ def export(piece, path):
 
 def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
     """The raw `piece` placed by `fit_core.fit`, refined and pushed clear of the skin up to `PUSH_ROUNDS` times, then
-    repaired (`REPAIRS`), so a built part is not crumpled by the push. Returns (piece, fit, poke before, largest push, poke after)."""
+    repaired (`REPAIRS`), so a built part is not crumpled by the push. Glasses are rigid instead: never refined or
+    pushed, only grown whole about the bridge (`widen`). Returns (piece, fit, poke before, largest move, poke after)."""
     lm = body.lm
     points, normals = samples(piece, PIECE_SAMPLES)
     try:
@@ -409,6 +440,9 @@ def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
         fail(f"{name}: cannot be fitted: {error}")
     piece = apply_fit(piece, fitted, lm.cy)
     before = worst_poke(*pokes, piece, reach)
+    if kind == "glasses":
+        growth = widen(piece, body, pokes, reach)
+        return piece, fitted, before, growth - 1.0, worst_poke(*pokes, piece, reach)
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
         refine(piece, LONGEST_EDGE * lm.height)
@@ -419,6 +453,29 @@ def fit_and_push(name, kind, piece, body_obj, body, pokes, reach):
     if name in REPAIRS:
         REPAIRS[name](piece, lm)
     return piece, fitted, before, margin, worst_poke(*pokes, piece, reach)
+
+
+def widen(piece, body, pokes, reach):
+    """Grows rigid glasses uniformly about the bridge (front middle at eye height) by `fit_core.widening` until no head
+    sample shows through them; returns the growth kept."""
+    vertices = piece.data.vertices
+    original = [v.co.copy() for v in vertices]
+    bridge = Vector((max(v.x for v in original), body.lm.cy, body.eyes[2]))
+    head = [(p, n) for p, n in zip(*pokes, strict=True) if p[2] > body.lm.neck_top]
+    points, normals = [p for p, _ in head], [n for _, n in head]
+
+    def grow(growth):
+        for vertex, co in zip(vertices, original, strict=True):
+            vertex.co = bridge + (co - bridge) * growth
+        piece.data.update()
+
+    def clear(growth):
+        grow(growth)
+        return worst_poke(points, normals, piece, reach)[1] == 0
+
+    growth = fit_core.widening(clear)
+    grow(growth)
+    return growth
 
 
 def describe(fitted):
@@ -470,7 +527,8 @@ def main():
         summary = f"built from the body's hands, {1000 * fit_core.GLOVE_OFFSET * lm.height:.0f} mm off the skin"
     else:
         piece, fitted, before, margin, after = fit_and_push(name, kind, piece, body_obj, body, pokes, reach)
-        summary = f"{describe(fitted)}; poke {1000 * before[0]:.0f} mm, pushed up to {1000 * margin:.0f} mm"
+        move = f"grown x{1 + margin:.2f}" if kind == "glasses" else f"pushed up to {1000 * margin:.0f} mm"
+        summary = f"{describe(fitted)}; poke {1000 * before[0]:.0f} mm, {move}"
     print(
         f"fit: {name} {summary}, worst left {1000 * after[0]:.0f} mm "
         f"({after[1]} of {len(pokes[0])} skin samples under the piece)"
