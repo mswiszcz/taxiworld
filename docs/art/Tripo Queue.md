@@ -3,7 +3,7 @@ title: Tripo Queue
 tags:
   - art
   - tools
-date: 2026-12-03
+date: 2026-12-06
 ---
 
 # Tripo Queue
@@ -21,7 +21,7 @@ Steps 1–3 are `tools/art/intake.py` (`npm run art:intake -- tools/art/tripo/mo
 Taxiworld targets phones, so whatever can be baked is baked:
 
 1. Decimate to the triangle budget below and keep only the silhouette as geometry.
-2. UV-unwrap and bake Tripo's texture, plus its relief, into a shared atlas: one for the character kit, one for animals, and the cab on its own.
+2. UV-unwrap and bake Tripo's texture, plus its relief, into a shared atlas: one for the character kit, one for the crowd figures, one for animals, and the cab on its own.
 3. Rename nodes and materials to the client's contract ([[Vehicles and Characters]], [[Animals]]), set the origin, and fix the facing (+X forward).
 4. Clothing and hair must fit the base body of the same height (1.75 m male, 1.68 m female). They are delivered already fitted on `body_base_*`; intake checks the fit ([[Model Delivery#Pieces]]).
 
@@ -36,7 +36,7 @@ Taxiworld targets phones, so whatever can be baked is baked:
 
 ## 2. Character kit (40)
 
-Characters are fully customisable: face, skin, hair and clothing are separate pieces on a base body. The current pedestrian budget is ≤ 600 tris for a whole assembled figure. Suggested split: body 300, hair 80, top 100, bottom 70, shoes 30, one accessory 20.
+The kit is for players: the driver, rivals, the persona editor and the badge. Characters are fully customisable: face, skin, hair and clothing are separate pieces on a base body. The crowd does not use the kit; it has its own whole figures ([[#4. Crowd figures (6)]]). The current pedestrian budget is ≤ 600 tris for a whole assembled figure. Suggested split: body 300, hair 80, top 100, bottom 70, shoes 30, one accessory 20.
 
 | Group            | Assets                                                                                                                                                                  |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,13 +54,28 @@ Not Tripo: `face_features` is a decal sheet for the face texture, and skin is a 
 > [!question] Gap: the four carried-over tops
 > `top_blazer`, `top_tweed_jacket`, `top_hivis` and `top_oxford` match the outfit cosmetics that migration 009 turns into tops. The boards `driver_outfit_blazer`, `_tweed`, `_hivis` and `_oxford` show whole figures, so the tops have no garment board of their own. Either draw four garment boards with Codex (cheap) or cut the tops out of whole-figure Tripo models (more Blender work). Until they are delivered, `intake_standin.py` ships a stand-in for each.
 
-The 11 whole-character boards (`driver`, the four `driver_outfit_*`, six `ped_*`) are assembly references: they show which kit pieces make each named character. They are not Tripo inputs.
+The five driver boards (`driver` and the four `driver_outfit_*`) are assembly references: they show which kit pieces make each named character. They are not Tripo inputs. The six `ped_*` boards are Tripo inputs now, not only assembly references: each one becomes a whole crowd figure ([[#4. Crowd figures (6)]]).
 
 ## 3. Animals (9)
 
 | Assets                                                                     | Budget                                                                                                  |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `cat`, `dog`, `fox`, `squirrel`, `horse`, `duck`, `swan`, `pigeon`, `gull` | Each like a pedestrian, ≤ 600 tris; birds less. They need the rig and animation names from [[Animals]]. |
+
+## 4. Crowd figures (6)
+
+Pedestrians and customers are six whole dressed figures, one per `ped_*` board, recoloured per person in the game (decided 2026-12-06, [[2026-12-06-crowd-figures-design]]). The character kit stays for players.
+
+| Assets                                                                                                              | Budget                                                                  |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `ped_cap_man`, `ped_casual_man`, `ped_casual_woman`, `ped_glasses_man`, `ped_purple_hair_woman`, `ped_yellow_woman` | ≤ 600 tris near and ≤ 200 tris far, both made by intake from one model. |
+
+- **One mesh per figure:** clothes, hair, hat and glasses are part of the model. The face is painted in the texture: no separate face parts.
+- **Empty hands:** no bag in the hand, no phone, no cup.
+- **Pose:** the same as the bodies: arms about 35° from vertical, legs apart, facing +X.
+- **Colours:** skin, hair, top and bottom each in one plain colour, because the game recolours those four zones.
+
+Delivery rules and what intake does with them: [[Model Delivery#Crowd figures]].
 
 ## Not Tripo (Blender)
 

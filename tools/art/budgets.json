@@ -56,6 +56,18 @@
       "assets": ["pedestrians.glb"],
       "trisPerRoot": 600
     },
+    "crowd figure far": {
+      "assets": ["ped_*_far.glb"],
+      "trisPerRoot": 200,
+      "nodes": ["figure", "hips"],
+      "materials": ["skin", "top", "bottom"]
+    },
+    "crowd figure": {
+      "assets": ["ped_*.glb"],
+      "trisPerRoot": 600,
+      "nodes": ["figure", "hips"],
+      "materials": ["skin", "top", "bottom"]
+    },
     "character body": {
       "assets": ["body_base_*"],
       "trisPerRoot": 1300,

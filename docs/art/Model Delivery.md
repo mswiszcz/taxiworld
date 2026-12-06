@@ -11,7 +11,7 @@ date: 2026-12-06
 How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with one command each. Everything below is checked by `tools/art/intake.py` (Blender, headless); a delivery that breaks a rule fails with a message that says which one. The rules themselves are pure Python in `tools/art/intake_core.py`, with unit tests.
 
 > [!info] Scope
-> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Animals are staged only ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`.
+> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and are staged, like animals ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`.
 
 ## Checklist (per file)
 
@@ -19,7 +19,7 @@ How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with on
 2. **Name:** exactly the [[Tripo Queue]] name, lower case: `body_base_male.glb`, `hair_neat.glb`, `top_tshirt.glb`. A name that is not in the queue is refused.
 3. **Drop folder:** `tools/art/tripo/models/<name>.glb`.
 4. **One piece per file.** A kit piece is only that piece: no body, no head, no stand.
-5. **Bodies:** A-pose, upright, feet flat, [[#Faces|face parts]] as separate objects.
+5. **Bodies:** A-pose, upright, feet flat, [[#Faces|face parts]] (two eyes, two brows, a mouth) as raised geometry of their own, not only painted. Tripo's disconnected shells are enough; separate named objects also work.
 6. **Pieces:** already sitting on the base body ([[#Pieces]]).
 7. **Triangles to request:** set Tripo's face limit to about 5,000–10,000 per file. More is fine (intake subsamples), fewer loses detail the decimation cannot invent.
 8. **Texture:** Tripo's 1,024 or 2,048 px base colour is plenty. Design for colour blocks, not fine print: the game cell is 64–256 px ([[#Texture atlas]]).
@@ -35,24 +35,36 @@ How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with on
 
 ## Scale, origin and facing
 
-| What          | Rule                                                                                                                                                                                                                                                                       |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Body scale    | Any. Intake scales it to **1.75 m** (`body_base_male`) or **1.68 m** (`body_base_female`), visual size only: gameplay ranges are unchanged ([[Vehicles and Characters]]).                                                                                                  |
-| Body origin   | Any. Intake stands it on `z = 0`, centred on the body axis.                                                                                                                                                                                                                |
-| Body facing   | Tripo's default (the front looks along glTF +Z, which is Blender −Y). Intake checks that the toes point ahead of the shins and fails otherwise; pass `--facing +X\|-X\|+Y\|-Y` with the direction the face looks to in Blender. The game contract is **+X forward**, Z up. |
-| Piece frame   | The frame of the exported body: metres, +X forward, Z up (glTF +Y up), feet on the floor. No scale or origin is fixed up for pieces.                                                                                                                                       |
-| Female pieces | Pieces are fitted on `body_base_male`. Intake refits each male piece to the female skeleton as `<name>_f.glb`. A piece fitted on the female body is delivered with `--body female`, and that file is kept as hand-fitted ([[#What intake does]]).                          |
+| What          | Rule                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Body scale    | Any. Intake scales it to **1.75 m** (`body_base_male`) or **1.68 m** (`body_base_female`), visual size only: gameplay ranges are unchanged ([[Vehicles and Characters]]).                                                                                                                                                                                                                                         |
+| Body origin   | Any. Intake stands it on `z = 0`, centred on the body axis.                                                                                                                                                                                                                                                                                                                                                       |
+| Body facing   | Tripo's default: the front looks along +X, in glTF and in Blender (measured on the delivered `body_base_male` and `body_base_female`). Intake checks that the toes lie ahead of the shins by at least 1 % of the height and fails otherwise, also for a figure standing sideways; then pass `--facing=+X\|-X\|+Y\|-Y` with the direction the face looks to in Blender. The game contract is **+X forward**, Z up. |
+| Piece frame   | The frame of the exported body: metres, +X forward, Z up (glTF +Y up), feet on the floor. No scale or origin is fixed up for pieces.                                                                                                                                                                                                                                                                              |
+| Female pieces | Pieces fit `body_base_male` by default. Intake refits each one to the female body by itself ([[#Female fit]]); a piece fitted by hand on the female body is delivered with `--body female`.                                                                                                                                                                                                                       |
 
 ## Bodies
 
 - **A-pose:** arms about 35° from vertical, palms toward the thighs, thumbs forward, a visible gap between the legs from the feet up to the crotch, feet hip-width apart, head level, neutral relaxed face. The skeleton is fitted from slices of the mesh, so the gap between the legs and the arm angle are what it finds the crotch and the hands with.
 - **Proportions:** toy scale, head about 0.33 m (a fifth of the height), hands 1.3×, feet 1.2× ([[Fidelity Gap - Vehicles and Characters#T2. Character pipeline spike (VC-06, VC-29, VC-30). Build, about 5 days|T2]]).
 - **Hands:** mittens with a **separate thumb on the front (+X) side**. Intake derives `fist_*`, `thumbs_up_*` and `point_*` shape keys from them.
-- **Neck:** a visible narrowing between head and shoulders (the neck bone is found as the narrowest slice). Without one, intake falls back to 80 % of the height and the neck bend will look wrong.
+- **Neck:** a visible narrowing between head and shoulders (the neck bone is found as the narrowest run of slices, side to side and front to back, so it ends under the chin). Without one, intake falls back to 80 % of the height and the neck bend will look wrong.
 
 ### Faces
 
-Faces are 3D ([[Low-Poly Fidelity Plan]] D2 and the ledger: hero figures get expression shape keys on face geometry). To let intake make the keys, model the face as **five separate objects in the body file**:
+Faces are 3D ([[Low-Poly Fidelity Plan]] D2 and the ledger: hero figures get expression shape keys on face geometry). Intake needs five face parts: `eye_l`, `eye_r`, `brow_l`, `brow_r` and `mouth`. It finds them in one of two ways.
+
+**1. Tripo's shells (automatic).** A Tripo body is one mesh object, but Tripo models the eyes, brows and mouth as shells that are not connected to the skin. Intake welds the UV seams, splits the mesh into its disconnected shells and names the ones that match (`face_shells` in `intake_core.py`). Nothing has to be renamed or cut by hand. A shell is a candidate when it is on the head (above the neck), wholly in front of the body axis, and smaller than 6 % of the body height in every direction. Among the candidates:
+
+| Part               | A shell counts when                                                                                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `brow_l`, `brow_r` | it is one of a mirror pair (one shell each side of the centre line, same height and size within 1 % of the body height) and at least twice as wide as tall; the highest such pair |
+| `eye_l`, `eye_r`   | it is one of a mirror pair that is not such a bar; the highest pair below the brows                                                                                               |
+| `mouth`            | it crosses the centre line, is wider than tall and lies below the eyes; the widest one                                                                                            |
+
+Every other shell stays part of the body: a nose (crosses the centre line but is taller than wide), ears (behind the body axis), a shell with no mirror twin. A feature that is only painted in the texture, or fused into the skin, is not found. The run prints which parts it took: `face parts from loose shells: eye_l, eye_r, brow_l, brow_r, mouth`.
+
+**2. Named objects (alternative).** When the file has objects named after the parts, intake uses those and does not look at shells:
 
 | Object             | Model                                                                                                                        |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -60,15 +72,28 @@ Faces are 3D ([[Low-Poly Fidelity Plan]] D2 and the ledger: hero figures get exp
 | `brow_l`, `brow_r` | a brow each: a thin bar with at least 3 vertices along its length, so the inner end can tilt                                 |
 | `mouth`            | a closed mouth as a flat shape with at least 3 vertices across and 2 rows, so the corners lift and the lower half drops open |
 
+Both ways:
+
 - `_l` is the figure's **left** (+Y when it looks along +X), which is the viewer's right when it faces the camera.
-- Neutral expression; materials do not matter (intake gives eyes, brows and mouth their own flat colours).
-- The face parts count toward the body's triangle budget; about 60–120 triangles for all five is plenty. Intake refuses a body whose face parts alone fill the budget.
-- Deliver all five parts or none: intake refuses a body with only some of them and names the ones it found.
-- `nose` is optional. Deliver it with the five parts, or leave it out and no nose presets are built.
-- Intake joins them to the body and builds the `excited`, `wink`, `surprised`, `determined`, `laugh`, `scared` and `cheer` shape keys (neutral is the basis). Strengths scale with the body height.
-- Face presets are shape keys named `<feature>_<preset>` (for example `eyes_wide`, `mouth_smirk`, `nose_long`). The first preset of each feature is the modelled face. Eyes and mouth need the five parts; nose presets need `nose`.
-- Every shape key is written at value 0.
-- **Face as a region** (eyes modelled into the head, no separate objects): intake prints `no face parts` and skips the expression keys, nothing else changes. Faces then need to be cut out later; deliver separate parts if you can.
+- Neutral expression; materials do not matter (intake gives eyes, brows and mouth their own flat colours: one `eye`, one `brow` and one `mouth` material).
+- The mouth is rebuilt, not decimated: a level bar of 22 triangles, mirrored about the centre line, as wide as the delivered mouth and as thick, as high and as far forward as it is at its middle (`mouth_bar` in `intake_core.py`). Decimated, Tripo's mouth came out as a crooked lump. The bar has two inner columns so a smile can curve. Its colour is the fixed dark red of the `mouth` material, like every body.
+- Intake reduces each part to at most 24 triangles (120 for all five, 144 with a [[#Nose and face presets|nose]]), so Tripo's dense shells (130–200 vertices each) are fine as delivered. The parts count toward the body's triangle budget, and the skin gets the rest. Intake refuses a body whose face parts alone fill the budget.
+- All five parts or none: intake refuses a body with only some of them and names the ones it found, for example `body_base_male has eye_l, eye_r, brow_l, brow_r; needs all of eye_l, eye_r, brow_l, brow_r, mouth or none`. A mouth that is only painted on gives exactly this message; intake does not invent the missing part, so regenerate the model with a raised mouth.
+- Intake joins the parts to the body, where they are weighted to `head` like the rest of the head, and builds the `excited`, `wink`, `surprised`, `determined`, `laugh`, `scared` and `cheer` shape keys (neutral is the basis, every key starts at 0). Strengths scale with the body height.
+- The skin under a part is baked without the part, so the head has no hole where an eye was. Tripo paints a part's dark colour onto the skin beneath it; intake replaces that with the plain skin colour found around the part (the faces within 1 % of the body height of the part take the median colour of the next ring of faces), so no smudge shows when an eye closes.
+- **No face parts at all** (no named objects and no matching shells, for example a face that is only painted): intake prints `face parts from loose shells: none` and `no face parts`, then its own art check refuses the body (`lacks material "eye"`, `"brow"`, `"mouth"`: the contract of a body) and nothing is written. A body cannot ship without face geometry.
+
+### Nose and face presets
+
+The player picks an eye, a mouth and a nose shape in the persona editor. Each choice is a shape key on the body named `<feature>_<preset>`; the first preset of a feature is the basis and has no key. Intake builds them from the face parts (`FACE_PRESETS` in `intake_core.py`), and they add up with the expression keys.
+
+| Feature | Keys                                                                | Needs               |
+| ------- | ------------------------------------------------------------------- | ------------------- |
+| `eyes`  | `eyes_wide`, `eyes_narrow`, `eyes_sleepy`, `eyes_sharp`, `eyes_big` | the five face parts |
+| `mouth` | `mouth_wide`, `mouth_small`, `mouth_full`, `mouth_smirk`            | the five face parts |
+| `nose`  | `nose_long`, `nose_broad`, `nose_pointed`, `nose_flat`              | a `nose` part       |
+
+The **nose** is an optional sixth part and only a named object: an object called `nose` in the body file. Intake does not pick a nose out of Tripo's shells, so the nose of a raw Tripo body stays part of the skin and the body ships without `nose_*` keys (the run prints `has no nose part: no nose presets`). A named `nose` gets its own `nose` material and is weighted to `head` like the other parts.
 
 ## Pieces
 
@@ -78,15 +103,47 @@ Hair, hats, glasses, tops, bottoms, shoes, gloves and bags are delivered **on th
 2. Move and scale the piece onto it: hair on the skull, a top over the torso with its sleeves along the A-pose arms, shoes on the feet.
 3. Delete the body and export **only the piece** as `<name>.glb`, keeping Y up (the glTF default).
 
-Intake checks the piece against the body's landmarks, for its kind. Each kind has a height range and a width range:
+Intake checks the piece against the body's landmarks and fails with the region it should have been in (for example `hat_beanie: spans z 0.96..1.40 m, the hat region is 1.36..1.85 m`). It then weights the piece to the same skeleton as the body, so the pieces animate with it.
 
-- Hair and hats sit on the head. Glasses sit on the face.
-- Tops span from the hips to the neck. A top may be at most 1.6 times the hand reach, plus a tenth of the height, wide.
-- Bottoms, shoes, gloves and bags each have their own range.
+### Tintable pieces
 
-A failure names the region the piece should have been in (for example `hat_beanie: spans z 0.96..1.40 m, the hat region is 1.36..1.85 m`).
+The player recolours hair and clothes, so intake splits every piece into the colour that is tinted and the rest (`piece_zones` in `intake_core.py`, `tinted` in `intake.py`). Nothing has to be prepared in the model.
 
-Intake then weights the piece to the same skeleton as the body. Each vertex takes the weights of the nearest body-surface point, limited to the bones its kind may follow. Face parts follow the head alone.
+- **The tinted colour** is the colour that covers the most surface. Its faces keep the material named after the kind (`hair`, `hat`, `glasses`, `top`, `bottom`, `shoes`, `gloves`, `bag`). In the atlas they are baked as a neutral grey that keeps the shading (the zone's median colour becomes 0.8), so the game multiplies a clean tint over them.
+- **Everything else** keeps its baked colours and gets the material `detail`: a shirt under a blazer, buttons, a print, the reflective bands of a hi-vis vest. The game does not tint it.
+- **Only one colour is tinted.** A grey hoodie under a hi-vis vest tints the hoodie; the vest stays as painted.
+- **Hair** is tinted whole, highlights included (its colour tolerance is twice as wide, 0.3). Only a clearly different colour, a band or a clip, stays `detail`.
+- **Glasses** tint the colour that reaches furthest, which is the frame with its temples; lenses of another colour stay `detail`. Glasses of one colour are tinted whole.
+- A piece of one colour has only its kind material. A piece never has more than these two materials, and the triangle budgets are unchanged. `detail` is allowed in `budgets.json` families, never required.
+- The file names the colour the tinted zone had: `asset.extras.zones = {"top": "#152051"}`. It sits beside the `fit` marker, also on the automatic `_f` refit. The run prints it: `intake: tinted top #152051`.
+
+Before decimating, intake welds the vertices Tripo splits along UV seams, and unwraps a piece like a crowd figure (89° and 3 px between islands). Without the weld a real piece fell apart into hundreds of UV islands that packed to nothing, and nothing was baked. A few wire-thin meshes (`glasses_rimmed`) do not collapse to the budget once welded; intake says so and decimates them with the split seams.
+
+What is checked (`regions` and `fit_problems` in `intake_core.py`, sizes as shares of the body height):
+
+| Check         | Rule                                                                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Height        | inside the region of the kind. Hair and hats may rise 10 % above the top of the head (a beanie, piled hair); glasses 6 %                                                                         |
+| Width         | inside the region of the kind                                                                                                                                                                    |
+| Side to side  | centred on the body within 5 %. A bag may sit as far out as the hand tips plus 5 %, because a shopping bag hangs from a hand                                                                     |
+| Front to back | centred on the body axis within 20 %; a bag within 25 %, because a backpack sits behind the back                                                                                                 |
+| Hat front     | no lower than 50 % of the head (from the top of the neck to the top of the head). The eyes of the real 1.75 m body sit at 51 %, so a brim may come down to the middle of the eyes and no further |
+
+### Female fit
+
+A piece is fitted once, on `body_base_male`. Intake then also writes `<name>_f.glb`: every vertex is moved from the male skeleton to the female one (scaled along each bone it is weighted to by the length ratio and across it by the radius ratio) and the piece is rigged to the female skeleton. Both bodies must be in `client/public/models/` first. A poor fit after the move is printed as a warning, not refused.
+
+Each `_f` file records how it was made in `asset.extras.fit`:
+
+| `fit`  | Made by                         | A later male delivery of the piece                      |
+| ------ | ------------------------------- | ------------------------------------------------------- |
+| `auto` | the automatic refit             | replaces it                                             |
+| `hand` | a delivery with `--body female` | keeps it and prints `<name>_f.glb is hand-fitted: kept` |
+
+A file without the marker counts as hand-fitted. `--body female` writes only `<name>_f.glb`. To go back to the automatic fit, delete the `_f` file and run the male piece again.
+
+> [!warning] A new body moves every piece
+> The `_f` files are rigged to the skeleton fitted from the current `body_base_female.glb` (and the male pieces from `body_base_male.glb`). After replacing a body, run intake again for every piece, or the pieces keep the old body's proportions.
 
 > [!question] No Blender?
 > If fitting by hand is not possible, say so: an automatic fit from each piece's bounding box to the body regions is the next step, but it needs a decision on how garments cropped differently (crop top, long hoodie) are sized.
@@ -101,49 +158,53 @@ npm run art:intake -- tools/art/tripo/models/hair_neat.glb
 Run it outside the Claude Code sandbox (Blender, `basisu`, ImageMagick). Do the bodies first: pieces read `client/public/models/body_base_<male|female>.glb`.
 
 1. Imports the GLB and bakes the node transforms.
-2. Bodies: turns to +X, checks the facing, scales to 1.75 / 1.68 m, stands on the floor.
-3. Decimates (collapse) to the family budget, less the face parts ([[#Budgets and contract]]). A raw mesh above 60,000 triangles is collapsed to 60,000 first. The raw mesh is kept for the fit checks, which sample 60,000 surface points spread by area.
+2. Bodies: turns to +X, checks the facing, scales to 1.75 / 1.68 m, stands on the floor. Then finds the [[#Faces|face parts]] (named objects, or else the body's loose shells) and reduces each to at most 24 triangles.
+3. Decimates (collapse) the rest to what the face parts leave of the family budget ([[#Budgets and contract]]).
 4. Unwraps the low mesh into the asset's slot of the shared atlas and bakes Tripo's base colour into it (Cycles, Emit pass, selected to active).
 5. Renames to the contract; the material is white and untextured, so the atlas is never duplicated into 36 files.
-6. Bodies: fits an 18-bone armature and writes rigid-segment weights. Pieces: weights as in [[#Pieces]].
-7. Bodies: writes the shape keys at value 0 (expressions, face presets, hand shapes).
-8. Pieces fitted on the male body: refits them to the female skeleton as `<name>_f.glb`, marked `fit: auto`. An existing `<name>_f.glb` marked `fit: hand`, or with no marker, is kept, and intake says so.
-9. Exports the GLB
-10. Renders the atlas
+6. Bodies and pieces: fits an 18-bone armature, rigid-segment weights. A piece takes the weights of the nearest point of the body it was fitted on.
+7. Bodies: shape keys. Pieces fitted on the male body: the [[#Female fit|female refit]] `<name>_f.glb`.
+8. Exports the GLB into a `.staging-*` directory next to its destination and runs `node tools/art/check.ts --family <family>` on it (the same rules as `art:check`, so `node` must be on `PATH`); a violation exits non-zero and writes nothing.
+9. Renders the atlas PNG and its KTX2 encodings into the same staging directory, then moves the GLB, PNG and KTX2 files into place together, so a failed encode never leaves a new GLB next to an old atlas.
+
+> [!warning] `npm run art:kit:standin` rebuilds the bodies
+> It builds the stand-in for **every** queue asset, both bodies included, runs them all through intake into `client/public` and deletes every `_f` file first, hand-fitted or not. Do not run it once a real Tripo body or piece is in the game: it overwrites them with stand-ins.
 
 Then `npm run art:check` and commit the GLB, `tools/art/source/character_kit_atlas.png` and the KTX2 files.
 
-| Option                | Meaning                                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| `--facing AXIS`       | where the figure looks in Blender after import (default `-Y`)                                             |
-| `--body male\|female` | the body a piece was fitted on (default `male`). `female` writes only `<name>_f.glb`, marked `fit: hand`. |
-| `--height M`          | animals only: height in metres                                                                            |
-| `--out DIR`           | public root (default `client/public`)                                                                     |
-| `--source DIR`        | atlas PNGs (default `tools/art/source`)                                                                   |
+| Option                | Meaning                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `--facing=AXIS`       | where the figure looks in Blender after import (default `+X`). Write it with `=`: `--facing -Y` is read as an unknown option |
+| `--body male\|female` | the body a piece was fitted on (default `male`)                                                                              |
+| `--height M`          | animals only: height in metres                                                                                               |
+| `--out DIR`           | public root (default `client/public`)                                                                                        |
+| `--source DIR`        | atlas PNGs (default `tools/art/source`)                                                                                      |
 
 ### Messages
 
-| Message                                                   | Fix                                                               |
-| --------------------------------------------------------- | ----------------------------------------------------------------- |
-| `not in the Tripo Queue`                                  | rename the file, or add the asset to `QUEUE` in `intake_core.py`  |
-| `faces backwards after --facing X`                        | pass the real facing                                              |
-| `spans z …, the hat region is …`, `… wide`, `centre line` | refit the piece on the body                                       |
-| `run intake on body_base_male first`                      | process the body before its pieces                                |
-| `_f.glb is hand-fitted: kept`                             | deliver with `--body female` to replace it, or delete it to refit |
-| `lacks node` / `lacks material` / `over the … budget`     | the contract is broken; see the tables below                      |
+| Message                                                   | Fix                                                              |
+| --------------------------------------------------------- | ---------------------------------------------------------------- |
+| `not in the Tripo Queue`                                  | rename the file, or add the asset to `QUEUE` in `intake_core.py` |
+| `does not face forward after --facing=X`                  | pass the real facing                                             |
+| `has eye_l, …; needs all of … or none`                    | a face part is missing (painted or fused); regenerate the model  |
+| `spans z …, the hat region is …`, `… wide`, `centre line` | refit the piece on the body                                      |
+| `run intake on body_base_male first`                      | process the body before its pieces                               |
+| `no faces in the bottom zone; a crowd figure needs …`     | a [[#Colour zones\|colour zone]] was not found; see there        |
+| `lacks node` / `lacks material` / `over the … budget`     | the contract is broken; see the tables below                     |
 
 ## Texture atlas
 
-One 1,024 px atlas for the character kit (`character_kit`), one for animals (`animals`). Each asset owns a fixed cell, so re-running one never moves another.
+One 1,024 px atlas for the character kit (`character_kit`), one for the crowd figures (`crowd`) and one for animals (`animals`). Each asset owns a fixed cell, so re-running one never moves another.
 
-| Cell   | Assets                           |
-| ------ | -------------------------------- |
-| 256 px | the two bodies (animals: 256 px) |
-| 160 px | tops, bottoms                    |
-| 128 px | hair, hats, shoes, bags          |
-| 64 px  | glasses, gloves                  |
+| Cell   | Assets                                    |
+| ------ | ----------------------------------------- |
+| 320 px | a crowd figure (`crowd` atlas)            |
+| 256 px | the two bodies                            |
+| 160 px | tops, bottoms                             |
+| 128 px | hair, hats, shoes, bags (animals: 256 px) |
+| 64 px  | glasses, gloves                           |
 
-`atlas_slots` in `intake_core.py` packs them shelf by shelf (about 81 % of the atlas). The bake extends each cell 4 px (`MARGIN`), so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
+`atlas_slots` in `intake_core.py` packs them (about 81 % of the kit atlas; the six crowd cells fill 59 % of theirs). Cells are 6 px padded and the bake extends 4 px, so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
 
 ## Budgets and contract
 
@@ -160,23 +221,89 @@ Budgets live in `tools/art/budgets.json` like every other model ([[Art Direction
 | `character shoes`   | `shoes_*`     | 200           |
 | `character gloves`  | `gloves_*`    | 150           |
 | `character bag`     | `bag_*`       | 150           |
+| `crowd figure far`  | `ped_*_far`   | 200           |
+| `crowd figure`      | `ped_*`       | 600           |
 
-A full hero figure (body, hair, hat, glasses, top, bottom, shoes and one bag) adds up to 3,150, inside the H0 tier of 3,200. Crowd tiers (C1 ≤ 600, C2 ≤ 200) need their own reduced meshes; that is a later step.
+A full hero figure (body, hair, hat, glasses, top, bottom, shoes and one bag) adds up to 3,150, inside the H0 tier of 3,200. The crowd does not wear the kit: its tiers (C1 ≤ 600, C2 ≤ 200) are the two meshes of a [[#Crowd figures|crowd figure]]. In `budgets.json` the far family is listed before the near one, because `ped_*.glb` also matches a `_far` file and the first match wins.
 
 Contract of every output (the same names `art:check` demands):
 
-| Part       | Body                                                                                                                                                                 | Piece                                      |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Root       | `<name>` (empty)                                                                                                                                                     | `<name>` (empty)                           |
-| Nodes      | `rig` (armature) with the 18 bones, `body` (the skinned mesh)                                                                                                        | `rig`, `piece`                             |
-| Materials  | `skin` (white, UVs into the atlas), `eye`, `brow`, `mouth`, and `nose` when the nose part is delivered                                                               | the kind: `hair`, `hat`, `top`, `shoes`, … |
-| Shape keys | `excited`, `wink`, `surprised`, `determined`, `laugh`, `scared`, `cheer`, `fist_l/r`, `thumbs_up_l/r`, `point_l/r`, and the `eyes_*`, `mouth_*` and `nose_*` presets | none                                       |
+| Part       | Body                                                                                                                                                             | Piece                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Root       | `<name>` (empty)                                                                                                                                                 | `<name>` (empty)                           |
+| Nodes      | `rig` (armature) with the 18 bones, `body` (the skinned mesh)                                                                                                    | `rig`, `piece`                             |
+| Materials  | `skin` (white, UVs into the atlas), `eye`, `brow`, `mouth`, and `nose` when the body has one                                                                     | the kind: `hair`, `hat`, `top`, `shoes`, … |
+| Shape keys | `excited`, `wink`, `surprised`, `determined`, `laugh`, `scared`, `cheer`, `fist_l/r`, `thumbs_up_l/r`, `point_l/r`, the [[#Nose and face presets\|face presets]] | none                                       |
 
-Bones, parent in brackets: `root`, `hips` (root), `spine` (hips), `chest` (spine), `neck` (chest), `head` (neck); per side `_l` / `_r`: `thigh` (hips), `shin` (thigh), `foot` (shin), `upper_arm` (chest), `forearm` (upper_arm), `hand` (forearm). Weights are rigid per segment (the nearest bone relative to its radius) and blend only at the elbows, knees and the neck. `root` carries no weights.
+Bones, parent in brackets: `root`, `hips` (root), `spine` (hips), `chest` (spine), `neck` (chest), `head` (neck); per side `_l` / `_r`: `thigh` (hips), `shin` (thigh), `foot` (shin), `upper_arm` (chest), `forearm` (upper_arm), `hand` (forearm). Weights are rigid per segment and blend only at the elbows, the knees and the base of the neck (chest to neck). `segment_weights` in `intake_core.py` works in two steps:
+
+1. **Which part of the figure.** The figure is cut into the torso (`hips`, `spine`, `chest`, `neck`) and five limbs: the head, two arms, two legs. A limb owns every point on its side of a plane through its first joint, the plane that halves the angle between the limb and the torso. That is: above the top of the neck for the head, below the hip joints for the legs, and outside the bisector of the armpit for an A-posed arm (so the shoulder cap goes with the arm and the flank stays on the torso). A limb owns only what lies within 2.2 radii of its bones; past the elbow or the knee it also owns what is nearer to the lower bones' surface than to the torso's, on either side of the plane, so the palm of an arm that hangs close to the body stays with the hand. The neck is fitted as the run of slices that is narrowest side to side and, among those, front to back. The tip of a chin is no wider than the neck but sticks out in front of it, so the neck ends under the chin and the whole jaw, underside included, turns with the head.
+2. **Which bone.** Only the bones of the owning part compete. In a limb the nearest bone wins, so a point takes the bone it lies along (a sleeve beside the wrist stays on the forearm); in the torso the nearest bone relative to its radius wins. A hand hanging beside the hip lies below the hip joints and outside the armpit plane; there the arm and leg bones compete and the hand bone is nearest.
+
+The cut comes first because the torso radii are wide. Without it the chest took the chin and the back of the upper arms, and they tore off when the head or an arm moved. Shoulders, hips and the top of the neck have no blend: the head, an arm or a leg moves as one rigid piece from its joint, with a hard crease there.
+
+`root` carries no weights.
 
 ## Animals
 
 `cat`, `dog`, `fox`, `squirrel`, `horse`, `duck`, `swan`, `pigeon` and `gull` follow the same path with `--height`, facing and origin on the ground (animals have no body check, so the facing is trusted). The output is **staged** in `tools/art/source/animals/<name>.glb` (single mesh, ≤ 400 tris, material `coat`, UVs in the `animals` atlas), not shipped: the client reads `animals.glb` with one mesh per animated part ([[Animals#Model]]), and cutting a Tripo animal into those parts is not defined yet.
+
+## Crowd figures
+
+Pedestrians and customers are six whole dressed figures, recoloured per person ([[2026-12-06-crowd-figures-design]]). The kit above is for players only.
+
+**Deliver:** one `.glb` per figure, named `ped_cap_man`, `ped_casual_man`, `ped_casual_woman`, `ped_glasses_man`, `ped_purple_hair_woman` or `ped_yellow_woman`, in `tools/art/tripo/models/`.
+
+- The whole figure in one file: clothes, hair, hat and glasses included, hands empty.
+- The pose of the [[#Bodies|bodies]]: arms about 35° from vertical, legs apart, feet flat, facing +X. Scale and origin do not matter.
+- The face is painted in the texture. Intake does not look for face parts and builds no shape keys.
+- Skin, hair, the top and the bottom each in one plain colour, without painted light or shadow.
+
+```sh
+npm run art:intake -- tools/art/tripo/models/ped_casual_man.glb
+```
+
+What intake does with it:
+
+1. Stands the figure exactly like a body: facing check, 1.75 m for a `*_man` and 1.68 m for a `*_woman`, feet on `z = 0`. `--facing` works as for bodies.
+2. Decimates the same model twice: the near figure (≤ 600 tris) and the far figure (≤ 200 tris). Tripo builds a figure from 12 to 41 loose shells with split vertices, so intake welds them first and models only the shells big enough to survive: at least 0.4 % of the surface for the near figure, 2 % for the far one (`main_shells`). Laces, buttons, eyes, brows and thin glasses are left out of the geometry and reach the figure through the bake. A small shell with nothing behind it (an earring) is lost.
+3. Unwraps both into the figure's 320 px cell of the `crowd` atlas and bakes Tripo's colour once for both, from the whole model. The far figure gets half the texel density of the near one. Two things keep one part from being painted with another's colour: a chart that smart projection folded over itself (an arm landing on the trunk) is cut where it overlaps (`unfolded`), and the bake cage stops halfway to the next part of the figure (`clear_cage`), so a forearm beside the hip is not baked with the hip.
+4. Sorts every face into a [[#Colour zones|colour zone]] and turns the zones grey in the atlas.
+5. Fits the 18-bone skeleton and the rigid weights of a body to both meshes. Long hair hides the neck, so a dressed figure's neck is found at the throat: the run of slices where the front of the centre line lies furthest back between chest and chin (`throat`); the shoulders sit under it. A limb owns only what lies within 2.2 radii of its bones, so hair or a backpack beside an arm stays with the trunk, and a hand hanging close to the hip stays with the arm. The far figure keeps the skeleton; whether it ships in frozen poses is decided with [[Low-Poly Fidelity Plan]] step 2.3.
+6. Packs the vertex data (`quantized` in `intake_core.py`): positions as normalized 16-bit integers and UVs as normalized unsigned 16-bit integers under `KHR_mesh_quantization` (declared as required; three.js `GLTFLoader` reads it), skin weights as normalized bytes. The transform that puts the positions back is folded into the inverse bind matrices, so the file only works skinned. The character kit is not packed.
+7. Runs the `art:check` rules on both files and stages them.
+
+**Output**, staged like animals until [[Low-Poly Fidelity Plan]] step 5.3 defines what the client reads. Nothing is written under `client/public/`, and `npm run art:check` does not read the staged folder; the rules run inside intake.
+
+| File                                        | Holds                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------- |
+| `tools/art/source/crowd/ped_<name>.glb`     | root `ped_<name>`, `rig` with the 18 bones, mesh `figure`        |
+| `tools/art/source/crowd/ped_<name>_far.glb` | root `ped_<name>_far`, the same rig, mesh `figure`               |
+| `tools/art/source/crowd_atlas.png`          | the lossless atlas. No KTX2 is encoded until the client reads it |
+
+### Colour zones
+
+A figure has four zones the game recolours per person: `skin`, `hair`, `top` and `bottom`. Everything else is `detail` and keeps its baked colour: shoes, a bag, glasses, a second layer of clothing. `colour_zones` in `intake_core.py` finds them on the baked mesh from the colour of each face (the median of its texels) and where the face lies:
+
+Two colours are compared by hue first: the distance is the turn between their hues plus 0.7 of their difference in lightness (`colour_distance`). A shaded fold or the darker ribbing of a jacket stays with its garment, while black, grey and white stay apart.
+
+1. **Skin reference:** the main colour of the face (the front of the head between the top of the neck and the eye line) taken together with the hands, so sunglasses do not outweigh the skin around them.
+2. **Skin:** every face within 0.12 of that reference, wherever it is. Bare arms and bare legs are therefore skin, not top or bottom.
+3. **Hair:** the main colour of the head outside the face. A cap that covers more of the head than the hair does becomes the `hair` zone, and the hair under it is `detail`.
+4. **Bottom:** the main colour of the legs down to the shoes together with the front of the trunk below the chest, which is most of a pair of high shorts. The colour of the arms and the chest is left out, so a long shirt does not win.
+5. **Top:** the main colour of the arms and the front of the trunk, leaving out the colours of hair and bottom. A backpack covers the back, so the back does not count.
+6. **Every other face** joins the zone of its own region if it has that zone's colour (within 0.15), or the neighbouring zone near the line between them: a waistband above the hip joints is `bottom`, a hem below them is `top`, long hair on the shoulders and down the back is `hair`, trouser ends on the shoes are `bottom`. Nothing on the face is `hair`. The rest is `detail`.
+
+"Main colour" is the largest group of faces within 0.15 of one another, counted by area. So a top and a bottom of the same colour are still two zones, and of an open shirt over a white T-shirt only the bigger one is tinted. Zones are per triangle: a small print on a garment (a star on a crop top) sits inside `top` triangles, turns grey with them and survives only as a lighter or darker mark.
+
+- **In the texture:** the texels of a zone become grey. A texel of the zone's median colour becomes 0.8 and lighter and darker texels scale with their brightness, so painted folds stay while the instance colour reads true. `detail` texels stay as baked.
+- **In the file:** each zone is its own white material named `skin`, `hair`, `top`, `bottom` or `detail`, the way today's pedestrians mark their `shirt` ([[Vehicles and Characters#Drawing]]). The colours the zones had before are in `asset.extras.zones` of both files, for example `{"skin": "#f7ede5", "hair": "#89613f", "top": "#f3aa59", "bottom": "#5989e7"}`.
+- **Hair may be missing:** a bald head or one under a hat has no `hair` zone, and the file has no `hair` material.
+- **Skin, top and bottom must exist.** Otherwise intake refuses the figure and names it: `ped_casual_man: no faces in the bottom zone; a crowd figure needs skin, top and bottom, see docs/art/Model Delivery.md`. The usual causes are a garment with a pattern and no main colour, or a face too dark or too small to give a skin reference. A `_far` name in the message means only the far mesh lost the zone.
+- **Skirts and long coats** bridge the legs, so the slice that finds the crotch finds the hem instead. A crotch found below 36 % of the height falls back to 46 % (`crowd_landmarks`), which keeps the hip joints, the leg bones and the `bottom` region in place.
+
+> [!warning] Over the size call
+> The six Tripo figures are staged. Near files are 30 to 33 KB and far files 18 to 19 KB: 298 KB for the twelve, against the 250 KB the design called for. The lossless atlas is 530 KB; encoded like the character kit it would be 149 KB at 1,024 px or 60 KB at 512 px. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
 
 ## Dry run
 
@@ -184,7 +311,7 @@ Bones, parent in brackets: `root`, `hips` (root), `spine` (hips), `chest` (spine
 npm run art:intake:dryrun
 ```
 
-Builds the stand-in bodies, pieces and a cat inside Blender (`intake_standin.py`: no downloads), runs them through intake into `tools/art/tripo/models/_dryrun/` (a custom work directory must be inside `tools/art/tripo/`, because it is deleted first), and refreshes the five fixtures in `tools/art/intake_fixtures/` that `intake.test.ts` loads and runs through the `art:check` rules. It also checks that a hand-fitted `top_tshirt_f.glb` is kept. Unit tests: `python3 tools/art/intake_test.py` (plain Python, part of `npm test`).
+Builds the mannequins (with their face parts as named objects), the kit pieces, two dressed crowd figures (`ped_casual_man`, and `ped_casual_woman` in a skirt) and a cat inside Blender (`intake_standin.py`: no downloads), runs every path of intake into `tools/art/tripo/models/_dryrun/` (a custom work directory must be inside `tools/art/tripo/`, because it is deleted first), and refreshes the fixtures in `tools/art/intake_fixtures/` that `intake.test.ts` loads and runs through the `art:check` rules. Unit tests: `python3 tools/art/intake_test.py` (plain Python, part of `npm test`).
 
 ## Related
 

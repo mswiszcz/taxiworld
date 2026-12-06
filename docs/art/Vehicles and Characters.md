@@ -149,6 +149,9 @@ Groups with a leashed dog (`leashed`, at the active quality tier's `leashRate`: 
 
 ### Drawing
 
+> [!info] Next: whole crowd figures
+> The crowd is moving to six whole dressed figures with four colour zones (skin, hair, top, bottom) recoloured per person; the layered character kit is for players only ([[2026-12-06-crowd-figures-design]]). Intake already makes and stages them ([[Model Delivery#Crowd figures]]): each zone is its own material, as `shirt` is today, so `bakeTinted` can extend the `tint` attribute from one zone to four. The game still draws `pedestrians.glb` as described below until [[Low-Poly Fidelity Plan]] step 5.3.
+
 Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still figure. The per-frame path reuses one figure, placement and reaction object.
 
 **Legs**: the `.glb` has no leg nodes, so `pedestrianParts` (`models/people.ts`) splits them out of the baked body. A triangle whose three corners lie below 0.86 m and between 0.005 m and 0.195 m to one side of the centre line is a leg; skirts and shorts that cross the centre line stay on the body. The left leg becomes one geometry with its origin at the hip (top of the leg, middle of its width); both legs draw from it, the right one mirrored to the other hip. `Figures` adds one `legs` layer per variant (two instances per person, casting shadows), so a busy street costs one draw call and one shadow draw more per variant on screen (the old body mesh carried the legs).
@@ -186,6 +189,6 @@ Axles come from the wheel nodes of the car model (`axlesFrom`), falling back to 
 ## Related
 
 - [[Animals]] — dogs, birds, cats, foxes, squirrels and cavalry.
-- [[Model Delivery]] — how Tripo characters enter: skeleton, shape keys, atlas.
+- [[Model Delivery]] — how Tripo characters enter: skeleton, shape keys, atlas, crowd figures.
 - [[Art Direction]]
 - [[Client]]

@@ -6,8 +6,10 @@ import {
   Mesh,
   MeshStandardMaterial,
 } from "three";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  checkModel,
   checkModels,
   checkTextures,
   describeModel,
@@ -366,6 +368,33 @@ describe("checkModels", () => {
         groups: { kit: { families: ["cab"], maxBytes: 200, onDemand: true } },
       });
       expect(checkModels([cab(), traffic()], lazy)).toEqual(["kit: 0.3 KB of models, over 0.2 KB"]);
+    });
+  });
+});
+
+describe("checkModel", () => {
+  describe("with the crowd families of budgets.json", () => {
+    const shipped = JSON.parse(
+      readFileSync(new URL("budgets.json", import.meta.url), "utf8"),
+    ) as Budgets;
+    const figure = (file: string, tris: number): ModelReport => ({
+      file,
+      bytes: 10,
+      roots: [{ name: file, tris, nodes: ["figure", "hips"], parts: {}, unmergeable: [] }],
+      materials: ["skin", "top", "bottom"],
+    });
+
+    it("holds a far figure to the far budget", () => {
+      expect(checkModel(figure("ped_casual_man_far.glb", 201), shipped)).toEqual([
+        'ped_casual_man_far.glb: root "ped_casual_man_far.glb" has 201 tris, over the crowd figure far budget of 200',
+      ]);
+    });
+
+    it("holds a near figure to its own", () => {
+      expect(checkModel(figure("ped_casual_man.glb", 201), shipped)).toEqual([]);
+      expect(checkModel(figure("ped_casual_man.glb", 601), shipped)).toEqual([
+        'ped_casual_man.glb: root "ped_casual_man.glb" has 601 tris, over the crowd figure budget of 600',
+      ]);
     });
   });
 });

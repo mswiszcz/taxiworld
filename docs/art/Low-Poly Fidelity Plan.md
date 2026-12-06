@@ -5,7 +5,7 @@ tags:
   - production
   - plan
 status: proposed
-updated: 2026-12-05
+updated: 2026-12-06
 baseline: main @ 3d0ca11
 ---
 
@@ -138,6 +138,8 @@ This is P0-05…P0-08. Characters have the longest lead time, so the spike runs 
 
   Adopt the tiers: H0 hero ≤ 3.2k (skinned), H1 rival ≤ 1.6k, C1 near crowd ≤ 600 (instanced morph poses), C2 far crowd ≤ 200 (frozen poses). (VC-06, 29, 30; vehicles T2; D2, D6.)
 
+  Crowd tiers (decided 2026-12-06, [[2026-12-06-crowd-figures-design]]): C1 and C2 are not kit figures. The crowd is six whole dressed Tripo figures (`ped_*`), each with four colour zones (skin, hair, top, bottom) that the game recolours per person. Intake makes both tiers from one model and stages them ([[Model Delivery#Crowd figures]]); waiting on the six Tripo figures. The layered kit is for players.
+
 - [ ] **2.3 Spike: instanced morph targets and shadows on phones.** _Test page built; waiting on the user's phone run:_ [[Client#Crowd test page]] renders morph, vertex-animation-texture and frozen-pose crowds of 60, 100 and 160 on the stand-in body, and [[Phase 2 Review#How to run the phone test]] says how to run it. Test `InstancedMesh.setMorphAt` on real iOS and Android before committing the crowd path. Vertex animation textures are the fallback; neither needs a dependency (vehicles risk 3).
 - [ ] **2.4 Face decals.** _Superseded by 3D faces (ledger decision): expression shape keys for hero figures, baked variants for crowds; waiting on the Tripo bodies._ A 512² sheet of 8×8 expression cells (neutral, excited, wink, surprised, determined, laugh, scared, cheer, plus a blank C2 cell). The cell is chosen per instance by a UV offset. Sunglasses stay geometry (VC-01; vehicles T3).
 - [ ] **2.5 Hero animation set** on an `AnimationMixer`, H0 only. _Approved; waiting on the rigged Tripo hero body._ Each clip carries a face track. Clips:
@@ -219,12 +221,14 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
 - [ ] **5.1 Static baked sun shadow map.** One render at load over the city bounds: 2048² on desktop and phone, 1024² on low. It blends in past the dynamic box and is low's only shadow (GFX-07; Rendering T9; D9, D10).
 - [x] **5.2 Cullable ground.** Split roads, markings and terrain (about 490k tris that are never culled) into the 256 m chunk grid. Target −40 % chase-view tris (GFX-16; Rendering T10). Done in Phase 1: terrain, roads, markings, areas, contact shading, grass, banks, paving and bridges are `BatchedMesh`es with one culled instance per chunk and draw tier; chase-view triangles −36 to −60 % on every profile, draw calls unchanged (see [[Client#Performance]]).
 - [ ] **5.3 Crowd renderer migration.**
+  - The game draws `pedestrians.glb` until this step. It then switches to the six staged crowd figures ([[Model Delivery#Crowd figures]]) and defines what the client reads from `tools/art/source/crowd/`.
   - One `InstancedMesh` per variant with baked pose morphs replaces the 5-layer split.
+  - Variety comes from six figures times the four zone colours per instance, not from mixing kit pieces.
   - Add `crowd: {near, far, limit, variants}` to `QualityProfile`, with limits 160 / 100 / 60.
   - About 12 variants come to about 36 draws.
   - Delete `splitLegs` and `pedestrianParts`.
   - (VC-27, 28; vehicles T5; after 2.3.)
-- [ ] **5.4 Character kit production.** 8 hair, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes and accessories, with a second tint mask. For P0: the driver plus 6 crowd mixes; the remaining pieces go to P1-11 (VC-02…05; vehicles T4).
+- [ ] **5.4 Character kit production.** 8 hair, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes and accessories, with a second tint mask. The kit is for players (driver, rivals, editor, badge). For P0: the driver; the remaining pieces go to P1-11. The "6 crowd mixes" are no longer kit mixes: they are the six whole crowd figures of [[2026-12-06-crowd-figures-design]] (VC-02…05; vehicles T4).
 - [ ] **5.5 Traffic roster rebuild.**
   - 7 shapes at 2.0–2.4k tris with the cab's chamfer, lamp and wheel functions.
   - A double-decker ≤ 2.9k with pane rows.
