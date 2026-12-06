@@ -122,10 +122,9 @@ up() {
 
 up_failed() {
   local status=$1 id=$2
-  [ "$status" -eq 0 ] && return
-  [ "$status" -eq 75 ] && exit 75
   log "up failed, tearing down $id"
   down "$id" || true
+  [ "$status" -eq 75 ] && exit 75
   exit 1
 }
 

@@ -26,10 +26,13 @@ cleanup() {
 }
 
 status=0
+trap cleanup EXIT
 git -C "$repo" archive "$sha" |
   "$REMOTE" "mkdir -p $dir $ROOT/npm-cache && tar -x -C $dir" || status=$?
-[ "$status" -eq 255 ] && unreachable
-trap cleanup EXIT
+if [ "$status" -eq 255 ]; then
+  trap - EXIT
+  unreachable
+fi
 [ "$status" -eq 0 ] || exit 1
 
 echo "gate: $sha on $REMOTE ($run)"
