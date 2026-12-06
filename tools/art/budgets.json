@@ -27,7 +27,7 @@
         "driver_seat",
         "steering_wheel"
       ],
-      "materials": ["paint_*", "glass", "light_head", "light_brake", "rim"]
+      "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
     "car": {
       "assets": ["roadster.glb", "hatch.glb"],
@@ -43,7 +43,7 @@
         "driver_seat",
         "steering_wheel"
       ],
-      "materials": ["paint_*", "glass", "light_head", "light_brake", "rim"]
+      "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
     "traffic": {
       "assets": ["traffic.glb"],
