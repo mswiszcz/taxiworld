@@ -1,0 +1,157 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  SkinnedMesh,
+  Vector3,
+  type Material,
+  type Matrix4,
+  type Object3D,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+import {
+  SKIN_TONES,
+  type Persona,
+  type PersonaBody,
+  type PersonaPieceId,
+  type PersonaSlot,
+} from "@taxiworld/shared";
+import { InstanceLayer } from "../instanceLayer.ts";
+import { tintMaterial } from "../models/tint.ts";
+import { bakedAo } from "../vertexAo.ts";
+import { bodyFile, materialKind, pieceFile, pieceTint, type PersonaKit } from "./kit.ts";
+import { skeletonFor, skinnedMeshes } from "./figure.ts";
+import { Rig } from "./pose.ts";
+
+export const RIVAL_SLOTS = ["hair", "hat", "top"] as const satisfies readonly PersonaSlot[];
+
+function bakeMesh(mesh: SkinnedMesh): BufferGeometry {
+  const source = mesh.geometry;
+  const count = source.getAttribute("position").count;
+  const positions = new Float32Array(count * 3);
+  const vertex = new Vector3();
+  for (let i = 0; i < count; i++) {
+    mesh
+      .getVertexPosition(i, vertex)
+      .applyMatrix4(mesh.matrixWorld)
+      .toArray(positions, i * 3);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(positions, 3));
+  if (source.index) geometry.setIndex(source.index.clone());
+  geometry.setAttribute("color", new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  geometry.setAttribute("tint", new BufferAttribute(new Float32Array(count).fill(1), 1));
+  geometry.setAttribute("glow", new BufferAttribute(new Float32Array(count * 2), 2));
+  geometry.setAttribute("ao", bakedAo(source));
+  return geometry;
+}
+
+/**
+ * Static geometry of the body's skin, or of one piece, in the seated pose with the hips at the
+ * origin (the seat). Face parts are left out. Undefined when a file is missing.
+ */
+export async function bakeSeated(
+  kit: PersonaKit,
+  body: PersonaBody,
+  piece?: PersonaPieceId,
+): Promise<BufferGeometry | undefined> {
+  const [bodySource, pieceSource] = await Promise.all([
+    kit.model(bodyFile(body)),
+    piece ? kit.model(pieceFile(piece, body)) : undefined,
+  ]);
+  if (!bodySource || (piece && !pieceSource)) return undefined;
+  const model = clone(bodySource);
+  const skin = skinnedMeshes(model).filter(
+    (mesh) => materialKind(mesh.material as Material) === "skin",
+  );
+  const skeleton = skin[0]?.skeleton;
+  if (!skeleton) return undefined;
+  const rig = new Rig(skeleton, model);
+  model.position.copy(rig.hips).negate();
+  rig.pose("seated");
+  const baked: SkinnedMesh[] = [];
+  if (pieceSource) {
+    for (const piece of skinnedMeshes(pieceSource)) {
+      const bound = skeletonFor(piece.skeleton, skeleton);
+      if (!bound) continue;
+      const mesh = new SkinnedMesh(piece.geometry, piece.material);
+      mesh.bind(bound, piece.bindMatrix);
+      model.add(mesh);
+      baked.push(mesh);
+    }
+  } else {
+    baked.push(...skin);
+  }
+  model.updateMatrixWorld(true);
+  for (const mesh of baked) mesh.skeleton.update();
+  const parts = baked.map(bakeMesh);
+  const geometry = parts.length > 1 ? mergeGeometries(parts) : parts[0];
+  if (parts.length > 1) for (const part of parts) part.dispose();
+  if (geometry) geometry.name = piece ? pieceFile(piece, body) : bodyFile(body);
+  return geometry ?? undefined;
+}
+
+/**
+ * Rival drivers as instanced, pre-posed figures: one layer per (body, piece) actually seen, so draw
+ * calls are bounded by the catalogue, never by the number of players. Use like SeatedPassengers:
+ * `begin()`, `add()` per rival cab, `end()` once per frame. A part appears from the first frame
+ * after its files have loaded.
+ */
+export class RivalDrivers {
+  private readonly layers = new Map<string, InstanceLayer | undefined>();
+  private readonly geometries: BufferGeometry[] = [];
+  private disposed = false;
+
+  constructor(
+    private readonly parent: Object3D,
+    private readonly kit: PersonaKit,
+  ) {}
+
+  begin(): void {
+    for (const layer of this.layers.values()) layer?.begin();
+  }
+
+  add(persona: Persona, seat: Matrix4): void {
+    const { body } = persona;
+    this.push(bodyFile(body), seat, SKIN_TONES[persona.skin], () => bakeSeated(this.kit, body));
+    for (const slot of RIVAL_SLOTS) {
+      const worn = persona.wear[slot];
+      if (!worn) continue;
+      const tint = pieceTint(slot, persona);
+      const bake = () => bakeSeated(this.kit, body, worn.piece);
+      this.push(pieceFile(worn.piece, body), seat, tint, bake);
+    }
+  }
+
+  end(): void {
+    for (const layer of this.layers.values()) layer?.end();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const layer of this.layers.values()) layer?.dispose();
+    for (const geometry of this.geometries) geometry.dispose();
+    this.layers.clear();
+    this.geometries.length = 0;
+  }
+
+  private push(
+    file: string,
+    seat: Matrix4,
+    tint: string | undefined,
+    bake: () => Promise<BufferGeometry | undefined>,
+  ): void {
+    if (!this.layers.has(file)) {
+      this.layers.set(file, undefined);
+      void bake().then((geometry) => {
+        if (!geometry) return;
+        if (this.disposed) return geometry.dispose();
+        this.geometries.push(geometry);
+        const layer = new InstanceLayer(this.parent, geometry, tintMaterial, { colored: true });
+        layer.begin();
+        this.layers.set(file, layer);
+      });
+    }
+    this.layers.get(file)?.pushMatrix(seat, tint);
+  }
+}
