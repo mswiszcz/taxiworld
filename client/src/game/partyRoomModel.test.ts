@@ -2,6 +2,8 @@ import {
   PARTY,
   PARTY_MAPS,
   RANDOM_MAP,
+  defaultPersona,
+  encodePersona,
   type PartyMapChoice,
   type PartyMemberView,
   type PartySettings,
@@ -31,7 +33,7 @@ function member(overrides: Partial<PartyMemberView> = {}): PartyMemberView {
     id: HOST_ID,
     name: "Ada",
     car: "cabbie",
-    driver: "ruby",
+    persona: encodePersona(defaultPersona("female")),
     connected: true,
     isHost: true,
     inRound: false,
@@ -191,6 +193,10 @@ describe("when listing members", () => {
 
   it("shows the car display name", () => {
     expect(memberRows(party(), HOST_ID)[0]?.car).toBe("Hackney Classic");
+  });
+
+  it("carries the persona", () => {
+    expect(memberRows(party(), HOST_ID)[0]?.persona).toBe(encodePersona(defaultPersona("female")));
   });
 
   it("makes others kickable for the host only", () => {

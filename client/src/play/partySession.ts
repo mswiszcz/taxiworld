@@ -2,8 +2,8 @@ import {
   PARTY_ERRORS,
   PARTY_MAPS,
   type CityId,
-  type ClientMessage,
-  type HelloMessage,
+  type ClientRequest,
+  type HelloRequest,
   type PartyClientMessage,
   type PartyResultsMessage,
   type PartyStateMessage,
@@ -27,7 +27,7 @@ import type { PlatformId } from "../platform/index.ts";
 import { PartyRounds, type RoundFactory } from "./partyRounds.ts";
 
 export interface PartySocket {
-  send: (message: ClientMessage) => void;
+  send: (message: ClientRequest) => void;
   close: () => void;
 }
 
@@ -54,6 +54,7 @@ export interface PartySessionOptions {
   rounds: RoundFactory;
   prefetch: (map: CityId) => void;
   copy: (text: string) => Promise<void>;
+  badge: (persona: string) => Promise<string>;
   now: () => number;
   callbacks: PartyCallbacks;
 }
@@ -125,14 +126,14 @@ export class PartySession {
     );
   }
 
-  private hello(): HelloMessage {
+  private hello(): HelloRequest {
     const { session, code, loadout, platform } = this.options;
     return {
       t: "hello",
       token: session.token,
       party: code,
       car: loadout.car,
-      driver: loadout.driver,
+      persona: loadout.persona,
       body: loadout.body,
       platform,
     };
@@ -233,6 +234,7 @@ export class PartySession {
       kick: (id) => this.send({ t: "kick", id }),
       copyLink: (link) => this.options.copy(link),
       leave: () => this.leave(),
+      badge: this.options.badge,
     });
     this.shown = "room";
     this.options.host.show(this.room.element);

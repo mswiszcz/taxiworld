@@ -1,6 +1,8 @@
 import {
   PARTY_ERRORS,
   cabBody,
+  encodePersona,
+  sanitisePersona,
   type HelloMessage,
   type PublicCityId,
   type ServerMessage,
@@ -140,7 +142,7 @@ class GameConnection implements HostClient {
     this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
     this.connections.set(player.id, this);
     this.userId = player.id;
-    const [loadout, passport] = await Promise.all([
+    const [{ loadout, owned }, passport] = await Promise.all([
       this.deps.loadouts.load(player.id, player.guest, message.car),
       message.party === undefined ? this.loadPassport(player.id, message.city) : null,
     ]);
@@ -148,7 +150,7 @@ class GameConnection implements HostClient {
     const profile: CabProfile = {
       ...player,
       car: message.car,
-      driver: message.driver,
+      persona: encodePersona(sanitisePersona(message.persona, owned)),
       body: cabBody(message.car, message.body),
       bot: false,
       platform: this.portal ? (message.platform ?? "web") : "web",

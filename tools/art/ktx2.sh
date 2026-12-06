@@ -23,8 +23,9 @@ esac
 source_png=$input
 if [ -n "$size" ]; then
   [[ $size == *x* ]] || size=${size}x${size}
-  source_png=$(mktemp "${TMPDIR:-/tmp}/ktx2-XXXXXX.png")
-  trap 'rm -f "$source_png"' EXIT
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/ktx2-XXXXXX")
+  source_png=$scratch/source.png
+  trap 'rm -rf "$scratch"' EXIT
   if [ "$mode" = data ]; then
     magick "$input" -channel RGBA -separate -virtual-pixel tile -filter Lanczos -distort Resize "${size}!" \
       -combine "PNG32:$source_png"

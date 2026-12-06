@@ -1,11 +1,12 @@
 import {
   CAB_BODIES,
   CAR_IDS,
-  DRIVER_IDS,
+  encodePersona,
+  personaSchema,
+  randomPersona,
   type AuthResponse,
   type CabBody,
   type CarId,
-  type DriverId,
 } from "@taxiworld/shared";
 
 const SESSION_KEY = "taxiworld.session";
@@ -19,11 +20,12 @@ export type Session = AuthResponse;
 
 export interface Loadout {
   car: CarId;
-  driver: DriverId;
+  persona: string;
   body: CabBody;
+  personaUnsaved?: boolean;
 }
 
-const DEFAULT_LOADOUT: Loadout = { car: "cabbie", driver: "pearl", body: "hackney" };
+const DEFAULT_LOADOUT = { car: "cabbie", body: "hackney" } as const;
 
 function read(key: string): unknown {
   try {
@@ -66,9 +68,17 @@ export function saveSession(session: Session | undefined): void {
 export function loadLoadout(): Loadout {
   const value = read(LOADOUT_KEY) as Partial<Loadout> | undefined;
   const car = CAR_IDS.find((id) => id === value?.car) ?? DEFAULT_LOADOUT.car;
-  const driver = DRIVER_IDS.find((id) => id === value?.driver) ?? DEFAULT_LOADOUT.driver;
   const body = CAB_BODIES.find((id) => id === value?.body) ?? DEFAULT_LOADOUT.body;
-  return { car, driver, body };
+  const stored = value?.persona;
+  const persona =
+    typeof stored === "string" && personaSchema.safeParse(stored).success ? stored : undefined;
+  if (persona)
+    return value?.personaUnsaved === true
+      ? { car, persona, body, personaUnsaved: true }
+      : { car, persona, body };
+  const loadout = { car, persona: encodePersona(randomPersona(Math.random)), body };
+  saveLoadout(loadout);
+  return loadout;
 }
 
 export function saveLoadout(loadout: Loadout): void {

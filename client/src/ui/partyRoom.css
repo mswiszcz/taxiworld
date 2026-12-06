@@ -101,6 +101,19 @@
   opacity: 0.5;
 }
 
+.persona-member-badge {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  flex: none;
+  height: 40px;
+  overflow: hidden;
+  width: 40px;
+}
+
+.persona-member-badge img {
+  display: block;
+}
+
 .party-room-member-who {
   display: flex;
   flex: 0 1 auto;

@@ -1,7 +1,6 @@
 import { Vector3 } from "three";
 import {
   CollisionWorld,
-  DRIVERS,
   IDLE_INPUT,
   PARTY,
   PARTY_MAPS,
@@ -90,6 +89,9 @@ import type { CabFx } from "../render/vfx/cabFx.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
+import { personaBadge } from "../render/persona/badge.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
@@ -112,6 +114,7 @@ import { Presentation } from "./presentation.ts";
 import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
+const HUD_BADGE_PIXELS = 72;
 const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
 const DOUBLE_DECKER_SCALE = 1.2;
@@ -207,6 +210,7 @@ export class Match {
     private readonly container: HTMLElement,
     private readonly session: Session,
     private readonly loadout: Loadout,
+    private readonly kit: PersonaKit,
     private readonly callbacks: MatchCallbacks,
     private readonly setup: MatchSetup,
   ) {}
@@ -243,7 +247,7 @@ export class Match {
     this.world = world;
     this.trafficTrack = new TrafficTrack(world);
 
-    const scene = new LevelScene(level, world);
+    const scene = new LevelScene(level, world, this.kit);
     this.scene = scene;
     this.feel = new CabFeel(scene, this.audio.sound);
     this.minimap = new Minimap(city, level.events);
@@ -251,7 +255,7 @@ export class Match {
       minimap: this.minimap.canvas,
       tags: this.tags.root,
       attribution: city.attribution,
-      driver: DRIVERS[this.loadout.driver],
+      badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
     });
     this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party));
@@ -323,7 +327,10 @@ export class Match {
       this.smash.shards.mesh,
       scene.words.root,
     );
-    this.ownCab = new OwnCab(scene, this.loadout);
+    this.ownCab = new OwnCab(scene, this.loadout, () => ({
+      persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
+      kit: this.kit,
+    }));
     try {
       await scene.warm();
     } finally {
@@ -497,7 +504,7 @@ export class Match {
   }
 
   private prepareCab(entry: RosterEntry): void {
-    this.scene?.worldView.prepareCab(entry.car, entry.driver, this.roster.look(entry.net));
+    this.scene?.worldView.prepareCab(entry.car, this.roster.look(entry.net));
   }
 
   private onEvent(event: GameEvent): void {
@@ -954,7 +961,7 @@ export class Match {
           tier: ownCab.tier,
           effects: ownEffects,
           car: this.loadout.car,
-          driver: this.loadout.driver,
+          persona: this.loadout.persona,
           look: ownCab.look,
           braking,
           frame: ownRig.body.matrixWorld,
@@ -965,6 +972,7 @@ export class Match {
     stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
     worldView.update({
       eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.height },
       time: this.time,
       dt,
       own,
@@ -1040,6 +1048,7 @@ export class Match {
     camera.update(ownRig.root, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
     if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
+    ownCab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     this.arrow.update(
       pose.x,
@@ -1061,7 +1070,7 @@ export class Match {
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
     stage.focus(ownRig.root.position);
@@ -1070,14 +1079,14 @@ export class Match {
     this.tags.update(this.tagStates(remotes, stage));
     this.popups.update(this.time, {
       camera: stage.camera,
-      width: stage.canvas.clientWidth,
-      height: stage.canvas.clientHeight,
+      width: stage.width,
+      height: stage.height,
     });
     this.pointCrown(stage, hud, pose, mode.guides);
     this.anchorBursts(stage, hud, pose);
     this.show?.overlay(
       this.time,
-      { camera: stage.camera, width: stage.canvas.clientWidth, height: stage.canvas.clientHeight },
+      { camera: stage.camera, width: stage.width, height: stage.height },
       this.predictor ? pose : undefined,
       hailing && {
         id: hailing.id,
@@ -1127,8 +1136,8 @@ export class Match {
 
   private tagStates(remotes: ReadonlyMap<number, RemoteCab>, stage: Stage): TagState[] {
     const camera = stage.camera;
-    const width = stage.canvas.clientWidth;
-    const height = stage.canvas.clientHeight;
+    const width = stage.width;
+    const height = stage.height;
     const crownNet = this.snapshot?.crown?.net;
     const states: TagState[] = [];
     for (const cab of remotes.values()) {
@@ -1174,12 +1183,7 @@ export class Match {
     const behind = this.projected.z > 0;
     this.projected.applyMatrix4(stage.camera.projectionMatrix);
     const pointer: EdgePointer = edgePointer(this.projected.x, this.projected.y, behind);
-    hud.pointCrown(
-      pointer,
-      Math.hypot(x - pose.x, y - pose.y),
-      stage.canvas.clientWidth,
-      stage.canvas.clientHeight,
-    );
+    hud.pointCrown(pointer, Math.hypot(x - pose.x, y - pose.y), stage.width, stage.height);
   }
 
   private showPickupRing(
@@ -1203,8 +1207,8 @@ export class Match {
     toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);
     this.projected.project(stage.camera);
     hud.anchor(
-      ((this.projected.x + 1) / 2) * stage.canvas.clientWidth,
-      ((1 - this.projected.y) / 2) * stage.canvas.clientHeight,
+      ((this.projected.x + 1) / 2) * stage.width,
+      ((1 - this.projected.y) / 2) * stage.height,
     );
   }
 

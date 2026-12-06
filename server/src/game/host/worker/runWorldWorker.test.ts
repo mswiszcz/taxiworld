@@ -16,6 +16,7 @@ import { cityDirectoryWithFixture } from "../../../test/app.ts";
 import {
   SOUTH_ROAD_Y,
   TEST_DAY,
+  TEST_PERSONA,
   TEST_YESTERDAY,
   buildTestCity,
   profileFor,
@@ -264,7 +265,7 @@ describe("runWorldWorker", () => {
           city: "london",
           day: TEST_DAY,
           car: "hatch",
-          driver: "pearl",
+          persona: TEST_PERSONA,
         }),
         "Already joined",
       ],

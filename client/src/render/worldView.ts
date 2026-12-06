@@ -19,7 +19,6 @@ import {
   type CityEvent,
   type CollisionWorld,
   type CustomerView,
-  type DriverId,
   type EffectKind,
   type ParcelView,
   type PigeonView,
@@ -28,6 +27,7 @@ import {
   type SlickView,
 } from "@taxiworld/shared";
 import { bodyLookKey, paintOnlyLook, type CabLook } from "../game/cabLook.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
@@ -92,6 +92,9 @@ import { TrafficPoses } from "./trafficPoses.ts";
 import { kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
 import { SeatedPassengers, type Passenger } from "./passengers.ts";
+import { DetailLevels, projectedHeight, SEATED_HEIGHT } from "./persona/detail.ts";
+import type { PersonaKit } from "./persona/kit.ts";
+import { RivalDrivers } from "./persona/rivals.ts";
 import {
   EMBLEM_KINDS,
   emblemFor,
@@ -123,7 +126,7 @@ export interface CabPose {
   tier: CabTier;
   effects: readonly EffectKind[];
   car: CarId;
-  driver: DriverId;
+  persona: string;
   look: CabLook;
   passenger?: Passenger | undefined;
   braking?: boolean;
@@ -141,8 +144,14 @@ export interface Jumper {
   tint: string;
 }
 
+export interface Lens {
+  fov: number;
+  height: number;
+}
+
 export interface WorldViewFrame {
   eye?: Vector3;
+  lens?: Lens;
   time: number;
   dt: number;
   own: CabPose | undefined;
@@ -248,6 +257,9 @@ export class WorldView {
   private readonly shadows: ContactShadows;
   private readonly figures: Figures;
   private readonly passengers: SeatedPassengers;
+  private readonly drivers: RivalDrivers;
+  private readonly driverLevels = new DetailLevels<number>();
+  private readonly driverMatrix = new Matrix4();
   private readonly walkers: Walkers;
   private readonly reactions = new Reactions((x, y) => this.isFree(x, y));
   private readonly customerReactions = new Reactions((x, y) => this.isFree(x, y));
@@ -294,6 +306,7 @@ export class WorldView {
     this.world.groundHeight(x, y, this.sampleAbove);
   private readonly cabAxles = new Map<CarId, Axles>();
   private readonly cabSeats = new Map<CarId, Matrix4>();
+  private readonly driverSeats = new Map<CarId, Matrix4>();
   private readonly cabMatrix = new Matrix4();
   private readonly step = new Matrix4();
 
@@ -302,6 +315,7 @@ export class WorldView {
     private readonly roads: readonly Road[],
     leashRate: number,
     private readonly fullBuildLimit: number,
+    kit: PersonaKit,
     events: readonly CityEvent[],
   ) {
     this.root.add(this.particles.points);
@@ -323,6 +337,7 @@ export class WorldView {
     this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
+    this.drivers = new RivalDrivers(this.root, kit);
     const shut = new ShutZones(events);
     const crowd = new CrowdSpots(roads, {
       isFree: (x, y) =>
@@ -435,6 +450,7 @@ export class WorldView {
     for (const glass of this.cabGlass.values()) glass.begin();
     this.figures.begin();
     this.passengers.begin();
+    this.drivers.begin();
     this.shadows.begin(frame.eye);
     this.halos.begin(frame.eye);
 
@@ -454,6 +470,7 @@ export class WorldView {
     for (const glass of this.cabGlass.values()) glass.end();
     this.figures.end();
     this.passengers.end();
+    this.drivers.end();
     this.shadows.end();
     this.halos.end();
   }
@@ -476,6 +493,7 @@ export class WorldView {
     for (const resource of this.owned) resource.dispose();
     this.figures.dispose();
     this.passengers.dispose();
+    this.drivers.dispose();
     this.shadows.dispose();
     this.halos.dispose();
     this.particles.dispose();
@@ -517,6 +535,7 @@ export class WorldView {
       this.glassLayer(cab.car, cab.look.windowTint)?.pushMatrix(body);
       const seat = this.cabSeats.get(cab.car);
       if (cab.passenger && seat) this.passengers.push(body, seat, cab.passenger);
+      this.drawDriver(cab, body, frame);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
     if (decker) this.buses.push(cab.x, cab.z, -cab.y, yaw);
@@ -530,6 +549,16 @@ export class WorldView {
     }
     if (!own && cab.vip) this.drawEmblem("vip", frame, cab.x, cab.y, cab.z + 3.4, 1.2);
     this.emitTrail(cab, frame.dt);
+  }
+
+  private drawDriver(cab: CabPose, body: Matrix4, frame: WorldViewFrame): void {
+    const seat = this.driverSeats.get(cab.car);
+    const { eye, lens } = frame;
+    if (!seat || !eye || !lens) return;
+    const distance = Math.hypot(cab.x - eye.x, cab.z - eye.y, -cab.y - eye.z);
+    const pixels = projectedHeight(distance, lens.fov, lens.height, SEATED_HEIGHT);
+    if (this.driverLevels.level(cab.net, pixels) === "none") return;
+    this.drivers.add(parsedPersona(cab.persona), this.driverMatrix.multiplyMatrices(body, seat));
   }
 
   private leaning(cab: CabPose, yaw: number, scale: number, dt: number): Matrix4 {
@@ -587,6 +616,7 @@ export class WorldView {
       if (live.has(net)) continue;
       this.bodies.delete(net);
       this.tilts.delete(net);
+      this.driverLevels.forget(net);
     }
   }
 
@@ -628,9 +658,9 @@ export class WorldView {
     }
   }
 
-  prepareCab(car: CarId, driver: DriverId, look: CabLook): void {
-    this.bakeWhenIdle(car, driver, "plain", keysOf(look).paintLook);
-    this.bakeWhenIdle(car, driver, "plain", look);
+  prepareCab(car: CarId, look: CabLook): void {
+    this.bakeWhenIdle(car, "plain", keysOf(look).paintLook);
+    this.bakeWhenIdle(car, "plain", look);
   }
 
   private chooseFullBuilds(frame: WorldViewFrame): ReadonlySet<string> {
@@ -638,7 +668,7 @@ export class WorldView {
     return fullBuilds(
       frame.remotes.map((cab) => {
         const { full, paint } = keysOf(cab.look);
-        const prefix = batchPrefix(cab.car, cab.driver, cab.tier);
+        const prefix = batchPrefix(cab.car, cab.tier);
         const distance = eye ? (cab.x - eye.x) ** 2 + (cab.y + eye.z) ** 2 : 0;
         return { full: prefix + full, paint: prefix + paint, distance };
       }),
@@ -648,23 +678,23 @@ export class WorldView {
 
   private remoteBatch(cab: CabPose): CabBatch {
     const keys = keysOf(cab.look);
-    const prefix = batchPrefix(cab.car, cab.driver, cab.tier);
+    const prefix = batchPrefix(cab.car, cab.tier);
     const full = prefix + keys.full;
     let look = keys.paintLook;
     if (this.fullBuildKeys.has(full)) {
       if (full === prefix + keys.paint || this.cabBatches.has(full)) look = cab.look;
-      else this.bakeWhenIdle(cab.car, cab.driver, cab.tier, cab.look);
+      else this.bakeWhenIdle(cab.car, cab.tier, cab.look);
     }
-    return this.cabBatch(cab.car, cab.driver, cab.tier, look);
+    return this.cabBatch(cab.car, cab.tier, look);
   }
 
-  private bakeWhenIdle(car: CarId, driver: DriverId, tier: CabTier, look: CabLook): void {
-    const key = batchPrefix(car, driver, tier) + keysOf(look).full;
+  private bakeWhenIdle(car: CarId, tier: CabTier, look: CabLook): void {
+    const key = batchPrefix(car, tier) + keysOf(look).full;
     if (this.cabBatches.has(key) || this.idleBakes.has(key)) return;
     this.idleBakes.add(key);
     whenIdle(() => {
       this.idleBakes.delete(key);
-      if (!this.disposed) this.cabBatch(car, driver, tier, look);
+      if (!this.disposed) this.cabBatch(car, tier, look);
     });
   }
 
@@ -677,18 +707,19 @@ export class WorldView {
     }
   }
 
-  private cabBatch(car: CarId, driver: DriverId, tier: CabTier, look: CabLook): CabBatch {
-    const key = batchPrefix(car, driver, tier) + keysOf(look).full;
+  private cabBatch(car: CarId, tier: CabTier, look: CabLook): CabBatch {
+    const key = batchPrefix(car, tier) + keysOf(look).full;
     this.batchSeen.set(key, this.now);
     let batch = this.cabBatches.get(key);
     if (batch) return batch;
-    const rig = buildCar(car, driver, tier, look, "baked");
+    const rig = buildCar(car, undefined, tier, look, "baked");
     const resources: CabBatch["resources"] = [];
     try {
       if (!this.cabLamps.has(car)) this.cabLamps.set(car, carLamps(rig.root));
       this.keepGlass(car, takeGlass(rig.root));
       this.cabAxles.set(car, rig.axles);
       if (rig.passengerSeat) this.cabSeats.set(car, rig.passengerSeat);
+      if (rig.driverSeat) this.driverSeats.set(car, rig.driverSeat);
       const layers = bakeCabParts(rig.root).map(({ geometry, map }) => {
         resources.push(geometry);
         const material = map ? cabMaterial(map, resources) : withBakedAo(bakedMaterial);
@@ -1062,8 +1093,8 @@ export class WorldView {
   }
 }
 
-function batchPrefix(car: CarId, driver: DriverId, tier: CabTier): string {
-  return `${car}:${driver}:${tier}:`;
+function batchPrefix(car: CarId, tier: CabTier): string {
+  return `${car}:${tier}:`;
 }
 
 function cabMaterial(map: Texture, resources: CabBatch["resources"]): MeshStandardMaterial {

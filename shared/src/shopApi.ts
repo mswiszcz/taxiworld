@@ -10,6 +10,7 @@ export interface ShopState {
   cosmetics: StyleLoadout;
   parts: Record<CarId, PartLoadout>;
   plate: string | null;
+  persona: string | null;
 }
 
 export interface ChallengeView extends Goal {

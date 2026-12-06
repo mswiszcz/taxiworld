@@ -17,8 +17,8 @@ describe("checkFiles", () => {
 
   describe("with another family", () => {
     it("checks against that family", async () => {
-      expect(await checkFiles([CAB], "driver")).toContain(
-        'cabbie.glb: root "cabbie" lacks node "driver_arm"',
+      expect(await checkFiles([CAB], "traffic")).toContain(
+        'cabbie.glb: root "cabbie" lacks node "*_wheel_fl"',
       );
     });
   });

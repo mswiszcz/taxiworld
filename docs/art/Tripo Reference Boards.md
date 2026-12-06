@@ -27,7 +27,7 @@ TRIPO_JOBS=5 tools/art/tripo/generate.sh tools/art/tripo/out # parallel Codex ru
 
 | File          | Role                                                                                                                                                                                                                                                                                               |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `assets.tsv`  | one row per asset: name, kind (`vehicle`, `part`, `body`, `sheet`, `outfit`, `character`, `animal`, `prop`, `building`, `landmark`), board aspect (`L` 1536×1024, `P` 1024×1536, `S` 1024×1024), subject description                                                                               |
+| `assets.tsv`  | one row per asset: name, kind (`vehicle`, `part`, `body`, `sheet`, `outfit` (kit pieces), `character`, `animal`, `prop`, `building`, `landmark`), board aspect (`L` 1536×1024, `P` 1024×1536, `S` 1024×1024), subject description                                                                  |
 | `generate.sh` | builds the prompt, runs `codex exec` with the style references for the asset's kind attached (see below), then crops the board                                                                                                                                                                     |
 | `crop.py`     | splits the 2×2 board at the emptiest row and column near the middle, trims each view to its content and pads all four onto squares of one shared size (8 % margin around the largest view, a shared ground line, the board's own background colour), 1024 px, so proportions between views survive |
 
@@ -50,7 +50,7 @@ Output per asset in `tools/art/tripo/out/<name>/`: `board.png`, `front.png`, `ri
 
 ## Assets
 
-Names match the GLB roots where one exists. People, including the driver (seated in game), are drawn standing in an A-pose so they can be rigged.
+Names match the GLB roots where one exists. People, including the player's figure (seated in game), are drawn standing in an A-pose so they can be rigged.
 
 | Kind      | Assets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,14 +66,14 @@ Names match the GLB roots where one exists. People, including the driver (seated
 | landmark  | `elizabeth_tower`, `london_eye`, `nelsons_column`, `fountain`, `abbey_west_front`, `gallery_portico`, `st_martin_steeple`, `cleopatras_needle`, `victoria_tower`, `palace_spire`, `palace_pinnacle`                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 > [!note] Customisable cars
-> Player cars are customised in game: paint and roof-sign colour (`shared/src/cosmetics.ts`), bull bar, carbon panels and tyres (`shared/src/tuning.ts`). So the three player taxis are drawn as clean base bodies in one paint colour with no decals or livery. The checker strip and roof sign stay separate parts, and each customisation part has its own board. The four driver outfits match the `outfit*` cosmetics.
+> Player cars are customised in game: paint and roof-sign colour (`shared/src/cosmetics.ts`), bull bar, carbon panels and tyres (`shared/src/tuning.ts`). So the three player taxis are drawn as clean base bodies in one paint colour with no decals or livery. The checker strip and roof sign stay separate parts, and each customisation part has its own board. The four alternative tops (`top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford`) match the outfit cosmetics that migration 009 turns into tops. They are persona pieces ([[Persona]]).
 
 > [!note] Customisable characters
 > Every element of a character is swappable: face, skin, hair and clothing. A character is a base body plus pieces:
 >
 > - **Base bodies** (`body`) are bald, with sculpted nose and ears but no painted features, in a plain bodysuit and one neutral skin tone, so skin is a material tint.
 > - **Face** features are decals from the `face_features` sheet (eyes, brows, mouth, nose, facial hair), not geometry.
-> - **Pieces** (`outfit`): hair, headwear, eyewear, tops, bottoms, shoes, gloves and bags, each drawn alone (no body or head visible) in one main colour so it can be tinted. Every piece fits the same 1.75 m A-pose.
+> - **Pieces** (kind `outfit` in `assets.tsv`, the name `generate.sh` selects on): hair, headwear, eyewear, tops, bottoms, shoes, gloves and bags, each drawn alone (no body or head visible) in one main colour so it can be tinted. Every piece fits the same 1.75 m A-pose.
 > - The `character` boards (driver, outfits, pedestrians) are preset looks assembled from these pieces, and the target for how a finished character reads.
 
 Some props have no GLB yet (`traffic_light`, `chevron_sign`, `pickup_arch` and the other gameplay props, the extra trees and barriers): they come from the model boards and are what the street kit needs to reach that look.

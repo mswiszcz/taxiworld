@@ -10,7 +10,6 @@ function outcome(overrides: Partial<ShiftOutcome> = {}): ShiftOutcome {
     guest: false,
     city: "london",
     car: "cabbie",
-    driver: "ruby",
     money: 120,
     fares: 2,
     poaches: 0,

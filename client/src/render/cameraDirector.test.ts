@@ -26,7 +26,6 @@ interface Rig {
   body: Mesh<BoxGeometry, MeshBasicMaterial>;
   glass: Mesh;
   driver: Group;
-  arm: Object3D;
   steering: Object3D;
 }
 
@@ -44,10 +43,7 @@ function buildRig(): Rig {
   seat.name = "driver_seat";
   seat.position.set(0.1, 1, 0.42);
   const driver = new Group();
-  driver.name = "driver:pearl";
-  const arm = new Object3D();
-  arm.name = "driver_arm";
-  driver.add(arm);
+  driver.name = "persona";
   const passenger = new Object3D();
   seat.add(driver, passenger);
   const steering = new Object3D();
@@ -60,7 +56,7 @@ function buildRig(): Rig {
   root.add(model);
   root.position.set(10, 2, -20);
   root.rotation.y = 0.7;
-  return { root, model, chassis, body, glass, driver, arm, steering };
+  return { root, model, chassis, body, glass, driver, steering };
 }
 
 function director(view: CameraView) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COSMETIC_IDS, COSMETICS, isShopItemId, isTuningPart, shopPrice } from "./cosmetics.ts";
+import { PERSONA_PIECES } from "./persona.ts";
 import { TUNING_PARTS, TUNING_PART_IDS } from "./tuning.ts";
 
 describe("isTuningPart", () => {
@@ -39,5 +40,9 @@ describe("shopPrice", () => {
   it("returns the price of a cosmetic", () => {
     const id = COSMETIC_IDS[0]!;
     expect(shopPrice(id)).toBe(COSMETICS[id].price);
+  });
+
+  it("returns the catalogue price of a persona piece", () => {
+    expect(shopPrice("top_hoodie")).toBe(PERSONA_PIECES.top_hoodie.price);
   });
 });

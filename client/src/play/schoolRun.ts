@@ -17,6 +17,7 @@ import {
 import type { Loadout } from "../app/storage.ts";
 import type { CabLook } from "../game/cabLook.ts";
 import { NOBODY, lessonPeople } from "../game/lessonPeople.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
 import { NitroGauge } from "../game/nitro.ts";
 import { nextLessonId } from "../game/school.ts";
 import { Controls } from "../input/controls.ts";
@@ -27,6 +28,7 @@ import { platform } from "../platform/index.ts";
 import { CameraMoments } from "../render/cameraMoments.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { LessonMarkers } from "../render/lessonMarkers.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
@@ -59,6 +61,7 @@ export interface SchoolCab {
 export interface SchoolRunSetup {
   lesson: Lesson;
   loadout: Loadout;
+  kit: PersonaKit;
   cab: Promise<SchoolCab>;
   saver: LessonSaver;
 }
@@ -133,8 +136,9 @@ export class SchoolRun {
     }
     if (this.disposed) return;
     const world = new CollisionWorld(level.city);
-    const scene = new LevelScene(level, world);
-    const cab = new OwnCab(scene, this.setup.loadout, ride.look);
+    const scene = new LevelScene(level, world, this.setup.kit);
+    const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
+    const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);
     cab.rig.root.visible = true;
     const shadows = level.quality.shadowMapSize > 0;
     const markers = new LessonMarkers(world, level.assets.models, shadows);
@@ -445,7 +449,7 @@ export class SchoolRun {
       tier: cab.tier,
       effects: [],
       car: this.setup.loadout.car,
-      driver: this.setup.loadout.driver,
+      persona: this.setup.loadout.persona,
       look: cab.look,
       braking,
       frame: cab.rig.body.matrixWorld,
@@ -501,6 +505,7 @@ export class SchoolRun {
     camera.update(cab.rig.root, pose, this.drive, dt, car.airborne);
     this.moments.apply(stage.camera, pose, undefined, this.time);
     camera.settle();
+    cab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     markers.update(session.run, {
       ...pose,
@@ -510,13 +515,13 @@ export class SchoolRun {
       mountHeading: camera.seated ? pose.heading : undefined,
     });
     scene.cityView.animate(this.time, stage.camera.position);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.canvas.clientHeight);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
     stage.focus(cab.rig.root.position);
     stage.render();
     this.chatter.update(
       this.time,
-      { camera: stage.camera, width: stage.canvas.clientWidth, height: stage.canvas.clientHeight },
+      { camera: stage.camera, width: stage.width, height: stage.height },
       pose,
       waiting && {
         id: waiting.id,

@@ -92,6 +92,7 @@ export class Stage {
   private readonly focusPoint = new Vector3();
   private sky: Mesh<SphereGeometry, MeshBasicMaterial> | undefined;
   private environment: WebGLRenderTarget | undefined;
+  private size = { width: 1, height: 1 };
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -151,9 +152,19 @@ export class Stage {
     setSkyReflection(this.environment.texture);
   }
 
+  /** The canvas size in CSS pixels as of the last resize. */
+  get width(): number {
+    return this.size.width;
+  }
+
+  get height(): number {
+    return this.size.height;
+  }
+
   resize(): void {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
+    this.size = { width, height };
     this.renderer.setSize(width, height, false);
     this.post?.setSize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / height;

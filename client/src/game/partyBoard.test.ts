@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PartyMemberView } from "@taxiworld/shared";
+import { defaultPersona, encodePersona, type PartyMemberView } from "@taxiworld/shared";
 import { formatMoney } from "./format.ts";
 import { partyBoard, partyRank } from "./partyBoard.ts";
 
@@ -8,7 +8,7 @@ function member(id: string, roundMoney: number | null, inRound = true): PartyMem
     id,
     name: id,
     car: "cabbie",
-    driver: "pearl",
+    persona: encodePersona(defaultPersona("male")),
     connected: true,
     isHost: false,
     inRound,

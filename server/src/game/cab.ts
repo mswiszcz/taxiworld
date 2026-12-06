@@ -5,7 +5,6 @@ import type {
   CarSpec,
   CarState,
   DriveInput,
-  DriverId,
   Goal,
   Platform,
   ItemId,
@@ -24,7 +23,7 @@ export interface CabProfile {
   id: string;
   name: string;
   car: CarId;
-  driver: DriverId;
+  persona: string;
   body: CabBody;
   guest: boolean;
   bot: boolean;

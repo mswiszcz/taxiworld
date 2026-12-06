@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PARTY_SETTINGS,
   PARTY_ERRORS,
+  defaultPersona,
+  encodePersona,
   PARTY_NOTICES,
   type PartyMemberView,
   type PartyResultsMessage,
@@ -17,7 +19,7 @@ function member(id: string, overrides: Partial<PartyMemberView> = {}): PartyMemb
     id,
     name: id,
     car: "cabbie",
-    driver: "pearl",
+    persona: encodePersona(defaultPersona("male")),
     connected: true,
     isHost: id === "me",
     inRound: false,
@@ -69,7 +71,6 @@ const results: PartyResultsMessage = {
       id: "me",
       name: "me",
       car: "cabbie",
-      driver: "pearl",
       place: 1,
       total: 30,
       rounds: [10, 8, 12],
@@ -79,9 +80,7 @@ const results: PartyResultsMessage = {
 
 const cutShortResults: PartyResultsMessage = {
   t: "partyResults",
-  standings: [
-    { id: "me", name: "me", car: "cabbie", driver: "pearl", place: 1, total: 10, rounds: [10] },
-  ],
+  standings: [{ id: "me", name: "me", car: "cabbie", place: 1, total: 10, rounds: [10] }],
 };
 
 function playing(flow: PartyFlow): void {

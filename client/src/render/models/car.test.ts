@@ -2,22 +2,24 @@ import { readFileSync } from "node:fs";
 import {
   BoxGeometry,
   BufferAttribute,
+  BufferGeometry,
   Color,
   Group,
   Mesh,
   MeshStandardMaterial,
+  Object3D,
   Texture,
   Vector3,
-  type Object3D,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it, vi } from "vitest";
-import { CAR_IDS } from "@taxiworld/shared";
+import { CAR_IDS, defaultPersona } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
 import { buildCar, glassMaterial, PARKED, takeGlass } from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
+import { fixtureKit } from "../persona/testKit.ts";
 
 vi.mock("./library.ts", () => ({ modelNode: vi.fn() }));
 
@@ -305,6 +307,95 @@ describe("bakeCabParts", () => {
       expect(part!.geometry.getAttribute("uv").getX(0)).toBe(0.25);
       part!.geometry.dispose();
     });
+  });
+});
+
+describe("seated driver", () => {
+  function seatedCab(): Object3D {
+    const root = new Group();
+    const body = new Mesh(new BoxGeometry(4, 1, 1.9), new MeshStandardMaterial({ name: "paint" }));
+    body.name = "body";
+    const seat = new Object3D();
+    seat.name = "driver_seat";
+    seat.position.set(0.1, 1, 0.42);
+    root.add(body, seat);
+    vi.mocked(modelNode).mockReturnValueOnce(root);
+    return root;
+  }
+
+  function seated() {
+    seatedCab();
+    return buildCar("cabbie", { persona: defaultPersona("male"), kit: fixtureKit() });
+  }
+
+  function handHeight(rig: ReturnType<typeof buildCar>): number {
+    rig.root.updateMatrixWorld(true);
+    return rig.driver!.root.getObjectByName("hand_r")!.getWorldPosition(new Vector3()).y;
+  }
+
+  it("sits the persona on the driver seat", () => {
+    const rig = seated();
+    expect(rig.driver!.root.parent?.name).toBe("driver_seat");
+    rig.dispose();
+  });
+
+  it("leaves the baked cab without a driver", () => {
+    seatedCab();
+    const rig = buildCar("cabbie", undefined, "plain", DEFAULT_LOOK, "baked");
+    expect(rig.driver).toBeUndefined();
+    expect(rig.root.getObjectByName("driver_seat")!.children).toEqual([]);
+    expect(rig.driverSeat).toBeDefined();
+    rig.dispose();
+  });
+
+  it("pumps the fist on celebrate", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const rig = seated();
+    await rig.driver!.ready;
+    const resting = handHeight(rig);
+    rig.celebrate();
+    rig.update(0.5, PARKED);
+    expect(handHeight(rig)).toBeGreaterThan(resting + 0.3);
+    rig.dispose();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("cabin", () => {
+  function pane(material: string, corners: number[][]): Mesh {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(corners.flat()), 3));
+    return new Mesh(geometry, new MeshStandardMaterial({ name: material }));
+  }
+
+  it("furnishes the interior it repaints", () => {
+    const root = new Group();
+    const seat = new Object3D();
+    seat.name = "driver_seat";
+    seat.position.set(0.1, 1, 0.42);
+    root.add(
+      seat,
+      pane("glass", [
+        [0.72, 1.2, -0.87],
+        [0.42, 2.02, -0.87],
+        [0.42, 2.02, 0.87],
+      ]),
+      pane("glass", [
+        [-1.62, 1.2, 0.87],
+        [-1.44, 2.02, 0.87],
+        [-1.44, 2.02, -0.87],
+      ]),
+      pane("interior", [
+        [-1.62, 0.95, -0.87],
+        [0.72, 1.49, 0.87],
+        [0.72, 0.95, 0.87],
+      ]),
+    );
+    vi.mocked(modelNode).mockReturnValueOnce(root);
+    const rig = buildCar("cabbie", undefined);
+    expect(rig.root.getObjectByName("passenger_seat")).toBeDefined();
+    expect(rig.passengerSeat).toBeDefined();
+    rig.dispose();
   });
 });
 

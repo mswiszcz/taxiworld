@@ -55,7 +55,7 @@ Evidence used: all 9 references, all 5 current captures, and 3 extra dev-camera 
 | Cab rig                 | `buildCar` (`car.ts:408`): wheels spin, front wheels steer, `steering_wheel` turns, `celebrate()` fist pump (`carMotion.ts` `armRaise`, 1.3 s), `swingDoor()` (1.2 s). Body lean through `suspension.ts` `CAB_BODY`. Ground tilt, cabin furnishing (`cabin.ts`).                                                                                                          | Mechanics are good; keep them.                                                                                                                     |
 | Remote cabs             | Baked per car × driver × tier; glass instanced (`takeGlass`).                                                                                                                                                                                                                                                                                                             | Driver gestures cannot play on rivals.                                                                                                             |
 | Traffic                 | `vehicles.py` `Shape` variants: 1,384–1,628 tris (sedan, hatchback, van, estate, compact 1,456, blackcab 1,628, bus 1,120), baked by `bakeTinted` (`tint.ts:35`). Emissive is folded into vertex colour at ×0.5 (`tint.ts:55`). Wheels are baked and never spin.                                                                                                          | Silhouettes are generic and the bus is a box (`traffic-zoom`). Lamps don't glow or brake. About half the board budget is unused.                   |
-| Driver                  | `characters.py:46`: seated block of 500 tris. Cube head 0.36 m, geometry eyes and mouth (`face()`, `:23`), one-box sunglasses. Rigid `driver_arm` beam out of the window. Hats: flatcap, beanie, spiky. Recoloured skin, hair and jacket (`driver.ts`).                                                                                                                   | Reads only as a red hat in the cab (`pickup-zoom`, `current-traffic`). No face, no hand and no gesture vocabulary.                                 |
+| Player figure           | `PersonaFigure` (`render/persona/figure.ts`) on the character kit: body, 18 bones, one piece per slot, face parts with presets at full detail. The seated block of `characters.py` is gone. See [[Persona#Detail levels]].                                                                                                                                                |
 | Pedestrians             | `characters.py:150`: 6 `Look`s, 388–508 tris, 2.06 m tall (`PASSENGER_HEIGHT`, `passengers.ts`). 0.4 m cube heads, slab hair, column legs, cube hands, 0.09 m slab shoes. Shirt tinted per instance.                                                                                                                                                                      | The faceless "Minecraft box" read (`corner-crowd`). About 18 % too tall against the 1.75 m board figure.                                           |
 | Crowd rig and draw      | `people.ts` splits legs by triangle position. `figures.ts`: 5 instance layers per variant (body, two arms, legs, whole), so 30 layers and 6 shadow casters. Joints only at shoulder and hip (`FigurePose` = lift, armLeft, armRight, stride; `crowdMood.ts:29`). Near ≤ 45 m (`crowd.ts:66`), far = still whole figure, 160 people within 100 m (`worldView.ts:150-151`). | Systems (moods, walkers, dodges, cheer, hail, leap) are rich; keep them. The pose vocabulary is limited by having no elbows, knees, head or spine. |
 | Passengers and boarding | `riderMotion.ts` arc and door side; `passengers.ts` seated figure (legs squashed to the hip, scale 0.8); `Riders` handoff.                                                                                                                                                                                                                                                | Timing and logic exist. The pose is a rigid star jump (`current-pickup`).                                                                          |
@@ -160,11 +160,11 @@ The order follows the three P0 photo targets: cab at the corner shop, boarding a
 
 - **Pieces:** fit the generated Tripo pieces to `body_base_*`: 8 hair, 4 hats, 3 glasses, 7 tops with collars, hems and cuffs, 5 bottoms, 4 shoes, bags and gloves.
 - **C1 piece budgets:** body 300, hair 80, top 100, bottom 70, shoes 30, accessory 20. H0 gets about 5×.
-- **Presets:** assemble them in a script table, like `LOOKS` (`characters.py:98`): the driver, 4 driver outfits, 6 `ped_*` boards, and 6–10 crowd mixes.
+- **Presets:** assemble them in a script table, like `LOOKS` (`characters.py:98`): the `driver` board, 4 `driver_outfit_*` boards, 6 `ped_*` boards, and 6–10 crowd mixes.
 - **Tints:** the existing `tint` attribute covers the top. Add a second mask for trousers.
-- **Draw 4 garment boards** for the driver outfit tops ([[Asset Backlog]] gap).
+- **Draw 4 garment boards** for the four carried-over tops, `top_blazer`, `top_tweed_jacket`, `top_hivis` and `top_oxford` ([[Asset Backlog]] gap).
 - **Accept:**
-  - Driver, hailing fare and bystander are identifiable at a glance in the pickup preset and on phone.
+  - The player figure, hailing fare and bystander are identifiable at a glance in the pickup preset and on phone.
   - A 64 px black silhouette test separates at least 8 mixes.
 - **Low:** 6 variants, C2 beyond 20 m, no crowd shadows.
 
@@ -198,8 +198,8 @@ Blender actions on the T2 rig, played by an `AnimationMixer` on H0 only. Each cl
 | `cheer`                   | kerb             | —                                                                                                      |
 
 - **Code:**
-  - `buildDriver` (`driver.ts`) returns a rig with `play(gesture)`.
-  - `CarRig.celebrate()` maps to `fist_out`; add a pickup hook for `thumbs_up`.
+  - `PersonaFigure` (`render/persona/figure.ts`) poses in code (`pose.ts`). It has no `play(gesture)` yet.
+  - `CarRig.celebrate()` raises the figure's arm (`fist_r`, with `cheer` at full detail); add a pickup hook for `thumbs_up`.
   - The own cab's seated passenger becomes H0, replacing `seatedGeometry` (`passengers.ts`). Rivals use a C1 seated pose.
 - **Driver visibility:** the head and shoulders clear the belt by ≥ 0.25 m (now about 0.15 m). Re-check the cockpit camera (`EYE_ABOVE_SEAT`, `cabMounts.ts`).
 - **Accept:**

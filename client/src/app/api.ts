@@ -133,6 +133,10 @@ export function buyItem(token: string, item: ShopItemId): Promise<ShopState> {
   return post("/api/shop/buy", token, { item });
 }
 
+export function savePersona(token: string, persona: string): Promise<ShopState> {
+  return request("/api/persona", { method: "PUT", body: JSON.stringify({ persona }) }, token);
+}
+
 export function equipItem(token: string, item: ShopItemId, car?: CarId): Promise<ShopState> {
   return post("/api/shop/equip", token, { item, car });
 }

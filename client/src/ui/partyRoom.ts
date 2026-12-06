@@ -26,6 +26,7 @@ import {
   type GameProgress,
   type MemberRow,
 } from "../game/partyRoomModel.ts";
+import { BadgeRequests } from "../game/badgeRequests.ts";
 import { el } from "./dom.ts";
 import "./partyRoom.css";
 
@@ -42,6 +43,7 @@ export interface PartyRoomActions {
   kick(id: string): void;
   copyLink(link: string): Promise<void>;
   leave(): void;
+  badge(persona: string): Promise<string>;
 }
 
 export interface PartyRoomView {
@@ -96,7 +98,15 @@ function header(
   );
 }
 
-function memberItem(row: MemberRow, actions: PartyRoomActions): HTMLElement {
+function memberBadge(url: string | undefined): HTMLElement {
+  return el(
+    "span",
+    { class: "persona-member-badge" },
+    url && el("img", { src: url, alt: "", width: 40, height: 40 }),
+  );
+}
+
+function memberItem(row: MemberRow, actions: PartyRoomActions, badges: BadgeRequests): HTMLElement {
   const kick = el(
     "button",
     { type: "button", class: "party-room-secondary", "data-focus": `kick-${row.id}` },
@@ -106,6 +116,7 @@ function memberItem(row: MemberRow, actions: PartyRoomActions): HTMLElement {
   return el(
     "li",
     { class: row.reconnecting ? "party-room-member party-room-member--away" : "party-room-member" },
+    memberBadge(badges.url(row.persona)),
     el(
       "span",
       { class: "party-room-member-who" },
@@ -122,13 +133,21 @@ function notice(text: string | undefined): HTMLElement[] {
   return text === undefined ? [] : [el("p", { class: "party-room-notice", role: "status" }, text)];
 }
 
-function playersSection(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
+function playersSection(
+  props: PartyRoomProps,
+  actions: PartyRoomActions,
+  badges: BadgeRequests,
+): HTMLElement {
   const rows = memberRows(props.state, props.selfId);
   return el(
     "section",
     { class: "party-room-section" },
     el("h2", { class: "party-room-heading" }, `Players ${rows.length}/${PARTY.maxHumans}`),
-    el("ul", { class: "party-room-members" }, ...rows.map((row) => memberItem(row, actions))),
+    el(
+      "ul",
+      { class: "party-room-members" },
+      ...rows.map((row) => memberItem(row, actions, badges)),
+    ),
   );
 }
 
@@ -385,6 +404,9 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
   let copyLabel = "Copy link";
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  const badges = new BadgeRequests(actions.badge, () => {
+    if (!disposed) render();
+  });
 
   function focusedKey(): string | undefined {
     const active = document.activeElement;
@@ -409,11 +431,11 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
       ...(progress
         ? [
             progressSection(progress),
-            playersSection(props, actions),
+            playersSection(props, actions, badges),
             el("footer", { class: "party-room-footer" }, leaveButton(actions)),
           ]
         : [
-            playersSection(props, actions),
+            playersSection(props, actions, badges),
             settingsSection(props, actions),
             footer(props, actions),
           ]),

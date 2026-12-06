@@ -5,7 +5,11 @@ import {
   TICK_RATE,
   cabBuildSchema,
   decodeSnapshot,
+  defaultPersona,
   encodeBuild,
+  encodePersona,
+  personaSchema,
+  type Persona,
 } from "@taxiworld/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import RedisMock from "ioredis-mock";
@@ -22,7 +26,7 @@ import { Party } from "../game/party.ts";
 import { PartyRegistry } from "../game/partyRegistry.ts";
 import { PartyStore } from "../game/partyStore.ts";
 import type { PassportSource } from "../game/progress.ts";
-import { buildTestRuntime } from "../test/fixtures.ts";
+import { TEST_PERSONA, buildTestRuntime } from "../test/fixtures.ts";
 import { connectSocket } from "../test/socket.ts";
 import type { WorldHandle } from "../game/host/types.ts";
 import { CLOSE_CODES, MAX_BAD_MESSAGES, STALE_FRAME_MS, registerGameSocket } from "./gameSocket.ts";
@@ -52,7 +56,7 @@ async function guestToken(name = "Visitor"): Promise<string> {
 const WELCOMED = { t: "welcome", city: "london", resumed: false };
 
 function hello(token: string) {
-  return { t: "hello", token, city: "london", day: TEST_DAY, car: "hatch", driver: "pearl" };
+  return { t: "hello", token, city: "london", day: TEST_DAY, car: "hatch", persona: TEST_PERSONA };
 }
 
 async function joinLobby() {
@@ -122,7 +126,7 @@ describe.each([0, 1])("WebSocket /ws on %i world workers", (worldWorkers) => {
         net,
         name: user.username,
         car: "hatch",
-        driver: "pearl",
+        persona: TEST_PERSONA,
         bot: false,
         build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
       });
@@ -250,6 +254,59 @@ describe("WebSocket /ws", () => {
       expect(await client.next("error")).toMatchObject({ code: "badMessage" });
       expect(handleRaw).not.toHaveBeenCalled();
       client.socket.close();
+    });
+  });
+
+  describe("with a persona in the hello", () => {
+    const hoodie: Persona = {
+      ...defaultPersona("male"),
+      wear: { top: { piece: "top_hoodie", color: 4 } },
+    };
+
+    async function rosterPersona(token: string, persona: Persona): Promise<Persona> {
+      const client = await connectSocket(url);
+      client.send({ ...hello(token), persona: encodePersona(persona) });
+      const welcome = await client.next("welcome");
+      client.socket.close();
+      if (welcome.t !== "welcome") throw new Error("no welcome");
+      const self = welcome.roster.find((entry) => entry.net === welcome.net)!;
+      return personaSchema.parse(self.persona);
+    }
+
+    async function account(...items: string[]): Promise<string> {
+      const { token, user } = await registerUser(app);
+      for (const item of items) {
+        await database.pool.query("INSERT INTO inventory (user_id, item) VALUES ($1, $2)", [
+          user.id,
+          item,
+        ]);
+      }
+      return token;
+    }
+
+    it("wears an owned paid top", async () => {
+      const persona = await rosterPersona(await account("top_hoodie"), hoodie);
+      expect(persona.wear.top).toEqual({ piece: "top_hoodie", color: 4 });
+    });
+
+    it("swaps an unowned top for the default", async () => {
+      const persona = await rosterPersona(await account(), hoodie);
+      expect(persona.wear.top).toEqual(defaultPersona("male").wear.top);
+    });
+
+    it("gives a guest the default top", async () => {
+      const persona = await rosterPersona(await guestToken(), hoodie);
+      expect(persona.wear.top).toEqual(defaultPersona("male").wear.top);
+    });
+
+    it("empties an unowned optional slot", async () => {
+      const beanie: Persona = {
+        ...defaultPersona("female"),
+        wear: { hat: { piece: "hat_beanie", color: 1 } },
+      };
+      const persona = await rosterPersona(await account(), beanie);
+      expect(persona.wear.hat).toBeUndefined();
+      expect(persona.body).toBe("female");
     });
   });
 
@@ -398,7 +455,9 @@ describe("WebSocket /ws passport", () => {
       sessions,
       users: new UserRepository(database.pool),
       lobby: new Lobby(host, { botTarget: 0 }),
-      loadouts: { load: async () => ({ tuning: {}, cosmetics: {} }) },
+      loadouts: {
+        load: async () => ({ loadout: { tuning: {}, cosmetics: {} }, owned: new Set() }),
+      },
       passport: { load },
       parties,
       origins: { allows: null },

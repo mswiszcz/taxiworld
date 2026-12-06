@@ -1,7 +1,6 @@
 import type {
   CarId,
   CityId,
-  DriverId,
   LeaderboardEntry,
   LeaderboardPeriod,
   LicenceGrade,
@@ -13,7 +12,6 @@ export interface ShiftRecord {
   userId: string;
   city: CityId;
   car: CarId;
-  driver: DriverId;
   money: number;
   fares: number;
   poaches: number;
@@ -35,7 +33,6 @@ interface ShiftRow {
   fares: number;
   grade: LicenceGrade;
   car: CarId;
-  driver: DriverId;
   played_at: Date;
 }
 
@@ -45,7 +42,6 @@ function toScore(row: ShiftRow): Omit<LeaderboardEntry, "username"> {
     fares: row.fares,
     grade: row.grade,
     car: row.car,
-    driver: row.driver,
     playedAt: row.played_at.toISOString(),
   };
 }
@@ -55,13 +51,12 @@ export class ShiftRepository {
 
   async record(shift: ShiftRecord, client: Queryable = this.pool): Promise<void> {
     await client.query(
-      `INSERT INTO shifts (user_id, city, car, driver, money, fares, poaches, grade, duration_seconds, party)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      `INSERT INTO shifts (user_id, city, car, money, fares, poaches, grade, duration_seconds, party)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         shift.userId,
         shift.city,
         shift.car,
-        shift.driver,
         shift.money,
         shift.fares,
         shift.poaches,
@@ -78,9 +73,9 @@ export class ShiftRepository {
     limit: number,
   ): Promise<LeaderboardEntry[]> {
     const { rows } = await this.pool.query<ShiftRow & { username: string }>(
-      `SELECT u.username, best.money, best.fares, best.grade, best.car, best.driver, best.played_at
+      `SELECT u.username, best.money, best.fares, best.grade, best.car, best.played_at
        FROM (
-         SELECT DISTINCT ON (user_id) user_id, money, fares, grade, car, driver, played_at
+         SELECT DISTINCT ON (user_id) user_id, money, fares, grade, car, played_at
          FROM shifts WHERE city = $1 AND party = false AND played_at >= ${PERIOD_START[period]}
          ORDER BY user_id, money DESC, played_at ASC
        ) best
@@ -94,7 +89,7 @@ export class ShiftRepository {
 
   async bestByUser(userId: string): Promise<BestShift[]> {
     const { rows } = await this.pool.query<ShiftRow & { city: CityId }>(
-      `SELECT DISTINCT ON (city) city, money, fares, grade, car, driver, played_at
+      `SELECT DISTINCT ON (city) city, money, fares, grade, car, played_at
        FROM shifts WHERE user_id = $1 AND party = false
        ORDER BY city, money DESC, played_at ASC`,
       [userId],

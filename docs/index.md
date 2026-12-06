@@ -25,6 +25,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Advertising]] — in-world ad slots, rotation with parody fallback, and slot formats.
 - [[Game Rules]] — exact numeric rules: shifts, customers, poaching, items, tiers, bots, tips, combos, parties, Driving School.
 - [[Protocol]] — WebSocket messages, party messages and HTTP, compact snapshot format, interest management, events.
+- [[Persona]] — the player's figure: data, wire string, sanitising, storage, the shop, the character kit, detail levels, the badge.
 - [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
 - [[CrazyGames]] — the CrazyGames portal build: how it is built and tested, the SDK touch points, settings, upload checklist.

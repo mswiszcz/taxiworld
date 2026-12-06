@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TEST_PERSONA } from "../../test/fixtures.ts";
 import { routeRawGameplay } from "./rawMessages.ts";
 
 describe("routeRawGameplay", () => {
@@ -27,7 +28,7 @@ describe("routeRawGameplay", () => {
         city: "london",
         day: "2026-12-06",
         car: "hatch",
-        driver: "pearl",
+        persona: TEST_PERSONA,
       };
       expect(routeRawGameplay(JSON.stringify(hello))).toEqual({ bad: "Already joined" });
     });

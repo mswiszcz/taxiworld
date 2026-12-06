@@ -1,4 +1,4 @@
-import type { DriverSpec, ItemId, PassengerKind } from "@taxiworld/shared";
+import type { ItemId, PassengerKind } from "@taxiworld/shared";
 import type { BoardRow } from "../game/board.ts";
 import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import {
@@ -20,7 +20,7 @@ import { isTouchMode } from "../input/touchMode.ts";
 import { el, setText } from "./dom.ts";
 import { howToPlay } from "./howToPlay.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
-import { driverPortrait, passengerAvatar } from "./portrait.ts";
+import { passengerAvatar, personaImage } from "./portrait.ts";
 import {
   resultsView,
   type ResultsCard,
@@ -94,7 +94,7 @@ export interface HudOptions {
   minimap: HTMLCanvasElement;
   tags: HTMLElement;
   attribution: string;
-  driver: DriverSpec;
+  badge: Promise<string>;
   onPrompt: () => void;
 }
 
@@ -249,7 +249,11 @@ export class Hud {
       el(
         "div",
         { class: "hud-top" },
-        el("div", { class: "hud-badge" }, driverPortrait(options.driver, "hud-portrait")),
+        el(
+          "div",
+          { class: "hud-badge" },
+          personaImage(options.badge, "Your persona", "persona-badge"),
+        ),
         this.timerPanel,
         el(
           "div",

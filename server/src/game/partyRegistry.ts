@@ -1,7 +1,8 @@
 import {
   CAR_IDS,
   DEFAULT_PARTY_SETTINGS,
-  DRIVER_IDS,
+  defaultPersona,
+  encodePersona,
   generatePartyCode,
   type PartySummary,
 } from "@taxiworld/shared";
@@ -86,7 +87,7 @@ export class PartyRegistry {
           id: host.id,
           name: host.name,
           car: CAR_IDS[0],
-          driver: DRIVER_IDS[0],
+          persona: encodePersona(defaultPersona("male")),
           connected: false,
           rounds: [],
           total: 0,

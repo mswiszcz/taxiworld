@@ -193,7 +193,6 @@ describe("shift economy", () => {
         guest: false,
         city: "london",
         car: "roadster",
-        driver: "ruby",
         money: cab.money,
         fares: 1,
         rank: 1,

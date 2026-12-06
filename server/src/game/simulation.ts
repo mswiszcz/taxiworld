@@ -3,9 +3,9 @@ import {
   CAR_IDS,
   cabBuild,
   encodeBuild,
+  encodePersona,
   CITY_HOTSPOTS,
   CollisionWorld,
-  DRIVER_IDS,
   DROPOFF_RADIUS,
   FIRST_SHIFT_SECONDS,
   IDLE_INPUT,
@@ -42,6 +42,7 @@ import {
   passportPage,
   pickMission,
   randomName,
+  randomPersona,
   resolveCarPair,
   shiftPayout,
   speedOf,
@@ -577,9 +578,9 @@ export class Simulation implements ItemContext {
   }
 
   private rosterEntry(cab: Cab): RosterEntry {
-    const { name, car, driver, body, bot, loadout } = cab.profile;
+    const { name, car, persona, body, bot, loadout } = cab.profile;
     const build = encodeBuild(cabBuild(car, body, loadout.cosmetics, loadout.plate));
-    return { net: cab.net, name, car, driver, bot, build };
+    return { net: cab.net, name, car, persona, bot, build };
   }
 
   private get held(): boolean {
@@ -710,7 +711,7 @@ export class Simulation implements ItemContext {
       id: `bot-${net}`,
       name: this.botName(),
       car: pick(CAR_IDS),
-      driver: pick(DRIVER_IDS),
+      persona: encodePersona(randomPersona(this.random)),
       body: "hackney",
       guest: false,
       bot: true,
@@ -1221,7 +1222,6 @@ export class Simulation implements ItemContext {
       guest: profile.guest,
       city: this.options.city.id,
       car: profile.car,
-      driver: profile.driver,
       money: cab.money,
       fares: stats.fares,
       poaches: stats.poaches,

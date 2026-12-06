@@ -565,10 +565,10 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 
 ## Cosmetics
 
-- `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, outfit, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
+- `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
 - Style is per account: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`; only the Hackney Classic today). Equipping a part on a car it doesn't fit is refused.
 - The number plate is free text per account (`plateError`: 2–8 of A–Z, 0–9, space, hyphen; the real UK format and offensive words are refused).
-- The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail, horn and outfit; `cabBuild` drops the rest.
+- The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail and horn (`LONDON_KINDS`); `cabBuild` drops the rest.
 - Every player sees the effective build through `RosterEntry.build` ([[Protocol#Net ids and the roster]]).
 - Cosmetics change looks only; they never change physics or tips. Visual parts are cosmetics, not tuning: the cab's spec ignores them (test-enforced).
 

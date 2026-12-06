@@ -12,9 +12,11 @@ export `<out>/models/<name>.glb` with UVs and an untextured white material. The 
 encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit.
 
 Bodies: scaled to 1.75 m (male) or 1.68 m (female), facing checked, 18-bone armature fitted from the mesh, rigid
-segment weights, expression shape keys when the file carries the face parts `eye_l`, `eye_r`, `brow_l`, `brow_r` and
-`mouth`, and mitten-hand shape keys. Pieces (hair, hats, tops, ...) are delivered already fitted on the base body; they are
-checked against it, then weighted to the same skeleton. Animals are staged to `<source>/animals/<name>.glb`.
+segment weights, expression and eye and mouth preset shape keys when the file carries the face parts `eye_l`, `eye_r`,
+`brow_l`, `brow_r` and `mouth`, nose preset keys when it carries the optional `nose`, and mitten-hand shape keys. Pieces
+(hair, hats, tops, ...) are delivered already fitted on the base body; they are checked against it, then weighted to the
+same skeleton. A piece fitted on the male body is also refitted to the female skeleton as `<name>_f.glb`; with
+`--body female` intake writes only `<name>_f.glb`. Animals are staged to `<source>/animals/<name>.glb`.
 """
 
 import argparse
@@ -44,8 +46,10 @@ UNBAKED = (0.18, 0.18, 0.18, 1.0)
 KTX2_SIZES = (1024, 512, 256)
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
-FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E"}
-FACE_PART = re.compile(rf"^({'|'.join(core.FACE_PARTS)})(\.\d+)?$")
+BAKE_LIMIT = 60000
+SURFACE_LIMIT = 6000
+FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E", "nose": "#FFFFFF"}
+FACE_PART = re.compile(rf"^({'|'.join((*core.FACE_PARTS, core.NOSE))})(\.\d+)?$")
 
 
 def fail(message):
@@ -90,22 +94,27 @@ def import_meshes(path):
     return meshes
 
 
-def surface_samples(mesh):
-    """Vertices plus each triangle's centroid and edge midpoints, enough density for the slice tests."""
+def triangle_corners(mesh):
     mesh.calc_loop_triangles()
     vertices = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
     mesh.vertices.foreach_get("co", vertices)
-    vertices = vertices.reshape(-1, 3)
     corners = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
     mesh.loop_triangles.foreach_get("vertices", corners)
-    a, b, c = (vertices[corners[i::3]] for i in range(3))
-    return np.concatenate([vertices, (a + b) / 2, (b + c) / 2, (c + a) / 2, (a + b + c) / 3])
+    return vertices.reshape(-1, 3)[corners.reshape(-1, 3)]
 
 
 def points_of(objects):
-    points = np.concatenate([surface_samples(obj.data) for obj in objects])
-    stride = max(1, len(points) // POINT_LIMIT)
-    return [tuple(point) for point in points[::stride].tolist()]
+    """POINT_LIMIT surface points spread by area over the objects' triangles, however many triangles they have, so a
+    slice through a large low-poly triangle is sampled across its full width and a raw scan costs no more than a kit
+    mesh. Seeded, so a delivery always gives the same landmarks."""
+    corners = np.concatenate([triangle_corners(obj.data) for obj in objects])
+    a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    random = np.random.default_rng(0)
+    pick = random.choice(len(area), size=POINT_LIMIT, p=area / area.sum())
+    root, split = np.sqrt(random.random((POINT_LIMIT, 1))), random.random((POINT_LIMIT, 1))
+    points = (1 - root) * a[pick] + root * (1 - split) * b[pick] + root * split * c[pick]
+    return [tuple(point) for point in points.tolist()]
 
 
 def transform(objects, matrix):
@@ -276,11 +285,15 @@ def plain(name, colour):
 
 
 def tag_face_parts(parts):
+    materials = {}
     for obj in parts:
         part = FACE_PART.match(obj.name).group(1)
+        family = part.split("_")[0]
         obj.vertex_groups.new(name=f"face_{part}").add(range(len(obj.data.vertices)), 1.0, "REPLACE")
         obj.data.materials.clear()
-        obj.data.materials.append(plain(part.split("_")[0], FACE_COLOURS[part.split("_")[0]]))
+        if family not in materials:
+            materials[family] = plain(family, FACE_COLOURS[family])
+        obj.data.materials.append(materials[family])
         for layer in list(obj.data.uv_layers):
             obj.data.uv_layers.remove(layer)
 
@@ -313,12 +326,20 @@ def build_armature(bones, parent):
     return rig
 
 
-def skin(obj, bones, rig, height):
-    """Rigid segment weights, one vertex group per bone, and the armature modifier."""
+def skin(obj, bones, rig, height, surface=None):
+    """Rigid segment weights, one vertex group per bone, and the armature modifier. A piece takes the weights of the
+    nearest point of the body `surface` it was fitted on; face parts follow the head alone."""
+    face = {i for part in (*core.FACE_PARTS, core.NOSE) for i in vertex_group_indices(obj, f"face_{part}")}
     groups = {b.name: obj.vertex_groups.new(name=b.name) for b in bones}
     weights = []
     for vertex in obj.data.vertices:
-        shares = core.segment_weights(tuple(vertex.co), bones, height)
+        point = tuple(vertex.co)
+        if vertex.index in face:
+            shares = {"head": 1.0}
+        elif surface:
+            shares = core.surface_weights(point, surface, bones, height)
+        else:
+            shares = core.segment_weights(point, bones, height)
         weights.append(shares)
         for bone, share in shares.items():
             groups[bone].add([vertex.index], share, "REPLACE")
@@ -327,24 +348,18 @@ def skin(obj, bones, rig, height):
     return weights
 
 
-def shape_keys(obj, bones, weights, height, parts_present):
+def shape_keys(obj, bones, weights, height):
     base = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
     obj.data.vertices.foreach_get("co", base)
     base = base.reshape(-1, 3)
     obj.shape_key_add(name="Basis", from_mix=False)
+    parts = {part: indices for part in (*core.FACE_PARTS, core.NOSE) if (indices := vertex_group_indices(obj, f"face_{part}"))}
     keys = {}
-    if parts_present:
-        spans = {}
-        for part in core.FACE_PARTS:
-            indices = vertex_group_indices(obj, f"face_{part}")
-            coords = base[indices]
-            spans[part] = (indices, (coords.min(0) + coords.max(0)) / 2, (coords.max(0) - coords.min(0)) / 2)
-        for expression in core.EXPRESSION:
-            moved = base.copy()
-            for part, (indices, centre, half) in spans.items():
-                for i in indices:
-                    moved[i] += core.expression_offset(expression, part, tuple(base[i]), tuple(centre), tuple(half), height)
-            keys[expression] = moved
+    for key, offsets in core.face_keys([tuple(p) for p in base.tolist()], parts, height).items():
+        moved = base.copy()
+        for i, offset in offsets.items():
+            moved[i] += offset
+        keys[key] = moved
     by_name = {b.name: b for b in bones}
     for side in core.SIDES:
         hand = by_name[f"hand_{side}"]
@@ -356,6 +371,7 @@ def shape_keys(obj, bones, weights, height, parts_present):
             keys[f"{shape}_{side}"] = moved
     for name, coords in keys.items():
         key = obj.shape_key_add(name=name, from_mix=False)
+        key.value = 0.0
         key.data.foreach_set("co", coords.reshape(-1))
     return list(keys)
 
@@ -399,10 +415,10 @@ def stand_body(name, kind, objects, args):
     transform(objects, Matrix.Translation(offset) @ Matrix.Scale(scale, 4))
 
 
-def reference_skeleton(args):
-    path = os.path.join(args.out, "models", f"{core.reference_body(args.body)}.glb")
+def reference_skeleton(out, body):
+    path = os.path.join(out, "models", f"{core.reference_body(body)}.glb")
     if not os.path.exists(path):
-        fail(f"pieces are checked against {path}; run intake on {core.reference_body(args.body)} first")
+        fail(f"pieces are checked against {path}; run intake on {core.reference_body(body)} first")
     body = next((o for o in import_meshes(path) if o.name.split(".")[0] == "body"), None)
     if body is None:
         fail(f"{path} has no mesh node named body")
@@ -410,6 +426,40 @@ def reference_skeleton(args):
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
     return points
+
+
+def export_checked(root, output, models, scratch, family, fit=None):
+    """Exports `root` as `<output>.glb` into scratch, marks a female piece with how it was fitted and runs the art:check
+    rules on it; returns (staged, final)."""
+    filename = f"{output}.glb"
+    staged = os.path.join(scratch, filename)
+    export_glb(root, staged)
+    if fit:
+        with open(staged, "rb") as file:
+            marked = core.with_fit(file.read(), fit)
+        with open(staged, "wb") as file:
+            file.write(marked)
+    problems = art_check(staged, family)
+    if problems:
+        shutil.rmtree(scratch, ignore_errors=True)
+        fail("\n".join(problems) + f"\n{filename} not written")
+    return staged, os.path.join(models, filename)
+
+
+def refit(name, kind, low, root, weights, bones, female_points):
+    """Moves a male-fitted piece onto the female skeleton in place and rigs it there; a poor fit is only a warning."""
+    female = core.fit_landmarks(female_points)
+    target = core.skeleton(female)
+    source, by_name = {b.name: b for b in bones}, {b.name: b for b in target}
+    for vertex, shares in zip(low.data.vertices, weights):
+        vertex.co = core.refit_point(tuple(vertex.co), shares, source, by_name)
+    for problem in core.fit_problems(name, kind, points_of([low]), female):
+        print(f"intake: warning: {problem} after the refit to {core.reference_body('female')}")
+    bpy.data.objects.remove(low.parent)
+    rig = build_armature(target, root)
+    low.parent = rig
+    low.modifiers["rig"].object = rig
+    root.name = f"{name}_f"
 
 
 def main():
@@ -426,12 +476,16 @@ def main():
     slot = core.slot_for(name)
 
     reset_scene()
-    body_points = reference_skeleton(args) if kind in core.PIECE_KINDS else None
+    piece = kind in core.PIECE_KINDS
+    body_points = reference_skeleton(args.out, args.body) if piece else None
+    female_points = reference_skeleton(args.out, "female") if piece and args.body == "male" else None
+    output = f"{name}_f" if piece and args.body == "female" else name
     objects = import_meshes(os.path.abspath(args.input))
     parts = [o for o in objects if FACE_PART.match(o.name)]
     sources = [o for o in objects if o not in parts]
     face_tris = sum(len(p.vertices) - 2 for o in parts for p in o.data.polygons)
-    problem = core.face_parts_problem(name, {FACE_PART.match(o.name).group(1) for o in parts}) or core.face_budget_problem(
+    present = {FACE_PART.match(o.name).group(1) for o in parts}
+    problem = core.face_parts_problem(name, present) or core.face_budget_problem(
         name, face_tris, budget["trisPerRoot"]
     )
     if problem:
@@ -445,6 +499,9 @@ def main():
             fail("\n".join(problems) + "\nPieces must sit on the base body; see docs/art/Model Delivery.md")
 
     high = join("high", sources)
+    if tri_count(high) > BAKE_LIMIT:
+        raw, high = high, decimated(high, BAKE_LIMIT, "high")
+        bpy.data.objects.remove(raw)
     low = decimated(high, budget["trisPerRoot"] - face_tris, "low")
     image, atlas_path = load_atlas(args.source, spec.atlas, slot)
     unwrap(low, slot)
@@ -458,7 +515,7 @@ def main():
         bpy.ops.object.join()
     low.data.materials[0] = plain(spec.material, "#FFFFFF")
     low.name = low.data.name = spec.mesh if kind != "animal" else name
-    root = bpy.data.objects.new(name, None)
+    root = bpy.data.objects.new(output, None)
     bpy.context.scene.collection.objects.link(root)
     low.parent = root
 
@@ -468,26 +525,40 @@ def main():
         bones = core.skeleton(landmarks)
         rig = build_armature(bones, root)
         low.parent = rig
-        weights = skin(low, bones, rig, landmarks.height)
+        surface = None
+        if body_points:
+            surface = core.piece_surface(kind, body_points[:: max(1, len(body_points) // SURFACE_LIMIT)], bones, landmarks.height)
+        weights = skin(low, bones, rig, landmarks.height, surface)
         if kind == "body":
-            keys = shape_keys(low, bones, weights, landmarks.height, bool(parts))
-            if not parts:
+            keys = shape_keys(low, bones, weights, landmarks.height)
+            if not present & set(core.FACE_PARTS):
                 print(f"intake: {name} has no face parts ({', '.join(core.FACE_PARTS)}): no expression shape keys")
+            if core.NOSE not in present:
+                print(f"intake: {name} has no nose part: no nose presets")
 
-    filename = f"{name}.glb"
     shipped = kind != "animal"
     models = os.path.join(args.out, "models") if shipped else os.path.join(args.source, "animals")
-    path = os.path.join(models, filename)
     scratch = staging(models)
-    staged = os.path.join(scratch, filename)
-    export_glb(root, staged)
-    problems = art_check(staged, family)
-    if problems:
-        shutil.rmtree(scratch, ignore_errors=True)
-        fail("\n".join(problems) + f"\n{filename} not written")
+    hand_fitted = piece and args.body == "female"
+    written = [export_checked(root, output, models, scratch, family, core.FIT_HAND if hand_fitted else None)]
+    if female_points is not None:
+        female_path = os.path.join(models, f"{name}_f.glb")
+        existing = None
+        if os.path.exists(female_path):
+            with open(female_path, "rb") as file:
+                existing = file.read()
+        if core.refit_replaces(existing):
+            refit(name, kind, low, root, weights, bones, female_points)
+            written.append(export_checked(root, f"{name}_f", models, scratch, family, core.FIT_AUTO))
+        else:
+            print(f"intake: {name}_f.glb is hand-fitted: kept (deliver with --body female to replace it, or delete it to refit)")
     moves = stage_atlas(image, atlas_path, os.path.join(args.out, "textures") if shipped else None, scratch)
-    publish([(staged, path), *moves], scratch)
-    print(f"intake: {filename} {triangles(root)} tris ({family} budget {budget['trisPerRoot']}), {os.path.getsize(path)} bytes, atlas slot {slot}")
+    publish([*written, *moves], scratch)
+    for _, path in written:
+        print(
+            f"intake: {os.path.basename(path)} {triangles(root)} tris ({family} budget {budget['trisPerRoot']}), "
+            f"{os.path.getsize(path)} bytes, atlas slot {slot}"
+        )
     if keys:
         print(f"intake: shape keys {', '.join(keys)}")
 

@@ -11,7 +11,7 @@ tags:
 3. `npm run dev` — server on `:3000` (loads the root `.env`, runs migrations at startup), client on `:5173` proxying `/api` and `/ws` to the server, and the advertiser portal on `:5174` proxying `/api` to the server.
    - Portal: `http://localhost:5174/advertise/`. Sign up there to create an advertiser account. See [[Portal]].
    - Stripe keys are optional. Without `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` the server starts (with them, `PUBLIC_URL` is required too), and top-ups and refunds answer 503. See [[Advertising#Environment]].
-4. Open `http://localhost:5173`, create an account, pick a car and driver, press **Drive**, then **Enter** to start a shift.
+4. Open `http://localhost:5173`, create an account, pick a car, optionally edit your persona, press **Drive**, then **Enter** to start a shift.
 5. Optional, `WORLD_WORKERS`: how many worker threads run the game worlds. Unset is fine: it defaults to your core count minus one (at most 8). Set `WORLD_WORKERS=0` to run every world on the main thread, which is easier to debug with a single process or a debugger attached. See [[Server#World hosts]].
 6. Optional, `CITY_EVENTS_DAY=YYYY-MM-DD`: pins the server's day to a UTC date, for testing one day's events. Unset means the real date. A malformed date stops startup.
 7. Optional, for the portal builds ([[CrazyGames]], [[Poki]]): add these keys to `.env`. All are optional, and without them the server behaves as before.
