@@ -13,10 +13,12 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UNTIMED, type PassName, type PassTiming } from "../passTimer.ts";
 import { BloomPass } from "./bloomPass.ts";
 import type { PostSettings } from "./postSettings.ts";
+import { foldSpeedBlur } from "./speedBlur.ts";
 
 export class PostChain {
   timing: PassTiming = UNTIMED;
   private readonly composer: EffectComposer;
+  private readonly output = new OutputPass();
 
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, settings: PostSettings) {
     const size = renderer.getDrawingBufferSize(new Vector2());
@@ -27,12 +29,17 @@ export class PostChain {
     this.composer = new EffectComposer(renderer, target);
     this.add("scene", new RenderPass(scene, camera));
     this.add("bloom", new BloomPass(size.clone(), settings.bloom));
-    this.add("output", new OutputPass());
+    foldSpeedBlur(this.output);
+    this.add("output", this.output);
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
+  }
+
+  setSpeedBlur(strength: number): void {
+    this.output.uniforms.speedBlur!.value = strength;
   }
 
   render(): void {

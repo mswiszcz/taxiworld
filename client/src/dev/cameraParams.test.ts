@@ -70,6 +70,24 @@ describe("parseCameraParams", () => {
     });
   });
 
+  describe("with a speed share for the blur", () => {
+    it("keeps it when shared", () => {
+      const staged = parseCameraParams("?shot=corner&blur=0.8");
+      expect(staged.blur).toBe(0.8);
+      expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
+    });
+
+    it("clamps it to 1", () => {
+      expect(parseCameraParams("?shot=corner&blur=3").blur).toBe(1);
+    });
+  });
+
+  describe("without a speed share", () => {
+    it("omits blur from the URL", () => {
+      expect(cameraSearch(parseCameraParams("?shot=air"))).not.toContain("blur");
+    });
+  });
+
   describe("without an fx stage", () => {
     it("omits fx from the URL", () => {
       expect(cameraSearch(parseCameraParams("?shot=air"))).not.toContain("fx");

@@ -89,6 +89,7 @@ export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
   fx?: FxStage;
+  blur?: number;
   day?: string;
   profile: ProfileName;
   x: number;
@@ -165,10 +166,12 @@ export function parseCameraParams(search: string): CameraParams {
   }
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
   const day = dayParam(query);
+  const blur = numberParam(query, "blur", 0);
   return {
     city,
     ...(shot === "free" ? {} : { shot }),
     ...(fx === "none" ? {} : { fx }),
+    ...(blur > 0 ? { blur: clamp(blur, [0, 1]) } : {}),
     ...(day ? { day } : {}),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
     x: numberParam(query, "x", view.x),
@@ -194,6 +197,7 @@ export function cameraSearch(params: CameraParams): string {
   });
   if (params.shot) query.set("shot", params.shot);
   if (params.fx) query.set("fx", params.fx);
+  if (params.blur) query.set("blur", round(params.blur));
   if (params.day) query.set("day", params.day);
   return query.toString();
 }

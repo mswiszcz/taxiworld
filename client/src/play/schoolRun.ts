@@ -29,6 +29,7 @@ import { platform } from "../platform/index.ts";
 import { CameraMoments } from "../render/cameraMoments.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { LessonMarkers } from "../render/lessonMarkers.ts";
+import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
@@ -565,6 +566,7 @@ export class SchoolRun {
     scene.cityView.animate(this.time, stage.camera.position);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
+    stage.setSpeedBlur(speedBlurStrength(speed / spec.maxSpeed, scene.reducedMotion));
     stage.focus(cab.rig.root.position);
     stage.render();
     this.chatter.update(

@@ -21,7 +21,7 @@ You implement one task of Phase 4 (motion and arcade effects) of the Taxiworld l
 - `docs/superpowers/ledger/fidelity-phase4.md`: Decisions, Rulings, Inventory and Pitfalls. They bind you.
 - `docs/art/Low-Poly Fidelity Plan.md`, section "Phase 4 · Motion and arcade effects".
 - The task section of `docs/art/fidelity/Fidelity Gap - VFX and Tech Art.md` named in your brief. Its values, budgets and acceptance criteria are your requirements. Its line numbers have drifted: trust symbols, not lines.
-- `docs/gdd/UI and VFX.md` and the effects part of `docs/architecture/Client.md`.
+- `docs/art/UI and VFX.md` and the effects part of `docs/architecture/Client.md`.
 - For three.js APIs you have not used in this repo, read the installed source in `node_modules/three/` (check the version in `client/package.json`) instead of answering from memory.
 
 ## Rules for every effect
@@ -42,7 +42,7 @@ You implement one task of Phase 4 (motion and arcade effects) of the Taxiworld l
 - Zero lint and type warnings: `npx eslint <your files>` and `npm run typecheck`.
 - Tests: behaviour, not implementation. Valid, edge and error cases. No tests for constants or configuration. Spec descriptions ≤ 40 characters; context descriptions start with "when", "with" or "without". Write the test first and see it fail.
 - Run scoped tests only: `npx vitest run --project client <your test files>`. The lead runs the full suite.
-- Update the docs your change makes wrong (`docs/gdd/UI and VFX.md`, `docs/architecture/Client.md`), in Obsidian-flavoured Markdown. Do not edit the plan or the ledger.
+- Update the docs your change makes wrong (`docs/art/UI and VFX.md`, `docs/architecture/Client.md`), in Obsidian-flavoured Markdown. Do not edit the plan or the ledger.
 
 ## Visual check
 

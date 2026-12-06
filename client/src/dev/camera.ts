@@ -10,6 +10,7 @@ import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts"
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
+import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
@@ -148,6 +149,9 @@ async function start(): Promise<void> {
   const timer = PassTimer.create(stage.renderer);
   if (timer) stage.measurePasses(timer);
   stage.setSky(assets.sky);
+  stage.setSpeedBlur(
+    speedBlurStrength(params.blur ?? 0, window.matchMedia("(prefers-reduced-motion: reduce)").matches),
+  );
   const cityView = new CityView(
     city,
     world,
