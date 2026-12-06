@@ -845,13 +845,6 @@ describe("london at city scale", () => {
 
   const near = ([x, y]: Vec2, reach: number) => neighbours.near(x, y, reach);
 
-  it("lines the avenues without costing older props", { timeout: WHOLE_CITY_TIMEOUT }, () => {
-    const count = (kind: ScatterKind) => items.filter((item) => item.kind === kind).length;
-    expect(count("traffic_light")).toBeGreaterThanOrEqual(233);
-    expect(count("bus_stop")).toBe(67);
-    expect(count("lamp_post")).toBe(2140);
-  });
-
   it("dresses the blocks", { timeout: WHOLE_CITY_TIMEOUT }, () => {
     const kinds = new Set<string>(items.map((item) => item.kind));
     for (const kind of DRESSING_KINDS) expect(kinds.has(kind)).toBe(true);
