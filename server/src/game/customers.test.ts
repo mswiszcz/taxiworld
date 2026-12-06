@@ -1,7 +1,23 @@
-import { CUSTOMERS, type CityData, type Vec2 } from "@taxiworld/shared";
+import {
+  CUSTOMERS,
+  GROUP,
+  PASSENGERS,
+  PASSENGER_KINDS,
+  type CityData,
+  type Vec2,
+} from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { buildTestCity, buildTestRuntime, seededRandom } from "../test/fixtures.ts";
-import { CAB_CLEARANCE, CustomerPool, customerTarget, inSight, type Watcher } from "./customers.ts";
+import {
+  CAB_CLEARANCE,
+  CustomerPool,
+  customerTarget,
+  inSight,
+  tierColor,
+  type Customer,
+  type Release,
+  type Watcher,
+} from "./customers.ts";
 
 const city = buildTestCity();
 const { dropoffs } = buildTestRuntime();
@@ -54,11 +70,13 @@ function viewOf(customers: CustomerPool, cab: Watcher) {
   });
 }
 
-function releaseAt(position: Vec2) {
+function releaseAt(position: Vec2): Release {
   return {
     destination: city.landmarks[0]!,
     destinationIndex: 0,
     distance: 500,
+    passenger: "regular",
+    later: [],
     carried: { timeLimit: 40, timeLeft: 30 },
     position,
     reservedFor: 7,
@@ -320,6 +338,8 @@ describe("CustomerPool", () => {
         destination: city.landmarks[0]!,
         destinationIndex: 0,
         distance: 500,
+        passenger: "regular",
+        later: [],
         carried: { timeLimit: 40, timeLeft: 30 },
         position: [0, 0],
         reservedFor: 7,
@@ -368,6 +388,99 @@ describe("CustomerPool", () => {
       );
       expect(seen).toBe(true);
       expect(customers.all.length).toBeGreaterThanOrEqual(5);
+    });
+  });
+});
+
+describe("passenger kinds", () => {
+  const row: Pick<CityData, "spawnPoints" | "landmarks"> = {
+    spawnPoints: Array.from({ length: 40 }, (_, i): Vec2 => [i * 25, 0]),
+    landmarks: [0, 300, 600, 900, 1200, 2400].map((x, i) => ({
+      id: `l${i}`,
+      name: `L${i}`,
+      position: [x, 1000],
+    })),
+  };
+  const rowDropoffs = row.landmarks.map((landmark) => landmark.position);
+
+  function spawned(count: number, seed = 5): Customer[] {
+    const customers = new CustomerPool(row, rowDropoffs, [], seededRandom(seed));
+    customers.replenish(count, [], 0);
+    return [...customers.all];
+  }
+
+  function shareOf(customers: Customer[], kind: string): number {
+    return customers.filter((c) => c.passenger === kind).length / customers.length;
+  }
+
+  it("rolls kinds in their shares", () => {
+    const customers = spawned(4000);
+    for (const kind of PASSENGER_KINDS) {
+      expect(shareOf(customers, kind), kind).toBeCloseTo(PASSENGERS[kind].share / 100, 1);
+    }
+  });
+
+  describe("with a group", () => {
+    const groups = spawned(4000).filter((c) => c.passenger === "group");
+
+    it("wants 2 or 3 drop-offs", () => {
+      const stops = new Set(groups.map((c) => 1 + c.later.length));
+      expect([...stops].sort()).toEqual([GROUP.minStops, GROUP.maxStops]);
+    });
+
+    it("chains distinct landmarks in the band", () => {
+      for (const group of groups) {
+        const indexes = [group.destinationIndex, ...group.later.map((leg) => leg.destinationIndex)];
+        expect(new Set(indexes).size).toBe(indexes.length);
+        group.later.forEach((leg, i) => {
+          const [fx, fy] = rowDropoffs[indexes[i]!]!;
+          const [tx, ty] = rowDropoffs[leg.destinationIndex]!;
+          expect(leg.distance).toBeCloseTo(Math.hypot(tx - fx, ty - fy));
+          expect(leg.distance).toBeGreaterThanOrEqual(GROUP.legMinDistance);
+          expect(leg.distance).toBeLessThanOrEqual(GROUP.legMaxDistance);
+        });
+      }
+    });
+
+    it("colours by the whole trip", () => {
+      for (const group of groups) {
+        const total = group.later.reduce((sum, leg) => sum + leg.distance, group.distance);
+        expect(group.color).toBe(tierColor(total));
+      }
+    });
+  });
+
+  describe("without a later leg in reach", () => {
+    it("turns a group regular", () => {
+      const customers = gridPool();
+      customers.replenish(2000, [], 0);
+      const all = [...customers.all];
+      expect(shareOf(all, "group")).toBe(0);
+      expect(all.every((c) => c.later.length === 0)).toBe(true);
+      expect(shareOf(all, "regular")).toBeCloseTo(
+        (PASSENGERS.regular.share + PASSENGERS.group.share) / 100,
+        1,
+      );
+    });
+  });
+
+  it("sends kind and stops in the view", () => {
+    const customers = new CustomerPool(row, rowDropoffs, [], seededRandom(5));
+    customers.replenish(400, [], 0);
+    const group = customers.all.find((c) => c.passenger === "group")!;
+    expect(customers.view(group)).toMatchObject({
+      passenger: "group",
+      stops: 1 + group.later.length,
+    });
+  });
+
+  describe("when released", () => {
+    it("keeps kind, legs and trip colour", () => {
+      const customers = gridPool();
+      const later = [{ destination: grid.landmarks[0]!, destinationIndex: 0, distance: 600 }];
+      const released = customers.release({ ...releaseAt([0, 0]), passenger: "group", later });
+      expect(released).toMatchObject({ passenger: "group", later, color: tierColor(1100) });
+      expect(customers.view(released)).toMatchObject({ passenger: "group", stops: 2 });
     });
   });
 });

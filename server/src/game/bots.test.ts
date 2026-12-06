@@ -1,10 +1,11 @@
 import type { Vec2 } from "@taxiworld/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BotPilot } from "./bots.ts";
 import type { Customer } from "./customers.ts";
 import { createCityRuntime } from "./simulation.ts";
 import { buildTestCity, buildTestRuntime, seededRandom } from "../test/fixtures.ts";
-import { join, ofKind, park, run, setup } from "../test/simulation.ts";
+import { join, ofKind, park, run, setup, waitingCustomer } from "../test/simulation.ts";
+import { openFare } from "./fares.ts";
 
 const walledBlock = {
   height: 20,
@@ -68,6 +69,8 @@ describe("bots", () => {
       destination: buildTestCity().landmarks[0]!,
       destinationIndex: 0,
       distance: 500,
+      passenger: "regular",
+      later: [],
       carried: { timeLimit: 60, timeLeft: 60 },
       position: [bot!.car.x + 3, bot!.car.y],
       reservedFor: 99,
@@ -88,6 +91,8 @@ describe("bots", () => {
           destination: buildTestCity().landmarks[0]!,
           destinationIndex: 0,
           distance: 500,
+          passenger: "regular",
+          later: [],
           carried: { timeLimit: 60, timeLeft: 60 },
           position: [3, -300],
           reservedFor: 0,
@@ -114,6 +119,31 @@ describe("bots", () => {
 
     it("drives past one reserved for another", () => {
       expect(throttleFor(99)).not.toBe(0);
+    });
+  });
+
+  describe("with a group fare", () => {
+    it("heads for the next stop when the leg changes", () => {
+      const { sim } = setup({ botTarget: 1 });
+      const [bot] = [...sim.cabs()];
+      const { graph, dropoffs } = buildTestRuntime();
+      const fare = openFare(waitingCustomer(sim), () => 60, [], [0, 0]);
+      bot!.fare = fare;
+      park(bot!, [0, 50]);
+      const route = vi.spyOn(graph, "route");
+      const world = {
+        now: 0,
+        graph,
+        dropoffs,
+        customers: [],
+        cabs: () => [bot!],
+        takePlanSlot: () => true,
+      };
+      const pilot = new BotPilot(seededRandom());
+      pilot.decide(bot!, world, 1 / 30);
+      fare.destinationIndex = 1 - fare.destinationIndex;
+      pilot.decide(bot!, world, 1 / 30);
+      expect(route).toHaveBeenLastCalledWith(expect.anything(), dropoffs[fare.destinationIndex]);
     });
   });
 });
