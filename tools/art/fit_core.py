@@ -15,23 +15,29 @@ import intake_core as core
 EASE = 1.03
 SHOE_EASE = 1.12
 GAP = 0.005
-PUSH_LIMIT = 0.015
-POKE_TOLERANCE = 0.002
+PUSH_LIMIT = 0.06
+PUSH_RADIUS = 0.03
+CLEARANCE = 0.006
 MIRROR_BINS = 16
 MIRROR_TIE = 0.03
 CUE_MIN = 0.04
 SLEEVE_TOLERANCE = 5.0
 ARMPIT_BAND = 0.02
+UPPER_ARM = (0.2, 0.8)
+CENTRING_ROUNDS = 4
 FLARE = 0.025
 ARM_JUMP = 1.15
 SHOE_SPREAD = 0.15
 PAIR_GAP = 0.25
+THUMB_BAND = (0.3, 0.7)
+CUFF = 0.15
 UP_FACING = 0.6
 PROFILE_STEP = 0.01
 PROFILE_BINS = 24
 REST_POINTS = 2000
 WALL_BINS = 12
 SHELL_OPENING = 0.75
+HAT_BAND = 0.025
 CEILING = 0.7
 CROWN = 0.3
 SEAT_GROWTH = 1.1
@@ -53,21 +59,25 @@ class Body:
 
 @dataclass(frozen=True)
 class Placement:
-    """Per-axis scale then offset. `side` 0 moves the whole piece; +1 / -1 moves only the points left / right of the
-    piece's centre line (one shoe or glove of a pair)."""
+    """Turned by `spin` degrees about Z and then by the smallest rotation that takes straight down onto `down` (none
+    when None), then per-axis scale, then offset. `side` 0 moves the whole piece; +1 / -1 moves only the points left /
+    right of the piece's centre line (one shoe or glove of a pair)."""
 
     scale: core.Vec
     offset: core.Vec
     side: int = 0
+    spin: float = 0.0
+    down: core.Vec | None = None
 
 
 @dataclass(frozen=True)
 class Sleeve:
     """Sleeves of a fitted top laid onto the arms. Each sleeve turns rigidly by `delta` degrees about its shoulder joint
     (`pivot`: distance from the centre line, height) in the body's side plane, outward positive; a long sleeve is also
-    stretched along the arm by `stretch` beyond the joint so its cuff meets the wrist. The torso stays: `sides` holds
-    the torso's half width in slabs `step` tall from `floor`, and the change fades in across `band` outward from it.
-    `raw` is the delivered sleeve angle from vertical."""
+    stretched along the arm by `stretch` beyond the joint so its cuff meets the wrist, then moved by `shift` (front to
+    back, across the arm axis outward-up) onto the middle of the arm. The torso stays: `sides` holds the torso's half
+    width in slabs `step` tall from `floor`, and the change fades in across `band` outward from it. `raw` is the
+    delivered sleeve angle from vertical."""
 
     cy: float
     pivot: tuple
@@ -78,6 +88,7 @@ class Sleeve:
     sides: tuple
     band: float
     stretch: float = 1.0
+    shift: tuple = (0.0, 0.0)
 
 
 @dataclass(frozen=True)
@@ -237,6 +248,15 @@ def body_slices(body, low, high):
     return [low + i * step for i in range(count)]
 
 
+def band(body):
+    """(width, depth, x middle, back x) of the head in the slab `HAT_BAND` of the body height over the eye centres:
+    the forehead, where a hat's band sits."""
+    lm = body.lm
+    layer = slab(body.points, body.eyes[2] + HAT_BAND * lm.height, 0.01 * lm.height)
+    lows, highs = core.bounds(layer)
+    return highs[1] - lows[1], highs[0] - lows[0], centre(lows, highs, 0), lows[0]
+
+
 def cranium(body):
     """(width, depth, x middle, back x) of the head above the eyes: the widest and deepest slabs from one slab over the
     eye centres to the top, so the ears beside the eyes do not count."""
@@ -394,9 +414,10 @@ def rest(points, profile, top, step):
 def fit_head(name, kind, points, normals, body):
     """Hair and hats: the opening to the cranium, then lowered onto the head until it rests (`rest`).
 
-    The first guess scales side to side and in height by the cranium width over the opening's width. A hat's opening is
-    closed all round, so front to back it scales by the cranium depth over the opening's depth (never less: a round cap
-    goes over a long head) and is centred on the cranium. Hair is open at the face, so it scales uniformly and its
+    Hair's first guess scales side to side and in height by the cranium width (plus `EASE`) over the opening's width. A
+    hat's opening is sized snugly to the forehead (`band`), so it cannot slide down past the brows: side to side and in
+    height by the forehead's width, front to back by its depth (never less: a round cap goes over a long head), centred
+    on it. Hair is open at the face, so it scales uniformly and its
     opening's back meets the back of the cranium. Only what lies over the opening (above its `floor`, inside its
     outline) rests on the head: strands, a ponytail and a brim hang where they fall (the push clears what pokes
     through), and never enter the scale. A shell (`cavity`) rests its top surface, lowered by the shell's thickness. The
@@ -406,9 +427,10 @@ def fit_head(name, kind, points, normals, body):
     wide as its opening."""
     lm = body.lm
     hole = cavity(name, points, normals)
-    width, depth, middle, back = cranium(body)
-    sy = width * EASE / hole.width
-    sx = max(sy, depth * EASE / hole.depth) if kind == "hat" else sy
+    width, depth, middle, back = band(body) if kind == "hat" else cranium(body)
+    ease = 1.0 if kind == "hat" else EASE
+    sy = width * ease / hole.width
+    sx = max(sy, depth * ease / hole.depth) if kind == "hat" else sy
     profile = head_profile(body)
     crown = lm.top - CROWN * (lm.top - body.eyes[2])
     step = GAP * lm.height
@@ -597,7 +619,9 @@ def fit_top(points, normals, body):
     the shoulders (the chest; never less), and the garment's shoulders on the body's; the hem lands where the garment's
     own proportions put it. Sleeves are laid onto the arms (`Sleeve`): turned rigidly when they hang more than
     `SLEEVE_TOLERANCE` degrees off the arm, and a long sleeve (its cuff past the elbow) stretched along the arm to the
-    wrist; a short sleeve keeps its length."""
+    wrist; a short sleeve keeps its length. Each sleeve is then centred on the arm (`arm_middle` of both over the upper
+    arm, `UPPER_ARM`), the way trouser legs are centred on the legs; a move changes which points lie wholly on the
+    sleeve, so it is measured again, `CENTRING_ROUNDS` times."""
     lm = body.lm
     lows, highs = core.bounds(points)
     cy = centre(lows, highs, 1)
@@ -628,10 +652,31 @@ def fit_top(points, normals, body):
     wrist = elbow + core.length(core.sub(bones["forearm_l"].tail, bones["forearm_l"].head))
     reach = [arm_reach(sleeve_point(p, sleeve), sleeve) for p in moved if sleeve_share(p, sleeve) >= 1.0]
     cuff = percentile(reach, 0.99)
-    stretch = wrist / cuff if cuff > elbow else 1.0
-    if turn == 0.0 and stretch == 1.0:
-        return placement, None
-    return placement, replace(sleeve, stretch=stretch)
+    sleeve = replace(sleeve, stretch=wrist / cuff if cuff > elbow else 1.0)
+    span = (UPPER_ARM[0] * elbow, UPPER_ARM[1] * elbow)
+    skin = arm_middle(body.points, sleeve, span)
+    for _ in range(CENTRING_ROUNDS):
+        garment = arm_middle([sleeve_point(p, sleeve) for p in moved], sleeve, span)
+        if garment is None or skin is None:
+            break
+        shift = (sleeve.shift[0] + skin[0] - garment[0], sleeve.shift[1] + skin[1] - garment[1])
+        sleeve = replace(sleeve, shift=shift)
+    return placement, sleeve
+
+
+def arm_middle(points, sleeve, span):
+    """(x, across) bounds middle of the points wholly on a sleeve (`sleeve_share` 1) whose reach along the turned arm
+    axis lies within `span`; across is measured from the axis, outward-up. None when there are none."""
+    a = math.radians(sleeve.raw + sleeve.delta)
+    found = []
+    for p in points:
+        if sleeve_share(p, sleeve) < 1.0 or not span[0] <= arm_reach(p, sleeve) <= span[1]:
+            continue
+        _, u, v = sleeve_frame(p, sleeve)
+        found.append((p[0], u * math.cos(a) + v * math.sin(a)))
+    if not found:
+        return None
+    return tuple((min(f[i] for f in found) + max(f[i] for f in found)) / 2 for i in range(2))
 
 
 def sleeve_frame(point, sleeve):
@@ -658,7 +703,8 @@ def arm_reach(point, sleeve):
 
 def sleeve_point(point, sleeve):
     """`point` of a fitted top with its sleeve laid onto the arm: turned by `sleeve.delta` about the shoulder joint,
-    then stretched by `sleeve.stretch` along the arm beyond the joint, both scaled by `sleeve_share`."""
+    then stretched by `sleeve.stretch` along the arm beyond the joint and moved by `sleeve.shift`, all scaled by
+    `sleeve_share`."""
     share = sleeve_share(point, sleeve)
     if share == 0.0:
         return point
@@ -668,8 +714,10 @@ def sleeve_point(point, sleeve):
     u, v = u * c - v * s, u * s + v * c
     axis = math.radians(sleeve.raw + sleeve.delta)
     along = max(0.0, u * math.sin(axis) - v * math.cos(axis)) * (sleeve.stretch - 1.0) * share
-    u, v = u + along * math.sin(axis), v - along * math.cos(axis)
-    return (point[0], sleeve.cy + side * (u + sleeve.pivot[0]), v + sleeve.pivot[1])
+    across = sleeve.shift[1] * share
+    u = u + along * math.sin(axis) + across * math.cos(axis)
+    v = v - along * math.cos(axis) + across * math.sin(axis)
+    return (point[0] + sleeve.shift[0] * share, sleeve.cy + side * (u + sleeve.pivot[0]), v + sleeve.pivot[1])
 
 
 def waist(body):
@@ -822,9 +870,10 @@ def fit_bag(name, points, body):
 
 
 def fit_gloves(points, body):
-    """Each glove of a pair (the one on +Y is the left) centred on the middle of its hand bone, its height
-    `SHOE_EASE` times the hand's length. The glove is placed as delivered (upright), not turned along the A-pose
-    hand. A single glove goes on the left hand and is mirrored."""
+    """Each glove of a pair (the one on +Y is the left) laid along its hand bone: turned about Z so its thumb points
+    forward (`thumb_spin`), as an A-pose hand hangs with the palm to the thigh, then tilted so its fingers point down
+    the bone, its middle on the middle of the bone, its height `SHOE_EASE` times the hand's length. A single glove goes
+    on the left hand and is mirrored."""
     lm = body.lm
     lows, highs = core.bounds(points)
     split = centre(lows, highs, 1)
@@ -837,10 +886,30 @@ def fit_gloves(points, body):
     for side, glove in gloves.items():
         hand = bones["hand_l" if side > 0 else "hand_r"]
         middle = core.lerp(hand.head, hand.tail, 0.5)
+        turn = Placement(uniform(s), (0.0, 0.0, 0.0), 0, thumb_spin(glove), core.unit(core.sub(hand.tail, hand.head)))
         glo, ghi = core.bounds(glove)
-        offset = tuple(middle[i] - s * centre(glo, ghi, i) for i in range(3))
-        placements.append(Placement(uniform(s), offset, side if pair else 0))
+        mid = oriented(tuple(centre(glo, ghi, i) for i in range(3)), turn)
+        offset = tuple(middle[i] - s * mid[i] for i in range(3))
+        placements.append(replace(turn, offset=offset, side=side if pair else 0))
     return split, tuple(placements), not pair
+
+
+def thumb_spin(glove):
+    """Degrees about Z that turn the glove's thumb to +X. The thumb is the way (+X, +Y, -X or -Y) the glove's middle
+    band (`THUMB_BAND` of its height down from the top) reaches farthest out from the middle of its cuff (the top
+    `CUFF` of its height)."""
+    lows, highs = core.bounds(glove)
+    height = highs[2] - lows[2]
+    clo, chi = core.bounds([p for p in glove if p[2] >= highs[2] - CUFF * height])
+    mx, my = centre(clo, chi, 0), centre(clo, chi, 1)
+    band = [p for p in glove if highs[2] - THUMB_BAND[1] * height <= p[2] <= highs[2] - THUMB_BAND[0] * height]
+    reach = {
+        0.0: max(p[0] - mx for p in band),
+        -90.0: max(p[1] - my for p in band),
+        180.0: max(mx - p[0] for p in band),
+        90.0: max(my - p[1] for p in band),
+    }
+    return max(reach, key=reach.get)
 
 
 def fit(kind, name, points, normals, body):
@@ -875,20 +944,38 @@ def placed(point, fitted):
     """A raw `point` (already turned by `fitted.facing`) moved by the placement that owns it."""
     for placement in fitted.placements:
         if placement.side == 0 or (point[1] > fitted.split) == (placement.side > 0):
-            moved = tuple(point[i] * placement.scale[i] + placement.offset[i] for i in range(3))
+            moved = tuple(oriented(point, placement)[i] * placement.scale[i] + placement.offset[i] for i in range(3))
             if fitted.sleeve:
                 moved = sleeve_point(moved, fitted.sleeve)
             return leg_point(moved, fitted.legs) if fitted.legs else moved
     raise ValueError("no placement owns the point")
 
 
+def oriented(point, placement):
+    """`point` turned by the placement's `spin` and `down`, before its scale and offset."""
+    a = math.radians(placement.spin)
+    c, s = math.cos(a), math.sin(a)
+    point = (point[0] * c - point[1] * s, point[0] * s + point[1] * c, point[2])
+    return core.rotate(point, (0.0, 0.0, -1.0), placement.down) if placement.down else point
+
+
 def mirrored(point, cy):
     return (point[0], 2 * cy - point[1], point[2])
 
 
-def push_margin(worst, height):
-    """How far to push a fitted piece out along the body's normals so the deepest poke (metres) is covered: nothing
-    under `POKE_TOLERANCE` of the height, at most `PUSH_LIMIT`."""
-    if worst <= POKE_TOLERANCE * height:
-        return 0.0
-    return min(worst + POKE_TOLERANCE * height, PUSH_LIMIT * height)
+def pushes(depths, near, height):
+    """How far each vertex of a fitted piece moves out along the body's normal. A vertex less than `CLEARANCE` of
+    the height outside the skin (or under it: `depths` are signed, negative under the skin) needs to reach that
+    clearance, at most `PUSH_LIMIT` of the height. The need spreads to every vertex within `PUSH_RADIUS` of the
+    height, fading linearly to nothing at that radius, and each vertex takes the largest need that reaches it: the
+    outer shell of a garment comes along with its lining, and the move blends into the untouched cloth around it.
+    `near(i)` lists (vertex, distance) pairs within the radius of vertex `i`, itself included."""
+    clearance, radius = CLEARANCE * height, PUSH_RADIUS * height
+    moves = [0.0] * len(depths)
+    for i, depth in enumerate(depths):
+        need = min(clearance - depth, PUSH_LIMIT * height)
+        if need <= 0:
+            continue
+        for j, distance in near(i):
+            moves[j] = max(moves[j], need * (1 - distance / radius))
+    return moves

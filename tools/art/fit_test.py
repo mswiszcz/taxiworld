@@ -91,7 +91,7 @@ def body(height=core.MALE_HEIGHT):
     k = height / core.MALE_HEIGHT
     points = tuple(core.mul(p, k) for p, _ in samples)
     normals = tuple(n for _, n in samples)
-    eyes = (0.13 * k, 0.0, 1.60 * k)
+    eyes = (0.13 * k, 0.0, 1.63 * k)
     return fit.Body(core.fit_landmarks(list(points)), points, normals, eyes, eyes[0])
 
 
@@ -177,7 +177,11 @@ def shoe(y):
 
 
 def glove(y):
-    return box((-0.1, y - 0.1, 0.0), (0.1, y + 0.1, 0.4))
+    """One raw glove as delivered on a hand hanging palm back: 0.2 wide side to side, its thumb out on the inner side
+    halfway down."""
+    edge = y - math.copysign(0.1, y)
+    thumb = box((-0.04, min(edge, edge / 3), 0.15), (0.04, max(edge, edge / 3), 0.25))
+    return box((-0.05, y - 0.1, 0.0), (0.05, y + 0.1, 0.4)) + thumb
 
 
 def backpack():
@@ -219,8 +223,7 @@ class TestEveryKind(unittest.TestCase):
             for name, build in PIECES.items():
                 with self.subTest(name=name, height=height):
                     _, moved = fitted(name, build(), on)
-                    problems = core.fit_problems(name, core.kind_of(name), moved, on.lm)
-                    self.assertEqual([p for p in problems if "eye line" not in p], [])
+                    self.assertEqual(core.fit_problems(name, core.kind_of(name), moved, on.lm), [])
 
     def test_a_cap_band_clears_the_eyes(self):
         for height, on in BODIES.items():
@@ -291,10 +294,16 @@ class TestHeads(unittest.TestCase):
         self.assertGreater(cuffed[1], plain[1] * 1.05)
 
     def test_a_cap_rests_on_the_head(self):
-        _, moved = fitted("hat_cap_plain", cap(brim=0.4))
+        _, moved = fitted("hat_cap_plain", cap())
         deepest = max(fit.head_profile(MALE).depth(p) for p in moved)
         self.assertLess(deepest, 2 * fit.GAP * MALE.lm.height)
         self.assertGreater(deepest, -fit.GAP * MALE.lm.height)
+
+    def test_a_cap_band_fits_the_forehead(self):
+        points, normals = split(cap())
+        hole = fit.cavity("hat_cap_plain", points, normals)
+        scale = fitted("hat_cap_plain", cap())[0].placements[0].scale
+        self.assertLess(scale[1], fit.cranium(MALE)[0] * fit.EASE / hole.width)
 
     def test_a_cap_is_not_lifted(self):
         _, moved = fitted("hat_cap_plain", cap(brim=0.4))
@@ -401,6 +410,16 @@ class TestTops(unittest.TestCase):
         result, _ = fitted("top_tshirt", top(arm=0.25))
         self.assertEqual(result.sleeve.stretch if result.sleeve else 1.0, 1.0)
 
+    def test_a_sleeve_is_centred_on_the_arm(self):
+        result, moved = fitted("top_blazer", top(arm=0.6))
+        elbow = core.length(core.sub(*[(b.tail, b.head) for b in core.skeleton(MALE.lm) if b.name == "upper_arm_l"][0]))
+        span = (fit.UPPER_ARM[0] * elbow, fit.UPPER_ARM[1] * elbow)
+        garment = fit.arm_middle(moved, result.sleeve, span)
+        skin = fit.arm_middle(MALE.points, result.sleeve, span)
+        for axis in (0, 1):
+            with self.subTest(axis=axis):
+                self.assertAlmostEqual(garment[axis], skin[axis], delta=0.005)
+
     def test_a_steeper_sleeve_measures_steeper(self):
         low = fitted("top_tshirt", top(sleeve=35.0))[0].sleeve.raw
         high = fitted("top_tshirt", top(sleeve=45.0))[0].sleeve.raw
@@ -506,6 +525,35 @@ class TestPairs(unittest.TestCase):
         self.assertTrue(any(p[1] > 0.05 for p in moved) and any(p[1] < -0.05 for p in moved))
 
 
+class TestGloves(unittest.TestCase):
+    def setUp(self):
+        self.result = fitted("gloves_fingerless", glove(0.3) + glove(-0.3))[0]
+        self.bones = {bone.name: bone for bone in core.skeleton(MALE.lm)}
+
+    def test_a_thumb_points_forward(self):
+        for y in (0.3, -0.3):
+            with self.subTest(y=y):
+                thumb = fit.placed((0.0, y - math.copysign(0.15, y), 0.2), self.result)
+                palm = fit.placed((0.0, y, 0.2), self.result)
+                self.assertGreater(thumb[0] - palm[0], 0.01)
+
+    def test_fingers_point_down_the_hand(self):
+        for y, bone in ((0.3, "hand_l"), (-0.3, "hand_r")):
+            with self.subTest(y=y):
+                cuff, tips = fit.placed((0.0, y, 0.4), self.result), fit.placed((0.0, y, 0.0), self.result)
+                hand = self.bones[bone]
+                axis = core.unit(core.sub(hand.tail, hand.head))
+                self.assertGreater(core.dot(core.unit(core.sub(tips, cuff)), axis), 0.99)
+
+    def test_a_glove_sits_on_its_hand(self):
+        for y, bone in ((0.3, "hand_l"), (-0.3, "hand_r")):
+            with self.subTest(y=y):
+                hand = self.bones[bone]
+                lows, highs = core.bounds([p for p, _ in glove(y)])
+                middle = fit.placed(tuple((lows[i] + highs[i]) / 2 for i in range(3)), self.result)
+                self.assertLess(math.dist(middle, core.lerp(hand.head, hand.tail, 0.5)), 0.02)
+
+
 class TestBags(unittest.TestCase):
     def test_a_backpack_sits_behind_the_back(self):
         _, moved = fitted("bag_backpack", backpack())
@@ -517,15 +565,43 @@ class TestBags(unittest.TestCase):
         self.assertAlmostEqual(middle, MALE.lm.tip_r[1], delta=0.05)
 
 
-class TestPush(unittest.TestCase):
-    def test_a_graze_is_left_alone(self):
-        self.assertEqual(fit.push_margin(0.001, 1.75), 0.0)
+def line_near(count, spacing, radius):
+    def near(i):
+        return [
+            (j, abs(i - j) * spacing)
+            for j in range(max(0, i - 50), min(count, i + 51))
+            if abs(i - j) * spacing < radius
+        ]
 
-    def test_a_poke_is_covered(self):
-        self.assertAlmostEqual(fit.push_margin(0.01, 1.75), 0.01 + fit.POKE_TOLERANCE * 1.75)
+    return near
+
+
+class TestPush(unittest.TestCase):
+    height = 1.75
+    radius = fit.PUSH_RADIUS * 1.75
+
+    def moves(self, depths):
+        return fit.pushes(depths, line_near(len(depths), 0.01, self.radius), self.height)
+
+    def test_cloth_clear_of_skin_stays(self):
+        self.assertEqual(self.moves([0.02] * 10), [0.0] * 10)
+
+    def test_a_vertex_under_skin_clears_it(self):
+        moves = self.moves([0.02] * 10 + [-0.01] + [0.02] * 10)
+        self.assertAlmostEqual(moves[10], 0.01 + fit.CLEARANCE * self.height)
+
+    def test_the_move_fades_with_distance(self):
+        moves = self.moves([0.02] * 10 + [-0.01] + [0.02] * 10)
+        self.assertGreater(moves[10], moves[12])
+        self.assertGreater(moves[12], 0.0)
+        self.assertEqual(moves[0], 0.0)
+
+    def test_the_deepest_need_wins(self):
+        moves = self.moves([0.02] * 5 + [-0.03, -0.01] + [0.02] * 5)
+        self.assertGreater(moves[6], 0.01 + fit.CLEARANCE * self.height)
 
     def test_a_deep_poke_is_capped(self):
-        self.assertAlmostEqual(fit.push_margin(1.0, 1.75), fit.PUSH_LIMIT * 1.75)
+        self.assertAlmostEqual(self.moves([-1.0])[0], fit.PUSH_LIMIT * self.height)
 
 
 class TestTrunk(unittest.TestCase):

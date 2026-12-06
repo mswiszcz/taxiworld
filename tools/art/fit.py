@@ -15,10 +15,12 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -31,6 +33,10 @@ MEASURE_LIMIT = 12000
 PIECE_SAMPLES = 20000
 POKE_SAMPLES = 6000
 SMOOTHING = 0.03
+POKE_REACH = 0.04
+PUSH_ROUNDS = 3
+REFINE_ROUNDS = 4
+LONGEST_EDGE = 0.015
 HEIGHT_TOLERANCE = 0.02
 REJECTED = "_rejected"
 
@@ -169,19 +175,51 @@ def worst_poke(body_points, body_normals, piece, reach):
     return worst, count
 
 
-def push_out(piece, body, margin, radius):
-    """Every vertex of the piece moved `margin` along the body's normal averaged over the skin within `radius` of
-    its nearest skin point, a smooth field, so neighbouring vertices move alike and the piece does not tear."""
+def refine(piece, longest):
+    """Long edges of the piece split in two, up to `REFINE_ROUNDS` times, until none is longer than `longest`: a
+    decimated piece has faces wider than a shoulder, and a flat face cuts through the skin between corners that clear
+    it. UVs are interpolated."""
+    mesh = bmesh.new()
+    mesh.from_mesh(piece.data)
+    for _ in range(REFINE_ROUNDS):
+        edges = [e for e in mesh.edges if e.calc_length() > longest]
+        if not edges:
+            break
+        bmesh.ops.subdivide_edges(mesh, edges=edges, cuts=1, use_grid_fill=True)
+        bmesh.ops.triangulate(mesh, faces=mesh.faces)
+    mesh.to_mesh(piece.data)
+    mesh.free()
+    piece.data.update()
+
+
+def push_out(piece, body, height):
+    """Every vertex of the piece moved by `fit_core.pushes` along the body's normal averaged over the skin within
+    `SMOOTHING` of the height of its nearest skin point, a smooth field, so neighbouring vertices move alike. Returns
+    the largest move. Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
+    direction, and a move stretches the faces around it, so `main` refines and pushes up to `PUSH_ROUNDS` times, each
+    round measured afresh."""
     tree = bvh(body)
-    for vertex in piece.data.vertices:
-        nearest, _, _, _ = tree.find_nearest(vertex.co)
-        if nearest is None:
+    vertices = piece.data.vertices
+    nearest = [tree.find_nearest(v.co) for v in vertices]
+    depths = [
+        (v.co - hit[0]).dot(hit[1]) if hit[0] is not None else math.inf
+        for v, hit in zip(vertices, nearest, strict=True)
+    ]
+    index = KDTree(len(vertices))
+    for v in vertices:
+        index.insert(v.co, v.index)
+    index.balance()
+    radius = fit_core.PUSH_RADIUS * height
+    moves = fit_core.pushes(depths, lambda i: [(j, d) for _, j, d in index.find_range(vertices[i].co, radius)], height)
+    for vertex, hit, move in zip(vertices, nearest, moves, strict=True):
+        if move <= 0 or hit[0] is None:
             continue
-        around = tree.find_nearest_range(nearest, radius)
+        around = tree.find_nearest_range(hit[0], SMOOTHING * height)
         normal = sum((n for _, n, _, _ in around), Vector())
         if normal.length > 0:
-            vertex.co += normal.normalized() * margin
+            vertex.co += normal.normalized() * move
     piece.data.update()
+    return max(moves, default=0.0)
 
 
 def export(piece, path):
@@ -231,12 +269,16 @@ def main():
 
     step = max(1, len(body.points) // POKE_SAMPLES)
     pokes = body.points[::step], body.normals[::step]
-    reach = 2 * fit_core.PUSH_LIMIT * lm.height
+    reach = POKE_REACH * lm.height
     before = worst_poke(*pokes, piece, reach)
-    margin = fit_core.push_margin(before[0], lm.height)
-    if margin:
-        push_out(piece, body_obj, margin, SMOOTHING * lm.height)
-    after = worst_poke(*pokes, piece, reach) if margin else before
+    margin = 0.0
+    for _ in range(PUSH_ROUNDS):
+        refine(piece, LONGEST_EDGE * lm.height)
+        move = push_out(piece, body_obj, lm.height)
+        margin = max(margin, move)
+        if move == 0.0:
+            break
+    after = worst_poke(*pokes, piece, reach)
 
     placement = fitted.placements[0]
     scale = (
@@ -244,7 +286,8 @@ def main():
     )
     sleeve = (
         f", sleeves {fitted.sleeve.raw:.0f} deg turned by {fitted.sleeve.delta:+.0f}"
-        f", stretched x{fitted.sleeve.stretch:.2f}"
+        f", stretched x{fitted.sleeve.stretch:.2f}, moved {1000 * fitted.sleeve.shift[0]:+.0f},"
+        f"{1000 * fitted.sleeve.shift[1]:+.0f} mm"
         if fitted.sleeve
         else ""
     )
@@ -258,7 +301,7 @@ def main():
     )
     print(
         f"fit: {name} facing {fitted.facing} ({fitted.cue}), scale {scale}{pair}{sleeve}{legs}; "
-        f"poke {1000 * before[0]:.0f} mm, pushed {1000 * margin:.0f} mm, worst left {1000 * after[0]:.0f} mm "
+        f"poke {1000 * before[0]:.0f} mm, pushed up to {1000 * margin:.0f} mm, worst left {1000 * after[0]:.0f} mm "
         f"({after[1]} of {len(pokes[0])} skin samples under the piece)"
     )
 

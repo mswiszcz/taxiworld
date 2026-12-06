@@ -1,6 +1,6 @@
 """Contact sheet of fitted kit pieces: two cells per piece on the base body, front three-quarter and back
-three-quarter, the camera at the piece's height, body in neutral grey, piece in its own texture, evenly lit, labelled
-with its name. Each cell frames the piece and what it sits on: head and shoulders for hair, hats and glasses, the left
+three-quarter, the camera at the piece's height, body in neutral grey, piece in its own texture and smooth-shaded
+(fitted files carry no normals, as intake writes none), evenly lit, labelled with its name. Each cell frames the piece and what it sits on: head and shoulders for hair, hats and glasses, the left
 hand for gloves, the lower legs for shoes, the whole figure otherwise. Pieces from `<dir>/_rejected/` (outside their
 region) are labelled REJECTED in red. This sheet is what the fit is judged by.
 
@@ -118,7 +118,11 @@ def render_piece(path, rejected, body_path, targets):
     body = world_points(body_objects)
     lm = core.fit_landmarks(body)
     name = os.path.splitext(os.path.basename(path))[0]
-    piece = world_points(imported(path))
+    objects = imported(path)
+    for obj in objects:
+        if obj.type == "MESH":
+            obj.data.shade_smooth()
+    piece = world_points(objects)
     points = framed(core.kind_of(name), piece, body, lm)
     lows, highs = core.bounds(points)
     middle = Vector([(lows[i] + highs[i]) / 2 for i in range(3)])
