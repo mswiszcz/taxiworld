@@ -24,10 +24,11 @@ const SMOKE = "#f1eff6";
 const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
+const SMOKE_DENSITY_FLOOR = 0.6;
 const LANDING_ALONG = 2.7;
 const LANDING_ACROSS = 1.6;
 const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
-const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1.3 } as const;
+const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
@@ -64,7 +65,7 @@ export class CabEffects {
     readonly reducedMotion = false,
   ) {
     this.scale = quality.vfx;
-    this.smokeScale = quality.vfx * (reducedMotion ? CALM_SMOKE : 1);
+    this.smokeScale = Math.max(quality.vfx, SMOKE_DENSITY_FLOOR) * (reducedMotion ? CALM_SMOKE : 1);
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
