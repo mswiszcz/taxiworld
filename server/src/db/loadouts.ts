@@ -2,6 +2,7 @@ import {
   CAR_IDS,
   COSMETICS,
   TUNING_PARTS,
+  isPersonaPiece,
   isShopItemId,
   isTuningPart,
   plateError,
@@ -20,7 +21,7 @@ import {
   type TuningSlot,
 } from "@taxiworld/shared";
 import type { Pool } from "pg";
-import type { Loadout, LoadoutSource } from "../game/progress.ts";
+import type { AccountLoadout, LoadoutSource } from "../game/progress.ts";
 import { inTransaction } from "./transaction.ts";
 import { WalletRepository } from "./wallet.ts";
 
@@ -41,7 +42,12 @@ function tuningPartFor(slot: string, item: string): TuningPartId | null {
 }
 
 function cosmeticFor(kind: CosmeticKind, item: string): CosmeticId | null {
-  return isShopItemId(item) && !isTuningPart(item) && COSMETICS[item].kind === kind ? item : null;
+  return isShopItemId(item) &&
+    !isTuningPart(item) &&
+    !isPersonaPiece(item) &&
+    COSMETICS[item].kind === kind
+    ? item
+    : null;
 }
 
 function perCar<T>(): Record<CarId, T> {
@@ -55,21 +61,9 @@ export class LoadoutRepository implements LoadoutSource {
     this.wallet = new WalletRepository(pool);
   }
 
-  async load(ownerId: string, guest: boolean, car: CarId): Promise<Loadout> {
-    if (guest || !UUID.test(ownerId)) return { tuning: {}, cosmetics: {} };
-    const [tuning, cosmetics, parts, plate] = await Promise.all([
-      this.tuning(ownerId),
-      this.cosmetics(ownerId),
-      this.parts(ownerId),
-      this.plate(ownerId),
-    ]);
-    return { tuning: tuning[car], cosmetics: { ...cosmetics, ...parts[car] }, plate };
-  }
-
-  async state(ownerId: string, guest: boolean): Promise<ShopState> {
-    const balance = await this.wallet.balance(ownerId);
-    if (guest) {
-      return { balance, owned: [], tuning: perCar(), cosmetics: {}, parts: perCar(), plate: null };
+  async load(ownerId: string, guest: boolean, car: CarId): Promise<AccountLoadout> {
+    if (guest || !UUID.test(ownerId)) {
+      return { loadout: { tuning: {}, cosmetics: {} }, owned: new Set() };
     }
     const [owned, tuning, cosmetics, parts, plate] = await Promise.all([
       this.owned(ownerId),
@@ -78,7 +72,34 @@ export class LoadoutRepository implements LoadoutSource {
       this.parts(ownerId),
       this.plate(ownerId),
     ]);
-    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null };
+    return {
+      loadout: { tuning: tuning[car], cosmetics: { ...cosmetics, ...parts[car] }, plate },
+      owned: new Set(owned),
+    };
+  }
+
+  async state(ownerId: string, guest: boolean): Promise<ShopState> {
+    const balance = await this.wallet.balance(ownerId);
+    if (guest) {
+      return {
+        balance,
+        owned: [],
+        tuning: perCar(),
+        cosmetics: {},
+        parts: perCar(),
+        plate: null,
+        persona: null,
+      };
+    }
+    const [owned, tuning, cosmetics, parts, plate, persona] = await Promise.all([
+      this.owned(ownerId),
+      this.tuning(ownerId),
+      this.cosmetics(ownerId),
+      this.parts(ownerId),
+      this.plate(ownerId),
+      this.persona(ownerId),
+    ]);
+    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null, persona };
   }
 
   async owned(userId: string): Promise<ShopItemId[]> {
@@ -145,6 +166,14 @@ export class LoadoutRepository implements LoadoutSource {
       `INSERT INTO cab_plates (user_id, plate) VALUES ($1, $2)
        ON CONFLICT (user_id) DO UPDATE SET plate = EXCLUDED.plate`,
       [userId, plate],
+    );
+  }
+
+  async setPersona(userId: string, persona: string): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO personas (user_id, persona) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET persona = EXCLUDED.persona, updated_at = now()`,
+      [userId, persona],
     );
   }
 
@@ -215,5 +244,13 @@ export class LoadoutRepository implements LoadoutSource {
     );
     const plate = rows[0]?.plate;
     return plate && !plateError(plate) ? plate : undefined;
+  }
+
+  private async persona(userId: string): Promise<string | null> {
+    const { rows } = await this.pool.query<{ persona: string }>(
+      "SELECT persona FROM personas WHERE user_id = $1",
+      [userId],
+    );
+    return rows[0]?.persona ?? null;
   }
 }

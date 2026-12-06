@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import pg from "pg";
-import { migrate } from "../db/migrate.ts";
+import { MIGRATIONS_DIR, migrate } from "../db/migrate.ts";
 
 export interface TestDatabase {
   pool: pg.Pool;
@@ -9,7 +9,7 @@ export interface TestDatabase {
   stop(): Promise<void>;
 }
 
-export async function startTestDatabase(): Promise<TestDatabase> {
+export async function startTestDatabase(migrations = MIGRATIONS_DIR): Promise<TestDatabase> {
   const db = await PGlite.create();
   const server = new PGLiteSocketServer({ db, port: 0, maxConnections: 4 });
   await server.start();
@@ -21,12 +21,12 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     database: "postgres",
     max: 1,
   });
-  await migrate(pool);
+  await migrate(pool, migrations);
   return {
     pool,
     reset: async () => {
       await pool.query(
-        "TRUNCATE user_identities, users, shifts, wallets, wallet_ledger, inventory, equipped_tuning, equipped_cosmetics, equipped_parts, cab_plates, challenge_progress, shift_metrics, client_metrics, owner_aliases, ad_refund_parts, ad_impressions_daily, ad_campaign_creatives, ad_campaigns, ad_creatives, ad_topups, advertiser_ledger, advertisers",
+        "TRUNCATE user_identities, users, shifts, wallets, wallet_ledger, inventory, equipped_tuning, equipped_cosmetics, equipped_parts, cab_plates, personas, challenge_progress, shift_metrics, client_metrics, owner_aliases, ad_refund_parts, ad_impressions_daily, ad_campaign_creatives, ad_campaigns, ad_creatives, ad_topups, advertiser_ledger, advertisers",
       );
     },
     stop: async () => {

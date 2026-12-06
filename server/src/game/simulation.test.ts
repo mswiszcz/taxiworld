@@ -18,6 +18,9 @@ import {
   COSMETICS,
   cabBuildSchema,
   encodeBuild,
+  encodePersona,
+  personaSchema,
+  sanitisePersona,
   type CarId,
   type CosmeticLoadout,
   type GameEvent,
@@ -25,7 +28,7 @@ import {
   type Prop,
 } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildTestCity, profileFor, seededRandom } from "../test/fixtures.ts";
+import { TEST_PERSONA, buildTestCity, profileFor, seededRandom } from "../test/fixtures.ts";
 import {
   join,
   ofKind,
@@ -90,7 +93,7 @@ describe("Simulation", () => {
             net: cab.net,
             name: "A",
             car: "hatch",
-            driver: "ruby",
+            persona: TEST_PERSONA,
             bot: false,
             build: encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined }),
           },
@@ -841,7 +844,6 @@ describe("Simulation", () => {
           ownerId: "a",
           city: "london",
           car: "roadster",
-          driver: "ruby",
           money: cab.money,
           fares: 1,
           poaches: 0,
@@ -902,6 +904,25 @@ describe("bot names", () => {
     const names = [...sim.cabs()].map((cab) => cab.profile.name);
     expect(names).toHaveLength(120);
     expect(new Set(names).size).toBe(120);
+  });
+});
+
+describe("bot personas", () => {
+  const personas = () =>
+    setup({ botTarget: 12 })
+      .sim.roster()
+      .map((entry) => entry.persona);
+
+  it("repeats under the same seed", () => {
+    const first = personas();
+    expect(new Set(first).size).toBeGreaterThan(1);
+    expect(personas()).toEqual(first);
+  });
+
+  it("wears free pieces only", () => {
+    for (const persona of personas()) {
+      expect(encodePersona(sanitisePersona(personaSchema.parse(persona), new Set()))).toBe(persona);
+    }
   });
 });
 

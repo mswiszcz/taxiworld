@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
+import { TEST_PERSONA } from "../test/fixtures.ts";
 import { connectSocket, type SocketClient } from "../test/socket.ts";
 import { CLOSE_CODES } from "./gameSocket.ts";
 import { PARTY_LOOKUP_RATE_LIMIT, PARTY_RATE_LIMIT } from "./parties.ts";
@@ -51,7 +52,7 @@ async function newParty(token: string): Promise<string> {
 
 async function joinParty(token: string, party: string): Promise<SocketClient> {
   const client = await connectSocket(url);
-  client.send({ t: "hello", token, party, car: "hatch", driver: "pearl" });
+  client.send({ t: "hello", token, party, car: "hatch", persona: TEST_PERSONA });
   return client;
 }
 

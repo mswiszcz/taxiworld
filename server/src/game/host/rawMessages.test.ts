@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TEST_PERSONA } from "../../test/fixtures.ts";
 import { routeRawGameplay } from "./rawMessages.ts";
 
 describe("routeRawGameplay", () => {
@@ -21,7 +22,7 @@ describe("routeRawGameplay", () => {
 
   describe("when already playing", () => {
     it("refuses a second hello", () => {
-      const hello = { t: "hello", token: "t", city: "london", car: "hatch", driver: "pearl" };
+      const hello = { t: "hello", token: "t", city: "london", car: "hatch", persona: TEST_PERSONA };
       expect(routeRawGameplay(JSON.stringify(hello))).toEqual({ bad: "Already joined" });
     });
   });

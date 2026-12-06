@@ -13,6 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ServableCampaign } from "../../../ads/types.ts";
 import { cityDirectoryWithFixture } from "../../../test/app.ts";
+import { TEST_PERSONA } from "../../../test/fixtures.ts";
 import { buildTestCity, profileFor } from "../../../test/fixtures.ts";
 import { Simulation } from "../../simulation.ts";
 import type {
@@ -204,7 +205,13 @@ describe("runWorldWorker", () => {
       ["broken JSON", "{", "Message does not match the protocol"],
       [
         "a second hello",
-        JSON.stringify({ t: "hello", token: "t", city: "london", car: "hatch", driver: "pearl" }),
+        JSON.stringify({
+          t: "hello",
+          token: "t",
+          city: "london",
+          car: "hatch",
+          persona: TEST_PERSONA,
+        }),
         "Already joined",
       ],
       ["a party message", JSON.stringify({ t: "startParty" }), "Not in a party"],

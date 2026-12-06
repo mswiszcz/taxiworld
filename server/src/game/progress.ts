@@ -2,7 +2,6 @@ import type {
   CarId,
   CityId,
   CosmeticLoadout,
-  DriverId,
   LicenceGrade,
   ShiftStats,
   TuningLoadout,
@@ -19,7 +18,6 @@ export interface ShiftOutcome {
   guest: boolean;
   city: CityId;
   car: CarId;
-  driver: DriverId;
   money: number;
   fares: number;
   poaches: number;
@@ -54,6 +52,11 @@ export interface Loadout {
   plate?: string;
 }
 
+export interface AccountLoadout {
+  loadout: Loadout;
+  owned: ReadonlySet<string>;
+}
+
 export interface LoadoutSource {
-  load(ownerId: string, guest: boolean, car: CarId): Promise<Loadout>;
+  load(ownerId: string, guest: boolean, car: CarId): Promise<AccountLoadout>;
 }
