@@ -22,9 +22,9 @@ The full list, budgets and cleanup steps are in [[Tripo Queue]]:
 
 ## 2. Boards still to draw with Codex (4)
 
-| Asset                                                       | Why                                                                                                             |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` | The driver's alternative outfits exist only as whole figures. The kit needs each top on its own to be wearable. |
+| Asset                                                       | Why                                                                                                                                                                                 |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` | They match the outfit cosmetics that migration 009 turns into tops. Their boards exist only as whole figures (`driver_outfit_*`). The kit needs each top on its own to be wearable. |
 
 ## 3. Blender models
 

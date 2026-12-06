@@ -77,7 +77,7 @@ Art detail: [[Art Direction]].
 
 ```mermaid
 flowchart LR
-  L[Landing: name, car, driver, Drive] --> W[Join fullest world of the live city]
+  L[Landing: name, car, persona, Drive] --> W[Join fullest world of the live city]
   W --> S[On shift: 210 s first, 180 s after]
   S --> F[Find a customer: colour = distance, badge = type]
   F --> P[Stop at the customer]
@@ -93,7 +93,7 @@ flowchart LR
   E -- Enter --> S
 ```
 
-- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, driver and a big **Drive** button. No account needed.
+- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, persona and a big **Drive** button. No account needed. A new player wears a random persona built from free pieces.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
 - **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
@@ -172,7 +172,7 @@ The city is crowded with real players who are always around and compete hard, li
 A group of friends on a call, or in the same room, can play a private game together. One person creates a party and shares its code or link. Everyone gathers in a waiting room and plays the same rounds at the same time. Rules and numbers: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
 
 - **Who it's for.** Small groups who want to play together. Joining needs no account.
-- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and driver step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
+- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
@@ -264,7 +264,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### What the wallet buys
 
-- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, driver outfits, window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
+- **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, hats, clothes, bags), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts, bonnet, spoiler, rims, tyre profile and exhaust tips. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
@@ -276,7 +276,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### Cars and drivers
 
-Cars carry the handling; drivers are cosmetic, and any driver drives any car. Three cars cover the classic archetypes: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Three original drivers (Ruby Okafor, Dex Mallory, Nana Pearl). All are available from the start. Stats and bios: `shared/src/roster.ts`.
+Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Three cars cover the classic archetypes: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). All are available from the start. Stats: `shared/src/roster.ts`. The player's figure is built in [[Persona]].
 
 ### Persistent boards
 
@@ -337,7 +337,7 @@ Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Charact
 - **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. Energetic, upbeat arcade music.
 - Music sits under the action and ducks for the big moments (pickup horn, drop-off ka-ching, GO!, grade slam).
 - Every style action has a sound: engine, tyre screech on drifts, dash whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
-- Driver catchphrases are original lines. Current sound recipes: [[Game Feel#Audio]].
+- Current sound recipes: [[Game Feel#Audio]].
 
 ## Legal
 

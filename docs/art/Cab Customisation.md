@@ -86,9 +86,9 @@ Why not generate every part separately: separate generations never share a surfa
 
 Shared, in `shared/src/cosmetics.ts`:
 
-- `COSMETIC_KINDS` covers every slot. `PART_SLOTS` (body-kit kinds: bumpers, skirts, hood, spoiler, rims, tyres, mirrors, exhaust) are equipped per car; the rest (paint, finish, tints, decals, roof sign, trail, horn, outfit) are global.
+- `COSMETIC_KINDS` covers every slot. `PART_SLOTS` (body-kit kinds: bumpers, skirts, hood, spoiler, rims, tyres, mirrors, exhaust) are equipped per car; the rest (paint, finish, tints, decals, roof sign, trail, horn) are global.
 - A `Cosmetic` has `id`, `kind`, `name`, `price`, `value` (colour, variant index, finish or decal design) and, for parts, `cars` (compatible cars; only `cabbie` today).
-- `CAB_BODIES = ["hackney", "london"]`. The London body takes only `roofSign`, `trail`, `horn` and `outfit`.
+- `CAB_BODIES = ["hackney", "london"]`. The London body takes only `roofSign`, `trail` and `horn` (`LONDON_KINDS`).
 - `effectiveCosmetics(car, body, cosmetics, parts)` returns what is drawn: incompatible parts and London-forbidden kinds are dropped.
 - `encodeBuild` / `cabBuildSchema` (zod) pack a build into a short string for the roster.
 - **Append-only ids:** the build string stores each kind by its position in `COSMETIC_KINDS` and each item by its position within its kind in `COSMETIC_IDS`, and portal builds can lag the server. So kinds and ids are never removed or reordered: a new id goes at the end of `COSMETIC_IDS`, a new kind at the end of `COSMETIC_KINDS` (after `PART_SLOTS`, since growing `STYLE_KINDS` would shift every part slot). A kind holds at most 35 items (one base-36 character); `shared/src/cabBuild.ts` throws at load past that.
