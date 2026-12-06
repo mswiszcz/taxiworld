@@ -122,6 +122,7 @@ export const PARKED: CarFrame = {
 
 export interface CarRig {
   root: Group;
+  body: Object3D;
   axles: Axles;
   passengerSeat: Matrix4 | undefined;
   update(dt: number, frame: CarFrame): void;
@@ -503,6 +504,7 @@ export function buildCar(
 
   return {
     root,
+    body: chassis.children[0]!,
     axles,
     passengerSeat: seatMatrix,
     seat(passenger) {

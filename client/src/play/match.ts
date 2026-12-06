@@ -1087,6 +1087,7 @@ export class Match {
       ),
     });
 
+    ownRig.body.updateWorldMatrix(true, false);
     const own: CabPose | undefined = this.predictor
       ? {
           ...pose,
@@ -1099,6 +1100,7 @@ export class Match {
           driver: this.loadout.driver,
           look: this.ownLook,
           braking,
+          frame: ownRig.body.matrixWorld,
         }
       : undefined;
     const jumping = this.animateJumpers();

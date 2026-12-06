@@ -6,7 +6,6 @@ import {
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  Vector3,
   type BufferGeometry,
   type Material,
   type Texture,
@@ -103,6 +102,7 @@ export interface CabPose {
   look: CabLook;
   passenger?: Passenger | undefined;
   braking?: boolean;
+  frame?: Matrix4;
 }
 
 export interface Jumper {
@@ -192,8 +192,6 @@ export class WorldView {
   private readonly trafficLamps = new Map<TrafficVariant, readonly CarLamp[]>();
   private readonly cabLamps = new Map<CarId, readonly CarLamp[]>();
   private readonly halos: LampHalos;
-  private readonly ownMatrix = new Matrix4();
-  private readonly ownScale = new Vector3();
   private readonly trafficPoses: TrafficPoses;
   private readonly trafficMatrix = new Matrix4();
   private readonly trafficShove = new Matrix4();
@@ -428,11 +426,7 @@ export class WorldView {
     const decker = cab.effects.includes("doubleDecker");
     this.shadows.push(cab.x, cab.y, cab.z, yaw, CAB_FOOTPRINT);
     if (own) {
-      const body = this.ownMatrix
-        .makeRotationY(yaw)
-        .scale(this.ownScale.setScalar(decker ? DOUBLE_DECKER_SCALE : 1))
-        .setPosition(cab.x, cab.z, -cab.y);
-      this.halos.push(body, this.lampsOf(cab.car), cab.braking);
+      if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
       const batch = this.cabBatch(cab.car, cab.driver, cab.tier, cab.look);
       const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
