@@ -44,6 +44,7 @@ import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
+import { measureCab, type CabSize } from "../cabSize.ts";
 import { box, canvasTexture, paint, REFLECTION, reflectSky, withBakedAo } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
@@ -173,10 +174,9 @@ export interface SeatedDriver {
   kit: PersonaKit;
 }
 
-export interface CarRig {
+export interface CarRig extends CabSize {
   root: Group;
   body: Object3D;
-  height: number;
   lateral: number;
   axles: Axles;
   passengerSeat: Matrix4 | undefined;
@@ -391,6 +391,19 @@ function standIn(carId: CarId): Object3D {
   return model;
 }
 
+const sizes = new Map<CarId, CabSize>();
+const FALLBACK_SIZE: CabSize = { height: 2.24, halfWidth: 1.11 };
+
+export function cabSize(carId: CarId): CabSize {
+  const known = sizes.get(carId);
+  if (known) return known;
+  const model = modelNode(carId, carId);
+  if (!model) return FALLBACK_SIZE;
+  const size = measureCab(model);
+  sizes.set(carId, size);
+  return size;
+}
+
 function wheelRadius(wheel: Object3D | undefined): number {
   if (!wheel) return DEFAULT_WHEEL_RADIUS;
   return new Box3().setFromObject(wheel).getSize(new Vector3()).y / 2 || DEFAULT_WHEEL_RADIUS;
@@ -452,11 +465,11 @@ export function buildCar(
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
   carryAo(model);
+  const { height, halfWidth } = measureCab(model);
   fitParts(model, look.parts);
   const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
   root.updateMatrixWorld(true);
-  const height = new Box3().setFromObject(model).max.y;
 
   const brake = new MeshStandardMaterial({
     name: "light_brake",
@@ -589,6 +602,7 @@ export function buildCar(
     root,
     body: chassis.children[0]!,
     height,
+    halfWidth,
     get lateral() {
       return suspension.lateralAccel;
     },

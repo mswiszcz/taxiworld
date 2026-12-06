@@ -567,7 +567,7 @@ export class SchoolRun {
     this.chatter.update(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
-      pose,
+      { ...pose, size: cab.rig },
       waiting && {
         id: waiting.id,
         x: waiting.x,

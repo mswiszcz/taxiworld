@@ -1,6 +1,7 @@
 import type { Vec2 } from "@taxiworld/shared";
 import { Vector3, type PerspectiveCamera } from "three";
 import { SpeechPicker, hailShown, type SpeechMoment } from "../game/speech.ts";
+import { cabLabels, type CabSize } from "../render/cabSize.ts";
 import type { MomentPose } from "../render/cameraMoments.ts";
 import { toScene } from "../render/coords.ts";
 import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
@@ -8,13 +9,15 @@ import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
 const RIDER_SECONDS = 1.9;
 const HAIL_RANGE = 90;
 const BUBBLE_HEIGHT = 2.1;
-const CAB_BUBBLE_HEIGHT = 1.9;
-const CAB_BUBBLE_SIDE = 1.3;
 
 interface RiderLine {
   text: string;
   from: number;
   until: number;
+}
+
+export interface ChatterCab extends MomentPose {
+  size: CabSize;
 }
 
 export interface HailTarget {
@@ -61,12 +64,13 @@ export class Chatter {
     this.rider = undefined;
   }
 
-  update(time: number, view: Viewport, cab: MomentPose | undefined, hail: HailTarget | undefined) {
+  update(time: number, view: Viewport, cab: ChatterCab | undefined, hail: HailTarget | undefined) {
     const bubbles: BubbleState[] = [];
     if (cab && this.rider && time >= this.rider.from && time < this.rider.until) {
-      const x = cab.x + Math.sin(cab.heading) * CAB_BUBBLE_SIDE;
-      const y = cab.y - Math.cos(cab.heading) * CAB_BUBBLE_SIDE;
-      this.bubble(bubbles, "rider", this.rider.text, x, y, cab.z + CAB_BUBBLE_HEIGHT, view);
+      const { bubbleSide, bubbleHeight } = cabLabels(cab.size);
+      const x = cab.x + Math.sin(cab.heading) * bubbleSide;
+      const y = cab.y - Math.cos(cab.heading) * bubbleSide;
+      this.bubble(bubbles, "rider", this.rider.text, x, y, cab.z + bubbleHeight, view);
     }
     if (hail && cab && Math.hypot(hail.x - cab.x, hail.y - cab.y) < HAIL_RANGE) {
       if (hailShown(time, hail.id)) {
