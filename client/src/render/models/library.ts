@@ -1,5 +1,6 @@
 import type { Object3D } from "three";
 import { loadModel } from "../assets.ts";
+import type { PropAtlasSize } from "../quality.ts";
 import { loadCrowdAtlas } from "./crowdMaterial.ts";
 
 export const CROWD_FIGURES = [
@@ -24,9 +25,9 @@ export type ModelFile = (typeof MODEL_FILES)[number];
 const scenes = new Map<ModelFile, Object3D>();
 let loading: Promise<void> | undefined;
 
-export function loadLibrary(): Promise<void> {
+export function loadLibrary(crowdAtlas: PropAtlasSize): Promise<void> {
   loading ??= Promise.all([
-    loadCrowdAtlas(),
+    loadCrowdAtlas(crowdAtlas),
     ...MODEL_FILES.map((file) =>
       loadModel(file).then(
         (scene) => void scenes.set(file, scene),
@@ -35,6 +36,10 @@ export function loadLibrary(): Promise<void> {
     ),
   ]).then(() => undefined);
   return loading;
+}
+
+export function modelExtras(file: ModelFile): Record<string, unknown> | undefined {
+  return scenes.get(file)?.userData.extras as Record<string, unknown> | undefined;
 }
 
 export function modelNode(file: ModelFile, name: string): Object3D | undefined {

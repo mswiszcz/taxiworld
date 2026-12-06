@@ -1,8 +1,10 @@
 import { Color, DoubleSide, MeshStandardMaterial, SRGBColorSpace } from "three";
 import type { TextureLoad } from "../adView.ts";
 import { loadKtx2 } from "../ktx2.ts";
+import type { PropAtlasSize } from "../quality.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
 
+const SMALLEST_ATLAS = 512;
 const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
 const ZONE_PARS = `
@@ -31,9 +33,14 @@ crowdMaterial.onBeforeCompile = (shader) => {
     .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= vZoneTint;");
 };
 
-export async function loadCrowdAtlas(load: TextureLoad = loadKtx2): Promise<void> {
+export async function loadCrowdAtlas(
+  size: PropAtlasSize,
+  load: TextureLoad = loadKtx2,
+): Promise<void> {
   try {
-    const texture = await load(`${import.meta.env.BASE_URL}textures/crowd-512.ktx2`);
+    const texture = await load(
+      `${import.meta.env.BASE_URL}textures/crowd-${Math.max(size, SMALLEST_ATLAS)}.ktx2`,
+    );
     texture.colorSpace = SRGBColorSpace;
     texture.flipY = false;
     crowdMaterial.map = texture;

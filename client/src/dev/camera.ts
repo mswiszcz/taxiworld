@@ -129,7 +129,7 @@ async function start(): Promise<void> {
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
-      (shot || params.day) && loadLibrary(),
+      (shot || params.day) && loadLibrary(quality.propAtlas),
     ]);
   } finally {
     releaseKtx2();
