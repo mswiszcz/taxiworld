@@ -14,6 +14,7 @@ import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
+import type { QualityProfile } from "../render/quality.ts";
 import { WorldView, type Jumper } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
@@ -94,7 +95,8 @@ export function cameraActors(
   shot: CameraShot,
   world: CollisionWorld,
   roads: readonly Road[],
-  fullCabBuilds: number,
+  quality: QualityProfile,
+  eye: Vector3,
   kit: PersonaKit,
   events: readonly CityEvent[],
 ) {
@@ -126,8 +128,17 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events);
+  const actors = new WorldView(
+    world,
+    roads,
+    0,
+    quality.fullCabBuilds,
+    quality.trafficWheelRange,
+    kit,
+    events,
+  );
   actors.update({
+    eye,
     time: CAPTURE_TIME,
     dt: 0,
     own: {

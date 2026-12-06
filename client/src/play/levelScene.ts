@@ -109,6 +109,7 @@ export class LevelScene {
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
+      quality.trafficWheelRange,
       kit,
       events,
     );

@@ -15,6 +15,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 
 const BRAKE_LAMP = "light_brake";
 const BRAKE_BOOST = 3.4;
+const WHEEL_NODE = /_wheel_/;
 
 export const tintMaterial = withVertexAo(
   reflectSky(
@@ -30,7 +31,11 @@ tintMaterial.onBeforeCompile = (shader) => {
   shader.vertexShader = shader.vertexShader
     .replace(
       "#include <common>",
-      "#include <common>\nattribute float tint;\nattribute vec2 glow;\nattribute float brake;\nvarying float vGlow;",
+      "#include <common>\nattribute float tint;\nattribute vec2 glow;\nattribute float brake;\nattribute float wheel;\nvarying float vGlow;",
+    )
+    .replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\ntransformed *= 1.0 - wheel * step(1.5, brake);",
     )
     .replace(
       "#include <color_vertex>",
@@ -38,7 +43,7 @@ tintMaterial.onBeforeCompile = (shader) => {
         "vColor.rgb *= instanceColor.rgb;",
         "vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, tint);",
       )}
-      vGlow = glow.x + glow.y * brake;`,
+      vGlow = glow.x + glow.y * mod(brake, 2.0);`,
     );
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", "#include <common>\nvarying float vGlow;")
@@ -58,6 +63,13 @@ function glowOf(material: MeshStandardMaterial, color: Color): [number, number] 
 
 function tinted(name: string): boolean {
   return name.startsWith("paint");
+}
+
+function onWheel(object: Object3D, root: Object3D): boolean {
+  for (let node: Object3D | null = object; node && node !== root; node = node.parent) {
+    if (WHEEL_NODE.test(node.name)) return true;
+  }
+  return false;
 }
 
 export function bakeTinted(
@@ -90,6 +102,8 @@ export function bakeTinted(
     geometry.setAttribute("tint", new BufferAttribute(new Float32Array(count).fill(tint), 1));
     geometry.setAttribute("glow", new BufferAttribute(glows, 2));
     geometry.setAttribute("ao", ao);
+    const wheel = onWheel(object, root) ? 1 : 0;
+    geometry.setAttribute("wheel", new BufferAttribute(new Float32Array(count).fill(wheel), 1));
     parts.push(geometry);
   });
   const merged = parts.length > 0 ? mergeGeometries(parts, false) : null;
@@ -106,5 +120,6 @@ function standIn(): BufferGeometry {
   box.setAttribute("tint", new BufferAttribute(new Float32Array(count).fill(1), 1));
   box.setAttribute("glow", new BufferAttribute(new Float32Array(count * 2), 2));
   box.setAttribute("ao", new BufferAttribute(new Float32Array(count).fill(1), 1));
+  box.setAttribute("wheel", new BufferAttribute(new Float32Array(count), 1));
   return box;
 }

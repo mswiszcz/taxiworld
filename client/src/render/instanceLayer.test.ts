@@ -29,6 +29,20 @@ describe("InstanceLayer braking", () => {
       expect(brakeValues(geometry, 2)).toEqual([1, 0]);
     });
 
+    describe("with wheels hidden", () => {
+      it("packs both flags in one value", () => {
+        const geometry = new BoxGeometry();
+        const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
+          braking: true,
+        });
+        layer.begin();
+        layer.pushMatrix(identity, undefined, false, true);
+        layer.pushMatrix(identity, undefined, true, true);
+        layer.end();
+        expect(brakeValues(geometry, 2)).toEqual([2, 3]);
+      });
+    });
+
     it("keeps the flags when the layer grows", () => {
       const geometry = new BoxGeometry();
       const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
