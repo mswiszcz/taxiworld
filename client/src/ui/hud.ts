@@ -3,7 +3,6 @@ import type { BoardRow } from "../game/board.ts";
 import {
   formatClock,
   formatCoins,
-  formatDistance,
   formatMoney,
   formatRank,
   itemName,
@@ -62,7 +61,6 @@ export interface HudFrame {
       }
     | undefined;
   objective: Objective;
-  metresLeft: number | undefined;
   lastFare: boolean;
   passengerColor: string | undefined;
   passengerName: string | undefined;
@@ -134,11 +132,6 @@ export class Hud {
   private readonly passengerName = el("span", { class: "hud-passenger-name ink", hidden: true });
   private readonly objectiveTitle = el("span", { class: "hud-objective-title ink" });
   private readonly objectiveDetail = el("span", { class: "hud-objective-detail" });
-  private readonly objectiveDistance = el("span", {
-    class: "hud-objective-distance ink",
-    "aria-hidden": "true",
-    hidden: true,
-  });
   private objectiveColor: string | undefined | null = null;
   private readonly objectiveAvatar = el("span", { class: "hud-objective-avatar" });
   private readonly board = el("ol", {
@@ -210,7 +203,6 @@ export class Hud {
         this.passengerName,
         this.objectiveTitle,
         this.objectiveDetail,
-        this.objectiveDistance,
         this.fareMeter,
       ),
     );
@@ -223,7 +215,11 @@ export class Hud {
       "div",
       { class: "hud-minimap" },
       options.minimap,
-      el("span", { class: "hud-minimap-north", "aria-hidden": "true" }, "N"),
+      el(
+        "span",
+        { class: "hud-minimap-compass", "aria-hidden": "true" },
+        el("span", { class: "hud-minimap-north" }, "N"),
+      ),
     );
     this.root = el(
       "div",
@@ -297,12 +293,7 @@ export class Hud {
     this.renderNitro(frame.nitro);
     this.renderMission(frame.onShift ? frame.mission : undefined);
     this.renderFare(frame.fare);
-    this.renderObjective(
-      frame.objective,
-      frame.passengerColor,
-      frame.passengerName,
-      frame.metresLeft,
-    );
+    this.renderObjective(frame.objective, frame.passengerColor, frame.passengerName);
     this.renderItem(frame.item);
     this.boardWrap.hidden = !frame.boardShown;
     this.renderBoard(frame.board);
@@ -482,17 +473,9 @@ export class Hud {
     objective: Objective,
     color: string | undefined,
     name: string | undefined,
-    metres: number | undefined,
   ): void {
     setText(this.objectiveTitle, objective.title);
     setText(this.objectiveDetail, objective.detail);
-    const distance =
-      objective.kind === "deliver" && metres !== undefined
-        ? `${formatDistance(metres)} left`
-        : undefined;
-    setText(this.objectiveDistance, distance ?? "");
-    this.objectiveDistance.hidden = distance === undefined;
-    this.objectiveDetail.hidden = distance !== undefined;
     const passenger = objective.kind === "deliver" ? name : undefined;
     setText(this.passengerName, passenger ?? "");
     this.passengerName.hidden = passenger === undefined;

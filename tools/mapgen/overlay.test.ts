@@ -1,7 +1,7 @@
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { convertCity } from "./convert.ts";
-import { NO_OVERLAY, buildShortcut, type CityOverlay } from "./overlay.ts";
+import { buildShortcut, type CityOverlay } from "./overlay.ts";
 import { buildConfig, buildNode, buildWay, square } from "./testing/factories.ts";
 
 const level = (): number => 10;
@@ -35,7 +35,6 @@ const elements = [
 const overlay: CityOverlay = {
   bridges: [{ osmWay: 11, width: 4, trim: [0, 20] }],
   passages: [{ osmWay: 30, width: 6 }],
-  archways: [],
   props: [
     { kind: "ramp", position: [100, 40], heading: 0, length: 6, width: 4, height: 1.4 },
     { kind: "bin", position: [-100, 3], heading: 0 },
@@ -132,50 +131,6 @@ describe("convertCity with an overlay", () => {
       expect(smashablesOnHighStreet(plain.props)).not.toEqual([]);
       expect(smashablesOnHighStreet(city.props)).toEqual([]);
       expect(city.shortcuts![1]!.noSmash).toBe(true);
-    });
-  });
-
-  describe("with an archway", () => {
-    const arched = [
-      buildWay(10, { highway: "primary", name: "Arch Road" }, [
-        [-150, 0],
-        [-20, 0],
-      ]),
-      buildWay(11, { highway: "primary", name: "Arch Road", tunnel: "building_passage" }, [
-        [-20, 0],
-        [20, 0],
-      ]),
-      buildWay(12, { highway: "primary", name: "Arch Road" }, [
-        [20, 0],
-        [150, 0],
-      ]),
-      buildWay(20, { building: "yes", height: "20" }, square(0, 0, 20)),
-    ];
-    const convert = (archways: number[]) =>
-      convertCity(arched, buildConfig(200), level, [], undefined, { ...NO_OVERLAY, archways }).city;
-    const blocked = (target: typeof city): boolean =>
-      target.buildings.some((building) => pointInPolygon(0, 0, building.footprint));
-    const reaches = (target: typeof city, x: number): boolean =>
-      target.roads.some((road) => road.points.some((point) => point[0] === x));
-
-    it("drives the road through the building", () => {
-      const open = convert([11]);
-      expect(open.roads.flatMap((road) => road.points.map((point) => point[0]))).toEqual(
-        expect.arrayContaining([-150, 150]),
-      );
-      expect(open.roads).toHaveLength(1);
-      expect(blocked(open)).toBe(false);
-      expect(open.buildings.some((b) => pointInPolygon(0, 15, b.footprint))).toBe(true);
-      expect(open.buildings.some((b) => pointInPolygon(0, -15, b.footprint))).toBe(true);
-    });
-
-    describe("when the way is not listed", () => {
-      it("leaves the gap and the wall", () => {
-        const closed = convert([]);
-        expect(closed.roads).toHaveLength(2);
-        expect(reaches(closed, 150)).toBe(true);
-        expect(blocked(closed)).toBe(true);
-      });
     });
   });
 

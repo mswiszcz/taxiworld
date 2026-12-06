@@ -11,12 +11,16 @@ import type { StampState } from "../game/garage.ts";
 import { placeNames, type LandmarkMark } from "../game/landmarkMarks.ts";
 import {
   cityFrame,
+  depthScale,
   followFrame,
+  groundRow,
+  NORTH_UP,
+  northAngle,
   toFramePoint,
   type MapFrame,
   type MinimapMode,
 } from "../game/minimapMode.ts";
-import { insideDisc, routeOnMap } from "../game/minimapRoute.ts";
+import { FLAG_GLYPH, insideDisc, pinFlag, routeOnMap } from "../game/minimapRoute.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 
 const PIXELS_PER_METRE = 0.5;
@@ -27,6 +31,9 @@ const FOLLOW_VIEWS: Partial<Record<MinimapMode, { metres: number; size: number }
 const FRAME_PADDING_CSS = 24;
 const MAX_PIXEL_RATIO = 2;
 const EDGE_MARGIN = 12;
+const FLAG_RIM = 4;
+const HAZE = "rgba(24, 28, 40, 0.85)";
+const HAZE_DEPTH = 0.42;
 const INK = "#1b1b1f";
 const HUNTING = "#ffc21a";
 const CARRYING = "#3be37a";
@@ -42,7 +49,8 @@ const SHORTCUT_STROKES = [
 const EVENT_DASH = 3;
 const EVENT_END_WIDTH = 2;
 const BACKGROUND = "#3c4456";
-const SEE_THROUGH = "rgba(0, 0, 0, 0.1)";
+const NORTH_PROPERTY = "--minimap-north";
+const STRIP = 2;
 const SEE_THROUGH_ROADS = 0.7;
 const SMALL_CSS_PER_UNIT = 152 / 256;
 const FOLLOW_GLYPH_CSS = 14;
@@ -74,6 +82,7 @@ export interface MinimapState {
   parcels: readonly ParcelView[];
   destination: Vec2 | undefined;
   route: readonly Vec2[];
+  routed: boolean;
   cabs: readonly MinimapCab[];
   landmarks: readonly LandmarkMark[];
 }
@@ -98,6 +107,8 @@ export class Minimap {
   private readonly city: CityData;
   private readonly events: readonly CityEvent[];
   private readonly followLayer: HTMLCanvasElement;
+  private readonly ground: HTMLCanvasElement;
+  private readonly groundContext: CanvasRenderingContext2D;
   private readonly frameLayers = new Map<MinimapMode, HTMLCanvasElement>();
   private readonly observer: ResizeObserver | undefined;
   private size: CssSize = { width: 0, height: 0 };
@@ -106,6 +117,9 @@ export class Minimap {
   private smallCss = SMALL_CSS_PER_UNIT;
   private followCss: number | undefined;
   private markerScale = 1;
+  private north = "";
+  private layout: { scale: number; size: number; layout: GroundLayout } | undefined;
+  private haze: { size: number; fill: CanvasGradient } | undefined;
 
   constructor(city: CityData, events: readonly CityEvent[]) {
     this.city = city;
@@ -116,6 +130,8 @@ export class Minimap {
     this.canvas.setAttribute("aria-label", "Minimap");
     this.context = this.canvas.getContext("2d")!;
     this.followLayer = this.cityLayer(this.followLayerFrame(), 1, true, 1);
+    this.ground = document.createElement("canvas");
+    this.groundContext = this.ground.getContext("2d")!;
     this.resize(FOLLOW_VIEWS.small!.size, FOLLOW_VIEWS.small!.size);
     this.observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.onResize());
@@ -154,18 +170,21 @@ export class Minimap {
     context.save();
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.clearRect(0, 0, width, height);
+    this.pointNorth(northAngle(frame));
     if (follow) {
       context.beginPath();
       context.arc(width / 2, height / 2, width / 2, 0, Math.PI * 2);
       context.clip();
-    }
-    context.fillStyle = this.current === "overlay" ? SEE_THROUGH : BACKGROUND;
-    context.fillRect(0, 0, width, height);
-    if (follow) this.drawFollowLayer(frame.centre, follow.metres, width);
-    else {
-      context.globalAlpha = this.current === "overlay" ? SEE_THROUGH_ROADS : 1;
+      this.drawGround(frame);
+      this.drawHaze(width, height);
+    } else if (this.current === "overlay") {
+      context.globalAlpha = SEE_THROUGH_ROADS;
       context.drawImage(this.frameLayer(frame, scale), 0, 0, width, height);
       context.globalAlpha = 1;
+    } else {
+      context.fillStyle = BACKGROUND;
+      context.fillRect(0, 0, width, height);
+      context.drawImage(this.frameLayer(frame, scale), 0, 0, width, height);
     }
 
     this.landmarks(frame, state.landmarks, css, !follow);
@@ -173,24 +192,35 @@ export class Minimap {
     for (const cab of state.cabs) {
       this.dot(
         toMap([cab.x, cab.y]),
-        cab.bot ? 3 : 4,
+        (cab.bot ? 3 : 4) * depthScale(frame, [cab.x, cab.y]),
         cab.bot ? "rgba(255,255,255,0.5)" : "#ffffff",
       );
     }
     for (const customer of state.customers) {
       const point = toMap([customer.x, customer.y]);
-      this.dot(point, 5, CUSTOMER_HEX[customer.color], true);
+      this.dot(
+        point,
+        5 * depthScale(frame, [customer.x, customer.y]),
+        CUSTOMER_HEX[customer.color],
+        true,
+      );
       if (state.stampCustomers.has(customer.id)) this.ring(point);
     }
     const waypoints =
       state.route.length > 0 ? state.route : state.destination ? [state.destination] : [];
     if (waypoints.length > 0) {
       const route = routeOnMap(frame, state.position, waypoints, follow ? EDGE_MARGIN : undefined);
-      this.route(route.points, state.destination ? CARRYING : HUNTING);
-      if (state.destination) this.flag(route.flag);
+      if (state.routed) this.route(route.points, state.destination ? CARRYING : HUNTING);
+      if (state.destination) {
+        this.flag(follow ? pinFlag(frame, route.flag, FLAG_GLYPH.corners, FLAG_RIM) : route.flag);
+      }
     }
     if (!follow) this.halo(toMap(state.position), css);
-    this.self(toMap(state.position), state.heading, follow ? 1 : FRAME_SELF_SCALE);
+    this.self(
+      toMap(state.position),
+      state.heading - Math.atan2(frame.facing[1], frame.facing[0]) + Math.PI / 2,
+      follow ? 1 : FRAME_SELF_SCALE,
+    );
     context.restore();
   }
 
@@ -231,20 +261,84 @@ export class Minimap {
     return this.smallCss * ratio;
   }
 
-  private drawFollowLayer(centre: Vec2, metres: number, size: number): void {
+  private pointNorth(angle: number): void {
+    const value = `${angle.toFixed(3)}rad`;
+    if (value === this.north) return;
+    this.north = value;
+    this.canvas.parentElement?.style.setProperty(NORTH_PROPERTY, value);
+  }
+
+  private drawGround(frame: MapFrame): void {
+    const { strips, side, ahead, behind, across, along } = this.groundLayout(frame);
+    if (this.ground.width !== across || this.ground.height !== along) {
+      this.ground.width = across;
+      this.ground.height = along;
+    }
+    const cabX = across / 2;
+    const cabY = ahead * PIXELS_PER_METRE;
+    this.paintGround(frame, cabX, cabY, Math.hypot(Math.max(ahead, behind), side));
+    for (const strip of strips) {
+      this.context.drawImage(
+        this.ground,
+        cabX - (strip.metres / 2) * PIXELS_PER_METRE,
+        cabY - strip.top * PIXELS_PER_METRE,
+        strip.metres * PIXELS_PER_METRE,
+        (strip.top - strip.bottom) * PIXELS_PER_METRE,
+        strip.left,
+        strip.row,
+        strip.width,
+        STRIP,
+      );
+    }
+  }
+
+  private drawHaze(width: number, height: number): void {
+    if (this.haze?.size !== height) {
+      const fill = this.context.createLinearGradient(0, 0, 0, height * HAZE_DEPTH);
+      fill.addColorStop(0, HAZE);
+      fill.addColorStop(1, "rgba(24, 28, 40, 0)");
+      this.haze = { size: height, fill };
+    }
+    this.context.fillStyle = this.haze.fill;
+    this.context.fillRect(0, 0, width, height * HAZE_DEPTH);
+  }
+
+  private groundLayout(frame: MapFrame): GroundLayout {
+    const cached = this.layout;
+    if (cached && cached.scale === frame.metresPerPixel && cached.size === frame.width) {
+      return cached.layout;
+    }
+    const layout = groundLayout(frame);
+    this.layout = { scale: frame.metresPerPixel, size: frame.width, layout };
+    return layout;
+  }
+
+  private paintGround(frame: MapFrame, cabX: number, cabY: number, reach: number): void {
+    const context = this.groundContext;
     const { bounds } = this.city;
-    const sourceSize = metres * PIXELS_PER_METRE;
-    this.context.drawImage(
-      this.followLayer,
-      (centre[0] - bounds.minX) * PIXELS_PER_METRE - sourceSize / 2,
-      (bounds.maxY - centre[1]) * PIXELS_PER_METRE - sourceSize / 2,
-      sourceSize,
-      sourceSize,
-      0,
-      0,
-      size,
-      size,
+    const [x, y] = frame.centre;
+    const [cos, sin] = frame.facing;
+    const offsetX = (bounds.minX - x) * PIXELS_PER_METRE;
+    const offsetY = (bounds.maxY - y) * PIXELS_PER_METRE;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.fillStyle = BACKGROUND;
+    context.fillRect(0, 0, this.ground.width, this.ground.height);
+    context.setTransform(
+      sin,
+      -cos,
+      cos,
+      sin,
+      cabX + sin * offsetX - cos * offsetY,
+      cabY - cos * offsetX - sin * offsetY,
     );
+    const left = Math.max(0, Math.floor(-offsetX - reach * PIXELS_PER_METRE));
+    const top = Math.max(0, Math.floor(offsetY - reach * PIXELS_PER_METRE));
+    const right = Math.min(this.followLayer.width, Math.ceil(-offsetX + reach * PIXELS_PER_METRE));
+    const bottom = Math.min(this.followLayer.height, Math.ceil(offsetY + reach * PIXELS_PER_METRE));
+    if (right <= left || bottom <= top) return;
+    const w = right - left;
+    const h = bottom - top;
+    context.drawImage(this.followLayer, left, top, w, h, left, top, w, h);
   }
 
   private frameLayer(frame: MapFrame, scale: number): HTMLCanvasElement {
@@ -264,6 +358,9 @@ export class Minimap {
         bounds.minX + width / PIXELS_PER_METRE / 2,
         bounds.maxY - height / PIXELS_PER_METRE / 2,
       ],
+      facing: NORTH_UP,
+      tilt: 0,
+      depth: Infinity,
       metresPerPixel: 1 / PIXELS_PER_METRE,
       width,
       height,
@@ -369,7 +466,9 @@ export class Minimap {
       : marks.filter((mark) => insideDisc(frame, toFramePoint(frame, mark.position), EDGE_MARGIN));
     const anchors = shown.map((mark) => toFramePoint(frame, mark.position));
     const glyphCss = named ? FRAME_GLYPH_CSS : FOLLOW_GLYPH_CSS;
-    shown.forEach((mark, i) => this.glyph(anchors[i]!, mark.state, glyphCss / css));
+    shown.forEach((mark, i) =>
+      this.glyph(anchors[i]!, mark.state, (glyphCss / css) * depthScale(frame, mark.position)),
+    );
     if (!named) return;
     const nameSize = NAME_CSS / css;
     context.font = `700 ${nameSize}px system-ui, sans-serif`;
@@ -537,14 +636,14 @@ export class Minimap {
 
   private flag(point: Vec2): void {
     this.marker(point, this.markerScale, (context) => {
-      const cell = 4;
+      const { cell, pole, cloth } = FLAG_GLYPH;
       context.fillStyle = INK;
-      context.fillRect(-1.5, -20, 3, 21);
-      context.fillRect(0, -21, cell * 4 + 2, cell * 3 + 2);
+      context.fillRect(...pole);
+      context.fillRect(...cloth);
       for (let row = 0; row < 3; row++) {
         for (let column = 0; column < 4; column++) {
           context.fillStyle = (row + column) % 2 === 0 ? "#ffffff" : INK;
-          context.fillRect(1 + column * cell, -20 + row * cell, cell, cell);
+          context.fillRect(cloth[0] + 1 + column * cell, cloth[1] + 1 + row * cell, cell, cell);
         }
       }
     });
@@ -575,4 +674,57 @@ export class Minimap {
       context.fill();
     });
   }
+}
+
+interface GroundStrip {
+  row: number;
+  left: number;
+  width: number;
+  top: number;
+  bottom: number;
+  metres: number;
+}
+
+interface GroundLayout {
+  strips: GroundStrip[];
+  side: number;
+  ahead: number;
+  behind: number;
+  across: number;
+  along: number;
+}
+
+function groundLayout(frame: MapFrame): GroundLayout {
+  const strips = groundStrips(frame);
+  const side = Math.max(...strips.map((strip) => strip.metres / 2));
+  const ahead = strips[0]!.top;
+  const behind = -strips.at(-1)!.bottom;
+  return {
+    strips,
+    side,
+    ahead,
+    behind,
+    across: Math.ceil(2 * side * PIXELS_PER_METRE),
+    along: Math.ceil((ahead + behind) * PIXELS_PER_METRE),
+  };
+}
+
+function groundStrips(frame: MapFrame): GroundStrip[] {
+  const radius = frame.width / 2;
+  const strips: GroundStrip[] = [];
+  for (let row = 0; row < frame.height; row += STRIP) {
+    const nearest = Math.min(Math.abs(row - radius), Math.abs(row + STRIP - radius));
+    const inside = row < radius && row + STRIP > radius ? 0 : nearest;
+    const half = Math.min(radius, Math.sqrt(radius * radius - inside * inside) + 1);
+    const width = 2 * half;
+    strips.push({
+      row,
+      left: radius - half,
+      width,
+      top: groundRow(frame, row).forward,
+      bottom: groundRow(frame, row + STRIP).forward,
+      metres: width * frame.metresPerPixel * groundRow(frame, row + STRIP / 2).stretch,
+    });
+  }
+  return strips;
 }

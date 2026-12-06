@@ -44,6 +44,7 @@ import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
+import { measureCab, type CabBounds, type CabSize } from "../cabSize.ts";
 import { box, canvasTexture, paint, REFLECTION, reflectSky, withBakedAo } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
@@ -59,8 +60,17 @@ const BLUR_FROM = 16;
 const BLUR_FULL = 30;
 const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
+const CENTRED_WHEEL = 0.01;
 const REVERSE_GLOW = 3;
-const PLATES: Record<CarId, string> = { cabbie: "TXW-01", roadster: "TXW-02", hatch: "TXW-03" };
+const PLATES: Record<CarId, string> = {
+  cabbie: "TXW-01",
+  roadster: "TXW-02",
+  hatch: "TXW-03",
+  bus: "TXW-04",
+  float: "TXW-05",
+  tuktuk: "TXW-06",
+  icecream: "TXW-07",
+};
 const RIM_SCALES = [1, 1.15, 0.86] as const;
 const GLASS_OPACITY = 0.5;
 const TINTED_OPACITY = 0.72;
@@ -164,7 +174,7 @@ export interface SeatedDriver {
   kit: PersonaKit;
 }
 
-export interface CarRig {
+export interface CarRig extends CabBounds {
   root: Group;
   body: Object3D;
   lateral: number;
@@ -381,9 +391,27 @@ function standIn(carId: CarId): Object3D {
   return model;
 }
 
+const sizes = new Map<CarId, CabSize>();
+const FALLBACK_SIZE: CabSize = { height: 2.24, halfWidth: 1.11 };
+
+export function cabSize(carId: CarId): CabSize {
+  const known = sizes.get(carId);
+  if (known) return known;
+  const model = modelNode(carId, carId);
+  if (!model) return FALLBACK_SIZE;
+  const size = measureCab(model);
+  sizes.set(carId, size);
+  return size;
+}
+
 function wheelRadius(wheel: Object3D | undefined): number {
   if (!wheel) return DEFAULT_WHEEL_RADIUS;
   return new Box3().setFromObject(wheel).getSize(new Vector3()).y / 2 || DEFAULT_WHEEL_RADIUS;
+}
+
+export function discSides(wheelZ: number): number[] {
+  if (Math.abs(wheelZ) < CENTRED_WHEEL) return [1, -1];
+  return [Math.sign(wheelZ)];
 }
 
 function ramp(value: number, from: number, to: number): number {
@@ -437,6 +465,7 @@ export function buildCar(
   const source = modelNode(carId, carId);
   const model = source ? source.clone() : standIn(carId);
   carryAo(model);
+  const { height, halfWidth, halfLength } = measureCab(model);
   fitParts(model, look.parts);
   const owned: { dispose(): void }[] = mergeParts(model);
   root.add(model);
@@ -557,19 +586,24 @@ export function buildCar(
         side: DoubleSide,
       });
       owned.push(material);
-      const disc = new Mesh(geometry, material);
-      const side = Math.sign(spin.getWorldPosition(new Vector3()).z) || 1;
-      disc.position.z = side * DISC_OFFSET;
-      disc.visible = false;
-      spin.add(disc);
+      const faces = discSides(spin.getWorldPosition(new Vector3()).z).map((side) => {
+        const disc = new Mesh(geometry, material);
+        disc.position.z = side * DISC_OFFSET;
+        disc.visible = false;
+        spin.add(disc);
+        return disc;
+      });
       const parts = rims.filter((rim) => rim.parent === spin || rim.parent?.parent === spin);
-      return [{ disc, material, parts }];
+      return [{ faces, material, parts }];
     });
   }
 
   return {
     root,
     body: chassis.children[0]!,
+    height,
+    halfWidth,
+    halfLength,
     get lateral() {
       return suspension.lateralAccel;
     },
@@ -593,8 +627,8 @@ export function buildCar(
         if (wheel.steer) wheel.steer.rotation.y = steerShown * MAX_WHEEL_ANGLE;
       }
       const blur = ramp(Math.abs(spin), BLUR_FROM, BLUR_FULL);
-      for (const { disc, material, parts } of discs) {
-        disc.visible = blur > 0;
+      for (const { faces, material, parts } of discs) {
+        for (const disc of faces) disc.visible = blur > 0;
         material.opacity = blur;
         for (const part of parts) part.visible = blur < BLUR_SWAP;
       }

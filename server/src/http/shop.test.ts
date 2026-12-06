@@ -77,23 +77,27 @@ describe("GET /api/shop", () => {
     expect(response.json()).toEqual({
       balance: 0,
       owned: [],
-      tuning: { cabbie: {}, roadster: {}, hatch: {} },
+      tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
       cosmetics: {},
-      parts: { cabbie: {}, roadster: {}, hatch: {} },
+      parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
       plate: null,
       persona: null,
     });
   });
 
   describe("with a guest", () => {
-    it("shows the guest balance only", async () => {
+    it("shows the guest's own shop state", async () => {
       const guest = await guestToken();
-      await fund(guest.id, 25);
+      await fund(guest.id, 1000);
+      await buy("hornDuck", guest.token);
       const response = await app.inject({
         url: "/api/shop",
         headers: { authorization: `Bearer ${guest.token}` },
       });
-      expect(response.json()).toMatchObject({ balance: 25, owned: [], cosmetics: {} });
+      expect(response.json()).toMatchObject({
+        balance: 1000 - shopPrice("hornDuck"),
+        owned: ["hornDuck"],
+      });
     });
   });
 });
@@ -132,12 +136,32 @@ describe("POST /api/shop/buy", () => {
     expect((await post("/api/shop/buy", {})).statusCode).toBe(400);
   });
 
-  it("refuses guests", async () => {
-    const guest = await guestToken();
-    await fund(guest.id, 1000);
-    const response = await buy("torqueCam", guest.token);
-    expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual({ error: "Register to use the shop" });
+  describe("with a guest", () => {
+    it("sells a cab to the guest", async () => {
+      const guest = await guestToken();
+      await fund(guest.id, 1000);
+      const response = await buy("float", guest.token);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        balance: 1000 - shopPrice("float"),
+        owned: ["float"],
+      });
+      expect(await new LoadoutRepository(database.pool).owned(userId)).toEqual([]);
+    });
+
+    it("refuses a guest without enough coins", async () => {
+      const guest = await guestToken();
+      await fund(guest.id, shopPrice("float") - 1);
+      expect((await buy("float", guest.token)).statusCode).toBe(402);
+      expect(await new LoadoutRepository(database.pool).owned(guest.id)).toEqual([]);
+    });
+  });
+
+  it("refuses to buy a free cab", async () => {
+    await fund(userId, 1000);
+    const response = await buy("cabbie");
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "That cab is free." });
   });
 
   it("never spends the same coins twice", async () => {
@@ -151,7 +175,7 @@ describe("POST /api/shop/buy", () => {
 
 describe("POST /api/shop/equip", () => {
   const loadout = async () =>
-    (await new LoadoutRepository(database.pool).load(userId, false, "cabbie")).loadout;
+    (await new LoadoutRepository(database.pool).load(userId, "cabbie")).loadout;
 
   it("fits a tuning part to one car", async () => {
     await own("torqueCam");
@@ -161,6 +185,10 @@ describe("POST /api/shop/equip", () => {
       cabbie: { engine: "torqueCam" },
       roadster: {},
       hatch: {},
+      bus: {},
+      float: {},
+      tuktuk: {},
+      icecream: {},
     });
     expect(await loadout()).toEqual({ tuning: { engine: "torqueCam" }, cosmetics: {} });
   });
@@ -194,9 +222,29 @@ describe("POST /api/shop/equip", () => {
     expect((await post("/api/shop/equip", payload)).statusCode).toBe(400);
   });
 
-  it("refuses guests", async () => {
-    const guest = await guestToken();
-    expect((await post("/api/shop/equip", { item: "hornDuck" }, guest.token)).statusCode).toBe(403);
+  it("refuses to equip a cab", async () => {
+    await own("bus");
+    for (const item of ["bus", "cabbie"]) {
+      const response = await post("/api/shop/equip", { item, car: "cabbie" });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "Unknown item" });
+    }
+  });
+
+  describe("with a guest", () => {
+    it("equips what the guest bought", async () => {
+      const guest = await guestToken();
+      expect((await post("/api/shop/equip", { item: "hornDuck" }, guest.token)).statusCode).toBe(
+        403,
+      );
+      await fund(guest.id, shopPrice("hornDuck"));
+      await buy("hornDuck", guest.token);
+      const response = await post("/api/shop/equip", { item: "hornDuck" }, guest.token);
+      expect(response.statusCode).toBe(200);
+      expect(response.json().cosmetics).toEqual({ horn: "hornDuck" });
+      const unequipped = await post("/api/shop/unequip", { kind: "horn" }, guest.token);
+      expect(unequipped.json().cosmetics).toEqual({});
+    });
   });
 
   describe("with a body-kit part", () => {
@@ -207,6 +255,10 @@ describe("POST /api/shop/equip", () => {
         cabbie: { hood: "hoodScoop" },
         roadster: {},
         hatch: {},
+        bus: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
       });
       expect(response.json().cosmetics).toEqual({});
     });
@@ -221,7 +273,7 @@ describe("POST /api/shop/equip", () => {
     it("leaves it off other cars", async () => {
       await own("hoodScoop");
       await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
-      const roadster = await new LoadoutRepository(database.pool).load(userId, false, "roadster");
+      const roadster = await new LoadoutRepository(database.pool).load(userId, "roadster");
       expect(roadster.loadout.cosmetics).toEqual({});
     });
 
@@ -229,8 +281,7 @@ describe("POST /api/shop/equip", () => {
       const response = await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
       expect(response.statusCode).toBe(403);
       expect(
-        (await new LoadoutRepository(database.pool).load(userId, false, "cabbie")).loadout
-          .cosmetics,
+        (await new LoadoutRepository(database.pool).load(userId, "cabbie")).loadout.cosmetics,
       ).toEqual({});
     });
 
@@ -251,13 +302,13 @@ describe("POST /api/shop/equip", () => {
 describe("a stored plate", () => {
   describe("with text the filter now refuses", () => {
     it("is neither loaded nor shown", async () => {
-      await database.pool.query("INSERT INTO cab_plates (user_id, plate) VALUES ($1, $2)", [
+      await database.pool.query("INSERT INTO cab_plates (owner_id, plate) VALUES ($1, $2)", [
         userId,
         "AB12 CDE",
       ]);
       const loadouts = new LoadoutRepository(database.pool);
-      expect((await loadouts.load(userId, false, "cabbie")).loadout.plate).toBeUndefined();
-      expect((await loadouts.state(userId, false)).plate).toBeNull();
+      expect((await loadouts.load(userId, "cabbie")).loadout.plate).toBeUndefined();
+      expect((await loadouts.state(userId)).plate).toBeNull();
     });
   });
 });
@@ -267,9 +318,9 @@ describe("POST /api/shop/plate", () => {
     const response = await post("/api/shop/plate", { plate: " cab 42 " });
     expect(response.statusCode).toBe(200);
     expect(response.json().plate).toBe("CAB 42");
-    expect(
-      (await new LoadoutRepository(database.pool).load(userId, false, "hatch")).loadout.plate,
-    ).toBe("CAB 42");
+    expect((await new LoadoutRepository(database.pool).load(userId, "hatch")).loadout.plate).toBe(
+      "CAB 42",
+    );
   });
 
   it("replaces an earlier plate", async () => {
@@ -286,9 +337,14 @@ describe("POST /api/shop/plate", () => {
     expect((await post("/api/shop/plate", { plate })).statusCode).toBe(400);
   });
 
-  it("refuses guests", async () => {
-    const guest = await guestToken();
-    expect((await post("/api/shop/plate", { plate: "CAB 1" }, guest.token)).statusCode).toBe(403);
+  describe("with a guest", () => {
+    it("stores the guest's plate", async () => {
+      const guest = await guestToken();
+      expect((await post("/api/shop/plate", { plate: "CAB 1" }, guest.token)).json().plate).toBe(
+        "CAB 1",
+      );
+      expect((await post("/api/shop/plate", { plate: "X" }, guest.token)).statusCode).toBe(400);
+    });
   });
 });
 
@@ -333,11 +389,7 @@ describe("persona items in the shop", () => {
   it("loads a loadout beside an owned item", async () => {
     await own("top_hoodie_grey", "hornDuck");
     await post("/api/shop/equip", { item: "hornDuck" });
-    const { loadout, owned } = await new LoadoutRepository(database.pool).load(
-      userId,
-      false,
-      "cabbie",
-    );
+    const { loadout, owned } = await new LoadoutRepository(database.pool).load(userId, "cabbie");
     expect(loadout.cosmetics).toEqual({ horn: "hornDuck" });
     expect(owned).toEqual(new Set(["top_hoodie_grey", "hornDuck"]));
   });
@@ -364,7 +416,7 @@ describe("PUT /api/persona", () => {
 
   async function stored(): Promise<string | undefined> {
     const { rows } = await database.pool.query<{ persona: string }>(
-      "SELECT persona FROM personas WHERE user_id = $1",
+      "SELECT persona FROM personas WHERE owner_id = $1",
       [userId],
     );
     return rows[0]?.persona;
@@ -408,11 +460,13 @@ describe("PUT /api/persona", () => {
     expect(await stored()).toBeUndefined();
   });
 
-  it("refuses guests", async () => {
-    const guest = await guestToken();
-    const response = await put(encodePersona(defaultPersona("male")), guest.token);
-    expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual({ error: "Register to use the shop" });
+  describe("with a guest", () => {
+    it("stores the guest's sanitised persona", async () => {
+      const guest = await guestToken();
+      const response = await put(encodePersona(hoodie), guest.token);
+      expect(response.statusCode).toBe(200);
+      expect(response.json().persona).toBe(encodePersona(sanitised));
+    });
   });
 
   it("requires a session", async () => {
@@ -462,34 +516,38 @@ describe("LoadoutRepository.load", () => {
 
   it("drops an item stored as a cosmetic", async () => {
     await database.pool.query(
-      "INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, 'paint', 'top_hoodie_teal')",
+      "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ($1, 'paint', 'top_hoodie_teal')",
       [userId],
     );
-    expect((await repository().load(userId, false, "cabbie")).loadout.cosmetics).toEqual({});
+    expect((await repository().load(userId, "cabbie")).loadout.cosmetics).toEqual({});
   });
 
-  it("gives guests an empty loadout", async () => {
-    expect(await repository().load("guest-1", true, "cabbie")).toEqual({
-      loadout: { tuning: {}, cosmetics: {} },
-      owned: new Set(),
+  it("loads a guest's own loadout", async () => {
+    await database.pool.query(
+      "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ('guest-1', 'horn', 'hornDuck')",
+    );
+    await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ('guest-1', 'bus')");
+    expect(await repository().load("guest-1", "cabbie")).toEqual({
+      loadout: { tuning: {}, cosmetics: { horn: "hornDuck" } },
+      owned: new Set(["bus"]),
     });
   });
 
   it("drops items that are no longer sold", async () => {
     await database.pool.query(
-      `INSERT INTO equipped_tuning (user_id, car, slot, item) VALUES ($1, 'cabbie', 'engine', 'warpDrive'),
+      `INSERT INTO equipped_tuning (owner_id, car, slot, item) VALUES ($1, 'cabbie', 'engine', 'warpDrive'),
          ($1, 'cabbie', 'tyres', 'torqueCam')`,
       [userId],
     );
     await database.pool.query(
-      "INSERT INTO equipped_cosmetics (user_id, kind, item) VALUES ($1, 'paint', 'hornDuck')",
+      "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ($1, 'paint', 'hornDuck')",
       [userId],
     );
     await database.pool.query(
-      "INSERT INTO equipped_parts (user_id, car, slot, item) VALUES ($1, 'cabbie', 'hood', 'rimsDish')",
+      "INSERT INTO equipped_parts (owner_id, car, slot, item) VALUES ($1, 'cabbie', 'hood', 'rimsDish')",
       [userId],
     );
-    expect((await repository().load(userId, false, "cabbie")).loadout).toEqual({
+    expect((await repository().load(userId, "cabbie")).loadout).toEqual({
       tuning: {},
       cosmetics: {},
     });

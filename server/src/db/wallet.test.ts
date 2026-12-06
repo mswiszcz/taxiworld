@@ -40,6 +40,19 @@ describe("WalletRepository#transferOwner", () => {
     });
   });
 
+  describe("with a spend of a dropped reward", () => {
+    it("adds no wallet to an account without one", async () => {
+      await database.pool.query(
+        "INSERT INTO wallet_ledger (owner_id, delta, reason, ref) VALUES ('user-1', 100, 'challenge', 'b')",
+      );
+      await wallet.credit(database.pool, "guest-1", 100, "challenge", "b");
+      await wallet.spend(database.pool, "guest-1", 90, "buy", "hornDuck");
+      await transfer("guest-1", "user-1");
+      const { rows } = await database.pool.query("SELECT 1 FROM wallets");
+      expect(rows).toEqual([]);
+    });
+  });
+
   describe("without guest coins", () => {
     it("leaves the target untouched", async () => {
       await wallet.credit(database.pool, "user-1", 4, "shift", "a");

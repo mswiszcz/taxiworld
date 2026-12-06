@@ -56,6 +56,19 @@ describe("cabLook", () => {
     ]);
   });
 
+  it("gives the chevron band its design", () => {
+    expect(cabLook(build({ decalBand: "bandChevron" })).decals).toEqual([
+      { design: "chevron", color: "#1b1b1f" },
+    ]);
+  });
+
+  describe("with an unknown band", () => {
+    it("keeps the stock checker", () => {
+      const cosmetics = { decalBand: "bandPlaid" } as unknown as CosmeticLoadout;
+      expect(cabLook(build(cosmetics)).decals).toEqual([{ design: "checker", color: "#1b1b1f" }]);
+    });
+  });
+
   it("drops the band when it is switched off", () => {
     expect(cabLook(build({ decalBand: "bandOff" })).decals).toEqual([]);
   });

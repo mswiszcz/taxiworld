@@ -94,6 +94,7 @@ export interface PartySettings {
   bots: PartyBotLevel;
   sharedClock: SharedClockSeconds | null;
   locked: boolean;
+  gps: boolean;
 }
 
 export const DEFAULT_PARTY_SETTINGS: PartySettings = {
@@ -102,6 +103,7 @@ export const DEFAULT_PARTY_SETTINGS: PartySettings = {
   bots: "few",
   sharedClock: null,
   locked: false,
+  gps: true,
 };
 
 function pickIndex(random: () => number, length: number): number {

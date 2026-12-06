@@ -1,5 +1,18 @@
-export type MenuFeature = "items" | "nextShift" | "retry" | "guideArrow" | "minimap";
-export type MenuSetting = "view" | "guideArrow" | "sound";
+import type { CameraView } from "./cameraView.ts";
+
+export interface MenuSettings {
+  view: CameraView;
+  gps?: boolean;
+  partyGpsOff?: boolean;
+  guideArrow?: boolean;
+  muted: boolean;
+}
+
+export type MenuFeature = "items" | "nextShift" | "retry" | "gps" | "guideArrow" | "minimap";
+export type MenuSetting = "view" | "gps" | "guideArrow" | "sound";
+
+export const PARTY_GPS_NOTE = "Off for this party";
+const NEEDS_GPS_NOTE = "Needs GPS";
 
 export interface MenuContext {
   features: readonly MenuFeature[];
@@ -19,7 +32,7 @@ interface SettingRow {
 }
 
 export const MATCH_MENU: MenuContext = {
-  features: ["items", "nextShift", "guideArrow", "minimap"],
+  features: ["items", "nextShift", "gps", "guideArrow", "minimap"],
   note: "The meter keeps running for everyone else.",
   exit: "Back to garage",
 };
@@ -53,6 +66,7 @@ const TOUCH_CONTROLS: readonly ControlRow[] = [
 
 const SETTINGS: readonly SettingRow[] = [
   { setting: "view" },
+  { setting: "gps", needs: "gps" },
   { setting: "guideArrow", needs: "guideArrow" },
   { setting: "sound" },
 ];
@@ -70,4 +84,10 @@ export function controlRows(context: MenuContext, touch: boolean): [string, stri
 
 export function menuSettings(context: MenuContext): MenuSetting[] {
   return offered(SETTINGS, context).map((row) => row.setting);
+}
+
+export function arrowHold(settings: Pick<MenuSettings, "gps" | "partyGpsOff">): string | undefined {
+  if (settings.partyGpsOff) return PARTY_GPS_NOTE;
+  if (settings.gps === false) return NEEDS_GPS_NOTE;
+  return undefined;
 }

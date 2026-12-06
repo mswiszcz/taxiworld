@@ -9,7 +9,11 @@ import {
   type CrazyGamesAuth,
   type CrazyGamesPlayer,
 } from "../auth/crazyGames.ts";
-import { handOverGuest } from "../auth/guestHandover.ts";
+import {
+  handOverGuest,
+  revokeGuestSession,
+  type GuestHandoverRepositories,
+} from "../auth/guestHandover.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import {
   FALLBACK_USERNAME,
@@ -17,12 +21,8 @@ import {
   sanitizeUsername,
   withSuffix,
 } from "../auth/usernames.ts";
-import type { ChallengeRepository } from "../db/challenges.ts";
-import type { PassportRepository } from "../db/passport.ts";
-import type { SchoolRepository } from "../db/school.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
-import type { User, UserRepository } from "../db/users.ts";
-import type { WalletRepository } from "../db/wallet.ts";
+import type { User } from "../db/users.ts";
 import { AUTH_RATE_LIMIT } from "./auth.ts";
 import { guestSessionOf } from "./authenticate.ts";
 
@@ -32,21 +32,17 @@ const SUFFIX_RANGE = [1000, 10_000] as const;
 
 const bodySchema = z.object({ token: z.string().min(1).max(8192) });
 
-export interface CrazyGamesAuthDeps {
+export interface CrazyGamesAuthDeps extends GuestHandoverRepositories {
   pool: Pool;
-  users: UserRepository;
   sessions: SessionStore;
-  wallet: WalletRepository;
-  challenges: ChallengeRepository;
-  passport: PassportRepository;
-  school: SchoolRepository;
   crazyGames: CrazyGamesAuth;
 }
 
 export function registerCrazyGamesAuthRoutes(
   app: FastifyInstance,
-  { pool, users, sessions, wallet, challenges, school, passport, crazyGames }: CrazyGamesAuthDeps,
+  { pool, sessions, crazyGames, ...repositories }: CrazyGamesAuthDeps,
 ): void {
+  const { users } = repositories;
   async function createWithFreeName(client: PoolClient, name: string): Promise<User> {
     for (let attempt = 0; attempt < NAME_ATTEMPTS; attempt++) {
       const candidate = attempt === 0 ? name : withSuffix(name, randomInt(...SUFFIX_RANGE));
@@ -64,17 +60,10 @@ export function registerCrazyGamesAuthRoutes(
     return inTransaction(pool, async (client) => {
       await lockOwner(client, `${PROVIDER}:${userId}`);
       const known = await users.findByIdentity(client, PROVIDER, userId);
-      if (known) return { user: known, created: false };
-      const user = await createWithFreeName(client, name);
-      await users.linkIdentity(client, PROVIDER, userId, user.id);
-      if (guestId)
-        await handOverGuest(
-          client,
-          { users, wallet, challenges, school, passport },
-          guestId,
-          user.id,
-        );
-      return { user, created: true };
+      const user = known ?? (await createWithFreeName(client, name));
+      if (!known) await users.linkIdentity(client, PROVIDER, userId, user.id);
+      if (guestId) await handOverGuest(client, repositories, guestId, user.id);
+      return { user, created: !known };
     });
   }
 
@@ -113,7 +102,7 @@ export function registerCrazyGamesAuthRoutes(
         desired ?? FALLBACK_USERNAME,
         guest?.id,
       );
-      if (created && guest) await sessions.destroy(guest.token);
+      if (guest) await revokeGuestSession(sessions, guest.token, request.log);
       const username = created ? user.username : await followRename(user, desired);
       const response: AuthResponse = {
         token: await sessions.create(user.id),

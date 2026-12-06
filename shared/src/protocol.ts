@@ -64,6 +64,7 @@ export const partySettingsSchema = z
     bots: z.enum(PARTY_BOT_LEVELS),
     sharedClock: z.literal(SHARED_CLOCK_CHOICES).nullable(),
     locked: z.boolean(),
+    gps: z.boolean(),
   })
   .refine((settings) => settings.maps.length === settings.rounds, {
     message: "Pick one map per round",
@@ -668,7 +669,7 @@ export type ServerMessage =
   | SnapshotMessage
   | { t: "events"; events: GameEvent[] }
   | { t: "ads"; ads: AdAssignment[] }
-  | { t: "error"; code: "unauthorized" | "badMessage"; message: string }
+  | { t: "error"; code: "unauthorized" | "badMessage" | "carLocked"; message: string }
   | PartyStateMessage
   | RoundStartMessage
   | RoundEndMessage

@@ -15,6 +15,7 @@ const NAME_KEY = "taxiworld.name";
 const MUTED_KEY = "taxiworld.muted";
 const PARTY_KEY = "taxiworld.party";
 const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
+const GPS_KEY = "taxiworld.gps";
 
 export type Session = AuthResponse;
 
@@ -118,4 +119,12 @@ export function loadGuideArrow(): boolean {
 
 export function saveGuideArrow(shown: boolean): void {
   write(GUIDE_ARROW_KEY, shown);
+}
+
+export function loadGps(): boolean {
+  return read(GPS_KEY) !== false;
+}
+
+export function saveGps(on: boolean): void {
+  write(GPS_KEY, on);
 }

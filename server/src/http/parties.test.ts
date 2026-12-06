@@ -50,9 +50,9 @@ async function newParty(token: string): Promise<string> {
   return response.json().code;
 }
 
-async function joinParty(token: string, party: string): Promise<SocketClient> {
+async function joinParty(token: string, party: string, car = "hatch"): Promise<SocketClient> {
   const client = await connectSocket(url);
-  client.send({ t: "hello", token, party, car: "hatch", persona: TEST_PERSONA });
+  client.send({ t: "hello", token, party, car, persona: TEST_PERSONA });
   return client;
 }
 
@@ -146,6 +146,20 @@ describe("party hello", () => {
     friendClient.socket.close();
   });
 
+  describe("with a cab the player does not own", () => {
+    it("refuses to join", async () => {
+      const host = await guest("Hosty");
+      const code = await newParty(host.token);
+      const client = await joinParty(host.token, code, "bus");
+      expect(await client.next("error")).toEqual({
+        t: "error",
+        code: "carLocked",
+        message: "You don't own that cab",
+      });
+      expect(await client.closed).toBe(CLOSE_CODES.carLocked);
+    });
+  });
+
   describe("with an unknown code", () => {
     it("closes with the party code", async () => {
       const { token } = await guest("Lost");
@@ -167,7 +181,14 @@ describe("party hello", () => {
       await hostClient.next("partyState");
       hostClient.send({
         t: "partySettings",
-        settings: { rounds: 1, maps: ["london"], bots: "off", sharedClock: null, locked: true },
+        settings: {
+          rounds: 1,
+          maps: ["london"],
+          bots: "off",
+          sharedClock: null,
+          locked: true,
+          gps: true,
+        },
       });
       await hostClient.next("partyState", (message) => message.settings.locked);
       const stranger = await joinParty((await guest("Stranger")).token, code);
@@ -248,6 +269,7 @@ describe("full party game", () => {
         bots: "off",
         sharedClock: null,
         locked: true,
+        gps: true,
       },
     });
     await hostClient.next("partyState", (message) => message.settings.rounds === 2);

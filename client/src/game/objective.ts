@@ -1,3 +1,16 @@
+import { formatDistance } from "./format.ts";
+
+export interface DropoffLabel {
+  kicker: string;
+  title: string;
+}
+
+export function dropoffLabel(name: string, metres: number | undefined): DropoffLabel {
+  const title = name.toUpperCase();
+  if (metres === undefined) return { kicker: "DROP-OFF", title };
+  return { kicker: `DROP-OFF · ${formatDistance(metres).toUpperCase()}`, title };
+}
+
 export interface ObjectiveFacts {
   onShift: boolean;
   destination: string | undefined;

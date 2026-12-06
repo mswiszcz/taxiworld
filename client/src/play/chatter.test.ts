@@ -2,13 +2,15 @@ import { PerspectiveCamera } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hailShown } from "../game/speech.ts";
 import { toScene } from "../render/coords.ts";
-import { Chatter, hailTarget, type HailTarget, type Viewport } from "./chatter.ts";
+import { Chatter, hailTarget, type ChatterCab, type HailTarget, type Viewport } from "./chatter.ts";
 
 const HAIL_ID = 7;
 const WIDTH = 800;
 const HEIGHT = 600;
 const HEAD_HEIGHT = 2.1;
-const CAB = { x: -10, y: 0, z: 0, heading: 0 };
+const CABBIE_SIZE = { height: 2.07, halfWidth: 1.15 };
+const BUS_SIZE = { height: 3.47, halfWidth: 1.36 };
+const CAB: ChatterCab = { x: -10, y: 0, z: 0, heading: 0, size: CABBIE_SIZE };
 const HAIL: HailTarget = { id: HAIL_ID, x: 0, y: 0, z: 0 };
 const HAIL_CLASS = "speech-bubble tone-hail";
 
@@ -130,6 +132,42 @@ describe("Chatter hail bubble", () => {
       chatter.update(hailTime(), viewAt(), undefined, HAIL);
 
       expect(hailBubbles(chatter)).toHaveLength(0);
+    });
+  });
+});
+
+describe("Chatter rider bubble", () => {
+  const RIDER_CLASS = "speech-bubble tone-rider";
+
+  beforeEach(() => {
+    vi.stubGlobal("document", { createElement: () => new FakeElement() });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function riderAt(cab: ChatterCab) {
+    const chatter = new Chatter();
+    const view = viewAt();
+    chatter.say("board", 3, 0);
+    chatter.update(0.5, view, cab, undefined);
+    const root = chatter.root as unknown as FakeElement;
+    const bubble = root.children.find((node) => node.className === RIDER_CLASS);
+    if (!bubble) throw new Error("no rider bubble shown");
+    return { view, at: translateOf(bubble) };
+  }
+
+  it("sits beside a car-sized cab", () => {
+    const { view, at } = riderAt(CAB);
+    const expected = screenPoint(view, CAB.x, CAB.y - 1.3, CAB.z + 1.9);
+    expect(at.x).toBeCloseTo(expected.x, 0);
+    expect(at.y).toBeCloseTo(expected.y, 0);
+  });
+
+  describe("with a double decker", () => {
+    it("rises with the cab", () => {
+      expect(riderAt({ ...CAB, size: BUS_SIZE }).at.y).toBeLessThan(riderAt(CAB).at.y);
     });
   });
 });

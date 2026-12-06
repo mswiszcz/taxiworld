@@ -1,12 +1,15 @@
-import { MathUtils, PerspectiveCamera, Vector3 } from "three";
+import { Box3, MathUtils, PerspectiveCamera, Ray, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHASE_FRAMINGS } from "../game/framings.ts";
 import {
   ChaseCamera,
   chaseRollTarget,
+  fitFraming,
   type CameraDrive,
   type ChasePose,
   type RollInput,
 } from "./chaseCamera.ts";
+import { CameraObstacles } from "./cameraObstacles.ts";
 import { BodyDynamics } from "./suspension.ts";
 
 const MAX_ROLL = MathUtils.degToRad(3);
@@ -72,6 +75,124 @@ describe("chaseRollTarget", () => {
   it("stays level with reduced motion", () => {
     expect(chaseRollTarget({ ...CRUISE, calm: true })).toBe(0);
   });
+});
+
+describe("fitFraming", () => {
+  const close = CHASE_FRAMINGS.close;
+
+  it("keeps the framing for stock heights", () => {
+    for (const height of [2.05, 2.2, 2.4]) {
+      expect(fitFraming(close, height)).toEqual({ framing: close, pivotHeight: 1.5, raise: 2.2 });
+    }
+  });
+
+  describe("with a taller cab", () => {
+    const fit = fitFraming(close, 3.6);
+
+    it("backs off in proportion", () => {
+      expect(fit.framing.distance).toBeCloseTo(close.distance * 1.5);
+      expect(fit.pivotHeight).toBeCloseTo(2.25);
+    });
+
+    it("looks down over the roof more steeply", () => {
+      expect(fit.framing.height / fit.framing.distance).toBeGreaterThan(
+        close.height / close.distance,
+      );
+    });
+  });
+
+  describe("with a smaller cab", () => {
+    it("closes in", () => {
+      const fit = fitFraming(close, 1.8);
+      expect(fit.framing.distance).toBeLessThan(close.distance);
+      expect(fit.framing.height).toBeLessThan(close.height);
+    });
+  });
+});
+
+describe("ChaseCamera over a tall cab", () => {
+  interface Cab {
+    halfLength: number;
+    halfWidth: number;
+    height: number;
+  }
+  interface Scene {
+    wall?: number;
+    speed?: number;
+  }
+  const HACKNEY: Cab = { halfLength: 2.48, halfWidth: 1.15, height: 2.07 };
+  const TALL_CABS: Record<string, Cab> = {
+    "double decker": { halfLength: 2.96, halfWidth: 1.36, height: 3.47 },
+    "ninety-nine van": { halfLength: 2.56, halfWidth: 1.36, height: 3.66 },
+  };
+  const SCENES: Record<string, Scene> = {
+    "when standing still": {},
+    "when at speed": { speed: 40 },
+    "with a wall close behind": { wall: 1.5 },
+  };
+
+  function view({ halfLength, halfWidth, height }: Cab, { wall, speed = 0 }: Scene) {
+    const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 1000);
+    const behind = -halfLength - (wall ?? 0);
+    const walls =
+      wall === undefined
+        ? undefined
+        : new CameraObstacles([{ ax: behind, ay: -30, bx: behind, by: 30, bottom: 0, top: 30 }]);
+    const chase = new ChaseCamera(camera, () => 0, walls);
+    chase.fit(height);
+    const drive: CameraDrive = { speed, forward: speed, lateral: 0 };
+    for (let frame = 0; frame < 300; frame++) {
+      chase.update({ x: 0, y: 0, z: 0, heading: 0 }, drive, 1 / 60);
+    }
+    camera.updateMatrixWorld();
+    const body = new Box3(
+      new Vector3(-halfLength, 0, -halfWidth),
+      new Vector3(halfLength, height, halfWidth),
+    );
+    const screen = new Box3();
+    for (let corner = 0; corner < 8; corner++) {
+      const point = new Vector3(
+        corner & 1 ? body.max.x : body.min.x,
+        corner & 2 ? body.max.y : body.min.y,
+        corner & 4 ? body.max.z : body.min.z,
+      );
+      screen.expandByPoint(point.project(camera).clampScalar(-1, 1).setZ(0));
+    }
+    const size = screen.getSize(new Vector3());
+    return { share: (size.x * size.y) / 4, road: firstRoad(camera, body, halfLength) };
+  }
+
+  function firstRoad(camera: PerspectiveCamera, body: Box3, nose: number): number {
+    const hit = new Vector3();
+    for (let ahead = 0; ahead <= 120; ahead += 0.5) {
+      const ground = new Vector3(nose + ahead, 0, 0);
+      const onScreen = ground.clone().project(camera);
+      if (Math.abs(onScreen.x) > 1 || Math.abs(onScreen.y) > 1) continue;
+      const toGround = ground.clone().sub(camera.position);
+      const blocked = new Ray(camera.position, toGround.clone().normalize()).intersectBox(
+        body,
+        hit,
+      );
+      if (!blocked || camera.position.distanceTo(hit) >= toGround.length()) return ahead;
+    }
+    return Infinity;
+  }
+
+  for (const [name, cab] of Object.entries(TALL_CABS)) {
+    describe(`with the ${name}`, () => {
+      for (const [when, scene] of Object.entries(SCENES)) {
+        describe(when, () => {
+          it("fills no more than the Hackney", () => {
+            expect(view(cab, scene).share).toBeLessThanOrEqual(view(HACKNEY, scene).share * 1.2);
+          });
+
+          it("shows the road close ahead", () => {
+            expect(view(cab, scene).road).toBeLessThanOrEqual(view(HACKNEY, scene).road * 1.5);
+          });
+        });
+      }
+    });
+  }
 });
 
 describe("ChaseCamera roll", () => {

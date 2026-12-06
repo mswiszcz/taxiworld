@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   TerrainSampler,
   pointInPolygon,
+  type CityData,
   type LatLon,
   type Road,
   type Vec2,
@@ -109,6 +110,20 @@ describe("classifyRoad", () => {
   describe("when the way is a tunnel", () => {
     it("skips it", () => {
       expect(classifyRoad({ highway: "primary", tunnel: "yes" })).toBeNull();
+    });
+  });
+
+  describe("when a street runs through a building passage", () => {
+    it.each(["tertiary", "residential"])("keeps the %s as a road", (highway) => {
+      expect(classifyRoad({ highway, tunnel: "building_passage" })).toMatchObject({
+        bridge: false,
+      });
+    });
+  });
+
+  describe("when a yard runs through a building passage", () => {
+    it.each(["service", "pedestrian"])("skips the %s", (highway) => {
+      expect(classifyRoad({ highway, tunnel: "building_passage" })).toBeNull();
     });
   });
 
@@ -704,6 +719,57 @@ describe("convertCity with a landmark solid", () => {
   describe("without the landmark featured", () => {
     it("adds nothing", () => {
       expect(heightsOf([])).toEqual([]);
+    });
+  });
+});
+
+describe("convertCity with a street under a building", () => {
+  const streetUnder = (tunnel: string) =>
+    convertCity(
+      [
+        buildWay(10, { highway: "primary", name: "Arch Road" }, [
+          [-150, 0],
+          [-20, 0],
+        ]),
+        buildWay(11, { highway: "primary", name: "Arch Road", tunnel }, [
+          [-20, 0],
+          [20, 0],
+        ]),
+        buildWay(12, { highway: "primary", name: "Arch Road" }, [
+          [20, 0],
+          [150, 0],
+        ]),
+        buildWay(20, { building: "yes", height: "20" }, square(0, 0, 20)),
+      ],
+      buildConfig(200),
+      () => 10,
+    ).city;
+  const built = (city: CityData, x: number, y: number): boolean =>
+    city.buildings.some((building) => pointInPolygon(x, y, building.footprint));
+
+  describe("when the way is a building passage", () => {
+    const open = streetUnder("building_passage");
+
+    it("joins the street into one road", () => {
+      expect(open.roads).toHaveLength(1);
+      expect(open.roads[0]!.points.map((point) => point[0])).toEqual(
+        expect.arrayContaining([-150, 150]),
+      );
+    });
+
+    it("clears the carriageway and keeps the piers", () => {
+      expect(built(open, 0, 0)).toBe(false);
+      expect(built(open, 0, 15)).toBe(true);
+      expect(built(open, 0, -15)).toBe(true);
+    });
+  });
+
+  describe("when the way is an underpass", () => {
+    const closed = streetUnder("yes");
+
+    it("leaves the gap and the building", () => {
+      expect(closed.roads).toHaveLength(2);
+      expect(built(closed, 0, 0)).toBe(true);
     });
   });
 });

@@ -32,6 +32,7 @@ export interface ShotDriver {
 
 export interface ShotCab {
   root: Object3D;
+  height: number;
   driver: ShotDriver | undefined;
 }
 

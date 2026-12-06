@@ -23,6 +23,7 @@ let reducedMotion = false;
 
 interface Rig {
   root: Group;
+  height: number;
   model: Group;
   chassis: Group;
   body: Mesh<BoxGeometry, MeshBasicMaterial>;
@@ -46,7 +47,7 @@ class LookingDriver implements ShotDriver {
   }
 }
 
-function buildRig(): Rig {
+function buildRig(height = 2.2): Rig {
   const root = new Group();
   const model = new Group();
   const chassis = new Group();
@@ -74,7 +75,7 @@ function buildRig(): Rig {
   root.position.set(10, 2, -20);
   root.rotation.y = 0.7;
   const driver = new LookingDriver();
-  return { root, model, chassis, body, glass, figure, driver, steering };
+  return { root, height, model, chassis, body, glass, figure, driver, steering };
 }
 
 function director(view: CameraView) {
@@ -100,9 +101,9 @@ function settle(cameraDirector: CameraDirector, rig: Rig, frames = 120) {
   for (let i = 0; i < frames; i++) cameraDirector.update(rig, pose, PARKED, FRAME, false);
 }
 
-function placed(view: CameraView): Vector3 {
+function placed(view: CameraView, height?: number): Vector3 {
   const { camera, director: cameraDirector } = director(view);
-  cameraDirector.update(buildRig(), pose, PARKED, FRAME, false);
+  cameraDirector.update(buildRig(height), pose, PARKED, FRAME, false);
   return camera.position.clone();
 }
 
@@ -128,6 +129,13 @@ describe("CameraDirector chase views", () => {
   it("sits higher in far", () => {
     expect(placed("far").y).toBeGreaterThan(placed("close").y);
     expect(placed("further").y).toBeGreaterThan(placed("far").y);
+  });
+
+  describe("with a double-decker", () => {
+    it("backs off and rises", () => {
+      expect(placed("close", 3.5).x).toBeLessThan(placed("close").x);
+      expect(placed("close", 3.5).y).toBeGreaterThan(placed("close").y);
+    });
   });
 });
 

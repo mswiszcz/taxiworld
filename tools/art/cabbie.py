@@ -12,8 +12,9 @@ from mathutils import Vector  # noqa: E402
 from contract import PART_NODE, art_check, publish, staging  # noqa: E402
 from common import (  # noqa: E402
     Builder,
-    bake_vertex_ao_groups,
+    bake_kit_ao,
     beam,
+    big_wing,
     box,
     chamfer,
     clear_materials,
@@ -29,6 +30,7 @@ from common import (  # noqa: E402
     quad,
     rect,
     reset_scene,
+    wire_rim,
 )
 
 HALF_LENGTH = 2.25
@@ -356,6 +358,9 @@ def spoilers(root, mats):
     lip = Builder()
     lip.add(box((0.2, 1.46, 0.05), (-2.13, 0, 1.235), bevel=0.02, rot=("Y", 0.3)), mats["paint"])
     lip.object("spoiler_1", root)
+    wing = Builder()
+    big_wing(wing, -2.0, 1.2, 1.5, mats["paint"], mats["trim"])
+    wing.object("spoiler_3", root)
 
 
 def mirrors(root, mats):
@@ -449,6 +454,9 @@ def rims(wheel_name, parent, side, mats):
         spokes(split, 6, (0.23, 0.022, 0.03), 0.15, face + side * 0.016, offset, mats["rim"])
     split.add(cylinder(0.07, 0.03, 6, (0, face + side * 0.022, 0), axis="Y"), mats["chrome"])
     split.object(f"rims_2_{tag}", parent)
+    wire = Builder()
+    wire_rim(wire, face, side, 1.0, mats, segments=16)
+    wire.object(f"rims_3_{tag}", parent)
 
 
 def wheel(name, parent, loc, side, mats):
@@ -549,32 +557,11 @@ def unwrap(root):
                     layer.data[index].uv = uv
 
 
-def part_key(obj):
-    while obj is not None:
-        match = PART_NODE.match(obj.name)
-        if match:
-            return match.group(1), int(match.group(2))
-        obj = obj.parent
-    return None
-
-
-def bake_cab_ao(root):
-    meshes = [obj for obj in descendants(root) if obj.type == "MESH"]
-    keys = {obj: part_key(obj) for obj in meshes}
-    stock = [obj for obj in meshes if keys[obj] is None or keys[obj][1] == 0]
-    groups = [(stock, stock)]
-    for slot, variant in sorted({key for key in keys.values() if key and key[1] > 0}):
-        fitted = [obj for obj in meshes if keys[obj] == (slot, variant)]
-        others = [obj for obj in stock if not keys[obj] or keys[obj][0] != slot]
-        groups.append((fitted, others + fitted))
-    bake_vertex_ao_groups(groups)
-
-
 def export_cabbie():
     reset_scene()
     clear_materials()
     root = cabbie()
-    bake_cab_ao(root)
+    bake_kit_ao(root)
     unwrap(root)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in descendants(root):

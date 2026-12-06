@@ -203,6 +203,7 @@ function settings(overrides: Partial<PartySettings> = {}): PartySettings {
     bots: "off",
     sharedClock: null,
     locked: false,
+    gps: true,
     ...overrides,
   };
 }
@@ -419,6 +420,15 @@ describe("Party host commands", () => {
     expect((await stored(party.code))!.settings).toEqual(next);
   });
 
+  it("turns GPS off for every member", async () => {
+    const { party, host } = await hostParty();
+    const guest = seat(party, "guest");
+    party.handle("host", { t: "partySettings", settings: settings({ gps: false }) });
+    expect(host.inbox.last("partyState")!.settings.gps).toBe(false);
+    expect(guest.inbox.last("partyState")!.settings.gps).toBe(false);
+    expect((await stored(party.code))!.settings.gps).toBe(false);
+  });
+
   describe("with unchanged settings", () => {
     it("sends and writes nothing", async () => {
       const { party, host } = await hostParty();
@@ -450,13 +460,14 @@ describe("Party host commands", () => {
 
   describe("from a guest", () => {
     it("answers onlyHost", async () => {
-      const { party } = await hostParty();
+      const { party, host } = await hostParty();
       const guest = seat(party, "guest");
-      party.handle("guest", { t: "partySettings", settings: settings() });
+      party.handle("guest", { t: "partySettings", settings: settings({ gps: false }) });
       party.handle("guest", { t: "startParty" });
       party.handle("guest", { t: "kick", id: "host" });
       expect(errorsOf(guest.inbox)).toEqual(["onlyHost", "onlyHost", "onlyHost"]);
       expect(guest.inbox.last("partyError")!.message).toBe(PARTY_ERRORS.onlyHost.message);
+      expect(host.inbox.last("partyState")!.settings.gps).toBe(true);
       expect(worlds).toHaveLength(0);
     });
   });

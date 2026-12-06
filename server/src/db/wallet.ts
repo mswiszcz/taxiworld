@@ -56,12 +56,14 @@ export class WalletRepository {
   async transferOwner(client: Queryable, fromOwner: string, toOwner: string): Promise<void> {
     const { rows } = await client.query<{ coins: string }>(
       `WITH moved AS (
-         UPDATE wallet_ledger moved SET owner_id = $2
-         WHERE moved.owner_id = $1 AND NOT EXISTS (
-           SELECT 1 FROM wallet_ledger kept
-           WHERE kept.owner_id = $2 AND kept.reason = moved.reason AND kept.ref = moved.ref
-         )
-         RETURNING delta
+         UPDATE wallet_ledger moved
+         SET owner_id = $2, ref = CASE WHEN kept.id IS NULL THEN moved.ref ELSE moved.ref || '#' || moved.id END
+         FROM wallet_ledger guest
+         LEFT JOIN wallet_ledger kept
+           ON kept.owner_id = $2 AND kept.reason = guest.reason AND kept.ref = guest.ref
+         WHERE moved.id = guest.id AND guest.owner_id = $1
+           AND (kept.id IS NULL OR guest.reason = 'buy')
+         RETURNING moved.delta
        )
        SELECT COALESCE(SUM(delta), 0) AS coins FROM moved`,
       [fromOwner, toOwner],
@@ -70,6 +72,13 @@ export class WalletRepository {
     await client.query("DELETE FROM wallets WHERE owner_id = $1", [fromOwner]);
     const coins = Number(rows[0]!.coins);
     if (coins === 0) return;
+    if (coins < 0) {
+      await client.query(
+        "UPDATE wallets SET coins = GREATEST(coins + $2, 0), updated_at = now() WHERE owner_id = $1",
+        [toOwner, coins],
+      );
+      return;
+    }
     await client.query(
       `INSERT INTO wallets (owner_id, coins) VALUES ($1, $2)
        ON CONFLICT (owner_id) DO UPDATE SET coins = wallets.coins + EXCLUDED.coins, updated_at = now()`,

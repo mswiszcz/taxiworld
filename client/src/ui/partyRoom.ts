@@ -19,6 +19,7 @@ import {
   timerHint,
   timerName,
   withBots,
+  withGps,
   withLocked,
   withMap,
   withRounds,
@@ -286,23 +287,53 @@ function timerRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement
   );
 }
 
-function lockRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
-  const { settings } = props.state;
+interface CheckSetting {
+  focus: string;
+  label: string;
+  value: (on: boolean) => string;
+  checked: boolean;
+  change: (on: boolean) => PartySettings;
+}
+
+function checkRow(props: PartyRoomProps, actions: PartyRoomActions, setting: CheckSetting) {
   if (!isHost(props.state, props.selfId)) {
-    return readOnlyRow("Lock party", settings.locked ? "Locked" : "Open");
+    return readOnlyRow(setting.label, setting.value(setting.checked));
   }
+  const id = `party-room-${setting.focus}`;
   const box = el("input", {
-    id: "party-room-lock",
+    id,
     type: "checkbox",
-    "data-focus": "lock",
-    checked: settings.locked,
+    "data-focus": setting.focus,
+    checked: setting.checked,
   });
-  box.addEventListener("change", () => actions.settings(withLocked(settings, box.checked)));
+  box.addEventListener("change", () => actions.settings(setting.change(box.checked)));
   return el(
     "div",
     { class: "party-room-setting" },
-    el("label", { for: "party-room-lock", class: "party-room-check" }, box, "Lock party"),
+    el("label", { for: id, class: "party-room-check" }, box, setting.label),
   );
+}
+
+function lockRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
+  const { settings } = props.state;
+  return checkRow(props, actions, {
+    focus: "lock",
+    label: "Lock party",
+    value: (on) => (on ? "Locked" : "Open"),
+    checked: settings.locked,
+    change: (on) => withLocked(settings, on),
+  });
+}
+
+function gpsRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
+  const { settings } = props.state;
+  return checkRow(props, actions, {
+    focus: "gps",
+    label: "GPS",
+    value: (on) => (on ? "On" : "Off"),
+    checked: settings.gps,
+    change: (on) => withGps(settings, on),
+  });
 }
 
 function settingsSection(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
@@ -321,6 +352,7 @@ function settingsSection(props: PartyRoomProps, actions: PartyRoomActions): HTML
     botsRow(props, actions),
     timerRow(props, actions),
     lockRow(props, actions),
+    gpsRow(props, actions),
   );
 }
 

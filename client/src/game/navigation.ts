@@ -1,4 +1,11 @@
-import type { CustomerView, Landmark, RoadGraph, SelfState, Vec2 } from "@taxiworld/shared";
+import type {
+  CustomerView,
+  Landmark,
+  PartySettings,
+  RoadGraph,
+  SelfState,
+  Vec2,
+} from "@taxiworld/shared";
 import { cumulativeLengths, dedupe, pointAlong, sliceLine } from "../render/cityMath.ts";
 
 export const OFF_ROUTE = 25;
@@ -29,6 +36,10 @@ export interface Guidance {
   route: Route | undefined;
   aim: Vec2;
   along: number;
+}
+
+export function gpsOn(personal: boolean, party: PartySettings | undefined): boolean {
+  return personal && (party?.gps ?? true);
 }
 
 export function bearingTo(from: Vec2, to: Vec2): number {
@@ -162,9 +173,10 @@ export class Navigator {
     self: Pick<SelfState, "fare">,
     landmarks: readonly Landmark[],
     dropoffs: readonly Vec2[],
+    routed: boolean,
   ): Guidance | undefined {
     const target = navigationTarget(self, landmarks, dropoffs);
-    if (!target || !this.graph) {
+    if (!target || !this.graph || !routed) {
       this.setRoute(undefined);
       return target && { target, route: undefined, aim: target.position, along: 0 };
     }

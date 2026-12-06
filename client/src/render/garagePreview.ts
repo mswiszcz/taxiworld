@@ -21,9 +21,9 @@ import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
+import { STOCK_SHOT, figureSpot, previewShot, type PreviewShot } from "./previewStage.ts";
 
 const SPIN_RATE = 0.5;
-const BESIDE_DOOR = new Vector3(0.3, 0, 1.6);
 
 export class GaragePreview {
   private readonly renderer: WebGLRenderer;
@@ -71,8 +71,7 @@ export class GaragePreview {
     floor.receiveShadow = true;
     this.turntable.rotation.y = -0.6;
     this.scene.add(floor, this.turntable);
-    this.camera.position.set(8.5, 3.6, 8.5);
-    this.camera.lookAt(0, 0.9, 0);
+    this.aim(STOCK_SHOT);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
@@ -116,6 +115,13 @@ export class GaragePreview {
     this.lamps = carLamps(this.rig.root);
     this.turntable.add(this.rig.root);
     this.stand(persona);
+    this.figure?.root.position.copy(figureSpot(this.rig));
+    this.aim(previewShot(this.rig));
+  }
+
+  private aim({ eye, target }: PreviewShot): void {
+    this.camera.position.copy(eye);
+    this.camera.lookAt(target);
   }
 
   private stand(persona: Persona): void {
@@ -124,7 +130,6 @@ export class GaragePreview {
     this.shownPersona = encoded;
     this.figure?.dispose();
     this.figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, this.kit);
-    this.figure.root.position.copy(BESIDE_DOOR);
     this.turntable.add(this.figure.root);
   }
 
