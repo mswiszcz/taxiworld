@@ -17,7 +17,7 @@ import { propVariation } from "./vegetation.ts";
 import { withTintMask, withVertexAo } from "./vertexAo.ts";
 
 const RECULL_DISTANCE = 8;
-export const LOD_HYSTERESIS = 6;
+const LOD_HYSTERESIS = RECULL_DISTANCE;
 const SIGNAL_TICKS_PER_SECOND = 4;
 const UP = new Vector3(0, 1, 0);
 

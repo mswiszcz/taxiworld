@@ -8,8 +8,8 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 
-export const isTrafficKind = (kind: string): kind is TrafficRoadKind =>
-  kind in TRAFFIC_METRES_PER_CAR;
+const isTrafficKind = (kind: string): kind is TrafficRoadKind =>
+  Object.hasOwn(TRAFFIC_METRES_PER_CAR, kind);
 export const JOIN_DISTANCE = 2;
 const MIN_CUT_LANE = 25;
 const MIN_NETWORK_SHARE = 0.1;

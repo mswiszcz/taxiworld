@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { BakedModel } from "./modelBake.ts";
 import type { ScatterItem } from "./scatter.ts";
 import { signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
-import { LOD_HYSTERESIS, StreetLife } from "./streetLife.ts";
+import { StreetLife } from "./streetLife.ts";
 
 function geometry(vertices: number): BufferGeometry {
   const result = new BufferGeometry();
@@ -88,21 +88,24 @@ describe("StreetLife", () => {
   });
 
   describe("with the camera hovering at the LOD distance", () => {
-    const inside = 80 + LOD_HYSTERESIS / 2;
-
-    it("keeps a full model until the camera is a margin past the distance", () => {
+    it("keeps a full model while it is just past the distance", () => {
       const { life, vertices } = build([tree]);
       life.update(eye(20));
-      life.update(eye(inside));
+      life.update(eye(83));
       expect(vertices(0)).toBe(NEAR);
-      life.update(eye(80 + LOD_HYSTERESIS + 9));
+    });
+
+    it("swaps a full model once it is well past the distance", () => {
+      const { life, vertices } = build([tree]);
+      life.update(eye(20));
+      life.update(eye(95));
       expect(vertices(0)).toBe(FAR);
     });
 
-    it("keeps a far model until the camera is back inside the distance", () => {
+    it("keeps a far model while it is just past the distance and swaps back inside it", () => {
       const { life, vertices } = build([tree]);
       life.update(eye(120));
-      life.update(eye(inside));
+      life.update(eye(83));
       expect(vertices(0)).toBe(FAR);
       life.update(eye(70));
       expect(vertices(0)).toBe(NEAR);

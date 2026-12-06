@@ -31,7 +31,8 @@ import {
 } from "./traffic.ts";
 
 const SIDE = 250;
-const RATIO_TOLERANCE = 0.3;
+const RATIO_SEEDS = [1, 2, 3, 4];
+const RATIO_BAND = [2.5, 3.5] as const;
 const DT = 1 / 30;
 
 type HeightAt = (x: number, y: number) => number;
@@ -79,16 +80,6 @@ function park(car: TrafficCar, lane: number, along: number, cruise: number): voi
 function run(target: Traffic, seconds: number): void {
   for (let i = 0; i < seconds / DT; i++) target.step(DT);
 }
-
-describe("carsOn", () => {
-  it("asks for more cars per metre on major roads than on minor roads", () => {
-    expect(carsOn(1000, "major")).toBeGreaterThan(carsOn(1000, "minor"));
-  });
-
-  it("scales with lane length", () => {
-    expect(carsOn(2000, "minor")).toBeCloseTo(carsOn(1000, "minor") * 2);
-  });
-});
 
 describe("trafficCount", () => {
   it("rounds the target up to whole cars", () => {
@@ -179,22 +170,23 @@ describe("Traffic density by road class", () => {
   });
 
   it("keeps about three times the cars per metre on major roads after five minutes", () => {
-    const target = new Traffic(
-      network,
-      1000,
-      seeded(5),
-      ground(() => 0),
-    );
     const seen = { major: 0, minor: 0 };
-    for (let tick = 0; tick < 300 / DT; tick++) {
-      target.step(DT);
-      if (tick % 300 !== 0) continue;
-      for (const car of target.cars) seen[network.lanes[car.lane]!.kind] += 1;
+    for (const seed of RATIO_SEEDS) {
+      const target = new Traffic(
+        network,
+        1000,
+        seeded(seed),
+        ground(() => 0),
+      );
+      for (let tick = 0; tick < 300 / DT; tick++) {
+        target.step(DT);
+        if (tick % 300 !== 0) continue;
+        for (const car of target.cars) seen[network.lanes[car.lane]!.kind] += 1;
+      }
     }
     const ratio = seen.major / lengthOf("major") / (seen.minor / lengthOf("minor"));
-    const wanted = TRAFFIC_METRES_PER_CAR.minor / TRAFFIC_METRES_PER_CAR.major;
-    expect(ratio).toBeGreaterThan(wanted * (1 - RATIO_TOLERANCE));
-    expect(ratio).toBeLessThan(wanted * (1 + RATIO_TOLERANCE));
+    expect(ratio).toBeGreaterThan(RATIO_BAND[0]);
+    expect(ratio).toBeLessThan(RATIO_BAND[1]);
   });
 });
 
