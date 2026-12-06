@@ -14,6 +14,7 @@ import {
 import type { DecalPlacement } from "./decalLayout.ts";
 import {
   boxHatch,
+  dropBlockedManholes,
   kerbDecals,
   laneArrows,
   turnsFor,
@@ -469,7 +470,7 @@ export function roadMarkings(roads: readonly Road[]): MarkingLayout {
     }
   });
   for (const junction of junctions.values()) decals.push(...crossingHatch(junction));
-  return { strips, decals };
+  return { strips, decals: dropBlockedManholes(decals, strips) };
 }
 
 export function freeIntervals(

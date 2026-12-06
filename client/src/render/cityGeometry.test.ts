@@ -1,3 +1,4 @@
+import { uvRect } from "./decalLayout.ts";
 import { describe, expect, it } from "vitest";
 import {
   Color,
@@ -680,15 +681,55 @@ describe("buildCityGeometry", () => {
       for (const lift of lifts) expect(lift).toBeCloseTo(ROAD_LIFT.major + MARKING_LIFT, 4);
     });
 
-    it("samples the decal atlas for every marking vertex", () => {
-      const uv = geometry.markings!.getAttribute("uv");
-      expect(uv.count).toBe(geometry.markings!.getAttribute("position").count);
-      for (let i = 0; i < uv.count; i++) {
-        expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
-        expect(uv.getX(i)).toBeLessThanOrEqual(1);
-        expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
-        expect(uv.getY(i)).toBeLessThanOrEqual(1);
-      }
+    describe("with the decal atlas uvs", () => {
+      const markings = geometry.markings!;
+      const uv = markings.getAttribute("uv");
+      const solid = uvRect("solid");
+      const inSolid = (i: number) =>
+        uv.getX(i) >= solid.u0 &&
+        uv.getX(i) <= solid.u1 &&
+        uv.getY(i) >= solid.v0 &&
+        uv.getY(i) <= solid.v1;
+      const triangles = Array.from({ length: markings.index!.count / 3 }, (_, t) =>
+        [0, 1, 2].map((k) => markings.index!.getX(t * 3 + k)),
+      );
+
+      it("gives every marking vertex a uv inside the atlas", () => {
+        expect(uv.count).toBe(markings.getAttribute("position").count);
+        for (let i = 0; i < uv.count; i++) {
+          expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
+          expect(uv.getX(i)).toBeLessThanOrEqual(1);
+          expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
+          expect(uv.getY(i)).toBeLessThanOrEqual(1);
+        }
+      });
+
+      it("points plain strips at the solid cell", () => {
+        const solidVertices = triangles.filter((corners) => corners.every(inSolid));
+        expect(solidVertices.length).toBeGreaterThan(0);
+        for (const corners of triangles) {
+          expect(corners.every(inSolid) || corners.every((i) => !inSolid(i))).toBe(true);
+        }
+      });
+
+      it("cuts art decals into pieces of at most 3 m", () => {
+        const position = markings.getAttribute("position");
+        const art = triangles.filter((corners) => !corners.some(inSolid));
+        expect(art.length).toBeGreaterThan(0);
+        for (const [a, b, c] of art) {
+          for (const [p, q] of [
+            [a, b],
+            [b, c],
+            [c, a],
+          ] as const) {
+            const length = Math.hypot(
+              position.getX(p!) - position.getX(q!),
+              position.getZ(p!) - position.getZ(q!),
+            );
+            expect(length).toBeLessThanOrEqual(3);
+          }
+        }
+      });
     });
 
     it("faces decal quads up", () => {

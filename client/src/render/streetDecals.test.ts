@@ -3,6 +3,7 @@ import type { Road, Vec2 } from "@taxiworld/shared";
 import { cumulativeLengths, dedupe } from "./cityMath.ts";
 import {
   boxHatch,
+  dropBlockedManholes,
   kerbDecals,
   laneArrows,
   turnsFor,
@@ -319,6 +320,51 @@ describe("zebraDecals", () => {
   });
 });
 
+describe("dropBlockedManholes", () => {
+  const road = { kind: "minor", width: 6, bridge: false } as const;
+  const at = (kind: "manhole" | "gully" | "arrow", centre: Vec2) => ({
+    kind,
+    centre,
+    up: [1, 0] as Vec2,
+    tint: "none" as const,
+    road,
+  });
+  const dash = {
+    points: [
+      [0, 0],
+      [4.5, 0],
+    ] as Vec2[],
+    width: 0.4,
+  };
+
+  it("keeps a manhole in clear road", () => {
+    expect(dropBlockedManholes([at("manhole", [2, 2])], [dash])).toHaveLength(1);
+  });
+
+  it("drops a manhole that touches a line", () => {
+    expect(dropBlockedManholes([at("manhole", [2, 0.4])], [dash])).toEqual([]);
+  });
+
+  it("drops a manhole that lands on an arrow", () => {
+    const arrow = at("arrow", [10, 2]);
+    expect(dropBlockedManholes([arrow, at("manhole", [10.5, 2.3])], [])).toEqual([arrow]);
+  });
+
+  it("keeps a manhole beside an arrow lane", () => {
+    expect(dropBlockedManholes([at("arrow", [10, 2]), at("manhole", [10, 3.4])], [])).toHaveLength(
+      2,
+    );
+  });
+
+  it("leaves gullies alone", () => {
+    expect(dropBlockedManholes([at("gully", [2, 0])], [dash])).toHaveLength(1);
+  });
+
+  it("copes with no paint at all", () => {
+    expect(dropBlockedManholes([], [])).toEqual([]);
+  });
+});
+
 describe("boxHatch", () => {
   const arm = (heading: Vec2, width = 14, kind: "major" | "minor" = "major") => ({
     road: { kind, width, bridge: false },
@@ -357,6 +403,38 @@ describe("boxHatch", () => {
 
   it("is skipped for narrow arms", () => {
     expect(boxHatch([0, 0], cross(5))).toEqual([]);
+  });
+
+  describe("with a junction a little off square", () => {
+    const tilt = (degrees: number): Vec2 => [
+      Math.cos((degrees * Math.PI) / 180),
+      Math.sin((degrees * Math.PI) / 180),
+    ];
+    const skewed = (width: number) => [
+      arm([1, 0], width),
+      arm(tilt(70), width),
+      arm([-1, 0], width),
+      arm(tilt(-110), width),
+    ];
+
+    it.each([7, 12, 20])("keeps every tile corner on both roads at %i m", (width) => {
+      const arms = skewed(width);
+      const tiles = boxHatch([0, 0], arms);
+      expect(tiles.length).toBeGreaterThan(0);
+      for (const tile of tiles) {
+        for (const [cx, cy] of [
+          [-1, -1],
+          [-1, 1],
+          [1, -1],
+          [1, 1],
+        ] as const) {
+          const p: Vec2 = [tile.centre[0] + cx, tile.centre[1] + cy];
+          for (const { heading } of arms) {
+            expect(Math.abs(p[0] * heading[1] - p[1] * heading[0])).toBeLessThanOrEqual(width / 2);
+          }
+        }
+      }
+    });
   });
 
   it("is skipped for a skewed crossing", () => {

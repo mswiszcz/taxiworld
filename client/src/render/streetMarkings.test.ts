@@ -247,6 +247,51 @@ describe("roadMarkings", () => {
       });
     });
 
+    describe("with two stems side by side", () => {
+      const stems = (x: number, gap: number) => [
+        road("minor", [
+          [x - 5, 0],
+          [x, 0],
+          [x + 5, 0],
+        ]),
+        road("minor", [
+          [x, -100],
+          [x, 0],
+        ]),
+        road("minor", [
+          [x + gap - 5, 0],
+          [x + gap, 0],
+          [x + gap + 5, 0],
+        ]),
+        road("minor", [
+          [x + gap, -100],
+          [x + gap, 0],
+        ]),
+      ];
+      const rolls = (x: number, gap: number) =>
+        [x, x + gap].every((at) => hasZebra(findJunctions(stems(x, gap)).get(`${at},0`)!));
+      const atWide = Array.from({ length: 300 }, (_, k) => k * 10).find((x) => rolls(x, 24))!;
+      const atNarrow = Array.from({ length: 300 }, (_, k) => k * 10).find((x) => rolls(x, 18))!;
+
+      it("paints both crossings 24 m apart", () => {
+        const xs = roadMarkings(stems(atWide, 24))
+          .filter((strip) => strip.width > 0.5)
+          .map((strip) => strip.points[0]![0]);
+        expect(xs.some((x) => Math.abs(x - atWide) < 8)).toBe(true);
+        expect(xs.some((x) => Math.abs(x - atWide - 24) < 8)).toBe(true);
+      });
+
+      it("paints only one crossing 18 m apart", () => {
+        const xs = roadMarkings(stems(atNarrow, 18))
+          .filter((strip) => strip.width > 0.5)
+          .map((strip) => strip.points[0]![0]);
+        const near = xs.some((x) => Math.abs(x - atNarrow) < 8);
+        const far = xs.some((x) => Math.abs(x - atNarrow - 18) < 8);
+        expect(near || far).toBe(true);
+        expect(near && far).toBe(false);
+      });
+    });
+
     it("paints zebra stripes across arms", () => {
       const stripes = zebras(zebraAt);
       expect(stripes.length).toBeGreaterThan(0);

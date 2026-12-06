@@ -95,7 +95,7 @@ import {
   type Quad,
   type Span,
 } from "./buildings/quads.ts";
-import { decalQuad, uvRect, type DecalTint } from "./decalLayout.ts";
+import { decalQuads, uvRect, type DecalTint } from "./decalLayout.ts";
 import {
   findJunctions,
   isContinuation,
@@ -2738,10 +2738,11 @@ function buildMarkings(
   }
   for (const decal of decals) {
     if (covered(decal.road, ...decal.centre)) continue;
-    const { corners, uvs } = decalQuad(decal);
     const lift = (decal.road.bridge ? DECK_LIFT : ROAD_LIFT[decal.road.kind]) + MARKING_LIFT;
     const heightAt = decal.road.bridge ? surface.deckHeight : surface.surfaceHeight;
-    builder.quad(corners, uvs, lift, heightAt, new Color(DECAL_TINTS[decal.tint]));
+    const color = new Color(DECAL_TINTS[decal.tint]);
+    for (const { corners, uvs } of decalQuads(decal))
+      builder.quad(corners, uvs, lift, heightAt, color);
   }
   return builder.build();
 }

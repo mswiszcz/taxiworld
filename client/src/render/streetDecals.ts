@@ -1,7 +1,12 @@
 import type { Road, Vec2 } from "@taxiworld/shared";
-import { hash2, pointAlong, tangentAt } from "./cityMath.ts";
+import { SpatialGrid, hash2, pointAlong, tangentAt } from "./cityMath.ts";
 import type { DecalKind, DecalPlacement, DecalRoad, DecalTint } from "./decalLayout.ts";
 import { DECALS } from "./decalLayout.ts";
+
+export interface MarkedStrip {
+  points: readonly Vec2[];
+  width: number;
+}
 
 export interface RoadLine {
   road: Road;
@@ -36,7 +41,7 @@ const END_MARGIN = 2;
 const HATCH_MIN_WIDTH = 7;
 const HATCH_OPPOSITE_DOT = 0.9;
 const HATCH_MAX_DOT = 0.35;
-const HATCH_MARGIN = 2;
+const HATCH_EDGE = 1;
 
 const left = ([x, y]: Vec2): Vec2 => [-y, x];
 
@@ -220,7 +225,14 @@ export interface HatchArm {
 export function boxHatch(centre: Vec2, arms: readonly HatchArm[]): DecalPlacement[] {
   if (!isBoxJunction(arms)) return [];
   const a = arms[0]!;
-  const side = Math.min(...arms.map(({ road }) => road.width)) - HATCH_MARGIN;
+  const reach = Math.min(
+    ...arms.map(({ road, heading }) => {
+      const along = Math.abs(dot(heading, a.heading));
+      const across = Math.abs(heading[0] * a.heading[1] - heading[1] * a.heading[0]);
+      return (road.width / 2 - HATCH_EDGE) / (along + across);
+    }),
+  );
+  const side = 2 * reach;
   const tile = DECALS.hatch.width;
   const count = Math.floor(side / tile);
   const placements: DecalPlacement[] = [];
@@ -233,4 +245,70 @@ export function boxHatch(centre: Vec2, arms: readonly HatchArm[]): DecalPlacemen
     }
   }
   return placements;
+}
+
+const MANHOLE_RADIUS = DECALS.manhole.width / 2;
+
+function distanceToPolyline(point: Vec2, points: readonly Vec2[]): number {
+  let nearest = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1]!;
+    const [bx, by] = points[i]!;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const length2 = dx * dx + dy * dy;
+    const t =
+      length2 === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((point[0] - ax) * dx + (point[1] - ay) * dy) / length2));
+    nearest = Math.min(nearest, Math.hypot(point[0] - ax - dx * t, point[1] - ay - dy * t));
+  }
+  return nearest;
+}
+
+interface Paint {
+  points: readonly Vec2[];
+  half: number;
+}
+
+function footprint({ kind, centre, up }: DecalPlacement): Paint {
+  const { width, height } = DECALS[kind];
+  return {
+    points: [shifted(centre, up, -height / 2), shifted(centre, up, height / 2)],
+    half: width / 2,
+  };
+}
+
+const LANE_PAINT: ReadonlySet<DecalKind> = new Set(["arrow", "arrowTurn"]);
+
+const PAINT_CELL = 8;
+
+export function dropBlockedManholes(
+  decals: readonly DecalPlacement[],
+  strips: readonly MarkedStrip[],
+): DecalPlacement[] {
+  const grid = new SpatialGrid<Paint>(PAINT_CELL);
+  const paints: Paint[] = [
+    ...strips.map(({ points, width }) => ({ points, half: width / 2 })),
+    ...decals.filter(({ kind }) => LANE_PAINT.has(kind)).map(footprint),
+  ];
+  for (const paint of paints) {
+    const xs = paint.points.map(([x]) => x);
+    const ys = paint.points.map(([, y]) => y);
+    const reach = paint.half + MANHOLE_RADIUS;
+    grid.insertBox(
+      Math.min(...xs) - reach,
+      Math.min(...ys) - reach,
+      Math.max(...xs) + reach,
+      Math.max(...ys) + reach,
+      paint,
+    );
+  }
+  return decals.filter(
+    ({ kind, centre }) =>
+      kind !== "manhole" ||
+      [...grid.near(centre[0], centre[1], 0)].every(
+        ({ points, half }) => distanceToPolyline(centre, points) > half + MANHOLE_RADIUS,
+      ),
+  );
 }

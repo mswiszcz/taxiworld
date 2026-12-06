@@ -50,8 +50,8 @@ const arrow: Ink = (x, y) =>
   inBox(x, y, 0, -0.6, 0.12, 0.8) || inHead(x, y, [0, 0.2], [0, 1.4], 0.5) ? WHITE : undefined;
 
 const arrowTurn: Ink = (x, y) =>
-  distanceToSegment(x, y, [0.35, -1.4], [0.35, 0]) < 0.11 ||
-  distanceToSegment(x, y, [0.35, 0], [-0.25, 0.7]) < 0.11 ||
+  distanceToSegment(x, y, [0.35, -1.4], [0.35, 0]) < 0.16 ||
+  distanceToSegment(x, y, [0.35, 0], [-0.25, 0.7]) < 0.16 ||
   inHead(x, y, [-0.18, 0.62], [-0.78, 1.3], 0.5)
     ? WHITE
     : undefined;
@@ -77,9 +77,9 @@ const tactile: Ink = (x, y) => {
 
 const triangle = (t: number) => Math.abs((((t % 1) + 1) % 1) - 0.5) * 4 - 1;
 
-const zigzag: Ink = (x, y) => (Math.abs(x - 0.13 * triangle(y)) < 0.065 ? WHITE : undefined);
+const zigzag: Ink = (x, y) => (Math.abs(x - 0.2 * triangle(y)) < 0.14 ? WHITE : undefined);
 
-const hatch: Ink = (x, y) => ((((x + y) % 1) + 1) % 1 < 0.3 ? WHITE : undefined);
+const hatch: Ink = (x, y) => ((((x + y) % 1) + 1) % 1 < 0.42 ? WHITE : undefined);
 
 const GLYPHS: Record<string, readonly string[]> = {
   L: ["X....", "X....", "X....", "X....", "X....", "X....", "XXXXX"],
@@ -118,32 +118,61 @@ const INKS: Record<DecalKind, Ink> = {
   lookRight,
 };
 
+interface Texel {
+  rgb: Rgb;
+  coverage: number;
+}
+
+function sample(kind: DecalKind, px: number, py: number, pixelsX: number, pixelsY: number): Texel {
+  const { width, height } = DECALS[kind];
+  const sum = [0, 0, 0];
+  let hits = 0;
+  for (let sy = 0; sy < SAMPLES; sy++) {
+    for (let sx = 0; sx < SAMPLES; sx++) {
+      const x = ((px + (sx + 0.5) / SAMPLES) / pixelsX - 0.5) * width;
+      const y = (0.5 - (py + (sy + 0.5) / SAMPLES) / pixelsY) * height;
+      const ink = INKS[kind](x, y);
+      if (!ink) continue;
+      hits++;
+      for (let c = 0; c < 3; c++) sum[c]! += ink[c]!;
+    }
+  }
+  const rgb: Rgb = hits > 0 ? [sum[0]! / hits, sum[1]! / hits, sum[2]! / hits] : WHITE;
+  return { rgb, coverage: hits / (SAMPLES * SAMPLES) };
+}
+
+function nearestOpaque(texels: readonly Texel[], pixelsX: number, at: number): Rgb {
+  const x = at % pixelsX;
+  const y = Math.floor(at / pixelsX);
+  let best: Rgb = WHITE;
+  let bestDistance = Infinity;
+  texels.forEach((texel, i) => {
+    if (texel.coverage === 0) return;
+    const distance = ((i % pixelsX) - x) ** 2 + (Math.floor(i / pixelsX) - y) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = texel.rgb;
+    }
+  });
+  return best;
+}
+
 function paint(atlas: PNG, kind: DecalKind): void {
-  const { col, row, cols, rows, width, height } = DECALS[kind];
+  const { col, row, cols, rows } = DECALS[kind];
   const cell = DECAL_ATLAS_SIZE / DECAL_GRID;
   const pixelsX = cols * cell;
   const pixelsY = rows * cell;
-  let fill: Rgb = WHITE;
-  for (let py = 0; py < pixelsY; py++) {
-    for (let px = 0; px < pixelsX; px++) {
-      const sum = [0, 0, 0];
-      let hits = 0;
-      for (let sy = 0; sy < SAMPLES; sy++) {
-        for (let sx = 0; sx < SAMPLES; sx++) {
-          const x = ((px + (sx + 0.5) / SAMPLES) / pixelsX - 0.5) * width;
-          const y = (0.5 - (py + (sy + 0.5) / SAMPLES) / pixelsY) * height;
-          const ink = INKS[kind](x, y);
-          if (!ink) continue;
-          hits++;
-          for (let c = 0; c < 3; c++) sum[c]! += ink[c]!;
-        }
-      }
-      if (hits > 0) fill = [sum[0]! / hits, sum[1]! / hits, sum[2]! / hits];
-      const at = ((row * cell + py) * DECAL_ATLAS_SIZE + col * cell + px) * 4;
-      fill.forEach((channel, c) => (atlas.data[at + c] = Math.round(channel)));
-      atlas.data[at + 3] = Math.round((hits / (SAMPLES * SAMPLES)) * 255);
-    }
-  }
+  const texels = Array.from({ length: pixelsX * pixelsY }, (_, i) =>
+    sample(kind, i % pixelsX, Math.floor(i / pixelsX), pixelsX, pixelsY),
+  );
+  texels.forEach((texel, i) => {
+    const rgb = texel.coverage > 0 ? texel.rgb : nearestOpaque(texels, pixelsX, i);
+    const px = i % pixelsX;
+    const py = Math.floor(i / pixelsX);
+    const at = ((row * cell + py) * DECAL_ATLAS_SIZE + col * cell + px) * 4;
+    rgb.forEach((channel, c) => (atlas.data[at + c] = Math.round(channel)));
+    atlas.data[at + 3] = Math.round(texel.coverage * 255);
+  });
 }
 
 const atlas = new PNG({ width: DECAL_ATLAS_SIZE, height: DECAL_ATLAS_SIZE });

@@ -30,7 +30,7 @@ export const DECALS: Record<DecalKind, DecalSpec> = {
   manhole: { col: 3, row: 0, cols: 1, rows: 1, width: 0.8, height: 0.8 },
   gully: { col: 4, row: 0, cols: 1, rows: 1, width: 0.4, height: 0.6 },
   tactile: { col: 5, row: 0, cols: 1, rows: 1, width: 1.2, height: 0.5 },
-  zigzag: { col: 6, row: 0, cols: 1, rows: 1, width: 0.5, height: 4 },
+  zigzag: { col: 6, row: 0, cols: 1, rows: 1, width: 0.8, height: 4 },
   hatch: { col: 7, row: 0, cols: 1, rows: 1, width: 2, height: 2 },
   lookRight: { col: 0, row: 1, cols: 4, rows: 1, width: 3.6, height: 0.9 },
 };
@@ -74,23 +74,33 @@ export interface DecalQuad {
 }
 
 const TEXEL_INSET = 0.5;
+const DECAL_SEGMENT = 2;
 
-export function decalQuad({ kind, centre, up, mirror }: DecalPlacement): DecalQuad {
+export function decalQuads({ kind, centre, up, mirror }: DecalPlacement): DecalQuad[] {
   const { width, height } = DECALS[kind];
   const right: Vec2 = [up[1], -up[0]];
-  const corner = (across: number, along: number): Vec2 => [
-    centre[0] + right[0] * across * width + up[0] * along * height,
-    centre[1] + right[1] * across * width + up[1] * along * height,
+  const point = (across: number, along: number): Vec2 => [
+    centre[0] + right[0] * (across - 0.5) * width + up[0] * (along - 0.5) * height,
+    centre[1] + right[1] * (across - 0.5) * width + up[1] * (along - 0.5) * height,
   ];
   const { u0, v0, u1, v1 } = uvRect(kind, TEXEL_INSET);
   const [uLeft, uRight] = mirror ? [u1, u0] : [u0, u1];
-  return {
-    corners: [corner(-0.5, -0.5), corner(0.5, -0.5), corner(0.5, 0.5), corner(-0.5, 0.5)],
-    uvs: [
-      [uLeft, v1],
-      [uRight, v1],
-      [uRight, v0],
-      [uLeft, v0],
-    ],
-  };
+  const uvAt = (across: number, along: number): Vec2 => [
+    uLeft + (uRight - uLeft) * across,
+    v1 + (v0 - v1) * along,
+  ];
+  const columns = Math.ceil(width / DECAL_SEGMENT);
+  const rowsAlong = Math.ceil(height / DECAL_SEGMENT);
+  const quads: DecalQuad[] = [];
+  for (let i = 0; i < columns; i++) {
+    for (let j = 0; j < rowsAlong; j++) {
+      const [a0, a1] = [i / columns, (i + 1) / columns];
+      const [b0, b1] = [j / rowsAlong, (j + 1) / rowsAlong];
+      quads.push({
+        corners: [point(a0, b0), point(a1, b0), point(a1, b1), point(a0, b1)],
+        uvs: [uvAt(a0, b0), uvAt(a1, b0), uvAt(a1, b1), uvAt(a0, b1)],
+      });
+    }
+  }
+  return quads;
 }
