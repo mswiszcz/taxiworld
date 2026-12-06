@@ -686,6 +686,10 @@ Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 
 `ChunkPool` (prop debris) still uses `Math.random`: none of these stages emits chunks.
 
+### Open-sky balance
+
+`render/openSky.ts` (plan 3.11) gives the building and ground shaders a distance term: `openSkyShade(drop)` multiplies the albedo by `1 − drop × smoothstep(60, 120, distance)`. Roof faces (`1 − vUpright`) drop 15 % and slab and plaza pavements 12 %. It moves the `air` preset's share above 0.85 by only 0.1 point, because the bright pixels there are sky and clouds, see [[Low-Poly Fidelity Plan]] 3.11.
+
 ### Look metrics
 
 `window.__camera.look()` renders one frame and measures it the way the art director does ([[Fidelity Gap - Art Direction]]). The values are on the **central crop**: the middle 80 % of the width, below the top 12 % of the height.
