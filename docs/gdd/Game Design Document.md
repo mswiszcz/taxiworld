@@ -131,8 +131,6 @@ Exact numbers: [[Game Rules#Passenger types]].
 
 ### Tips
 
-### Tips
-
 Tips are the style reward. They pay only while carrying (except Poach), build up on the fare, and are lost if the fare fails or is stolen.
 
 | Tip         | Earned by                                                 |

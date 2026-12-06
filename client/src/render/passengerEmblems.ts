@@ -23,7 +23,7 @@ const RIM_WIDTH = 0.06 * SIZE;
 const WHITE = "#ffffff";
 
 export function emblemFor(passenger: PassengerKind): EmblemKind | undefined {
-  return EMBLEM_KINDS.find((kind) => kind === passenger);
+  return passenger !== "regular" && Object.hasOwn(EMBLEM_HEX, passenger) ? passenger : undefined;
 }
 
 type Glyph = (context: CanvasRenderingContext2D, color: string) => void;
