@@ -11,18 +11,18 @@ A full local run on 2026-12-06 (load average 95): 5,855 tests, 3:01 wall, about 
 - Tests that build a whole real city are named `*.city.test.ts` and run in their own vitest project `city`. `npm test` and the remote gate still run every project. `--project client` no longer runs them.
 - One ratchet file per city. It draws the streets once per profile and feeds both the defect check (I1–I7, I9–I11) and the cross-profile check (I8).
 - City test timeouts: 120 s for the building ratchets, 60 s for the river bank tests.
-- PGlite snapshot only if measurement shows it pays: at least half of the per-file setup and at least 0.5 s per file.
+- PGlite snapshot (kept: it pays) only if measurement shows it pays: at least half of the per-file setup and at least 0.5 s per file.
 - No test is deleted for being slow. No baseline count changes.
 
 ## Tasks
 
-| #   | Task                                                      | Tier   | Branch      | Status     | Verified SHA | Next action |
-| --- | --------------------------------------------------------- | ------ | ----------- | ---------- | ------------ | ----------- |
-| A   | `city` project, one ratchet file per city, shared drawing | haiku  | `ts-city`   | merged     | 79253b39     | none        |
-| B   | Measure PGlite start and migrations, snapshot if it pays  | opus   | `ts-db`     | merged     | ae0bac7f     | none        |
-| C   | Docs                                                      | haiku  | integration | dispatched |              | verify      |
-| D   | Review of the merged range                                | sonnet |             | dispatched |              | read report |
-| E   | Remote gate on the merge result                           | lead   |             | blocked    |              | after C, D  |
+| #   | Task                                                      | Tier   | Branch      | Status  | Verified SHA | Next action |
+| --- | --------------------------------------------------------- | ------ | ----------- | ------- | ------------ | ----------- |
+| A   | `city` project, one ratchet file per city, shared drawing | haiku  | `ts-city`   | merged  | 79253b39     | none        |
+| B   | Measure PGlite start and migrations, snapshot if it pays  | opus   | `ts-db`     | merged  | ae0bac7f     | none        |
+| C   | Docs                                                      | haiku  | integration | merged  | 0bdf3339     | none        |
+| D   | Review of the merged range                                | sonnet |             | done    | d01634cd     | none        |
+| E   | Remote gate on the merge result                           | lead   |             | running |              | read result |
 
 ## Measurements
 
@@ -33,7 +33,16 @@ Laptop under load (load average 45–63), so compare ratios.
 
 ## Worker runs
 
-| #   | Tier  | Kind | Task                | Wall time | Outcome | Notes                                                                                                           |
-| --- | ----- | ---- | ------------------- | --------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| 1   | haiku | impl | A city project      | 9 min     | clean   | deleted the old files by explicit list after the brief's glob also matched the new names (brief gap, no effect) |
-| 2   | opus  | impl | B database snapshot | 11 min    | clean   | kept `migrate` on every call so a bad snapshot cannot yield an unmigrated database                              |
+| #   | Tier   | Kind   | Task                | Wall time | Outcome  | Notes                                                                                                                                                        |
+| --- | ------ | ------ | ------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | haiku  | impl   | A city project      | 9 min     | clean    | deleted the old files by explicit list after the brief's glob also matched the new names (brief gap, no effect)                                              |
+| 2   | opus   | impl   | B database snapshot | 11 min    | clean    | kept `migrate` on every call so a bad snapshot cannot yield an unmigrated database                                                                           |
+| 3   | haiku  | docs   | C docs              | 2 min     | clean    | flagged the bare catch around `inject`                                                                                                                       |
+| 4   | sonnet | review | D merged range      | 3 min     | accurate | S1/S2/S3 0/0/7; one fixed by the lead (`vitest.city.config.ts` was outside `client/tsconfig.json`, which worker 1 had reported as type-checked: false claim) |
+
+## Review findings left open
+
+- Under `vitest --watch`, editing a migration that the snapshot already applied leaves tests on the old schema until watch restarts. `vitest run` makes a fresh snapshot every time.
+- `providedSnapshot` catches every `inject` error and falls back to an empty database plus `migrate`: correct results, slower.
+- A killed run can leave `taxiworld-test-db-*` in the OS temp folder.
+- London's four ratchet tests run in one file, so that file is the longest in the suite.
