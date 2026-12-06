@@ -4,7 +4,7 @@ tags:
   - gdd
   - process
 status: living
-updated: 2026-11-23
+updated: 2026-12-06
 ---
 
 # Improvement Loop
@@ -161,13 +161,56 @@ Track L of [[Low-Poly Fidelity Plan#Phase 1 · Light, value and framing (about 1
 - Road value is on target everywhere: lit 0.45–0.47, shade 0.29–0.34 in the palette's blue-violet (`#4B4767`, `#595372` against `#5A5470`). The cab side gains 0.17–0.26 and is now 0.21–0.32 over lit asphalt where the cab is lit.
 - Still short: p95 and the bright share on corner and pickup (0.72–0.75 and 0.4–0.5 %), because both look into the sun and most of their frame is shade; and the saturated share on corner (13 %), where the olive walls belong to the wall track. Traffic meets rows 1, 2 and 5.
 
+### Phase 1 integrated scorecard
+
+All four Phase 1 tracks plus the visual pass (branch `p1-visual`), against `bbbfd1d`. Both builds were captured on a **real GPU** (headed Chrome for Testing, ANGLE Metal, Apple M3 Pro), because SwiftShader draws the storefronts as noise and inflates pickup's dark share by about 2 points. The visual pass raised the sun from about 38° to 53° (`SUN_DIRECTION`), made it paler (`#FFE0B8`), set the fill to 2.75, darkened the road 5 % and the pavement 2 % and halved the paving warmth. It also moved corner's shaded-asphalt probe into the new building shadow, and turned pickup's pavement probe into a sunlit one. Scoring as above, with metrics rounded to two decimals; row 4 calls a road probe navy only below hue 235°, and on low the shaded probes count as lit ground. Images, probes, shimmer and the phone checklist are in [[Phase 1 Review]].
+
+| Preset  | Profile | 1 Key     | 2 Highlights | 3 Darks   | 4 Road    | 5 Saturation | 6 Hero cab | 10 Depth  | Sum              |
+| ------- | ------- | --------- | ------------ | --------- | --------- | ------------ | ---------- | --------- | ---------------- |
+| corner  | desktop | 1 → **3** | 1 → **3**    | 2 → **3** | 1 → **3** | 1            | 1          | 2 → **3** | 9 → **17** / 21  |
+| corner  | phone   | 1 → **3** | 1 → **3**    | 2 → **3** | 1 → **3** | 1            | 1          | 2 → **3** | 9 → **17** / 21  |
+| corner  | low     | 2 → **3** | 2 → **3**    | 3         | 2 → **3** | 1            | 1          | 2 → **3** | 13 → **17** / 21 |
+| pickup  | desktop | 2 → **3** | 1 → **3**    | 2 → **3** | 1 → **3** | 2            | 1          | 2 → **3** | 11 → **18** / 21 |
+| pickup  | phone   | 2 → **3** | 1 → **3**    | 2 → **3** | 1 → **3** | 2            | 1          | 2 → **3** | 11 → **18** / 21 |
+| pickup  | low     | 3         | 2 → **3**    | 2 → **3** | 3         | 2            | 1          | 2 → **3** | 15 → **18** / 21 |
+| traffic | desktop | 3 → **2** | 3            | 2 → **3** | 2 → **3** | 3            | 1          | 3         | 17 → **18** / 21 |
+| traffic | phone   | 3 → **2** | 3            | 2 → **3** | 2 → **3** | 3            | 1          | 3         | 17 → **18** / 21 |
+| traffic | low     | 3 → **2** | 3 → **2**    | 2 → **3** | 2 → **3** | 2 → **3**    | 1          | 3         | 16 → **17** / 21 |
+| air     | desktop | 3 → **2** | 3 → **2**    | 2         | —         | 2            | 1          | 2         | 13 → **11** / 18 |
+| air     | phone   | 2         | 3 → **2**    | 2         | —         | 2            | 1          | 2         | 12 → **11** / 18 |
+| air     | low     | 2         | 3 → **2**    | 2         | —         | 1 → **2**    | 1          | 2         | 11 → **11** / 18 |
+
+| Preset  | Profile | Median L    | p95 L       | L > 0.85       | L < 0.15       | Sat > 0.5       | Calls     | Triangles       | GPU ms      |
+| ------- | ------- | ----------- | ----------- | -------------- | -------------- | --------------- | --------- | --------------- | ----------- |
+| corner  | desktop | 0.26 → 0.50 | 0.63 → 0.83 | 0.0 % → 3.2 %  | 4.6 % → 3.3 %  | 14.2 % → 10.4 % | 239 → 230 | 1.82 M → 0.95 M | 28.1 → 19.7 |
+| corner  | phone   | 0.26 → 0.50 | 0.64 → 0.83 | 0.0 % → 3.1 %  | 3.9 % → 3.2 %  | 14.7 % → 10.9 % | 219 → 209 | 1.61 M → 0.77 M | 7.6 → 3.8   |
+| corner  | low     | 0.40 → 0.49 | 0.73 → 0.84 | 0.8 % → 3.2 %  | 3.1 % → 3.1 %  | 10.3 % → 10.6 % | 140 → 134 | 1.27 M → 0.51 M | 3.9 → 2.7   |
+| pickup  | desktop | 0.39 → 0.55 | 0.63 → 0.85 | 0.1 % → 6.2 %  | 12.4 % → 9.8 % | 24.8 % → 24.6 % | 228 → 219 | 1.83 M → 0.90 M | 29.6 → 20.0 |
+| pickup  | phone   | 0.40 → 0.54 | 0.63 → 0.85 | 0.0 % → 5.8 %  | 11.7 % → 9.5 % | 23.5 % → 24.6 % | 209 → 200 | 1.65 M → 0.76 M | 7.7 → 3.9   |
+| pickup  | low     | 0.44 → 0.53 | 0.75 → 0.85 | 0.1 % → 6.3 %  | 10.2 % → 9.1 % | 22.6 % → 24.6 % | 137 → 133 | 1.33 M → 0.54 M | 3.8 → 2.9   |
+| traffic | desktop | 0.49 → 0.56 | 0.84 → 0.88 | 4.0 % → 8.6 %  | 4.6 % → 3.4 %  | 31.3 % → 34.4 % | 223 → 219 | 1.84 M → 1.18 M | 20.4 → 18.0 |
+| traffic | phone   | 0.50 → 0.56 | 0.84 → 0.88 | 3.9 % → 8.7 %  | 4.1 % → 3.0 %  | 30.6 % → 33.8 % | 199 → 193 | 1.58 M → 0.87 M | 6.9 → 3.7   |
+| traffic | low     | 0.52 → 0.56 | 0.85 → 0.88 | 4.5 % → 9.3 %  | 3.6 % → 3.0 %  | 27.8 % → 33.7 % | 135 → 132 | 1.30 M → 0.60 M | 3.4 → 2.8   |
+| air     | desktop | 0.53 → 0.59 | 0.86 → 0.89 | 6.2 % → 12.7 % | 0.9 % → 0.8 %  | 49.6 % → 58.9 % | 248 → 242 | 1.94 M → 1.32 M | —           |
+| air     | phone   | 0.59 → 0.64 | 0.86 → 0.89 | 6.5 % → 14.5 % | 0.7 % → 0.7 %  | 42.3 % → 52.8 % | 222 → 217 | 1.62 M → 0.95 M | —           |
+| air     | low     | 0.61 → 0.65 | 0.86 → 0.89 | 6.6 % → 14.8 % | 0.5 % → 0.6 %  | 20.1 % → 52.3 % | 146 → 143 | 1.26 M → 0.57 M | —           |
+
+**What changed.**
+
+- The gate passes: rows 1–4 and 10 are 3 on corner and pickup on desktop, phone and low, and phone renders one pass. Some values sit at the edge: pickup desktop median 0.554, corner phone highlights 3.1 %, pickup desktop darks 9.8 %.
+- The higher sun put most of the corner and pickup street in sunlight. That was the missing highlight energy: p95 went from 0.63 to 0.83–0.85.
+- Traffic and air are now overbright (air median 0.59–0.65, 13–15 % above 0.85). Sunlit pavements and roofs sit at L 0.85, and corner and pickup need them there.
+- Rows 5 (corner saturation) and 6 (hero cab size, by decision) still fail.
+- GPU time fell 30 % on desktop and 50 % on phone; triangles roughly halved.
+
 ## Loop log
 
-| Date       | Branch               | Item                                                                        | Before | After                           | Notes                           |
-| ---------- | -------------------- | --------------------------------------------------------------------------- | ------ | ------------------------------- | ------------------------------- |
-| 2026-11-23 | docs/gdd-merge       | GDD merge (v1 + IO v2 → one GDD) and this note                              | —      | —                               | baseline not yet instrumented   |
-| 2026-11-23 | feat/economy         | Measurement, wallet, tuning, shop + cosmetics, challenges + missions, nitro | —      | baseline instrumented           | —                               |
-| 2026-12-05 | feat/fidelity-phase0 | Fidelity Phase 0: look metrics, probes, fx staging, budgets, capture + diff | —      | [[#Phase 0 baseline scorecard]] | look baseline, no visual change |
+| Date       | Branch               | Item                                                                        | Before                    | After                             | Notes                                |
+| ---------- | -------------------- | --------------------------------------------------------------------------- | ------------------------- | --------------------------------- | ------------------------------------ |
+| 2026-11-23 | docs/gdd-merge       | GDD merge (v1 + IO v2 → one GDD) and this note                              | —                         | —                                 | baseline not yet instrumented        |
+| 2026-11-23 | feat/economy         | Measurement, wallet, tuning, shop + cosmetics, challenges + missions, nitro | —                         | baseline instrumented             | —                                    |
+| 2026-12-05 | feat/fidelity-phase0 | Fidelity Phase 0: look metrics, probes, fx staging, budgets, capture + diff | —                         | [[#Phase 0 baseline scorecard]]   | look baseline, no visual change      |
+| 2026-12-06 | feat/fidelity-phase1 | Fidelity Phase 1: light, grade, ground culling, clean walls, camera roll    | corner 9/21, pickup 11/21 | [[#Phase 1 integrated scorecard]] | corner 17/21, pickup 18/21; gate met |
 
 ## Related
 

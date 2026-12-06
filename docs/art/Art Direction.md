@@ -30,14 +30,14 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 | Sky               | painted panorama with white clouds (`tools/art/sky/`); fog and background `#A8D1FD` (`render/environment.ts`)                                                                                                    |
 | London stone      | cream `#F1DDB0`, sandstone `#D9B77E`, Portland `#ECE6D6`                                                                                                                                                         |
 | Townhouse pastels | pink `#F29BB4`, mint `#9FE0C2`, lilac `#B9A7F2`, peach `#FFC79A`, sky `#9CCFF5`, brick `#C8553D`                                                                                                                 |
-| Street            | lilac-grey asphalt `#73717A` on major roads (minor and service a step lighter), lane yellow `#FFD23F`, lane white `#F5F5F5`, warm pavement `#C6BFB5`, kerb with a light top `#E4DCCD` and a dark riser `#67626A` |
+| Street            | lilac-grey asphalt `#6D6B74` on major roads (minor and service a step lighter), lane yellow `#FFD23F`, lane white `#F5F5F5`, warm pavement `#C2BBB1`, kerb with a light top `#E4DCCD` and a dark riser `#67626A` |
 | Nature            | grass `#698C4E`, tree `#4CBB4A` / `#2E9E45`, water `#3FA9F5` → `#1D7FD8`                                                                                                                                         |
 | Accent            | bus red `#E2231A`, UI purple `#5B2BC2`, UI orange `#FF8A00`, success green `#3BE37A`                                                                                                                             |
 
 ## Lighting & rendering (three.js)
 
 - `MeshStandardMaterial` with `flatShading: true`, low metalness, roughness 0.6–0.9; vertex colours where possible to keep draw calls low. Car paint: roughness 0.37, metalness 0.12, reflecting the sky environment, for a toy-glossy look.
-- Hemisphere light (pale lilac `#DCD6E2` sky, warm `#C9A988` ground, intensity 2.8) + one warm directional sun (`#FFD9A8`, intensity 3.0, about 38° elevation) with soft shadows; a graded tone curve (Neutral, then saturation 1.18, contrast 1.06, cool shadows and warm highlights) on every profile, exposure 1.1, sRGB output. Targets: lit road L 0.38–0.48, shaded road 0.26–0.34 and blue-violet, sunlit stone about 0.70 (see [[Fidelity Gap - Art Direction#Look scorecard]]).
+- Hemisphere light (pale lilac `#DCD6E2` sky, warm `#C9A988` ground, intensity 2.75) + one warm directional sun (`#FFE0B8`, intensity 3.0, about 53° elevation from the south-west, a fixed midday) with soft shadows; a graded tone curve (Neutral, then saturation 1.18, contrast 1.06, cool shadows and warm highlights) on every profile, exposure 1.1, sRGB output. Targets: lit road L 0.38–0.48, shaded road 0.26–0.34 and blue-violet, sunlit stone about 0.70 (see [[Fidelity Gap - Art Direction#Look scorecard]]).
 - Post: desktop runs GTAO and bloom on emissive/bright; phone and low render direct. The grade is in the tone curve, so all three match; the vignette is a CSS overlay. Speed lines and FOV kick at high speed.
 - Distance: light-blue linear fog from 300 m, matching the horizon colour.
 

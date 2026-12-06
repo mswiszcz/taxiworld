@@ -176,12 +176,12 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
 const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
-  major: "#73717A",
-  minor: "#7A7881",
-  service: "#827F88",
-  pedestrian: "#CFC8B8",
+  major: "#6D6B74",
+  minor: "#74727B",
+  service: "#7C7981",
+  pedestrian: "#CBC4B4",
 };
-const PAVEMENT_BLEND = new Color("#C6BFB5");
+const PAVEMENT_BLEND = new Color("#C2BBB1");
 const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
 const KERB_SHADE = [
   new Color("#CFC5B6"),
@@ -192,7 +192,7 @@ const KERB_SHADE = [
 const KERB_SHADE_REV = [...KERB_SHADE].reverse();
 const GUTTER_AO = 0.86;
 const MARKING_COLORS: Record<MarkingColor, string> = { white: "#F5F5F5", yellow: "#FFD23F" };
-const FOOTWAY = "#CFC9BE";
+const FOOTWAY = "#CBC5BA";
 const BRIDGE_KERB = "#928C82";
 const FASCIA = "#C0B6A2";
 const CORNICE_COLOR = "#DFD7C6";
@@ -1853,7 +1853,7 @@ class RibbonBuilder {
 }
 
 export const AREA_LIFT = 0.03;
-const AREA_COLORS = { plaza: "#CFC8B8", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
+const AREA_COLORS = { plaza: "#CBC4B4", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
 const AREA_MAX_EDGE = 32;
 const AREA_MIN_EDGE = 6;
 const AREA_ERR = 0.04;
