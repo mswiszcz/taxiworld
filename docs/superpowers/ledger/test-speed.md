@@ -31,6 +31,12 @@ Laptop under load (load average 45–63), so compare ratios.
 - City tests: 15 files, 142 s CPU, 53 s wall before; 5 files, 98 s CPU, 104 s wall after. London's four checks now run in one file, one after another.
 - `startTestDatabase()`: 2.1–2.9 s per call before (`PGlite.create` 1.8–2.5 s, `migrate` 0.2–0.3 s); loading the migrated dump 0.2–0.4 s. Server project 48 s before, 34–41 s after.
 
+## Gate
+
+Remote gate on `97e5be1d` (branch plus main `5e9a0802`): 307 files, 5,857 tests pass, vitest 103 s; typecheck and lint pass. The longest file is `check.london.city.test.ts` at 88 s.
+
+Remote gate on main `5e9a0802` minutes later, for comparison: 317 files, vitest 143 s, 3 failures, all timeouts in the old London files (`riverBank.test.ts` at 20 s, `check.london.desktop` and `check.london.profiles` at 60 s).
+
 ## Worker runs
 
 | #   | Tier   | Kind   | Task                | Wall time | Outcome  | Notes                                                                                                                                                        |
