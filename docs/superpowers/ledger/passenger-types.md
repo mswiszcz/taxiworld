@@ -26,21 +26,23 @@ Made by the lead under a "do not pause to ask" goal on 2026-12-06; the user can 
 
 ## Tasks
 
-| #   | Tier  | Task                                   | Depends    | Status  | Next action |
-| --- | ----- | -------------------------------------- | ---------- | ------- | ----------- |
-| B   | gp    | builder check of the spec              | —          | pending | dispatch    |
-| T1  | haiku | shared contract + compile-through      | B          | pending | dispatch    |
-| T2  | opus  | server rules (spawn, fare, poach, bot) | T1         | pending | wait for T1 |
-| T3  | haiku | client world emblems                   | T1         | pending | wait for T1 |
-| T4  | haiku | client HUD and presentation            | T1         | pending | wait for T1 |
-| P   | haiku | browser preview with screenshots       | T2, T3, T4 | pending | wait        |
-| V   | opus  | visual pass                            | P          | pending | wait        |
-| R   | opus  | review of the merged range             | T2, T3, T4 | pending | wait        |
-| T5  | haiku | docs                                   | R fixes    | pending | wait        |
-| G   | lead  | gate on merge result with main         | all        | pending | wait        |
+| #   | Tier  | Task                                   | Depends    | Status             | Next action   |
+| --- | ----- | -------------------------------------- | ---------- | ------------------ | ------------- |
+| B   | gp    | builder check of the spec              | —          | done               | none          |
+| T1  | haiku | shared contract + compile-through      | B          | merged 639b0f2     | none          |
+| T2  | opus  | server rules (spawn, fare, poach, bot) | T1         | running on 639b0f2 | verify report |
+| T3  | haiku | client world emblems                   | T1         | running on 639b0f2 | verify report |
+| T4  | haiku | client HUD and presentation            | T1         | running on 639b0f2 | verify report |
+| P   | haiku | browser preview with screenshots       | T2, T3, T4 | pending            | wait          |
+| V   | opus  | visual pass                            | P          | pending            | wait          |
+| R   | opus  | review of the merged range             | T2, T3, T4 | pending            | wait          |
+| T5  | haiku | docs                                   | R fixes    | pending            | wait          |
+| G   | lead  | gate on merge result with main         | all        | pending            | wait          |
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                        | Wall time | Outcome  | Notes |
-| --- | ----- | ----- | --------------------------- | --------- | -------- | ----- |
-| 1   | haiku | recon | passenger/fare touch points | 2.5 min   | accurate |       |
+| #   | Tier   | Kind  | Task                        | Wall time | Outcome  | Notes                                                                                                                                                                                               |
+| --- | ------ | ----- | --------------------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku  | recon | passenger/fare touch points | 2.5 min   | accurate |                                                                                                                                                                                                     |
+| 2   | sonnet | check | builder check of the spec   | 2 min     | accurate | 16 findings; fixed: pool keeps dropoffs, tipFactor 0 path, VIP via victim, owner-only events, dropoff tips/next, tourist seen-at-pickup, VIP ×2 and impatient ×2.5 balance, group time bonus halved |
+| 3   | haiku  | impl  | T1 shared contract          | 9 min     | clean    | flagged the roll guard as an equivalent mutant (kept, harmless)                                                                                                                                     |
