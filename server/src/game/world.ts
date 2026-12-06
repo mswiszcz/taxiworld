@@ -101,6 +101,7 @@ export class World {
       tickRate: TICK_RATE,
       resumed: resumed !== null,
       roster: this.simulation.roster(),
+      plate: cab.profile.loadout.plate,
       brokenProps: [...this.simulation.world.brokenProps],
       spec: cab.spec,
       ads: this.ads,

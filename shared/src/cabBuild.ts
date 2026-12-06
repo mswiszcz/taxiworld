@@ -4,7 +4,6 @@ import {
   COSMETIC_KINDS,
   COSMETICS,
   fitsCar,
-  type CosmeticId,
   type CosmeticKind,
   type CosmeticLoadout,
 } from "./cosmetics.ts";
@@ -26,12 +25,26 @@ const PLATE_PATTERN = /^[A-Z0-9][A-Z0-9 -]{0,6}[A-Z0-9]$/;
 const UK_PLATE = /^[A-Z]{2}[0-9]{2} ?[A-Z]{3}$/;
 const BODY_CODES: Record<CabBody, string> = { hackney: "h", london: "l" };
 const BASE = 36;
+const BUILD_VERSION = "1";
+const BUILD_PATTERN = /^1([hl])([0-9a-z]{0,64})$/;
 
-const KIND_ITEMS = Object.fromEntries(
-  COSMETIC_KINDS.map((kind) => [kind, COSMETIC_IDS.filter((id) => COSMETICS[id].kind === kind)]),
-) as Record<CosmeticKind, CosmeticId[]>;
+export function slotItems<Kind extends string, Id extends string>(
+  kinds: readonly Kind[],
+  ids: readonly Id[],
+  kindOf: (id: Id) => Kind,
+): Record<Kind, Id[]> {
+  const items = Object.fromEntries(
+    kinds.map((kind) => [kind, ids.filter((id) => kindOf(id) === kind)]),
+  ) as Record<Kind, Id[]>;
+  for (const kind of kinds) {
+    if (items[kind].length >= BASE) {
+      throw new Error(`Cosmetic kind ${kind} has ${items[kind].length} items; a slot holds 35`);
+    }
+  }
+  return items;
+}
 
-const BUILD_PATTERN = new RegExp(`^([0-9a-z]{${COSMETIC_KINDS.length}})([hl])([A-Z0-9 -]{0,8})$`);
+const KIND_ITEMS = slotItems(COSMETIC_KINDS, COSMETIC_IDS, (id) => COSMETICS[id].kind);
 
 export function plateError(plate: string): string | undefined {
   if (!PLATE_PATTERN.test(plate)) return "Use 2–8 letters, digits, spaces or hyphens.";
@@ -61,26 +74,22 @@ export function cabBuild(
   return { body: shape, cosmetics: kept, plate };
 }
 
-export function encodeBuild({ body, cosmetics, plate }: CabBuild): string {
+export function encodeBuild({ body, cosmetics }: CabBuild): string {
   const slots = COSMETIC_KINDS.map((kind) => {
     const id = cosmetics[kind];
     return id ? (KIND_ITEMS[kind].indexOf(id) + 1).toString(BASE) : "0";
   }).join("");
-  return `${slots}${BODY_CODES[body]}${plate ?? ""}`;
+  return `${BUILD_VERSION}${BODY_CODES[body]}${slots}`;
 }
 
 function decodeBuild(text: string): CabBuild {
-  const [, slots = "", code, plate = ""] = BUILD_PATTERN.exec(text) ?? [];
+  const [, code, slots = ""] = BUILD_PATTERN.exec(text) ?? [];
   const cosmetics: CosmeticLoadout = {};
   COSMETIC_KINDS.forEach((kind, index) => {
     const id = KIND_ITEMS[kind][parseInt(slots[index] ?? "0", BASE) - 1];
     if (id) cosmetics[kind] = id;
   });
-  return {
-    body: code === BODY_CODES.london ? "london" : "hackney",
-    cosmetics,
-    plate: plate && !plateError(plate) ? plate : undefined,
-  };
+  return { body: code === BODY_CODES.london ? "london" : "hackney", cosmetics, plate: undefined };
 }
 
 export const cabBuildSchema = z.string().regex(BUILD_PATTERN).transform(decodeBuild);

@@ -566,7 +566,7 @@ export class Match {
     for (const entry of message.roster) if (entry.net !== message.net) this.prepareCab(entry);
     this.spec = message.spec;
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
-    this.dressOwnCab(this.roster.look(message.net));
+    this.dressOwnCab({ ...this.roster.look(message.net), plate: message.plate });
     this.predictor = undefined;
     this.seq = 0;
     this.cabBuffer.clear();

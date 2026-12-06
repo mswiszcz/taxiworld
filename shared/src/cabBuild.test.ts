@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cabBody, cabBuild, cabBuildSchema, encodeBuild, plateError } from "./cabBuild.ts";
+import {
+  cabBody,
+  cabBuild,
+  cabBuildSchema,
+  encodeBuild,
+  plateError,
+  slotItems,
+} from "./cabBuild.ts";
 import type { CosmeticLoadout } from "./cosmetics.ts";
 
 const FULL: CosmeticLoadout = {
@@ -80,7 +87,7 @@ describe("cabBuild", () => {
 
 describe("encodeBuild", () => {
   it("round-trips through the schema", () => {
-    const build = cabBuild("cabbie", "hackney", FULL, "CAB 42");
+    const build = cabBuild("cabbie", "hackney", FULL, undefined);
     expect(cabBuildSchema.parse(encodeBuild(build))).toEqual(build);
   });
 
@@ -89,9 +96,14 @@ describe("encodeBuild", () => {
     expect(cabBuildSchema.parse(encodeBuild(build))).toEqual(build);
   });
 
+  it("leaves the plate off the wire", () => {
+    const build = cabBuild("cabbie", "hackney", FULL, "CAB 42");
+    expect(cabBuildSchema.parse(encodeBuild(build)).plate).toBeUndefined();
+  });
+
   it("packs a stock build into a short string", () => {
     const text = encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined });
-    expect(text).toMatch(/^0+h$/);
+    expect(text).toMatch(/^1h0+$/);
     expect(text.length).toBeLessThanOrEqual(24);
   });
 });
@@ -99,21 +111,68 @@ describe("encodeBuild", () => {
 describe("cabBuildSchema", () => {
   const stock = encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined });
 
-  it("when an index is unknown falls back to stock", () => {
-    const decoded = cabBuildSchema.parse(`z${stock.slice(1)}`);
-    expect(decoded.cosmetics.paint).toBeUndefined();
+  it("decodes a build string from 2026-12-06", () => {
+    expect(cabBuildSchema.parse("1h22020210001000102000").cosmetics).toEqual({
+      paint: "paintPillarBoxRed",
+      finish: "finishPearl",
+      roofSign: "roofSignLime",
+      horn: "hornDuck",
+      decalGraphic: "graphicFlames",
+      windowTint: "windowTintSmoke",
+      hood: "hoodScoop",
+      rims: "rimsSplit",
+    });
   });
 
-  it("when the plate is a real format drops it", () => {
-    expect(cabBuildSchema.parse(`${stock}AB12 CDE`).plate).toBeUndefined();
+  describe("with an unknown index", () => {
+    it("falls back to stock for that slot", () => {
+      const decoded = cabBuildSchema.parse(`1hz${stock.slice(3)}`);
+      expect(decoded.cosmetics.paint).toBeUndefined();
+    });
+  });
+
+  describe("with slots from a newer server", () => {
+    it("ignores the extra slots", () => {
+      expect(cabBuildSchema.parse(`${stock}1111`).cosmetics).toEqual({});
+    });
+  });
+
+  describe("with slots from an older server", () => {
+    it("treats the missing slots as stock", () => {
+      expect(cabBuildSchema.parse("1l2").cosmetics).toEqual({ paint: "paintPillarBoxRed" });
+    });
   });
 
   it.each([
-    ["a short slot list", "000h"],
+    ["an unknown version", `2${stock.slice(1)}`],
+    ["a build without a version", stock.slice(1)],
     ["an unknown body", stock.replace("h", "x")],
-    ["a long plate", `${stock}ABCDEFGHI`],
-    ["a lower-case plate", `${stock}cab`],
+    ["an upper-case slot", `${stock}A`],
+    ["an overlong slot list", `${stock}${"0".repeat(64)}`],
   ])("rejects %s", (_case, text) => {
     expect(cabBuildSchema.safeParse(text).success).toBe(false);
+  });
+});
+
+describe("slotItems", () => {
+  const kindOf = (id: string) => id.charAt(0);
+
+  it("groups ids by kind in list order", () => {
+    expect(slotItems(["a", "b"], ["a1", "b1", "a2"], kindOf)).toEqual({
+      a: ["a1", "a2"],
+      b: ["b1"],
+    });
+  });
+
+  it("fits 35 ids in a kind", () => {
+    const ids = Array.from({ length: 35 }, (_, i) => `a${i}`);
+    expect(slotItems(["a"], ids, kindOf).a).toHaveLength(35);
+  });
+
+  describe("with 36 ids in a kind", () => {
+    it("throws", () => {
+      const ids = Array.from({ length: 36 }, (_, i) => `a${i}`);
+      expect(() => slotItems(["a"], ids, kindOf)).toThrow("Cosmetic kind a has 36 items");
+    });
   });
 });

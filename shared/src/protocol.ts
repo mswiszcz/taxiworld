@@ -523,6 +523,7 @@ export interface WelcomeMessage {
   tickRate: number;
   resumed: boolean;
   roster: RosterEntry[];
+  plate: string | undefined;
   brokenProps: number[];
   spec: CarSpec;
   ads: AdAssignment[];

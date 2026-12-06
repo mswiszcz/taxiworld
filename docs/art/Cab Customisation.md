@@ -87,6 +87,7 @@ Shared, in `shared/src/cosmetics.ts`:
 - `CAB_BODIES = ["hackney", "london"]`. The London body takes only `roofSign`, `trail`, `horn` and `outfit`.
 - `effectiveCosmetics(car, body, cosmetics, parts)` returns what is drawn: incompatible parts and London-forbidden kinds are dropped.
 - `encodeBuild` / `cabBuildSchema` (zod) pack a build into a short string for the roster.
+- **Append-only ids:** the build string stores each kind by its position in `COSMETIC_KINDS` and each item by its position within its kind in `COSMETIC_IDS`, and portal builds can lag the server. So kinds and ids are never removed or reordered: a new id goes at the end of `COSMETIC_IDS`, a new kind at the end of `COSMETIC_KINDS` (after `PART_SLOTS`, since growing `STYLE_KINDS` would shift every part slot). A kind holds at most 35 items (one base-36 character); `shared/src/cabBuild.ts` throws at load past that.
 - Plate text: `PLATE_PATTERN`, 2–8 characters of A–Z, 0–9, space or hyphen; the current UK format (`AB12 CDE`) is rejected so no real plate can be copied.
 
 ### Persistence
@@ -106,7 +107,9 @@ Shared, in `shared/src/cosmetics.ts`:
 ## How others see your build
 
 - `hello` gains `body`.
-- The server builds the effective build when the cab joins and sends it in the roster entry as `build`: one character per kind (`0` = stock, else the item's index in its kind, base 36), then the body letter (`h`/`l`), then the plate. About 30 bytes per cab, sent with the roster only.
+- The server builds the effective build when the cab joins and sends it in the roster entry as `build`: the version `1`, the body letter (`h` hackney, `l` london), then one base-36 character per `COSMETIC_KINDS` entry (`0` = stock, else the item's index in its kind plus one). About 25 bytes per cab, sent with the roster only.
+- **Forward tolerant:** a client reads the slots it knows and ignores extra trailing ones from a newer server; missing trailing slots are stock. An unknown version shows the stock look.
+- **Plates stay private:** the roster carries no plate, so other players see a blank plate. Your own plate comes back to you alone in `welcome.plate`.
 - Snapshots (`CarView`) are unchanged, so snapshot size does not grow.
 - The client decodes with `cabBuildSchema`; an unknown index falls back to stock.
 

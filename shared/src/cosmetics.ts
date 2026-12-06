@@ -37,6 +37,8 @@ export function partNode(name: string): [PartSlot, number] | undefined {
   return slot && [slot, Number(match![2])];
 }
 
+// Append-only (see encodeBuild): never remove or reorder kinds or ids. A new kind goes at the end of
+// COSMETIC_KINDS, after PART_SLOTS; a new id goes at the end of COSMETIC_IDS. At most 35 ids per kind.
 export const COSMETIC_KINDS = [...STYLE_KINDS, ...PART_SLOTS] as const;
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
 
