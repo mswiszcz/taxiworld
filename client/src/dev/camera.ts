@@ -5,6 +5,7 @@ import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { PassTimer, type PassTimes } from "../render/passTimer.ts";
+import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
 import {
@@ -129,7 +130,15 @@ async function start(): Promise<void> {
   stage.scene.add(cityView.root);
   const capture = shot && (await import("./cameraActors.ts"));
   const actors =
-    shot && capture && capture.cameraActors(shot, world, city.roads, quality.fullCabBuilds);
+    shot &&
+    capture &&
+    capture.cameraActors(
+      shot,
+      world,
+      city.roads,
+      quality.fullCabBuilds,
+      createPersonaKit(quality.propAtlas),
+    );
   if (actors) {
     stage.scene.add(actors.root);
     maskLayer(actors.cab);

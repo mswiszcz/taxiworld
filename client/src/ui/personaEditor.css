@@ -57,8 +57,9 @@
 }
 
 .persona-stage canvas {
-  height: auto;
-  max-width: 100%;
+  height: min(52vh, 420px);
+  touch-action: none;
+  width: 100%;
 }
 
 .persona-controls {

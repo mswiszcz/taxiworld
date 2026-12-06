@@ -20,16 +20,15 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   CARS,
-  DRIVERS,
   partNode,
   type CabTier,
   type CarId,
-  type DriverId,
   type PaintFinish,
   type PartSlot,
+  type Persona,
 } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
-import { armRaise, doorSwing, DOOR_SECONDS, PUMP_SECONDS } from "../carMotion.ts";
+import { doorSwing, DOOR_SECONDS } from "../carMotion.ts";
 import {
   LEVEL_GROUND,
   TiltFollower,
@@ -38,9 +37,10 @@ import {
   type WheelGround,
 } from "../groundTilt.ts";
 import { passengerFigure, type Passenger } from "../passengers.ts";
+import { PersonaFigure } from "../persona/figure.ts";
+import type { PersonaKit } from "../persona/kit.ts";
 import { BodyDynamics } from "../suspension.ts";
 import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
-import { buildDriver } from "./driver.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
@@ -159,12 +159,19 @@ export const PARKED: CarFrame = {
   ground: LEVEL_GROUND,
 };
 
+export interface SeatedDriver {
+  persona: Persona;
+  kit: PersonaKit;
+}
+
 export interface CarRig {
   root: Group;
   body: Object3D;
   lateral: number;
   axles: Axles;
   passengerSeat: Matrix4 | undefined;
+  driverSeat: Matrix4 | undefined;
+  driver: PersonaFigure | undefined;
   update(dt: number, frame: CarFrame): void;
   seat(passenger: Passenger | undefined): void;
   celebrate(): void;
@@ -420,7 +427,7 @@ export function takeGlass(root: Object3D): BufferGeometry | undefined {
 
 export function buildCar(
   carId: CarId,
-  driverId: DriverId | undefined,
+  driver: SeatedDriver | undefined,
   tier: CabTier = "plain",
   look: CabLook = DEFAULT_LOOK,
   use: "live" | "baked" = "live",
@@ -506,11 +513,14 @@ export function buildCar(
   });
 
   const seat = model.getObjectByName("driver_seat");
-  if (driverId && seat) seat.add(buildDriver(DRIVERS[driverId], look.outfit));
+  const figure =
+    driver && seat
+      ? new PersonaFigure(driver.persona, { pose: "seated", detail: "cab" }, driver.kit)
+      : undefined;
+  if (figure) seat?.add(figure.root);
   const cabin = cabinLayout(model);
   const passengerSeat = cabin && furnishCabin(model, cabin);
   shadeWithAo(model);
-  const arm = model.getObjectByName("driver_arm");
   const door = model.getObjectByName("door_l");
   const steering = model.getObjectByName("steering_wheel");
   const wheels = WHEELS.map(([spin, steer]) => ({
@@ -525,12 +535,12 @@ export function buildCar(
   const chassis = onChassis(model);
   root.updateMatrixWorld(true);
   const seatMatrix = passengerSeat?.matrixWorld.clone();
+  const driverSeat = seat?.matrixWorld.clone();
   let rider: Passenger | undefined;
-  let figure: InstancedMesh | undefined;
+  let riderFigure: InstancedMesh | undefined;
   const suspension = new BodyDynamics();
   const tilt = new TiltFollower();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
-  let pumpTime = PUMP_SECONDS;
   let doorTime = DOOR_SECONDS;
   let steerShown = 0;
 
@@ -565,13 +575,15 @@ export function buildCar(
     },
     axles,
     passengerSeat: seatMatrix,
+    driverSeat,
+    driver: figure,
     seat(passenger) {
       if (passenger?.customerId === rider?.customerId && passenger?.tint === rider?.tint) return;
       rider = passenger;
-      figure?.removeFromParent();
-      figure?.dispose();
-      figure = passenger && passengerSeat ? passengerFigure(passenger) : undefined;
-      if (figure) passengerSeat?.add(figure);
+      riderFigure?.removeFromParent();
+      riderFigure?.dispose();
+      riderFigure = passenger && passengerSeat ? passengerFigure(passenger) : undefined;
+      if (riderFigure) passengerSeat?.add(riderFigure);
     },
     update(dt, frame) {
       steerShown += (frame.steer - steerShown) * (1 - Math.exp(-STEER_RATE * dt));
@@ -599,18 +611,18 @@ export function buildCar(
       brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
       reverse.emissiveIntensity = frame.reversing ? REVERSE_GLOW : 0;
 
-      pumpTime += dt;
       doorTime += dt;
-      if (arm) arm.rotation.x = -armRaise(pumpTime);
+      figure?.update(dt);
       if (door) door.rotation.y = -doorSwing(doorTime);
     },
     celebrate() {
-      pumpTime = 0;
+      figure?.celebrate();
     },
     swingDoor() {
       doorTime = 0;
     },
     dispose() {
+      riderFigure?.dispose();
       figure?.dispose();
       for (const resource of owned) resource.dispose();
     },

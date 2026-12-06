@@ -34,13 +34,15 @@ import "./personaEditor.css";
 export interface PersonaPreview {
   canvas: HTMLCanvasElement;
   show(persona: Persona): void;
+  dispose(): void;
 }
 
 export interface PersonaEditorOptions {
   owned(): ReadonlySet<string>;
   balance(): number | undefined;
   guest: boolean;
-  preview: PersonaPreview;
+  /** Builds the preview when the dialog opens; it is disposed when the dialog closes. */
+  preview(): PersonaPreview;
   buy(piece: PersonaPieceId): Promise<void>;
   register(): void;
   done(persona: Persona): void;
@@ -104,21 +106,21 @@ function swatches(
 }
 
 export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
-  let saved: Persona;
   let draft: Persona;
   let tab: EditorTab = "body";
   let busy: PersonaPieceId | undefined;
   let error = "";
+  let preview: PersonaPreview | undefined;
 
   const balanceLine = el("span", { class: "persona-balance" });
   const lockedBox = el("div", { class: "persona-locked" });
   const alertLine = el("p", { class: "persona-alert", role: "alert" });
-  const stage = el("div", { class: "persona-stage" }, options.preview.canvas);
+  const stage = el("div", { class: "persona-stage" });
   const panel = el("div", { class: "persona-panel", role: "tabpanel", tabindex: 0 });
 
   function update(next: Persona): void {
     draft = next;
-    options.preview.show(draft);
+    preview?.show(draft);
     render();
   }
 
@@ -375,16 +377,28 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     el("footer", { class: "persona-footer" }, lockedBox, alertLine, randomise, done),
   );
 
+  function mountPreview(): void {
+    try {
+      preview = options.preview();
+      stage.replaceChildren(preview.canvas);
+      preview.show(draft);
+    } catch (failure) {
+      console.error("WebGL preview unavailable", failure);
+      stage.replaceChildren(el("p", { class: "muted" }, "3D preview needs WebGL."));
+    }
+  }
+
   dialog.addEventListener("close", () => {
-    if (dialog.returnValue !== "done") options.preview.show(saved);
+    preview?.dispose();
+    preview = undefined;
+    stage.replaceChildren();
   });
 
   function open(persona: Persona): void {
-    saved = persona;
     draft = persona;
     error = "";
     dialog.returnValue = "";
-    options.preview.show(draft);
+    mountPreview();
     render();
     dialog.showModal();
     tabs[EDITOR_TABS.indexOf(tab)]!.focus();

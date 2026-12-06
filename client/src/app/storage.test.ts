@@ -109,6 +109,21 @@ describe("loadLoadout", () => {
     });
   });
 
+  describe("with an unsaved persona", () => {
+    it("keeps the mark", () => {
+      saveLoadout({ car: "cabbie", persona: validPersona, body: "london", personaUnsaved: true });
+      expect(loadLoadout().personaUnsaved).toBe(true);
+    });
+
+    it("drops a mark that is not true", () => {
+      localStorage.setItem(
+        "taxiworld.loadout",
+        JSON.stringify({ car: "hatch", persona: validPersona, personaUnsaved: "yes" }),
+      );
+      expect(loadLoadout()).not.toHaveProperty("personaUnsaved");
+    });
+  });
+
   describe("with an old driver loadout", () => {
     beforeEach(() =>
       localStorage.setItem("taxiworld.loadout", JSON.stringify({ car: "hatch", driver: "ruby" })),

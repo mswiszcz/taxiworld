@@ -4,7 +4,7 @@ import {
   PARTY_ERRORS,
   defaultPersona,
   encodePersona,
-  type ClientMessage,
+  type ClientRequest,
   type PartyMemberView,
   type PartyResultsMessage,
   type PartyStateMessage,
@@ -72,8 +72,8 @@ const results: PartyResultsMessage = { t: "partyResults", standings: [] };
 
 function harness(link: Promise<string | null> = Promise.resolve("https://taxi.example/p/K7QX")) {
   let handlers: GameSocketHandlers | undefined;
-  const sent: ClientMessage[] = [];
-  const socket = { send: vi.fn((message: ClientMessage) => sent.push(message)), close: vi.fn() };
+  const sent: ClientRequest[] = [];
+  const socket = { send: vi.fn((message: ClientRequest) => sent.push(message)), close: vi.fn() };
   const callbacks = {
     leave: vi.fn(),
     fatal: vi.fn(),
@@ -97,6 +97,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     rounds,
     prefetch: vi.fn(),
     copy: vi.fn(() => Promise.resolve()),
+    badge: vi.fn(() => Promise.resolve("data:image/png;base64,")),
     now: () => 0,
     callbacks,
   };

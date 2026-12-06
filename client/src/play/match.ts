@@ -1,7 +1,6 @@
 import { Group, Vector3 } from "three";
 import {
   CollisionWorld,
-  DRIVERS,
   IDLE_INPUT,
   PARTY,
   PARTY_MAPS,
@@ -108,6 +107,10 @@ import {
 import { Riders } from "../render/passengers.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import { WorldView, type CabPose, type Jumper as JumperPose } from "../render/worldView.ts";
+import { personaBadge } from "../render/persona/badge.ts";
+import { cabFigureDetail, projectedHeight, SEATED_HEIGHT } from "../render/persona/detail.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
 import { riderArc, riderDoor, riderSide, type RiderTransfer } from "../game/riderMotion.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
@@ -132,6 +135,7 @@ import {
 } from "./streetSmash.ts";
 
 const MAX_STEPS_PER_FRAME = 5;
+const HUD_BADGE_PIXELS = 72;
 const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
 const JUMP_SECONDS = 0.6;
@@ -225,6 +229,8 @@ export class Match {
   private camera: CameraDirector | undefined;
   private link: MatchLink | undefined;
   private ownRig: CarRig | undefined;
+  private ownDetail: "full" | "cab" = "cab";
+  private readonly figureAt = new Vector3();
   private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
   private ownTier: CabTier = "plain";
   private ownLook: CabLook = DEFAULT_LOOK;
@@ -271,6 +277,7 @@ export class Match {
     private readonly container: HTMLElement,
     private readonly session: Session,
     private readonly loadout: Loadout,
+    private readonly kit: PersonaKit,
     private readonly callbacks: MatchCallbacks,
     private readonly setup: MatchSetup,
   ) {}
@@ -334,7 +341,7 @@ export class Match {
       minimap: this.minimap.canvas,
       tags: this.tags.root,
       attribution: city.attribution,
-      driver: DRIVERS[this.loadout.driver],
+      badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
     });
     this.show = new Presentation(this.hud, this.sound, Boolean(this.setup.party));
@@ -380,6 +387,7 @@ export class Match {
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
+      this.kit,
     );
     this.effects = new CabEffects(quality, this.worldView.particles);
     this.hud.layer(this.popups.root);
@@ -521,7 +529,9 @@ export class Match {
       this.ownRig.dispose();
     }
     this.ownTier = tier;
-    this.ownRig = buildCar(this.loadout.car, this.loadout.driver, tier, this.ownLook);
+    const persona = parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona);
+    this.ownRig = buildCar(this.loadout.car, { persona, kit: this.kit }, tier, this.ownLook);
+    this.ownDetail = "cab";
     this.ownRig.root.visible = visible;
     this.dynamic.add(this.ownRig.root);
   }
@@ -626,7 +636,7 @@ export class Match {
   }
 
   private prepareCab(entry: RosterEntry): void {
-    this.worldView?.prepareCab(entry.car, entry.driver, this.roster.look(entry.net));
+    this.worldView?.prepareCab(entry.car, this.roster.look(entry.net));
   }
 
   private onEvent(event: GameEvent): void {
@@ -1114,7 +1124,7 @@ export class Match {
           tier: this.ownTier,
           effects: ownEffects,
           car: this.loadout.car,
-          driver: this.loadout.driver,
+          persona: this.loadout.persona,
           look: this.ownLook,
           braking,
           frame: ownRig.body.matrixWorld,
@@ -1124,6 +1134,7 @@ export class Match {
     ownRig.seat(this.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
     worldView.update({
       eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.canvas.clientHeight },
       time: this.time,
       dt,
       own,
@@ -1182,6 +1193,7 @@ export class Match {
     camera.update(ownRig.root, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
     if (this.predictor) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
+    this.detailOwnDriver(ownRig, stage);
     worldView.particles.update(dt, stage.camera.position);
     this.arrow.update(
       pose.x,
@@ -1249,6 +1261,22 @@ export class Match {
           ? [snapshot.crown.x, snapshot.crown.y]
           : undefined,
     });
+  }
+
+  private detailOwnDriver(rig: CarRig, stage: Stage): void {
+    const figure = rig.driver;
+    if (!figure) return;
+    const distance = figure.root.getWorldPosition(this.figureAt).distanceTo(stage.camera.position);
+    const pixels = projectedHeight(
+      distance,
+      stage.camera.fov,
+      stage.canvas.clientHeight,
+      SEATED_HEIGHT,
+    );
+    const detail = cabFigureDetail(pixels, this.ownDetail);
+    if (detail === this.ownDetail) return;
+    this.ownDetail = detail;
+    void figure.setDetail(detail);
   }
 
   private syncProps(smashers: readonly SmashingCab[], listener: Vector3): void {

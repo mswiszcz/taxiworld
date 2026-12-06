@@ -2,7 +2,6 @@ import {
   PARTY_ERRORS,
   PARTY_MAPS,
   type CityId,
-  type ClientMessage,
   type ClientRequest,
   type HelloRequest,
   type PartyClientMessage,
@@ -55,6 +54,7 @@ export interface PartySessionOptions {
   rounds: RoundFactory;
   prefetch: (map: CityId) => void;
   copy: (text: string) => Promise<void>;
+  badge: (persona: string) => Promise<string>;
   now: () => number;
   callbacks: PartyCallbacks;
 }
@@ -234,6 +234,7 @@ export class PartySession {
       kick: (id) => this.send({ t: "kick", id }),
       copyLink: (link) => this.options.copy(link),
       leave: () => this.leave(),
+      badge: this.options.badge,
     });
     this.shown = "room";
     this.options.host.show(this.room.element);

@@ -22,6 +22,7 @@ export interface Loadout {
   car: CarId;
   persona: string;
   body: CabBody;
+  personaUnsaved?: boolean;
 }
 
 const DEFAULT_LOADOUT = { car: "cabbie", body: "hackney" } as const;
@@ -71,7 +72,10 @@ export function loadLoadout(): Loadout {
   const stored = value?.persona;
   const persona =
     typeof stored === "string" && personaSchema.safeParse(stored).success ? stored : undefined;
-  if (persona) return { car, persona, body };
+  if (persona)
+    return value?.personaUnsaved === true
+      ? { car, persona, body, personaUnsaved: true }
+      : { car, persona, body };
   const loadout = { car, persona: encodePersona(randomPersona(Math.random)), body };
   saveLoadout(loadout);
   return loadout;

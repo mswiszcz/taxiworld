@@ -1,10 +1,11 @@
-import type { CollisionWorld, Road } from "@taxiworld/shared";
+import { defaultPersona, encodePersona, type CollisionWorld, type Road } from "@taxiworld/shared";
 import { Group, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { riderArc, riderDoor } from "../game/riderMotion.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
 import { WorldView, type Jumper } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
@@ -60,13 +61,15 @@ export function cameraActors(
   world: CollisionWorld,
   roads: readonly Road[],
   fullCabBuilds: number,
+  kit: PersonaKit,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
   const cab = { ...parked, z: parked.z + (tableau.lift ?? 0) };
   const door = riderDoor(cab, 1);
   const passenger = tableau.passenger;
-  const rig = buildCar("cabbie", "ruby");
+  const persona = defaultPersona("male");
+  const rig = buildCar("cabbie", { persona, kit });
   rig.root.position.set(cab.x, cab.z, -cab.y);
   rig.root.rotation.y = cab.heading;
   if (tableau.passenger) rig.swingDoor();
@@ -87,7 +90,7 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds);
+  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit);
   actors.update({
     time: CAPTURE_TIME,
     dt: 0,
@@ -97,7 +100,7 @@ export function cameraActors(
       vx: 0,
       vy: 0,
       car: "cabbie",
-      driver: "ruby",
+      persona: encodePersona(persona),
       tier: "plain",
       effects: [],
       look: DEFAULT_LOOK,
@@ -112,7 +115,7 @@ export function cameraActors(
             vx: 0,
             vy: 0,
             car: "cabbie",
-            driver: "dex",
+            persona: encodePersona(defaultPersona("female")),
             tier: "plain",
             effects: [],
             look: { ...DEFAULT_LOOK, paint: "#395D8B" },
