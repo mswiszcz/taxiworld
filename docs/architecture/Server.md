@@ -363,6 +363,7 @@ The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.
 | `game/poaching.ts`    | Closing speed, attacker choice and every poach condition.                                                            |
 | `game/rank.ts`        | Streak tiers, licence grades, `Standings` (live board, positions, crown).                                            |
 | `game/bots.ts`        | `BotPilot`: goals, path following, stuck recovery, item rules.                                                       |
+| `game/botRoute.ts`    | `BotRoute`: progress along a planned route, aim point ahead, corner speed limits.                                    |
 | `game/roadNetwork.ts` | Traffic lanes split at shared points, joined at endpoints; one-way lanes entered only at their start; traps dropped. |
 | `game/traffic.ts`     | Kinematic traffic: count per lane length, one-way, spacing, slowing (see [[#Traffic]]).                              |
 | `game/tips.ts`        | `TipTracker`: drift, near miss, combo, poach payout.                                                                 |
@@ -374,7 +375,7 @@ The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.
 > [!note] Terrain
 > `z` is absolute height ([[Terrain and Physics]]). Grounded-ness is `car.airborne`. `Simulation.handleStepResult` handles every step result: Air Time and Smash tips, prop breaks (restored after 30 s) and splashes. Each `Simulation` builds its own `CollisionWorld`, so broken props are per world.
 >
-> On terrain London with 20 bots for 180 s: 62 pickups, 15 dropoffs, 2 splashes and about 87 stuck recoveries (mostly tight turns against walls and roads that end at the map edge; flat London has about 114).
+> On terrain London with 20 bots for 180 s: 62 pickups, 15 dropoffs, 2 splashes and about 87 stuck recoveries (mostly tight turns against walls and roads that end at the map edge; flat London has about 114). That count predates the route follower of 2026-12-06 ([[Game Rules#Bots]]); with it, 20 bots on London for 600 s make 343 pickups and 169 drop-offs (310 and 143 before), and the times a bot turns more than 1.25 circles in 12 s while staying within 60 m fall from 38 to 3.
 
 ### City runtime
 

@@ -20,9 +20,8 @@ While carrying a fare, the cab is guided along real roads to the drop-off point:
 - Only the largest connected component is kept.
 - **Blockades are dead ends**: a blockade is a wall, so the edge crossing it fails the probe. Mapgen inserts a road vertex 6 m before every blockade, so the dead end sits right in front of the barrier, and the stub behind it falls out with the smaller components. Customers and drop-off points are never within 15 m of a blockade, so bots and the route ribbon heading for them turn round before it.
 - Server traffic (`RoadNetwork`) cuts each lane at segments crossing a blockade span and drops cut pieces shorter than 25 m (the stubs behind the barrier); traffic U-turns at the cut, 6 m before the barrier.
-- `route(from, to)`: bots. Nearest node to nearest node, A* with a binary heap, cached per node pair.
 - `snap(x, y)`: the nearest point on any edge (edges are bucketed in a 50 m grid).
-- `path(from, to)`: the client. Snaps both ends to their edges and runs `search` from both ends of the start edge to both ends of the goal edge, each seeded with its distance along the edge. The result starts and ends on the road; when both ends share an edge it is a straight run.
+- `path(from, to)`: the client and server bots ([[Game Rules#Bots]]). Snaps both ends to their edges and runs `search` from both ends of the start edge to both ends of the goal edge, each seeded with its distance along the edge. The result starts and ends on the road; when both ends share an edge it is a straight run.
 
 ## Planning (`client/src/game/navigation.ts`)
 

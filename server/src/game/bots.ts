@@ -3,11 +3,14 @@ import {
   ITEMS,
   PICKUP_RADIUS,
   POACH,
+  forwardSpeedOf,
   speedOf,
+  wrapAngle,
   type DriveInput,
   type RoadGraph,
   type Vec2,
 } from "@taxiworld/shared";
+import { BotRoute } from "./botRoute.ts";
 import type { Cab } from "./cab.ts";
 import { reservedForOther, type Customer } from "./customers.ts";
 import { canBePoached } from "./poaching.ts";
@@ -17,14 +20,28 @@ export const BOT_CORNER_SPEED = 11;
 export const BOT_BRAKING = 18;
 export const BOT_REVERSE_TURN_ANGLE = 2;
 export const BOT_CHASE_RADIUS = 60;
+const BOT_CHASE_SECONDS = 6;
+const BOT_CHASE_REST_SECONDS = 10;
 export const BOT_ITEM_PATIENCE_SECONDS = 15;
 export const BOT_STUCK_SECONDS = 1.2;
 export const BOT_REVERSE_SECONDS = 1;
 export const BOT_PLANS_PER_TICK = 4;
-const WAYPOINT_REACHED = 8;
-const REPLAN_DRIFT = 25;
+const BOT_SWITCH_CUSTOMER_RATIO = 0.6;
+const ROAM_REACHED = 8;
+const REPLAN_DRIFT = 3;
+const ROUTE_DRIFT = 15;
+const ROUTE_JOIN = 6;
+const LOOKAHEAD_SECONDS = 0.4;
+const MIN_LOOKAHEAD = 5;
+const MAX_LOOKAHEAD = 12;
+const SHARP_AIM_ANGLE = 0.6;
+const CREEP_SPEED = 1.5;
+const STOP_DEADBAND = 0.7;
+const STUCK_SPEED = 1.5;
+const TURBO_DISTANCE = 120;
 const GOAL_REFRESH_SECONDS = 1;
 const UNREACHABLE_SECONDS = 30;
+const STOP_AT = { customer: PICKUP_RADIUS / 2, dropoff: 6 } as const;
 
 export interface BotWorld {
   readonly now: number;
@@ -46,25 +63,25 @@ export interface BotDecision {
   useItem: boolean;
 }
 
-function wrapAngle(angle: number): number {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
-}
-
 function gap(a: Vec2, x: number, y: number): number {
   return Math.hypot(a[0] - x, a[1] - y);
 }
 
+function cornerSpeed(turn: number): number {
+  return BOT_CORNER_SPEED * Math.sqrt(Math.PI / 2 / turn);
+}
+
 export class BotPilot {
   private goal: Goal | null = null;
-  private path: Vec2[] = [];
+  private route: BotRoute | null = null;
   private plannedFor: Vec2 | null = null;
   private approachBlocked = false;
   private readonly unreachable = new Map<number, number>();
-  private waypoint = 0;
   private nextGoalAt = 0;
+  private chaseUntil = -Infinity;
   private slowSeconds = 0;
-  private reverseUntil = -Infinity;
-  private reverseSteer = 1;
+  private escapeUntil = -Infinity;
+  private escape = { throttle: -1, steer: 1 };
   private itemSince = -Infinity;
 
   constructor(private readonly random: () => number) {}
@@ -74,7 +91,7 @@ export class BotPilot {
       this.goal = this.chooseGoal(cab, world);
       this.nextGoalAt = world.now + GOAL_REFRESH_SECONDS;
     }
-    if (this.goal && this.needsPlan()) this.plan(cab, world);
+    if (this.needsPlan()) this.plan(cab, world);
     const input = this.steer(cab, world, dt);
     return { input, useItem: this.wantsItem(cab, world) };
   }
@@ -94,49 +111,73 @@ export class BotPilot {
       case "chase": {
         const target = [...world.cabs()].find((other) => other.net === goal.net);
         if (!target || !canBePoached(target, world.now) || cab.fare) return false;
+        if (world.now >= this.chaseUntil) return false;
         goal.position = [target.car.x, target.car.y];
         return true;
       }
       case "roam":
-        return cab.fare === null && gap(goal.position, cab.car.x, cab.car.y) > WAYPOINT_REACHED;
+        return cab.fare === null && gap(goal.position, cab.car.x, cab.car.y) > ROAM_REACHED;
     }
   }
 
   private chooseGoal(cab: Cab, world: BotWorld): Goal {
     if (cab.fare) return { kind: "dropoff", position: world.dropoffs[cab.fare.destinationIndex]! };
+    return (
+      this.chaseGoal(cab, world) ??
+      this.customerGoal(cab, world) ??
+      this.roamGoal(cab, world.graph.nodes)
+    );
+  }
+
+  private chaseGoal(cab: Cab, world: BotWorld): Goal | null {
+    const chasing = this.goal?.kind === "chase" && world.now < this.chaseUntil;
+    if (!chasing && world.now < this.chaseUntil + BOT_CHASE_REST_SECONDS) return null;
+    if (world.now - cab.lastPoachAt < POACH.botCooldownSeconds) return null;
     const { x, y } = cab.car;
-    if (world.now - cab.lastPoachAt >= POACH.botCooldownSeconds) {
-      for (const other of world.cabs()) {
-        if (other === cab || !canBePoached(other, world.now)) continue;
-        const position: Vec2 = [other.car.x, other.car.y];
-        const close = Math.hypot(other.car.x - x, other.car.y - y) <= BOT_CHASE_RADIUS;
-        if (close && world.graph.isClear([x, y], position)) {
-          return { kind: "chase", net: other.net, position };
-        }
-      }
+    for (const other of world.cabs()) {
+      if (other === cab || !canBePoached(other, world.now)) continue;
+      const position: Vec2 = [other.car.x, other.car.y];
+      if (gap(position, x, y) > BOT_CHASE_RADIUS || !world.graph.isClear([x, y], position))
+        continue;
+      if (!chasing) this.chaseUntil = world.now + BOT_CHASE_SECONDS;
+      return { kind: "chase", net: other.net, position };
     }
+    return null;
+  }
+
+  private customerGoal(cab: Cab, world: BotWorld): Goal | null {
+    const current = this.goal?.kind === "customer" ? this.goal.customerId : null;
     let nearest: Customer | null = null;
     let best = Infinity;
     for (const customer of world.customers) {
-      const reserved = reservedForOther(customer, cab.net, world.now);
-      const distance = gap(customer.position, x, y);
-      const avoided = (this.unreachable.get(customer.id) ?? -Infinity) > world.now;
-      if (!reserved && !avoided && distance < best) {
-        best = distance;
+      if (reservedForOther(customer, cab.net, world.now)) continue;
+      if ((this.unreachable.get(customer.id) ?? -Infinity) > world.now) continue;
+      const distance = gap(customer.position, cab.car.x, cab.car.y);
+      const weighed = customer.id === current ? distance * BOT_SWITCH_CUSTOMER_RATIO : distance;
+      if (weighed < best) {
+        best = weighed;
         nearest = customer;
       }
     }
-    if (nearest) return { kind: "customer", customerId: nearest.id, position: nearest.position };
-    const nodes = world.graph.nodes;
+    return nearest && { kind: "customer", customerId: nearest.id, position: nearest.position };
+  }
+
+  private roamGoal(cab: Cab, nodes: readonly Vec2[]): Goal {
+    const { x, y } = cab.car;
+    if (this.goal?.kind === "roam" && gap(this.goal.position, x, y) > ROAM_REACHED) {
+      return this.goal;
+    }
     const node = nodes[Math.floor(this.random() * nodes.length)] ?? [x, y];
     return { kind: "roam", position: node };
   }
 
   private needsPlan(): boolean {
-    const goal = this.goal!;
-    if (goal.kind === "chase") return false;
+    const goal = this.goal;
+    if (!goal || goal.kind === "chase") return false;
+    if (!this.route || !this.plannedFor) return true;
     return (
-      !this.plannedFor || gap(this.plannedFor, goal.position[0], goal.position[1]) > REPLAN_DRIFT
+      gap(this.plannedFor, goal.position[0], goal.position[1]) > REPLAN_DRIFT ||
+      this.route.offset > ROUTE_DRIFT
     );
   }
 
@@ -144,11 +185,14 @@ export class BotPilot {
     if (!world.takePlanSlot()) return;
     const goal = this.goal!;
     const target = goal.position;
-    this.path = world.graph.route([cab.car.x, cab.car.y], target) ?? [];
+    const here: Vec2 = [cab.car.x, cab.car.y];
+    const road = world.graph.path(here, target) ?? [];
+    this.approachBlocked = !world.graph.isClear(road.at(-1) ?? here, target);
+    const points = [...road];
+    if (!road[0] || gap(road[0], here[0], here[1]) > ROUTE_JOIN) points.unshift(here);
+    if (!this.approachBlocked || road.length === 0) points.push(target);
+    this.route = new BotRoute(points);
     this.plannedFor = [target[0], target[1]];
-    this.waypoint = 0;
-    const end = this.path.at(-1) ?? [cab.car.x, cab.car.y];
-    this.approachBlocked = !world.graph.isClear(end, target);
     if (this.approachBlocked && goal.kind === "customer") {
       this.unreachable.set(goal.customerId, world.now + UNREACHABLE_SECONDS);
       this.nextGoalAt = world.now;
@@ -159,81 +203,67 @@ export class BotPilot {
     this.plannedFor = null;
   }
 
-  private cornerSpeed(cab: Cab): number {
-    const next = this.path[this.waypoint];
-    const after = this.path[this.waypoint + 1];
-    if (!next || !after || this.goal!.kind === "chase") return Infinity;
-    const { x, y } = cab.car;
-    const turn = wrapAngle(
-      Math.atan2(after[1] - next[1], after[0] - next[0]) - Math.atan2(next[1] - y, next[0] - x),
-    );
-    if (Math.abs(turn) < 0.5) return Infinity;
-    return Math.sqrt(BOT_CORNER_SPEED ** 2 + 2 * BOT_BRAKING * gap(next, x, y));
+  private aimPoint(cab: Cab): Vec2 {
+    const goal = this.goal!;
+    if (goal.kind === "chase" || !this.route) return goal.position;
+    this.route.follow(cab.car.x, cab.car.y);
+    const lookahead = speedOf(cab.car) * LOOKAHEAD_SECONDS;
+    return this.route.pointAhead(Math.max(MIN_LOOKAHEAD, Math.min(MAX_LOOKAHEAD, lookahead)));
   }
 
-  private aimPoint(cab: Cab): { point: Vec2; final: boolean } {
-    const { x, y } = cab.car;
-    while (
-      this.waypoint < this.path.length &&
-      gap(this.path[this.waypoint]!, x, y) < WAYPOINT_REACHED
-    ) {
-      this.waypoint++;
-    }
-    const goal = this.goal!.position;
-    const next = this.path[this.waypoint];
-    if (this.goal!.kind === "chase") return { point: goal, final: true };
-    if (!next)
-      return { point: this.approachBlocked ? (this.path.at(-1) ?? goal) : goal, final: true };
-    return { point: next, final: false };
+  private targetSpeed(cab: Cab, angle: number): number {
+    const goal = this.goal!;
+    const sharp = Math.abs(angle) > SHARP_AIM_ANGLE;
+    const top = sharp ? BOT_CORNER_SPEED : cab.spec.maxSpeed * BOT_SPEED_FACTOR;
+    if (goal.kind === "chase" || !this.route) return top;
+    const cruise = Math.min(top, this.route.speedLimit(BOT_BRAKING, cornerSpeed));
+    if (goal.kind === "roam") return cruise;
+    const stopAt = STOP_AT[goal.kind];
+    const target = this.approachBlocked ? this.route.end : goal.position;
+    if (gap(target, cab.car.x, cab.car.y) <= stopAt) return 0;
+    const room = Math.max(0, this.route.remaining - stopAt);
+    return Math.min(cruise, Math.max(CREEP_SPEED, Math.sqrt(2 * BOT_BRAKING * room)));
   }
 
   private steer(cab: Cab, world: BotWorld, dt: number): DriveInput {
     if (!this.goal) return { ...IDLE_INPUT };
-    const { car, spec } = cab;
+    const { car } = cab;
     const speed = speedOf(car);
-    if (world.now < this.reverseUntil) {
-      return { ...IDLE_INPUT, throttle: -1, steer: this.reverseSteer };
-    }
-    const { point, final } = this.aimPoint(cab);
-    const toGoal = gap(final ? point : this.goal.position, car.x, car.y);
+    if (world.now < this.escapeUntil) return { ...IDLE_INPUT, ...this.escape };
+    const point = this.aimPoint(cab);
     const angle = wrapAngle(Math.atan2(point[1] - car.y, point[0] - car.x) - car.heading);
-    if (Math.abs(angle) > BOT_REVERSE_TURN_ANGLE && speed < BOT_CORNER_SPEED) {
-      return { ...IDLE_INPUT, throttle: -1, steer: angle > 0 ? -1 : 1 };
+    const targetSpeed = this.targetSpeed(cab, angle);
+    const forward = forwardSpeedOf(car);
+    if (targetSpeed === 0) {
+      this.slowSeconds = 0;
+      const throttle = forward > STOP_DEADBAND ? -1 : forward < -STOP_DEADBAND ? 1 : 0;
+      return { ...IDLE_INPUT, throttle, handbrake: throttle === 0 };
     }
-    let targetSpeed = Math.min(spec.maxSpeed * BOT_SPEED_FACTOR, this.cornerSpeed(cab));
-    if (Math.abs(angle) > 0.6) targetSpeed = BOT_CORNER_SPEED;
-    const stopping = this.goal.kind === "customer" || this.goal.kind === "dropoff";
-    if (stopping && final) {
-      const stopAt = this.goal.kind === "customer" ? PICKUP_RADIUS / 2 : 6;
-      targetSpeed = toGoal <= stopAt ? 0 : Math.min(targetSpeed, (toGoal - stopAt) * 0.9 + 1);
+    const turningRound = Math.abs(angle) > BOT_REVERSE_TURN_ANGLE && speed < BOT_CORNER_SPEED;
+    const lock = angle >= 0 ? 1 : -1;
+    if (this.stuck(speed, turningRound ? BOT_CORNER_SPEED : targetSpeed, dt)) {
+      this.escapeUntil = world.now + BOT_REVERSE_SECONDS;
+      this.escape = turningRound ? { throttle: 1, steer: lock } : { throttle: -1, steer: -lock };
+      this.replan();
     }
-    this.watchForStuck(speed, targetSpeed, angle, world.now, dt);
-    const forward = car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
+    if (turningRound) return { ...IDLE_INPUT, throttle: -1, steer: -lock };
     let throttle = 0;
-    if (targetSpeed === 0) throttle = forward > 0.3 ? -1 : 0;
-    else if (forward < targetSpeed) throttle = 1;
+    if (forward < targetSpeed) throttle = 1;
     else if (forward > targetSpeed + 3) throttle = -1;
     return {
       ...IDLE_INPUT,
       throttle,
       steer: Math.max(-1, Math.min(1, angle * 2)),
-      handbrake: targetSpeed > 0 && Math.abs(angle) > 1.2 && speed > 15,
+      handbrake: Math.abs(angle) > 1.2 && speed > 15,
     };
   }
 
-  private watchForStuck(
-    speed: number,
-    targetSpeed: number,
-    angle: number,
-    now: number,
-    dt: number,
-  ): void {
-    this.slowSeconds = targetSpeed > 3 && speed < 1.5 ? this.slowSeconds + dt : 0;
-    if (this.slowSeconds < BOT_STUCK_SECONDS) return;
+  private stuck(speed: number, wanted: number, dt: number): boolean {
+    const crawling = speed < Math.min(STUCK_SPEED, wanted / 2);
+    this.slowSeconds = crawling ? this.slowSeconds + dt : 0;
+    if (this.slowSeconds < BOT_STUCK_SECONDS) return false;
     this.slowSeconds = 0;
-    this.reverseUntil = now + BOT_REVERSE_SECONDS;
-    this.reverseSteer = angle >= 0 ? -1 : 1;
-    this.replan();
+    return true;
   }
 
   private wantsItem(cab: Cab, world: BotWorld): boolean {
@@ -257,7 +287,7 @@ export class BotPilot {
       });
     switch (cab.item) {
       case "turboTea":
-        return cab.fare !== null && this.path.length - this.waypoint > 3;
+        return cab.fare !== null && (this.route?.remaining ?? 0) > TURBO_DISTANCE;
       case "oilSlick":
         return near(25, false);
       case "hailHorn":

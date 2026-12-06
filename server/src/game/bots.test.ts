@@ -1,10 +1,65 @@
-import type { Vec2 } from "@taxiworld/shared";
+import { readFile } from "node:fs/promises";
+import { TICK_RATE, type DriveInput, type GameEvent, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { BotPilot } from "./bots.ts";
+import type { Cab } from "./cab.ts";
 import type { Customer } from "./customers.ts";
-import { createCityRuntime } from "./simulation.ts";
+import { createCityRuntime, Simulation } from "./simulation.ts";
 import { buildTestCity, buildTestRuntime, seededRandom } from "../test/fixtures.ts";
-import { join, ofKind, park, run, setup } from "../test/simulation.ts";
+import { carrying, dropoffOf, join, ofKind, park, run, setup } from "../test/simulation.ts";
+
+const ORBIT_WINDOW_SECONDS = 12;
+const ORBIT_TURN = Math.PI * 4;
+const ORBIT_SPREAD = 60;
+
+class OrbitWatch {
+  private readonly turns: number[] = [];
+  private readonly xs: number[] = [];
+  private readonly ys: number[] = [];
+  private heading: number;
+  orbitTicks = 0;
+
+  constructor(private readonly cab: Cab) {
+    this.heading = cab.car.heading;
+  }
+
+  sample(): void {
+    const { x, y, heading } = this.cab.car;
+    const turn = heading - this.heading;
+    this.turns.push(Math.atan2(Math.sin(turn), Math.cos(turn)));
+    this.xs.push(x);
+    this.ys.push(y);
+    this.heading = heading;
+    if (this.turns.length > ORBIT_WINDOW_SECONDS * TICK_RATE) {
+      this.turns.shift();
+      this.xs.shift();
+      this.ys.shift();
+    }
+    const turned = Math.abs(this.turns.reduce((sum, value) => sum + value, 0));
+    const spread = Math.hypot(
+      Math.max(...this.xs) - Math.min(...this.xs),
+      Math.max(...this.ys) - Math.min(...this.ys),
+    );
+    if (turned > ORBIT_TURN && spread < ORBIT_SPREAD) this.orbitTicks++;
+  }
+}
+
+function inputWithFare(place: (cab: Cab, dropoff: Vec2) => void): DriveInput {
+  const { sim } = setup({ botTarget: 1 });
+  const [bot] = [...sim.cabs()];
+  carrying(sim, bot!);
+  place(bot!, dropoffOf(bot!));
+  const { graph, dropoffs } = buildTestRuntime();
+  const world = {
+    now: 0,
+    graph,
+    dropoffs,
+    customers: [],
+    cabs: () => [bot!],
+    takePlanSlot: () => true,
+  };
+  return new BotPilot(seededRandom()).decide(bot!, world, 1 / 30).input;
+}
 
 const walledBlock = {
   height: 20,
@@ -115,5 +170,83 @@ describe("bots", () => {
     it("drives past one reserved for another", () => {
       expect(throttleFor(99)).not.toBe(0);
     });
+  });
+
+  describe("with a customer chosen", () => {
+    function decisions(first: Vec2, second: Vec2): number[] {
+      const { sim } = setup({ botTarget: 1 });
+      const [bot] = [...sim.cabs()];
+      park(bot!, [0, -300]);
+      const waitingAt = (position: Vec2) =>
+        sim.customers.release({
+          destination: buildTestCity().landmarks[0]!,
+          destinationIndex: 0,
+          distance: 500,
+          carried: { timeLimit: 60, timeLeft: 60 },
+          position,
+          reservedFor: 0,
+          reservedUntil: 0,
+        });
+      const { graph, dropoffs } = buildTestRuntime();
+      const world = {
+        now: 0,
+        graph,
+        dropoffs,
+        customers: [waitingAt(first)],
+        cabs: () => [bot!],
+        takePlanSlot: () => true,
+      };
+      const pilot = new BotPilot(seededRandom());
+      const before = pilot.decide(bot!, world, 1 / 30).input.throttle;
+      const later = { ...world, now: 2, customers: [...world.customers, waitingAt(second)] };
+      return [before, pilot.decide(bot!, later, 1 / 30).input.throttle];
+    }
+
+    it("keeps it when another is a little nearer", () => {
+      expect(decisions([60, -300], [-50, -300])).toEqual([1, 1]);
+    });
+
+    it("turns round for one much nearer", () => {
+      expect(decisions([60, -300], [-20, -300])).toEqual([1, -1]);
+    });
+  });
+
+  describe("with a fare aboard", () => {
+    it("brakes before the last stretch", () => {
+      const input = inputWithFare((bot, [x, y]) => {
+        park(bot, [x, y - 20], Math.PI / 2);
+        bot.car.vy = 30;
+      });
+      expect(input.throttle).toBe(-1);
+    });
+
+    it("brakes a backward roll at the drop-off", () => {
+      const input = inputWithFare((bot, [x, y]) => {
+        park(bot, [x + 2, y], Math.PI / 2);
+        bot.car.vy = -6;
+      });
+      expect(input.throttle).toBe(1);
+    });
+  });
+
+  describe("with a real district", () => {
+    it("never drives in circles", async () => {
+      const url = new URL("../../../shared/data/london-westminster.json", import.meta.url);
+      const city = createCityRuntime("london-westminster", JSON.parse(await readFile(url, "utf8")));
+      const sim = new Simulation({
+        city,
+        shifts: { record: () => {} },
+        random: seededRandom(),
+        botTarget: 6,
+      });
+      const watches = [...sim.cabs()].map((cab) => new OrbitWatch(cab));
+      const events: GameEvent[] = [];
+      for (let tick = 0; tick < 120 * TICK_RATE; tick++) {
+        events.push(...sim.step());
+        for (const watch of watches) watch.sample();
+      }
+      expect(watches.map((watch) => watch.orbitTicks)).toEqual(watches.map(() => 0));
+      expect(ofKind(events, "dropoff").length).toBeGreaterThan(0);
+    }, 60_000);
   });
 });
