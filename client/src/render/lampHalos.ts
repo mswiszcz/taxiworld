@@ -39,6 +39,7 @@ const STYLES: Record<LampKind, HaloStyle> = {
 };
 const BRAKING = { strength: 0.72, grow: 1.35 };
 const FADE = { edgeOn: 0.05, full: 0.65, near: 100, far: 120 };
+const DISPLAY_SPACE_STRENGTH = 0.35;
 const INITIAL_CAPACITY = 64;
 const UP = new Vector3(0, 1, 0);
 
@@ -104,6 +105,13 @@ function haloMaterial(): MeshBasicMaterial {
       vec4 mvPosition = modelViewMatrix * vec4( lampCentre, 1.0 );
       mvPosition.xy += position.xy * lampSize;
       gl_Position = projectionMatrix * mvPosition;`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <color_fragment>",
+      `#include <color_fragment>
+      #ifdef TONE_MAPPING
+      diffuseColor.rgb *= ${DISPLAY_SPACE_STRENGTH.toFixed(2)};
+      #endif`,
     );
   };
   return material;
