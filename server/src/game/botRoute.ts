@@ -1,4 +1,4 @@
-import type { Vec2 } from "@taxiworld/shared";
+import { wrapAngle, type Vec2 } from "@taxiworld/shared";
 
 const SEARCH_AHEAD = 20;
 const CORNER_CHORD = 8;
@@ -7,10 +7,6 @@ const STRAIGHT_TURN = 0.15;
 interface Corner {
   at: number;
   turn: number;
-}
-
-function wrapAngle(angle: number): number {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 export class BotRoute {
@@ -41,7 +37,7 @@ export class BotRoute {
     }
   }
 
-  get length(): number {
+  private get length(): number {
     return this.marks[this.marks.length - 1]!;
   }
 

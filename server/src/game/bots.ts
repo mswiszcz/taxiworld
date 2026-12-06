@@ -3,7 +3,9 @@ import {
   ITEMS,
   PICKUP_RADIUS,
   POACH,
+  forwardSpeedOf,
   speedOf,
+  wrapAngle,
   type DriveInput,
   type RoadGraph,
   type Vec2,
@@ -59,10 +61,6 @@ type Goal =
 export interface BotDecision {
   input: DriveInput;
   useItem: boolean;
-}
-
-function wrapAngle(angle: number): number {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 function gap(a: Vec2, x: number, y: number): number {
@@ -235,7 +233,7 @@ export class BotPilot {
     const point = this.aimPoint(cab);
     const angle = wrapAngle(Math.atan2(point[1] - car.y, point[0] - car.x) - car.heading);
     const targetSpeed = this.targetSpeed(cab, angle);
-    const forward = car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading);
+    const forward = forwardSpeedOf(car);
     if (targetSpeed === 0) {
       this.slowSeconds = 0;
       const throttle = forward > STOP_DEADBAND ? -1 : forward < -STOP_DEADBAND ? 1 : 0;

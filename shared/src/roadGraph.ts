@@ -21,7 +21,7 @@ export interface RoadSnap {
   distance: number;
 }
 
-export interface Seed {
+interface Seed {
   node: number;
   cost: number;
 }
@@ -157,7 +157,7 @@ export class RoadGraph {
     return [start.point, ...nodes.map((node) => this.nodes[node]!), goal.point];
   }
 
-  search(starts: readonly Seed[], goals: readonly Seed[]): number[] | null {
+  private search(starts: readonly Seed[], goals: readonly Seed[]): number[] | null {
     const heuristic = (node: number) => {
       const [x, y] = this.nodes[node]!;
       let best = Infinity;

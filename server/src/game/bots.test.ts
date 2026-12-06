@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { TICK_RATE, type DriveInput, type Vec2 } from "@taxiworld/shared";
+import { TICK_RATE, type DriveInput, type GameEvent, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { BotPilot } from "./bots.ts";
 import type { Cab } from "./cab.ts";
@@ -240,11 +240,13 @@ describe("bots", () => {
         botTarget: 6,
       });
       const watches = [...sim.cabs()].map((cab) => new OrbitWatch(cab));
+      const events: GameEvent[] = [];
       for (let tick = 0; tick < 120 * TICK_RATE; tick++) {
-        sim.step();
+        events.push(...sim.step());
         for (const watch of watches) watch.sample();
       }
       expect(watches.map((watch) => watch.orbitTicks)).toEqual(watches.map(() => 0));
+      expect(ofKind(events, "dropoff").length).toBeGreaterThan(0);
     }, 60_000);
   });
 });

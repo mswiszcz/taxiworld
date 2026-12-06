@@ -211,6 +211,10 @@ export function createCarState(position: Vec2, heading = 0, world?: CollisionWor
   };
 }
 
+export function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
 export function speedOf(car: CarState): number {
   return Math.hypot(car.vx, car.vy);
 }
