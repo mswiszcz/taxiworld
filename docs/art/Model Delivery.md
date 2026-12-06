@@ -62,7 +62,8 @@ Faces are 3D ([[Low-Poly Fidelity Plan]] D2 and the ledger: hero figures get exp
 
 - `_l` is the figure's **left** (+Y when it looks along +X), which is the viewer's right when it faces the camera.
 - Neutral expression; materials do not matter (intake gives eyes, brows and mouth their own flat colours).
-- The face parts count toward the body's triangle budget; about 60–120 triangles for all five is plenty.
+- The face parts count toward the body's triangle budget; about 60–120 triangles for all five is plenty. Intake refuses a body whose face parts alone fill the budget.
+- Deliver all five parts or none: intake refuses a body with only some of them and names the ones it found.
 - Intake joins them to the body and builds the `excited`, `wink`, `surprised`, `determined`, `laugh`, `scared` and `cheer` shape keys (neutral is the basis). Strengths scale with the body height.
 - **Face as a region** (eyes modelled into the head, no separate objects): intake prints `no face parts` and skips the expression keys, nothing else changes. Faces then need to be cut out later; deliver separate parts if you can.
 

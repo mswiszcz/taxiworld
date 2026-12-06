@@ -139,6 +139,24 @@ class TestContract(unittest.TestCase):
         self.assertEqual(core.contract_problems("a.glb", {"a": 1}, set(), {"paint_red"}, budget, "f"), [])
 
 
+class TestFaceParts(unittest.TestCase):
+    def test_all_five_parts_pass(self):
+        self.assertIsNone(core.face_parts_problem("body_a", set(core.FACE_PARTS)))
+
+    def test_no_parts_pass(self):
+        self.assertIsNone(core.face_parts_problem("body_a", set()))
+
+    def test_some_parts_name_what_is_there(self):
+        problem = core.face_parts_problem("body_a", {"mouth", "eye_l"})
+        self.assertEqual(problem, "body_a has eye_l, mouth; needs all of eye_l, eye_r, brow_l, brow_r, mouth or none")
+
+    def test_parts_within_the_budget_pass(self):
+        self.assertIsNone(core.face_budget_problem("body_a", 199, 200))
+
+    def test_parts_filling_the_budget_fail(self):
+        self.assertIn("200 tris", core.face_budget_problem("body_a", 200, 200))
+
+
 class TestAtlas(unittest.TestCase):
     def test_every_asset_has_a_slot_inside_the_atlas(self):
         for atlas in ("character_kit", "animals"):

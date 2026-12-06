@@ -493,6 +493,20 @@ def hand_offset(shape, vertex, wrist, tip, forward):
     return offset
 
 
+def face_parts_problem(name, present):
+    """A body ships all five face parts or none: expressions move every part."""
+    found = [part for part in FACE_PARTS if part in present]
+    if not found or len(found) == len(FACE_PARTS):
+        return None
+    return f"{name} has {', '.join(found)}; needs all of {', '.join(FACE_PARTS)} or none"
+
+
+def face_budget_problem(name, face_tris, budget_tris):
+    if face_tris < budget_tris:
+        return None
+    return f"{name}: face parts have {face_tris} tris, leaving nothing of the {budget_tris}-tri budget for the body"
+
+
 def _matches(patterns, names):
     return [p for p in patterns if not any(fnmatch.fnmatchcase(n, p) for n in names)]
 

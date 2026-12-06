@@ -418,6 +418,12 @@ def main():
     objects = import_meshes(os.path.abspath(args.input))
     parts = [o for o in objects if FACE_PART.match(o.name)]
     sources = [o for o in objects if o not in parts]
+    face_tris = sum(len(p.vertices) - 2 for o in parts for p in o.data.polygons)
+    problem = core.face_parts_problem(name, {FACE_PART.match(o.name).group(1) for o in parts}) or core.face_budget_problem(
+        name, face_tris, budget["trisPerRoot"]
+    )
+    if problem:
+        fail(problem)
     if kind in ("body", "animal"):
         stand_body(name, kind, objects, args)
     else:
@@ -427,7 +433,6 @@ def main():
             fail("\n".join(problems) + "\nPieces must sit on the base body; see docs/art/Model Delivery.md")
 
     high = join("high", sources)
-    face_tris = sum(len(p.vertices) - 2 for o in parts for p in o.data.polygons)
     low = decimated(high, budget["trisPerRoot"] - face_tris, "low")
     image, atlas_path = load_atlas(args.source, spec.atlas, slot)
     unwrap(low, slot)
