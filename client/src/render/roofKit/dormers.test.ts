@@ -2,7 +2,11 @@ import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import type { Quad } from "../buildings/quads.ts";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
-import { dormerFace, type SlopeFace } from "./dormers.ts";
+import type { Vec2 } from "@taxiworld/shared";
+import type { Plot, PlotLook, SlicePlots } from "../buildings/plots.ts";
+import { plotRoof } from "../buildings/roofPlots.ts";
+import { roofFaces } from "../buildings/roofShape.ts";
+import { dormerFace, slopeDormers, type SlopeFace } from "./dormers.ts";
 
 const SLANT = Math.hypot(1.3, 2.4);
 
@@ -188,6 +192,68 @@ describe("dormerFace", () => {
     it("covers the trapezoid exactly", () => {
       const total = quads.reduce((sum, quad) => sum + planArea(quad), 0);
       expect(total).toBeCloseTo(((12 + 9.4) / 2) * 1.3);
+    });
+  });
+});
+
+describe("slopeDormers", () => {
+  describe("with a mansard split by plot joints", () => {
+    const ring: Vec2[] = [
+      [0, 0],
+      [40, 0],
+      [40, 12],
+      [0, 12],
+    ];
+    const inner: Vec2[] = [
+      [1.3, 1.3],
+      [38.7, 1.3],
+      [38.7, 10.7],
+      [1.3, 10.7],
+    ];
+    const look: PlotLook = { wall: "#C8553D", windows: 0, roof: "#5A6272", course: 0 };
+    const plot = (from: number, to: number, seed: number): Plot => ({
+      look,
+      spans: [[[from, to]], [], [], []],
+      seed,
+    });
+    const plan: SlicePlots = {
+      plots: [plot(0, 0.25, 1), plot(0.25, 0.6, 2), plot(0.6, 1, 3)],
+      joints: [
+        { edge: 0, at: 0.25 },
+        { edge: 0, at: 0.6 },
+      ],
+    };
+    const front = plotRoof(ring, roofFaces(ring, new Set(), inner, 12, 14.4), plan).filter(
+      ({ edge }) => edge === 0,
+    );
+    const rows = front.map(({ points }) => ({
+      span: points.map(([[x]]) => x),
+      quads: slopeDormers(points, [ring[0]!, ring[1]!], new Color("#4A4F57"), WALL_SURFACE.slate),
+    }));
+
+    it("dresses every plot piece", () => {
+      expect(front).toHaveLength(3);
+      for (const { quads } of rows)
+        expect(quads?.some((quad) => quad.facade[0] === ATLAS_ROWS.dormer)).toBe(true);
+    });
+
+    it("keeps every dormer inside its plot piece", () => {
+      for (const { span, quads } of rows)
+        for (const { corners } of quads!)
+          for (const [x] of corners) {
+            expect(x).toBeGreaterThanOrEqual(Math.min(...span) - 1e-6);
+            expect(x).toBeLessThanOrEqual(Math.max(...span) + 1e-6);
+          }
+    });
+
+    it("never straddles a joint", () => {
+      for (const { corners } of rows.flatMap(({ quads }) => quads!)) {
+        const xs = corners.map(([x]) => x);
+        for (const joint of [10, 24])
+          expect((Math.min(...xs) - joint) * (Math.max(...xs) - joint)).toBeGreaterThanOrEqual(
+            -1e-9,
+          );
+      }
     });
   });
 });

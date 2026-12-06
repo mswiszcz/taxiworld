@@ -13,7 +13,7 @@ export interface CityQuality {
   ambience: Omit<AmbienceOptions, "horizon">;
 }
 
-const SHAPED_ROOFS = { cornices: true, roofShapes: true, roofDetail: false };
+const SHAPED_ROOFS = { cornices: true, roofShapes: true, roofDetail: false, chimneys: 0 };
 
 export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
   desktop: {
@@ -57,7 +57,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     treeLodDistance: 30,
     outskirts: 300,
     outskirtRoofs: {
-      detail: { cornices: true, roofShapes: false, roofDetail: false },
+      detail: { cornices: true, roofShapes: false, roofDetail: false, chimneys: 0 },
       reach: 120,
     },
     ambience: { boats: 3, flocks: 2 },

@@ -2491,6 +2491,48 @@ describe("mansard dormers", () => {
     });
   });
 
+  describe("with a terrace stepping up a hill", () => {
+    const ring = (i: number): Vec2[] => [
+      [i * 997, 10],
+      [i * 997 + 60, 10],
+      [i * 997 + 60, 22],
+      [i * 997, 22],
+    ];
+    const hill = styledFootprint("brick", 12, ring, (style) => style.roofShape === "mansard");
+    const x0 = hill[0]![0];
+    const slope: CitySurface = { ...flat, surfaceHeight: (px) => Math.max(0, px - x0) * 0.6 };
+    const geometry = buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ height: 12, base: 0, footprint: hill }],
+        roads: [
+          {
+            kind: "minor",
+            width: 8,
+            bridge: false,
+            points: [
+              [x0 - 20, 4],
+              [x0 + 80, 4],
+            ],
+          },
+        ],
+      },
+      slope,
+    ).buildingChunks[0]!;
+    const facade = geometry.getAttribute("facade");
+    const eaves = faces(geometry)
+      .filter((_, f) => facade.getX(3 * f) === ATLAS_ROWS.dormer)
+      .map(({ points }) => Math.min(...points.map((p) => p.y)));
+
+    it("dresses the low steps", () => {
+      expect(eaves.length).toBeGreaterThan(0);
+    });
+
+    it("leaves steps above the cut plain", () => {
+      for (const eave of eaves) expect(eave).toBeLessThanOrEqual(DORMER_RISE);
+    });
+  });
+
   describe("without dormers in the profile", () => {
     it("leaves the slopes plain", () => {
       expect(dormerFaces(12, { detail: { ...FULL_DETAIL, dormers: false } })).toEqual([]);

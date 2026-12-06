@@ -818,7 +818,7 @@ function sliceParts(
   const corniceSpans =
     attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
   const dormers = new Set(
-    detail.dormers && top - start <= DORMER_RISE
+    detail.dormers && top - slice.foot <= DORMER_RISE
       ? fronts.edges.flatMap((edge, i) => (edge.street ? [i] : []))
       : [],
   );

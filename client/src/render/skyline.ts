@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CityData, Vec2 } from "@taxiworld/shared";
 import {
   roofline,
+  type CityDetail,
   type GeometryRecorder,
   type PieceKind,
   type RecordedPiece,
@@ -142,18 +143,21 @@ export function outskirtBlocks(bounds: Bounds, band: number, water: readonly Rec
 const PARK_COLOR = new Color("#6CC24A");
 const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
-export interface RooflineDetail {
-  cornices: boolean;
+export type RooflineDetail = Pick<CityDetail, "cornices" | "roofDetail" | "chimneys"> & {
   roofShapes: boolean;
-  roofDetail: boolean;
-}
+};
 
 export interface OutskirtRoofs {
   detail: RooflineDetail;
   reach: number;
 }
 
-const BARE: RooflineDetail = { cornices: false, roofShapes: false, roofDetail: false };
+const BARE: RooflineDetail = {
+  cornices: false,
+  roofShapes: false,
+  roofDetail: false,
+  chimneys: 0,
+};
 
 export function blocksGeometry(
   blocks: readonly Block[],
@@ -226,7 +230,7 @@ function blockPieces(
           plots: { plots: [], joints: [] },
           dormers: new Set(),
         },
-        { detail: detail.roofDetail, chimneys: detail.roofDetail ? 1 : 0 },
+        { detail: detail.roofDetail, chimneys: detail.chimneys },
         BAND,
       );
   const deck: Quad = {
