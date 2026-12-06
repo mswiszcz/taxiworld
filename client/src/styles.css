@@ -1288,7 +1288,6 @@ h3 {
   position: absolute;
   top: calc(var(--top) + 120px);
   width: min(40vw, 440px);
-  z-index: 1;
 }
 
 @container (max-height: 540px) {
@@ -2165,30 +2164,6 @@ h3 {
   );
 }
 
-.hud-crown-pointer {
-  align-items: center;
-  background: rgba(16, 10, 44, 0.88);
-  border: 3px solid var(--taxi);
-  border-radius: 999px;
-  display: flex;
-  font: 700 13px var(--body);
-  gap: 4px;
-  left: var(--crown-x, 0px);
-  padding: 4px 8px;
-  position: absolute;
-  top: var(--crown-y, 0px);
-  transform: translate(-50%, -50%);
-}
-
-.hud-crown-arrow {
-  border-bottom: 6px solid transparent;
-  border-left: 10px solid var(--taxi);
-  border-top: 6px solid transparent;
-  height: 0;
-  transform: rotate(var(--angle, 0rad));
-  width: 0;
-}
-
 .hud-attribution {
   bottom: 2px;
   color: rgba(255, 255, 255, 0.8);
@@ -2866,7 +2841,6 @@ h3 {
 }
 
 .name-tag-crown,
-.hud-crown-icon,
 .hud-board-crown {
   fill: var(--taxi);
   height: 16px;
@@ -3352,15 +3326,6 @@ html.touch .hud-nitro {
   right: auto;
   transform: translateX(-50%);
   width: 78px;
-}
-
-html.touch .hud-crown-pointer {
-  left: clamp(
-    min(50%, calc(var(--left) + var(--hud-meter-width) + 52px)),
-    var(--crown-x, 50%),
-    max(50%, calc(100% - var(--right) - 224px))
-  );
-  top: clamp(calc(var(--top) + 88px), var(--crown-y, 50%), calc(100% - var(--bottom) - 38px));
 }
 
 html.touch .hud-attribution {

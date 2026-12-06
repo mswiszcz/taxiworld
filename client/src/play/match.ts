@@ -70,7 +70,7 @@ import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
 import { MINIMAP_LABELS, nextMinimapMode } from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
-import { edgePointer, tagOpacity, tagScale, type EdgePointer } from "../game/screenSpace.ts";
+import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
@@ -98,7 +98,8 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
-import { Hud, type MenuSettings } from "../ui/hud.ts";
+import { Hud } from "../ui/hud.ts";
+import type { MenuSettings } from "../ui/modalLayer.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
@@ -378,7 +379,7 @@ export class Match {
     cancelAnimationFrame(this.frame);
     platform.loadingStop();
     platform.gameplayStop();
-    this.hud?.closeModal();
+    this.hud?.modal.close();
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
@@ -457,7 +458,7 @@ export class Match {
     this.coinRun?.reset();
     this.show?.welcome(message.resumed);
     if (message.resumed) return;
-    this.hud?.closeModal();
+    this.hud?.modal.close();
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -780,7 +781,7 @@ export class Match {
   }
 
   private startShift(): void {
-    this.hud?.closeModal();
+    this.hud?.modal.close();
     if (this.setup.party || this.snapshot?.self.onShift || adBreakActive() || this.resultsDue)
       return;
     this.releaseShiftShot();
@@ -801,7 +802,7 @@ export class Match {
     const hud = this.hud;
     if (!hud) return;
     if (command === "minimap") {
-      if (hud.modalOpen || !this.minimap || isTouchMode()) return;
+      if (hud.modal.open || !this.minimap || isTouchMode()) return;
       const mode = nextMinimapMode(this.minimap.mode);
       hud.setMapMode(mode);
       this.minimap.setMode(mode);
@@ -811,10 +812,10 @@ export class Match {
     } else if (command === "guideArrow") {
       this.setGuideArrow(!this.arrow.shown);
     } else if (command === "menu") {
-      if (hud.modalOpen) hud.closeModal();
+      if (hud.modal.open) hud.modal.close();
       else
-        hud.showMenu({
-          resume: () => hud.closeModal(),
+        hud.modal.showMenu({
+          resume: () => hud.modal.close(),
           exit: () => this.callbacks.exit(),
           settings: () => this.settings(),
           setView: (view) => this.setView(view),
@@ -824,7 +825,7 @@ export class Match {
     } else if (command === "startShift") {
       if (!this.snapshot?.self.onShift) this.startShift();
     } else if (command === "useItem") {
-      if (this.snapshot?.self.item && !hud.modalOpen) this.link?.send({ t: "useItem" });
+      if (this.snapshot?.self.item && !hud.modal.open) this.link?.send({ t: "useItem" });
     }
   }
 
@@ -841,19 +842,19 @@ export class Match {
     this.scene.camera.view = view;
     saveView(view);
     this.hud?.flashNotice(`Camera: ${VIEW_LABELS[view]}`);
-    this.hud?.syncMenu(this.settings());
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private setGuideArrow(shown: boolean): void {
     this.arrow.shown = shown;
     saveGuideArrow(shown);
     this.hud?.flashNotice(`Guide arrow: ${shown ? "on" : "off"}`);
-    this.hud?.syncMenu(this.settings());
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private setMuted(muted: boolean): void {
     this.hud?.toast(this.audio.setPlayerMuted(muted));
-    this.hud?.syncMenu(this.settings());
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private readonly tick = (now: number): void => {
@@ -876,7 +877,7 @@ export class Match {
       connection: this.status.kind,
       drivable: Boolean(this.predictor),
       onShift: this.snapshot?.self.onShift ?? false,
-      paused: this.hud?.modalOpen ?? false,
+      paused: this.hud?.modal.open ?? false,
       covered: this.setup.party?.covered() ?? false,
       adBreak: adBreakActive(),
     });
@@ -920,7 +921,7 @@ export class Match {
     while (this.accumulator >= TICK_DT) {
       this.accumulator -= TICK_DT;
       const held =
-        locked || this.hud?.modalOpen || adBreakActive() || this.show?.inputLocked(this.time);
+        locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
       const input = held
         ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
         : this.sampler.sample();
@@ -1110,7 +1111,6 @@ export class Match {
       width: stage.width,
       height: stage.height,
     });
-    this.pointCrown(stage, hud, pose, mode.guides && !camera.framingDriver);
     this.anchorBursts(stage, hud, pose);
     this.show?.overlay(
       this.time,
@@ -1191,24 +1191,6 @@ export class Match {
       });
     }
     return states;
-  }
-
-  private pointCrown(stage: Stage, hud: Hud, pose: Pose, shown: boolean): void {
-    const crown = this.snapshot?.crown;
-    if (!shown || !crown || crown.net === this.selfNet || !this.world) {
-      hud.pointCrown(undefined, 0, 0, 0);
-      return;
-    }
-    const cab = this.remotes.get(crown.net);
-    const x = cab?.x ?? crown.x;
-    const y = cab?.y ?? crown.y;
-    const z = cab?.z ?? this.world.groundHeight(x, y);
-    toScene(x, y, z + TAG_HEIGHT, this.projected);
-    this.projected.applyMatrix4(stage.camera.matrixWorldInverse);
-    const behind = this.projected.z > 0;
-    this.projected.applyMatrix4(stage.camera.projectionMatrix);
-    const pointer: EdgePointer = edgePointer(this.projected.x, this.projected.y, behind);
-    hud.pointCrown(pointer, Math.hypot(x - pose.x, y - pose.y), stage.width, stage.height);
   }
 
   private showPickupRing(
@@ -1336,7 +1318,7 @@ export class Match {
         this.predictor &&
         self &&
         !self.onShift &&
-        !hud.modalOpen &&
+        !hud.modal.open &&
         !this.resultsDue
         ? isTouchMode()
           ? "Tap to start your next shift"

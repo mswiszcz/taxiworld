@@ -79,7 +79,7 @@ gantt
 - Triggered by `shiftOver` in public play only; party results skip it. The camera glides 1.4 s to a point just outside the driver's window and the driver turns to face it; the results card opens when the glide lands, unless a snapshot shows the cab back on shift first (a reconnect). Then the shot releases and no card opens. Full rules in [[Client#Chase camera]].
 - The glide uses a quadratic curve. From a chase view it lifts about 1.6 m at the midpoint. From Hood or Cockpit it runs through the window point, 1.6 m out from the cab's centreline.
 - The driver's head turns over the last 0.5 s, capped at about 66° (1.15 rad). Only the yaw is posed; the body and arms do not move.
-- Glass panes hide for the duration of the shot, camera kicks are ignored and the crown pointer is hidden.
+- Glass panes hide for the duration of the shot, and camera kicks are ignored.
 - With `prefers-reduced-motion` the camera cuts to the shot, the head turns at once and the card opens immediately.
 
 ## Chase camera roll

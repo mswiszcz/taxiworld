@@ -11,7 +11,6 @@ const ACTION_BUTTONS: readonly [Exclude<TouchButton, "item" | "pause">, string][
 
 export interface TouchOptions {
   items?: boolean;
-  pause?: boolean;
 }
 
 export class TouchControls {
@@ -28,18 +27,19 @@ export class TouchControls {
     "aria-label": "Use item",
   });
   private readonly buttons = new Map<TouchButton, HTMLElement>();
+  private readonly pause: HTMLButtonElement;
   private readonly portrait = window.matchMedia("(orientation: portrait)");
   private itemShown: ItemId | null | undefined;
   private dashReady: boolean | undefined;
 
   constructor(
     private readonly pad: TouchPad,
-    { items = true, pause: pauseShown = true }: TouchOptions = {},
+    { items = true }: TouchOptions = {},
   ) {
     this.base.append(this.knob);
     this.zone.append(this.hint, this.base);
     this.bindStick();
-    const pause = this.button("pause", "touch-pause", "Pause", controlIcon("pause", "touch-icon"));
+    this.pause = this.button("pause", "touch-pause", "Pause", controlIcon("pause", "touch-icon"));
     const actions = ACTION_BUTTONS.map(([name, label]) =>
       this.button(
         name,
@@ -56,7 +56,7 @@ export class TouchControls {
       { class: "touch-controls" },
       this.zone,
       el("div", { class: "touch-buttons" }, ...actions, ...(items ? [this.item] : [])),
-      ...(pauseShown ? [pause] : []),
+      this.pause,
     );
     this.root.addEventListener("contextmenu", (event) => event.preventDefault());
     this.root.addEventListener("gesturestart", (event) => event.preventDefault());
@@ -82,6 +82,10 @@ export class TouchControls {
         ? [itemIcon(item, "touch-icon"), el("span", { class: "touch-label" }, itemName(item))]
         : [el("span", { class: "touch-label" }, "Item")]),
     );
+  }
+
+  setPauseShown(shown: boolean): void {
+    this.pause.hidden = !shown;
   }
 
   setDashReady(ready: boolean): void {

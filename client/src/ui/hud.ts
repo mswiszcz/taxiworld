@@ -1,6 +1,5 @@
 import type { ItemId, PassengerKind } from "@taxiworld/shared";
 import type { BoardRow } from "../game/board.ts";
-import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import {
   formatClock,
   formatCoins,
@@ -10,18 +9,17 @@ import {
   itemName,
   shortAttribution,
 } from "../game/format.ts";
-import { MENU_TAB_LABELS, MENU_TABS, tabForKey, type MenuTab } from "../game/menuTabs.ts";
+import { MATCH_MENU } from "../game/menuContext.ts";
 import { NITRO_SEGMENTS, type NitroView } from "../game/nitro.ts";
 import type { MinimapMode } from "../game/minimapMode.ts";
 import type { Objective } from "../game/objective.ts";
 import { tickToward } from "../game/presentation.ts";
-import type { EdgePointer } from "../game/screenSpace.ts";
 import { ComboMeter, TipStack, type TipEntry, type TipPanel } from "../game/tipStack.ts";
 import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el, setText } from "./dom.ts";
-import { howToPlay } from "./howToPlay.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
+import { ModalLayer } from "./modalLayer.ts";
 import { passengerAvatar, personaImage } from "./portrait.ts";
 import {
   resultsView,
@@ -79,19 +77,6 @@ export interface HudFrame {
 export interface MenuActions {
   resume: () => void;
   exit: () => void;
-}
-
-export interface MenuSettings {
-  view: CameraView;
-  guideArrow: boolean;
-  muted: boolean;
-}
-
-export interface PauseMenu extends MenuActions {
-  settings: () => MenuSettings;
-  setView: (view: CameraView) => void;
-  setGuideArrow: (shown: boolean) => void;
-  setMuted: (muted: boolean) => void;
 }
 
 export interface HudOptions {
@@ -187,20 +172,14 @@ export class Hud {
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly fog = el("div", { class: "hud-fog", hidden: true });
   private readonly speedLines = el("div", { class: "hud-speedlines", "aria-hidden": "true" });
-  private readonly crown = el("div", { class: "hud-crown-pointer", hidden: true });
-  private readonly crownDistance = el("span", { class: "hud-crown-distance" });
   private readonly minimap: HTMLElement;
-  private readonly modal = el("div", { class: "hud-modal", hidden: true });
-  private readonly attribution: string;
-  private closeView: (() => void) | undefined;
-  private menuTab: MenuTab = "howTo";
-  private syncSettings: ((settings: MenuSettings) => void) | undefined;
+  readonly modal: ModalLayer;
   private now = 0;
   private shownMoney = 0;
   private shownCoins = 0;
 
   constructor(options: HudOptions) {
-    this.attribution = options.attribution;
+    this.modal = new ModalLayer(MATCH_MENU, options.attribution);
     this.speedometer = new Speedometer();
     this.buildNitro();
     this.mission.append(
@@ -239,11 +218,6 @@ export class Hud {
       el("span", { class: "hud-combo-label ink" }, "Combo"),
       this.comboValue,
       el("span", { class: "hud-combo-streaks" }),
-    );
-    this.crown.append(
-      el("span", { class: "hud-crown-arrow" }),
-      crownIcon("hud-crown-icon", "Crown holder"),
-      this.crownDistance,
     );
     this.minimap = el(
       "div",
@@ -290,10 +264,9 @@ export class Hud {
       this.prompt,
       this.bursts,
       this.toasts,
-      this.crown,
       this.minimap,
-      el("p", { class: "hud-attribution" }, shortAttribution(this.attribution)),
-      this.modal,
+      el("p", { class: "hud-attribution" }, shortAttribution(options.attribution)),
+      this.modal.root,
     );
   }
 
@@ -350,20 +323,11 @@ export class Hud {
   }
 
   layer(...nodes: HTMLElement[]): void {
-    this.modal.before(...nodes);
+    this.modal.root.before(...nodes);
   }
 
   anchor(x: number, y: number): void {
     this.bursts.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
-  }
-
-  pointCrown(pointer: EdgePointer | undefined, distance: number, width: number, height: number) {
-    this.crown.hidden = !pointer || pointer.onScreen;
-    if (!pointer || pointer.onScreen) return;
-    this.crown.style.setProperty("--crown-x", `${(pointer.x * width).toFixed(0)}px`);
-    this.crown.style.setProperty("--crown-y", `${(pointer.y * height).toFixed(0)}px`);
-    this.crown.style.setProperty("--angle", `${pointer.angle}rad`);
-    setText(this.crownDistance, `${Math.round(distance)} m`);
   }
 
   flashItem(): void {
@@ -428,92 +392,6 @@ export class Hud {
     setTimeout(() => burst.remove(), BURST_MS);
   }
 
-  get modalOpen(): boolean {
-    return !this.modal.hidden;
-  }
-
-  showMenu(menu: PauseMenu): void {
-    const resume = el("button", { type: "button", class: "btn btn-primary" }, "Resume");
-    const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
-    resume.addEventListener("click", menu.resume);
-    exit.addEventListener("click", menu.exit);
-    const settings = settingsForm(menu);
-    const content: Record<MenuTab, HTMLElement> = {
-      howTo: howToPlay(),
-      controls: controlsTable(),
-      settings: settings.form,
-    };
-    const tabs = MENU_TABS.map((tab) =>
-      el(
-        "button",
-        {
-          type: "button",
-          role: "tab",
-          class: "tab",
-          id: `menu-tab-${tab}`,
-          "aria-controls": `menu-panel-${tab}`,
-        },
-        MENU_TAB_LABELS[tab],
-      ),
-    );
-    const panels = MENU_TABS.map((tab) =>
-      el(
-        "div",
-        {
-          class: "menu-panel",
-          role: "tabpanel",
-          id: `menu-panel-${tab}`,
-          "aria-labelledby": `menu-tab-${tab}`,
-          tabindex: 0,
-        },
-        content[tab],
-      ),
-    );
-    const select = (tab: MenuTab) => {
-      this.menuTab = tab;
-      MENU_TABS.forEach((candidate, index) => {
-        const selected = candidate === tab;
-        tabs[index]!.setAttribute("aria-selected", String(selected));
-        tabs[index]!.tabIndex = selected ? 0 : -1;
-        panels[index]!.hidden = !selected;
-      });
-    };
-    tabs.forEach((button, index) => {
-      button.addEventListener("click", () => select(MENU_TABS[index]!));
-      button.addEventListener("keydown", (event) => {
-        const next = tabForKey(this.menuTab, event.key);
-        if (!next) return;
-        event.preventDefault();
-        select(next);
-        tabs[MENU_TABS.indexOf(next)]!.focus();
-      });
-    });
-    select(this.menuTab);
-    this.openModal(
-      el(
-        "div",
-        {
-          class: "panel modal-card menu-card",
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-labelledby": "menu-title",
-        },
-        el("h2", { id: "menu-title", class: "ink" }, "Paused"),
-        el("p", { class: "muted" }, "The meter keeps running for everyone else."),
-        el("div", { class: "tabs menu-tabs", role: "tablist", "aria-label": "Menu" }, ...tabs),
-        ...panels,
-        el("div", { class: "menu-actions" }, resume, exit),
-        el("p", { class: "credits" }, this.attribution),
-      ),
-      resume,
-    );
-    this.syncSettings = settings.sync;
-  }
-
-  syncMenu(settings: MenuSettings): void {
-    this.syncSettings?.(settings);
-  }
-
   showResults(
     results: ResultsCard,
     actions: MenuActions,
@@ -529,25 +407,7 @@ export class Hud {
     again.addEventListener("click", actions.resume);
     exit.addEventListener("click", actions.exit);
     const view = resultsView(results, [again, exit], cues, extras);
-    this.openModal(view.card, view.focus);
-    this.closeView = view.dispose;
-  }
-
-  closeModal(): void {
-    this.closeView?.();
-    this.closeView = undefined;
-    this.syncSettings = undefined;
-    this.modal.hidden = true;
-    this.modal.replaceChildren();
-  }
-
-  private openModal(card: HTMLElement, focus: HTMLElement): void {
-    this.closeView?.();
-    this.closeView = undefined;
-    this.syncSettings = undefined;
-    this.modal.replaceChildren(card);
-    this.modal.hidden = false;
-    focus.focus();
+    this.modal.show(view.card, view.focus, view.dispose);
   }
 
   private setBoardOpen(open: boolean): void {
@@ -723,107 +583,4 @@ export class Hud {
       ),
     );
   }
-}
-
-const TOUCH_CONTROLS: [string, string][] = [
-  ["Drive", "Left thumb: drag anywhere on the left half"],
-  ["Handbrake", "Hold DRIFT"],
-  ["Crazy Dash", "Tap DASH"],
-  ["Use item", "Tap ITEM"],
-  ["Menu", "Pause button, top right"],
-];
-
-const CONTROLS: [string, string][] = [
-  ["Drive", "W A S D / arrows · RT/LT + stick"],
-  ["Handbrake", "Space · B"],
-  ["Crazy Dash", "Shift · X"],
-  ["Use item", "Q · Y"],
-  ["Next shift", "Enter · Start"],
-  ["Menu", "Esc / P"],
-  ["Camera view", "C · View"],
-  ["Guide arrow", "G"],
-  ["Map size", "M"],
-];
-
-function controlsTable(): HTMLElement {
-  return el(
-    "table",
-    { class: "controls" },
-    el("caption", {}, "Controls"),
-    el(
-      "tbody",
-      {},
-      ...(isTouchMode() ? TOUCH_CONTROLS : CONTROLS).map(([action, keys]) =>
-        el("tr", {}, el("th", { scope: "row" }, action), el("td", {}, keys)),
-      ),
-    ),
-  );
-}
-
-interface Choice<T extends string> {
-  value: T;
-  label: string;
-}
-
-const ON_OFF: Choice<"on" | "off">[] = [
-  { value: "on", label: "On" },
-  { value: "off", label: "Off" },
-];
-
-function choiceGroup<T extends string>(
-  name: string,
-  legend: string,
-  choices: readonly Choice<T>[],
-  onChoose: (value: T) => void,
-): { group: HTMLElement; check: (value: T) => void } {
-  const inputs = choices.map((choice) => {
-    const input = el("input", { type: "radio", name, value: choice.value });
-    input.addEventListener("change", () => onChoose(choice.value));
-    return input;
-  });
-  const group = el(
-    "fieldset",
-    { class: "menu-choice" },
-    el("legend", { class: "menu-choice-legend" }, legend),
-    el(
-      "div",
-      { class: "menu-choice-options" },
-      ...choices.map((choice, index) =>
-        el("label", { class: "menu-option" }, inputs[index]!, el("span", {}, choice.label)),
-      ),
-    ),
-  );
-  const check = (value: T) => {
-    choices.forEach((choice, index) => (inputs[index]!.checked = choice.value === value));
-  };
-  return { group, check };
-}
-
-function settingsForm(menu: PauseMenu): {
-  form: HTMLElement;
-  sync: (settings: MenuSettings) => void;
-} {
-  const onOff = (on: boolean) => (on ? "on" : "off");
-  const view = choiceGroup(
-    "menu-view",
-    "Camera view",
-    CAMERA_VIEWS.map((value) => ({ value, label: VIEW_LABELS[value] })),
-    menu.setView,
-  );
-  const arrow = choiceGroup("menu-arrow", "Guide arrow", ON_OFF, (value) =>
-    menu.setGuideArrow(value === "on"),
-  );
-  const sound = choiceGroup("menu-sound", "Sound", ON_OFF, (value) =>
-    menu.setMuted(value === "off"),
-  );
-  const sync = (settings: MenuSettings) => {
-    view.check(settings.view);
-    arrow.check(onOff(settings.guideArrow));
-    sound.check(onOff(!settings.muted));
-  };
-  sync(menu.settings());
-  return {
-    form: el("div", { class: "menu-settings" }, view.group, arrow.group, sound.group),
-    sync,
-  };
 }

@@ -82,7 +82,7 @@ interface SnapshotMessage {
 
 ### Interest
 
-Entities whose centre is within `INTEREST_RADIUS` (**250 m**) of the receiving cab are included (coin groups by their site anchor: ring centre or trail middle). Always included regardless of distance: your own cab, `s` (with your fare's destination landmark index), `b` and `w` (the crown holder's position, for the HUD pointer).
+Entities whose centre is within `INTEREST_RADIUS` (**250 m**) of the receiving cab are included (coin groups by their site anchor: ring centre or trail middle). Always included regardless of distance: your own cab, `s` (with your fare's destination landmark index), `b` and `w` (the crown holder, for name tags and the live board).
 
 ### Tuples
 

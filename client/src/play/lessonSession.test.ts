@@ -111,6 +111,52 @@ describe("LessonSession", () => {
     });
   });
 
+  describe("when paused", () => {
+    it("freezes the lesson clock and the car", () => {
+      const run = session();
+      pastCountdown(run);
+      drive(run, 1);
+      const car = { ...run.car };
+      const elapsed = run.run.elapsed;
+      run.paused = true;
+      drive(run, 3);
+      expect(run.run.elapsed).toBe(elapsed);
+      expect(run.car).toEqual(car);
+    });
+
+    it("freezes the countdown", () => {
+      const run = session();
+      drive(run, 1.5);
+      const countdown = run.countdown;
+      run.paused = true;
+      drive(run, 5);
+      expect(run.countdown).toBe(countdown);
+    });
+
+    it("cannot finish the run", () => {
+      const done = vi.fn();
+      const run = session({ done });
+      pastCountdown(run);
+      run.paused = true;
+      drive(run, jump.timeLimit + 1);
+      expect(done).not.toHaveBeenCalled();
+    });
+
+    describe("when resumed", () => {
+      it("advances by one frame only", () => {
+        const run = session();
+        pastCountdown(run);
+        drive(run, 1);
+        run.paused = true;
+        drive(run, 3);
+        run.paused = false;
+        const elapsed = run.run.elapsed;
+        run.frame(5 * TICK_DT, full);
+        expect(run.run.elapsed - elapsed).toBeCloseTo(5 * TICK_DT, 6);
+      });
+    });
+  });
+
   describe("when retrying", () => {
     it("puts the car back on the start pose", () => {
       const run = session();

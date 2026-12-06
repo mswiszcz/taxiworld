@@ -192,7 +192,7 @@ DRIVING SCHOOL                         ★ 5 / 9
    Drift through every gate              [R] Retry
 ```
 
-A clock, the instruction, the live score, and the retry hint. Nothing else from the public HUD: no money, no fare card, no combo, no minimap route, no mission card.
+A clock, the instruction, the live score, and the retry hint. Nothing else from the public HUD: no money, no fare card, no combo, no minimap route, no mission card. Esc / P opens the same pause menu as public play, and the lesson clock stops while it is open.
 
 ### Results card
 

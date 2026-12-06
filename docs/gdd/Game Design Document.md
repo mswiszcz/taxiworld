@@ -161,7 +161,7 @@ The city is crowded with real players who are always around and compete hard, li
 | Parcels          | Mystery parcels on the roads hold one item each (Turbo Tea, Oil Slick, Hail Horn, Brolly Shield, Pea-Souper, Pigeon Strike, Double-Decker). The poorer you are in the world, the better your odds of a rare item: a catch-up tool.                           |
 | Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                                                    |
 | Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                                            |
-| Crown            | The richest cab on shift wears a crown, visible as an edge pointer, on name tags and on the live board. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                |
+| Crown            | The richest cab on shift wears a crown, visible on name tags and on the live board. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                                    |
 | Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                                          |
 | Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                                                         |
 | Traffic          | Shared AI traffic is the obstacle course and the Close Shave source. Hitting it resets your combo. It scales with the city's road length, keeps to one-way streets, queues behind slower cars, slows on climbs, crests and corners, and tilts with the road. |
@@ -333,18 +333,18 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element                       | Purpose                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard |
-| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                       |
-| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                     |
-| Tip stack and combo           | Each tip with its amount; combo counter                                                                            |
-| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                              |
-| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                    |
-| Item slot                     | Held item                                                                                                          |
-| Minimap and route             | Where to go (guide arrow optional)                                                                                 |
-| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                |
-| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound)                                                       |
+| Element                       | Purpose                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard              |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                    |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                  |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                                                         |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                           |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                 |
+| Item slot                     | Held item                                                                                                                       |
+| Minimap and route             | Where to go (guide arrow optional)                                                                                              |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                             |
+| Pause menu (Esc)              | How to play, controls, settings (camera, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

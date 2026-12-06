@@ -73,6 +73,6 @@ The route is planned on the day's road graph. The client builds it from the city
 
 The minimap draws the remaining route (from the cab's projection to the target) with the same colours, stopping at the rim; while carrying, the checkered flag sits at the destination or where the route leaves the disc.
 
-Landmarks come from the [[Game Rules#Passport]] state (`landmarkMarks` in `client/src/game/landmarkMarks.ts`): ○ not stamped, ● stamped, ★ gold. Small and medium show the glyphs inside the disc; full and see-through also show the landmark names. The crown is not drawn on the minimap. It stays on the off-screen edge pointer, the name tags and the live board.
+Landmarks come from the [[Game Rules#Passport]] state (`landmarkMarks` in `client/src/game/landmarkMarks.ts`): ○ not stamped, ● stamped, ★ gold. Small and medium show the glyphs inside the disc; full and see-through also show the landmark names. The crown is not drawn on the minimap. It shows on the name tags and the live board.
 
 The day's shut streets (red, end marks) and roadworks (dashed amber) are painted into the city layer of every size, under the markers ([[Client#Daily events]]).

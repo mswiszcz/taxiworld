@@ -16,12 +16,13 @@ import {
 } from "@taxiworld/shared";
 import type { Loadout } from "../app/storage.ts";
 import type { CabLook } from "../game/cabLook.ts";
+import { loadView, nextView, saveView, type CameraView } from "../game/cameraView.ts";
 import { NOBODY, lessonPeople } from "../game/lessonPeople.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import { NitroGauge } from "../game/nitro.ts";
 import { nextLessonId } from "../game/school.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler } from "../input/mapping.ts";
+import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
@@ -33,6 +34,7 @@ import type { CabPose } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
+import type { MenuSettings } from "../ui/modalLayer.ts";
 import { SchoolHud } from "../ui/schoolHud.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
@@ -72,6 +74,7 @@ export interface SchoolRunCallbacks {
 
 interface Ready {
   spec: CarSpec;
+  attribution: string;
   scene: LevelScene;
   cab: OwnCab;
   feel: CabFeel;
@@ -162,9 +165,10 @@ export class SchoolRun {
     );
     this.audio.sound.setHorn(ride.look.horn);
     scene.effects.setTrailColor(ride.look.trail);
-    const touch = new TouchControls(this.touchPad, { items: false, pause: false });
+    const touch = new TouchControls(this.touchPad, { items: false });
     this.ready = {
       spec: ride.spec,
+      attribution: level.city.attribution,
       scene,
       cab,
       feel: new CabFeel(scene, this.audio.sound),
@@ -233,7 +237,7 @@ export class SchoolRun {
     this.hud = new SchoolHud(
       lesson,
       { retry: () => this.retry(), quit: () => this.callbacks.back() },
-      { keyboard: !isTouchMode() },
+      { keyboard: !isTouchMode(), attribution: ready.attribution },
     );
     this.overlay.replaceChildren(this.chatter.root, this.hud.element);
     this.session = new LessonSession(lesson, ready.spec, ready.scene.world, {
@@ -255,9 +259,11 @@ export class SchoolRun {
   }
 
   private restart(): void {
+    this.hud?.modal.close();
     this.setup.saver.detach();
     this.results?.element.remove();
     this.results = undefined;
+    this.ready?.touch.setPauseShown(true);
     this.input = IDLE_INPUT;
     this.countdownShown = undefined;
     this.setPlaying(false);
@@ -291,6 +297,7 @@ export class SchoolRun {
       },
     );
     this.results = results;
+    this.ready?.touch.setPauseShown(false);
     this.overlay.append(results.element);
     results.focus();
     this.setup.saver.begin({ lesson: lesson.id, score: run.score, stars }, results.setSave);
@@ -384,7 +391,15 @@ export class SchoolRun {
   }
 
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (event.code !== "KeyR" || event.repeat || this.results || isTextField(event.target)) return;
+    if (
+      event.code !== "KeyR" ||
+      event.repeat ||
+      this.results ||
+      this.hud?.modal.open ||
+      isTextField(event.target)
+    ) {
+      return;
+    }
     event.preventDefault();
     this.retry();
   };
@@ -395,24 +410,55 @@ export class SchoolRun {
     this.lastFrame = now;
     this.time += dt;
     this.sampler.update(this.controls.poll());
-    const commands = this.controls.takeCommands();
-    const quit = commands.includes("menu");
-    if (quit && !this.results && !isTextField(document.activeElement)) {
-      this.callbacks.back();
-      return;
-    }
+    for (const command of this.controls.takeCommands()) this.runCommand(command);
     const session = this.session;
     const hud = this.hud;
     if (!session || !hud) return;
+    session.paused = hud.modal.open;
+    if (session.paused) this.input = IDLE_INPUT;
     session.frame(dt, () => (this.input = this.sampler.sample()));
     this.showCountdown(session.countdown);
-    if (session.started && !session.run.done) this.setPlaying(true);
+    this.setPlaying(session.started && !session.run.done && !session.paused);
     hud.update(
       Math.max(0, this.lesson.timeLimit - session.run.elapsed),
       lessonReadout(session.run),
     );
     this.render(session, dt);
   };
+
+  private runCommand(command: Action): void {
+    const hud = this.hud;
+    if (!hud || this.results) return;
+    if (command === "camera") {
+      if (this.ready) this.setView(nextView(this.ready.scene.camera.view));
+    } else if (command === "menu") {
+      if (hud.modal.open) hud.modal.close();
+      else
+        hud.modal.showMenu({
+          resume: () => hud.modal.close(),
+          exit: () => this.callbacks.back(),
+          settings: () => this.settings(),
+          setView: (view) => this.setView(view),
+          setMuted: (muted) => this.setMuted(muted),
+        });
+    }
+  }
+
+  private settings(): MenuSettings {
+    return { view: this.ready?.scene.camera.view ?? loadView(), muted: this.audio.playerMuted };
+  }
+
+  private setView(view: CameraView): void {
+    if (!this.ready) return;
+    this.ready.scene.camera.view = view;
+    saveView(view);
+    this.hud?.modal.syncMenu(this.settings());
+  }
+
+  private setMuted(muted: boolean): void {
+    this.audio.setPlayerMuted(muted);
+    this.hud?.modal.syncMenu(this.settings());
+  }
 
   private showCountdown(value: number | null): void {
     if (value === this.countdownShown) return;
@@ -529,12 +575,16 @@ export class SchoolRun {
         z: scene.world.groundHeight(waiting.x, waiting.y),
       },
     );
-    this.audio.sound.drive({
-      speedRatio: speed / spec.maxSpeed,
-      throttle: input.throttle,
-      drifting: car.drifting,
-      airborne: car.airborne,
-    });
+    this.audio.sound.drive(
+      session.paused
+        ? { speedRatio: 0, throttle: 0, drifting: false, airborne: false }
+        : {
+            speedRatio: speed / spec.maxSpeed,
+            throttle: input.throttle,
+            drifting: car.drifting,
+            airborne: car.airborne,
+          },
+    );
     this.audio.sound.tick();
     touch.setDashReady(this.nitro.update(car.nitro, dt).ready);
   }

@@ -63,7 +63,7 @@ The landing screen's "Your cab name" field starts with a random `randomCabName()
 
 ### Pause menu
 
-One `.panel.modal-card.menu-card` (max 600 px wide, 90 % of the screen tall) over the dimmed game: "PAUSED" in the display face, the muted subtitle, the tab pills (`.tab`, yellow when selected), a scrolling inset panel (`.menu-panel`, fixed 360 px basis so switching tabs does not resize the card), then Resume (yellow primary) and Back to garage side by side (stacked when narrow), then the credits. How to play uses yellow display-face section heads over short bullet lists; Settings uses pill radio groups (`.menu-option`, yellow when checked, white focus ring). The modal sits above every HUD layer (`z-index: 3`).
+One `.panel.modal-card.menu-card` (max 600 px wide, 90 % of the screen tall) over the dimmed game: "PAUSED" in the display face, the muted subtitle, the tab pills (`.tab`, yellow when selected), a scrolling inset panel (`.menu-panel`, fixed 360 px basis so switching tabs does not resize the card), then Resume (yellow primary) and the exit button (Back to garage in a match, Leave lesson in the Driving School) side by side (stacked when narrow), then the credits. How to play uses yellow display-face section heads over short bullet lists; Settings uses pill radio groups (`.menu-option`, yellow when checked, white focus ring). The modal sits above every HUD layer (`z-index: 3`).
 
 ### Touch layout
 
