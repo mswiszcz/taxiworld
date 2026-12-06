@@ -8,9 +8,10 @@ import {
 } from "../../facadeAtlas.ts";
 import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
-import type { Quad } from "../quads.ts";
+import type { Quad, Span } from "../quads.ts";
 import { lineAbove, type StoreyGrid } from "../storeys.ts";
 import { AWNING_TOP } from "./awnings.ts";
+import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 import {
   CORNICE,
   ledgeLines,
@@ -107,10 +108,11 @@ function draw(
     street = ring.map(() => true),
     kinds = ring.map((): Edge["kind"] => "open"),
     lines = LINE,
+    fascias = [] as Span[][],
   } = {},
 ): Quad[] {
   const slice = sliceOf(ring, street, kinds);
-  return ledgeQuads(slice, exposureOf(ring, stretches), lines, [slice], keepOuts, TRIM);
+  return ledgeQuads(slice, exposureOf(ring, stretches), lines, [slice], keepOuts, fascias, TRIM);
 }
 
 const fronts = (quads: Quad[]) =>
@@ -287,6 +289,28 @@ describe("ledgeQuads", () => {
     it("caps the course against it", () => {
       const ends = caps(quads).map(({ corners: [apex] }) => apex![0].toFixed(2));
       expect(ends).toContain("20.00");
+    });
+  });
+
+  describe("with a shop fascia on part of a wall", () => {
+    const quads = draw(RECT, undefined, {
+      lines: ledgeLines(grid(3, GROUND_FLOOR_METRES), "shelf"),
+      fascias: [[[0.25, 0.75]]],
+    });
+    const south = fronts(quads).filter(({ corners }) => corners.every(([, , z]) => z > 0.01));
+    const reach = (low: number, high: number) =>
+      south
+        .filter(({ corners }) => corners.every(([x]) => x > low - 1e-6 && x < high + 1e-6))
+        .map(({ corners: [p] }) => p![2]);
+
+    it("projects the shelf past the fascia", () => {
+      expect(reach(5, 15).length).toBeGreaterThan(0);
+      for (const out of reach(5, 15)) expect(out).toBeGreaterThan(SHOP_MAX_PROJECTION);
+    });
+
+    it("keeps 0.2 m beside it", () => {
+      expect(reach(-1, 5)).toEqual([expect.closeTo(0.2)]);
+      expect(reach(15, 21)).toEqual([expect.closeTo(0.2)]);
     });
   });
 

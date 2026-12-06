@@ -7,6 +7,7 @@ import type { SliceEnvelope } from "../envelope.ts";
 import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";
 import type { StoreyGrid } from "../storeys.ts";
+import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 
 export type LedgeSet = "every" | "alternate" | "shelf";
 export type Profile = readonly (readonly [out: number, rise: number])[];
@@ -38,6 +39,12 @@ const SHELF: Profile = [
   [0, 0],
   [0.2, 0],
   [0.2, 0.18],
+];
+const SHELF_LIP = 0.05;
+const FASCIA_SHELF: Profile = [
+  [0, 0],
+  [SHOP_MAX_PROJECTION + SHELF_LIP, 0],
+  [SHOP_MAX_PROJECTION + SHELF_LIP, 0.18],
 ];
 
 export const CORNICE: Profile = [
@@ -79,6 +86,7 @@ export function ledgeQuads(
   lines: readonly LedgeLine[],
   slices: readonly SliceEnvelope[],
   keepOuts: readonly KeepOut[],
+  fascias: readonly Span[][],
   color: Color,
 ): Quad[] {
   const { ring, edges } = slice;
@@ -112,16 +120,17 @@ export function ledgeQuads(
       const at = corner ? (facing > 0 ? 0 : 1) : t + facing * JOIN * 2;
       return exposed[edge]!.some(([from, to]) => from <= at + JOIN && at - JOIN <= to);
     };
-    const depth = Math.max(...profile.map(([out]) => out));
+    const fronted = profile === SHELF && fascias.some((spans) => spans.length > 0);
+    const depth = Math.max(...(fronted ? FASCIA_SHELF : profile).map(([out]) => out));
     const runs = setBack(streetRuns(spans, lengths, street), lengths, depth, beyond);
-    return profileQuads(
-      ring,
-      runs,
-      height,
-      profile,
-      { color },
-      ledgeSegments(ring, runs),
-      () => true,
+    const parts: [Profile, Span[][]][] = fronted
+      ? [
+          [SHELF, runs.map((open, i) => cut(open, outside(fascias[i] ?? [])))],
+          [FASCIA_SHELF, runs.map((open, i) => cut(open, fascias[i] ?? []))],
+        ]
+      : [[profile, runs]];
+    return parts.flatMap(([shape, pieces]) =>
+      profileQuads(ring, pieces, height, shape, { color }, ledgeSegments(ring, pieces), () => true),
     );
   });
 }
@@ -279,6 +288,14 @@ function ledgeSegments(ring: readonly Vec2[], spans: readonly Span[][]): Segment
     };
     return [end1(0, start, -1), end1(1, end, 1)];
   };
+}
+
+function outside(spans: readonly Span[]): Span[] {
+  const edges = [0, ...spans.flat(), 1];
+  return Array.from({ length: edges.length / 2 }, (_, k): Span => [
+    edges[2 * k]!,
+    edges[2 * k + 1]!,
+  ]);
 }
 
 function cut(spans: readonly Span[], allowed: readonly Span[]): Span[] {
