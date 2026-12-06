@@ -11,6 +11,7 @@ import {
 import { Group, type Object3D, type PerspectiveCamera } from "three";
 import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
+import { hasHoop } from "../render/coinViewLayout.ts";
 import { CoinView } from "../render/coinView.ts";
 import { DestinationBeacon, PickupRing } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
@@ -28,6 +29,8 @@ const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
 const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
 const KERB_OFFSET = 3;
 const ROUTE_AHEAD = 220;
+const COIN_AHEAD = 9;
+const COIN_HEIGHT = 1.4;
 
 const PARKED: CabFxInput = {
   speed: 0,
@@ -160,16 +163,24 @@ function props(fx: FxStage, context: FxContext, effects: CabEffects): Object3D[]
     }
     case "coins": {
       const sites = coinSites(city, world);
-      const site = nearest(sites, at, (candidate) => candidate.anchor);
+      const hooped = sites.filter(hasHoop);
+      const site = nearest(hooped.length > 0 ? hooped : sites, at, (candidate) => candidate.anchor);
       if (!site) return [];
-      const view = new CoinView(sites);
+      const view = new CoinView(sites, false, context.quality.vfx);
       view.update({
         time,
         groups: [{ site: site.index, mask: fullMask(site) }],
         hidden: () => false,
       });
+      const centre = site.coins.reduce((sum, point) => sum + point.z, 0) / site.coins.length;
+      const shift = {
+        x: cab.x + Math.cos(cab.heading) * COIN_AHEAD - site.anchor[0],
+        y: cab.y + Math.sin(cab.heading) * COIN_AHEAD - site.anchor[1],
+        z: cab.z + COIN_HEIGHT - centre,
+      };
+      view.root.position.set(shift.x, shift.z, -shift.y);
       const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
-      if (coin) effects.coinPop(coin.x, coin.z, -coin.y);
+      if (coin) effects.coinPop(coin.x + shift.x, coin.z + shift.z, -(coin.y + shift.y));
       return [view.root];
     }
     case "route": {
