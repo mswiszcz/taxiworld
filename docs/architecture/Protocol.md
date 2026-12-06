@@ -90,7 +90,7 @@ Positions and velocities are rounded to centimetres, headings to milliradians.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CarTuple`      | `[net, x, y, z, heading, vx, vy, flags, effects, tier]`                                                                                                                                                                                                                                           |
 | `TrafficTuple`  | `[id, x, y, heading]`, or `[id, x, y, heading, lift, flags]` when a flag is set: bit 1 knocked (sliding, in the air or recovering), bit 2 on a bridge lane (the server keeps it on the deck). Lift is metres above the ground in centimetres, 0 on the ground. A missing lift or flags reads as 0 |
-| `CustomerTuple` | `[id, x, y, color, destination]`                                                                                                                                                                                                                                                                  |
+| `CustomerTuple` | `[id, x, y, color, destination]` or `[id, x, y, color, destination, passenger, stops]`                                                                                                                                                                                                            |
 | `ParcelTuple`   | `[id, x, y]`                                                                                                                                                                                                                                                                                      |
 | `SlickTuple`    | `[id, x, y, remainingSeconds]`                                                                                                                                                                                                                                                                    |
 | `PigeonTuple`   | `[id, x, y, targetNet]`                                                                                                                                                                                                                                                                           |
@@ -98,10 +98,11 @@ Positions and velocities are rounded to centimetres, headings to milliradians.
 | `BoardTuple`    | `[net, money]`                                                                                                                                                                                                                                                                                    |
 | `CrownTuple`    | `[net, x, y]`                                                                                                                                                                                                                                                                                     |
 
-- `flags` bits: `1` drifting, `2` has a fare, `4` on shift, `8` parked (driver disconnected, reconnect grace), `16` airborne. `z` is absolute height.
+- `flags` bits: `1` drifting, `2` has a fare, `4` on shift, `8` parked (driver disconnected, reconnect grace), `16` airborne, `32` vip (carrying a VIP fare). `z` is absolute height.
 - `effects` bits, by index in `EFFECT_KINDS`: `1` turbo, `2` spin, `4` slick, `8` shield, `16` horn, `32` fog, `64` doubleDecker. Use `effectsFromBits`.
 - `tier`: index in `CAB_TIERS` — 0 plain, 1 chrome, 2 gold, 3 royal.
-- `color`: index in `CUSTOMER_COLORS` (red, orange, yellow, lime, green).
+- `color`: index in `CUSTOMER_COLORS` (red, orange, yellow, lime, green). For a group it is the colour of the whole trip.
+- `passenger`: index in `PASSENGER_KINDS`. `stops`: drop-offs the customer still wants, 1 for every kind but `group`. The 5-tuple is sent when the customer is `regular` with one stop. `decodeSnapshot` reads a missing `passenger` as `regular` and a missing `stops` as 1.
 - `destination`: index into the city's `landmarks` array. Holds on a customer ([[Game Rules#Poaching|poach priority]]) stay on the server and never travel.
 - `site`: index into `coinSites(city, world)` from `shared/src/coins.ts`; both sides build the same list from the city data, so coin positions never travel. `mask` bit `i` set = coin `i` of that site is present. Groups with every coin collected are left out. See [[Game Rules#Coins]].
 
@@ -115,7 +116,16 @@ interface SelfState {
   fares: number;
   poaches: number;
   onShift: boolean; // false = results card
-  fare: null | { customerId; destination; timeLeft; timeLimit; tips };
+  fare: null | {
+    customerId;
+    destination;
+    timeLeft;
+    timeLimit;
+    tips;
+    passenger; // PassengerKind
+    bonus; // calm bonus left (nervous), sightseeing money so far (tourist), else 0
+    stopsLeft; // drop-offs after this one (group only)
+  };
   item: ItemId | null;
   effects: { kind: EffectKind; remaining: number }[];
   streak: number;
@@ -142,14 +152,16 @@ London, 100 humans driving randomly + 20 bots + 40 traffic, 84 customers, 68 par
 
 ## Events
 
-All events carry `net`, the cab they are about. Clients receive their own events, `joined`/`left`/`propBroken`/`propRestored` for everyone, and other events only when that cab (or the poach victim) is within 250 m. The exception is `shiftOver`: it is sent only to the cab it is about, never to others, because it can carry an ad-bonus token.
+All events carry `net`, the cab they are about. Clients receive their own events, `joined`/`left`/`propBroken`/`propRestored` for everyone, and other events only when that cab (or the poach victim) is within 250 m. `shiftOver`, `scare` and `sight` are the exceptions: they go only to the cab they are about, never to others (`eventVisible` in `server/src/game/snapshots.ts`). `shiftOver` can carry an ad-bonus token, so it must not reach rivals.
 
 | `kind`         | Extra fields                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pickup`       | `customerId`                                                                                                                                                              |
-| `dropoff`      | `rating`, `earned`, `timeBonus`, `overtimeCut`                                                                                                                            |
+| `pickup`       | `customerId`, `passenger`, `stops`                                                                                                                                        |
+| `dropoff`      | `rating`, `earned`, `timeBonus`, `overtimeCut`, `passenger`, `tips`, `bonus`, `stopsLeft`, `next` (landmark index of the next drop-off, or null)                          |
 | `fareFailed`   | –                                                                                                                                                                         |
 | `tip`          | `tip` (`drift` \| `nearMiss` \| `hop` \| `air` \| `smash`), `amount`, `combo` — the Poach tip arrives in `poach.tip` instead                                              |
+| `scare`        | `bonus` (calm bonus left)                                                                                                                                                 |
+| `sight`        | `landmark` (index), `amount` (sightseeing tip paid), `bonus` (sightseeing money so far)                                                                                   |
 | `splash`       | –                                                                                                                                                                         |
 | `poach`        | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `pigeon`)                                                                                                      |
 | `parcel`       | `item` — collected                                                                                                                                                        |
