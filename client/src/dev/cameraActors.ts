@@ -6,7 +6,7 @@ import {
   type CustomerView,
   type Road,
 } from "@taxiworld/shared";
-import { Group, Vector3 } from "three";
+import { Group, type Texture, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { riderArc, riderDoor } from "../game/riderMotion.ts";
 import type { Pose } from "../net/interpolation.ts";
@@ -97,6 +97,7 @@ export function cameraActors(
   roads: readonly Road[],
   quality: QualityProfile,
   eye: Vector3,
+  vehicleAtlas: Texture,
   kit: PersonaKit,
   events: readonly CityEvent[],
 ) {
@@ -134,6 +135,7 @@ export function cameraActors(
     0,
     quality.fullCabBuilds,
     quality.trafficWheelRange,
+    vehicleAtlas,
     kit,
     events,
   );

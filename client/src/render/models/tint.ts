@@ -8,6 +8,7 @@ import {
   ShaderChunk,
   type BufferGeometry,
   type Object3D,
+  type Texture,
 } from "three";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
@@ -17,41 +18,47 @@ const BRAKE_LAMP = "light_brake";
 const BRAKE_BOOST = 3.4;
 const WHEEL_NODE = /_wheel_/;
 
-export const tintMaterial = withVertexAo(
-  reflectSky(
-    new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.6,
-      flatShading: true,
-    }),
-    REFLECTION.baked,
-  ),
-);
-tintMaterial.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader
-    .replace(
-      "#include <common>",
-      "#include <common>\nattribute float tint;\nattribute vec2 glow;\nattribute float brake;\nattribute float wheel;\nvarying float vGlow;",
-    )
-    .replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\ntransformed *= 1.0 - wheel * step(1.5, brake);",
-    )
-    .replace(
-      "#include <color_vertex>",
-      `${ShaderChunk.color_vertex.replace(
-        "vColor.rgb *= instanceColor.rgb;",
-        "vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, tint);",
-      )}
+export function createTintMaterial(map?: Texture): MeshStandardMaterial {
+  const material = withVertexAo(
+    reflectSky(
+      new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.6,
+        flatShading: true,
+      }),
+      REFLECTION.baked,
+    ),
+  );
+  material.map = map ?? null;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float tint;\nattribute vec2 glow;\nattribute float brake;\nattribute float wheel;\nvarying float vGlow;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\ntransformed *= 1.0 - wheel * step(1.5, brake);",
+      )
+      .replace(
+        "#include <color_vertex>",
+        `${ShaderChunk.color_vertex.replace(
+          "vColor.rgb *= instanceColor.rgb;",
+          "vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, tint);",
+        )}
       vGlow = glow.x + glow.y * mod(brake, 2.0);`,
-    );
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying float vGlow;")
-    .replace(
-      "#include <emissivemap_fragment>",
-      "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;",
-    );
-};
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vGlow;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;",
+      );
+  };
+  return material;
+}
+
+export const tintMaterial = createTintMaterial();
 
 function glowOf(material: MeshStandardMaterial, color: Color): [number, number] {
   const emission =
@@ -72,6 +79,12 @@ function onWheel(object: Object3D, root: Object3D): boolean {
   return false;
 }
 
+type StandardMesh = Mesh<BufferGeometry, MeshStandardMaterial>;
+
+function isStandardMesh(object: Object3D): object is StandardMesh {
+  return object instanceof Mesh && object.material instanceof MeshStandardMaterial;
+}
+
 export function bakeTinted(
   root: Object3D,
   swap: (name: string) => MeshStandardMaterial | undefined = () => undefined,
@@ -81,14 +94,20 @@ export function bakeTinted(
   const matrix = new Matrix4();
   const parts: BufferGeometry[] = [];
   const color = new Color();
+  const meshes: StandardMesh[] = [];
   root.traverse((object) => {
-    if (!(object instanceof Mesh) || !(object.material instanceof MeshStandardMaterial)) return;
+    if (isStandardMesh(object)) meshes.push(object);
+  });
+  const keep = meshes.every((mesh) => mesh.geometry.hasAttribute("uv"))
+    ? ["position", "uv"]
+    : ["position"];
+  for (const object of meshes) {
     const material = swap(object.material.name) ?? object.material;
-    const geometry = (object.geometry as BufferGeometry).clone();
+    const geometry = object.geometry.clone();
     geometry.applyMatrix4(matrix.multiplyMatrices(toRoot, object.matrixWorld));
     const ao = bakedAo(geometry);
     for (const name of Object.keys(geometry.attributes)) {
-      if (name !== "position") geometry.deleteAttribute(name);
+      if (!keep.includes(name)) geometry.deleteAttribute(name);
     }
     const tint = tinted(material.name) ? 1 : 0;
     color.set(tint ? "#ffffff" : material.color);
@@ -105,7 +124,7 @@ export function bakeTinted(
     const wheel = onWheel(object, root) ? 1 : 0;
     geometry.setAttribute("wheel", new BufferAttribute(new Float32Array(count).fill(wheel), 1));
     parts.push(geometry);
-  });
+  }
   const merged = parts.length > 0 ? mergeGeometries(parts, false) : null;
   for (const part of parts) part.dispose();
   return merged ?? standIn();

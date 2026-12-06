@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  Texture,
   Vector3,
 } from "three";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,8 @@ import type { Pose } from "../net/interpolation.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
 import { modelNode } from "./models/library.ts";
+import { TRAFFIC_VARIANTS } from "./models/traffic.ts";
+import { tintMaterial } from "./models/tint.ts";
 import { FIXTURE_WHEELS, fixtureTrafficCar } from "./models/testTraffic.ts";
 import { fixtureKit } from "./persona/testKit.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
@@ -107,7 +110,7 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
 }
 
 function view(): WorldView {
-  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10, 40, fixtureKit(), []);
+  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10, 40, new Texture(), fixtureKit(), []);
 }
 
 const cab: CabPose = {
@@ -319,6 +322,45 @@ describe("WorldView traffic", () => {
   });
 });
 
+describe("WorldView traffic atlas", () => {
+  beforeEach(() => {
+    vi.mocked(modelNode).mockImplementation((file, name) =>
+      file === "traffic" ? fixtureTrafficCar(name) : undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+  });
+
+  function atlasLayers(world: WorldView, atlas: Texture): InstancedMesh[] {
+    const layers: InstancedMesh[] = [];
+    world.root.traverse((object) => {
+      if (object instanceof InstancedMesh && object.material.map === atlas) layers.push(object);
+    });
+    return layers;
+  }
+
+  describe("when the world is built", () => {
+    it("shares one atlas material across the traffic and wheel layers", () => {
+      const atlas = new Texture();
+      const world = new WorldView(
+        new CollisionWorld(CITY),
+        ROADS,
+        0,
+        10,
+        40,
+        atlas,
+        fixtureKit(),
+        [],
+      );
+      const layers = atlasLayers(world, atlas);
+      expect(layers).toHaveLength(TRAFFIC_VARIANTS.length + 1);
+      expect(new Set(layers.map((layer) => layer.material)).size).toBe(1);
+    });
+  });
+});
+
 describe("WorldView traffic wheels", () => {
   const RANGE = 40;
   const EYE = new Vector3(0, 3, 0);
@@ -426,7 +468,7 @@ describe("WorldView customers inside a building", () => {
         },
       ],
     });
-    const world = new WorldView(collision, ROADS, 0, 10, 40, fixtureKit(), []);
+    const world = new WorldView(collision, ROADS, 0, 10, 40, new Texture(), fixtureKit(), []);
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
     expect(collision.insideBuilding(at.x, -at.z)).toBe(false);
@@ -517,6 +559,13 @@ describe("WorldView rival drivers", () => {
     draw(world, [rival(1), rival(2, { ...defaultPersona("male"), skin: 6 })]);
     expect(world.root.children.length).toBe(meshes);
     expect(world.drawnCabs).toBe(2);
+  });
+
+  it("draws rival cabs without the vehicle atlas", async () => {
+    const world = await seated(rivals(1));
+    const cabs = drawn(world).filter((mesh) => mesh.material === tintMaterial);
+    expect(cabs.length).toBeGreaterThan(0);
+    expect(tintMaterial.map).toBeNull();
   });
 
   it("draws 4 calls for 1 or 50 rivals", async () => {
