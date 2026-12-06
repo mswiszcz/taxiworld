@@ -150,7 +150,10 @@ async function start(): Promise<void> {
   if (timer) stage.measurePasses(timer);
   stage.setSky(assets.sky);
   stage.setSpeedBlur(
-    speedBlurStrength(params.blur ?? 0, window.matchMedia("(prefers-reduced-motion: reduce)").matches),
+    speedBlurStrength(
+      params.blur ?? 0,
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
   );
   const cityView = new CityView(
     city,
