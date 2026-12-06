@@ -1,7 +1,11 @@
 import type { Vec2 } from "./city.ts";
+import { CITIES } from "./constants.ts";
 import { speedOf, type CarState, type StepResult } from "./physics.ts";
 
 export const SCHOOL_LEVEL_ID = "school";
+
+export const LEVEL_IDS = [...CITIES, SCHOOL_LEVEL_ID] as const;
+export type LevelId = (typeof LEVEL_IDS)[number];
 
 export const SCHOOL = {
   coinsPerStar: 10,
