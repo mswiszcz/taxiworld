@@ -26,7 +26,7 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
   const shake = vi.fn();
   const debrisPuff = vi.fn();
   const smash = new StreetSmash({
-    streetLife: { items, setBroken, setGrowth } as unknown as StreetLife,
+    streetLife: { items, setBroken, setGrowth, sizeOf: () => 1 } as unknown as StreetLife,
     groundAt,
     sound: { crunch } as unknown as Sound,
     words: { hit } as unknown as ComicWords,
