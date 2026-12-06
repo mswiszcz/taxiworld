@@ -17,7 +17,7 @@ Read `p4-common.md` in this folder first. Branch `p4-markers`.
 
 ## Fence
 
-`client/src/render/markers*`, `client/src/render/lessonMarkers*`, the cone in `client/src/render/models/people*`, the marker layer in `client/src/render/worldView.ts` (touch nothing else there: three later tasks edit it), the pickup and dropoff stages in `client/src/dev/cameraFx.ts`, `client/src/render/stage.ts` (warm-up only), docs (`docs/gdd/UI and VFX.md` states marker heights that already disagree with the code: correct them).
+`client/src/render/markers*`, `client/src/render/lessonMarkers*`, the cone in `client/src/render/models/people*`, the marker layer in `client/src/render/worldView.ts` (touch nothing else there: three later tasks edit it), the pickup and dropoff stages in `client/src/dev/cameraFx.ts`, `client/src/render/stage.ts` (warm-up only), docs (`docs/art/UI and VFX.md` states marker heights that already disagree with the code: correct them).
 
 ## Done check
 
