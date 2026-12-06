@@ -10,6 +10,9 @@ status: awaiting sign-off
 
 # Phase 2 Review
 
+> [!success] Merged 2026-12-06
+> The user approved Phase 2 for `main`. Items that depend on the user's Tripo models (2.2–2.5, the Tripo cab) and the crowd phone test remain open.
+
 The sign-off pack for [[Low-Poly Fidelity Plan#Phase 2 · Hero cab, driver and fare (about 5–6 weeks; start the character spike on day 1 of phase 1)]]. Phase 1 is commit `82e5e27`; Phase 2 is the integration head `98b9243` (the render, cab, intake and cab AO tracks, the review fixes and the crowd test page) plus the ground track: car contact shadows and the cab hue. The street sheets, the metrics, the cost table and the cab hue numbers below were all re-measured on that build. The close-up crops further down (lamps, brake lights, cab shading, garage) come from the earlier `f0140b8` pack, so their cab is still the greener yellow.
 
 Every image and number here comes from **real-GPU captures**: Chrome for Testing 147 started by hand with a remote-debugging port (`agent-browser --headed --executable-path` falls back to the headless shell on SwiftShader), ANGLE Metal, Apple M3 Pro, 1600 × 900, device pixel ratio 1. Phase 1 was recaptured on the same machine in the same session, so the two columns compare like for like.

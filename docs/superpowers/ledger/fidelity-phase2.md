@@ -53,4 +53,4 @@ Spec: [[Low-Poly Fidelity Plan#Phase 2 · Hero cab, driver and fare (about 5–6
 
 ## Status
 
-Phase 2 work that does not depend on the user's Tripo models is complete on `feat/fidelity-phase2`. Waiting on the user for: sign-off from [[Phase 2 Review]], the crowd phone test (`client/dev/crowd.html`), and the Tripo models ([[Model Delivery]]) for 2.2–2.5 and the Tripo cab.
+Phase 2 work that does not depend on the user's Tripo models is complete. **User approved the merge to `main` on 2026-12-06.** Still waiting on the user for: the crowd phone test (`client/dev/crowd.html`), and the Tripo models ([[Model Delivery]]) for 2.2–2.5 and the Tripo cab.
