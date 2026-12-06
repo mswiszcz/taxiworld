@@ -1,6 +1,6 @@
 # Driving School design
 
-Date: 2026-12-06. Status: awaiting approval.
+Date: 2026-12-06. Status: built on branch `driving-school`; see [[driving-school]] ledger.
 
 Related: [[Game Design Document]], [[Crazy Taxi Analysis]], [[Game Rules]], [[Client]], [[Terrain and Physics]], [[City Pipeline]].
 
