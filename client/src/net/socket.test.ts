@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLOSE_PARTY_REJECTED, CLOSE_REPLACED, GameSocket, reconnectDelay } from "./socket.ts";
+import {
+  CLOSE_CAR_LOCKED,
+  CLOSE_PARTY_REJECTED,
+  CLOSE_REPLACED,
+  GameSocket,
+  reconnectDelay,
+} from "./socket.ts";
 
 describe("reconnectDelay", () => {
   it("doubles each attempt", () => {
@@ -81,6 +87,16 @@ describe("GameSocket", () => {
       vi.advanceTimersByTime(60_000);
       expect(FakeSocket.opened).toHaveLength(1);
       expect(ended).toHaveBeenCalledWith(CLOSE_PARTY_REJECTED);
+    });
+  });
+
+  describe("when the cab is locked", () => {
+    it("stops reconnecting", () => {
+      const { ended } = connect();
+      FakeSocket.opened[0]!.drop(CLOSE_CAR_LOCKED);
+      vi.advanceTimersByTime(60_000);
+      expect(FakeSocket.opened).toHaveLength(1);
+      expect(ended).toHaveBeenCalledWith(CLOSE_CAR_LOCKED);
     });
   });
 });

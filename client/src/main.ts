@@ -1,4 +1,5 @@
 import {
+  CAR_IDS,
   CARS,
   LESSONS,
   LESSON_IDS,
@@ -35,6 +36,7 @@ import {
   loadName,
   loadPartyCode,
   loadSession,
+  saveLoadout,
   saveName,
   savePartyCode,
   saveSession,
@@ -48,7 +50,13 @@ import { PersonaSession } from "./game/personaSync.ts";
 import { parseRoute, partyPath, rejoinSession, type Route } from "./game/partyRoute.ts";
 import { setTouchMode, watchTouchMode } from "./input/touchMode.ts";
 import { gameSocketUrl } from "./net/serverUrl.ts";
-import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, GameSocket } from "./net/socket.ts";
+import {
+  ANOTHER_TAB_NOTICE,
+  CAR_LOCKED_NOTICE,
+  CLOSE_CAR_LOCKED,
+  CLOSE_REPLACED,
+  GameSocket,
+} from "./net/socket.ts";
 import { cities } from "./play/cityCache.ts";
 import { LessonSaver } from "./play/lessonSaver.ts";
 import { Match } from "./play/match.ts";
@@ -174,6 +182,10 @@ function sessionExpired(
   showLanding(expiredNotice(session, again));
 }
 
+function resetCar(): void {
+  saveLoadout({ ...loadLoadout(), car: CAR_IDS[0] });
+}
+
 function showLanding(notice?: string): void {
   const landing = renderLandingScreen(
     {
@@ -186,7 +198,7 @@ function showLanding(notice?: string): void {
       personaSession,
     },
     {
-      drive: async (name, loadout) => play(await sessionFor(name), loadout),
+      drive: async (name, loadout, shop) => play(await sessionFor(name), loadout, shop),
       school: async (name, loadout) => openSchool(await sessionFor(name), loadout),
       friends: async (name, loadout) => {
         const session = await sessionFor(name);
@@ -327,6 +339,11 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
     forgetSession(session);
     void openParty(code, expiredNotice(session, "Join"));
   };
+  const carLocked = (message: string) => {
+    savePartyCode(undefined);
+    resetCar();
+    goHome(message);
+  };
   const party: PartySession = new PartySession({
     code,
     link: platform.inviteLink(code),
@@ -341,7 +358,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
         session,
         loadout,
         kit,
-        { exit: () => party.leave(), unauthorized },
+        { exit: () => party.leave(), unauthorized, carLocked },
         {
           city: round.map,
           day: round.day,
@@ -367,6 +384,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
         goHome(message);
       },
       unauthorized,
+      carLocked,
       stateChanged: (state) => {
         const next = roomJoinable(state);
         if (next === joinable) return;
@@ -396,9 +414,13 @@ async function renewGuest(
   }
 }
 
-function play(session: Session, loadout: Loadout, renewed = false): void {
+function play(session: Session, loadout: Loadout, shop: ShopState | null, renewed = false): void {
   const container = document.createElement("div");
   container.className = "match";
+  const carLocked = (message: string) => {
+    resetCar();
+    showLanding(message);
+  };
   const match = new Match(
     container,
     session,
@@ -407,15 +429,18 @@ function play(session: Session, loadout: Loadout, renewed = false): void {
     {
       exit: () => showLanding(),
       unauthorized: () =>
-        sessionExpired(session, renewed, "Drive", (fresh) => play(fresh, loadout, true)),
+        sessionExpired(session, renewed, "Drive", (fresh) => play(fresh, loadout, shop, true)),
+      carLocked,
     },
     {
       city: "london",
+      shop,
       connect: (handlers, day) =>
         new GameSocket(gameSocketUrl(), {
           ...handlers,
           ended: (code) => {
             if (code === CLOSE_REPLACED) showLanding(ANOTHER_TAB_NOTICE);
+            if (code === CLOSE_CAR_LOCKED) carLocked(CAR_LOCKED_NOTICE);
           },
           hello: () => ({
             t: "hello",
