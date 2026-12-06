@@ -72,10 +72,18 @@ describe("itemView", () => {
   });
 
   describe("with a guest", () => {
-    it("asks to register instead of buying", () => {
+    it("gives a guest the buy action", () => {
       expect(itemView(shop({ balance: 9999 }), "hornDuck", "cabbie", true)).toMatchObject({
-        action: "register",
+        action: "buy",
         status: "",
+      });
+    });
+
+    it("gives a guest the equip action", () => {
+      const state = shop({ owned: ["hornDuck"] });
+      expect(itemView(state, "hornDuck", "cabbie", true)).toMatchObject({
+        action: "equip",
+        status: "Owned",
       });
     });
   });

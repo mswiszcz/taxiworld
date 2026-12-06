@@ -163,15 +163,15 @@ describe("guestKeepPrompt", () => {
     it("asks to register", () => {
       expect(
         guestKeepPrompt({ allowsOwnAccounts: true, accountsAvailable: false }, "Cab Coins"),
-      ).toBe("Register to keep your Cab Coins");
+      ).toBe("Register to keep your cabs on any device and join the leaderboard.");
     });
   });
 
   describe("with portal accounts", () => {
-    it("asks to log in with CrazyGames", () => {
+    it("asks to register", () => {
       expect(
         guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: true }, "Cab Coins"),
-      ).toBe("Log in with CrazyGames to keep your Cab Coins");
+      ).toBe("Register to keep your cabs on any device and join the leaderboard.");
     });
   });
 
