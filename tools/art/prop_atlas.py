@@ -26,6 +26,8 @@ import sys
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -56,7 +58,7 @@ from city_props import (  # noqa: E402
     vault,
 )
 from citykit import _object, box, cylinder, join, reset, triangles  # noqa: E402
-from common import bake_vertex_ao  # noqa: E402
+from common import AO_ATTRIBUTE, bake_vertex_ao  # noqa: E402
 
 ATLAS = 1024
 GAP = 12
@@ -252,7 +254,7 @@ def umbrella_low(radius, top, segments):
 
 def broad_low(seed):
     return [
-        cylinder("trunk", 0.42, 3.6, (0, 0, 0), M("trunk"), segments=5, top_radius=0.16),
+        cylinder("trunk", 0.42, 4.2, (0, 0, 0), M("trunk"), segments=5, top_radius=0.16),
         blob("crown", (0.0, 0.0, 5.35), (2.1, 2.1, 1.6), seed, rings=7, segments=10),
         blob("lobe_a", (1.45, 1.1, 4.4), (1.4, 1.35, 1.2), seed + 1, segments=8),
         blob("lobe_b", (-1.5, -1.05, 4.5), (1.4, 1.35, 1.2), seed + 2, segments=8),
@@ -283,7 +285,7 @@ def tree_tall_low():
 
 def tree_small_low():
     parts = [
-        cylinder("trunk", 0.34, 2.4, (0, 0, 0), M("trunk"), segments=5, top_radius=0.14),
+        cylinder("trunk", 0.34, 3.1, (0, 0, 0), M("trunk"), segments=5, top_radius=0.14),
         blob("crown", (0.05, 0.0, 3.8), (1.9, 1.9, 1.0), 37, rings=7, segments=10),
         blob("lobe_a", (1.6, 0.6, 3.3), (1.0, 1.0, 0.8), 38, segments=8),
         blob("lobe_b", (-1.5, -0.7, 3.4), (1.0, 1.0, 0.8), 39, segments=8),
@@ -304,19 +306,57 @@ def far_tree(crown, trunk_height, trunk_radius):
 
 
 def tree_round_far():
-    return far_tree(((0.0, 0.0, 4.9), (2.7, 2.7, 2.1)), 3.6, 0.35)
+    return far_tree(((0.0, 0.0, 5.0), (2.95, 2.85, 1.9)), 4.0, 0.35)
 
 
 def tree_autumn_far():
-    return far_tree(((0.0, 0.0, 4.9), (2.7, 2.7, 2.1)), 3.6, 0.35)
+    return far_tree(((0.0, 0.0, 5.0), (2.95, 2.85, 1.9)), 4.0, 0.35)
 
 
 def tree_tall_far():
-    return far_tree(((0.0, 0.0, 6.4), (2.4, 2.4, 4.0)), 2.8, 0.3)
+    return far_tree(((0.0, 0.0, 6.6), (2.45, 2.45, 3.7)), 3.3, 0.3)
 
 
 def tree_small_far():
-    return far_tree(((0.0, 0.0, 3.6), (2.5, 2.5, 1.5)), 2.4, 0.3)
+    return far_tree(((0.0, 0.0, 3.72), (2.5, 2.5, 1.28)), 3.1, 0.3)
+
+
+SEEN_RAYS = 600
+SEEN_SEED = 5
+
+
+def seen_ao(obj, tree, top):
+    """Mean `_ao` where rays from a ring of directions around the horizon first hit `obj`, the occlusion a player sees."""
+    rng = random.Random(SEEN_SEED)
+    ao = obj.data.attributes[AO_ATTRIBUTE].data
+    total, hits = 0.0, 0
+    for _ in range(SEEN_RAYS):
+        azimuth, elevation = rng.uniform(0, 2 * math.pi), math.radians(rng.uniform(-10, 30))
+        direction = Vector((math.cos(azimuth) * math.cos(elevation), math.sin(azimuth) * math.cos(elevation), math.sin(elevation)))
+        aim = Vector((rng.uniform(-3, 3), rng.uniform(-3, 3), rng.uniform(0, top)))
+        _, _, index, _ = tree.ray_cast(aim - direction * 40, direction)
+        if index is not None:
+            corners = obj.data.polygons[index].vertices
+            total += sum(ao[i].value for i in corners) / len(corners)
+            hits += 1
+    return total / hits
+
+
+def match_far_ao(far, near):
+    """The far tree takes the occlusion of the nearest point on its near model, scaled so both read alike from outside."""
+    graph = bpy.context.evaluated_depsgraph_get()
+    near_bvh, far_bvh = BVHTree.FromObject(near, graph), BVHTree.FromObject(far, graph)
+    source = near.data.attributes[AO_ATTRIBUTE].data
+    target = far.data.attributes[AO_ATTRIBUTE].data
+    for vertex in far.data.vertices:
+        point, _, index, _ = near_bvh.find_nearest(vertex.co)
+        corners = near.data.polygons[index].vertices
+        weights = poly_3d_calc([near.data.vertices[i].co for i in corners], point)
+        target[vertex.index].value = sum(weight * source[i].value for weight, i in zip(weights, corners))
+    top = max(vertex.co.z for vertex in near.data.vertices)
+    gain = seen_ao(near, near_bvh, top) / seen_ao(far, far_bvh, top)
+    for vertex in far.data.vertices:
+        target[vertex.index].value = min(1.0, target[vertex.index].value * gain)
 
 
 def bush_low():
@@ -661,6 +701,8 @@ def main():
         for name, low in lows.items():
             export_glb(os.path.join(previews, f"low-{name}.glb"), low)
     bake_vertex_ao(list(lows.values()))
+    for far, near in BAKE_SOURCE.items():
+        match_far_ao(lows[far], lows[near])
     plain = export_materials()
     for name, low in lows.items():
         set_materials(low, plain)

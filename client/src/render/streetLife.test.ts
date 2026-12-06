@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { BakedModel } from "./modelBake.ts";
 import type { ScatterItem } from "./scatter.ts";
 import { signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
-import { StreetLife } from "./streetLife.ts";
+import { LOD_HYSTERESIS, StreetLife } from "./streetLife.ts";
 
 function geometry(vertices: number): BufferGeometry {
   const result = new BufferGeometry();
@@ -87,6 +87,28 @@ describe("StreetLife", () => {
     });
   });
 
+  describe("with the camera hovering at the LOD distance", () => {
+    const inside = 80 + LOD_HYSTERESIS / 2;
+
+    it("keeps a full model until the camera is a margin past the distance", () => {
+      const { life, vertices } = build([tree]);
+      life.update(eye(20));
+      life.update(eye(inside));
+      expect(vertices(0)).toBe(NEAR);
+      life.update(eye(80 + LOD_HYSTERESIS + 9));
+      expect(vertices(0)).toBe(FAR);
+    });
+
+    it("keeps a far model until the camera is back inside the distance", () => {
+      const { life, vertices } = build([tree]);
+      life.update(eye(120));
+      life.update(eye(inside));
+      expect(vertices(0)).toBe(FAR);
+      life.update(eye(70));
+      expect(vertices(0)).toBe(NEAR);
+    });
+  });
+
   describe("with a smaller LOD distance", () => {
     it("switches sooner", () => {
       const { life, vertices } = build([tree], 30);
@@ -114,6 +136,25 @@ describe("StreetLife", () => {
       life.setBroken(0, false);
       expect(solid.getVisibleAt(0)).toBe(true);
       expect(vertices(0)).toBe(FAR);
+    });
+  });
+
+  describe("with a smashed tree regrowing", () => {
+    it("grows about its base and ends at its own size", () => {
+      const { life, solid } = build([{ ...tree, position: [40, 15] }]);
+      const own = solid.getMatrixAt(0, new Matrix4());
+      life.setBroken(0, true);
+      life.setGrowth(0, 0.5);
+      const half = solid.getMatrixAt(0, new Matrix4());
+      expect(new Vector3().setFromMatrixPosition(half).toArray()).toEqual(
+        new Vector3().setFromMatrixPosition(own).toArray(),
+      );
+      expect(new Vector3().setFromMatrixScale(half).x).toBeCloseTo(
+        new Vector3().setFromMatrixScale(own).x / 2,
+      );
+      life.setGrowth(0, 1);
+      life.setBroken(0, false);
+      expect(solid.getMatrixAt(0, new Matrix4()).toArray()).toEqual(own.toArray());
     });
   });
 
