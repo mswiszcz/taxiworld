@@ -85,7 +85,7 @@ Material names are part of the contract:
 | crowd figure, near | 599–600 | 600 |
 | crowd figure, far | 199–200 | 200 |
 
-The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The four vehicle GLBs (`cabbie`, `roadster`, `hatch`, `traffic`) and the twelve crowd figure files are about 938 KB together (the figures are 298 KB of that, plus a 60 KB atlas in `textures/`); they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
+The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The four vehicle GLBs (`cabbie`, `roadster`, `hatch`, `traffic`) and the twelve crowd figure files are about 938 KB together (the figures are 303 KB of that, plus an atlas in `textures/`: 133 KB on desktop, 54 KB on phone and low); they form the "vehicles and characters" group, ≤ 1.5 MB inside the 3 MB total for all models. The export prints each root's triangle count and fails without writing the file when a root is over budget, and `npm run art:check` (also part of `npm test`) checks the shipped GLBs, their named nodes and material slots.
 
 ## Client side
 
@@ -160,12 +160,12 @@ People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[20
 - The far file goes through the same cut and is merged back into one still mesh (`wholeFigure`), so far figures also have their arms down.
 - The positions in the files are packed integers that only make sense skinned. `cutFigure` reads every vertex through the skeleton (`SkinnedMesh.getVertexPosition`).
 
-**Colour**: all people share one material, `crowdMaterial` (`models/crowdMaterial.ts`), with the `crowd` atlas (`textures/crowd-512.ktx2`, loaded by `loadLibrary` through `loadKtx2`).
+**Colour**: all people share one material, `crowdMaterial` (`models/crowdMaterial.ts`), with the `crowd` atlas, loaded by `loadLibrary` through `loadKtx2`. The atlas follows the profile's `propAtlas` size like the character kit: `textures/crowd-1024.ktx2` on desktop and `crowd-512.ktx2` on phone. The low profile also loads the 512 px one, because faces turn to mush at 256 px.
 
 - Every vertex carries its zone in the `zone` attribute: 0 skin, 1 hair, 2 top, 3 bottom, 4 detail. The zone is the name of the material the triangle had in the file.
 - Every instance carries four colours in one `zones` attribute (a `vec4`). Each colour is its 24-bit sRGB number stored in one float, which a 32-bit float holds exactly. `InstanceLayer` has a `zoned` option and `pushZoned` for this.
 - The vertex shader unpacks the colour of the vertex's zone, turns it linear and divides by the atlas's neutral grey (sRGB 0.8). The fragment shader multiplies the atlas texel by it. So a zone's main colour comes out as the colour given, and painted folds stay. `detail` is multiplied by white.
-- `personColours(look)` picks the colours. Skin comes from the persona's `SKIN_TONES`, hair from `HAIR_COLORS`, the bottom from `BOTTOM_HEX` (nine trouser colours), all three drawn from `mulberry32(look)`. The top is `SHIRT_HEX[look % 9]`, as before. A crowd member's `look` is its own number; a customer, jumper or passenger uses the customer id, and their top is the fare colour instead.
+- `personColours(variant, look)` picks the colours (`dressedPerson`). About half the people wear the figure's own four colours, read from `asset.extras.zones` of its file, so most of the crowd looks as the artist drew it. The rest draw each zone from a palette with `mulberry32(look)`: skin from the persona's `SKIN_TONES`, hair from the eight natural `HAIR_COLORS` (`NATURAL_HAIR`, no pink or blue), the top from `TOP_HEX` (eleven muted colours that sit with the pastel buildings) and the bottom from `BOTTOM_HEX` (nine trouser colours). A figure without a hair zone keeps the palette's hair colour. A crowd member's `look` is its own number; a customer, jumper or passenger uses the customer id, and their top is the bright fare colour instead, which no crowd top comes close to.
 - If the atlas fails to load, figures are drawn in their flat zone colours. If a figure file fails, a plain box stands in.
 
 **Height**: the figures are 1.75 m (men) and 1.68 m (women), not the 2.06 m of the old box people. The customer marker floats at 2.7 m, emblems at 4.3 m, a stamp above an emblem at 6 m, and the hail bubble at 1.8 m.
