@@ -48,6 +48,80 @@
       "assets": ["pedestrians.glb"],
       "trisPerRoot": 600
     },
+    "character body": {
+      "assets": ["body_base_*"],
+      "trisPerRoot": 1300,
+      "nodes": [
+        "body",
+        "root",
+        "hips",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "upper_arm_l",
+        "forearm_l",
+        "hand_l",
+        "thigh_l",
+        "shin_l",
+        "foot_l",
+        "upper_arm_r",
+        "forearm_r",
+        "hand_r",
+        "thigh_r",
+        "shin_r",
+        "foot_r"
+      ],
+      "materials": ["skin", "eye", "brow", "mouth"]
+    },
+    "character hair": {
+      "assets": ["hair_*"],
+      "trisPerRoot": 400,
+      "nodes": ["piece", "hips"],
+      "materials": ["hair"]
+    },
+    "character hat": {
+      "assets": ["hat_*"],
+      "trisPerRoot": 200,
+      "nodes": ["piece", "hips"],
+      "materials": ["hat"]
+    },
+    "character glasses": {
+      "assets": ["glasses_*"],
+      "trisPerRoot": 100,
+      "nodes": ["piece", "hips"],
+      "materials": ["glasses"]
+    },
+    "character top": {
+      "assets": ["top_*"],
+      "trisPerRoot": 450,
+      "nodes": ["piece", "hips"],
+      "materials": ["top"]
+    },
+    "character bottom": {
+      "assets": ["bottom_*"],
+      "trisPerRoot": 350,
+      "nodes": ["piece", "hips"],
+      "materials": ["bottom"]
+    },
+    "character shoes": {
+      "assets": ["shoes_*"],
+      "trisPerRoot": 200,
+      "nodes": ["piece", "hips"],
+      "materials": ["shoes"]
+    },
+    "character gloves": {
+      "assets": ["gloves_*"],
+      "trisPerRoot": 150,
+      "nodes": ["piece", "hips"],
+      "materials": ["gloves"]
+    },
+    "character bag": {
+      "assets": ["bag_*"],
+      "trisPerRoot": 150,
+      "nodes": ["piece", "hips"],
+      "materials": ["bag"]
+    },
     "animal": {
       "assets": ["animals.glb"],
       "trisPerRoot": 400

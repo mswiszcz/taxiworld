@@ -194,6 +194,36 @@ describe("checkModels", () => {
     });
   });
 
+  describe("with a wildcard family", () => {
+    const kit = (): Budgets => {
+      const base = budgets();
+      base.families.hair = { assets: ["hair_*"], trisPerRoot: 400 };
+      return base;
+    };
+    const hair = (file: string, tris: number): ModelReport => ({
+      file,
+      bytes: 10,
+      roots: [{ name: file, tris, nodes: [] }],
+      materials: [],
+    });
+
+    it("takes any matching file without it being shipped", () => {
+      expect(checkModels([cab(), traffic()], kit())).toEqual([]);
+    });
+
+    it("holds a matching file to the budget", () => {
+      expect(checkModels([cab(), traffic(), hair("hair_neat.glb", 401)], kit())).toEqual([
+        'hair_neat.glb: root "hair_neat.glb" has 401 tris, over the hair budget of 400',
+      ]);
+    });
+
+    it("still refuses a file that matches nothing", () => {
+      expect(checkModels([cab(), traffic(), hair("hat_neat.glb", 10)], kit())).toEqual([
+        "hat_neat.glb: not listed in any family of tools/art/budgets.json",
+      ]);
+    });
+  });
+
   describe("when a group is over its bytes", () => {
     it("names the group", () => {
       expect(checkModels([cab({ bytes: 600 }), traffic()], budgets())).toEqual([

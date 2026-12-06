@@ -93,7 +93,7 @@ function kilobytes(bytes: number): string {
 
 function familyOf(budgets: Budgets, file: string): string | undefined {
   return Object.keys(budgets.families).find((family) =>
-    budgets.families[family]!.assets.includes(file),
+    budgets.families[family]!.assets.some((asset) => matcher(asset).test(file)),
   );
 }
 
@@ -129,7 +129,7 @@ export function checkModels(models: readonly ModelReport[], budgets: Budgets): s
   }
   const shipped = new Set(models.map((model) => model.file));
   for (const [family, budget] of Object.entries(budgets.families)) {
-    for (const asset of budget.assets.filter((file) => !shipped.has(file))) {
+    for (const asset of budget.assets.filter((file) => !file.includes("*") && !shipped.has(file))) {
       problems.push(`${asset}: listed in the ${family} family but missing`);
     }
   }
