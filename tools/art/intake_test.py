@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import math
 import os
@@ -487,6 +488,74 @@ class TestRefit(unittest.TestCase):
         source = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 0.05), "thigh_l": core.Bone("thigh_l", "hips", (0.0, 0.0, 2.0), (0.0, 0.0, 1.0), 0.05)}
         target = {"shin_l": self.bone((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 0.05), "thigh_l": core.Bone("thigh_l", "hips", (0.0, 0.0, 2.2), (0.0, 0.0, 1.2), 0.05)}
         self.assertClose(core.refit_point((0.0, 0.0, 1.0), {"shin_l": 0.5, "thigh_l": 0.5}, source, target), (0.0, 0.0, 1.1))
+
+
+class TestSkeletonSymmetry(unittest.TestCase):
+    def test_uneven_arms_fit_a_mirrored_rig(self):
+        lm = core.fit_landmarks(mannequin())
+        tip = lm.tip_l
+        uneven = dataclasses.replace(lm, tip_l=(tip[0] + 0.04, tip[1] + 0.05, tip[2] - 0.06))
+        bones = {b.name: b for b in core.skeleton(uneven)}
+        for part in ("upper_arm", "forearm", "hand"):
+            left, right = bones[f"{part}_l"].tail, bones[f"{part}_r"].tail
+            self.assertAlmostEqual(left[0], right[0])
+            self.assertAlmostEqual(left[1] - lm.cy, lm.cy - right[1])
+            self.assertAlmostEqual(left[2], right[2])
+
+
+class TestPieceWeights(unittest.TestCase):
+    body = mannequin()
+    bones = core.skeleton(core.fit_landmarks(body))
+
+    def weights(self, point):
+        return core.surface_weights(point, self.body, self.bones, 1.75)
+
+    @staticmethod
+    def sleeve(sign, along, up):
+        direction = (0.0, sign * math.sin(math.radians(35)), -math.cos(math.radians(35)))
+        return core.add(core.add((0.0, sign * 0.19, 1.33), core.mul(direction, along)), (0.0, 0.0, up))
+
+    def test_mid_upper_arm_follows_upper_arm(self):
+        for sign, side in ((1, "l"), (-1, "r")):
+            for up in (0.07, -0.07):
+                self.assertEqual(self.weights(self.sleeve(sign, 0.12, up)), {f"upper_arm_{side}": 1.0})
+
+    def test_mid_forearm_follows_forearm(self):
+        for sign, side in ((1, "l"), (-1, "r")):
+            for up in (0.07, -0.07):
+                self.assertEqual(self.weights(self.sleeve(sign, 0.36, up)), {f"forearm_{side}": 1.0})
+
+    def test_mirrored_points_get_mirrored_bones(self):
+        for along in (0.05, 0.12, 0.2, 0.28, 0.36, 0.45, 0.55):
+            left = self.weights(self.sleeve(1, along, 0.07))
+            right = self.weights(self.sleeve(-1, along, 0.07))
+            self.assertEqual({k.replace("_l", "_r"): v for k, v in left.items()}, right, along)
+
+    def test_the_whole_hand_follows_the_hand(self):
+        for sign, side in ((1, "l"), (-1, "r")):
+            for offset in ((0.0, 0.0, -0.07), (0.0, -sign * 0.06, -0.04), (0.07, 0.0, 0.0)):
+                point = core.add(self.sleeve(sign, 0.56, 0.0), offset)
+                self.assertEqual(core.segment_weights(point, self.bones, 1.75), {f"hand_{side}": 1.0})
+
+    def test_takes_the_nearest_body_weights(self):
+        forearm = self.sleeve(1, 0.36, 0.0)
+        self.assertEqual(
+            core.surface_weights((0.0, 0.0, 1.2), [forearm], self.bones, 1.75), {"forearm_l": 1.0}
+        )
+
+    def test_a_hem_at_the_hip_stays_on_the_trunk(self):
+        by_name = {b.name: b for b in self.bones}
+        for side in ("l", "r"):
+            head = by_name[f"thigh_{side}"].head
+            weights = core.segment_weights(core.add(head, (0.0, 0.0, -0.01)), self.bones, 1.75)
+            self.assertFalse(any(name.startswith("thigh") for name in weights), weights)
+
+    def test_mid_shin_follows_the_shin(self):
+        self.assertEqual(self.weights((0.0, 0.1 + 0.075, 0.27)), {"shin_l": 1.0})
+        self.assertEqual(self.weights((0.075, -0.1, 0.27)), {"shin_r": 1.0})
+
+    def test_a_shoe_follows_the_foot(self):
+        self.assertEqual(self.weights((0.17, 0.1, 0.06)), {"foot_l": 1.0})
 
 
 if __name__ == "__main__":

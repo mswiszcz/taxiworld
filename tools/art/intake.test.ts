@@ -76,6 +76,7 @@ describe("intake output", () => {
       (await load("body_base_male.glb")).report,
       (await load("hair_neat.glb")).report,
       (await load("hair_neat_f.glb")).report,
+      (await load("top_bomber.glb")).report,
     ];
     const own = checkModels(reports, BUDGETS).filter((problem) =>
       reports.some((report) => problem.startsWith(report.file)),
@@ -122,6 +123,14 @@ describe("intake output", () => {
       }
     });
 
+    it("ships every shape key at weight 0", async () => {
+      const { gltf } = await load("body_base_male.glb");
+      for (const mesh of skinnedMeshes(gltf.scene)) {
+        expect(mesh.morphTargetInfluences?.length).toBeGreaterThan(0);
+        expect(mesh.morphTargetInfluences!.every((weight) => weight === 0)).toBe(true);
+      }
+    });
+
     it("weights every vertex to bones", async () => {
       const { gltf } = await load("body_base_male.glb");
       const weights = skinned(gltf.scene).geometry.getAttribute("skinWeight");
@@ -147,6 +156,23 @@ describe("intake output", () => {
       const female = extent((await load("hair_neat_f.glb")).gltf.scene);
       expect(female.max.y).toBeLessThan(male.max.y - 0.03);
       expect(female.min.y).toBeGreaterThan(1.25);
+    });
+
+    it("with long sleeves, weights both arms", async () => {
+      const top = skinned((await load("top_bomber.glb")).gltf.scene);
+      const joints = top.geometry.getAttribute("skinIndex");
+      const weights = top.geometry.getAttribute("skinWeight");
+      const used = new Set<string>();
+      for (let i = 0; i < joints.count; i++) {
+        for (let k = 0; k < 4; k++) {
+          if (weights.getComponent(i, k) > 0.01) {
+            used.add(top.skeleton.bones[joints.getComponent(i, k)]!.name);
+          }
+        }
+      }
+      expect([...used]).toEqual(
+        expect.arrayContaining(["upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r"]),
+      );
     });
 
     it("shares the body's skeleton names", async () => {

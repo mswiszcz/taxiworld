@@ -46,6 +46,7 @@ UNBAKED = (0.18, 0.18, 0.18, 1.0)
 KTX2_SIZES = (1024, 512, 256)
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
+SURFACE_LIMIT = 6000
 FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E", "nose": "#FFFFFF"}
 FACE_PART = re.compile(rf"^({'|'.join((*core.FACE_PARTS, core.NOSE))})(\.\d+)?$")
 
@@ -319,12 +320,14 @@ def build_armature(bones, parent):
     return rig
 
 
-def skin(obj, bones, rig, height):
-    """Rigid segment weights, one vertex group per bone, and the armature modifier."""
+def skin(obj, bones, rig, height, surface=None):
+    """Rigid segment weights, one vertex group per bone, and the armature modifier. A piece takes the weights of the
+    nearest point of the body `surface` it was fitted on."""
     groups = {b.name: obj.vertex_groups.new(name=b.name) for b in bones}
     weights = []
     for vertex in obj.data.vertices:
-        shares = core.segment_weights(tuple(vertex.co), bones, height)
+        point = tuple(vertex.co)
+        shares = core.surface_weights(point, surface, bones, height) if surface else core.segment_weights(point, bones, height)
         weights.append(shares)
         for bone, share in shares.items():
             groups[bone].add([vertex.index], share, "REPLACE")
@@ -356,6 +359,7 @@ def shape_keys(obj, bones, weights, height):
             keys[f"{shape}_{side}"] = moved
     for name, coords in keys.items():
         key = obj.shape_key_add(name=name, from_mix=False)
+        key.value = 0.0
         key.data.foreach_set("co", coords.reshape(-1))
     return list(keys)
 
@@ -500,7 +504,8 @@ def main():
         bones = core.skeleton(landmarks)
         rig = build_armature(bones, root)
         low.parent = rig
-        weights = skin(low, bones, rig, landmarks.height)
+        surface = body_points[:: max(1, len(body_points) // SURFACE_LIMIT)] if body_points else None
+        weights = skin(low, bones, rig, landmarks.height, surface)
         if kind == "body":
             keys = shape_keys(low, bones, weights, landmarks.height)
             if not present & set(core.FACE_PARTS):
