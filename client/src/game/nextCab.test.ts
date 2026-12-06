@@ -26,7 +26,9 @@ describe("nextCab", () => {
 
   describe("with every cab owned", () => {
     it("returns null", () => {
-      expect(nextCab(0, new Set(["bus", "float", "tuktuk", "icecream"]))).toBeNull();
+      expect(
+        nextCab(0, new Set(["pickup", "float", "tuktuk", "icecream", "ebike", "cabrio", "limo"])),
+      ).toBeNull();
     });
   });
 });

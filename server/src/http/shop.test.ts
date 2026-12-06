@@ -77,9 +77,31 @@ describe("GET /api/shop", () => {
     expect(response.json()).toEqual({
       balance: 0,
       owned: [],
-      tuning: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
+      tuning: {
+        cabbie: {},
+        roadster: {},
+        hatch: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
+        ebike: {},
+        cabrio: {},
+        limo: {},
+        pickup: {},
+      },
       cosmetics: {},
-      parts: { cabbie: {}, roadster: {}, hatch: {}, bus: {}, float: {}, tuktuk: {}, icecream: {} },
+      parts: {
+        cabbie: {},
+        roadster: {},
+        hatch: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
+        ebike: {},
+        cabrio: {},
+        limo: {},
+        pickup: {},
+      },
       plate: null,
       persona: null,
     });
@@ -185,10 +207,13 @@ describe("POST /api/shop/equip", () => {
       cabbie: { engine: "torqueCam" },
       roadster: {},
       hatch: {},
-      bus: {},
       float: {},
       tuktuk: {},
       icecream: {},
+      ebike: {},
+      cabrio: {},
+      limo: {},
+      pickup: {},
     });
     expect(await loadout()).toEqual({ tuning: { engine: "torqueCam" }, cosmetics: {} });
   });
@@ -214,7 +239,7 @@ describe("POST /api/shop/equip", () => {
   });
 
   it.each([
-    ["an unknown car", { item: "torqueCam", car: "limo" }],
+    ["an unknown car", { item: "torqueCam", car: "bus" }],
     ["a tuning part without a car", { item: "torqueCam" }],
     ["an unknown item", { item: "goldenCab" }],
   ])("refuses %s", async (_case, payload) => {
@@ -223,8 +248,8 @@ describe("POST /api/shop/equip", () => {
   });
 
   it("refuses to equip a cab", async () => {
-    await own("bus");
-    for (const item of ["bus", "cabbie"]) {
+    await own("pickup");
+    for (const item of ["pickup", "cabbie"]) {
       const response = await post("/api/shop/equip", { item, car: "cabbie" });
       expect(response.statusCode).toBe(400);
       expect(response.json()).toEqual({ error: "Unknown item" });
@@ -255,10 +280,13 @@ describe("POST /api/shop/equip", () => {
         cabbie: { hood: "hoodScoop" },
         roadster: {},
         hatch: {},
-        bus: {},
         float: {},
         tuktuk: {},
         icecream: {},
+        ebike: {},
+        cabrio: {},
+        limo: {},
+        pickup: {},
       });
       expect(response.json().cosmetics).toEqual({});
     });
@@ -526,10 +554,12 @@ describe("LoadoutRepository.load", () => {
     await database.pool.query(
       "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ('guest-1', 'horn', 'hornDuck')",
     );
-    await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ('guest-1', 'bus')");
+    await database.pool.query(
+      "INSERT INTO inventory (owner_id, item) VALUES ('guest-1', 'pickup')",
+    );
     expect(await repository().load("guest-1", "cabbie")).toEqual({
       loadout: { tuning: {}, cosmetics: { horn: "hornDuck" } },
-      owned: new Set(["bus"]),
+      owned: new Set(["pickup"]),
     });
   });
 
