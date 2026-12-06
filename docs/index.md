@@ -32,6 +32,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Launch Plan]] — Poki-first launch strategy, build status and the to-do list.
 - [[Distribution Platforms]] — where else to ship: ranked portals, the Poki exclusivity decision, and what each new portal needs.
 - [[Local Setup]] — running the stack locally.
+- [[Remote Offload]] — run the gate, headless captures and browser e2e on the homelab box.
 
 ## Art
 
