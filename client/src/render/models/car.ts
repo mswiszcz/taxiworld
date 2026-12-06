@@ -419,6 +419,7 @@ export function buildCar(
   driverId: DriverId | undefined,
   tier: CabTier = "plain",
   look: CabLook = DEFAULT_LOOK,
+  use: "live" | "baked" = "live",
 ): CarRig {
   const root = new Group();
   root.name = `car:${carId}`;
@@ -484,7 +485,7 @@ export function buildCar(
       return reflectSky(material, REFLECTION.chrome);
     }
     if (name === "interior") return CAB_INTERIOR;
-    if (name === "plate" && typeof document !== "undefined") {
+    if (name === "plate" && use === "live" && typeof document !== "undefined") {
       return plateMaterial(look.plate ?? PLATES[carId]);
     }
     return undefined;
@@ -494,7 +495,7 @@ export function buildCar(
     if (!(object instanceof Mesh)) return;
     const material = object.material as Material;
     const { name } = material;
-    if (name === "plate") mapPlate(object.geometry as BufferGeometry);
+    if (name === "plate" && use === "live") mapPlate(object.geometry as BufferGeometry);
     if (RIM_MATERIALS.has(name)) rims.push(object);
     object.material = swaps(material, object) ?? object.material;
     object.castShadow = name !== "glass";

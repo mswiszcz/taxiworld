@@ -264,13 +264,21 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     price: 120,
     value: "#c7a3ff",
   },
-  bandOff: { id: "bandOff", kind: "decalBand", name: "No Chequers", price: 40, value: "off" },
+  bandOff: {
+    id: "bandOff",
+    kind: "decalBand",
+    name: "No Chequers",
+    price: 40,
+    value: "off",
+    cars: CAB_ONLY,
+  },
   bandRacing: {
     id: "bandRacing",
     kind: "decalBand",
     name: "Racing Chequers",
     price: 160,
     value: "racing",
+    cars: CAB_ONLY,
   },
   stripeTwinWhite: {
     id: "stripeTwinWhite",
@@ -278,6 +286,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Twin Stripes White",
     price: 180,
     value: "twin:#f5f5f5",
+    cars: CAB_ONLY,
   },
   stripeTwinBlack: {
     id: "stripeTwinBlack",
@@ -285,6 +294,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Twin Stripes Black",
     price: 180,
     value: "twin:#1b1b1f",
+    cars: CAB_ONLY,
   },
   stripeSpeed: {
     id: "stripeSpeed",
@@ -292,6 +302,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Speed Stripe",
     price: 140,
     value: "speed:#1b1b1f",
+    cars: CAB_ONLY,
   },
   graphicFlames: {
     id: "graphicFlames",
@@ -299,6 +310,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Flames",
     price: 260,
     value: "flames:#ff6a00",
+    cars: CAB_ONLY,
   },
   graphicNumber: {
     id: "graphicNumber",
@@ -306,6 +318,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Race Number 07",
     price: 150,
     value: "number:#1b1b1f",
+    cars: CAB_ONLY,
   },
   graphicBolt: {
     id: "graphicBolt",
@@ -313,6 +326,7 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Lightning Bolt",
     price: 200,
     value: "bolt:#5b2bc2",
+    cars: CAB_ONLY,
   },
   frontBumperSport: {
     id: "frontBumperSport",

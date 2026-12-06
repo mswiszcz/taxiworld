@@ -32,7 +32,7 @@ The mesh source today is the Blender placeholder (`tools/art/cabbie.py`). The us
 | Paint        | `paint`                                    | body colour                                     | colours                                   | livery texture         |
 | Paint finish | `finish`                                   | roughness and metalness                         | gloss (stock), metallic, pearl, matte     | material               |
 | Decals       | `decalBand`, `decalStripe`, `decalGraphic` | three layers, painted in that order             | see below                                 | livery texture         |
-| Number plate | (free text)                                | plate text on both plates                       | any original text                         | plate texture          |
+| Number plate | (free text)                                | plate text on both plates of your own cab only  | any original text                         | plate texture          |
 
 No item equipped means variant 0, the stock paint, gloss and the stock checker band. A missing node (spoiler 2) means the slot is empty.
 
@@ -88,7 +88,7 @@ Shared, in `shared/src/cosmetics.ts`:
 - `effectiveCosmetics(car, body, cosmetics, parts)` returns what is drawn: incompatible parts and London-forbidden kinds are dropped.
 - `encodeBuild` / `cabBuildSchema` (zod) pack a build into a short string for the roster.
 - **Append-only ids:** the build string stores each kind by its position in `COSMETIC_KINDS` and each item by its position within its kind in `COSMETIC_IDS`, and portal builds can lag the server. So kinds and ids are never removed or reordered: a new id goes at the end of `COSMETIC_IDS`, a new kind at the end of `COSMETIC_KINDS` (after `PART_SLOTS`, since growing `STYLE_KINDS` would shift every part slot). A kind holds at most 35 items (one base-36 character); `shared/src/cabBuild.ts` throws at load past that.
-- Plate text: `PLATE_PATTERN`, 2–8 characters of A–Z, 0–9, space or hyphen; the current UK format (`AB12 CDE`) is rejected so no real plate can be copied.
+- Plate text: `PLATE_PATTERN`, 2–8 characters of A–Z, 0–9, space or hyphen; the current UK format (`AB12 CDE`) is rejected. Older formats (prefix `A123 BCD`, suffix `ABC 123D`, dateless, Northern Irish) are not checked. The plate form sits in the garage's Extras tab, so the London body keeps it.
 
 ### Persistence
 
@@ -126,5 +126,6 @@ Shared, in `shared/src/cosmetics.ts`:
 ## London black cab
 
 - A body option on the landing screen for the Hackney Classic's handling. It uses the cab mesh in the existing black-cab traffic look: black gloss paint, no checker band, stock kit, amber sign.
-- The garage disables the paint, decal and body-kit tabs with an explanation. Roof sign, trail and horn still apply.
+- The garage disables the paint, decal and body-kit tabs with an explanation. Roof sign, trail, horn and the plate (Extras tab) still apply.
+- Decals and body-kit parts list only the cab in `cars` (roadster and hatch have no UV1 decal space), so their tabs are locked on other cars and `cabBuild` drops them there.
 - The server drops everything else from the effective build, so other players see the same.

@@ -651,7 +651,7 @@ export class WorldView {
     this.batchSeen.set(key, this.now);
     let batch = this.cabBatches.get(key);
     if (batch) return batch;
-    const rig = buildCar(car, driver, tier, look);
+    const rig = buildCar(car, driver, tier, look, "baked");
     const resources: CabBatch["resources"] = [];
     try {
       if (!this.cabLamps.has(car)) this.cabLamps.set(car, carLamps(rig.root));

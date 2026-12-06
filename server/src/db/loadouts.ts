@@ -4,6 +4,7 @@ import {
   TUNING_PARTS,
   isShopItemId,
   isTuningPart,
+  plateError,
   shopPrice,
   type CarId,
   type CosmeticId,
@@ -70,14 +71,14 @@ export class LoadoutRepository implements LoadoutSource {
     if (guest) {
       return { balance, owned: [], tuning: perCar(), cosmetics: {}, parts: perCar(), plate: null };
     }
-    return {
-      balance,
-      owned: await this.owned(ownerId),
-      tuning: await this.tuning(ownerId),
-      cosmetics: await this.cosmetics(ownerId),
-      parts: await this.parts(ownerId),
-      plate: (await this.plate(ownerId)) ?? null,
-    };
+    const [owned, tuning, cosmetics, parts, plate] = await Promise.all([
+      this.owned(ownerId),
+      this.tuning(ownerId),
+      this.cosmetics(ownerId),
+      this.parts(ownerId),
+      this.plate(ownerId),
+    ]);
+    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null };
   }
 
   async owned(userId: string): Promise<ShopItemId[]> {
@@ -212,6 +213,7 @@ export class LoadoutRepository implements LoadoutSource {
       "SELECT plate FROM cab_plates WHERE user_id = $1",
       [userId],
     );
-    return rows[0]?.plate;
+    const plate = rows[0]?.plate;
+    return plate && !plateError(plate) ? plate : undefined;
   }
 }
