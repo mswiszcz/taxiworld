@@ -97,6 +97,7 @@ import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
@@ -1169,6 +1170,9 @@ export class Match {
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
+    stage.setSpeedBlur(
+      speedBlurStrength(Math.abs(speed) / (this.spec?.maxSpeed || Infinity), scene.reducedMotion),
+    );
     stage.focus(ownRig.root.position);
     stage.render();
 

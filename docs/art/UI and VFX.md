@@ -85,6 +85,8 @@ Post chain (`render/post/`), picked by the quality profile's `post` level throug
 | `full` | desktop    | Render (half-float, 4× MSAA) → `BloomPass` (0.45, r 0.35, threshold 1.7, ceiling 16) → `OutputPass` |
 | `off`  | phone, low | direct render, canvas MSAA on                                                                       |
 
+Speed blur is folded into `OutputPass` (`render/post/speedBlur.ts`, `foldSpeedBlur`), so desktop gains no pass. It takes 6 samples along the line to the screen centre, leaves the centre 40 % of the frame untouched and grows towards the corners, reaching 12 % of the distance to the centre at full strength. `speedBlurStrength(speed / maxSpeed, reducedMotion)` is 0 up to 70 % of top speed, then a smoothstep to full at 100 %, and 0 under reduced motion. `Match` sets it once per frame through `Stage.setSpeedBlur`; at 0 the shader skips the taps and the output is identical to a frame without the blur. Phone and low have no output pass and no blur; the CSS speed lines stay. The dev camera stages it with `&blur=<speed share 0..1>`.
+
 Bloom starts above the broad daylight values (threshold 1.7 on the linear scene, before exposure) and catches emissive lamps, beacons, effects and specular glints. Audited on corner, pickup and traffic at strength 3: only the cab's lamps and lantern glass bloom, never sunlit paint, stone or pavement (the brightest sunlit wall is about 1.4).
 
 ### Lamp halos
