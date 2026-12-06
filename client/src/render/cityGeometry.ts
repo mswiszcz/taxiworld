@@ -91,7 +91,8 @@ import {
 } from "./buildings/decor/ledges.ts";
 import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
-import { roofDetail } from "./buildings/decor/roofDetail.ts";
+import { roofChimneys, roofDetail } from "./buildings/decor/roofDetail.ts";
+import { DORMER_RISE, slopeDormers } from "./roofKit/dormers.ts";
 import {
   baseLook,
   besideWalls,
@@ -247,6 +248,8 @@ export interface CityDetail {
   ledges: LedgeSet;
   awnings: boolean;
   roofDetail: boolean;
+  chimneys: number;
+  dormers: boolean;
   roadSpan: number;
 }
 
@@ -255,6 +258,8 @@ export const FULL_DETAIL: CityDetail = {
   ledges: "every",
   awnings: true,
   roofDetail: true,
+  chimneys: 1,
+  dormers: true,
   roadSpan: ROAD_SPAN,
 };
 
@@ -812,9 +817,26 @@ function sliceParts(
   const { detail } = context;
   const corniceSpans =
     attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
+  const dormers = new Set(
+    detail.dormers && top - start <= DORMER_RISE
+      ? fronts.edges.flatMap((edge, i) => (edge.street ? [i] : []))
+      : [],
+  );
+  const low = slice.undercroft?.low;
   const line = roofline(
-    { ring, party, spans: corniceSpans, style, start, top, attic, roof: slice.roof, plots },
-    detail.roofDetail && !slice.undercroft?.low,
+    {
+      ring,
+      party,
+      spans: corniceSpans,
+      style,
+      start,
+      top,
+      attic,
+      roof: slice.roof,
+      plots,
+      dormers,
+    },
+    { detail: detail.roofDetail && !low, chimneys: low ? 0 : detail.chimneys },
   );
   parts.push(...line.parapets);
   drawn("parapet", ...line.parapets);
@@ -967,6 +989,12 @@ export interface RooflineFrame {
   attic: number;
   roof: RoofEnvelope;
   plots: SlicePlots;
+  dormers: ReadonlySet<number>;
+}
+
+export interface RoofDress {
+  detail: boolean;
+  chimneys: number;
 }
 
 export interface RooflineParts {
@@ -978,12 +1006,12 @@ export interface RooflineParts {
 }
 
 export function roofline(
-  { ring, party, spans, style, start, top, attic, roof: shape, plots }: RooflineFrame,
-  detail: boolean,
+  { ring, party, spans, style, start, top, attic, roof: shape, plots, dormers }: RooflineFrame,
+  { detail, chimneys: share }: RoofDress,
   profile: Profile = CORNICE,
 ): RooflineParts {
   const roof = shape.inner
-    ? roofGeometry(ring, party, shape, shape.inner, [top, start], style, plots)
+    ? roofGeometry(ring, party, shape, shape.inner, [top, start], style, plots, dormers)
     : undefined;
   const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const corniced = attic > 0;
@@ -1000,11 +1028,12 @@ export function roofline(
       )
     : undefined;
   const parapets = cornice ? [cornice] : [];
-  const line = { parapets, roof, edges: [], chimneys: [], boxes: [] };
-  if (!detail) return line;
   const deck: RoofDeck = { height: roof ? shape.crest : top, heightAt: shape.heightAt };
+  const chimneys = roofChimneys(ring, deck, style, start, share);
+  if (!detail) return { parapets, roof, edges: [], chimneys, boxes: [] };
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
-  return { ...line, edges, ...roofDetail(ring, deck, style, start, top - start, roof) };
+  const boxes = roofDetail(ring, deck, style, start, top - start, roof);
+  return { parapets, roof, edges, chimneys, boxes };
 }
 
 function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {
@@ -1125,6 +1154,7 @@ function roofGeometry(
   [foot, start]: [foot: number, start: number],
   style: FacadeStyle,
   plots: SlicePlots,
+  dormers: ReadonlySet<number>,
 ): Roof | undefined {
   const tiles = new Color(style.roof);
   const tileSurface = roofSurface(style.roof);
@@ -1184,13 +1214,19 @@ function roofGeometry(
     const d = direction(a, ring[(edge + 1) % ring.length]!);
     const up: Vec2 = [-d[1], d[0]];
     const roof = look?.roof ?? style.roof;
+    const [color, surface] = [new Color(roof), roofSurface(roof)];
+    const dormered =
+      style.roofShape === "mansard" && dormers.has(edge)
+        ? slopeDormers(points, [a, ring[(edge + 1) % ring.length]!], color, surface)
+        : undefined;
     (split ? cut : quads).push(
-      ...fan(
-        points,
-        ([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)],
-        new Color(roof),
-        roofSurface(roof),
-      ),
+      ...(dormered ??
+        fan(
+          points,
+          ([p, h]) => [along(a, d, p), Math.hypot(along(a, up, p), h - eaves)],
+          color,
+          surface,
+        )),
     );
   }
   const geometries = [quadGeometry(quads), quadGeometry(cut)].filter((part) => part !== undefined);

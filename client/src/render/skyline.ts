@@ -224,8 +224,9 @@ function blockPieces(
             top + (attic > 0 ? PARAPET_RISE : 0),
           ),
           plots: { plots: [], joints: [] },
+          dormers: new Set(),
         },
-        detail.roofDetail,
+        { detail: detail.roofDetail, chimneys: detail.roofDetail ? 1 : 0 },
         BAND,
       );
   const deck: Quad = {
