@@ -114,6 +114,10 @@ describe("roadMarkings", () => {
     it("makes each dash a dash long", () => {
       for (const strip of strips) expect(length(strip.points)).toBeCloseTo(DASH_LENGTH);
     });
+
+    it("draws dashes at least 4 m long", () => {
+      for (const strip of strips) expect(length(strip.points)).toBeGreaterThanOrEqual(4.5);
+    });
   });
 
   describe("with a major road", () => {
@@ -126,7 +130,27 @@ describe("roadMarkings", () => {
 
     it("draws a double yellow centre", () => {
       const yellow = strips.filter((strip) => strip.color === "yellow");
-      expect(yellow.map((strip) => strip.points[0]![1]).sort()).toEqual([-0.22, 0.22]);
+      const sides = yellow.map((strip) => strip.points[0]![1]).sort((a, b) => a - b);
+      expect(sides).toHaveLength(2);
+      expect(sides[0]).toBeCloseTo(-sides[1]!);
+    });
+
+    it("keeps the two yellow lines apart", () => {
+      const [a, b] = strips.filter((strip) => strip.color === "yellow");
+      const gap = Math.abs(a!.points[0]![1] - b!.points[0]![1]) - a!.width;
+      expect(gap).toBeGreaterThanOrEqual(0.3 - 1e-9);
+    });
+
+    it("draws the yellow lines bold", () => {
+      for (const strip of strips.filter((s) => s.color === "yellow")) {
+        expect(strip.width).toBeGreaterThanOrEqual(0.25);
+      }
+    });
+
+    it("draws the lane lines bold", () => {
+      for (const strip of strips.filter((s) => s.color === "white")) {
+        expect(strip.width).toBeGreaterThanOrEqual(0.4);
+      }
     });
 
     it("dashes lane lines on both halves", () => {
@@ -189,6 +213,36 @@ describe("roadMarkings", () => {
         strip.points.some(([x, y]) => Math.hypot(x - plainAt, y) < 4 + 2),
       );
       expect(near).toEqual([]);
+    });
+
+    it("rolls a zebra on most crossings", () => {
+      const rolls = Array.from({ length: 300 }, (_, k) => k * 10 + 5).map((x) =>
+        hasZebra(findJunctions(crossing(x)).get(`${x},0`)!),
+      );
+      const share = rolls.filter(Boolean).length / rolls.length;
+      expect(share).toBeGreaterThan(0.72);
+      expect(share).toBeLessThan(0.88);
+    });
+
+    describe("with a short stem", () => {
+      it("still paints a zebra on it", () => {
+        const stem = (x: number) => [
+          road("minor", [
+            [x - 100, 0],
+            [x, 0],
+            [x + 100, 0],
+          ]),
+          road("minor", [
+            [x, 0],
+            [x, 12],
+          ]),
+        ];
+        const x = zebraAt;
+        const onStem = roadMarkings(stem(x)).filter(
+          (strip) => strip.width > 0.5 && strip.points[0]![1] > 4,
+        );
+        expect(onStem.length).toBeGreaterThan(0);
+      });
     });
 
     it("paints zebra stripes across arms", () => {
@@ -328,7 +382,7 @@ describe("roadMarkings", () => {
         ]),
       ]);
       const stopLines = strips.filter((s) => Math.abs(s.width - 0.45) < 0.01);
-      const lineStrips = strips.filter((s) => s.width < 0.4);
+      const lineStrips = strips.filter((s) => s.width < 0.42);
       expect(stopLines.length).toBeGreaterThan(0);
       for (const sl of stopLines) {
         const mx = (sl.points[0]![0] + sl.points[1]![0]) * 0.5;
@@ -380,7 +434,7 @@ describe("roadMarkings", () => {
         ],
         6,
       );
-      const dashes = roadMarkings([a, b]).filter((s) => s.width < 0.4);
+      const dashes = roadMarkings([a, b]).filter((s) => s.width < 0.42);
       const nearJoin = dashes.filter((s) => s.points.some(([x]) => Math.abs(x) < 4));
       expect(nearJoin.length).toBeGreaterThan(0);
     });

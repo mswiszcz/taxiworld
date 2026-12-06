@@ -28,22 +28,22 @@ export interface Junction {
   clearance: number;
 }
 
-export const DASH_LENGTH = 3;
-export const DASH_PERIOD = 6;
+export const DASH_LENGTH = 4.5;
+export const DASH_PERIOD = 9;
 export const ZEBRA_LENGTH = 3;
 export const ZEBRA_STRIPE = 0.6;
 export const ZEBRA_PITCH = 1.1;
 export const JUNCTION_MARGIN = 2;
-export const ZEBRA_SPACING = 28;
-const ZEBRA_CHANCE = 0.42;
-const ZEBRA_MIN_ROAD = 14;
+export const ZEBRA_SPACING = 20;
+const ZEBRA_CHANCE = 0.8;
+const ZEBRA_MIN_ROAD = 9;
 const ZEBRA_MAX_CURVE_DOT = 0.92;
 const STOP_LINE_WIDTH = 0.45;
 const STOP_LINE_OFFSET = 1.5;
 const LANE_LINE_MIN_WIDTH = 10;
-const CENTRE_WIDTH = 0.3;
-const DOUBLE_GAP = 0.22;
-const DOUBLE_WIDTH = 0.18;
+const CENTRE_WIDTH = 0.4;
+const DOUBLE_GAP = 0.3;
+const DOUBLE_WIDTH = 0.25;
 const LANE_WIDTH = 3.5;
 const MARKED: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 const JOINING: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
