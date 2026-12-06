@@ -73,6 +73,7 @@ import { shopAwnings } from "./buildings/decor/awnings.ts";
 import { shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
 import { planShopfronts, type ShopFrontage } from "./buildings/decor/shopLayout.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
+import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import { roofDetail } from "./buildings/decor/roofDetail.ts";
 import {
   type RoofDeck,
@@ -159,11 +160,8 @@ const BRACE_EVERY = 2;
 const STEEL_COLORS = ["#4E7A62", "#5E7C8C", "#9C4A35"] as const;
 const WESTMINSTER_IRON = new Color("#52755F");
 const WESTMINSTER_BAY_BOUNDARIES = [0, 0.125, 0.263, 0.413, 0.587, 0.737, 0.875, 1];
-const GABLE_PROBE = 0.5;
 const ABUT_MIN_SPAN = 0.5;
 const ZINC = new Color("#8E949A");
-const GABLE_EXPOSURE = 1;
-const GABLE_COPING: [overhang: number, depth: number] = [0.05, 0.08];
 
 export const ROAD_LIFT: Record<RoadKind, number> = {
   pedestrian: 0.04,
@@ -699,7 +697,6 @@ function groundBand(style: FacadeStyle): number {
 interface RoofLine {
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
-  crest: number;
   sloped: boolean;
   heightAt: HeightOnRoof;
 }
@@ -771,7 +768,6 @@ function sliceParts(
   const outline: RoofLine = {
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-    crest: slice.roof.crest,
     sloped: slice.roof.inner !== undefined,
     heightAt: slice.roof.heightAt,
   };
@@ -1048,14 +1044,6 @@ function coping(
   return quadGeometry(quads);
 }
 
-interface Gable {
-  crest: number;
-  rake: [Vec2, number][];
-  outward: Vec2;
-  probe: Vec2;
-  stone: Color;
-}
-
 interface Roof {
   geometry: BufferGeometry;
   rise: number;
@@ -1094,16 +1082,7 @@ function roofGeometry(
       [inner[j]!, ridge],
       [b, eaves],
     ];
-    gables.push({
-      crest: ridge,
-      rake,
-      outward,
-      probe: [
-        (a[0] + b[0]) / 2 + outward[0] * GABLE_PROBE,
-        (a[1] + b[1]) / 2 + outward[1] * GABLE_PROBE,
-      ],
-      stone,
-    });
+    gables.push({ edge: i, rake, outward, stone });
     const face = (points: [Vec2, number][]): Quad => ({
       corners: points.map(([p, h]) => at(p, h)),
       uv: points.map(([p, h]) => [along(a, d, p) * scale, h - start]),
@@ -1320,13 +1299,12 @@ function buildBuildingChunks(
     ceilings,
     cutouts: decor.cutouts,
   });
-  const exposure = exposeCity(
+  const exposed = exposeCity(
     env,
     solidGrid([...sliceSolids(env), ...landmarkSolids(buildings, decor.hidden ?? new Set())]),
   );
   const chunks = new Map<string, BufferGeometry[]>();
   const outlines = new SpatialGrid<RoofLine>(32);
-  const gables: [Gable, RoofLine, BufferGeometry[], number, SliceOutline][] = [];
   const exposures: [Exposure, RoofLine, BufferGeometry[]][] = [];
   const { record } = decor;
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints);
@@ -1336,7 +1314,7 @@ function buildBuildingChunks(
     const { footprint } = buildings[index]!;
     const drawing = sliceParts(
       slice,
-      exposure.get(slice.id)!,
+      exposed.get(slice.id)!,
       env.styles[index]!,
       footprint,
       record
@@ -1344,28 +1322,17 @@ function buildBuildingChunks(
         : context,
       shopfronts.get(slice.id) ?? [],
     );
+    const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
+    for (const geometry of copings)
+      record?.(index, { kind: "gableCoping", geometry, slice: outline });
+    drawing.parts.push(...copings);
     drawing.parts.forEach(fillBlankAttributes);
     const key = chunkKey(footprint);
     const list = chunks.get(key) ?? [];
     list.push(...drawing.parts);
     chunks.set(key, list);
     outlines.insertBox(...drawing.outline.box, drawing.outline);
-    for (const gable of drawing.gables) gables.push([gable, drawing.outline, list, index, outline]);
     if (!slice.undercroft) exposures.push([drawing.exposure, drawing.outline, list]);
-  }
-  for (const [gable, own, list, index, slice] of gables) {
-    const [px, py] = gable.probe;
-    const neighbour = Math.max(
-      -Infinity,
-      ...[...outlines.near(px, py, 0)]
-        .filter((outline) => outline !== own && pointInPolygon(px, py, outline.ring))
-        .map((outline) => outline.crest),
-    );
-    if (gable.crest - neighbour <= GABLE_EXPOSURE) continue;
-    const part = gableCoping(gable);
-    if (!part) continue;
-    list.push(part);
-    decor.record?.(index, { kind: "gableCoping", geometry: part, slice });
   }
   for (const [exposure, outline, list] of exposures) {
     const crown = crownExposedWalls(exposure, outline, outlines);
@@ -1378,56 +1345,6 @@ function buildBuildingChunks(
     wallAdMounts: mountWallAds(adSlots, env.slices),
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
   };
-}
-
-function gableCoping({ rake, outward: [nx, ny], stone }: Gable): BufferGeometry | undefined {
-  const [overhang, depth] = GABLE_COPING;
-  const at = ([x, y]: Vec2, side: number, h: number): [number, number, number] => [
-    x + nx * overhang * side,
-    h,
-    -(y + ny * overhang * side),
-  ];
-  const start = rake[0]![0];
-  const quads: Quad[] = [];
-  for (let k = 1; k < rake.length; k++) {
-    const [p, low] = rake[k - 1]!;
-    const [q, high] = rake[k]!;
-    if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-3) continue;
-    const [u0, u1] = [
-      Math.hypot(p[0] - start[0], p[1] - start[1]),
-      Math.hypot(q[0] - start[0], q[1] - start[1]),
-    ];
-    const uv: [number, number][] = [
-      [u0, low],
-      [u1, high],
-      [u1, high + depth],
-      [u0, low + depth],
-    ];
-    quads.push(
-      {
-        corners: [at(p, 1, low), at(q, 1, high), at(q, 1, high + depth), at(p, 1, low + depth)],
-        uv,
-        color: stone,
-        facade: PLAIN,
-        surface: WALL_SURFACE.stone,
-      },
-      {
-        corners: [
-          at(p, 1, low + depth),
-          at(q, 1, high + depth),
-          at(q, -1, high + depth),
-          at(p, -1, low + depth),
-        ],
-        uv: [uv[3]!, uv[2]!, uv[2]!, uv[3]!],
-        color: stone,
-        facade: PLAIN,
-        surface: WALL_SURFACE.stone,
-      },
-    );
-  }
-  const geometry = quadGeometry(quads);
-  if (geometry) fillBlankAttributes(geometry);
-  return geometry;
 }
 
 function mergeAndDispose(parts: BufferGeometry[]): BufferGeometry | undefined {

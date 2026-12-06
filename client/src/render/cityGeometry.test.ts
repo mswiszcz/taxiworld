@@ -1436,6 +1436,137 @@ describe("buildCityGeometry", () => {
           expect(coping).toEqual([]);
         });
       });
+
+      describe("with gable copings", () => {
+        const footprint = roofed("pitched", WALL_SURFACE.slate);
+        const [x, y] = footprint[0]!;
+        const drawn = (city: CityFixture, surface = flat) => {
+          const input = drawCity(city, surface);
+          const { pieces } = input;
+          const heights = (building: number, kind: string) =>
+            pieces
+              .filter((piece) => piece.building === building && piece.kind === kind)
+              .flatMap(({ geometry }) => vertices(geometry).map(([, h]) => h));
+          return { input, pieces, heights };
+        };
+
+        describe("without a neighbour", () => {
+          it("copes the whole rake", () => {
+            const { heights } = drawn(cityOf({ height: 7, base: 0, footprint, party: [0] }));
+            const roof = heights(0, "roof");
+            const coping = heights(0, "gableCoping");
+            expect(Math.min(...coping)).toBeCloseTo(eavesOf(house(footprint, [0])));
+            expect(Math.max(...coping)).toBeCloseTo(Math.max(...roof) + 0.08);
+          });
+        });
+
+        describe("with a neighbour up to half the rake", () => {
+          const low = styledFootprint(
+            "brick",
+            9,
+            (i): Vec2[] => [
+              [x - i * 0.01, y - 8],
+              [x + 8, y - 8],
+              [x + 8, y],
+              [x - i * 0.01, y],
+            ],
+            (style) => style.roofShape === "flat",
+          );
+          const { heights } = drawn(
+            cityOf(
+              { height: 7, base: 0, footprint, party: [0] },
+              { height: 9, base: 0, footprint: low },
+            ),
+          );
+          const top = Math.max(...heights(1, "body"), ...heights(1, "parapet"));
+          const coping = heights(0, "gableCoping");
+
+          it("copes only the rake above it", () => {
+            expect(top).toBeGreaterThan(eavesOf(house(footprint, [0])));
+            expect(coping.length).toBeGreaterThan(0);
+            expect(Math.min(...coping)).toBeGreaterThanOrEqual(top + 0.08 - 1e-4);
+          });
+        });
+
+        describe("with terrace slices on a slope", () => {
+          const hill: CitySurface = { ...flat, surfaceHeight: (px) => px * 0.25 };
+          const long = styledFootprint(
+            "brick",
+            9,
+            (i): Vec2[] => [
+              [i * 40, 0],
+              [i * 40 + 24, 0],
+              [i * 40 + 24, 8],
+              [i * 40, 8],
+            ],
+            (style) => style.roofShape === "pitched",
+          );
+          const city: CityFixture = {
+            ...emptyCity,
+            buildings: [{ height: 9, base: 0, footprint: long }],
+            roads: [
+              {
+                kind: "major",
+                width: 8,
+                bridge: false,
+                points: [
+                  [long[0]![0] - 10, -5],
+                  [long[0]![0] + 34, -5],
+                ],
+              },
+            ],
+          };
+          const { input, pieces } = drawn(city, hill);
+
+          it("copes every downhill gable", () => {
+            const lines = (kind: string) =>
+              new Set(
+                pieces
+                  .filter((piece) => piece.kind === kind)
+                  .map(({ geometry }) => {
+                    const xs = vertices(geometry).map(([px]) => px);
+                    return Math.round(xs.reduce((sum, px) => sum + px, 0) / xs.length);
+                  }),
+              );
+            expect(lines("roof").size).toBeGreaterThan(2);
+            expect(lines("gableCoping").size).toBe(lines("roof").size - 1);
+          });
+
+          it("buries no coping in a sibling", () => {
+            const defects = checkPieces(input).filter((defect) => defect.kind === "gableCoping");
+            expect(defects).toEqual([]);
+          });
+        });
+
+        describe("with a slanted corner at the rake end", () => {
+          const corner: Vec2[] = [
+            [0.04, 22.47],
+            [7.18, 11.46],
+            [7.93, 10.43],
+            [11.13, 12.13],
+            [19.43, 0.04],
+            [24.06, 3.32],
+            [15.56, 15.12],
+            [16.36, 15.72],
+            [8.07, 27.47],
+          ];
+          const notched = styledFootprint(
+            "brick",
+            7,
+            (i) => corner.map(([px, py]): Vec2 => [px + i * 40, py]),
+            (style) => style.roofShape === "mansard",
+          );
+          const { input, heights } = drawn(
+            cityOf({ height: 7, base: 0, footprint: notched, party: [0] }),
+          );
+
+          it("trims the coping out of the roof", () => {
+            expect(heights(0, "gableCoping").length).toBeGreaterThan(0);
+            const defects = checkPieces(input).filter((defect) => defect.kind === "gableCoping");
+            expect(defects).toEqual([]);
+          });
+        });
+      });
     });
   });
 
