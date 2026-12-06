@@ -276,7 +276,7 @@ describe("checkModels", () => {
     const hair = (file: string, tris: number): ModelReport => ({
       file,
       bytes: 10,
-      roots: [{ name: file, tris, nodes: [] }],
+      roots: [{ name: file, tris, nodes: [], parts: {} }],
       materials: [],
     });
 
