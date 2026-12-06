@@ -12,10 +12,10 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { CityData } from "@taxiworld/shared";
+import { throughRiver, type CityData } from "@taxiworld/shared";
 import type { CitySurface } from "./cityGeometry.ts";
 import { PARAPET_RISE } from "./buildings/envelope.ts";
-import { fountainSpots, roofline, type LandmarkPlan } from "./landmarks.ts";
+import { fountainSpots, riverFront, roofline, type LandmarkPlan } from "./landmarks.ts";
 import { bakeModel, type BakedModel } from "./modelBake.ts";
 
 const EYE = "london_eye";
@@ -24,7 +24,9 @@ const EYE_POD_RADIUS = 64;
 const EYE_POD_DROP = 1.75;
 const EYE_TURN_SECONDS = 240;
 const PINNACLE_SPACING = { dense: 4, sparse: 9 };
-const PINNACLE_SHAPE = new Vector3(0.5, 1.15, 0.5);
+const PINNACLE_SHAPE = new Vector3(1, 1.15, 1);
+const TURRET_SHAPE = PINNACLE_SHAPE.clone().multiplyScalar(3);
+const TURRET_SPACING = 35;
 const UP = new Vector3(0, 1, 0);
 const UNIT = new Vector3(1, 1, 1);
 
@@ -59,7 +61,7 @@ export class LandmarkView {
   private readonly offset = new Vector3();
 
   constructor(
-    city: Pick<CityData, "buildings" | "areas">,
+    city: Pick<CityData, "buildings" | "areas" | "bounds">,
     plan: LandmarkPlan,
     models: Models,
     surface: CitySurface,
@@ -95,15 +97,23 @@ export class LandmarkView {
       else collect(placement.model, x, placement.base, y, placement.heading);
     }
 
+    const river = throughRiver(city.areas, city.bounds)?.polygon ?? [];
     for (const [index, restyle] of plan.restyled) {
-      if (!restyle.pinnacles || plan.hidden.has(index)) continue;
+      if (plan.hidden.has(index)) continue;
       const building = city.buildings[index]!;
       const top = building.base + restyle.height + PARAPET_RISE;
-      for (const [x, y] of roofline(
-        building.footprint,
-        densePinnacles ? PINNACLE_SPACING.dense : PINNACLE_SPACING.sparse,
-      )) {
-        collect("palace_pinnacle", x, top, y, 0, PINNACLE_SHAPE);
+      if (restyle.pinnacles) {
+        for (const [x, y] of roofline(
+          building.footprint,
+          densePinnacles ? PINNACLE_SPACING.dense : PINNACLE_SPACING.sparse,
+        )) {
+          collect("palace_pinnacle", x, top, y, 0, PINNACLE_SHAPE);
+        }
+      }
+      if (restyle.turrets) {
+        for (const [x, y] of riverFront(building.footprint, river, TURRET_SPACING)) {
+          collect("palace_pinnacle", x, top, y, 0, TURRET_SHAPE);
+        }
       }
     }
 

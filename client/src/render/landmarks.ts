@@ -3,7 +3,11 @@ import { LANDMARK_SOLIDS, pointInPolygon } from "@taxiworld/shared";
 import {
   FootprintIndex,
   bboxCentre,
+  closestPointOnSegment,
+  cumulativeLengths,
+  direction,
   longestEdgeAngle,
+  pointAlong,
   ringCentroid,
   signedArea,
 } from "./cityMath.ts";
@@ -19,7 +23,13 @@ export interface LandmarkSpec {
   centre?: boolean;
   onRoof?: boolean;
   cutout?: { min: Vec2; max: Vec2 };
-  restyle?: { facade: FacadeKind; height: number; pinnacles?: boolean; cap?: boolean };
+  restyle?: {
+    facade: FacadeKind;
+    height: number;
+    pinnacles?: boolean;
+    turrets?: boolean;
+    cap?: boolean;
+  };
   estate?: LatLon[];
 }
 
@@ -42,6 +52,7 @@ export interface Restyle {
   facade: FacadeKind;
   height: number;
   pinnacles: boolean;
+  turrets?: boolean;
 }
 
 export interface LandmarkPlan {
@@ -80,7 +91,7 @@ export function planLandmarks(
     const [anchor] = anchorsOf(spec);
     if (anchor === undefined || !spec.restyle) continue;
     const street = groundAt(...projectLatLon(city.origin, spec.anchor ?? spec.at));
-    const { facade, height, pinnacles = false, cap = false } = spec.restyle;
+    const { facade, height, pinnacles = false, turrets = false, cap = false } = spec.restyle;
     const restyle = (index: number) => {
       const building = city.buildings[index]!;
       const level = street + height - building.base;
@@ -88,6 +99,7 @@ export function planLandmarks(
         facade,
         height: cap ? Math.max(ESTATE_MIN_HEIGHT, level) : Math.max(building.height, level),
         pinnacles,
+        turrets,
       });
     };
     restyle(anchor);
@@ -184,7 +196,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
   {
     landmark: "palace-of-westminster",
     at: { lat: 51.4999, lon: -0.1247 },
-    restyle: { facade: "gothic", height: 18, pinnacles: true, cap: true },
+    restyle: { facade: "gothic", height: 18, pinnacles: true, turrets: true, cap: true },
     estate: [
       { lat: 51.50094, lon: -0.12604 },
       { lat: 51.50094, lon: -0.1234 },
@@ -277,4 +289,77 @@ export function roofline(ring: readonly Vec2[], spacing: number): Vec2[] {
     carry = s - length;
   }
   return points;
+}
+
+const RIVER_REACH = 60;
+const RIVER_FACING = 0.5;
+const RIVER_GAP = 6;
+const RIVER_MIN_RUN = 8;
+
+function nearestOnRing(point: Vec2, ring: readonly Vec2[]): Vec2 {
+  let best: Vec2 = ring[0]!;
+  let bestDistance = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const candidate = closestPointOnSegment(
+      point[0],
+      point[1],
+      ring[i]!,
+      ring[(i + 1) % ring.length]!,
+    );
+    const distance = Math.hypot(candidate[0] - point[0], candidate[1] - point[1]);
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function facesRiver(a: Vec2, b: Vec2, river: readonly Vec2[], turn: number): boolean {
+  const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const shore = nearestOnRing(mid, river);
+  const [ox, oy] = [shore[0] - mid[0], shore[1] - mid[1]];
+  const reach = Math.hypot(ox, oy);
+  const [dx, dy] = direction(a, b);
+  return reach <= RIVER_REACH && (ox * dy - oy * dx) * turn >= RIVER_FACING * reach;
+}
+
+function stretches(flags: readonly boolean[], value: boolean): number[][] {
+  const start = flags.indexOf(!value);
+  if (start < 0) return [flags.map((_, i) => i)];
+  const result: number[][] = [];
+  for (let k = 1; k <= flags.length; k++) {
+    const i = (start + k) % flags.length;
+    if (flags[i] !== value) continue;
+    if (flags[(i + flags.length - 1) % flags.length] !== value) result.push([]);
+    result.at(-1)!.push(i);
+  }
+  return result;
+}
+
+function facingRuns(ring: readonly Vec2[], river: readonly Vec2[]): Vec2[][] {
+  const turn = Math.sign(signedArea(ring));
+  const end = (i: number) => ring[(i + 1) % ring.length]!;
+  const edgeLength = (i: number) => Math.hypot(end(i)[0] - ring[i]![0], end(i)[1] - ring[i]![1]);
+  const facing = ring.map((a, i) => facesRiver(a, end(i), river, turn));
+  if (!facing.includes(true)) return [];
+  for (const gap of stretches(facing, false)) {
+    if (gap.reduce((sum, i) => sum + edgeLength(i), 0) < RIVER_GAP)
+      for (const i of gap) facing[i] = true;
+  }
+  return stretches(facing, true).flatMap((edges) => {
+    const run = [ring[edges[0]!]!, ...edges.map(end)];
+    return cumulativeLengths(run).at(-1)! >= RIVER_MIN_RUN ? [run] : [];
+  });
+}
+
+export function riverFront(ring: readonly Vec2[], river: readonly Vec2[], spacing: number): Vec2[] {
+  if (river.length < 3) return [];
+  return facingRuns(ring, river).flatMap((run) => {
+    const lengths = cumulativeLengths(run);
+    const length = lengths.at(-1)!;
+    const count = Math.floor(length / spacing) + 1;
+    const start = (length - (count - 1) * spacing) / 2;
+    return Array.from({ length: count }, (_, k) => pointAlong(run, lengths, start + k * spacing));
+  });
 }
