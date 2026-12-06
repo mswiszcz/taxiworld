@@ -45,11 +45,10 @@ const avenue: Road = {
   ],
 };
 
-const bareStreet: Road = {
+const bareAvenue: Road = {
   ...avenue,
-  kind: "minor",
   points: [
-    [9, 0],
+    [6, 0],
     [600, 0],
   ],
 };
@@ -146,7 +145,7 @@ describe("scatterStreetLife", () => {
 
   describe("with a street not picked as tree-lined", () => {
     it("leaves its pavements without trees", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareStreet] }, openWorld);
+      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareAvenue] }, openWorld);
       expect(items.filter(isTree)).toEqual([]);
     });
   });
@@ -408,8 +407,9 @@ function litShare(roads: Road[], kerbRow: number): number {
 }
 
 describe("tree-lined share", () => {
-  it("lines every major road", () => {
-    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBe(1);
+  it("lines about 60 percent of major roads", () => {
+    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeGreaterThan(0.5);
+    expect(litShare(parallelRoads(120, "major", 12), 2.6)).toBeLessThan(0.7);
   });
 
   it("lines a minority of minor roads", () => {

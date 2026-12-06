@@ -79,7 +79,7 @@ const DEFAULTS: CrowdOptions = {
   variants: 6,
 };
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
-const MAJOR_WEIGHT = 1.5;
+const MAJOR_WEIGHT = 1.2;
 const ROAD_CLEARANCE = 0.8;
 const SAMPLES_PER_SEGMENT = 50_000;
 const SLOTS_PER_GROUP = 4;
