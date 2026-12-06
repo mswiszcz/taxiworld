@@ -7,12 +7,6 @@ export interface BloomSettings {
   ceiling: number;
 }
 
-export interface GradeSettings {
-  saturation: number;
-  contrast: number;
-  vignette: number;
-}
-
 export interface OcclusionSettings {
   resolution: number;
   radius: number;
@@ -23,14 +17,12 @@ export interface OcclusionSettings {
 }
 
 export interface PostSettings {
-  bloom: BloomSettings | undefined;
-  occlusion: OcclusionSettings | undefined;
-  grade: GradeSettings;
+  bloom: BloomSettings;
+  occlusion: OcclusionSettings;
   samples: number;
 }
 
-const GRADE: GradeSettings = { saturation: 1.04, contrast: 1.02, vignette: 0.09 };
-const BLOOM: BloomSettings = { strength: 0.32, radius: 0.35, threshold: 2.4, ceiling: 16 };
+const BLOOM: BloomSettings = { strength: 0.45, radius: 0.35, threshold: 1.7, ceiling: 16 };
 const OCCLUSION: OcclusionSettings = {
   resolution: 0.5,
   radius: 1.6,
@@ -44,9 +36,7 @@ const MSAA_SAMPLES = 4;
 export function postSettings(level: PostLevel): PostSettings | undefined {
   switch (level) {
     case "full":
-      return { bloom: BLOOM, occlusion: OCCLUSION, grade: GRADE, samples: MSAA_SAMPLES };
-    case "light":
-      return { bloom: undefined, occlusion: undefined, grade: GRADE, samples: MSAA_SAMPLES };
+      return { bloom: BLOOM, occlusion: OCCLUSION, samples: MSAA_SAMPLES };
     case "off":
       return undefined;
   }

@@ -1097,6 +1097,13 @@ h3 {
   width: 100%;
 }
 
+.game-vignette {
+  background: radial-gradient(circle, transparent 36vh, rgb(0 0 0 / 9%) 84vh);
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
 .hud {
   --edge: 18px;
   --top: max(var(--edge), env(safe-area-inset-top));

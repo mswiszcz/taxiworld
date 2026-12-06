@@ -1,5 +1,6 @@
 import {
   BackSide,
+  CustomToneMapping,
   Camera,
   DirectionalLight,
   Fog,
@@ -7,7 +8,6 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
-  NeutralToneMapping,
   PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
@@ -20,6 +20,7 @@ import {
   type Texture,
 } from "three";
 import "./flatNormals.ts";
+import { EXPOSURE } from "./toneCurve.ts";
 import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
@@ -27,19 +28,19 @@ import type { QualityProfile } from "./quality.ts";
 import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
+import { setSkyReflection } from "./models/parts.ts";
 
-const EXPOSURE = 1;
 const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, phone: 70, low: 70 };
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
-const ENVIRONMENT_INTENSITY = 0.26;
+const ENVIRONMENT_INTENSITY = 0.12;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
-const SUN = { color: "#FFE8CD", intensity: 3.15 } as const;
-const FILL = { sky: "#EEF1F7", ground: "#B7AEA2", intensity: 1.6 } as const;
+const SUN = { color: "#FFD9A8", intensity: 3 } as const;
+const FILL = { sky: "#DCD6E2", ground: "#C9A988", intensity: 2.8 } as const;
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
@@ -103,7 +104,7 @@ export class Stage {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = NeutralToneMapping;
+    this.renderer.toneMapping = CustomToneMapping;
     this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = quality.shadowMapSize > 0;
@@ -146,6 +147,7 @@ export class Stage {
     generator.dispose();
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
+    setSkyReflection(this.environment.texture);
   }
 
   resize(): void {
@@ -202,6 +204,7 @@ export class Stage {
     this.environment?.dispose();
     this.environment = undefined;
     this.scene.environment = null;
+    setSkyReflection(null);
     if (!this.sky) return;
     this.sky.removeFromParent();
     this.sky.geometry.dispose();

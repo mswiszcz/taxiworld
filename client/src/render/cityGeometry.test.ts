@@ -947,7 +947,7 @@ describe("buildCityGeometry", () => {
       const color = roads!.getAttribute("color");
       const first = roads!.index!.getX(0);
       const painted = new Color(color.getX(first), color.getY(first), color.getZ(first));
-      expect(painted.getHexString()).toBe("c0b9ad");
+      expect(painted.getHexString()).toBe("cfc5b6");
     });
   });
 

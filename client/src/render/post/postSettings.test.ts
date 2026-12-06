@@ -5,27 +5,12 @@ describe("postSettings", () => {
   describe("with full post", () => {
     const settings = postSettings("full");
 
-    it("blooms, occludes and grades", () => {
+    it("blooms and occludes", () => {
       expect(settings?.bloom).toBeDefined();
       expect(settings?.occlusion).toBeDefined();
-      expect(settings?.grade).toBeDefined();
     });
 
     it("multisamples the scene", () => {
-      expect(settings?.samples).toBeGreaterThan(1);
-    });
-  });
-
-  describe("with light post", () => {
-    const settings = postSettings("light");
-
-    it("grades without bloom or occlusion", () => {
-      expect(settings?.bloom).toBeUndefined();
-      expect(settings?.occlusion).toBeUndefined();
-      expect(settings?.grade).toBeDefined();
-    });
-
-    it("keeps MSAA", () => {
       expect(settings?.samples).toBeGreaterThan(1);
     });
   });

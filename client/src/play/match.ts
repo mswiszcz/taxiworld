@@ -341,6 +341,7 @@ export class Match {
         "div",
         { class: "game" },
         canvas,
+        el("div", { class: "game-vignette" }),
         this.touch.root,
         this.hud.root,
         this.touch.rotateOverlay,
@@ -1065,12 +1066,13 @@ export class Match {
     ownRig.root.scale.setScalar(ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1);
     const state = this.predictor?.state;
     this.ownGroundAbove = pose.z;
+    const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
     ownRig.update(dt, {
       forward,
       heading: pose.heading,
       z: pose.z,
       steer: this.lastInput.steer,
-      braking: this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5),
+      braking,
       reversing: this.lastInput.throttle < 0 && forward < -0.5,
       airborne: state?.airborne ?? false,
       drifting: state?.drifting ?? false,
@@ -1096,6 +1098,7 @@ export class Match {
           car: this.loadout.car,
           driver: this.loadout.driver,
           look: this.ownLook,
+          braking,
         }
       : undefined;
     const jumping = this.animateJumpers();

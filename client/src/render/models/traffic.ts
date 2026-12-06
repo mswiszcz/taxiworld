@@ -1,6 +1,7 @@
 import { Group, type BufferGeometry } from "three";
 import type { Footprint } from "../contactShadows.ts";
 import { DEFAULT_AXLES, type Axles } from "../groundTilt.ts";
+import { carLamps, type CarLamp } from "../lampHalos.ts";
 import { CAB_INTERIOR } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { bakeTinted } from "./tint.ts";
@@ -42,6 +43,10 @@ export function trafficGeometry(variant: TrafficVariant): BufferGeometry {
   return bakeTinted(modelNode("traffic", variant) ?? new Group(), (name) =>
     name === "interior" ? CAB_INTERIOR : undefined,
   );
+}
+
+export function trafficLamps(variant: TrafficVariant): CarLamp[] {
+  return carLamps(modelNode("traffic", variant) ?? new Group());
 }
 
 export function trafficAxles({ length, width }: Footprint): Axles {

@@ -46,6 +46,7 @@ import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
+import { reflectSky } from "./models/parts.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
@@ -71,6 +72,7 @@ const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const UP = new Vector3(0, 1, 0);
 const BIG_LANDMARK_KEEPOUT = 16;
+const WATER_REFLECTION = 1;
 
 export const CITY_MODELS: readonly string[] = [
   ...landmarkModelNames(LONDON_LANDMARKS),
@@ -343,12 +345,15 @@ export class CityView {
       this.addChunked(geometry.bridges, bridgeMaterial, { cast: shadows, receive: true });
     }
 
-    const waterMaterial = new MeshStandardMaterial({
-      map: this.water,
-      roughness: 0.38,
-      metalness: 0.05,
-      color: "#ffffff",
-    });
+    const waterMaterial = reflectSky(
+      new MeshStandardMaterial({
+        map: this.water,
+        roughness: 0.38,
+        metalness: 0.05,
+        color: "#ffffff",
+      }),
+      WATER_REFLECTION,
+    );
     if (geometry.water) this.add(geometry.water, waterMaterial, { cast: false, receive: false });
 
     const exits = exitRects(riverEdges, city.bounds, settings.outskirts);

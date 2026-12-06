@@ -22,6 +22,18 @@ describe("wall-hazed fog", () => {
       expect(Number(fade?.[2])).toBe(FAR_BEYOND_FOG);
     });
 
+    it("lifts far lit surfaces before the fog", () => {
+      const aerial = chunk.indexOf("mix( gl_FragColor.rgb, vec3(");
+      expect(aerial).toBeGreaterThan(chunk.indexOf("#if defined( STANDARD )"));
+      expect(aerial).toBeLessThan(
+        chunk.indexOf("#endif\n    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint"),
+      );
+    });
+
+    it("spares emissive surfaces", () => {
+      expect(chunk).toContain("aerial *= 1.0 - saturate( max( totalEmissiveRadiance.r");
+    });
+
     it("only reads normals in lit shaders", () => {
       expect(chunk).toMatch(/#if defined\( STANDARD \)[^\n]*TOON \)\n\s*float fogFlat/);
     });
@@ -29,7 +41,9 @@ describe("wall-hazed fog", () => {
 
   describe("without the expected fog mix", () => {
     it("throws instead of skipping the tint", () => {
-      expect(() => wallHazedFog("#ifdef USE_FOG\n#endif", 0.85)).toThrow(/no longer mixes/);
+      expect(() => wallHazedFog("#ifdef USE_FOG\n#endif", 0.85, [1, 1, 1])).toThrow(
+        /no longer mixes/,
+      );
     });
   });
 });

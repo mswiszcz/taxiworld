@@ -176,18 +176,18 @@ export const ROAD_LIFT: Record<RoadKind, number> = {
 const DECK_LIFT = ROAD_LIFT.major + 0.01;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
-  major: "#626366",
-  minor: "#696A6D",
-  service: "#737477",
+  major: "#73717A",
+  minor: "#7A7881",
+  service: "#827F88",
   pedestrian: "#CFC8B8",
 };
-const PAVEMENT_BLEND = new Color("#C2BCB0");
+const PAVEMENT_BLEND = new Color("#C6BFB5");
 const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
 const KERB_SHADE = [
-  new Color("#C0B9AD"),
-  new Color("#D6D0C4"),
-  new Color("#A49E92"),
-  new Color("#7A756C"),
+  new Color("#CFC5B6"),
+  new Color("#E4DCCD"),
+  new Color("#99928B"),
+  new Color("#67626A"),
 ] as const;
 const KERB_SHADE_REV = [...KERB_SHADE].reverse();
 const GUTTER_AO = 0.86;
