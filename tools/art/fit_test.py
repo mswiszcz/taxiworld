@@ -1134,6 +1134,33 @@ class TestOnArm(unittest.TestCase):
         self.assertFalse(fit.on_arm((lm.cx, lm.cy, lm.shoulder), lm))
 
 
+class TestLoweredHem(unittest.TestCase):
+    def setUp(self):
+        lm = MALE.lm
+        self.lm, self.waist, self.low = lm, (lm.hip + lm.shoulder) / 2, lm.hip
+
+    def lowered(self, z, y=None):
+        return fit.lowered_hem((self.lm.cx, self.lm.cy if y is None else y, z), self.low, 0.04, self.lm)
+
+    def test_the_hem_comes_down_by_the_drop(self):
+        self.assertAlmostEqual(self.lowered(self.low)[2], self.low - 0.04)
+
+    def test_halfway_up_to_the_waist_it_is_half(self):
+        z = (self.low + self.waist) / 2
+        self.assertAlmostEqual(self.lowered(z)[2], z - 0.02)
+
+    def test_the_chest_stays(self):
+        self.assertEqual(self.lowered(self.waist + 0.05)[2], self.waist + 0.05)
+
+    def test_a_cuff_beside_the_hips_stays(self):
+        bones = {bone.name: bone for bone in core.skeleton(self.lm)}
+        wrist = bones["forearm_l"].tail
+        self.assertEqual(fit.lowered_hem(wrist, self.low, 0.04, self.lm), wrist)
+
+    def test_only_the_height_changes(self):
+        self.assertEqual(self.lowered(self.low)[:2], (self.lm.cx, self.lm.cy))
+
+
 class TestOnBelly(unittest.TestCase):
     AHEAD, BEHIND = (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)
 

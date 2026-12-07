@@ -690,6 +690,10 @@
           "step": "sleeves"
         },
         {
+          "step": "hem",
+          "drop": 0.024
+        },
+        {
           "step": "push",
           "hands": false,
           "layer": 0.012,

@@ -1229,6 +1229,16 @@ def on_arm(point, lm):
     )
 
 
+def lowered_hem(point, low, drop, lm):
+    """A point of a top with its hem let down: what lies on the trunk below the middle between the hips and the
+    shoulders is stretched downward, nothing at that middle and `drop` at `low`, the height of the hem. The arms
+    (`on_arm`) and everything above keep their place, so the sleeves and their cuffs do not grow."""
+    waist = (lm.hip + lm.shoulder) / 2
+    if point[2] >= waist or low >= waist or on_arm(point, lm):
+        return point
+    return (point[0], point[1], point[2] - drop * (waist - point[2]) / (waist - low))
+
+
 BELLY_AHEAD = 0.5
 
 

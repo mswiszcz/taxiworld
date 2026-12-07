@@ -591,6 +591,20 @@ def sleeves(piece, ctx):
     return piece
 
 
+def hem(piece, ctx, drop):
+    """Step `hem`: the hem of a top let down by `drop`, a share of the body's height (`fit_core.lowered_hem`), so a
+    waist-length jacket reaches over the belt of the trousers under it. Before `push`, which then clears the hips
+    the longer hem meets."""
+    lm = ctx.body.lm
+    trunk = [v for v in piece.data.vertices if not fit_core.on_arm(tuple(v.co), lm)]
+    low = min(v.co.z for v in trunk)
+    for vertex in trunk:
+        vertex.co = fit_core.lowered_hem(tuple(vertex.co), low, drop * lm.height, lm)
+    piece.data.update()
+    ctx.notes.append(f"hem let down {1000 * drop * lm.height:.0f} mm")
+    return piece
+
+
 def smoothed(piece, ctx, rounds=SMOOTH_ROUNDS):
     """Step `smooth`: the piece's surface relaxed `rounds` times, each vertex moved halfway to the middle of its
     neighbours, the open rims (hem, cuffs, neckline) left where they are. After a push that leaves a thin sleeve
@@ -1218,6 +1232,7 @@ STEPS = {
     "glasses": rebuilt_glasses,
     "sleeves": sleeves,
     "legs": legs,
+    "hem": hem,
     "push": push,
     "smooth": smoothed,
     "hands": hands,
