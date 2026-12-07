@@ -107,6 +107,8 @@ These need a person with a device or a live session. Nothing here was verified b
 - [ ] Phone at top speed: smoke reads as separate balls after the wheel.
 - [ ] Low: a landing straight out of a drift.
 - [ ] The double-decker power-up: the anchors scale with the body (tests only so far).
+- [ ] Drop-off from inside the zone: the flag pole can fill the foreground and hide the flag (recommendation: hide the pole near the camera the way the column fades; follow-up, not done in Phase 4).
+- [ ] A rival's boost ribbons: tests only, no capture.
 - [ ] Landing ring reads as a painted circle.
 - [ ] Gold drop-off band is pale on bright pavement on low.
 - [ ] Scrape sparks are faint on low.
