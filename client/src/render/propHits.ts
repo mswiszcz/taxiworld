@@ -1,4 +1,5 @@
 import { SpatialGrid } from "./cityMath.ts";
+import { disc, occupySameGround, rail, type GroundShape } from "./groundFootprint.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
 
 export interface PropBody {
@@ -50,6 +51,7 @@ interface Placed {
   x: number;
   y: number;
   base: number;
+  foot: GroundShape;
 }
 
 export class PropGrid {
@@ -64,7 +66,12 @@ export class PropGrid {
     items.forEach((item, index) => {
       const [x, y] = item.position;
       const size = sizeOf(index);
-      this.reach = Math.max(this.reach, PROP_BODIES[item.kind].hitRadius * size);
+      const foot =
+        item.kind === "guard_rail"
+          ? rail(item.position, item.heading)
+          : disc(item.position, PROP_BODIES[item.kind].hitRadius * size);
+      const extent = Math.hypot(foot.from[0] - x, foot.from[1] - y) + foot.radius;
+      this.reach = Math.max(this.reach, extent);
       this.grid.insertBox(x, y, x, y, {
         index,
         kind: item.kind,
@@ -72,6 +79,7 @@ export class PropGrid {
         x,
         y,
         base: groundAt(x, y),
+        foot,
       });
     });
   }
@@ -92,9 +100,9 @@ export class PropGrid {
   }
 
   blocks(x: number, y: number, radius: number): boolean {
+    const walker = disc([x, y], radius);
     for (const prop of this.grid.near(x, y, radius + this.reach)) {
-      const reach = radius + PROP_BODIES[prop.kind].hitRadius * prop.size;
-      if (Math.hypot(prop.x - x, prop.y - y) < reach) return true;
+      if (occupySameGround(prop.foot, walker)) return true;
     }
     return false;
   }

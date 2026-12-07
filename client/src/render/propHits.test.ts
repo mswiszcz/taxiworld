@@ -46,6 +46,23 @@ describe("PropGrid", () => {
       const [x, y] = middle!.position;
       expect(run.hits({ x, y, z: 0.5, radius })).toEqual([1]);
     });
+
+    describe("with someone on foot", () => {
+      const WALKER = 0.4;
+      const [first, second] = placed.map(({ position }) => position);
+      const joint = { x: (first![0] + second![0]) / 2, y: (first![1] + second![1]) / 2 };
+      const heading = middle!.heading;
+
+      it("keeps them out of the joint between pieces", () => {
+        expect(run.blocks(joint.x, joint.y, WALKER)).toBe(true);
+      });
+
+      it("lets them stand a stride beside the run", () => {
+        const x = joint.x - Math.sin(heading);
+        const y = joint.y + Math.cos(heading);
+        expect(run.blocks(x, y, WALKER)).toBe(false);
+      });
+    });
   });
 
   describe("with instances of different sizes", () => {
