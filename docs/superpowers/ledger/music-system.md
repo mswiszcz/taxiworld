@@ -32,8 +32,10 @@ Spec: `docs/superpowers/specs/2026-12-07-music-system-design.md`. Integration br
 | T7   | haiku | `ui/muteButton.ts` component + css + test                                         | contracts | merged f0384dbf                                                                       | none          |
 | T6   | opus  | wiring: `main.ts` scenes + mute button mount, match and school hooks              | T1–T5, T7 | merged d47dd774 (mount takes a scene; party rounds silent, room menu; exit unpauses)  | none          |
 | D    | haiku | docs from code                                                                    | T6        | running                                                                               | verify report |
-| R    | opus  | review of the merged range                                                        | T6        | running                                                                               | verify report |
+| R    | opus  | review of the merged range                                                        | T6        | done: S1 0, S2 5, S3 7 → F1 audio fixes, F2 wiring fixes                                                                               | none |
 | V    | opus  | box run: console clean, music requests, IndexedDB filled, mute button screenshots | T6        | running                                                                               | verify report |
+| F1   | opus  | review fixes in audio modules (panic at 0, hidden-tab silence, iOS gesture replay, warm stages, rotate/deck/go-gate, alias, comment) | R | running ms/f1 (base d0b17a65) | verify report |
+| F2   | opus  | review fixes in wiring (warm calls, mid-shift scene, last-fare stings, party panic latch, shared low-time, GameAudio pass-throughs) | R | running ms/f2 (base d0b17a65) | verify report |
 | G    | lead  | gate on the merge result with `main`                                              | D, R, V   | pending                                                                               | wait          |
 
 ## Worker runs
@@ -48,3 +50,4 @@ Spec: `docs/superpowers/specs/2026-12-07-music-system-design.md`. Integration br
 | 6   | opus  | impl | T1 audio engine                 | 14 min    | clean   | 4,835 client tests green on lead re-run; moved install into boot() for the Poki platform swap (good call); exposed a sting-vs-duck seam (lead design gap)           |
 | 7   | opus  | impl | T5 music player                 | 22 min    | clean   | 27 player tests, 18 mutation checks; rebase + sting re-route in one round; songs load the whole blob before playing on a cache miss (not streamed: note for review) |
 | 8   | opus  | impl | T6 wiring                       | 17 min    | clean   | 4,928 client tests green on lead re-run; added unpause on exit (good catch); party: time's up only, no grade shown so no result sting                               |
+| 9   | opus  | review | R merged range | 12 min | accurate | S2: panic off at 0 on last fare, hidden-tab deck resumes over silence, mid-shift join stays silent, preload before landing, iOS play outside gesture (all lead design gaps); 7 S3 |
