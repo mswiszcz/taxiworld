@@ -90,4 +90,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Merged: U, C, T, S, M, F, P, X, R, G (typecheck, lint and scoped tests green on the merge). Q (4.10 beats) is running on `p4-beats`. Remote gate green at `85d6b204`. The B brief is ready (`briefs/p4-budget.md`). Main (cab swap) is merged in at `65c17f49`. Next action: on Q's report review, merge, gate; dispatch B from the merge result; then A (4.2 anchors, now unblocked), V and the final review.
+Merged: U, C, T, S, M, F, P, X, R, G (typecheck, lint and scoped tests green on the merge). Q (4.10 beats) is running on `p4-beats`. Remote gate green at `85d6b204`. The B brief is ready (`briefs/p4-budget.md`). Main (cab swap) is merged in at `65c17f49`. Q is in fix round 1. Next action: on Q's report check captures, scoped re-review, merge, gate; dispatch B from the merge result; then A (4.2 anchors, now unblocked), V and the final review.
