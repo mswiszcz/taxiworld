@@ -65,7 +65,7 @@ export const CUSTOMERS = {
 
 export const TIPS = {
   drift: { label: "Drift", amount: 1.5, minSeconds: 0.8 },
-  nearMiss: { label: "Close Shave", amount: 2, distance: 2, minSpeed: 15 },
+  nearMiss: { label: "Close Shave", amount: 2, distance: 1.5, minSpeed: 15 },
   air: { label: "Air Time", amount: 1.5, minAirSeconds: 0.5 },
   smash: { label: "Smash", amount: 0.5 },
   poach: { label: "Poach", amount: 3 },
