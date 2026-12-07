@@ -742,6 +742,97 @@
           "step": "push"
         }
       ]
+    },
+    "beard_moustache": {
+      "raw": "ade3f9869311",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0, 0, 0],
+          "scale": [0.35492, 0.466558, 0.815897],
+          "offset": [0.543576, 0, -0.67109]
+        }
+      ],
+      "steps": []
+    },
+    "beard_goatee": {
+      "raw": "ee25f5e791c5",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.354921, 0.466558, 0.815896],
+          "offset": [0.543576, 0.0, -0.990031]
+        }
+      ],
+      "steps": []
+    },
+    "beard_chin": {
+      "raw": "77814d5b643c",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0, 0, 0],
+          "scale": [0.322655, 0.424144, 0.741724],
+          "offset": [0.511311, 0, -1.190297]
+        }
+      ],
+      "steps": []
+    },
+    "beard_short": {
+      "raw": "9262b03f1051",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.780824, 1.026429, 1.794972],
+          "offset": [0.388702, 0.0, -0.856521]
+        }
+      ],
+      "steps": []
+    },
+    "beard_full": {
+      "raw": "986ce6b53d47",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 12.0, 0.0],
+          "scale": [0.70984, 0.933117, 1.631793],
+          "offset": [0.36289, 0.0, -0.960363]
+        }
+      ],
+      "steps": []
+    },
+    "beard_long": {
+      "raw": "4a1bad334156",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 12.0, 0.0],
+          "scale": [0.816316, 1.073084, 1.876562],
+          "offset": [0.369343, 0.0, -1.153211]
+        }
+      ],
+      "steps": []
+    },
+    "beard_braid": {
+      "raw": "7c8763d473fb",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.975707, 1.282612, 2.242974],
+          "offset": [0.446779, 0.0, -1.264469]
+        }
+      ],
+      "steps": []
     }
   }
 }
