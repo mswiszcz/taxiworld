@@ -8,7 +8,7 @@ the high model's base colour times its own ambient occlusion onto it (selected-t
 no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
-`SWATCHED` props (the embankment lamp) are not baked: every face of a role is mapped onto one
+`SWATCHED` props (the embankment lamp, the pier, the moored sailing boat) are not baked: every face of a role is mapped onto one
 flat texel of that role's colour, found in the region of an existing prop (`SWATCHES`), so they cost no atlas space.
 Their faces are smooth so the exporter shares vertices: the client draws props flat-shaded, normals unused.
 
@@ -63,6 +63,9 @@ SWATCHES = {
     "stone": ("planter", "#E8D2A4"),
     "iron": ("lamp_post", "#1E2124"),
     "lamp_glow": ("lamp_post", "#FFB23A"),
+    "trunk": ("tree_tall", "#7A5233"),
+    "white": ("stall", "#FFFFFF"),
+    "pillar_red": ("phone_box", "#D21F1A"),
 }
 """role -> (prop whose atlas region holds the colour, wanted sRGB colour)."""
 SWATCH_WINDOWS = (8, 5, 3)
@@ -179,7 +182,84 @@ def embankment_lamp():
     ]
 
 
-SWATCHED = {"embankment_lamp": embankment_lamp}
+def beam(name, start, end, half, role):
+    """Square beam of side `2 * half` from `start` to `end`, sides only."""
+    a, b = Vector(start), Vector(end)
+    axis = (b - a).normalized()
+    across = axis.cross(Vector((0, 0, 1)))
+    across = across.normalized() if across.length > 1e-6 else Vector((1, 0, 0))
+    up = across.cross(axis)
+    corners = [(across * su + up * sv) * half for su, sv in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    bm = bmesh.new()
+    low = [bm.verts.new(a + c) for c in corners]
+    high = [bm.verts.new(b + c) for c in corners]
+    for j in range(4):
+        k = (j + 1) % 4
+        bm.faces.new((low[k], low[j], high[j], high[k]))
+    return _object(name, bm, M(role))
+
+
+def pier():
+    """Viewing jetty. Origin: middle of the shore end at the coping top; +X out over the river."""
+    length, half, deck = 8.0, 1.5, 0.15
+    post, rail_top, bar = 0.1, deck + 1.0, 0.18
+    pile, pile_bottom = 0.225, deck - 30.3
+    rail_y = half - post
+    parts = [cuboid("deck", (0, -half, -deck), (length, half, deck), "trunk", ("-x", "+x", "-y", "+y", "-z", "+z"))]
+    for side in (-1, 1):
+        y = side * rail_y
+        parts.append(cuboid(f"rail{side}", (0, y - bar / 2, rail_top - bar), (length, y + bar / 2, rail_top), "trunk", ("-x", "+x", "-y", "+y", "-z", "+z")))
+        for x in (post, length / 2, length - post):
+            parts.append(cuboid(f"post{side}{x}", (x - post, y - post, deck), (x + post, y + post, rail_top - bar), "trunk", ("-x", "+x", "-y", "+y")))
+    end = length - post
+    parts.append(cuboid("rail_end", (end - bar / 2, -rail_y + bar / 2, rail_top - bar), (end + bar / 2, rail_y - bar / 2, rail_top), "trunk", ("-x", "+x", "-z", "+z")))
+    piles = [(x, side * (half - pile)) for x in (length / 2, length - pile) for side in (-1, 1)]
+    for x, y in piles:
+        parts.append(cuboid(f"pile{x}{y}", (x - pile, y - pile, pile_bottom), (x + pile, y + pile, -deck), "iron", ("-x", "+x", "-y", "+y")))
+    high, low = -deck - 0.3, -deck - 3.9
+    for p, q in ((piles[0], piles[2]), (piles[1], piles[3]), (piles[2], piles[3])):
+        parts.append(beam(f"brace{p}{q}a", (*p, high), (*q, low), 0.125, "iron"))
+        parts.append(beam(f"brace{p}{q}b", (*p, low), (*q, high), 0.125, "iron"))
+    return parts
+
+
+def boat_sail():
+    """Small moored sailing boat. Origin: hull centre at the waterline; +X is the bow."""
+    sheer = [(-2.9, 0.8, 0.65), (0.3, 1.0, 0.7), (2.0, 0.6, 0.8), (3.0, 0.0, 0.92)]
+    keel = [(-2.7, 0.6, -0.35), (0.3, 0.7, -0.35), (1.9, 0.3, -0.35), (2.6, 0.0, -0.35)]
+
+    def ring(points):
+        return [*points, *[(x, -y, z) for x, y, z in reversed(points[:-1])]]
+
+    top = ring(sheer)
+    stripe = [(x, y, z - 0.22) for x, y, z in top]
+    bottom = ring(keel)
+    bm_parts = []
+    for name, upper, lower, role in (("stripe", top, stripe, "pillar_red"), ("hull", stripe, bottom, "white")):
+        bm = bmesh.new()
+        hi = [bm.verts.new(p) for p in upper]
+        lo = [bm.verts.new(p) for p in lower]
+        for j in range(len(hi)):
+            k = (j + 1) % len(hi)
+            bm.faces.new((lo[k], lo[j], hi[j], hi[k]))
+        bm_parts.append(_object(name, bm, M(role)))
+    deck = bmesh.new()
+    deck.faces.new([deck.verts.new(p) for p in reversed(top)])
+    bm_parts.append(_object("deck", deck, M("white")))
+    mast, boom = 0.4, 1.45
+    return [
+        *bm_parts,
+        cuboid("cabin", (-1.5, -0.55, 0.6), (0.1, 0.55, 1.15), "white", ("-x", "+x", "-y", "+y", "+z")),
+        face_quad("window_l", [(-0.1, 0.56, 0.82), (-1.3, 0.56, 0.82), (-1.3, 0.56, 1.0), (-0.1, 0.56, 1.0)], "iron"),
+        face_quad("window_r", [(-1.3, -0.56, 0.82), (-0.1, -0.56, 0.82), (-0.1, -0.56, 1.0), (-1.3, -0.56, 1.0)], "iron"),
+        beam("mast", (mast, 0, 0.7), (mast, 0, 7.7), 0.07, "iron"),
+        beam("boom", (mast, 0, boom), (-2.6, 0, boom), 0.05, "iron"),
+        pane("mainsail", [(mast - 0.1, 0, boom + 0.08), (-2.55, 0, boom + 0.08), (mast - 0.1, 0, 7.5)], "white"),
+        pane("jib", [(mast + 0.12, 0, 1.25), (2.85, 0, 0.98), (mast + 0.12, 0, 6.6)], "white"),
+    ]
+
+
+SWATCHED = {"embankment_lamp": embankment_lamp, "pier": pier, "boat_sail": boat_sail}
 
 
 def lamp_post_low():

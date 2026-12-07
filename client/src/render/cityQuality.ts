@@ -6,6 +6,7 @@ import type { OutskirtRoofs } from "./skyline.ts";
 export interface CityQuality {
   detail: CityDetail;
   density: number;
+  piers: number;
   scatterRadius: number;
   outskirts: number;
   outskirtRoofs: OutskirtRoofs;
@@ -18,6 +19,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
   desktop: {
     detail: FULL_DETAIL,
     density: 1,
+    piers: 3,
     scatterRadius: 300,
     outskirts: 650,
     outskirtRoofs: { detail: SHAPED_ROOFS, reach: 250 },
@@ -32,6 +34,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       waterfront: "full",
     },
     density: 0.6,
+    piers: 2,
     scatterRadius: 240,
     outskirts: 450,
     outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
@@ -46,6 +49,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       waterfront: "plain",
     },
     density: 0.35,
+    piers: 2,
     scatterRadius: 170,
     outskirts: 300,
     outskirtRoofs: {
