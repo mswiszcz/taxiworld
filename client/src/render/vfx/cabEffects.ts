@@ -32,6 +32,8 @@ const CALM_SPARKS = 0.4;
 const SPARK_DENSITY_FLOOR = 0.6;
 const SPARK_LIFE = [0.14, 0.14] as const;
 const SCRAPE_SPARKS = 28;
+const CLASH_SPARKS = 18;
+const CLASH_PACE_FLOOR = 10;
 const SPARK_SIZE = [0.6, 0.9] as const;
 const SCRAPE_AHEAD = 1.8;
 const STOCK_REAR = 2.285;
@@ -88,6 +90,8 @@ export interface CabPoseFx {
   z: number;
   heading: number;
 }
+
+type SparkPoint = Pick<CabPoseFx, "x" | "y" | "z">;
 
 function anchorPoint(
   pose: CabPoseFx,
@@ -370,21 +374,45 @@ export class CabEffects {
   }
 
   scrape(pose: CabPoseFx, speed: number): void {
-    if (!this.director.ask(this.sparkPool)) return;
     const ahead = SCRAPE_AHEAD * this.bodyReach().along;
-    const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
+    this.sparkBurst(
+      {
+        x: pose.x + Math.cos(pose.heading) * ahead,
+        y: pose.y + Math.sin(pose.heading) * ahead,
+        z: pose.z,
+      },
+      pose.heading,
+      SCRAPE_CONE,
+      speed,
+      SCRAPE_SPARKS,
+    );
+  }
+
+  clash(at: SparkPoint, closing: number): void {
+    this.sparkBurst(at, 0, Math.PI, Math.max(closing, CLASH_PACE_FLOOR), CLASH_SPARKS);
+  }
+
+  private sparkBurst(
+    at: SparkPoint,
+    aim: number,
+    cone: number,
+    speed: number,
+    sparks: number,
+  ): void {
+    if (!this.director.ask(this.sparkPool)) return;
+    const count = Math.ceil(sparks * this.sparkScale);
     for (let i = 0; i < count; i++) {
-      const heading = pose.heading + (this.random() - 0.5) * 2 * SCRAPE_CONE;
+      const heading = aim + (this.random() - 0.5) * 2 * cone;
       const pace = speed * (SCRAPE_PACE[0] + this.random() * (SCRAPE_PACE[1] - SCRAPE_PACE[0]));
       this.streaks.emit(
-        pose.x + Math.cos(pose.heading) * ahead,
-        pose.z + 0.4 + this.random() * 0.4,
-        -(pose.y + Math.sin(pose.heading) * ahead),
+        at.x,
+        at.z + 0.4 + this.random() * 0.4,
+        -at.y,
         Math.cos(heading) * pace,
         1 + this.random() * 3,
         -Math.sin(heading) * pace,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
-        pose.z,
+        at.z,
         SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
       );
     }

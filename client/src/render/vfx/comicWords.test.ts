@@ -184,7 +184,7 @@ describe("BumpWatch", () => {
   it("reports cabs closing into contact", () => {
     const { watch, own, other, out } = head();
     expect(watch.update([own, other], out)).toEqual([
-      { source: 7, own: true, seed: 3 * 7919 + 7, x: 2, y: 0, z: 0 },
+      { source: 7, own: true, seed: 3 * 7919 + 7, x: 2, y: 0, z: 0, closing: 10 },
     ]);
   });
 

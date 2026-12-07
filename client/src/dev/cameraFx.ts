@@ -43,11 +43,13 @@ const BURST_SECONDS = {
   coins: 0.2,
   route: 0,
   scrape: 0.1,
+  clash: 0.1,
   splash: 0.2,
   cheer: 0.3,
   all: 0,
 };
 const SCRAPE_SPEED = 25;
+const CLASH = { closing: 12, side: 1.2 };
 const KERB_OFFSET = 3;
 const PLATE_HELD = 0.8;
 const PLATE_FARE = 14.5;
@@ -375,6 +377,16 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const { camera, height, cab, rival, world } = context;
   const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
   if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
+  if (fx === "clash") {
+    effects.clash(
+      {
+        x: cab.x - Math.sin(cab.heading) * CLASH.side,
+        y: cab.y + Math.cos(cab.heading) * CLASH.side,
+        z: cab.z,
+      },
+      CLASH.closing,
+    );
+  }
   const sequence = beats(fx, aloft);
   const burstAt = sequence.length - frames(WORST.burstBefore);
   for (const [step, { input, back }] of sequence.entries()) {

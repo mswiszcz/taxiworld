@@ -256,3 +256,86 @@ describe("ChaseCamera roll", () => {
     });
   });
 });
+
+describe("ChaseCamera impacts", () => {
+  const FRAME = 1 / 60;
+  const parked: ChasePose = { x: 0, y: 0, z: 0, heading: 0 };
+  const still: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
+
+  function settled() {
+    const camera = new PerspectiveCamera(50, 1, 1, 1000);
+    const chase = new ChaseCamera(camera);
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += FRAME) chase.update(parked, still, FRAME);
+      return camera;
+    };
+    run(3);
+    return { chase, camera, run, rest: camera.position.clone(), fov: camera.fov };
+  }
+
+  describe("when jolted east", () => {
+    it("shoves the view east at once", () => {
+      const { chase, run, rest } = settled();
+      chase.jolt(0.5, 0);
+      const moved = run(FRAME).position.x - rest.x;
+      expect(moved).toBeGreaterThan(0.3);
+      expect(moved).toBeLessThanOrEqual(0.5);
+    });
+
+    it("keeps looking straight ahead", () => {
+      const { chase, camera, run } = settled();
+      const aim = camera.quaternion.clone();
+      chase.jolt(0.5, 0);
+      expect(run(FRAME).quaternion.angleTo(aim)).toBeLessThan(1e-6);
+    });
+
+    it("settles back within a second", () => {
+      const { chase, run, rest } = settled();
+      chase.jolt(0.5, 0);
+      expect(run(1).position.distanceTo(rest)).toBeLessThan(0.001);
+    });
+  });
+
+  describe("when jolted north", () => {
+    it("shoves the view north", () => {
+      const { chase, run, rest } = settled();
+      chase.jolt(0, 0.5);
+      expect(run(FRAME).position.z - rest.z).toBeLessThan(-0.3);
+    });
+  });
+
+  describe("when kicked", () => {
+    it("widens the field of view", () => {
+      const { chase, run, fov } = settled();
+      chase.kick(1, 0);
+      expect(run(FRAME).fov).toBeGreaterThan(fov + 5);
+    });
+  });
+
+  describe("with reduced motion", () => {
+    it("ignores a jolt", () => {
+      const { chase, run, rest } = settled();
+      calm = true;
+      chase.jolt(0.5, 0.5);
+      expect(run(FRAME).position.distanceTo(rest)).toBeLessThan(1e-6);
+    });
+
+    it("ignores a kick", () => {
+      const { chase, run, rest, fov } = settled();
+      calm = true;
+      chase.kick(1, 1);
+      const camera = run(FRAME);
+      expect(camera.fov).toBeCloseTo(fov, 6);
+      expect(camera.position.distanceTo(rest)).toBeLessThan(1e-6);
+    });
+  });
+
+  describe("when reset", () => {
+    it("drops a jolt in flight", () => {
+      const { chase, run, rest } = settled();
+      chase.jolt(0.5, 0);
+      chase.reset();
+      expect(run(3).position.distanceTo(rest)).toBeLessThan(0.001);
+    });
+  });
+});

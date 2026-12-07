@@ -355,18 +355,18 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element                       | Purpose                                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard                   |
-| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                         |
-| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                       |
-| Tip stack and combo           | Each tip with its amount; combo counter                                                                                              |
-| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                                |
-| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                      |
-| Item slot                     | Held item                                                                                                                            |
-| Minimap and route             | Where to go (guide arrow optional)                                                                                                   |
-| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                                  |
-| Pause menu (Esc)              | How to play, controls, settings (camera, GPS, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock |
+| Element                       | Purpose                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses (a punch and a "+Ns" chip, [[Game Feel#Clock bonus]]); reads Last fare at 0:00 while a fare is aboard |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                                                             |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                                                           |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                                                                                                  |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                                                                    |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                                                          |
+| Item slot                     | Held item                                                                                                                                                                |
+| Minimap and route             | Where to go (guide arrow optional)                                                                                                                                       |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                                                                      |
+| Pause menu (Esc)              | How to play, controls, settings (camera, GPS, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock                                     |
 
 Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 

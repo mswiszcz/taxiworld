@@ -135,10 +135,9 @@ describe("boost onset", () => {
   });
 
   describe("with reduced motion", () => {
-    it("fires no kick, pop or colour pulse", () => {
-      const { step, kick } = drive(true);
+    it("fires no pop or colour pulse", () => {
+      const { step } = drive(true);
       const seen = step({ ...cruising, turbo: true });
-      expect(kick).not.toHaveBeenCalled();
       expect(seen.pop).toBe(0);
       expect(seen.cues.grade).toBe(0);
       expect(seen.blur).toBe(0);

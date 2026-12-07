@@ -74,11 +74,12 @@ export function planLandmarks(
   const ids = new Set(city.landmarks.map((landmark) => landmark.id));
   const index = new FootprintIndex(city.buildings.map((building) => building.footprint));
   const plan: LandmarkPlan = { models: [], hidden: new Set(), restyled: new Map(), cutouts: [] };
-  const active = specs.filter((spec) => ids.has(spec.landmark));
   const anchorsOf = (spec: LandmarkSpec) => {
     const [ax, ay] = projectLatLon(city.origin, spec.anchor ?? spec.at);
     return index.containing(ax, ay);
   };
+  for (const spec of specs) if (anchorsOf(spec).length > 0) ids.add(spec.landmark);
+  const active = specs.filter((spec) => ids.has(spec.landmark));
 
   for (const spec of active) {
     const [anchor] = anchorsOf(spec);
