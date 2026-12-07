@@ -9,8 +9,9 @@ const REACH = 0.06;
 const BOOST_BLUR_FLOOR = 0.35;
 const RISE_PER_SECOND = 5;
 const FALL_PER_SECOND = 1;
-const SATURATION_LIFT = 0.35;
-const TINT = [0.78, 0.97, 1.3];
+const GRADE_FULL_REACH = 0.85;
+const SATURATION_LIFT = 0.5;
+const TINT = [0.6, 0.9, 1.5];
 
 const UNIFORM_ANCHOR = "uniform sampler2D tDiffuse;";
 const SAMPLE = "gl_FragColor = texture2D( tDiffuse, vUv );";
@@ -30,7 +31,7 @@ const GRADED_SAMPLE = /* glsl */ `
 			gl_FragColor = sum / ${TAPS.toFixed(1)};
 		}
 		if ( boostGrade > 0.0 ) {
-			float weight = edge * boostGrade;
+			float weight = smoothstep( ${UNTOUCHED_CENTRE.toFixed(2)}, ${GRADE_FULL_REACH.toFixed(2)}, length( fromCentre ) * 1.4142 ) * boostGrade;
 			float luma = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 			gl_FragColor.rgb = mix( vec3( luma ), gl_FragColor.rgb, 1.0 + ${SATURATION_LIFT.toFixed(2)} * weight );
 			gl_FragColor.rgb *= mix( vec3( 1.0 ), vec3( ${TINT.map((c) => c.toFixed(2)).join(", ")} ), weight );
