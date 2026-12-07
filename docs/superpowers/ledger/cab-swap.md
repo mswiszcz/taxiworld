@@ -2,7 +2,7 @@
 title: Cab swap — ledger
 tags:
   - ledger
-status: running
+status: done
 updated: 2026-12-06
 ---
 
@@ -34,17 +34,17 @@ Spec: [[2026-12-06-cab-swap-design]]. Integration branch `feat/cab-swap`, worktr
 
 ## Tasks
 
-| #   | Tier   | Task                                                              | Depends | Status                     | Next action   |
-| --- | ------ | ----------------------------------------------------------------- | ------- | -------------------------- | ------------- |
-| T0  | haiku  | roster swap, per-cab tables, tests that used the bus              | —       | merged                     | none          |
-| T6  | opus   | tune the four new cabs, character tests                           | T0      | merged                     | none          |
-| T1  | opus   | ecar, cabrio, limo, pickup models with kit; bus model removed     | T0      | merged                     | none          |
-| V   | opus   | browser pass on the box: picker, each new cab driving             | T1      | merged (squashed cc37a1b0) | none          |
-| R   | sonnet | review of the merged range                                        | T1      | done: no S1/S2, 8 S3       | none          |
-| D   | haiku  | docs                                                              | V, R    | merged                     | none          |
-| F1  | haiku  | four review fixes (cabin and plate tests, empty shop from roster) | R       | merged c11085f2            | none          |
-| P   | opus   | garage preview frames any stage shape (found by V)                | V       | running                    | verify, merge |
-| G   | lead   | gate on the merge result with main                                | all     | wait                       |               |
+| #   | Tier   | Task                                                              | Depends | Status                                      | Next action     |
+| --- | ------ | ----------------------------------------------------------------- | ------- | ------------------------------------------- | --------------- |
+| T0  | haiku  | roster swap, per-cab tables, tests that used the bus              | —       | merged                                      | none            |
+| T6  | opus   | tune the four new cabs, character tests                           | T0      | merged                                      | none            |
+| T1  | opus   | ecar, cabrio, limo, pickup models with kit; bus model removed     | T0      | merged                                      | none            |
+| V   | opus   | browser pass on the box: picker, each new cab driving             | T1      | merged (squashed cc37a1b0)                  | none            |
+| R   | sonnet | review of the merged range                                        | T1      | done: no S1/S2, 8 S3                        | none            |
+| D   | haiku  | docs                                                              | V, R    | merged                                      | none            |
+| F1  | haiku  | four review fixes (cabin and plate tests, empty shop from roster) | R       | merged c11085f2                             | none            |
+| P   | opus   | garage preview frames any stage shape (found by V)                | V       | merged 636686fe                             | none            |
+| G   | lead   | gate on the merge result with main                                | all     | gate green 636686fe (315 files, on the box) | merge into main |
 
 ## Worker runs
 
@@ -60,3 +60,4 @@ Spec: [[2026-12-06-cab-swap-design]]. Integration branch `feat/cab-swap`, worktr
 | 8   | haiku  | impl   | F1 review fixes                         | 4 min      | clean    |                                                                                                                                                  |
 | 9   | haiku  | docs   | D docs                                  | 5 min      | clean    | corrected two spec lines against code                                                                                                            |
 | 10  | opus   | visual | V picker, garage, results at four sizes | 24 min     | accurate | 1 fix (buy row hidden under the list fade); found the garage preview crop                                                                        |
+| 11  | opus   | impl   | P garage preview for any stage shape    | 10 min     | clean    |                                                                                                                                                  |
