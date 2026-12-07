@@ -2290,6 +2290,7 @@ h3 {
 .account {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-left: auto;
 }

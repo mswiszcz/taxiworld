@@ -1397,7 +1397,7 @@ html.touch .garage-chip {
 
   .showroom-wallet .btn {
     font-size: 13px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 4px 10px;
   }
 
@@ -1455,7 +1455,7 @@ html.touch .garage-chip {
 
   .home-card .name-field input {
     font-size: 15px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 4px 8px;
   }
 
@@ -1586,7 +1586,7 @@ html.touch .garage-chip {
 
   .showroom-back {
     font-size: 14px;
-    min-height: 40px;
+    min-height: 44px;
   }
 
   .showroom-footer .btn-link {
@@ -1608,8 +1608,4 @@ html.touch .garage-chip {
 
 .garage-panel .leaderboard-panel h2 {
   font-size: 18px;
-}
-
-.account {
-  flex-wrap: wrap;
 }

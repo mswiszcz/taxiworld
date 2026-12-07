@@ -67,7 +67,7 @@ const CAR_LIMITED_TABS: Partial<Record<StyleTab, string>> = {
 export function styleLock(tab: StyleTab, car: CarId, body: CabBody): string | undefined {
   const kinds: readonly CosmeticKind[] = STYLE_TABS[tab];
   if (cabBody(car, body) === "london" && kinds.some((kind) => !LONDON_KINDS.includes(kind))) {
-    return "The London black cab keeps its black livery and stock body, so paint, decals and body kit are off. Pick the Hackney livery on the main screen to use them. Roof sign, trail and horn still apply.";
+    return "The London black cab keeps its black livery and stock body, so paint, decals and body kit are off. Pick the Hackney livery in Cabs to use them. Roof sign, trail and horn still apply.";
   }
   const limited = CAR_LIMITED_TABS[tab];
   if (

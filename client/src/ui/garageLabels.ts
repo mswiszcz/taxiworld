@@ -117,7 +117,7 @@ const STAT_LABELS: Record<keyof CarStats, string> = {
 export const ACTION_VERBS = { buy: "Buy", equip: "Equip", unequip: "Unequip" } as const;
 
 export const TUNING_NOTE = (name: string) =>
-  `Tuning the ${name}. Parts fit every car and are equipped per car; pick another car on the main screen to tune it.`;
+  `Tuning the ${name}. Parts fit every car and are equipped per car; pick another cab in Cabs to tune it.`;
 
 const SVG = "http://www.w3.org/2000/svg";
 

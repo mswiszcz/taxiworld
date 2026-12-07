@@ -16,7 +16,6 @@ import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
-import type { PreviewShot } from "./previewStage.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
 import { ShowroomCamera } from "./showroomCamera.ts";
 import { ENVIRONMENT_STRENGTH, ShowroomRoom, loadGaragePack } from "./showroomRoom.ts";
@@ -28,6 +27,7 @@ import {
   showroomFigureSpot,
   showroomShot,
   type CabMarks,
+  type PreviewShot,
   type SafeArea,
 } from "./showroomShots.ts";
 
