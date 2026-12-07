@@ -304,7 +304,7 @@ describe("Plates font loading", () => {
     resolveFont?.();
     await vi.advanceTimersByTimeAsync(0);
     plates.update(0.2, camera);
-    expect(drawn.slice(drawn.lastIndexOf("PICK UP!"))).toContain("+£12.40");
+    expect(drawn.slice(drawn.lastIndexOf("PICK UP!"))).toContain("+£12.40 to Big Ben");
   });
 
   it("does not repaint after dispose", async () => {
