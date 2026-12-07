@@ -388,6 +388,7 @@ describe("Simulation", () => {
       };
       for (const startX of [-300, -301, -302]) {
         const { sim } = setup({}, [ramp]);
+        regularCustomers(sim);
         const cab = join(sim, "a");
         pickUp(sim, cab);
         park(cab, [startX, 200]);
@@ -562,6 +563,7 @@ describe("Simulation", () => {
       city.landmarks = [{ id: "hall", name: "Hall", position: [40, -100] }];
       const runtime = createCityRuntime("london", city);
       const { sim } = setup({ city: runtime });
+      regularCustomers(sim);
       const cab = join(sim, "a");
       const stop = waitingCustomer(sim, cab.net).position;
       const fare = pickUp(sim, cab);

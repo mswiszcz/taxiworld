@@ -5,11 +5,12 @@ import {
   type CityData,
   type CityId,
 } from "@taxiworld/shared";
-import { InstancedMesh, Mesh, Vector3, type Object3D } from "three";
+import { InstancedMesh, Mesh, Vector3, type Object3D, type Texture } from "three";
 import { ChaseCamera } from "../render/chaseCamera.ts";
 import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
+import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { waterSurface } from "../render/waterSurface.ts";
 import { speedBlurStrength } from "../render/post/speedBlur.ts";
@@ -143,12 +144,14 @@ async function start(): Promise<void> {
   const shot = params.shot;
   let base: CityData;
   let assets: Awaited<ReturnType<typeof loadCityAssets>>;
+  let vehicleAtlas: Texture | undefined;
   try {
-    [base, assets] = await Promise.all([
+    [base, assets, , , vehicleAtlas] = await Promise.all([
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
       (shot || params.day || params.cab) && loadLibrary(quality.propAtlas),
+      shot && loadVehicleAtlas(quality),
     ]);
   } finally {
     releaseKtx2();
@@ -179,11 +182,13 @@ async function start(): Promise<void> {
   const actors =
     shot &&
     capture &&
+    vehicleAtlas &&
     capture.cameraActors(
       shot,
       world,
       city.roads,
-      quality.fullCabBuilds,
+      quality,
+      vehicleAtlas,
       createPersonaKit(quality.propAtlas),
       events,
       stage.camera.position,

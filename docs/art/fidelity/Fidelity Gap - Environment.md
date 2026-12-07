@@ -54,8 +54,8 @@ Exists. Mark any work here as tune, not build:
   - Awnings `AWNING_KEEP` 0.48 (`decor/awnings.ts:18`).
   - **In flight** (`feat/mobile-london-facades`): recessed shop geometry with a near/far bake in 24 m detail cells; centre, side and double layouts; the Derby Gate corner return; the Phase 4 upper-rhythm pilot.
 - **Roofs.**
-  - Desktop-only chimneys, plant and lift boxes, skylights, tone bands and green roofs (`decor/roofDetail.ts`).
-  - `roofKit/dormers.ts`, `louvres.ts`, `pots.ts` and `models/chimneyPot.ts` are built and tested but **imported by no production code**. The `dormer` and `louvre` atlas rows are baked but unplaced.
+  - Desktop-only plant and lift boxes, skylights, tone bands and green roofs (`decor/roofDetail.ts`).
+  - Since plan 3.9 (reduced by user decision, 2026-12-06): chimneys on desktop and on phone (one stack in five), the dormer row on street-facing mansard slopes with eaves up to 35 m (desktop and phone). No flat-roof clutter and no pots: they are rarely in the chase camera's frame or too small to read, see [[City and Landmarks#Buildings]]. `louvres.ts`, `pots.ts` and `models/chimneyPot.ts` were removed; the `louvre` atlas row stays baked but unplaced.
 - **Streets.**
   - Asphalt `#626366` / `#696A6D` / `#737477` (`cityGeometry.ts:178`) with the world-space ground pack.
   - Kerb 0.10 m rise, 0.03 m bevel, 0.45 m wide (`:111-113`).
@@ -84,34 +84,34 @@ Exists. Mark any work here as tune, not build:
 
 Impact is on matching the reference look (H/M/L). Effort: S < 1 day, M 2 to 4 days, L 1 to 2 weeks, XL > 2 weeks.
 
-| ID     | Gap                                                                                                                                                                          | Evidence                                                                                            | Impact | Effort | Build/Tune                  |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------ | ------ | --------------------------- |
-| ENV-01 | Walls are grimy: soot patches, drips and mottle desaturate clean pastels. The references have none.                                                                          | `current-corner` (yellow stucco), `trafalgar` left wall, `coventroofs` yellow block vs NY/SF boards | H      | S      | Tune                        |
-| ENV-02 | Long identical façades: one style, window row and colour across a 60 to 120 m OSM footprint                                                                                  | `current-corner`, `trafalgar`, `aerial` (pink/blue block)                                           | H      | L      | Build (extends Phase 4)     |
-| ENV-03 | Upper floors have no geometric relief: no string courses or ledges per storey, and the cornice is the only projection. Relief comes from a parallax bake that fades by 70 m. | `current-corner`, `current-drive-start` vs NY board                                                 | H      | M      | Build                       |
-| ENV-04 | No bay windows, balconies or canted corners on upper floors                                                                                                                  | NY board 4th building, SF board houses vs all captures                                              | M      | L      | Build                       |
-| ENV-05 | Storefront art is noisy and high-frequency. 192 px ImageGen elevations with busy displays read as texture noise; the signs are small and low-contrast.                       | `current-pickup` (Parkside Grocer, blue shop), `current-drive-moving`                               | H      | M      | Build (art) + tune          |
-| ENV-06 | Awnings are too rare and too muted. The references put a saturated striped awning on most shops.                                                                             | `current-pickup`, `current-drive-start` vs NY board, `sf-dropoff`                                   | M      | S      | Tune                        |
-| ENV-07 | Storey and bay scale is not toy-like: 3.5 m storey, 4.2 m ground band and 4 m bay with one window. The cab looks small against tall walls.                                   | `current-corner` vs NY scale strip (3F ≈ 8 m)                                                       | M      | M      | Tune (open question)        |
-| ENV-08 | Roof clutter is sparse and desktop-only. No AC units, aerials, access huts or water tanks. Pots, dormers and louvres are built but unwired.                                  | `aerial`, `coventroofs` vs NY board "Top (Roof)"                                                    | M      | M      | Tune (wire) + build         |
-| ENV-09 | Flat roofs are big grey slabs with tone bands: the dominant value in every aerial or jump view                                                                               | `aerial`, `current-drive-moving`                                                                    | M      | S      | Tune                        |
-| ENV-10 | Asphalt reads near-black/navy and crushes against tyres, against the mid-grey in the references                                                                              | `current-drive-start`, `current-pickup`, `current-drive-moving`                                     | H      | S      | Tune (with lighting)        |
-| ENV-11 | Markings are thin and sparse: thin double yellow, short dashes, zebras at 42 % of eligible junctions only, no arrows, chevrons or LOOK RIGHT text                            | `current-corner`, `current-traffic` vs NY road kit, `ny-downtown-rush`                              | M      | S–M    | Tune + build                |
-| ENV-12 | Kerbs are low and faint: 0.10 m rise with a pale shade that blends into the pavement                                                                                         | `current-corner`, `current-pickup` vs `london-pickup`, `sf-dropoff`                                 | M      | S      | Tune                        |
-| ENV-13 | No road furniture decals: manholes, gully drains, tactile pads, road studs                                                                                                   | all street captures vs NY road kit row                                                              | M      | M      | Build                       |
-| ENV-14 | No traffic lights or signal poles, guard railings, street-name signs, banner poles or hydrants                                                                               | all captures vs NY props row, SF signs row                                                          | H      | M      | Build                       |
-| ENV-15 | Trees are smaller and sparser than in the references. Canopies about 3.5 m vs about 5 m, ≤ 200 tris vs ~620 on the board, and tree-lined streets are the exception.          | `current-corner` (no trees), `trafalgar`, `current-drive-start`                                     | H      | M      | Tune + build                |
-| ENV-16 | Vegetation lacks variety: no autumn/yellow tree, no per-instance tint or scale, no hedges, bushes, window boxes, ivy or flower beds along streets                            | captures vs board "Vegetation" / "Foliage kit"                                                      | M      | M      | Build                       |
-| ENV-17 | Pavements and plazas are empty: no café sets, A-boards, parasols or clustered dressing at entrances. Plazas read as bare stone.                                              | `trafalgar`, `embank`, `current-corner` vs `ny-downtown-rush`, NY board hero                        | H      | M      | Build                       |
-| ENV-18 | Thames edge has no railing or balustrade, no embankment lamps and no coping on the river wall. The far bank wall is a tall blank beige band.                                 | `embank`, `aerial`                                                                                  | M      | M      | Build                       |
-| ENV-19 | Water reads teal-grey with no piers, sailboats or moored craft. The references use saturated cyan and white sails.                                                           | `embank`, `aerial` vs `sf-big-air`, SF pier kit                                                     | M      | M      | Tune + build                |
-| ENV-20 | Skyline towers are noisy grey window grids. Outskirt blocks repeat identical 27 m slabs. The references use few distinct stylised towers with clear tops.                    | `embank` (left towers), `aerial` (far bank)                                                         | M      | M      | Tune                        |
-| ENV-21 | Landmark detail is low: the Parliament restyle is a textured box with thin pinnacles, the Eye rim and spokes are too thin to read, and the Big Ben shaft is flat             | `current-pickup`, `current-traffic`, `aerial` vs `london-pickup`                                    | H      | L      | Tune (P1-04)                |
-| ENV-22 | Civic/office façades: a uniform arched window grid over huge frontages, plus speckle on curtain walls                                                                        | `trafalgar`, `aerial`                                                                               | M      | M      | Tune                        |
-| ENV-23 | Corner treatment: corners are sharp box edges with nothing to mark them. The references use canted corners, a corner shop or a turret.                                       | `current-drive-moving`, `current-drive-start`                                                       | M      | M      | Build (shop part in flight) |
-| ENV-24 | Wall ads are dark low-contrast panels                                                                                                                                        | `current-corner` (blue poster by the lamp)                                                          | L      | S      | Tune                        |
-| ENV-25 | Phone and low lose depth cues (no shadow map on low). Geometry relief (ENV-03) is the only cue that survives.                                                                | `cornerphone`, [[Client]] quality table                                                             | M      | —      | Covered by ENV-03           |
-| ENV-26 | SF/NY kits do not exist: painted ladies with bay windows and stoops, fire escapes, water towers, hill road modules, tram rails, pier kit, palms                              | SF/NY boards                                                                                        | H (P2) | XL     | Build (P2-02/03)            |
+| ID     | Gap                                                                                                                                                                                                                                                                                                              | Evidence                                                                                            | Impact | Effort | Build/Tune              |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------ | ------ | ----------------------- |
+| ENV-01 | Walls are grimy: soot patches, drips and mottle desaturate clean pastels. The references have none.                                                                                                                                                                                                              | `current-corner` (yellow stucco), `trafalgar` left wall, `coventroofs` yellow block vs NY/SF boards | H      | S      | Tune                    |
+| ENV-02 | Long identical façades: one style, window row and colour across a 60 to 120 m OSM footprint                                                                                                                                                                                                                      | `current-corner`, `trafalgar`, `aerial` (pink/blue block)                                           | H      | L      | Build (extends Phase 4) |
+| ENV-03 | Upper floors have no geometric relief: no string courses or ledges per storey, and the cornice is the only projection. Relief comes from a parallax bake that fades by 70 m.                                                                                                                                     | `current-corner`, `current-drive-start` vs NY board                                                 | H      | M      | Built 2026-12-06 (3.1)  |
+| ENV-04 | No bay windows, balconies or canted corners on upper floors                                                                                                                                                                                                                                                      | NY board 4th building, SF board houses vs all captures                                              | M      | L      | Partial (3.4)           |
+| ENV-05 | Storefront art is noisy and high-frequency. 192 px ImageGen elevations with busy displays read as texture noise; the signs are small and low-contrast.                                                                                                                                                           | `current-pickup` (Parkside Grocer, blue shop), `current-drive-moving`                               | H      | M      | Build (art) + tune      |
+| ENV-06 | Awnings are too rare and too muted. The references put a saturated striped awning on most shops.                                                                                                                                                                                                                 | `current-pickup`, `current-drive-start` vs NY board, `sf-dropoff`                                   | M      | S      | Tune                    |
+| ENV-07 | Storey and bay scale is not toy-like: 3.5 m storey, 4.2 m ground band and 4 m bay with one window. The cab looks small against tall walls.                                                                                                                                                                       | `current-corner` vs NY scale strip (3F ≈ 8 m)                                                       | M      | M      | Tune (open question)    |
+| ENV-08 | Roof clutter is sparse and desktop-only. No AC units, aerials, access huts or water tanks. Pots, dormers and louvres are built but unwired. **Reduced by user decision (plan 3.9, 2026-12-06):** dormers and phone chimneys only; flat-roof clutter and pots dropped after measuring what the chase camera sees. | `aerial`, `coventroofs` vs NY board "Top (Roof)"                                                    | M      | M      | Tune (wire) + build     |
+| ENV-09 | Flat roofs are big grey slabs with tone bands: the dominant value in every aerial or jump view                                                                                                                                                                                                                   | `aerial`, `current-drive-moving`                                                                    | M      | S      | Tune                    |
+| ENV-10 | Asphalt reads near-black/navy and crushes against tyres, against the mid-grey in the references                                                                                                                                                                                                                  | `current-drive-start`, `current-pickup`, `current-drive-moving`                                     | H      | S      | Tune (with lighting)    |
+| ENV-11 | Markings are thin and sparse: thin double yellow, short dashes, zebras at 42 % of eligible junctions only, no arrows, chevrons or LOOK RIGHT text                                                                                                                                                                | `current-corner`, `current-traffic` vs NY road kit, `ny-downtown-rush`                              | M      | S–M    | Tune + build            |
+| ENV-12 | Kerbs are low and faint: 0.10 m rise with a pale shade that blends into the pavement                                                                                                                                                                                                                             | `current-corner`, `current-pickup` vs `london-pickup`, `sf-dropoff`                                 | M      | S      | Tune                    |
+| ENV-13 | No road furniture decals: manholes, gully drains, tactile pads, road studs                                                                                                                                                                                                                                       | all street captures vs NY road kit row                                                              | M      | M      | Build                   |
+| ENV-14 | No traffic lights or signal poles, guard railings, street-name signs, banner poles or hydrants                                                                                                                                                                                                                   | all captures vs NY props row, SF signs row                                                          | H      | M      | Build                   |
+| ENV-15 | Trees are smaller and sparser than in the references. Canopies about 3.5 m vs about 5 m, ≤ 200 tris vs ~620 on the board, and tree-lined streets are the exception.                                                                                                                                              | `current-corner` (no trees), `trafalgar`, `current-drive-start`                                     | H      | M      | Tune + build            |
+| ENV-16 | Vegetation lacks variety: no autumn/yellow tree, no per-instance tint or scale, no hedges, bushes, window boxes, ivy or flower beds along streets                                                                                                                                                                | captures vs board "Vegetation" / "Foliage kit"                                                      | M      | M      | Build                   |
+| ENV-17 | Pavements and plazas are empty: no café sets, A-boards, parasols or clustered dressing at entrances. Plazas read as bare stone.                                                                                                                                                                                  | `trafalgar`, `embank`, `current-corner` vs `ny-downtown-rush`, NY board hero                        | H      | M      | Build                   |
+| ENV-18 | Thames edge has no railing or balustrade, no embankment lamps and no coping on the river wall. The far bank wall is a tall blank beige band.                                                                                                                                                                     | `embank`, `aerial`                                                                                  | M      | M      | Build                   |
+| ENV-19 | Water reads teal-grey with no piers, sailboats or moored craft. The references use saturated cyan and white sails.                                                                                                                                                                                               | `embank`, `aerial` vs `sf-big-air`, SF pier kit                                                     | M      | M      | Tune + build            |
+| ENV-20 | Skyline towers are noisy grey window grids. Outskirt blocks repeat identical 27 m slabs. The references use few distinct stylised towers with clear tops.                                                                                                                                                        | `embank` (left towers), `aerial` (far bank)                                                         | M      | M      | Tune                    |
+| ENV-21 | Landmark detail is low: the Parliament restyle is a textured box with thin pinnacles, the Eye rim and spokes are too thin to read, and the Big Ben shaft is flat                                                                                                                                                 | `current-pickup`, `current-traffic`, `aerial` vs `london-pickup`                                    | H      | L      | Tune (P1-04)            |
+| ENV-22 | Civic/office façades: a uniform arched window grid over huge frontages, plus speckle on curtain walls                                                                                                                                                                                                            | `trafalgar`, `aerial`                                                                               | M      | M      | Tune                    |
+| ENV-23 | Corner treatment: corners are sharp box edges with nothing to mark them. The references use canted corners, a corner shop or a turret.                                                                                                                                                                           | `current-drive-moving`, `current-drive-start`                                                       | M      | M      | Open (3.4: not built)   |
+| ENV-24 | Wall ads are dark low-contrast panels                                                                                                                                                                                                                                                                            | `current-corner` (blue poster by the lamp)                                                          | L      | S      | Tune                    |
+| ENV-25 | Phone and low lose depth cues (no shadow map on low). Geometry relief (ENV-03) is the only cue that survives.                                                                                                                                                                                                    | `cornerphone`, [[Client]] quality table                                                             | M      | —      | Built 2026-12-06 (3.1)  |
+| ENV-26 | SF/NY kits do not exist: painted ladies with bay windows and stoops, fire escapes, water towers, hill road modules, tram rails, pier kit, palms                                                                                                                                                                  | SF/NY boards                                                                                        | H (P2) | XL     | Build (P2-02/03)        |
 
 ## 4. Implementation tasks (ordered)
 
@@ -143,15 +143,17 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 
 ### T2 · Storey ledges and stepped cornices: ENV-03, 25 (M, build)
 
+> Built 2026-12-06 as plan item 3.1, see [[City and Landmarks#Buildings]]. The budget below is the measured one. Ledges also run on short open jogs between street walls, never on party or cut walls.
+
 - **Do:**
   - Add a new `ledge` piece kind:
     - a string course 0.12 m out and 0.18 m tall on every storey line of exposed street stretches;
-    - a 0.2 m fascia shelf on the ground-band line;
+    - a 0.2 m fascia shelf on the ground-band line, 0.36 m over shop sign boards so it clears them;
     - the flat 0.35 m cornice band becomes a 2-step bevelled profile.
   - Inputs are the `StoreyGrid` (`buildings/storeys.ts`) and the exposure `Stretch`es (`buildings/exposure.ts`), so ledges stop at neighbours.
   - Record ledges to the checker and extend I3/I4 to them.
 - **Pipeline:** procedural TS, like `coping`.
-- **Budget:** about 8 tris per ledge stretch, so about 60 to 90k tris on London desktop. Merged, 0 calls.
+- **Budget:** measured on London: ledges 223k tris on desktop (36k of them end caps), 128k on phone, 67k on low, and the two-step cornice 70k more than the flat band on every profile. About 26k line spans, not the 10k first estimated (60 to 90k tris). Merged, 0 calls.
 - **Accept:**
   - The corner and drive-start framings show a shadow line at every floor on desktop.
   - Low (no shadow map) still shows the ledges by flat shading.
@@ -159,9 +161,14 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 - **Mobile:**
   - Phone: the ground shelf, every second storey line and the cornice.
   - Low: the shelf and the cornice.
+- **Known limits:**
+  - A wall counts as a frontage when its point 4 m out lies within 12 m of a road (`FRONTAGE_REACH`). The test is distance only: another footprint between the wall and the road does not stop it, so a back wall behind a low shed can get ledges.
 - **Deps:** World engineering for the checker (P1-02). Share the piece with façades-plan Phase 4 cornice steps.
 
 ### T3 · Plot subdivision of long frontages: ENV-02, 22 (L, build; extends façades-plan Phase 4)
+
+> [!note] Partly built 2026-12-06 (plan item 3.2)
+> See [[City and Landmarks#Buildings]] (Plots). What shipped differs from the plan below: plots are planned per slice in `buildings/plots.ts` from the envelope and exposure, not by cutting the footprint in `splitTerrace`, so the storey grid, plinth and checker shapes stay per slice. Pilasters are 0.45 m wide and 0.15 m proud; over shop bays they start above the shop shelf, elsewhere at the facade start. The cornice step is 0, 0.6 or 1 m. Civic, office and glass stay unsplit (storey bands only). Cost: +53.7k desktop building triangles (+4.6 %), 0 calls. In London close-chase frames with at least 4 bays in view, frames with ≤ 5 identical bays 26.2 % → 63.3 % and frames with ≥ 3 colours 54.2 % → 76.6 % ([[Low-Poly Fidelity Plan]] 3.2).
 
 - **Do:**
   - Split exposed street stretches over 24 m into virtual plots of 2 to 4 bays (8 to 16 m, hashed). Each plot rolls its own:
@@ -198,6 +205,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - Phone: chimneys (about 12 tris each, currently desktop-only), pots and AC units within 120 m.
   - Low: dormers only (they are façade quads).
 - **Deps:** Tech art for the atlas repack.
+- **Outcome (plan 3.9, user decision 2026-12-06):** reduced to what the close-chase camera sees. Dormers on street-facing mansard slopes (slopes face the camera in 80.7 % of major-road frames, median 727 px) and chimneys on phone (one in five). AC units, huts, aerials, vents, louvres and pots were not built: flat roofs are hidden behind their parapets from the street, and skyline chimneys sit a median 140 m away, where a pot is about 3 px. Cost: London desktop +1k triangles, phone +14k, low 0.
 
 ### T5 · Upper-floor depth kit near the camera: ENV-04, 23 (L, build)
 
@@ -218,6 +226,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - Phone: bay windows only.
   - Low: bay windows within 20 m.
 - **Deps:** Façades-plan Phase 2 merged. Tech art for the bake row. Performance for the P0-21 trace.
+- **Outcome (plan 3.4, 2026-12-07):** reduced to what the close-chase camera sees, measured first from the 1,190 London major-road poses ([[City and Landmarks#Buildings]]). Near the car only the first and second floors are in frame (the third enters beyond about 40 m), and 65.7 % of frames see the upper floors mostly at a glancing angle, where depth reads as silhouette. Built as building-chunk quads, with no detail cells, LOD or baked far row (lead decision): canted bay windows (10 tris, 0.45 m proud, the I5 limit, not 0.6 m) over the first and second floor of townhouse, brick and stucco plots on street-fronting walls, one feature per plot, and stucco balconies (20 tris) on the first floor; both in the trim colour. Not built: 3D window frames (the atlas parallax already gives windows relief near the camera) and canted corners (ENV-23 stays open). Phone: bay windows. Low: none. The pickup acceptance (2 bay windows and 1 balcony) is not met: the pickup frame at `4fadf04e` showed balconies on two plots and one bay window at its edge (not re-captured since). Cost: London desktop +34k building triangles, phone +26k, low 0.
 
 ### T6 · Bold storefront signs and quiet displays: ENV-05 (M, art + tune)
 
@@ -236,6 +245,8 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
 - **Deps:** Façades-plan Phase 3 slots locked first. UI art for the lettering. The art lead approves 3 samples before all 36.
 
 ### T7 · Street markings and decal kit: ENV-11, 13 (M, tune + build)
+
+**Status: done in Phase 3 item 3.5.** ENV-11 is tuned (0.4 m centre, 0.25 m double yellow with a 0.3 m gap, 4.5 m dashes on a 9 m period, zebras on 80 % of crossings at 20 m spacing) and has arrows and LOOK RIGHT. ENV-13 has manholes, gullies and tactile pads from one 512² atlas in the markings mesh: 0 extra calls, about 9.5k decals (27k triangles), 10 KB texture. Open: road studs, chevrons, and box hatching on more than 8 London junctions. See the Markings and ground decals item in [[Client]].
 
 - **Do:**
   - **Tune** (`streetMarkings.ts:31-47`):
@@ -279,6 +290,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - A 30 s Whitehall drive shows at least 1 guard rail and 1 name plate.
 - **Mobile:** scatter density 0.6 on phone and 0.35 on low, as now.
 - **Deps:** Gameplay decides smashable, solid or visual (Risk 5). Physics `propHits.ts`.
+- **Status (Phase 3.6):** ENV-14 done except wall-mounted name plates, hydrants and newspaper boxes. Smashable by decision D11. The atlas stays 1024 / 512 / 256 (about 3 % less texel density on existing props, no 2048 page). Plates are blank because no text path reaches the shared atlas. Placement and counts: [[Client#Street life LOD]].
 
 ### T9 · Vegetation upgrade: ENV-15, 16 (M, tune + build)
 
@@ -301,6 +313,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - The P0-21 trace rises by no more than 1 ms.
 - **Mobile:** the LOD distances above, and scatter density per profile as now.
 - **Deps:** Tech art for the LOD switch in `streetLife.ts`. Performance.
+- **Status (Phase 3.7):** ENV-15 done. ENV-16 done except `window_box`, which was not placed: plan 3.4 measured it at about 2 px at the first floor's median distance, and the building material cannot use its prop-atlas cell. Its model and atlas cell are removed.
 
 ### T10 · Block dressing clusters: ENV-17 (M, build)
 
@@ -308,13 +321,14 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - **Props:** `cafe_set` ≤ 120, `parasol` ≤ 60, `a_board` ≤ 16, `crate_stack`, `barrel` and `flower_cart`.
   - **Clusters per shop trade** (café, deli, florist), placed at the assigned bay with at least 2 m of walking line kept clear.
   - **Plazas:** 2 clusters per 400 m².
-  - **Embankment:** a lamp + bench + bin rhythm every 12 m.
+  - **Embankment:** a lamp + bench rhythm every 12 m (no bin: bins are server smashables).
 - **Budget:** about 1.5k instances, about 120k tris on desktop.
 - **Accept:**
   - No bare paved area over 25 × 25 m in `trafalgar`.
   - At least half of the shops in the pickup frame have dressing.
 - **Mobile:** scatter density per profile, as now.
 - **Deps:** Façades-plan Phase 3 entrances. Level design and crowd work keep hail kerbs clear (P0-13/14).
+- **Status (Phase 3.8):** ENV-17 mostly done. Six props, shop clusters by trade, plaza clusters and the embankment rhythm are in; see [[Client#Block dressing]]. Open: 39 % (not 50 %) of the shops in the pickup frame are dressed because their pavement is narrower than 2 m plus the cluster, and the `trafalgar` bare-area check has no city to run on. The atlas stays 1024.
 
 ### T11 · Waterfront kit and water tune: ENV-18, 19 (M, build + tune)
 

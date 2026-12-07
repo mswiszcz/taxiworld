@@ -1,5 +1,6 @@
 import { AD_FACES, type AdSlot, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid } from "../cityMath.ts";
+import type { KeepOut } from "./decor/ledges.ts";
 import type { SliceEnvelope } from "./envelope.ts";
 import { insideStretches } from "./solids.ts";
 
@@ -9,17 +10,23 @@ export interface WallAdMount {
   bottom: number;
 }
 
+export interface WallAdPlacement extends WallAdMount {
+  slice: number;
+  edge: number;
+}
+
 export const WALL_AD_OFFSET = 0.06;
 
 const EDGE_PADDING = 0.2;
 const FRONT_CLEARANCE = 1.5;
 const SLOT_TOLERANCE = 0.15;
+const KEEP_CLEAR = 0.1;
 
 export function mountWallAds(
   slots: readonly AdSlot[],
   slices: readonly SliceEnvelope[],
-): ReadonlyMap<number, WallAdMount> {
-  const mounts = new Map<number, WallAdMount>();
+): ReadonlyMap<number, WallAdPlacement> {
+  const mounts = new Map<number, WallAdPlacement>();
   if (!slots.some(({ kind }) => kind === "wall")) return mounts;
   const walls = new SpatialGrid<SliceEnvelope>(16);
   const face = AD_FACES.wall;
@@ -89,9 +96,41 @@ export function mountWallAds(
         });
         if (obscured) continue;
         nearest = gap;
-        mounts.set(slot.id, { position, heading: Math.atan2(-tx, ty), bottom });
+        mounts.set(slot.id, {
+          position,
+          heading: Math.atan2(-tx, ty),
+          bottom,
+          slice: slice.id,
+          edge: i,
+        });
       }
     }
   }
   return mounts;
+}
+
+export function wallAdKeepOuts(
+  mounts: ReadonlyMap<number, WallAdPlacement>,
+  slices: readonly SliceEnvelope[],
+): Map<number, KeepOut[]> {
+  const { width, height } = AD_FACES.wall;
+  const keepOuts = new Map<number, KeepOut[]>();
+  for (const { position, bottom, slice, edge } of mounts.values()) {
+    const { ring } = slices[slice]!;
+    const a = ring[edge]!;
+    const b = ring[(edge + 1) % ring.length]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const along = Math.hypot(position[0] - a[0], position[1] - a[1]);
+    const half = width / 2 + KEEP_CLEAR;
+    const list = keepOuts.get(slice) ?? [];
+    list.push({
+      edge,
+      from: (along - half) / length,
+      to: (along + half) / length,
+      low: bottom - KEEP_CLEAR,
+      high: bottom + height + KEEP_CLEAR,
+    });
+    keepOuts.set(slice, list);
+  }
+  return keepOuts;
 }

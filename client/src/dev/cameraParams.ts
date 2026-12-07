@@ -12,12 +12,12 @@ export const PROFILE_DEVICES: Record<ProfileName, DeviceTraits> = {
 
 const SHOTS = {
   corner: { x: -67, y: -421, h: 2.4, yaw: -151, pitch: -6, fov: 49 },
-  pickup: { x: 43, y: -493, h: 2.1, yaw: -122, pitch: -4, fov: 51 },
+  pickup: { x: 40, y: -493, h: 2.1, yaw: -122, pitch: -4, fov: 51 },
   traffic: { x: 244, y: -573, h: 2.4, yaw: 164, pitch: 7, fov: 55 },
   air: { x: -53, y: -630, h: 2.5, yaw: 95, pitch: 7, fov: 45 },
   stamps: { x: 38.3, y: -494, h: 5, yaw: -92, pitch: -10, fov: 60 },
   shortcut: { x: 612, y: 663.5, h: 3, yaw: -158, pitch: 5, fov: 55 },
-  fare: { x: 42.5, y: -505.5, h: 1.6, yaw: 150, pitch: -4, fov: 45 },
+  fare: { x: 40.25, y: -504.2, h: 1.6, yaw: 150, pitch: -4, fov: 75 },
   water: { x: 244, y: -537, h: 11, yaw: 90, pitch: -19, fov: 50 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;

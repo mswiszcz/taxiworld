@@ -31,7 +31,16 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
-import { CrowdSpots, FIGURE_HEIGHT, FIGURE_SCALE, PASSENGER_HEIGHT, crowdLod } from "./crowd.ts";
+import {
+  CROWD_LIMIT,
+  CROWD_RADIUS,
+  CrowdSpots,
+  FIGURE_HEIGHT,
+  FIGURE_SCALE,
+  LANE_CLEARANCE,
+  PASSENGER_HEIGHT,
+  crowdLod,
+} from "./crowd.ts";
 import {
   Reactions,
   carsNear,
@@ -73,7 +82,7 @@ import {
 } from "./models/parts.ts";
 import { CUSTOMER_HEX, customerRingGeometry } from "./models/people.ts";
 import { customerMarkerGeometry, customerMarkerMaterial, facingYaw } from "./models/peoplePin.ts";
-import { tintMaterial } from "./models/tint.ts";
+import { createTintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
 import {
   TRAFFIC_VARIANTS,
@@ -81,9 +90,13 @@ import {
   trafficAxles,
   trafficLamps,
   trafficLook,
+  trafficWheelGeometry,
+  trafficWheelSet,
   type TrafficVariant,
+  type WheelSet,
 } from "./models/traffic.ts";
 import { TrafficPoses } from "./trafficPoses.ts";
+import { NearestCars, TrafficWheels } from "./trafficWheels.ts";
 import { kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
 import { SeatedPassengers, type Passenger } from "./passengers.ts";
@@ -177,12 +190,11 @@ const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
 const STAMP_HEIGHT = 6 + HEAD_RISE;
-const CROWD_RADIUS = 100;
-const LANE_CLEARANCE = 0.5;
-const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
+const WHEELED_CARS = 24;
+const CORNERS_PER_CAR = 4;
 
 function tintedMaterial(options: ConstructorParameters<typeof MeshStandardMaterial>[0]) {
   return new MeshStandardMaterial({ vertexColors: true, ...options });
@@ -270,6 +282,11 @@ export class WorldView {
   private readonly escaped: Point = { x: 0, y: 0 };
   private readonly trafficTracks = new Map<number, TrafficTrack>();
   private readonly trafficBrakes = new TrafficBrakes();
+  private readonly trafficWheelSets = new Map<TrafficVariant, WheelSet>();
+  private readonly wheels: InstanceLayer;
+  private readonly wheelTurns = new TrafficWheels();
+  private readonly nearTraffic = new NearestCars(WHEELED_CARS);
+  private readonly wheelMatrix = new Matrix4();
   private readonly cabPlacement: Placed = { x: 0, y: 0, heading: 0 };
   private readonly cabFootprint: Footprint = { length: 0, width: 0 };
   private cheerUntil = 0;
@@ -302,6 +319,8 @@ export class WorldView {
     private readonly roads: readonly Road[],
     leashRate: number,
     private readonly fullBuildLimit: number,
+    private readonly wheelRange: number,
+    vehicleAtlas: Texture,
     kit: PersonaKit,
     events: readonly CityEvent[],
     private readonly streetProps: Pick<PropGrid, "blocks">,
@@ -309,6 +328,7 @@ export class WorldView {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
     this.halos = new LampHalos(this.root);
+    const trafficMaterial = this.own(createTintMaterial(vehicleAtlas));
     this.traffic = new Map(
       TRAFFIC_VARIANTS.map((variant) => {
         const geometry = trafficGeometry(variant);
@@ -316,12 +336,17 @@ export class WorldView {
         this.trafficFootprints.set(variant, footprint);
         this.trafficAxles.set(variant, trafficAxles(footprint));
         this.trafficLamps.set(variant, trafficLamps(variant));
+        this.trafficWheelSets.set(variant, trafficWheelSet(variant));
         return [
           variant,
-          this.layer(geometry, tintMaterial, { castShadow: true, colored: true, braking: true }),
+          this.layer(geometry, trafficMaterial, { castShadow: true, colored: true, braking: true }),
         ];
       }),
     );
+    this.wheels = this.layer(trafficWheelGeometry(), trafficMaterial, {
+      initialCapacity: WHEELED_CARS * CORNERS_PER_CAR,
+      name: "trafficWheels",
+    });
     this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
@@ -724,6 +749,8 @@ export class WorldView {
     const { traffic, dt, own } = frame;
     this.trafficPoses.keep(traffic);
     this.trafficBrakes.keep(traffic);
+    const near = this.nearTrafficOf(traffic, frame.eye);
+    this.wheelTurns.keep(near);
     const matrix = this.trafficMatrix;
     if (own) {
       const scale = own.effects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
@@ -748,9 +775,49 @@ export class WorldView {
       if (shove.x !== 0 || shove.y !== 0)
         matrix.premultiply(this.trafficShove.makeTranslation(shove.x, 0, -shove.y));
       const braking = this.trafficBrakes.update(id, motion.vx, motion.vy, dt);
-      this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking);
+      const wheels = this.trafficWheelSets.get(look.variant)!;
+      const wheeled = near.has(id) && wheels.spots.length > 0;
+      this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking, wheeled);
+      if (wheeled) this.drawWheels(id, pose, wheels, matrix, dt);
       this.halos.push(matrix, this.trafficLamps.get(look.variant)!, braking);
       this.shadows.push(pose.x + shove.x, pose.y + shove.y, z, pose.heading, footprint);
+    }
+  }
+
+  private nearTrafficOf(
+    traffic: ReadonlyMap<number, Pose>,
+    eye: Vector3 | undefined,
+  ): ReadonlySet<number> {
+    const near = this.nearTraffic;
+    near.begin();
+    if (eye) {
+      for (const [id, pose] of traffic) {
+        near.offer(id, Math.hypot(pose.x - eye.x, pose.y + eye.z), this.wheelRange);
+      }
+    }
+    return near.end();
+  }
+
+  private drawWheels(id: number, pose: Pose, wheels: WheelSet, body: Matrix4, dt: number): void {
+    const { spin, steer } = this.wheelTurns.turn(
+      id,
+      pose.x,
+      pose.y,
+      pose.heading,
+      wheels.radius,
+      wheels.wheelbase,
+      dt,
+    );
+    const { step } = this;
+    for (const spot of wheels.spots) {
+      const yaw = (spot.front ? steer : 0) + (spot.right ? Math.PI : 0);
+      this.wheelMatrix
+        .copy(body)
+        .multiply(step.makeTranslation(spot.x, spot.y, spot.z))
+        .multiply(step.makeRotationY(yaw))
+        .multiply(step.makeRotationZ(spot.right ? spin : -spin))
+        .multiply(step.makeScale(spot.radius, spot.radius, spot.width));
+      this.wheels.pushMatrix(this.wheelMatrix);
     }
   }
 

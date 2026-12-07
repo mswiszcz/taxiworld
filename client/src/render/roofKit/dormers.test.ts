@@ -2,7 +2,11 @@ import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import type { Quad } from "../buildings/quads.ts";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
-import { dormerFace, type SlopeFace } from "./dormers.ts";
+import type { Vec2 } from "@taxiworld/shared";
+import type { Plot, PlotLook, SlicePlots } from "../buildings/plots.ts";
+import { plotRoof } from "../buildings/roofPlots.ts";
+import { roofFaces } from "../buildings/roofShape.ts";
+import { dormerFace, slopeDormers, type SlopeFace } from "./dormers.ts";
 
 const SLANT = Math.hypot(1.3, 2.4);
 
@@ -17,8 +21,8 @@ const slope = (overrides: Partial<SlopeFace> = {}): SlopeFace => ({
     [10, 1.3],
   ],
   breakHeight: 14.4,
-  street: true,
   along0: 1,
+  bay: 4,
   color: new Color("#4A4F57"),
   surface: WALL_SURFACE.slate,
   ...overrides,
@@ -35,12 +39,6 @@ const planArea = ({ corners }: Quad) =>
 const dormer = (quads: Quad[]) => quads.find(({ facade }) => facade[0] === ATLAS_ROWS.dormer)!;
 
 describe("dormerFace", () => {
-  describe("when the slope faces a back yard", () => {
-    it("gives no dormers", () => {
-      expect(dormerFace(slope({ street: false }))).toBeUndefined();
-    });
-  });
-
   describe("when no whole bay fits", () => {
     it("gives no dormers", () => {
       const eave: SlopeFace["eave"] = [
@@ -60,7 +58,11 @@ describe("dormerFace", () => {
     const [left, middle, right] = quads;
 
     it("aligns the dormers to along0", () => {
-      expect(middle!.corners.map(([x]) => x)).toEqual([1, 9, 9, 1]);
+      expect(middle!.corners.slice(0, 2).map(([x]) => x)).toEqual([1, 9]);
+    });
+
+    it("keeps the break line whole", () => {
+      expect(middle!.corners.slice(2).map(([x]) => x)).toEqual([10, 0]);
     });
 
     it("uses the dormer row without ground", () => {
@@ -83,7 +85,7 @@ describe("dormerFace", () => {
       expect(left!.corners[1]).toEqual(middle!.corners[0]);
       expect(left!.corners[2]).toEqual(middle!.corners[3]);
       expect(right!.corners[0]).toEqual(middle!.corners[1]);
-      expect(right!.corners[3]).toEqual(middle!.corners[2]);
+      expect(right!.corners[2]).toEqual(middle!.corners[2]);
     });
 
     it("starts v at the eave", () => {
@@ -97,7 +99,7 @@ describe("dormerFace", () => {
 
     it("runs the uv on across the ends", () => {
       expect(left!.uv[1]).toEqual(middle!.uv[0]);
-      expect(right!.uv[3]).toEqual(middle!.uv[2]);
+      expect(right!.uv[2]).toEqual(middle!.uv[2]);
     });
   });
 
@@ -117,6 +119,20 @@ describe("dormerFace", () => {
       const middle = dormer(dormerFace(slope({ along0: -3 }))!);
       expect(middle.uv[0]![0]).toBe(4);
       expect(middle.corners[0]![0]).toBe(1);
+    });
+  });
+
+  describe("with bays stretched to a 10 m wall", () => {
+    const quads = dormerFace(slope({ along0: 0, bay: 10 / 3 }))!;
+
+    it("puts a dormer in every window bay", () => {
+      expect(dormer(quads).corners.map(([x]) => x)).toEqual([0, 10, 10, 0]);
+    });
+
+    it("scales u to whole atlas bays", () => {
+      expect(dormer(quads).uv.map(([u]) => u)).toEqual(
+        [0, 12, 12, 0].map((u) => expect.closeTo(u)),
+      );
     });
   });
 
@@ -140,6 +156,20 @@ describe("dormerFace", () => {
     });
   });
 
+  describe("with a bay edge a hair from the eave end", () => {
+    const quads = dormerFace(slope({ along0: 0.03 }))!;
+
+    it("runs the dormers to the end", () => {
+      expect(quads).toHaveLength(2);
+      expect(dormer(quads).corners[0]![0]).toBe(0);
+    });
+
+    it("still covers the face", () => {
+      const total = quads.reduce((sum, quad) => sum + planArea(quad), 0);
+      expect(total).toBeCloseTo(13);
+    });
+  });
+
   describe("with a hip-end trapezoid", () => {
     const eave: SlopeFace["eave"] = [
       [0, 0],
@@ -152,12 +182,78 @@ describe("dormerFace", () => {
     const quads = dormerFace(slope({ eave, break: ridge, along0: 0 }))!;
 
     it("keeps the bays under the break", () => {
-      expect(dormer(quads).corners.map(([x]) => x)).toEqual([4, 8, 8, 4]);
+      expect(
+        dormer(quads)
+          .corners.slice(0, 2)
+          .map(([x]) => x),
+      ).toEqual([4, 8]);
     });
 
     it("covers the trapezoid exactly", () => {
       const total = quads.reduce((sum, quad) => sum + planArea(quad), 0);
       expect(total).toBeCloseTo(((12 + 9.4) / 2) * 1.3);
+    });
+  });
+});
+
+describe("slopeDormers", () => {
+  describe("with a mansard split by plot joints", () => {
+    const ring: Vec2[] = [
+      [0, 0],
+      [40, 0],
+      [40, 12],
+      [0, 12],
+    ];
+    const inner: Vec2[] = [
+      [1.3, 1.3],
+      [38.7, 1.3],
+      [38.7, 10.7],
+      [1.3, 10.7],
+    ];
+    const look: PlotLook = { wall: "#C8553D", windows: 0, roof: "#5A6272", course: 0 };
+    const plot = (from: number, to: number, seed: number): Plot => ({
+      look,
+      spans: [[[from, to]], [], [], []],
+      seed,
+    });
+    const plan: SlicePlots = {
+      plots: [plot(0, 0.25, 1), plot(0.25, 0.6, 2), plot(0.6, 1, 3)],
+      joints: [
+        { edge: 0, at: 0.25 },
+        { edge: 0, at: 0.6 },
+      ],
+    };
+    const front = plotRoof(ring, roofFaces(ring, new Set(), inner, 12, 14.4), plan).filter(
+      ({ edge }) => edge === 0,
+    );
+    const rows = front.map(({ points }) => ({
+      span: points.map(([[x]]) => x),
+      quads: slopeDormers(points, [ring[0]!, ring[1]!], new Color("#4A4F57"), WALL_SURFACE.slate),
+    }));
+
+    it("dresses every plot piece", () => {
+      expect(front).toHaveLength(3);
+      for (const { quads } of rows)
+        expect(quads?.some((quad) => quad.facade[0] === ATLAS_ROWS.dormer)).toBe(true);
+    });
+
+    it("keeps every dormer inside its plot piece", () => {
+      for (const { span, quads } of rows)
+        for (const { corners } of quads!)
+          for (const [x] of corners) {
+            expect(x).toBeGreaterThanOrEqual(Math.min(...span) - 1e-6);
+            expect(x).toBeLessThanOrEqual(Math.max(...span) + 1e-6);
+          }
+    });
+
+    it("never straddles a joint", () => {
+      for (const { corners } of rows.flatMap(({ quads }) => quads!)) {
+        const xs = corners.map(([x]) => x);
+        for (const joint of [10, 24])
+          expect((Math.min(...xs) - joint) * (Math.max(...xs) - joint)).toBeGreaterThanOrEqual(
+            -1e-9,
+          );
+      }
     });
   });
 });

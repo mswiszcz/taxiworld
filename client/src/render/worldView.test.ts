@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  Texture,
   Vector3,
 } from "three";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +29,9 @@ import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
 import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { modelNode } from "./models/library.ts";
+import { TRAFFIC_VARIANTS } from "./models/traffic.ts";
+import { tintMaterial } from "./models/tint.ts";
+import { FIXTURE_WHEELS, fixtureTrafficCar } from "./models/testTraffic.ts";
 import { fixtureKit } from "./persona/testKit.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
@@ -111,10 +115,24 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
   };
 }
 
-const NO_STREET_PROPS = new PropGrid([], () => 0);
+const NO_STREET_PROPS = new PropGrid(
+  [],
+  () => 0,
+  () => 1,
+);
 
 function view(city: CityData = CITY, streetProps = NO_STREET_PROPS): WorldView {
-  return new WorldView(new CollisionWorld(city), ROADS, 0, 10, fixtureKit(), [], streetProps);
+  return new WorldView(
+    new CollisionWorld(city),
+    ROADS,
+    0,
+    10,
+    40,
+    new Texture(),
+    fixtureKit(),
+    [],
+    streetProps,
+  );
 }
 
 const cab: CabPose = {
@@ -388,7 +406,11 @@ describe("WorldView street obstacles", () => {
     else bins.push({ kind: "bin", position: [x, y], heading: 0 });
   }
   const city: CityData = { ...CITY, props: bins };
-  const grid = new PropGrid(benches, () => 0);
+  const grid = new PropGrid(
+    benches,
+    () => 0,
+    () => 1,
+  );
   const solids = [
     ...benches.map(({ position }) => ({ position, radius: PROP_BODIES.bench.hitRadius })),
     ...bins.map(({ position }) => ({ position, radius: SMASHABLE_RADIUS.bin })),
@@ -423,7 +445,11 @@ describe("WorldView street obstacles", () => {
     it("stands the customer on the other kerb", () => {
       const stop = customer(2);
       const [kx, ky] = view().kerbPoint(stop);
-      const blocked = new PropGrid([{ kind: "bench", position: [kx, ky], heading: 0 }], () => 0);
+      const blocked = new PropGrid(
+        [{ kind: "bench", position: [kx, ky], heading: 0 }],
+        () => 0,
+        () => 1,
+      );
       const [x, y] = view(CITY, blocked).kerbPoint(stop);
       expect([x, y]).toEqual([expect.closeTo(kx), expect.closeTo(-ky)]);
     });
@@ -455,6 +481,134 @@ describe("WorldView street obstacles", () => {
   });
 });
 
+describe("WorldView traffic atlas", () => {
+  beforeEach(() => {
+    vi.mocked(modelNode).mockImplementation((file, name) =>
+      file === "traffic" ? fixtureTrafficCar(name) : undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+  });
+
+  function atlasLayers(world: WorldView, atlas: Texture): InstancedMesh[] {
+    const layers: InstancedMesh[] = [];
+    world.root.traverse((object) => {
+      if (object instanceof InstancedMesh && object.material.map === atlas) layers.push(object);
+    });
+    return layers;
+  }
+
+  describe("when the world is built", () => {
+    it("shares one atlas material across the traffic and wheel layers", () => {
+      const atlas = new Texture();
+      const world = new WorldView(
+        new CollisionWorld(CITY),
+        ROADS,
+        0,
+        10,
+        40,
+        atlas,
+        fixtureKit(),
+        [],
+        NO_STREET_PROPS,
+      );
+      const layers = atlasLayers(world, atlas);
+      expect(layers).toHaveLength(TRAFFIC_VARIANTS.length + 1);
+      expect(new Set(layers.map((layer) => layer.material)).size).toBe(1);
+    });
+  });
+});
+
+describe("WorldView traffic wheels", () => {
+  const RANGE = 40;
+  const EYE = new Vector3(0, 3, 0);
+  const LENS = { fov: 65, height: 900 };
+  const CARS = [0, 1, 2, 3, 4, 12, 14];
+
+  beforeEach(() => {
+    vi.mocked(modelNode).mockImplementation((file, name) =>
+      file === "traffic" ? fixtureTrafficCar(name) : undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+  });
+
+  function trafficAt(distance: number, ids = CARS): Map<number, Pose> {
+    return new Map(ids.map((id) => [id, { x: distance, y: id, z: 0, heading: 0 }]));
+  }
+
+  function wheelMeshes(world: WorldView): InstancedMesh[] {
+    const meshes: InstancedMesh[] = [];
+    world.root.traverse((object) => {
+      if (object instanceof InstancedMesh && object.name === "trafficWheels") meshes.push(object);
+    });
+    return meshes;
+  }
+
+  function hidden(world: WorldView): number {
+    let count = 0;
+    world.root.traverse((object) => {
+      if (!(object instanceof InstancedMesh) || !object.visible) return;
+      const flags = object.geometry.getAttribute("brake");
+      for (let i = 0; i < object.count && flags; i++) if (flags.getX(i) >= 2) count++;
+    });
+    return count;
+  }
+
+  describe("with near cars of every variant", () => {
+    it("draws all wheels in one mesh", () => {
+      const world = view();
+      world.update(frame({ eye: EYE, lens: LENS, traffic: trafficAt(5) }));
+      const meshes = wheelMeshes(world);
+      expect(meshes).toHaveLength(1);
+      expect(meshes[0]!.count).toBe(CARS.length * 4);
+      expect(hidden(world)).toBe(CARS.length);
+    });
+  });
+
+  describe("when a car is knocked into the air", () => {
+    it("hangs its wheels on the body", () => {
+      const world = view();
+      world.update(
+        frame({ eye: EYE, lens: LENS, traffic: new Map([[0, { x: 6, y: 2, z: 2, heading: 1 }]]) }),
+      );
+      const body = new Matrix4();
+      const wheel = new Matrix4();
+      world.root.children
+        .find(
+          (child): child is InstancedMesh =>
+            child instanceof InstancedMesh && child.visible && child.castShadow,
+        )!
+        .getMatrixAt(0, body);
+      wheelMeshes(world)[0]!.getMatrixAt(0, wheel);
+      const { front, radius, halfTrack } = FIXTURE_WHEELS;
+      const expected = new Vector3(front, radius, -halfTrack).applyMatrix4(body);
+      expect(new Vector3().setFromMatrixPosition(wheel).distanceTo(expected)).toBeCloseTo(0);
+    });
+  });
+
+  describe("when cars are past the range", () => {
+    it("keeps their baked wheels", () => {
+      const world = view();
+      world.update(frame({ eye: EYE, lens: LENS, traffic: trafficAt(RANGE + 30) }));
+      expect(wheelMeshes(world)[0]!.visible).toBe(false);
+      expect(hidden(world)).toBe(0);
+    });
+  });
+
+  describe("without an eye", () => {
+    it("keeps baked wheels", () => {
+      const world = view();
+      world.update(frame({ traffic: trafficAt(5) }));
+      expect(hidden(world)).toBe(0);
+    });
+  });
+});
+
 describe("WorldView customers inside a building", () => {
   it("draws a customer standing in a footprint outside it", () => {
     const stop = customer(2);
@@ -474,7 +628,17 @@ describe("WorldView customers inside a building", () => {
         },
       ],
     });
-    const world = new WorldView(collision, ROADS, 0, 10, fixtureKit(), [], NO_STREET_PROPS);
+    const world = new WorldView(
+      collision,
+      ROADS,
+      0,
+      10,
+      40,
+      new Texture(),
+      fixtureKit(),
+      [],
+      NO_STREET_PROPS,
+    );
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
     expect(collision.insideBuilding(at.x, -at.z)).toBe(false);
@@ -565,6 +729,13 @@ describe("WorldView rival drivers", () => {
     draw(world, [rival(1), rival(2, { ...defaultPersona("male"), skin: 6 })]);
     expect(world.root.children.length).toBe(meshes);
     expect(world.drawnCabs).toBe(2);
+  });
+
+  it("draws rival cabs without the vehicle atlas", async () => {
+    const world = await seated(rivals(1));
+    const cabs = drawn(world).filter((mesh) => mesh.material === tintMaterial);
+    expect(cabs.length).toBeGreaterThan(0);
+    expect(tintMaterial.map).toBeNull();
   });
 
   it("draws 4 calls for 1 or 50 rivals", async () => {

@@ -77,6 +77,7 @@ describe("shift economy", () => {
   describe("nitro", () => {
     it("refills on a tip", () => {
       const { sim } = setup();
+      regularCustomers(sim);
       const cab = join(sim, "a");
       pickUp(sim, cab);
       cab.car.nitro = 0.2;

@@ -4,7 +4,7 @@ tags:
   - gdd
   - process
 status: living
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Improvement Loop
@@ -67,6 +67,9 @@ This note is what every improvement loop reads and updates. [[Game Design Docume
 The look baseline for the [[Low-Poly Fidelity Plan]], captured on 2026-12-05 at commit `d2884c5` (branch `feat/fidelity-phase0`). Every later fidelity phase re-runs it and records the change here.
 
 **How to re-run.** With `npm run dev` up, `npm run art:capture` drives agent-browser through every preset × fx × profile at 1600 × 900 and writes `<shot>[-<fx>]-<profile>.png` plus `metrics.json` (the `__camera.look()` metrics, probes and `__camera.stats` of each frame) to `tools/art/captures/<time>-<sha>/` (gitignored). Options: `--url`, `--shots corner,pickup,traffic`, `--fx none,drift`, `--profiles desktop,phone,low`, `--session`, `--out`. `npm run art:diff -- <before> <after> [--reference <dir>]` prints per-image RMSE (0–1) and the changed-pixel share, writes `diff.json` and one 3-up contact sheet per image (reference | before | after, 800 × 450 panels) to `<after>/diff/`. The reference panel is `<dir>/<shot>.png`, grey when missing; this run used `docs/gdd/reference/london-pickup.png` for corner and pickup, `ny-downtown-rush.png` for traffic and `sf-big-air.png` for air. A pixel counts as changed when a channel moves by more than 3 levels: separate SwiftShader browser sessions differ by 1–3 levels on about 8 % of the desktop frame (GTAO), which is noise. Two loads in one session differ in 0.03–0.04 % of pixels.
+
+> [!warning] Pickup moved on 2026-12-06
+> The `pickup` preset camera stood at (43, −493), inside building 293's footprint, so that building's walls were culled from inside and only its ledges showed. It now stands at (40, −493) on the pavement of the same road, facing the same terrace. Pickup frames and metrics captured before the commit that moved it are not comparable with later ones. `client/src/dev/cameraShots.test.ts` checks that no preset camera stands inside a building footprint.
 
 **Remote run.** `npm run remote:capture` does the same run on the homelab box, with no local dev server, on its GPU. `renderer.txt` lands next to the PNGs and `metrics.json` and names the renderer. The SwiftShader noise figures above do not apply to GPU runs, and runs from different renderers are not comparable. See [[Remote Offload]]. On the GPU two runs of one commit are identical (0.00 % changed pixels), so take the before-set by capturing the base commit: `npm run remote:capture -- <base sha>`.
 
@@ -208,6 +211,155 @@ All four Phase 1 tracks, the review fixes and the visual pass (integration head 
 - Rows 5 (corner saturation) and 6 (hero cab size, by decision) still fail.
 - GPU time fell about 32 % on desktop and 40 % on phone; triangles roughly halved.
 
+## Phase 3 baseline
+
+The starting state for Phase 3 of the [[Low-Poly Fidelity Plan]] ("A street worth driving"), captured on 2026-12-06 at `d292307` (Phase 2 merged). Its gate is scorecard rows 5, 8 and 9 at 3, plus a frame-cost check. Rows 8 and 9 had never been scored.
+
+**How it was captured.** `npm run remote:capture -- d292307` on the homelab box (see [[Remote Offload]]): corner, pickup, traffic and air on desktop, and corner on phone and low, 1600 × 900. Renderer: `ANGLE (AMD, Vulkan 1.4.305 (AMD Radeon Graphics (RADV GFX1201)), radv)`. This is not the Apple M3 Pro of the Phase 1 numbers and not SwiftShader, so compare only against captures from the same renderer. A first local SwiftShader capture was abandoned (the Mac was overloaded) but showed pickup's storefronts as dither noise, as in [[#Phase 1 integrated scorecard]]; the GPU frame has none. PNGs stay in `tools/art/captures/` (gitignored). Reference copies: `docs/art/fidelity/phase3/baseline-<preset>.jpg`.
+
+**Scoring.**
+
+- Row 5 is the `saturatedShare` of the crop metrics, scored as in Phase 0: 3 = 30–40 %, 1 = under 22 %, 2 between and above 40 %. The accent-hue count is not measured.
+- Rows 8 and 9 are judged by eye on the 1600 × 900 frame, because no metric for either exists and none is invented here. A still frame cannot show shimmer, so row 8 only catches detail that is visibly finer than the 4 px period or visible grime. Row 9 takes the worse of its two halves.
+
+### Rows 5, 8 and 9 (desktop)
+
+| Preset  | Sat > 0.5 | 5 Saturation | 8 Surface calm | 9 Rhythm | Reason for 8 and 9                                                                                                                                                                               |
+| ------- | --------- | ------------ | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| corner  | 10.0 %    | 1            | 2              | 1        | 8: a thin dashed line runs across the left façade, a visible artefact. 9: one cream slab repeats the same window 25+ times along the street; colours are cream, pink and brick, so 3 in view.    |
+| pickup  | 24.0 %    | 2            | 3              | 1        | 8: clean on GPU, the shopfront art is busy but every period is over 4 px. 9: the pale blue block repeats one upper window about 12 times; shopfronts and the sandstone hall vary, so 4+ colours. |
+| traffic | 33.9 %    | 3            | 3              | 1        | 8: far window grids sit around 8–10 px, no noise. 9: the red block shows one bay about 14 times and the cream block about 16; red, cream, sandstone and grey give 4 colours.                     |
+| air     | 58.9 %    | 2            | 3              | 1        | 8: flat grass and trees, calm. 9: the cream block behind the ramp repeats one window about 13 times; 4 colours in view. Saturation is above the band (grass and sky), so row 5 is 2, not 3.      |
+
+For the gate: row 5 needs corner and pickup up from 10 % and 24 %. Row 8 needs the corner artefact gone and must stay 3 when the ledge and sign detail lands. Row 9 is 1 on all four, and the target is at most 5 identical bays.
+
+### Cost
+
+Calls and triangles come from `__camera.stats`. GPU ms are the timer-query passes (scene, bloom, output) on the AMD box. They are not comparable to the Phase 1 Metal values, and bloom varies a lot between frames (0.16–1.9 ms), so treat the sum as indicative only. No phone or low frame time has been measured on a real device.
+
+| Preset  | Profile | Calls | Triangles | GPU ms (scene / bloom / output) |
+| ------- | ------- | ----- | --------- | ------------------------------- |
+| corner  | desktop | 222   | 0.95 M    | 0.73 / 1.77 / 0.03              |
+| corner  | phone   | 205   | 0.77 M    | 0.55 (one pass, no bloom)       |
+| corner  | low     | 132   | 0.51 M    | 0.40 (one pass, no bloom)       |
+| pickup  | desktop | 211   | 0.90 M    | 0.66 / 0.16 / 0.03              |
+| traffic | desktop | 211   | 1.18 M    | 0.79 / 1.91 / 0.03              |
+| air     | desktop | 234   | 1.32 M    | 0.78 / 0.15 / 0.03              |
+
+The plan expects Phase 3 to add 0.6–0.9 M desktop triangles on these frames of 0.9–1.3 M.
+
+### Street counts (by eye, desktop)
+
+Targets from the plan: at most 5 identical bays, at least 3 building colours per street view, and in a close-chase frame at least 8 people, 2 trees and 1 vehicle. Counts include small far figures; "vehicles" excludes the hero cab.
+
+| Preset  | Trees | People | Vehicles | Street furniture                         | Identical bays (max run) | Building colours |
+| ------- | ----- | ------ | -------- | ---------------------------------------- | ------------------------ | ---------------- |
+| corner  | 2     | 11     | 0        | 7 (4 lamps, 2 benches, 1 barrier)        | 25+                      | 3                |
+| pickup  | 8     | 9      | 0        | 3 (1 lamp, 2 awnings or parasols)        | 12                       | 4+               |
+| traffic | 11    | 3      | 3        | 8 (6 lamps, 2 post boxes)                | 16                       | 4                |
+| air     | 10    | 20     | 0        | 12 (5 benches, 5 lamps, 2 bins or boxes) | 13                       | 4                |
+
+Against the close-chase targets: corner meets people only (trees and vehicles short); pickup meets trees; traffic meets trees and vehicles but has 3 people; air meets trees and people. No preset meets all three, and none meets the bay target.
+
+### Phase 3 density
+
+Plan item 3.10, measured with `npm run density` ([[Client#Street density measure]]): London, major roads, every 30 m in both directions, 1189 poses times eight traffic snapshots, 60 m view range. Share of close-chase frames meeting each target; the goal is 70 % for all four together.
+
+| Stage              | Profile | People >= 8 | Trees >= 2 | Vehicle >= 1 | Accent >= 1 | All but vehicle | All four |
+| ------------------ | ------- | ----------- | ---------- | ------------ | ----------- | --------------- | -------- |
+| Before (`220b568`) | desktop | 78.7 %      | 60.6 %     | 43.3 %       | 86.3 %      | 49.0 %          | 23.0 %   |
+| Before (`220b568`) | phone   | 78.7 %      | 47.4 %     | 43.3 %       | 83.1 %      | 37.8 %          | 17.8 %   |
+| Before (`220b568`) | low     | 78.7 %      | 33.8 %     | 43.3 %       | 71.0 %      | 22.5 %          | 10.4 %   |
+| After (`56eaea8`)  | desktop | 86.2 %      | 78.3 %     | 43.3 %       | 86.6 %      | 68.5 %          | 31.4 %   |
+| After, 75 m cars   | desktop | 86.2 %      | 78.3 %     | 67.9 %       | 86.6 %      | 68.5 %          | 49.1 %   |
+| After, 75 m cars   | phone   | 86.2 %      | 65.5 %     | 67.9 %       | 83.6 %      | 56.7 %          | 40.1 %   |
+| After, 75 m cars   | low     | 86.2 %      | 48.8 %     | 67.9 %       | 71.8 %      | 35.7 %          | 25.1 %   |
+| After merge        | desktop | 86.2 %      | 73.3 %     | 67.9 %       | 86.0 %      | 63.8 %          | 45.8 %   |
+| After merge        | phone   | 86.2 %      | 60.5 %     | 67.9 %       | 82.8 %      | 51.6 %          | 36.5 %   |
+| After merge        | low     | 86.2 %      | 46.0 %     | 67.9 %       | 71.2 %      | 32.9 %          | 22.9 %   |
+| Final, one accent  | desktop | 86.2 %      | 74.2 %     | 67.9 %       | 82.9 %      | 61.4 %          | 44.2 %   |
+| Final, one accent  | phone   | 86.2 %      | 61.6 %     | 67.9 %       | 80.1 %      | 49.9 %          | 35.2 %   |
+| Final, one accent  | low     | 86.2 %      | 46.8 %     | 67.9 %       | 67.1 %      | 29.9 %          | 21.0 %   |
+| After playtest     | desktop | 83.0 %      | 57.9 %     | 60.4 %       | 83.4 %      | 45.1 %          | 28.8 %   |
+| After playtest     | phone   | 83.0 %      | 45.1 %     | 60.4 %       | 80.5 %      | 34.3 %          | 21.8 %   |
+| After playtest     | low     | 83.0 %      | 32.9 %     | 60.4 %       | 67.5 %      | 19.6 %          | 12.4 %   |
+
+"After merge" is with the review fixes of `fbbc1e0` (tree crowns kept out of façades and off poles, which removed 322 trees in London). "Final, one accent" also counts every item once: an autumn tree is a tree only and a café terrace (`cafe_set` with its `parasol`) is one accent; the earlier rows counted both twice, and the "Before" rows were not re-measured with this rule. The accent column and the view range are the only inputs that changed from "After merge". Trees: every major-road tree rule is unchanged, but the signal spots are now reserved against trees only (`reserveSignalSpots`, [[Client#Block dressing]] placement order), so the older rules keep their old positions. London on desktop, per kind, integration base `fbbc1e0` / lining with the old order / lining with signal spots held (final): traffic lights 233 / 225 / 235, bus stops 56 / 56 / 56, lamp posts 2,093 / 2,090 / 2,090, post boxes 448 / 446 / 446, trees 4,184 / 4,711 / 4,686. Only trees near signal spots (−25), the signals they used to take (+10) and four guard rails differ from the old-order state.
+| After (`56eaea8`) | phone | 86.2 % | 65.5 % | 43.3 % | 83.6 % | 56.7 % | 26.4 % |
+| After (`56eaea8`) | low | 86.2 % | 48.8 % | 43.3 % | 71.8 % | 35.7 % | 16.6 % |
+
+What changed (reduced again after the user's playtest, [[#After the playtest]]): major-road pavements seat 1.5 times as many people (`MAJOR_WEIGHT`, [[Vehicles and Characters#Crowds and customers]]) and every major road is tree-lined every 14 m at full keep rate (was 60 % of roads at 0.75). The crowd limit and radius are unchanged, so people drawn stay at 160 at most. London had 4,788 trees on desktop (was 4,232, +13 %); bus stops (56) and phone boxes (99) did not move.
+
+Cost on the corner, pickup and traffic presets (remote AMD capture, `__camera.stats`): draw calls are identical on all three profiles (desktop 226 / 215 / 217, phone 209 / 200 / 194, low 135 / 132 / 133). Triangles rise by 0.3 to 1.5 % (desktop corner 0.987 M to 1.002 M, pickup 0.944 M to 0.955 M, traffic 1.226 M to 1.230 M; phone and low within 1.5 %).
+
+Decision (user, 2026-12-06): vehicles raised to one car per 75 m of lane (`TRAFFIC_METRES_PER_CAR` 75, `TRAFFIC_MAX_CARS` 800; London 703 cars, was 300), knowing roads get busier to drive. Vehicle share 43.3 % to 67.9 %. Server cost, London with 21 cabs over 2,000 ticks: whole tick 0.97 ms to 2.15 ms mean (p95 1.19 to 2.60 ms, 2.2 times; 6 % of the 33 ms tick), traffic step alone 0.29 to 0.74 ms; snapshot for a cab on a major road 1,256 to 2,248 bytes (1.8 times); cars inside one cab's 250 m interest radius 17 to 42 on average (max 39 to 92). Client: traffic is one instanced layer per body style, so draw calls do not change; the extra cars are at most about 55 more at 1.5k triangles each. The capture presets use fixed actors, so they do not show it. Reduced after the user's playtest, 2026-12-06 ("too dense, hard to move around sometimes"), see [[#After the playtest]]. Sensitivity before the change: 40 m per car 84.0 %, view range 90 m 57.8 %. Phone and low scatter density unchanged; no parked cars. All four stays under 70 % because trees (78 %) and people (86 %) and accents overlap imperfectly: 68.5 % without the vehicle target.
+
+### Phase 3 façade rhythm
+
+Plan item 3.2, measured with `npm run density:bays` ([[Client#Façade rhythm measure]]): the same close-chase poses as the density measure, counted only in frames with at least 4 bays in view. Targets: at most 5 identical bays in a row and at least 3 building colours.
+
+| Build                                                           | Frames counted | Run median | Run p90 | ≤ 5 identical bays | Colours median | ≥ 3 colours |
+| --------------------------------------------------------------- | -------------- | ---------- | ------- | ------------------ | -------------- | ----------- |
+| Before plots (`8d3d14d1`)                                       | 962 of 1,189   | 7          | 12      | 26.2 %             | 3              | 54.2 %      |
+| Plots, merged with `93527650`                                   | 962 of 1,190   | 5          | 10      | 63.3 %             | 4              | 76.6 %      |
+| Trial: tint-only plots on glass, office and civic (not shipped) | 962 of 1,190   | 4          | 7       | 74.2 %             | 5              | 80.4 %      |
+
+The longest runs left (up to 22 bays) are glass towers, which are banded, not split. Short frontages (24 m or less) stay one plot.
+
+### After the playtest
+
+User playtest, 2026-12-06: "it feels too dense, hard to move around sometimes". Three reductions, then the density measure was run again (`After playtest` rows of the table above):
+
+- **Traffic by road class.** The user: main roads every 75 m, side roads every 200 to 250 m. `TRAFFIC_METRES_PER_CAR` is now `{ major: 75, minor: 225 }` and the cap stays 800. The count is the sum over connected lanes of length divided by the lane's metres per car; cars spawn and respawn in proportion to each lane's target and pick exits weighted by the target of the lane they enter, so the density holds while they drive ([[Server#Traffic]]). London 703 to 461 cars (Westminster 85, Covent Garden 112, Soho 161, school 0). After 5 simulated minutes with 21 cabs: 13.0 cars per km of lane on major roads and 4.8 on minor roads (2.7 times; the old flat 75 m gave 15.8 and 11.1); cars within 250 m of a point on a major road 29 on average (max 43, was 42 and 65), on a minor road 26 (max 45, was 38 and 74); snapshot for a cab on a major road 1,646 bytes (was 1,916); whole tick 2.3 to 2.9 ms mean and 4.6 to 5.5 ms p95 on a quiet machine (flat 75 m in the same harness: 2.65 and 4.21 ms; runs on a busy machine read two to three times higher).
+- **Trees.** Major roads are back to 60 % lined at keep 0.75 (the 3.7 values). The tree-only signal marks (`reserveSignalSpots`) stay. London 4,686 trees to 4,170 (round 1,892, tall 1,299, small 608, autumn 371). The scatter rules are identical to the integration base `fbbc1e0` except for the signal marks.
+- **People.** The major-road pavement weight is 1.2 instead of 1.5 (`MAJOR_WEIGHT`). London spots 6,970 to 6,676, on major roads 3,267 to 2,973; mean people in a close-chase frame on desktop 16.7 to 15.3. Crowd limit and radius are unchanged.
+
+Shares of close-chase frames on desktop: people 86.2 to 83.0 %, trees 74.2 to 57.9 %, vehicle 67.9 to 60.4 %, accent 82.9 to 83.4 %, all four 44.2 to 28.8 %. 3.10 stays unmet.
+
+## Phase 3 result
+
+Phase 3 against [[#Phase 3 baseline]], measured on 2026-12-07 at `b0dff421` (head of `feat/fidelity-phase3`, which also carries `main`'s merged crowd, cab and garage work). Images, cost and decisions: [[Review Pack|Phase 3 Review Pack]]. **The gate is not met:** rows 5 and 9 miss on some presets, no Whitehall drive was recorded and no frame-time trace exists.
+
+**How it was captured.** As the baseline: `npm run remote:capture` on the homelab box, same renderer, 1600 × 900, corner, pickup, traffic and air on desktop, phone and low, plus nine free views at cab height (`--views`, h 3.2 m, pitch −4°, fov 75°). The before set was recaptured from scratch commit `82637c9` (`d292307` plus the corrected pickup camera and the view-capture tool, nothing else); it matches the baseline on corner desktop exactly (222 calls, 0.95 M triangles, 10.0 % saturated). Captures: `tools/art/captures/2026-12-07T01-49-20-82637c9c` (before) and `2026-12-07T01-44-03-b0dff421` (now).
+
+**Scoring.** As the baseline. Corner phone and low were not scored in the baseline; their before scores come from the before capture. Pickup's baseline row 5 (2, 24.0 %) was taken from the old camera inside building 293; at the corrected camera the baseline build reads 32.9 % (3).
+
+### Rows 5, 8 and 9
+
+| Preset  | Profile | Sat > 0.5     | 5 Saturation | 8 Surface calm | 9 Rhythm  | Reason                                                                   |
+| ------- | ------- | ------------- | ------------ | -------------- | --------- | ------------------------------------------------------------------------ |
+| corner  | desktop | 10.0 → 13.0 % | 1 → 1        | 2 → **3**      | 1 → **3** | Dashed façade line gone; plots of 2–4 bays in 5 colours.                 |
+| corner  | phone   | 10.6 → 13.5 % | 1 → 1        | 2 → **3**      | 1 → **3** | As desktop.                                                              |
+| corner  | low     | 10.4 → 12.9 % | 1 → 1        | 2 → **3**      | 1 → **3** | As desktop, shelf only.                                                  |
+| pickup  | desktop | 32.9 → 32.6 % | 3 → 3        | 3 → 3          | 1 → **3** | The pale blue block now shows 3–4 bays between plots.                    |
+| traffic | desktop | 33.9 → 34.1 % | 3 → 3        | 3 → 3          | 1 → 1     | Red and cream blocks unchanged, about 14 and 16 identical bays.          |
+| air     | desktop | 58.9 → 63.2 % | 2 → 2        | 3 → 3          | 1 → **2** | Far terrace in plots, but one front still runs about 6–7 identical bays. |
+
+### Cost
+
+Calls and triangles from `__camera.stats`; GPU ms not measured. Budgets: desktop ≤ 220 calls and ≤ 1.2 M, phone ≤ 140 and ≤ 600 k, low ≤ 110 and ≤ 400 k.
+
+| Preset  | Desktop calls | Desktop tris  | Phone calls | Phone tris    | Low calls | Low tris      |
+| ------- | ------------- | ------------- | ----------- | ------------- | --------- | ------------- |
+| corner  | 222 → 205     | 0.95 → 1.07 M | 205 → 188   | 0.77 → 0.87 M | 132 → 120 | 0.51 → 0.55 M |
+| pickup  | 211 → 194     | 0.90 → 0.98 M | 196 → 181   | 0.76 → 0.82 M | 131 → 120 | 0.54 → 0.56 M |
+| traffic | 211 → 213     | 1.18 → 1.36 M | 189 → 191   | 0.87 → 0.99 M | 130 → 131 | 0.60 → 0.66 M |
+| air     | 234 → 212     | 1.32 → 1.56 M | 213 → 191   | 0.95 → 1.08 M | 141 → 124 | 0.57 → 0.61 M |
+
+Desktop triangles are over budget on traffic and air; phone and low are over on calls and triangles on every preset, as they were before. The nine cab-height views rose 15–23 % (Whitehall 2.05–2.15 M). London building triangles (every building piece, outskirts excluded): desktop 870,066 → 1,261,737, phone 732,870 → 1,029,353, low 678,840 → 874,905. Models 2,330,308 → 3,712,468 bytes (cap 3,932,160), of which Phase 3 adds 225,588.
+
+### Street counts
+
+`npm run density -- <profile>`, share of close-chase frames, before → now (before: `220b568`, see [[#Phase 3 density]]):
+
+| Profile | People ≥ 8    | Trees ≥ 2     | Vehicle ≥ 1   | Accent ≥ 1    | All four      |
+| ------- | ------------- | ------------- | ------------- | ------------- | ------------- |
+| desktop | 78.7 → 72.6 % | 60.6 → 58.0 % | 43.3 → 58.6 % | 86.3 → 83.4 % | 23.0 → 24.8 % |
+| phone   | 78.7 → 74.8 % | 47.4 → 45.2 % | 43.3 → 58.6 % | 83.1 → 80.4 % | 17.8 → 19.4 % |
+| low     | 78.7 → 76.4 % | 33.8 → 32.9 % | 43.3 → 58.6 % | 71.0 → 67.3 % | 10.4 → 11.4 % |
+
+`npm run density:bays` (desktop, 962 frames with at least 4 bays): at most 5 identical bays 26.2 → 63.8 %, at least 3 colours 54.2 → 76.7 %, run median 7 → 5, p90 12 → 10, longest 22.
+
 ## Loop log
 
 | Date       | Branch               | Item                                                                                  | Before                    | After                             | Notes                                |
@@ -218,6 +370,8 @@ All four Phase 1 tracks, the review fixes and the visual pass (integration head 
 | 2026-12-06 | feat/fidelity-phase1 | Fidelity Phase 1: light, grade, ground culling, clean walls, camera roll              | corner 9/21, pickup 11/21 | [[#Phase 1 integrated scorecard]] | corner 17/21, pickup 18/21; gate met |
 | 2026-12-06 | feat/passport        | Landmark passport: stamps, gold, marked customers, garage tab                         | —                         | —                                 | Feature only; no measurement         |     |
 | 2026-12-06 | feat/shortcuts       | Real shortcuts: seven London set pieces, tracker, Shortcut tip, signs, minimap dashes | —                         | —                                 | Feature only; no measurement         |
+| 2026-12-06 | p3-baseline          | Fidelity Phase 3 baseline: rows 5, 8 and 9, cost and street counts                    | —                         | [[#Phase 3 baseline]]             | row 9 is 1 on all four presets       |
+| 2026-12-07 | feat/fidelity-phase3 | Fidelity Phase 3: ledges, plots, depth kit, markings, furniture, trees, dressing      | [[#Phase 3 baseline]]     | [[#Phase 3 result]]               | gate not met; rows 5 and 9 miss      |
 
 ## Related
 

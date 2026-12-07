@@ -10,17 +10,17 @@ import {
   type Material,
   type Texture,
 } from "three";
-import { hash2 } from "./cityMath.ts";
 import type { BakedModel } from "./modelBake.ts";
 import { PropGrid } from "./propHits.ts";
-import type { ScatterItem, ScatterKind } from "./scatter.ts";
-import { withVertexAo } from "./vertexAo.ts";
+import { farModelName, type ScatterItem } from "./scatter.ts";
+import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
+import { propVariation } from "./vegetation.ts";
+import { withTintMask, withVertexAo } from "./vertexAo.ts";
 import type { WaterfrontProp } from "./waterfrontProps.ts";
 
-export type StreetLifeKind = ScatterKind | WaterfrontProp["kind"];
-
-const TREE_KINDS: ReadonlySet<StreetLifeKind> = new Set(["tree_round", "tree_tall", "tree_small"]);
 const RECULL_DISTANCE = 8;
+const LOD_HYSTERESIS = RECULL_DISTANCE;
+const SIGNAL_TICKS_PER_SECOND = 4;
 const UP = new Vector3(0, 1, 0);
 
 export function batchFor(
@@ -40,18 +40,26 @@ interface Placement {
   position: Vector3;
   heading: number;
   size: number;
+  nearGeometry: number;
+  farGeometry: number | undefined;
 }
 
 function parts(
-  models: ReadonlyMap<StreetLifeKind, BakedModel>,
+  models: ReadonlyMap<string, BakedModel>,
   part: keyof BakedModel,
-): Map<StreetLifeKind, BufferGeometry> {
-  const found = new Map<StreetLifeKind, BufferGeometry>();
+): Map<string, BufferGeometry> {
+  const found = new Map<string, BufferGeometry>();
   for (const [kind, model] of models) {
     const geometry = model[part];
     if (geometry) found.set(kind, geometry);
   }
   return found;
+}
+
+interface Signal {
+  glowId: number;
+  plan: SignalPlan;
+  aspect: SignalAspect;
 }
 
 export class StreetLife {
@@ -63,63 +71,94 @@ export class StreetLife {
   private readonly glowIds = new Map<number, number>();
   private readonly placements: Placement[] = [];
   private readonly near: boolean[] = [];
+  private readonly far: boolean[] = [];
   private readonly broken = new Set<number>();
+  private readonly signals: Signal[] = [];
+  private readonly lamps: Partial<Record<SignalAspect, number>> = {};
+  private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
   private readonly radiusSq: number;
+  private readonly lodSq: number;
+  private readonly farSq: number;
   private readonly matrix = new Matrix4();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
 
   constructor(
     items: readonly ScatterItem[],
-    models: ReadonlyMap<StreetLifeKind, BakedModel>,
+    models: ReadonlyMap<string, BakedModel>,
     atlas: Texture,
     groundAt: (x: number, y: number) => number,
     {
       radius,
       shadows,
+      lodDistance,
       standing = [],
-    }: { radius: number; shadows: boolean; standing?: readonly WaterfrontProp[] },
+    }: {
+      radius: number;
+      shadows: boolean;
+      lodDistance: number;
+      standing?: readonly WaterfrontProp[];
+    },
   ) {
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
     const fixed = standing.filter((prop) => models.get(prop.kind)?.solid);
-    this.grid = new PropGrid(usable, groundAt);
     const solids = parts(models, "solid");
     const glows = parts(models, "glow");
     const solid = batchFor(
       solids,
       usable.length + fixed.length,
-      withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      withTintMask(
+        withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      ),
     );
-    const lit = [...usable, ...fixed].filter((item) => glows.has(item.kind)).length;
-    const glow = batchFor(glows, lit, new MeshBasicMaterial({ map: atlas }));
+    const glow = batchFor(
+      glows,
+      usable.filter((item) => glows.has(item.kind) || item.signal).length +
+        fixed.filter((prop) => glows.has(prop.kind)).length,
+      new MeshBasicMaterial({ map: atlas }),
+    );
+    for (const [aspect, name] of Object.entries(SIGNAL_LAMPS)) {
+      this.lamps[aspect as SignalAspect] = glow.ids.get(name);
+    }
     this.mesh = solid.mesh;
     this.glow = glow.mesh;
     this.mesh.castShadow = shadows;
     this.mesh.receiveShadow = shadows;
     this.root.add(this.mesh, this.glow);
     this.radiusSq = radius * radius;
+    this.lodSq = lodDistance * lodDistance;
+    this.farSq = (lodDistance + LOD_HYSTERESIS) ** 2;
     const place = (
-      kind: StreetLifeKind,
+      kind: string,
       position: Vector3,
       heading: number,
       size: number,
-    ): void => {
-      const id = this.mesh.addInstance(solid.ids.get(kind)!);
+      farGeometry?: number,
+    ): number => {
+      const nearGeometry = solid.ids.get(kind)!;
+      const id = this.mesh.addInstance(nearGeometry);
       const glowGeometry = glow.ids.get(kind);
       if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
-      this.placements.push({ position, heading, size });
+      this.placements.push({ position, heading, size, nearGeometry, farGeometry });
       this.near.push(true);
-      this.setGrowth(id, 1);
+      this.far.push(false);
+      return id;
     };
-    for (const {
-      kind,
-      position: [x, y],
-      heading,
-    } of usable) {
-      const size = TREE_KINDS.has(kind) ? 0.85 + hash2(x, y, 81) * 0.35 : 1;
-      place(kind, new Vector3(x, groundAt(x, y), -y), heading, size);
+    for (const item of usable) {
+      const [x, y] = item.position;
+      const { size, tint } = propVariation(item.kind, x, y);
+      const id = place(
+        item.kind,
+        new Vector3(x, groundAt(x, y), -y),
+        item.heading,
+        size,
+        solid.ids.get(farModelName(item.kind)),
+      );
+      if (tint) this.mesh.setColorAt(id, tint);
+      if (item.signal && !this.glowIds.has(id)) this.addSignal(id, item.signal);
+      this.setGrowth(id, 1);
     }
     for (const {
       kind,
@@ -127,16 +166,33 @@ export class StreetLife {
       base,
       heading,
     } of fixed) {
-      place(kind, new Vector3(x, base, -y), heading, 1);
+      this.setGrowth(place(kind, new Vector3(x, base, -y), heading, 1), 1);
     }
+    this.grid = new PropGrid(usable, groundAt, (index) => this.sizeOf(index));
     this.mesh.computeBoundingSphere();
     this.glow.computeBoundingSphere();
+  }
+
+  sizeOf(id: number): number {
+    return this.placements[id]!.size;
   }
 
   setBroken(id: number, broken: boolean): void {
     if (broken) this.broken.add(id);
     else this.broken.delete(id);
-    this.mesh.setVisibleAt(id, this.near[id]! && !broken);
+    this.show(id, this.near[id]! && !broken);
+  }
+
+  cycleSignals(time: number): void {
+    const tick = Math.floor(time * SIGNAL_TICKS_PER_SECOND);
+    if (tick === this.lastSignalTick) return;
+    this.lastSignalTick = tick;
+    for (const signal of this.signals) {
+      const aspect = signalAspect(time, signal.plan);
+      if (aspect === signal.aspect) continue;
+      signal.aspect = aspect;
+      this.glow.setGeometryIdAt(signal.glowId, this.lamps[aspect]!);
+    }
   }
 
   setGrowth(id: number, growth: number): void {
@@ -154,11 +210,17 @@ export class StreetLife {
   update(camera: Vector3): void {
     if (this.lastCull.distanceToSquared(camera) < RECULL_DISTANCE * RECULL_DISTANCE) return;
     this.lastCull.copy(camera);
-    this.placements.forEach(({ position }, id) => {
+    this.placements.forEach(({ position, nearGeometry, farGeometry }, id) => {
       const dx = position.x - camera.x;
       const dz = position.z - camera.z;
-      this.near[id] = dx * dx + dz * dz < this.radiusSq;
+      const distanceSq = dx * dx + dz * dz;
+      this.near[id] = distanceSq < this.radiusSq;
       this.show(id, this.near[id] && !this.broken.has(id));
+      if (farGeometry === undefined) return;
+      const far = this.far[id] ? distanceSq >= this.lodSq : distanceSq > this.farSq;
+      if (far === this.far[id]) return;
+      this.far[id] = far;
+      this.mesh.setGeometryIdAt(id, far ? farGeometry : nearGeometry);
     });
   }
 
@@ -167,6 +229,15 @@ export class StreetLife {
       mesh.dispose();
       (mesh.material as Material).dispose();
     }
+  }
+
+  private addSignal(id: number, plan: SignalPlan): void {
+    const aspect = signalAspect(0, plan);
+    const lamp = this.lamps[aspect];
+    if (lamp === undefined) return;
+    const glowId = this.glow.addInstance(lamp);
+    this.glowIds.set(id, glowId);
+    this.signals.push({ glowId, plan, aspect });
   }
 
   private show(id: number, visible: boolean): void {

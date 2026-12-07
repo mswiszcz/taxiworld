@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Building, Road, Vec2 } from "@taxiworld/shared";
 import { facadeStyle } from "../facades.ts";
 import { RoadIndex, buildEnvelope } from "./envelope.ts";
-import { EXPOSED, FLUSH, exposeCity, type Stretch } from "./exposure.ts";
+import { EXPOSED, FLUSH, clearOf, exposeCity, type Stretch } from "./exposure.ts";
 import { landmarkSolids, outskirtSolids, sliceSolids, solidGrid } from "./solids.ts";
 
 type HeightAt = (x: number, y: number) => number;
@@ -263,6 +263,45 @@ describe("exposeCity", () => {
       const [stretch] = exposeCity(env, solids).get(0)![1]!.stretches;
       expect(stretch!.contact).toEqual({ kind: "solid", slice: undefined, sibling: false });
       expect(stretch!.hiddenTo).toBeGreaterThan(top(env, 0));
+    });
+  });
+});
+
+describe("clearOf", () => {
+  const stretch = (
+    from: number,
+    to: number,
+    kind: "solid" | "corner",
+    hiddenTo: number,
+  ): Stretch => ({
+    from,
+    to,
+    contact: { kind, sibling: false },
+    hiddenTo,
+    clearance: 0.2,
+  });
+  const clear = (stretches: Stretch[]) => clearOf([[[0, 1]]], [{ length: 10, stretches }], [], 10);
+
+  describe("with a neighbour reaching the line", () => {
+    it("cuts its stretch out", () => {
+      expect(clear([stretch(0.2, 0.5, "solid", 10.3)])).toEqual([
+        [
+          [0, 0.2],
+          [0.5, 1],
+        ],
+      ]);
+    });
+  });
+
+  describe("with a neighbour below the line", () => {
+    it("keeps the whole span", () => {
+      expect(clear([stretch(0.2, 0.5, "solid", 9.9)])).toEqual([[[0, 1]]]);
+    });
+  });
+
+  describe("with a corner touch", () => {
+    it("keeps the whole span", () => {
+      expect(clear([stretch(0, 0.02, "corner", 30)])).toEqual([[[0, 1]]]);
     });
   });
 });

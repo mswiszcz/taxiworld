@@ -186,7 +186,10 @@ export class StreetSmash {
     const base = this.bases[index]!;
     streetLife.setBroken(index, true);
     const impact = { x, y, base, vx: cab.vx, vy: cab.vy };
-    this.deps.chunks.emit(shatterChunks(item.kind, impact, this.deps.vfx, this.random), base);
+    this.deps.chunks.emit(
+      shatterChunks(item.kind, impact, this.deps.vfx, this.random, streetLife.sizeOf(index)),
+      base,
+    );
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y);
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);

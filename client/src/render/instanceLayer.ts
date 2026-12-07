@@ -90,10 +90,15 @@ export class InstanceLayer {
     this.count++;
   }
 
-  pushMatrix(matrix: Matrix4, color?: ColorRepresentation, braking = false): void {
+  pushMatrix(
+    matrix: Matrix4,
+    color?: ColorRepresentation,
+    braking = false,
+    wheelsHidden = false,
+  ): void {
     if (this.count >= this.capacity) this.grow();
     this.mesh.setMatrixAt(this.count, matrix);
-    if (this.brake) this.brake.setX(this.count, braking ? 1 : 0);
+    if (this.brake) this.brake.setX(this.count, (braking ? 1 : 0) + (wheelsHidden ? 2 : 0));
     if (color !== undefined && this.options.colored) {
       this.mesh.setColorAt(this.count, this.color.set(color));
     }

@@ -7,7 +7,7 @@ import {
   type CustomerView,
   type Road,
 } from "@taxiworld/shared";
-import { Group, Vector3 } from "three";
+import { Group, type Texture, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { riderArc, riderDoor } from "../game/riderMotion.ts";
 import type { Pose } from "../net/interpolation.ts";
@@ -16,6 +16,7 @@ import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { PropGrid } from "../render/propHits.ts";
+import type { QualityProfile } from "../render/quality.ts";
 import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
@@ -100,7 +101,8 @@ export function cameraActors(
   shot: CameraShot,
   world: CollisionWorld,
   roads: readonly Road[],
-  fullCabBuilds: number,
+  quality: QualityProfile,
+  vehicleAtlas: Texture,
   kit: PersonaKit,
   events: readonly CityEvent[],
   eye: Vector3,
@@ -139,7 +141,17 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events, streetProps);
+  const actors = new WorldView(
+    world,
+    roads,
+    0,
+    quality.fullCabBuilds,
+    quality.trafficWheelRange,
+    vehicleAtlas,
+    kit,
+    events,
+    streetProps,
+  );
   const frame: WorldViewFrame = {
     eye,
     time: CAPTURE_TIME,

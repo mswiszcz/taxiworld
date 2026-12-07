@@ -47,7 +47,7 @@ EYE_LINE = 0.6
 HAT_LINE = 0.42
 CROWN = 0.10
 HAIR_DROP = 0.22
-HAIR_RISE = 0.14
+HAIR_RISE = 0.15
 HAIR_WIDTH = 0.38
 BAG_DEPTH = 0.25
 FACE_FRONT = 0.05
@@ -71,6 +71,7 @@ SHOE_TOP = 0.1
 CHEST = 0.65
 SHADE = 0.7
 DARK = 0.02
+CHROMA = 0.5
 LUMA = (0.2126, 0.7152, 0.0722)
 
 
@@ -1154,12 +1155,27 @@ def median_colour(colours):
     return tuple(statistics.median(colour[i] for colour in colours) for i in range(3))
 
 
+def hue_turn(a, b):
+    return length(sub(unit(add(a, (DARK,) * 3)), unit(add(b, (DARK,) * 3))))
+
+
 def colour_distance(a, b):
     """How unlike two linear colours are for zoning: the turn between their hues plus `SHADE` of their difference in
     lightness, so a shaded fold or a darker rib of the same paint stays close while black, grey and white stay apart.
     `DARK` is added to every channel first, because the hue of a near-black is noise."""
-    hue = length(sub(unit(add(a, (DARK,) * 3)), unit(add(b, (DARK,) * 3))))
-    return hue + SHADE * abs(dot(a, LUMA) ** (1 / 2.2) - dot(b, LUMA) ** (1 / 2.2))
+    return hue_turn(a, b) + SHADE * abs(dot(a, LUMA) ** (1 / 2.2) - dot(b, LUMA) ** (1 / 2.2))
+
+
+def chroma(rgb):
+    """How far a linear colour is from grey, 0 (grey, black, white) to 1 (a pure hue); `DARK` keeps near-blacks low."""
+    return (max(rgb) - min(rgb)) / (max(rgb) + DARK)
+
+
+def shade_of(a, b):
+    """Whether two linear colours are the same hue at any lightness: both at least `CHROMA` from grey and their hues
+    within `ZONE_TOLERANCE`, so a cap's navy brim is a shade of its blue crown, while black, grey and white are not
+    shades of one another."""
+    return min(chroma(a), chroma(b)) >= CHROMA and hue_turn(a, b) <= ZONE_TOLERANCE
 
 
 def dominant(faces, indices):
@@ -1364,7 +1380,8 @@ def piece_zones(kind, faces):
     vest tints the grey and leaves the vest. Glasses are the exception: their tinted colour is the one that reaches
     furthest (the widest box around its faces), because a frame with its temples surrounds the lenses however large
     the lenses are. Every face within the kind's tolerance of that colour's median joins it (`PIECE_TOLERANCE`, twice
-    as wide for hair, where highlights are still hair and only a band or a clip is not)."""
+    as wide for hair, where highlights are still hair and only a band or a clip is not), and so does every face of a
+    darker or lighter `shade_of` it: the tint keeps the shade, since the bake scales the grey by luminance."""
     left, colours = list(range(len(faces))), []
     while left:
         group = set(dominant(faces, left))
@@ -1383,7 +1400,9 @@ def piece_zones(kind, faces):
     tinted = max(colours, key=reach if kind == "glasses" else area)
     median = median_colour([faces[i][1] for i in tinted])
     tolerance = PIECE_TOLERANCE.get(kind, ZONE_TOLERANCE)
-    return [kind if colour_distance(face[1], median) <= tolerance else DETAIL for face in faces]
+    return [
+        kind if colour_distance(face[1], median) <= tolerance or shade_of(face[1], median) else DETAIL for face in faces
+    ]
 
 
 def neutral(rgb, zone_median):

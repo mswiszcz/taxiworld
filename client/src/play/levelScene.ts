@@ -1,10 +1,11 @@
-import { Group } from "three";
+import { Group, type Texture } from "three";
 import {
   applyCityEvents,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
   type CollisionWorld,
+  SCHOOL_LEVEL_ID,
   type LevelId,
 } from "@taxiworld/shared";
 import { loadView } from "../game/cameraView.ts";
@@ -18,6 +19,7 @@ import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
+import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
@@ -34,7 +36,9 @@ export interface LoadedLevel {
   city: CityData;
   events: readonly CityEvent[];
   assets: CityAssets;
+  vehicleAtlas: Texture;
   quality: QualityProfile;
+  dressed: boolean;
 }
 
 export async function loadLevel(
@@ -55,19 +59,30 @@ export async function loadLevel(
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
   loading.progress(LOAD_START, `Fetching the map of ${place}…`);
   try {
-    const [base, day, assets] = await Promise.all([
+    const [base, day, assets, [, , vehicleAtlas]] = await Promise.all([
       track(cities.load(level), `Map of ${place} unfolded`),
       dayEvents && track(dayEvents, "Streets checked for the day"),
       track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
       track(
-        Promise.all([loadLibrary(quality.propAtlas), loadFacadeTiles(quality.facadeTile)]),
+        Promise.all([
+          loadLibrary(quality.propAtlas),
+          loadFacadeTiles(quality.facadeTile),
+          loadVehicleAtlas(quality),
+        ]),
         "Cabs washed and waxed",
       ),
     ]);
     loading.progress(LOAD_BUILD, "Building the streets…");
     await nextPaint();
     const events = day?.events ?? [];
-    return { city: applyCityEvents(base, events), events, assets, quality };
+    return {
+      city: applyCityEvents(base, events),
+      events,
+      assets,
+      vehicleAtlas,
+      quality,
+      dressed: level !== SCHOOL_LEVEL_ID,
+    };
   } finally {
     releaseKtx2();
   }
@@ -85,13 +100,15 @@ export class LevelScene {
   readonly plates: Plates;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private readonly vehicleAtlas: Texture;
   private disposed = false;
 
   constructor(
-    { city, events, assets, quality }: LoadedLevel,
+    { city, events, assets, vehicleAtlas, quality, dressed }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
   ) {
+    this.vehicleAtlas = vehicleAtlas;
     this.stage = new Stage(this.canvas, quality);
     this.stage.setSky(assets.sky);
     this.cityView = new CityView(
@@ -101,6 +118,7 @@ export class LevelScene {
       quality,
       this.stage.renderer.capabilities.maxTextureSize,
       events,
+      dressed,
     );
     this.camera = new CameraDirector(
       this.stage.camera,
@@ -114,6 +132,8 @@ export class LevelScene {
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
+      quality.trafficWheelRange,
+      vehicleAtlas,
       kit,
       events,
       this.cityView.streetLife.grid,
@@ -153,6 +173,7 @@ export class LevelScene {
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener("resize", this.onResize);
     this.camera.dispose();
@@ -162,6 +183,7 @@ export class LevelScene {
     this.worldView.dispose();
     this.cityView.dispose();
     this.stage.dispose();
+    this.vehicleAtlas.dispose();
   }
 
   private readonly onResize = (): void => this.stage.resize();

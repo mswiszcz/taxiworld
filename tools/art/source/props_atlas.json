@@ -1,0 +1,172 @@
+{
+  "bus_stop": {
+    "x": 12,
+    "y": 602,
+    "side": 410
+  },
+  "phone_box": {
+    "x": 434,
+    "y": 734,
+    "side": 278
+  },
+  "tree_round": {
+    "x": 724,
+    "y": 739,
+    "side": 273
+  },
+  "tree_autumn": {
+    "x": 724,
+    "y": 454,
+    "side": 273
+  },
+  "tree_tall": {
+    "x": 434,
+    "y": 463,
+    "side": 259
+  },
+  "stall": {
+    "x": 12,
+    "y": 361,
+    "side": 229
+  },
+  "planter": {
+    "x": 253,
+    "y": 245,
+    "side": 206
+  },
+  "tree_small": {
+    "x": 471,
+    "y": 251,
+    "side": 200
+  },
+  "flower_planter": {
+    "x": 683,
+    "y": 280,
+    "side": 162
+  },
+  "bench": {
+    "x": 857,
+    "y": 308,
+    "side": 134
+  },
+  "lamp_post": {
+    "x": 12,
+    "y": 219,
+    "side": 130
+  },
+  "flower_cart": {
+    "x": 857,
+    "y": 174,
+    "side": 122
+  },
+  "hedge": {
+    "x": 683,
+    "y": 149,
+    "side": 119
+  },
+  "bush": {
+    "x": 471,
+    "y": 121,
+    "side": 118
+  },
+  "banner_pole": {
+    "x": 154,
+    "y": 120,
+    "side": 113
+  },
+  "traffic_light": {
+    "x": 279,
+    "y": 127,
+    "side": 106
+  },
+  "tree_tall_far": {
+    "x": 12,
+    "y": 102,
+    "side": 105
+  },
+  "post_box": {
+    "x": 814,
+    "y": 62,
+    "side": 100
+  },
+  "tree_round_far": {
+    "x": 926,
+    "y": 67,
+    "side": 95
+  },
+  "tree_autumn_far": {
+    "x": 601,
+    "y": 42,
+    "side": 95
+  },
+  "bin": {
+    "x": 708,
+    "y": 53,
+    "side": 84
+  },
+  "tree_small_far": {
+    "x": 279,
+    "y": 38,
+    "side": 77
+  },
+  "guard_rail": {
+    "x": 368,
+    "y": 40,
+    "side": 75
+  },
+  "cafe_set": {
+    "x": 455,
+    "y": 50,
+    "side": 59
+  },
+  "street_sign": {
+    "x": 526,
+    "y": 53,
+    "side": 56
+  },
+  "crate_stack": {
+    "x": 129,
+    "y": 53,
+    "side": 55
+  },
+  "a_board": {
+    "x": 196,
+    "y": 56,
+    "side": 52
+  },
+  "parasol": {
+    "x": 12,
+    "y": 38,
+    "side": 52
+  },
+  "bollard": {
+    "x": 926,
+    "y": 4,
+    "side": 51
+  },
+  "bike_rack": {
+    "x": 804,
+    "y": 1,
+    "side": 49
+  },
+  "barrel": {
+    "x": 76,
+    "y": 54,
+    "side": 36
+  },
+  "signal_red": {
+    "x": 989,
+    "y": 30,
+    "side": 25
+  },
+  "signal_amber": {
+    "x": 865,
+    "y": 25,
+    "side": 25
+  },
+  "signal_green": {
+    "x": 196,
+    "y": 19,
+    "side": 25
+  }
+}

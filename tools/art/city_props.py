@@ -36,7 +36,12 @@ from common import bake_vertex_ao  # noqa: E402
 PALETTE = {
     "leaf": ("#4CBB4A", 0.85),
     "leaf_dark": ("#2E9E45", 0.85),
-    "leaf_light": ("#7BD35A", 0.85),
+    "leaf_light": ("#9BE04F", 0.85),
+    "leaf_under": ("#1F8A5A", 0.85),
+    "autumn": ("#F2A21D", 0.85),
+    "autumn_dark": ("#D4601C", 0.85),
+    "autumn_light": ("#FFD84A", 0.85),
+    "autumn_under": ("#A8431B", 0.85),
     "trunk": ("#7A5233", 0.9),
     "red": ("#E2231A", 0.6),
     "pillar_red": ("#D21F1A", 0.55),
@@ -74,10 +79,16 @@ PALETTE = {
     "bun": ("#E7A653", 0.8),
     "sausage": ("#B5452B", 0.7),
     "void": ("#08090B", 0.9),
+    "banner": ("#1FB8B0", 0.8),
+    "crate_wood": ("#C99A5B", 0.85),
+    "crate_dark": ("#8A5E34", 0.85),
+    "tomato": ("#E8412B", 0.8),
+    "chalk": ("#2B3036", 0.9),
 }
 
 
 POSTER = {"poster_sky": "#FF6FB0", "poster_warm": "#FFB23A", "poster_tower": "#7B3FD0"}
+SIGNAL = {"signal_red": "#FF3B2F", "signal_amber": "#FFB020", "signal_green": "#3CFF7A"}
 
 
 def M(role):
@@ -85,6 +96,8 @@ def M(role):
         return material("glow", "#FFE7A0", 0.4, emission="#FFE7A0", strength=2.0)
     if role in POSTER:
         return material(role, POSTER[role], 0.4, emission=POSTER[role], strength=1.2)
+    if role in SIGNAL:
+        return material(role, SIGNAL[role], 0.4, emission=SIGNAL[role], strength=1.6)
     if role == "lamp_glow":
         return material("lamp_glow", "#FFC45A", 0.4, emission="#FFB23A", strength=2.0)
     color, roughness = PALETTE[role]
@@ -206,10 +219,17 @@ def triangulate_ngons(obj):
     bm.free()
 
 
-def sunlit(normal, current):
-    if normal.z <= 0.72:
-        return None
-    return {"leaf": "leaf_light", "blossom": "blossom_light"}.get(current)
+LIT = {"leaf": "leaf_light", "blossom": "blossom_light", "autumn": "autumn_light"}
+UNDER = {"leaf": "leaf_under", "leaf_dark": "leaf_under", "blossom": "blossom_dark", "autumn": "autumn_under", "autumn_dark": "autumn_under"}
+
+
+def two_tone(normal, current):
+    """Lit tops take the light accent of their role, undersides the cool shade."""
+    if normal.z > 0.72:
+        return LIT.get(current)
+    if normal.z < -0.3:
+        return UNDER.get(current)
+    return None
 
 
 def leafy(clusters, seed):
@@ -223,63 +243,124 @@ def trunk(points, radii, flare):
     return parts
 
 
-def tree_round():
-    parts = trunk([(0, 0, 0.3), (0.3, 0.05, 1.3), (-0.05, 0, 2.3), (0.05, 0.05, 3.1)], (0.38, 0.3, 0.25, 0.18), 0.62)
+def broad_tree(name, light, dark, seed):
+    parts = trunk([(0, 0, 0.3), (0.3, 0.05, 1.4), (-0.05, 0, 2.5), (0.05, 0.05, 3.4)], (0.4, 0.32, 0.26, 0.2), 0.66)
     parts += [
-        strut("fork_a", (0, 0, 2.4), (0.8, 0.7, 3.5), 0.15, "trunk", 6, 0.08),
-        strut("fork_b", (0, 0, 2.5), (-0.85, -0.5, 3.6), 0.14, "trunk", 6, 0.08),
+        strut("fork_a", (0, 0, 2.7), (1.0, 0.8, 4.0), 0.16, "trunk", 6, 0.08),
+        strut("fork_b", (0, 0, 2.8), (-1.0, -0.6, 4.1), 0.15, "trunk", 6, 0.08),
     ]
     parts += leafy(
         [
-            ((0.0, 0.0, 4.7), (1.45, 1.45, 1.3), "leaf", 2),
-            ((1.1, 0.9, 3.85), (1.1, 1.05, 1.0), "leaf_dark", 2),
-            ((-1.15, -0.85, 3.9), (1.1, 1.05, 1.0), "leaf_dark", 2),
-            ((1.0, -1.0, 4.2), (1.0, 0.95, 0.9), "leaf", 2),
-            ((-0.95, 1.0, 4.3), (1.0, 1.0, 0.9), "leaf", 1),
-            ((0.3, 1.3, 5.2), (0.8, 0.75, 0.7), "leaf", 1),
-            ((-0.35, -1.2, 5.25), (0.8, 0.75, 0.7), "leaf", 1),
-            ((0.0, 0.1, 3.5), (1.0, 1.0, 0.6), "leaf_dark", 1),
+            ((0.0, 0.0, 5.4), (2.1, 2.1, 1.6), light, 2),
+            ((1.45, 1.1, 4.4), (1.4, 1.35, 1.2), dark, 2),
+            ((-1.5, -1.05, 4.5), (1.4, 1.35, 1.2), dark, 2),
+            ((1.25, -1.5, 4.9), (1.3, 1.25, 1.1), light, 2),
+            ((-1.15, 1.5, 4.8), (1.3, 1.3, 1.1), light, 1),
+            ((0.4, 1.9, 5.9), (1.0, 0.95, 0.85), light, 1),
+            ((-0.5, -1.8, 5.9), (1.0, 0.95, 0.85), light, 1),
+            ((0.0, 0.1, 3.9), (1.5, 1.5, 0.8), dark, 1),
         ],
-        seed=11,
+        seed=seed,
     )
-    obj = join("tree_round", parts)
-    paint_by_normal(obj, sunlit)
+    obj = join(name, parts)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
+def tree_round():
+    return broad_tree("tree_round", "leaf", "leaf_dark", 11)
+
+
+def tree_autumn():
+    return broad_tree("tree_autumn", "autumn", "autumn_dark", 71)
+
+
 def tree_tall():
-    parts = trunk([(0, 0, 0.3), (0.05, 0, 2.6)], (0.2, 0.14), 0.32)
-    column = [(2.4, 1.05, 0.95), (3.4, 1.2, 1.0), (4.45, 1.15, 1.0), (5.5, 1.05, 0.95), (6.5, 0.9, 0.85), (7.4, 0.7, 0.7), (8.2, 0.45, 0.6)]
+    parts = trunk([(0, 0, 0.3), (0.05, 0, 2.8)], (0.22, 0.15), 0.34)
+    column = [(2.6, 1.5, 1.0), (3.7, 2.1, 1.1), (4.9, 2.4, 1.2), (6.1, 2.3, 1.2), (7.3, 2.0, 1.1), (8.4, 1.5, 1.0), (9.3, 0.9, 0.8)]
     clusters = []
     for i, (z, r, h) in enumerate(column):
         a = i * 2.3
         clusters.append(((0.12 * math.cos(a), 0.12 * math.sin(a), z + h * 0.5), (r, r * 0.95, h), "leaf_dark" if i < 3 else "leaf", 2 if i % 2 == 0 else 1))
-    for i, z in enumerate((2.9, 3.8, 4.7, 5.6, 6.5, 7.3)):
+    for i, z in enumerate((3.2, 4.3, 5.4, 6.5, 7.6, 8.5)):
         a = 1.1 + i * 2.1
-        r = 0.8 - 0.06 * i
-        clusters.append(((r * math.cos(a), r * math.sin(a), z), (0.55, 0.55, 0.6), "leaf_dark" if i < 2 else "leaf", 1))
+        r = 1.5 - 0.1 * i
+        clusters.append(((r * math.cos(a), r * math.sin(a), z), (0.8, 0.8, 0.8), "leaf_dark" if i < 2 else "leaf", 1))
     parts += leafy(clusters, seed=23)
     obj = join("tree_tall", parts)
-    paint_by_normal(obj, sunlit)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
 def tree_small():
-    parts = trunk([(0, 0, 0.3), (0.22, 0.05, 1.0), (-0.08, -0.05, 1.6), (0.08, 0, 2.1)], (0.3, 0.24, 0.19, 0.14), 0.5)
+    parts = trunk([(0, 0, 0.3), (0.22, 0.05, 1.1), (-0.08, -0.05, 1.8), (0.08, 0, 2.4)], (0.32, 0.26, 0.2, 0.15), 0.52)
     tips = []
     for i in range(6):
         a = i * math.pi / 3 + 0.3
-        reach = 1.15 if i % 2 == 0 else 0.95
-        tip = (reach * math.cos(a), reach * math.sin(a), 2.45 + 0.15 * (i % 3))
+        reach = 1.7 if i % 2 == 0 else 1.4
+        tip = (reach * math.cos(a), reach * math.sin(a), 2.9 + 0.15 * (i % 3))
         tips.append(tip)
-        parts.append(strut(f"branch{i}", (0.05, 0, 1.75 + 0.08 * (i % 3)), tip, 0.08, "trunk", 5, 0.035))
-    clusters = [((0.05, 0.0, 3.1), (0.8, 0.8, 0.6), "blossom", 2)]
+        parts.append(strut(f"branch{i}", (0.05, 0, 2.0 + 0.08 * (i % 3)), tip, 0.09, "trunk", 5, 0.04))
+    clusters = [((0.05, 0.0, 3.8), (1.5, 1.5, 0.95), "blossom", 2)]
     for i, (x, y, z) in enumerate(tips):
-        clusters.append(((x, y, z + 0.15), (0.45, 0.45, 0.35), "blossom_dark" if i % 2 else "blossom", 1))
-        clusters.append(((x * 0.55, y * 0.55, z + 0.45), (0.38, 0.38, 0.3), "blossom", 1))
+        clusters.append(((x, y, z + 0.2), (0.85, 0.85, 0.65), "blossom_dark" if i % 2 else "blossom", 1))
+        clusters.append(((x * 0.55, y * 0.55, z + 0.75), (0.7, 0.7, 0.55), "blossom", 1))
     parts += leafy(clusters, seed=37)
     obj = join("tree_small", parts)
-    paint_by_normal(obj, sunlit)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def bush():
+    parts = leafy(
+        [
+            ((0.0, 0.0, 0.5), (0.85, 0.8, 0.5), "leaf", 2),
+            ((0.5, 0.35, 0.4), (0.55, 0.55, 0.38), "leaf_dark", 1),
+            ((-0.5, -0.3, 0.42), (0.55, 0.5, 0.4), "leaf_dark", 1),
+            ((0.1, -0.5, 0.35), (0.45, 0.45, 0.32), "leaf", 1),
+            ((-0.2, 0.5, 0.5), (0.5, 0.45, 0.4), "leaf", 1),
+        ],
+        seed=81,
+    )
+    obj = join("bush", parts)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def hedge():
+    outline = [(-0.42, 0.0), (-0.46, 0.5), (-0.36, 0.95), (-0.15, 1.12), (0.15, 1.12), (0.36, 0.95), (0.46, 0.5), (0.42, 0.0)]
+    body = prism("body", outline, "YZ", 2.0, "leaf_dark")
+    parts = [body]
+    for i in range(5):
+        x = -0.8 + i * 0.4
+        parts.append(lump(f"tuft{i}", (x, 0.0, 1.0), (0.32, 0.4, 0.2), "leaf", 90 + i, subdivisions=1))
+    obj = join("hedge", parts)
+    paint_by_normal(obj, two_tone)
+    return obj
+
+
+def flower_planter():
+    w, d = 1.8, 0.62
+    parts = [
+        block("plinth", (w + 0.08, d + 0.08, 0.08), (0, 0, 0.04), "sandstone_dark"),
+        block("box", (w, d, 0.5), (0, 0, 0.33), "sandstone"),
+        block("rim", (w + 0.1, d + 0.1, 0.08), (0, 0, 0.62), "sandstone_dark"),
+        block("soil", (w - 0.1, d - 0.1, 0.04), (0, 0, 0.66), "trunk"),
+        lump("foliage", (0, 0, 0.78), (0.82, 0.26, 0.2), "leaf", 95, subdivisions=2, jitter=0.1),
+        lump("foliage_a", (0.45, 0.05, 0.84), (0.34, 0.24, 0.2), "leaf_dark", 96, subdivisions=1),
+        lump("foliage_b", (-0.45, -0.05, 0.84), (0.34, 0.24, 0.2), "leaf_dark", 97, subdivisions=1),
+    ]
+    rng = random.Random(53)
+    roles = ["red", "white", "yellow", "pink", "red", "orange"]
+    for i in range(18):
+        x = -0.78 + 1.56 * ((i * 7) % 18) / 17
+        y = 0.2 * math.sin(i * 2.1)
+        z = 0.88 + 0.04 * ((i * 5) % 4)
+        role = roles[i % len(roles)]
+        parts.append(block(f"flower{i}", (0.17, 0.17, 0.05), (x, y, z), role, (rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), rng.uniform(0, 1.5))))
+        parts.append(block(f"heart{i}", (0.06, 0.06, 0.04), (x, y, z + 0.03), "yellow" if role != "yellow" else "orange"))
+    obj = join("flower_planter", parts)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
@@ -525,7 +606,7 @@ def planter():
         parts.append(block(f"flower{i}", (0.19, 0.19, 0.05), (x, y, z), role, (-tilt * math.sin(a), tilt * math.cos(a), rng.uniform(0, 1.5))))
         parts.append(block(f"heart{i}", (0.07, 0.07, 0.04), (x * 1.02, y * 1.02, z + 0.03), "yellow" if role == "pink" else "orange"))
     obj = join("planter", parts)
-    paint_by_normal(obj, sunlit)
+    paint_by_normal(obj, two_tone)
     return obj
 
 
@@ -855,10 +936,277 @@ def gull():
     return join("gull", parts)
 
 
+def face_quad(name, corners, role):
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(c) for c in corners])
+    return _object(name, bm, M(role))
+
+
+def disc(name, centre, radius, role, segments=6):
+    """One flat polygon facing +X at `centre`, for a lens or a lit lamp."""
+    bm = bmesh.new()
+    cx, cy, cz = centre
+    bm.faces.new([bm.verts.new((cx, cy + radius * math.cos(2 * math.pi * i / segments), cz + radius * math.sin(2 * math.pi * i / segments))) for i in range(segments)])
+    return _object(name, bm, M(role))
+
+
+SIGNAL_LENSES = {"signal_red": 3.18, "signal_amber": 2.92, "signal_green": 2.66}
+SIGNAL_FACE = 0.304
+LAMP_LIFT = 0.012
+
+
+def signal_lamp(role, detailed=True):
+    return [disc("lamp", (SIGNAL_FACE + LAMP_LIFT, 0, SIGNAL_LENSES[role]), 0.085, role)]
+
+
+def traffic_light_parts(detailed=True):
+    profile = [(0.09, 0.0, "iron"), (0.09, 0.3, "white"), (0.09, 0.6, "iron"), (0.09, 0.9, "white"), (0.09, 1.2, "iron"), (0.07, 2.45, "iron")]
+    parts = [
+        lathe("pole", profile, 5, "iron", math.pi / 5),
+        block("board", (0.04, 0.46, 1.1), (0.0, 0, 2.92), "white"),
+        block("head", (0.28, 0.3, 0.92), (0.16, 0, 2.92), "iron"),
+        block("button", (0.12, 0.14, 0.22), (0.0, 0.14, 1.3), "iron"),
+    ]
+    for role, z in SIGNAL_LENSES.items():
+        parts.append(disc(f"lens_{role}", (SIGNAL_FACE, 0, z), 0.085, "dark_glass"))
+        parts.append(box(f"visor_{role}", (0.16, 0.2, 0.07), (SIGNAL_FACE - 0.02, 0, z + 0.1), M("iron"), taper=0.7))
+    if detailed:
+        parts.append(block("cap", (0.32, 0.34, 0.05), (0.16, 0, 3.4), "iron"))
+        parts.append(block("button_face", (0.01, 0.1, 0.1), (0.065, 0.14, 1.3), "yellow"))
+        parts += [block(f"bolt{i}", (0.02, 0.04, 0.04), (0.02, 0.17 * (1 if i else -1), 2.5 + 0.8 * (i // 2)), "chrome") for i in range(4)]
+    return parts
+
+
+def traffic_light():
+    return join("traffic_light", traffic_light_parts())
+
+
+def guard_rail_parts(detailed=True):
+    parts = [
+        block("post_a", (0.08, 0.08, 1.05), (-0.96, 0, 0.525), "iron"),
+        block("post_b", (0.08, 0.08, 1.05), (0.96, 0, 0.525), "iron"),
+        block("top", (2.0, 0.07, 0.07), (0, 0, 1.0), "white"),
+        block("middle", (1.92, 0.05, 0.05), (0, 0, 0.62), "iron"),
+        block("low", (1.92, 0.05, 0.05), (0, 0, 0.2), "iron"),
+    ]
+    if detailed:
+        parts += [block(f"bar{i}", (0.03, 0.03, 0.86), (-0.6 + 0.4 * i, 0, 0.57), "iron") for i in range(4)]
+    return parts
+
+
+def guard_rail():
+    return join("guard_rail", guard_rail_parts())
+
+
+def street_sign_parts(detailed=True):
+    parts = [
+        box("pole", (0.06, 0.06, 2.3), (0, 0, 0), M("iron")),
+        block("plate", (0.03, 0.66, 0.26), (0, 0, 2.43), "iron"),
+        face_quad("front", [(0.016, -0.3, 2.34), (0.016, 0.3, 2.34), (0.016, 0.3, 2.52), (0.016, -0.3, 2.52)], "white"),
+        face_quad("back", [(-0.016, 0.3, 2.34), (-0.016, -0.3, 2.34), (-0.016, -0.3, 2.52), (-0.016, 0.3, 2.52)], "white"),
+    ]
+    if detailed:
+        parts.append(block("cap", (0.1, 0.1, 0.04), (0, 0, 2.32), "iron"))
+    return parts
+
+
+def street_sign():
+    return join("street_sign", street_sign_parts())
+
+
+def banner_pole_parts(detailed=True):
+    profile = [(0.17, 0.0, "iron"), (0.08, 0.3, "iron"), (0.075, 4.3, "iron")]
+    parts = [
+        lathe("pole", profile, 6, "iron", math.pi / 6),
+        block("arm", (0.9, 0.05, 0.05), (0.45, 0, 4.1), "iron"),
+        block("flag", (0.55, 0.03, 1.8), (0.5, 0, 3.1), "banner"),
+        block("trim", (0.6, 0.04, 0.12), (0.5, 0, 2.2), "yellow"),
+    ]
+    if detailed:
+        parts.append(block("cap", (0.14, 0.14, 0.06), (0, 0, 4.33), "iron"))
+        parts.append(block("rail", (0.6, 0.04, 0.04), (0.5, 0, 4.0), "iron"))
+    return parts
+
+
+def banner_pole():
+    return join("banner_pole", banner_pole_parts())
+
+
+def bike_rack_parts(detailed=True):
+    sides = 4 if detailed else 3
+    parts = []
+    for i, x in enumerate((-0.45, 0.45)):
+        parts += [
+            strut(f"leg_a{i}", (x, -0.4, 0.0), (x, -0.4, 0.78), 0.035, "chrome", sides),
+            strut(f"leg_b{i}", (x, 0.4, 0.0), (x, 0.4, 0.78), 0.035, "chrome", sides),
+            strut(f"bar{i}", (x, -0.43, 0.78), (x, 0.43, 0.78), 0.035, "chrome", sides),
+        ]
+    if detailed:
+        parts += [block(f"foot{i}", (0.08, 0.9, 0.02), (x, 0, 0.01), "iron") for i, x in enumerate((-0.45, 0.45))]
+    return parts
+
+
+def bike_rack():
+    return join("bike_rack", bike_rack_parts())
+
+
+def cafe_chair(name, y, facing, detailed):
+    """A bistro chair centred at `y`, its back on the far side from the table (`facing` = -1 for y > 0)."""
+    back_y = y - facing * 0.19
+    parts = [
+        block(f"{name}_seat", (0.42, 0.42, 0.05), (0, y, 0.45), "bench_wood"),
+        block(f"{name}_back", (0.42, 0.05, 0.4), (0, back_y, 0.7), "bench_wood"),
+    ]
+    if detailed:
+        parts += [block(f"{name}_leg{sx}{sy}", (0.04, 0.04, 0.43), (0.18 * sx, y + 0.18 * sy, 0.215), "wood") for sx in (-1, 1) for sy in (-1, 1)]
+        parts.append(block(f"{name}_rail", (0.36, 0.03, 0.05), (0, back_y, 0.56), "iron"))
+    else:
+        for sy in (-1, 1):
+            side = [(-0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.43), (-0.21, y + 0.18 * sy, 0.43)]
+            parts += [face_quad(f"{name}_leg{sy}", side, "wood"), face_quad(f"{name}_leg_back{sy}", list(reversed(side)), "wood")]
+    return parts
+
+
+def cafe_set_parts(detailed=True):
+    segments = 10 if detailed else 5
+    parts = [
+        cylinder("table_top", 0.4, 0.04, (0, 0, 0.7), M("white"), segments=segments),
+        strut("pedestal", (0, 0, 0.04), (0, 0, 0.7), 0.035, "iron", 4 if detailed else 3),
+    ]
+    if detailed:
+        parts.append(cylinder("table_base", 0.22, 0.04, (0, 0, 0), M("iron"), segments=10))
+    else:
+        parts.append(block("table_base", (0.3, 0.3, 0.04), (0, 0, 0.02), "iron"))
+    parts += cafe_chair("chair_a", 0.62, -1, detailed) + cafe_chair("chair_b", -0.62, 1, detailed)
+    return parts
+
+
+def cafe_set():
+    return join("cafe_set", cafe_set_parts())
+
+
+def parasol_parts(detailed=True):
+    segments = 8
+    bm = bmesh.new()
+    apex = bm.verts.new((0, 0, 2.62))
+    under = bm.verts.new((0, 0, 2.5))
+    mid = [bm.verts.new((0.6 * math.cos(2 * math.pi * i / segments), 0.6 * math.sin(2 * math.pi * i / segments), 2.5)) for i in range(segments)]
+    rim = [bm.verts.new((1.2 * math.cos(2 * math.pi * i / segments), 1.2 * math.sin(2 * math.pi * i / segments), 2.1)) for i in range(segments)]
+    for i in range(segments):
+        k = (i + 1) % segments
+        bm.faces.new((apex, mid[i], mid[k]))
+        bm.faces.new((mid[i], rim[i], rim[k], mid[k]))
+        bm.faces.new((under, rim[k], rim[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    parts = [
+        _object("canopy", bm, M("white")),
+        strut("pole", (0, 0, 0.06), (0, 0, 2.55), 0.035, "iron", 4 if detailed else 3),
+        block("base", (0.5, 0.5, 0.06), (0, 0, 0.03), "iron"),
+    ]
+    if detailed:
+        parts.append(sphere("finial", 0.05, (0, 0, 2.66), M("iron"), subdivisions=1))
+    return parts
+
+
+def parasol():
+    return join("parasol", parasol_parts())
+
+
+def a_board_parts(detailed=True):
+    height = 0.86
+
+    def on_panel(side, z, lift):
+        return (0.28 - 0.26 * z / height) * side + lift * side
+
+    parts = []
+    for side in (1, -1):
+        corners = [(on_panel(side, 0.0, 0), -0.26, 0.0), (on_panel(side, 0.0, 0), 0.26, 0.0), (on_panel(side, height, 0), 0.26, height), (on_panel(side, height, 0), -0.26, height)]
+        facing = corners if side > 0 else list(reversed(corners))
+        parts += [face_quad(f"panel_{side}", facing, "wood"), face_quad(f"panel_back_{side}", list(reversed(facing)), "wood")]
+        for name, half, z0, z1, lift, role in (("chalk", 0.21, 0.12, 0.74, 0.012, "chalk"), ("scrawl", 0.13, 0.36, 0.52, 0.02, "white")):
+            quad = [(on_panel(side, z0, lift), -half, z0), (on_panel(side, z0, lift), half, z0), (on_panel(side, z1, lift), half, z1), (on_panel(side, z1, lift), -half, z1)]
+            parts.append(face_quad(f"{name}_{side}", quad if side > 0 else list(reversed(quad)), role))
+    if detailed:
+        parts.append(block("hinge", (0.08, 0.5, 0.04), (0, 0, 0.84), "wood"))
+    return parts
+
+
+def a_board():
+    return join("a_board", a_board_parts())
+
+
+def crate(name, size, centre, role="crate_wood", rot=(0, 0, 0), detailed=True):
+    parts = [block(name, size, centre, role, rot)]
+    if detailed:
+        for dz in (-0.08, 0.08):
+            parts.append(block(f"{name}_slat{dz}", (size[0] + 0.02, size[1] + 0.02, 0.03), (centre[0], centre[1], centre[2] + dz), "crate_dark", rot))
+    return parts
+
+
+def crate_stack_parts(detailed=True):
+    parts = []
+    for i, y in enumerate((-0.32, 0.32)):
+        parts += crate(f"crate{i}", (0.42, 0.6, 0.32), (0, y, 0.16), detailed=detailed)
+    parts += crate("crate_top", (0.42, 0.6, 0.3), (0, 0.0, 0.47), rot=(0, 0, 0.2), detailed=detailed)
+    for i, (y, role) in enumerate(((-0.32, "tomato"), (0.32, "orange"))):
+        if detailed:
+            parts.append(lump(f"produce{i}", (0, y, 0.36), (0.18, 0.26, 0.09), role, 160 + i, subdivisions=1, jitter=0.06))
+        else:
+            parts.append(box(f"produce{i}", (0.34, 0.5, 0.08), (0, y, 0.32), M(role), taper=0.7))
+    return parts
+
+
+def crate_stack():
+    return join("crate_stack", crate_stack_parts())
+
+
+def barrel_parts(detailed=True):
+    segments = 12 if detailed else 8
+    if detailed:
+        profile = [(0.27, 0.0, "wood"), (0.33, 0.14, "iron"), (0.34, 0.22, "wood"), (0.36, 0.42, "wood"), (0.355, 0.5, "iron"), (0.34, 0.62, "wood"), (0.33, 0.72, "iron"), (0.27, 0.85, "wood")]
+    else:
+        profile = [(0.27, 0.0, "wood"), (0.355, 0.34, "iron"), (0.355, 0.52, "wood"), (0.27, 0.85, "wood")]
+    return [lathe("barrel", profile, segments, "crate_dark", math.pi / segments)]
+
+
+def barrel():
+    return join("barrel", barrel_parts())
+
+
+def flower_cart_parts(detailed=True):
+    parts = [
+        block("bed", (0.8, 1.5, 0.3), (0, 0, 0.62), "cart_yellow"),
+        block("lip", (0.88, 1.58, 0.05), (0, 0, 0.79), "cart_yellow_dark"),
+        block("bed_floor", (0.7, 1.4, 0.04), (0, 0, 0.46), "cart_yellow_dark"),
+        strut("handle_a", (-0.4, 0.55, 0.7), (-1.0, 0.55, 0.78), 0.025, "iron", 4 if detailed else 3),
+        strut("handle_b", (-0.4, -0.55, 0.7), (-1.0, -0.55, 0.78), 0.025, "iron", 4 if detailed else 3),
+        strut("prop_leg", (0.3, 0, 0.0), (0.3, 0, 0.47), 0.025, "iron", 4 if detailed else 3),
+        block("greens", (0.7, 1.35, 0.06), (0, 0, 0.84), "leaf_dark"),
+    ]
+    for y in (-0.84, 0.84):
+        parts.append(cylinder(f"tyre{y}", 0.33, 0.14, (0, y - 0.07, 0.33), M("black"), segments=10 if detailed else 6, axis="Y"))
+    for i, (x, y, role) in enumerate(((0.18, -0.48, "red"), (-0.16, -0.16, "yellow"), (0.18, 0.16, "pink"), (-0.16, 0.48, "lilac"))):
+        if detailed:
+            parts.append(lump(f"bloom{i}", (x, y, 0.98), (0.2, 0.2, 0.17), role, 170 + i, subdivisions=1, jitter=0.1))
+        else:
+            parts.append(box(f"bloom{i}", (0.32, 0.3, 0.2), (x, y, 0.87), M(role), taper=0.5))
+    parts.append(strut("pole", (-0.3, 0, 0.84), (-0.3, 0, 2.05), 0.03, "chrome", 4 if detailed else 3))
+    parts.append(block("awning", (1.0, 1.7, 0.05), (-0.3, 0, 2.05), "orange"))
+    return parts
+
+
+def flower_cart():
+    return join("flower_cart", flower_cart_parts())
+
+
 HIGH = {
     "tree_round": tree_round,
     "tree_tall": tree_tall,
     "tree_small": tree_small,
+    "tree_autumn": tree_autumn,
+    "bush": bush,
+    "hedge": hedge,
+    "flower_planter": flower_planter,
     "lamp_post": lamp_post,
     "phone_box": phone_box,
     "post_box": post_box,
@@ -868,6 +1216,18 @@ HIGH = {
     "stall": stall,
     "bin": bin_,
     "bollard": bollard,
+    "traffic_light": traffic_light,
+    "guard_rail": guard_rail,
+    "street_sign": street_sign,
+    "banner_pole": banner_pole,
+    "bike_rack": bike_rack,
+    "cafe_set": cafe_set,
+    "parasol": parasol,
+    "a_board": a_board,
+    "crate_stack": crate_stack,
+    "barrel": barrel,
+    "flower_cart": flower_cart,
+    **{role: (lambda role=role: join(role, signal_lamp(role))) for role in SIGNAL_LENSES},
 }
 
 MODELS = {

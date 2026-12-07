@@ -19,6 +19,39 @@ export interface ShopBay {
 
 export type ShopFrontage = (ShopBay | undefined)[];
 
+export interface ShopSite {
+  position: Vec2;
+  normal: Vec2;
+  width: number;
+  variant: number;
+}
+
+export function shopSites(
+  slices: readonly { id: number; ring: readonly Vec2[] }[],
+  plan: ReadonlyMap<number, readonly ShopFrontage[]>,
+): ShopSite[] {
+  const sites: ShopSite[] = [];
+  for (const { id, ring } of slices) {
+    plan.get(id)?.forEach((bays, i) => {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      const [dx, dy] = direction(a, b);
+      const width = Math.hypot(b[0] - a[0], b[1] - a[1]) / bays.length;
+      bays.forEach((bay, k) => {
+        if (!bay) return;
+        const t = (k + 0.5) / bays.length;
+        sites.push({
+          position: [lerp(a[0], b[0], t), lerp(a[1], b[1], t)],
+          normal: [dy, -dx],
+          width,
+          variant: bay.variant,
+        });
+      });
+    });
+  }
+  return sites;
+}
+
 export function planShopfronts(
   { slices, styles }: CityEnvelope,
   roads: RoadIndex,

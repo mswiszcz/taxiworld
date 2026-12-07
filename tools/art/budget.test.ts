@@ -30,7 +30,12 @@ function budgets(overrides: Partial<Budgets> = {}): Budgets {
         nodes: ["wheel_fl", "door_l"],
         materials: ["paint_*", "glass"],
       },
-      traffic: { assets: ["traffic.glb"], trisPerRoot: 3000, nodes: ["*_wheel_fl"] },
+      traffic: {
+        assets: ["traffic.glb"],
+        trisPerRoot: 3000,
+        nodes: ["*_wheel_fl"],
+        attributes: ["uv"],
+      },
     },
     groups: { vehicles: { families: ["cab", "traffic"], maxBytes: 800 } },
     textures: { profiles: { desktop: 4096, phone: 2048, low: 1024 }, strips: { maps: 10 } },
@@ -49,6 +54,7 @@ function cab(overrides: Partial<ModelReport> = {}): ModelReport {
         nodes: ["cabbie", "wheel_fl", "door_l"],
         parts: {},
         unmergeable: [],
+        attributes: [],
       },
     ],
     materials: ["paint_#FFC21A", "glass"],
@@ -56,11 +62,14 @@ function cab(overrides: Partial<ModelReport> = {}): ModelReport {
   };
 }
 
-function traffic(nodes = ["sedan", "sedan_wheel_fl"]): ModelReport {
+function traffic(
+  nodes = ["sedan", "sedan_wheel_fl"],
+  attributes = ["position", "uv"],
+): ModelReport {
   return {
     file: "traffic.glb",
     bytes: 300,
-    roots: [{ name: "sedan", tris: 1456, nodes, parts: {}, unmergeable: [] }],
+    roots: [{ name: "sedan", tris: 1456, nodes, parts: {}, unmergeable: [], attributes }],
     materials: [],
   };
 }
@@ -197,6 +206,23 @@ describe("describeModel", () => {
     });
   });
 
+  describe("with meshes unlike each other", () => {
+    it("keeps attributes every mesh carries", () => {
+      const bare = new BoxGeometry();
+      bare.deleteAttribute("uv");
+      const root = new Group().add(new Group().add(new Mesh(bare)), new Mesh(new BoxGeometry()));
+      const report = describeModel("cab.glb", 10, new Group().add(root));
+      expect(report.roots[0]!.attributes).toEqual(["position", "normal"]);
+    });
+  });
+
+  describe("without meshes", () => {
+    it("reports no attributes", () => {
+      const report = describeModel("cab.glb", 10, new Group().add(new Group()));
+      expect(report.roots[0]!.attributes).toEqual([]);
+    });
+  });
+
   describe("with an empty scene", () => {
     it("has no roots", () => {
       expect(describeModel("cab.glb", 0, new Group()).roots).toEqual([]);
@@ -262,7 +288,16 @@ describe("checkModels", () => {
   describe("without a required node", () => {
     it("names the root and the node", () => {
       const doorless = cab({
-        roots: [{ name: "cabbie", tris: 10, nodes: ["wheel_fl"], parts: {}, unmergeable: [] }],
+        roots: [
+          {
+            name: "cabbie",
+            tris: 10,
+            nodes: ["wheel_fl"],
+            parts: {},
+            unmergeable: [],
+            attributes: [],
+          },
+        ],
       });
       expect(checkModels([doorless, traffic()], budgets())).toEqual([
         'cab.glb: root "cabbie" lacks node "door_l"',
@@ -278,6 +313,14 @@ describe("checkModels", () => {
     it("rejects a lookalike suffix", () => {
       expect(checkModels([cab(), traffic(["bus", "bus_wheel_flx"])], budgets())).toEqual([
         'traffic.glb: root "sedan" lacks node "*_wheel_fl"',
+      ]);
+    });
+  });
+
+  describe("without a required attribute", () => {
+    it("names the root and the attribute", () => {
+      expect(checkModels([cab(), traffic(undefined, ["position"])], budgets())).toEqual([
+        'traffic.glb: root "sedan" has a mesh without attribute "uv"',
       ]);
     });
   });
@@ -316,7 +359,7 @@ describe("checkModels", () => {
     const hair = (file: string, tris: number): ModelReport => ({
       file,
       bytes: 10,
-      roots: [{ name: file, tris, nodes: [], parts: {}, unmergeable: [] }],
+      roots: [{ name: file, tris, nodes: [], parts: {}, unmergeable: [], attributes: [] }],
       materials: [],
     });
 
@@ -380,7 +423,9 @@ describe("checkModel", () => {
     const figure = (file: string, tris: number): ModelReport => ({
       file,
       bytes: 10,
-      roots: [{ name: file, tris, nodes: ["figure", "hips"], parts: {}, unmergeable: [] }],
+      roots: [
+        { name: file, tris, nodes: ["figure", "hips"], parts: {}, unmergeable: [], attributes: [] },
+      ],
       materials: ["skin", "top", "bottom"],
     });
 
