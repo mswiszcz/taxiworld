@@ -4,6 +4,8 @@ import {
   BufferGeometry,
   Color,
   Matrix4,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
   Texture,
   Vector3,
 } from "three";
@@ -40,23 +42,61 @@ const LAMP_VERTICES: Record<SignalAspect, number> = { red: 3, amber: 4, green: 5
 const tree: ScatterItem = { kind: "tree_round", position: [0, 0], heading: 0 };
 const lamp: ScatterItem = { kind: "lamp_post", position: [3, 0], heading: 0 };
 
+const atlases = { props: new Texture(), pack: new Texture() };
+
+function batch(life: StreetLife, atlas: Texture, lit: boolean): BatchedMesh {
+  return life.root.children.find((child) => {
+    const material = (child as BatchedMesh).material as MeshStandardMaterial | MeshBasicMaterial;
+    return material.map === atlas && material instanceof MeshBasicMaterial === lit;
+  }) as BatchedMesh;
+}
+
+function drawn(mesh: BatchedMesh, id: number): number {
+  return mesh.getGeometryRangeAt(mesh.getGeometryIdAt(id)).vertexCount;
+}
+
 function build(items: readonly ScatterItem[], lodDistance = 80, radius = 300) {
-  const life = new StreetLife(items, models, new Texture(), () => 0, {
+  const life = new StreetLife(items, models, atlases, () => 0, {
     radius,
     shadows: false,
     lodDistance,
   });
-  const solid = life.root.children[0] as BatchedMesh;
-  const glow = life.root.children[1] as BatchedMesh;
-  const vertices = (id: number) => solid.getGeometryRangeAt(solid.getGeometryIdAt(id)).vertexCount;
-  const glowVertices = (id: number) =>
-    glow.getGeometryRangeAt(glow.getGeometryIdAt(id)).vertexCount;
-  return { life, solid, glow, vertices, glowVertices };
+  const solid = batch(life, atlases.pack, false);
+  const glow = batch(life, atlases.pack, true);
+  const props = batch(life, atlases.props, false);
+  const signals = batch(life, atlases.props, true);
+  const vertices = (id: number) => drawn(solid, id);
+  const glowVertices = (id: number) => drawn(signals, id);
+  return { life, solid, glow, props, signals, vertices, glowVertices };
 }
 
 const eye = (distance: number) => new Vector3(0, 0, -distance);
 
 describe("StreetLife", () => {
+  describe("with a tree and a traffic light", () => {
+    const light: ScatterItem = { kind: "traffic_light", position: [6, 0], heading: 0 };
+
+    it("draws the tree from the pack atlas", () => {
+      const { solid } = build([tree, light]);
+      expect(solid.instanceCount).toBe(1);
+      expect(drawn(solid, 0)).toBe(NEAR);
+    });
+
+    it("draws the light from the prop atlas", () => {
+      const { props } = build([tree, light]);
+      expect(props.instanceCount).toBe(1);
+      expect(drawn(props, 0)).toBe(21);
+    });
+
+    it("hides the light alone when it is smashed", () => {
+      const { life, solid, props } = build([tree, light]);
+      life.update(eye(20));
+      life.setBroken(1, true);
+      expect(props.getVisibleAt(0)).toBe(false);
+      expect(solid.getVisibleAt(0)).toBe(true);
+    });
+  });
+
   describe("with a tree seen up close", () => {
     it("draws the full model", () => {
       const { life, vertices } = build([tree]);
@@ -207,8 +247,8 @@ describe("StreetLife", () => {
     const lampVertices = (time: number) => LAMP_VERTICES[signalAspect(time, plan)];
 
     it("lights the lamp of the aspect it starts on", () => {
-      const { glow, glowVertices } = build([light]);
-      expect(glow.instanceCount).toBe(1);
+      const { signals, glowVertices } = build([light]);
+      expect(signals.instanceCount).toBe(1);
       expect(glowVertices(0)).toBe(lampVertices(0));
     });
 
@@ -231,16 +271,16 @@ describe("StreetLife", () => {
     });
 
     it("hides its lamp while smashed", () => {
-      const { life, glow } = build([light]);
+      const { life, signals } = build([light]);
       life.update(eye(20));
       life.setBroken(0, true);
-      expect(glow.getVisibleAt(0)).toBe(false);
+      expect(signals.getVisibleAt(0)).toBe(false);
     });
 
     it("keeps the pole when the lamp models are missing", () => {
       const bare = new Map(models);
       for (const name of ["signal_red", "signal_amber", "signal_green"]) bare.delete(name);
-      const life = new StreetLife([light], bare, new Texture(), () => 0, {
+      const life = new StreetLife([light], bare, atlases, () => 0, {
         radius: 300,
         shadows: false,
         lodDistance: 80,
@@ -252,9 +292,10 @@ describe("StreetLife", () => {
 
   describe("without any traffic lights", () => {
     it("has nothing to cycle", () => {
-      const { life, glow } = build([lamp]);
+      const { life, glow, signals } = build([lamp]);
       life.cycleSignals(12);
       expect(glow.instanceCount).toBe(1);
+      expect(signals.instanceCount).toBe(0);
     });
   });
 });

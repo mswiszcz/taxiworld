@@ -1,4 +1,4 @@
-import { DoubleSide, Raycaster, Vector3, type Material, type Mesh } from "three";
+import { Vector3, type Mesh } from "three";
 
 export const TREE_MODELS = [
   "tree_autumn",
@@ -11,63 +11,47 @@ export const TREE_MODELS = [
   "tree_tall_far",
 ] as const;
 
-export type Span = readonly [bottom: number, top: number];
-
-const AXIS_OFFSETS: readonly (readonly [number, number])[] = [
-  [0.031, 0.017],
-  [-0.043, 0.029],
-  [0.022, -0.037],
-];
-const RAY_START = -1;
-const RAY_LENGTH = 100;
-const MAX_GAP = 0.02;
-
-export function axisSpans(meshes: readonly Mesh[], x: number, z: number): Span[] {
-  const sides = meshes.map((mesh) => {
-    const material = mesh.material as Material;
-    const side = material.side;
-    material.side = DoubleSide;
-    return side;
-  });
-  const ray = new Raycaster(new Vector3(x, RAY_START, z), new Vector3(0, 1, 0), 0, RAY_LENGTH);
-  const hits = ray.intersectObjects([...meshes], false).sort((a, b) => a.distance - b.distance);
-  meshes.forEach((mesh, i) => ((mesh.material as Material).side = sides[i]!));
-  const spans: Span[] = [];
-  let depth = 0;
-  let enteredAt = 0;
-  for (const hit of hits) {
-    const height = RAY_START + hit.distance;
-    if (hit.face!.normal.y < 0) {
-      if (depth++ === 0) enteredAt = height;
-    } else if (--depth === 0) spans.push([enteredAt, height]);
-  }
-  return spans;
-}
-
-export function checkTrunk(name: string, spans: readonly Span[]): string[] {
-  const gap = spans.slice(1).find(([bottom], i) => bottom - spans[i]![1] > MAX_GAP);
-  if (!gap) return [];
-  const below = spans[spans.indexOf(gap) - 1]![1];
-  return [
-    `${name}.glb: the crown starts ${(gap[0] - below).toFixed(2)} m above the trunk top, so it floats on the axis`,
-  ];
-}
-
-export function checkTrunks(meshesOf: (name: string) => readonly Mesh[]): string[] {
-  return TREE_MODELS.flatMap((name) => {
-    const meshes = meshesOf(name);
-    const problems = AXIS_OFFSETS.flatMap(([x, z]) => checkTrunk(name, axisSpans(meshes, x, z)));
-    return problems.slice(0, 1);
-  });
-}
-
 export interface BarkVertices {
   heights: ArrayLike<number>;
   tint: ArrayLike<number> | undefined;
 }
 
+const MAX_GAP = 0.02;
 const FOOT = 0.5;
 const CROWN_TOP_SHARE = 0.9;
+
+export function checkCrownSupport(name: string, { heights, tint }: BarkVertices): string[] {
+  if (!tint) return [];
+  let barkTop = -Infinity;
+  let crownBottom = Infinity;
+  for (let i = 0; i < heights.length; i++) {
+    if (tint[i] === 0) barkTop = Math.max(barkTop, heights[i]!);
+    else crownBottom = Math.min(crownBottom, heights[i]!);
+  }
+  const gap = crownBottom - barkTop;
+  if (crownBottom === Infinity || gap <= MAX_GAP) return [];
+  return [`${name}.glb: the crown starts ${gap.toFixed(2)} m above the highest bark, so it floats`];
+}
+
+function barkVertices(meshes: readonly Mesh[]): BarkVertices {
+  const heights: number[] = [];
+  const tint: number[] = [];
+  const point = new Vector3();
+  for (const mesh of meshes) {
+    const position = mesh.geometry.getAttribute("position");
+    const mask = mesh.geometry.getAttribute("_tint");
+    if (!mask) return { heights, tint: undefined };
+    for (let i = 0; i < position.count; i++) {
+      heights.push(point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).y);
+      tint.push(mask.getX(i));
+    }
+  }
+  return { heights, tint };
+}
+
+export function checkTrunks(meshesOf: (name: string) => readonly Mesh[]): string[] {
+  return TREE_MODELS.flatMap((name) => checkCrownSupport(name, barkVertices(meshesOf(name))));
+}
 
 export function checkBark(name: string, { heights, tint }: BarkVertices): string[] {
   if (!tint) return [`${name}.glb: lacks the _tint attribute that keeps its trunk bark-coloured`];

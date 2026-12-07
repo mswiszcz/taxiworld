@@ -11,12 +11,12 @@ import {
 import type { CityData, CollisionWorld, SmashableKind, SmashableProp } from "@taxiworld/shared";
 import { bakeSingle } from "./modelBake.ts";
 
-type SmashablePaint = "atlas" | "vertex";
+type SmashablePaint = "atlas" | "pack" | "vertex";
 
 export const SMASHABLE_MODELS: Record<SmashableKind, { model: string; paint: SmashablePaint }> = {
   stall: { model: "stall", paint: "atlas" },
-  bin: { model: "bin", paint: "atlas" },
-  bollard: { model: "bollard", paint: "atlas" },
+  bin: { model: "bin", paint: "pack" },
+  bollard: { model: "bollard", paint: "pack" },
   cone: { model: "traffic_cone", paint: "vertex" },
   barrier: { model: "road_barrier", paint: "vertex" },
 };
