@@ -6,10 +6,15 @@ import {
   type EffectKind,
 } from "@taxiworld/shared";
 import type { Vector3 } from "three";
+import { lodShare, type LodBand } from "./fxBudget.ts";
 import { trailReach } from "./trailReach.ts";
 
 export const REMOTE_RANGE = 60;
 export const REMOTE_RIBBONS = 6;
+const REMOTE_BANDS: readonly LodBand[] = [
+  { within: 30, share: 1 },
+  { within: REMOTE_RANGE, share: 0.5 },
+];
 const AIR_GAP = 0.3;
 const FREE = -1;
 
@@ -106,11 +111,12 @@ export class RemoteTrails {
     const topSpeed = CARS[cab.car].maxSpeed;
     const airborne = cab.z - groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
     const boost = cab.effects.includes("turbo");
-    const reach = trailReach(
-      Math.hypot(cab.vx, cab.vy) / topSpeed,
-      boost,
-      this.airSeconds(cab.net, airborne, dt),
-    );
+    const reach =
+      trailReach(
+        Math.hypot(cab.vx, cab.vy) / topSpeed,
+        boost,
+        this.airSeconds(cab.net, airborne, dt),
+      ) * lodShare(distance, REMOTE_BANDS);
     if (slot !== FREE) {
       const held = this.states[slot]!;
       if (Math.hypot(cab.x - held.x, cab.y - held.y) > jumpLimit(topSpeed, dt)) {
@@ -124,7 +130,7 @@ export class RemoteTrails {
       return;
     }
     this.refresh(this.states[slot]!, cab, boost);
-    this.sink.feed(slot, this.states[slot]!, distance > REMOTE_RANGE ? 0 : reach, airborne);
+    this.sink.feed(slot, this.states[slot]!, reach, airborne);
   }
 
   private airSeconds(net: number, airborne: boolean, dt: number): number {

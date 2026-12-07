@@ -124,3 +124,25 @@ describe("SoftPoints submission", () => {
     });
   });
 });
+
+describe("SoftPoints draw range", () => {
+  const puff = { ...at, vx: 0, vy: 0, vz: 0, color: "#ffffff", life: 1, size: 1, grow: 0 };
+
+  describe("when few puffs live in a big pool", () => {
+    it("draws only the live span", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 100 });
+      puffs.emit(puff);
+      puffs.emit(puff);
+      puffs.update(0.01);
+      expect(puffs.points.geometry.drawRange).toEqual({ start: 0, count: 2 });
+    });
+  });
+
+  describe("when emitted before the update", () => {
+    it("is already inside the range", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 100 });
+      puffs.emit(puff);
+      expect(puffs.points.geometry.drawRange.count).toBeGreaterThanOrEqual(1);
+    });
+  });
+});

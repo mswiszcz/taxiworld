@@ -63,10 +63,18 @@ describe("RemoteTrails", () => {
     });
   });
 
-  describe("when a cab boosts within 60 m", () => {
+  describe("when a cab boosts within 30 m", () => {
     it("gets a full ribbon", () => {
-      expect(rig().step([cab(1, { x: 55 })])).toMatchObject([
+      expect(rig().step([cab(1, { x: 25 })])).toMatchObject([
         { net: 1, reach: 10, airborne: false },
+      ]);
+    });
+  });
+
+  describe("when a cab boosts between 30 m and 60 m", () => {
+    it("gets a shorter ribbon", () => {
+      expect(rig().step([cab(1, { x: 55 })])).toMatchObject([
+        { net: 1, reach: 5, airborne: false },
       ]);
     });
 
@@ -142,7 +150,7 @@ describe("RemoteTrails", () => {
     it("drops the old ribbon and starts a new one", () => {
       const r = rig();
       const slot = r.step([cab(1, { x: 10 })])[0]!.slot;
-      const after = r.step([cab(1, { x: 55 })]);
+      const after = r.step([cab(1, { x: 28 })]);
       expect(r.dropped).toEqual([slot]);
       expect(after).toMatchObject([{ net: 1, reach: 10 }]);
     });

@@ -133,3 +133,37 @@ describe("Particles.expire", () => {
     expect(particles.points.geometry.getAttribute("color").getX(0)).toBe(0);
   });
 });
+
+describe("Particles draw range", () => {
+  const spark = (particles: Particles, life: number): void =>
+    particles.emit(0, 0, 0, 0, 0, 0, "#ffffff", life);
+
+  describe("when few particles live in a big pool", () => {
+    it("draws only up to the last live one", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      spark(particles, 1);
+      particles.update(STEP);
+      expect(particles.points.geometry.drawRange.count).toBe(2);
+    });
+  });
+
+  describe("when the last particle dies", () => {
+    it("shrinks the range to what is left", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      spark(particles, 0.05);
+      particles.update(STEP);
+      particles.update(0.1);
+      expect(particles.points.geometry.drawRange.count).toBe(1);
+    });
+  });
+
+  describe("when emitted before the update", () => {
+    it("is already inside the range", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      expect(particles.points.geometry.drawRange.count).toBeGreaterThanOrEqual(1);
+    });
+  });
+});
