@@ -24,6 +24,7 @@ Replace the procedural music loop with the soundtrack the user generated in Lyri
 ## Menu mute (decided by the user)
 
 Home, garage and lobby get a small speaker button in a corner that toggles the same saved mute setting (`taxiworld.muted`) as the in-match and driving-school settings. Mute state (player and ad) therefore moves out of the per-screen `GameAudio` into one app-wide owner next to the shared `AudioContext`, so every screen and the music player read and change one value. The button needs an accessible name and pressed state, and keyboard focus like the other menu buttons.
+
 - Vertical layering or stems. Lyria gives full mixes only.
 - A "new personal best" sting: the game has no personal-best tracking (not found in client or shared).
 
@@ -52,12 +53,12 @@ Home, garage and lobby get a small speaker button in a corner that toggles the s
 
 ## Approaches
 
-| | A. Stream everything | B. Decode everything | C. Hybrid (chosen) |
-|---|---|---|---|
-| Songs | `<audio>` streamed | full `AudioBuffer` | `<audio>` streamed |
-| Stings, panic loop | streamed | full `AudioBuffer` | full `AudioBuffer` |
-| Memory | lowest | ~55 MB per 2:30 song | low (short clips only) |
-| Timing | loose, loop gap | sample-accurate | sample-accurate where it matters |
+|                    | A. Stream everything | B. Decode everything | C. Hybrid (chosen)               |
+| ------------------ | -------------------- | -------------------- | -------------------------------- |
+| Songs              | `<audio>` streamed   | full `AudioBuffer`   | `<audio>` streamed               |
+| Stings, panic loop | streamed             | full `AudioBuffer`   | full `AudioBuffer`               |
+| Memory             | lowest               | ~55 MB per 2:30 song | low (short clips only)           |
+| Timing             | loose, loop gap      | sample-accurate      | sample-accurate where it matters |
 
 The user picked **C**, plus caching on the player's device. Songs never need gapless loops because a song rotates to the next one instead of looping; the panic loop and stings do need exact timing and are short.
 
@@ -103,28 +104,28 @@ The player needs a context that outlives screens. **Call:** create one app-wide 
 
 All values are starting points to tune by ear on the remote box captures and in play.
 
-| Situation | Music does | Starting value |
-|---|---|---|
-| Base level | sits under the engine | music bus roughly −6 dB below today's engine peak |
-| Throttle × speed high | dips slightly, like a sidechain | up to −3 dB, smoothed ~0.3 s |
-| Airborne | low-pass sweeps down, opens on landing | 800 Hz in air, 20 kHz on ground |
-| Impact above a threshold | short low-pass and volume dip | 1.2 kHz, −4 dB, 0.4 s |
-| Spin-out (`spun`) | same as impact, longer | 0.9 s |
-| Boost / nitro | small lift | +1.5 dB |
-| Pause menu over a match | muffled | 1.5 kHz |
-| Existing cue ducking | unchanged | `DUCKED` in `sound.ts` |
+| Situation                | Music does                             | Starting value                                    |
+| ------------------------ | -------------------------------------- | ------------------------------------------------- |
+| Base level               | sits under the engine                  | music bus roughly −6 dB below today's engine peak |
+| Throttle × speed high    | dips slightly, like a sidechain        | up to −3 dB, smoothed ~0.3 s                      |
+| Airborne                 | low-pass sweeps down, opens on landing | 800 Hz in air, 20 kHz on ground                   |
+| Impact above a threshold | short low-pass and volume dip          | 1.2 kHz, −4 dB, 0.4 s                             |
+| Spin-out (`spun`)        | same as impact, longer                 | 0.9 s                                             |
+| Boost / nitro            | small lift                             | +1.5 dB                                           |
+| Pause menu over a match  | muffled                                | 1.5 kHz                                           |
+| Existing cue ducking     | unchanged                              | `DUCKED` in `sound.ts`                            |
 
 ### Event map
 
-| Moment | Music |
-|---|---|
-| Home / garage / lobby | menu song (`garage` take) |
-| GO (shift and driving school) | `go` sting, shift song starts from 0:00 |
-| Last 10 s of a shift | `panicEnter` sting, then panic loop |
-| Time's up (`shiftOver`) | panic stops, `timeUp` sting |
-| Results: good / bad grade | `goodResult` or `badResult` sting, then silence until the player leaves |
-| Fare lost (`fareFailed`) and being poached | `fareLost` sting on the music bus (the synth `"fail"` cue stays) |
-| Leaving results | menu song |
+| Moment                                     | Music                                                                   |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| Home / garage / lobby                      | menu song (`garage` take)                                               |
+| GO (shift and driving school)              | `go` sting, shift song starts from 0:00                                 |
+| Last 10 s of a shift                       | `panicEnter` sting, then panic loop                                     |
+| Time's up (`shiftOver`)                    | panic stops, `timeUp` sting                                             |
+| Results: good / bad grade                  | `goodResult` or `badResult` sting, then silence until the player leaves |
+| Fare lost (`fareFailed`) and being poached | `fareLost` sting on the music bus (the synth `"fail"` cue stays)        |
+| Leaving results                            | menu song                                                               |
 
 Party mode skips the `shiftOver` results path today; the builder checks how a party shift ends and applies time's up and results there too.
 
@@ -132,15 +133,15 @@ Party mode skips the `shiftOver` results path today; the builder checks how a pa
 
 From the user's choices ("go for alternatives"), cut from the takes in the repo-root `music/` folder:
 
-| Sting | Source clip |
-|---|---|
-| `go` | `Urgent British Garage-Rock Instrumental.mp3` 0:00–0:04 |
-| `panicEnter` | `Urgent…` stop near 2:19 (clip 2:17–2:20) |
-| `timeUp` | `British Garage-Rock Instrumental-172.mp3` stop near 1:04 |
-| `goodResult` | `…-172.mp3` stop near 0:33 |
-| `badResult` | `B-British Indie Garage Rock Instrumental.mp3` ending (fade-out) |
-| `fareLost` | `GARAGE-British Indie Rock Style Guide.mp3` stop near 1:00 |
-| panic loop | `Urgent…` 1:30–1:54, trimmed to whole bars |
+| Sting        | Source clip                                                      |
+| ------------ | ---------------------------------------------------------------- |
+| `go`         | `Urgent British Garage-Rock Instrumental.mp3` 0:00–0:04          |
+| `panicEnter` | `Urgent…` stop near 2:19 (clip 2:17–2:20)                        |
+| `timeUp`     | `British Garage-Rock Instrumental-172.mp3` stop near 1:04        |
+| `goodResult` | `…-172.mp3` stop near 0:33                                       |
+| `badResult`  | `B-British Indie Garage Rock Instrumental.mp3` ending (fade-out) |
+| `fareLost`   | `GARAGE-British Indie Rock Style Guide.mp3` stop near 1:00       |
+| panic loop   | `Urgent…` 1:30–1:54, trimmed to whole bars                       |
 
 Songs: `theme-a` = `British Garage-Rock Instrumental-172.mp3`, `theme-b` = `B-British Indie Garage Rock Instrumental.mp3` (both `shift`), `garage` = `GARAGE-British Indie Rock Style Guide.mp3` (`menu`).
 
