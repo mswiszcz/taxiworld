@@ -1,7 +1,7 @@
 import { mulberry32 } from "@taxiworld/shared";
-import { Color, Matrix4, Vector3 } from "three";
+import { Color, Matrix4, ShaderLib, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { cameraFade, ChunkPool, puffScale } from "./chunks.ts";
+import { cameraFade, ChunkPool, puffScale, selfLitFragment } from "./chunks.ts";
 import type { Chunk } from "./shatter.ts";
 
 const STEP = 1 / 60;
@@ -260,5 +260,19 @@ describe("cameraFade", () => {
     expect(cameraFade(2.75)).toBeGreaterThan(0);
     expect(cameraFade(2.75)).toBeLessThan(1);
     expect(cameraFade(10)).toBe(1);
+  });
+});
+
+describe("selfLitFragment", () => {
+  it("lifts the lit colour before the output", () => {
+    const patched = selfLitFragment(ShaderLib.lambert.fragmentShader);
+    expect(patched.indexOf("outgoingLight = mix(")).toBeGreaterThan(-1);
+    expect(patched.indexOf("outgoingLight = mix(")).toBeLessThan(
+      patched.indexOf("#include <opaque_fragment>"),
+    );
+  });
+
+  it("refuses a shader that lost its anchor", () => {
+    expect(() => selfLitFragment("void main() {}")).toThrow(/no longer matches/);
   });
 });
