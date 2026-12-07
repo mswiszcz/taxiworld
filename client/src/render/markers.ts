@@ -31,7 +31,6 @@ import {
   swayingMaterial,
   type Clock,
 } from "./markerMaterials.ts";
-import { WARM_HIDDEN } from "./warmHidden.ts";
 import {
   ATLAS_SIZE,
   beaconColumnGeometry,
@@ -338,7 +337,6 @@ export class DestinationBeacon {
       solidGeometry,
     );
 
-    this.root.userData[WARM_HIDDEN] = true;
     this.root.add(column, glow, solid);
     this.root.visible = false;
   }
@@ -441,7 +439,6 @@ export class PickupRing {
     this.glow = new Mesh(geometry, material);
     this.glow.frustumCulled = false;
     this.resources = [material, geometry];
-    this.root.userData[WARM_HIDDEN] = true;
     this.root.add(this.glow);
     this.root.visible = false;
   }

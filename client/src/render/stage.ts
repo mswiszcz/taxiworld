@@ -1,4 +1,3 @@
-import { WARM_HIDDEN } from "./warmHidden.ts";
 import {
   BackSide,
   CustomToneMapping,
@@ -8,7 +7,6 @@ import {
   HalfFloatType,
   HemisphereLight,
   Mesh,
-  type Object3D,
   MeshBasicMaterial,
   PCFShadowMap,
   PerspectiveCamera,
@@ -67,19 +65,6 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   return sphere;
 }
 
-function revealWarmHidden(scene: Scene): Object3D[] {
-  const revealed: Object3D[] = [];
-  scene.traverse((object) => {
-    if (!object.userData[WARM_HIDDEN]) return;
-    object.traverse((child) => {
-      if (child.visible) return;
-      child.visible = true;
-      revealed.push(child);
-    });
-  });
-  return revealed;
-}
-
 export async function warmRenderer(
   renderer: WebGLRenderer,
   scene: Scene,
@@ -89,9 +74,7 @@ export async function warmRenderer(
 ): Promise<void> {
   if (renderer.getContext().isContextLost()) return;
   renderer.setRenderTarget(target ?? null);
-  const revealed = revealWarmHidden(scene);
   const compiled = renderer.compileAsync(scene, camera);
-  for (const object of revealed) object.visible = false;
   renderer.setRenderTarget(null);
   for (const texture of textures) renderer.initTexture(texture);
   const compileTimedOut = new Promise<void>((resolve) => setTimeout(resolve, WARM_TIMEOUT_MS));

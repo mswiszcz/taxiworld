@@ -10,7 +10,6 @@ import {
 } from "three";
 import { nearFade, type Eye } from "./nearFade.ts";
 import { radialTexture } from "./textures.ts";
-import { WARM_HIDDEN } from "./warmHidden.ts";
 
 const GRAVITY = 14;
 const EXPIRING = 1e-6;
@@ -58,7 +57,6 @@ export class Particles {
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
     this.points.visible = false;
-    this.points.userData[WARM_HIDDEN] = true;
   }
 
   get count(): number {

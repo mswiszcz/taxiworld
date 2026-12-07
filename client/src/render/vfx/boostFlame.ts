@@ -11,7 +11,6 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import { WARM_HIDDEN } from "../warmHidden.ts";
 
 const RISE_PER_SECOND = 20;
 const FALL_PER_SECOND = 4;
@@ -120,7 +119,6 @@ export class BoostFlame {
     }
     this.rim.renderOrder = 4;
     this.root.visible = false;
-    this.root.userData[WARM_HIDDEN] = true;
     for (let i = 0; i < exhausts; i++) this.phases.push(this.random() * Math.PI * 2);
   }
 

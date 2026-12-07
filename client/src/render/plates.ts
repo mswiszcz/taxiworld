@@ -10,7 +10,6 @@ import {
 import type { PlateText } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
 import { canvasTexture, DISPLAY_FONT } from "./markers.ts";
-import { WARM_HIDDEN } from "./warmHidden.ts";
 
 export type PlateKind = PlateText["kind"];
 
@@ -315,7 +314,6 @@ export class Plates {
     this.sprite.renderOrder = RENDER_ORDER;
     this.sprite.frustumCulled = false;
     this.sprite.visible = false;
-    this.root.userData[WARM_HIDDEN] = true;
     this.root.add(this.sprite);
   }
 

@@ -8,7 +8,6 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import { WARM_HIDDEN } from "../warmHidden.ts";
 
 const GRAVITY = 16;
 const STREAK_SECONDS = 0.04;
@@ -59,7 +58,6 @@ export class SparkStreaks {
     this.mesh.receiveShadow = false;
     this.mesh.visible = false;
     this.mesh.count = 0;
-    this.mesh.userData[WARM_HIDDEN] = true;
     this.color.copy(HOT);
     for (let i = 0; i < capacity; i++) {
       this.mesh.setMatrixAt(i, HIDDEN);

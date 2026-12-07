@@ -354,7 +354,7 @@ Smash effects must not compile shaders or upload textures mid-drive. Before the 
 Idle effect systems cost nothing per frame:
 
 - `ChunkPool` keeps its mesh visible and draws `count` instances, so its lit program exists from the first frame. It starts with one zero-scale primer instance, drawn by the warm-up frame so the GPU pipeline is built before the first smash, and dropped on the first update. While chunks live it uploads only the live range of the matrix and colour buffers; with none alive it skips the update.
-- `Particles.points` and the `SparkStreaks` mesh are hidden (and not drawn) while nothing is alive; both are flagged `WARM_HIDDEN` so the first use does not hitch, and an emit shows them at once, so it does not matter whether it runs before or after the frame's `update`.
+- `Particles.points` and the `SparkStreaks` mesh are hidden (and not drawn) while nothing is alive; an emit shows them at once, so it does not matter whether it runs before or after the frame's `update`.
 - `Particles.update` returns at once when nothing is alive and nothing was emitted since the last update; the frame a last spark dies uploads once more to clear it.
 - `SoftPoints` (coins, confetti in `CabEffects`) works the same way, and while puffs live it uploads only the slot range from the first to the last live puff.
 - `CityView.setPropBroken` uploads only the changed prop's matrix (`setInstanceMatrix` adds a 16-float update range).
@@ -397,7 +397,7 @@ The decorative street life is separate: `StreetSmash` breaks it locally for any 
 
 ### Coins
 
-`CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (three draw calls: instanced bevelled lathe coins with a rim and an embossed £ face (`coinViewGeometry.ts`), instanced hoops with 12 bulbs, and one `Glints` point cloud (`vfx/glint.ts`)). About one coin in six, and about a quarter of the hoop bulbs, twinkle a procedural four-point star (opaque with an alpha cut-out, not additive: nothing needs sorting and it reads without bloom on phone and low) at a fixed per-coin phase; the share scales with `QualityProfile.vfx`, and reduced motion holds each star at one size. The glint cloud and the instance layers start hidden, so the group is marked `userData[WARM_HIDDEN]` (`render/warmHidden.ts`) and `warmRenderer` shows it while compiling. Own-cab collection is predicted; see [[Game Feel#Coins]].
+`CoinRun` keeps the last snapshot's coin groups (`site`, `mask`), rebuilds coin positions from `coinSites(city, world)` at load (same list as the server) and draws them through `CoinView` (three draw calls: instanced bevelled lathe coins with a rim and an embossed £ face (`coinViewGeometry.ts`), instanced hoops with 12 bulbs, and one `Glints` point cloud (`vfx/glint.ts`)). About one coin in six, and about a quarter of the hoop bulbs, twinkle a procedural four-point star (opaque with an alpha cut-out, not additive: nothing needs sorting and it reads without bloom on phone and low) at a fixed per-coin phase; the share scales with `QualityProfile.vfx`, and reduced motion holds each star at one size. Own-cab collection is predicted; see [[Game Feel#Coins]].
 
 ### Daily events
 

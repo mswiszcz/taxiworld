@@ -17,7 +17,6 @@ import {
   hasHoop,
   hoopGlintSpots,
 } from "./coinViewLayout.ts";
-import { WARM_HIDDEN } from "./warmHidden.ts";
 import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
 const SPIN_RATE = 3.2;
@@ -84,7 +83,6 @@ export class CoinView {
     });
     this.hoops = new InstanceLayer(this.root, hoop, glow, {});
     this.root.add(this.glints.root);
-    this.root.userData[WARM_HIDDEN] = true;
   }
 
   update(frame: CoinFrame): void {
