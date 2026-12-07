@@ -117,7 +117,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 ### Tips
 
 - Each style tip paid while carrying (drift, close shave, air, smash, shortcut) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
-- `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no nitro refill from tips, no tip stats. A smash pays nothing either.
+- `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no tip stats. Style events still refill nitro ([[#Nitro]]). A smash pays nothing either.
 - The Poach tip is never multiplied.
 
 ### Scares (Nervous)
@@ -340,7 +340,7 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 Tips are paid only while carrying a fare (except the Poach tip, above). They accumulate in `fare.tips`, pay out at dropoff and are lost if the fare fails or is poached.
 
-Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are doubled, and a Nervous passenger pays none, not even a combo or nitro refill ([[#Passenger types]]).
+Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are doubled, and a Nervous passenger pays none and builds no combo. Style events still refill nitro for a Nervous passenger ([[#Passenger types]], [[#Nitro]]).
 
 | Tip                      | Trigger                                                                                                                                                                                                                                               | Base |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
@@ -393,7 +393,7 @@ Seven named shortcuts sit in London. Each is a hand-authored path that the road 
 - A Nervous fare (tip factor 0) pays nothing and does not use up the shortcut's claim. A Thrill-Seeker doubles the amount. Other kinds pay once.
 - Each customer is paid once per shortcut per cab. The cab remembers only the customer it last paid: paying a different customer clears the record, so a customer who comes back later can be paid again once the 60 s cooldown has passed.
 - Each shortcut has a **60 s** cooldown per cab. It applies across customers: a new customer 59 s after a payment is refused.
-- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. It refills nitro and counts toward the combo like the other tips.
+- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. A paid shortcut refills `styleRefill` of nitro and counts toward the combo like the other tips. A Nervous fare refills nothing here.
 - A group fare pays once for the whole group, because the group keeps one customer id across its legs.
 - The tip goes onto the fare's tips, so it is lost if the fare fails or is poached.
 - Event: `tip` with `tip: "shortcut"`, `amount`, `combo` and `shortcut: <id>` ([[Protocol#Events]]).
@@ -507,7 +507,7 @@ Server-only tuning in `server/src/game/bots.ts`.
 ## Inputs
 
 - The newest input is used every tick until the next one arrives; inputs with a lower `seq` than the last one are ignored. `lastInputSeq` is echoed in `self` and resets to 0 on resume.
-- `dash` is edge-triggered: applied on the next tick only.
+- `nitro` is a level, like throttle and steer: it burns on each tick its input has it set ([[#Nitro]]).
 
 ## Wallet
 
@@ -594,18 +594,34 @@ A drop-off can earn a stamp, a page bonus, or both.
 
 ## Nitro
 
-The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`createCarState`). The constants are in `NITRO` in `shared/src/physics.ts`.
+The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`createCarState`). The constants are in `NITRO` in `shared/src/physics.ts`. Each car's thrust is `CarSpec.nitroThrust` in `shared/src/roster.ts`.
 
-| Rule             | Value                                     |
-| ---------------- | ----------------------------------------- |
-| Cost of one dash | `dashCost` = 1/3 (three dashes from full) |
-| Regeneration     | `regenPerSecond` = 0.05 (every tick)      |
-| Refill per tip   | `tipRefill` = 0.15, capped at 1           |
-| Dash cooldown    | 0.5 s                                     |
+| Rule                   | Value                                                      |
+| ---------------------- | ---------------------------------------------------------- |
+| Full meter lasts       | `burnSeconds` = 4 s of continuous burn                     |
+| Meter needed to ignite | `igniteMin` = 0.1                                          |
+| Passive regeneration   | `regenPerSecond` = 1/60 per second (empty to full in 60 s) |
+| Refill per style event | `styleRefill` = 0.15, capped at 1                          |
+| Thrust                 | `nitroThrust` per car, 8 to 13.6 m/s²                      |
 
-- A dash needs `nitro ≥ dashCost` and the cooldown at 0. It spends `dashCost` and starts the cooldown. Without enough nitro the dash input is ignored.
-- Every tip paid during a fare (drift, close shave, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
-- The meter is sent to the owner as `self.nitro`.
+- Hold to burn. `input.nitro` is a level, read on every step.
+- Ignition: a burn starts on a grounded step when `nitro` is held, throttle is ≥ 0, forward speed is ≥ 0 and the meter is at least `igniteMin`.
+- A lit burn carries on while `nitro` is held, throttle is ≥ 0, forward speed is ≥ 0 and the meter is above 0. It needs no `igniteMin` once lit.
+- A burn ends on release, on braking (throttle < 0), when forward speed goes negative, or when the meter reaches 0. From empty, the meter must reach `igniteMin` again, which takes 6 s of passive regeneration.
+- Thrust: each grounded step of a burn adds `nitroThrust` × dt to forward speed, with or without throttle and with the handbrake. The meter drops by dt / `burnSeconds`.
+- Top speed: the overspeed decay does not run during a burn. Speed is clamped to `max(cap, maxSpeed) × 1.25` at all times, where `cap` is the slope-adjusted cap. On release the decay (`OVERSPEED_DECAY` 1.2 per second) brings speed back to the cap.
+- Air: a burn cannot start in the air. A burn that is lit when the cab leaves the ground stays lit (`boosting` stays true), but there is no thrust and no drain until the cab lands. The meter does not regenerate while lit. Releasing in the air ends the burn and regeneration resumes.
+- Spin: an active `spin` effect sets `nitro` false for the step ([[#Effects on physics]]).
+- Passive regeneration runs on every step that is not lit, so it pauses during a burn.
+- Refill sources (`server/src/game/simulation.ts`):
+  - Style events (drift, close shave, air time) refill `styleRefill` each, with or without a fare. Only the tip money needs a paying fare.
+  - Smash refills `styleRefill` at most once per `SMASH_REFILL_COOLDOWN_SECONDS` = 1 s per cab, with or without a fare.
+  - A paid shortcut refills `styleRefill`. A Nervous fare gets no shortcut tip and no refill.
+  - Poach refills `styleRefill` for the attacker.
+  - The Tourist sight tip refills nothing.
+- A style event without a paying fare refills the meter and does nothing else: no money, no combo step and no tip stats.
+- Wire: `self.nitro` is the meter (0 to 1, four decimals) and `self.boosting` is whether a burn is lit ([[Protocol#Snapshot]]).
+- Client: in a match, the client sends `nitro: false` while input is locked (round held, a modal open, an ad break or an input lock). See [[Client#Controls]].
 
 ## Tuning parts
 
@@ -742,8 +758,8 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 | Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
 | ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
 | Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
-| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 40 m    |
-| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 37 s    |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 34.85 m |
+| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 36.75 s |
 
 ### Drift Slalom
 

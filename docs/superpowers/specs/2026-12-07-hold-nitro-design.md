@@ -112,3 +112,17 @@ Starting constants, to be tuned by driving:
 - The exact thrust scale.
 - Naming of internal helpers and CSS for the single bar.
 - How coarse the screen-reader steps are.
+
+## As built
+
+Only where the code differs from or adds to the design above.
+
+- **Thrust scale.** Each car's `nitroThrust` is its old `dashImpulse` × 0.8, for example 12 → 9.6 and 14 → 11.2 (`shared/src/roster.ts`; old values in `git show 61087f5a:shared/src/roster.ts`). The target was for the starter cab to reach its ceiling from top speed in 0.8 to 1.2 s. A builder run measured 0.90 s. That measurement is not in the code.
+- **Lesson thresholds.** Three Fares: 3 stars at 36.75 s (was 37). Bridge Jump: 3 stars at 34.85 m (was 40). `shared/src/schoolLessons.ts`.
+- **Smash cooldown.** A smash refills at most once per `SMASH_REFILL_COOLDOWN_SECONDS` = 1 s per cab (`server/src/game/simulation.ts`). Added after review.
+- **No re-ignition inside the fade.** `CabFxTracker` (`client/src/render/vfx/cabFx.ts`) raises no onset and no whoosh for a burn that resumes within `AFTERGLOW_SECONDS` = 0.3 s of release. Physics has no such rule: thrust and drain apply as normal, so the rule only affects effects.
+- **Locked input.** In a match, input that is locked (round held, modal, ad break or input lock) sends `nitro: false` (`lockedInput` in `client/src/input/mapping.ts`, used in `client/src/play/match.ts`).
+- **Effect fade-out.** Speed trails, speed lines and the flame's reach fade over 0.3 s after release (`afterglow`). The flame falls over 0.25 s (`BoostEnvelope`). The colour grade rises in 0.2 s and falls in 1 s ([[UI and VFX#Lighting and post]]).
+- **Rename.** `tipRefill` is now `styleRefill` (`NITRO.styleRefill`).
+- **Tap on touch.** A touch tap is latched for one sample (`TouchPad`, `tapped`), so a tap lights a burn for one tick.
+- **Late input.** While the server waits for input, the last input's `nitro` flag still applies, so a held burn keeps draining during the wait (`server/src/game/simulation.ts`, `drive`). See [[Server#Input queue]].
