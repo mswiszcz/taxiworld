@@ -190,7 +190,7 @@ Branch `feat/bus-hitbox-close-shave`, brief `briefs/bh-bus-close-shave.md`.
 - Bus body: half length 4.2 m, half width 1.3 m. Measured from `client/public/models/traffic.glb`: the `bus` node and its children have no scale and the renderer draws traffic unscaled; the vertex extents are 8.37 m long and 2.70 m wide with mirrors, 2.6 m at the body.
 - Users of the per-car body: `Traffic.hit`, `Traffic.jostle` (reach = own radius + `MAX_TRAFFIC_RADIUS`), `CarPredictor.meetTraffic` (reach per car), `BumpWatch` (via `BumpBody.body`), `smashersFrom`, `Simulation.obstaclesAround`. Prop smashing and walls keep the 2.2 m circle.
 - Lane following subtracts each bus's extra half length (2 m) from the gap, so every queue keeps the 3.6 m bumper gap of two cars. Spawn spacing (18 m between centres) still leaves 9.6 m between two buses and is unchanged.
-- Close Shave: near when `carContact(cab, cab.spec, obstacle, body, 1.5)` touches, after a per-obstacle box reject. `TIPS.nearMiss.distance` is 1.5 m of air.
+- Close Shave: near when `carContact(cab, cab.spec, obstacle, body, 2)` touches, after a per-obstacle box reject. `TIPS.nearMiss.distance` is 2 m of air (1.5 m at first; the user raised it on 2026-12-07).
 
 ## Worker runs
 
