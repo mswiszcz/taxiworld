@@ -5,6 +5,7 @@ import {
   beaconSolidGeometry,
   COLUMN_HEIGHT,
   beaconColumnGeometry,
+  columnFade,
   fencePanelCount,
   fencePanelWidth,
   flagSway,
@@ -133,6 +134,28 @@ describe("motionTime", () => {
   });
 });
 
+describe("columnFade", () => {
+  it("hides the column once the camera is in the zone", () => {
+    expect(columnFade(RADIUS, RADIUS)).toBe(0);
+    expect(columnFade(0, RADIUS)).toBe(0);
+  });
+
+  it("shows the whole column from outside", () => {
+    expect(columnFade(RADIUS * 2, RADIUS)).toBe(1);
+    expect(columnFade(175, RADIUS)).toBe(1);
+  });
+
+  it("fades in without a pop between", () => {
+    const steps = Array.from({ length: 40 }, (_, i) =>
+      columnFade(RADIUS + (i * RADIUS) / 20, RADIUS),
+    );
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]!);
+      expect(steps[i]! - steps[i - 1]!).toBeLessThan(0.2);
+    }
+  });
+});
+
 describe("beaconColumnGeometry", () => {
   const geometry = beaconColumnGeometry(RADIUS);
   geometry.computeBoundingBox();
@@ -163,6 +186,15 @@ describe("beaconGlowGeometry", () => {
         position.getY(i) < 0.2 && color.getX(i) > color.getY(i) && color.getY(i) > color.getZ(i),
     );
     expect(gold.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the centre of the zone bare", () => {
+    const flat = Array.from({ length: position.count }, (_, i) => i).filter(
+      (i) => position.getY(i) < 0.2,
+    );
+    for (const i of flat) {
+      expect(Math.hypot(position.getX(i), position.getZ(i))).toBeGreaterThanOrEqual(RADIUS * 0.5);
+    }
   });
 
   it("fades the glow out at the zone edge", () => {

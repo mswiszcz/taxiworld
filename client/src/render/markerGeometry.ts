@@ -2,7 +2,6 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  CircleGeometry,
   CylinderGeometry,
   DynamicDrawUsage,
   PlaneGeometry,
@@ -161,10 +160,19 @@ export function motionTime(time: number, reducedMotion: boolean): number {
 const COLUMN_RGB: Rgb = [0.2, 1, 0.42];
 const COLUMN_ALPHA = { foot: 0.55, top: 0.38 };
 const RING_TINT: Rgb = [0.2, 1.3, 0.58];
-const GLOW_TINT: Rgb = [0.85, 0.65, 0.12];
+const GLOW_TINT: Rgb = [0.5, 0.38, 0.07];
+const GLOW_BAND = { inner: 0.55, peak: 0.8, outer: 1 };
+export const COLUMN_FADE = { hidden: 1.15, shown: 1.7 };
 
 function scaled(tint: Rgb, share: number): Rgb {
   return [tint[0] * share, tint[1] * share, tint[2] * share];
+}
+
+export function columnFade(cameraDistance: number, radius: number): number {
+  const near = radius * COLUMN_FADE.hidden;
+  const far = radius * COLUMN_FADE.shown;
+  const t = Math.min(1, Math.max(0, (cameraDistance - near) / (far - near)));
+  return t * t * (3 - 2 * t);
 }
 
 export function beaconColumnGeometry(radius: number): BufferGeometry {
@@ -193,10 +201,13 @@ function flatRing(inner: number, outer: number, segments: number): BufferGeometr
 }
 
 export function beaconGlowGeometry(radius: number): BufferGeometry {
-  const glow = new CircleGeometry(radius, 32);
-  paint(glow.rotateX(-Math.PI / 2).translate(0, 0.12, 0), (x, _y, z) =>
-    scaled(GLOW_TINT, Math.max(0, 1 - Math.hypot(x, z) / radius)),
-  );
+  const glow = new RingGeometry(radius * GLOW_BAND.inner, radius * GLOW_BAND.outer, 24, 4);
+  paint(glow.rotateX(-Math.PI / 2).translate(0, 0.12, 0), (x, _y, z) => {
+    const at = Math.hypot(x, z) / radius;
+    const reach =
+      at < GLOW_BAND.peak ? GLOW_BAND.peak - GLOW_BAND.inner : GLOW_BAND.outer - GLOW_BAND.peak;
+    return scaled(GLOW_TINT, Math.max(0, 1 - Math.abs(at - GLOW_BAND.peak) / reach));
+  });
   return merge([
     breathing(flatRing(radius - 1.1, radius, 64), 1),
     breathing(flatRing(radius * 0.5, radius * 0.58, 48), -1),
