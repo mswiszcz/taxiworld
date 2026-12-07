@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BumpWatch,
   ComicWords,
+  TrafficHits,
   WallWatch,
   WordPool,
   comicWord,
@@ -268,6 +269,40 @@ describe("trafficBump", () => {
       z: 1,
       closing: 12,
     });
+  });
+});
+
+describe("TrafficHits", () => {
+  const touch = (closing: number, id = 4) => ({ id, x: 2, y: 0, z: 1, closing });
+  const run = (hits: TrafficHits, steps: ReturnType<typeof touch>[][]) =>
+    steps.flatMap((contacts) => [...hits.update(contacts, 7, [])]);
+
+  it("bumps once while touching", () => {
+    expect(run(new TrafficHits(), [[touch(12)], [touch(9)], [touch(6)]])).toHaveLength(1);
+  });
+
+  it("bumps again after letting go", () => {
+    expect(run(new TrafficHits(), [[touch(12)], [], [touch(12)]])).toHaveLength(2);
+  });
+
+  it("skips a slow first touch", () => {
+    expect(run(new TrafficHits(), [[touch(2)], [touch(5)]])).toEqual([]);
+  });
+
+  it("bumps each car in one step", () => {
+    expect(run(new TrafficHits(), [[touch(12), touch(12, 5)]])).toHaveLength(2);
+  });
+
+  it("forgets the touching cars on clear", () => {
+    const hits = new TrafficHits();
+    hits.update([touch(12)], 7, []);
+    hits.clear();
+    expect(hits.update([touch(12)], 7, [])).toHaveLength(1);
+  });
+
+  it("clears the output list", () => {
+    const out = [trafficBump(touch(12), 7)!];
+    expect(new TrafficHits().update([], 7, out)).toEqual([]);
   });
 });
 

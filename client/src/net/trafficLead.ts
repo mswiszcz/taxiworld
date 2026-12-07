@@ -1,6 +1,11 @@
 import { wrapAngle } from "@taxiworld/shared";
 import { TELEPORT_DISTANCE, type Pose } from "./interpolation.ts";
-import { TRAFFIC_CONTACT, type TrafficBody, type TrafficContact } from "./prediction.ts";
+import {
+  TRAFFIC_CONTACT,
+  trafficAhead,
+  type TrafficBody,
+  type TrafficContact,
+} from "./prediction.ts";
 
 export const TRAFFIC_LEAD = { near: 30, far: 60, handover: 0.2 } as const;
 const SETTLE_SECONDS = 0.15;
@@ -48,6 +53,7 @@ export class TrafficLead<T extends Pose> {
   private readonly handovers = new Map<number, Glide>();
   private readonly stale = new Map<number, Stale>();
   private readonly headings = new Map<number, number>();
+  private readonly offsets = new Map<number, Placed>();
 
   knock(contact: TrafficContact): void {
     const { x, y, vx, vy } = contact.after;
@@ -69,6 +75,11 @@ export class TrafficLead<T extends Pose> {
     for (const [id, pose] of delayed) {
       const placed = this.place(id, pose, bodies.get(id), own, frame.knocked, ahead, keep, dt);
       this.headings.set(id, placed.heading);
+      this.offsets.set(id, {
+        x: placed.x - pose.x,
+        y: placed.y - pose.y,
+        heading: wrapAngle(placed.heading - pose.heading),
+      });
       result.set(id, { ...pose, ...placed });
     }
     this.forget(delayed);
@@ -81,6 +92,7 @@ export class TrafficLead<T extends Pose> {
     this.handovers.clear();
     this.stale.clear();
     this.headings.clear();
+    this.offsets.clear();
   }
 
   private place(
@@ -100,7 +112,7 @@ export class TrafficLead<T extends Pose> {
     }
     const led = body && this.follow(id, body, ahead, keep, dt);
     if (!body) this.led.delete(id);
-    const settled = led ? blend(pose, led, weight(led, own)) : pose;
+    const settled = this.settle(id, pose, led, own);
 
     const flying = this.flights.get(id);
     if (flying) {
@@ -116,6 +128,14 @@ export class TrafficLead<T extends Pose> {
     return blend({ ...handover, heading: handover.heading ?? settled.heading }, settled, share);
   }
 
+  private settle(id: number, pose: T, led: Led | undefined, own: Pick<Pose, "x" | "y">): Placed {
+    const apart = !led || Math.hypot(led.x - pose.x, led.y - pose.y) > TELEPORT_DISTANCE;
+    if (!apart) return blend(pose, led, weight(led, own));
+    const kept = this.offsets.get(id);
+    if (!kept) return pose;
+    return { x: pose.x + kept.x, y: pose.y + kept.y, heading: pose.heading + kept.heading };
+  }
+
   private land(id: number, flight: Glide, body: TrafficBody | undefined, pose: T): void {
     this.flights.delete(id);
     const heading = flight.heading ?? pose.heading;
@@ -126,9 +146,8 @@ export class TrafficLead<T extends Pose> {
   }
 
   private follow(id: number, body: TrafficBody, ahead: number, keep: number, dt: number): Led {
-    const { vx, vy } = this.velocity(id, body);
-    const tx = body.x + vx * ahead;
-    const ty = body.y + vy * ahead;
+    const moving = this.motion(id, body);
+    const { x: tx, y: ty } = trafficAhead(moving, ahead);
     const heading = body.heading + body.turn * ahead;
     const led = this.led.get(id);
     if (!led || Math.hypot(led.x - tx, led.y - ty) > TELEPORT_DISTANCE) {
@@ -136,12 +155,13 @@ export class TrafficLead<T extends Pose> {
       this.led.set(id, fresh);
       return fresh;
     }
-    const x = tx + (led.x + vx * dt - tx) * keep;
-    const y = ty + (led.y + vy * dt - ty) * keep;
-    const speed = Math.hypot(vx, vy);
+    const before = trafficAhead(moving, Math.max(0, ahead - dt));
+    const x = tx + (led.x - before.x) * keep;
+    const y = ty + (led.y - before.y) * keep;
+    const speed = Math.hypot(moving.vx, moving.vy);
     if (speed > 0) {
-      led.ux = vx / speed;
-      led.uy = vy / speed;
+      led.ux = moving.vx / speed;
+      led.uy = moving.vy / speed;
     }
     let dx = x - led.x;
     let dy = y - led.y;
@@ -156,15 +176,22 @@ export class TrafficLead<T extends Pose> {
     return led;
   }
 
-  private velocity(id: number, body: TrafficBody): { vx: number; vy: number } {
+  private motion(id: number, body: TrafficBody): TrafficBody {
     const stale = this.stale.get(id);
-    if (stale?.body === body) return stale;
+    if (stale?.body === body) return { ...body, vx: stale.vx, vy: stale.vy, slowing: 0 };
     this.stale.delete(id);
     return body;
   }
 
   private forget(delayed: ReadonlyMap<number, T>): void {
-    for (const states of [this.led, this.flights, this.handovers, this.stale, this.headings]) {
+    for (const states of [
+      this.led,
+      this.flights,
+      this.handovers,
+      this.stale,
+      this.headings,
+      this.offsets,
+    ]) {
       for (const id of states.keys()) if (!delayed.has(id)) states.delete(id);
     }
   }

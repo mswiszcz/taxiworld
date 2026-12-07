@@ -310,6 +310,29 @@ export function trafficBump(
   };
 }
 
+export class TrafficHits {
+  private touching = new Set<number>();
+
+  update(
+    contacts: readonly Pick<TrafficContact, "id" | "x" | "y" | "z" | "closing">[],
+    source: number,
+    out: Bump[],
+  ): Bump[] {
+    out.length = 0;
+    for (const contact of contacts) {
+      if (this.touching.has(contact.id)) continue;
+      const bump = trafficBump(contact, source);
+      if (bump) out.push(bump);
+    }
+    this.touching = new Set(contacts.map((contact) => contact.id));
+    return out;
+  }
+
+  clear(): void {
+    this.touching.clear();
+  }
+}
+
 const CLANG_SPEED = 7;
 
 export class WallWatch {

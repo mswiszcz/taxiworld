@@ -565,7 +565,9 @@ describe("Traffic", () => {
         vy: Math.sin(start.heading) * speed,
       };
       const predictor = new CarPredictor(spec, world, server);
-      predictor.setTraffic([{ ...car.state, id: car.id, turn: 0, lift: 0, knocked: false }]);
+      predictor.setTraffic([
+        { ...car.state, id: car.id, turn: 0, slowing: 0, lift: 0, knocked: false },
+      ]);
       const input = { throttle: 0, steer: 0, handbrake: false, dash: false };
       predictor.applyInput(1, input);
       stepCar(server, input, spec, world, DT);
