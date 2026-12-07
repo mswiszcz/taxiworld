@@ -407,7 +407,7 @@ describe("cabin", () => {
     vi.mocked(modelNode).mockReturnValueOnce(root);
     const rig = buildCar("cabbie", undefined);
     expect(rig.root.getObjectByName("passenger_seat")).toBeDefined();
-    expect(rig.passengerSeat).toBeDefined();
+    expect(rig.passengerSeats).toHaveLength(3);
     rig.dispose();
   });
 });
@@ -628,20 +628,39 @@ describe("real car models", () => {
 
   for (const id of CAR_IDS) {
     describe(`with the ${id}`, () => {
-      it("has a passenger seat", async () => {
+      it("has three passenger seats", async () => {
         vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
         const rig = buildCar(id, undefined, "plain", DEFAULT_LOOK);
-        expect(rig.passengerSeat).toBeDefined();
+        expect(rig.passengerSeats).toHaveLength(3);
         rig.dispose();
       });
 
       it("shows a seated rider", async () => {
         vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
         const rig = buildCar(id, undefined, "plain", DEFAULT_LOOK);
-        rig.seat({ customerId: 3, tint: "#ffd23f" });
-        expect(rig.root.getObjectByName("passenger")).toBeDefined();
+        rig.seat([{ customerId: 3, tint: "#ffd23f" }]);
+        expect(riderCount(rig)).toBe(1);
+        rig.dispose();
+      });
+
+      it("shows a seated group", async () => {
+        vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+        const rig = buildCar(id, undefined, "plain", DEFAULT_LOOK);
+        rig.seat(GROUP_RIDERS);
+        rig.seat(GROUP_RIDERS.slice(0, 2));
+        expect(riderCount(rig)).toBe(2);
         rig.dispose();
       });
     });
   }
 });
+
+const GROUP_RIDERS = [3, 4, 5].map((customerId) => ({ customerId, tint: "#ffd23f" }));
+
+function riderCount(rig: CarRig): number {
+  let count = 0;
+  rig.root.traverse((object) => {
+    if (object.name === "passenger") count++;
+  });
+  return count;
+}

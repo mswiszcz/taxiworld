@@ -180,7 +180,7 @@ export class SchoolRun {
       props: new PropBreaks(level.city, world, scene, smash),
       boarding: new Boarding({
         world,
-        kerbPoint: (customer) => scene.worldView.kerbPoint(customer),
+        kerbSpots: (customer) => scene.worldView.kerbSpots(customer),
         cabPose: () => this.session?.car,
         swingDoor: () => cab.rig.swingDoor(),
       }),
@@ -352,14 +352,14 @@ export class SchoolRun {
     if (before.riding?.id === after.riding?.id) return;
     const time = this.time;
     if (before.riding) {
-      ready.boarding.alight(SELF, time, false);
+      ready.boarding.alight(SELF, time, 0);
       ready.scene.worldView.cheer(time);
       this.chatter.say("thanks", before.riding.id, time);
       this.moments.punch(time);
     }
     if (after.riding) {
       const rider = after.riding;
-      ready.boarding.board(SELF, rider.id, rider, time);
+      ready.boarding.board(SELF, rider.id, rider.stops, rider, time);
       this.chatter.say("board", rider.id, time, nameFromSeed(rider.id));
       this.moments.punch(time);
     }

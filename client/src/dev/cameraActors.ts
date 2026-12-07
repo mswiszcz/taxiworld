@@ -123,7 +123,7 @@ export function cameraActors(
   rig.root.position.set(cab.x, cab.z, -cab.y);
   rig.root.rotation.y = cab.heading;
   if (tableau.passenger) rig.swingDoor();
-  rig.seat(tableau.rider);
+  rig.seat(tableau.rider ? [tableau.rider] : []);
   rig.update(0.35, {
     ...PARKED,
     heading: cab.heading,
@@ -181,7 +181,7 @@ export function cameraActors(
             tier: "plain",
             effects: [],
             look: { ...DEFAULT_LOOK, paint: "#395D8B" },
-            passenger: tableau.rivalRider,
+            passengers: tableau.rivalRider ? [tableau.rivalRider] : [],
           },
         ]
       : [],

@@ -7,7 +7,7 @@ import {
   type RiderTransfer,
 } from "../game/riderMotion.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
-import { Riders } from "../render/passengers.ts";
+import { Riders, riderIds } from "../render/passengers.ts";
 import type { Jumper as JumperPose } from "../render/worldView.ts";
 
 const JUMP_SECONDS = 0.6;
@@ -19,12 +19,13 @@ const ALIGHT_SECONDS = 0.45;
 const ALIGHT_HEIGHT = 0.75;
 const ALIGHT_DISTANCE = 2.3;
 const ALIGHT_CHEER = 1.5;
-const STAYING_JUMPER_ID_OFFSET = 1_000_000;
+const ALIGHT_SPACING = 0.8;
+const RIDER_STAGGER = 0.15;
 const RIDER_TINT = "#ffd23f";
 
 interface BoardingDeps {
   world: Pick<CollisionWorld, "isInWater" | "insideBuilding" | "isBlocked">;
-  kerbPoint: (customer: { id: number; x: number; y: number }) => Vec2;
+  kerbSpots: (customer: CustomerView) => Vec2[];
   cabPose: (net: number) => CabHeading | undefined;
   swingDoor: (net: number) => void;
 }
@@ -52,35 +53,43 @@ export class Boarding {
 
   constructor(private readonly deps: BoardingDeps) {}
 
-  board(net: number, customerId: number, customer: CustomerView | undefined, time: number): void {
+  board(
+    net: number,
+    customerId: number,
+    stops: number,
+    customer: CustomerView | undefined,
+    time: number,
+  ): void {
     const tint = customer ? CUSTOMER_HEX[customer.color] : RIDER_TINT;
-    this.riders.board(net, { customerId, tint });
+    const passengers = riderIds(customerId, stops).map((id) => ({ customerId: id, tint }));
+    this.riders.board(net, passengers);
     const cab = this.deps.cabPose(net);
     if (!customer || !cab) return;
-    const kerb = this.deps.kerbPoint(customer);
-    const side = riderSide(cab, kerb);
+    const spots = this.deps.kerbSpots(customer);
+    const side = riderSide(cab, spots[0]!);
     if (side === 1) this.deps.swingDoor(net);
-    this.jumpers.push({
-      customerId,
-      from: kerb,
-      to: () => {
-        const moving = this.deps.cabPose(net);
-        return moving && riderDoor(moving, side);
-      },
-      started: time,
-      seconds: BOARD_SECONDS,
-      height: BOARD_HEIGHT,
-      linger: 0,
-      tint,
-      transfer: "board",
+    passengers.forEach((passenger, index) => {
+      this.jumpers.push({
+        customerId: passenger.customerId,
+        from: spots[index] ?? spots[0]!,
+        to: () => {
+          const moving = this.deps.cabPose(net);
+          return moving && riderDoor(moving, side);
+        },
+        started: time + index * RIDER_STAGGER,
+        seconds: BOARD_SECONDS,
+        height: BOARD_HEIGHT,
+        linger: 0,
+        tint,
+        transfer: "board",
+      });
     });
   }
 
-  alight(net: number, time: number, stays: boolean): void {
-    const rider = (stays ? this.riders.peek(net) : this.riders.leave(net)) ?? {
-      customerId: net,
-      tint: RIDER_TINT,
-    };
+  alight(net: number, time: number, stopsLeft: number): void {
+    const count = this.riders.aboard(net) - stopsLeft;
+    const leaving =
+      count > 0 ? this.riders.leave(net, count) : [{ customerId: net, tint: RIDER_TINT }];
     const cab = this.deps.cabPose(net);
     if (!cab) return;
     const { world } = this.deps;
@@ -91,21 +100,28 @@ export class Boarding {
     const landing = side === 1 ? port : riderDoor(cab, side, ALIGHT_DISTANCE);
     if (side === -1 && !clear(landing)) return;
     if (side === 1) this.deps.swingDoor(net);
-    this.jumpers.push({
-      customerId: stays ? rider.customerId + STAYING_JUMPER_ID_OFFSET : rider.customerId,
-      from: riderDoor(cab, side),
-      to: () => landing,
-      started: time,
-      seconds: ALIGHT_SECONDS,
-      height: ALIGHT_HEIGHT,
-      linger: ALIGHT_CHEER,
-      tint: rider.tint,
-      transfer: "alight",
+    const back: Vec2 = [
+      -Math.cos(cab.heading) * ALIGHT_SPACING,
+      -Math.sin(cab.heading) * ALIGHT_SPACING,
+    ];
+    leaving.forEach((rider, index) => {
+      const spot: Vec2 = [landing[0] + back[0] * index, landing[1] + back[1] * index];
+      this.jumpers.push({
+        customerId: rider.customerId,
+        from: riderDoor(cab, side),
+        to: () => spot,
+        started: time + index * RIDER_STAGGER,
+        seconds: ALIGHT_SECONDS,
+        height: ALIGHT_HEIGHT,
+        linger: ALIGHT_CHEER,
+        tint: rider.tint,
+        transfer: "alight",
+      });
     });
   }
 
   poach(victim: number, attacker: number, customerId: number, time: number): void {
-    const rider = this.riders.poach(victim, attacker, { customerId, tint: RIDER_TINT });
+    const riders = this.riders.poach(victim, attacker, { customerId, tint: RIDER_TINT });
     const from = this.deps.cabPose(victim);
     if (!from) return;
     const to = this.deps.cabPose(attacker);
@@ -116,15 +132,17 @@ export class Boarding {
       from.x + (dx / length) * POACH_JUMP_DISTANCE,
       from.y + (dy / length) * POACH_JUMP_DISTANCE,
     ];
-    this.jumpers.push({
-      customerId,
-      from: [from.x, from.y],
-      to: () => landing,
-      started: time,
-      seconds: JUMP_SECONDS,
-      height: JUMP_HEIGHT,
-      linger: 0,
-      tint: rider.tint,
+    riders.forEach((rider, index) => {
+      this.jumpers.push({
+        customerId: rider.customerId,
+        from: [from.x, from.y],
+        to: () => landing,
+        started: time + index * RIDER_STAGGER,
+        seconds: JUMP_SECONDS,
+        height: JUMP_HEIGHT,
+        linger: 0,
+        tint: rider.tint,
+      });
     });
   }
 
@@ -141,7 +159,7 @@ export class Boarding {
     const figures = this.jumpers.flatMap((jumper): JumperPose[] => {
       const target = jumper.to();
       if (!target) return [];
-      const t = Math.min(1, (time - jumper.started) / jumper.seconds);
+      const t = Math.max(0, Math.min(1, (time - jumper.started) / jumper.seconds));
       const [fromX, fromY] = jumper.from;
       return [
         {

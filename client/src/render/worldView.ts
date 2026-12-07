@@ -38,6 +38,7 @@ import {
   FIGURE_HEIGHT,
   FIGURE_SCALE,
   LANE_CLEARANCE,
+  MEMBER_GAP,
   PASSENGER_HEIGHT,
   crowdLod,
 } from "./crowd.ts";
@@ -97,9 +98,9 @@ import {
 } from "./models/traffic.ts";
 import { TrafficPoses } from "./trafficPoses.ts";
 import { NearestCars, TrafficWheels } from "./trafficWheels.ts";
-import { kerbside } from "./kerbside.ts";
+import { kerbGroup, kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
-import { SeatedPassengers, type Passenger } from "./passengers.ts";
+import { SeatedPassengers, riderIds, type Seating } from "./passengers.ts";
 import { DetailLevels, projectedHeight, SEATED_HEIGHT } from "./persona/detail.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { RivalDrivers } from "./persona/rivals.ts";
@@ -137,7 +138,7 @@ export interface CabPose {
   car: CarId;
   persona: string;
   look: CabLook;
-  passenger?: Passenger | undefined;
+  passengers?: Seating;
   braking?: boolean;
   vip?: boolean;
   frame?: Matrix4;
@@ -302,6 +303,7 @@ export class WorldView {
   private readonly clouds: InstanceLayer;
   private readonly glows: InstanceLayer;
   private readonly kerbPoints = new Map<number, Vec2>();
+  private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly pigeonPositions = new Map<number, [number, number]>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
@@ -309,7 +311,7 @@ export class WorldView {
   private readonly groundBelow: HeightAt = (x, y) =>
     this.world.groundHeight(x, y, this.sampleAbove);
   private readonly cabAxles = new Map<CarId, Axles>();
-  private readonly cabSeats = new Map<CarId, Matrix4>();
+  private readonly cabSeats = new Map<CarId, Matrix4[]>();
   private readonly driverSeats = new Map<CarId, Matrix4>();
   private readonly cabMatrix = new Matrix4();
   private readonly step = new Matrix4();
@@ -551,8 +553,11 @@ export class WorldView {
       const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
       for (const layer of batch.layers) layer.pushMatrix(body);
       this.glassLayer(cab.car, cab.look.windowTint)?.pushMatrix(body);
-      const seat = this.cabSeats.get(cab.car);
-      if (cab.passenger && seat) this.passengers.push(body, seat, cab.passenger);
+      const seats = this.cabSeats.get(cab.car) ?? [];
+      cab.passengers?.forEach((passenger, index) => {
+        const seat = seats[index];
+        if (passenger && seat) this.passengers.push(body, seat, passenger);
+      });
       this.drawDriver(cab, body, frame);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
@@ -697,7 +702,7 @@ export class WorldView {
       if (!this.cabLamps.has(car)) this.cabLamps.set(car, carLamps(rig.root));
       this.keepGlass(car, takeGlass(rig.root));
       this.cabAxles.set(car, rig.axles);
-      if (rig.passengerSeat) this.cabSeats.set(car, rig.passengerSeat);
+      this.cabSeats.set(car, rig.passengerSeats);
       if (rig.driverSeat) this.driverSeats.set(car, rig.driverSeat);
       const layers = bakeCabParts(rig.root).map(({ geometry, map }) => {
         resources.push(geometry);
@@ -828,10 +833,10 @@ export class WorldView {
     this.customerReactions.prune(frame.time);
     for (const waiting of frame.customers) {
       if (frame.hiddenCustomers.has(waiting.id)) continue;
-      const [kerbX, kerbY] = this.kerbPoint(waiting);
+      const spots = this.kerbSpots(waiting);
+      const [kerbX, kerbY] = spots[0]!;
       const tint = CUSTOMER_HEX[waiting.color];
       const bob = Math.sin(frame.time * 3 + kerbX) * 0.25;
-      const yaw = cab && cue.facesCab ? Math.atan2(cab.y - kerbY, cab.x - kerbX) : waiting.id;
       const still = cab ?? { x: kerbX, y: kerbY, vx: 0, vy: 0, heading: 0 };
       this.customerReactions.react(
         waiting.id,
@@ -843,29 +848,11 @@ export class WorldView {
         false,
         reaction,
       );
-      const clear = escapeCars(
-        kerbX + reaction.dx,
-        kerbY + reaction.dy,
-        this.nearCars,
-        this.escaped,
-      );
-      this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
-      const { x, y } = clear;
-      const z = this.world.groundHeight(x, y);
       const mood = reaction.remaining > 0 ? reaction.mood : cue.mood;
-      this.figures.push(
-        { variant: waiting.id, look: waiting.id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
-        figureMotion(
-          this.figures.table,
-          mood,
-          frame.time + waiting.id,
-          reaction.age,
-          reaction.walked,
-          this.motion,
-        ),
-        reaction.lift,
-      );
-      this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
+      const facing = cue.facesCab ? cab : undefined;
+      const { x, y, z } = riderIds(waiting.id, waiting.stops).map((id, member) =>
+        this.drawWaiting(id, spots[member] ?? spots[0]!, tint, mood, facing, frame.time),
+      )[0]!;
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
         const pinYaw = frame.eye ? facingYaw(frame.eye, x, -y) : frame.time * 2;
@@ -905,6 +892,29 @@ export class WorldView {
     }
   }
 
+  private drawWaiting(
+    id: number,
+    [spotX, spotY]: Vec2,
+    tint: string,
+    mood: Mood,
+    facing: { x: number; y: number } | undefined,
+    time: number,
+  ): { x: number; y: number; z: number } {
+    const { reaction } = this;
+    const clear = escapeCars(spotX + reaction.dx, spotY + reaction.dy, this.nearCars, this.escaped);
+    this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
+    const { x, y } = clear;
+    const z = this.world.groundHeight(x, y);
+    const yaw = facing ? Math.atan2(facing.y - spotY, facing.x - spotX) : id;
+    this.figures.push(
+      { variant: id, look: id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
+      figureMotion(this.figures.table, mood, time + id, reaction.age, reaction.walked, this.motion),
+      reaction.lift,
+    );
+    this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
+    return { x, y, z };
+  }
+
   private obstructed(x: number, y: number, radius: number): boolean {
     return this.world.hitsProp(x, y, radius) || this.streetProps.blocks(x, y, radius);
   }
@@ -920,19 +930,33 @@ export class WorldView {
   kerbPoint(customer: { id: number; x: number; y: number }): Vec2 {
     let point = this.kerbPoints.get(customer.id);
     if (!point) {
-      point = kerbside(
-        [customer.x, customer.y],
-        this.roads,
-        (x, y) =>
-          !this.world.isBlocked(x, y, PERSON_WALL_RADIUS) &&
-          !this.world.isInWater(x, y) &&
-          !this.obstructed(x, y, PERSON_WALL_RADIUS),
-        customer.id,
-      );
+      point = kerbside([customer.x, customer.y], this.roads, this.standable, customer.id);
       this.kerbPoints.set(customer.id, point);
     }
     return point;
   }
+
+  kerbSpots(customer: CustomerView): Vec2[] {
+    const count = riderIds(customer.id, customer.stops).length;
+    let spots = this.kerbGroups.get(customer.id);
+    if (!spots || spots.length !== count) {
+      spots = kerbGroup(
+        this.kerbPoint(customer),
+        count,
+        this.roads,
+        this.standable,
+        customer.id,
+        MEMBER_GAP,
+      );
+      this.kerbGroups.set(customer.id, spots);
+    }
+    return spots;
+  }
+
+  private readonly standable = (x: number, y: number): boolean =>
+    !this.world.isBlocked(x, y, PERSON_WALL_RADIUS) &&
+    !this.world.isInWater(x, y) &&
+    !this.obstructed(x, y, PERSON_WALL_RADIUS);
 
   private forgetCustomers(frame: WorldViewFrame): void {
     if (this.kerbPoints.size <= frame.customers.length) return;
@@ -940,6 +964,9 @@ export class WorldView {
     for (const customer of frame.customers) live.add(customer.id);
     for (const id of this.kerbPoints.keys()) {
       if (!live.has(id)) this.kerbPoints.delete(id);
+    }
+    for (const id of this.kerbGroups.keys()) {
+      if (!live.has(id)) this.kerbGroups.delete(id);
     }
   }
 

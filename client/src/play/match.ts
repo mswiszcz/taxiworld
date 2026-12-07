@@ -381,7 +381,7 @@ export class Match {
     this.props = new PropBreaks(city, world, scene, this.smash);
     this.boarding = new Boarding({
       world,
-      kerbPoint: (customer) => scene.worldView.kerbPoint(customer),
+      kerbSpots: (customer) => scene.worldView.kerbSpots(customer),
       cabPose: (net) => this.cabPose(net),
       swingDoor: (net) => {
         if (net === this.selfNet) this.ownCab?.rig.swingDoor();
@@ -824,9 +824,9 @@ export class Match {
     if (event.kind === "fareFailed") this.boarding?.riders.leave(event.net);
     if (event.kind === "pickup") {
       const customer = this.snapshot?.customers.find((c) => c.id === event.customerId);
-      this.boarding?.board(event.net, event.customerId, customer, this.time);
+      this.boarding?.board(event.net, event.customerId, event.stops, customer, this.time);
     }
-    if (event.kind === "dropoff") this.boarding?.alight(event.net, this.time, event.stopsLeft > 0);
+    if (event.kind === "dropoff") this.boarding?.alight(event.net, this.time, event.stopsLeft);
     if (mine && event.kind === "dropoff") this.scene?.worldView.cheer(this.time);
   }
 
@@ -1143,7 +1143,7 @@ export class Match {
       remotes: [...remotes.values()].map((cab) => ({
         ...cab,
         vip: cab.vip,
-        passenger: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
+        passengers: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       })),
       traffic,
       customers: snapshot?.customers ?? [],

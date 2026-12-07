@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CollisionWorld, PICKUP_RADIUS, type CityData, type Road } from "@taxiworld/shared";
-import { kerbside } from "./kerbside.ts";
+import { kerbGroup, kerbside } from "./kerbside.ts";
 
 function road(overrides: Partial<Road> = {}): Road {
   return {
@@ -136,6 +136,49 @@ describe("kerbside", () => {
           Math.hypot(moved[i]![0] - stops[i]![0], moved[i]![1] - stops[i]![1]),
         ).toBeLessThanOrEqual(PICKUP_RADIUS);
       }
+    });
+  });
+});
+
+describe("kerbGroup", () => {
+  const GAP = 0.8;
+  const kerb = kerbside([100, 0], [road()], open, 0);
+
+  it("is the kerb alone for one rider", () => {
+    expect(kerbGroup(kerb, 1, [road()], open, 0, GAP)).toEqual([kerb]);
+  });
+
+  it("lines a group up along the kerb", () => {
+    const spots = kerbGroup(kerb, 3, [road()], open, 0, GAP);
+    expect(spots).toHaveLength(3);
+    for (const [, y] of spots) expect(y).toBeCloseTo(kerb[1]);
+  });
+
+  it("spaces the members apart", () => {
+    const spots = kerbGroup(kerb, 3, [road()], open, 0, GAP);
+    for (const [i, a] of spots.entries()) {
+      for (const b of spots.slice(i + 1)) {
+        expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThanOrEqual(GAP * 0.9);
+      }
+    }
+  });
+
+  describe("with a wall along the kerb", () => {
+    it("steps around it off the road", () => {
+      const wall = (x: number) => Math.abs(x - kerb[0]) < GAP / 2 || x > kerb[0];
+      const spots = kerbGroup(kerb, 3, [road()], (x) => !wall(x) || x === kerb[0], 0, GAP);
+      expect(spots).toHaveLength(3);
+      for (const [x, y] of spots.slice(1)) {
+        expect(x).toBeLessThan(kerb[0]);
+        expect(Math.abs(y)).toBeGreaterThan(5);
+      }
+    });
+  });
+
+  describe("with nowhere to stand", () => {
+    it("stacks the group on the kerb", () => {
+      const spots = kerbGroup(kerb, 3, [road()], () => false, 0, GAP);
+      expect(spots).toEqual([kerb, kerb, kerb]);
     });
   });
 });

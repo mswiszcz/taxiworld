@@ -106,6 +106,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 - Each later leg is a random landmark with a drop-off point that is not already in the group. Its drop-off point must be `GROUP.legMinDistance` = **150 m** to `GROUP.legMaxDistance` = **700 m** away in a straight line from the previous leg's drop-off. When no landmark fits, the group keeps the legs it has.
 - A group with no later leg becomes `regular`.
 - `stops` sent to clients = 1 + the number of later legs.
+- A group is that many people: `stops` riders wait at the kerb and get in, and one gets out at each drop-off ([[Vehicles and Characters#Passenger]]). Purely visual: the fare is still one customer.
 - The colour is the tier of the straight-line total of all legs (`tripColor`). Each leg is paid on its own straight-line distance.
 
 ### Pickup
