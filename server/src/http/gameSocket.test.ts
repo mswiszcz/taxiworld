@@ -234,7 +234,7 @@ describe("WebSocket /ws", () => {
         throttle: 1,
         steer: 0,
         handbrake: false,
-        dash: false,
+        nitro: false,
       });
       client.send(input);
       await client.next("snapshot", (message) => decodeSnapshot(message).self.lastInputSeq === 1);

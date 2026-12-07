@@ -13,7 +13,7 @@ export interface CarSpec {
   driftGrip: number;
   mass: number;
   radius: number;
-  dashImpulse: number;
+  nitroThrust: number;
 }
 
 export const CAR_IDS = [
@@ -46,7 +46,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 3.5,
     mass: 1.4,
     radius: 2.2,
-    dashImpulse: 12,
+    nitroThrust: 9.6,
   },
   roadster: {
     id: "roadster",
@@ -63,7 +63,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 2.6,
     mass: 1.1,
     radius: 2.1,
-    dashImpulse: 14,
+    nitroThrust: 11.2,
   },
   hatch: {
     id: "hatch",
@@ -80,7 +80,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 4.2,
     mass: 0.9,
     radius: 1.9,
-    dashImpulse: 11,
+    nitroThrust: 8.8,
   },
   float: {
     id: "float",
@@ -97,7 +97,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 3.8,
     mass: 1.2,
     radius: 2.0,
-    dashImpulse: 11,
+    nitroThrust: 8.8,
   },
   tuktuk: {
     id: "tuktuk",
@@ -114,7 +114,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 4.0,
     mass: 0.6,
     radius: 1.5,
-    dashImpulse: 10,
+    nitroThrust: 8,
   },
   icecream: {
     id: "icecream",
@@ -131,7 +131,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 4.6,
     mass: 1.5,
     radius: 2.3,
-    dashImpulse: 13,
+    nitroThrust: 10.4,
   },
   ecar: {
     id: "ecar",
@@ -148,7 +148,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 2.8,
     mass: 1.7,
     radius: 2.1,
-    dashImpulse: 12,
+    nitroThrust: 9.6,
   },
   cabrio: {
     id: "cabrio",
@@ -165,7 +165,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 3.6,
     mass: 1.2,
     radius: 2.1,
-    dashImpulse: 12,
+    nitroThrust: 9.6,
   },
   limo: {
     id: "limo",
@@ -182,7 +182,7 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 3.0,
     mass: 2.0,
     radius: 2.5,
-    dashImpulse: 15,
+    nitroThrust: 12,
   },
   pickup: {
     id: "pickup",
@@ -199,6 +199,6 @@ export const CARS: Record<CarId, CarSpec> = {
     driftGrip: 3.6,
     mass: 2.6,
     radius: 2.4,
-    dashImpulse: 17,
+    nitroThrust: 13.6,
   },
 };

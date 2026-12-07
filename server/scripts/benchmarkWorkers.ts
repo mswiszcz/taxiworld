@@ -45,7 +45,7 @@ const inputTails = Array.from(
   { length: INPUT_VARIANTS },
   () =>
     `,"throttle":${random() < 0.85 ? 1 : -1},"steer":${(random() * 2 - 1).toFixed(3)},` +
-    `"handbrake":${random() < 0.1},"dash":${random() < 0.1}}`,
+    `"handbrake":${random() < 0.1},"nitro":${random() < 0.1}}`,
 );
 const USE_ITEM = '{"t":"useItem"}';
 

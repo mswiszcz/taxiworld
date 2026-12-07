@@ -70,7 +70,7 @@ export class CabFeel {
       );
     }
     if (fx.onset) this.scene.camera.kick(...BOOST_KICK);
-    if (fx.dashed) this.sound.cue("whoosh");
+    if (fx.ignited) this.sound.cue("whoosh");
     return fx;
   }
 

@@ -235,7 +235,7 @@ Source of the requirements: `docs/superpowers/specs/2026-12-03-crazygames-sdk-re
 
 ### Metadata
 
-- [ ] **Description** and **controls** text. Controls: drive with WASD or arrow keys, handbrake for drifts, Dash, Q to use an item, Enter for the next shift, **P** (or Esc) for the menu, M for the minimap size (mute is in the pause menu), C for the camera, G for the guide arrow. The full list is the pause menu's controls table (`CONTROLS` in `client/src/ui/hud.ts`).
+- [ ] **Description** and **controls** text. Controls: drive with WASD or arrow keys, handbrake for drifts, hold Shift for nitro, Q to use an item, Enter for the next shift, **P** (or Esc) for the menu, M for the minimap size (mute is in the pause menu), C for the camera, G for the guide arrow. The full list is the pause menu's controls table (`KEYBOARD_CONTROLS` in `client/src/game/menuContext.ts`).
 - [ ] **Lobby size** to submit with the build: private parties hold up to **8 humans** (`PARTY.maxHumans`, `shared/src/party.ts`); public play is up to 100 players per world (`MAX_PLAYERS_PER_WORLD`).
 - [ ] **Progress saving.** Choose the option that you link to your **own backend through the User module**. Do not choose the Data module: progress lives in our Postgres, tied to the CrazyGames `userId` (`user_identities`).
 - [ ] The game is PEGI 12 compliant and has no cross-promotion links.

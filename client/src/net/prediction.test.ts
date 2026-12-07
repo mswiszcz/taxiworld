@@ -46,12 +46,12 @@ const world = new CollisionWorld({
 });
 
 function input(overrides: Partial<DriveInput> = {}): DriveInput {
-  return { throttle: 1, steer: 0.4, handbrake: false, dash: false, ...overrides };
+  return { throttle: 1, steer: 0.4, handbrake: false, nitro: false, ...overrides };
 }
 
 function snapshotOf(car: CarState): ServerCarState {
-  const { x, y, z, heading, vx, vy, drifting, airborne, nitro } = car;
-  return { x, y, z, heading, vx, vy, drifting, airborne, nitro };
+  const { x, y, z, heading, vx, vy, drifting, airborne, nitro, boosting } = car;
+  return { x, y, z, heading, vx, vy, drifting, airborne, nitro, boosting };
 }
 
 class ServerCab {
@@ -74,7 +74,7 @@ class ServerCab {
 }
 
 const start = createCarState([0, 0], 0, world);
-const dash = input({ steer: 0, dash: true });
+const burn = input({ steer: 0, nitro: true });
 const cruise = input({ steer: 0 });
 const origin = snapshotOf(start);
 
@@ -198,31 +198,24 @@ describe("CarPredictor", () => {
   describe("with nitro", () => {
     it("takes the server's nitro, then replays", () => {
       const predictor = new CarPredictor(spec, world, origin);
-      const inputs = [cruise, dash, ...Array.from({ length: 40 }, () => cruise), dash, cruise];
+      const inputs = [cruise, ...Array.from({ length: 30 }, () => burn), cruise];
       inputs.forEach((step, i) => predictor.applyInput(i + 1, step));
       const server = new ServerCab(start).run(inputs.slice(0, 10));
       server.car.nitro = 0.5;
       predictor.reconcile(snapshotOf(server.car), 10, []);
       const expected = server.run(inputs.slice(10)).car;
       expect(predictor.state.nitro).toBeCloseTo(expected.nitro, 9);
-      expect(predictor.state.nitro).toBeLessThan(0.5 - NITRO.dashCost + 0.1);
+      expect(predictor.state.nitro).toBeLessThan(0.5);
     });
 
-    it("refuses a dash below one charge", () => {
-      const low = { ...origin, nitro: NITRO.dashCost / 2 };
+    it("adopts the server's burn", () => {
+      const low = { ...origin, nitro: NITRO.igniteMin / 2 };
       const predictor = new CarPredictor(spec, world, low);
-      predictor.applyInput(1, dash);
-      expect(predictor.state.dashCooldown).toBe(0);
-      expect(predictor.state.nitro).toBeCloseTo(
-        NITRO.dashCost / 2 + NITRO.regenPerSecond * TICK_DT,
-        9,
-      );
-    });
-
-    it("spends a charge on a dash", () => {
-      const predictor = new CarPredictor(spec, world, origin);
-      predictor.applyInput(1, dash);
-      expect(predictor.state.nitro).toBeCloseTo(1 - NITRO.dashCost, 2);
+      for (let seq = 1; seq <= 6; seq++) predictor.applyInput(seq, burn);
+      expect(predictor.state.boosting).toBe(false);
+      predictor.reconcile({ ...low, boosting: true }, 3, []);
+      expect(predictor.state.boosting).toBe(true);
+      expect(predictor.state.nitro).toBeLessThan(NITRO.igniteMin / 2);
     });
   });
 });

@@ -530,7 +530,7 @@ describe("TrafficLead", () => {
 
 describe("TrafficLead with the real predictor", () => {
   const spec = CARS.cabbie;
-  const drive: DriveInput = { throttle: 1, steer: 0, handbrake: false, dash: false };
+  const drive: DriveInput = { throttle: 1, steer: 0, handbrake: false, nitro: false };
 
   interface Pass {
     trafficX: number;

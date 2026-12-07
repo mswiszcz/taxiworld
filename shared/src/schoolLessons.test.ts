@@ -205,17 +205,11 @@ describe("school lessons on the school level", () => {
 });
 
 const jumpDriver =
-  (throttle: number, dashTick: number | null): Driver =>
-  (_car, _run, _spec, tick) => ({ ...IDLE_INPUT, throttle, dash: tick === dashTick });
+  (throttle: number, nitro: boolean): Driver =>
+  () => ({ ...IDLE_INPUT, throttle, nitro });
 
-function jumpScore(spec: CarSpec, throttle: number, dashTick: number | null = null): number {
-  return drive(jump, spec, jumpDriver(throttle, dashTick)).run.score ?? 0;
-}
-
-function bestDashScore(spec: CarSpec): number {
-  let best = 0;
-  for (let tick = 0; tick < 4 / TICK_DT; tick++) best = Math.max(best, jumpScore(spec, 1, tick));
-  return best;
+function jumpScore(spec: CarSpec, throttle: number, nitro = false): number {
+  return drive(jump, spec, jumpDriver(throttle, nitro)).run.score ?? 0;
 }
 
 describe("Bridge Jump driven with real physics", () => {
@@ -223,7 +217,7 @@ describe("Bridge Jump driven with real physics", () => {
     const spec = CARS[id];
 
     it("launches and lands at full throttle", () => {
-      const { events } = drive(jump, spec, jumpDriver(1, null));
+      const { events } = drive(jump, spec, jumpDriver(1, false));
       expect(events).toEqual(["launch", "landed"]);
     });
 
@@ -231,8 +225,8 @@ describe("Bridge Jump driven with real physics", () => {
       expect(starsFor(jump, jumpScore(spec, 1))).toBe(2);
     });
 
-    it("earns three stars with a timed dash", () => {
-      expect(starsFor(jump, bestDashScore(spec))).toBe(3);
+    it("earns three stars holding nitro", () => {
+      expect(starsFor(jump, jumpScore(spec, 1, true))).toBe(3);
     });
 
     it("falls short at half throttle", () => {
@@ -245,11 +239,11 @@ interface FareStyle {
   brakeShare: number;
   brakeMargin: number;
   cornerSlowdown: number;
-  dash: boolean;
+  nitro: boolean;
 }
 
-const MEDIOCRE: FareStyle = { brakeShare: 0.5, brakeMargin: 3, cornerSlowdown: 0.3, dash: false };
-const EXPERT: FareStyle = { brakeShare: 0.9, brakeMargin: 1.5, cornerSlowdown: 0.5, dash: true };
+const MEDIOCRE: FareStyle = { brakeShare: 0.5, brakeMargin: 3, cornerSlowdown: 0.3, nitro: false };
+const EXPERT: FareStyle = { brakeShare: 0.95, brakeMargin: 1.5, cornerSlowdown: 0.5, nitro: true };
 
 const fareDriver =
   (style: FareStyle): Driver =>
@@ -261,16 +255,12 @@ const fareDriver =
     const stopping = Math.sqrt(
       2 * style.brakeShare * spec.braking * Math.max(0, distance - style.brakeMargin),
     );
-    const wanted =
-      Math.min(spec.maxSpeed, stopping) * Math.max(style.cornerSlowdown, Math.cos(error));
+    const top = style.nitro ? spec.maxSpeed * 1.25 : spec.maxSpeed;
+    const wanted = Math.min(top, stopping) * Math.max(style.cornerSlowdown, Math.cos(error));
     const forward = forwardSpeedOf(car);
     const throttle = forward < wanted ? 1 : forward > wanted + 1 && forward > 0.5 ? -1 : 0;
-    return {
-      ...IDLE_INPUT,
-      throttle,
-      steer: clampSteer(2 * error),
-      dash: style.dash && distance > 50 && Math.abs(error) < 0.1,
-    };
+    const nitro = style.nitro && throttle === 1 && Math.abs(error) < 0.5;
+    return { ...IDLE_INPUT, throttle, steer: clampSteer(2 * error), nitro };
   };
 
 describe("Three Fares driven with real physics", () => {
@@ -460,8 +450,8 @@ describe("with smashable props on the level", () => {
   describe.each(CAR_IDS)("with the %s on a scripted run", (id) => {
     const spec = CARS[id];
     const runs: [string, Lesson, Driver][] = [
-      ["full-throttle jump", jump, jumpDriver(1, null)],
-      ["half-throttle jump", jump, jumpDriver(0.5, null)],
+      ["full-throttle jump", jump, jumpDriver(1, false)],
+      ["half-throttle jump", jump, jumpDriver(0.5, false)],
       ["plain fares", fares, fareDriver(MEDIOCRE)],
       ["sharp fares", fares, fareDriver(EXPERT)],
       ["straight slalom", slalom, centreLine],

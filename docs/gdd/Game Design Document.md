@@ -69,7 +69,7 @@ New York's signature: dense traffic, hoops over the avenue, combo counter. The l
 Our first city and the closest target: Westminster, the Eye, a double-decker, a passenger leaping into the cab, drift smoke, minimap.
 
 ![[sf-dropoff.png]]
-Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is built: the nitro meter extends Dash ([[Game Rules#Nitro]]).
+Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is built: hold the nitro control to burn for extra speed, and style driving refills the meter ([[Game Rules#Nitro]]).
 
 Art detail: [[Art Direction]].
 
@@ -337,18 +337,18 @@ Content policy for paid ads (not yet enforced in code): no gambling, alcohol, to
 
 Desktop and mobile web are both first-class (**current design**). Keyboard, gamepad and touch all work at once. Bindings: [[Client#Controls]].
 
-| Action           | Role in play                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                                             |
-| Steer            | Analogue on gamepad and touch                                                                                                       |
-| Handbrake        | Starts drifts                                                                                                                       |
-| Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]).                      |
-| Use item         | Fires the held parcel item                                                                                                          |
-| Next shift       | Enter / Start / tap                                                                                                                 |
-| Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]). |
+| Action           | Role in play                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                                               |
+| Steer            | Analogue on gamepad and touch                                                                                                         |
+| Handbrake        | Starts drifts                                                                                                                         |
+| Nitro            | Hold to burn for extra speed, paid from the nitro meter. Drifts, close shaves, air time and smashes refill it ([[Game Rules#Nitro]]). |
+| Use item         | Fires the held parcel item                                                                                                            |
+| Next shift       | Enter / Start / tap                                                                                                                   |
+| Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]).   |
 
-- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
-- **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
+- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to burn nitro and drift.
+- **Touch:** a floating stick on the left, DRIFT, NITRO and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
 - **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. The small and medium discs turn with the driving direction and tilt away from the driver; full and see-through stay north-up. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
 
 ## HUD and feel
@@ -368,7 +368,7 @@ The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, pun
 | Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                                                                      |
 | Pause menu (Esc)              | How to play, controls, settings (camera, GPS, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock                                     |
 
-Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
+Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, a nitro ignition and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 
 Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Characters]], [[City and Landmarks]].
 
@@ -376,7 +376,7 @@ Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Charact
 
 - **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. Energetic, upbeat arcade music.
 - Music sits under the action and ducks for the big moments (pickup horn, drop-off ka-ching, GO!, grade slam).
-- Every style action has a sound: engine, tyre screech on drifts, dash whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
+- Every style action has a sound: engine, tyre screech on drifts, nitro whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
 - Current sound recipes: [[Game Feel#Audio]].
 
 ## Legal

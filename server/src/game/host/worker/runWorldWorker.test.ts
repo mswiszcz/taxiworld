@@ -35,7 +35,7 @@ import { runWorldWorker } from "./runWorldWorker.ts";
 const quiet: WorkerWorldOptions = { day: TEST_DAY, botTarget: 0, adBonus: false };
 const yesterday: WorkerWorldOptions = { ...quiet, day: TEST_YESTERDAY };
 const party = { roundSeconds: 1, hardCapSeconds: 2, countdownSeconds: 0, sharedClock: false };
-const input = { t: "input", throttle: 1, steer: 0, handbrake: false, dash: false };
+const input = { t: "input", throttle: 1, steer: 0, handbrake: false, nitro: false };
 const BARRIER = -1;
 
 let ports: MessagePort[] = [];

@@ -28,6 +28,7 @@ const SELF: SelfState = {
   ranked: 1,
   lastInputSeq: 0,
   nitro: 1,
+  boosting: false,
   wallet: 0,
   mission: null,
 };

@@ -84,7 +84,7 @@ import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler, type Action } from "../input/mapping.ts";
+import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
@@ -551,7 +551,7 @@ export class Match {
     }
     const traffic = this.trafficTrack?.observe(snapshot.tick, snapshot.traffic) ?? [];
     if (own && this.world && this.spec) {
-      const server = { ...own, nitro: snapshot.self.nitro };
+      const server = { ...own, nitro: snapshot.self.nitro, boosting: snapshot.self.boosting };
       if (this.predictor) {
         this.predictor.setTraffic(traffic);
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
@@ -1038,9 +1038,7 @@ export class Match {
       this.accumulator -= TICK_DT;
       const held =
         locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
-      const input = held
-        ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
-        : this.sampler.sample();
+      const input = held ? lockedInput(this.sampler.sample()) : this.sampler.sample();
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
@@ -1195,7 +1193,7 @@ export class Match {
         handbrake: this.lastInput.handbrake,
         airborne: state?.airborne ?? false,
         airTime: state?.airTime ?? 0,
-        dashCooldown: state?.dashCooldown ?? 0,
+        boosting: state?.boosting ?? false,
         turbo,
       },
       dt,
@@ -1414,7 +1412,7 @@ export class Match {
       this.passengerName = undefined;
     }
     const nitro = this.predictor
-      ? this.nitroGauge.update(this.predictor.state.nitro, dt)
+      ? this.nitroGauge.update(this.predictor.state.nitro, this.predictor.state.boosting, dt)
       : undefined;
     const party = this.setup.party;
     const partyRows = party?.board();
@@ -1476,7 +1474,7 @@ export class Match {
     );
     hud.setBanner(this.bannerText());
     this.touch?.setItem(self?.item ?? null);
-    this.touch?.setDashReady(nitro ? nitro.ready : true);
+    this.touch?.setNitroReady(nitro ? nitro.ready : true);
   }
 
   private hudMode(self: SelfState | undefined): HudMode {

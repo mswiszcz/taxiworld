@@ -82,7 +82,7 @@ export type ServerCarState = Pick<
   CarView,
   "x" | "y" | "z" | "heading" | "vx" | "vy" | "drifting" | "airborne"
 > &
-  Pick<CarState, "nitro">;
+  Pick<CarState, "nitro" | "boosting">;
 
 export class CarPredictor {
   private car: CarState;
@@ -258,6 +258,7 @@ export class CarPredictor {
       airTime: airborne ? hidden.airTime : 0,
       drifting: server.drifting,
       nitro: server.nitro,
+      boosting: server.boosting,
     };
   }
 

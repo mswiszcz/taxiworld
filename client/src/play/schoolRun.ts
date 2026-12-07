@@ -540,7 +540,7 @@ export class SchoolRun {
         handbrake: input.handbrake,
         airborne: car.airborne,
         airTime: car.airTime,
-        dashCooldown: car.dashCooldown,
+        boosting: car.boosting,
         turbo: false,
       },
       dt,
@@ -590,7 +590,7 @@ export class SchoolRun {
           },
     );
     this.audio.sound.tick();
-    touch.setDashReady(this.nitro.update(car.nitro, dt).ready);
+    touch.setNitroReady(this.nitro.update(car.nitro, car.boosting, dt).ready);
   }
 }
 

@@ -43,7 +43,7 @@ export const inputSchema = z.object({
   throttle: z.number().min(-1).max(1),
   steer: z.number().min(-1).max(1),
   handbrake: z.boolean(),
-  dash: z.boolean(),
+  nitro: z.boolean(),
 });
 export type InputMessage = z.infer<typeof inputSchema>;
 
@@ -267,6 +267,7 @@ export interface SelfState {
   ranked: number;
   lastInputSeq: number;
   nitro: number;
+  boosting: boolean;
   wallet: number;
   mission: null | {
     id: string;

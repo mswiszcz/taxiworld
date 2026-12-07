@@ -20,7 +20,7 @@ const cruising: CabFxInput = {
   handbrake: false,
   airborne: false,
   airTime: 0,
-  dashCooldown: 0,
+  boosting: false,
   turbo: false,
 };
 
@@ -66,12 +66,12 @@ describe("boost onset", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  describe("with a dash", () => {
-    const dash = { ...cruising, dashCooldown: 1 };
+  describe("with a nitro burn", () => {
+    const burn = { ...cruising, boosting: true };
 
     it("starts every cue on the frame it starts", () => {
       const { step, kick } = drive(false);
-      const first = step(dash);
+      const first = step(burn);
       expect(kick).toHaveBeenCalledTimes(1);
       expect(first.pop).toBe(1);
       expect(first.cues.hudBoost).toBe(true);
@@ -82,14 +82,22 @@ describe("boost onset", () => {
 
     it("fires the pop and kick once", () => {
       const { step, kick } = drive(false);
-      step(dash);
-      const second = step(dash);
+      step(burn);
+      const second = step(burn);
       expect(kick).toHaveBeenCalledTimes(1);
       expect(second.pop).toBeLessThan(1);
     });
+
+    it("holds every cue for the whole burn", () => {
+      const { step } = drive(false);
+      let seen = step(burn);
+      for (let frame = 1; frame < 180; frame++) seen = step(burn);
+      expect(seen.cues).toMatchObject({ hudBoost: true, grade: 1, speedLines: 1 });
+      expect(seen.blur).toBeGreaterThan(0);
+    });
   });
 
-  describe("with a nitro boost", () => {
+  describe("with Turbo Tea", () => {
     const nitro = { ...cruising, turbo: true };
 
     it("starts every cue on the frame it starts", () => {
@@ -111,11 +119,11 @@ describe("boost onset", () => {
       expect(seen.cues.speedLines).toBe(1);
     });
 
-    it("kicks again for nitro in a dash", () => {
+    it("kicks again for turbo in a burn", () => {
       const { step, kick } = drive(false);
-      step({ ...cruising, dashCooldown: 1 });
-      step({ ...cruising, dashCooldown: 0.9 });
-      step({ ...cruising, dashCooldown: 0.8, turbo: true });
+      step({ ...cruising, boosting: true });
+      step({ ...cruising, boosting: true });
+      step({ ...cruising, boosting: true, turbo: true });
       expect(kick).toHaveBeenCalledTimes(2);
     });
   });

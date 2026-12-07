@@ -568,7 +568,7 @@ describe("Traffic", () => {
       predictor.setTraffic([
         { ...car.state, id: car.id, turn: 0, slowing: 0, lift: 0, knocked: false },
       ]);
-      const input = { throttle: 0, steer: 0, handbrake: false, dash: false };
+      const input = { throttle: 0, steer: 0, handbrake: false, nitro: false };
       predictor.applyInput(1, input);
       stepCar(server, input, spec, world, DT);
       city.step(DT);

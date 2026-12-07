@@ -25,7 +25,7 @@ const drifting: CabFx = {
   smokeRate: 34,
   sparkRate: 120,
   skidding: true,
-  dashed: false,
+  ignited: false,
   onset: false,
   landedAfter: 0,
   boost: false,

@@ -84,7 +84,7 @@ describe("shift economy", () => {
       const { events, nitroBeforeTip } = passNear(sim, cab);
       expect(ofKind(events, "tip")).toHaveLength(1);
       const regen = NITRO.regenPerSecond * TICK_DT;
-      expect(cab.car.nitro).toBeCloseTo(nitroBeforeTip + regen + NITRO.tipRefill, 6);
+      expect(cab.car.nitro).toBeCloseTo(nitroBeforeTip + regen + NITRO.styleRefill, 6);
       expect(sim.selfState(cab).nitro).toBe(cab.car.nitro);
     });
 
