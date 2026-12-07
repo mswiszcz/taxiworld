@@ -60,17 +60,19 @@ function feelFor() {
 }
 
 describe("CabFeel boost onset", () => {
-  describe("when a dash starts", () => {
-    it("kicks the camera once and whooshes", () => {
+  describe("when a burn is held", () => {
+    it("kicks and whooshes once", () => {
       const { feel, kick, cue } = feelFor();
-      feel.update(pose, { ...cruising, boosting: true }, DT, 0, 0);
-      feel.update(pose, { ...cruising, boosting: true }, DT, 0, 0);
+      for (let frame = 0; frame < 180; frame++) {
+        feel.update(pose, { ...cruising, boosting: true }, DT, 0, 0);
+      }
       expect(kick).toHaveBeenCalledTimes(1);
+      expect(cue).toHaveBeenCalledTimes(1);
       expect(cue).toHaveBeenCalledWith("whoosh");
     });
   });
 
-  describe("when a nitro boost starts without a dash", () => {
+  describe("when turbo starts without a burn", () => {
     it("kicks the camera on that frame", () => {
       const { feel, kick, cue } = feelFor();
       const fx = feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);

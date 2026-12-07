@@ -46,7 +46,7 @@ export const SCHOOL_MENU: MenuContext = {
 const KEYBOARD_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "W A S D / arrows · RT/LT + stick" },
   { action: "Handbrake", keys: "Space · B" },
-  { action: "Crazy Dash", keys: "Shift · X" },
+  { action: "Nitro", keys: "Hold Shift · X" },
   { action: "Use item", keys: "Q · Y", needs: "items" },
   { action: "Next shift", keys: "Enter · Start", needs: "nextShift" },
   { action: "Retry lesson", keys: "R", needs: "retry" },
@@ -59,7 +59,7 @@ const KEYBOARD_CONTROLS: readonly ControlRow[] = [
 const TOUCH_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "Left thumb: drag anywhere on the left half" },
   { action: "Handbrake", keys: "Hold DRIFT" },
-  { action: "Crazy Dash", keys: "Tap DASH" },
+  { action: "Nitro", keys: "Hold NITRO" },
   { action: "Use item", keys: "Tap ITEM", needs: "items" },
   { action: "Menu", keys: "Pause button, top right" },
 ];

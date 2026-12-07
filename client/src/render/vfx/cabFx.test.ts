@@ -103,18 +103,55 @@ describe("CabFxTracker", () => {
     });
   });
 
-  describe("when dashing", () => {
-    it("fires once as the burn starts", () => {
+  describe("when burning nitro for 3 s", () => {
+    const burn = () => {
       const tracker = new CabFxTracker();
-      expect(tracker.update({ ...cruising, boosting: true }, DT).dashed).toBe(true);
-      expect(tracker.update({ ...cruising, boosting: true }, DT).dashed).toBe(false);
+      const frames = Array.from({ length: 180 }, () =>
+        tracker.update({ ...cruising, boosting: true }, DT),
+      );
+      return { tracker, frames };
+    };
+
+    it("boosts on every update", () => {
+      expect(burn().frames.every((fx) => fx.boost)).toBe(true);
     });
 
-    it("boosts briefly then stops", () => {
+    it("ignites once", () => {
+      const { frames } = burn();
+      expect(frames.filter((fx) => fx.ignited)).toHaveLength(1);
+      expect(frames.filter((fx) => fx.onset)).toHaveLength(1);
+    });
+
+    it("keeps the full trail and lines", () => {
+      const last = burn().frames.at(-1)!;
+      expect(last.trailReach).toBe(10);
+      expect(last.speedLines).toBeCloseTo(0.7);
+    });
+  });
+
+  describe("when the burn is released", () => {
+    const release = () => {
+      const tracker = new CabFxTracker();
+      for (let frame = 0; frame < 60; frame++) tracker.update({ ...cruising, boosting: true }, DT);
+      return Array.from({ length: 30 }, () => tracker.update(cruising, DT));
+    };
+
+    it("stops boosting at once", () => {
+      expect(release()[0]!.boost).toBe(false);
+    });
+
+    it("eases the trail and lines out", () => {
+      const after = release();
+      expect(after[0]!.trailReach).toBeGreaterThan(0);
+      expect(after[0]!.speedLines).toBeGreaterThan(0);
+      expect(after.at(-1)).toMatchObject({ trailReach: 0, speedLines: 0 });
+    });
+
+    it("ignites again on the next burn", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, boosting: true }, DT);
-      expect(tracker.update({ ...cruising, boosting: true }, 0.2).boost).toBe(true);
-      expect(tracker.update({ ...cruising, boosting: false }, 0.5).boost).toBe(false);
+      tracker.update(cruising, DT);
+      expect(tracker.update({ ...cruising, boosting: true }, DT).ignited).toBe(true);
     });
   });
 
@@ -130,14 +167,6 @@ describe("CabFxTracker", () => {
       const fx = new CabFxTracker().update({ ...cruising, speed: 40 }, DT);
       expect(fx.trailReach).toBe(5);
       expect(fx.speedLines).toBeGreaterThan(0);
-    });
-  });
-
-  describe("when dashing at low speed", () => {
-    it("earns the full trail till boost ends", () => {
-      const tracker = new CabFxTracker();
-      expect(tracker.update({ ...cruising, boosting: true }, DT).trailReach).toBe(10);
-      expect(tracker.update({ ...cruising, boosting: false }, 0.7).trailReach).toBe(0);
     });
   });
 
@@ -160,12 +189,12 @@ describe("CabFxTracker", () => {
       expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(false);
     });
 
-    it("flags a dash as an onset", () => {
+    it("flags an ignition as an onset", () => {
       const fx = new CabFxTracker().update({ ...cruising, boosting: true }, DT);
-      expect(fx).toMatchObject({ dashed: true, boost: true, onset: true });
+      expect(fx).toMatchObject({ ignited: true, boost: true, onset: true });
     });
 
-    it("flags a dash during boost again", () => {
+    it("flags an ignition during turbo", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, turbo: true }, DT);
       expect(tracker.update({ ...cruising, turbo: true, boosting: true }, DT).onset).toBe(true);
@@ -176,8 +205,8 @@ describe("CabFxTracker", () => {
     });
   });
 
-  describe("when a nitro starts in the tail of a dash", () => {
-    it("flags an onset for the nitro", () => {
+  describe("when turbo starts during a burn", () => {
+    it("flags an onset for the turbo", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, boosting: true }, DT);
       expect(tracker.update({ ...cruising, boosting: true, turbo: true }, DT).onset).toBe(true);

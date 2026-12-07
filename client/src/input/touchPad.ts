@@ -4,7 +4,7 @@ export const STICK_RADIUS = 60;
 export const JOYSTICK_DEAD_ZONE = 0.12;
 export const STEER_CURVE = 1.4;
 
-export type TouchButton = "drift" | "dash" | "item" | "pause";
+export type TouchButton = "drift" | "nitro" | "item" | "pause";
 
 const BUTTON_COMMANDS: Partial<Record<TouchButton, Action>> = { item: "useItem", pause: "menu" };
 
@@ -102,7 +102,7 @@ export class TouchPad implements ControlSource {
       throttle: axes?.throttle ?? 0,
       steer: axes?.steer ?? 0,
       handbrake: held.has("drift"),
-      dashHeld: held.has("dash"),
+      nitroHeld: held.has("nitro"),
     };
   }
 
