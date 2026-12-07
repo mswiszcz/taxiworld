@@ -31,7 +31,10 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 
 - Fare colour: customers no longer wear the fare colour on their shirt (rule 6); ring and marker carry it.
 - `PASSENGER_HIP` 0.66 → 0.74 (pack hips at 0.765–0.803 m).
-- Byte budgets (`totalBytes`, group `vehicles and characters`) will likely be exceeded; the lead raises them at merge from the workers' measured bytes.
+- `totalBytes` raised 3,932,160 → 4,325,376 at merge (measured 4,195,942 after T1–T3).
+- Props and trees use `T_SimpligonUniverse_02_A_01`, the same image as the characters: `pack_props` and `pack_characters` are duplicate files (378 KB each). Merge into one set in cleanup.
+- Pack trees are smaller (4.2–5.75 m vs 5–10.3 m) and darker green than ours; pack bollard is a 0.15 m wooden post, pack lamp 3.68 m vs 4.72 m. User to judge London fit.
+- `scatter.ts` `CANOPY_HALF_WIDTH` 2.5–2.9 m now wider than pack crowns (~2.1 m).
 - London localisation of the vehicle atlas (NYC plates, US signs) after the trial is judged.
 - Encrypted model pack (licence) after the trial is judged.
 
@@ -52,3 +55,4 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | 2   | opus  | recon | texture route A vs B                           | 2 min     | accurate |                                                                                                        |
 | 3   | opus  | impl  | T1 traffic                                     | ~35 min   | fixed    | black tail-lamp segments: back-facing lamp faces culled (worker miss); report truncated at 3,000 chars |
 | 4   | opus  | impl  | T2 crowd                                       | ~45 min   | clean    | kept pack skin weights (36→18 bones); report truncated at 3,000 chars                                  |
+| 5   | opus  | impl  | T3 props and trees                             | ~50 min   | clean    | re-bake touched 21 other prop GLBs' UVs (forced, reported)                                             |
