@@ -16,12 +16,12 @@ import { WARM_HIDDEN } from "../warmHidden.ts";
 const RISE_PER_SECOND = 20;
 const FALL_PER_SECOND = 4;
 const POP_SECONDS = 0.2;
-const LENGTH = { min: 1, max: 2.2, pop: 1 } as const;
-const CORE_SHARE = 0.55;
+const LENGTH = { min: 1, max: 2.2, pop: 1, cap: 2.8 } as const;
+const CORE_SHARE = 0.8;
 const RIM_RADIUS = 0.3;
-const CORE_RADIUS = 0.12;
+const CORE_RADIUS = 0.15;
 const CONE_SEGMENTS = { around: 8, along: 2 } as const;
-const CORE_COLORS = { base: "#e8ffff", tip: "#7fe0ff" } as const;
+const CORE_COLORS = { base: "#e8ffff", tip: "#1a8cff" } as const;
 const RIM_COLORS = { base: "#1fb8ff", tip: "#1030ff" } as const;
 type ConeMesh = InstancedMesh<BufferGeometry, MeshBasicMaterial>;
 const UP = new Vector3(0, 1, 0);
@@ -35,7 +35,8 @@ export function flameLength(
   const steady = reducedMotion ? 0 : flicker;
   const middle = (LENGTH.min + LENGTH.max) / 2;
   const swing = (LENGTH.max - LENGTH.min) / 2;
-  return strength * (middle + swing * steady) + (reducedMotion ? 0 : pop * LENGTH.pop * strength);
+  const popped = reducedMotion ? 0 : pop * LENGTH.pop * strength;
+  return Math.min(LENGTH.cap, strength * (middle + swing * steady) + popped);
 }
 
 function flicker(clock: number, phase: number): number {

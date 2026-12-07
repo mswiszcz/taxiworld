@@ -3422,7 +3422,7 @@ html.touch .speedo-unit {
 }
 
 html.touch .is-boost .speedo-value {
-  color: var(--taxi);
+  color: var(--cyan);
 }
 
 html.touch .hud-nitro {

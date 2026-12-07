@@ -76,6 +76,10 @@ describe("flameLength", () => {
     expect(long).toBeGreaterThan(short);
   });
 
+  it("never passes the cap, even popping at the longest flicker", () => {
+    expect(flameLength(1, 1, 1, false)).toBeLessThanOrEqual(2.8);
+  });
+
   it("grows with the pop", () => {
     expect(flameLength(1, 1, 0, false)).toBeGreaterThan(flameLength(1, 0, 0, false));
   });

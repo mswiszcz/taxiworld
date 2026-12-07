@@ -354,7 +354,7 @@ Smash effects must not compile shaders or upload textures mid-drive. Before the 
 Idle effect systems cost nothing per frame:
 
 - `ChunkPool` keeps its mesh visible and draws `count` instances, so its lit program exists from the first frame. It starts with one zero-scale primer instance, drawn by the warm-up frame so the GPU pipeline is built before the first smash, and dropped on the first update. While chunks live it uploads only the live range of the matrix and colour buffers; with none alive it skips the update.
-- `Particles.points` is hidden (and not drawn) while nothing is alive; it is flagged `WARM_HIDDEN` so the first use does not hitch. `CabEffects` does the same for its coin and confetti pools.
+- `Particles.points` and the `SparkStreaks` mesh are hidden (and not drawn) while nothing is alive; both are flagged `WARM_HIDDEN` so the first use does not hitch, and an emit shows them at once, so it does not matter whether it runs before or after the frame's `update`.
 - `Particles.update` returns at once when nothing is alive and nothing was emitted since the last update; the frame a last spark dies uploads once more to clear it.
 - `SoftPoints` (coins, confetti in `CabEffects`) works the same way, and while puffs live it uploads only the slot range from the first to the last live puff.
 - `CityView.setPropBroken` uploads only the changed prop's matrix (`setInstanceMatrix` adds a 16-float update range).

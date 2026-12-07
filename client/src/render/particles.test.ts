@@ -81,6 +81,14 @@ describe("Particles drawing", () => {
     });
   });
 
+  describe("when emitted without an update before the render", () => {
+    it("is already drawn", () => {
+      const particles = new Particles(4);
+      particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", 1);
+      expect(particles.points.visible).toBe(true);
+    });
+  });
+
   describe("while sparks live", () => {
     it("is drawn until the last one dies", () => {
       const particles = new Particles(4);

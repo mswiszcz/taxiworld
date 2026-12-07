@@ -11,18 +11,20 @@ import {
 import { WARM_HIDDEN } from "../warmHidden.ts";
 
 const GRAVITY = 16;
-const STREAK_SECONDS = 0.07;
-const MIN_LENGTH = 0.14;
-const THICKNESS = 0.055;
+const STREAK_SECONDS = 0.04;
+const MAX_LENGTH = 0.5;
+const MIN_LENGTH = 0.08;
+const THICKNESS = 0.02;
 const SHRINK_SECONDS = 0.12;
-const HOT = new Color("#fff3b0");
+const HOT = new Color(2.6, 2.3, 1.6);
 const COOL_AT = 0.4;
-const WARM = new Color("#ff8a00");
+const WARM = new Color("#ff7a10");
+const MIN_SPEED = 1e-4;
 const FORWARD = new Vector3(0, 0, 1);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
 export function streakLength(speed: number): number {
-  return Math.max(MIN_LENGTH, speed * STREAK_SECONDS);
+  return Math.min(MAX_LENGTH, Math.max(MIN_LENGTH, speed * STREAK_SECONDS));
 }
 
 export class SparkStreaks {
@@ -30,6 +32,7 @@ export class SparkStreaks {
   private readonly positions: Float32Array;
   private readonly velocities: Float32Array;
   private readonly floors: Float32Array;
+  private readonly sizes: Float32Array;
   private readonly life: Float32Array;
   private readonly maxLife: Float32Array;
   private readonly matrix = new Matrix4();
@@ -46,6 +49,7 @@ export class SparkStreaks {
     this.positions = new Float32Array(capacity * 3);
     this.velocities = new Float32Array(capacity * 3);
     this.floors = new Float32Array(capacity);
+    this.sizes = new Float32Array(capacity).fill(1);
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity).fill(1);
     this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), capacity);
@@ -76,11 +80,19 @@ export class SparkStreaks {
     vz: number,
     life: number,
     floor: number,
+    size = 1,
   ): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
-    this.positions.set([x, y, z], i * 3);
-    this.velocities.set([vx, vy, vz], i * 3);
+    const k = i * 3;
+    this.positions[k] = x;
+    this.positions[k + 1] = y;
+    this.positions[k + 2] = z;
+    this.velocities[k] = vx;
+    this.velocities[k + 1] = vy;
+    this.velocities[k + 2] = vz;
+    this.sizes[i] = size;
+    this.mesh.visible = true;
     this.floors[i] = floor;
     this.life[i] = life;
     this.maxLife[i] = life;
@@ -133,10 +145,15 @@ export class SparkStreaks {
     const vy = this.velocities[k + 1]!;
     const vz = this.velocities[k + 2]!;
     const speed = Math.hypot(vx, vy, vz);
-    this.direction.set(vx / speed, vy / speed, vz / speed);
-    this.orientation.setFromUnitVectors(FORWARD, this.direction);
+    if (speed > MIN_SPEED) {
+      this.direction.set(vx / speed, vy / speed, vz / speed);
+      this.orientation.setFromUnitVectors(FORWARD, this.direction);
+    } else {
+      this.orientation.identity();
+    }
     const shrink = Math.min(1, remaining / SHRINK_SECONDS);
-    this.size.set(THICKNESS * shrink, THICKNESS * shrink, streakLength(speed) * shrink);
+    const width = THICKNESS * this.sizes[i]! * shrink;
+    this.size.set(width, width, streakLength(speed) * shrink);
     this.position.set(this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
     this.matrix.compose(this.position, this.orientation, this.size);
     this.mesh.setMatrixAt(i, this.matrix);

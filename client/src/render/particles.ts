@@ -90,6 +90,7 @@ export class Particles {
     this.maxLife[i] = life;
     this.weight[i] = weight;
     this.pending = true;
+    this.points.visible = true;
   }
 
   burst(

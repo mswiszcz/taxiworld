@@ -4,7 +4,6 @@ import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
-import { WARM_HIDDEN } from "../warmHidden.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { SoftPoints } from "./softPoints.ts";
@@ -29,9 +28,10 @@ const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
-const SPARK_CAPACITY = 160;
-const SPARK_LIFE = [0.3, 0.3] as const;
-const SCRAPE_SPARKS = 18;
+const SPARK_CAPACITY = 120;
+const SPARK_LIFE = [0.14, 0.14] as const;
+const SCRAPE_SPARKS = 28;
+const SPARK_SIZE = [0.6, 0.9] as const;
 const SCRAPE_AHEAD = 1.8;
 const SMOKE_DENSITY_FLOOR = 0.6;
 const LANDING_MIN_CLUMPS = 24;
@@ -96,10 +96,6 @@ export class CabEffects {
       gravity: 5,
       drag: 1.6,
     });
-    for (const pool of [this.coins, this.confettiBits]) {
-      pool.points.visible = false;
-      pool.points.userData[WARM_HIDDEN] = true;
-    }
     this.root.add(
       this.skids.mesh,
       this.smoke.mesh,
@@ -184,8 +180,6 @@ export class CabEffects {
     this.streaks.update(dt);
     this.coins.update(dt, camera.position);
     this.confettiBits.update(dt, camera.position);
-    this.coins.points.visible = this.coins.count > 0;
-    this.confettiBits.points.visible = this.confettiBits.count > 0;
   }
 
   get boostOnset(): boolean {
@@ -197,7 +191,7 @@ export class CabEffects {
     const sin = Math.sin(pose.heading);
     const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
     for (let i = 0; i < count; i++) {
-      const pace = speed * (0.3 + this.random() * 0.4);
+      const pace = speed * (0.2 + this.random() * 0.3);
       this.streaks.emit(
         pose.x + cos * SCRAPE_AHEAD,
         pose.z + 0.4 + this.random() * 0.4,
@@ -207,6 +201,7 @@ export class CabEffects {
         -sin * pace + (this.random() - 0.5) * 4,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
         pose.z,
+        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
       );
     }
   }
@@ -346,7 +341,7 @@ export class CabEffects {
       this.sparkDebt -= 1;
       const side = this.random() < 0.5 ? 1 : -1;
       const point = at(REAR_AXLE, side * TRACK_HALF, 0.1, this.anchors[0]!);
-      const back = 3 + this.random() * 5;
+      const back = 2 + this.random() * 4;
       const out = this.random() * 3 * side;
       this.streaks.emit(
         point.x,
@@ -357,6 +352,7 @@ export class CabEffects {
         sin * back - cos * out,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
         point.y - 0.1,
+        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
       );
     }
   }

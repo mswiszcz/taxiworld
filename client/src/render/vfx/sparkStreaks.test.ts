@@ -16,12 +16,33 @@ describe("streakLength", () => {
   it("grows with speed", () => {
     expect(streakLength(12)).toBeGreaterThan(streakLength(6));
   });
+
+  it("never exceeds the length cap", () => {
+    expect(streakLength(500)).toBeLessThanOrEqual(0.5);
+  });
 });
 
 describe("SparkStreaks", () => {
   describe("without sparks", () => {
     it("draws nothing", () => {
       expect(new SparkStreaks(10).mesh.visible).toBe(false);
+    });
+  });
+
+  describe("when emitted without an update before the render", () => {
+    it("is already drawn", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.emit(0, 1, 0, 5, 2, 0, 0.3, 0);
+      expect(streaks.mesh.visible).toBe(true);
+    });
+  });
+
+  describe("when a spark hangs motionless", () => {
+    it("keeps a finite matrix", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.emit(0, 5, 0, 0, 0, 0, 1, 0);
+      streaks.update(0);
+      expect(streaks.mesh.instanceMatrix.array.every(Number.isFinite)).toBe(true);
     });
   });
 
