@@ -21,6 +21,7 @@ import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
+import type { ClaimReport } from "../render/vfx/fxDirector.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
 import type { WorldView } from "../render/worldView.ts";
@@ -84,6 +85,7 @@ export interface FxContext {
 
 export interface StagedFx {
   root: Group;
+  claims(): ClaimReport[];
   boostGrade: number;
   count(): number;
   dispose(): void;
@@ -258,7 +260,7 @@ function stageProps(
         context,
         disposers,
       );
-      return [director.claim("pickup", ring.root).gate, plate];
+      return [director.claim("pickup", ring.root, "pickup ring").gate, plate];
     }
     case "dropoff": {
       const beacon = new DestinationBeacon(undefined, markerEffects(context));
@@ -272,7 +274,7 @@ function stageProps(
         context,
         disposers,
       );
-      return [director.claim("delivery", beacon.root).gate, plate];
+      return [director.claim("delivery", beacon.root, "beacon").gate, plate];
     }
     case "coins": {
       const sites = coinSites(city, world);
@@ -294,7 +296,7 @@ function stageProps(
       view.root.position.set(shift.x, shift.z, -shift.y);
       const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
       if (coin) effects.coinPop(coin.x + shift.x, coin.z + shift.z, -(coin.y + shift.y));
-      return [director.claim("ambient", view.root).gate];
+      return [director.claim("ambient", view.root, "coin view").gate];
     }
     case "route": {
       const ribbon = new RouteRibbon(
@@ -317,8 +319,8 @@ function stageProps(
         () => signs.dispose(),
       );
       return [
-        director.claim("ambient", ribbon.mesh).gate,
-        director.claim("ambient", signs.mesh).gate,
+        director.claim("ambient", ribbon.mesh, "route ribbon").gate,
+        director.claim("ambient", signs.mesh, "turn signs").gate,
       ];
     }
     case "splash":
@@ -365,6 +367,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   }
   return {
     root,
+    claims: () => effects.director.report(),
     boostGrade: fx === "boost" || fx === "all" ? 1 : 0,
     count: () => effects.count + particles.count,
     dispose: () => disposers.forEach((dispose) => dispose()),

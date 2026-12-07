@@ -8,7 +8,15 @@ export interface FxClaim {
   growth: number;
 }
 
+export interface ClaimReport extends FxCost {
+  label: string;
+  category: FxCategory;
+  shown: boolean;
+  granted: number;
+}
+
 interface Entry {
+  label: string;
   object: Object3D;
   claim: FxClaim | undefined;
   demand: FxDemand;
@@ -21,15 +29,15 @@ export class FxDirector {
 
   constructor(private readonly limits: FxCost) {}
 
-  claim(category: FxCategory, object: Object3D): FxClaim {
+  claim(category: FxCategory, object: Object3D, label = object.type): FxClaim {
     const gate = new Group().add(object);
     const claim: FxClaim = { gate, grant: { shown: true, triangles: 0 }, growth: 0 };
-    this.register(category, gate, claim);
+    this.register(label, category, gate, claim);
     return claim;
   }
 
-  watch(category: FxCategory, object: Object3D): void {
-    this.register(category, object, undefined);
+  watch(category: FxCategory, object: Object3D, label = object.type): void {
+    this.register(label, category, object, undefined);
   }
 
   resolve(): void {
@@ -46,9 +54,25 @@ export class FxDirector {
     });
   }
 
-  private register(category: FxCategory, object: Object3D, claim: FxClaim | undefined): void {
+  report(): ClaimReport[] {
+    return this.entries.map(({ label, demand }, i) => ({
+      label,
+      category: demand.category,
+      calls: demand.calls,
+      triangles: demand.triangles,
+      shown: this.grants[i]!.shown,
+      granted: this.grants[i]!.triangles,
+    }));
+  }
+
+  private register(
+    label: string,
+    category: FxCategory,
+    object: Object3D,
+    claim: FxClaim | undefined,
+  ): void {
     const demand: FxDemand = { category, calls: 0, triangles: 0, growth: 0 };
-    this.entries.push({ object, claim, demand });
+    this.entries.push({ label, object, claim, demand });
     this.demands.push(demand);
     this.grants.push({ shown: true, triangles: 0 });
   }

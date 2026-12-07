@@ -179,22 +179,22 @@ export class CabEffects {
       drag: 1.6,
     });
     this.director = new FxDirector(quality.fxBudget);
-    this.director.watch("pickup", sparks.points);
-    this.smokeClaim = this.director.claim("drift", this.smoke.mesh);
-    this.sparkClaim = this.director.claim("drift", this.streaks.mesh);
+    this.director.watch("pickup", sparks.points, "particles");
+    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke");
+    this.sparkClaim = this.director.claim("drift", this.streaks.mesh, "sparks");
     this.smokeClaim.growth = this.smoke.capacity * this.smoke.triangles;
     this.sparkClaim.growth = this.streaks.capacity * this.streaks.triangles;
     this.root.add(
-      this.director.claim("drift", this.skids.mesh).gate,
+      this.director.claim("drift", this.skids.mesh, "skids").gate,
       this.smokeClaim.gate,
       this.sparkClaim.gate,
-      this.director.claim("boost", this.flame.root).gate,
-      this.director.claim("delivery", this.coins.points).gate,
-      this.director.claim("delivery", this.confettiBits.points).gate,
-      this.director.claim("boost", this.trails.mesh).gate,
-      this.director.claim("ambient", this.rings.mesh).gate,
-      this.director.claim("ambient", this.debris.mesh).gate,
-      this.director.claim("ambient", this.pops.points).gate,
+      this.director.claim("boost", this.flame.root, "flame").gate,
+      this.director.claim("delivery", this.coins.points, "coins").gate,
+      this.director.claim("delivery", this.confettiBits.points, "confetti").gate,
+      this.director.claim("boost", this.trails.mesh, "trails").gate,
+      this.director.claim("ambient", this.rings.mesh, "rings").gate,
+      this.director.claim("ambient", this.debris.mesh, "debris").gate,
+      this.director.claim("ambient", this.pops.points, "pops").gate,
     );
   }
 

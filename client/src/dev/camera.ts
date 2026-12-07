@@ -17,6 +17,7 @@ import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
 import { fxMeshes, type MeshCost } from "../render/vfx/fxCost.ts";
+import type { ClaimReport } from "../render/vfx/fxDirector.ts";
 import {
   cameraSearch,
   fly,
@@ -62,6 +63,7 @@ interface CameraStats {
   dressing: DressingStats;
   fxInstances: number;
   fxMeshes: MeshCost[];
+  fxClaims: ClaimReport[];
   gpu: PassTimes | undefined;
 }
 
@@ -284,6 +286,7 @@ async function start(): Promise<void> {
       dressing,
       fxInstances: staged?.count() ?? 0,
       fxMeshes: staged ? fxMeshes(staged.root) : [],
+      fxClaims: staged?.claims() ?? [],
       gpu: timer?.times,
     };
     const search = cameraSearch(params);
