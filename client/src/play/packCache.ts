@@ -104,6 +104,11 @@ function loadPackBuffer(
       if (hash) {
         const stored = await readIdb(key);
         if (stored) return stored;
+        const inFlight = bufferCache.get(packKey(level, quality, undefined));
+        if (inFlight) {
+          const shared = await inFlight;
+          if (shared) return shared;
+        }
       }
       const downloaded = await fetchCityPack(level, quality, hash);
       if (!downloaded) return undefined;
@@ -135,6 +140,7 @@ export async function loadBakedCityPack(
     const unpacked = unpackCityPack(buffer);
     if (hash && unpacked.cityHash !== hash) {
       bufferCache.delete(packKey(level, quality, hash));
+      bufferCache.delete(packKey(level, quality, undefined));
       return undefined;
     }
     const resolvedKey = packKey(level, quality, unpacked.cityHash);

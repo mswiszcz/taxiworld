@@ -191,3 +191,14 @@ export function emblemTexture(kind: EmblemKind): CanvasTexture {
 export function emblemGeometry(): BufferGeometry {
   return new PlaneGeometry(1.5, 1.5);
 }
+
+const cachedEmblems = new Map<EmblemKind, CanvasTexture>();
+
+export function cachedEmblemTexture(kind: EmblemKind): CanvasTexture {
+  let texture = cachedEmblems.get(kind);
+  if (!texture) {
+    texture = emblemTexture(kind);
+    cachedEmblems.set(kind, texture);
+  }
+  return texture;
+}

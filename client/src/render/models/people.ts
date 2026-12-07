@@ -86,6 +86,7 @@ const FACE_FIT = {
 const colour = new Color();
 const people = new Map<number, ZoneColours>();
 const faces = new Map<number, number>();
+const cachedFigures = new WeakMap<Object3D, BufferGeometry>();
 
 export function packedColour(hex: string): number {
   return colour.set(hex).getHex();
@@ -611,7 +612,25 @@ export function figureGeometry(variant: number, detail: "near" | "far" = "near")
   const name = CROWD_FIGURES[figure]!;
   const file = detail === "far" ? (`${name}_far` as const) : name;
   const root = modelNode(file, file);
-  return root ? skinnedFigure(root, figure) : standIn(figure);
+  if (!root) return standIn(figure);
+  let proto = cachedFigures.get(root);
+  if (!proto) {
+    proto = skinnedFigure(root, figure);
+    cachedFigures.set(root, proto);
+  }
+  return proto.clone();
+}
+
+export function warmFigureGeometries(): void {
+  for (let variant = 0; variant < PEDESTRIAN_VARIANTS; variant++) {
+    const name = CROWD_FIGURES[variant]!;
+    for (const file of [name, `${name}_far`] as const) {
+      const root = modelNode(file, file);
+      if (root && !cachedFigures.has(root)) {
+        cachedFigures.set(root, skinnedFigure(root, variant));
+      }
+    }
+  }
 }
 
 export function customerRingGeometry(): BufferGeometry {

@@ -73,10 +73,31 @@ export function trafficLook(id: number): TrafficLook {
   };
 }
 
+const cachedTraffic = new WeakMap<Object3D, BufferGeometry>();
+
 export function trafficGeometry(variant: TrafficVariant): BufferGeometry {
-  return bakeTinted(modelNode("traffic", variant) ?? new Group(), (name) =>
-    name === "interior" ? CAB_INTERIOR : undefined,
-  );
+  const node = modelNode("traffic", variant);
+  if (!node) {
+    return bakeTinted(new Group(), (name) => (name === "interior" ? CAB_INTERIOR : undefined));
+  }
+  let proto = cachedTraffic.get(node);
+  if (!proto) {
+    proto = bakeTinted(node, (name) => (name === "interior" ? CAB_INTERIOR : undefined));
+    cachedTraffic.set(node, proto);
+  }
+  return proto.clone();
+}
+
+export function warmTrafficGeometries(): void {
+  for (const variant of TRAFFIC_VARIANTS) {
+    const node = modelNode("traffic", variant);
+    if (node && !cachedTraffic.has(node)) {
+      cachedTraffic.set(
+        node,
+        bakeTinted(node, (name) => (name === "interior" ? CAB_INTERIOR : undefined)),
+      );
+    }
+  }
 }
 
 export function trafficLamps(variant: TrafficVariant): CarLamp[] {

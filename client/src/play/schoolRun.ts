@@ -1,5 +1,4 @@
 import {
-  CollisionWorld,
   IDLE_INPUT,
   LESSONS,
   SCHOOL_LEVEL_ID,
@@ -140,7 +139,8 @@ export class SchoolRun {
       return;
     }
     if (this.disposed) return;
-    const world = new CollisionWorld(level.city);
+    const world = level.world;
+    world.resetBroken();
     const scene = new LevelScene(level, world, this.setup.kit);
     const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);

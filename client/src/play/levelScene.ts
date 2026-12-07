@@ -1,10 +1,11 @@
 import { Group, type Texture } from "three";
 import {
+  CollisionWorld,
   applyCityEvents,
+  coinSites,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
-  type CollisionWorld,
   SCHOOL_LEVEL_ID,
   type LevelId,
 } from "@taxiworld/shared";
@@ -27,27 +28,91 @@ import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
 import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
-import { el } from "../ui/dom.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
 import { cities } from "./cityCache.ts";
 import { loadBakedCityPack } from "./packCache.ts";
 
 const LOAD_START = 0.06;
 const LOAD_BUILD = 0.9;
+const WORLD_CACHE_LIMIT = 2;
 
 let probedMaxTextureSize: number | undefined;
 let maxTextureSizeProbed = false;
 const cityAssetCache = new Map<string, Promise<CityAssets>>();
 const vehicleAtlasCache = new Map<string, Promise<Texture>>();
+const collisionWorldCache: {
+  base: CityData;
+  eventsKey: string;
+  city: CityData;
+  world: CollisionWorld;
+}[] = [];
+const coinSitesCache: {
+  city: CityData;
+  world: CollisionWorld;
+  sites: ReturnType<typeof coinSites>;
+}[] = [];
+let latestLoadTimings: Record<string, number | boolean> | undefined;
+
+function eventsSignature(events: readonly CityEvent[]): string {
+  return events.map((event) => `${event.kind}:${event.street}:${event.path.length}`).join("|");
+}
+
+export function cachedCoinSites(
+  city: CityData,
+  world: CollisionWorld,
+): ReturnType<typeof coinSites> {
+  const hitIndex = coinSitesCache.findIndex(
+    (entry) => entry.city === city && entry.world === world,
+  );
+  if (hitIndex >= 0) {
+    const [hit] = coinSitesCache.splice(hitIndex, 1);
+    coinSitesCache.push(hit!);
+    return hit!.sites;
+  }
+  const sites = coinSites(city, world);
+  coinSitesCache.push({ city, world, sites });
+  while (coinSitesCache.length > WORLD_CACHE_LIMIT) coinSitesCache.shift();
+  return sites;
+}
+
+export function cachedCollisionWorld(
+  base: CityData,
+  events: readonly CityEvent[],
+): { city: CityData; world: CollisionWorld } {
+  const key = eventsSignature(events);
+  const hitIndex = collisionWorldCache.findIndex(
+    (entry) => entry.base === base && entry.eventsKey === key,
+  );
+  if (hitIndex >= 0) {
+    const [hit] = collisionWorldCache.splice(hitIndex, 1);
+    hit!.world.resetBroken();
+    collisionWorldCache.push(hit!);
+    return { city: hit!.city, world: hit!.world };
+  }
+  const city = applyCityEvents(base, events);
+  const world = new CollisionWorld(city);
+  world.insideBuilding(0, 0);
+  cachedCoinSites(city, world);
+  collisionWorldCache.push({ base, eventsKey: key, city, world });
+  while (collisionWorldCache.length > WORLD_CACHE_LIMIT) collisionWorldCache.shift();
+  return { city, world };
+}
+
+export function recordLoadTimings(timings: Record<string, number | boolean>): void {
+  latestLoadTimings = timings;
+  if (import.meta.env.DEV) console.info("[taxiworld:load]", timings);
+}
 
 export interface LoadedLevel {
   city: CityData;
+  world: CollisionWorld;
   events: readonly CityEvent[];
   assets: CityAssets;
   vehicleAtlas: Texture;
   quality: QualityProfile;
   dressed: boolean;
   pack: BakedCityPack | undefined;
+  timings: Record<string, number | boolean>;
 }
 
 export function cachedCityAssets(
@@ -90,6 +155,7 @@ export async function loadLevel(
   place: string,
   dayEvents?: Promise<CityEventsResponse>,
 ): Promise<LoadedLevel> {
+  const t0 = performance.now();
   const dressed = level !== SCHOOL_LEVEL_ID;
   const tasks = dayEvents ? 5 : 4;
   let ready = 0;
@@ -99,57 +165,170 @@ export async function loadLevel(
       loading.progress(LOAD_START + (LOAD_BUILD - LOAD_START) * (ready / tasks), status);
       return value;
     });
+  const timeTask = <T>(task: Promise<T>): Promise<{ value: T; ms: number }> => {
+    const start = performance.now();
+    return task.then((value) => ({ value, ms: Math.round(performance.now() - start) }));
+  };
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
   const knownHash = cityHashOf(level);
-  const speculativePack = knownHash ? loadBakedCityPack(level, quality.name, knownHash) : undefined;
+  const initialPack = loadBakedCityPack(level, quality.name, knownHash);
   loading.progress(LOAD_START, `Fetching the map of ${place}…`);
   try {
-    const cityTask = track(cities.load(level), `Map of ${place} unfolded`).then(async (base) => {
-      const resolvedHash = cityHashOf(level);
-      const pack =
-        speculativePack && resolvedHash === knownHash
-          ? await speculativePack
-          : await loadBakedCityPack(level, quality.name, resolvedHash);
-      return { base, pack };
-    });
-    const [{ base, pack }, day, assets, [, , vehicleAtlas]] = await Promise.all([
-      cityTask,
-      dayEvents && track(dayEvents, "Streets checked for the day"),
-      track(cachedCityAssets(quality, maxTextureSize, dressed), "Landmarks polished"),
-      track(
-        Promise.all([
-          loadLibrary(quality.propAtlas),
-          loadFacadeTiles(quality.facadeTile),
-          cachedVehicleAtlas(quality),
-        ]),
-        "Cabs washed and waxed",
+    const cityPromise = track(cities.load(level), `Map of ${place} unfolded`);
+    const packPromise = track(
+      cityPromise.then(async () => {
+        const resolvedHash = cityHashOf(level);
+        const early = await initialPack;
+        if (early && (!resolvedHash || early.cityHash === resolvedHash)) return early;
+        return loadBakedCityPack(level, quality.name, resolvedHash);
+      }),
+      "Streets packed",
+    );
+    const [cityTimed, packTimed, dayTimed, assetsTimed, libraryTimed] = await Promise.all([
+      timeTask(cityPromise),
+      timeTask(packPromise),
+      dayEvents
+        ? timeTask(track(dayEvents, "Streets checked for the day"))
+        : Promise.resolve(undefined),
+      timeTask(track(cachedCityAssets(quality, maxTextureSize, dressed), "Landmarks polished")),
+      timeTask(
+        track(
+          Promise.all([
+            loadLibrary(quality.propAtlas),
+            loadFacadeTiles(quality.facadeTile),
+            cachedVehicleAtlas(quality),
+          ]),
+          "Cabs washed and waxed",
+        ),
       ),
-      speculativePack
-        ? track(speculativePack, "Streets packed")
-        : track(Promise.resolve(undefined), "Streets checked"),
     ]);
+    const base = cityTimed.value;
+    const pack = packTimed.value;
+    const day = dayTimed?.value;
+    const assets = assetsTimed.value;
+    const [, , vehicleAtlas] = libraryTimed.value;
     if (!pack) {
+      if (import.meta.env.DEV) {
+        console.warn(
+          `[load] No baked city pack for "${level}/${quality.name}"; falling back to procedural build`,
+        );
+      }
       loading.progress(LOAD_BUILD, "Building the streets…");
       await nextPaint();
     }
     const events = day?.events ?? [];
+    const cwStart = performance.now();
+    const { city, world } = cachedCollisionWorld(base, events);
+    const collisionWorldMs = Math.round(performance.now() - cwStart);
+    const timings: Record<string, number | boolean> = {
+      cityMs: cityTimed.ms,
+      packMs: packTimed.ms,
+      dayEventsMs: dayTimed?.ms ?? 0,
+      assetsMs: assetsTimed.ms,
+      libraryMs: libraryTimed.ms,
+      collisionWorldMs,
+      loadLevelMs: Math.round(performance.now() - t0),
+      usedPack: Boolean(pack),
+    };
     return {
-      city: applyCityEvents(base, events),
+      city,
+      world,
       events,
       assets,
       vehicleAtlas,
       quality,
       dressed,
       pack,
+      timings,
     };
   } finally {
     scheduleKtx2Release();
   }
 }
 
+export interface StandbyLevelScene {
+  level: LoadedLevel;
+  scene: LevelScene;
+  warmed: Promise<{ compileMs: number; firstRenderMs: number }>;
+}
+
+let activeLevelScenes = 0;
+let standby:
+  | (StandbyLevelScene & {
+      levelId: LevelId;
+      day: string;
+      qualityName: QualityProfile["name"];
+    })
+  | undefined;
+
+export function clearStandbyLevelScene(): void {
+  if (!standby) return;
+  const stale = standby;
+  standby = undefined;
+  stale.scene.dispose();
+}
+
+export function hasStandbyLevelScene(levelId: LevelId): boolean {
+  return standby?.levelId === levelId;
+}
+
+export function takeStandbyLevelScene(
+  levelId: LevelId,
+  day: string,
+): StandbyLevelScene | undefined {
+  if (!standby) return undefined;
+  if (
+    standby.levelId !== levelId ||
+    standby.day !== day ||
+    standby.qualityName !== selectQuality(deviceTraits()).name
+  ) {
+    return undefined;
+  }
+  const hit = standby;
+  standby = undefined;
+  hit.scene.activate();
+  return { level: hit.level, scene: hit.scene, warmed: hit.warmed };
+}
+
+/**
+ * Pre-builds and pre-warms a real standby LevelScene (including BatchedMesh/InstancedMesh
+ * shaders and first offscreen render) while idle in the Garage, when no match is active.
+ */
+export function prepareStandbyLevelScene(
+  levelId: LevelId,
+  day: string,
+  loaded: LoadedLevel,
+  kit: PersonaKit,
+): void {
+  if (typeof document === "undefined" || activeLevelScenes > 0) return;
+  if (
+    standby &&
+    standby.levelId === levelId &&
+    standby.day === day &&
+    standby.qualityName === loaded.quality.name
+  ) {
+    return;
+  }
+  clearStandbyLevelScene();
+  try {
+    const scene = new LevelScene(loaded, loaded.world, kit, { standby: true });
+    const warmed = scene.warm().catch(() => ({ compileMs: 0, firstRenderMs: 0 }));
+    standby = {
+      levelId,
+      day,
+      qualityName: loaded.quality.name,
+      level: loaded,
+      scene,
+      warmed,
+    };
+  } catch {
+    clearStandbyLevelScene();
+  }
+}
+
 export class LevelScene {
-  readonly canvas = el("canvas", { class: "game-canvas", "aria-label": "Taxiworld game view" });
+  readonly canvas: HTMLCanvasElement;
   readonly stage: Stage;
   readonly cityView: CityView;
   readonly camera: CameraDirector;
@@ -160,15 +339,35 @@ export class LevelScene {
   readonly plates: Plates;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  readonly timings: {
+    stageMs: number;
+    skyMs: number;
+    cityViewMs: number;
+    worldViewMs: number;
+    effectsMs: number;
+  };
+  private countedActive = false;
   private disposed = false;
 
   constructor(
     { city, events, assets, vehicleAtlas, quality, dressed, pack }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
+    options: { standby?: boolean } = {},
   ) {
-    this.stage = new Stage(this.canvas, quality);
+    if (!options.standby) {
+      clearStandbyLevelScene();
+      this.countedActive = true;
+      activeLevelScenes += 1;
+    }
+    const tStage = performance.now();
+    this.stage = new Stage(undefined, quality);
+    this.canvas = this.stage.canvas;
+    const stageMs = Math.round(performance.now() - tStage);
+    const tSky = performance.now();
     this.stage.setSky(assets.sky);
+    const skyMs = Math.round(performance.now() - tSky);
+    const tCity = performance.now();
     this.cityView = new CityView(
       city,
       world,
@@ -179,6 +378,7 @@ export class LevelScene {
       dressed,
       { pack, ownsAssets: false },
     );
+    const cityViewMs = Math.round(performance.now() - tCity);
     this.camera = new CameraDirector(
       this.stage.camera,
       loadView(),
@@ -186,6 +386,7 @@ export class LevelScene {
       this.cityView.cameraObstacles,
     );
     this.waterSurface = waterSurface(city.areas, this.cityView.surface, city.terrain.waterLevel);
+    const tWorld = performance.now();
     this.worldView = new WorldView(
       world,
       city.roads,
@@ -197,6 +398,8 @@ export class LevelScene {
       events,
       this.cityView.streetLife.grid,
     );
+    const worldViewMs = Math.round(performance.now() - tWorld);
+    const tEffects = performance.now();
     this.effects = new CabEffects(
       quality,
       this.worldView.particles,
@@ -211,20 +414,33 @@ export class LevelScene {
     this.effects.director.measure(this.plates.root, "world plates");
     this.effects.director.measure(this.words.root, "words");
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
+    const effectsMs = Math.round(performance.now() - tEffects);
+    this.timings = { stageMs, skyMs, cityViewMs, worldViewMs, effectsMs };
     exposeStats(this.stage, this.worldView);
     window.addEventListener("resize", this.onResize);
   }
 
-  async warm(): Promise<void> {
+  async warm(): Promise<{ compileMs: number; firstRenderMs: number }> {
     this.world.insideBuilding(0, 0);
     void Promise.all([this.words.prepare(), this.plates.prepare()]).then((lists) => {
       if (this.disposed) return;
       for (const texture of lists.flat()) this.stage.renderer.initTexture(texture);
     });
-    if (this.disposed) return;
+    if (this.disposed) return { compileMs: 0, firstRenderMs: 0 };
+    const tCompile = performance.now();
     await this.stage.warm([]);
-    if (this.disposed) return;
+    const compileMs = Math.round(performance.now() - tCompile);
+    if (this.disposed) return { compileMs, firstRenderMs: 0 };
+    const tRender = performance.now();
     this.stage.render();
+    const firstRenderMs = Math.round(performance.now() - tRender);
+    return { compileMs, firstRenderMs };
+  }
+
+  activate(): void {
+    if (this.countedActive || this.disposed) return;
+    this.countedActive = true;
+    activeLevelScenes += 1;
   }
 
   expireEffects(): void {
@@ -237,6 +453,10 @@ export class LevelScene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.countedActive) {
+      this.countedActive = false;
+      activeLevelScenes = Math.max(0, activeLevelScenes - 1);
+    }
     window.removeEventListener("resize", this.onResize);
     this.camera.dispose();
     this.effects.dispose();
@@ -281,6 +501,9 @@ function exposeStats(stage: Stage, worldView: WorldView): void {
         multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
         gpu: timer?.times,
       }),
+      get loadTimings() {
+        return latestLoadTimings;
+      },
     },
   });
 }

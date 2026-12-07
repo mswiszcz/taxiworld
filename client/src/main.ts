@@ -225,11 +225,8 @@ function showLanding(notice?: string): void {
   schedulePrefetch();
 }
 
-let londonPrefetched = false;
 function schedulePrefetch(): void {
-  if (londonPrefetched) return;
-  londonPrefetched = true;
-  const run = () => prefetchLevel("london");
+  const run = () => prefetchLevel("london", kit);
   if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 200 });
   else setTimeout(run, 50);
 }
@@ -381,7 +378,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
           },
         },
       ),
-    prefetch: (map) => prefetchLevel(map),
+    prefetch: (map) => prefetchLevel(map, kit),
     copy: async (text) => navigator.clipboard.writeText(text),
     badge: (persona) => personaBadge(parsedPersona(persona), PARTY_BADGE_PIXELS, kit),
     now: Date.now,

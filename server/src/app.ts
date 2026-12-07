@@ -162,6 +162,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await app.register(fastifyCors, {
       origin: (origin, callback) => callback(null, allowsOrigin(origin)),
       allowedHeaders: ["Authorization", "Content-Type"],
+      exposedHeaders: ["ETag"],
     });
   }
   await app.register(fastifyCompress);

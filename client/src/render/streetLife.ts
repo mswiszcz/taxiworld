@@ -21,7 +21,14 @@ import type { WaterfrontProp } from "./waterfrontProps.ts";
 const RECULL_DISTANCE = 8;
 const LOD_HYSTERESIS = RECULL_DISTANCE;
 const SIGNAL_TICKS_PER_SECOND = 4;
+const CELL_SIZE = 64;
+const CELL_BIAS = 0x8000;
+const CELL_STRIDE = 0x10000;
 const UP = new Vector3(0, 1, 0);
+
+function cellKey(cx: number, cz: number): number {
+  return (cx + CELL_BIAS) * CELL_STRIDE + (cz + CELL_BIAS);
+}
 
 export function batchFor(
   geometries: ReadonlyMap<string, BufferGeometry>,
@@ -75,8 +82,12 @@ export class StreetLife {
   private readonly broken = new Set<number>();
   private readonly signals: Signal[] = [];
   private readonly lamps: Partial<Record<SignalAspect, number>> = {};
+  private readonly cells = new Map<number, number[]>();
+  private readonly activeCells = new Set<number>();
+  private culledOnce = false;
   private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
+  private readonly radius: number;
   private readonly radiusSq: number;
   private readonly lodSq: number;
   private readonly farSq: number;
@@ -127,6 +138,7 @@ export class StreetLife {
     this.mesh.castShadow = shadows;
     this.mesh.receiveShadow = shadows;
     this.root.add(this.mesh, this.glow);
+    this.radius = radius;
     this.radiusSq = radius * radius;
     this.lodSq = lodDistance * lodDistance;
     this.farSq = (lodDistance + LOD_HYSTERESIS) ** 2;
@@ -144,6 +156,13 @@ export class StreetLife {
       this.placements.push({ position, heading, size, nearGeometry, farGeometry });
       this.near.push(true);
       this.far.push(false);
+      const key = cellKey(Math.floor(position.x / CELL_SIZE), Math.floor(position.z / CELL_SIZE));
+      let bucket = this.cells.get(key);
+      if (!bucket) {
+        bucket = [];
+        this.cells.set(key, bucket);
+      }
+      bucket.push(id);
       return id;
     };
     for (const item of usable) {
@@ -210,18 +229,53 @@ export class StreetLife {
   update(camera: Vector3): void {
     if (this.lastCull.distanceToSquared(camera) < RECULL_DISTANCE * RECULL_DISTANCE) return;
     this.lastCull.copy(camera);
-    this.placements.forEach(({ position, nearGeometry, farGeometry }, id) => {
-      const dx = position.x - camera.x;
-      const dz = position.z - camera.z;
-      const distanceSq = dx * dx + dz * dz;
-      this.near[id] = distanceSq < this.radiusSq;
-      this.show(id, this.near[id] && !this.broken.has(id));
-      if (farGeometry === undefined) return;
-      const far = this.far[id] ? distanceSq >= this.lodSq : distanceSq > this.farSq;
-      if (far === this.far[id]) return;
-      this.far[id] = far;
-      this.mesh.setGeometryIdAt(id, far ? farGeometry : nearGeometry);
-    });
+    if (!this.culledOnce) {
+      this.culledOnce = true;
+      for (let id = 0; id < this.placements.length; id++) {
+        this.near[id] = false;
+        this.show(id, false);
+      }
+    }
+    const minCx = Math.floor((camera.x - this.radius) / CELL_SIZE);
+    const maxCx = Math.floor((camera.x + this.radius) / CELL_SIZE);
+    const minCz = Math.floor((camera.z - this.radius) / CELL_SIZE);
+    const maxCz = Math.floor((camera.z + this.radius) / CELL_SIZE);
+
+    for (const key of this.activeCells) {
+      const cx = Math.floor(key / CELL_STRIDE) - CELL_BIAS;
+      const cz = (key % CELL_STRIDE) - CELL_BIAS;
+      if (cx >= minCx && cx <= maxCx && cz >= minCz && cz <= maxCz) continue;
+      const bucket = this.cells.get(key);
+      if (bucket) {
+        for (const id of bucket) {
+          this.near[id] = false;
+          this.show(id, false);
+        }
+      }
+      this.activeCells.delete(key);
+    }
+
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const key = cellKey(cx, cz);
+        const bucket = this.cells.get(key);
+        if (!bucket) continue;
+        this.activeCells.add(key);
+        for (const id of bucket) {
+          const { position, nearGeometry, farGeometry } = this.placements[id]!;
+          const dx = position.x - camera.x;
+          const dz = position.z - camera.z;
+          const distanceSq = dx * dx + dz * dz;
+          this.near[id] = distanceSq < this.radiusSq;
+          this.show(id, this.near[id]! && !this.broken.has(id));
+          if (farGeometry === undefined) continue;
+          const far = this.far[id] ? distanceSq >= this.lodSq : distanceSq > this.farSq;
+          if (far === this.far[id]) continue;
+          this.far[id] = far;
+          this.mesh.setGeometryIdAt(id, far ? farGeometry : nearGeometry);
+        }
+      }
+    }
   }
 
   dispose(): void {

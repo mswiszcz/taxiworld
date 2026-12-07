@@ -439,6 +439,10 @@ export class CollisionWorld {
     this.broken.delete(index);
   }
 
+  resetBroken(): void {
+    this.broken.clear();
+  }
+
   terrainHeight(x: number, y: number): number {
     return this.terrain.heightAt(x, y);
   }

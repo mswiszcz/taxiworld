@@ -140,3 +140,21 @@ export function radialTexture(inner: string, outer: string): Texture {
   texture.colorSpace = SRGBColorSpace;
   return texture;
 }
+
+let parcelCache: Texture | undefined;
+const radialCache = new Map<string, Texture>();
+
+export function cachedParcelTexture(): Texture {
+  parcelCache ??= parcelTexture();
+  return parcelCache;
+}
+
+export function cachedRadialTexture(inner: string, outer: string): Texture {
+  const key = `${inner}|${outer}`;
+  let texture = radialCache.get(key);
+  if (!texture) {
+    texture = radialTexture(inner, outer);
+    radialCache.set(key, texture);
+  }
+  return texture;
+}

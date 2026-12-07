@@ -62,9 +62,12 @@ describe("CORS", () => {
       expect(response.headers["access-control-allow-origin"]).toBe(ALLOWED);
     });
 
-    it("lets an allowed origin read the API", async () => {
+    it("lets an allowed origin read the API and exposes ETag", async () => {
       const response = await app.inject({ url: "/health", headers: { origin: ALLOWED } });
       expect(response.headers["access-control-allow-origin"]).toBe(ALLOWED);
+      expect(String(response.headers["access-control-expose-headers"]).toLowerCase()).toContain(
+        "etag",
+      );
     });
   });
 

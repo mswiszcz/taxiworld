@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import {
   CITY_PACK_QUALITIES,
+  CITY_PACK_VERSION,
   LEVEL_IDS,
   cityPackFilename,
   type CityData,
@@ -38,10 +39,20 @@ function parseArgs(argv: readonly string[]): { force: boolean; levels: LevelId[]
   return { force, levels };
 }
 
+function belongsToOtherLevel(entry: string, id: LevelId): boolean {
+  return LEVEL_IDS.some(
+    (other) => other !== id && other.startsWith(`${id}-`) && entry.startsWith(`${other}-`),
+  );
+}
+
 function removeStale(id: LevelId, activePrefix: string): void {
   if (!existsSync(BAKED_DIR)) return;
   for (const entry of readdirSync(BAKED_DIR)) {
-    if (entry.startsWith(`${id}-`) && !entry.startsWith(activePrefix)) {
+    if (
+      entry.startsWith(`${id}-`) &&
+      !belongsToOtherLevel(entry, id) &&
+      !entry.startsWith(activePrefix)
+    ) {
       unlinkSync(join(BAKED_DIR, entry));
     }
   }
@@ -60,7 +71,7 @@ function main(): void {
     const json = readFileSync(jsonPath, "utf8");
     const city = JSON.parse(json) as CityData;
     const hash = createHash("sha256").update(json).digest("base64url").slice(0, 22);
-    removeStale(id, `${id}-${hash}-`);
+    removeStale(id, `${id}-${hash}-v${CITY_PACK_VERSION}-`);
 
     for (const quality of CITY_PACK_QUALITIES) {
       const baseName = cityPackFilename(id, hash, quality);

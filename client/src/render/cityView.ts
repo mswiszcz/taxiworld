@@ -41,7 +41,14 @@ import {
 } from "./cityPack.ts";
 import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
-import { facadeAtlas, facadeMaterial, loadFacadeMaps, shopfrontAtlas } from "./facadeAtlas.ts";
+import {
+  cachedFacadeAtlas,
+  cachedShopfrontAtlas,
+  facadeAtlas,
+  facadeMaterial,
+  loadFacadeMaps,
+  shopfrontAtlas,
+} from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
@@ -53,7 +60,13 @@ import { crowdRig } from "./models/crowdRig.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { LONDON_LANDMARKS, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
-import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
+import {
+  bakeModel,
+  bakeSingle,
+  cachedBakeModel,
+  cachedBakeSingle,
+  type BakedModel,
+} from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
@@ -231,12 +244,25 @@ export class CityView {
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
     const wallAdMounts = pack ? pack.wallAdMounts : geometry!.wallAdMounts;
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, drawnTops));
-    const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
-    const shops = shopfrontAtlas(quality.facadeTile, quality.anisotropy);
+    const atlas = ownsAssets
+      ? facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize)
+      : cachedFacadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
+    const shops = ownsAssets
+      ? shopfrontAtlas(quality.facadeTile, quality.anisotropy)
+      : cachedShopfrontAtlas(quality.facadeTile, quality.anisotropy);
     this.water = waterTexture();
-    this.owned.push(atlas, shops, this.water);
+    this.owned.push(this.water);
     if (ownsAssets) {
-      this.owned.push(facadeMaps, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky);
+      this.owned.push(
+        atlas,
+        shops,
+        facadeMaps,
+        propAtlas,
+        wallSurfaces,
+        roofSurfaces,
+        groundSurfaces,
+        sky,
+      );
     }
 
     const mountBatch = (
@@ -436,21 +462,28 @@ export class CityView {
           grid.waterLevel + WATER_LIFT,
         );
     if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
-    const outskirts = pack
-      ? pack.singles.outskirts
-      : (() => {
-          const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
-          const built = blocksGeometry(
-            outskirtBlocks(city.bounds, settings.outskirts, exits),
-            this.surface.surfaceHeight,
-            settings.outskirtRoofs,
-          );
-          if (built) setHaze(built, city.bounds, settings.outskirts);
-          return built;
-        })();
-    if (outskirts) {
-      const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true });
-      this.add(outskirts, hazeMaterial, { cast: false, receive: false });
+    if (pack) {
+      if (pack.outskirtsChunks.length > 0) {
+        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true });
+        for (const { minX, minY, minZ, scale, geometry: chunk } of pack.outskirtsChunks) {
+          const mesh = this.add(chunk, hazeMaterial, { cast: false, receive: false });
+          mesh.position.set(minX, minY, minZ);
+          mesh.scale.setScalar(scale);
+          mesh.updateMatrix();
+        }
+      }
+    } else {
+      const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
+      const outskirts = blocksGeometry(
+        outskirtBlocks(city.bounds, settings.outskirts, exits),
+        this.surface.surfaceHeight,
+        settings.outskirtRoofs,
+      );
+      if (outskirts) {
+        setHaze(outskirts, city.bounds, settings.outskirts);
+        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true });
+        this.add(outskirts, hazeMaterial, { cast: false, receive: false });
+      }
     }
 
     const rampsMesh = pack ? pack.singles.ramps : geometry?.ramps;
@@ -475,6 +508,7 @@ export class CityView {
       buildingMaterial,
       shadows,
       settings.detail.roofDetail,
+      { ownsGeometries: ownsAssets },
     );
     this.root.add(this.landmarks.root);
 
@@ -491,6 +525,7 @@ export class CityView {
       : placeStreetLife(city, plan, world, shut, geometry!, settings.density, dressed);
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();
+    const bakeScatter = ownsAssets ? bakeModel : cachedBakeModel;
     for (const name of [
       ...SCATTER_KINDS,
       ...FAR_LOD_KINDS.map(farModelName),
@@ -498,7 +533,7 @@ export class CityView {
       ...WATERFRONT_MODELS,
     ]) {
       const model = models.get(name);
-      if (model) scatterModels.set(name, bakeModel(model));
+      if (model) scatterModels.set(name, bakeScatter(model));
     }
     let lamps;
     let standing;
@@ -527,16 +562,19 @@ export class CityView {
       lodDistance: settings.treeLodDistance,
       standing,
     });
-    for (const { solid, glow } of scatterModels.values()) {
-      solid?.dispose();
-      glow?.dispose();
+    if (ownsAssets) {
+      for (const { solid, glow } of scatterModels.values()) {
+        solid?.dispose();
+        glow?.dispose();
+      }
     }
     this.root.add(this.streetLife.root);
 
+    const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
     const ambientGeometries = new Map<string, BufferGeometry>();
     for (const name of AMBIENT_MODELS) {
       const model = models.get(name);
-      if (model) ambientGeometries.set(name, bakeSingle(model));
+      if (model) ambientGeometries.set(name, bakeOne(model));
     }
     this.ambience = new Ambience(
       city,
@@ -549,7 +587,9 @@ export class CityView {
       this.surface.surfaceHeight,
       { ...settings.ambience, horizon: quality.fogFar },
     );
-    for (const ambient of ambientGeometries.values()) ambient.dispose();
+    if (ownsAssets) {
+      for (const ambient of ambientGeometries.values()) ambient.dispose();
+    }
     this.root.add(this.ambience.root);
 
     const painted = closureMaterial();
@@ -566,7 +606,7 @@ export class CityView {
     );
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
-    this.addClosures(city, events, world, models, painted, shadows);
+    this.addClosures(city, events, world, models, painted, shadows, ownsAssets);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
@@ -617,17 +657,21 @@ export class CityView {
     models: ReadonlyMap<string, Object3D>,
     material: Material,
     shadows: boolean,
+    ownsAssets: boolean,
   ): void {
     const baked = new Map<ClosureModel, BufferGeometry>();
+    const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
     for (const name of CLOSURE_MODELS) {
       const model = models.get(name);
-      if (model) baked.set(name, bakeSingle(model));
+      if (model) baked.set(name, bakeOne(model));
     }
     const placements = cityClosures(city.props, events, city.perimeter);
     for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
       this.add(chunk, material, { cast: shadows, receive: true });
     }
-    for (const geometry of baked.values()) geometry.dispose();
+    if (ownsAssets) {
+      for (const geometry of baked.values()) geometry.dispose();
+    }
   }
 
   private addEventDressing(

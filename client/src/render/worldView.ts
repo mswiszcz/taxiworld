@@ -106,9 +106,9 @@ import type { PersonaKit } from "./persona/kit.ts";
 import { RivalDrivers } from "./persona/rivals.ts";
 import {
   EMBLEM_KINDS,
+  cachedEmblemTexture,
   emblemFor,
   emblemGeometry,
-  emblemTexture,
   type EmblemKind,
 } from "./passengerEmblems.ts";
 import {
@@ -121,7 +121,7 @@ import {
 } from "./groundTilt.ts";
 import { BodyDynamics } from "./suspension.ts";
 import type { PropGrid } from "./propHits.ts";
-import { parcelTexture, radialTexture } from "./textures.ts";
+import { cachedParcelTexture, cachedRadialTexture } from "./textures.ts";
 import { clearance, type Placed, type Shove } from "./trafficClearance.ts";
 import { Walkers, type Placement } from "./walkers.ts";
 
@@ -373,8 +373,7 @@ export class WorldView {
         colored: true,
       },
     );
-    const parcelMap = parcelTexture();
-    this.owned.push(parcelMap);
+    const parcelMap = cachedParcelTexture();
     this.parcels = this.layer(
       new BoxGeometry(1.1, 1.1, 1.1),
       this.own(
@@ -388,8 +387,7 @@ export class WorldView {
       { castShadow: true },
     );
     for (const kind of EMBLEM_KINDS) {
-      const emblemMap = emblemTexture(kind);
-      this.owned.push(emblemMap);
+      const emblemMap = cachedEmblemTexture(kind);
       const material = this.own(
         new MeshBasicMaterial({
           map: emblemMap,
@@ -441,8 +439,7 @@ export class WorldView {
       ),
       {},
     );
-    const glowMap = radialTexture("rgba(190,140,255,0.95)", "rgba(120,60,255,0)");
-    this.owned.push(glowMap);
+    const glowMap = cachedRadialTexture("rgba(190,140,255,0.95)", "rgba(120,60,255,0)");
     this.glows = this.layer(
       glowGeometry(),
       this.own(

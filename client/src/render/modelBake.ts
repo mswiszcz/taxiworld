@@ -92,3 +92,26 @@ export function bakeSingle(root: Object3D): BufferGeometry {
   if (!solid) throw new Error("Model has no meshes");
   return solid;
 }
+
+const cachedBakedModels = new WeakMap<Object3D, BakedModel>();
+const cachedSingleGeometries = new WeakMap<Object3D, BufferGeometry>();
+
+/** Returns cached merged geometries for default non-local baked models (do not dispose). */
+export function cachedBakeModel(root: Object3D): BakedModel {
+  let baked = cachedBakedModels.get(root);
+  if (!baked) {
+    baked = bakeModel(root);
+    cachedBakedModels.set(root, baked);
+  }
+  return baked;
+}
+
+/** Returns cached merged single BufferGeometry for a loaded GLB root (do not dispose). */
+export function cachedBakeSingle(root: Object3D): BufferGeometry {
+  let geometry = cachedSingleGeometries.get(root);
+  if (!geometry) {
+    geometry = bakeSingle(root);
+    cachedSingleGeometries.set(root, geometry);
+  }
+  return geometry;
+}

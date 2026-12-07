@@ -83,59 +83,119 @@ export async function warmRenderer(
   await Promise.race([compiled, compileTimedOut]);
 }
 
+interface PooledStage {
+  canvas: HTMLCanvasElement;
+  renderer: WebGLRenderer;
+  antialias: boolean;
+  pmrem: WeakMap<Texture, WebGLRenderTarget>;
+}
+
+let pooledStage: PooledStage | undefined;
+
+function disposePooledStage(): void {
+  if (!pooledStage) return;
+  pooledStage.renderer.dispose();
+  pooledStage.renderer.forceContextLoss();
+  pooledStage.canvas.remove();
+  pooledStage = undefined;
+}
+
+function acquirePooledStage(antialias: boolean): PooledStage {
+  if (pooledStage) {
+    if (pooledStage.antialias === antialias && !pooledStage.renderer.getContext().isContextLost()) {
+      return pooledStage;
+    }
+    disposePooledStage();
+  }
+  const canvas = document.createElement("canvas");
+  canvas.className = "game-canvas";
+  canvas.setAttribute("aria-label", "Taxiworld game view");
+  const renderer = new WebGLRenderer({
+    canvas,
+    antialias,
+    powerPreference: "high-performance",
+  });
+  pooledStage = {
+    canvas,
+    renderer,
+    antialias,
+    pmrem: new WeakMap(),
+  };
+  return pooledStage;
+}
+
+function configureRenderer(renderer: WebGLRenderer, quality: QualityProfile): void {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = CustomToneMapping;
+  renderer.toneMappingExposure = EXPOSURE;
+  renderer.info.autoReset = false;
+  renderer.shadowMap.enabled = quality.shadowMapSize > 0;
+  renderer.shadowMap.type = PCFShadowMap;
+}
+
+function configureLighting(scene: Scene, sun: DirectionalLight, quality: QualityProfile): void {
+  hazeWalls(quality.post);
+  const horizon = horizonFog(quality.post);
+  scene.background = horizon;
+  scene.fog = new Fog(horizon, FOG_NEAR, quality.fogFar);
+  scene.add(new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity));
+
+  sun.castShadow = quality.shadowMapSize > 0;
+  sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 2;
+  const shadowCamera = sun.shadow.camera;
+  const extent = SHADOW_EXTENT[quality.name];
+  shadowCamera.left = -extent;
+  shadowCamera.right = extent;
+  shadowCamera.top = extent;
+  shadowCamera.bottom = -extent;
+  shadowCamera.near = 1;
+  shadowCamera.far = 400;
+  scene.add(sun, sun.target);
+}
+
 export class Stage {
+  readonly canvas: HTMLCanvasElement;
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(65, 1, 1);
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly post: PostChain | undefined;
   private readonly speedFeel = new SpeedFeel();
+  private readonly pooled: PooledStage | undefined;
   private timing: PassTiming = UNTIMED;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
   private sky: Mesh<SphereGeometry, MeshBasicMaterial> | undefined;
   private environment: WebGLRenderTarget | undefined;
+  private ownsEnvironment = false;
   private size = { width: 1, height: 1 };
 
   constructor(
-    readonly canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | undefined,
     private readonly quality: QualityProfile,
   ) {
     const settings = postSettings(quality.post);
-    this.renderer = new WebGLRenderer({
-      canvas,
-      antialias: quality.antialias && !settings,
-      powerPreference: "high-performance",
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
-    this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = CustomToneMapping;
-    this.renderer.toneMappingExposure = EXPOSURE;
-    this.renderer.info.autoReset = false;
-    this.renderer.shadowMap.enabled = quality.shadowMapSize > 0;
-    this.renderer.shadowMap.type = PCFShadowMap;
-
-    hazeWalls(quality.post);
-    const horizon = horizonFog(quality.post);
-    this.scene.background = horizon;
-    this.scene.fog = new Fog(horizon, FOG_NEAR, quality.fogFar);
+    const antialias = quality.antialias && !settings;
+    if (canvas) {
+      this.canvas = canvas;
+      this.pooled = undefined;
+      this.renderer = new WebGLRenderer({
+        canvas,
+        antialias,
+        powerPreference: "high-performance",
+      });
+    } else {
+      this.pooled = acquirePooledStage(antialias);
+      this.canvas = this.pooled.canvas;
+      this.renderer = this.pooled.renderer;
+    }
+    configureRenderer(this.renderer, quality);
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
-    this.scene.add(new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity));
-
-    this.sun.castShadow = quality.shadowMapSize > 0;
-    this.sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.05;
-    this.sun.shadow.radius = 2;
-    const shadowCamera = this.sun.shadow.camera;
-    const extent = SHADOW_EXTENT[quality.name];
-    shadowCamera.left = -extent;
-    shadowCamera.right = extent;
-    shadowCamera.top = extent;
-    shadowCamera.bottom = -extent;
-    shadowCamera.near = 1;
-    shadowCamera.far = 400;
-    this.scene.add(this.sun, this.sun.target);
+    configureLighting(this.scene, this.sun, quality);
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
     this.resize();
@@ -146,13 +206,25 @@ export class Stage {
     this.sky = skySphere(panorama);
     this.sky.scale.multiplyScalar((this.camera.far - SKY_INSIDE_FAR) / SKY_RADIUS);
     this.scene.add(this.sky);
-    const generator = new PMREMGenerator(this.renderer);
-    const capture = new Scene().add(this.sky.clone());
-    this.environment = generator.fromScene(capture, 0, 1, this.camera.far);
-    generator.dispose();
-    this.scene.environment = this.environment.texture;
+    let env = this.pooled?.pmrem.get(panorama);
+    if (env) {
+      this.ownsEnvironment = false;
+    } else {
+      const generator = new PMREMGenerator(this.renderer);
+      const capture = new Scene().add(this.sky.clone());
+      env = generator.fromScene(capture, 0, 1, this.camera.far);
+      generator.dispose();
+      if (this.pooled) {
+        this.pooled.pmrem.set(panorama, env);
+        this.ownsEnvironment = false;
+      } else {
+        this.ownsEnvironment = true;
+      }
+    }
+    this.environment = env;
+    this.scene.environment = env.texture;
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY;
-    setSkyReflection(this.environment.texture);
+    setSkyReflection(env.texture);
   }
 
   /** The canvas size in CSS pixels as of the last resize. */
@@ -225,13 +297,18 @@ export class Stage {
   dispose(): void {
     this.post?.dispose();
     this.disposeSky();
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
+    this.scene.clear();
+    if (!this.pooled || this.renderer.getContext().isContextLost()) {
+      if (this.pooled && pooledStage === this.pooled) pooledStage = undefined;
+      this.renderer.dispose();
+      this.renderer.forceContextLoss();
+    }
     this.canvas.remove();
   }
 
   private disposeSky(): void {
-    this.environment?.dispose();
+    if (this.ownsEnvironment) this.environment?.dispose();
+    this.ownsEnvironment = false;
     this.environment = undefined;
     this.scene.environment = null;
     setSkyReflection(null);

@@ -58,6 +58,181 @@ function placed(
   return result;
 }
 
+interface CachedEye {
+  x: number;
+  base: number;
+  y: number;
+  heading: number;
+  wheelPosition: Vector3;
+  wheelGeometry: BufferGeometry | undefined;
+  podGeometry: BufferGeometry | undefined;
+}
+
+interface BuiltLandmarks {
+  solid: BufferGeometry | undefined;
+  glow: BufferGeometry | undefined;
+  eye: CachedEye | undefined;
+}
+
+interface CachedLandmarkEntry extends BuiltLandmarks {
+  buildings: Pick<CityData, "buildings">["buildings"];
+  areas: Pick<CityData, "areas">["areas"];
+  models: Models;
+  densePinnacles: boolean;
+  hiddenSize: number;
+  restyledSize: number;
+}
+
+const LANDMARK_CACHE_LIMIT = 2;
+const landmarkCache: CachedLandmarkEntry[] = [];
+
+function findCachedLandmarks(
+  city: Pick<CityData, "buildings" | "areas">,
+  plan: LandmarkPlan,
+  models: Models,
+  densePinnacles: boolean,
+): BuiltLandmarks | undefined {
+  const index = landmarkCache.findIndex(
+    (entry) =>
+      entry.buildings === city.buildings &&
+      entry.areas === city.areas &&
+      entry.models === models &&
+      entry.densePinnacles === densePinnacles &&
+      entry.hiddenSize === plan.hidden.size &&
+      entry.restyledSize === plan.restyled.size,
+  );
+  if (index < 0) return undefined;
+  const [hit] = landmarkCache.splice(index, 1);
+  landmarkCache.push(hit!);
+  return hit!;
+}
+
+function buildLandmarks(
+  city: Pick<CityData, "buildings" | "areas" | "bounds">,
+  plan: LandmarkPlan,
+  models: Models,
+  surface: CitySurface,
+  densePinnacles: boolean,
+): BuiltLandmarks {
+  const solid: BufferGeometry[] = [];
+  const glow: BufferGeometry[] = [];
+  const cache = new Map<string, BakedModel>();
+  const collect = (
+    name: string,
+    x: number,
+    base: number,
+    y: number,
+    heading: number,
+    scale = UNIT,
+  ) => {
+    const model = models.get(name);
+    if (!model) return;
+    let baked = cache.get(name);
+    if (!baked) {
+      baked = dressed(model);
+      cache.set(name, baked);
+    }
+    if (baked.solid) solid.push(placed(baked.solid, x, base, y, heading, scale));
+    if (baked.glow) glow.push(placed(baked.glow, x, base, y, heading, scale));
+  };
+
+  let eye: CachedEye | undefined;
+  for (const placement of plan.models) {
+    const [x, y] = placement.position;
+    if (placement.model === EYE) {
+      const model = models.get(EYE);
+      const frame = model?.getObjectByName("eye_frame");
+      const wheel = model?.getObjectByName("eye_wheel");
+      const capsule = model?.getObjectByName("eye_capsule");
+      if (frame && wheel && capsule) {
+        const frameBaked = dressed(frame).solid;
+        if (frameBaked) {
+          solid.push(placed(frameBaked, x, placement.base, y, placement.heading));
+          frameBaked.dispose();
+        }
+        eye = {
+          x,
+          base: placement.base,
+          y,
+          heading: placement.heading,
+          wheelPosition: wheel.position.clone(),
+          wheelGeometry: bakeModel(wheel, { local: true, glowSplit: false }).solid,
+          podGeometry: bakeModel(capsule, { local: true, glowSplit: false }).solid,
+        };
+      }
+    } else {
+      collect(placement.model, x, placement.base, y, placement.heading);
+    }
+  }
+
+  const river = throughRiver(city.areas, city.bounds)?.polygon ?? [];
+  for (const [index, restyle] of plan.restyled) {
+    if (plan.hidden.has(index)) continue;
+    const building = city.buildings[index]!;
+    const top = building.base + restyle.height + PARAPET_RISE;
+    if (restyle.pinnacles) {
+      for (const [x, y] of roofline(
+        building.footprint,
+        densePinnacles ? PINNACLE_SPACING.dense : PINNACLE_SPACING.sparse,
+      )) {
+        collect("palace_pinnacle", x, top, y, 0, PINNACLE_SHAPE);
+      }
+    }
+    if (restyle.turrets) {
+      for (const [x, y] of riverFront(building.footprint, river, TURRET_SPACING)) {
+        collect("palace_pinnacle", x, top, y, 0, TURRET_SHAPE);
+      }
+    }
+  }
+
+  for (const spot of fountainSpots(city.areas)) {
+    const level = surface.waterLevel(spot.water.polygon);
+    const scale = new Vector3().setScalar(spot.scale);
+    collect("fountain", spot.position[0], level, spot.position[1], 0, scale);
+  }
+
+  for (const baked of cache.values()) {
+    baked.solid?.dispose();
+    baked.glow?.dispose();
+  }
+
+  const mergeParts = (parts: BufferGeometry[]): BufferGeometry | undefined => {
+    if (parts.length === 0) return undefined;
+    const merged = mergeGeometries(parts, false);
+    for (const part of parts) part.dispose();
+    if (!merged) return undefined;
+    merged.computeBoundingSphere();
+    return merged;
+  };
+
+  return {
+    solid: mergeParts(solid),
+    glow: mergeParts(glow),
+    eye,
+  };
+}
+
+export function warmLandmarkGeometries(
+  city: Pick<CityData, "buildings" | "areas" | "bounds">,
+  plan: LandmarkPlan,
+  models: Models,
+  surface: CitySurface,
+  densePinnacles: boolean,
+): void {
+  if (findCachedLandmarks(city, plan, models, densePinnacles)) return;
+  const built = buildLandmarks(city, plan, models, surface, densePinnacles);
+  landmarkCache.push({
+    ...built,
+    buildings: city.buildings,
+    areas: city.areas,
+    models,
+    densePinnacles,
+    hiddenSize: plan.hidden.size,
+    restyledSize: plan.restyled.size,
+  });
+  while (landmarkCache.length > LANDMARK_CACHE_LIMIT) landmarkCache.shift();
+}
+
 export class LandmarkView {
   readonly root = new Group();
   private readonly owned: (BufferGeometry | Material)[] = [];
@@ -75,70 +250,46 @@ export class LandmarkView {
     wallMaterial: Material,
     shadows: boolean,
     densePinnacles: boolean,
+    { ownsGeometries = true }: { ownsGeometries?: boolean } = {},
   ) {
-    const solid: BufferGeometry[] = [];
-    const glow: BufferGeometry[] = [];
-    const cache = new Map<string, BakedModel>();
-    const collect = (
-      name: string,
-      x: number,
-      base: number,
-      y: number,
-      heading: number,
-      scale = UNIT,
-    ) => {
-      const model = models.get(name);
-      if (!model) return;
-      let baked = cache.get(name);
-      if (!baked) {
-        baked = dressed(model);
-        cache.set(name, baked);
-      }
-      if (baked.solid) solid.push(placed(baked.solid, x, base, y, heading, scale));
-      if (baked.glow) glow.push(placed(baked.glow, x, base, y, heading, scale));
-    };
-
-    for (const placement of plan.models) {
-      const [x, y] = placement.position;
-      if (placement.model === EYE)
-        this.addEye(models.get(EYE), x, placement.base, y, placement.heading, solid, shadows);
-      else collect(placement.model, x, placement.base, y, placement.heading);
-    }
-
-    const river = throughRiver(city.areas, city.bounds)?.polygon ?? [];
-    for (const [index, restyle] of plan.restyled) {
-      if (plan.hidden.has(index)) continue;
-      const building = city.buildings[index]!;
-      const top = building.base + restyle.height + PARAPET_RISE;
-      if (restyle.pinnacles) {
-        for (const [x, y] of roofline(
-          building.footprint,
-          densePinnacles ? PINNACLE_SPACING.dense : PINNACLE_SPACING.sparse,
-        )) {
-          collect("palace_pinnacle", x, top, y, 0, PINNACLE_SHAPE);
-        }
-      }
-      if (restyle.turrets) {
-        for (const [x, y] of riverFront(building.footprint, river, TURRET_SPACING)) {
-          collect("palace_pinnacle", x, top, y, 0, TURRET_SHAPE);
-        }
+    let built = ownsGeometries
+      ? undefined
+      : findCachedLandmarks(city, plan, models, densePinnacles);
+    if (!built) {
+      built = buildLandmarks(city, plan, models, surface, densePinnacles);
+      if (!ownsGeometries) {
+        landmarkCache.push({
+          ...built,
+          buildings: city.buildings,
+          areas: city.areas,
+          models,
+          densePinnacles,
+          hiddenSize: plan.hidden.size,
+          restyledSize: plan.restyled.size,
+        });
+        while (landmarkCache.length > LANDMARK_CACHE_LIMIT) landmarkCache.shift();
       }
     }
 
-    for (const spot of fountainSpots(city.areas)) {
-      const level = surface.waterLevel(spot.water.polygon);
-      const scale = new Vector3().setScalar(spot.scale);
-      collect("fountain", spot.position[0], level, spot.position[1], 0, scale);
+    if (built.solid) {
+      const mesh = new Mesh(built.solid, wallMaterial);
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = shadows;
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      if (ownsGeometries) this.owned.push(built.solid);
     }
-
-    for (const baked of cache.values()) {
-      baked.solid?.dispose();
-      baked.glow?.dispose();
+    if (built.glow) {
+      const glowMaterial = new MeshBasicMaterial({ vertexColors: true });
+      const mesh = new Mesh(built.glow, glowMaterial);
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      this.owned.push(glowMaterial);
+      if (ownsGeometries) this.owned.push(built.glow);
     }
-    this.addMerged(solid, wallMaterial, shadows);
-    const glowMaterial = new MeshBasicMaterial({ vertexColors: true });
-    this.owned.push(glowMaterial);
-    this.addMerged(glow, glowMaterial, false);
+    if (built.eye) {
+      this.mountEye(built.eye, shadows, ownsGeometries);
+    }
   }
 
   animate(time: number): void {
@@ -159,41 +310,10 @@ export class LandmarkView {
     this.root.clear();
   }
 
-  private addMerged(parts: BufferGeometry[], material: Material, shadows: boolean): void {
-    if (parts.length === 0) return;
-    const merged = mergeGeometries(parts, false);
-    for (const part of parts) part.dispose();
-    if (!merged) return;
-    merged.computeBoundingSphere();
-    const mesh = new Mesh(merged, material);
-    mesh.castShadow = shadows;
-    mesh.receiveShadow = shadows;
-    mesh.matrixAutoUpdate = false;
-    this.root.add(mesh);
-    this.owned.push(merged);
-  }
-
-  private addEye(
-    model: Object3D | undefined,
-    x: number,
-    base: number,
-    y: number,
-    heading: number,
-    solid: BufferGeometry[],
-    shadows: boolean,
-  ): void {
-    const frame = model?.getObjectByName("eye_frame");
-    const wheel = model?.getObjectByName("eye_wheel");
-    const capsule = model?.getObjectByName("eye_capsule");
-    if (!frame || !wheel || !capsule) return;
-    const frameBaked = dressed(frame).solid;
-    if (frameBaked) {
-      solid.push(placed(frameBaked, x, base, y, heading));
-      frameBaked.dispose();
-    }
+  private mountEye(eye: CachedEye, shadows: boolean, ownsGeometries: boolean): void {
     const group = new Group();
-    group.position.set(x, base, -y);
-    group.rotation.y = heading;
+    group.position.set(eye.x, eye.base, -eye.y);
+    group.rotation.y = eye.heading;
     this.root.add(group);
     const material = new MeshStandardMaterial({
       vertexColors: true,
@@ -201,22 +321,20 @@ export class LandmarkView {
       flatShading: true,
     });
     this.owned.push(material);
-    const wheelGeometry = bakeModel(wheel, { local: true, glowSplit: false }).solid;
-    if (wheelGeometry) {
-      const mesh = new Mesh(wheelGeometry, material);
-      mesh.position.copy(wheel.position);
+    if (eye.wheelGeometry) {
+      const mesh = new Mesh(eye.wheelGeometry, material);
+      mesh.position.copy(eye.wheelPosition);
       mesh.castShadow = shadows;
       group.add(mesh);
       this.wheel = mesh;
-      this.hub.copy(wheel.position);
-      this.owned.push(wheelGeometry);
+      this.hub.copy(eye.wheelPosition);
+      if (ownsGeometries) this.owned.push(eye.wheelGeometry);
     }
-    const podGeometry = bakeModel(capsule, { local: true, glowSplit: false }).solid;
-    if (podGeometry) {
-      this.pods = new InstancedMesh(podGeometry, material, EYE_CAPSULES);
+    if (eye.podGeometry) {
+      this.pods = new InstancedMesh(eye.podGeometry, material, EYE_CAPSULES);
       this.pods.frustumCulled = false;
       group.add(this.pods);
-      this.owned.push(podGeometry);
+      if (ownsGeometries) this.owned.push(eye.podGeometry);
       this.animate(0);
     }
   }

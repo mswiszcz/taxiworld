@@ -159,6 +159,21 @@ export class Fauna {
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
+  private readonly foxScratch: { fox: Walker; at: ReturnType<typeof alongRoute> }[] = [];
+  private readonly duckScratch: {
+    bird: Paddler & { level: number };
+    x: number;
+    y: number;
+    heading: number;
+  }[] = [];
+  private readonly swanScratch: typeof this.duckScratch = [];
+  private readonly riderScratch: {
+    id: number;
+    x: number;
+    y: number;
+    heading: number;
+    moving: boolean;
+  }[] = [];
 
   constructor(options: FaunaOptions) {
     const { city, world } = options;
@@ -488,10 +503,11 @@ export class Fauna {
   }
 
   private drawFoxes(time: number, cab: Mover | undefined, focus: Vec2): void {
-    const placed = this.foxes.map((fox) => ({
-      fox,
-      at: alongRoute(fox.route, fox.start + time * fox.speed),
-    }));
+    const placed = this.foxScratch;
+    placed.length = 0;
+    for (const fox of this.foxes) {
+      placed.push({ fox, at: alongRoute(fox.route, fox.start + time * fox.speed) });
+    }
     const shown = nearest(
       placed,
       (p) => [p.at.x, p.at.y],
@@ -573,7 +589,9 @@ export class Fauna {
   }
 
   private drawPaddlers(time: number, cab: Mover | undefined, focus: Vec2): void {
-    const placed = this.paddlers.map((bird) => {
+    this.duckScratch.length = 0;
+    this.swanScratch.length = 0;
+    for (const bird of this.paddlers) {
       const rate = bird.kind === "swan" ? 0.07 : 0.12;
       const angle = time * rate - bird.lag;
       const u = Math.cos(angle) * bird.radii[0];
@@ -582,16 +600,21 @@ export class Fauna {
       const dv = Math.cos(angle) * bird.radii[1];
       const c = Math.cos(bird.axis);
       const s = Math.sin(bird.axis);
-      return {
+      const entry = {
         bird,
         x: bird.centre[0] + c * u - s * v,
         y: bird.centre[1] + s * u + c * v,
         heading: Math.atan2(s * du + c * dv, c * du - s * dv),
       };
-    });
-    for (const species of ["duck", "swan"] as const) {
+      if (bird.kind === "swan") this.swanScratch.push(entry);
+      else this.duckScratch.push(entry);
+    }
+    for (const [species, candidates] of [
+      ["duck", this.duckScratch],
+      ["swan", this.swanScratch],
+    ] as const) {
       const shown = nearest(
-        placed.filter((p) => p.bird.kind === species),
+        candidates,
         (p) => [p.x, p.y],
         focus[0],
         focus[1],
@@ -629,7 +652,8 @@ export class Fauna {
   }
 
   private drawCavalry(time: number, cab: Mover | undefined, focus: Vec2): void {
-    const riders: { id: number; x: number; y: number; heading: number; moving: boolean }[] = [];
+    const riders = this.riderScratch;
+    riders.length = 0;
     this.patrols.forEach((patrol, p) => {
       for (let k = 0; k < patrol.riders; k++) {
         const at = alongRoute(patrol.route, time * patrol.speed - k * patrol.spacing + p * 400);

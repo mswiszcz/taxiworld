@@ -140,7 +140,10 @@ export class CityStore {
       readFile(`${base}.br`).catch(() => undefined),
       readFile(`${base}.gz`).catch(() => undefined),
     ]);
-    if (!br && !gz) return null;
+    if (!br && !gz) {
+      this.log.warn({ city: id, quality, base }, "baked city pack missing; run npm run citybake");
+      return null;
+    }
     return {
       ...(br && { br }),
       ...(gz && { gz }),

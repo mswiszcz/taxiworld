@@ -1,20 +1,41 @@
 import {
   SCHOOL_LEVEL_ID,
+  decodeHeights,
   type CityEventsResponse,
   type CityId,
   type LevelId,
+  type Vec2,
 } from "@taxiworld/shared";
 import { cityHashOf, fetchCityEvents } from "../app/api.ts";
-import { loadFacadeTiles } from "../render/facadeAtlas.ts";
+import { CITY_QUALITY } from "../render/cityQuality.ts";
+import { cachedFacadeAtlas, cachedShopfrontAtlas, loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { scheduleKtx2Release } from "../render/ktx2.ts";
+import { LONDON_LANDMARKS, planLandmarks } from "../render/landmarks.ts";
+import { warmLandmarkGeometries } from "../render/landmarkView.ts";
 import { loadLibrary } from "../render/models/library.ts";
+import { warmFigureGeometries } from "../render/models/people.ts";
+import { warmTrafficGeometries } from "../render/models/traffic.ts";
 import { deviceTraits, selectQuality } from "../render/quality.ts";
+import { meshHeight, waterSurfaceLevel } from "../render/terrainGeometry.ts";
 import { cities } from "./cityCache.ts";
-import { cachedCityAssets, cachedVehicleAtlas, probeMaxTextureSize } from "./levelScene.ts";
+import {
+  cachedCityAssets,
+  cachedCoinSites,
+  cachedCollisionWorld,
+  cachedVehicleAtlas,
+  prepareStandbyLevelScene,
+  probeMaxTextureSize,
+} from "./levelScene.ts";
 import { loadBakedCityPack } from "./packCache.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
 
 const EVENTS_TTL_MS = 60_000;
 const eventsCache = new Map<string, { at: number; promise: Promise<CityEventsResponse> }>();
+
+function whenIdle(task: () => void, timeout = 500): void {
+  if (typeof requestIdleCallback === "function") requestIdleCallback(task, { timeout });
+  else setTimeout(task, 50);
+}
 
 /**
  * Fetches daily city events with short-lived deduplication so garage preloading
@@ -34,31 +55,108 @@ export function loadDayEvents(city: CityId, day?: string): Promise<CityEventsRes
 }
 
 /**
- * Silently warms city JSON, pre-baked binary pack, daily events, KTX2 textures,
- * models, and facade tiles in the background while the player is idle in the Garage or lobby.
+ * Silently warms city JSON, pre-baked binary pack, daily events, CollisionWorld,
+ * KTX2 textures, models, baked geometries, and a standby LevelScene while idle in Garage/lobby.
  */
-export function prefetchLevel(level: LevelId): void {
+export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
   const dressed = level !== SCHOOL_LEVEL_ID;
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
   const knownHash = cityHashOf(level);
-  if (knownHash) void loadBakedCityPack(level, quality.name, knownHash);
+  const initialPack = loadBakedCityPack(level, quality.name, knownHash);
+  const eventsPromise =
+    level === SCHOOL_LEVEL_ID
+      ? Promise.resolve(undefined)
+      : loadDayEvents(level).catch(() => undefined);
 
-  void cities
-    .load(level)
-    .then(() => loadBakedCityPack(level, quality.name, cityHashOf(level)))
+  const cityAndPack = Promise.all([cities.load(level), eventsPromise])
+    .then(async ([base, day]) => {
+      const { city, world } = cachedCollisionWorld(base, day?.events ?? []);
+      const resolvedHash = cityHashOf(level);
+      const pack = await initialPack.then((early) =>
+        early && (!resolvedHash || early.cityHash === resolvedHash)
+          ? early
+          : loadBakedCityPack(level, quality.name, resolvedHash),
+      );
+      return { city, world, pack, day };
+    })
     .catch(() => undefined);
 
-  if (level !== SCHOOL_LEVEL_ID) {
-    void loadDayEvents(level).catch(() => undefined);
-  }
+  const assetsPromise = cachedCityAssets(quality, maxTextureSize, dressed);
+  const libraryPromise = loadLibrary(quality.propAtlas).then(() => {
+    warmFigureGeometries();
+    warmTrafficGeometries();
+  });
+  const facadeTilesPromise = loadFacadeTiles(quality.facadeTile).then(() => {
+    cachedFacadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
+    cachedShopfrontAtlas(quality.facadeTile, quality.anisotropy);
+  });
+  const vehicleAtlasPromise = cachedVehicleAtlas(quality);
 
   void Promise.all([
-    cachedCityAssets(quality, maxTextureSize, dressed),
-    loadLibrary(quality.propAtlas),
-    loadFacadeTiles(quality.facadeTile),
-    cachedVehicleAtlas(quality),
+    cityAndPack,
+    assetsPromise,
+    libraryPromise,
+    facadeTilesPromise,
+    vehicleAtlasPromise,
   ])
-    .then(() => scheduleKtx2Release())
+    .then(([cityInfo, assets, , , vehicleAtlas]) => {
+      scheduleKtx2Release();
+      if (!cityInfo) return;
+      const { city, world, pack, day } = cityInfo;
+      if (kit && day && level !== SCHOOL_LEVEL_ID) {
+        whenIdle(() => {
+          cachedCoinSites(city, world);
+          prepareStandbyLevelScene(
+            level,
+            day.day,
+            {
+              city,
+              world,
+              events: day.events,
+              assets,
+              vehicleAtlas,
+              quality,
+              dressed,
+              pack,
+              timings: {
+                cityMs: 0,
+                packMs: 0,
+                dayEventsMs: 0,
+                assetsMs: 0,
+                libraryMs: 0,
+                collisionWorldMs: 0,
+                loadLevelMs: 0,
+                usedPack: Boolean(pack),
+              },
+            },
+            kit,
+          );
+        }, 300);
+        return;
+      }
+      whenIdle(() => {
+        const heights = decodeHeights(city.terrain.heights);
+        const grid = city.terrain;
+        const surface = {
+          waterfront: world.waterfront,
+          surfaceHeight: (x: number, y: number) => meshHeight(grid, heights, x, y),
+          terrainHeight: (x: number, y: number) => world.terrainHeight(x, y),
+          deckHeight: (x: number, y: number) => world.groundHeight(x, y),
+          waterLevel: (polygon: Vec2[]) =>
+            waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
+        };
+        const plan = pack
+          ? pack.plan
+          : planLandmarks(city, LONDON_LANDMARKS, surface.surfaceHeight);
+        warmLandmarkGeometries(
+          city,
+          plan,
+          assets.models,
+          surface,
+          CITY_QUALITY[quality.name].detail.roofDetail,
+        );
+      });
+    })
     .catch(() => undefined);
 }

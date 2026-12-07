@@ -3,6 +3,8 @@ import {
   BufferAttribute,
   BufferGeometry,
   DataTexture,
+  DataUtils,
+  Float16BufferAttribute,
   RedFormat,
   Sphere,
   Vector3,
@@ -67,8 +69,11 @@ export const BATCH_LAYER_NAMES = [
 ] as const;
 export type BatchLayerName = (typeof BATCH_LAYER_NAMES)[number];
 
-export const SINGLE_LAYER_NAMES = ["water", "outerWater", "ramps", "outskirts"] as const;
+export const SINGLE_LAYER_NAMES = ["water", "outerWater", "ramps"] as const;
 export type SingleLayerName = (typeof SINGLE_LAYER_NAMES)[number];
+
+const POSITION_SNAP = 1024;
+const MAX_U16_VERTS = 65535;
 
 type AttrEncoding = "f32" | "u8" | "u8n" | "i8n";
 
@@ -95,7 +100,8 @@ interface BuildingChunkDesc {
   facadeIdxBits: 8 | 16;
   facadeIdxOffset: number;
   surfOffset: number;
-  pavOffset: number;
+  pavOffset?: number;
+  hazeOffset?: number;
   idxOffset: number;
 }
 
@@ -114,6 +120,7 @@ interface PackHeader {
   quality: CityPackQuality;
   facadePalette: [number, number][];
   buildings: BuildingChunkDesc[];
+  outskirts: BuildingChunkDesc[];
   batches: Partial<Record<BatchLayerName, GenericGeometryDesc[]>>;
   singles: Partial<Record<SingleLayerName, GenericGeometryDesc>>;
   riverMask?: {
@@ -158,6 +165,7 @@ export interface BakedCityPack {
   cityHash: string;
   quality: CityPackQuality;
   buildingChunks: PackedBuildingChunk[];
+  outskirtsChunks: PackedBuildingChunk[];
   batches: Partial<Record<BatchLayerName, BufferGeometry[]>>;
   singles: Partial<Record<SingleLayerName, BufferGeometry>>;
   riverMask:
@@ -221,20 +229,28 @@ function sphereOf(geometry: BufferGeometry): [number, number, number, number] {
   return [sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius];
 }
 
-function packBuildingChunk(
+function packFacetedRange(
   chunk: BufferGeometry,
+  startDraw: number,
+  endDraw: number,
   arena: BinaryArena,
   facadePalette: [number, number][],
   facadeMap: Map<string, number>,
-): BuildingChunkDesc {
+  out: BuildingChunkDesc[],
+): void {
   const pos = chunk.getAttribute("position").array as Float32Array;
   const norm = chunk.getAttribute("normal").array as Float32Array;
   const col = chunk.getAttribute("color").array as Float32Array;
   const uv = chunk.getAttribute("uv").array as Float32Array;
   const fac = chunk.getAttribute("facade").array as Float32Array;
   const surf = chunk.getAttribute("wallSurface").array as Float32Array;
-  const pav = chunk.getAttribute("pavement").array as Float32Array;
-  const rawCount = pos.length / 3;
+  const pavAttr = chunk.getAttribute("pavement") as BufferAttribute | undefined;
+  const hazeAttr = chunk.getAttribute("haze") as BufferAttribute | undefined;
+  const pav = pavAttr?.array as Float32Array | undefined;
+  const haze = hazeAttr?.array as Float32Array | undefined;
+  const srcIdx = chunk.getIndex()?.array;
+  const drawCount = endDraw - startDraw;
+  if (drawCount <= 0) return;
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -242,10 +258,11 @@ function packBuildingChunk(
   let maxY = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i]!;
-    const y = pos[i + 1]!;
-    const z = pos[i + 2]!;
+  for (let d = startDraw; d < endDraw; d++) {
+    const vIdx = srcIdx ? srcIdx[d]! : d;
+    const x = pos[vIdx * 3]!;
+    const y = pos[vIdx * 3 + 1]!;
+    const z = pos[vIdx * 3 + 2]!;
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
@@ -255,16 +272,27 @@ function packBuildingChunk(
   }
   const scale = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6);
 
-  const [cx, cy, cz, radius] = sphereOf(chunk);
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  let radiusSq = 0;
+  for (let d = startDraw; d < endDraw; d++) {
+    const vIdx = srcIdx ? srcIdx[d]! : d;
+    const dx = pos[vIdx * 3]! - cx;
+    const dy = pos[vIdx * 3 + 1]! - cy;
+    const dz = pos[vIdx * 3 + 2]! - cz;
+    const dSq = dx * dx + dy * dy + dz * dz;
+    if (dSq > radiusSq) radiusSq = dSq;
+  }
   const bs: [number, number, number, number] = [
     (cx - minX) / scale,
     (cy - minY) / scale,
     (cz - minZ) / scale,
-    radius / scale + 1e-3,
+    Math.sqrt(radiusSq) / scale + 1e-3,
   ];
 
   const dedup = new Map<string, number>();
-  const indices = new Uint32Array(rawCount);
+  const indices = new Uint16Array(drawCount);
   const qPos: number[] = [];
   const qNorm: number[] = [];
   const qCol: number[] = [];
@@ -272,9 +300,11 @@ function packBuildingChunk(
   const qFacIdx: number[] = [];
   const qSurf: number[] = [];
   const qPav: number[] = [];
+  const qHaze: number[] = [];
 
   let unique = 0;
-  for (let i = 0; i < rawCount; i++) {
+  for (let d = startDraw; d < endDraw; d++) {
+    const i = srcIdx ? srcIdx[d]! : d;
     const px = Math.max(0, Math.min(65535, Math.round(((pos[i * 3]! - minX) / scale) * 65535)));
     const py = Math.max(0, Math.min(65535, Math.round(((pos[i * 3 + 1]! - minY) / scale) * 65535)));
     const pz = Math.max(0, Math.min(65535, Math.round(((pos[i * 3 + 2]! - minZ) / scale) * 65535)));
@@ -289,7 +319,8 @@ function packBuildingChunk(
     const fx = fac[i * 2]!;
     const fy = fac[i * 2 + 1]!;
     const ws = Math.max(0, Math.min(255, Math.round(surf[i]!)));
-    const pv = pav[i]!;
+    const pv = pav ? DataUtils.toHalfFloat(pav[i]!) : 0;
+    const hz = haze ? clampByte(haze[i]!) : 0;
 
     const fKey = `${fx},${fy}`;
     let fIdx = facadeMap.get(fKey);
@@ -299,9 +330,17 @@ function packBuildingChunk(
       facadeMap.set(fKey, fIdx);
     }
 
-    const vKey = `${px},${py},${pz}|${nx},${ny},${nz}|${cr},${cg},${cb}|${u},${v}|${fIdx}|${ws}|${pv}`;
+    const tail = pav ? pv : hz;
+    const vKey = `${px},${py},${pz}|${nx},${ny},${nz}|${cr},${cg},${cb}|${u},${v}|${fIdx}|${ws}|${tail}`;
     let id = dedup.get(vKey);
     if (id === undefined) {
+      if (unique >= MAX_U16_VERTS && drawCount >= 6) {
+        const triCount = Math.floor(drawCount / 3);
+        const midDraw = startDraw + Math.floor(triCount / 2) * 3;
+        packFacetedRange(chunk, startDraw, midDraw, arena, facadePalette, facadeMap, out);
+        packFacetedRange(chunk, midDraw, endDraw, arena, facadePalette, facadeMap, out);
+        return;
+      }
       id = unique++;
       dedup.set(vKey, id);
       qPos.push(px, py, pz);
@@ -310,22 +349,21 @@ function packBuildingChunk(
       qUv.push(u, v);
       qFacIdx.push(fIdx);
       qSurf.push(ws);
-      qPav.push(pv);
+      if (pav) qPav.push(pv);
+      if (haze) qHaze.push(hz);
     }
-    indices[i] = id;
+    indices[d - startDraw] = id;
   }
 
-  const indexType: "u16" | "u32" = unique <= 65535 ? "u16" : "u32";
-  const indexArray = indexType === "u16" ? new Uint16Array(indices) : indices;
   const facadeIdxBits: 8 | 16 = facadePalette.length <= 255 ? 8 : 16;
-  return {
+  out.push({
     minX,
     minY,
     minZ,
     scale,
     vertexCount: unique,
-    indexCount: rawCount,
-    indexType,
+    indexCount: drawCount,
+    indexType: "u16",
     bs,
     posOffset: arena.appendTyped(new Uint16Array(qPos)),
     normOffset: arena.appendTyped(new Int8Array(qNorm)),
@@ -336,9 +374,23 @@ function packBuildingChunk(
       facadeIdxBits === 8 ? new Uint8Array(qFacIdx) : new Uint16Array(qFacIdx),
     ),
     surfOffset: arena.appendTyped(new Uint8Array(qSurf)),
-    pavOffset: arena.appendTyped(new Float32Array(qPav)),
-    idxOffset: arena.appendTyped(indexArray),
-  };
+    ...(pav && { pavOffset: arena.appendTyped(new Uint16Array(qPav)) }),
+    ...(haze && { hazeOffset: arena.appendTyped(new Uint8Array(qHaze)) }),
+    idxOffset: arena.appendTyped(indices),
+  });
+}
+
+function packFacetedChunks(
+  chunk: BufferGeometry,
+  arena: BinaryArena,
+  facadePalette: [number, number][],
+  facadeMap: Map<string, number>,
+): BuildingChunkDesc[] {
+  const srcIdx = chunk.getIndex();
+  const drawCount = srcIdx ? srcIdx.count : chunk.getAttribute("position").count;
+  const out: BuildingChunkDesc[] = [];
+  packFacetedRange(chunk, 0, drawCount, arena, facadePalette, facadeMap, out);
+  return out;
 }
 
 function packGenericGeometry(geometry: BufferGeometry, arena: BinaryArena): GenericGeometryDesc {
@@ -381,6 +433,12 @@ function packGenericGeometry(geometry: BufferGeometry, arena: BinaryArena): Gene
         packed[i] = Math.max(0, Math.min(255, Math.round(array[i]!)));
       }
       attrs.push({ name, itemSize, type: "u8", offset: arena.appendTyped(packed) });
+    } else if (name === "position" && array instanceof Float32Array) {
+      const snapped = new Float32Array(array.length);
+      for (let i = 0; i < array.length; i++) {
+        snapped[i] = Math.round(array[i]! * POSITION_SNAP) / POSITION_SNAP;
+      }
+      attrs.push({ name, itemSize, type: "f32", offset: arena.appendTyped(snapped) });
     } else if (array instanceof Uint8Array) {
       attrs.push({
         name,
@@ -532,11 +590,16 @@ export function bakeCityPack(
   const facadePalette: [number, number][] = [];
   const facadeMap = new Map<string, number>();
 
-  const buildings = geometry.buildingChunks.map((chunk) => {
-    const desc = packBuildingChunk(chunk, arena, facadePalette, facadeMap);
+  const buildings = geometry.buildingChunks.flatMap((chunk) => {
+    const descs = packFacetedChunks(chunk, arena, facadePalette, facadeMap);
     chunk.dispose();
-    return desc;
+    return descs;
   });
+
+  const packedOutskirts = outskirts
+    ? packFacetedChunks(outskirts, arena, facadePalette, facadeMap)
+    : [];
+  outskirts?.dispose();
 
   const batches: Partial<Record<BatchLayerName, GenericGeometryDesc[]>> = {};
   const setBatch = (name: BatchLayerName, src: BufferGeometry | undefined) => {
@@ -562,7 +625,6 @@ export function bakeCityPack(
   setSingle("water", geometry.water);
   setSingle("outerWater", outerWater);
   setSingle("ramps", geometry.ramps);
-  setSingle("outskirts", outskirts);
 
   let riverMaskHeader: PackHeader["riverMask"];
   if (maskInfo) {
@@ -588,6 +650,7 @@ export function bakeCityPack(
     quality,
     facadePalette,
     buildings,
+    outskirts: packedOutskirts,
     batches,
     singles,
     ...(riverMaskHeader && { riverMask: riverMaskHeader }),
@@ -704,10 +767,18 @@ function unpackBuildingChunk(
     "wallSurface",
     new BufferAttribute(new Uint8Array(buffer, baseOffset + desc.surfOffset, v), 1, false),
   );
-  geometry.setAttribute(
-    "pavement",
-    new BufferAttribute(new Float32Array(buffer, baseOffset + desc.pavOffset, v), 1),
-  );
+  if (desc.pavOffset !== undefined) {
+    geometry.setAttribute(
+      "pavement",
+      new Float16BufferAttribute(new Uint16Array(buffer, baseOffset + desc.pavOffset, v), 1),
+    );
+  }
+  if (desc.hazeOffset !== undefined) {
+    geometry.setAttribute(
+      "haze",
+      new BufferAttribute(new Uint8Array(buffer, baseOffset + desc.hazeOffset, v), 1, true),
+    );
+  }
 
   const facIndices =
     desc.facadeIdxBits === 8
@@ -780,6 +851,9 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
   const buildingChunks = header.buildings.map((desc) =>
     unpackBuildingChunk(desc, header.facadePalette, buffer, baseOffset),
   );
+  const outskirtsChunks = header.outskirts.map((desc) =>
+    unpackBuildingChunk(desc, header.facadePalette, buffer, baseOffset),
+  );
 
   const batches: Partial<Record<BatchLayerName, BufferGeometry[]>> = {};
   for (const name of BATCH_LAYER_NAMES) {
@@ -808,6 +882,7 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
     cityHash: header.cityHash,
     quality: header.quality,
     buildingChunks,
+    outskirtsChunks,
     batches,
     singles,
     riverMask,

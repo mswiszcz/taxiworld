@@ -1,6 +1,5 @@
 import { Vector3 } from "three";
 import {
-  CollisionWorld,
   IDLE_INPUT,
   PARTY,
   PARTY_MAPS,
@@ -8,7 +7,6 @@ import {
   RoadGraph,
   TICK_DT,
   adsLoadedMessages,
-  coinSites,
   dropoffPoints,
   nameFromSeed,
   passportPage,
@@ -17,6 +15,7 @@ import {
   type CarSpec,
   type CityData,
   type CityEventsResponse,
+  type CollisionWorld,
   type AdAssignment,
   type CityId,
   type CustomerView,
@@ -77,7 +76,7 @@ import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
 import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
-import { MINIMAP_LABELS, nextMinimapMode } from "../game/minimapMode.ts";
+import { MINIMAP_LABELS, nextMinimapMode, type MinimapMode } from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
@@ -125,7 +124,17 @@ import { hailTarget } from "./chatter.ts";
 import { CabFeel, type BoostCues } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
-import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
+import {
+  LevelScene,
+  cachedCoinSites,
+  hasStandbyLevelScene,
+  loadLevel,
+  nextPaint,
+  recordLoadTimings,
+  takeStandbyLevelScene,
+  type LoadedLevel,
+  type StandbyLevelScene,
+} from "./levelScene.ts";
 import { loadDayEvents } from "./preloader.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
@@ -239,6 +248,8 @@ export class Match {
   private lastFrame = 0;
   private frame = 0;
   private time = 0;
+  private lastMinimapAt = -Infinity;
+  private lastMinimapMode: MinimapMode | undefined;
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
@@ -261,6 +272,7 @@ export class Match {
   }
 
   async start(): Promise<void> {
+    const matchStart = performance.now();
     const loading = new LoadingScreen(
       this.setup.party ? { kicker: "Party map", name: this.place } : undefined,
     );
@@ -270,6 +282,7 @@ export class Match {
     this.audio.start();
     let level: LoadedLevel;
     let loaded: CityEventsResponse;
+    let standbyHit: StandbyLevelScene | undefined;
     const dayEvents = loadDayEvents(this.setup.city, this.setup.day);
     let linkReady = false;
     const queuedMessages: ServerMessage[] = [];
@@ -291,8 +304,16 @@ export class Match {
       () => undefined,
     );
     try {
-      level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
-      loaded = await dayEvents;
+      if (hasStandbyLevelScene(this.setup.city)) {
+        loaded = await dayEvents;
+        standbyHit = takeStandbyLevelScene(this.setup.city, loaded.day);
+        level = standbyHit
+          ? standbyHit.level
+          : await loadLevel(this.setup.city, loading, this.place, dayEvents);
+      } else {
+        level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
+        loaded = await dayEvents;
+      }
     } catch (error) {
       console.error(error);
       this.link?.close();
@@ -302,14 +323,16 @@ export class Match {
       return;
     }
     if (this.disposed) return;
-    const { city, quality } = level;
+    const { city, quality, world } = level;
+    world.resetBroken();
     this.city = city;
     this.loaded = loaded;
-    const world = new CollisionWorld(city);
     this.world = world;
     this.trafficTrack = new TrafficTrack(world);
 
-    const scene = new LevelScene(level, world, this.kit);
+    const sceneStart = performance.now();
+    const scene = standbyHit ? standbyHit.scene : new LevelScene(level, world, this.kit);
+    const levelSceneMs = standbyHit ? 0 : Math.round(performance.now() - sceneStart);
     this.scene = scene;
     const markerEffects = {
       vfx: quality.vfx,
@@ -319,7 +342,9 @@ export class Match {
     const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
     this.feel = new CabFeel(scene, this.audio.sound);
+    const minimapStart = performance.now();
     this.minimap = new Minimap(city, level.events);
+    const minimapMs = Math.round(performance.now() - minimapStart);
     this.hud = new Hud({
       minimap: this.minimap.canvas,
       tags: this.tags.root,
@@ -347,20 +372,13 @@ export class Match {
         loading.root,
       ),
     );
+    if (standbyHit) scene.stage.resize();
 
     scene.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
-    this.fauna = new Fauna({
-      city,
-      world,
-      crowd: scene.worldView.crowd,
-      waterLevel: scene.cityView.surface.waterLevel,
-      trees: scene.cityView.trees,
-      quality: quality.name,
-      bark: (volume) => this.audio.sound.play((context, out) => bark(context, out, volume)),
-    });
     this.hud.layer(this.popups.root);
+    const coinStart = performance.now();
     this.coinRun = new CoinRun({
-      sites: coinSites(city, world),
+      sites: cachedCoinSites(city, world),
       sound: this.audio.sound,
       hud: this.hud,
       popups: this.popups,
@@ -370,6 +388,7 @@ export class Match {
       vfx: quality.vfx,
       shadows: quality.shadowMapSize > 0,
     });
+    const coinRunMs = Math.round(performance.now() - coinStart);
     this.smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
       groundAt: scene.cityView.surface.surfaceHeight,
@@ -402,7 +421,6 @@ export class Match {
     director.measure(this.coinRun.view.root, "coins");
     director.measure(this.smash.shards.mesh, "shards");
     scene.stage.scene.add(
-      this.fauna.root,
       this.arrow.root,
       this.routeRibbon.mesh,
       beacon.root,
@@ -418,11 +436,26 @@ export class Match {
       kit: this.kit,
     }));
     loading.progress(WARM_PROGRESS, "Warming up the engine…");
+    const warmStart = performance.now();
+    let warmTimings = { compileMs: 0, firstRenderMs: 0 };
     try {
-      await scene.warm();
+      warmTimings = standbyHit ? await standbyHit.warmed : await scene.warm();
     } catch (error) {
       this.reveal();
       throw error;
+    } finally {
+      const warmMs = Math.round(performance.now() - warmStart);
+      recordLoadTimings({
+        ...level.timings,
+        levelSceneMs,
+        ...scene.timings,
+        minimapMs,
+        coinRunMs,
+        warmMs,
+        ...warmTimings,
+        usedStandby: Boolean(standbyHit),
+        matchTotalMs: Math.round(performance.now() - matchStart),
+      });
     }
     if (this.disposed) return;
 
@@ -435,6 +468,16 @@ export class Match {
     this.frame = requestAnimationFrame(this.tick);
     await nextPaint();
     if (this.disposed) return;
+    this.fauna = new Fauna({
+      city,
+      world,
+      crowd: scene.worldView.crowd,
+      waterLevel: scene.cityView.surface.waterLevel,
+      trees: scene.cityView.trees,
+      quality: quality.name,
+      bark: (volume) => this.audio.sound.play((context, out) => bark(context, out, volume)),
+    });
+    scene.stage.scene.add(this.fauna.root);
     const graph = new RoadGraph(
       city.roads,
       (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
@@ -1314,18 +1357,22 @@ export class Match {
     });
     this.audio.sound.tick();
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
-    minimap.draw({
-      position,
-      heading: pose.heading,
-      customers: waiting,
-      stampCustomers: this.marked,
-      parcels: snapshot?.parcels ?? [],
-      destination: destination?.position,
-      route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
-      routed: gps,
-      cabs: [...remotes.values()],
-      landmarks: this.landmarks,
-    });
+    if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
+      this.lastMinimapAt = this.time;
+      this.lastMinimapMode = minimap.mode;
+      minimap.draw({
+        position,
+        heading: pose.heading,
+        customers: waiting,
+        stampCustomers: this.marked,
+        parcels: snapshot?.parcels ?? [],
+        destination: destination?.position,
+        route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
+        routed: gps,
+        cabs: [...remotes.values()],
+        landmarks: this.landmarks,
+      });
+    }
   }
 
   private showBumps(smashers: readonly SmashingCab[], own: Pose): void {

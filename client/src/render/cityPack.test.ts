@@ -12,6 +12,8 @@ import { CITY_QUALITY } from "./cityQuality.ts";
 import { ShutZones } from "./eventLayout.ts";
 import { LONDON_LANDMARKS, planLandmarks } from "./landmarks.ts";
 import { RADIUS } from "./scatter.ts";
+import { exitRects, hazeRings, outskirtBlocks, blocksGeometry, setHaze } from "./skyline.ts";
+import { waterExits, mainRiver } from "./river.ts";
 import { placeStreetLife } from "./streetPlacement.ts";
 import { meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 
@@ -160,11 +162,14 @@ describe("cityPack", () => {
     const packSurfaces = new Set<number>();
     const procFacades = new Set<string>();
     const packFacades = new Set<string>();
+    let procPavSum = 0;
+    let packPavSum = 0;
 
     for (const chunk of procedural.buildingChunks) {
       const pos = chunk.getAttribute("position");
       const surf = chunk.getAttribute("wallSurface");
       const fac = chunk.getAttribute("facade");
+      const pav = chunk.getAttribute("pavement");
       procTris += pos.count / 3;
       for (let i = 0; i < pos.count; i++) {
         procMin[0] = Math.min(procMin[0]!, pos.getX(i));
@@ -175,6 +180,7 @@ describe("cityPack", () => {
         procMax[2] = Math.max(procMax[2]!, pos.getZ(i));
         procSurfaces.add(surf.getX(i));
         procFacades.add(`${fac.getX(i)},${fac.getY(i)}`);
+        procPavSum += pav.getX(i);
       }
       chunk.dispose();
     }
@@ -183,7 +189,9 @@ describe("cityPack", () => {
       const pos = geometry.getAttribute("position");
       const surf = geometry.getAttribute("wallSurface");
       const fac = geometry.getAttribute("facade");
+      const pav = geometry.getAttribute("pavement");
       const idx = geometry.getIndex()!;
+      expect(idx.array).toBeInstanceOf(Uint16Array);
       packTris += idx.count / 3;
       for (let i = 0; i < pos.count; i++) {
         const x = minX + pos.getX(i) * scale;
@@ -198,10 +206,14 @@ describe("cityPack", () => {
         packSurfaces.add(surf.getX(i));
         packFacades.add(`${fac.getX(i)},${fac.getY(i)}`);
       }
+      for (let i = 0; i < idx.count; i++) {
+        packPavSum += pav.getX(idx.getX(i));
+      }
       geometry.dispose();
     }
 
     expect(packTris).toBe(procTris);
+    expect(packPavSum).toBeCloseTo(procPavSum, 1);
     for (let k = 0; k < 3; k++) {
       expect(Math.abs(packMin[k]! - procMin[k]!)).toBeLessThanOrEqual(0.005);
       expect(Math.abs(packMax[k]! - procMax[k]!)).toBeLessThanOrEqual(0.005);
@@ -215,6 +227,35 @@ describe("cityPack", () => {
     expect(pack.batches.roads?.length).toBeGreaterThan(0);
     expect(pack.singles.ramps).toBeDefined();
     expect(pack.singles.water).toBeDefined();
+    expect(pack.outskirtsChunks.length).toBeGreaterThan(0);
+
+    const river = mainRiver(city.areas);
+    const exits = exitRects(
+      river ? waterExits(river.polygon, city.bounds) : [],
+      city.bounds,
+      CITY_QUALITY.desktop.outskirts,
+    );
+    const procOutskirts = blocksGeometry(
+      outskirtBlocks(city.bounds, CITY_QUALITY.desktop.outskirts, exits),
+      surface.surfaceHeight,
+      CITY_QUALITY.desktop.outskirtRoofs,
+    )!;
+    setHaze(procOutskirts, city.bounds, CITY_QUALITY.desktop.outskirts);
+    const procOutTris =
+      (procOutskirts.getIndex()?.count ?? procOutskirts.getAttribute("position").count) / 3;
+    let packOutTris = 0;
+    for (const { geometry } of pack.outskirtsChunks) {
+      const idx = geometry.getIndex()!;
+      expect(idx.array).toBeInstanceOf(Uint16Array);
+      expect(geometry.getAttribute("haze")).toBeDefined();
+      expect(geometry.getAttribute("wallSurface")).toBeDefined();
+      expect(geometry.getAttribute("facade")).toBeDefined();
+      packOutTris += idx.count / 3;
+      geometry.dispose();
+    }
+    procOutskirts.dispose();
+    expect(packOutTris).toBe(procOutTris);
+    void hazeRings;
     expect(pack.streetItems).toHaveLength(procItems.length);
     for (let i = 0; i < procItems.length; i++) {
       const actual = pack.streetItems[i]!;

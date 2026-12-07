@@ -109,6 +109,58 @@ interface NamePlacement {
   boxes: ReturnType<typeof placeNames>;
 }
 
+interface CachedFollowLayer {
+  bounds: CityData["bounds"];
+  areas: CityData["areas"];
+  roads: CityData["roads"];
+  shortcuts: CityData["shortcuts"];
+  eventsKey: string;
+  canvas: HTMLCanvasElement;
+}
+
+const FOLLOW_CACHE_LIMIT = 2;
+const followLayerCache: CachedFollowLayer[] = [];
+
+function eventsKeyOf(events: readonly CityEvent[]): string {
+  return events.map((event) => `${event.kind}:${event.street}:${event.path.length}`).join("|");
+}
+
+function getCachedFollowLayer(
+  city: CityData,
+  events: readonly CityEvent[],
+): HTMLCanvasElement | undefined {
+  const key = eventsKeyOf(events);
+  const index = followLayerCache.findIndex(
+    (entry) =>
+      entry.bounds === city.bounds &&
+      entry.areas === city.areas &&
+      entry.roads === city.roads &&
+      entry.shortcuts === city.shortcuts &&
+      entry.eventsKey === key,
+  );
+  if (index < 0) return undefined;
+  const [hit] = followLayerCache.splice(index, 1);
+  followLayerCache.push(hit!);
+  return hit!.canvas;
+}
+
+function setCachedFollowLayer(
+  city: CityData,
+  events: readonly CityEvent[],
+  canvas: HTMLCanvasElement,
+): void {
+  if (typeof HTMLCanvasElement !== "function" || !(canvas instanceof HTMLCanvasElement)) return;
+  followLayerCache.push({
+    bounds: city.bounds,
+    areas: city.areas,
+    roads: city.roads,
+    shortcuts: city.shortcuts,
+    eventsKey: eventsKeyOf(events),
+    canvas,
+  });
+  while (followLayerCache.length > FOLLOW_CACHE_LIMIT) followLayerCache.shift();
+}
+
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
@@ -139,7 +191,13 @@ export class Minimap {
     this.canvas.setAttribute("role", "img");
     this.canvas.setAttribute("aria-label", "Minimap");
     this.context = this.canvas.getContext("2d")!;
-    this.followLayer = this.cityLayer(this.followLayerFrame(), 1, true, 1);
+    const cachedFollow = getCachedFollowLayer(city, events);
+    if (cachedFollow) {
+      this.followLayer = cachedFollow;
+    } else {
+      this.followLayer = this.cityLayer(this.followLayerFrame(), 1, true, 1);
+      setCachedFollowLayer(city, events, this.followLayer);
+    }
     this.ground = document.createElement("canvas");
     this.groundContext = this.ground.getContext("2d")!;
     this.resize(FOLLOW_VIEWS.small!.size, FOLLOW_VIEWS.small!.size);
