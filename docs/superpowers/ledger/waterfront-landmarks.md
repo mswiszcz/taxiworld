@@ -38,7 +38,7 @@ The user set the goal and asked not to be stopped for questions; these are the l
 | T6  | Visual pass on the GPU box, all three profiles            | opus  | integration     | T1–T5   | pending    |              |                  |
 | T7  | Review of the merged range                                | opus  | integration     | T1–T5   | done       |              | fix round F1, F2 |
 | T8  | Docs                                                      | haiku | integration     | T7      | done       |              | fix round F1, F2 |
-| F1  | Review fixes: one projection, approach fares, small items | haiku | `wl-f1`         | T7      | dispatched |              | verify           |
+| F1  | Review fixes: one projection, approach fares, small items | haiku | `wl-f1`         | T7      | merged     | 5ec01f5b     | none             |
 | F2  | Review fixes: one deck builder, gap rule proven both ways | opus  | `wl-f2`         | T7      | dispatched |              | verify           |
 
 ## Review of T1–T4 (range `0f37ed81..6debc940`)
@@ -56,3 +56,4 @@ S1/S2/S3 1?/8/7. Fixed in F1 and F2: duplicate `projectLatLon`; duplicate deck b
 | 5   | opus  | impl   | T3 parapet              | 45 min    | clean    | low profile lost 9,474 triangles by merging runs; `openShore` repeats physics' private deck builder (fence kept physics.ts out: brief gap), one 6 cm mitre onto land at a polygon spike                                                                                                      |
 | 6   | opus  | impl   | T2 viewpoints           | 55 min    | clean    | brief gap: fence left out `simulation.ts`, where the road graph lives; the lead's approval crossed with the worker's turn. `projectLatLon` now exists in shared and in the client (fix with the review round). Five approaches measured at 0 % visible, reported instead of lowering the bar |
 | 7   | opus  | review | T1–T4 merged range      | 8 min     | accurate | S1? 1, S2 8, S3 7; two S2 were recorded decisions                                                                                                                                                                                                                                            |
+| 8   | haiku | impl   | F1 review fixes         | 5 min     | clean    | five numbered items done exactly                                                                                                                                                                                                                                                             |
