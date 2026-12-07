@@ -80,7 +80,8 @@ export class CabEffects {
     readonly reducedMotion = false,
   ) {
     this.scale = quality.vfx;
-    this.smokeScale = Math.max(quality.vfx, SMOKE_DENSITY_FLOOR) * (reducedMotion ? CALM_SMOKE : 1);
+    const smokeDensity = Math.max(quality.vfx, SMOKE_DENSITY_FLOOR);
+    this.smokeScale = smokeDensity * (reducedMotion ? CALM_SMOKE : 1);
     this.sparkScale =
       Math.max(quality.vfx, SPARK_DENSITY_FLOOR) * (reducedMotion ? CALM_SPARKS : 1);
     this.streaks = new SparkStreaks(
@@ -92,7 +93,7 @@ export class CabEffects {
     const coin = coinTexture();
     const confetti = confettiTexture();
     this.textures = [coin, confetti];
-    this.smoke = new ChunkPool(quality.vfx, random, "puff", SMOKE_CAPACITY, reducedMotion);
+    this.smoke = new ChunkPool(smokeDensity, random, "puff", SMOKE_CAPACITY, reducedMotion);
     this.coins = new SoftPoints({ map: coin, capacity: 64, gravity: 16, drag: 0.4 });
     this.confettiBits = new SoftPoints({
       map: confetti,
