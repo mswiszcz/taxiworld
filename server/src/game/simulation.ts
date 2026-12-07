@@ -39,6 +39,7 @@ import {
   dropoffPoints,
   emptyShiftStats,
   hasEffect,
+  carContact,
   isBlockade,
   passportPage,
   pickMission,
@@ -50,9 +51,12 @@ import {
   stampLandmark,
   stepCar,
   tickEffects,
+  trafficBodies,
   trafficCuts,
   tunedSpec,
   viewpointApproaches,
+  type BodyShape,
+  type CarBody,
   type CarView,
   type CityData,
   type CityEvent,
@@ -219,8 +223,8 @@ export function rateFare(timeLeft: number, timeLimit: number): FareRating {
 
 interface Obstacle {
   key: string;
-  car: { x: number; y: number; z: number };
-  radius: number;
+  car: CarBody;
+  body: BodyShape;
 }
 
 export function stampViews(stamps: ReadonlyMap<string, boolean>): StampView[] {
@@ -940,16 +944,17 @@ export class Simulation implements ItemContext {
 
   private obstaclesAround(cab: Cab): Obstacle[] {
     const obstacles: Obstacle[] = [];
-    const reach = cab.spec.radius + TRAFFIC_BODY.radius + TIPS.nearMiss.distance;
-    const near = (x: number, y: number) =>
-      Math.abs(x - cab.car.x) <= reach && Math.abs(y - cab.car.y) <= reach;
+    const near = (car: CarBody, body: BodyShape) => {
+      const reach = cab.spec.radius + body.radius + TIPS.nearMiss.distance;
+      return Math.abs(car.x - cab.car.x) < reach && Math.abs(car.y - cab.car.y) < reach;
+    };
     for (const other of this.byNet.values()) {
-      if (other === cab || this.benched.has(other) || !near(other.car.x, other.car.y)) continue;
-      obstacles.push({ key: `cab:${other.net}`, car: other.car, radius: other.spec.radius });
+      if (other === cab || this.benched.has(other) || !near(other.car, other.spec)) continue;
+      obstacles.push({ key: `cab:${other.net}`, car: other.car, body: other.spec });
     }
     for (const { id, state } of this.traffic.cars) {
-      if (!near(state.x, state.y)) continue;
-      obstacles.push({ key: `traffic:${id}`, car: state, radius: TRAFFIC_BODY.radius });
+      const body = trafficBodies(id).heavy;
+      if (near(state, body)) obstacles.push({ key: `traffic:${id}`, car: state, body });
     }
     return obstacles;
   }
@@ -957,10 +962,8 @@ export class Simulation implements ItemContext {
   private observeTips(cab: Cab, collided: Set<string>): void {
     if (touchedTraffic(collided)) cab.tips.resetCombo();
     const near = new Set<string>();
-    for (const obstacle of this.obstaclesAround(cab)) {
-      const distance = Math.hypot(obstacle.car.x - cab.car.x, obstacle.car.y - cab.car.y);
-      const touching = cab.spec.radius + obstacle.radius;
-      if (distance <= touching + TIPS.nearMiss.distance) near.add(obstacle.key);
+    for (const { key, car, body } of this.obstaclesAround(cab)) {
+      if (carContact(cab.car, cab.spec, car, body, TIPS.nearMiss.distance)) near.add(key);
     }
     const { style, awards } = cab.tips.observe({
       now: this.now,

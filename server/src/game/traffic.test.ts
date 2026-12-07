@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  CAR_WIDTH_SHARE,
   CARS,
   CollisionWorld,
+  carContact,
   createCarState,
   stepCar,
   resolveCarPair,
@@ -13,6 +15,7 @@ import {
   TRAFFIC_METRES_PER_CAR,
   isBlockade,
   isShutEvent,
+  trafficBodies,
   trafficCuts,
   type Building,
   type CityData,
@@ -279,6 +282,32 @@ describe("Traffic", () => {
       for (let i = 0; i < 300; i++) {
         city.step(DT);
         expect(leader.along - follower.along).toBeGreaterThanOrEqual(TRAFFIC_SPACING.stop - 0.5);
+      }
+    });
+  });
+
+  describe("with a bus in a stopped queue", () => {
+    const queues = [
+      [4, 0, 1],
+      [0, 4, 1],
+      [0, 1, 4],
+      [4, 13, 1],
+    ];
+
+    it.each(queues)("stops ids %i, %i, %i apart", (...ids) => {
+      const city = traffic(loop(true), 3);
+      const cars = city.cars as [TrafficCar, TrafficCar, TrafficCar];
+      cars.forEach((car, i) => (car.id = ids[i]!));
+      park(cars[0], 0, 120, 0);
+      park(cars[1], 0, 80, 12);
+      park(cars[2], 0, 40, 12);
+      run(city, 10);
+      for (const [leader, follower] of [cars.slice(0, 2), cars.slice(1)] as const) {
+        const lead = trafficBodies(leader!.id).heavy;
+        const follow = trafficBodies(follower!.id).heavy;
+        expect(carContact(follower!.state, follow, leader!.state, lead)).toBeNull();
+        const bumper = leader!.along - follower!.along - lead.radius - follow.radius;
+        expect(bumper).toBeCloseTo(TRAFFIC_SPACING.stop - 2 * TRAFFIC_BODY.radius, 0);
       }
     });
   });
@@ -579,6 +608,113 @@ describe("Traffic", () => {
       }
     });
 
+    describe("with a bus", () => {
+      const BUS = 4;
+      const sides = { rear: [-1, 0], front: [1, 0], side: [0, -1] } as const;
+      const cases = (["rear", "front", "side"] as const).flatMap((side) =>
+        [1, 20, 45, 90].map((speed) => [side, speed] as const),
+      );
+
+      function bus(): { city: Traffic; car: TrafficCar } {
+        const { city, car } = struck();
+        car.id = BUS;
+        return { city, car };
+      }
+
+      it.each(cases)("stops a cab at its %s at %s m/s", (side, speed) => {
+        const { city, car } = bus();
+        const [dx, dy] = sides[side];
+        const body = trafficBodies(BUS).heavy;
+        const reach = (dx ? body.radius : body.halfWidth!) + CAB.radius;
+        const start = reach + 0.05 + speed * DT * 0.6;
+        const from = cab(
+          car.state.x + dx * start,
+          car.state.y + dy * start,
+          -dx * speed,
+          -dy * speed,
+        );
+        let hit = false;
+        for (let i = 0; i < 10 && !hit; i++) {
+          from.x += from.vx * DT;
+          from.y += from.vy * DT;
+          hit = city.hit(car, from, CAB);
+        }
+        expect(hit).toBe(true);
+        expect((from.x - car.state.x) * dx + (from.y - car.state.y) * dy).toBeGreaterThan(0);
+        const overlap = carContact(from, CAB, car.state, body)?.overlap ?? 0;
+        expect(overlap).toBeLessThan(0.05);
+      });
+
+      it("misses a cab passing with air beside", () => {
+        const { city, car } = bus();
+        const lane =
+          LANE_Y - trafficBodies(BUS).heavy.halfWidth! - CAB.radius * CAR_WIDTH_SHARE - 0.3;
+        const from = cab(85, lane, 20, 0);
+        for (let i = 0; i < 45; i++) {
+          from.x += from.vx * DT;
+          expect(city.hit(car, from, CAB)).toBe(false);
+        }
+      });
+
+      it("is hit where a car is missed", () => {
+        const at = () => cab(105.2, LANE_Y, -5, 0);
+        const { city, car } = struck();
+        expect(city.hit(car, at(), CAB)).toBe(false);
+        car.id = BUS;
+        expect(city.hit(car, at(), CAB)).toBe(true);
+      });
+
+      it("stops a knocked car at its rear", () => {
+        const { city, car } = struck();
+        const [other] = new Traffic(
+          new RoadNetwork(loop(true)),
+          1,
+          seeded(3),
+          ground(() => 0),
+        ).cars as [TrafficCar];
+        city.cars.push({ ...other, id: BUS, state: { ...other.state } });
+        const bus = city.cars[1]!;
+        park(bus, 0, 112, 0);
+        city.step(DT);
+        city.hit(car, cab(96, LANE_Y, 30, 0), CAB);
+        const busBody = trafficBodies(BUS).knocked;
+        const carBody = trafficBodies(car.id).knocked;
+        for (let i = 0; i < 30; i++) {
+          city.step(DT);
+          const overlap = carContact(car.state, carBody, bus.state, busBody)?.overlap ?? 0;
+          expect(overlap).toBeLessThan(0.5);
+        }
+      });
+
+      it("moves the cab like the predictor", () => {
+        const { city, car, world } = struck();
+        car.id = BUS;
+        park(car, 0, 60, 10);
+        run(city, 2);
+        const spec = CARS.cabbie;
+        const start = { x: car.state.x + 6.1, y: LANE_Y + 0.8, heading: Math.PI };
+        const speed = 16;
+        const server = {
+          ...createCarState([start.x, start.y], start.heading, world),
+          vx: Math.cos(start.heading) * speed,
+          vy: Math.sin(start.heading) * speed,
+        };
+        const predictor = new CarPredictor(spec, world, server);
+        predictor.setTraffic([
+          { ...car.state, id: car.id, turn: 0, slowing: 0, lift: 0, knocked: false },
+        ]);
+        const input = { throttle: 0, steer: 0, handbrake: false, nitro: false };
+        predictor.applyInput(1, input);
+        stepCar(server, input, spec, world, DT);
+        city.step(DT);
+        expect(city.hit(car, server, spec)).toBe(true);
+        expect(predictor.contacts).toHaveLength(1);
+        for (const key of ["x", "y", "vx", "vy"] as const) {
+          expect(predictor.state[key]).toBeCloseTo(server[key], 2);
+        }
+      });
+    });
+
     it("ignores a gentle touch", () => {
       const { city, car } = struck();
       city.hit(car, cab(96, LANE_Y, 0.5, 0), CAB);
@@ -679,9 +815,13 @@ describe("Traffic", () => {
   describe("when a cab is ahead in its lane", () => {
     const CAB_AT = (x: number, y: number) => ({ x, y, vx: 0, vy: 0 });
 
-    function follower(parked: { x: number; y: number; vx: number; vy: number }): TrafficCar {
+    function follower(
+      parked: { x: number; y: number; vx: number; vy: number },
+      id = 0,
+    ): TrafficCar {
       const city = traffic(loop(true), 1);
       const car = city.cars[0]!;
+      car.id = id;
       park(car, 0, 60, 12);
       for (let i = 0; i < 10 / DT; i++) city.step(DT, [parked]);
       return car;
@@ -691,6 +831,13 @@ describe("Traffic", () => {
       const car = follower(CAB_AT(100, 2));
       expect(car.state.x).toBeLessThan(100 - TRAFFIC_SPACING.stop + 0.5);
       expect(car.speed).toBeLessThan(0.1);
+    });
+
+    it("stops a bus as far behind as a car", () => {
+      const car = follower(CAB_AT(100, 2));
+      const bus = follower(CAB_AT(100, 2), 4);
+      const busGap = 100 - bus.state.x - trafficBodies(bus.id).heavy.radius;
+      expect(busGap).toBeCloseTo(100 - car.state.x - TRAFFIC_BODY.radius, 0);
     });
 
     it("does not brake for a cab in the next lane", () => {

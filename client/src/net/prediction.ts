@@ -8,11 +8,13 @@ import {
   resolveCarPair,
   stepCar,
   tickEffects,
+  trafficBodies,
   type ActiveEffect,
   type CarSpec,
   type CarState,
   type CarView,
   type CollisionWorld,
+  type ContactBody,
   type DriveInput,
   type StepResult,
   TRAFFIC_CONTACT_BODY,
@@ -25,7 +27,8 @@ export const SNAP_DISTANCE = 12;
 const CORRECTION_RATE = 10;
 const HEADING_SNAP = Math.PI / 2;
 export const TRAFFIC_CONTACT = {
-  ...TRAFFIC_CONTACT_BODY,
+  airborne: TRAFFIC_CONTACT_BODY.airborne,
+  minKick: TRAFFIC_CONTACT_BODY.minKick,
   lead: 0.5,
   memory: 1,
 } as const;
@@ -200,22 +203,19 @@ export class CarPredictor {
     }
   }
 
-  private meetTraffic(
-    body: Pick<CarSpec, "radius" | "mass">,
-    ahead: number,
-    touched?: TrafficContact[],
-  ): void {
-    const reach = body.radius + TRAFFIC_CONTACT.heavy.radius;
+  private meetTraffic(body: ContactBody, ahead: number, touched?: TrafficContact[]): void {
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
+      const bodies = trafficBodies(car.id);
+      const reach = body.radius + bodies.heavy.radius;
       const { x, y } = trafficAhead(car, ahead);
       if (Math.abs(x - this.car.x) >= reach || Math.abs(y - this.car.y) >= reach) continue;
       const heading = car.heading + car.turn * ahead;
       const other = { ...this.car, x, y, z: car.z, heading, vx: car.vx, vy: car.vy };
-      const touch = firstCarContact(this.car, body.radius, other, TRAFFIC_CONTACT.knocked.radius);
+      const touch = firstCarContact(this.car, body, other, bodies.knocked);
       const trial = { ...other };
       const pushed = { ...this.car };
-      if (!touch || !resolveCarPair(pushed, body, trial, TRAFFIC_CONTACT.knocked)) continue;
+      if (!touch || !resolveCarPair(pushed, body, trial, bodies.knocked)) continue;
       const contact: TrafficContact = {
         id: car.id,
         x: touch.x,
@@ -232,7 +232,7 @@ export class CarPredictor {
       }
       const kick = Math.hypot(trial.vx - other.vx, trial.vy - other.vy);
       if (kick < TRAFFIC_CONTACT.minKick) {
-        resolveCarPair(this.car, body, other, TRAFFIC_CONTACT.heavy);
+        resolveCarPair(this.car, body, other, bodies.heavy);
         continue;
       }
       this.car = pushed;

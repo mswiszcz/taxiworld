@@ -140,8 +140,9 @@ stateDiagram-v2
 
 `carContact` (`shared/src/physics.ts`) decides whether two cars touch. A car body is a capsule on its heading axis:
 
-- Half length is the roster `radius` (the cabbie is 2.2 m). Half width is `CAR_WIDTH_SHARE` (0.46) × `radius`, so the cabbie is 1.01 m half width, about 2.0 m across. The client draws the cab with a 4.4 m × 2.1 m footprint (`CAB_FOOTPRINT`, `render/worldView.ts`), close to that width.
+- Half length is the body's `radius` (the cabbie is 2.2 m). Half width is the body's `halfWidth` when it has one, else `CAR_WIDTH_SHARE` (0.46) × `radius`, so the cabbie is 1.01 m half width, about 2.0 m across. The client draws the cab with a 4.4 m × 2.1 m footprint (`CAB_FOOTPRINT`, `render/worldView.ts`), close to that width. Only the traffic bus has a `halfWidth` ([[Server#Traffic]]). The body types are `BodyShape` (`radius`, optional `halfWidth`) and `ContactBody` (a shape with a `mass`).
 - The axis runs from `radius − half width` behind the centre to the same distance ahead.
+- `carContact`, `firstCarContact` and `resolveCarPair` take the two bodies, not two radii.
 - Two cars touch when the distance between their closest axis points is under the sum of the two half widths plus `slack`. The contact normal runs from one closest point to the other.
 - Where the axes cross, the contact uses the circle rule instead: normal from centre to centre, overlap = sum of the radii − centre distance.
 - The `z` check of `resolveCarPair` (1.2 m) is unchanged. Walls (`resolveWalls`), the shore (`resolveShore`) and the wall and water test of a moving car (`isBlocked`) still take the circle `radius`.
