@@ -3,7 +3,7 @@ import { AD_FACES, AD_FRAMES, CARS, adSlotProp, type AdSlot, type CarId } from "
 import type { CrunchKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
-import { PropGrid, type Smasher } from "../render/propHits.ts";
+import type { Smasher } from "../render/propHits.ts";
 import type { Particles } from "../render/particles.ts";
 import {
   AD_BREAK_RECIPES,
@@ -89,13 +89,11 @@ export interface StreetSmashDeps {
 export class StreetSmash {
   readonly chunks: ChunkPool;
   readonly shards: ChunkPool;
-  private readonly grid: PropGrid;
   private readonly clock = new ShatterClock();
   private readonly bases: number[];
 
   constructor(private readonly deps: StreetSmashDeps) {
     const { streetLife, groundAt } = deps;
-    this.grid = new PropGrid(streetLife.items, groundAt, (index) => streetLife.sizeOf(index));
     this.bases = streetLife.items.map((item) => groundAt(item.position[0], item.position[1]));
     this.chunks = new ChunkPool(deps.vfx, deps.shadows);
     this.shards = new ChunkPool(deps.vfx, deps.shadows, "slab", SHARD_CAPACITY);
@@ -103,7 +101,8 @@ export class StreetSmash {
 
   update(time: number, dt: number, cabs: readonly SmashingCab[], listener: Vector3): void {
     for (const cab of cabs) {
-      for (const index of this.grid.hits(cab, (candidate) => this.clock.has(candidate))) {
+      const { grid } = this.deps.streetLife;
+      for (const index of grid.hits(cab, (candidate) => this.clock.has(candidate))) {
         this.clock.break(index, time);
         this.shatter(index, cab, time, listener);
       }

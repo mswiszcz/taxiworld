@@ -99,6 +99,10 @@
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
       "materials": ["paint_*", "interior", "light_head", "light_brake"]
     },
+    "crowd animation": {
+      "assets": ["crowd_anims.glb"],
+      "trisPerRoot": 0
+    },
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],
       "trisPerRoot": 200,
@@ -299,7 +303,15 @@
   },
   "groups": {
     "vehicles and characters": {
-      "families": ["cab", "car", "trike", "traffic", "crowd figure", "crowd figure far"],
+      "families": [
+        "cab",
+        "car",
+        "trike",
+        "traffic",
+        "crowd figure",
+        "crowd figure far",
+        "crowd animation"
+      ],
       "maxBytes": 2097152
     },
     "character kit": {

@@ -73,5 +73,26 @@ describe("PropGrid", () => {
       expect(hitAt(1, 0, above)).toBe(false);
       expect(hitAt(1.2, 0, above)).toBe(true);
     });
+
+    describe("with someone on foot", () => {
+      const WALKER = 0.5;
+      const blocksAt = (size: number, distance: number) =>
+        new PropGrid(
+          [{ kind: "tree_round", position: [0, 0], heading: 0 }],
+          () => 0,
+          () => size,
+        ).blocks(distance, 0, WALKER);
+      const reach = WALKER + PROP_BODIES.tree_round.hitRadius;
+
+      it("keeps them off a grown tree's trunk", () => {
+        expect(blocksAt(1, reach * 1.05)).toBe(false);
+        expect(blocksAt(1.2, reach * 1.05)).toBe(true);
+      });
+
+      it("lets them past a shrunk tree", () => {
+        expect(blocksAt(1, reach * 0.97)).toBe(true);
+        expect(blocksAt(0.85, reach * 0.97)).toBe(false);
+      });
+    });
   });
 });

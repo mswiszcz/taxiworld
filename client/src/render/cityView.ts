@@ -40,16 +40,17 @@ import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { eventDressing, type EventFigure } from "./eventDressing.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
-import { dressed } from "./figures.ts";
+import { motionRows, protestMotion } from "./crowdMotion.ts";
+import { dressed, figureLayer } from "./figures.ts";
+import { crowdRig } from "./models/crowdRig.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { LONDON_LANDMARKS, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
-import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { reflectSky } from "./models/parts.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
-import { pedestrianFigure } from "./models/people.ts";
+import { figureGeometry } from "./models/people.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
@@ -552,20 +553,20 @@ export class CityView {
   private addEventCrowd(crowd: readonly EventFigure[], shadows: boolean): void {
     const layers = new Map<number, InstanceLayer>();
     const colours = { skin: 0, hair: 0, top: 0, bottom: 0 };
+    const { table } = crowdRig();
     for (const { variant, look, at } of crowd) {
       let layer = layers.get(variant);
       if (!layer) {
-        const geometry = pedestrianFigure(variant);
-        layer = new InstanceLayer(this.root, geometry, crowdMaterial, {
-          zoned: true,
-          castShadow: shadows,
-          receiveShadow: true,
-          name: EVENT_DRESSING,
-        });
+        const geometry = figureGeometry(variant);
+        layer = figureLayer(this.root, geometry, { cast: shadows, receive: true }, EVENT_DRESSING);
         layers.set(variant, layer);
         this.owned.push(layer, geometry);
       }
-      layer.pushZoned(at, dressed(variant, look, undefined, colours));
+      layer.pushZoned(
+        at,
+        dressed(variant, look, undefined, colours),
+        motionRows(table, protestMotion(look)),
+      );
     }
     for (const layer of layers.values()) layer.end();
   }

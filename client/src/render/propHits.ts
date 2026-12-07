@@ -54,6 +54,7 @@ interface Placed {
 
 export class PropGrid {
   private readonly grid = new SpatialGrid<Placed>(CELL);
+  private reach = 0;
 
   constructor(
     items: readonly ScatterItem[],
@@ -62,10 +63,12 @@ export class PropGrid {
   ) {
     items.forEach((item, index) => {
       const [x, y] = item.position;
+      const size = sizeOf(index);
+      this.reach = Math.max(this.reach, PROP_BODIES[item.kind].hitRadius * size);
       this.grid.insertBox(x, y, x, y, {
         index,
         kind: item.kind,
-        size: sizeOf(index),
+        size,
         x,
         y,
         base: groundAt(x, y),
@@ -86,5 +89,13 @@ export class PropGrid {
       found.push(prop.index);
     }
     return found.sort((a, b) => a - b);
+  }
+
+  blocks(x: number, y: number, radius: number): boolean {
+    for (const prop of this.grid.near(x, y, radius + this.reach)) {
+      const reach = radius + PROP_BODIES[prop.kind].hitRadius * prop.size;
+      if (Math.hypot(prop.x - x, prop.y - y) < reach) return true;
+    }
+    return false;
   }
 }

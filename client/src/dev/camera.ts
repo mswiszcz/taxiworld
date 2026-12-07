@@ -168,6 +168,7 @@ async function start(): Promise<void> {
       quality.fullCabBuilds,
       createPersonaKit(quality.propAtlas),
       events,
+      cityView.streetLife.grid,
     );
   if (actors) {
     stage.scene.add(actors.root);

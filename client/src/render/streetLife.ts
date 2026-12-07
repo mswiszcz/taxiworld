@@ -11,6 +11,7 @@ import {
   type Texture,
 } from "three";
 import type { BakedModel } from "./modelBake.ts";
+import { PropGrid } from "./propHits.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
 import { propVariation } from "./vegetation.ts";
@@ -63,6 +64,7 @@ interface Signal {
 export class StreetLife {
   readonly root = new Group();
   readonly items: readonly ScatterItem[];
+  readonly grid: PropGrid;
   private readonly mesh: BatchedMesh;
   private readonly glow: BatchedMesh;
   private readonly glowIds = new Map<number, number>();
@@ -136,6 +138,7 @@ export class StreetLife {
       this.far.push(false);
       this.setGrowth(id, 1);
     }
+    this.grid = new PropGrid(usable, groundAt, (index) => this.sizeOf(index));
     this.mesh.computeBoundingSphere();
     this.glow.computeBoundingSphere();
   }

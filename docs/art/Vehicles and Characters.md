@@ -98,7 +98,7 @@ Material names are part of the contract:
 | crowd figures, near           | 599–600                            | 600                    |
 | crowd figures, far            | 199–200                            | 200                    |
 
-The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The twenty-three GLBs of the "vehicles and characters" group (the ten cabs, `traffic` and the twelve crowd figure files) total 1,862,720 bytes against its 2,097,152-byte cap, of which the figures are 302,548; their atlas in `textures/` is 133 KB on desktop and 54 KB on phone and low; the cap for all models, leaving out the on-demand character kit, is 3,932,160 bytes. The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
+The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The twenty-four GLBs of the "vehicles and characters" group (the ten cabs, `traffic`, the twelve crowd figure files and `crowd_anims`) total 1,900,036 bytes against its 2,097,152-byte cap, of which the figures are 301,924; their atlas in `textures/` is 125 KB on desktop and 50 KB on phone and low; the cap for all models, leaving out the on-demand character kit, is 3,932,160 bytes. The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
 
 ## Client side
 
@@ -126,9 +126,9 @@ Every GLB `interior` material is swapped for `CAB_INTERIOR` (`cab_interior`, `#9
 
 ### Passenger
 
-While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. A cab with no roof glass behind the driver is open (only the Chelsea Cabrio): `cabinLayout` takes `rear` from the interior instead, and the seat sits at the driver's seat height less `PASSENGER_HIP` (`passengerSpot`). The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at full size: the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. Its legs are folded up to the hip (every vertex below the figure's hip joint is raised to it), so nothing pokes through the wheel arches. A test reads the six shipped files and fails if a figure outgrows those two numbers.
+While a fare is aboard, a seated customer rides in the rear kerbside seat: `passenger_seat` sits 0.2 m ahead of the rear window top, mirrored across from the driver (`z = -driver_seat.z`), with the head 10 cm under the roof. A cab with no roof glass behind the driver is open (only the Chelsea Cabrio): `cabinLayout` takes `rear` from the interior instead, and the figure's origin sits at the driver's seat height less `PASSENGER_HIP` (0.66 m, the underside of the seated thighs: the lowest hip joint of the six figures less the thigh's radius), so the thighs rest on the seat (`passengerSpot`). The figure is that customer's crowd figure (`customerId % 6`) with the same four colours as on the kerb, at the art size (not the 1.15 street scale of [[#Drawing]]): the seat is placed for the tallest figure (1.75 m) and the bench back ends under the lowest shoulder (1.18 m), so head and shoulders show through the windows. It holds the one-frame `sit` clip: thighs forward, shins down, hands on the knees. The intake weights put the hip joint at crotch height, so the top of the thigh does not bend fully; only the head and shoulders show through the windows, so this is not seen in play. A test reads the six shipped files and fails if a figure outgrows those two numbers.
 
-- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `crowdMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
+- Own cab: `CarRig.seat(passenger | undefined)` swaps one `InstancedMesh` (count 1, `crowdMaterial` and `crowdDepthMaterial`) under `passenger_seat`; it rides the chassis with the body lean. The cockpit trim never hides it.
 - Rival cabs: `WorldView` pushes one instance per carrying cab into `SeatedPassengers` (one instanced layer per crowd figure), placed with the cab's lean matrix × the car's `passengerSeat` matrix.
 - When: `Riders` (`render/passengers.ts`) keeps the rider per cab. The passenger shows when the cab has a fare (`self.fare` / `hasFare`), a rider is booked to it, and that customer is not mid-jump: it appears when the boarding jump lands, goes at once on drop-off (the exit jump starts) or when the fare bails, and on a poach it moves to the poacher's cab once the jump out lands.
 
@@ -137,13 +137,36 @@ While a fare is aboard, a seated customer rides in the rear kerbside seat: `pass
 
 ## Crowds and customers
 
-`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads, shifted up to ±1.8 m along the road. Each spot is a group of one (45 %), two (35 %) or three (20 %) people standing 0.7 m apart in a row along the pavement. Its band (0–7) puts it 1.6 m beyond the road edge plus 0.5 m per band. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people. Bridges get none. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
+`CrowdSpots` (pure, `render/crowd.ts`) samples pavement spots every 6 m along both sides of major, minor and pedestrian roads, shifted up to ±1.8 m along the road. Each spot is a group of one (45 %), two (35 %) or three (20 %) people standing 0.84 m apart in a row along the pavement (`MEMBER_GAP`: the 0.6 m a figure is wide with its arms down, times the 1.15 street scale, plus 0.15 m), so neighbours never overlap and a chatting pair faces each other at that distance. Its band (0–7) puts it 1.6 m beyond the road edge plus 0.5 m per band. Spots are kept at 0.7 × a per-segment "busy" factor, which clusters people. Bridges get none. Cells of 64 m are sampled lazily the first time the cab comes near, so London costs nothing up front.
 
 ### Pavement lanes
 
-Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m) and water, and with no wall between the road edge and the lane (so no run hides inside a building). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.7 m at both ends so a whole group fits. A spot whose position is not on a run is skipped.
+Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m), water and street props ([[#Street obstacles]]), and with no wall between the road edge and the lane (so no run hides inside a building; a lamp post at the kerb does not count). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.84 m (`GROUP_HALF_WIDTH`) at both ends so a whole group fits. A spot whose position is not on a run is skipped.
 
-A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road.
+A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road and nothing that blocks a lane (three lines of probes 0.84 m apart, every 1 m across), so nobody crosses through a roadworks barrier or a kerbside lamp post.
+
+### Street obstacles
+
+Nobody on foot walks, stands, waits or lands inside a street prop. `WorldView.obstructed(x, y, radius)` is the one query, and it reads the two indexes the cab already smashes props with, so there is no third:
+
+| Source                             | Index                                                                                         | Props                                                                                   | Body                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| City props, roadworks and ad slots | `CollisionWorld.hitsProp` (the `smashables` grid in `shared/src/physics.ts`)                  | stall, bin, bollard, cone, barrier; a billboard's two legs; an ad post's pole and panel | `SMASHABLE_RADIUS`; legs 0.25 m; the post panel as a 1.2 m line 0.2 m thick |
+| Street-life scatter                | `PropGrid.blocks` (`render/propHits.ts`), the grid `StreetLife` builds and `StreetSmash` hits | trees, lamp post, phone box, post box, bench, bus stop, planter                         | the circle `PROP_BODIES[kind].hitRadius` (a tree is its trunk)              |
+
+A point is blocked when it is nearer than the prop's body plus the person's radius. A billboard panel hangs above head height and blocks nothing, and a wall ad has no body. A broken prop still blocks: lanes are cached and the prop grows back.
+
+Who asks:
+
+- **Lanes, standing spots and chat pauses**: `WorldView` gives `CrowdSpots` the query as `CrowdSite.isObstructed`, with 0.5 m, beside the `isFree` that covers walls, water and shut streets. A prop on a lane line cuts the run in two, so walkers turn round before it, and a spot beside it is skipped. Lanes are sampled every 1 m with a 0.5 m radius, so no point of a run can lie inside a prop's body. Lanes are built once per segment, side and band, so this costs nothing per frame. Building every lane of London took the same time with and without the query (1.2–1.5 s for the whole city in three alternating runs, the difference inside the noise).
+- **Crossings**: see [[#Pavement lanes]].
+- **Leap landings**: `Reactions` tests the middle and the end of a leap with `WorldView.isFree`, which adds `obstructed` with `PERSON_WALL_RADIUS`; a blocked leap falls back to a shorter one, then to the other side.
+- **Waiting customers**: `WorldView.kerbPoint` passes the same test to `kerbside`, which then takes the other kerb or a bearing round the stop.
+- **Dogs on leads**: `Fauna` reads the `CrowdSpots` of `WorldView` (`WorldView.crowd`), so a dog never sits at a spot the crowd dropped.
+
+On London this drops 5.9 % of the standing spots (8767 to 8250): those whose place on the lane a prop takes. Measured on London with the desktop scatter, a cab parked at five places and the crowd stepped for 60 s at 10 Hz: before, 89 to 1137 of the drawn figure positions per place lay inside a prop body; after, none lay inside one or within 0.4 m of one.
+
+Not covered: a rider alighting from the cab lands 2.3 m beside it wherever the cab stopped (`Boarding.alight` checks walls and water only), a person pushed out of a car's footprint (`escapeCars`) or out of a wall (`keepOutside`) is not tested against props, the straight walk back after a leap is not tested, and protest marchers stand on a shut carriageway, where there is no scatter. Every scatter prop is a circle, so a prop longer than its circle is covered only that far.
 
 ### Walkers
 
@@ -152,7 +175,7 @@ A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.
 | Phase   | What happens                                                                                                                                                                                           |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `walk`  | along the lane at 1.1–1.6 m/s toward a target 4–20 m ahead (25 % turn back first), clamped to the run                                                                                                  |
-| `pause` | 1–4 s; members of a group turn to face each other                                                                                                                                                      |
+| `pause` | 1–4 s; a pair turns face to face; a group of three steps into a triangle (0.84 m sides, centred on the lane, the middle one on the road side) and faces its centre, easing in and out with the gait    |
 | `wait`  | at the kerb end of a crossing, facing the road, while any car is within 14 m of the crossing centre (own cab, remote cabs, traffic); gives up and turns back after 12 s                                |
 | `cross` | straight across, perpendicular to the road, at 2.4 m/s, or 4.8 m/s while a car is due (impact under 2 s, re-checked every 0.25 s on the road); the group walks abreast, then continues on the far lane |
 
@@ -164,42 +187,55 @@ Groups with a leashed dog (`leashed`, at the active quality tier's `leashRate`: 
 
 People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[2026-12-06-crowd-swap-design]]). The layered character kit is for players only.
 
-**Parts**: three.js cannot skin an instanced mesh, so `cutFigure` (`models/people.ts`) cuts each near figure into five rigid parts when the level loads: body, two arms, two legs.
+**Skinning**: every figure is drawn skinned, as one instanced mesh per file. three.js cannot skin an instanced mesh itself, so the crowd has its own small skinning path.
 
-- A triangle belongs to the bone that holds most of its weight. Arm bones make an arm, leg bones make a leg, everything else is the body.
-- A limb is stored around its joint (the `upper_arm_*` or `thigh_*` bone), so it swings from the shoulder or the hip.
-- The figures are delivered with the arms held out about 35°. Each arm vertex is turned about its shoulder until the arm hangs 0.12 rad from vertical. This is done per vertex, so a body triangle that reaches onto the arm follows it down.
-- A leg swings only the pieces that reach its shin or foot, and nothing that joins both legs. A skirt, or a stray patch of a garment weighted to a thigh, stays on the body. Without this rule the skirt of `ped_casual_woman` tore into shards at every step.
-- The far file goes through the same cut and is merged back into one still mesh (`wholeFigure`), so far figures also have their arms down.
-- The positions in the files are packed integers that only make sense skinned. `cutFigure` reads every vertex through the skeleton (`SkinnedMesh.getVertexPosition`).
+- `skinnedFigure` (`models/people.ts`) turns a figure file into one indexed geometry when the level loads. Positions are in the figure's rest pose (read through the skeleton with `SkinnedMesh.getVertexPosition`, because the packed integers in the file only make sense skinned). Each vertex keeps its two strongest bones and their weights in the `skin` attribute.
+- The clips are authored in Blender ([[Model Delivery#Crowd clips]]) and ship in `crowd_anims.glb`. `crowdRig` (`models/crowdRig.ts`) reads them once and bakes one float texture, `crowdBones`: one row per clip frame, and in each row a 3×4 matrix for every bone of every figure (6 figures × 18 bones × 3 texels = 324 texels wide, 104 rows).
+- Each instance carries a `motion` attribute: two rows of the texture and a mix between them. The vertex shader reads the bone matrices of both rows with `texelFetch`, skins the vertex in each and mixes the two results. The shadow pass uses `crowdDepthMaterial`, which skins the same way, so shadows follow the limbs.
+- The clips describe turns about the figure's own axes, so one clip fits all six skeletons. `bakeBones` places each figure's own joints, scales the pelvis travel by its hip height, and turns each arm so it lies where the reference arm lies (the figures are delivered with their arms held out at different angles).
+- A skirt or a long coat joins both legs. Any connected piece of leg-weighted mesh that touches both legs, or that never reaches a shin or a foot, is hung between the two thighs (half of each) instead of following one leg. Without this the skirt of `ped_casual_woman` tore into shards at every step.
+- If `crowd_anims.glb` fails to load, the texture has one row and everybody stands in the rest pose.
+
+**Motion**: `crowdMood.ts` still decides the mood. `crowdMotion.ts` (pure) turns a mood into a `Motion` (a clip and a phase, and for blends a second clip and its share), and `motionRows` turns that into the two rows and the mix.
+
+- One clip: the two frames around the phase, mixed by the fraction between them.
+- Two clips (walking off from a stand, slowing to a stop, walking back after a dodge): the nearest frame of each, mixed by the share.
 
 **Colour**: all people share one material, `crowdMaterial` (`models/crowdMaterial.ts`), with the `crowd` atlas, loaded by `loadLibrary` through `loadKtx2`. The atlas follows the profile's `propAtlas` size like the character kit: `textures/crowd-1024.ktx2` on desktop and `crowd-512.ktx2` on phone. The low profile also loads the 512 px one, because faces turn to mush at 256 px.
 
 - Every vertex carries its zone in the `zone` attribute: 0 skin, 1 hair, 2 top, 3 bottom, 4 detail. The zone is the name of the material the triangle had in the file.
 - Every instance carries four colours in one `zones` attribute (a `vec4`). Each colour is its 24-bit sRGB number stored in one float, which a 32-bit float holds exactly. `InstanceLayer` has a `zoned` option and `pushZoned` for this.
 - The vertex shader unpacks the colour of the vertex's zone, turns it linear and divides by the atlas's neutral grey (sRGB 0.8). The fragment shader multiplies the atlas texel by it. So a zone's main colour comes out as the colour given, and painted folds stay. `detail` is multiplied by white.
-- `personColours(variant, look)` picks the colours (`dressedPerson`). About half the people wear the figure's own four colours, read from `asset.extras.zones` of its file, so most of the crowd looks as the artist drew it. The rest draw each zone from a palette with `mulberry32(look)`: skin from the persona's `SKIN_TONES`, hair from the eight natural `HAIR_COLORS` (`NATURAL_HAIR`, no pink or blue), the top from `TOP_HEX` (eleven muted colours that sit with the pastel buildings) and the bottom from `BOTTOM_HEX` (nine trouser colours). A figure without a hair zone keeps the palette's hair colour. A crowd member's `look` is its own number; a customer, jumper or passenger uses the customer id, and their top is the bright fare colour instead, which no crowd top comes close to.
+- `personColours(variant, look)` picks the colours (`dressedPerson`). About half the people wear the figure's own four colours, read from `asset.extras.zones` of its file, so most of the crowd looks as the artist drew it. The rest draw each zone from a palette (skipping any top or bottom within 60, in sRGB distance of 0–255, of that person's skin, and any bottom within 30 of the top, so nobody reads as unclothed) with `mulberry32(look)`: skin from the persona's `SKIN_TONES`, hair from the eight natural `HAIR_COLORS` (`NATURAL_HAIR`, no pink or blue), the top from `TOP_HEX` (eleven muted colours that sit with the pastel buildings) and the bottom from `BOTTOM_HEX` (nine trouser colours). A figure without a hair zone keeps the palette's hair colour. A crowd member's `look` is its own number; a customer, jumper or passenger uses the customer id, and their top is the bright fare colour instead, which no crowd top comes close to.
 - If the atlas fails to load, figures are drawn in their flat zone colours. If a figure file fails, a plain box stands in.
 
-**Height**: the figures are 1.75 m (men) and 1.68 m (women), not the 2.06 m of the old box people. The customer marker floats at 2.7 m, emblems at 4.3 m, a stamp above an emblem at 6 m, and the hail bubble at 1.8 m.
+**Height**: the art files are 1.75 m (men) and 1.68 m (women). At that size the five-heads-tall figures read as children beside the cab and the buildings, so every figure on the street is drawn 1.15 times larger (`FIGURE_SCALE` in `render/crowd.ts`): men stand 2.01 m and women 1.93 m. The cabbie is 2.08 m to the top of its roof sign and 1.72 m to the top of its glass, so a man stands 0.97 of the cab's height and a head above the roofline. The scale is applied where figures are drawn, not in the art files:
 
-Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) as body + two posed arms + two legs, further as one still far figure. The per-frame path reuses one figure, placement and reaction object.
+- `Figures.compose` scales the instance matrix of walkers, far figures, customers and jumpers; limb pivots are in figure space, so they scale with it.
+- `eventDressing` scales each protest marcher's matrix, and the placard it carries with it.
+- The seated passenger is not scaled: it stays at the art size, which is the size the seat is placed for ([[#Passenger]]).
 
-**Cost**: `Figures` keeps six layers per figure: body, two arms, two legs and the far figure. Body and legs cast shadows. Against the old box people that is one more draw call and one more shadow draw per figure on screen (the two legs used to share one mirrored geometry). Measured on the corner capture, phone profile: 209 → 220 draw calls, 793k → 778k triangles ([[Client#Busy scene]]).
+What follows the scale: the contact shadow (0.92 m), the wall keep-out radius (`PERSON_WALL_RADIUS`, 0.40 m), the dog lead's hand (`HAND` in `render/fauna/fauna.ts`), the hail bubble (2.07 m) and the cues above a customer, which rise by the 0.26 m the tallest head gained: the marker floats at 2.96 m, emblems at 4.56 m and a stamp above an emblem at 6.26 m. Leap and hop heights are absolute and did not change.
 
-**Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). `strideAngle(distance, gait)` swings the legs ±0.45 rad over a 1.4 m cycle, so the legs keep pace with the ground speed (faster when hurrying across) and stop when the group stops; each member is offset by its own phase. Arms counter-swing at 0.8 of the leg angle. People who stand (`pause`, `wait`) keep their legs together.
+Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) with the near mesh, further with the far mesh. Both play the same clips, because the two files share the skeleton. The per-frame path reuses one figure, placement, motion and reaction object.
+
+**Cost**: `Figures` keeps two layers per figure: near (casts shadows) and far. That is at most 12 draws plus 6 shadow draws for the whole crowd, against 36 and 18 for the rigid parts it replaces. Measured on the corner capture, phone profile: 224 → 188 draw calls, triangles and GPU time unchanged ([[Client#Busy scene]]).
+
+**Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). The walk clip covers 1 m per cycle at the art size, so 1.15 m at the street scale (`STRIDE_METRES`), and its planted foot moves back at that speed, so `strollMotion` sets the clip's phase to the metres travelled and the feet do not slide, whatever the walking speed. `gait` is the share of the walk against the standing clip; each member is offset by its own phase.
 
 Moods (`render/crowdMood.ts`):
 
-| Mood      | When                                                      | Pose                                                       |
-| --------- | --------------------------------------------------------- | ---------------------------------------------------------- |
-| `idle`    | default when standing alone                               | arms down, slight sway                                     |
-| `chat`    | a paused group of two or three (members face each other)  | one arm gestures now and then                              |
-| `walk`    | while walking or crossing, and walking back after a dodge | legs stride with the ground, arms counter-swing, small bob |
-| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff      | both arms pumping, hopping                                 |
-| `scatter` | a car about to hit them (see below)                       | leap with arms up and legs split, then arms out, startled  |
-| `hail`    | waiting customer while the own cab has no fare            | waving and hopping every 1.6 s                             |
-| `leap`    | customer boarding, alighting or poached                   | arms up, legs split while arcing                           |
+| Mood      | When                                                      | Clip                                                                                                          |
+| --------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `idle`    | default when standing alone                               | `idle`: breathing, weight shifting from foot to foot (4 s)                                                    |
+| `chat`    | a paused group of two or three (members face each other)  | `chat`: one hand gestures, the head nods (4.8 s)                                                              |
+| `walk`    | while walking or crossing, and walking back after a dodge | `walk`: heel strike, toe-off, arms counter-swing (1 s, 1 m)                                                   |
+| `cheer`   | own cab within 35 m for 2.2 s after a tip or dropoff      | `cheer`: both arms pumping, hopping (1.05 s)                                                                  |
+| `scatter` | a car about to hit them (see below)                       | `leap` (0.5 s): crouch, arms thrown up, knees tucked; then `recover` (0.6 s): arms out, startled, standing up |
+| `hail`    | waiting customer while the own cab has no fare            | `hail`: one arm waving overhead, a hop every 1.6 s                                                            |
+| `leap`    | customer boarding, alighting or poached                   | `leap`, spread over the jump                                                                                  |
+
+The protest figures of [[Client#Daily events|daily events]] stand frozen in `cheer` (one in three) or `chat` at a phase of their own (`protestMotion`).
 
 Nobody waves at a passing cab: only customers hail. Only `cheer` turns a figure to face the cab (`facesCab`).
 
