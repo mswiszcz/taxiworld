@@ -91,4 +91,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Merged: every task through B (`p4-budget` at `d1ccbd82`); typecheck, lint and all client tests green on the merge; remote gate green at `a5c6fb19`. B's round 4 re-review (opus) is running; findings become a follow-up on `p4-budget`. A (4.2 anchors) is dispatched from that commit. Next action: read the gate and the re-review; on A's report check captures on four cabs, review, merge, gate; then V (`briefs/p4-review-pack.md`) and the final opus review.
+Merged: every task through B (`p4-budget` at `d1ccbd82`); typecheck, lint and all client tests green on the merge; remote gate green at `a5c6fb19`. Main `9c0669a0` is merged in after that (local checks green; the next gate covers it). B's round 4 re-review (opus) is running; findings become a follow-up on `p4-budget`. A (4.2 anchors) is dispatched from that commit. Next action: read the gate and the re-review; on A's report check captures on four cabs, review, merge, gate; then V (`briefs/p4-review-pack.md`) and the final opus review.
