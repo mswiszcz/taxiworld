@@ -39,7 +39,8 @@ Spec: [[2026-12-06-daily-city-events-design]] · Integration branch: `daily-city
 
 - `main` moved to `55e10e1` during the play check; merged again as `75f5e18`.
 - Remote gate on `75f5e18`: typecheck and lint pass; 4,542 of 4,543 tests pass. The one failure is `client/src/render/riverBank.test.ts` "london keeps paving joined to the bank", a 20 s timeout. The branch does not touch that file, it passed in the gate on `abf843a`, and it passes alone (6 of 6, 8.7 s). It also timed out under load for the render worker.
-- Not merged to `main`: waits for the owner.
+- Merged to `main` as `7376529b` (Add daily city events). The tip `75f5e18` is on no branch and is not an ancestor of `main`. `server/src/cities/eventsHelper.ts` and its thread file are on `main`.
+- Still open: the play-check items under "Open items" above, which the merge did not settle.
 
 ## Tasks
 

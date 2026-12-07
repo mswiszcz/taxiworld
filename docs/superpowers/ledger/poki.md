@@ -8,16 +8,16 @@ See the spec. The pitfalls are the same as [[crazygames#Pitfalls (paste into eve
 
 ## Tasks
 
-| #   | Task                                                                                   | Tier   | Depends        | Status                                                                          | Next action                   |
-| --- | -------------------------------------------------------------------------------------- | ------ | -------------- | ------------------------------------------------------------------------------- | ----------------------------- |
-| R   | Poki SDK digest                                                                        | opus   | —              | done                                                                            | none                          |
-| N1  | profanity filter on names (shared + server + web validation)                           | opus   | —              | merged daa1cfb                                                                  | none                          |
-| A1  | parody ad copy, HTML art, PNGs, `PARODY_CREATIVES`, serving                            | opus   | —              | merged f92f340                                                                  | none                          |
-| P1  | server: `poki` platform id + ad bonus for poki sockets (identity deferred: no API key) | opus   | R              | merged 184ed12 (in P2)                                                          | none                          |
-| P2  | client: Poki adapter, build mode + zip, `billboards` enum, privacy dialog, invites     | opus   | R, A1          | merged 184ed12                                                                  | none                          |
-| ART | Codex illustrations for the 12 parody ads (other session drains Codex first, ~08:15)   | —      | A1, Codex free | todo                                                                            | wait for taxiworld-fb message |
-| DOC | docs                                                                                   | sonnet | P1, P2         | done by P2 worker (Poki.md, Client, Advertising, Protocol, Server, Local Setup) | none                          |
-| QA  | review + smoke test of the Poki zip                                                    | opus   | all            | smoke test passed at 184ed12                                                    | none                          |
+| #   | Task                                                                                   | Tier   | Depends        | Status                                                                          | Next action |
+| --- | -------------------------------------------------------------------------------------- | ------ | -------------- | ------------------------------------------------------------------------------- | ----------- |
+| R   | Poki SDK digest                                                                        | opus   | —              | done                                                                            | none        |
+| N1  | profanity filter on names (shared + server + web validation)                           | opus   | —              | merged daa1cfb                                                                  | none        |
+| A1  | parody ad copy, HTML art, PNGs, `PARODY_CREATIVES`, serving                            | opus   | —              | merged f92f340                                                                  | none        |
+| P1  | server: `poki` platform id + ad bonus for poki sockets (identity deferred: no API key) | opus   | R              | merged 184ed12 (in P2)                                                          | none        |
+| P2  | client: Poki adapter, build mode + zip, `billboards` enum, privacy dialog, invites     | opus   | R, A1          | merged 184ed12                                                                  | none        |
+| ART | Codex illustrations for the 12 parody ads (other session drains Codex first, ~08:15)   | —      | A1, Codex free | done: WebP files for all parody creatives in `server/ads/` (`d8b4f700`)         | none        |
+| DOC | docs                                                                                   | sonnet | P1, P2         | done by P2 worker (Poki.md, Client, Advertising, Protocol, Server, Local Setup) | none        |
+| QA  | review + smoke test of the Poki zip                                                    | opus   | all            | smoke test passed at 184ed12                                                    | none        |
 
 ## Verification
 
