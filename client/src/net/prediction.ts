@@ -39,6 +39,7 @@ export interface TrafficBody {
   turn: number;
   vx: number;
   vy: number;
+  slowing: number;
   lift: number;
   knocked: boolean;
 }
@@ -58,6 +59,8 @@ interface Tracked {
   y: number;
   z: number;
   heading: number;
+  speed: number | undefined;
+  knocked: boolean;
   tick: number;
 }
 
@@ -205,8 +208,7 @@ export class CarPredictor {
     const reach = body.radius + TRAFFIC_CONTACT.heavy.radius;
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
-      const x = car.x + car.vx * ahead;
-      const y = car.y + car.vy * ahead;
+      const { x, y } = trafficAhead(car, ahead);
       if (Math.abs(x - this.car.x) >= reach || Math.abs(y - this.car.y) >= reach) continue;
       const heading = car.heading + car.turn * ahead;
       const other = { ...this.car, x, y, z: car.z, heading, vx: car.vx, vy: car.vy };
@@ -267,6 +269,17 @@ export class CarPredictor {
   }
 }
 
+export function trafficAhead(
+  car: Pick<TrafficBody, "x" | "y" | "vx" | "vy" | "slowing">,
+  ahead: number,
+): { x: number; y: number } {
+  const speed = Math.hypot(car.vx, car.vy);
+  if (speed === 0) return { x: car.x, y: car.y };
+  const time = car.slowing > 0 ? Math.min(ahead, speed / car.slowing) : ahead;
+  const share = time - (car.slowing * time * time) / (2 * speed);
+  return { x: car.x + car.vx * share, y: car.y + car.vy * share };
+}
+
 function copyEffects(effects: readonly ActiveEffect[]): ActiveEffect[] {
   return effects.map((effect) => ({ kind: effect.kind, remaining: effect.remaining }));
 }
@@ -286,7 +299,12 @@ export class TrafficTrack {
       const seconds = before ? (tick - before.tick) * TICK_DT : 0;
       const moving =
         before && seconds > 0 && Math.hypot(x - before.x, y - before.y) <= TELEPORT_DISTANCE;
-      seen.set(id, { x, y, z, heading, tick });
+      const vx = moving ? (x - before.x) / seconds : 0;
+      const vy = moving ? (y - before.y) / seconds : 0;
+      const steady = moving && before.knocked === knocked;
+      const speed = steady ? Math.hypot(vx, vy) : undefined;
+      const previous = steady ? before.speed : undefined;
+      seen.set(id, { x, y, z, heading, speed, knocked, tick });
       return {
         id,
         x,
@@ -294,8 +312,12 @@ export class TrafficTrack {
         z,
         heading,
         turn: moving ? wrapAngle(heading - before.heading) / seconds : 0,
-        vx: moving ? (x - before.x) / seconds : 0,
-        vy: moving ? (y - before.y) / seconds : 0,
+        vx,
+        vy,
+        slowing:
+          previous === undefined || speed === undefined
+            ? 0
+            : Math.max(0, (previous - speed) / seconds),
         lift,
         knocked,
       };

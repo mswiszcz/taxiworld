@@ -21,6 +21,7 @@ import {
   SNAP_DISTANCE,
   TRAFFIC_CONTACT,
   TrafficTrack,
+  trafficAhead,
   type ServerCarState,
   type TrafficBody,
 } from "./prediction.ts";
@@ -252,6 +253,7 @@ describe("CarPredictor with traffic", () => {
     turn: 0,
     vx: 0,
     vy: 0,
+    slowing: 0,
     lift: 0,
     knocked: false,
     ...overrides,
@@ -356,6 +358,22 @@ describe("CarPredictor with traffic", () => {
       return [...predictor.contacts];
     });
   }
+
+  describe("with a car braking toward the cab", () => {
+    const touches = (slowing: number) => {
+      const predictor = new CarPredictor(spec, flat, snapshotOf(level));
+      predictor.setTraffic([parked(9, { heading: Math.PI, vx: -10, slowing })]);
+      return contactsPerStep(predictor, coast.slice(0, 15)).flat();
+    };
+
+    it("meets it where it will stop", () => {
+      expect(touches(40)).toEqual([]);
+    });
+
+    it("would meet it at its linear guess", () => {
+      expect(touches(0)).not.toEqual([]);
+    });
+  });
 
   describe("when overtaking a car 3 m to the side", () => {
     it("passes it untouched", () => {
@@ -497,6 +515,32 @@ describe("TrafficTrack", () => {
     });
   });
 
+  describe("when tracking slowing", () => {
+    const slowing = (...views: TrafficView[]) => {
+      const track = new TrafficTrack(world);
+      return views.map((view, i) => track.observe(10 + 2 * i, [view])[0]!.slowing);
+    };
+    const knocked = (x: number): TrafficView => ({ ...car(x), knocked: true });
+
+    it("measures the speed lost per second", () => {
+      const lost = (30 - 22.5) / (2 * TICK_DT);
+      expect(slowing(car(-100), car(-98), car(-96.5))).toEqual([0, 0, expect.closeTo(lost)]);
+    });
+
+    it("reports none while speeding up", () => {
+      expect(slowing(car(-100), car(-99), car(-97)).at(-1)).toBe(0);
+    });
+
+    it("reports none across a teleport", () => {
+      const far = -98 + TELEPORT_DISTANCE + 1;
+      expect(slowing(car(-100), car(-98), car(far), car(far + 0.1))).toEqual([0, 0, 0, 0]);
+    });
+
+    it("reports none across a knock", () => {
+      expect(slowing(car(-100), car(-98), knocked(-90), knocked(-89.9))).toEqual([0, 0, 0, 0]);
+    });
+  });
+
   it("derives velocity from server ticks", () => {
     const track = new TrafficTrack(world);
     track.observe(10, [car(-100)]);
@@ -527,5 +571,29 @@ describe("TrafficTrack", () => {
         bridged.groundHeight(0, 0),
       );
     });
+  });
+});
+
+describe("trafficAhead", () => {
+  const car = { x: 1, y: 2, vx: 3, vy: 4, slowing: 0 };
+
+  it("moves a steady car by velocity", () => {
+    expect(trafficAhead(car, 0.5)).toEqual({ x: 2.5, y: 4 });
+  });
+
+  it("slows a braking car", () => {
+    const at = trafficAhead({ ...car, slowing: 10 }, 0.2);
+    expect(at.x).toBeCloseTo(1 + 0.8 * 0.6);
+    expect(at.y).toBeCloseTo(2 + 0.8 * 0.8);
+  });
+
+  it("stops a braking car where it rests", () => {
+    const at = trafficAhead({ ...car, slowing: 10 }, 2);
+    expect(at.x).toBeCloseTo(1 + 1.25 * 0.6);
+    expect(at.y).toBeCloseTo(2 + 1.25 * 0.8);
+  });
+
+  it("leaves a still car in place", () => {
+    expect(trafficAhead({ ...car, vx: 0, vy: 0, slowing: 5 }, 1)).toEqual({ x: 1, y: 2 });
   });
 });

@@ -88,7 +88,7 @@ import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
-import { CarPredictor, TrafficTrack, type TrafficContact } from "../net/prediction.ts";
+import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import { TrafficLead } from "../net/trafficLead.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
@@ -104,7 +104,7 @@ import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
-import { BumpWatch, trafficBump, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
+import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -173,6 +173,7 @@ export class Match {
   private readonly cabBuffer = new InterpolationBuffer<number, RemoteCab>();
   private readonly trafficBuffer = new InterpolationBuffer<number, TrafficPose>();
   private readonly trafficLead = new TrafficLead<TrafficPose>();
+  private readonly trafficHits = new TrafficHits();
   private readonly tags = new NameTags();
   private readonly projected = new Vector3();
   private readonly popups = new WorldPopups();
@@ -518,6 +519,7 @@ export class Match {
     this.cabBuffer.clear();
     this.trafficBuffer.clear();
     this.trafficLead.clear();
+    this.trafficHits.clear();
     this.props?.reset(message.brokenProps);
     this.scene?.cityView.ads.resetReports();
     this.scene?.cityView.ads.apply(message.ads);
@@ -1045,7 +1047,9 @@ export class Match {
       for (const contact of predictor.contacts)
         if (contact.knocked) this.trafficLead.knock(contact);
       this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
-      for (const contact of predictor.contacts) this.showTrafficHit(contact, predictor.state);
+      for (const bump of this.trafficHits.update(predictor.contacts, this.selfNet, [])) {
+        this.showTrafficHit(bump, predictor.state);
+      }
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
@@ -1288,9 +1292,7 @@ export class Match {
     }
   }
 
-  private showTrafficHit(contact: TrafficContact, own: Pick<Pose, "x" | "y">): void {
-    const bump = trafficBump(contact, this.selfNet);
-    if (!bump) return;
+  private showTrafficHit(bump: Bump, own: Pick<Pose, "x" | "y">): void {
     this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
     this.feel?.bump(bump, own, this.time);
   }

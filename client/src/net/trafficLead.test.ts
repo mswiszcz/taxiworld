@@ -50,6 +50,7 @@ const body = (x: number, overrides: Partial<TrafficBody> = {}): TrafficBody => (
   z: 0,
   heading: 0,
   turn: 0,
+  slowing: 0,
   vx: 0,
   vy: 0,
   lift: 0,
@@ -212,6 +213,33 @@ describe("TrafficLead", () => {
     });
   });
 
+  describe.each([
+    ["the server's hardest", 7],
+    ["half the server's", 3.5],
+  ])("with a car braking at %s rate", (_, rate) => {
+    const stop = 1 + 11 / rate;
+    const samples = stream({
+      truth: (server) => {
+        const braking = Math.min(Math.max(server - 1, 0), 11 / rate);
+        const x = -10 + 11 * Math.min(server, 1) + 11 * braking - (rate / 2) * braking ** 2;
+        return { x, y: 0 };
+      },
+      seconds: stop + 1,
+      own: { x: 0, y: 5 },
+    });
+    const moves = steps(samples, 0.5);
+
+    it("backs off at most 0.1 m in total", () => {
+      const back = moves.reduce((sum, step) => sum + Math.min(0, step.vx) * DT, 0);
+      expect(back).toBeGreaterThan(-0.1);
+    });
+
+    it("rests on the car 0.5 s after it stops", () => {
+      const rest = samples.find((sample) => sample.time >= stop - LEAD_OVER_ARRIVAL + 0.5)!;
+      expect(Math.abs(rest.at.x - rest.aim.x)).toBeLessThan(0.15);
+    });
+  });
+
   describe("when a predicted knock is confirmed late", () => {
     const knockFrame = 60;
     const knockTime = knockFrame * DT;
@@ -351,11 +379,12 @@ describe("TrafficLead", () => {
       expect(drawn(lead, { bodies: [body(0, { vx: 5 })] }).x).toBeLessThan(2);
     });
 
-    it("snaps over a teleport", () => {
+    it("snaps once both poses teleport", () => {
       const lead = new TrafficLead<Car>();
-      drawn(lead, { bodies: [body(0)], own: { x: 20, y: 0 } });
-      const result = drawn(lead, { bodies: [body(40)], own: { x: 20, y: 0 } });
-      expect(result.x).toBe(40);
+      const own = { x: 20, y: 0 };
+      drawn(lead, { bodies: [body(0)], own });
+      expect(drawn(lead, { bodies: [body(40)], own }).x).toBe(0);
+      expect(drawn(lead, { bodies: [body(40)], delayed: new Map([[1, car(40)]]), own }).x).toBe(40);
     });
   });
 
@@ -433,11 +462,48 @@ describe("TrafficLead", () => {
   });
 
   describe("when the car loses its body mid-flight", () => {
-    const xs = flight(() => ({ bodies: [], delayed: new Map([[1, car(-5)]]) }), handoverFrames + 1);
+    let frames = 0;
+    const xs = flight(() => {
+      frames++;
+      return { bodies: [], delayed: new Map([[1, car(2 * frames * DT)]]) };
+    }, handoverFrames + 2);
+    const moves = xs.slice(1).map((x, i) => x - xs[i]!);
 
-    it("hands over to the delayed pose", () => {
-      expect(xs[1]).toBeGreaterThan(2);
-      expect(xs.at(-1)).toBeCloseTo(-5, 6);
+    it("slows without a jump", () => {
+      expect(Math.min(...moves)).toBeGreaterThan(0);
+      expect(Math.max(...moves)).toBeLessThan(12 * DT + 1e-9);
+    });
+
+    it("moves on with the delayed pose", () => {
+      expect(moves.at(-1)).toBeCloseTo(2 * DT, 6);
+    });
+  });
+
+  describe("when a led car loses its body", () => {
+    it("moves on with the delayed pose", () => {
+      const lead = new TrafficLead<Car>();
+      const at = (frame: number, bodies: TrafficBody[]) =>
+        drawn(lead, { bodies, lead: 0.3, delayed: new Map([[1, car(6 * frame * DT)]]) }).x;
+      const xs = Array.from({ length: 30 }, (_, i) => at(i, [body(6 * (i * DT + 0.2), { vx: 6 })]));
+      const lost = Array.from({ length: 6 }, (_, i) => at(30 + i, []));
+      const all = [...xs, ...lost];
+      const moves = all.slice(1).map((x, i) => x - all[i]!);
+      expect(lost[0]! - xs.at(-1)!).toBeCloseTo(6 * DT, 6);
+      expect(Math.min(...moves.slice(10))).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when a led car respawns far away", () => {
+    it("stays with the delayed pose", () => {
+      const lead = new TrafficLead<Car>();
+      const at = (frame: number, x: number) =>
+        drawn(lead, {
+          bodies: [body(x, { vx: 6 })],
+          lead: 0.3,
+          delayed: new Map([[1, car(6 * frame * DT)]]),
+        }).x;
+      const before = Array.from({ length: 30 }, (_, i) => at(i, 6 * (i * DT + 0.2))).at(-1)!;
+      expect(at(30, 400) - before).toBeCloseTo(6 * DT, 6);
     });
   });
 
