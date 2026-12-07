@@ -599,7 +599,6 @@ export class SchoolRun {
             airborne: car.airborne,
           },
     );
-    this.audio.sound.tick();
     touch.setNitroReady(this.nitro.update(car.nitro, car.boosting, dt).ready);
   }
 }

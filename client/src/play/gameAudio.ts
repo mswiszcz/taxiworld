@@ -1,24 +1,16 @@
-import { loadMuted, saveMuted } from "../app/storage.ts";
-import { effectiveMute, muteNotice, type MuteSources } from "../audio/mute.ts";
+import { audioEngine } from "../audio/audioEngine.ts";
 import { Sound } from "../audio/sound.ts";
-import { platform, type Unsubscribe } from "../platform/index.ts";
 
 export class GameAudio {
-  private readonly mute: MuteSources = {
-    player: loadMuted(import.meta.env.DEV),
-    ad: false,
-  };
-  readonly sound = new Sound(effectiveMute(this.mute));
-  private readonly unsubscribes: Unsubscribe[] = [];
+  readonly sound = new Sound();
   private container: HTMLElement | undefined;
 
   get playerMuted(): boolean {
-    return this.mute.player;
+    return audioEngine.playerMuted;
   }
 
   start(): void {
-    this.unsubscribes.push(platform.onAdPlaying((ad) => this.update({ ad })));
-    this.sound.resume();
+    audioEngine.unlock();
   }
 
   listen(container: HTMLElement): void {
@@ -29,28 +21,23 @@ export class GameAudio {
   }
 
   setPlayerMuted(muted: boolean): string {
-    this.update({ player: muted });
-    saveMuted(muted);
-    return muteNotice(this.mute);
+    return audioEngine.setPlayerMuted(muted);
   }
 
   dispose(): void {
-    for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
-    window.removeEventListener("keydown", this.onFirstGesture);
-    window.removeEventListener("pointerdown", this.onFirstGesture);
+    this.removeGestureListeners();
     this.container?.removeEventListener("click", this.onClick);
     this.sound.dispose();
   }
 
-  private update(change: Partial<MuteSources>): void {
-    Object.assign(this.mute, change);
-    this.sound.setMuted(effectiveMute(this.mute));
+  private removeGestureListeners(): void {
+    window.removeEventListener("keydown", this.onFirstGesture);
+    window.removeEventListener("pointerdown", this.onFirstGesture);
   }
 
   private readonly onFirstGesture = (): void => {
-    this.sound.resume();
-    window.removeEventListener("keydown", this.onFirstGesture);
-    window.removeEventListener("pointerdown", this.onFirstGesture);
+    audioEngine.unlock();
+    this.removeGestureListeners();
   };
 
   private readonly onClick = (event: MouseEvent): void => {
