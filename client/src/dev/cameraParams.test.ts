@@ -59,6 +59,10 @@ describe("parseCameraParams", () => {
       expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
     });
 
+    it("accepts the scrape stage", () => {
+      expect(parseCameraParams("?shot=corner&fx=scrape").fx).toBe("scrape");
+    });
+
     it("rejects an unknown stage", () => {
       expect(() => parseCameraParams("?shot=corner&fx=lasers")).toThrow(/"fx"/);
     });
