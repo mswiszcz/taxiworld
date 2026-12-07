@@ -35,7 +35,7 @@ export interface FigureOptions {
   detail: FigureDetail;
 }
 
-const CAB_SKIPS: ReadonlySet<PersonaSlot> = new Set(["bottom", "shoes", "bag"]);
+const CAB_SKIPS: ReadonlySet<PersonaSlot> = new Set(["bottom", "shoes"]);
 const BIND_TOLERANCE = 1e-3;
 
 interface Body {
@@ -98,7 +98,7 @@ export function skeletonFor(source: Skeleton, body: Skeleton): Skeleton | undefi
  * A persona assembled from the character kit: the body plus one skinned mesh per worn piece, all
  * driven by the body's skeleton. Returns at once with an empty `root`; `ready` settles once every
  * file the current detail needs has loaded or been skipped. `cab` detail neither loads nor draws the
- * face parts and the bottom, shoes and bag slots.
+ * face parts and the bottom and shoes slots.
  */
 export class PersonaFigure {
   readonly root = new Group();

@@ -3,17 +3,17 @@ import { z } from "zod";
 export const PERSONA_BODIES = ["male", "female"] as const;
 export type PersonaBody = (typeof PERSONA_BODIES)[number];
 
-// Append-only (see encodePersona): never remove or reorder slots, piece ids, items, palettes or
-// presets. A new item row goes at the end of ITEM_ROWS, whatever its piece.
+// Personas are stored by position (see encodePersona): bump PERSONA_VERSION when a slot, a trait or
+// an item's place within its slot changes.
 export const PERSONA_SLOTS = [
   "hair",
+  "beard",
   "hat",
   "glasses",
   "top",
   "bottom",
   "shoes",
   "gloves",
-  "bag",
 ] as const;
 export type PersonaSlot = (typeof PERSONA_SLOTS)[number];
 
@@ -28,6 +28,13 @@ export const PERSONA_PIECE_IDS = [
   "hair_buzz",
   "hair_curly",
   "hair_long_wavy",
+  "beard_moustache",
+  "beard_goatee",
+  "beard_chin",
+  "beard_short",
+  "beard_full",
+  "beard_long",
+  "beard_braid",
   "hat_flat_cap",
   "hat_cap_plain",
   "hat_beanie",
@@ -56,12 +63,10 @@ export const PERSONA_PIECE_IDS = [
   "shoes_dress",
   "shoes_lightning",
   "gloves_fingerless",
-  "bag_backpack",
-  "bag_shopping",
 ] as const;
 export type PersonaPieceId = (typeof PERSONA_PIECE_IDS)[number];
 
-type HairRow = readonly [piece: PersonaPieceId, name: string, price: number];
+type TraitRow = readonly [piece: PersonaPieceId, name: string, price: number];
 type ClothRow = readonly [
   piece: PersonaPieceId,
   variant: string,
@@ -70,7 +75,8 @@ type ClothRow = readonly [
   price: number,
 ];
 
-// Hair rows take `Persona.hairColor`; every other row is one model in one fixed colour.
+// Hair rows take `Persona.hairColor` and beard rows `Persona.beardColor`; every other row is one
+// model in one fixed colour.
 const ITEM_ROWS = [
   ["hair_neat", "Neat", 0],
   ["hair_spiky", "Spiky", 0],
@@ -80,6 +86,13 @@ const ITEM_ROWS = [
   ["hair_buzz", "Buzz Cut", 0],
   ["hair_curly", "Curly", 120],
   ["hair_long_wavy", "Long Wavy", 150],
+  ["beard_moustache", "Moustache", 0],
+  ["beard_goatee", "Goatee", 0],
+  ["beard_chin", "Chin Goatee", 0],
+  ["beard_short", "Short Beard", 0],
+  ["beard_full", "Full Beard", 0],
+  ["beard_long", "Long Beard", 0],
+  ["beard_braid", "Braided Beard", 0],
   ["hat_flat_cap", "brown", "Brown Flat Cap", "#8a5a3c", 0],
   ["hat_flat_cap", "charcoal", "Charcoal Flat Cap", "#3a3a40", 60],
   ["hat_cap_plain", "blue", "Blue Cap", "#3f88c5", 0],
@@ -172,13 +185,7 @@ const ITEM_ROWS = [
   ["shoes_lightning", "blue", "Blue Lightning Kicks", "#3f88c5", 260],
   ["gloves_fingerless", "black", "Black Fingerless Gloves", "#1b1b1f", 90],
   ["gloves_fingerless", "red", "Red Fingerless Gloves", "#e94f37", 110],
-  ["bag_backpack", "orange", "Orange Backpack", "#f2a33a", 110],
-  ["bag_backpack", "blue", "Blue Backpack", "#3f88c5", 110],
-  ["bag_backpack", "black", "Black Backpack", "#1b1b1f", 110],
-  ["bag_shopping", "yellow", "Yellow Shopping Bag", "#f5d547", 80],
-  ["bag_shopping", "pink", "Pink Shopping Bag", "#ff5fa2", 80],
-  ["bag_shopping", "white", "White Shopping Bag", "#f4f1ea", 80],
-] as const satisfies readonly (HairRow | ClothRow)[];
+] as const satisfies readonly (TraitRow | ClothRow)[];
 
 type RowId<Row> = Row extends readonly [infer Piece extends string, string, number]
   ? Piece
@@ -200,7 +207,7 @@ function slotOf(id: PersonaPieceId): PersonaSlot {
   return PERSONA_SLOTS.find((slot) => id.startsWith(`${slot}_`))!;
 }
 
-function itemOf(row: HairRow | ClothRow): PersonaItem {
+function itemOf(row: TraitRow | ClothRow): PersonaItem {
   if (row.length === 3) {
     const [piece, name, price] = row;
     return { id: piece as PersonaItemId, piece, slot: slotOf(piece), name, color: null, price };
@@ -284,6 +291,7 @@ export interface Persona {
   body: PersonaBody;
   skin: number;
   hairColor: number;
+  beardColor: number;
   eyeColor: number;
   eyes: number;
   mouth: number;
@@ -311,12 +319,17 @@ export function defaultPersona(body: PersonaBody): Persona {
     body,
     skin: 2,
     hairColor: 1,
+    beardColor: 1,
     eyeColor: 0,
     eyes: 0,
     mouth: 0,
     nose: 0,
     wear: structuredClone(DEFAULT_WEAR[body]),
   };
+}
+
+export function bodyWears(body: PersonaBody, slot: PersonaSlot): boolean {
+  return slot !== "beard" || body === "male";
 }
 
 export function ownsItem(id: PersonaItemId, owned: ReadonlySet<string>): boolean {
@@ -333,8 +346,9 @@ function kept(value: number, size: number, fallback: number): number {
 
 /**
  * Returns a persona the given owner may wear: unknown bodies, out-of-range indices, items in the
- * wrong slot and items that are neither free nor in `owned` fall back to `defaultPersona`; an
- * empty required slot takes that default too. Optional slots are dropped, never substituted.
+ * wrong slot, items the body cannot wear and items that are neither free nor in `owned` fall back
+ * to `defaultPersona`; an empty required slot takes that default too. Optional slots are dropped,
+ * never substituted.
  */
 export function sanitisePersona(input: Persona, owned: ReadonlySet<string>): Persona {
   const body = PERSONA_BODIES.includes(input.body) ? input.body : "male";
@@ -342,7 +356,13 @@ export function sanitisePersona(input: Persona, owned: ReadonlySet<string>): Per
   const wear: Persona["wear"] = {};
   for (const slot of PERSONA_SLOTS) {
     const worn = input.wear?.[slot];
-    if (worn && isPersonaItem(worn) && PERSONA_ITEMS[worn].slot === slot && ownsItem(worn, owned)) {
+    if (
+      worn &&
+      bodyWears(body, slot) &&
+      isPersonaItem(worn) &&
+      PERSONA_ITEMS[worn].slot === slot &&
+      ownsItem(worn, owned)
+    ) {
       wear[slot] = worn;
     } else if (REQUIRED_SLOTS.includes(slot)) {
       wear[slot] = base.wear[slot];
@@ -352,6 +372,7 @@ export function sanitisePersona(input: Persona, owned: ReadonlySet<string>): Per
     body,
     skin: kept(input.skin, SKIN_TONES.length, base.skin),
     hairColor: kept(input.hairColor, HAIR_COLORS.length, base.hairColor),
+    beardColor: kept(input.beardColor, HAIR_COLORS.length, base.beardColor),
     eyeColor: kept(input.eyeColor, EYE_COLORS.length, base.eyeColor),
     eyes: kept(input.eyes, FACE_PRESETS.eyes.length, 0),
     mouth: kept(input.mouth, FACE_PRESETS.mouth.length, 0),
@@ -364,20 +385,24 @@ function pick<T>(items: readonly T[], random: () => number): T {
   return items[Math.floor(random() * items.length)]!;
 }
 
-/** A persona built from free items only, so any player may wear it. */
+/** A persona built from free items only, so any player may wear it. A beard takes the hair colour. */
 export function randomPersona(random: () => number): Persona {
   const index = (size: number) => Math.floor(random() * size);
+  const body = pick(PERSONA_BODIES, random);
+  const hairColor = index(HAIR_COLORS.length);
   const wear: Persona["wear"] = {};
   for (const slot of PERSONA_SLOTS) {
+    if (!bodyWears(body, slot)) continue;
     const free = SLOT_ITEMS[slot].filter((id) => PERSONA_ITEMS[id].price === 0);
     const optional = !REQUIRED_SLOTS.includes(slot);
     if (free.length === 0 || (optional && slot !== "hair" && random() < 0.7)) continue;
     wear[slot] = pick(free, random);
   }
   return {
-    body: pick(PERSONA_BODIES, random),
+    body,
     skin: index(SKIN_TONES.length),
-    hairColor: index(HAIR_COLORS.length),
+    hairColor,
+    beardColor: hairColor,
     eyeColor: index(EYE_COLORS.length),
     eyes: index(FACE_PRESETS.eyes.length),
     mouth: index(FACE_PRESETS.mouth.length),
@@ -387,11 +412,11 @@ export function randomPersona(random: () => number): Persona {
 }
 
 const BASE = 36;
-const PERSONA_VERSION = "2";
+const PERSONA_VERSION = "3";
 const SLOT_DIGITS = 2;
 const SLOT_CAPACITY = BASE ** SLOT_DIGITS - 1;
 const BODY_CODES: Record<PersonaBody, string> = { male: "m", female: "f" };
-const TRAITS = ["skin", "hairColor", "eyeColor", "eyes", "mouth", "nose"] as const;
+const TRAITS = ["skin", "hairColor", "beardColor", "eyeColor", "eyes", "mouth", "nose"] as const;
 const PERSONA_PATTERN = new RegExp(
   `^${PERSONA_VERSION}([mf])([0-9a-z]{${TRAITS.length}})([0-9a-z]{${PERSONA_SLOTS.length * SLOT_DIGITS}})$`,
 );
@@ -422,17 +447,21 @@ export function encodePersona(persona: Persona): string {
 function decodePersona(text: string): Persona {
   const [, code = "m", traits = "", slots = ""] = PERSONA_PATTERN.exec(text) ?? [];
   const digit = (source: string, at: number) => parseInt(source[at] ?? "0", BASE);
+  const body = code === BODY_CODES.female ? "female" : "male";
   const wear: Persona["wear"] = {};
   PERSONA_SLOTS.forEach((slot, index) => {
     const at = index * SLOT_DIGITS;
     const item = SLOT_ITEMS[slot][parseInt(slots.slice(at, at + SLOT_DIGITS), BASE) - 1];
-    if (item) wear[slot] = item;
+    if (item && bodyWears(body, slot)) wear[slot] = item;
   });
-  const [skin, hairColor, eyeColor, eyes, mouth, nose] = TRAITS.map((_, at) => digit(traits, at));
+  const [skin, hairColor, beardColor, eyeColor, eyes, mouth, nose] = TRAITS.map((_, at) =>
+    digit(traits, at),
+  );
   return {
-    body: code === BODY_CODES.female ? "female" : "male",
+    body,
     skin: skin!,
     hairColor: hairColor!,
+    beardColor: beardColor!,
     eyeColor: eyeColor!,
     eyes: eyes!,
     mouth: mouth!,

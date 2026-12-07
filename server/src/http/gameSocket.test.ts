@@ -369,8 +369,21 @@ describe("WebSocket /ws", () => {
       expect(persona.body).toBe("female");
     });
 
-    it("joins a version-1 persona as default", async () => {
-      const persona = await rosterPersona(await account(), "1m2100001000001819100000");
+    it("keeps a guest's beard on a male body", async () => {
+      const bearded: Persona = { ...defaultPersona("male"), wear: { beard: "beard_long" } };
+      const persona = await rosterPersona(await guestToken(), bearded);
+      expect(persona.wear.beard).toBe("beard_long");
+    });
+
+    it("drops a beard on a female body", async () => {
+      const bearded: Persona = { ...defaultPersona("female"), wear: { beard: "beard_long" } };
+      const persona = await rosterPersona(await guestToken(), bearded);
+      expect(persona.wear.beard).toBeUndefined();
+      expect(persona.body).toBe("female");
+    });
+
+    it("joins a version-2 persona as default", async () => {
+      const persona = await rosterPersona(await account(), "2m2100000100000201010000");
       expect(persona).toEqual(defaultPersona("male"));
     });
   });
