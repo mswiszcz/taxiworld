@@ -1,8 +1,15 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
+<<<<<<< HEAD
 import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
 import { InstanceLayer, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
+=======
+import { FIGURE_SCALE } from "./crowd.ts";
+import type { FigurePose } from "./crowdMood.ts";
+import { InstanceLayer, type ZoneColours } from "./instanceLayer.ts";
+import { crowdMaterial } from "./models/crowdMaterial.ts";
+>>>>>>> fix/crowd-size-obstacles
 import {
   PEDESTRIAN_VARIANTS,
   figureGeometry,
@@ -65,7 +72,7 @@ export class Figures {
   private readonly base = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly size = new Vector3().setScalar(FIGURE_SCALE);
   private readonly colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
   private readonly rows: PoseRows = { a: 0, b: 0, mix: 0 };
 
@@ -118,4 +125,24 @@ export class Figures {
       for (const geometry of v.geometries) geometry.dispose();
     }
   }
+<<<<<<< HEAD
+=======
+
+  private layers(v: VariantLayers): InstanceLayer[] {
+    return [v.body, v.armLeft, v.armRight, v.legLeft, v.legRight, v.whole];
+  }
+
+  private compose(figure: { x: number; y: number; z: number; yaw: number }, lift: number): void {
+    this.position.set(figure.x, figure.z + lift, -figure.y);
+    this.rotation.setFromAxisAngle(UP, figure.yaw);
+    this.base.compose(this.position, this.rotation, this.size);
+  }
+
+  private pushLimb(layer: InstanceLayer, joint: Vector3, raise: number, swing: number): void {
+    this.joint.makeTranslation(joint.x, joint.y, joint.z).premultiply(this.base);
+    this.joint.multiply(this.swing.makeRotationZ(swing));
+    this.joint.multiply(this.swing.makeRotationX(raise));
+    layer.pushZoned(this.joint, this.colours);
+  }
+>>>>>>> fix/crowd-size-obstacles
 }

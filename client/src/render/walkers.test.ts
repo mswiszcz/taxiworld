@@ -22,7 +22,7 @@ const CROSSROADS = [
     [0, 200],
   ]),
 ];
-const open: CrowdSite = { isFree: () => true, heightAt: () => 0 };
+const open: CrowdSite = { isFree: () => true, isObstructed: () => false, heightAt: () => 0 };
 const DT = 0.1;
 
 function parkedAt(x: number, y: number): Mover {
@@ -262,7 +262,7 @@ describe("Walkers", () => {
           visits += 1;
           if (inside(at.x, at.y)) indoors += 1;
         },
-        { site: { isFree: (x, y) => !inside(x, y), heightAt: () => 0 } },
+        { site: { ...open, isFree: (x, y) => !inside(x, y) } },
       );
       expect(visits).toBeGreaterThan(0);
       expect(indoors).toBe(0);

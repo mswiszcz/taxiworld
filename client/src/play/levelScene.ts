@@ -111,6 +111,7 @@ export class LevelScene {
       quality.fullCabBuilds,
       kit,
       events,
+      this.cityView.streetLife.grid,
     );
     this.effects = new CabEffects(quality, this.worldView.particles);
     this.words = new ComicWords(this.reducedMotion);

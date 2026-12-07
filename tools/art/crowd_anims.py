@@ -398,8 +398,8 @@ def leap(t):
             spine=bow(-0.1),
             chest=bow(-0.12),
             head=bow(-0.1),
-            arm_l=Arm(swing=2.5, out=0.55, flex=0.35),
-            arm_r=Arm(swing=2.3, out=0.6, flex=0.5),
+            arm_l=Arm(swing=2.5, out=0.95, flex=0.35),
+            arm_r=Arm(swing=2.3, out=1.0, flex=0.5),
             leg_l=Free(swing=1.15, out=0.08, knee=1.5, pitch=0.5),
             leg_r=Free(swing=-0.45, out=0.1, knee=0.85, pitch=0.7),
         )

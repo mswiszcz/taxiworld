@@ -11,6 +11,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityEvent, Vec2 } from "@taxiworld/shared";
+import { FIGURE_SCALE } from "./crowd.ts";
 import {
   collapseSite,
   protestCrowd,
@@ -62,7 +63,7 @@ export function eventDressing(
     if (event.kind === "protest") {
       for (const figure of protestCrowd(event, figureCap)) {
         const [x, y] = figure.position;
-        const at = kit.place(x, surfaceAt(x, y), y, figure.yaw);
+        const at = kit.place(x, surfaceAt(x, y), y, figure.yaw, FIGURE_SCALE);
         crowd.push({ variant: figure.variant, look: figure.look, at: at.clone() });
         if (figure.placard !== undefined) {
           solids.push(kit.placard(figure.placard).applyMatrix4(at));
@@ -132,13 +133,13 @@ class SolidKit {
   });
   private readonly matrix = new Matrix4();
   private readonly rotation = new Quaternion();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly size = new Vector3();
 
-  place(x: number, height: number, y: number, yaw: number): Matrix4 {
+  place(x: number, height: number, y: number, yaw: number, scale = 1): Matrix4 {
     return this.matrix.compose(
       new Vector3(x, height, -y),
       this.rotation.setFromAxisAngle(UP, yaw),
-      this.one,
+      this.size.setScalar(scale),
     );
   }
 

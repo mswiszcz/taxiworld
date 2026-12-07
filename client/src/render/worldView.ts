@@ -31,7 +31,7 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
-import { CrowdSpots, crowdLod } from "./crowd.ts";
+import { CrowdSpots, FIGURE_SCALE, crowdLod } from "./crowd.ts";
 import {
   Reactions,
   carsNear,
@@ -84,7 +84,7 @@ import {
 import { TrafficPoses } from "./trafficPoses.ts";
 import { kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
-import { SeatedPassengers, type Passenger } from "./passengers.ts";
+import { PASSENGER_HEIGHT, SeatedPassengers, type Passenger } from "./passengers.ts";
 import { DetailLevels, projectedHeight, SEATED_HEIGHT } from "./persona/detail.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { RivalDrivers } from "./persona/rivals.ts";
@@ -104,6 +104,7 @@ import {
   type HeightAt,
 } from "./groundTilt.ts";
 import { BodyDynamics } from "./suspension.ts";
+import type { PropGrid } from "./propHits.ts";
 import { parcelTexture, radialTexture } from "./textures.ts";
 import { clearance, type Placed, type Shove } from "./trafficClearance.ts";
 import { Walkers, type Placement } from "./walkers.ts";
@@ -181,8 +182,13 @@ const LOOK_TRAIL_FROM = 10;
 const LOOK_TRAIL_FULL = 22;
 const EXHAUST_COLORS = ["#ffcf3f", "#ff7a1a", "#ff3d00"];
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
-const PERSON_FOOTPRINT: Footprint = { length: 0.8, width: 0.8 };
+const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
+const HEAD_RISE = PASSENGER_HEIGHT * (FIGURE_SCALE - 1);
+const MARKER_HEIGHT = 2.7 + HEAD_RISE;
+const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
+const STAMP_HEIGHT = 6 + HEAD_RISE;
 const CROWD_RADIUS = 100;
+const LANE_CLEARANCE = 0.5;
 const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
@@ -254,6 +260,7 @@ export class WorldView {
   private readonly drivers: RivalDrivers;
   private readonly driverLevels = new DetailLevels<number>();
   private readonly driverMatrix = new Matrix4();
+  readonly crowd: CrowdSpots;
   private readonly walkers: Walkers;
   private readonly reactions = new Reactions((x, y) => this.isFree(x, y));
   private readonly customerReactions = new Reactions((x, y) => this.isFree(x, y));
@@ -307,6 +314,7 @@ export class WorldView {
     private readonly fullBuildLimit: number,
     kit: PersonaKit,
     events: readonly CityEvent[],
+    private readonly streetProps: Pick<PropGrid, "blocks">,
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
@@ -329,12 +337,13 @@ export class WorldView {
     this.passengers = new SeatedPassengers(this.root);
     this.drivers = new RivalDrivers(this.root, kit);
     const shut = new ShutZones(events);
-    const crowd = new CrowdSpots(roads, {
+    this.crowd = new CrowdSpots(roads, {
       isFree: (x, y) =>
-        !world.isBlocked(x, y, 0.5) && !world.isInWater(x, y) && !shut.contains(x, y),
+        !world.isBlocked(x, y, LANE_CLEARANCE) && !world.isInWater(x, y) && !shut.contains(x, y),
+      isObstructed: (x, y) => this.obstructed(x, y, LANE_CLEARANCE),
       heightAt: (x, y) => world.groundHeight(x, y),
     });
-    this.walkers = new Walkers(crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
+    this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
     this.customerRings = this.layer(
       customerRingGeometry(),
       this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false })),
@@ -837,11 +846,11 @@ export class WorldView {
       this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
-        this.customerMarkers.push(x, z + 2.7 + bob, -y, frame.time * 2, 1, tint);
+        this.customerMarkers.push(x, z + MARKER_HEIGHT + bob, -y, frame.time * 2, 1, tint);
         const emblem = emblemFor(waiting.passenger);
-        if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.3 + bob, 1);
+        if (emblem) this.drawEmblem(emblem, frame, x, y, z + EMBLEM_HEIGHT + bob, 1);
         if (frame.stampCustomers.has(waiting.id)) {
-          const stampHeight = emblem ? z + 6 + bob : z + 4.3 + bob;
+          const stampHeight = z + (emblem ? STAMP_HEIGHT : EMBLEM_HEIGHT) + bob;
           this.drawEmblem("stamp", frame, x, y, stampHeight, 0.85);
         }
       }
@@ -873,8 +882,16 @@ export class WorldView {
     }
   }
 
+  private obstructed(x: number, y: number, radius: number): boolean {
+    return this.world.hitsProp(x, y, radius) || this.streetProps.blocks(x, y, radius);
+  }
+
   private isFree(x: number, y: number): boolean {
-    return !this.world.isBlocked(x, y, PERSON_WALL_RADIUS) && !this.world.insideBuilding(x, y);
+    return (
+      !this.world.isBlocked(x, y, PERSON_WALL_RADIUS) &&
+      !this.world.insideBuilding(x, y) &&
+      !this.obstructed(x, y, PERSON_WALL_RADIUS)
+    );
   }
 
   kerbPoint(customer: { id: number; x: number; y: number }): Vec2 {
@@ -883,7 +900,10 @@ export class WorldView {
       point = kerbside(
         [customer.x, customer.y],
         this.roads,
-        (x, y) => !this.world.isBlocked(x, y, 0.4) && !this.world.isInWater(x, y),
+        (x, y) =>
+          !this.world.isBlocked(x, y, PERSON_WALL_RADIUS) &&
+          !this.world.isInWater(x, y) &&
+          !this.obstructed(x, y, PERSON_WALL_RADIUS),
         customer.id,
       );
       this.kerbPoints.set(customer.id, point);
