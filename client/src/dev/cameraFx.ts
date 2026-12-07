@@ -262,6 +262,7 @@ function stageProps(
         disposers,
       );
       director.measure(ring.root, "pickup ring");
+      director.measure(plate, "world plates");
       return [ring.root, plate];
     }
     case "dropoff": {
@@ -277,6 +278,7 @@ function stageProps(
         disposers,
       );
       director.measure(beacon.root, "beacon");
+      director.measure(plate, "world plates");
       return [beacon.root, plate];
     }
     case "coins": {
