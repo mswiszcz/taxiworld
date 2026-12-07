@@ -45,7 +45,7 @@ const LANDING_MIN_CLUMPS = 24;
 const LANDING_ALONG = 2.7;
 const LANDING_ACROSS = 1.6;
 const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
-const PUFF_DETAIL = { desktop: 1, phone: 1, low: 0 } as const;
+const LEAN_PUFF = { desktop: false, phone: false, low: true } as const;
 const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const ROAD_CHUNK = "#7d8088";
@@ -177,7 +177,7 @@ export class CabEffects {
       "puff",
       SMOKE_CAPACITY,
       reducedMotion,
-      PUFF_DETAIL[quality.name],
+      LEAN_PUFF[quality.name],
     );
     this.coins = new SoftPoints({ map: coin, capacity: 64, gravity: 16, drag: 0.4 });
     this.confettiBits = new SoftPoints({

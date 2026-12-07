@@ -7,6 +7,7 @@ import {
   DynamicDrawUsage,
   Euler,
   IcosahedronGeometry,
+  OctahedronGeometry,
   InstancedMesh,
   Matrix4,
   MeshLambertMaterial,
@@ -83,8 +84,8 @@ export function cameraFade(distance: number): number {
   return Math.min(1, Math.max(0, (distance - CAMERA_HIDES) / (CAMERA_SHOWS - CAMERA_HIDES)));
 }
 
-function roundedPuff(random: () => number, detail: number): BufferGeometry {
-  const geometry = new IcosahedronGeometry(0.5, detail);
+function roundedPuff(random: () => number, lean: boolean): BufferGeometry {
+  const geometry = lean ? new OctahedronGeometry(0.5, 1) : new IcosahedronGeometry(0.5, 1);
   const position = geometry.getAttribute("position");
   const moved = new Map<string, Vector3>();
   for (let i = 0; i < position.count; i++) {
@@ -159,7 +160,7 @@ export class ChunkPool {
     shape: ChunkShape = "rock",
     capacity = BASE_CAPACITY,
     private readonly calm = false,
-    puffDetail = 1,
+    leanPuff = false,
   ) {
     this.puff = shape === "puff";
     this.material = this.puff
@@ -169,7 +170,7 @@ export class ChunkPool {
     this.geometry = {
       rock: () => new DodecahedronGeometry(0.5, 0),
       slab: () => new BoxGeometry(1, 1, 1),
-      puff: () => roundedPuff(random, puffDetail),
+      puff: () => roundedPuff(random, leanPuff),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
     this.triangles = (this.geometry.index ?? this.geometry.getAttribute("position")).count / 3;

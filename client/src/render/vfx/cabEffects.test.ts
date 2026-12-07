@@ -9,7 +9,7 @@ import { liveCost } from "./fxCost.ts";
 import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
-const LOW_PUFF_TRIANGLES = 20;
+const LOW_PUFF_TRIANGLES = 32;
 
 const drifting: CabFx = {
   smokeRate: 34,

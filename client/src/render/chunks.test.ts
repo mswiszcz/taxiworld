@@ -373,14 +373,14 @@ describe("selfLitFragment", () => {
 });
 
 describe("ChunkPool puff mesh", () => {
-  const trianglesOf = (detail?: number): number =>
-    new ChunkPool(1, mulberry32(1), "puff", 8, false, detail).triangles;
+  const trianglesOf = (lean?: boolean): number =>
+    new ChunkPool(1, mulberry32(1), "puff", 8, false, lean).triangles;
 
   it("has 80 faces by default", () => {
     expect(trianglesOf()).toBe(80);
   });
 
-  it("has 20 faces at detail 0", () => {
-    expect(trianglesOf(0)).toBe(20);
+  it("has 32 faces when lean", () => {
+    expect(trianglesOf(true)).toBe(32);
   });
 });
