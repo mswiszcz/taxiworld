@@ -928,12 +928,12 @@ Holds only extend: a later impact or spin keeps the longer remaining hold. The l
 
 **Preload.** Two stages, each run once through `music.warm(stage)`. `start()` loads nothing.
 
-- `warm("menu")` runs when the landing screen is shown (`landingShown` in `main.ts`). It fetches the six stings and the panic loop, waits for the first unlock and decodes them, then fetches the menu songs.
+- `warm("menu")` runs when the landing screen is shown (`landingShown` in `main.ts`). It fetches the six stings, the panic loop and the menu songs (no `AudioContext` needed), then waits for the first unlock and decodes the stings and the panic loop.
 - `warm("shift")` runs once a match or lesson has loaded its level (`Match` and `SchoolRun`). It fetches the shift songs, then prunes the cache to the current catalogue.
 
 **Retries.** A failed song load retries every 5 s, at most 3 loads in a row (`RETRY_SECONDS`, `MAX_FAILED_LOADS`). The count resets on a scene change and on a successful play.
 
-**Mute button.** `createMuteButton(audioEngine)` (`ui/muteButton.ts`) is one button appended to `body` in `boot()`. It sits in the top bar: top right on narrow screens (700 px and below), top centre on wider ones. It shows on screens mounted with the `menu` scene (landing, invite, school screen and the other home and lobby screens) and is hidden for `silent` (matches, school runs and party rounds). It and the pause menu's Sound option both call `audioEngine.setPlayerMuted`.
+**Mute button.** `createMuteButton(audioEngine)` (`ui/muteButton.ts`) is one button appended to `body` in `boot()`. It sits top right at every size; the landing, party lobby and driving-school headers reserve a `--mute-slot` (56 px) of right padding so nothing sits under it. It shows on screens mounted with the `menu` scene (landing, invite, school screen and the other home and lobby screens) and is hidden for `silent` (matches, school runs and party rounds). It and the pause menu's Sound option both call `audioEngine.setPlayerMuted`.
 
 ## Metrics
 
