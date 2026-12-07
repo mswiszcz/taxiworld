@@ -11,7 +11,6 @@ import { coinKey } from "../game/coinPrediction.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { coinFaceTextures, coinGeometry, hoopGeometry, hoopTexture } from "./coinViewGeometry.ts";
 import {
-  COIN_NEAR,
   coinBob,
   coinGlintSpot,
   coinShown,
@@ -23,11 +22,9 @@ import {
 } from "./coinViewLayout.ts";
 import type { Eye } from "./nearFade.ts";
 import { motionTime } from "./markerGeometry.ts";
-import type { FxClaim, FxDirector } from "./vfx/fxDirector.ts";
 import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
 const SPIN_RATE = 3.2;
-const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
 export interface CoinFrame {
   time: number;
@@ -45,18 +42,12 @@ export class CoinView {
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
 
   private readonly glintShare: number;
-  private claim: FxClaim | undefined;
-  private coinCost = 1;
-  private share = 1;
-  private nearCoins = 0;
-  private farCoins = 0;
-  private drawnCoins = 0;
-  readonly coinTriangles: number;
 
   constructor(
     private readonly sites: readonly CoinSite[],
     private readonly reducedMotion = false,
     vfx = 1,
+    shadows = true,
   ) {
     this.glintShare = GLINT_SHARE * vfx;
     this.glints = new Glints(reducedMotion);
@@ -93,27 +84,16 @@ export class CoinView {
       roughness: 0.4,
       flatShading: true,
     });
-    this.coinTriangles = coin.getAttribute("position").count / 3;
     this.owned.push(colour, relief, texel, coin, rim, faces, hoop, glow);
     this.coins = new InstanceLayer(this.root, coin, [rim, faces], {
-      castShadow: true,
+      castShadow: shadows,
       initialCapacity: 64,
     });
     this.hoops = new InstanceLayer(this.root, hoop, glow, {});
     this.root.add(this.glints.root);
   }
 
-  attach(director: FxDirector): Group {
-    this.claim = director.claim("ambient", this.root, "coins");
-    this.coinCost = this.coinTriangles * director.shadowFactor;
-    return this.claim.gate;
-  }
-
   update(frame: CoinFrame): void {
-    if (this.claim) this.fit(this.claim.grant.triangles / this.coinCost);
-    this.nearCoins = 0;
-    this.farCoins = 0;
-    this.drawnCoins = 0;
     const { eye } = frame;
     this.coins.begin();
     this.hoops.begin();
@@ -129,12 +109,7 @@ export class CoinView {
         if (!coinPresent(group.mask, index) || frame.hidden(coinKey(site.index, index))) return;
         shown++;
         const distance = eye ? Math.hypot(coin.x - eye.x, coin.z - eye.y, -coin.y - eye.z) : 0;
-        if (!coinShown(site.index, index, distance, 1)) return;
-        const near = distance <= COIN_NEAR;
-        if (near) this.nearCoins++;
-        else this.farCoins++;
-        if (!near && !coinShown(site.index, index, distance, this.share)) return;
-        this.drawnCoins++;
+        if (!coinShown(site.index, index, distance)) return;
         const bob = coinBob(site.index, index, motion);
         const spin = motion * SPIN_RATE + coinSpinPhase(site.index, index);
         this.coins.push(coin.x, coin.z + bob, -coin.y, spin);
@@ -152,14 +127,6 @@ export class CoinView {
     this.coins.end();
     this.hoops.end();
     this.glints.end();
-    if (this.claim) {
-      const missing = this.nearCoins + this.farCoins - this.drawnCoins;
-      this.claim.growth = Math.max(1, missing * this.coinCost);
-    }
-  }
-
-  private fit(grantedCoins: number): void {
-    this.share = this.farCoins > 0 ? clamp01((grantedCoins - this.nearCoins) / this.farCoins) : 1;
   }
 
   dispose(): void {

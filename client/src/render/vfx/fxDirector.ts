@@ -10,6 +10,7 @@ export interface FxClaim {
 
 export interface ClaimReport extends FxCost {
   label: string;
+  gameplay: boolean;
   category: FxCategory;
   shown: boolean;
   granted: number;
@@ -24,6 +25,7 @@ interface Entry {
 
 export class FxDirector {
   private readonly entries: Entry[] = [];
+  private readonly gameplay: { label: string; object: Object3D; cost: FxCost }[] = [];
   private readonly demands: FxDemand[] = [];
   private readonly grants: FxGrant[] = [];
 
@@ -47,7 +49,12 @@ export class FxDirector {
     this.register(label, category, object, undefined);
   }
 
+  measure(object: Object3D, label = object.type): void {
+    this.gameplay.push({ label, object, cost: { calls: 0, triangles: 0 } });
+  }
+
   resolve(): void {
+    for (const { object, cost } of this.gameplay) liveCost(object, cost, { shadows: this.shadows });
     for (const { object, claim, demand } of this.entries) {
       liveCost(object, demand, { ignoreRootFlag: claim !== undefined, shadows: this.shadows });
       demand.growth = claim?.growth ?? 0;
@@ -62,14 +69,24 @@ export class FxDirector {
   }
 
   report(): ClaimReport[] {
-    return this.entries.map(({ label, demand }, i) => ({
+    const effects = this.entries.map(({ label, demand }, i) => ({
       label,
+      gameplay: false,
       category: demand.category,
       calls: demand.calls,
       triangles: demand.triangles,
       shown: this.grants[i]!.shown,
       granted: this.grants[i]!.triangles,
     }));
+    const objects = this.gameplay.map(({ label, cost }) => ({
+      label,
+      gameplay: true,
+      category: "ambient" as const,
+      ...cost,
+      shown: true,
+      granted: Infinity,
+    }));
+    return [...effects, ...objects];
   }
 
   private register(

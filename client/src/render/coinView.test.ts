@@ -72,7 +72,7 @@ describe("CoinView", () => {
     });
 
     it("thins the coins further out", () => {
-      const view = new CoinView([row(70)], false);
+      const view = new CoinView([row(200)], false);
       view.update(frame);
       expect(drawn(view)).toBeGreaterThan(0);
       expect(drawn(view)).toBeLessThan(40);
@@ -84,24 +84,33 @@ describe("CoinView", () => {
       expect(drawn(view)).toBe(0);
     });
 
-    describe("with no triangles to spare", () => {
-      const settled = (x: number): CoinView => {
-        const view = new CoinView([row(x)], false);
-        const director = new FxDirector({ calls: 9, triangles: 0 }, false);
-        view.attach(director);
+    describe("under a spent effect budget", () => {
+      it("still draws every coin within 150 m", () => {
+        const view = new CoinView([row(140)], false);
+        const director = new FxDirector({ calls: 0, triangles: 0 }, false);
+        director.measure(view.root, "coins");
         view.update(frame);
         director.resolve();
         view.update(frame);
-        return view;
-      };
-
-      it("keeps the coins close by", () => {
-        expect(drawn(settled(10))).toBe(40);
+        expect(drawn(view)).toBe(40);
       });
+    });
+  });
 
-      it("draws no far coin", () => {
-        expect(drawn(settled(70))).toBe(0);
-      });
+  describe("without shadows", () => {
+    const casts = (shadows: boolean): boolean[] => {
+      const view = new CoinView([site], false, 1, shadows);
+      return view.root.children
+        .filter((child) => (child as InstancedMesh).isInstancedMesh)
+        .map((child) => child.castShadow);
+    };
+
+    it("casts none", () => {
+      expect(casts(false).every((cast) => !cast)).toBe(true);
+    });
+
+    it("casts from the coins with them", () => {
+      expect(casts(true)).toContain(true);
     });
   });
 });

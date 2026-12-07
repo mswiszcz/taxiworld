@@ -261,7 +261,8 @@ function stageProps(
         context,
         disposers,
       );
-      return [director.claim("pickup", ring.root, "pickup ring").gate, plate];
+      director.measure(ring.root, "pickup ring");
+      return [ring.root, plate];
     }
     case "dropoff": {
       const beacon = new DestinationBeacon(undefined, markerEffects(context));
@@ -275,15 +276,21 @@ function stageProps(
         context,
         disposers,
       );
-      return [director.claim("delivery", beacon.root, "beacon").gate, plate];
+      director.measure(beacon.root, "beacon");
+      return [beacon.root, plate];
     }
     case "coins": {
       const sites = coinSites(city, world);
       const hooped = sites.filter(hasHoop);
       const site = nearest(hooped.length > 0 ? hooped : sites, at, (candidate) => candidate.anchor);
       if (!site) return [];
-      const view = new CoinView(sites, false, context.quality.vfx);
-      const gate = view.attach(director);
+      const view = new CoinView(
+        sites,
+        false,
+        context.quality.vfx,
+        context.quality.shadowMapSize > 0,
+      );
+      director.measure(view.root, "coins");
       const frame = {
         time,
         groups: [{ site: site.index, mask: fullMask(site) }],
@@ -309,7 +316,7 @@ function stageProps(
       refreshers.push(refresh);
       const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
       if (coin) effects.coinPop(coin.x + shift.x, coin.z + shift.z, -(coin.y + shift.y));
-      return [gate];
+      return [view.root];
     }
     case "route": {
       const ribbon = new RouteRibbon(
@@ -331,10 +338,9 @@ function stageProps(
         () => ribbon.dispose(),
         () => signs.dispose(),
       );
-      return [
-        director.claim("ambient", ribbon.mesh, "route ribbon").gate,
-        director.claim("ambient", signs.mesh, "turn signs").gate,
-      ];
+      director.measure(ribbon.mesh, "route ribbon");
+      director.measure(signs.mesh, "turn signs");
+      return [ribbon.mesh, signs.mesh];
     }
     case "splash":
       if (!world.isInWater(cab.x, cab.y)) throw new Error('Camera fx "splash" needs shot=water');

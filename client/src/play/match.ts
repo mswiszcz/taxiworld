@@ -344,6 +344,7 @@ export class Match {
       effects: () => this.scene?.effects,
       reducedMotion: scene.reducedMotion,
       vfx: quality.vfx,
+      shadows: quality.shadowMapSize > 0,
     });
     this.smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
@@ -376,15 +377,20 @@ export class Match {
       scene.reducedMotion,
     );
     const { director } = scene.effects;
+    director.measure(this.routeRibbon.mesh, "route ribbon");
+    director.measure(this.turnSigns.mesh, "turn signs");
+    director.measure(beacon.root, "beacon");
+    director.measure(pickupRing.root, "pickup ring");
+    director.measure(this.coinRun.view.root, "coins");
     scene.stage.scene.add(
       this.fauna.root,
       this.arrow.root,
-      director.claim("ambient", this.routeRibbon.mesh, "route ribbon").gate,
-      director.claim("ambient", this.turnSigns.mesh, "turn signs").gate,
-      director.claim("delivery", beacon.root, "beacon").gate,
-      director.claim("pickup", pickupRing.root, "pickup ring").gate,
+      this.routeRibbon.mesh,
+      this.turnSigns.mesh,
+      beacon.root,
+      pickupRing.root,
       scene.effects.root,
-      this.coinRun.view.attach(director),
+      this.coinRun.view.root,
       this.smash.shards.mesh,
       scene.words.root,
       scene.plates.root,

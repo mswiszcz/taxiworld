@@ -3,11 +3,11 @@ import { hoopBulbOffsets } from "./coinViewGeometry.ts";
 import { lodShare, type LodBand } from "./vfx/fxBudget.ts";
 import { glintHash, glintPhase } from "./vfx/glint.ts";
 
-export const COIN_NEAR = 40;
+export const COIN_NEAR = 150;
 const COIN_BANDS: readonly LodBand[] = [
   { within: COIN_NEAR, share: 1 },
-  { within: 100, share: 0.5 },
-  { within: 180, share: 0.25 },
+  { within: 250, share: 0.5 },
+  { within: 320, share: 0.25 },
 ];
 const HOOP_RANGE = 320;
 const COIN_SALT = 8192;
@@ -24,9 +24,10 @@ export interface GlintSpot {
   phase: number;
 }
 
-export function coinShown(site: number, index: number, distance: number, budget: number): boolean {
-  if (distance <= COIN_NEAR) return true;
-  return glintHash(site + COIN_SALT, index) < lodShare(distance, COIN_BANDS) * budget;
+export function coinShown(site: number, index: number, distance: number): boolean {
+  return (
+    distance <= COIN_NEAR || glintHash(site + COIN_SALT, index) < lodShare(distance, COIN_BANDS)
+  );
 }
 
 export const hoopShown = (distance: number): boolean => distance <= HOOP_RANGE;

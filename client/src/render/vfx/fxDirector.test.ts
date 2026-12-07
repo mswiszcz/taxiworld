@@ -107,4 +107,39 @@ describe("FxDirector", () => {
       expect(claim.grant.triangles).toBe(100 - BOX_TRIANGLES);
     });
   });
+
+  describe("with a gameplay object", () => {
+    it("never closes it, however short the budget", () => {
+      const director = new FxDirector({ calls: 0, triangles: 0 }, false);
+      const mesh = box();
+      director.measure(mesh, "route");
+      director.claim("boost", box());
+      director.resolve();
+      expect(mesh.visible).toBe(true);
+      expect(mesh.parent).toBeNull();
+    });
+
+    it("takes nothing from the effect budget", () => {
+      const director = new FxDirector({ calls: 1, triangles: BOX_TRIANGLES }, false);
+      director.measure(box(), "route");
+      const boost = director.claim("boost", box()).gate;
+      director.resolve();
+      expect(boost.visible).toBe(true);
+    });
+
+    it("is reported apart, with its own cost", () => {
+      const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
+      director.measure(box(), "route");
+      director.claim("boost", box(), "flame");
+      director.resolve();
+      const report = director.report();
+      expect(report.find((entry) => entry.label === "route")).toMatchObject({
+        gameplay: true,
+        calls: 1,
+        triangles: BOX_TRIANGLES,
+        shown: true,
+      });
+      expect(report.find((entry) => entry.label === "flame")?.gameplay).toBe(false);
+    });
+  });
 });
