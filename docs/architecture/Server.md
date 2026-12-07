@@ -229,7 +229,7 @@ sequenceDiagram
   loop every 2nd tick (15 Hz)
     S-->>C: snapshot (compact, within 250 m, see Protocol)
   end
-  C->>S: input { seq, throttle, steer, handbrake, dash }
+  C->>S: input { seq, throttle, steer, handbrake, nitro }
   C->>S: useItem
   C->>S: startShift
 ```
@@ -307,7 +307,7 @@ The rules and reward numbers are in [[Game Rules#Passport]]. This section covers
 - Per tick, `Simulation.step()`:
   1. Bot pilots choose inputs (and items); bots off shift start the next one.
   2. Queued `useItem` requests fire.
-  3. Every cab drives with `stepCar` after `applyEffects` (shared physics and effects, one `CollisionWorld` per city). A human cab takes its steps from its input queue ([[#Input queue]]): zero, one or up to four steps. Dash is consumed by the step that carries it. Each step ticks the cab's effect timers and handles smashed props and splashes; the tick keeps the merged step result (any launch, landing, wall hit; longest air time) for tips.
+  3. Every cab drives with `stepCar` after `applyEffects` (shared physics and effects, one `CollisionWorld` per city). A human cab takes its steps from its input queue ([[#Input queue]]): zero, one or up to four steps. Each step burns nitro only when the input it runs has `nitro` set. Each step ticks the cab's effect timers and handles smashed props and splashes; the tick keeps the merged step result (any launch, landing, wall hit; longest air time) for tips.
   4. Traffic moves.
   5. Cab↔cab collisions (with [[Game Rules#Poaching|poach]] checks) and cab↔traffic collisions.
   6. Per cab: tips (`observeTips`), then passenger reactions (`observePassenger`: nervous scares, tourist sights); then parcels; slicks, pigeons and Hail Horn walking.
@@ -364,12 +364,12 @@ Warnings at `warn`, at most once per 60 s per world and kind:
 
 The client sends one `input` per predicted tick. `InputQueue` (`game/inputQueue.ts`, `INPUT_QUEUE`) makes the server simulate the same inputs in the same order, so a client on a steady connection sees no corrections.
 
-- **Receive.** `Simulation.applyInput` drops inputs while the cab is parked or the round is held, and any `seq` at or below the newest one queued. The queue holds at most 6 inputs; past that the oldest is dropped and its `dash` carries over to the next one.
+- **Receive.** `Simulation.applyInput` drops inputs while the cab is parked or the round is held, and any `seq` at or below the newest one queued. The queue holds at most 6 inputs; past that the oldest is dropped.
 - **One step per input.** Each tick takes the oldest input and steps the cab with it. `lastInputSeq` (the snapshot ack) is the `seq` of the last input stepped, so the client replays exactly the inputs the server has not run yet.
 - **Late input.** With the queue empty, the cab waits: it does not step that tick, for up to 4 ticks in a row. Each waited tick is owed; when inputs arrive, a tick steps up to 2 owed inputs on top of its own.
 - **Standing backlog.** When the queue holds more than 1 input (`target`) at 15 ticks in a row (`standingTicks`), each tick steps one more input until it is back at 1. That extra step is paid from a wall-clock credit: every `take` adds the `performance.now()` time since the last one, in ticks, and every step (input or held) spends one; the credit is clamped to ±6 ticks, and the extra step runs only if at least 1 tick of credit is left after it. So a backlog drains only when the server ran fewer ticks than the wall clock (ticks dropped past `MAX_CATCH_UP_TICKS`, or a stall), never because the client sent faster: a cab never takes more steps than wall-clock ticks have passed, so sending faster than `TICK_RATE` cannot speed it up; the surplus just fills the queue and is dropped at the cap.
-- **Hold.** After 4 waited ticks, and from join or resume until the first input arrives, the cab steps every tick with its last input (dash cleared).
-- **Shed after a hold.** The inputs a client sent for held ticks arrive later, for ticks the server already simulated. The first tick that finds inputs after a hold discards as many queued inputs as there were held ticks (only ones already present, always keeping the newest), starting after the inputs still owed for waited ticks; their `dash` carries over to the next input. The ack then passes the discarded `seq`s, so the client stops replaying them and takes one correction instead of a standing backlog. Shedding never adds a step, so the speed bound above still holds.
+- **Hold.** After 4 waited ticks, and from join or resume until the first input arrives, the cab steps every tick with its last input. That input's `nitro` flag stays set, so a held burn keeps draining while the cab waits.
+- **Shed after a hold.** The inputs a client sent for held ticks arrive later, for ticks the server already simulated. The first tick that finds inputs after a hold discards as many queued inputs as there were held ticks (only ones already present, always keeping the newest), starting after the inputs still owed for waited ticks. The ack then passes the discarded `seq`s, so the client stops replaying them and takes one correction instead of a standing backlog. Shedding never adds a step, so the speed bound above still holds.
 - **Reset.** Parking and resuming empty the queue and reset the newest `seq`; resuming also sets `lastInputSeq` to 0.
 - Bot cabs skip the queue and step once per tick with their pilot's input.
 - Effect timers tick once per cab step (`stepCab`, after `stepCar`), as the client predictor does: a waited tick does not advance them, a catch-up tick advances them once per input. Benched cabs lose their effects in step 7.
