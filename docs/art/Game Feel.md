@@ -183,13 +183,13 @@ Trees, lamp posts, phone boxes, post boxes, benches, bus stops and planters (the
 
 Every crash effect starts with the velocity of what hit, so at speed the debris travels on with the crash, slows, and falls in front of the chase camera. Before, it was thrown from a standstill and a cab at 40 m/s left it behind the camera at once.
 
-| Effect                         | Carried velocity                                                                                                                                                                                 | Drag                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| Prop and ad-slot debris points | nearest smasher's (`debrisBurst`, `crashCarry`); spread grows to 30 % of its speed (at least the old 7–13 m/s)                                                                                   | 1 /s (`CRASH_DRAG`)                   |
-| Dust puffs (`debrisPuff`)      | the same smasher's                                                                                                                                                                               | puff drag 1.8 /s                      |
-| Prop and ad-slot chunks        | 0.6–1.4 × the smasher's speed along its heading                                                                                                                                                  | 0.6 /s in the air, friction on bounce |
-| Wall scrape sparks             | half the cab's velocity after the wall step: the wall is still, so the grinding contact moves at the mean of the two, and the sparks stream back along the body instead of hiding in front of it | 3 /s (all streaks)                    |
-| Car impact sparks              | the mean of both bodies (`Bump.vx/vy`; against traffic, the cab and the traffic car's knocked velocity)                                                                                          | 3 /s                                  |
+| Effect                         | Carried velocity                                                                                                                                           | Drag                                  |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Prop and ad-slot debris points | nearest smasher's (`debrisBurst`, `crashCarry`); spread grows to 30 % of its speed (at least the old 7–13 m/s)                                             | 1 /s (`CRASH_DRAG`)                   |
+| Dust puffs (`debrisPuff`)      | the same smasher's                                                                                                                                         | puff drag 1.8 /s                      |
+| Prop and ad-slot chunks        | 0.6–1.4 × the smasher's speed along its heading                                                                                                            | 0.6 /s in the air, friction on bounce |
+| Wall scrape sparks             | none: the wall is still, and sparks carried at the cab's speed stayed hidden in front of its nose; thrown from a standstill they stream back past the body | 3 /s (all streaks)                    |
+| Car impact sparks              | the mean of both bodies (`Bump.vx/vy`; against traffic, the cab and the traffic car's knocked velocity)                                                    | 3 /s                                  |
 
 A still smasher gives no carry and the burst is the same as before. Counts are unchanged, so the phone and low budgets are too.
 

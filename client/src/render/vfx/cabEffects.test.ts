@@ -36,7 +36,7 @@ const drifting: CabFx = {
 
 const landing: CabFx = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, landedAfter: 1 };
 
-const pose = { x: 0, y: 0, z: 0, heading: 0, vx: 0, vy: 0 };
+const pose = { x: 0, y: 0, z: 0, heading: 0 };
 
 const DESKTOP = { coarsePointer: false, memoryGb: 16, cores: 8 };
 const PHONE = { coarsePointer: true, memoryGb: 8, cores: 8 };
@@ -162,26 +162,6 @@ describe("CabEffects drift sparks", () => {
     });
   });
 
-  describe("when the cab scrapes a wall at speed", () => {
-    it("carries the sparks, slower than the cab", () => {
-      const meanAlong = (vx: number): number => {
-        const effects = effectsFor(false);
-        effects.scrape({ ...pose, vx }, 25);
-        play(effects, quiet, 0.1);
-        const along: number[] = [];
-        effects.root.traverse((child) => {
-          if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
-          for (let i = 0; i < child.count; i++)
-            along.push(child.instanceMatrix.array[i * 16 + 12]!);
-        });
-        return along.reduce((sum, x) => sum + x, 0) / along.length;
-      };
-      const carried = meanAlong(40) - meanAlong(0);
-      expect(carried).toBeGreaterThan(1);
-      expect(carried).toBeLessThan(40 * 0.1 * 0.6);
-    });
-  });
-
   describe("with a debris puff from a moving smasher", () => {
     it("carries the dust along with it", () => {
       const meanNorth = (vy: number): number => {
@@ -231,6 +211,22 @@ describe("CabEffects drift sparks", () => {
         }
       });
       expect(sides.size).toBe(4);
+    });
+
+    it("carries the sparks with the crash", () => {
+      const meanAlong = (vx: number): number => {
+        const effects = effectsFor(false);
+        effects.clash({ ...contact, vx }, 12);
+        play(effects, quiet, 0.1);
+        const along: number[] = [];
+        effects.root.traverse((child) => {
+          if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
+          for (let i = 0; i < child.count; i++)
+            along.push(child.instanceMatrix.array[i * 16 + 12]!);
+        });
+        return along.reduce((sum, x) => sum + x, 0) / along.length;
+      };
+      expect(meanAlong(30) - meanAlong(0)).toBeGreaterThan(1.5);
     });
 
     it("still sparks at a gentle closing speed", () => {
