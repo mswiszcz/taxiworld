@@ -42,7 +42,7 @@ import { ROOM } from "./showroomShots.ts";
 
 type Spot = [number, number, number];
 
-export interface Fitting {
+interface Fitting {
   item: GarageFitting;
   spot: Spot;
   turn: number;
@@ -84,7 +84,7 @@ const LAMP_Y = 3.7;
 const LAMP_OUT = 0.22;
 const DOOR_LAMP = { y: 5, along: 2.6 } as const;
 
-export const KEY = {
+const KEY = {
   colour: "#eef3ff",
   intensity: 120,
   angle: 0.62,
@@ -99,7 +99,7 @@ const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
   ["#6f685d", 1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
   ["#3d444a", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
   ["#8a8378", 1, [0, -EYE, 0], [26, 0.1, 22]],
-  [PALETTE.shutter, 1.5, [-12.9, 2.2 - EYE, -1.5], [0.1, 4.4, 7]],
+  [PALETTE.shutter, 1.5, [0.1 - ROOM.halfLength, 2.2 - EYE, SHUTTER_AT], [0.1, 4.4, 7]],
   ...STRIPS.map(({ spot: [x, , z] }): [string, number, Spot, Spot] => [
     GLOW.cool,
     10,
