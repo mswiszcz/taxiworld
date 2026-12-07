@@ -177,7 +177,7 @@ The music sequencer schedules 0.25 s ahead from the render loop and skips ahead 
 
 | Setting                  | Effect                                                                                                                                          |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide; CSS animations off so callouts and GO! appear static; results shown at once |
+| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide, no boost colour shift or boost blur floor; CSS animations off so callouts and GO! appear static; results shown at once |
 | Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                                            |
 
 > [!note] Cost
