@@ -3,7 +3,6 @@
   background: var(--taxi);
   border: 3px solid var(--outline);
   border-radius: 10px;
-  bottom: max(12px, env(safe-area-inset-bottom));
   box-shadow: 0 3px 0 rgba(10, 6, 30, 0.85);
   color: var(--outline);
   cursor: pointer;
@@ -15,8 +14,13 @@
   padding: 0;
   position: fixed;
   right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
   width: 44px;
   z-index: 20;
+}
+
+.mute-toggle[hidden] {
+  display: none;
 }
 
 .mute-toggle svg {
@@ -27,4 +31,13 @@
 .mute-toggle:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 2px;
+}
+
+@media (min-width: 701px) {
+  .mute-toggle {
+    left: 50%;
+    right: auto;
+    top: max(18px, env(safe-area-inset-top));
+    transform: translateX(-50%);
+  }
 }
