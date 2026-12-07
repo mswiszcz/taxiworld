@@ -135,9 +135,9 @@ While a fare is aboard, a seated customer rides in the rear kerbside seat: `pass
 
 ### Pavement lanes
 
-Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m), water and street props ([[#Street obstacles]]), and with no wall between the road edge and the lane (so no run hides inside a building; a lamp post at the kerb does not count). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.7 m at both ends so a whole group fits. A spot whose position is not on a run is skipped.
+Each road segment, side and band is one lane line. `CrowdSpots.lane` samples it every 1 m and keeps the free runs: off every carriageway (road half-width + 0.8 m), clear of building walls (`CollisionWorld.isBlocked`, 0.5 m), water and street props ([[#Street obstacles]]), and with no wall between the road edge and the lane (so no run hides inside a building; a lamp post at the kerb does not count). Runs shorter than 3.4 m are dropped, and each run is trimmed 0.84 m (`GROUP_HALF_WIDTH`) at both ends so a whole group fits. A spot whose position is not on a run is skipped.
 
-A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road and nothing that blocks a lane (three lines of probes 0.7 m apart, every 1 m across), so nobody crosses through a roadworks barrier or a kerbside lamp post.
+A lane's crossings are the junction mouths of its segment: `clearance + 2 m + 1.5 m` from a junction node, the centre of the zebra the renderer paints there (or would paint, when the junction has no zebra). A crossing counts only when the point lies on this run and on the run straight across, and the walk across touches no other road and nothing that blocks a lane (three lines of probes 0.84 m apart, every 1 m across), so nobody crosses through a roadworks barrier or a kerbside lamp post.
 
 ### Street obstacles
 
