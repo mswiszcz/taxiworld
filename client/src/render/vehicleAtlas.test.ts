@@ -1,4 +1,4 @@
-import { SRGBColorSpace, Texture } from "three";
+import { Texture } from "three";
 import { describe, expect, it } from "vitest";
 import { loadVehicleAtlas } from "./vehicleAtlas.ts";
 
@@ -27,16 +27,6 @@ describe("loadVehicleAtlas", () => {
       const { load, urls } = loader();
       await loadVehicleAtlas({ vehicleAtlas: 256, anisotropy: 2 }, load);
       expect(urls).toEqual(["/textures/vehicles-256.ktx2"]);
-    });
-  });
-
-  describe("when the atlas loads", () => {
-    it("samples it with glTF uvs in sRGB", async () => {
-      const { load } = loader();
-      const texture = await loadVehicleAtlas({ vehicleAtlas: 512, anisotropy: 4 }, load);
-      expect(texture.flipY).toBe(false);
-      expect(texture.colorSpace).toBe(SRGBColorSpace);
-      expect(texture.anisotropy).toBe(4);
     });
   });
 

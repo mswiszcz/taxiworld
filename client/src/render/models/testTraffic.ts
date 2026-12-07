@@ -16,13 +16,21 @@ export const FIXTURE_WHEELS: FixtureWheels = {
   halfTrack: 0.8,
 };
 
-function wheel(name: string, { radius, width }: FixtureWheels): Mesh {
-  const mesh = new Mesh(
+function wheel(name: string, { radius, width }: FixtureWheels): Group {
+  const node = new Group();
+  node.name = name;
+  const tyre = new Mesh(
     new CylinderGeometry(radius, radius, width, 8).rotateX(Math.PI / 2),
     new MeshStandardMaterial({ name: "tyre", color: "#222222" }),
   );
-  mesh.name = name;
-  return mesh;
+  tyre.name = name;
+  const rim = new Mesh(
+    new CylinderGeometry(radius * 0.6, radius * 0.6, width * 0.8, 8).rotateX(Math.PI / 2),
+    new MeshStandardMaterial({ name: "tyre", color: "#cccccc" }),
+  );
+  rim.name = `${name}_1`;
+  node.add(tyre, rim);
+  return node;
 }
 
 export function fixtureTrafficCar(variant: string, wheels = FIXTURE_WHEELS): Object3D {

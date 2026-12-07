@@ -2,7 +2,7 @@ import { Box3, Group, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { modelNode } from "./library.ts";
 import { FIXTURE_WHEELS, fixtureTrafficCar } from "./testTraffic.ts";
-import { trafficLook, trafficWheelGeometry, trafficWheelSet } from "./traffic.ts";
+import { trafficGeometry, trafficLook, trafficWheelGeometry, trafficWheelSet } from "./traffic.ts";
 
 vi.mock(import("./library.ts"), async (original) => ({
   ...(await original()),
@@ -98,5 +98,20 @@ describe("trafficWheelGeometry", () => {
       .map((value) => +value.toFixed(3));
     expect(size).toEqual([2, 2, 1]);
     expect(box.getCenter(new Vector3()).length()).toBeCloseTo(0);
+  });
+
+  it("leaves every vertex unmarked", () => {
+    vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
+    const marks = Array.from(trafficWheelGeometry().getAttribute("wheel").array);
+    expect(marks.length).toBeGreaterThan(0);
+    expect(new Set(marks)).toEqual(new Set([0]));
+  });
+
+  it("matches the body's four marked wheels in count", () => {
+    vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
+    const marked = Array.from(trafficGeometry("sedan").getAttribute("wheel").array).filter(
+      (mark) => mark === 1,
+    ).length;
+    expect(marked).toBe(4 * trafficWheelGeometry().getAttribute("position").count);
   });
 });
