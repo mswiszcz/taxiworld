@@ -142,9 +142,9 @@ See `briefs/ca-T3-feedback.md`.
 | T3  | haiku  | feedback from predictor contacts, capsule `BumpWatch`                          | T1      | merged `1311496c` | none             |
 | V1  | opus   | drive on the box: side pass, head-on, rear-end, knock; console clean           | T2, T3  | running           | verify on report |
 | RV  | opus   | review of the merged range                                                     | T2, T3  | done              | none             |
-| D1  | haiku  | docs from code                                                                 | RV      | pending           | —                |
+| D1  | haiku  | docs from code                                                                 | RV      | running           | verify on report |
 | G   | lead   | gate on the merge result with current `main`                                   | D1      | pending           | —                |
-| F1  | opus   | review fixes: swept first touch, cheap reject, heading lead, flight end, tests | RV      | running           | verify on report |
+| F1  | opus   | review fixes: swept first touch, cheap reject, heading lead, flight end, tests | RV      | merged `f9e4ef65` | none             |
 
 ## Review of `9582b34a` (Opus): S1 1, S2 2, S3 6
 
@@ -153,6 +153,8 @@ See `briefs/ca-T3-feedback.md`.
 - S2 tick cost, capsule 6.7 ms against circle 2.5 ms in a 120 cab micro-benchmark, reject 0.27 ms: F1 item 2.
 - S3 fixed in F1: mispredicted knock flies 1 s; contact point of side-by-side cars; weak tests; unused export.
 - S3 not fixed, decisions: Close Shave stays on centre distance (pays up to 5.4 m of air on a side pass, 3 m nose to tail; a tuning question for the user); drawn traffic may lead the cab by one tick; a server knock the predictor missed gives no own-cab feedback; the crossing fallback jumps from 2.02 to 3.21 m push, only reached above 60 m/s closing.
+- F1 verify (Sonnet): no S1 or S2. S3 left: `resolveCarPair` rewinds by the car's current velocity, which is not the step's real one for a cab bumped earlier in the same tick or clamped by a wall, so the cab can be displaced up to about 0.7 m until the next tick's wall check; `meetTraffic` and `resolveCarPair` both run `firstCarContact` on contact ticks.
+- F1 measured: off-centre head-ons at 0 to 2.0 m offset, 20 to 90 m/s closing and 16 tick phases all hit; server bench tick mean / p95 10.47 / 18.29 ms before F1, 8.90 / 13.25 ms after (noisy on this machine).
 
 ## Worker runs
 
@@ -165,3 +167,5 @@ See `briefs/ca-T3-feedback.md`.
 | T3  | haiku  | impl   | feedback from predictor contacts    | 6 min     | clean    | lead reran the done check: 570 tests, tsc, eslint, prettier green; tests written after the code, mutations prove them                                                                                                                                                                                                       |
 | T2  | opus   | impl   | near traffic at the cab's time      | 17 min    | clean    | lead reran the done check (146 tests). Measured gap at first contact: 4.40 m head-on and rear-end at 10 and 80 ms one way (before 5.40/6.97 and 3.34/2.52). Worst per-frame speed error 14 % steady, 9 % entering the near ring. The visual shove still moves a touching car 0.1 to 0.4 m in the last frames before contact |
 | RV  | opus   | review | merged range                        | 9 min     | accurate | S1 1, S2 2, S3 6; ran the bench and a scratch simulation for the S1                                                                                                                                                                                                                                                         |
+| F1  | opus   | impl   | 7 review fixes                      | 11 min    | clean    | resumed T1 worker; chose rewind, impulse, forward again over a plain rewind and said why                                                                                                                                                                                                                                    |
+| VF  | sonnet | verify | F1                                  | 2 min     | accurate | reran the done check (975 + 747), ran the S1 matrix wider than briefed, one naming S3 fixed by the lead at merge                                                                                                                                                                                                            |

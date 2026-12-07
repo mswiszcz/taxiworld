@@ -425,7 +425,7 @@ describe("TrafficLead", () => {
     });
   });
 
-  describe("while the predictor keeps the knock", () => {
+  describe("when the predictor keeps the knock", () => {
     it("keeps flying", () => {
       const xs = flight(() => ({ knocked: new Set([1]) }), handoverFrames + 2);
       expect(xs.at(-1)).toBeCloseTo(3 + 12 * (handoverFrames + 1) * DT, 6);
