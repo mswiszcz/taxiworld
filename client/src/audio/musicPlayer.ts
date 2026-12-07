@@ -56,6 +56,7 @@ interface Graph {
 }
 
 type BufferId = StingId | "panic";
+type WarmStage = "menu" | "shift";
 
 function fadeTo(param: AudioParam, value: number, now: number, seconds: number): void {
   const from = param.value;
@@ -64,12 +65,32 @@ function fadeTo(param: AudioParam, value: number, now: number, seconds: number):
   param.linearRampToValueAtTime(value, now + seconds);
 }
 
+function cut(deck: Deck, now: number): void {
+  deck.audio.pause();
+  deck.gain.gain.cancelScheduledValues(now);
+  deck.gain.gain.value = 0;
+  deck.stopAt = undefined;
+  deck.hiddenPaused = false;
+}
+
+function fadeRank(deck: Deck): number {
+  if (deck.audio.paused) return deck.stopAt === undefined ? -2 : -1;
+  return deck.stopAt ?? Infinity;
+}
+
 function playMedia(audio: HTMLAudioElement): void {
   void Promise.resolve(audio.play()).catch(() => undefined);
 }
 
 export class MusicPlayer {
   private started = false;
+  private primed = false;
+  private readonly warmed = new Set<WarmStage>();
+  private warming: Promise<void> = Promise.resolve();
+  private resolveReady: (buses: AudioBuses) => void = () => undefined;
+  private readonly ready = new Promise<AudioBuses>((resolve) => {
+    this.resolveReady = resolve;
+  });
   private graph?: Graph;
   private buffers = new Map<BufferId, AudioBuffer>();
   private scene: MusicScene = "silent";
@@ -100,22 +121,23 @@ export class MusicPlayer {
   start(): void {
     if (this.started) return;
     this.started = true;
-    const ready = new Promise<AudioBuses>((resolve) => {
-      this.engine.onReady((buses) => {
-        this.build(buses);
-        resolve(buses);
-      });
+    this.engine.onReady((buses) => {
+      this.build(buses);
+      this.resolveReady(buses);
     });
+    this.engine.onGesture(() => this.onGesture());
     setInterval(() => {
       if (this.graph) this.tick(this.graph);
     }, TICK_MS);
     document.addEventListener("visibilitychange", () => this.onVisibility());
-    const preload = () => void this.preload(ready);
-    if (typeof requestIdleCallback === "function") requestIdleCallback(preload);
-    else setTimeout(preload, TICK_MS);
   }
 
-  warm(_stage: "menu" | "shift"): void {}
+  warm(stage: WarmStage): void {
+    if (this.warmed.has(stage)) return;
+    this.warmed.add(stage);
+    const work = stage === "menu" ? () => this.warmMenu() : () => this.warmShift();
+    this.warming = this.warming.then(work);
+  }
 
   setScene(scene: MusicScene): void {
     this.scene = scene;
@@ -145,7 +167,34 @@ export class MusicPlayer {
   }
 
   sting(id: StingId): void {
-    this.playSting(id);
+    const graph = this.graph;
+    const buffer = this.buffers.get(id);
+    if (!graph || !buffer) return;
+    const context = graph.buses.context;
+    const now = this.now(graph);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const gain = context.createGain();
+    gain.gain.value = this.catalogue.stings[id].gain * STING_LEVEL;
+    source.connect(gain);
+    gain.connect(graph.buses.master);
+    if (id === "go") this.goPlaying = true;
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (id === "go") {
+        this.goPlaying = false;
+        this.applyScene();
+      }
+      if (id === "panicEnter") this.startPanicLoop(graph);
+    };
+    source.start();
+    if (!UNDUCKED_STINGS.has(id) && this.musicAudible(graph)) {
+      const duck = graph.duck.gain;
+      duck.cancelScheduledValues(now);
+      duck.setTargetAtTime(STING_DUCK, now, DUCK_ATTACK);
+      duck.setTargetAtTime(1, now + buffer.duration, DUCK_RELEASE);
+    }
   }
 
   private build(buses: AudioBuses): void {
@@ -191,7 +240,7 @@ export class MusicPlayer {
       this.silence(graph);
       return;
     }
-    if (this.goPlaying || this.pendingRole === role) return;
+    if ((this.goPlaying && role === "shift") || this.pendingRole === role) return;
     const deck = this.audibleDeck();
     if (deck?.song?.role === role && !deck.audio.ended) return;
     void this.startNext(role);
@@ -202,6 +251,7 @@ export class MusicPlayer {
     this.pendingRole = undefined;
     const now = this.now(graph);
     for (const deck of graph.decks) {
+      if (deck.hiddenPaused) cut(deck, now);
       if (deck.audio.paused) continue;
       fadeTo(deck.gain.gain, 0, now, SILENCE_FADE);
       deck.stopAt = now + SILENCE_FADE;
@@ -230,14 +280,13 @@ export class MusicPlayer {
   private playSong(graph: Graph, song: SongEntry, blob: Blob): void {
     const now = this.now(graph);
     const from = this.audibleDeck();
-    const index = this.audible === 0 ? 1 : 0;
+    const index = this.freeDeck(graph);
     const deck = graph.decks[index];
+    cut(deck, now);
     if (deck.objectUrl) URL.revokeObjectURL(deck.objectUrl);
     deck.objectUrl = URL.createObjectURL(blob);
     deck.song = song;
     deck.rotated = false;
-    deck.stopAt = undefined;
-    deck.hiddenPaused = false;
     deck.audio.src = deck.objectUrl;
     deck.audio.currentTime = 0;
     playMedia(deck.audio);
@@ -252,36 +301,10 @@ export class MusicPlayer {
     this.crossfadeUntil = now + fade;
   }
 
-  private playSting(id: StingId, after?: () => void): boolean {
-    const graph = this.graph;
-    const buffer = this.buffers.get(id);
-    if (!graph || !buffer) return false;
-    const context = graph.buses.context;
-    const now = this.now(graph);
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    const gain = context.createGain();
-    gain.gain.value = this.catalogue.stings[id].gain * STING_LEVEL;
-    source.connect(gain);
-    gain.connect(graph.buses.master);
-    if (id === "go") this.goPlaying = true;
-    source.onended = () => {
-      source.disconnect();
-      gain.disconnect();
-      if (id === "go") {
-        this.goPlaying = false;
-        this.applyScene();
-      }
-      after?.();
-    };
-    source.start();
-    if (!UNDUCKED_STINGS.has(id) && this.musicAudible(graph)) {
-      const duck = graph.duck.gain;
-      duck.cancelScheduledValues(now);
-      duck.setTargetAtTime(STING_DUCK, now, DUCK_ATTACK);
-      duck.setTargetAtTime(1, now + buffer.duration, DUCK_RELEASE);
-    }
-    return true;
+  private freeDeck(graph: Graph): 0 | 1 {
+    if (this.audible !== undefined) return this.audible === 0 ? 1 : 0;
+    const [first, second] = graph.decks;
+    return fadeRank(second) < fadeRank(first) ? 1 : 0;
   }
 
   private musicAudible(graph: Graph): boolean {
@@ -301,15 +324,13 @@ export class MusicPlayer {
       deck.stopAt = now + PANIC_SONG_FADE;
       this.panicDeck = deck;
     }
-    const begin = () => {
-      if (this.panic && !this.panicSource) this.startPanicLoop(graph);
-    };
-    if (!this.playSting("panicEnter", begin)) begin();
+    if (this.buffers.has("panicEnter")) this.sting("panicEnter");
+    else this.startPanicLoop(graph);
   }
 
   private startPanicLoop(graph: Graph): void {
     const buffer = this.buffers.get("panic");
-    if (!buffer) return;
+    if (!buffer || !this.panic || this.panicSource) return;
     const { loopStart, loopEnd, gain } = this.catalogue.panic;
     const source = graph.buses.context.createBufferSource();
     source.buffer = buffer;
@@ -374,10 +395,28 @@ export class MusicPlayer {
   private rotate(now: number): void {
     const deck = this.audibleDeck();
     if (!deck?.song || deck.rotated || this.panic || now < this.crossfadeUntil) return;
+    const role = songRole(this.scene);
+    if (role === undefined || role !== deck.song.role || this.pendingRole !== undefined) return;
     const { duration, currentTime } = deck.audio;
     if (!Number.isFinite(duration) || currentTime < duration - CROSSFADE) return;
     deck.rotated = true;
-    void this.startNext(deck.song.role);
+    void this.startNext(role);
+  }
+
+  private onGesture(): void {
+    const graph = this.graph;
+    if (!graph) return;
+    const held = this.panic ? [] : [this.audibleDeck(), this.panicDeck];
+    for (const deck of held) {
+      if (deck?.song && deck.audio.paused && !deck.audio.ended) playMedia(deck.audio);
+    }
+    if (this.primed) return;
+    this.primed = true;
+    for (const deck of graph.decks) {
+      if (deck.song) continue;
+      playMedia(deck.audio);
+      deck.audio.pause();
+    }
   }
 
   private onVisibility(): void {
@@ -394,14 +433,15 @@ export class MusicPlayer {
     }
   }
 
-  private async preload(ready: Promise<AudioBuses>): Promise<void> {
-    const { stings, panic, songs } = this.catalogue;
-    const clips: [BufferId, ClipEntry][] = [
-      ...(Object.entries(stings) as [StingId, ClipEntry][]),
-      ["panic", panic],
-    ];
+  private clips(): [BufferId, ClipEntry][] {
+    const { stings, panic } = this.catalogue;
+    return [...(Object.entries(stings) as [StingId, ClipEntry][]), ["panic", panic]];
+  }
+
+  private async warmMenu(): Promise<void> {
+    const clips = this.clips();
     const blobs = await Promise.all(clips.map(([, clip]) => this.fetchClip(clip.url)));
-    const { context } = await ready;
+    const { context } = await this.ready;
     for (const [index, [id, clip]] of clips.entries()) {
       const blob = blobs[index];
       if (!blob) continue;
@@ -411,13 +451,22 @@ export class MusicPlayer {
         console.warn(`music: cannot decode ${clip.url}`, error);
       }
     }
-    for (const role of ["menu", "shift"] as const) {
-      for (const song of songs.filter((entry) => entry.role === role)) {
-        await this.fetchClip(song.url);
-      }
-    }
-    const urls = [...songs.map((song) => song.url), ...clips.map(([, clip]) => clip.url)];
+    await this.fetchSongs("menu");
+  }
+
+  private async warmShift(): Promise<void> {
+    await this.fetchSongs("shift");
+    const urls = [
+      ...this.catalogue.songs.map((song) => song.url),
+      ...this.clips().map(([, clip]) => clip.url),
+    ];
     await pruneMusicCache(urls).catch(() => undefined);
+  }
+
+  private async fetchSongs(role: SongRole): Promise<void> {
+    for (const song of this.catalogue.songs.filter((entry) => entry.role === role)) {
+      await this.fetchClip(song.url);
+    }
   }
 
   private async fetchClip(url: string): Promise<Blob | undefined> {

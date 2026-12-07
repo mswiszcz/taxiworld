@@ -108,7 +108,11 @@ class FakeAudio {
   paused = true;
   ended = false;
   preload = "";
+  blocked = false;
+  plays = 0;
   play(): Promise<void> {
+    this.plays += 1;
+    if (this.blocked) return Promise.reject(new Error("NotAllowedError"));
     this.paused = false;
     return Promise.resolve();
   }
@@ -139,17 +143,23 @@ async function flush(): Promise<void> {
 let clockTime = 0;
 let screen: EventTarget & { hidden: boolean };
 
-function setup(options: { missing?: string[]; music?: MusicCatalogue } = {}) {
+function setup(options: { missing?: string[]; music?: MusicCatalogue; warm?: boolean } = {}) {
   const missing = new Set(options.missing);
   const log: string[] = [];
   const context = new FakeContext(log);
   const buses = { context, master: new FakeGain(), sfx: new FakeGain(), music: new FakeGain() };
+  const gestures: (() => void)[] = [];
   const engine = {
     onReady: (listener: (value: typeof buses) => void) => {
       listener(buses);
       return () => undefined;
     },
+    onGesture: (listener: () => void) => {
+      gestures.push(listener);
+      return () => undefined;
+    },
   } as unknown as AudioEngine;
+  const gesture = () => gestures.forEach((listener) => listener());
   const audios: FakeAudio[] = [];
   const load = vi.fn((url: string) => {
     log.push(`load ${url}`);
@@ -169,6 +179,7 @@ function setup(options: { missing?: string[]; music?: MusicCatalogue } = {}) {
     () => clockTime,
   );
   player.start();
+  if (options.warm) player.warm("menu");
   const deck = (index: number) => audios[index] ?? new FakeAudio();
   const deckGain = (index: number) => context.mediaSources[index]?.connections[0] as FakeGain;
   const duck = context.gains.find((gain) => gain.connections.includes(buses.music)) as FakeGain;
@@ -195,6 +206,7 @@ function setup(options: { missing?: string[]; music?: MusicCatalogue } = {}) {
     stingSource,
     loopSource,
     tick,
+    gesture,
   };
 }
 
@@ -248,7 +260,7 @@ describe("MusicPlayer scenes", () => {
   });
 
   it("starts the shift song after go ends", async () => {
-    const { player, deck, stingSource, tick } = setup();
+    const { player, deck, stingSource, tick } = setup({ warm: true });
     await tick();
     player.sting("go");
     player.setScene("shift");
@@ -258,6 +270,48 @@ describe("MusicPlayer scenes", () => {
     await flush();
     expect(deck(0).paused).toBe(false);
     expect(deck(0).currentTime).toBe(0);
+  });
+
+  it("starts the menu song during go", async () => {
+    const { player, deck, tick } = setup({ warm: true });
+    await tick();
+    player.sting("go");
+    player.setScene("menu");
+    await flush();
+    expect(deck(0).paused).toBe(false);
+  });
+
+  it("takes the idle deck after results", async () => {
+    const { player, deck, context, tick } = setup();
+    player.setScene("menu");
+    await flush();
+    context.currentTime = 4;
+    player.setScene("results");
+    player.setScene("menu");
+    await flush();
+    expect(deck(1).src).toBe("blob:2");
+    expect(deck(1).paused).toBe(false);
+    expect(deck(0).src).toBe("blob:1");
+    await tick(0.5);
+    expect(deck(0).paused).toBe(true);
+  });
+
+  it("cuts a fading deck when both fade", async () => {
+    const { player, deck, deckGain, context, tick } = setup();
+    player.setScene("menu");
+    await flush();
+    context.currentTime = 10;
+    player.setScene("shift");
+    await flush();
+    context.currentTime = 10.2;
+    player.setScene("results");
+    player.setScene("menu");
+    await flush();
+    expect(deck(0).src).toBe("blob:3");
+    expect(deckGain(0).gain.lastRamp()).toEqual([0.9, 10.5]);
+    await tick(1);
+    expect(deck(0).paused).toBe(false);
+    expect(deck(1).paused).toBe(true);
   });
 
   it("fades out and pauses on results", async () => {
@@ -314,7 +368,36 @@ describe("MusicPlayer song end", () => {
     await tick();
     await tick();
     const rotations = load.mock.calls.filter(([url]) => url === "song/s2");
-    expect(rotations).toHaveLength(2);
+    expect(rotations).toHaveLength(1);
+  });
+
+  it("skips rotation for another role", async () => {
+    const { player, deck, load, tick } = setup({ missing: ["song/s1"] });
+    player.setScene("menu");
+    await flush();
+    await tick(1);
+    player.setScene("shift");
+    await flush();
+    deck(0).duration = 100;
+    deck(0).currentTime = 99;
+    await tick();
+    expect(load.mock.calls.map(([url]) => url)).toEqual(["song/m1", "song/s1"]);
+    expect(deck(1).src).toBe("");
+  });
+
+  it("waits for a pending song", async () => {
+    const { player, deck, load, tick } = setup();
+    player.setScene("menu");
+    await flush();
+    await tick(1);
+    deck(0).ended = true;
+    load.mockImplementation(() => new Promise<Blob>(() => undefined));
+    player.setScene("menu");
+    await flush();
+    deck(0).duration = 100;
+    deck(0).currentTime = 99;
+    await tick();
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("restarts a one-song pool", async () => {
@@ -342,7 +425,9 @@ describe("MusicPlayer song end", () => {
 
 describe("MusicPlayer panic", () => {
   it("enters, holds and leaves panic", async () => {
-    const { player, deck, deckGain, stingSource, loopSource, context, tick } = setup();
+    const { player, deck, deckGain, stingSource, loopSource, context, tick, gesture } = setup({
+      warm: true,
+    });
     await tick();
     player.setScene("shift");
     await flush();
@@ -359,6 +444,8 @@ describe("MusicPlayer panic", () => {
     expect(loopSource()).toMatchObject({ started: true, loopStart: 1, loopEnd: 5 });
     await tick(0.3);
     expect(deck(0).paused).toBe(true);
+    gesture();
+    expect(deck(0).paused).toBe(true);
     player.setTimeLeft(12);
     await tick(1);
     expect(loopSource()?.stoppedAt).toBeUndefined();
@@ -369,8 +456,21 @@ describe("MusicPlayer panic", () => {
     expect(deckGain(0).gain.lastRamp()?.[0]).toBe(0.8);
   });
 
+  it("skips the loop after leaving panic", async () => {
+    const { player, stingSource, loopSource, tick } = setup({ warm: true });
+    await tick();
+    player.setScene("shift");
+    await flush();
+    player.setTimeLeft(5);
+    await tick();
+    player.setTimeLeft(20);
+    await tick();
+    stingSource("panicEnter")?.onended?.();
+    expect(loopSource()).toBeUndefined();
+  });
+
   it("ignores time left in school", async () => {
-    const { player, stingSource, tick } = setup();
+    const { player, stingSource, tick } = setup({ warm: true });
     await tick();
     player.setScene("school");
     await flush();
@@ -380,7 +480,7 @@ describe("MusicPlayer panic", () => {
   });
 
   it("stops panic on results", async () => {
-    const { player, stingSource, loopSource, tick } = setup();
+    const { player, stingSource, loopSource, tick } = setup({ warm: true });
     await tick();
     player.setScene("shift");
     await flush();
@@ -392,7 +492,10 @@ describe("MusicPlayer panic", () => {
   });
 
   it("keeps the song without a panic clip", async () => {
-    const { player, deck, stingSource, loopSource, tick } = setup({ missing: ["loop/panic"] });
+    const { player, deck, stingSource, loopSource, tick } = setup({
+      missing: ["loop/panic"],
+      warm: true,
+    });
     await tick();
     player.setScene("shift");
     await flush();
@@ -406,7 +509,7 @@ describe("MusicPlayer panic", () => {
 
 describe("MusicPlayer stings", () => {
   it("dips the duck gain for fareLost", async () => {
-    const { player, duck, context, tick } = setup();
+    const { player, duck, context, tick } = setup({ warm: true });
     await tick();
     player.setScene("menu");
     await flush();
@@ -419,7 +522,7 @@ describe("MusicPlayer stings", () => {
   });
 
   it("routes stings to master, not music", async () => {
-    const { player, buses, context, stingSource, tick } = setup();
+    const { player, buses, context, stingSource, tick } = setup({ warm: true });
     await tick();
     player.sting("goodResult");
     const gain = stingSource("goodResult")?.connections[0] as FakeGain;
@@ -429,7 +532,7 @@ describe("MusicPlayer stings", () => {
   });
 
   it("does not duck for go", async () => {
-    const { player, duck, stingSource, tick } = setup();
+    const { player, duck, stingSource, tick } = setup({ warm: true });
     await tick();
     player.setScene("menu");
     await flush();
@@ -439,7 +542,7 @@ describe("MusicPlayer stings", () => {
   });
 
   it("does not duck over silence", async () => {
-    const { player, duck, stingSource, tick } = setup();
+    const { player, duck, stingSource, tick } = setup({ warm: true });
     await tick();
     player.sting("fareLost");
     expect(stingSource("fareLost")?.started).toBe(true);
@@ -447,7 +550,7 @@ describe("MusicPlayer stings", () => {
   });
 
   it("skips missing sting and song", async () => {
-    const { player, deck, context, tick } = setup({ missing: ["sting/go", "song/m1"] });
+    const { player, deck, context, tick } = setup({ missing: ["sting/go", "song/m1"], warm: true });
     await tick();
     expect(() => player.sting("go")).not.toThrow();
     player.setScene("menu");
@@ -458,7 +561,7 @@ describe("MusicPlayer stings", () => {
   });
 
   it("retries a missing song on scene change", async () => {
-    const { player, deck, load } = setup({ missing: ["song/m1"] });
+    const { player, deck, load } = setup({ missing: ["song/m1"], warm: true });
     player.setScene("menu");
     await flush();
     load.mockImplementation(() => Promise.resolve(new Blob()));
@@ -480,6 +583,55 @@ describe("MusicPlayer tab visibility", () => {
     screen.dispatchEvent(new Event("visibilitychange"));
     expect(deck(0).paused).toBe(false);
     expect(deck(1).paused).toBe(true);
+  });
+
+  it("stays silent after a hidden silence", async () => {
+    const { player, deck, deckGain } = setup();
+    player.setScene("menu");
+    await flush();
+    screen.hidden = true;
+    screen.dispatchEvent(new Event("visibilitychange"));
+    player.setScene("silent");
+    screen.hidden = false;
+    screen.dispatchEvent(new Event("visibilitychange"));
+    expect(deck(0).paused).toBe(true);
+    expect(deckGain(0).gain.value).toBe(0);
+  });
+});
+
+describe("MusicPlayer gestures", () => {
+  it("replays a blocked deck", async () => {
+    const { player, deck, gesture } = setup();
+    deck(0).blocked = true;
+    player.setScene("menu");
+    await flush();
+    expect(deck(0).paused).toBe(true);
+    deck(0).blocked = false;
+    gesture();
+    expect(deck(0).paused).toBe(false);
+  });
+
+  it("primes idle decks on first gesture", async () => {
+    const { player, deck, gesture } = setup();
+    player.setScene("menu");
+    await flush();
+    gesture();
+    gesture();
+    expect(deck(0).plays).toBe(1);
+    expect(deck(1).plays).toBe(1);
+    expect(deck(1).paused).toBe(true);
+  });
+
+  describe("when silent", () => {
+    it("keeps every deck paused", async () => {
+      const { player, deck, gesture } = setup();
+      player.setScene("menu");
+      await flush();
+      player.setScene("silent");
+      deck(0).pause();
+      gesture();
+      expect(deck(0).paused).toBe(true);
+    });
   });
 });
 
@@ -525,25 +677,39 @@ describe("MusicPlayer mix", () => {
   });
 });
 
-describe("MusicPlayer preload", () => {
-  it("decodes stings before fetching songs", async () => {
-    const { log, tick } = setup();
+describe("MusicPlayer warm", () => {
+  it("loads nothing before warm", async () => {
+    const { load, tick } = setup();
+    await tick();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("decodes stings before menu songs", async () => {
+    const { log, tick } = setup({ warm: true });
     await tick();
     const firstSong = log.findIndex((entry) => entry.startsWith("load song/"));
     const decodes = log.filter((entry) => entry.startsWith("decode"));
     expect(decodes).toHaveLength(7);
     expect(log.lastIndexOf(decodes.at(-1) as string)).toBeLessThan(firstSong);
-    expect(log.slice(firstSong)).toEqual([
-      "load song/m1",
-      "load song/m2",
-      "load song/s1",
-      "load song/s2",
-    ]);
+    expect(log.slice(firstSong)).toEqual(["load song/m1", "load song/m2"]);
+    expect(pruneMusicCache).not.toHaveBeenCalled();
   });
 
-  it("prunes every catalogue url", async () => {
-    const { tick } = setup();
+  it("queues shift after the menu", async () => {
+    const { player, log, tick } = setup();
+    player.warm("menu");
+    player.warm("shift");
     await tick();
+    const songs = log.filter((entry) => entry.startsWith("load song/"));
+    expect(songs).toEqual(["load song/m1", "load song/m2", "load song/s1", "load song/s2"]);
+  });
+
+  it("prunes every url after shift", async () => {
+    const { player, log, tick } = setup({ warm: true });
+    await tick();
+    player.warm("shift");
+    await tick();
+    expect(log.filter((entry) => entry.startsWith("load song/s"))).toHaveLength(2);
     const kept = vi.mocked(pruneMusicCache).mock.calls.at(-1)?.[0];
     expect([...(kept ?? [])].sort()).toEqual(
       [
@@ -555,6 +721,16 @@ describe("MusicPlayer preload", () => {
         ...STING_IDS.map((id) => `sting/${id}`),
       ].sort(),
     );
+  });
+
+  it("warms each stage once", async () => {
+    const { player, load, tick } = setup({ warm: true });
+    player.warm("menu");
+    player.warm("shift");
+    player.warm("shift");
+    await tick();
+    expect(load).toHaveBeenCalledTimes(11);
+    expect(pruneMusicCache).toHaveBeenCalledTimes(1);
   });
 
   it("starts only once", async () => {

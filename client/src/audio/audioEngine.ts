@@ -15,11 +15,14 @@ export interface AudioBuses {
 
 type ReadyListener = (buses: AudioBuses) => void;
 
+const GESTURES = ["keydown", "pointerdown", "touchend"] as const;
+
 export class AudioEngine {
   private built: AudioBuses | undefined;
   private readonly mute: MuteSources = { player: loadMuted(import.meta.env.DEV), ad: false };
   private readonly readyListeners = new Set<ReadyListener>();
   private readonly muteListeners = new Set<(playerMuted: boolean) => void>();
+  private readonly gestureListeners = new Set<() => void>();
 
   get buses(): AudioBuses | undefined {
     return this.built;
@@ -41,7 +44,7 @@ export class AudioEngine {
       for (const listener of listeners) listener(this.built);
     }
     const { context } = this.built;
-    if (context.state === "suspended") void context.resume();
+    if (context.state !== "running") void context.resume();
   }
 
   onReady(listener: ReadyListener): Unsubscribe {
@@ -53,29 +56,29 @@ export class AudioEngine {
     return () => this.readyListeners.delete(listener);
   }
 
+  onGesture(listener: () => void): Unsubscribe {
+    this.gestureListeners.add(listener);
+    return () => this.gestureListeners.delete(listener);
+  }
+
   install(target: Window): Unsubscribe {
     const onGesture = (): void => {
       this.unlock();
-      removeGesture();
-    };
-    const removeGesture = (): void => {
-      target.removeEventListener("keydown", onGesture);
-      target.removeEventListener("pointerdown", onGesture);
+      for (const listener of [...this.gestureListeners]) listener();
     };
     const onVisibility = (): void => {
       const context = this.built?.context;
       if (!context) return;
       void (target.document.hidden ? context.suspend() : context.resume());
     };
-    target.addEventListener("keydown", onGesture);
-    target.addEventListener("pointerdown", onGesture);
+    for (const type of GESTURES) target.addEventListener(type, onGesture);
     target.document.addEventListener("visibilitychange", onVisibility);
     const unsubscribeAd = platform.onAdPlaying((ad) => {
       this.mute.ad = ad;
       this.applyMute();
     });
     return () => {
-      removeGesture();
+      for (const type of GESTURES) target.removeEventListener(type, onGesture);
       target.document.removeEventListener("visibilitychange", onVisibility);
       unsubscribeAd();
     };
