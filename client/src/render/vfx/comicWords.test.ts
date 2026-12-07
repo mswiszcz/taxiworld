@@ -223,7 +223,7 @@ describe("BumpWatch", () => {
     expect(bump?.source).toBe(3);
   });
 
-  it("ignores cabs side by side with air between", () => {
+  it("ignores side pass with air between", () => {
     const watch = new BumpWatch();
     const out: Bump[] = [];
     const own = body({ source: 7, own: true, vy: 5 });
@@ -254,7 +254,7 @@ describe("BumpWatch", () => {
 describe("trafficBump", () => {
   const contact = { id: 4, x: 2, y: 0, z: 1, closing: 12 };
 
-  it("ignores a contact closing below the threshold", () => {
+  it("ignores contact below closing speed", () => {
     expect(trafficBump({ ...contact, closing: 2.9 }, 7)).toBeUndefined();
   });
 
