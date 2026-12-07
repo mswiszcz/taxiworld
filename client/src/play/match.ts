@@ -315,7 +315,6 @@ export class Match {
         "div",
         { class: "game" },
         scene.canvas,
-        el("div", { class: "game-vignette" }),
         tint.root,
         this.touch.root,
         this.hud.root,

@@ -1,4 +1,5 @@
 import { el } from "./dom.ts";
+import "./vignette.css";
 
 const GRADE_STEPS = 100;
 
@@ -6,9 +7,9 @@ export class BoostTint {
   readonly root: HTMLElement;
   private shown = 0;
 
-  constructor(visible: boolean, root: HTMLElement = el("div", { class: "boost-tint" })) {
+  constructor(tinted: boolean, root: HTMLElement = el("div", { class: "game-vignette" })) {
     this.root = root;
-    this.root.hidden = !visible;
+    this.root.classList.toggle("is-tinted", tinted);
   }
 
   set(grade: number): void {

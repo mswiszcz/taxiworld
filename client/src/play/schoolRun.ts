@@ -190,7 +190,6 @@ export class SchoolRun {
         "div",
         { class: "game" },
         scene.canvas,
-        el("div", { class: "game-vignette" }),
         tint.root,
         touch.root,
         this.overlay,

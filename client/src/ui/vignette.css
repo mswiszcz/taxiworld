@@ -1,0 +1,23 @@
+.game-vignette {
+  --grade: 0;
+  background: radial-gradient(circle, transparent 36vh, rgb(0 0 0 / 9%) 84vh);
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.game-vignette.is-tinted {
+  background:
+    radial-gradient(
+      circle at 50% 55%,
+      transparent 40%,
+      rgb(40 150 255 / calc(55% * var(--grade))) 100%
+    ),
+    radial-gradient(circle, transparent 36vh, rgb(0 0 0 / 9%) 84vh);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-vignette {
+    --grade: 0 !important;
+  }
+}
