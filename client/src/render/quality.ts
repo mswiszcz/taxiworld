@@ -1,3 +1,5 @@
+import type { FxCost } from "./vfx/fxBudget.ts";
+
 export interface QualityProfile {
   name: "desktop" | "phone" | "low";
   maxPixelRatio: number;
@@ -6,6 +8,7 @@ export interface QualityProfile {
   fogFar: number;
   post: PostLevel;
   vfx: number;
+  fxBudget: FxCost;
   facadeTile: number;
   propAtlas: PropAtlasSize;
   groundTexture: number;
@@ -34,6 +37,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     fogFar: 850,
     post: "full",
     vfx: 1,
+    fxBudget: { calls: 14, triangles: 12_000 },
     facadeTile: 512,
     propAtlas: 1024,
     groundTexture: 1024,
@@ -50,6 +54,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     fogFar: 700,
     post: "off",
     vfx: 0.6,
+    fxBudget: { calls: 10, triangles: 6000 },
     facadeTile: 256,
     propAtlas: 512,
     groundTexture: 512,
@@ -66,6 +71,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     fogFar: 550,
     post: "off",
     vfx: 0.35,
+    fxBudget: { calls: 8, triangles: 3000 },
     facadeTile: 128,
     propAtlas: 256,
     groundTexture: 256,

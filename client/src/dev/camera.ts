@@ -16,6 +16,7 @@ import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
+import { fxMeshes, type MeshCost } from "../render/vfx/fxCost.ts";
 import {
   cameraSearch,
   fly,
@@ -28,7 +29,6 @@ import {
   type ProbeName,
 } from "./cameraParams.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
-import { fxCost, type MeshCost } from "./fxCost.ts";
 import {
   lookStats,
   probeColour,
@@ -283,7 +283,7 @@ async function start(): Promise<void> {
       triangles: stage.renderer.info.render.triangles,
       dressing,
       fxInstances: staged?.count() ?? 0,
-      fxMeshes: staged ? fxCost(staged.root) : [],
+      fxMeshes: staged ? fxMeshes(staged.root) : [],
       gpu: timer?.times,
     };
     const search = cameraSearch(params);
