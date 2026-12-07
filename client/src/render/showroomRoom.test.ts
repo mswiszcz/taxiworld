@@ -1,4 +1,4 @@
-import { RepeatWrapping, Texture } from "three";
+import { DataTexture, RepeatWrapping, Texture } from "three";
 import { describe, expect, it } from "vitest";
 import { loadGaragePack } from "./showroomRoom.ts";
 
@@ -39,6 +39,16 @@ describe("loadGaragePack", () => {
         RepeatWrapping,
         4,
       ]);
+    });
+  });
+
+  describe("when the pack fails to load", () => {
+    it("falls back to a mid-grey texel", async () => {
+      const pack = await loadGaragePack({ groundTexture: 512, anisotropy: 4 }, () =>
+        Promise.reject(new Error("offline")),
+      );
+      expect(pack).toBeInstanceOf(DataTexture);
+      expect([...(pack.image as { data: Uint8Array }).data]).toEqual([128, 128, 128, 128]);
     });
   });
 });

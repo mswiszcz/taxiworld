@@ -4,6 +4,7 @@ import {
   BufferAttribute,
   Color,
   CylinderGeometry,
+  DataTexture,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -30,6 +31,7 @@ import { ROOM } from "./showroomShots.ts";
 type Spot = [number, number, number];
 
 const PACK_MAX = 512;
+const NEUTRAL = 128;
 const FLOOR = 0;
 const BLOCKS = 1;
 const SHUTTER = 2;
@@ -66,12 +68,19 @@ const SHUTTER_AT = -1.5;
 const DADO_HEIGHT = 1.3;
 const BLOB = { length: 3.3, width: 1.7, darkness: 0.42, rings: 10 } as const;
 
+function neutralPack(): Texture {
+  const texture = new DataTexture(new Uint8Array([NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL]), 1, 1);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export async function loadGaragePack(
   { groundTexture, anisotropy }: Pick<QualityProfile, "groundTexture" | "anisotropy">,
   load: TextureLoad = loadKtx2,
 ): Promise<Texture> {
   const size = Math.min(groundTexture, PACK_MAX);
-  const texture = await load(`${import.meta.env.BASE_URL}textures/surface/garage-${size}.ktx2`);
+  const url = `${import.meta.env.BASE_URL}textures/surface/garage-${size}.ktx2`;
+  const texture = await load(url).catch(() => neutralPack());
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
   texture.anisotropy = anisotropy;
@@ -84,7 +93,7 @@ export class ShowroomRoom {
   private readonly resources: { dispose(): void }[] = [];
   private readonly pack: { value: Texture | null } = { value: null };
 
-  constructor(renderer: WebGLRenderer, pack: Promise<Texture | null>) {
+  constructor(renderer: WebGLRenderer, pack: Promise<Texture>) {
     this.environment = this.reflections(renderer);
     this.root.name = "showroom";
     this.root.visible = false;
@@ -94,7 +103,7 @@ export class ShowroomRoom {
     this.props();
     void pack.then((texture) => {
       this.pack.value = texture;
-      if (texture) this.resources.push(texture);
+      this.resources.push(texture);
       this.root.visible = true;
     });
   }
