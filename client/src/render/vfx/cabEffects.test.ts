@@ -384,3 +384,70 @@ describe("CabEffects draw calls", () => {
     });
   });
 });
+
+describe("CabEffects under a one-call budget", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const tight = (): CabEffects =>
+    new CabEffects(
+      { ...selectQuality(DESKTOP), fxBudget: { calls: 1, triangles: 12_000 } },
+      new Particles(undefined, mulberry32(1)),
+      mulberry32(1),
+      false,
+    );
+
+  const streaks = (effects: CabEffects): number => {
+    let count = 0;
+    effects.root.traverse((child) => {
+      if (child instanceof InstancedMesh && child.geometry.type === "BoxGeometry") {
+        count = child.visible ? child.count : 0;
+      }
+    });
+    return count;
+  };
+
+  describe("with smoke and sparks both due", () => {
+    it("gives the last call to the plume", () => {
+      const effects = tight();
+      const puffs = play(effects, drifting, 1.2) - streaks(effects);
+      expect(puffs).toBeGreaterThan(0);
+      expect(streaks(effects)).toBe(0);
+    });
+  });
+
+  describe("with boost holding the call", () => {
+    const boosting = { ...drifting, boost: true, trailReach: 0 };
+
+    it("refuses drift smoke", () => {
+      const effects = tight();
+      expect(play(effects, boosting, 0.5)).toBe(0);
+    });
+
+    it("still grants a drop-off burst", () => {
+      const effects = tight();
+      play(effects, boosting, 0.5);
+      effects.dropoffBurst(0, 0, 0);
+      expect(play(effects, boosting, STEP)).toBeGreaterThan(0);
+    });
+
+    it("still grants a pickup ring of puffs", () => {
+      const effects = tight();
+      play(effects, boosting, 0.5);
+      effects.pickupBurst(0, 0, 0);
+      expect(play(effects, boosting, STEP)).toBeGreaterThan(0);
+    });
+
+    it("refuses landing dust, which ranks last", () => {
+      const effects = tight();
+      play(effects, boosting, 0.5);
+      const before = effects.count;
+      play(effects, { ...boosting, landedAfter: 1 }, STEP);
+      expect(effects.count).toBe(before);
+    });
+  });
+});

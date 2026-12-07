@@ -66,13 +66,14 @@ describe("allocate", () => {
       expect(grants.map((grant) => grant.shown)).toEqual([true, false]);
     });
 
-    it("lets a smaller one through after a refusal", () => {
+    it("still counts what a refused one draws", () => {
       const grants = grantsFor([
         demand("boost", { triangles: 900 }),
         demand("drift", { triangles: 500 }),
-        demand("ambient", { triangles: 80 }),
+        demand("ambient", { calls: 0, triangles: 0, growth: 80 }),
       ]);
       expect(grants.map((grant) => grant.shown)).toEqual([true, false, true]);
+      expect(grants[2]?.triangles).toBe(0);
     });
   });
 
@@ -107,6 +108,14 @@ describe("allocate", () => {
       expect(grants.map((grant) => grant.triangles)).toEqual([200, 800]);
     });
 
+    it("serves the smaller ask of a category first", () => {
+      const grants = grantsFor([
+        demand("drift", { calls: 0, triangles: 0, growth: 5000 }),
+        demand("drift", { calls: 0, triangles: 0, growth: 300 }),
+      ]);
+      expect(grants.map((grant) => grant.triangles)).toEqual([700, 300]);
+    });
+
     it("grants nothing once the triangles are gone", () => {
       const grants = grantsFor([
         demand("boost", { triangles: 1000 }),
@@ -117,6 +126,22 @@ describe("allocate", () => {
   });
 
   describe("with an idle demand", () => {
+    it("refuses it when no call is left to start", () => {
+      const grants = grantsFor([
+        demand("boost", { calls: 3 }),
+        demand("drift", { calls: 0, triangles: 0 }),
+      ]);
+      expect(grants[1]?.shown).toBe(false);
+    });
+
+    it("asks for the calls it needs, not one", () => {
+      const grants = grantsFor(
+        [demand("boost", { calls: 1 }), demand("drift", { calls: 0, triangles: 0, need: 3 })],
+        { calls: 3, triangles: 1000 },
+      );
+      expect(grants[1]?.shown).toBe(false);
+    });
+
     it("shows it without using the budget", () => {
       const idle = demand("drift", { calls: 0, triangles: 0 });
       const grants = grantsFor([idle, demand("ambient", { calls: 3, triangles: 1000 })]);
@@ -154,6 +179,38 @@ describe("allocate", () => {
       );
       expect(grants.map((grant) => grant.shown)).toEqual([true, false, false, false, false]);
     });
+  });
+});
+
+describe("a refused entry that is still drawn", () => {
+  it("is charged, so a lower one cannot take its calls", () => {
+    const grants = grantsFor(
+      [demand("boost", { calls: 2, triangles: 10 }), demand("drift", { calls: 1, triangles: 10 })],
+      { calls: 2, triangles: 1000 },
+    );
+    expect(grants[1]?.shown).toBe(false);
+  });
+});
+
+describe("rooms", () => {
+  const roomsFor = (demands: FxDemand[], limits = LIMITS): Record<string, boolean> => {
+    const rooms = { delivery: false, pickup: false, boost: false, drift: false, ambient: false };
+    allocate(
+      limits,
+      demands,
+      demands.map(() => ({ shown: false, triangles: 0 })),
+      rooms,
+    );
+    return rooms;
+  };
+
+  it("stays open for delivery whatever the limit", () => {
+    expect(roomsFor([], { calls: 0, triangles: 0 }).delivery).toBe(true);
+  });
+
+  it("closes for a category once the higher ones spend the calls", () => {
+    const rooms = roomsFor([demand("boost", { calls: 3 })]);
+    expect(rooms).toMatchObject({ pickup: true, boost: true, drift: false, ambient: false });
   });
 });
 

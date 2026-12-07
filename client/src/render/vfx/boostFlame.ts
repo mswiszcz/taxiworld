@@ -118,6 +118,14 @@ export class BoostFlame {
     for (let i = 0; i < exhausts; i++) this.phases.push(this.random() * Math.PI * 2);
   }
 
+  get active(): boolean {
+    return this.envelope.strength > 0;
+  }
+
+  get pop(): number {
+    return this.envelope.pop;
+  }
+
   update(
     exhausts: readonly Vector3[],
     heading: number,

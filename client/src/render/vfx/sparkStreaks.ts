@@ -87,7 +87,7 @@ export class SparkStreaks {
     floor: number,
     size = 1,
   ): void {
-    if (this.limit === 0) return;
+    if (this.alive > this.limit || this.limit === 0) return;
     const i = this.alive < this.limit ? this.alive++ : this.replace();
     const k = i * 3;
     this.positions[k] = x;

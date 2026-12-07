@@ -9,6 +9,7 @@ export interface FxCost {
 export interface FxDemand extends FxCost {
   category: FxCategory;
   growth: number;
+  need?: number;
 }
 
 export interface FxGrant {
@@ -16,37 +17,53 @@ export interface FxGrant {
   triangles: number;
 }
 
+export type FxRooms = Record<FxCategory, boolean>;
+
 export interface LodBand {
   within: number;
   share: number;
 }
 
-export function allocate(limits: FxCost, demands: readonly FxDemand[], grants: FxGrant[]): void {
+export function allocate(
+  limits: FxCost,
+  demands: readonly FxDemand[],
+  grants: FxGrant[],
+  rooms?: FxRooms,
+): void {
   let calls = limits.calls;
   let triangles = limits.triangles;
   for (const category of FX_PRIORITY) {
     const everything = category === "delivery";
+    if (rooms) rooms[category] = everything || calls >= 1;
     for (let i = 0; i < demands.length; i++) {
       const demand = demands[i]!;
       if (demand.category !== category) continue;
       const grant = grants[i]!;
       const idle = demand.calls === 0 && demand.triangles === 0;
       const shrinkable = demand.growth > 0;
-      const fits = everything || idle || demand.calls <= calls;
+      const needed = idle ? (demand.need ?? 1) : demand.calls;
+      const fits = everything || needed <= calls;
       const room = everything ? demand.triangles : Math.min(demand.triangles, triangles);
-      grant.shown = fits && (shrinkable || room >= demand.triangles);
-      grant.triangles = grant.shown ? room : 0;
-      if (!grant.shown) continue;
+      grant.shown = fits && (shrinkable || idle || room >= demand.triangles);
+      grant.triangles = grant.shown || shrinkable ? room : 0;
       calls = Math.max(0, calls - demand.calls);
-      triangles = Math.max(0, triangles - room);
+      triangles = Math.max(0, triangles - demand.triangles);
     }
   }
   for (const category of FX_PRIORITY) {
-    for (let i = 0; i < demands.length; i++) {
-      const grant = grants[i]!;
-      if (demands[i]!.category !== category || !grant.shown) continue;
-      const extra = Math.min(demands[i]!.growth, triangles);
-      grant.triangles += extra;
+    let served = 0;
+    for (;;) {
+      let smallest = -1;
+      for (let i = 0; i < demands.length; i++) {
+        const demand = demands[i]!;
+        if (demand.category !== category || demand.growth <= 0 || (served & (1 << i)) !== 0)
+          continue;
+        if (smallest < 0 || demand.growth < demands[smallest]!.growth) smallest = i;
+      }
+      if (smallest < 0) break;
+      served |= 1 << smallest;
+      const extra = Math.min(demands[smallest]!.growth, triangles);
+      grants[smallest]!.triangles += extra;
       triangles -= extra;
     }
   }

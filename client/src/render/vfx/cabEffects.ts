@@ -7,6 +7,7 @@ import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { CheerPops } from "./cheerPops.ts";
+import type { FxCategory } from "./fxBudget.ts";
 import { FxDirector, type FxClaim } from "./fxDirector.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { ShockRings } from "./shockRings.ts";
@@ -121,6 +122,11 @@ export class CabEffects {
   private readonly eyeView = { tanHalfFov: 1, aspect: 1 };
   private readonly smokeClaim: FxClaim;
   private readonly sparkClaim: FxClaim;
+  private readonly skidClaim: FxClaim;
+  private readonly flameClaim: FxClaim;
+  private readonly trailClaim: FxClaim;
+  private readonly debrisClaim: FxClaim;
+  private readonly popClaim: FxClaim;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
@@ -157,7 +163,7 @@ export class CabEffects {
           tailPoint(cab, TAIL_BACK, 0, 0, this.tail),
           TAIL_HEIGHT,
           airborne,
-          reach,
+          this.trailReach(LOCAL_RIBBONS + slot, reach),
           trailGradient(cab.trail, cab.boost),
         ),
     });
@@ -188,22 +194,34 @@ export class CabEffects {
     });
     this.director = new FxDirector(quality.fxBudget, quality.shadowMapSize > 0);
     this.director.watch("pickup", sparks.points, "particles");
-    this.sparkClaim = this.director.claim("drift", this.streaks.mesh, "sparks");
-    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke", { finish: true });
+    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke", { rank: 0 });
+    this.sparkClaim = this.director.claim("drift", this.streaks.mesh, "sparks", { rank: 1 });
+    this.skidClaim = this.director.claim("drift", this.skids.mesh, "skids", { rank: 2 });
     this.smokeClaim.growth = this.smoke.capacity * this.smoke.triangles;
     this.sparkClaim.growth = this.streaks.capacity * this.streaks.triangles;
+    this.flameClaim = this.director.claim("boost", this.flame.root, "flame");
+    this.trailClaim = this.director.claim("boost", this.trails.mesh, "trails");
+    this.director.claim("delivery", this.coins.points, "coins");
+    this.director.claim("delivery", this.confettiBits.points, "confetti");
+    this.director.claim("ambient", this.rings.mesh, "rings");
+    this.debrisClaim = this.director.claim("ambient", this.debris.mesh, "debris");
+    this.popClaim = this.director.claim("ambient", this.pops.points, "pops");
     this.root.add(
-      this.director.claim("drift", this.skids.mesh, "skids").gate,
-      this.smokeClaim.gate,
-      this.sparkClaim.gate,
-      this.director.claim("boost", this.flame.root, "flame").gate,
-      this.director.claim("delivery", this.coins.points, "coins").gate,
-      this.director.claim("delivery", this.confettiBits.points, "confetti").gate,
-      this.director.claim("boost", this.trails.mesh, "trails").gate,
-      this.director.claim("ambient", this.rings.mesh, "rings").gate,
-      this.director.claim("ambient", this.debris.mesh, "debris").gate,
-      this.director.claim("ambient", this.pops.points, "pops").gate,
+      this.skids.mesh,
+      this.smoke.mesh,
+      this.streaks.mesh,
+      this.flame.root,
+      this.coins.points,
+      this.confettiBits.points,
+      this.trails.mesh,
+      this.rings.mesh,
+      this.debris.mesh,
+      this.pops.points,
     );
+  }
+
+  get flamePop(): number {
+    return this.flame.pop;
   }
 
   get count(): number {
@@ -229,11 +247,14 @@ export class CabEffects {
       [1, -TRACK_HALF],
     ] as const) {
       const point = at(REAR_AXLE, side, 0, this.anchors[wheel]!);
-      if (fx.skidding) this.skids.mark(wheel, point.x, point.y, point.z);
+      if (fx.skidding && this.skidClaim.grant.shown)
+        this.skids.mark(wheel, point.x, point.y, point.z);
       else this.skids.lift(wheel);
     }
 
-    this.smokeDebt += fx.smokeRate * this.smokeScale * dt;
+    this.smokeDebt = this.smokeClaim.grant.shown
+      ? this.smokeDebt + fx.smokeRate * this.smokeScale * dt
+      : 0;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
       const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
@@ -253,10 +274,12 @@ export class CabEffects {
       }
     }
 
-    this.emitSparks(fx.sparkRate, pose.heading, dt, at);
+    if (this.sparkClaim.grant.shown) this.emitSparks(fx.sparkRate, pose.heading, dt, at);
+    else this.sparkDebt = 0;
     at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!);
     at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!);
-    this.flame.update(this.exhausts, pose.heading, dt, fx.boost, fx.onset);
+    const burning = fx.boost && (this.flame.active || this.flameClaim.grant.shown);
+    this.flame.update(this.exhausts, pose.heading, dt, burning, fx.onset && burning);
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
       this.dust(pose, strength);
@@ -271,7 +294,7 @@ export class CabEffects {
         at(TAIL_BACK, left, 0, this.tail),
         TAIL_HEIGHT,
         fx.airborne,
-        fx.trailReach,
+        this.trailReach(ribbon, fx.trailReach),
         gradient,
       );
     }
@@ -293,10 +316,11 @@ export class CabEffects {
     this.debris.update(dt);
     this.debris.mesh.visible = this.debris.count > 0;
     this.pops.update(dt, camera.position);
-    this.arbitrate();
+    this.arbitrate(dt);
   }
 
   scrape(pose: CabPoseFx, speed: number): void {
+    if (!this.sparkClaim.grant.shown) return;
     const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
     for (let i = 0; i < count; i++) {
       const heading = pose.heading + (this.random() - 0.5) * 2 * SCRAPE_CONE;
@@ -347,7 +371,7 @@ export class CabEffects {
 
   pickupBurst(x: number, y: number, z: number): void {
     this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);
-    for (let i = 0; i < 10 * this.smokeScale; i++) {
+    for (let i = 0; this.admitted("pickup") && i < 10 * this.smokeScale; i++) {
       const angle = (i / 10) * Math.PI * 2;
       this.puff(
         x + Math.cos(angle) * 2,
@@ -405,6 +429,7 @@ export class CabEffects {
   }
 
   coinPop(x: number, y: number, z: number): void {
+    if (!this.admitted("pickup")) return;
     this.coins.emit({
       x,
       y,
@@ -421,6 +446,7 @@ export class CabEffects {
   }
 
   debrisPuff(x: number, y: number, z: number): void {
+    if (!this.admitted("ambient")) return;
     for (let i = 0; i < 6 * this.smokeScale; i++) {
       this.puff(
         x + (this.random() - 0.5),
@@ -437,6 +463,7 @@ export class CabEffects {
   }
 
   splash(pose: CabPoseFx): void {
+    if (!this.admitted("ambient")) return;
     this.rings.emit(pose.x, pose.y, pose.z, SPLASH_RING, SPLASH_COLOR, 0, 0);
     const count = Math.ceil(SPLASH_PUFFS * this.smokeScale);
     for (let i = 0; i < count; i++) {
@@ -471,14 +498,20 @@ export class CabEffects {
     this.root.clear();
   }
 
-  private arbitrate(): void {
-    this.director.resolve();
-    this.smoke.setLimit(
-      this.smokeClaim.grant.shown
-        ? Math.floor(this.smokeClaim.grant.triangles / this.smoke.triangles)
-        : 0,
-    );
+  private arbitrate(dt: number): void {
+    this.director.resolve(dt);
+    this.smoke.setLimit(Math.floor(this.smokeClaim.grant.triangles / this.smoke.triangles));
     this.streaks.setLimit(Math.floor(this.sparkClaim.grant.triangles / this.streaks.triangles));
+    this.debris.setLimit(this.debrisClaim.grant.shown ? this.debris.capacity : 0);
+    this.pops.open = this.popClaim.grant.shown;
+  }
+
+  private trailReach(ribbon: number, reach: number): number {
+    return this.trails.isLive(ribbon) || this.trailClaim.grant.shown ? reach : 0;
+  }
+
+  private admitted(category: FxCategory): boolean {
+    return category === "drift" ? this.smokeClaim.grant.shown : this.director.admits(category);
   }
 
   private emitSparks(
@@ -543,6 +576,7 @@ export class CabEffects {
   }
 
   private landing(pose: CabPoseFx, strength: number): void {
+    if (!this.admitted("ambient")) return;
     this.groundAt(pose.x, pose.y, pose.z, this.ground);
     this.rings.emit(
       pose.x,
@@ -576,6 +610,7 @@ export class CabEffects {
   }
 
   private dust(pose: CabPoseFx, strength: number): void {
+    if (!this.admitted("ambient")) return;
     const count = Math.max(LANDING_MIN_CLUMPS, Math.ceil((22 + 18 * strength) * this.smokeScale));
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
