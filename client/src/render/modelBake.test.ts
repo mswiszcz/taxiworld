@@ -84,3 +84,24 @@ describe("bakeModel", () => {
     });
   });
 });
+
+describe("bakeModel surfaces", () => {
+  function named(name: string): Mesh {
+    return new Mesh(new BoxGeometry(), new MeshStandardMaterial({ name }));
+  }
+
+  describe("with a surface per material", () => {
+    it("writes the material's surface on its faces", () => {
+      const root = new Group().add(named("stone"), named("gold"));
+      const { solid } = bakeModel(root, { surfaceOf: (name) => (name === "stone" ? 3 : 0) });
+      const surface = solid!.getAttribute("wallSurface");
+      expect([surface.getX(0), surface.getX(36)]).toEqual([3, 0]);
+    });
+  });
+
+  describe("without a surface per material", () => {
+    it("adds no surface attribute", () => {
+      expect(bakeModel(named("stone")).solid?.getAttribute("wallSurface")).toBeUndefined();
+    });
+  });
+});

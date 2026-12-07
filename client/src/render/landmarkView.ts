@@ -16,6 +16,7 @@ import { throughRiver, type CityData } from "@taxiworld/shared";
 import type { CitySurface } from "./cityGeometry.ts";
 import { PARAPET_RISE } from "./buildings/envelope.ts";
 import { fountainSpots, riverFront, roofline, type LandmarkPlan } from "./landmarks.ts";
+import { dressLandmark, landmarkSurface } from "./landmarkSurface.ts";
 import { bakeModel, type BakedModel } from "./modelBake.ts";
 
 const EYE = "london_eye";
@@ -31,6 +32,12 @@ const UP = new Vector3(0, 1, 0);
 const UNIT = new Vector3(1, 1, 1);
 
 type Models = ReadonlyMap<string, Object3D>;
+
+function dressed(model: Object3D): BakedModel {
+  const baked = bakeModel(model, { surfaceOf: landmarkSurface });
+  if (baked.solid) dressLandmark(baked.solid);
+  return baked;
+}
 
 function placed(
   geometry: BufferGeometry,
@@ -65,6 +72,7 @@ export class LandmarkView {
     plan: LandmarkPlan,
     models: Models,
     surface: CitySurface,
+    wallMaterial: Material,
     shadows: boolean,
     densePinnacles: boolean,
   ) {
@@ -83,7 +91,7 @@ export class LandmarkView {
       if (!model) return;
       let baked = cache.get(name);
       if (!baked) {
-        baked = bakeModel(model);
+        baked = dressed(model);
         cache.set(name, baked);
       }
       if (baked.solid) solid.push(placed(baked.solid, x, base, y, heading, scale));
@@ -127,12 +135,10 @@ export class LandmarkView {
       baked.solid?.dispose();
       baked.glow?.dispose();
     }
-    this.addMerged(
-      solid,
-      new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }),
-      shadows,
-    );
-    this.addMerged(glow, new MeshBasicMaterial({ vertexColors: true }), false);
+    this.addMerged(solid, wallMaterial, shadows);
+    const glowMaterial = new MeshBasicMaterial({ vertexColors: true });
+    this.owned.push(glowMaterial);
+    this.addMerged(glow, glowMaterial, false);
   }
 
   animate(time: number): void {
@@ -164,7 +170,7 @@ export class LandmarkView {
     mesh.receiveShadow = shadows;
     mesh.matrixAutoUpdate = false;
     this.root.add(mesh);
-    this.owned.push(merged, material);
+    this.owned.push(merged);
   }
 
   private addEye(
@@ -180,7 +186,7 @@ export class LandmarkView {
     const wheel = model?.getObjectByName("eye_wheel");
     const capsule = model?.getObjectByName("eye_capsule");
     if (!frame || !wheel || !capsule) return;
-    const frameBaked = bakeModel(frame).solid;
+    const frameBaked = dressed(frame).solid;
     if (frameBaked) {
       solid.push(placed(frameBaked, x, base, y, heading));
       frameBaked.dispose();

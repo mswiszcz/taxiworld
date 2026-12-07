@@ -27,7 +27,16 @@ function glowing(material: Material): material is MeshStandardMaterial {
   );
 }
 
-export function bakeModel(root: Object3D, { local = false, glowSplit = true } = {}): BakedModel {
+export interface BakeOptions {
+  local?: boolean;
+  glowSplit?: boolean;
+  surfaceOf?: (material: string) => number;
+}
+
+export function bakeModel(
+  root: Object3D,
+  { local = false, glowSplit = true, surfaceOf }: BakeOptions = {},
+): BakedModel {
   const source = local ? root.clone() : root;
   if (local) {
     source.position.set(0, 0, 0);
@@ -61,6 +70,10 @@ export function bakeModel(root: Object3D, { local = false, glowSplit = true } = 
     const colors = new Float32Array(geometry.getAttribute("position").count * 3);
     for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
     geometry.setAttribute("color", new BufferAttribute(colors, 3));
+    if (surfaceOf) {
+      const surfaces = new Float32Array(colors.length / 3).fill(surfaceOf(material.name));
+      geometry.setAttribute("wallSurface", new BufferAttribute(surfaces, 1));
+    }
     (lit ? glow : solid).push(geometry);
   });
   return { solid: merge(solid), glow: merge(glow) };
