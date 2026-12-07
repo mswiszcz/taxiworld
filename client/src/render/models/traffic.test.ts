@@ -80,6 +80,25 @@ describe("trafficWheelSet", () => {
       expect(trafficWheelSet("van").spots).toEqual([]);
     });
   });
+
+  describe("with each model file loaded alone", () => {
+    const only = (file: string) =>
+      vi
+        .mocked(modelNode)
+        .mockImplementation((from, name) => (from === file ? fixtureTrafficCar(name) : undefined));
+
+    it("finds a pack car in traffic_pack", () => {
+      only("traffic_pack");
+      expect(trafficWheelSet("sedan").spots).toHaveLength(4);
+      expect(trafficWheelSet("blackcab").spots).toEqual([]);
+    });
+
+    it("finds the black cab in traffic", () => {
+      only("traffic");
+      expect(trafficWheelSet("blackcab").spots).toHaveLength(4);
+      expect(trafficWheelSet("sedan").spots).toEqual([]);
+    });
+  });
 });
 
 describe("trafficWheelGeometry", () => {
@@ -89,7 +108,7 @@ describe("trafficWheelGeometry", () => {
 
   it("is one unit wheel at the origin", () => {
     vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
-    const geometry = trafficWheelGeometry();
+    const geometry = trafficWheelGeometry("traffic_pack");
     geometry.computeBoundingBox();
     const box = geometry.boundingBox ?? new Box3();
     const size = box
@@ -102,7 +121,7 @@ describe("trafficWheelGeometry", () => {
 
   it("leaves every vertex unmarked", () => {
     vi.mocked(modelNode).mockImplementation((_, name) => fixtureTrafficCar(name));
-    const marks = Array.from(trafficWheelGeometry().getAttribute("wheel").array);
+    const marks = Array.from(trafficWheelGeometry("traffic").getAttribute("wheel").array);
     expect(marks.length).toBeGreaterThan(0);
     expect(new Set(marks)).toEqual(new Set([0]));
   });
@@ -112,6 +131,6 @@ describe("trafficWheelGeometry", () => {
     const marked = Array.from(trafficGeometry("sedan").getAttribute("wheel").array).filter(
       (mark) => mark === 1,
     ).length;
-    expect(marked).toBe(4 * trafficWheelGeometry().getAttribute("position").count);
+    expect(marked).toBe(4 * trafficWheelGeometry("traffic_pack").getAttribute("position").count);
   });
 });

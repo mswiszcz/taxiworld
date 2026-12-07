@@ -10,6 +10,7 @@ import { ChaseCamera } from "../render/chaseCamera.ts";
 import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
+import { loadPackAtlas } from "../render/packAtlas.ts";
 import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { waterSurface } from "../render/waterSurface.ts";
@@ -145,13 +146,15 @@ async function start(): Promise<void> {
   let base: CityData;
   let assets: Awaited<ReturnType<typeof loadCityAssets>>;
   let vehicleAtlas: Texture | undefined;
+  let packVehicleAtlas: Texture | undefined;
   try {
-    [base, assets, , , vehicleAtlas] = await Promise.all([
+    [base, assets, , , vehicleAtlas, packVehicleAtlas] = await Promise.all([
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
       (shot || params.day || params.cab) && loadLibrary(quality.propAtlas),
       shot && loadVehicleAtlas(quality),
+      shot && loadPackAtlas("vehicles", quality),
     ]);
   } finally {
     releaseKtx2();
@@ -183,12 +186,14 @@ async function start(): Promise<void> {
     shot &&
     capture &&
     vehicleAtlas &&
+    packVehicleAtlas &&
     capture.cameraActors(
       shot,
       world,
       city.roads,
       quality,
       vehicleAtlas,
+      packVehicleAtlas,
       createPersonaKit(quality.propAtlas),
       events,
       stage.camera.position,

@@ -22,6 +22,7 @@ import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
+import { loadPackAtlas } from "../render/packAtlas.ts";
 import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { Plates } from "../render/plates.ts";
@@ -109,6 +110,7 @@ export interface LoadedLevel {
   events: readonly CityEvent[];
   assets: CityAssets;
   vehicleAtlas: Texture;
+  packVehicleAtlas: Texture;
   quality: QualityProfile;
   dressed: boolean;
   pack: BakedCityPack | undefined;
@@ -198,6 +200,7 @@ export async function loadLevel(
             loadLibrary(quality.propAtlas),
             loadFacadeTiles(quality.facadeTile),
             cachedVehicleAtlas(quality),
+            loadPackAtlas("vehicles", quality),
           ]),
           "Cabs washed and waxed",
         ),
@@ -207,7 +210,7 @@ export async function loadLevel(
     const pack = packTimed.value;
     const day = dayTimed?.value;
     const assets = assetsTimed.value;
-    const [, , vehicleAtlas] = libraryTimed.value;
+    const [, , vehicleAtlas, packVehicleAtlas] = libraryTimed.value;
     if (!pack) {
       if (import.meta.env.DEV) {
         console.warn(
@@ -237,6 +240,7 @@ export async function loadLevel(
       events,
       assets,
       vehicleAtlas,
+      packVehicleAtlas,
       quality,
       dressed,
       pack,
@@ -350,7 +354,7 @@ export class LevelScene {
   private disposed = false;
 
   constructor(
-    { city, events, assets, vehicleAtlas, quality, dressed, pack }: LoadedLevel,
+    { city, events, assets, vehicleAtlas, packVehicleAtlas, quality, dressed, pack }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
     options: { standby?: boolean } = {},
@@ -394,6 +398,7 @@ export class LevelScene {
       quality.fullCabBuilds,
       quality.trafficWheelRange,
       vehicleAtlas,
+      packVehicleAtlas,
       kit,
       events,
       this.cityView.streetLife.grid,

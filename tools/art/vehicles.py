@@ -870,17 +870,14 @@ class Car:
     rear_axle: float
     paint: str
     top: list
-    cabin: list | None
+    cabin: list
     doors: list
     pillars: list
     tail: tuple
-    screen: tuple | None = None
-    window_rear: float | None = None
     tyre_width: float = 0.3
     bottom: float = 0.3
     round_lamps: bool = False
     chrome: bool = False
-    rails: bool = False
     sign: bool = False
     sign_color: str = "#FFD23F"
 
@@ -906,15 +903,13 @@ class Car:
 
     @property
     def windscreen(self):
-        return self.screen or (self.cabin[0], self.cabin[1])
+        return self.cabin[0], self.cabin[1]
 
     @property
     def base_half(self):
-        return self.half_width - 0.1 if self.cabin else self.half_width
+        return self.half_width - 0.1
 
     def glass_half(self, z):
-        if not self.cabin:
-            return self.half_width
         low, high = self.cabin[0][1], self.cabin[1][1]
         return self.base_half - CABIN_TAPER * (z - low) / (high - low)
 
@@ -986,8 +981,6 @@ def side_marks(c):
             marks.append((x, max(c.bottom + 0.06, c.arch_at(x) + 0.05), x, c.top_at(x) - 0.05, SHUT))
         handle = c.top_at(rear + 0.16) - 0.15
         marks.append((rear + 0.08, handle, rear + 0.24, handle + 0.04, 0.4))
-    if not c.cabin:
-        marks.append((x0, 0.78, x1, 0.86, 0.45))
     return (x0, z0, x1, z1), marks
 
 
@@ -1010,14 +1003,14 @@ def screen(c, body, mats, base, top, facing):
 
 def side_glass(c, body, mats):
     front_base, front_top = c.windscreen
-    low = max(front_base[1], c.cabin[3][1] if c.cabin else 0) + 0.1
+    low = max(front_base[1], c.cabin[3][1]) + 0.1
     high = front_top[1] - 0.1
 
     def front_edge(z):
         return along(front_base, front_top, z) - 0.1
 
     def rear_edge(z):
-        return c.window_rear if c.window_rear is not None else along(c.cabin[3], c.cabin[2], z) + 0.1
+        return along(c.cabin[3], c.cabin[2], z) + 0.1
 
     edges = [(front_edge, None)]
     for pillar in c.pillars:
@@ -1039,18 +1032,6 @@ def cabin_shell(c):
         v.co.y = math.copysign(c.glass_half(v.co.z), v.co.y)
     bevel_edges(bm, list(bm.edges), CABIN_CHAMFER, 2)
     return bm
-
-
-def rear_glass(c, body, mats):
-    if c.cabin:
-        screen(c, body, mats, c.cabin[3], c.cabin[2], -1)
-        return
-    x = -c.end - GLASS_LIFT
-    for u0, u1 in ((0.08, c.half_width - 0.15), (0.15 - c.half_width, -0.08)):
-        body.add(decal((x, 0, 0), (0, -1, 0), (0, 0, 1), rect(u0, 1.45, u1, 2.1)), mats["glazing"], fit("glass"))
-    split = rect(-0.02, c.bottom + 0.12, 0.02, c.frame[3] - 0.1)
-    body.add(decal((x, 0, 0), (0, -1, 0), (0, 0, 1), split), mats["trim"], fit("dark"))
-    body.add(box((0.04, 0.5, 0.06), (-c.end - 0.015, 0, c.frame[3] - 0.18)), mats["light_brake"], fit("tail"))
 
 
 def nose_and_tail(c, body, mats):
@@ -1096,13 +1077,6 @@ def cabin_fittings(c, body, mats):
     body.add(box((0.2, (c.half_width - 0.3) * 2, 0.15), (x - 0.4, 0, z + 0.06)), mats["interior"])
     for y in (c.half_width - 0.5, -(c.half_width - 0.5)):
         body.add(box((0.12, 0.4, 0.4), (x - 1.2, y, z + 0.16)), mats["interior"])
-    if c.rails:
-        roof, half = c.cabin[1][1], c.glass_half(c.cabin[1][1]) - 0.12
-        front, rear = c.cabin[1][0] - 0.15, c.cabin[2][0] + 0.15
-        for y in (half, -half):
-            body.add(beam((rear, y, roof + 0.06), (front, y, roof + 0.06), 0.035), mats["trim"])
-            for x in (front - 0.05, rear + 0.05):
-                body.add(box((0.06, 0.035, 0.06), (x, y, roof + 0.03)), mats["trim"])
     if c.sign:
         roof, x = c.cabin[1][1], (c.cabin[1][0] + c.cabin[2][0]) / 2
         body.add(box((0.18, 0.4, 0.05), (x, 0, roof + 0.025)), mats["trim"])
@@ -1155,11 +1129,10 @@ def car(name, c):
     body.add(profile(outline, c.half_width, bevel=CHAMFER), mats["paint"], arches)
     for axle in (c.rear_axle, c.front_axle):
         body.add(well(axle, c.wheel_radius, c.arch - 0.005, b, c.half_width - 0.06, ARCH_STEPS), mats["tyre"])
-    if c.cabin:
-        body.add(cabin_shell(c), mats["paint"])
+    body.add(cabin_shell(c), mats["paint"])
     screen(c, body, mats, *c.windscreen, 1)
     side_glass(c, body, mats)
-    rear_glass(c, body, mats)
+    screen(c, body, mats, c.cabin[3], c.cabin[2], -1)
     nose_and_tail(c, body, mats)
     mirrors(c, body, mats)
     cabin_fittings(c, body, mats)
@@ -1169,76 +1142,6 @@ def car(name, c):
 
 
 TRAFFIC = {
-    "sedan": Car(
-        length=4.5,
-        half_width=0.95,
-        wheel_radius=0.35,
-        front_axle=1.45,
-        rear_axle=-1.38,
-        paint="#E2231A",
-        top=[(2.35, 0.76), (2.21, 0.82), (0.85, 0.92), (-1.5, 0.96), (-2.25, 0.94), (-2.35, 0.86)],
-        cabin=[(0.9, 0.9), (0.15, 1.69), (-0.85, 1.69), (-1.6, 0.93)],
-        doors=[(0.8, -0.25), (-0.25, -1.3)],
-        pillars=[-0.25],
-        tail=(0.72, 0.14),
-    ),
-    "hatchback": Car(
-        length=3.6,
-        half_width=0.92,
-        wheel_radius=0.36,
-        front_axle=1.12,
-        rear_axle=-1.12,
-        paint="#2F6FE0",
-        top=[(1.9, 0.82), (1.76, 0.9), (0.85, 1.0), (-1.75, 1.06), (-1.9, 0.98)],
-        cabin=[(0.9, 0.98), (0.25, 1.85), (-0.7, 1.82), (-1.84, 1.04)],
-        doors=[(0.85, -0.15), (-0.15, -0.95)],
-        pillars=[-0.15],
-        tail=(0.82, 0.18),
-    ),
-    "van": Car(
-        length=4.7,
-        half_width=1.0,
-        wheel_radius=0.4,
-        front_axle=1.55,
-        rear_axle=-1.5,
-        paint="#F2F2F2",
-        top=[(2.45, 0.92), (2.32, 1.08), (1.72, 1.24), (1.0, 2.3), (0.86, 2.41), (-2.38, 2.41), (-2.45, 2.32)],
-        cabin=None,
-        screen=((1.72, 1.24), (1.0, 2.3)),
-        window_rear=0.42,
-        doors=[(1.15, 0.35), (0.2, -1.0)],
-        pillars=[],
-        tail=(0.9, 0.36),
-        tyre_width=0.32,
-    ),
-    "estate": Car(
-        length=4.5,
-        half_width=0.95,
-        wheel_radius=0.36,
-        front_axle=1.45,
-        rear_axle=-1.38,
-        paint="#19B5A5",
-        top=[(2.35, 0.76), (2.21, 0.82), (0.85, 0.94), (-2.27, 0.99), (-2.35, 0.92)],
-        cabin=[(0.9, 0.92), (0.15, 1.66), (-2.12, 1.66), (-2.3, 0.98)],
-        doors=[(0.8, -0.25), (-0.25, -1.3)],
-        pillars=[-0.25, -1.35],
-        tail=(0.76, 0.2),
-        rails=True,
-    ),
-    "compact": Car(
-        length=3.2,
-        half_width=0.85,
-        wheel_radius=0.34,
-        front_axle=0.98,
-        rear_axle=-0.98,
-        paint="#8A4FD8",
-        top=[(1.7, 0.84), (1.6, 0.94), (1.22, 1.02), (-1.66, 1.04), (-1.7, 0.98)],
-        cabin=[(1.25, 1.0), (0.62, 1.77), (-1.5, 1.77), (-1.62, 1.02)],
-        doors=[(1.0, -0.4)],
-        pillars=[-0.55],
-        tail=(0.8, 0.18),
-        round_lamps=True,
-    ),
     "blackcab": Car(
         length=4.3,
         half_width=0.97,
@@ -1385,6 +1288,10 @@ def build():
         root = vehicle(name, shape)
         bake_kit_ao(root)
         export([root], f"{name}.glb")
+    build_traffic()
+
+
+def build_traffic():
     reset_scene()
     clear_materials()
     traffic = [car(name, spec) for name, spec in TRAFFIC.items()]
