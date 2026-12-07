@@ -125,14 +125,14 @@ describe("PlateTrack", () => {
 describe("PlateTrack back to back", () => {
   const anchor = { x: 1, y: 2, z: 0 };
 
-  it("lets the old plate leave before the next pops", () => {
+  it("lets the old plate leave first", () => {
     const track = new PlateTrack();
     track.raise(text("dropoff"), anchor, 0);
     track.raise(text("pickup"), anchor, 1);
     expect(track.current(1 + FORCED_LEAVE / 2)?.text.kind).toBe("dropoff");
   });
 
-  it("shrinks the old plate to nothing as it hands over", () => {
+  it("shrinks the old plate to nothing", () => {
     const track = new PlateTrack();
     track.raise(text("dropoff"), anchor, 0);
     track.raise(text("pickup"), anchor, 1);
@@ -148,7 +148,7 @@ describe("PlateTrack back to back", () => {
     expect(late).toBeLessThan(0.2);
   });
 
-  it("pops the next plate once the old one is gone", () => {
+  it("pops the next plate after the old one", () => {
     const track = new PlateTrack();
     track.raise(text("dropoff"), anchor, 0);
     track.raise(text("pickup"), anchor, 1);
@@ -157,7 +157,7 @@ describe("PlateTrack back to back", () => {
     expect(next?.born).toBeCloseTo(1 + FORCED_LEAVE);
   });
 
-  it("keeps only the newest of several waiting plates", () => {
+  it("keeps only the newest waiting plate", () => {
     const track = new PlateTrack();
     track.raise(text("dropoff"), anchor, 0);
     track.raise(text("pickup"), anchor, 1);
@@ -166,7 +166,7 @@ describe("PlateTrack back to back", () => {
     expect(track.current(1.3)?.born).toBeCloseTo(1 + FORCED_LEAVE);
   });
 
-  it("does not wait for a plate already leaving", () => {
+  it("does not wait for a leaving plate", () => {
     const track = new PlateTrack();
     track.raise(text("pickup"), anchor, 0);
     const end = PLATE_SECONDS.pickup;
@@ -200,7 +200,7 @@ describe("fitText", () => {
   });
 
   describe("with the longest landmark name in London", () => {
-    it("stops at the size floor and cuts with an ellipsis", () => {
+    it("stops at the size floor with an ellipsis", () => {
       const fitted = fitText(measure, LONGEST, 410, 44, 30);
       expect(fitted.size).toBe(30);
       expect(fitted.text.endsWith("…")).toBe(true);
@@ -260,14 +260,14 @@ describe("Plates font loading", () => {
     vi.unstubAllGlobals();
   });
 
-  it("gives up waiting for the font after the timeout", async () => {
+  it("gives up waiting for the font", async () => {
     const plates = new Plates(false);
     const ready = plates.prepare();
     await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
     await expect(ready).resolves.toHaveLength(1);
   });
 
-  it("paints a full placeholder for the warm pass", async () => {
+  it("paints a full warm-up placeholder", async () => {
     const plates = new Plates(false);
     const ready = plates.prepare();
     await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
@@ -329,7 +329,7 @@ describe("platePlacement", () => {
     expect(ndc(top, view).y).toBeLessThanOrEqual(1);
   });
 
-  it("brings a marker behind the camera into view", () => {
+  it("brings a marker behind the eye into view", () => {
     const view = camera();
     const placed = platePlacement(marker(-8), view);
     const point = ndc(placed.position, view);
@@ -338,7 +338,7 @@ describe("platePlacement", () => {
     expect(Math.abs(point.y)).toBeLessThanOrEqual(1);
   });
 
-  it("takes the same share of the screen up close", () => {
+  it("takes the same screen share up close", () => {
     const view = camera();
     const share = (distance: number) => platePlacement(marker(distance), view).height / distance;
     expect(share(6)).toBeCloseTo(share(10));

@@ -81,7 +81,7 @@ describe("Particles drawing", () => {
     });
   });
 
-  describe("when emitted without an update before the render", () => {
+  describe("when emitted before the frame's update", () => {
     it("is already drawn", () => {
       const particles = new Particles(4);
       particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", 1);

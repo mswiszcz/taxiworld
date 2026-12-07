@@ -81,7 +81,7 @@ describe("beaconSolidGeometry", () => {
     }
   });
 
-  it("sways only the cloth, more toward its free edge", () => {
+  it("sways only the cloth, most at its edge", () => {
     const sway = beaconSolidGeometry(RADIUS, 24).getAttribute("sway");
     const values = Array.from({ length: sway.count }, (_, i) => sway.getX(i));
     expect(Math.min(...values)).toBe(0);
@@ -106,7 +106,7 @@ describe("motionTime", () => {
 });
 
 describe("columnFade", () => {
-  it("hides the column once the camera is in the zone", () => {
+  it("hides the column inside the zone", () => {
     expect(columnFade(RADIUS, RADIUS)).toBe(0);
     expect(columnFade(0, RADIUS)).toBe(0);
   });
@@ -136,7 +136,7 @@ describe("beaconColumnGeometry", () => {
     expect(geometry.boundingBox!.max.y).toBe(COLUMN_HEIGHT);
   });
 
-  it("stays a strong translucent beam at the top", () => {
+  it("stays a strong beam at the top", () => {
     const position = geometry.getAttribute("position");
     const top = Array.from({ length: color.count }, (_, i) => i).filter(
       (i) => position.getY(i) === COLUMN_HEIGHT,

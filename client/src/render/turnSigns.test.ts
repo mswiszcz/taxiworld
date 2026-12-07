@@ -26,7 +26,7 @@ describe("routeLevels", () => {
     expect(level(60)).toBe(0);
   });
 
-  it("stays on the deck when the route starts on it", () => {
+  it("stays on the deck of a deck start", () => {
     const level = routeLevels(deckRoute, groundAt, BRIDGE.deck);
     expect(level(20)).toBe(BRIDGE.deck);
   });
@@ -36,7 +36,7 @@ describe("routeLevels", () => {
     expect(level(55)).toBe(0);
   });
 
-  it("gives the start height on a one point route", () => {
+  it("gives the start height on one point", () => {
     expect(routeLevels([[0, 0]], groundAt, 3)(10)).toBe(3);
   });
 });

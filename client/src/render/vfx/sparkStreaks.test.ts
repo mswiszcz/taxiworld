@@ -34,7 +34,7 @@ describe("SparkStreaks", () => {
     });
   });
 
-  describe("when emitted without an update before the render", () => {
+  describe("when emitted before the frame's update", () => {
     it("is already drawn", () => {
       const streaks = new SparkStreaks(10);
       streaks.emit(0, 1, 0, 5, 2, 0, 0.3, 0);
@@ -82,7 +82,7 @@ describe("SparkStreaks", () => {
       expect(lengthOf(streaks, 0)).toBeLessThan(fresh / 2);
     });
 
-    it("falls under gravity and dies on the ground", () => {
+    it("falls under gravity, dies on the ground", () => {
       const streaks = new SparkStreaks(10);
       streaks.emit(0, 0.3, 0, 0, 0, 0, 5, 0);
       for (let t = 0; t < 1; t += STEP) streaks.update(STEP);
@@ -100,7 +100,7 @@ describe("SparkStreaks", () => {
   });
 
   describe("when the pool is full", () => {
-    it("recycles the oldest spark instead of growing", () => {
+    it("recycles the oldest spark", () => {
       const streaks = new SparkStreaks(3);
       for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
