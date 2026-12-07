@@ -259,6 +259,18 @@
       "assets": ["bench.glb", "bin.glb", "bollard.glb", "lamp_post.glb"],
       "trisPerRoot": 800
     },
+    "pack dressing": {
+      "assets": ["a_board.glb", "barrel.glb", "cafe_set.glb", "crate_stack.glb", "parasol.glb"],
+      "trisPerRoot": 400
+    },
+    "pack plant": {
+      "assets": ["bush.glb", "hedge.glb"],
+      "trisPerRoot": 200
+    },
+    "pack rail": {
+      "assets": ["guard_rail.glb"],
+      "trisPerRoot": 260
+    },
     "pack tree": {
       "assets": ["tree_autumn.glb", "tree_round.glb", "tree_small.glb", "tree_tall.glb"],
       "trisPerRoot": 1200
@@ -273,7 +285,7 @@
       "trisPerRoot": 200
     },
     "plant prop": {
-      "assets": ["bush.glb", "flower_planter.glb", "hedge.glb"],
+      "assets": ["flower_planter.glb"],
       "trisPerRoot": 120
     },
     "signal": {
@@ -283,10 +295,6 @@
     "signal lamp": {
       "assets": ["signal_amber.glb", "signal_green.glb", "signal_red.glb"],
       "trisPerRoot": 8
-    },
-    "guard rail": {
-      "assets": ["guard_rail.glb"],
-      "trisPerRoot": 60
     },
     "street sign": {
       "assets": ["street_sign.glb"],
@@ -299,26 +307,6 @@
     "bike rack": {
       "assets": ["bike_rack.glb"],
       "trisPerRoot": 60
-    },
-    "cafe set": {
-      "assets": ["cafe_set.glb"],
-      "trisPerRoot": 120
-    },
-    "parasol": {
-      "assets": ["parasol.glb"],
-      "trisPerRoot": 60
-    },
-    "a-board": {
-      "assets": ["a_board.glb"],
-      "trisPerRoot": 16
-    },
-    "crate stack": {
-      "assets": ["crate_stack.glb"],
-      "trisPerRoot": 64
-    },
-    "barrel": {
-      "assets": ["barrel.glb"],
-      "trisPerRoot": 56
     },
     "flower cart": {
       "assets": ["flower_cart.glb"],
