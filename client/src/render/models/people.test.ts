@@ -339,6 +339,30 @@ describe("dressedPerson", () => {
     });
   });
 
+  describe("without colours of its own", () => {
+    const people = looks.map((look) => dressedPerson(look, undefined));
+    const apart = (a: number, b: number) =>
+      Math.hypot(...[16, 8, 0].map((shift) => ((a >> shift) & 255) - ((b >> shift) & 255)));
+
+    it("never dresses the top in the skin's colour", () => {
+      expect(Math.min(...people.map(({ skin, top }) => apart(skin, top)))).toBeGreaterThan(55);
+    });
+
+    it("never dresses the bottom in the skin's colour", () => {
+      expect(Math.min(...people.map(({ skin, bottom }) => apart(skin, bottom)))).toBeGreaterThan(
+        55,
+      );
+    });
+
+    it("never matches the top to the bottom", () => {
+      expect(Math.min(...people.map(({ top, bottom }) => apart(top, bottom)))).toBeGreaterThan(25);
+    });
+
+    it("still wears every top of the palette", () => {
+      expect(new Set(people.map(({ top }) => top)).size).toBe(TOP_HEX.length);
+    });
+  });
+
   describe("with a figure that has no hair zone", () => {
     it("gives its own look a natural hair colour", () => {
       const bald = { skin: own.skin, top: own.top, bottom: own.bottom };

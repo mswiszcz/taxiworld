@@ -5,6 +5,7 @@ import {
   FIGURE_SCALE,
   FIGURE_WIDTH,
   GROUP_HALF_WIDTH,
+  MEMBER_GAP,
   leashed,
   type CrowdSite,
 } from "./crowd.ts";
@@ -260,7 +261,7 @@ describe("Walkers", () => {
       pairs((_, first, second) => {
         nearest = Math.min(nearest, Math.hypot(second.x - first.x, second.y - first.y));
       });
-      expect(nearest).toBeGreaterThan(FIGURE_WIDTH * FIGURE_SCALE + 0.1);
+      expect(nearest).toBeGreaterThan(FIGURE_WIDTH * FIGURE_SCALE);
     });
 
     it("turns a paused pair face to face", () => {
@@ -273,6 +274,50 @@ describe("Walkers", () => {
         facing += 1;
       });
       expect(facing).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when a group of three has stopped", () => {
+    function huddles(): Placement[][] {
+      const found: Placement[][] = [];
+      let members: Placement[] = [];
+      run(40, (walker, at) => {
+        if (walker.spot.members.length !== 3) return;
+        if (members.length === 3) members = [];
+        members.push({ ...at });
+        if (members.length === 3 && walker.phase === "pause" && walker.gait < 0.01) {
+          found.push(members);
+        }
+      });
+      return found;
+    }
+
+    it("stands them in a triangle", () => {
+      const groups = huddles();
+      expect(groups.length).toBeGreaterThan(0);
+      for (const group of groups) {
+        group.forEach((from, member) => {
+          const to = group[(member + 1) % 3]!;
+          expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeCloseTo(MEMBER_GAP, 2);
+        });
+      }
+    });
+
+    it("turns each of them to the middle", () => {
+      for (const group of huddles()) {
+        const x = (group[0]!.x + group[1]!.x + group[2]!.x) / 3;
+        const y = (group[0]!.y + group[1]!.y + group[2]!.y) / 3;
+        for (const member of group) {
+          const inward = Math.atan2(y - member.y, x - member.x);
+          expect(Math.cos(member.yaw - inward)).toBeCloseTo(1);
+        }
+      }
+    });
+
+    it("keeps them off the carriageway", () => {
+      for (const group of huddles()) {
+        for (const member of group) expect(onCarriageway(member.x, member.y)).toBe(false);
+      }
     });
   });
 

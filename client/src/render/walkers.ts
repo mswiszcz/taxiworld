@@ -57,6 +57,8 @@ const PAUSE_SPAN = 3;
 const LEG_MIN = 4;
 const LEG_SPAN = 16;
 const ZEBRA_KEEPOUT = 6;
+const HUDDLE_DEPTH = (MEMBER_GAP * Math.sqrt(3)) / 2;
+const HUDDLE_FACING = 0.2;
 const ZEBRA_SPREAD = ZEBRA_LENGTH - 2 * GROUP_HALF_WIDTH;
 const RECULL_DISTANCE = 8;
 const GAIT_RATE = 6;
@@ -102,9 +104,15 @@ export class Walkers {
       out.yaw = Math.atan2(-lane.side * seg.tx, lane.side * seg.ty);
       return out;
     }
-    this.crowd.point(lane.segment, walker.s + lateral, lane.side * lane.out, out);
+    const huddle = walker.spot.members.length === 3 ? 1 - walker.gait : 0;
+    const depth = (lateral === 0 ? -2 : 1) * (HUDDLE_DEPTH / 3) * huddle;
+    const along = walker.s + lateral * (1 - huddle / 2);
+    this.crowd.point(lane.segment, along, lane.side * (lane.out + depth), out);
     const toward = walker.phase === "pause" && lateral !== 0 ? -Math.sign(lateral) : walker.dir;
     out.yaw = Math.atan2(toward * seg.ty, toward * seg.tx);
+    if (walker.phase !== "pause" || huddle < HUDDLE_FACING) return out;
+    const centre = this.crowd.point(lane.segment, walker.s, lane.side * lane.out, this.centre);
+    out.yaw = Math.atan2(centre.y - out.y, centre.x - out.x);
     return out;
   }
 

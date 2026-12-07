@@ -68,18 +68,36 @@ export function packedColour(hex: string): number {
   return colour.set(hex).getHex();
 }
 
-function picked(palette: readonly string[], random: () => number): number {
-  return packedColour(palette[Math.floor(random() * palette.length)]!);
+const SKINS = SKIN_TONES.map(packedColour);
+const HAIRS = NATURAL_HAIR.map(packedColour);
+const TOPS = TOP_HEX.map(packedColour);
+const BOTTOMS = BOTTOM_HEX.map(packedColour);
+const SKIN_CONTRAST = 60;
+const OUTFIT_CONTRAST = 30;
+
+function picked(palette: readonly number[], random: () => number): number {
+  return palette[Math.floor(random() * palette.length)]!;
+}
+
+function apart(a: number, b: number): number {
+  return Math.hypot(
+    ((a >> 16) & 255) - ((b >> 16) & 255),
+    ((a >> 8) & 255) - ((b >> 8) & 255),
+    (a & 255) - (b & 255),
+  );
 }
 
 export function dressedPerson(look: number, own: OwnColours | undefined): ZoneColours {
   const random = mulberry32(look);
-  const person = {
-    skin: picked(SKIN_TONES, random),
-    hair: picked(NATURAL_HAIR, random),
-    top: picked(TOP_HEX, random),
-    bottom: picked(BOTTOM_HEX, random),
-  };
+  const skin = picked(SKINS, random);
+  const hair = picked(HAIRS, random);
+  const clothes = (colour: number) => apart(colour, skin) > SKIN_CONTRAST;
+  const top = picked(TOPS.filter(clothes), random);
+  const bottom = picked(
+    BOTTOMS.filter((colour) => clothes(colour) && apart(colour, top) > OUTFIT_CONTRAST),
+    random,
+  );
+  const person = { skin, hair, top, bottom };
   if (!own || random() >= OWN_SHARE) return person;
   for (const zone of ["skin", "hair", "top", "bottom"] as const) {
     if (own[zone]) person[zone] = packedColour(own[zone]);
