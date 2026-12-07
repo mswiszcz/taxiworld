@@ -27,6 +27,14 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 
 7. **Texture route (lead, from design recon):** the client samples the pack's own atlases (Route A). `client/src/render/packAtlas.ts` loads `textures/pack_<vehicles|characters|props>-<1024|512>.ktx2` (UASTC). Re-baking into our 25–320 px cells would lose the pack's detail. Paint becomes a white `paint_body` material re-pointed at a white texel, so the runtime tint still works (the A–D variant textures differ in 47 % of texels, so they are no paint mask).
 
+## Trial feedback (2026-12-07, user)
+
+- Cars: windows must look like the previous cars' windows.
+- Crowd: brighten the textures, add variety (12 figures, per-person clothing tint).
+- Trees: bring back the old colours by recolouring.
+- Props: pack quality is better; keep replacing (café chairs and other elements). London-specific props (phone box, post box, bus stop, street sign, traffic lights, Thames boats, pier, gulls) stay ours.
+- `pack_props` and `pack_characters` stay separate files: the characters atlas gets its own colour grade.
+
 ## Open
 
 - Fare colour: customers no longer wear the fare colour on their shirt (rule 6); ring and marker carry it.
