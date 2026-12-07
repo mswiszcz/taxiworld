@@ -2,9 +2,13 @@
 
 `CELLS` is the one source of the cell rectangles (pixels, origin bottom-left, as UVs run) that
 tools/art/vehicles.py maps into. White means unchanged, darker texels draw lines. Every cell is surrounded by a
-`GUTTER` of its own edge texels, so mip-maps and the 256 px sheet do not bleed one cell into the next.
+`GUTTER` of its own edge texels, so mip-maps do not bleed one cell into the next.
 
-`write(sides, png, textures)` draws the sheet, saves the lossless PNG and encodes `vehicles-512.ktx2` and
+Each KTX2 size is drawn natively from the same cells, scaled by `size / SIZE`, with every line snapped to whole
+texels and at least `LINE` (512) or `THIN` (256) texels wide: a downscaled sheet turns 3 texel lines into a dark
+texel and a grey ghost beside it.
+
+`write(sides, png, textures)` draws both sheets, saves the lossless 512 px PNG and encodes `vehicles-512.ktx2` and
 `vehicles-256.ktx2` through tools/art/ktx2.sh. `sides` maps a car to its side panel: the frame (x0, z0, x1, z1)
 in metres that its side cell spans, and dark marks (x0, z0, x1, z1, value) in the same metres.
 """
@@ -13,11 +17,13 @@ import math
 import os
 import struct
 import subprocess
+import tempfile
 import zlib
 
 SIZE = 512
 GUTTER = 4
 LINE = 3
+THIN = 2
 KTX2_SIZES = (512, 256)
 KTX2_ENCODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ktx2.sh")
 
@@ -57,65 +63,70 @@ def centre(cell):
 
 
 class Sheet:
-    def __init__(self):
-        self.grey = bytearray([255]) * (SIZE * SIZE)
+    def __init__(self, size=SIZE):
+        self.size = size
+        self.line = LINE if size >= SIZE else THIN
+        self.gutter = GUTTER * size // SIZE
+        self.grey = bytearray([255]) * (size * size)
+
+    def cell(self, name):
+        return tuple(v * self.size // SIZE for v in CELLS[name])
 
     def fill(self, cell, value, s0=0.0, t0=0.0, s1=1.0, t1=1.0):
-        """Fills a part of a cell, at least `LINE` texels thick each way."""
-        x, y, w, h = CELLS[cell]
+        """Fills a part of a cell, at least `self.line` texels thick each way."""
+        x, y, w, h = self.cell(cell)
         x0, x1 = self.span(x, w, s0, s1)
         y0, y1 = self.span(y, h, t0, t1)
         shade = round(value * 255)
         for row in range(y0, y1):
-            self.grey[row * SIZE + x0 : row * SIZE + x1] = bytes([shade]) * (x1 - x0)
+            self.grey[row * self.size + x0 : row * self.size + x1] = bytes([shade]) * (x1 - x0)
 
-    @staticmethod
-    def span(start, length, a, b):
+    def span(self, start, length, a, b):
         a, b = sorted((min(max(a, 0.0), 1.0), min(max(b, 0.0), 1.0)))
         lo, hi = start + round(a * length), start + round(b * length)
-        if hi - lo < LINE:
+        if hi - lo < self.line:
             mid = (lo + hi) // 2
-            lo = min(max(mid - LINE // 2, start), start + length - LINE)
-            hi = lo + LINE
+            lo = min(max(mid - self.line // 2, start), start + length - self.line)
+            hi = lo + self.line
         return lo, hi
 
     def paint(self, cell, shade):
         """Sets every texel of a cell to shade(s, t)."""
-        x, y, w, h = CELLS[cell]
+        x, y, w, h = self.cell(cell)
         for row in range(h):
             for col in range(w):
-                self.grey[(y + row) * SIZE + x + col] = round(shade((col + 0.5) / w, (row + 0.5) / h) * 255)
+                self.grey[(y + row) * self.size + x + col] = round(shade((col + 0.5) / w, (row + 0.5) / h) * 255)
 
     def border(self, cell, value):
         for s0, t0, s1, t1 in ((0, 0, 1, 0), (0, 1, 1, 1), (0, 0, 0, 1), (1, 0, 1, 1)):
             self.fill(cell, value, s0, t0, s1, t1)
 
     def gutters(self):
-        for x, y, w, h in CELLS.values():
+        n, g = self.size, self.gutter
+        for x, y, w, h in map(self.cell, CELLS):
             for row in range(y, y + h):
-                left, right = self.grey[row * SIZE + x], self.grey[row * SIZE + x + w - 1]
-                for k in range(1, GUTTER + 1):
-                    self.grey[row * SIZE + x - k] = left
-                    self.grey[row * SIZE + x + w - 1 + k] = right
-            for k in range(1, GUTTER + 1):
-                below, above = (y - k) * SIZE, (y + h - 1 + k) * SIZE
-                self.grey[below + x - GUTTER : below + x + w + GUTTER] = self.grey[
-                    y * SIZE + x - GUTTER : y * SIZE + x + w + GUTTER
-                ]
-                self.grey[above + x - GUTTER : above + x + w + GUTTER] = self.grey[
-                    (y + h - 1) * SIZE + x - GUTTER : (y + h - 1) * SIZE + x + w + GUTTER
+                left, right = self.grey[row * n + x], self.grey[row * n + x + w - 1]
+                for k in range(1, g + 1):
+                    self.grey[row * n + x - k] = left
+                    self.grey[row * n + x + w - 1 + k] = right
+            for k in range(1, g + 1):
+                below, above = (y - k) * n, (y + h - 1 + k) * n
+                self.grey[below + x - g : below + x + w + g] = self.grey[y * n + x - g : y * n + x + w + g]
+                self.grey[above + x - g : above + x + w + g] = self.grey[
+                    (y + h - 1) * n + x - g : (y + h - 1) * n + x + w + g
                 ]
 
     def png(self, path):
+        n = self.size
         rows = b"".join(
-            b"\x00" + bytes(v for g in self.grey[row * SIZE : (row + 1) * SIZE] for v in (g, g, g))
-            for row in reversed(range(SIZE))
+            b"\x00" + bytes(v for g in self.grey[row * n : (row + 1) * n] for v in (g, g, g))
+            for row in reversed(range(n))
         )
 
         def chunk(kind, data):
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-        header = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 2, 0, 0, 0)
+        header = struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0)
         with open(path, "wb") as file:
             file.write(b"\x89PNG\r\n\x1a\n")
             file.write(chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
@@ -165,8 +176,8 @@ def lens(s, t):
     return 0.72
 
 
-def draw(sides):
-    sheet = Sheet()
+def draw(sides, size=SIZE):
+    sheet = Sheet(size)
     for name, (frame, marks) in sides.items():
         side(sheet, f"side_{name}", frame, marks)
     sheet.fill("dark", 0.15)
@@ -204,8 +215,10 @@ def draw(sides):
 def write(sides, png, textures):
     os.makedirs(os.path.dirname(png), exist_ok=True)
     os.makedirs(textures, exist_ok=True)
-    draw(sides).png(png)
-    for size in KTX2_SIZES:
-        path = os.path.join(textures, f"vehicles-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "color", png, path, str(size)], check=True)
-        print(f"wrote {path} ({os.path.getsize(path)} bytes)")
+    with tempfile.TemporaryDirectory() as scratch:
+        for size in KTX2_SIZES:
+            source = png if size == SIZE else os.path.join(scratch, f"vehicles-{size}.png")
+            draw(sides, size).png(source)
+            path = os.path.join(textures, f"vehicles-{size}.ktx2")
+            subprocess.run([KTX2_ENCODER, "color", source, path], check=True)
+            print(f"wrote {path} ({os.path.getsize(path)} bytes)")

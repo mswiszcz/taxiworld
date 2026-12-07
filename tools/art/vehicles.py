@@ -1174,7 +1174,7 @@ def bus():
         "chrome": material("chrome", "#E3E7EC", 0.2, 0.85),
         "light_head": material("light_head", "#FFF6D8", 0.3, emission="#FFF0C0", strength=1.5),
         "light_brake": material("light_brake", "#C0101A", 0.4, emission="#FF2A2A", strength=0.3),
-        "display": material("bus_display", "#1B1B1F", 0.4, emission="#FFB21A", strength=0.4),
+        "display": material("bus_display", "#FFB21A", 0.4, emission="#FFB21A", strength=0.4),
         "plate": material("plate", "#F4F1E6", 0.5),
         "tyre": material("tyre", "#1A1A1C", 0.95),
         "rim": material("rim", "#C8CDD3", 0.35, 0.6),
