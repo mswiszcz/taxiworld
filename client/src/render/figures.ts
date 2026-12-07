@@ -1,11 +1,12 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
 import { FIGURE_SCALE } from "./crowd.ts";
 import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
-import { InstanceLayer, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
-import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
+import { InstanceLayer, NO_FACE, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
+import { crowdDepthMaterial, crowdFaceMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
 import {
   PEDESTRIAN_VARIANTS,
+  crowdFace,
   figureGeometry,
   packedColour,
   personColours,
@@ -42,11 +43,13 @@ export function dressed(
 export function figureLayer(
   parent: Object3D,
   geometry: BufferGeometry,
-  shadows: { cast: boolean; receive?: boolean },
+  shadows: { cast: boolean; receive?: boolean; faced?: boolean },
   name?: string,
 ): InstanceLayer {
-  return new InstanceLayer(parent, geometry, crowdMaterial, {
+  const faced = shadows.faced ?? false;
+  return new InstanceLayer(parent, geometry, faced ? crowdFaceMaterial : crowdMaterial, {
     zoned: true,
+    faced,
     castShadow: shadows.cast,
     receiveShadow: shadows.receive ?? false,
     depthMaterial: crowdDepthMaterial,
@@ -76,7 +79,7 @@ export class Figures {
       const far = figureGeometry(variant, "far");
       return {
         geometries: [near, far],
-        near: figureLayer(parent, near, { cast: true }),
+        near: figureLayer(parent, near, { cast: true, faced: true }),
         far: figureLayer(parent, far, { cast: false }),
       };
     });
@@ -109,6 +112,9 @@ export class Figures {
       this.base,
       dressed(figure.variant, figure.look, figure.top, this.colours),
       motionRows(this.table, motion, this.rows),
+      detail === "near" && figure.top === undefined
+        ? crowdFace(figure.variant, figure.look)
+        : NO_FACE,
     );
   }
 

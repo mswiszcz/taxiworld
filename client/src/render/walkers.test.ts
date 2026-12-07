@@ -1,5 +1,6 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { Road } from "@taxiworld/shared";
+import type { CityData, Road } from "@taxiworld/shared";
 import {
   CrowdSpots,
   FIGURE_SCALE,
@@ -8,11 +9,25 @@ import {
   MEMBER_GAP,
   leashed,
   type CrowdSite,
+  type CrowdSpot,
+  type Point,
 } from "./crowd.ts";
+import { GAIT_HOLD, nextGait, type Gait } from "./crowdMotion.ts";
 import type { Mover } from "./crowdMood.ts";
 import { faunaBudget } from "./fauna/budget.ts";
 import { ZEBRA_LENGTH } from "./streetMarkings.ts";
-import { HURRY_SPEED, JAYWALK_SHARE, Walkers, type Placement, type Walker } from "./walkers.ts";
+import {
+  HURRY_SPEED,
+  JAYWALK_SHARE,
+  MAX_FRAME,
+  RECULL_DISTANCE,
+  RUN_SHARE,
+  Walkers,
+  paceBand,
+  paceOf,
+  type Placement,
+  type Walker,
+} from "./walkers.ts";
 
 function road(points: [number, number][]): Road {
   return { kind: "major", width: 10, bridge: false, points };
@@ -49,10 +64,15 @@ interface Run {
 function run(
   seconds: number,
   visit: (walker: Walker, placement: Placement, run: Run) => void,
-  options: { site?: CrowdSite; threats?: (time: number) => Mover[]; leashRate?: number } = {},
+  options: {
+    site?: CrowdSite;
+    threats?: (time: number) => Mover[];
+    leashRate?: number;
+    radius?: number;
+  } = {},
 ): Run {
   const crowd = new CrowdSpots(CROSSROADS, options.site ?? open, { density: 2 });
-  const walkers = new Walkers(crowd, 400, 100_000, options.leashRate ?? 0);
+  const walkers = new Walkers(crowd, options.radius ?? 400, 100_000, options.leashRate ?? 0);
   const placement: Placement = { x: 0, y: 0, yaw: 0 };
   for (let step = 0; step * DT < seconds; step++) {
     walkers.update(0, 0, DT, options.threats?.(step * DT) ?? []);
@@ -71,18 +91,43 @@ function alongCrossing(crowd: CrowdSpots, walker: Walker, at: Placement): number
   return Math.abs((at.x - centre.x) * segment.tx + (at.y - centre.y) * segment.ty);
 }
 
-function crossingStarts(seconds: number): boolean[] {
-  const last = new Map<Walker, string>();
+function grid(lines: number, gap: number): Road[] {
+  const cuts = Array.from({ length: lines }, (_, k) => (k - (lines - 1) / 2) * gap);
+  const end = cuts.at(-1)! + gap / 2;
+  return cuts.flatMap((c) => [
+    road([[-end, c], ...cuts.map((k): [number, number] => [k, c]), [end, c]]),
+    road([[c, -end], ...cuts.map((k): [number, number] => [c, k]), [c, end]]),
+  ]);
+}
+
+function crossingChoices(seconds: number): boolean[] {
+  const walkers = new Walkers(
+    new CrowdSpots(grid(10, 100), open, { density: 2 }),
+    1000,
+    100_000,
+    0,
+  );
+  const last = new Map<Walker, boolean>();
   const zebras: boolean[] = [];
-  run(seconds, (walker) => {
-    if (last.get(walker) !== "cross" && walker.phase === "cross") {
-      zebras.push(
-        walker.lane.crossings.some((zebra) => Math.abs(zebra - walker.crossAt) <= ZEBRA_LENGTH / 2),
-      );
+  for (let step = 0; step * DT < seconds; step++) {
+    walkers.update(0, 0, DT, []);
+    for (const walker of walkers.active) {
+      if (!last.get(walker) && walker.heading) {
+        zebras.push(
+          walker.lane.crossings.some(
+            (zebra) => Math.abs(zebra - walker.crossAt) <= ZEBRA_LENGTH / 2,
+          ),
+        );
+      }
+      last.set(walker, walker.heading);
     }
-    last.set(walker, walker.phase);
-  });
+  }
   return zebras;
+}
+
+function acrossSpeed(crowd: CrowdSpots, walker: Walker, from: Point, to: Point): number {
+  const { tx, ty } = crowd.segment(walker.lane.segment);
+  return Math.abs((to.y - from.y) * tx - (to.x - from.x) * ty) / DT;
 }
 
 describe("Walkers", () => {
@@ -124,17 +169,20 @@ describe("Walkers", () => {
     it("hurries across the road", () => {
       const previous = new Map<Walker, Placement & { phase: string }>();
       const speeds: Record<string, number[]> = { walk: [], cross: [] };
-      run(120, (walker, at) => {
+      run(120, (walker, at, { crowd }) => {
         if (walker.spot.members.length > 1) return;
         const before = previous.get(walker);
-        if (before && before.phase === walker.phase && walker.phase in speeds) {
-          speeds[walker.phase]!.push(Math.hypot(at.x - before.x, at.y - before.y) / DT);
+        if (before && before.phase === "cross" && walker.phase === "cross") {
+          speeds.cross!.push(acrossSpeed(crowd, walker, before, at));
+        }
+        if (before && before.phase === "walk" && walker.phase === "walk" && walker.pace < 3) {
+          speeds.walk!.push(Math.hypot(at.x - before.x, at.y - before.y) / DT);
         }
         previous.set(walker, { ...at, phase: walker.phase });
       });
       const top = (list: number[]) => Math.max(...list);
       expect(top(speeds.cross!)).toBeCloseTo(HURRY_SPEED, 1);
-      expect(top(speeds.walk!)).toBeLessThan(HURRY_SPEED * 0.8);
+      expect(top(speeds.walk!)).toBeLessThan(HURRY_SPEED);
     });
 
     it("hurries across when a car is coming", () => {
@@ -142,15 +190,19 @@ describe("Walkers", () => {
       const crossing: number[] = [];
       run(
         60,
-        (walker, at) => {
+        (walker, at, { crowd }) => {
           const before = previous.get(walker);
           if (walker.spot.members.length > 1) return;
           if (before && before.phase === "cross" && walker.phase === "cross") {
-            crossing.push(Math.hypot(at.x - before.x, at.y - before.y) / DT);
+            crossing.push(acrossSpeed(crowd, walker, before, at));
           }
           previous.set(walker, { ...at, phase: walker.phase });
         },
-        { threats: (time) => [{ x: 0, y: -40 + 5 * time, vx: 0, vy: 5, heading: Math.PI / 2 }] },
+        {
+          threats: (time) => [
+            { x: 0, y: -40 + 5 * (time % 20), vx: 0, vy: 5, heading: Math.PI / 2 },
+          ],
+        },
       );
       expect(Math.max(...crossing)).toBeCloseTo(2 * HURRY_SPEED, 1);
     });
@@ -167,9 +219,9 @@ describe("Walkers", () => {
 
   describe("with many crossings", () => {
     it("jaywalks about one in twenty", () => {
-      const starts = crossingStarts(900);
+      const starts = crossingChoices(4);
       const share = starts.filter((zebra) => !zebra).length / starts.length;
-      expect(starts.length).toBeGreaterThan(2000);
+      expect(starts.length).toBeGreaterThan(900);
       expect(share).toBeGreaterThan(JAYWALK_SHARE * 0.6);
       expect(share).toBeLessThan(JAYWALK_SHARE * 1.4);
     });
@@ -189,7 +241,7 @@ describe("Walkers", () => {
           const centre = crowd.point(walker.lane.segment, walker.crossAt, 0, { x: 0, y: 0 });
           if (Math.hypot(centre.x, centre.y) < 20) crossedNearCar += 1;
         },
-        { threats: () => zebras },
+        { threats: () => zebras, radius: 40 },
       );
       expect(waiting).toBeGreaterThan(0);
       expect(crossedNearCar).toBe(0);
@@ -204,7 +256,7 @@ describe("Walkers", () => {
           const centre = crowd.point(walker.lane.segment, walker.crossAt, 0, { x: 0, y: 0 });
           if (Math.hypot(centre.x, centre.y) < 20) crossedAfter += 1;
         },
-        { threats: (time) => (time < 100 ? zebras : []) },
+        { threats: (time) => (time < 100 ? zebras : []), radius: 40 },
       );
       expect(crossedAfter).toBeGreaterThan(0);
     });
@@ -237,7 +289,7 @@ describe("Walkers", () => {
         if (still > DT && previous.has(walker)) {
           drift = Math.max(drift, Math.abs(walker.travelled - previous.get(walker)!));
         }
-        if (still >= 1) gait = Math.max(gait, walker.gait);
+        if (still >= 1) gait = Math.max(gait, walker.stepping);
         previous.set(walker, walker.travelled);
       });
       expect(drift).toBe(0);
@@ -285,7 +337,7 @@ describe("Walkers", () => {
         if (walker.spot.members.length !== 3) return;
         if (members.length === 3) members = [];
         members.push({ ...at });
-        if (members.length === 3 && walker.phase === "pause" && walker.gait < 0.01) {
+        if (members.length === 3 && walker.phase === "pause" && walker.stepping < 0.01) {
           found.push(members);
         }
       });
@@ -375,6 +427,509 @@ describe("Walkers", () => {
       expect(groups.some((g) => g.tethered)).toBe(true);
       expect(groups.filter((g) => g.tethered).every((g) => !g.moved)).toBe(true);
       expect(groups.filter((g) => !g.tethered).every((g) => g.moved)).toBe(true);
+    });
+  });
+});
+
+class Staged extends CrowdSpots {
+  staged: CrowdSpot[] = [];
+
+  override near(): CrowdSpot[] {
+    return this.staged;
+  }
+}
+
+const STREET = [
+  road([
+    [0, 0],
+    [40, 0],
+  ]),
+];
+const HZ = 1 / 60;
+
+function staged(depth: number): Staged {
+  return new Staged(STREET, open, { depth });
+}
+
+function spotAt(crowd: CrowdSpots, id: number, s: number, size: number, band = 0): CrowdSpot {
+  const at = crowd.point(0, s, crowd.laneOut(0, band), { x: 0, y: 0 });
+  const members = Array.from({ length: size }, (_, k) => ({
+    id: id + k,
+    variant: 0,
+    look: 0,
+    phase: k,
+  }));
+  return { id, x: at.x, y: at.y, z: 0, segment: 0, side: 1, band, s, members };
+}
+
+function idWith(test: (id: number) => boolean): number {
+  for (let id = 4; id < 400_000; id += 4) if (test(id)) return id;
+  throw new Error("no id");
+}
+
+const BODY = FIGURE_WIDTH * FIGURE_SCALE;
+
+function bodies(walkers: Walkers, walker: Walker): Placement[] {
+  return walker.spot.members.map((_, k) => walkers.place(walker, k, { x: 0, y: 0, yaw: 0 }));
+}
+
+function gaps(walkers: Walkers): number {
+  const units = [...walkers.active].sort((a, b) => a.x - b.x);
+  const placed = units.map((unit) => bodies(walkers, unit));
+  let least = Infinity;
+  for (let i = 0; i < units.length; i++) {
+    const a = units[i]!;
+    for (let j = i + 1; j < units.length && units[j]!.x - a.x <= 4; j++) {
+      if (Math.abs(a.y - units[j]!.y) > 4) continue;
+      for (const one of placed[i]!) {
+        for (const two of placed[j]!) {
+          least = Math.min(least, Math.hypot(one.x - two.x, one.y - two.y) - BODY);
+        }
+      }
+    }
+  }
+  return least;
+}
+
+function simulate(
+  walkers: Walkers,
+  seconds: number,
+  visit: (walkers: readonly Walker[], time: number) => void = () => {},
+  dt = HZ,
+): number {
+  let least = Infinity;
+  for (let step = 0; step * dt < seconds; step++) {
+    walkers.update(0, 0, dt, []);
+    least = Math.min(least, gaps(walkers));
+    visit(walkers.active, step * dt);
+  }
+  return least;
+}
+
+const RATE = 0.5;
+const RUNNER = idWith((id) => paceBand(id, 1) === "run" && !leashed(id, RATE));
+const STANDING = idWith((id) => leashed(id, RATE) && id !== RUNNER);
+const TRIO = idWith((id) => !leashed(id, RATE) && id !== RUNNER);
+const OTHER_TRIO = idWith((id) => !leashed(id, RATE) && id !== RUNNER && id !== TRIO);
+
+function encounters(depth: number): {
+  least: number;
+  longest: number;
+  met: number;
+  passed: number;
+} {
+  const crowd = staged(depth);
+  crowd.staged = [spotAt(crowd, RUNNER, 8, 1), spotAt(crowd, STANDING, 20, 3)];
+  const walkers = new Walkers(crowd, 400, 1000, RATE);
+  let close = 0;
+  let longest = 0;
+  let met = 0;
+  let passed = 0;
+  let side = 0;
+  const least = simulate(walkers, 60, (active) => {
+    const runner = active.find((w) => w.spot.id === RUNNER)!;
+    const group = active.find((w) => w.spot.id === STANDING)!;
+    const gap = Math.hypot(runner.x - group.x, runner.y - group.y) - runner.radius - group.radius;
+    close = gap < 0.5 ? close + HZ : 0;
+    if (close === HZ) met += 1;
+    longest = Math.max(longest, close);
+    const now = Math.sign(runner.s - group.s);
+    if (side !== 0 && now !== side) passed += 1;
+    side = now;
+  });
+  return { least, longest, met, passed };
+}
+
+describe("paceBand", () => {
+  const ids = Array.from({ length: 1000 }, (_, k) => (k + 1) * 4);
+
+  it("sends about one single in ten running", () => {
+    const share = ids.filter((id) => paceBand(id, 1) === "run").length / ids.length;
+    expect(share).toBeGreaterThan(RUN_SHARE * 0.8);
+    expect(share).toBeLessThan(RUN_SHARE * 1.2);
+  });
+
+  it("uses all four bands for singles", () => {
+    const bands = new Set(ids.map((id) => paceBand(id, 1)));
+    expect([...bands].sort()).toEqual(["brisk", "run", "stroll", "walk"]);
+  });
+
+  describe("with a group", () => {
+    it.each([2, 3])("never runs or hurries %i", (size) => {
+      const bands = new Set(ids.map((id) => paceBand(id, size)));
+      expect([...bands].sort()).toEqual(["stroll", "walk"]);
+    });
+  });
+});
+
+describe("paceOf", () => {
+  const ids = Array.from({ length: 1000 }, (_, k) => (k + 1) * 4);
+  it("spreads ten walkers of a street", () => {
+    let spread = 0;
+    for (let start = 0; start + 10 <= ids.length; start += 10) {
+      const paces = ids
+        .slice(start, start + 10)
+        .map((id, k) => paceOf(id, 1 + (k % 3)))
+        .filter((pace) => pace < 3);
+      if (Math.max(...paces) >= 1.8 * Math.min(...paces)) spread += 1;
+    }
+    expect(spread / (ids.length / 10)).toBeGreaterThan(0.9);
+  });
+});
+
+describe("Walkers in motion", () => {
+  describe("with every pace band", () => {
+    it("covers more ground per cycle when faster", () => {
+      const before = new Map<Walker, { cycles: number; travelled: number; gait: Gait }>();
+      const perCycle: Partial<Record<Gait, number>> = {};
+      run(90, (walker) => {
+        const last = before.get(walker);
+        const cycles = last ? walker.cycles - last.cycles : 0;
+        if (last && cycles > 0 && last.gait === walker.gait) {
+          perCycle[walker.gait] = (walker.travelled - last.travelled) / cycles;
+        }
+        before.set(walker, {
+          cycles: walker.cycles,
+          travelled: walker.travelled,
+          gait: walker.gait,
+        });
+      });
+      expect(perCycle.walk!).toBeGreaterThan(perCycle.stroll!);
+      expect(perCycle.brisk!).toBeGreaterThan(perCycle.walk!);
+      expect(perCycle.run!).toBeGreaterThan(perCycle.brisk!);
+    });
+
+    it("holds the phase while standing", () => {
+      const before = new Map<Walker, { cycles: number; phase: string }>();
+      let standing = 0;
+      let drift = 0;
+      run(60, (walker) => {
+        const last = before.get(walker);
+        if (last?.phase === "pause" && walker.phase === "pause") {
+          standing += 1;
+          drift = Math.max(drift, Math.abs(walker.cycles - last.cycles));
+        }
+        before.set(walker, { cycles: walker.cycles, phase: walker.phase });
+      });
+      expect(standing).toBeGreaterThan(1000);
+      expect(drift).toBe(0);
+    });
+  });
+
+  describe("with a group walking", () => {
+    it("moves its members as one", () => {
+      const crowd = new CrowdSpots(CROSSROADS, open, { density: 2 });
+      const walkers = new Walkers(crowd, 400, 100_000, 0);
+      const last = new Map<number, Point>();
+      const at: Placement = { x: 0, y: 0, yaw: 0 };
+      let shared = 0;
+      let drift = 0;
+      for (let step = 0; step < 600; step++) {
+        walkers.update(0, 0, DT, []);
+        for (const walker of walkers.active) {
+          const { members } = walker.spot;
+          for (let k = 0; k < members.length; k++) {
+            walkers.place(walker, k, at);
+            const before = last.get(members[k]!.id);
+            const steady = walker.phase === "walk" && walker.stepping > 0.999;
+            if (before && steady && members.length > 1) {
+              const dx = at.x - before.x - walker.vx * DT;
+              const dy = at.y - before.y - walker.vy * DT;
+              drift = Math.max(drift, Math.hypot(dx, dy));
+              shared += 1;
+            }
+            if (steady) last.set(members[k]!.id, { x: at.x, y: at.y });
+            else last.delete(members[k]!.id);
+          }
+        }
+      }
+      expect(shared).toBeGreaterThan(1000);
+      expect(drift).toBeLessThan(1e-3);
+    });
+  });
+
+  describe("with a busy crossroads", () => {
+    it("never overlaps two units", () => {
+      const crowd = new CrowdSpots(CROSSROADS, open, { density: 2 });
+      const walkers = new Walkers(crowd, 120, 400, 0.14);
+      expect(simulate(walkers, 60)).toBeGreaterThanOrEqual(0);
+    });
+
+    it("never overlaps at the longest frame", () => {
+      const crowd = new CrowdSpots(CROSSROADS, open, { density: 3 });
+      const walkers = new Walkers(crowd, 120, 600, 0.14);
+      expect(simulate(walkers, 120, undefined, MAX_FRAME)).toBeGreaterThanOrEqual(0);
+    });
+
+    it("replays the same crowd", () => {
+      const trace = () => {
+        const crowd = new CrowdSpots(CROSSROADS, open, { density: 2 });
+        const walkers = new Walkers(crowd, 120, 400, 0.14);
+        const points: number[] = [];
+        for (let step = 0; step * HZ < 20; step++) {
+          walkers.update(0, 0, HZ, []);
+          for (const walker of walkers.active) points.push(walker.x, walker.y);
+        }
+        return points;
+      };
+      expect(trace()).toEqual(trace());
+    });
+  });
+
+  describe("when a runner meets a standing group", () => {
+    it("never touches it on a narrow pavement", () => {
+      const { least, met } = encounters(0);
+      expect(met).toBeGreaterThan(0);
+      expect(least).toBeGreaterThanOrEqual(0);
+    });
+
+    it("gives up within 10 s on a narrow one", () => {
+      expect(encounters(0).longest).toBeLessThan(10);
+    });
+
+    it("goes round it on a wide pavement", () => {
+      const { least, passed } = encounters(3.5);
+      expect(passed).toBeGreaterThan(0);
+      expect(least).toBeGreaterThanOrEqual(0);
+    });
+  });
+
+  describe("when two groups of three meet", () => {
+    function meet(depth: number): { least: number; passed: number; moved: number } {
+      const crowd = staged(depth);
+      crowd.staged = [spotAt(crowd, TRIO, 6, 3), spotAt(crowd, OTHER_TRIO, 34, 3)];
+      const walkers = new Walkers(crowd, 400, 1000, RATE);
+      let side = 0;
+      let passed = 0;
+      const least = simulate(walkers, 60, ([a, b]) => {
+        const now = Math.sign(a!.s - b!.s);
+        if (side !== 0 && now !== side) passed += 1;
+        side = now;
+      });
+      return { least, passed, moved: Math.min(...walkers.active.map((w) => w.travelled)) };
+    }
+
+    it("passes side by side when there is room", () => {
+      const { least, passed } = meet(3.5);
+      expect(least).toBeGreaterThanOrEqual(0);
+      expect(passed).toBeGreaterThan(0);
+    });
+
+    it("never overlaps on a narrow pavement", () => {
+      const { least, moved } = meet(0);
+      expect(least).toBeGreaterThanOrEqual(0);
+      expect(least).toBeLessThan(0.5);
+      expect(moved).toBeGreaterThan(20);
+    });
+  });
+
+  describe("when a spot lies inside another unit", () => {
+    it("does not spawn it", () => {
+      const crowd = staged(0);
+      crowd.staged = [spotAt(crowd, TRIO, 20, 3), spotAt(crowd, RUNNER, 20.5, 1)];
+      const walkers = new Walkers(crowd, 400, 1000, RATE);
+      walkers.update(0, 0, HZ, []);
+      expect(walkers.active.map((w) => w.spot.id)).toEqual([TRIO]);
+    });
+  });
+
+  describe("with the school city", () => {
+    it("runs with nobody on its plazas", () => {
+      const school = JSON.parse(
+        fs.readFileSync(new URL("../../../shared/data/school.json", import.meta.url), "utf8"),
+      ) as CityData;
+      const walkers = new Walkers(new CrowdSpots(school.roads, open), 400, 160, 0.14);
+      expect(simulate(walkers, 5)).toBe(Infinity);
+      expect(walkers.active).toHaveLength(0);
+    });
+  });
+});
+
+describe("Walkers landing", () => {
+  describe("when the kerb band is blocked", () => {
+    const blocked = (x: number, y: number) =>
+      Math.abs(x) > 5 && Math.abs(x) < 30 && Math.abs(y) > 6.35 && Math.abs(y) < 6.85;
+    const site: CrowdSite = { ...open, isFree: (x, y) => !blocked(x, y) };
+
+    it("lands on a band it can walk", () => {
+      const crowd = new CrowdSpots(CROSSROADS, site, { density: 2 });
+      const walkers = new Walkers(crowd, 40, 100_000, 0);
+      const crossing = new Set<Walker>();
+      let landed = 0;
+      let inside = 0;
+      for (let step = 0; step * DT < 120; step++) {
+        walkers.update(0, 0, DT, []);
+        for (const walker of walkers.active) {
+          if (walker.phase === "cross") {
+            crossing.add(walker);
+            continue;
+          }
+          if (crossing.delete(walker) && walker.lane.segment < 2) landed += 1;
+          if (walker.lane.segment < 2 && blocked(walker.x, walker.y)) inside += 1;
+        }
+      }
+      expect(landed).toBeGreaterThan(0);
+      expect(inside).toBe(0);
+    });
+  });
+});
+
+describe("Walkers gait", () => {
+  it("settles a wobble across a threshold", () => {
+    let gait: Gait = "walk";
+    let held = 0;
+    let changes = 0;
+    for (let step = 0; step * HZ < 60; step++) {
+      held += HZ;
+      const next = nextGait(gait, held, 1.55 * (1 + 0.06 * Math.sin(step * HZ * 7)));
+      if (next !== gait) {
+        changes += 1;
+        gait = next;
+        held = 0;
+      }
+    }
+    expect(changes).toBeLessThanOrEqual(1);
+  });
+
+  describe("with a busy crossroads", () => {
+    interface Change {
+      gait: Gait;
+      at: number;
+      previous?: Gait;
+      since?: number;
+    }
+    let flips = 0;
+    let total = 0;
+    let units = 0;
+
+    function measure(): void {
+      if (units > 0) return;
+      const crowd = new CrowdSpots(CROSSROADS, open, { density: 2 });
+      const walkers = new Walkers(crowd, 120, 400, 0.14);
+      const last = new Map<Walker, Change>();
+      for (let step = 0; step * HZ < 60; step++) {
+        walkers.update(0, 0, HZ, []);
+        for (const walker of walkers.active) {
+          const seen = last.get(walker);
+          const at = step * HZ;
+          if (!seen) last.set(walker, { gait: walker.gait, at });
+          else if (seen.gait !== walker.gait) {
+            total += 1;
+            if (seen.previous === walker.gait && at - seen.since! < 2 * GAIT_HOLD) flips += 1;
+            last.set(walker, { gait: walker.gait, at, previous: seen.gait, since: seen.at });
+          }
+        }
+      }
+      units = last.size;
+    }
+
+    it("changes gait under 3 times a minute", () => {
+      measure();
+      expect(total / units).toBeLessThan(3);
+    });
+
+    it("never flips back within a second", () => {
+      measure();
+      expect(flips).toBe(0);
+    });
+  });
+});
+
+describe("Walkers spawning", () => {
+  const roads = [
+    road([
+      [-600, 0],
+      [600, 0],
+    ]),
+    road([
+      [0, -200],
+      [0, 200],
+    ]),
+    road([
+      [200, -200],
+      [200, 200],
+    ]),
+    road([
+      [-200, -200],
+      [-200, 200],
+    ]),
+  ];
+  const radius = 100;
+
+  function drive(
+    speed: number,
+    dt: number,
+    visit: (walkers: Walkers, x: number, fresh: readonly Walker[]) => void,
+  ): void {
+    const walkers = new Walkers(new CrowdSpots(roads, open, { density: 1 }), radius, 160, 0.14);
+    const seen = new Set<Walker>();
+    const fresh: Walker[] = [];
+    for (let x = -400; x <= 300; x += speed * dt) {
+      walkers.update(x, 3, dt, []);
+      fresh.length = 0;
+      for (const walker of walkers.active) {
+        if (!seen.has(walker)) fresh.push(walker);
+        seen.add(walker);
+      }
+      visit(walkers, x, fresh);
+    }
+  }
+
+  describe("with the cab driving at 10 m/s", () => {
+    it("brings people in at the edge only", () => {
+      let anchor = Infinity;
+      let previous = Infinity;
+      let spawned = 0;
+      let inside = 0;
+      drive(10, HZ, (_walkers, x, fresh) => {
+        if (Math.abs(x - anchor) >= RECULL_DISTANCE) {
+          previous = anchor;
+          anchor = x;
+        }
+        if (previous === Infinity) return;
+        for (const walker of fresh) {
+          spawned += 1;
+          if (Math.hypot(walker.spot.x - previous, walker.spot.y - 3) <= radius) inside += 1;
+        }
+      });
+      expect(spawned).toBeGreaterThan(100);
+      expect(inside).toBe(0);
+    });
+  });
+
+  describe("with the cab driving at 40 m/s", () => {
+    function counts(speed: number, dt: number): Map<number, number> {
+      const found = new Map<number, number>();
+      let next = -300;
+      drive(speed, dt, (walkers, x) => {
+        if (x < next) return;
+        const near = walkers.active.filter((w) => Math.hypot(w.x - x, w.y - 3) <= radius);
+        found.set(next, near.length);
+        next += 20;
+      });
+      return found;
+    }
+
+    it("keeps the street as full as at 10 m/s", () => {
+      const slow = counts(10, HZ);
+      const fast = counts(40, 0.13);
+      expect(slow.size).toBeGreaterThan(25);
+      for (const [at, count] of slow) expect(fast.get(at)).toBeGreaterThanOrEqual(0.8 * count);
+    });
+  });
+});
+
+describe("Walkers after a long frame", () => {
+  it("moves nobody into another or the road", () => {
+    const walkers = new Walkers(new CrowdSpots(CROSSROADS, open, { density: 2 }), 120, 400, 0.14);
+    simulate(walkers, 10);
+    const before = walkers.active.map((walker) => walker.travelled);
+    walkers.update(0, 0, 2, []);
+    expect(gaps(walkers)).toBeGreaterThanOrEqual(0);
+    walkers.active.forEach((walker, k) => {
+      expect(walker.travelled - before[k]!).toBeLessThanOrEqual(5 * MAX_FRAME);
+      if (walker.phase === "cross") return;
+      for (const at of bodies(walkers, walker)) expect(onCarriageway(at.x, at.y)).toBe(false);
     });
   });
 });

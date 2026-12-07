@@ -5,6 +5,7 @@ import {
   SRGBColorSpace,
   type Texture,
 } from "three";
+import type { Vec2 } from "@taxiworld/shared";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import { WALL_OCCLUSION } from "./occlusion.ts";
@@ -62,6 +63,21 @@ const KIT = {
 } as const;
 const WALL_LEVEL = KIT.recess / (KIT.recess + KIT.proud);
 export const BAY_METRES = 4;
+export const MIN_BAY_METRES = BAY_METRES * 0.85;
+export const MAX_BAY_METRES = BAY_METRES * 1.15;
+const FACET_MARGIN = 0.25;
+export const WINDOW_OPENINGS: Readonly<Partial<Record<number, number>>> = {
+  [ATLAS_ROWS.sash]: 1.98,
+  [ATLAS_ROWS.classical]: 2,
+  [ATLAS_ROWS.arched]: 1.98,
+};
+
+export interface BayLayout {
+  length: number;
+  bays: number;
+  width: number;
+  margin: number;
+}
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
 export const GOTHIC_STOREY_METRES = 5.25;
@@ -178,8 +194,35 @@ export function shopfrontAtlas(tile: number, anisotropy: number): CanvasTexture 
   return texture;
 }
 
-export function wallSpan(length: number): number {
-  return Math.max(1, Math.round(length / BAY_METRES)) * BAY_METRES;
+export function minFacet(row: number): number | undefined {
+  const opening = WINDOW_OPENINGS[row];
+  return opening === undefined ? undefined : opening + 2 * FACET_MARGIN;
+}
+
+export function edgeLayout(ring: readonly Vec2[], i: number): BayLayout {
+  const a = ring[i]!;
+  const b = ring[(i + 1) % ring.length]!;
+  return bayLayout(Math.hypot(b[0] - a[0], b[1] - a[1]));
+}
+
+export function bayLayout(length: number, row?: number): BayLayout {
+  const fits = [Math.floor(length / BAY_METRES), Math.ceil(length / BAY_METRES)]
+    .filter((n) => n > 0 && length / n >= MIN_BAY_METRES && length / n <= MAX_BAY_METRES)
+    .sort((p, q) => Math.abs(length / p - BAY_METRES) - Math.abs(length / q - BAY_METRES));
+  const bays = fits[0] ?? Math.floor(length / BAY_METRES);
+  const shortest = row === undefined ? undefined : minFacet(row);
+  if (bays === 0 && shortest !== undefined && length >= shortest - 1e-9)
+    return { length, bays: 1, width: BAY_METRES, margin: (length - BAY_METRES) / 2 };
+  const width = fits[0] === undefined ? BAY_METRES : length / bays;
+  return { length, bays, width, margin: fits[0] === undefined ? (length - bays * width) / 2 : 0 };
+}
+
+export function bayEdge({ length, width, margin }: BayLayout, k: number): number {
+  return length > 0 ? Math.min(1, Math.max(0, (margin + k * width) / length)) : 0;
+}
+
+export function wallU({ length, width, margin }: BayLayout, t: number): number {
+  return ((t * length - margin) * BAY_METRES) / width;
 }
 
 export function atlasTile(tile: number, maxTextureSize: number): number {

@@ -206,7 +206,7 @@ const WARM_FLAT_ROOFS = [
   "#8A9173",
   "#968672",
 ];
-export const WALL_PALETTES = {
+const WALL_PALETTES = {
   townhouse: PASTELS,
   brick: BRICKS,
   stucco: STUCCO,
@@ -214,7 +214,7 @@ export const WALL_PALETTES = {
   glass: GLASS,
   office: OFFICE,
 } as const;
-export const WINDOW_PAIRS = {
+const WINDOW_PAIRS = {
   townhouse: [ATLAS_ROWS.sash, ATLAS_ROWS.arched],
   brick: [ATLAS_ROWS.sash, ATLAS_ROWS.arched],
   stucco: [ATLAS_ROWS.classical, ATLAS_ROWS.sash],
@@ -254,12 +254,6 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
   if (style.roofShape === "mansard" && area >= GREEN_ROOF_AREA)
     return { ...style, roof: pick(WARM_FLAT_ROOFS, roll(9)) };
   return style;
-}
-
-export function roofFamily({ roofShape, roof }: FacadeStyle): readonly string[] {
-  if (roofShape === "pitched") return TILE_ROOFS;
-  if (roofShape === "flat") return [roof];
-  return WARM_FLAT_ROOFS.includes(roof) ? WARM_FLAT_ROOFS : ROOFS;
 }
 
 export function flatRoof(area: number, unit: number): string {

@@ -1,6 +1,6 @@
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp, signedArea } from "../cityMath.ts";
-import { nearestPlot, type Joint, type PlotLook, type SlicePlots } from "./plots.ts";
+import type { Joint } from "./plots.ts";
 import type { RoofFace, RoofPoint } from "./roofShape.ts";
 
 const EDGE_CLEAR = 0.01;
@@ -23,30 +23,24 @@ type Crossing = "miss" | "clean" | "dirty";
 export interface RoofPiece {
   edge: number;
   points: RoofPoint[];
-  look?: PlotLook;
   cut: boolean;
 }
 
 export function plotRoof(
   ring: readonly Vec2[],
   faces: readonly RoofFace[],
-  plan: SlicePlots,
+  joints: readonly Joint[],
 ): RoofPiece[] {
-  if (plan.plots.length === 0) return faces.map((face) => ({ ...face, cut: false }));
+  if (joints.length === 0) return faces.map((face) => ({ ...face, cut: false }));
   const sloped = faces.filter(({ edge }) => edge >= 0);
-  const lines = plan.joints
+  const lines = joints
     .map((joint) => cutLine(ring, joint))
     .filter((line) => sloped.every((face) => crossing(ring, face, line) !== "dirty"));
   return faces.flatMap(({ edge, points }): RoofPiece[] => {
     if (edge < 0) return [{ edge, points, cut: false }];
     const crossed = lines.filter((line) => crossing(ring, { edge, points }, line) === "clean");
     const pieces = cutFace(points, crossed);
-    return pieces.map((piece) => ({
-      edge,
-      points: piece,
-      look: nearestPlot(plan, ring, centre(piece))?.look,
-      cut: pieces.length > 1,
-    }));
+    return pieces.map((piece) => ({ edge, points: piece, cut: pieces.length > 1 }));
   });
 }
 
@@ -163,9 +157,4 @@ function planArea(points: readonly RoofPoint[]): number {
       return sum + x * ny - nx * y;
     }, 0) / 2
   );
-}
-
-function centre(points: readonly RoofPoint[]): Vec2 {
-  const [sx, sy] = points.reduce(([x, y], [[px, py]]) => [x + px, y + py], [0, 0]);
-  return [sx / points.length, sy / points.length];
 }

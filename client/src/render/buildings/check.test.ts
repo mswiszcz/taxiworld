@@ -2,7 +2,7 @@ import { BoxGeometry, BufferGeometry, Color, Float32BufferAttribute } from "thre
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../cityGeometry.ts";
-import { wallSpan } from "../facadeAtlas.ts";
+import { bayEdge, bayLayout, wallU } from "../facadeAtlas.ts";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
 import { checkPieces, type Invariant, type Piece } from "./check.ts";
 import { CORNICE, profileQuads } from "./decor/ledges.ts";
@@ -68,6 +68,7 @@ function check(pieces: Piece[], footprints: Rect[] = [HOUSE], only: Invariant[] 
 interface Walls {
   row?: number;
   bays?: boolean;
+  scale?: number;
   shift?: number;
   deck?: boolean;
 }
@@ -76,25 +77,44 @@ const WALL = new Color("#b0a080");
 const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
 
 function walls(rect: Rect, low: number, top: number, options: Walls = {}): BufferGeometry {
-  const { row = ATLAS_ROWS.sash, bays = true, shift = 0, deck = true } = options;
+  const { row = ATLAS_ROWS.sash, bays = true, scale, shift = 0, deck = true } = options;
   const corners = ring(rect);
-  const sides = corners.map((a, i): Quad => {
+  const sides = corners.flatMap((a, i): Quad[] => {
     const b = corners[(i + 1) % 4]!;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const span = bays ? wallSpan(length) : length;
+    const layout = bayLayout(length);
     const lift = i === 0 ? shift : 0;
-    return {
-      corners: [at(a, low), at(b, low), at(b, top), at(a, top)],
-      uv: [
-        [0, low + lift],
-        [span, low + lift],
-        [span, top + lift],
-        [0, top + lift],
-      ],
-      color: WALL,
-      facade: [row, NO_ATLAS],
-      surface: WALL_SURFACE.brick,
-    };
+    const [first, last] = [bayEdge(layout, 0), bayEdge(layout, layout.bays)];
+    const pieces: [number, number, [number, number]][] =
+      bays && scale === undefined
+        ? [
+            [0, first, PLAIN],
+            [first, last, [row, NO_ATLAS]],
+            [last, 1, PLAIN],
+          ]
+        : [[0, 1, [row, NO_ATLAS]]];
+    const u = (t: number) =>
+      bays && scale === undefined ? wallU(layout, t) : t * length * (scale ?? 1);
+    const point = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    return pieces
+      .filter(([from, to]) => (to - from) * length > 1e-6)
+      .map(([from, to, facade]) => ({
+        corners: [
+          at(point(from), low),
+          at(point(to), low),
+          at(point(to), top),
+          at(point(from), top),
+        ],
+        uv: [
+          [u(from), low + lift],
+          [u(to), low + lift],
+          [u(to), top + lift],
+          [u(from), top + lift],
+        ],
+        color: WALL,
+        facade,
+        surface: WALL_SURFACE.brick,
+      }));
   });
   const cap: Quad = {
     corners: corners.map((p) => at(p, top)),
@@ -319,6 +339,198 @@ describe("checkPieces on wall tops", () => {
       expect(check([body(10.5, { bays: false })], [HOUSE], ["I2"])).toEqual([
         { invariant: "I2", kind: "body", detail: "stretch ends 2.00 m off a bay edge" },
       ]);
+    });
+
+    it("keeps whole bays at full width", () => {
+      expect(check([body(10.5)], [HOUSE], ["I12"])).toEqual([]);
+    });
+
+    describe("with squeezed windows", () => {
+      const squeezed = (row: number) => piece(0, "body", walls(HOUSE, 0, 10.5, { row, scale: 2 }));
+
+      it("reports them", () => {
+        expect(check([squeezed(ATLAS_ROWS.sash)], [HOUSE], ["I12"])).toEqual([
+          { invariant: "I12", kind: "body", detail: "windows squeezed to 0.50 of their width" },
+        ]);
+      });
+
+      it("accepts a plain wall", () => {
+        expect(check([squeezed(NO_ATLAS)], [HOUSE], ["I12"])).toEqual([]);
+      });
+    });
+
+    describe("with stretched windows", () => {
+      it("reports them", () => {
+        const stretched = piece(0, "body", walls(HOUSE, 0, 10.5, { scale: 0.8 }));
+        expect(check([stretched], [HOUSE], ["I13"])).toEqual([
+          { invariant: "I13", kind: "body", detail: "windows stretched to 1.25 of their width" },
+        ]);
+      });
+
+      it("keeps whole bays within 15 %", () => {
+        expect(check([body(10.5)], [HOUSE], ["I13"])).toEqual([]);
+      });
+    });
+
+    describe("with a cropped bay", () => {
+      const SLIM: Rect = [0, 0, 3, 3];
+      const cropped = (start: number) => {
+        const corners = ring(SLIM);
+        const sides = corners.map((a, i): Quad => {
+          const b = corners[(i + 1) % 4]!;
+          return {
+            corners: [at(a, 0), at(b, 0), at(b, 10.5), at(a, 10.5)],
+            uv: [
+              [start, 0],
+              [start + 3, 0],
+              [start + 3, 10.5],
+              [start, 10.5],
+            ],
+            color: WALL,
+            facade: [ATLAS_ROWS.sash, NO_ATLAS],
+            surface: WALL_SURFACE.brick,
+          };
+        });
+        return piece(0, "body", quadGeometry(sides)!);
+      };
+
+      it("accepts a crop beside the window", () => {
+        expect(check([cropped(0.5)], [SLIM], ["I2", "I12", "I13"])).toEqual([]);
+      });
+
+      it("reports a crop through the window", () => {
+        expect(check([cropped(1.5)], [SLIM], ["I2"])).toEqual([
+          { invariant: "I2", kind: "body", detail: "stretch ends 1.50 m off a bay edge" },
+        ]);
+      });
+    });
+  });
+});
+
+describe("checkPieces on a folded window", () => {
+  const bent: Vec2 = [2 + 2 * Math.cos(Math.PI / 12), 2 * Math.sin(Math.PI / 12)];
+  const front: [Vec2, Vec2, number][] = [
+    [[0, 0], [2, 0], 0],
+    [[2, 0], bent, 2],
+  ];
+  const folded = (second: number) =>
+    piece(
+      0,
+      "body",
+      quadGeometry(
+        front.map(([a, b, u], k): Quad => {
+          const start = k === 0 ? u : second;
+          return {
+            corners: [at(a, 0), at(b, 0), at(b, 10.5), at(a, 10.5)],
+            uv: [
+              [start, 0],
+              [start + 2, 0],
+              [start + 2, 10.5],
+              [start, 10.5],
+            ],
+            color: WALL,
+            facade: [ATLAS_ROWS.sash, NO_ATLAS],
+            surface: WALL_SURFACE.brick,
+          };
+        }),
+      )!,
+    );
+  const footprint: Vec2[] = [[0, 0], [2, 0], bent, [bent[0], 10], [0, 10]];
+  const cuts = (second: number) =>
+    checkPieces({ pieces: [folded(second)], footprints: [footprint], terrainAt: () => 0 })
+      .filter(({ invariant }) => invariant === "I2")
+      .map(({ detail }) => detail);
+
+  it("accepts u running on over the joint", () => {
+    expect(cuts(2)).toEqual([]);
+  });
+
+  it("reports a tear at the joint", () => {
+    expect(cuts(5)).toContain("stretch ends 2.00 m off a bay edge");
+  });
+});
+
+describe("checkPieces on blank runs", () => {
+  const plainWalls = (footprint: Vec2[]) =>
+    piece(
+      0,
+      "body",
+      quadGeometry(
+        footprint.map((a, i): Quad => {
+          const b = footprint[(i + 1) % footprint.length]!;
+          const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          return {
+            corners: [at(a, 0), at(b, 0), at(b, 10.5), at(a, 10.5)],
+            uv: [
+              [0, 0],
+              [length, 0],
+              [length, 10.5],
+              [0, 10.5],
+            ],
+            color: WALL,
+            facade: PLAIN,
+            surface: WALL_SURFACE.brick,
+          };
+        }),
+      )!,
+    );
+  const blank = (footprint: Vec2[]) =>
+    checkPieces({ pieces: [plainWalls(footprint)], footprints: [footprint], terrainAt: () => 0 })
+      .filter(({ invariant }) => invariant === "I14")
+      .map(({ detail }) => detail);
+  const polygon = (sides: number, side: number): Vec2[] => {
+    const radius = side / (2 * Math.sin(Math.PI / sides));
+    return Array.from({ length: sides }, (_, k): Vec2 => [
+      radius * Math.cos((2 * Math.PI * k) / sides),
+      radius * Math.sin((2 * Math.PI * k) / sides),
+    ]);
+  };
+
+  describe("with plain facets that fit a window", () => {
+    it("reports the run", () => {
+      expect(blank(polygon(6, 3))).toEqual(["blank run of 18.0 m"]);
+    });
+  });
+
+  describe("with short facets between sharp joints", () => {
+    it("accepts the run", () => {
+      const plus: Vec2[] = [
+        [2, 0],
+        [4, 0],
+        [4, 2],
+        [6, 2],
+        [6, 4],
+        [4, 4],
+        [4, 6],
+        [2, 6],
+        [2, 4],
+        [0, 4],
+        [0, 2],
+        [2, 2],
+      ];
+      expect(blank(plus)).toEqual([]);
+    });
+  });
+
+  describe("with 2 m facets meeting at 150° spikes", () => {
+    it("splits the arc at every spike", () => {
+      const star = Array.from({ length: 12 }, (_, k): Vec2 => {
+        const radius = k % 2 === 0 ? 2 * Math.SQRT2 : 4 * Math.sin(Math.PI / 12);
+        return [radius * Math.cos((k * Math.PI) / 6), radius * Math.sin((k * Math.PI) / 6)];
+      });
+      expect(blank(star)).toEqual([]);
+    });
+  });
+
+  describe("with short facets on a gentle curve", () => {
+    it("judges the run on its arc", () => {
+      expect(blank(polygon(12, 2))).toEqual(["blank run of 24.0 m"]);
+    });
+  });
+
+  describe("with a run of 8 m", () => {
+    it("accepts it", () => {
+      expect(blank(polygon(4, 2))).toEqual([]);
     });
   });
 });

@@ -77,7 +77,7 @@ export const FIGURE_WIDTH = 0.6;
 export const NEAR_DISTANCE = 45;
 export const MEMBER_GAP = FIGURE_WIDTH * FIGURE_SCALE + 0.15;
 export const GROUP_HALF_WIDTH = MEMBER_GAP;
-const BAND_WIDTH = 0.5;
+export const BAND_WIDTH = 0.5;
 
 const DEFAULTS: CrowdOptions = {
   spacing: 6,
@@ -121,7 +121,7 @@ export class CrowdSpots {
   private readonly segments: PavementSegment[] = [];
   private readonly grid = new Map<string, number[]>();
   private readonly spots = new Map<string, CrowdSpot[]>();
-  private readonly lanes = new Map<string, Lane[]>();
+  private readonly lanes = new Map<number, Lane[]>();
   private readonly probe: Point = { x: 0, y: 0 };
 
   constructor(
@@ -196,15 +196,20 @@ export class CrowdSpots {
     return this.segments[segment]!.half + this.options.kerb + band * BAND_WIDTH;
   }
 
+  get bands(): number {
+    return Math.floor(this.options.depth / BAND_WIDTH) + 1;
+  }
+
   lane(segment: number, side: 1 | -1, band: number, s: number): Lane | undefined {
-    const key = `${segment}:${side}:${band}`;
+    const key = (segment * 64 + band) * 2 + (side > 0 ? 1 : 0);
     let runs = this.lanes.get(key);
     if (!runs) {
       runs = this.buildRuns(segment, side, band);
       this.lanes.set(key, runs);
       for (const run of runs) run.crossings = this.crossingsFor(run);
     }
-    return runs.find((run) => s >= run.from && s <= run.to);
+    for (const run of runs) if (s >= run.from && s <= run.to) return run;
+    return undefined;
   }
 
   crossable(lane: Lane, s: number): boolean {
@@ -313,8 +318,8 @@ export class CrowdSpots {
   }
 
   private sample(cx: number, cy: number, nearby: readonly number[]): CrowdSpot[] {
-    const { cell, spacing, depth, density } = this.options;
-    const bands = Math.floor(depth / BAND_WIDTH) + 1;
+    const { cell, spacing, density } = this.options;
+    const { bands } = this;
     const spots: CrowdSpot[] = [];
     for (const index of nearby) {
       const segment = this.segments[index]!;

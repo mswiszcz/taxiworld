@@ -1,7 +1,7 @@
 import { Color, type BufferGeometry } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction } from "../../cityMath.ts";
-import { GROUND_FLOOR_METRES } from "../../facadeAtlas.ts";
+import { GROUND_FLOOR_METRES, bayEdge, edgeLayout } from "../../facadeAtlas.ts";
 import { SHOP_FASCIA, SHOP_FACE, SHOP_SIGN_LINE } from "../../facades.ts";
 import { faceUv, FLAT_UV, PLAIN, quadGeometry, type Quad, type Span } from "../quads.ts";
 import { SHOP_MAX_PROJECTION, type ShopFrontage } from "./shopLayout.ts";
@@ -61,7 +61,7 @@ export function shopfrontMeshes(
     if (bays.length === 0) continue;
     const a = ring[i]!;
     const b = ring[(i + 1) % ring.length]!;
-    const width = Math.hypot(b[0] - a[0], b[1] - a[1]) / bays.length;
+    const { width, margin } = edgeLayout(ring, i);
     const [dx, dy] = direction(a, b);
     const at = (u: number, v: number, depth: number): [number, number, number] => [
       a[0] + dx * u + dy * depth,
@@ -80,8 +80,8 @@ export function shopfrontMeshes(
       const { panel, trim, depth, bevel, border } = FORMS[form]!;
       const paint = SIDE_PAINT[variant]!;
       const dark = paint.clone().multiplyScalar(0.65);
-      const left = bay * width + 0.022;
-      const right = (bay + 1) * width - 0.022;
+      const left = margin + bay * width + 0.022;
+      const right = margin + (bay + 1) * width - 0.022;
       const seam = GROUND_FLOOR_METRES * SHOP_SIGN_LINE;
       const bottom = 0.018;
       const roof = GROUND_FLOOR_METRES - 0.022;
@@ -119,17 +119,18 @@ export function shopfrontMeshes(
   return quadGeometry(quads);
 }
 
-export function fasciaSpans(frontages: readonly ShopFrontage[]): Span[][] {
-  return frontages.map((bays) =>
-    bays.reduce<Span[]>((spans, shop, bay) => {
+export function fasciaSpans(ring: readonly Vec2[], frontages: readonly ShopFrontage[]): Span[][] {
+  return frontages.map((bays, i) => {
+    const layout = edgeLayout(ring, i);
+    return bays.reduce<Span[]>((spans, shop, bay) => {
       if (!shop) return spans;
-      const [from, to] = [bay / bays.length, (bay + 1) / bays.length];
+      const [from, to] = [bayEdge(layout, bay), bayEdge(layout, bay + 1)];
       const last = spans.at(-1);
       if (last && last[1] === from) spans[spans.length - 1] = [last[0], to];
       else spans.push([from, to]);
       return spans;
-    }, []),
-  );
+    }, []);
+  });
 }
 
 function addReturns(

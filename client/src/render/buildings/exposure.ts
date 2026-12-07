@@ -11,6 +11,7 @@ export const CONTACT_MIN = 1;
 export const FLUSH = 0.08;
 const SLIVER = 1e-3;
 const PROBES = [PROBE_OUT / 2, PROBE_OUT];
+const FACING = [CONTACT_MIN / 2, CONTACT_MIN];
 
 export type Contact =
   | { kind: "street" }
@@ -82,6 +83,17 @@ function exposeEdge(
         })),
       ),
     );
+  let facing: Cover[] | undefined;
+  const faced = (from: number, to: number) => {
+    if (slice.edges[i]!.kind !== "open") return Infinity;
+    facing ??= facingCovers(solids, slice.id, along, length);
+    return Math.min(
+      Infinity,
+      ...facing
+        .filter((cover) => cover.from < to - slack && cover.to > from + slack)
+        .map(({ depth }) => depth),
+    );
+  };
   const steps = Math.max(1, Math.ceil(length / STEP));
   const cuts = [
     ...Array.from({ length: steps + 1 }, (_, k) => k / steps),
@@ -142,7 +154,7 @@ function exposeEdge(
           to,
           contact: { kind: street ? "street" : "nothing" },
           hiddenTo,
-          clearance: Infinity,
+          clearance: faced(from, to),
         }));
       const owner = solid.slice === undefined ? undefined : env.slices[solid.slice]!.building;
       const extent = (run.at(-1)!.to - run[0]!.from) * length;
@@ -162,6 +174,27 @@ function exposeEdge(
       }));
     }),
   };
+}
+
+function facingCovers(
+  solids: SolidGrid,
+  slice: number,
+  along: (t: number, reach: number) => Vec2,
+  length: number,
+): Cover[] {
+  const [x, y] = along(0.5, CONTACT_MIN);
+  return [...solids.near(x, y, length / 2 + CONTACT_MIN)]
+    .filter((solid) => solid.slice !== slice)
+    .flatMap((solid) =>
+      FACING.flatMap((depth) =>
+        insideStretches(along(0, depth), along(1, depth), solid.ring).map(([from, to]): Cover => ({
+          solid,
+          depth,
+          from,
+          to,
+        })),
+      ),
+    );
 }
 
 export function visibleAt(

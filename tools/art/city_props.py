@@ -500,26 +500,31 @@ def post_box():
         (0.29, 1.27, "pillar_red"),
     ]
     parts = [
-        lathe("pillar", profile, 12, "pillar_red", math.pi / 12),
+        lathe("pillar", profile, 10, "pillar_red", math.pi / 10),
         fluted("ribs", 1.27, 1.36, 0.315, 0.27, 12, "pillar_red"),
         cylinder("cap_rim", 0.33, 0.04, (0, 0, 1.36), M("pillar_red"), segments=12),
         dome("cap", 0.32, 0.2, (0, 0, 1.4), "pillar_red"),
         sphere("knob", 0.045, (0, 0, 1.6), M("pillar_red"), subdivisions=1),
         block("slot_frame", (0.06, 0.32, 0.1), (0.27, 0, 1.0), "pillar_red"),
         block("slot", (0.03, 0.26, 0.04), (0.295, 0, 1.0), "black"),
+        block("plate", (0.03, 0.15, 0.09), (0.285, 0, 0.85), "white"),
+        block("cipher", (0.03, 0.09, 0.07), (0.285, 0, 0.66), "gold"),
     ]
     for y in (-1, 1):
         parts.append(block(f"hinge{y}", (0.05, 0.03, 0.08), (0, 0.285 * y, 0.95), "black"))
     return join("post_box", parts)
 
 
-def bench():
-    parts = []
-    for i, x in enumerate((0.24, 0.135, 0.03, -0.075, -0.18)):
-        parts.append(block(f"seat{i}", (0.085, 1.82, 0.05), (x, 0, 0.45), "bench_wood"))
+def bench_slats():
+    parts = [block(f"seat{i}", (0.085, 1.82, 0.05), (x, 0, 0.45), "bench_wood") for i, x in enumerate((0.24, 0.135, 0.03, -0.075, -0.18))]
     for i in range(5):
         x, z = -0.27 - i * 0.026, 0.54 + i * 0.095
         parts.append(block(f"back{i}", (0.06, 1.82, 0.075), (x, 0, z), "bench_wood", (0, -0.27, 0)))
+    return parts
+
+
+def bench():
+    parts = bench_slats()
     for y in (-0.95, 0.95):
         parts += rod(f"front_leg{y}", [(0.31, y, 0.0), (0.24, y, 0.12), (0.22, y, 0.26), (0.27, y, 0.42)], 0.045, "iron")
         parts += rod(f"back_leg{y}", [(-0.3, y, 0.0), (-0.23, y, 0.14), (-0.22, y, 0.3), (-0.26, y, 0.45), (-0.4, y, 0.96)], 0.045, "iron")
@@ -698,7 +703,7 @@ def bin_():
         (0.27, 1.02, "iron"),
     ]
     parts = [
-        lathe("body", profile, 12, "iron", math.pi / 12),
+        lathe("body", profile, 10, "iron", math.pi / 10),
         dome("lid", 0.27, 0.08, (0, 0, 1.02), "iron"),
         cylinder("knob", 0.05, 0.04, (0, 0, 1.09), M("iron"), segments=8),
     ]
@@ -998,6 +1003,14 @@ def guard_rail():
     return join("guard_rail", guard_rail_parts())
 
 
+SIGN_LETTERING = (
+    (-0.25, -0.03, 2.415, 2.465, "iron"),
+    (0.0, 0.17, 2.415, 2.465, "iron"),
+    (0.2, 0.27, 2.365, 2.395, "red"),
+)
+"""Plate lettering as (y0, y1, z0, z1, role) seen from the front: two word bars and a district tag, no real name."""
+
+
 def street_sign_parts(detailed=True):
     parts = [
         box("pole", (0.06, 0.06, 2.3), (0, 0, 0), M("iron")),
@@ -1007,6 +1020,11 @@ def street_sign_parts(detailed=True):
     ]
     if detailed:
         parts.append(block("cap", (0.1, 0.1, 0.04), (0, 0, 2.32), "iron"))
+        for side in (1, -1):
+            x = 0.02 * side
+            for i, (y0, y1, z0, z1, role) in enumerate(SIGN_LETTERING):
+                quad = [(x, y0 * side, z0), (x, y1 * side, z0), (x, y1 * side, z1), (x, y0 * side, z1)]
+                parts.append(face_quad(f"lettering{side}{i}", quad, role))
     return parts
 
 
@@ -1161,12 +1179,11 @@ def crate_stack():
 
 
 def barrel_parts(detailed=True):
-    segments = 12 if detailed else 8
     if detailed:
         profile = [(0.27, 0.0, "wood"), (0.33, 0.14, "iron"), (0.34, 0.22, "wood"), (0.36, 0.42, "wood"), (0.355, 0.5, "iron"), (0.34, 0.62, "wood"), (0.33, 0.72, "iron"), (0.27, 0.85, "wood")]
     else:
-        profile = [(0.27, 0.0, "wood"), (0.355, 0.34, "iron"), (0.355, 0.52, "wood"), (0.27, 0.85, "wood")]
-    return [lathe("barrel", profile, segments, "crate_dark", math.pi / segments)]
+        profile = [(0.27, 0.0, "wood"), (0.355, 0.34, "wood"), (0.355, 0.52, "wood"), (0.27, 0.85, "wood")]
+    return [lathe("barrel", profile, 8, "crate_dark", math.pi / 8)]
 
 
 def barrel():

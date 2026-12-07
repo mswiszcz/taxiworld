@@ -1,6 +1,7 @@
 import { BufferGeometry, Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, facesStreet, hash2, STREET_REACH } from "../../cityMath.ts";
+import { edgeLayout } from "../../facadeAtlas.ts";
 import { ATLAS_ROWS, NO_ATLAS, type FacadeStyle } from "../../facades.ts";
 import type { RoadIndex } from "../envelope.ts";
 import { AWNING_REACHES, type ShopFrontage } from "./shopLayout.ts";
@@ -46,14 +47,13 @@ export function shopAwnings(
   for (const [a, b] of streetFacingEdges(ring, (x, y) => roads.near(x, y, STREET_REACH))) {
     const bays = frontages[ring.indexOf(a)];
     if (!bays?.length) continue;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [dx, dy] = direction(a, b);
-    const pitch = length / bays.length;
+    const { width: pitch, margin } = edgeLayout(ring, ring.indexOf(a));
     const width = Math.min(4.4, pitch - 0.36);
     let count = 0;
     for (const [bay, shop] of bays.entries()) {
       if (!shop) continue;
-      const s = (bay + 0.5) * pitch;
+      const s = margin + (bay + 0.5) * pitch;
       const cx = a[0] + dx * s;
       const cy = a[1] + dy * s;
       if (hash2(cx, cy, 17) > AWNING_KEEP) continue;

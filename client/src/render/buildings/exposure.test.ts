@@ -101,6 +101,18 @@ describe("exposeCity", () => {
     });
   });
 
+  describe("with a wall 0.6 m in front", () => {
+    it("measures the gap to it", () => {
+      const { edge } = expose([
+        { height: 20, base: 0, footprint: square(0, 0, 10) },
+        { height: 20, base: 0, footprint: square(10.6, 0, 10) },
+      ]);
+      const [stretch] = edge(0, 1);
+      expect(stretch!.contact).toEqual({ kind: "nothing" });
+      expect(stretch!.clearance).toBeLessThanOrEqual(1);
+    });
+  });
+
   describe("with a street in front", () => {
     it("faces the street", () => {
       const road: Road = {

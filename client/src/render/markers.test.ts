@@ -1,9 +1,13 @@
 import {
+  PerspectiveCamera,
+  Sprite,
   Vector3,
   type BufferGeometry,
+  type Camera,
   type Mesh,
   type MeshBasicMaterial,
   type MeshStandardMaterial,
+  type Vector2,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GROUND_LAYERS } from "./groundOcclusion.ts";
@@ -249,6 +253,37 @@ describe("DestinationBeacon column", () => {
       expect(column.visible).toBe(true);
       expect((column.material as MeshBasicMaterial).opacity).toBeGreaterThan(0);
       expect((column.material as MeshBasicMaterial).opacity).toBeLessThan(1);
+    });
+  });
+});
+
+describe("DestinationBeacon label", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  describe("when the target is 60° off to one side", () => {
+    it("keeps the label at its world offset", () => {
+      const beacon = new DestinationBeacon(14);
+      beacon.show(0, 0, 0, { kicker: "", title: "" });
+      const label = beacon.root.children.find((child) => child instanceof Sprite) as Sprite;
+      const camera = new PerspectiveCamera(52, 16 / 9, 0.1, 1000);
+      camera.position.set(0, 3.5, 20);
+      camera.rotation.y = Math.PI / 3;
+      camera.updateMatrixWorld(true);
+      const view = { viewportHeight: 720, fov: 52, far: 1000 };
+      const { offset } = labelPlacement([0, 3.5, 20], [0, 0, 0], view);
+      const renderer = { getSize: (target: Vector2) => target.set(800, 720) };
+      const beforeRender = label.onBeforeRender as unknown as (
+        renderer: unknown,
+        scene: unknown,
+        camera: Camera,
+      ) => void;
+      beforeRender(renderer, undefined, camera);
+      expect(label.position.toArray()).toEqual(offset);
     });
   });
 });

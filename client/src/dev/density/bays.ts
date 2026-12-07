@@ -1,7 +1,6 @@
-import { Color, type BufferGeometry } from "three";
+import { Color, LinearSRGBColorSpace, type BufferGeometry } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { BAY_METRES } from "../../render/facadeAtlas.ts";
-import { COLOUR_GAP, colourDistance } from "../../render/buildings/plots.ts";
 import { VIEW_RANGE, inView, type Occluders, type View } from "./view.ts";
 
 const UPRIGHT = 0.1;
@@ -9,6 +8,8 @@ const LINK = 0.5;
 const OUT = 0.3;
 const LOW_SAMPLE = 6;
 const CELL = 32;
+const COLOUR_GAP = 10;
+const D65 = [0.95047, 1, 1.08883] as const;
 
 export interface Bay {
   a: Vec2;
@@ -185,4 +186,21 @@ function push(map: Map<string, Bay[]>, at: string, bay: Bay): void {
   const list = map.get(at);
   if (list) list.push(bay);
   else map.set(at, [bay]);
+}
+
+function colourDistance(a: Color, b: Color): number {
+  const [l1, a1, b1] = lab(a);
+  const [l2, a2, b2] = lab(b);
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+function lab(color: Color): [number, number, number] {
+  const { r, g, b } = color.getRGB({ r: 0, g: 0, b: 0 }, LinearSRGBColorSpace);
+  const xyz = [
+    (0.4124 * r + 0.3576 * g + 0.1805 * b) / D65[0],
+    (0.2126 * r + 0.7152 * g + 0.0722 * b) / D65[1],
+    (0.0193 * r + 0.1192 * g + 0.9505 * b) / D65[2],
+  ].map((t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116));
+  const [fx, fy, fz] = xyz as [number, number, number];
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }

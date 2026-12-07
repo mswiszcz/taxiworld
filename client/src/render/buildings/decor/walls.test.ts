@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { Color } from "three";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE, facadeStyle, readGroundBand } from "../../facades.ts";
 import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
-import type { SlicePlots } from "../plots.ts";
 import { PLAIN, type Quad } from "../quads.ts";
 import { bodyQuads } from "./walls.ts";
 
@@ -18,7 +16,6 @@ const edge: Edge = { kind: "open", source: 0, street: true, low: 0, high: 0 };
 const style = facadeStyle({ height: 14, base: 0, footprint: ring });
 type Point = [number, number, number];
 const WINDOWS: [number, number] = [0, NO_ATLAS];
-const NO_PLOTS: SlicePlots = { plots: [], joints: [] };
 
 function slice(roofed = false): SliceEnvelope {
   return {
@@ -62,13 +59,12 @@ function south(...stretches: Stretch[]): EdgeExposure[] {
   }));
 }
 
-function southQuads(exposure: EdgeExposure[], roofed = false, plots = NO_PLOTS): Quad[] {
+function southQuads(exposure: EdgeExposure[], roofed = false): Quad[] {
   return bodyQuads(
     slice(roofed),
     exposure,
     ring.map(() => WINDOWS),
     style,
-    plots,
   ).filter(({ corners }) => corners.length === 4 && corners.every(([, , z]) => Math.abs(z) < 1e-9));
 }
 
@@ -162,10 +158,9 @@ describe("bodyQuads", () => {
         })),
         doubled.map(() => WINDOWS),
         style,
-        NO_PLOTS,
       ).filter(({ corners }) => corners.length === 4);
       expect(quads.map(({ corners: [a, b] }) => Math.hypot(b![0] - a![0], b![2] - a![2]))).toEqual([
-        20, 10, 20, 10,
+        20, 1, 8, 1, 20, 1, 8, 1,
       ]);
     });
   });
@@ -177,7 +172,6 @@ describe("bodyQuads", () => {
         south(open()),
         ring.map(() => WINDOWS),
         style,
-        NO_PLOTS,
       ).filter(({ surface }) => surface === WALL_SURFACE.felt);
       expect(caps.length).toBe(2);
       for (const { corners } of caps) {
@@ -195,36 +189,8 @@ describe("bodyQuads", () => {
         south(open()),
         ring.map(() => WINDOWS),
         style,
-        NO_PLOTS,
       );
       expect(quads.some(({ surface }) => surface === WALL_SURFACE.felt)).toBe(false);
-    });
-  });
-
-  describe("with two plots on the street wall", () => {
-    const look = (wall: string, windows: number) => ({ wall, windows, roof: "#5A6272", course: 0 });
-    const plots: SlicePlots = {
-      plots: [
-        { look: look("#C8553D", ATLAS_ROWS.sash), spans: [[[0, 0.6]], [], [], []], seed: 0 },
-        { look: look("#9E4232", ATLAS_ROWS.arched), spans: [[[0.6, 1]], [], [], []], seed: 1 },
-      ],
-      joints: [{ edge: 0, at: 0.6 }],
-    };
-    const quads = southQuads(south(open()), false, plots);
-
-    it("splits the wall at the joint", () => {
-      expect(quads.map(along)).toEqual([
-        [0, 12],
-        [12, 20],
-      ]);
-    });
-
-    it("paints each plot in its own look", () => {
-      expect(quads.map(({ color }) => color.getHexString())).toEqual([
-        new Color("#C8553D").getHexString(),
-        new Color("#9E4232").getHexString(),
-      ]);
-      expect(quads.map(({ facade }) => facade[0])).toEqual([ATLAS_ROWS.sash, ATLAS_ROWS.arched]);
     });
   });
 
@@ -235,7 +201,6 @@ describe("bodyQuads", () => {
       south(open()),
       ring.map(() => WINDOWS),
       civic,
-      NO_PLOTS,
     ).filter(({ corners }) => corners.every(([, , z]) => Math.abs(z) < 1e-9));
     const heights = quads.map(({ corners }) => [corners[0]![1], corners[2]![1]]);
 
@@ -253,8 +218,93 @@ describe("bodyQuads", () => {
       expect(top).toBeGreaterThan(middle!);
     });
 
-    it("swaps the top storey's windows", () => {
-      expect(quads.map(({ facade }) => facade[0])).toEqual([0, 0, ATLAS_ROWS.arched]);
+    it("keeps one window row on every storey", () => {
+      expect(quads.map(({ facade }) => facade[0])).toEqual([0, 0, 0]);
+    });
+  });
+
+  describe.each([
+    [6.4, [[1.2, 5.2]]],
+    [10.1, [[1.05, 9.05]]],
+    [3, [[0, 3]]],
+    [1.2, []],
+  ])("with a %s m street wall", (width, windowed) => {
+    const narrow: Vec2[] = [
+      [0, 0],
+      [width, 0],
+      [width, 10],
+      [0, 10],
+    ];
+    const quads = bodyQuads(
+      { ...slice(true), ring: narrow },
+      narrow.map((a, i) => ({
+        length: Math.hypot(narrow[(i + 1) % 4]![0] - a[0], narrow[(i + 1) % 4]![1] - a[1]),
+        stretches: [open()],
+      })),
+      narrow.map(() => WINDOWS),
+      style,
+    ).filter(({ corners }) => corners.every(([, , z]) => Math.abs(z) < 1e-9));
+    const windows = quads.filter(({ facade }) => facade[0] >= 0);
+
+    it("centres its windows between plain ends", () => {
+      expect(windows.map((quad) => along(quad).map((x) => +x.toFixed(6)))).toEqual(windowed);
+    });
+
+    it("draws every bay 4 m wide", () => {
+      for (const { corners, uv } of windows)
+        expect(Math.abs(uv[1]![0] - uv[0]![0])).toBeCloseTo(corners[1]![0] - corners[0]![0], 9);
+    });
+  });
+
+  describe("with a 3 m street wall", () => {
+    it("crops the bay evenly from both sides", () => {
+      const quads = facetQuads([
+        [0, 0],
+        [3, 0],
+        [3, 10],
+        [0, 10],
+      ]).filter(({ facade }) => facade[0] >= 0);
+      const us = quads.flatMap(({ corners, uv }) =>
+        corners.flatMap(([, , z], k) => (Math.abs(z) < 1e-9 ? [uv[k]![0]] : [])),
+      );
+      expect([Math.min(...us), Math.max(...us)].map((u) => +u.toFixed(6))).toEqual([0.5, 3.5]);
+    });
+  });
+
+  describe("with a wavy frontage of 1.5 m facets", () => {
+    const heading = (k: number) => ((k % 2) * Math.PI) / 12;
+    const front = Array.from({ length: 8 }, (_, k) => k).reduce<Vec2[]>(
+      (points, k) => {
+        const [x, y] = points.at(-1)!;
+        return [...points, [x + 1.5 * Math.cos(heading(k)), y - 1.5 * Math.sin(heading(k))]];
+      },
+      [[0, 0]],
+    );
+    const wavy: Vec2[] = [...front, [front.at(-1)![0], 10], [0, 10]];
+    const windows = facetQuads(wavy).filter(({ facade }) => facade[0] >= 0);
+
+    it("folds windows over joints without a tear", () => {
+      for (const [x, y] of front.slice(1, -1)) {
+        const us = windows.flatMap(({ corners, uv }) =>
+          corners.flatMap(([cx, , cz], k) =>
+            Math.hypot(cx - x, -cz - y) < 1e-6 ? [+uv[k]![0].toFixed(6)] : [],
+          ),
+        );
+        expect(new Set(us).size).toBeLessThanOrEqual(1);
+      }
+      expect(windows.length).toBeGreaterThan(0);
     });
   });
 });
+
+function facetQuads(footprint: Vec2[]): Quad[] {
+  return bodyQuads(
+    { ...slice(true), ring: footprint, edges: footprint.map(() => edge) },
+    footprint.map((a, i) => {
+      const b = footprint[(i + 1) % footprint.length]!;
+      return { length: Math.hypot(b[0] - a[0], b[1] - a[1]), stretches: [open()] };
+    }),
+    footprint.map(() => WINDOWS),
+    style,
+  );
+}

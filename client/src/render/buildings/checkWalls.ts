@@ -1,8 +1,18 @@
 import type { BufferGeometry } from "three";
-import type { Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../cityGeometry.ts";
-import { BAY_METRES, GROUND_FLOOR_METRES, storeyMetres } from "../facadeAtlas.ts";
+import {
+  BAY_METRES,
+  FLOOR_METRES,
+  GROUND_FLOOR_METRES,
+  MAX_BAY_METRES,
+  MIN_BAY_METRES,
+  WINDOW_OPENINGS,
+  minFacet,
+  storeyMetres,
+} from "../facadeAtlas.ts";
 import { readGroundBand } from "../facades.ts";
+import { MAX_FOLD_TURN, bend } from "./frontage.ts";
 import type { Scene } from "./check.ts";
 import { STEP, TOLERANCE, lerp, vertexOf, type Defect, type Point3 } from "./checkStore.ts";
 
@@ -13,6 +23,10 @@ const CROWN_RISE = 0.3;
 const STOREY_LINE = 0.1;
 const SLIVER = 0.3;
 const UPRIGHT = 0.1;
+const SQUEEZE = MIN_BAY_METRES / BAY_METRES - 1e-3;
+const STRETCH = MAX_BAY_METRES / BAY_METRES + 1e-3;
+const BLANK_RUN = 8;
+const LINK = 0.05;
 const CROWNS: ReadonlySet<PieceKind> = new Set(["parapet", "crown", "edge"]);
 const CLOSERS: ReadonlySet<PieceKind> = new Set([...CROWNS, "roof", "gableCoping"]);
 
@@ -28,6 +42,8 @@ interface WallFace {
   ground: number;
   offBay: number;
   offBayAt: Point3 | undefined;
+  uLow: number;
+  uHigh: number;
 }
 
 export function wallDefects(scene: Scene): Defect[] {
@@ -41,10 +57,16 @@ export function wallDefects(scene: Scene): Defect[] {
   });
   const defects: Defect[] = [];
   const crowned = new Map<number, Defect>();
+  const plain: WallFace[] = [];
+  const shortest = new Map<number, number>();
   components.forEach((component, id) => {
     if (component.kind !== "body") return;
     const worst = new Map<string, Defect>();
-    for (const face of wallFaces(component.geometry, component.faces, component.building))
+    for (const face of wallFaces(component.geometry, component.faces, component.building)) {
+      if (face.row >= 0) {
+        const facet = minFacet(face.row) ?? MIN_BAY_METRES;
+        shortest.set(face.building, Math.min(shortest.get(face.building) ?? Infinity, facet));
+      } else if (exposed(scene, id, face)) plain.push(face);
       for (const defect of faceDefects(
         scene,
         id,
@@ -55,9 +77,79 @@ export function wallDefects(scene: Scene): Defect[] {
         const seen = worst.get(defect.invariant);
         if (!seen || defect.size > seen.size) worst.set(defect.invariant, defect);
       }
+    }
     defects.push(...worst.values());
   });
-  return [...defects, ...crowned.values()];
+  return [...defects, ...crowned.values(), ...blankRuns(plain, shortest)];
+}
+
+function exposed({ tops, footprints }: Scene, body: number, face: WallFace): boolean {
+  const { building, a, b, out, low, high } = face;
+  if (high - low < FLOOR_METRES || Math.hypot(b[0] - a[0], b[1] - a[1]) < SLIVER) return false;
+  const [x, y] = [
+    (a[0] + b[0]) / 2 + out[0] * NEIGHBOUR_PROBE,
+    (a[1] + b[1]) / 2 + out[1] * NEIGHBOUR_PROBE,
+  ];
+  const own = footprints[building];
+  if (own && pointInPolygon(x, y, own as Vec2[])) return false;
+  return tops.topAt(x, y, (owner) => owner === body) < (low + high) / 2;
+}
+
+function blankRuns(plain: readonly WallFace[], shortest: ReadonlyMap<number, number>): Defect[] {
+  const root = plain.map((_, k) => k);
+  const find = (k: number): number => (root[k] === k ? k : (root[k] = find(root[k]!)));
+  const ends = new Map<string, number>();
+  plain.forEach((face, k) => {
+    for (const end of [face.a, face.b]) {
+      const at = `${face.building}:${key(end)}`;
+      const other = ends.get(at);
+      if (other === undefined) ends.set(at, k);
+      else root[find(k)] = find(other);
+    }
+  });
+  const runs = new Map<number, WallFace[]>();
+  plain.forEach((face, k) => runs.set(find(k), [...(runs.get(find(k)) ?? []), face]));
+  return [...runs.values()].flatMap((run): Defect[] => {
+    const lengths = run.map(({ a, b }) => Math.hypot(b[0] - a[0], b[1] - a[1]));
+    const total = lengths.reduce((sum, length) => sum + length, 0);
+    const face = run[lengths.indexOf(Math.max(...lengths))]!;
+    if (total <= BLANK_RUN || longestArc(run) < (shortest.get(face.building) ?? minFacet(0)!))
+      return [];
+    const at: Point3 = [(face.a[0] + face.b[0]) / 2, (face.a[1] + face.b[1]) / 2, face.low];
+    return [wallDefect("I14", face, at, `blank run of ${total.toFixed(1)} m`, total)];
+  });
+}
+
+function longestArc(run: readonly WallFace[]): number {
+  const segments = [
+    ...new Map(run.map((face) => [[key(face.a), key(face.b)].sort().join("|"), face])).values(),
+  ];
+  const root = segments.map((_, k) => k);
+  const find = (k: number): number => (root[k] === k ? k : (root[k] = find(root[k]!)));
+  const ends = new Map<string, number[]>();
+  segments.forEach(({ a, b }, k) => {
+    for (const end of [a, b]) ends.set(key(end), [...(ends.get(key(end)) ?? []), k]);
+  });
+  for (const [joint, joined] of ends)
+    for (const k of joined)
+      for (const m of joined)
+        if (k < m && turn(segments[k]!, segments[m]!, joint) < MAX_FOLD_TURN)
+          root[find(k)] = find(m);
+  const arcs = new Map<number, number>();
+  segments.forEach(({ a, b }, k) =>
+    arcs.set(find(k), (arcs.get(find(k)) ?? 0) + Math.hypot(b[0] - a[0], b[1] - a[1])),
+  );
+  return Math.max(...arcs.values());
+}
+
+function key([x, y]: Vec2): string {
+  return `${Math.round(x / LINK)},${Math.round(y / LINK)}`;
+}
+
+function turn(first: WallFace, second: WallFace, joint: string): number {
+  const far = (face: WallFace) => (key(face.a) === joint ? face.b : face.a);
+  const at = key(first.a) === joint ? first.a : first.b;
+  return bend([far(first), at, far(second)], 1);
 }
 
 function faceDefects(
@@ -80,6 +172,27 @@ function faceDefects(
   };
   let open: Defect | undefined;
   let cut: Defect | undefined;
+  const width = length / (face.uHigh - face.uLow);
+  const squeezed =
+    face.row >= 0 && width < SQUEEZE
+      ? wallDefect(
+          "I12",
+          face,
+          [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, face.low],
+          `windows squeezed to ${width.toFixed(2)} of their width`,
+          1 - width,
+        )
+      : undefined;
+  const stretched =
+    face.row >= 0 && width > STRETCH
+      ? wallDefect(
+          "I13",
+          face,
+          [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, face.low],
+          `windows stretched to ${width.toFixed(2)} of their width`,
+          width - 1,
+        )
+      : undefined;
   if (face.offBayAt)
     cut = wallDefect(
       "I2",
@@ -172,17 +285,24 @@ function faceDefects(
           miss,
         );
   }
-  return [open, cut].filter((defect) => defect !== undefined);
+  return [open, cut, squeezed, stretched].filter((defect) => defect !== undefined);
 }
 
 function wallDefect(
-  invariant: "I1" | "I2",
+  invariant: "I1" | "I2" | "I12" | "I13" | "I14",
   face: WallFace,
   at: Point3,
   detail: string,
   size: number,
 ): Defect {
   return { invariant, building: face.building, kind: "body", at, detail, size };
+}
+
+function throughOpening(row: number, u: number): boolean {
+  const opening = WINDOW_OPENINGS[row];
+  if (opening === undefined) return true;
+  const local = ((u % BAY_METRES) + BAY_METRES) % BAY_METRES;
+  return Math.abs(local - BAY_METRES / 2) < opening / 2 - STOREY_LINE;
 }
 
 function storeyMiss({ row, ground }: WallFace, v: number): number {
@@ -205,6 +325,8 @@ function wallFaces(
   const uv = geometry.getAttribute("uv");
   const facade = geometry.getAttribute("facade");
   const faces = new Map<string, WallFace>();
+  const owners = new Map<string, { key: string; u: number }[]>();
+  const offs: { key: string; at: string; u: number; off: number; point: Point3 }[] = [];
   for (const triangle of triangles) {
     const ids = [0, 1, 2].map((k) => vertexOf(geometry, triangle, k));
     const [nx, nh, nz] = [normal.getX(ids[0]!), normal.getY(ids[0]!), normal.getZ(ids[0]!)];
@@ -235,16 +357,29 @@ function wallFaces(
       ground: facade?.getY(ids[0]!) ?? -1,
       offBay: 0,
       offBayAt: undefined,
+      uLow: Infinity,
+      uHigh: -Infinity,
     };
     if (bottom.h < face.low) Object.assign(face, { low: bottom.h, vLow: bottom.v });
     face.high = Math.max(face.high, ...corners.map(({ h }) => h));
+    face.uLow = Math.min(face.uLow, ...corners.map(({ u }) => u));
+    face.uHigh = Math.max(face.uHigh, ...corners.map(({ u }) => u));
     if (row >= 0)
       for (const { plan, h, u } of corners) {
+        const at = `${plan[0].toFixed(2)},${plan[1].toFixed(2)}`;
+        owners.set(at, [...(owners.get(at) ?? []), { key, u }]);
         const off = Math.abs(u - Math.round(u / BAY_METRES) * BAY_METRES);
-        if (off >= STOREY_LINE && off > face.offBay)
-          Object.assign(face, { offBay: off, offBayAt: [...plan, h] });
+        if (off >= STOREY_LINE && throughOpening(row, u))
+          offs.push({ key, at, u, off, point: [...plan, h] });
       }
     faces.set(key, face);
+  }
+  for (const { key, at, u, off, point } of offs) {
+    const face = faces.get(key)!;
+    const continued = owners
+      .get(at)!
+      .some((other) => other.key !== key && Math.abs(other.u - u) < STOREY_LINE / 10);
+    if (off > face.offBay && !continued) Object.assign(face, { offBay: off, offBayAt: point });
   }
   return [...faces.values()];
 }

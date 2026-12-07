@@ -7,12 +7,13 @@ import { ATLAS_ROWS, facadeStyle, type FacadeKind, type FacadeStyle } from "../.
 import { checkPieces } from "../check.ts";
 import { drawCity } from "../checkCity.ts";
 import { OVERHANG_LIMIT } from "../checkStore.ts";
-import type { Edge } from "../envelope.ts";
+import { roofEnvelope, type Edge } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
 import type { Plot, SlicePlots } from "../plots.ts";
 import type { Span } from "../quads.ts";
 import type { StoreyGrid } from "../storeys.ts";
 import type { KeepOut } from "./ledges.ts";
+import { bodyQuads } from "./walls.ts";
 import {
   planProjections,
   projectionQuads,
@@ -60,7 +61,7 @@ const grid = (rows: number, ground: 0 | 4.2 = 0): StoreyGrid => ({
 });
 
 const plot = (seed: number, from: number, to: number): Plot => ({
-  look: { wall: "#AA6644", windows: ATLAS_ROWS.classical, roof: "#5A6272", course: 0 },
+  course: 0,
   spans: RING.map((_, i): Span[] => (i === 0 ? [[from, to]] : [])),
   seed,
 });
@@ -145,10 +146,9 @@ describe("planProjections", () => {
         expect(Math.floor(from * 4)).toBe(Math.floor((to - 1e-9) * 4));
     });
 
-    it("takes the plot's windows", () => {
+    it("takes the building's windows", () => {
       for (const projection of projections)
-        if (projection.kind === "bayWindow")
-          expect(projection.facade[0]).toBe(ATLAS_ROWS.classical);
+        if (projection.kind === "bayWindow") expect(projection.facade[0]).toBe(ATLAS_ROWS.sash);
     });
 
     it("draws the same bays every time", () => {
@@ -360,7 +360,11 @@ describe("planProjections", () => {
 
 describe("projectionQuads", () => {
   const projections = plan({ style: style("stucco") });
-  const drawn = projectionQuads(RING, grid(4), style("stucco"), projections);
+  const drawn = projectionQuads(
+    { ring: RING, grid: grid(4), owner: "city" },
+    style("stucco"),
+    projections,
+  );
   const triangles = (corners: number) => (corners === 4 ? 2 : 1);
 
   it("keeps each piece under 150 triangles", () => {
@@ -378,6 +382,58 @@ describe("projectionQuads", () => {
     for (const { corners } of [...drawn.bayWindow, ...drawn.balcony])
       for (const [x, , z] of corners)
         expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(DEPTH + 1e-9);
+  });
+
+  describe("with storey bands on the wall", () => {
+    const civic = style("civic");
+    const banded = { ring: RING, grid: grid(4, 4.2), owner: "city" as const };
+    const bay: Projection = {
+      kind: "bayWindow",
+      edge: 0,
+      from: 0.1,
+      to: 0.2,
+      low: 2,
+      high: 9,
+      facade: [ATLAS_ROWS.classical, -1],
+    };
+    const body = bodyQuads(
+      {
+        ...banded,
+        id: 0,
+        building: 0,
+        edges: RING.map((): Edge => ({ kind: "open", source: 0, street: true, low: 0, high: 0 })),
+        foot: 0,
+        start: 0,
+        attic: 0,
+        wallTop: 14,
+        roof: { ...roofEnvelope(RING, new Set(), "flat", 14, 14), inner: RING },
+      },
+      RING.map((a, i) => ({
+        length: Math.hypot(RING[(i + 1) % 4]![0] - a[0], RING[(i + 1) % 4]![1] - a[1]),
+        stretches: [street()],
+      })),
+      RING.map((): [number, number] => [ATLAS_ROWS.classical, -1]),
+      civic,
+    );
+    const shadeAt = (h: number) =>
+      body
+        .find(({ corners }) => {
+          const heights = corners.map(([, y]) => y);
+          return Math.min(...heights) <= h && h <= Math.max(...heights);
+        })!
+        .color.getHexString();
+
+    it("shades each bay face like the wall behind it", () => {
+      const faces = projectionQuads(banded, civic, [bay]).bayWindow.filter(
+        ({ corners }) => new Set(corners.map(([, y]) => y)).size === 2,
+      );
+      expect(faces.length).toBeGreaterThan(0);
+      for (const { corners, color } of faces) {
+        const heights = corners.map(([, y]) => y);
+        const middle = (Math.min(...heights) + Math.max(...heights)) / 2;
+        expect(color.getHexString()).toBe(shadeAt(middle));
+      }
+    });
   });
 
   it("aligns fronts with the window grid", () => {
@@ -486,5 +542,81 @@ describe("projections in a drawn terrace", () => {
       expect(of("bayWindow", "low")).toEqual([]);
       expect(of("balcony", "low")).toEqual([]);
     });
+  });
+});
+
+describe("projections on a wavy shop frontage", () => {
+  const step = Math.sqrt(3 ** 2 - 0.6 ** 2);
+  const wavy = (offset: number): Vec2[] => [
+    ...Array.from({ length: 11 }, (_, k): Vec2 => [offset + k * step, 10 + (k % 2) * 0.6]),
+    [offset + 10 * step, 22],
+    [offset, 22],
+  ];
+  const straight = (offset: number): Vec2[] => [
+    [offset, 10],
+    [offset + 10 * step, 10],
+    [offset + 10 * step, 22],
+    [offset, 22],
+  ];
+  const bent = (offset: number): Vec2[] => {
+    const front = [8, 2, 8, 2, 8].reduce<Vec2[]>(
+      (points, length, k) => {
+        const [x, y] = points.at(-1)!;
+        const heading = ((k % 2) * 8 * Math.PI) / 180;
+        return [...points, [x + length * Math.cos(heading), y + length * Math.sin(heading)]];
+      },
+      [[offset, 10]],
+    );
+    return [...front, [front.at(-1)![0], 22], [offset, 22]];
+  };
+  const shops = (footprint: Vec2[]) => facadeStyle({ height: 15, base: 0, footprint }).shops;
+  const offset = Array.from({ length: 400 }, (_, k) => k * 61).find(
+    (x) => shops(wavy(x)) && shops(straight(x)) && shops(bent(x)),
+  )!;
+  const kinds = (footprint: Vec2[]) => {
+    const road: Road = {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [offset - 20, 4],
+        [offset + 60, 4],
+      ],
+    };
+    const flat = {
+      surfaceHeight: () => 0,
+      terrainHeight: () => 0,
+      deckHeight: () => 0,
+      waterLevel: () => 0,
+    };
+    const city = { buildings: [{ height: 15, base: 0, footprint }], roads: [road], areas: [] };
+    const front = ([x, y]: Vec2) =>
+      x > offset + 0.5 && x < offset + 10 * step - 0.5 && y > 7 && y < 11;
+    const fronted = drawCity(city, flat).pieces.filter(({ geometry }) => {
+      const position = geometry.getAttribute("position");
+      return Array.from({ length: position.count }, (_, i): Vec2 => [
+        position.getX(i),
+        -position.getZ(i),
+      ]).some(front);
+    });
+    return new Set(fronted.map(({ kind }) => kind));
+  };
+
+  it("puts shops on a straight frontage", () => {
+    expect(kinds(straight(offset)).has("shopSign")).toBe(true);
+  });
+
+  it("puts no shop or bay on a folded run", () => {
+    const drawn = kinds(bent(offset));
+    expect(
+      ["shopSign", "awning", "bayWindow"].filter((kind) => drawn.has(kind as PieceKind)),
+    ).toEqual([]);
+  });
+
+  it("puts no shop or bay on cropped bays", () => {
+    const drawn = kinds(wavy(offset));
+    expect(
+      ["shopSign", "awning", "bayWindow"].filter((kind) => drawn.has(kind as PieceKind)),
+    ).toEqual([]);
   });
 });

@@ -1,172 +1,206 @@
 {
-  "bus_stop": {
+  "bench": {
     "x": 12,
-    "y": 602,
-    "side": 410
+    "y": 735,
+    "side": 277,
+    "uvCentre": [134.41, 864.92]
+  },
+  "flower_cart": {
+    "x": 301,
+    "y": 749,
+    "side": 263,
+    "uvCentre": [450.07, 898.01]
+  },
+  "bus_stop": {
+    "x": 576,
+    "y": 751,
+    "side": 261,
+    "uvCentre": [701.05, 855.2]
   },
   "phone_box": {
-    "x": 434,
-    "y": 734,
-    "side": 278
+    "x": 576,
+    "y": 491,
+    "side": 248,
+    "uvCentre": [698.13, 613.28]
   },
   "tree_round": {
-    "x": 724,
-    "y": 739,
-    "side": 273
+    "x": 301,
+    "y": 532,
+    "side": 205,
+    "uvCentre": [396.69, 641.43]
   },
   "tree_autumn": {
-    "x": 724,
-    "y": 454,
-    "side": 273
-  },
-  "tree_tall": {
-    "x": 434,
-    "y": 463,
-    "side": 259
+    "x": 12,
+    "y": 518,
+    "side": 205,
+    "uvCentre": [109.35, 627.05]
   },
   "stall": {
+    "x": 229,
+    "y": 323,
+    "side": 197,
+    "uvCentre": [320.98, 415.98]
+  },
+  "tree_tall": {
     "x": 12,
-    "y": 361,
-    "side": 229
+    "y": 313,
+    "side": 193,
+    "uvCentre": [103.19, 416.35]
+  },
+  "cafe_set": {
+    "x": 438,
+    "y": 287,
+    "side": 192,
+    "uvCentre": [533.44, 396.96]
   },
   "planter": {
-    "x": 253,
-    "y": 245,
-    "side": 206
+    "x": 849,
+    "y": 837,
+    "side": 175,
+    "uvCentre": [934.13, 932.71]
   },
-  "tree_small": {
-    "x": 471,
-    "y": 251,
-    "side": 200
+  "a_board": {
+    "x": 849,
+    "y": 663,
+    "side": 162,
+    "uvCentre": [925.74, 754.66]
   },
   "flower_planter": {
-    "x": 683,
-    "y": 280,
-    "side": 162
+    "x": 836,
+    "y": 490,
+    "side": 161,
+    "uvCentre": [911.05, 574.6]
   },
-  "bench": {
-    "x": 857,
-    "y": 308,
-    "side": 134
+  "crate_stack": {
+    "x": 642,
+    "y": 322,
+    "side": 157,
+    "uvCentre": [714.9, 402.21]
+  },
+  "tree_small": {
+    "x": 811,
+    "y": 330,
+    "side": 148,
+    "uvCentre": [878.58, 409.13]
+  },
+  "bush": {
+    "x": 811,
+    "y": 178,
+    "side": 140,
+    "uvCentre": [874.87, 255.42]
+  },
+  "hedge": {
+    "x": 217,
+    "y": 173,
+    "side": 138,
+    "uvCentre": [286.5, 249.56]
+  },
+  "post_box": {
+    "x": 642,
+    "y": 177,
+    "side": 133,
+    "uvCentre": [698.82, 242.83]
   },
   "lamp_post": {
     "x": 12,
-    "y": 219,
-    "side": 130
-  },
-  "flower_cart": {
-    "x": 857,
-    "y": 174,
-    "side": 122
-  },
-  "hedge": {
-    "x": 683,
-    "y": 149,
-    "side": 119
-  },
-  "bush": {
-    "x": 471,
-    "y": 121,
-    "side": 118
-  },
-  "banner_pole": {
-    "x": 154,
-    "y": 120,
-    "side": 113
+    "y": 175,
+    "side": 126,
+    "uvCentre": [75.76, 235.87]
   },
   "traffic_light": {
-    "x": 279,
-    "y": 127,
-    "side": 106
+    "x": 367,
+    "y": 150,
+    "side": 125,
+    "uvCentre": [425.83, 219.23]
   },
-  "tree_tall_far": {
-    "x": 12,
-    "y": 102,
-    "side": 105
-  },
-  "post_box": {
-    "x": 814,
-    "y": 62,
-    "side": 100
-  },
-  "tree_round_far": {
-    "x": 926,
-    "y": 67,
-    "side": 95
-  },
-  "tree_autumn_far": {
-    "x": 601,
-    "y": 42,
-    "side": 95
+  "barrel": {
+    "x": 504,
+    "y": 153,
+    "side": 122,
+    "uvCentre": [558.53, 227.32]
   },
   "bin": {
-    "x": 708,
-    "y": 53,
-    "side": 84
+    "x": 787,
+    "y": 54,
+    "side": 112,
+    "uvCentre": [842.47, 125.88]
   },
-  "tree_small_far": {
-    "x": 279,
-    "y": 38,
-    "side": 77
-  },
-  "guard_rail": {
-    "x": 368,
-    "y": 40,
-    "side": 75
-  },
-  "cafe_set": {
-    "x": 455,
-    "y": 50,
-    "side": 59
+  "banner_pole": {
+    "x": 911,
+    "y": 57,
+    "side": 109,
+    "uvCentre": [950.59, 123.39]
   },
   "street_sign": {
-    "x": 526,
-    "y": 53,
-    "side": 56
-  },
-  "crate_stack": {
-    "x": 129,
-    "y": 53,
-    "side": 55
-  },
-  "a_board": {
-    "x": 196,
-    "y": 56,
-    "side": 52
+    "x": 638,
+    "y": 70,
+    "side": 95,
+    "uvCentre": [674.85, 128.53]
   },
   "parasol": {
     "x": 12,
-    "y": 38,
-    "side": 52
+    "y": 71,
+    "side": 92,
+    "uvCentre": [51.29, 105.53]
+  },
+  "tree_tall_far": {
+    "x": 116,
+    "y": 83,
+    "side": 80,
+    "uvCentre": [158.05, 126.53]
+  },
+  "guard_rail": {
+    "x": 208,
+    "y": 82,
+    "side": 79,
+    "uvCentre": [245.16, 122.08]
+  },
+  "tree_round_far": {
+    "x": 504,
+    "y": 68,
+    "side": 73,
+    "uvCentre": [537.92, 109.07]
+  },
+  "tree_autumn_far": {
+    "x": 299,
+    "y": 65,
+    "side": 73,
+    "uvCentre": [332.92, 106.07]
   },
   "bollard": {
-    "x": 926,
-    "y": 4,
-    "side": 51
+    "x": 384,
+    "y": 71,
+    "side": 67,
+    "uvCentre": [415.17, 107.83]
+  },
+  "tree_small_far": {
+    "x": 116,
+    "y": 14,
+    "side": 57,
+    "uvCentre": [142.08, 44.12]
   },
   "bike_rack": {
-    "x": 804,
-    "y": 1,
-    "side": 49
-  },
-  "barrel": {
-    "x": 76,
-    "y": 54,
-    "side": 36
+    "x": 185,
+    "y": 16,
+    "side": 54,
+    "uvCentre": [208.53, 43.91]
   },
   "signal_red": {
-    "x": 989,
-    "y": 30,
-    "side": 25
+    "x": 745,
+    "y": 141,
+    "side": 24,
+    "uvCentre": [755.66, 153.0]
   },
   "signal_amber": {
-    "x": 865,
-    "y": 25,
-    "side": 25
+    "x": 589,
+    "y": 117,
+    "side": 24,
+    "uvCentre": [599.66, 129.0]
   },
   "signal_green": {
-    "x": 196,
-    "y": 19,
-    "side": 25
+    "x": 463,
+    "y": 114,
+    "side": 24,
+    "uvCentre": [473.66, 126.0]
   }
 }
