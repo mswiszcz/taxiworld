@@ -1,5 +1,5 @@
 {
-  "totalBytes": 4718592,
+  "totalBytes": 4849664,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -264,6 +264,33 @@
     "pack plant": {
       "assets": ["bush.glb", "hedge.glb"],
       "trisPerRoot": 200
+    },
+    "pack ground cover": {
+      "assets": [
+        "grass_tuft.glb",
+        "grass_clump.glb",
+        "flowers_yellow.glb",
+        "flowers_white.glb",
+        "fern.glb",
+        "reeds.glb"
+      ],
+      "trisPerRoot": 240
+    },
+    "pack rock": {
+      "assets": ["rock.glb", "rock_flat.glb"],
+      "trisPerRoot": 120
+    },
+    "pack playground": {
+      "assets": ["play_slide.glb", "play_swing.glb", "play_seesaw.glb"],
+      "trisPerRoot": 1200
+    },
+    "pack scaffold": {
+      "assets": ["scaffold.glb"],
+      "trisPerRoot": 720
+    },
+    "pack prop far lod": {
+      "assets": ["play_swing_far.glb", "scaffold_far.glb"],
+      "trisPerRoot": 300
     },
     "pack rail": {
       "assets": ["guard_rail.glb"],

@@ -14,12 +14,20 @@ import {
   dedupe,
   distanceToSegment,
   hash2,
+  pick,
   pointAlong,
   ringCentroid,
   signedArea,
   tangentAt,
 } from "./cityMath.ts";
-import { disc, occupySameGround, rail, shapeGap, type GroundShape } from "./groundFootprint.ts";
+import {
+  disc,
+  occupySameGround,
+  rail,
+  shapeGap,
+  span,
+  type GroundShape,
+} from "./groundFootprint.ts";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { facadeStyle } from "./facades.ts";
 import { dressEmbankment, dressPlaza, dressShops, type DressingSite } from "./blockDressing.ts";
@@ -33,7 +41,7 @@ import { findJunctions, type Junction, type ZebraCrossing } from "./streetMarkin
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
-import { instanceSize } from "./vegetation.ts";
+import { NEAR_ONLY, instanceSize } from "./vegetation.ts";
 
 export const SCATTER_KINDS = [
   "tree_round",
@@ -60,6 +68,18 @@ export const SCATTER_KINDS = [
   "crate_stack",
   "barrel",
   "flower_cart",
+  "rock",
+  "rock_flat",
+  "grass_tuft",
+  "grass_clump",
+  "flowers_yellow",
+  "flowers_white",
+  "fern",
+  "reeds",
+  "play_slide",
+  "play_swing",
+  "play_seesaw",
+  "scaffold",
 ] as const;
 export type ScatterKind = (typeof SCATTER_KINDS)[number];
 
@@ -68,6 +88,8 @@ export const FAR_LOD_KINDS: readonly ScatterKind[] = [
   "tree_tall",
   "tree_small",
   "tree_autumn",
+  "play_swing",
+  "scaffold",
 ];
 
 export const farModelName = (kind: ScatterKind): string => `${kind}_far`;
@@ -119,6 +141,18 @@ export const RADIUS: Record<ScatterKind, number> = {
   crate_stack: 0.65,
   barrel: 0.4,
   flower_cart: 1,
+  rock: 0.5,
+  rock_flat: 0.55,
+  grass_tuft: 0.3,
+  grass_clump: 0.45,
+  flowers_yellow: 0.3,
+  flowers_white: 0.25,
+  fern: 0.6,
+  reeds: 0.3,
+  play_slide: 3,
+  play_swing: 2.3,
+  play_seesaw: 2.4,
+  scaffold: 2.6,
 };
 
 const ROAD_CLEARANCE: Record<ScatterKind, number> = {
@@ -146,6 +180,18 @@ const ROAD_CLEARANCE: Record<ScatterKind, number> = {
   crate_stack: 0.3,
   barrel: 0.3,
   flower_cart: 0.3,
+  rock: 1,
+  rock_flat: 1,
+  grass_tuft: 0.8,
+  grass_clump: 0.8,
+  flowers_yellow: 0.8,
+  flowers_white: 0.8,
+  fern: 0.8,
+  reeds: 0.8,
+  play_slide: 4,
+  play_swing: 4,
+  play_seesaw: 4,
+  scaffold: 0.4,
 };
 
 const RAIL_SIDE_CLEARANCE = 0.25;
@@ -157,7 +203,7 @@ const DRESSING: ReadonlySet<ScatterKind> = new Set([
   "barrel",
   "flower_cart",
 ]);
-const LOW_PROFILE: ReadonlySet<ScatterKind> = new Set(["guard_rail", ...DRESSING]);
+const LOW_PROFILE: ReadonlySet<ScatterKind> = new Set(["guard_rail", ...DRESSING, ...NEAR_ONLY]);
 const DRESSING_FREE_RADIUS = 0.3;
 const CAB_LANE_HALF = Math.max(...Object.values(CARS).map((car) => car.radius)) + 1;
 const TRUNK_FOOTPRINT: Partial<Record<ScatterKind, number>> = {
@@ -184,10 +230,16 @@ const CANOPY_POLES: ReadonlySet<ScatterKind> = new Set([
 const canopyReach = (kind: ScatterKind, [x, y]: Vec2): number =>
   (CANOPY_HALF_WIDTH[kind] ?? 0) * instanceSize(kind, x, y);
 
+const SCAFFOLD_HALF_LENGTH = 2.5;
+const SCAFFOLD_HALF_DEPTH = 1.87;
+const SCAFFOLD_FREE_RADIUS = 0.3;
+
 const groundShape = (kind: ScatterKind, position: Vec2, heading: number): GroundShape =>
   kind === "guard_rail"
     ? rail(position, heading)
-    : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
+    : kind === "scaffold"
+      ? span(position, heading + Math.PI / 2, SCAFFOLD_HALF_LENGTH, SCAFFOLD_HALF_DEPTH)
+      : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
 
 export const standOff = (kind: ScatterKind): number =>
   ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
@@ -402,6 +454,7 @@ const PAVEMENT_PROBE = 0.25;
 const PAVEMENT_REACH = 12;
 const BUS_STOP_SHY: ReadonlySet<ScatterKind> = new Set([
   "hedge",
+  "scaffold",
   "bike_rack",
   "banner_pole",
   ...DRESSING,
@@ -409,6 +462,36 @@ const BUS_STOP_SHY: ReadonlySet<ScatterKind> = new Set([
 
 const shopfrontKind = (unit: number): ScatterKind =>
   unit < 0.3 ? "planter" : unit < 0.55 ? "flower_planter" : unit < 0.85 ? "bench" : "post_box";
+
+const SCAFFOLD_PAVEMENT = 4.5;
+const SCAFFOLD_WALL_GAP = SCAFFOLD_HALF_DEPTH + 0.1;
+const SCAFFOLD_KEEP = 0.03;
+const PLAYGROUND_AREA = 5000;
+const PLAYGROUND_GRID = 9;
+const PLAYGROUND_INSET = 6;
+const PLAYGROUND_TRIES = 40;
+const PLAYGROUND: readonly { kind: ScatterKind; along: number; turn: number }[] = [
+  { kind: "play_slide", along: 0, turn: 0 },
+  { kind: "play_swing", along: 7, turn: Math.PI / 2 },
+  { kind: "play_seesaw", along: -6, turn: 0 },
+];
+const NATURE_GRID = 14;
+const NATURE_EDGE = 8;
+const NATURE_PATH = 6;
+const NATURE_KEEP_BUSY = 0.85;
+const NATURE_KEEP_QUIET = 0.3;
+const NATURE_SPREAD = 1.8;
+const NATURE_WATER = 6;
+const BANK_STEP = 10;
+const BANK_SETBACK = 2;
+const BANK_KEEP = 0.5;
+const NATURE_THEMES: readonly (readonly ScatterKind[])[] = [
+  ["flowers_yellow", "flowers_white", "grass_tuft", "grass_clump"],
+  ["grass_tuft", "grass_clump", "grass_clump"],
+  ["rock", "rock_flat", "grass_tuft", "grass_clump"],
+  ["fern", "grass_clump", "fern"],
+];
+const BANK_THEME: readonly ScatterKind[] = ["reeds", "reeds", "grass_clump", "grass_tuft"];
 
 const PARK_GRID = 11;
 const PARK_GRID_KEEP = 0.75;
@@ -568,6 +651,26 @@ class Placer implements FurnitureSite, DressingSite {
     return PAVEMENT_REACH;
   }
 
+  pathDistance(x: number, y: number, reach: number): number | undefined {
+    let nearest: number | undefined;
+    for (const [a, b, half, road] of this.roads.near(x, y, reach + 10)) {
+      if (road.kind !== "pedestrian") continue;
+      const gap = distanceToSegment(x, y, a, b) - half;
+      if (gap < reach && (nearest === undefined || gap < nearest)) nearest = gap;
+    }
+    return nearest;
+  }
+
+  nearWater(x: number, y: number, reach: number): boolean {
+    const isWater = this.world.isWater;
+    if (!isWater) return false;
+    for (let k = 0; k < 8; k++) {
+      const angle = (k * Math.PI) / 4;
+      if (isWater(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach)) return true;
+    }
+    return false;
+  }
+
   waterAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined {
     if (!this.world.isWater) return undefined;
     for (let d = PAVEMENT_PROBE; d <= reach; d += PAVEMENT_PROBE) {
@@ -610,7 +713,9 @@ class Placer implements FurnitureSite, DressingSite {
       ? DRESSING_FREE_RADIUS
       : kind === "guard_rail"
         ? RAIL_SIDE_CLEARANCE
-        : RADIUS[kind];
+        : kind === "scaffold"
+          ? SCAFFOLD_FREE_RADIUS
+          : RADIUS[kind];
     const walkable = DRESSING.has(kind);
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5, walkable)) return false;
     if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
@@ -795,6 +900,10 @@ export function scatterStreetLife(
     dressShops(placer, shops, crossings, density);
     for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
     for (const road of city.roads) dressEmbankment(placer, road, density);
+    for (const area of city.areas) {
+      if (area.kind === "park") placeNatureInPark(placer, area, density);
+      if (area.kind === "water") placeNatureOnBank(placer, area, density);
+    }
   }
   return placer.placed;
 }
@@ -911,6 +1020,13 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
           placer.hasShops(x + nx * (GARDEN_SETBACK + 0.3), y + ny * (GARDEN_SETBACK + 0.3)),
         );
         if (!shopsBehind) placer.placeRun("hedge", run, Math.atan2(ty, tx));
+      } else if (
+        front !== undefined &&
+        pavement! >= SCAFFOLD_PAVEMENT &&
+        hash2(px + nx * front, py + ny * front, 45) < SCAFFOLD_KEEP * density
+      ) {
+        const d = front - SCAFFOLD_WALL_GAP;
+        placer.place("scaffold", [px + nx * d, py + ny * d], toRoad);
       } else if (front !== undefined && pavement! >= SHOPFRONT_MIN) {
         const d = front - SHOPFRONT_GAP;
         const x = px + nx * d;
@@ -991,6 +1107,7 @@ function placeAlongEdges(
 }
 
 function placeInPark(placer: Placer, park: Area, density: number): void {
+  if (Math.abs(signedArea(park.polygon)) >= PLAYGROUND_AREA) placePlayground(placer, park.polygon);
   placeAlongEdges(placer, park, PARK_EDGE, density);
   const ring = park.polygon;
   const keep = PARK_GRID_KEEP * density;
@@ -1005,4 +1122,80 @@ function placeInPark(placer: Placer, park: Area, density: number): void {
     const centre = ringCentroid(ring);
     if (pointInPolygon(centre[0], centre[1], ring)) placer.place("planter", centre, 0);
   }
+}
+
+const edgeDistance = (ring: readonly Vec2[], x: number, y: number): number =>
+  Math.min(...ring.map((a, i) => distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!)));
+
+function placePlayground(placer: Placer, ring: Vec2[]): void {
+  const spots = [...gridNodes(ring, PLAYGROUND_GRID)]
+    .filter(([x, y]) => pointInPolygon(x, y, ring))
+    .sort((a, b) => hash2(a[0], a[1], 61) - hash2(b[0], b[1], 61))
+    .slice(0, PLAYGROUND_TRIES);
+  for (const [x, y] of spots) {
+    const heading = Math.floor(hash2(x, y, 62) * 4) * (Math.PI / 2);
+    const pieces = PLAYGROUND.map(({ kind, along, turn }) => ({
+      kind,
+      position: [x + Math.cos(heading) * along, y + Math.sin(heading) * along] as Vec2,
+      heading: heading + turn,
+    }));
+    const inside = pieces.every(
+      ({ position: [px, py] }) =>
+        pointInPolygon(px, py, ring) && edgeDistance(ring, px, py) >= PLAYGROUND_INSET,
+    );
+    if (inside && placer.placeCluster(pieces)) return;
+  }
+}
+
+function placeNatureCluster(
+  placer: Placer,
+  [x, y]: Vec2,
+  theme: readonly ScatterKind[],
+  inside: (x: number, y: number) => boolean,
+): void {
+  const count = 3 + Math.floor(hash2(x, y, 73) * 4);
+  for (let k = 0; k < count; k++) {
+    const angle = hash2(x, y, 80 + k) * Math.PI * 2;
+    const reach = Math.sqrt(hash2(x, y, 90 + k)) * NATURE_SPREAD;
+    const px = x + Math.cos(angle) * reach;
+    const py = y + Math.sin(angle) * reach;
+    if (!inside(px, py)) continue;
+    const kind = pick(theme, hash2(px, py, 74));
+    placer.place(kind, [px, py], hash2(px, py, 75) * Math.PI * 2);
+  }
+}
+
+function placeNatureInPark(placer: Placer, park: Area, density: number): void {
+  const ring = park.polygon;
+  const inside = (x: number, y: number): boolean => pointInPolygon(x, y, ring);
+  for (const [gx, gy] of gridNodes(ring, NATURE_GRID)) {
+    const x = gx + (hash2(gx, gy, 71) - 0.5) * NATURE_GRID * 0.8;
+    const y = gy + (hash2(gx, gy, 72) - 0.5) * NATURE_GRID * 0.8;
+    if (!inside(x, y)) continue;
+    const busy =
+      edgeDistance(ring, x, y) < NATURE_EDGE ||
+      placer.pathDistance(x, y, NATURE_PATH) !== undefined;
+    if (hash2(x, y, 76) >= (busy ? NATURE_KEEP_BUSY : NATURE_KEEP_QUIET) * density) continue;
+    const theme = placer.nearWater(x, y, NATURE_WATER)
+      ? BANK_THEME
+      : pick(NATURE_THEMES, hash2(x, y, 77));
+    placeNatureCluster(placer, [x, y], theme, inside);
+  }
+}
+
+function placeNatureOnBank(placer: Placer, water: Area, density: number): void {
+  const ring: Vec2[] = signedArea(water.polygon) < 0 ? [...water.polygon].reverse() : water.polygon;
+  const dry = (x: number, y: number): boolean => !pointInPolygon(x, y, ring);
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const tx = (b[0] - a[0]) / length;
+    const ty = (b[1] - a[1]) / length;
+    for (let s = BANK_STEP / 2; s < length; s += BANK_STEP) {
+      const x = a[0] + tx * s + ty * BANK_SETBACK;
+      const y = a[1] + ty * s - tx * BANK_SETBACK;
+      if (hash2(x, y, 78) >= BANK_KEEP * density) continue;
+      placeNatureCluster(placer, [x, y], BANK_THEME, dry);
+    }
+  });
 }

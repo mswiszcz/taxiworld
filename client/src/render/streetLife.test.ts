@@ -33,6 +33,7 @@ const models = new Map<string, BakedModel>([
   ["tree_round_far", { solid: geometry(FAR), glow: undefined }],
   ["lamp_post", { solid: geometry(12), glow: geometry(6) }],
   ["traffic_light", { solid: geometry(21), glow: undefined }],
+  ["grass_clump", { solid: geometry(6), glow: undefined }],
   ["signal_red", { solid: undefined, glow: geometry(3) }],
   ["signal_amber", { solid: undefined, glow: geometry(4) }],
   ["signal_green", { solid: undefined, glow: geometry(5) }],
@@ -212,6 +213,23 @@ describe("StreetLife", () => {
       const { life, solid } = build([tree], 80, 100);
       life.update(eye(150));
       expect(solid.getVisibleAt(0)).toBe(false);
+    });
+  });
+
+  describe("with grass beside a tree", () => {
+    const grass: ScatterItem = { kind: "grass_clump", position: [1, 0], heading: 0 };
+
+    it("shows the grass inside the LOD distance", () => {
+      const { life, solid } = build([tree, grass]);
+      life.update(eye(60));
+      expect(solid.getVisibleAt(1)).toBe(true);
+    });
+
+    it("hides only the grass beyond it", () => {
+      const { life, solid } = build([tree, grass]);
+      life.update(eye(120));
+      expect(solid.getVisibleAt(0)).toBe(true);
+      expect(solid.getVisibleAt(1)).toBe(false);
     });
   });
 

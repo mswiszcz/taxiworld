@@ -15,7 +15,7 @@ import { PACK_PROP_MODELS } from "./propAtlas.ts";
 import { PropGrid } from "./propHits.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
-import { propVariation } from "./vegetation.ts";
+import { NEAR_ONLY, propVariation } from "./vegetation.ts";
 import { withTintMask, withVertexAo } from "./vertexAo.ts";
 import type { WaterfrontProp } from "./waterfrontProps.ts";
 
@@ -67,6 +67,7 @@ interface Placement {
   position: Vector3;
   heading: number;
   size: number;
+  reachSq: number;
   nearGeometry: number;
   farGeometry: number | undefined;
 }
@@ -189,6 +190,7 @@ export class StreetLife {
       position: Vector3,
       heading: number,
       size: number,
+      reachSq: number,
       farModel?: string,
     ): number => {
       const own = PACK_PROP_MODELS.has(kind) ? pack : props;
@@ -204,6 +206,7 @@ export class StreetLife {
         position,
         heading,
         size,
+        reachSq,
         nearGeometry,
         farGeometry: farModel === undefined ? undefined : own.solidIds.get(farModel),
       });
@@ -226,6 +229,7 @@ export class StreetLife {
         new Vector3(x, groundAt(x, y), -y),
         item.heading,
         size,
+        NEAR_ONLY.has(item.kind) ? this.lodSq : this.radiusSq,
         farModelName(item.kind),
       );
       const { solid, glow } = this.placements[id]!;
@@ -239,7 +243,7 @@ export class StreetLife {
       base,
       heading,
     } of fixed) {
-      this.setGrowth(place(kind, new Vector3(x, base, -y), heading, 1), 1);
+      this.setGrowth(place(kind, new Vector3(x, base, -y), heading, 1, this.radiusSq), 1);
     }
     this.grid = new PropGrid(usable, groundAt, (index) => this.sizeOf(index));
     for (const { solid, glow } of [props, pack]) {
@@ -317,11 +321,11 @@ export class StreetLife {
         if (!bucket) continue;
         this.activeCells.add(key);
         for (const id of bucket) {
-          const { solid, position, nearGeometry, farGeometry } = this.placements[id]!;
+          const { solid, position, reachSq, nearGeometry, farGeometry } = this.placements[id]!;
           const dx = position.x - camera.x;
           const dz = position.z - camera.z;
           const distanceSq = dx * dx + dz * dz;
-          this.near[id] = distanceSq < this.radiusSq;
+          this.near[id] = distanceSq < reachSq;
           this.show(id, this.near[id]! && !this.broken.has(id));
           if (farGeometry === undefined) continue;
           const far = this.far[id] ? distanceSq >= this.lodSq : distanceSq > this.farSq;
