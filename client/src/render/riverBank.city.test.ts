@@ -8,10 +8,12 @@ import {
   DECK_STEP,
   distanceToSegment,
   IDLE_INPUT,
+  openShore,
   PARAPET_CLEARANCE,
   SHORE_PARAPET,
   stepCar,
   throughRiver,
+  type Vec2,
 } from "@taxiworld/shared";
 import { loadScene } from "./buildings/checkCity.ts";
 import { buildCityGeometry, WATER_LIFT } from "./cityGeometry.ts";
@@ -148,6 +150,55 @@ it.each([
     expect(world.isSubmerged(car.x, car.y, car.z)).toBe(false);
     stepCar(car, IDLE_INPUT, CARS.cabbie, world, 1 / 30);
     expect(world.isSubmerged(car.x, car.y, car.z)).toBe(false);
+  },
+  60_000,
+);
+
+it.each([
+  ["london", true],
+  ["london-westminster", true],
+  ["london-covent-garden", false],
+] as const)(
+  "%s lets a car through every gap",
+  (id, bridged) => {
+    const { city, surface } = loadScene(id);
+    const world = new CollisionWorld(city);
+    const waterfront = world.waterfront!;
+    const bank = { height: 0, gx: 0, gy: 0 };
+    const open = openShore(
+      waterfront.edges,
+      bridgeSpans(
+        city.roads.filter((r) => r.bridge),
+        surface.terrainHeight,
+      ),
+      (x, y) => (waterfront.sample(x, y, bank) ? bank.height : surface.surfaceHeight(x, y)),
+    ).filter((edge) => edge.open);
+    expect(open.length > 0).toBe(bridged);
+    const crossable = ([x, y]: Vec2, nx: number, ny: number): boolean => {
+      const deck = world.groundAt(x, y, Infinity);
+      const heights = [
+        world.groundAt(x, y, -Infinity).height,
+        ...(deck.onDeck ? [deck.height] : []),
+      ];
+      return heights.some((z) => {
+        const car = createCarState([x - nx * 0.25, y - ny * 0.25]);
+        car.z = z;
+        return !world.resolveShore(car, x + nx * 0.25, y + ny * 0.25, CARS.cabbie.radius);
+      });
+    };
+    const through = open.flatMap(({ a, b, nx, ny }) => {
+      const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.05);
+      return Array.from({ length: steps + 1 }, (_, k): Vec2 => [
+        a[0] + ((b[0] - a[0]) * k) / steps,
+        a[1] + ((b[1] - a[1]) * k) / steps,
+      ]).filter((point) => crossable(point, nx, ny));
+    });
+    for (const { a, b, nx, ny } of open) {
+      const middle: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (crossable(middle, nx, ny)) continue;
+      const margin = Math.min(...through.map(([x, y]) => Math.hypot(x - middle[0], y - middle[1])));
+      expect(margin, `${middle[0]}, ${middle[1]}`).toBeLessThanOrEqual(0.6);
+    }
   },
   60_000,
 );

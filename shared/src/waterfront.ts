@@ -1,6 +1,7 @@
 import type { Area, CityData, Road, Vec2 } from "./city.ts";
 import { distanceToSegment } from "./perimeter.ts";
-import type { BridgeSpan, BridgeStation } from "./physics.ts";
+import { decksOf } from "./bridgeDecks.ts";
+import type { BridgeSpan } from "./physics.ts";
 import type { SurfacePoint } from "./terrain.ts";
 
 const CELL = 2;
@@ -140,38 +141,6 @@ function roadClearance(roads: readonly Road[]): HeightAt {
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
-interface DeckLine {
-  a: Vec2;
-  b: Vec2;
-  halfWidth: number;
-  ha: number;
-  hb: number;
-}
-
-const middle = ({ left, right }: BridgeStation): Vec2 => [
-  (left[0] + right[0]) / 2,
-  (left[1] + right[1]) / 2,
-];
-const halfWidthOf = ({ left, right }: BridgeStation): number =>
-  Math.hypot(right[0] - left[0], right[1] - left[1]) / 2;
-
-function deckLines(spans: readonly BridgeSpan[]): DeckLine[] {
-  return spans.flatMap((span) =>
-    [span.stations, ...span.abutments].flatMap((line) =>
-      line.slice(1).map((b, k) => {
-        const a = line[k]!;
-        return {
-          a: middle(a),
-          b: middle(b),
-          halfWidth: Math.max(halfWidthOf(a), halfWidthOf(b)),
-          ha: a.height,
-          hb: b.height,
-        };
-      }),
-    ),
-  );
-}
-
 export function shoreChains<T extends BankEdge>(edges: readonly T[]): T[][] {
   const chains: T[][] = [];
   for (const edge of edges) {
@@ -195,22 +164,22 @@ export function openShore(
   spans: readonly BridgeSpan[],
   floorAt: HeightAt,
 ): ShoreEdge[] {
-  const decks = deckLines(spans).map((deck) => ({
+  const decks = spans.flatMap(decksOf).map((deck) => ({
     ...deck,
-    minX: Math.min(deck.a[0], deck.b[0]) - deck.halfWidth,
-    maxX: Math.max(deck.a[0], deck.b[0]) + deck.halfWidth,
-    minY: Math.min(deck.a[1], deck.b[1]) - deck.halfWidth,
-    maxY: Math.max(deck.a[1], deck.b[1]) + deck.halfWidth,
+    minX: Math.min(deck.ax, deck.bx) - deck.halfWidth,
+    maxX: Math.max(deck.ax, deck.bx) + deck.halfWidth,
+    minY: Math.min(deck.ay, deck.by) - deck.halfWidth,
+    maxY: Math.max(deck.ay, deck.by) + deck.halfWidth,
   }));
   const crossable = (x: number, y: number, near: typeof decks): boolean => {
     let floor: number | undefined;
-    for (const { a, b, halfWidth, ha, hb } of near) {
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
+    for (const { ax, ay, bx, by, halfWidth, ha, hb } of near) {
+      const dx = bx - ax;
+      const dy = by - ay;
       const length2 = dx * dx + dy * dy;
       const t =
-        length2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / length2));
-      if (Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) > halfWidth) continue;
+        length2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length2));
+      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) > halfWidth) continue;
       floor ??= floorAt(x, y);
       const height = ha + (hb - ha) * t;
       if (height >= floor && height < floor + SHORE_PARAPET + PARAPET_CLEARANCE) return true;
