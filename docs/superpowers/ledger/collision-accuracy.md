@@ -164,6 +164,14 @@ See `briefs/ca-T3-feedback.md`.
 - Left open: a lane car whose gap to its leader (a cab included) drops under 8 m stops in one tick on the server (`Traffic.nextSpeed`). The drawn car then slides back 1.68 m, error 0.52 m after 0.5 s. Only a finite braking rate on the server removes it, and that lets traffic run into a cab that cuts in: a gameplay decision for the user.
 - Despawn jump: the body left one snapshot before the delayed pose, so the car was drawn at the delayed pose for about 100 ms. The drawn car now keeps its last offset when the body is gone or more than 30 m away.
 
+### Re-drive at `d199b39b`
+
+- Already knocked cars: 13 rams at 6.3 to 42.8 m/s closing, one bump each. New knocks: 17 of 17 one bump. A fresh knock followed by a second touch about 100 ms later counts as a new touch. Slow grinding not measured.
+- Stopping traffic, 299 s, 5,280 car-frames within 30 m: a normal stop moves back 0.13 to 0.22 m (4 times); with the own cab under 8 m in front 0.13 to 1.54 m (4 times, the known one-tick stop). The 0.8 to 1.1 m slides on normal stops are gone.
+- Despawn: three knocked cars, last frame 0 to 0.13 m, no jump.
+- Off-centre head-on: offsets 1.44 to 1.80 m at 18 to 28 m/s closing, every one a contact and one bump (3 rams, no boost).
+- Regression: 9 side passes at 2.55 to 3.4 m without contact; head-on gap 0.01 to 0.17 m; rear-end gap 0.08 to 0.27 m; knock reaction 0 frames for 8 of 8. Console clean.
+
 ## Review of `9582b34a` (Opus): S1 1, S2 2, S3 6
 
 - S1 fast off-centre head-ons slip past (capsule end cap shorter than one tick of travel): F1 item 1.
@@ -190,3 +198,4 @@ See `briefs/ca-T3-feedback.md`.
 | V1  | opus   | drive  | box check with a read-only probe    | 30 min    | accurate | base comparison by the same method; found 3 defects tests did not: repeated bumps, backward slide, despawn jump                                                                                                                                                                                                             |
 | F2  | opus   | impl   | 3 drive fixes                       | 7 min     | clean    | resumed T2 worker; found the server's one-tick stop as the remaining cause and stayed in the fence                                                                                                                                                                                                                          |
 | D1  | haiku  | docs   | six doc files from code             | 6 min     | clean    | looks-wrong list: remote cab against traffic uses an assumed 11 m/s; cab footprint is 4.4 × 2.1 m in `worldView.ts`, 2.0 in the docs                                                                                                                                                                                        |
+| V2  | opus   | drive  | re-drive after F1 and F2            | 8 min     | accurate | said plainly what it did not measure (slow grind, boost)                                                                                                                                                                                                                                                                    |
