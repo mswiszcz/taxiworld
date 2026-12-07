@@ -17,7 +17,7 @@ const MAX_POINT_PIXELS = 96;
 const GLINT_SIZE = 0.7;
 export const GLINT_SHARE = 1 / 6;
 
-function glintHash(a: number, b: number): number {
+export function glintHash(a: number, b: number): number {
   let h = Math.imul(Math.floor(a) ^ 0x9e3779b9, 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13) ^ Math.floor(b), 0xc2b2ae35);
   h ^= h >>> 16;

@@ -106,10 +106,33 @@ describe("liveCost", () => {
   it("can ignore the root flag", () => {
     const root = new Group().add(box());
     root.visible = false;
-    expect(liveCost(root, { calls: 0, triangles: 0 }, true).calls).toBe(1);
+    expect(liveCost(root, { calls: 0, triangles: 0 }, { ignoreRootFlag: true }).calls).toBe(1);
   });
 
   it("measures a root that is itself a mesh", () => {
     expect(liveCost(box(), { calls: 0, triangles: 0 }).calls).toBe(1);
+  });
+});
+
+describe("liveCost with shadows", () => {
+  const caster = (): Mesh => {
+    const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    mesh.castShadow = true;
+    return mesh;
+  };
+  const cost = (root: Mesh, shadows: boolean) =>
+    liveCost(root, { calls: 0, triangles: 0 }, { shadows });
+
+  it("counts the shadow pass of a caster", () => {
+    expect(cost(caster(), true)).toEqual({ calls: 2, triangles: 2 * BOX_TRIANGLES });
+  });
+
+  it("ignores the casting flag when shadows are off", () => {
+    expect(cost(caster(), false)).toEqual({ calls: 1, triangles: BOX_TRIANGLES });
+  });
+
+  it("draws a multi-material mesh once in triangles", () => {
+    const mesh = new Mesh(new BoxGeometry(), [new MeshBasicMaterial(), new MeshBasicMaterial()]);
+    expect(cost(mesh, false)).toEqual({ calls: 2, triangles: BOX_TRIANGLES });
   });
 });

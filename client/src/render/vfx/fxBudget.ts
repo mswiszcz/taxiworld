@@ -30,17 +30,24 @@ export function allocate(limits: FxCost, demands: readonly FxDemand[], grants: F
       const demand = demands[i]!;
       if (demand.category !== category) continue;
       const grant = grants[i]!;
-      const idle = demand.calls === 0 && demand.triangles === 0 && demand.growth === 0;
-      const fits = everything || demand.calls <= calls;
-      const share = everything
-        ? demand.triangles + demand.growth
-        : Math.min(demand.triangles + demand.growth, triangles);
+      const idle = demand.calls === 0 && demand.triangles === 0;
       const shrinkable = demand.growth > 0;
-      grant.shown = idle || (fits && (shrinkable || share >= demand.triangles));
-      grant.triangles = grant.shown ? share : 0;
-      if (!grant.shown || idle) continue;
+      const fits = everything || idle || demand.calls <= calls;
+      const room = everything ? demand.triangles : Math.min(demand.triangles, triangles);
+      grant.shown = fits && (shrinkable || room >= demand.triangles);
+      grant.triangles = grant.shown ? room : 0;
+      if (!grant.shown) continue;
       calls = Math.max(0, calls - demand.calls);
-      triangles = Math.max(0, triangles - Math.min(share, demand.triangles));
+      triangles = Math.max(0, triangles - room);
+    }
+  }
+  for (const category of FX_PRIORITY) {
+    for (let i = 0; i < demands.length; i++) {
+      const grant = grants[i]!;
+      if (demands[i]!.category !== category || !grant.shown) continue;
+      const extra = Math.min(demands[i]!.growth, triangles);
+      grant.triangles += extra;
+      triangles -= extra;
     }
   }
 }

@@ -90,6 +90,23 @@ describe("allocate", () => {
       expect(grants[0]?.triangles).toBe(300);
     });
 
+    it("spares a fixed demand of lower priority", () => {
+      const grants = grantsFor([
+        demand("drift", { calls: 0, triangles: 0, growth: 5000 }),
+        demand("ambient", { triangles: 400 }),
+      ]);
+      expect(grants[1]?.shown).toBe(true);
+      expect(grants[0]?.triangles).toBe(600);
+    });
+
+    it("lets the higher priority grow first", () => {
+      const grants = grantsFor([
+        demand("ambient", { calls: 0, triangles: 0, growth: 800 }),
+        demand("drift", { calls: 0, triangles: 0, growth: 800 }),
+      ]);
+      expect(grants.map((grant) => grant.triangles)).toEqual([200, 800]);
+    });
+
     it("grants nothing once the triangles are gone", () => {
       const grants = grantsFor([
         demand("boost", { triangles: 1000 }),

@@ -8,7 +8,7 @@ const box = (): Mesh => new Mesh(new BoxGeometry(), new MeshBasicMaterial());
 describe("FxDirector", () => {
   describe("with room for every effect", () => {
     it("leaves every gate open", () => {
-      const director = new FxDirector({ calls: 5, triangles: 1000 });
+      const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
       const drift = director.claim("drift", box()).gate;
       const ambient = director.claim("ambient", box()).gate;
       director.resolve();
@@ -18,7 +18,7 @@ describe("FxDirector", () => {
 
   describe("with one call short", () => {
     it("closes the gate of the lower priority", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 });
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       const ambient = director.claim("ambient", box()).gate;
       const boost = director.claim("boost", box()).gate;
       director.resolve();
@@ -27,7 +27,7 @@ describe("FxDirector", () => {
     });
 
     it("leaves the effect's own flag alone", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 });
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       const mesh = box();
       director.claim("ambient", box());
       director.claim("ambient", mesh);
@@ -36,7 +36,7 @@ describe("FxDirector", () => {
     });
 
     it("opens the gate again once calls free up", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 });
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       const boostMesh = box();
       director.claim("boost", boostMesh);
       const ambient = director.claim("ambient", box()).gate;
@@ -49,7 +49,7 @@ describe("FxDirector", () => {
 
   describe("with triangles short", () => {
     it("closes a gate whose mesh cannot shrink", () => {
-      const director = new FxDirector({ calls: 5, triangles: BOX_TRIANGLES + 5 });
+      const director = new FxDirector({ calls: 5, triangles: BOX_TRIANGLES + 5 }, false);
       director.claim("boost", box());
       const drift = director.claim("drift", box()).gate;
       director.resolve();
@@ -59,7 +59,7 @@ describe("FxDirector", () => {
 
   describe("with an effect that is idle", () => {
     it("spends nothing", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 });
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       const idle = box();
       idle.visible = false;
       director.claim("delivery", idle);
@@ -71,7 +71,7 @@ describe("FxDirector", () => {
 
   describe("with a watched object", () => {
     it("spends its calls but is never closed", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 });
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       const watched = box();
       director.watch("ambient", watched);
       const delivery = director.claim("delivery", box()).gate;
@@ -81,7 +81,7 @@ describe("FxDirector", () => {
     });
 
     it("takes room from the lower priorities", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 });
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       director.watch("pickup", box());
       const drift = director.claim("drift", box()).gate;
       director.resolve();
@@ -91,7 +91,7 @@ describe("FxDirector", () => {
 
   describe("with a growing pool", () => {
     it("grants the room that is left", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 });
+      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
       const claim = director.claim("drift", box());
       claim.growth = 500;
       director.resolve();
@@ -99,7 +99,7 @@ describe("FxDirector", () => {
     });
 
     it("grants less after a higher priority took some", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 });
+      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
       director.claim("boost", box());
       const claim = director.claim("drift", box());
       claim.growth = 500;

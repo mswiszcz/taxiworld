@@ -178,10 +178,10 @@ export class CabEffects {
       gravity: 5,
       drag: 1.6,
     });
-    this.director = new FxDirector(quality.fxBudget);
+    this.director = new FxDirector(quality.fxBudget, quality.shadowMapSize > 0);
     this.director.watch("pickup", sparks.points, "particles");
-    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke");
     this.sparkClaim = this.director.claim("drift", this.streaks.mesh, "sparks");
+    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke");
     this.smokeClaim.growth = this.smoke.capacity * this.smoke.triangles;
     this.sparkClaim.growth = this.streaks.capacity * this.streaks.triangles;
     this.root.add(

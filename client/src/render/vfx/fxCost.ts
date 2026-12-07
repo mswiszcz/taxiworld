@@ -44,7 +44,7 @@ function instancesOf(object: Drawable): number {
   return 1;
 }
 
-function addDrawn(object: Drawable, into: FxCost): void {
+function addDrawn(object: Drawable, into: FxCost, shadows: boolean): void {
   if (object instanceof Sprite) {
     into.calls += 1;
     into.triangles += SPRITE_TRIANGLES;
@@ -52,35 +52,47 @@ function addDrawn(object: Drawable, into: FxCost): void {
   }
   if (object instanceof InstancedMesh && object.count === 0) return;
   const calls = passes(object.material);
-  into.calls += calls;
+  const casting = shadows && object.castShadow && !(object instanceof Points);
+  into.calls += casting ? calls * 2 : calls;
   if (object instanceof Points) return;
   const copies = object instanceof InstancedMesh ? object.count : 1;
-  into.triangles += (calls * copies * drawnVertices(object.geometry)) / 3;
+  const sharing = Array.isArray(object.material) ? 1 : calls;
+  const drawn = (copies * drawnVertices(object.geometry)) / 3;
+  into.triangles += drawn * sharing + (casting ? drawn : 0);
 }
 
-function visit(object: Object3D, into: FxCost, each?: (object: Drawable) => void): void {
+function visit(
+  object: Object3D,
+  into: FxCost,
+  shadows: boolean,
+  each?: (object: Drawable) => void,
+): void {
   if (!object.visible) return;
   if (isDrawable(object)) {
-    addDrawn(object, into);
+    addDrawn(object, into, shadows);
     each?.(object);
   }
-  for (const child of object.children) visit(child, into, each);
+  for (const child of object.children) visit(child, into, shadows, each);
 }
 
-export function liveCost(root: Object3D, into: FxCost, ignoreRootFlag = false): FxCost {
+export function liveCost(
+  root: Object3D,
+  into: FxCost,
+  { ignoreRootFlag = false, shadows = false } = {},
+): FxCost {
   into.calls = 0;
   into.triangles = 0;
   if (!ignoreRootFlag) {
-    visit(root, into);
+    visit(root, into, shadows);
     return into;
   }
-  for (const child of root.children) visit(child, into);
+  for (const child of root.children) visit(child, into, shadows);
   return into;
 }
 
-function describe(object: Drawable): MeshCost {
+function describe(object: Drawable, shadows: boolean): MeshCost {
   const cost = { calls: 0, triangles: 0 };
-  addDrawn(object, cost);
+  addDrawn(object, cost, shadows);
   if (object instanceof Sprite) return { ...cost, name: "sprite", instances: 1 };
   const material = Array.isArray(object.material) ? object.material[0]! : object.material;
   const vertices = drawnVertices(object.geometry);
@@ -93,10 +105,10 @@ function describe(object: Drawable): MeshCost {
   };
 }
 
-export function fxMeshes(root: Object3D): MeshCost[] {
+export function fxMeshes(root: Object3D, shadows = false): MeshCost[] {
   const found: MeshCost[] = [];
-  visit(root, { calls: 0, triangles: 0 }, (object) => {
-    const cost = describe(object);
+  visit(root, { calls: 0, triangles: 0 }, shadows, (object) => {
+    const cost = describe(object, shadows);
     if (cost.calls > 0) found.push(cost);
   });
   return found;

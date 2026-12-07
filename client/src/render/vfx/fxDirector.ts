@@ -27,11 +27,18 @@ export class FxDirector {
   private readonly demands: FxDemand[] = [];
   private readonly grants: FxGrant[] = [];
 
-  constructor(private readonly limits: FxCost) {}
+  readonly shadowFactor: number;
+
+  constructor(
+    private readonly limits: FxCost,
+    private readonly shadows: boolean,
+  ) {
+    this.shadowFactor = shadows ? 2 : 1;
+  }
 
   claim(category: FxCategory, object: Object3D, label = object.type): FxClaim {
     const gate = new Group().add(object);
-    const claim: FxClaim = { gate, grant: { shown: true, triangles: 0 }, growth: 0 };
+    const claim: FxClaim = { gate, grant: { shown: true, triangles: Infinity }, growth: 0 };
     this.register(label, category, gate, claim);
     return claim;
   }
@@ -42,7 +49,7 @@ export class FxDirector {
 
   resolve(): void {
     for (const { object, claim, demand } of this.entries) {
-      liveCost(object, demand, claim !== undefined);
+      liveCost(object, demand, { ignoreRootFlag: claim !== undefined, shadows: this.shadows });
       demand.growth = claim?.growth ?? 0;
     }
     allocate(this.limits, this.demands, this.grants);

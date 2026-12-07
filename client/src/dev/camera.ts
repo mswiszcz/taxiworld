@@ -285,7 +285,7 @@ async function start(): Promise<void> {
       triangles: stage.renderer.info.render.triangles,
       dressing,
       fxInstances: staged?.count() ?? 0,
-      fxMeshes: staged ? fxMeshes(staged.root) : [],
+      fxMeshes: staged ? fxMeshes(staged.root, quality.shadowMapSize > 0) : [],
       fxClaims: staged?.claims() ?? [],
       gpu: timer?.times,
     };

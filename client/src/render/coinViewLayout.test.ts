@@ -1,6 +1,13 @@
 import { COINS, type CoinSite } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { coinGlintSpot, hasHoop, hoopGlintSpots } from "./coinViewLayout.ts";
+import {
+  COIN_NEAR,
+  coinGlintSpot,
+  coinShown,
+  hasHoop,
+  hoopGlintSpots,
+  hoopShown,
+} from "./coinViewLayout.ts";
 
 const site = (kind: CoinSite["kind"], coins = 40): CoinSite =>
   ({
@@ -59,5 +66,51 @@ describe("hasHoop", () => {
     expect(hasHoop(site("ramp"))).toBe(true);
     expect(hasHoop(site("bridge"))).toBe(true);
     expect(hasHoop(site("major"))).toBe(false);
+  });
+});
+
+describe("coinShown", () => {
+  const shownAt = (distance: number, share = 1): number =>
+    Array.from({ length: 400 }, (_, index) => coinShown(7, index, distance, share)).filter(Boolean)
+      .length;
+
+  describe("close to the eye", () => {
+    it("shows every coin whatever the budget says", () => {
+      expect(shownAt(COIN_NEAR - 1, 0)).toBe(400);
+    });
+  });
+
+  describe("further out", () => {
+    it("thins the coins with distance", () => {
+      expect(shownAt(COIN_NEAR + 20)).toBeLessThan(400);
+      expect(shownAt(COIN_NEAR + 20)).toBeGreaterThan(shownAt(COIN_NEAR + 80));
+    });
+
+    it("drops them all past the last band", () => {
+      expect(shownAt(1000)).toBe(0);
+    });
+
+    it("thins further when the budget is short", () => {
+      expect(shownAt(COIN_NEAR + 20, 0.3)).toBeLessThan(shownAt(COIN_NEAR + 20, 1));
+    });
+
+    it("shows none when the budget is gone", () => {
+      expect(shownAt(COIN_NEAR + 20, 0)).toBe(0);
+    });
+
+    it("keeps the same coins from frame to frame", () => {
+      const pick = () => Array.from({ length: 50 }, (_, i) => coinShown(7, i, 70, 1));
+      expect(pick()).toEqual(pick());
+    });
+  });
+});
+
+describe("hoopShown", () => {
+  it("shows a hoop in range", () => {
+    expect(hoopShown(100)).toBe(true);
+  });
+
+  it("drops a hoop out of range", () => {
+    expect(hoopShown(5000)).toBe(false);
   });
 });

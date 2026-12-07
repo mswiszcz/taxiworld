@@ -375,15 +375,16 @@ export class Match {
       (x, y, radius) => !world.isBlocked(x, y, radius),
       scene.reducedMotion,
     );
+    const { director } = scene.effects;
     scene.stage.scene.add(
       this.fauna.root,
       this.arrow.root,
-      this.routeRibbon.mesh,
-      this.turnSigns.mesh,
-      beacon.root,
-      pickupRing.root,
+      director.claim("ambient", this.routeRibbon.mesh, "route ribbon").gate,
+      director.claim("ambient", this.turnSigns.mesh, "turn signs").gate,
+      director.claim("delivery", beacon.root, "beacon").gate,
+      director.claim("pickup", pickupRing.root, "pickup ring").gate,
       scene.effects.root,
-      this.coinRun.view.root,
+      this.coinRun.view.attach(director),
       this.smash.shards.mesh,
       scene.words.root,
       scene.plates.root,
@@ -1135,7 +1136,7 @@ export class Match {
       ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
       this.time,
     );
-    this.coinRun?.draw(this.time);
+    this.coinRun?.draw(this.time, stage.camera.position);
     this.smash?.update(this.time, dt, smashers, stage.camera.position);
 
     const speed = this.predictor ? speedOf(this.predictor.state) : 0;

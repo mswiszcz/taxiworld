@@ -13,6 +13,7 @@ import { SIGN_MIN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel, dropoffPlate, pickupPlate, type PlateText } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
+import type { Eye } from "../render/nearFade.ts";
 import { CoinView } from "../render/coinView.ts";
 import { DestinationBeacon, PickupRing, type MarkerEffects } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
@@ -226,24 +227,24 @@ function plateProp(
 
 const WORST_PROPS = ["dropoff", "coins", "route"] as const;
 
-function props(
-  fx: FxStage,
-  context: FxContext,
-  effects: CabEffects,
-  disposers: (() => void)[],
-): Object3D[] {
-  if (fx !== "all") return stageProps(fx, context, effects, disposers, true);
-  return WORST_PROPS.flatMap((part) => stageProps(part, context, effects, disposers, false));
+interface Upkeep {
+  disposers: (() => void)[];
+  refreshers: (() => void)[];
+}
+
+function props(fx: FxStage, context: FxContext, effects: CabEffects, upkeep: Upkeep): Object3D[] {
+  if (fx !== "all") return stageProps(fx, context, effects, upkeep, true);
+  return WORST_PROPS.flatMap((part) => stageProps(part, context, effects, upkeep, false));
 }
 
 function stageProps(
   fx: FxStage,
   context: FxContext,
   effects: CabEffects,
-  disposers: (() => void)[],
+  { disposers, refreshers }: Upkeep,
   burst: boolean,
 ): Object3D[] {
-  const { world, city, cab, time } = context;
+  const { world, city, cab, time, camera } = context;
   const { director } = effects;
   const at: Vec2 = [cab.x, cab.y];
   switch (fx) {
@@ -282,11 +283,13 @@ function stageProps(
       const site = nearest(hooped.length > 0 ? hooped : sites, at, (candidate) => candidate.anchor);
       if (!site) return [];
       const view = new CoinView(sites, false, context.quality.vfx);
-      view.update({
+      const gate = view.attach(director);
+      const frame = {
         time,
         groups: [{ site: site.index, mask: fullMask(site) }],
         hidden: () => false,
-      });
+        eye: undefined as Eye | undefined,
+      };
       const centre = site.coins.reduce((sum, point) => sum + point.z, 0) / site.coins.length;
       const shift = {
         x: cab.x + Math.cos(cab.heading) * COIN_AHEAD - site.anchor[0],
@@ -294,9 +297,19 @@ function stageProps(
         z: cab.z + COIN_HEIGHT - centre,
       };
       view.root.position.set(shift.x, shift.z, -shift.y);
+      const eye = { x: 0, y: 0, z: 0 };
+      const refresh = (): void => {
+        eye.x = camera.position.x - shift.x;
+        eye.y = camera.position.y - shift.z;
+        eye.z = camera.position.z + shift.y;
+        view.update(frame);
+      };
+      frame.eye = eye;
+      refresh();
+      refreshers.push(refresh);
       const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
       if (coin) effects.coinPop(coin.x + shift.x, coin.z + shift.z, -(coin.y + shift.y));
-      return [director.claim("ambient", view.root, "coin view").gate];
+      return [gate];
     }
     case "route": {
       const ribbon = new RouteRibbon(
@@ -341,11 +354,11 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const effects = new CabEffects(context.quality, particles, random, false, (x, y, z, out) =>
     context.world.groundAt(x, y, z, out),
   );
-  const disposers: (() => void)[] = [];
+  const upkeep: Upkeep = { disposers: [], refreshers: [] };
   const root = new Group().add(
     effects.root,
     particles.points,
-    ...props(fx, context, effects, disposers),
+    ...props(fx, context, effects, upkeep),
   );
   const tracker = new CabFxTracker();
   const { camera, height, cab, rival, world } = context;
@@ -362,6 +375,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
     if (fx === "boost" && rival) {
       effects.watchRemotes([boosting(behind(rival, back))], (_x, _y, z) => z);
     }
+    for (const refresh of upkeep.refreshers) refresh();
     effects.update(behind(cab, back, drop), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
   }
@@ -370,6 +384,6 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
     claims: () => effects.director.report(),
     boostGrade: fx === "boost" || fx === "all" ? 1 : 0,
     count: () => effects.count + particles.count,
-    dispose: () => disposers.forEach((dispose) => dispose()),
+    dispose: () => upkeep.disposers.forEach((dispose) => dispose()),
   };
 }
