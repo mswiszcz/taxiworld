@@ -175,17 +175,19 @@ describe("FxDirector", () => {
       );
     });
 
-    it("does not flip the category either", () => {
-      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+    it("does not flip the wake either", () => {
+      const director = new FxDirector({ calls: 2, triangles: 10_000 }, false);
       const watched = box();
       director.watch("pickup", watched);
+      const drift = director.claim("drift", quiet());
       let changes = 0;
-      let last = director.admits("drift");
+      let last = true;
       for (let frame = 0; frame < 20; frame++) {
         watched.visible = frame % 2 === 0;
         director.resolve(STEP);
-        if (director.admits("drift") !== last) changes++;
-        last = director.admits("drift");
+        const now = director.wake(drift);
+        if (now !== last) changes++;
+        last = now;
       }
       expect(changes).toBeLessThanOrEqual(1);
     });
@@ -204,28 +206,73 @@ describe("FxDirector", () => {
     });
   });
 
-  describe("with emissions that ride another pool", () => {
-    it("admits delivery while drift is refused", () => {
+  describe("with pools that wake from idle", () => {
+    const pools = (calls: number) => {
+      const director = new FxDirector({ calls, triangles: 10_000 }, false);
+      const claims = [
+        director.claim("ambient", quiet()),
+        director.claim("ambient", quiet()),
+        director.claim("ambient", quiet()),
+      ];
+      director.resolve(STEP);
+      return { director, claims };
+    };
+
+    it("wakes only as many as the free calls", () => {
+      const { director, claims } = pools(1);
+      expect(claims.map((claim) => director.wake(claim))).toEqual([true, false, false]);
+    });
+
+    it("charges a pool once per frame", () => {
+      const { director, claims } = pools(1);
+      director.wake(claims[0]!);
+      expect(director.wake(claims[0]!)).toBe(true);
+    });
+
+    it("asks again the next frame", () => {
+      const { director, claims } = pools(1);
+      director.wake(claims[0]!);
+      director.resolve(STEP);
+      expect(director.wake(claims[1]!)).toBe(true);
+    });
+
+    it("never draws more than the limit", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const meshes = [quiet(), quiet(), quiet()];
+      const claims = meshes.map((mesh) => director.claim("ambient", mesh));
+      let worst = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        director.resolve(STEP);
+        claims.forEach((claim, i) => {
+          if (director.wake(claim)) meshes[i]!.visible = true;
+        });
+        worst = Math.max(worst, meshes.filter((mesh) => mesh.visible).length);
+      }
+      expect(worst).toBe(1);
+    });
+
+    it("refuses a refused pool even with a call free", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      director.claim("boost", box());
+      const drift = director.claim("drift", quiet());
+      director.resolve();
+      expect(director.wake(drift)).toBe(false);
+    });
+
+    it("refuses a live pool that was refused", () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
       director.claim("boost", box());
       const drift = director.claim("drift", box());
       director.resolve();
-      expect(drift.grant.shown).toBe(false);
-      expect(director.admits("delivery")).toBe(true);
-      expect(director.admits("drift")).toBe(false);
+      expect(director.wake(drift)).toBe(false);
     });
 
-    it("admits pickup ahead of boost and drift", () => {
+    it("always wakes for pickup, and charges it", () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      director.claim("boost", box());
+      const drift = director.claim("drift", quiet());
       director.resolve();
-      expect(director.admits("pickup")).toBe(true);
-    });
-
-    it("admits ambient last", () => {
-      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
-      director.claim("drift", box());
-      director.resolve();
-      expect(director.admits("ambient")).toBe(false);
+      expect(director.wake(drift, "pickup")).toBe(true);
     });
   });
 

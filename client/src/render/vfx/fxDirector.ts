@@ -1,13 +1,5 @@
 import type { Object3D } from "three";
-import {
-  allocate,
-  FX_PRIORITY,
-  type FxCategory,
-  type FxCost,
-  type FxDemand,
-  type FxGrant,
-  type FxRooms,
-} from "./fxBudget.ts";
+import { allocate, type FxCategory, type FxCost, type FxDemand, type FxGrant } from "./fxBudget.ts";
 import { liveCost, type CostOptions } from "./fxCost.ts";
 
 export const HOLD_SECONDS = 0.5;
@@ -39,6 +31,8 @@ interface Entry {
   claim: FxClaim | undefined;
   demand: FxDemand;
   hold: Hold;
+  idle: boolean;
+  woken: boolean;
 }
 
 interface Measured {
@@ -47,6 +41,8 @@ interface Measured {
   cost: FxCost;
 }
 
+const FORCED: ReadonlySet<FxCategory> = new Set(["delivery", "pickup"]);
+
 const freshHold = (): Hold => ({ open: true, until: 0, wasLive: false, fresh: true });
 
 export class FxDirector {
@@ -54,17 +50,8 @@ export class FxDirector {
   private readonly demands: FxDemand[] = [];
   private readonly grants: FxGrant[] = [];
   private readonly gameplay: Measured[] = [];
-  private readonly raw: FxRooms = {
-    delivery: true,
-    pickup: true,
-    boost: true,
-    drift: true,
-    ambient: true,
-  };
-  private readonly rooms: FxRooms = { ...this.raw };
-  private readonly roomHolds = new Map<FxCategory, Hold>(
-    FX_PRIORITY.map((category) => [category, freshHold()]),
-  );
+  private readonly entryOf = new Map<FxClaim, Entry>();
+  private spare: number;
   private clock = 0;
 
   private readonly costOptions: CostOptions;
@@ -74,6 +61,7 @@ export class FxDirector {
     shadows: boolean,
   ) {
     this.costOptions = { shadows };
+    this.spare = limits.calls;
   }
 
   claim(category: FxCategory, object: Object3D, label = object.type, { rank = 0 } = {}): FxClaim {
@@ -90,19 +78,30 @@ export class FxDirector {
     this.gameplay.push({ label, object, cost: { calls: 0, triangles: 0 } });
   }
 
-  admits(category: FxCategory): boolean {
-    return this.rooms[category];
+  wake(claim: FxClaim, as?: FxCategory): boolean {
+    const entry = this.entryOf.get(claim)!;
+    const forced = FORCED.has(as ?? entry.demand.category);
+    if (!forced && !claim.grant.shown) return false;
+    if (!entry.idle || entry.woken) return true;
+    const need = entry.demand.need ?? 1;
+    if (!forced && this.spare < need) return false;
+    entry.woken = true;
+    this.spare = Math.max(0, this.spare - need);
+    return true;
   }
 
   resolve(dt = 0): void {
     this.clock += dt;
     for (const { object, cost } of this.gameplay) liveCost(object, cost, this.costOptions);
-    for (const { object, demand, claim } of this.entries) {
+    for (const entry of this.entries) {
+      const { object, demand, claim } = entry;
       liveCost(object, demand, this.costOptions);
+      entry.idle = demand.calls === 0 && demand.triangles === 0;
+      entry.woken = false;
       demand.need = Math.max(demand.need ?? 1, demand.calls);
       demand.growth = claim?.growth ?? 0;
     }
-    allocate(this.limits, this.demands, this.grants, this.raw);
+    this.spare = allocate(this.limits, this.demands, this.grants);
     for (let i = 0; i < this.entries.length; i++) {
       const { claim, demand, hold } = this.entries[i]!;
       const grant = this.grants[i]!;
@@ -110,9 +109,6 @@ export class FxDirector {
       const live = demand.calls > 0 || demand.triangles > 0;
       claim.grant.shown = this.settle(hold, grant.shown, live);
       claim.grant.triangles = grant.triangles;
-    }
-    for (const category of FX_PRIORITY) {
-      this.rooms[category] = this.settle(this.roomHolds.get(category)!, this.raw[category], true);
     }
   }
 
@@ -174,7 +170,10 @@ export class FxDirector {
       claim,
       demand,
       hold: freshHold(),
+      idle: true,
+      woken: false,
     };
+    if (claim) this.entryOf.set(claim, entry);
     const at = this.entries.findIndex((other) => other.rank > rank);
     const index = at < 0 ? this.entries.length : at;
     this.entries.splice(index, 0, entry);

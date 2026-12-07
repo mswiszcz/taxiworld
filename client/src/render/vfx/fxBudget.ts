@@ -17,24 +17,16 @@ export interface FxGrant {
   triangles: number;
 }
 
-export type FxRooms = Record<FxCategory, boolean>;
-
 export interface LodBand {
   within: number;
   share: number;
 }
 
-export function allocate(
-  limits: FxCost,
-  demands: readonly FxDemand[],
-  grants: FxGrant[],
-  rooms?: FxRooms,
-): void {
+export function allocate(limits: FxCost, demands: readonly FxDemand[], grants: FxGrant[]): number {
   let calls = limits.calls;
   let triangles = limits.triangles;
   for (const category of FX_PRIORITY) {
     const everything = category === "delivery";
-    if (rooms) rooms[category] = everything || calls >= 1;
     for (let i = 0; i < demands.length; i++) {
       const demand = demands[i]!;
       if (demand.category !== category) continue;
@@ -51,22 +43,15 @@ export function allocate(
     }
   }
   for (const category of FX_PRIORITY) {
-    let served = 0;
-    for (;;) {
-      let smallest = -1;
-      for (let i = 0; i < demands.length; i++) {
-        const demand = demands[i]!;
-        if (demand.category !== category || demand.growth <= 0 || (served & (1 << i)) !== 0)
-          continue;
-        if (smallest < 0 || demand.growth < demands[smallest]!.growth) smallest = i;
-      }
-      if (smallest < 0) break;
-      served |= 1 << smallest;
-      const extra = Math.min(demands[smallest]!.growth, triangles);
-      grants[smallest]!.triangles += extra;
+    for (let i = 0; i < demands.length; i++) {
+      const { growth, category: own } = demands[i]!;
+      if (own !== category || growth <= 0) continue;
+      const extra = Math.min(growth, triangles);
+      grants[i]!.triangles += extra;
       triangles -= extra;
     }
   }
+  return calls;
 }
 
 export function lodShare(distance: number, bands: readonly LodBand[]): number {

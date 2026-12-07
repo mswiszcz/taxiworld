@@ -10,6 +10,7 @@ import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
 const LOW_PUFF_TRIANGLES = 32;
+const FLAME_CALLS = 2;
 
 const drifting: CabFx = {
   smokeRate: 34,
@@ -252,7 +253,7 @@ describe("CabEffects secondary beats", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  describe("landingChunkCount", () => {
+  describe("with a landing impact", () => {
     it("gives six to ten chunks on desktop", () => {
       expect(landingChunkCount(0, 1)).toBeGreaterThanOrEqual(6);
       expect(landingChunkCount(1, 1)).toBeLessThanOrEqual(10);
@@ -393,9 +394,9 @@ describe("CabEffects under a one-call budget", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  const tight = (): CabEffects =>
+  const tight = (calls = 1): CabEffects =>
     new CabEffects(
-      { ...selectQuality(DESKTOP), fxBudget: { calls: 1, triangles: 12_000 } },
+      { ...selectQuality(DESKTOP), fxBudget: { calls, triangles: 12_000 } },
       new Particles(undefined, mulberry32(1)),
       mulberry32(1),
       false,
@@ -420,34 +421,131 @@ describe("CabEffects under a one-call budget", () => {
     });
   });
 
-  describe("with boost holding the call", () => {
+  describe("with boost holding the calls", () => {
     const boosting = { ...drifting, boost: true, trailReach: 0 };
 
     it("refuses drift smoke", () => {
-      const effects = tight();
+      const effects = tight(FLAME_CALLS);
       expect(play(effects, boosting, 0.5)).toBe(0);
     });
 
     it("still grants a drop-off burst", () => {
-      const effects = tight();
+      const effects = tight(FLAME_CALLS);
       play(effects, boosting, 0.5);
       effects.dropoffBurst(0, 0, 0);
       expect(play(effects, boosting, STEP)).toBeGreaterThan(0);
     });
 
     it("still grants a pickup ring of puffs", () => {
-      const effects = tight();
+      const effects = tight(FLAME_CALLS);
       play(effects, boosting, 0.5);
       effects.pickupBurst(0, 0, 0);
       expect(play(effects, boosting, STEP)).toBeGreaterThan(0);
     });
 
     it("refuses landing dust, which ranks last", () => {
-      const effects = tight();
+      const effects = tight(FLAME_CALLS);
       play(effects, boosting, 0.5);
       const before = effects.count;
       play(effects, { ...boosting, landedAfter: 1 }, STEP);
       expect(effects.count).toBe(before);
+    });
+  });
+});
+
+describe("CabEffects inside the budget", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const limited = (calls: number): CabEffects =>
+    new CabEffects(
+      { ...selectQuality(DESKTOP), fxBudget: { calls, triangles: 12_000 } },
+      new Particles(undefined, mulberry32(1)),
+      mulberry32(1),
+      false,
+    );
+
+  const callsOf = (effects: CabEffects): number =>
+    liveCost(effects.root, { calls: 0, triangles: 0 }).calls;
+
+  const worstCalls = (effects: CabEffects, fx: CabFx, seconds: number): number => {
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 20, 20);
+    const moving = { ...pose };
+    let worst = 0;
+    for (let t = 0; t < seconds; t += STEP) {
+      moving.x += 0.5;
+      effects.update(moving, fx, STEP, camera, 900);
+      worst = Math.max(worst, callsOf(effects));
+    }
+    return worst;
+  };
+
+  describe("with one call free and a landing", () => {
+    it("draws only one pool", () => {
+      expect(worstCalls(limited(1), landing, STEP * 40)).toBe(1);
+    });
+  });
+
+  describe("with one call free and a splash", () => {
+    it("draws only one pool", () => {
+      const effects = limited(1);
+      effects.splash(pose);
+      expect(worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false }, 0.3)).toBe(1);
+    });
+  });
+
+  describe("with one call free and a debris puff", () => {
+    it("draws only one pool", () => {
+      const effects = limited(1);
+      effects.debrisPuff(0, 0, 0);
+      effects.splash(pose);
+      expect(worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false }, 0.3)).toBe(1);
+    });
+  });
+
+  describe("when a pickup takes the call during a boost", () => {
+    const boosting = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, boost: true };
+
+    it("lets the flame fade out", () => {
+      const effects = limited(1);
+      worstCalls(effects, boosting, 0.5);
+      effects.pickupBurst(0, 0, 0);
+      worstCalls(effects, boosting, 0.8);
+      expect(effects.flamePop).toBe(0);
+      expect(worstCalls(effects, boosting, 0.4)).toBeLessThanOrEqual(1);
+    });
+  });
+
+  describe("when the history of skids meets a refusal", () => {
+    const drift = { ...drifting, smokeRate: 0, sparkRate: 0 };
+    const boosting = { ...drift, skidding: false, boost: true };
+    const skidsOf = (effects: CabEffects): Mesh =>
+      effects.root.children.find(
+        (child): child is Mesh =>
+          child instanceof Mesh &&
+          (child.material as { color?: { getHex(): number } }).color?.getHex() === 0x1b1b1f,
+      )!;
+
+    it("shrinks to nothing", () => {
+      const effects = limited(3);
+      worstCalls(effects, drift, 0.5);
+      expect(skidsOf(effects).visible).toBe(true);
+      effects.pickupBurst(0, 0, 0);
+      worstCalls(effects, boosting, 2);
+      expect(skidsOf(effects).visible).toBe(false);
+    });
+
+    it("stays in budget while it does", () => {
+      const effects = limited(3);
+      worstCalls(effects, drift, 0.5);
+      effects.pickupBurst(0, 0, 0);
+      worstCalls(effects, boosting, 1);
+      expect(worstCalls(effects, boosting, 0.5)).toBeLessThanOrEqual(3);
     });
   });
 });

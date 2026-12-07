@@ -108,12 +108,12 @@ describe("allocate", () => {
       expect(grants.map((grant) => grant.triangles)).toEqual([200, 800]);
     });
 
-    it("serves the smaller ask first", () => {
+    it("serves the listed rank first", () => {
       const grants = grantsFor([
         demand("drift", { calls: 0, triangles: 0, growth: 5000 }),
         demand("drift", { calls: 0, triangles: 0, growth: 300 }),
       ]);
-      expect(grants.map((grant) => grant.triangles)).toEqual([700, 300]);
+      expect(grants.map((grant) => grant.triangles)).toEqual([1000, 0]);
     });
 
     it("grants nothing with no triangles left", () => {
@@ -182,7 +182,7 @@ describe("allocate", () => {
   });
 });
 
-describe("a refused entry that is still drawn", () => {
+describe("with a refused entry that is still drawn", () => {
   it("is charged, so lower ones lose its calls", () => {
     const grants = grantsFor(
       [demand("boost", { calls: 2, triangles: 10 }), demand("drift", { calls: 1, triangles: 10 })],
@@ -192,25 +192,24 @@ describe("a refused entry that is still drawn", () => {
   });
 });
 
-describe("rooms", () => {
-  const roomsFor = (demands: FxDemand[], limits = LIMITS): Record<string, boolean> => {
-    const rooms = { delivery: false, pickup: false, boost: false, drift: false, ambient: false };
+describe("the calls left over", () => {
+  const leftOver = (demands: FxDemand[], limits = LIMITS): number =>
     allocate(
       limits,
       demands,
       demands.map(() => ({ shown: false, triangles: 0 })),
-      rooms,
     );
-    return rooms;
-  };
 
-  it("stays open for delivery", () => {
-    expect(roomsFor([], { calls: 0, triangles: 0 }).delivery).toBe(true);
+  it("is the whole limit with nothing drawn", () => {
+    expect(leftOver([])).toBe(3);
   });
 
-  it("closes once higher ones spend the calls", () => {
-    const rooms = roomsFor([demand("boost", { calls: 3 })]);
-    expect(rooms).toMatchObject({ pickup: true, boost: true, drift: false, ambient: false });
+  it("is what every live demand leaves", () => {
+    expect(leftOver([demand("boost", { calls: 2 }), demand("ambient", { calls: 0 })])).toBe(1);
+  });
+
+  it("never goes below zero", () => {
+    expect(leftOver([demand("delivery", { calls: 9 })])).toBe(0);
   });
 });
 
