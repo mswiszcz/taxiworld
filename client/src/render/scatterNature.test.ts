@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { distanceToSegment } from "./cityMath.ts";
 import { scatterStreetLife, type ScatterCity, type ScatterItem } from "./scatter.ts";
 import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
-import { GROUND_COVER, NEAR_ONLY } from "./vegetation.ts";
+import { NEAR_ONLY } from "./vegetation.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -136,28 +136,6 @@ describe("park nature", () => {
   });
 });
 
-describe("river banks", () => {
-  const river = square(0, 0, 200);
-  const items = nature(
-    scatterStreetLife(
-      { ...emptyScatterCity, areas: [{ kind: "water", polygon: river }] },
-      openWorld,
-    ),
-  );
-
-  it("line the shore", () => {
-    expect(items.length).toBeGreaterThan(20);
-    for (const { position } of items) {
-      expect(pointInPolygon(position[0], position[1], river)).toBe(false);
-      expect(edgeDistance(river, position)).toBeLessThan(4);
-    }
-  });
-
-  it("grow reeds and grass only", () => {
-    for (const { kind } of items) expect(GROUND_COVER.has(kind)).toBe(true);
-  });
-});
-
 describe("scaffold", () => {
   const avenue: Road = {
     kind: "major",
@@ -210,20 +188,9 @@ describe("school map", () => {
     fs.readFileSync(new URL("../../../shared/data/school.json", import.meta.url), "utf8"),
   ) as ScatterCity;
   const items = scatterStreetLife(school, openWorld);
-  const water = school.areas.filter(({ kind }) => kind === "water");
 
-  it("grows nature only on banks", () => {
-    for (const { position } of nature(items)) {
-      expect(Math.min(...water.map((area) => edgeDistance(area.polygon, position)))).toBeLessThan(
-        4,
-      );
-    }
-  });
-
-  it("keeps nature off every road", () => {
-    for (const { position } of nature(items)) {
-      for (const road of school.roads) expect(roadGap(road, position)).toBeGreaterThan(0);
-    }
+  it("grows no nature without parks", () => {
+    expect(nature(items)).toEqual([]);
   });
 
   it("places no playground", () => {

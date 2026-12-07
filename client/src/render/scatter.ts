@@ -482,16 +482,13 @@ const NATURE_KEEP_BUSY = 0.85;
 const NATURE_KEEP_QUIET = 0.3;
 const NATURE_SPREAD = 1.8;
 const NATURE_WATER = 6;
-const BANK_STEP = 10;
-const BANK_SETBACK = 2;
-const BANK_KEEP = 0.5;
 const NATURE_THEMES: readonly (readonly ScatterKind[])[] = [
   ["flowers_yellow", "flowers_white", "grass_tuft", "grass_clump"],
   ["grass_tuft", "grass_clump", "grass_clump"],
   ["rock", "rock_flat", "grass_tuft", "grass_clump"],
   ["fern", "grass_clump", "fern"],
 ];
-const BANK_THEME: readonly ScatterKind[] = ["reeds", "reeds", "grass_clump", "grass_tuft"];
+const WATERSIDE_THEME: readonly ScatterKind[] = ["reeds", "reeds", "grass_clump", "grass_tuft"];
 
 const PARK_GRID = 11;
 const PARK_GRID_KEEP = 0.75;
@@ -900,10 +897,8 @@ export function scatterStreetLife(
     dressShops(placer, shops, crossings, density);
     for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
     for (const road of city.roads) dressEmbankment(placer, road, density);
-    for (const area of city.areas) {
+    for (const area of city.areas)
       if (area.kind === "park") placeNatureInPark(placer, area, density);
-      if (area.kind === "water") placeNatureOnBank(placer, area, density);
-    }
   }
   return placer.placed;
 }
@@ -1177,25 +1172,8 @@ function placeNatureInPark(placer: Placer, park: Area, density: number): void {
       placer.pathDistance(x, y, NATURE_PATH) !== undefined;
     if (hash2(x, y, 76) >= (busy ? NATURE_KEEP_BUSY : NATURE_KEEP_QUIET) * density) continue;
     const theme = placer.nearWater(x, y, NATURE_WATER)
-      ? BANK_THEME
+      ? WATERSIDE_THEME
       : pick(NATURE_THEMES, hash2(x, y, 77));
     placeNatureCluster(placer, [x, y], theme, inside);
   }
-}
-
-function placeNatureOnBank(placer: Placer, water: Area, density: number): void {
-  const ring: Vec2[] = signedArea(water.polygon) < 0 ? [...water.polygon].reverse() : water.polygon;
-  const dry = (x: number, y: number): boolean => !pointInPolygon(x, y, ring);
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const tx = (b[0] - a[0]) / length;
-    const ty = (b[1] - a[1]) / length;
-    for (let s = BANK_STEP / 2; s < length; s += BANK_STEP) {
-      const x = a[0] + tx * s + ty * BANK_SETBACK;
-      const y = a[1] + ty * s - tx * BANK_SETBACK;
-      if (hash2(x, y, 78) >= BANK_KEEP * density) continue;
-      placeNatureCluster(placer, [x, y], BANK_THEME, dry);
-    }
-  });
 }
