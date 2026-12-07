@@ -49,6 +49,7 @@ export const CUSTOMERS = {
   max: 120,
   minFareDistance: 150,
   hotspotShare: 0.5,
+  approachShare: 0.15,
   hotspotRadius: 80,
   aroundEmptyCab: 4,
   aroundMin: 40,

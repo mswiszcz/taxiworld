@@ -10,6 +10,7 @@ import {
   type Landmark,
   type PassengerKind,
   type Vec2,
+  type ViewpointApproach,
 } from "@taxiworld/shared";
 
 export interface CarriedFare {
@@ -55,6 +56,11 @@ interface Stop {
   index: number;
   position: Vec2;
   destinations: Destination[];
+}
+
+interface Approach {
+  stop: Stop;
+  destination: Destination;
 }
 
 export interface Release {
@@ -144,6 +150,7 @@ function sector(point: Vec2, seeker: Watcher): number {
 export class CustomerPool {
   private readonly stops: Stop[];
   private readonly hotspotStops: Stop[];
+  private readonly approaches: Approach[];
   private readonly waiting: Customer[] = [];
   private readonly landmarks: readonly Landmark[];
   private nextId = 1;
@@ -153,6 +160,7 @@ export class CustomerPool {
     private readonly dropoffs: readonly (Vec2 | null)[],
     hotspotIds: readonly string[],
     private readonly random: () => number,
+    approaches: readonly ViewpointApproach[] = [],
   ) {
     this.landmarks = city.landmarks;
     this.stops = city.spawnPoints
@@ -177,6 +185,11 @@ export class CustomerPool {
           ) <= CUSTOMERS.hotspotRadius,
       ),
     );
+    this.approaches = approaches.flatMap((approach) => {
+      const stop = this.stops.find((candidate) => candidate.index === approach.stop);
+      const destination = stop?.destinations.find((each) => each.index === approach.landmark);
+      return stop && destination ? [{ stop, destination }] : [];
+    });
   }
 
   get all(): readonly Customer[] {
@@ -191,9 +204,9 @@ export class CustomerPool {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const stop = this.chooseStop(watchers, occupied);
+      const { stop, destination } = this.chooseStop(watchers, occupied);
       occupied.add(stop);
-      this.spawnAt(stop, now);
+      this.spawnAt(stop, now, destination);
     }
   }
 
@@ -352,18 +365,35 @@ export class CustomerPool {
       )[0];
   }
 
-  private chooseStop(watchers: readonly Watcher[], occupied: ReadonlySet<Stop | null>): Stop {
-    let candidates = this.random() < CUSTOMERS.hotspotShare ? this.hotspotStops : [];
+  private chooseStop(
+    watchers: readonly Watcher[],
+    occupied: ReadonlySet<Stop | null>,
+  ): { stop: Stop; destination?: Destination } {
+    const roll = this.random();
+    const approach =
+      roll < CUSTOMERS.approachShare ? this.openApproach(watchers, occupied) : undefined;
+    if (approach) return approach;
+    let candidates = roll < CUSTOMERS.hotspotShare ? this.hotspotStops : [];
     candidates = candidates.filter(unseen(watchers));
     if (candidates.length === 0) candidates = this.stops.filter(unseen(watchers));
     if (candidates.length === 0) candidates = this.stops.filter(clearOf(watchers));
     if (candidates.length === 0) candidates = this.stops;
     const free = candidates.filter((stop) => !occupied.has(stop));
-    return this.pick(free.length > 0 ? free : candidates);
+    return { stop: this.pick(free.length > 0 ? free : candidates) };
   }
 
-  private spawnAt(stop: Stop, now: number): void {
-    const { landmark, index, distance } = this.pick(stop.destinations);
+  private openApproach(
+    watchers: readonly Watcher[],
+    occupied: ReadonlySet<Stop | null>,
+  ): Approach | undefined {
+    const open = this.approaches.filter(
+      ({ stop }) => !occupied.has(stop) && unseen(watchers)(stop),
+    );
+    return open.length > 0 ? this.pick(open) : undefined;
+  }
+
+  private spawnAt(stop: Stop, now: number, destination?: Destination): void {
+    const { landmark, index, distance } = destination ?? this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
     const rolled = pickPassenger(this.random());

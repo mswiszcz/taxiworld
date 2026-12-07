@@ -4,7 +4,7 @@ import {
   fountainSpots,
   landmarkModelNames,
   planLandmarks,
-  projectLatLon,
+  riverFront,
   roofline,
   type LandmarkSpec,
 } from "./landmarks.ts";
@@ -35,16 +35,6 @@ function city(
 }
 
 const flat = () => 5;
-
-describe("projectLatLon", () => {
-  it("maps the origin to zero", () => {
-    expect(projectLatLon(origin, origin)).toEqual([0, 0]);
-  });
-
-  it("maps north to positive y", () => {
-    expect(projectLatLon(origin, at(100))[1]).toBeCloseTo(100, 3);
-  });
-});
 
 describe("planLandmarks", () => {
   const tower: Building = { height: 30, base: 2, footprint: square(0, 100, 5) };
@@ -156,6 +146,12 @@ describe("planLandmarks", () => {
       expect(plan.restyled.get(1)?.facade).toBe("gothic");
     });
 
+    it("carries turrets to every member", () => {
+      const turreted = { ...estate, restyle: { ...estate.restyle!, turrets: true } };
+      const withTurrets = planLandmarks(city([tower, wing]), [turreted], flat);
+      expect(withTurrets.restyled.get(1)?.turrets).toBe(true);
+    });
+
     it("skips low and outside buildings", () => {
       expect(plan.restyled.has(2)).toBe(false);
       expect(plan.restyled.has(3)).toBe(false);
@@ -216,6 +212,83 @@ describe("roofline", () => {
   it("spaces points along the perimeter", () => {
     const points = roofline(square(0, 0, 10), 10);
     expect(points).toHaveLength(8);
+  });
+});
+
+describe("riverFront", () => {
+  const river = (west: number): Vec2[] => [
+    [west, -500],
+    [west + 100, -500],
+    [west + 100, 500],
+    [west, 500],
+  ];
+  const block = (east: number, length: number): Vec2[] => [
+    [east - 20, -length / 2],
+    [east, -length / 2],
+    [east, length / 2],
+    [east - 20, length / 2],
+  ];
+
+  describe("with one edge facing the river", () => {
+    const points = riverFront(block(0, 70), river(30), 35);
+
+    it("places points only on that edge", () => {
+      expect(points.every(([x]) => x === 0)).toBe(true);
+    });
+
+    it("spaces them at the given spacing", () => {
+      expect(points.map(([, y]) => y)).toEqual([-35, 0, 35]);
+    });
+  });
+
+  describe("when the river is far away", () => {
+    it("places none", () => {
+      expect(riverFront(block(0, 70), river(80), 35)).toEqual([]);
+    });
+  });
+
+  describe("without a river", () => {
+    it("places none", () => {
+      expect(riverFront(block(0, 70), [], 35)).toEqual([]);
+    });
+  });
+
+  describe("with spacing longer than the edge", () => {
+    it("places one point at its middle", () => {
+      expect(riverFront(block(0, 20), river(30), 35)).toEqual([[0, 0]]);
+    });
+  });
+
+  describe("with buttress teeth on the river edge", () => {
+    const teeth = Array.from({ length: 14 }, (_, k): Vec2[] => {
+      const y = -35 + k * 5;
+      return [
+        [0, y + 4],
+        [0.8, y + 4],
+        [0.8, y + 5],
+        [0, y + 5],
+      ];
+    });
+    const jagged: Vec2[] = [[-20, -35], [0, -35], ...teeth.flat(), [-20, 35]];
+    const points = riverFront(jagged, river(30), 35);
+
+    it("spaces points along the whole front", () => {
+      expect(points).toHaveLength(3);
+      expect(points.every(([x]) => x >= 0 && x <= 0.8)).toBe(true);
+    });
+  });
+
+  describe("with a short river edge", () => {
+    it("places none", () => {
+      expect(riverFront(block(0, 5), river(30), 35)).toEqual([]);
+    });
+  });
+
+  describe("with a clockwise footprint", () => {
+    it("still finds the river edge", () => {
+      const points = riverFront(block(0, 20).reverse(), river(30), 35);
+      expect(points).toEqual([[0, 0]]);
+    });
   });
 });
 

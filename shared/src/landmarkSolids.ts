@@ -5,6 +5,15 @@ export interface LatLon {
   lon: number;
 }
 
+const EARTH_RADIUS = 6_371_008.8;
+const DEG = Math.PI / 180;
+
+export function projectLatLon(origin: LatLon, point: LatLon): Vec2 {
+  const metresPerDegLat = EARTH_RADIUS * DEG;
+  const metresPerDegLon = metresPerDegLat * Math.cos(origin.lat * DEG);
+  return [(point.lon - origin.lon) * metresPerDegLon, (point.lat - origin.lat) * metresPerDegLat];
+}
+
 export interface LandmarkSolid {
   landmark: string;
   model?: string;

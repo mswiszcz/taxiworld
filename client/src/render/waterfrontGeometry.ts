@@ -1,6 +1,15 @@
 import polygonClipping, { type MultiPolygon, type Polygon, type Ring } from "polygon-clipping";
 import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from "three";
-import type { BankTile, Vec2, Waterfront } from "@taxiworld/shared";
+import {
+  openShore,
+  SHORE_PARAPET,
+  shoreChains,
+  type BankEdge,
+  type BankTile,
+  type BridgeSpan,
+  type Vec2,
+  type Waterfront,
+} from "@taxiworld/shared";
 import { signedArea, SpatialGrid } from "./cityMath.ts";
 import { surfaceWeights } from "./groundDetail.ts";
 
@@ -8,7 +17,11 @@ export function waterfrontGeometry(
   waterfront: Waterfront,
   waterHeight: number,
   ground: (x: number, y: number) => number,
-  roads?: BufferGeometry,
+  {
+    roads,
+    spans = [],
+    style = "full",
+  }: { roads?: BufferGeometry; spans?: readonly BridgeSpan[]; style?: WaterfrontStyle } = {},
 ) {
   const vertices = new Map<string, number>();
   const pavement: number[] = [];
@@ -91,37 +104,278 @@ export function waterfrontGeometry(
     }
   }
 
-  const wall: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  const limestone = [0x62584a, 0x9e8e78, 0xc0ad90].map((c) => new Color(c));
   const sample = { height: 0, gx: 0, gy: 0 };
-  for (const { a, b, nx, ny } of waterfront.edges) {
-    const base = wall.length / 3;
-    for (const [x, y] of [a, b]) {
-      const grade = waterfront.sample(x, y, sample) ? sample.height : ground(x, y);
-      const top = Math.max(waterHeight + 0.2, grade + 0.045);
-      wall.push(x, waterHeight - 0.5, -y, x, top, -y, x, top + 0.18, -y);
-      for (const color of limestone) colors.push(color.r, color.g, color.b);
-    }
-    const faces = [0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5];
-    const facesRiver = (b[1] - a[1]) * nx - (b[0] - a[0]) * ny > 0;
-    for (let i = 0; i < faces.length; i += 3) {
-      const [u, v, w] = faces.slice(i, i + 3);
-      indices.push(base + u!, base + (facesRiver ? w! : v!), base + (facesRiver ? v! : w!));
-    }
+  const gradeAt = (x: number, y: number): number =>
+    waterfront.sample(x, y, sample) ? sample.height : ground(x, y);
+  const topAt = ([x, y]: Vec2): number => Math.max(waterHeight + 0.2, gradeAt(x, y) + 0.045);
+  const wall = new WallBuilder(waterHeight - 0.5);
+  const shore = openShore(waterfront.edges, spans, gradeAt);
+  for (const { a, b, nx, ny } of shore.filter((edge) => edge.open)) {
+    wall.face([a, topAt(a)], [b, topAt(b)], nx, ny);
   }
+  const runs = shoreChains(shore.filter((edge) => !edge.open)).flatMap((chain) =>
+    mergeRuns(chain, topAt),
+  );
+  runs.forEach((run, i) => {
+    const before = runs[i - 1];
+    const after = runs[i + 1];
+    wall.parapet(
+      run,
+      before && joins(before, run) ? miter(before, run) : undefined,
+      after && joins(run, after) ? miter(run, after) : undefined,
+      style,
+    );
+  });
 
   const pavingColor = new Color(0xb9ab93);
   return {
-    banks: geometry(wall, indices, colors, "slab"),
+    banks: geometry(wall.positions, wall.indices, wall.colors, "slab"),
     bankPaving: geometry(
       pavement,
       faces,
       Array.from({ length: pavement.length / 3 }, () => pavingColor.toArray()).flat(),
       "plaza",
     ),
+    parapetRuns: runs.map(({ a, b, nx, ny, topA, topB }): ParapetRun => ({
+      a,
+      b,
+      nx,
+      ny,
+      topA: topA + SHORE_PARAPET,
+      topB: topB + SHORE_PARAPET,
+    })),
   };
+}
+
+const BODY = 0.4;
+const COPING_OUT = 0.48;
+const COPING_BASE = 0.95;
+const BAND_OUT = 0.46;
+const BAND_TOP = 0.3;
+const BAND_HEIGHT = 0.25;
+const LAND_TUCK = 0.05;
+const TOP_TOLERANCE = 0.02;
+const SHARP_JOIN = 0.5;
+const DARK = new Color(0x62584a);
+const MIDDLE = new Color(0x9e8e78);
+const LIGHT = new Color(0xc0ad90);
+
+export type WaterfrontStyle = "full" | "plain";
+
+export interface ParapetRun {
+  a: Vec2;
+  b: Vec2;
+  nx: number;
+  ny: number;
+  topA: number;
+  topB: number;
+}
+
+type Miter = Vec2;
+interface Section {
+  out: number;
+  from: number;
+  to: number;
+  facing: "river" | "land" | "up";
+  shade: readonly [Color, Color];
+}
+interface Cap {
+  inner: number;
+  outer: number;
+  from: number;
+  to: number;
+  color: Color;
+}
+
+const FOOT = -Infinity;
+const BAND_FOOT = -(BAND_TOP + BAND_HEIGHT);
+const FULL_SECTIONS: readonly Section[] = [
+  { facing: "river", out: BODY, from: FOOT, to: BAND_FOOT, shade: [DARK, MIDDLE] },
+  { facing: "river", out: BAND_OUT, from: BAND_FOOT, to: -BAND_TOP, shade: [LIGHT, LIGHT] },
+  { facing: "up", out: -BAND_TOP, from: BAND_OUT, to: BODY, shade: [LIGHT, LIGHT] },
+  { facing: "river", out: BODY, from: -BAND_TOP, to: COPING_BASE, shade: [MIDDLE, MIDDLE] },
+  {
+    facing: "river",
+    out: COPING_OUT,
+    from: COPING_BASE,
+    to: SHORE_PARAPET,
+    shade: [LIGHT, LIGHT],
+  },
+  { facing: "up", out: SHORE_PARAPET, from: COPING_OUT, to: 0, shade: [LIGHT, LIGHT] },
+  { facing: "land", out: 0, from: COPING_BASE, to: SHORE_PARAPET, shade: [LIGHT, LIGHT] },
+  { facing: "land", out: 0, from: -LAND_TUCK, to: COPING_BASE, shade: [MIDDLE, MIDDLE] },
+];
+const PLAIN_SECTIONS: readonly Section[] = [
+  { facing: "river", out: BODY, from: FOOT, to: SHORE_PARAPET, shade: [DARK, MIDDLE] },
+  { facing: "up", out: SHORE_PARAPET, from: BODY, to: 0, shade: [LIGHT, LIGHT] },
+  { facing: "land", out: 0, from: -LAND_TUCK, to: SHORE_PARAPET, shade: [MIDDLE, MIDDLE] },
+];
+const FULL_CAPS: readonly Cap[] = [
+  { inner: 0, outer: BODY, from: FOOT, to: COPING_BASE, color: MIDDLE },
+  { inner: BODY, outer: BAND_OUT, from: BAND_FOOT, to: -BAND_TOP, color: LIGHT },
+  { inner: 0, outer: COPING_OUT, from: COPING_BASE, to: SHORE_PARAPET, color: LIGHT },
+];
+const PLAIN_CAPS: readonly Cap[] = [
+  { inner: 0, outer: BODY, from: FOOT, to: SHORE_PARAPET, color: MIDDLE },
+];
+
+function mergeRuns(chain: readonly BankEdge[], topAt: (p: Vec2) => number): ParapetRun[] {
+  const runs: ParapetRun[] = [];
+  let i = 0;
+  while (i < chain.length) {
+    const first = chain[i]!;
+    const tops = [topAt(first.a), topAt(first.b)];
+    let j = i;
+    while (j + 1 < chain.length) {
+      const next = chain[j + 1]!;
+      if (next.nx !== first.nx || next.ny !== first.ny) break;
+      const candidate = [...tops, topAt(next.b)];
+      if (!linear(chain.slice(i, j + 2), candidate)) break;
+      tops.push(candidate.at(-1)!);
+      j++;
+    }
+    runs.push({
+      a: first.a,
+      b: chain[j]!.b,
+      nx: first.nx,
+      ny: first.ny,
+      topA: tops[0]!,
+      topB: tops.at(-1)!,
+    });
+    i = j + 1;
+  }
+  return runs;
+}
+
+function linear(edges: readonly BankEdge[], tops: readonly number[]): boolean {
+  const lengths = edges.map(({ a, b }) => Math.hypot(b[0] - a[0], b[1] - a[1]));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  let along = 0;
+  return tops.every((top, k) => {
+    if (k > 0) along += lengths[k - 1]!;
+    const expected = tops[0]! + (tops.at(-1)! - tops[0]!) * (along / total);
+    return Math.abs(top - expected) <= TOP_TOLERANCE;
+  });
+}
+
+function joins(before: ParapetRun, after: ParapetRun): boolean {
+  if (Math.abs(before.b[0] - after.a[0]) > 1e-6 || Math.abs(before.b[1] - after.a[1]) > 1e-6)
+    return false;
+  return 1 + before.nx * after.nx + before.ny * after.ny > SHARP_JOIN;
+}
+
+function miter(before: ParapetRun, after: ParapetRun): Miter {
+  const scale = 1 + before.nx * after.nx + before.ny * after.ny;
+  return [-(before.nx + after.nx) / scale, -(before.ny + after.ny) / scale];
+}
+
+class WallBuilder {
+  readonly positions: number[] = [];
+  readonly colors: number[] = [];
+  readonly indices: number[] = [];
+
+  constructor(private readonly foot: number) {}
+
+  face(a: [Vec2, number], b: [Vec2, number], nx: number, ny: number): void {
+    this.quad(
+      [
+        [a[0], this.foot],
+        [b[0], this.foot],
+        [b[0], b[1]],
+        [a[0], a[1]],
+      ],
+      [-nx, 0, -ny],
+      [DARK, DARK, MIDDLE, MIDDLE],
+    );
+  }
+
+  parapet(
+    run: ParapetRun,
+    start: Miter | undefined,
+    end: Miter | undefined,
+    style: WaterfrontStyle,
+  ): void {
+    const { a, b, nx, ny, topA, topB } = run;
+    const square: Miter = [-nx, -ny];
+    const ends = [
+      { at: a, top: topA, miter: start ?? square },
+      { at: b, top: topB, miter: end ?? square },
+    ] as const;
+    const sections = style === "full" ? FULL_SECTIONS : PLAIN_SECTIONS;
+    for (const section of sections) {
+      const corners = ends.map(({ at, top, miter }) => {
+        const height = (h: number) => (h === FOOT ? this.foot : top + h);
+        const point = (out: number): Vec2 => [at[0] + miter[0] * out, at[1] + miter[1] * out];
+        return section.facing === "up"
+          ? ([
+              [point(section.from), height(section.out)],
+              [point(section.to), height(section.out)],
+            ] as const)
+          : ([
+              [point(section.out), height(section.from)],
+              [point(section.out), height(section.to)],
+            ] as const);
+      });
+      const outward: [number, number, number] =
+        section.facing === "up"
+          ? [0, 1, 0]
+          : section.facing === "river"
+            ? [-nx, 0, -ny]
+            : [nx, 0, ny];
+      this.quad([corners[0]![0], corners[1]![0], corners[1]![1], corners[0]![1]], outward, [
+        section.shade[0],
+        section.shade[0],
+        section.shade[1],
+        section.shade[1],
+      ]);
+    }
+    const caps = style === "full" ? FULL_CAPS : PLAIN_CAPS;
+    const along = [b[0] - a[0], b[1] - a[1]];
+    ends.forEach(({ at, top, miter }, side) => {
+      if (miter !== square) return;
+      const sign = side === 0 ? -1 : 1;
+      for (const { inner, outer, from, to, color } of caps) {
+        const height = (h: number) => (h === FOOT ? this.foot : top + h);
+        const point = (out: number): Vec2 => [at[0] - nx * out, at[1] - ny * out];
+        this.quad(
+          [
+            [point(inner), height(from)],
+            [point(outer), height(from)],
+            [point(outer), height(to)],
+            [point(inner), height(to)],
+          ],
+          [sign * along[0]!, 0, sign * along[1]!],
+          [color, color, color, color],
+        );
+      }
+    });
+  }
+
+  private quad(
+    corners: readonly (readonly [Vec2, number])[],
+    outward: readonly [number, number, number],
+    shades: readonly Color[],
+  ): void {
+    const base = this.positions.length / 3;
+    corners.forEach(([[x, y], h], k) => {
+      this.positions.push(x, h, -y);
+      this.colors.push(shades[k]!.r, shades[k]!.g, shades[k]!.b);
+    });
+    const p = this.positions;
+    const v = (k: number, axis: number) => p[(base + k) * 3 + axis]!;
+    const ux = v(1, 0) - v(0, 0);
+    const uy = v(1, 1) - v(0, 1);
+    const uz = v(1, 2) - v(0, 2);
+    const wx = v(2, 0) - v(0, 0);
+    const wy = v(2, 1) - v(0, 1);
+    const wz = v(2, 2) - v(0, 2);
+    const facing =
+      (uy * wz - uz * wy) * outward[0] +
+      (uz * wx - ux * wz) * outward[1] +
+      (ux * wy - uy * wx) * -outward[2];
+    if (facing >= 0) this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else this.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  }
 }
 
 function forEachTriangle(

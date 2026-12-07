@@ -185,3 +185,28 @@ export function cameraActors(
   const root = new Group().add(rig.root, actors.root);
   return { root, cab: rig.root, pose: cab, focus: new Vector3(cab.x, cab.z, -cab.y) };
 }
+
+export function parkedCab(
+  world: CollisionWorld,
+  { x, y, heading }: { x: number; y: number; heading: number },
+  kit: PersonaKit,
+) {
+  const pose = placed(world, [x, y, heading]);
+  const rig = buildCar("cabbie", { persona: defaultPersona("male"), kit });
+  rig.root.position.set(pose.x, pose.z, -pose.y);
+  rig.root.rotation.y = pose.heading;
+  rig.update(0.35, {
+    ...PARKED,
+    heading: pose.heading,
+    z: pose.z,
+    ground: wheelGround(
+      (gx, gy) => world.groundHeight(gx, gy, pose.z),
+      pose.x,
+      pose.y,
+      pose.z,
+      pose.heading,
+      rig.axles,
+    ),
+  });
+  return { root: rig.root, pose };
+}

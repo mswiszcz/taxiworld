@@ -25,6 +25,10 @@ function repeating(texture: Texture, metresX: number, metresY: number): Texture 
   return texture;
 }
 
+const TROUGH = [0x1d, 0x7f, 0xd8] as const;
+const SWELL = [0x3f, 0xa9, 0xf5] as const;
+const CREST = [0xea, 0xf6, 0xff] as const;
+
 export function waterTexture(): Texture {
   const size = 128;
   const [element, context] = canvas(size, size);
@@ -37,11 +41,14 @@ export function waterTexture(): Texture {
       const swell = Math.sin(2 * u + v + Math.cos(2 * v - u)) * 0.6 + Math.sin(3 * v - u) * 0.4;
       const wave = Math.sin(9 * v + 3 * u + 1.8 * Math.sin(2 * u + v) + Math.cos(5 * u - 2 * v));
       const crest = Math.pow(Math.max(0, wave), 4) * (0.5 + 0.5 * Math.sin(5 * u + 3 * v));
-      const shade = 0.4 + swell * 0.18 + wave * 0.08 + crest * 0.32;
+      const body = Math.max(0, Math.min(1, 0.5 + swell * 0.32 + wave * 0.12));
+      const foam = Math.min(1, crest * 0.85);
       const i = (y * size + x) * 4;
-      pixels.data[i] = 37 + shade * 100;
-      pixels.data[i + 1] = 91 + shade * 96;
-      pixels.data[i + 2] = 106 + shade * 95;
+      for (const channel of [0, 1, 2] as const) {
+        pixels.data[i + channel] =
+          (TROUGH[channel] + (SWELL[channel] - TROUGH[channel]) * body) * (1 - foam) +
+          CREST[channel] * foam;
+      }
       pixels.data[i + 3] = 255;
     }
   }

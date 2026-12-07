@@ -387,6 +387,17 @@ describe("stepCar", () => {
       expect(result.splashed).toBe(false);
     });
 
+    it("stops the cab short of the parapet", () => {
+      const world = emptyCity({ bounds, areas: river, terrain });
+      const car = createCarState([-20, 0], 0, world);
+      let hit = false;
+      for (let t = 0; t < 4; t += DT) {
+        hit = stepCar(car, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT).hitWall || hit;
+        expect(-car.x).toBeGreaterThanOrEqual(spec.radius);
+      }
+      expect(hit).toBe(true);
+    });
+
     it("allows driving across the deck", () => {
       const world = emptyCity({
         bounds,
