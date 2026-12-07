@@ -8,12 +8,14 @@ import {
   SCHOOL_LEVEL_ID,
   type LevelId,
 } from "@taxiworld/shared";
+import { cityHashOf } from "../app/api.ts";
 import { loadView } from "../game/cameraView.ts";
 import { CameraDirector } from "../render/cameraDirector.ts";
+import type { BakedCityPack } from "../render/cityPack.ts";
 import { CityView, loadCityAssets, type CityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { faunaBudget } from "../render/fauna/budget.ts";
-import { releaseKtx2 } from "../render/ktx2.ts";
+import { scheduleKtx2Release } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
@@ -28,9 +30,15 @@ import { WorldView } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
 import { cities } from "./cityCache.ts";
+import { loadBakedCityPack } from "./packCache.ts";
 
 const LOAD_START = 0.06;
 const LOAD_BUILD = 0.9;
+
+let probedMaxTextureSize: number | undefined;
+let maxTextureSizeProbed = false;
+const cityAssetCache = new Map<string, Promise<CityAssets>>();
+const vehicleAtlasCache = new Map<string, Promise<Texture>>();
 
 export interface LoadedLevel {
   city: CityData;
@@ -39,6 +47,41 @@ export interface LoadedLevel {
   vehicleAtlas: Texture;
   quality: QualityProfile;
   dressed: boolean;
+  pack: BakedCityPack | undefined;
+}
+
+export function cachedCityAssets(
+  quality: QualityProfile,
+  maxTextureSize: number,
+  dressed: boolean,
+): Promise<CityAssets> {
+  const fullKey = `${quality.name}:${maxTextureSize}:full`;
+  const existingFull = cityAssetCache.get(fullKey);
+  if (existingFull) return existingFull;
+
+  const key = `${quality.name}:${maxTextureSize}:${dressed ? "full" : "school"}`;
+  let pending = cityAssetCache.get(key);
+  if (!pending) {
+    pending = loadCityAssets(quality, maxTextureSize, { dressed }).catch((error: unknown) => {
+      if (cityAssetCache.get(key) === pending) cityAssetCache.delete(key);
+      throw error;
+    });
+    cityAssetCache.set(key, pending);
+  }
+  return pending;
+}
+
+export function cachedVehicleAtlas(quality: QualityProfile): Promise<Texture> {
+  const key = `${quality.vehicleAtlas}:${quality.anisotropy}`;
+  let pending = vehicleAtlasCache.get(key);
+  if (!pending) {
+    pending = loadVehicleAtlas(quality).catch((error: unknown) => {
+      if (vehicleAtlasCache.get(key) === pending) vehicleAtlasCache.delete(key);
+      throw error;
+    });
+    vehicleAtlasCache.set(key, pending);
+  }
+  return pending;
 }
 
 export async function loadLevel(
@@ -47,7 +90,8 @@ export async function loadLevel(
   place: string,
   dayEvents?: Promise<CityEventsResponse>,
 ): Promise<LoadedLevel> {
-  const tasks = dayEvents ? 4 : 3;
+  const dressed = level !== SCHOOL_LEVEL_ID;
+  const tasks = dayEvents ? 5 : 4;
   let ready = 0;
   const track = <T>(task: Promise<T>, status: string): Promise<T> =>
     task.then((value) => {
@@ -57,23 +101,38 @@ export async function loadLevel(
     });
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
+  const knownHash = cityHashOf(level);
+  const speculativePack = knownHash ? loadBakedCityPack(level, quality.name, knownHash) : undefined;
   loading.progress(LOAD_START, `Fetching the map of ${place}…`);
   try {
-    const [base, day, assets, [, , vehicleAtlas]] = await Promise.all([
-      track(cities.load(level), `Map of ${place} unfolded`),
+    const cityTask = track(cities.load(level), `Map of ${place} unfolded`).then(async (base) => {
+      const resolvedHash = cityHashOf(level);
+      const pack =
+        speculativePack && resolvedHash === knownHash
+          ? await speculativePack
+          : await loadBakedCityPack(level, quality.name, resolvedHash);
+      return { base, pack };
+    });
+    const [{ base, pack }, day, assets, [, , vehicleAtlas]] = await Promise.all([
+      cityTask,
       dayEvents && track(dayEvents, "Streets checked for the day"),
-      track(loadCityAssets(quality, maxTextureSize), "Landmarks polished"),
+      track(cachedCityAssets(quality, maxTextureSize, dressed), "Landmarks polished"),
       track(
         Promise.all([
           loadLibrary(quality.propAtlas),
           loadFacadeTiles(quality.facadeTile),
-          loadVehicleAtlas(quality),
+          cachedVehicleAtlas(quality),
         ]),
         "Cabs washed and waxed",
       ),
+      speculativePack
+        ? track(speculativePack, "Streets packed")
+        : track(Promise.resolve(undefined), "Streets checked"),
     ]);
-    loading.progress(LOAD_BUILD, "Building the streets…");
-    await nextPaint();
+    if (!pack) {
+      loading.progress(LOAD_BUILD, "Building the streets…");
+      await nextPaint();
+    }
     const events = day?.events ?? [];
     return {
       city: applyCityEvents(base, events),
@@ -81,10 +140,11 @@ export async function loadLevel(
       assets,
       vehicleAtlas,
       quality,
-      dressed: level !== SCHOOL_LEVEL_ID,
+      dressed,
+      pack,
     };
   } finally {
-    releaseKtx2();
+    scheduleKtx2Release();
   }
 }
 
@@ -100,15 +160,13 @@ export class LevelScene {
   readonly plates: Plates;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  private readonly vehicleAtlas: Texture;
   private disposed = false;
 
   constructor(
-    { city, events, assets, vehicleAtlas, quality, dressed }: LoadedLevel,
+    { city, events, assets, vehicleAtlas, quality, dressed, pack }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
   ) {
-    this.vehicleAtlas = vehicleAtlas;
     this.stage = new Stage(this.canvas, quality);
     this.stage.setSky(assets.sky);
     this.cityView = new CityView(
@@ -119,6 +177,7 @@ export class LevelScene {
       this.stage.renderer.capabilities.maxTextureSize,
       events,
       dressed,
+      { pack, ownsAssets: false },
     );
     this.camera = new CameraDirector(
       this.stage.camera,
@@ -158,9 +217,12 @@ export class LevelScene {
 
   async warm(): Promise<void> {
     this.world.insideBuilding(0, 0);
-    const textures = (await Promise.all([this.words.prepare(), this.plates.prepare()])).flat();
+    void Promise.all([this.words.prepare(), this.plates.prepare()]).then((lists) => {
+      if (this.disposed) return;
+      for (const texture of lists.flat()) this.stage.renderer.initTexture(texture);
+    });
     if (this.disposed) return;
-    await this.stage.warm(textures);
+    await this.stage.warm([]);
     if (this.disposed) return;
     this.stage.render();
   }
@@ -183,7 +245,6 @@ export class LevelScene {
     this.worldView.dispose();
     this.cityView.dispose();
     this.stage.dispose();
-    this.vehicleAtlas.dispose();
   }
 
   private readonly onResize = (): void => this.stage.resize();
@@ -193,12 +254,14 @@ export function nextPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 
-function probeMaxTextureSize(): number | undefined {
+export function probeMaxTextureSize(): number | undefined {
+  if (maxTextureSizeProbed) return probedMaxTextureSize;
+  maxTextureSizeProbed = true;
   const gl = document.createElement("canvas").getContext("webgl2");
   if (!gl) return undefined;
-  const size = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+  probedMaxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
   gl.getExtension("WEBGL_lose_context")?.loseContext();
-  return size;
+  return probedMaxTextureSize;
 }
 
 function exposeStats(stage: Stage, worldView: WorldView): void {

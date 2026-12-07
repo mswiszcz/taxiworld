@@ -18,6 +18,7 @@
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit && tsc -p portal --noEmit",
     "format": "prettier --write .",
     "mapgen": "tsx tools/mapgen/index.ts",
+    "citybake": "tsx tools/citybake/index.ts",
     "density": "tsx tools/density/index.ts",
     "density:bays": "tsx tools/density/bays.ts",
     "schoolgen": "tsx tools/schoolgen/index.ts",

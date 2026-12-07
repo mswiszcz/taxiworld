@@ -13,7 +13,7 @@ import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import type { GarageFocus } from "../game/garageFocus.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
-import { loadLibrary } from "./models/library.ts";
+import { loadModelFile } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
@@ -53,7 +53,7 @@ export class GaragePreview {
   private lamps: readonly CarLamp[] = [];
   private selection: [CarId, Persona] | undefined;
   private look: CabLook = DEFAULT_LOOK;
-  private ready = false;
+  private readonly loadedCars = new Set<CarId>();
   private disposed = false;
   private frame = 0;
   private last = performance.now();
@@ -95,15 +95,18 @@ export class GaragePreview {
     this.resizeObserver.observe(canvas);
     this.resize();
     this.frame = requestAnimationFrame(this.tick);
-    void loadLibrary(quality.propAtlas).then(() => {
-      this.ready = true;
-      this.rebuild();
-    });
   }
 
   show(car: CarId, persona: Persona): void {
     this.selection = [car, persona];
-    this.rebuild();
+    if (this.loadedCars.has(car)) {
+      this.rebuild();
+      return;
+    }
+    void loadModelFile(car).then(() => {
+      this.loadedCars.add(car);
+      if (!this.disposed && this.selection?.[0] === car) this.rebuild();
+    });
   }
 
   setLook(look: CabLook): void {
@@ -146,8 +149,9 @@ export class GaragePreview {
   }
 
   private rebuild(): void {
-    if (!this.selection || !this.ready || this.disposed) return;
+    if (!this.selection || this.disposed) return;
     const [car, persona] = this.selection;
+    if (!this.loadedCars.has(car)) return;
     if (this.rig) {
       this.podium.remove(this.rig.root);
       this.rig.dispose();

@@ -78,8 +78,15 @@ export function distanceToSegment(px: number, py: number, a: Vec2, b: Vec2): num
   return Math.hypot(px - cx, py - cy);
 }
 
+const GRID_SHIFT = 32768;
+const GRID_STRIDE = 65536;
+
+function gridKey(col: number, row: number): number {
+  return (row + GRID_SHIFT) * GRID_STRIDE + (col + GRID_SHIFT);
+}
+
 export class SpatialGrid<T> {
-  private readonly cells = new Map<string, T[]>();
+  private readonly cells = new Map<number, T[]>();
 
   constructor(private readonly cellSize: number) {}
 
@@ -90,10 +97,24 @@ export class SpatialGrid<T> {
     const r1 = Math.floor(maxY / this.cellSize);
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const key = `${c},${r}`;
+        const key = gridKey(c, r);
         const list = this.cells.get(key);
         if (list) list.push(item);
         else this.cells.set(key, [item]);
+      }
+    }
+  }
+
+  forEachNear(x: number, y: number, radius: number, visit: (item: T) => void): void {
+    const c0 = Math.floor((x - radius) / this.cellSize);
+    const c1 = Math.floor((x + radius) / this.cellSize);
+    const r0 = Math.floor((y - radius) / this.cellSize);
+    const r1 = Math.floor((y + radius) / this.cellSize);
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const list = this.cells.get(gridKey(c, r));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) visit(list[i]!);
       }
     }
   }
@@ -106,35 +127,64 @@ export class SpatialGrid<T> {
     const r1 = Math.floor((y + radius) / this.cellSize);
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        for (const item of this.cells.get(`${c},${r}`) ?? []) found.add(item);
+        const list = this.cells.get(gridKey(c, r));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) found.add(list[i]!);
       }
     }
     return found;
   }
 }
 
-export class FootprintIndex {
-  private readonly grid = new SpatialGrid<number>(32);
+interface IndexedRing {
+  index: number;
+  ring: Vec2[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  absArea: number;
+}
 
-  constructor(private readonly rings: readonly (readonly Vec2[])[]) {
-    rings.forEach((ring, index) => {
-      if (ring.length < 3) return;
-      const xs = ring.map((p) => p[0]);
-      const ys = ring.map((p) => p[1]);
-      this.grid.insertBox(
-        Math.min(...xs),
-        Math.min(...ys),
-        Math.max(...xs),
-        Math.max(...ys),
+export class FootprintIndex {
+  private readonly grid = new SpatialGrid<IndexedRing>(32);
+
+  constructor(rings: readonly (readonly Vec2[])[]) {
+    for (let index = 0; index < rings.length; index++) {
+      const raw = rings[index]!;
+      if (raw.length < 3) continue;
+      const ring = raw as Vec2[];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < ring.length; i++) {
+        const [x, y] = ring[i]!;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      this.grid.insertBox(minX, minY, maxX, maxY, {
         index,
-      );
-    });
+        ring,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        absArea: Math.abs(signedArea(ring)),
+      });
+    }
   }
 
   containing(x: number, y: number): number[] {
-    return [...this.grid.near(x, y, 0)]
-      .filter((index) => pointInPolygon(x, y, this.rings[index] as Vec2[]))
-      .sort((a, b) => Math.abs(signedArea(this.rings[a]!)) - Math.abs(signedArea(this.rings[b]!)));
+    const hits: IndexedRing[] = [];
+    for (const entry of this.grid.near(x, y, 0)) {
+      if (x < entry.minX || x > entry.maxX || y < entry.minY || y > entry.maxY) continue;
+      if (pointInPolygon(x, y, entry.ring)) hits.push(entry);
+    }
+    if (hits.length > 1) hits.sort((a, b) => a.absArea - b.absArea);
+    return hits.map((entry) => entry.index);
   }
 }
 

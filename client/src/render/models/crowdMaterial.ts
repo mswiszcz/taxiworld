@@ -72,6 +72,7 @@ export const crowdMaterial = reflectSky(
   new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
   REFLECTION.baked,
 );
+crowdMaterial.customProgramCacheKey = () => "crowd-skinned";
 crowdMaterial.onBeforeCompile = (shader) => {
   skinned(shader);
   shader.vertexShader = shader.vertexShader

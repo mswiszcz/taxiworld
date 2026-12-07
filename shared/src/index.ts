@@ -31,6 +31,7 @@ export * from "./passengers.ts";
 export * from "./passport.ts";
 export * from "./passportApi.ts";
 export * from "./school.ts";
+export * from "./cityPack.ts";
 export * from "./schoolLessons.ts";
 export * from "./schoolApi.ts";
 export * from "./viewpoints.ts";

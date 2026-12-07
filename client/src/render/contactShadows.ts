@@ -46,6 +46,7 @@ function blobMaterial(): MeshBasicMaterial {
     polygonOffsetFactor: -6,
     polygonOffsetUnits: -12,
   });
+  material.customProgramCacheKey = () => "contact-shadow";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 blobUv;")

@@ -76,6 +76,7 @@ export function animalMaterial(bound: boolean): MeshStandardMaterial {
   });
   if (bound) material.defines = { BOUND_GAIT: "" };
   withVertexAo(material);
+  material.customProgramCacheKey = () => `animal-${bound}`;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(

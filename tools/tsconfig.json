@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "types": ["node", "vite/client"] },
-  "include": ["mapgen", "schoolgen", "crazygames", "art", "density"]
+  "include": ["mapgen", "schoolgen", "crazygames", "art", "density", "citybake"]
 }

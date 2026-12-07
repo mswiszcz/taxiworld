@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync } from "node:zlib";
 import Fastify from "fastify";
-import { SCHOOL_LEVEL_ID } from "@taxiworld/shared";
+import { SCHOOL_LEVEL_ID, cityPackFilename } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { CityStore } from "../cities/cityStore.ts";
 import type { ShiftRepository } from "../db/shifts.ts";
@@ -8,7 +13,14 @@ import { registerPublicRoutes } from "./public.ts";
 
 const DATA_DIRECTORY = fileURLToPath(new URL("../../../shared/data", import.meta.url));
 
-async function request(url: string, { healthy = true, cities = {} as CityStore } = {}) {
+async function request(
+  url: string,
+  {
+    healthy = true,
+    cities = {} as CityStore,
+    headers = {},
+  }: { healthy?: boolean; cities?: CityStore; headers?: Record<string, string> } = {},
+) {
   const app = Fastify();
   registerPublicRoutes(app, {
     pool: { query: async () => ({ rows: [] }) } as never,
@@ -18,7 +30,7 @@ async function request(url: string, { healthy = true, cities = {} as CityStore }
     worlds: { healthy: () => healthy },
     today: () => "2026-12-06",
   });
-  const response = await app.inject(url);
+  const response = await app.inject({ url, headers });
   await app.close();
   return response;
 }
@@ -62,6 +74,57 @@ describe("GET /api/cities/:id", () => {
       const response = await request("/api/cities/nope", withShippedLevels());
       expect(response.statusCode).toBe(404);
     });
+  });
+});
+
+describe("GET /api/cities/:id/pack/:quality", () => {
+  it("rejects unknown city or quality with 404", async () => {
+    const unknownCity = await request("/api/cities/nope/pack/desktop", withShippedLevels());
+    const unknownQuality = await request(
+      `/api/cities/${SCHOOL_LEVEL_ID}/pack/ultra`,
+      withShippedLevels(),
+    );
+    expect(unknownCity.statusCode).toBe(404);
+    expect(unknownQuality.statusCode).toBe(404);
+  });
+
+  it("serves pre-baked brotli pack with immutable caching when versioned", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "taxiworld-pack-"));
+    try {
+      const schoolJson = readFileSync(join(DATA_DIRECTORY, `${SCHOOL_LEVEL_ID}.json`), "utf8");
+      writeFileSync(join(dir, `${SCHOOL_LEVEL_ID}.json`), schoolJson);
+      const hash = createHash("sha256").update(schoolJson).digest("base64url").slice(0, 22);
+      const payload = Buffer.from("TWCT-test-pack");
+      mkdirSync(join(dir, ".baked"), { recursive: true });
+      writeFileSync(
+        join(dir, ".baked", `${cityPackFilename(SCHOOL_LEVEL_ID, hash, "desktop")}.br`),
+        brotliCompressSync(payload),
+      );
+      const store = new CityStore(dir, { warn: () => undefined });
+
+      const unversioned = await request(`/api/cities/${SCHOOL_LEVEL_ID}/pack/desktop`, {
+        cities: store,
+        headers: { "accept-encoding": "br" },
+      });
+      expect(unversioned.statusCode).toBe(200);
+      expect(unversioned.headers["cache-control"]).toBe("no-cache");
+      expect(unversioned.headers["content-encoding"]).toBe("br");
+
+      const versioned = await request(`/api/cities/${SCHOOL_LEVEL_ID}/pack/desktop?v=${hash}`, {
+        cities: store,
+        headers: { "accept-encoding": "br" },
+      });
+      expect(versioned.statusCode).toBe(200);
+      expect(versioned.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+
+      const notModified = await request(`/api/cities/${SCHOOL_LEVEL_ID}/pack/desktop?v=${hash}`, {
+        cities: store,
+        headers: { "if-none-match": `"${hash}-desktop"` },
+      });
+      expect(notModified.statusCode).toBe(304);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

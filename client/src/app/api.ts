@@ -6,6 +6,7 @@ import type {
   CityData,
   CityEventsResponse,
   CityId,
+  CityPackQuality,
   LessonId,
   LevelId,
   LessonResultRequest,
@@ -96,8 +97,60 @@ export function fetchMe(token: string): Promise<unknown> {
   return request("/api/me", {}, token);
 }
 
-export function fetchCity(level: LevelId): Promise<CityData> {
-  return request(`/api/cities/${level}`);
+const cityHashes = new Map<LevelId, string>();
+
+function rememberCityHash(level: LevelId, etag: string | null): void {
+  if (!etag) return;
+  const clean = etag.replace(/^W\//, "").replaceAll('"', "");
+  if (!clean) return;
+  cityHashes.set(level, clean);
+  try {
+    localStorage.setItem(`taxiworld:city-hash:${level}`, clean);
+  } catch {
+    // Ignore storage unavailability (SSR / private mode).
+  }
+}
+
+export function cityHashOf(level: LevelId): string | undefined {
+  const known = cityHashes.get(level);
+  if (known) return known;
+  try {
+    return localStorage.getItem(`taxiworld:city-hash:${level}`) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function fetchCity(level: LevelId): Promise<CityData> {
+  let response: Response;
+  try {
+    response = await fetch(serverUrl(`/api/cities/${level}`));
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
+    const message = typeof body?.error === "string" ? body.error : fallbackMessage(response.status);
+    throw new ApiError(response.status, message);
+  }
+  rememberCityHash(level, response.headers.get("etag"));
+  return (await response.json()) as CityData;
+}
+
+export async function fetchCityPack(
+  level: LevelId,
+  quality: CityPackQuality,
+  hash?: string,
+): Promise<ArrayBuffer | null> {
+  const query = hash ? `?v=${encodeURIComponent(hash)}` : "";
+  let response: Response;
+  try {
+    response = await fetch(serverUrl(`/api/cities/${level}/pack/${quality}${query}`));
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+  return response.arrayBuffer();
 }
 
 export function fetchCityEvents(city: CityId, day?: string): Promise<CityEventsResponse> {

@@ -57,7 +57,7 @@ import {
   CLOSE_REPLACED,
   GameSocket,
 } from "./net/socket.ts";
-import { cities } from "./play/cityCache.ts";
+import { prefetchLevel } from "./play/preloader.ts";
 import { LessonSaver } from "./play/lessonSaver.ts";
 import { Match } from "./play/match.ts";
 import { PartyStage } from "./play/partyHost.ts";
@@ -222,6 +222,16 @@ function showLanding(notice?: string): void {
   mount(landing.element, landing.dispose);
   landing.focus();
   landingShown(() => showLanding());
+  schedulePrefetch();
+}
+
+let londonPrefetched = false;
+function schedulePrefetch(): void {
+  if (londonPrefetched) return;
+  londonPrefetched = true;
+  const run = () => prefetchLevel("london");
+  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 200 });
+  else setTimeout(run, 50);
 }
 
 function goHome(notice?: string): void {
@@ -371,7 +381,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
           },
         },
       ),
-    prefetch: (map) => void cities.load(map).catch(() => undefined),
+    prefetch: (map) => prefetchLevel(map),
     copy: async (text) => navigator.clipboard.writeText(text),
     badge: (persona) => personaBadge(parsedPersona(persona), PARTY_BADGE_PIXELS, kit),
     now: Date.now,
@@ -551,13 +561,18 @@ function route(): void {
   show(parseRoute(window.location.pathname));
 }
 
-async function verifyAccount(): Promise<void> {
+async function verifyAccount(): Promise<boolean> {
   const session = accountSession();
-  if (!session) return;
+  if (!session) return false;
   try {
     await fetchMe(session.token);
+    return false;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) saveSession(undefined);
+    if (error instanceof ApiError && error.status === 401) {
+      saveSession(undefined);
+      return true;
+    }
+    return false;
   }
 }
 
@@ -576,8 +591,13 @@ async function boot(): Promise<void> {
   await initPlatform();
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
-  if (platform.allowsOwnAccounts) await verifyAccount();
-  else await platformSignIn();
+  if (platform.allowsOwnAccounts) {
+    void verifyAccount().then((cleared) => {
+      if (cleared) refreshLanding?.();
+    });
+  } else {
+    await platformSignIn();
+  }
   listenToPlatform();
   if (pathRouting) window.addEventListener("popstate", route);
   const destination = bootDestination({

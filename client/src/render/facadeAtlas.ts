@@ -262,19 +262,15 @@ export interface FacadeTextures {
   roofs: Texture;
 }
 
-export function facadeMaterial({
-  atlas,
-  shops,
-  maps,
-  walls,
-  wallRelief,
-  wallDetail,
-  roofs,
-}: FacadeTextures): MeshStandardMaterial {
+export function facadeMaterial(
+  { atlas, shops, maps, walls, wallRelief, wallDetail, roofs }: FacadeTextures,
+  { hazed = false }: { hazed?: boolean } = {},
+): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
   });
+  material.customProgramCacheKey = () => "city-facade";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };
     shader.uniforms.shopfrontAtlas = { value: shops };
@@ -284,14 +280,15 @@ export function facadeMaterial({
     shader.uniforms.wallDetail = { value: wallDetail };
     shader.uniforms.roofSurfaces = { value: roofs };
     shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
+    shader.uniforms.uHazeEnabled = { value: hazed ? 1 : 0 };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;",
+        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nattribute float haze;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;\nvarying float vHaze;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvUpright = step(abs(objectNormal.y), 0.5);",
+        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvUpright = step(abs(objectNormal.y), 0.5);\nvHaze = haze;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -305,6 +302,8 @@ export function facadeMaterial({
         uniform sampler2D wallDetail;
         uniform sampler2D roofSurfaces;
         uniform float surfaceAnisotropy;
+        uniform float uHazeEnabled;
+        varying float vHaze;
         vec4 shopArt(float variant, vec2 uv, vec2 dx, vec2 dy) {
           vec2 scale = vec2(0.25, 1.0 / ${SHOP_PACKS.length.toFixed(1)});
           vec2 offset = vec2(mod(variant, 4.0), ${(SHOP_PACKS.length - 1).toFixed(1)} - floor(variant / 4.0)) * scale;
@@ -512,6 +511,10 @@ export function facadeMaterial({
           vec3 sky = mix(vec3(0.34, 0.69, 1.0), vec3(0.03, 0.25, 1.0), clamp(bounce.y, 0.0, 1.0));
           totalEmissiveRadiance += sky * fresnel * glassMask * 0.45;
         }`,
+      )
+      .replace(
+        "#include <fog_fragment>",
+        "#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogTint, vHaze * uHazeEnabled);\n#endif",
       );
   };
   return material;

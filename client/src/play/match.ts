@@ -33,7 +33,7 @@ import {
   type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
+import { claimAdBonus, postFirstDrive } from "../app/api.ts";
 import {
   loadGps,
   loadGuideArrow,
@@ -127,6 +127,7 @@ import { CabFeel, type BoostCues } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
+import { loadDayEvents } from "./preloader.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
@@ -269,12 +270,33 @@ export class Match {
     this.audio.start();
     let level: LoadedLevel;
     let loaded: CityEventsResponse;
-    const dayEvents = fetchCityEvents(this.setup.city, this.setup.day);
+    const dayEvents = loadDayEvents(this.setup.city, this.setup.day);
+    let linkReady = false;
+    const queuedMessages: ServerMessage[] = [];
+    const connectEarly = (day: string) => {
+      if (this.disposed || this.link) return;
+      this.link = this.setup.connect(
+        {
+          message: (message) => {
+            if (linkReady) this.onMessage(message);
+            else queuedMessages.push(message);
+          },
+          status: (status) => (this.status = status),
+        },
+        day,
+      );
+    };
+    void dayEvents.then(
+      (day) => connectEarly(day.day),
+      () => undefined,
+    );
     try {
       level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
       loaded = await dayEvents;
     } catch (error) {
       console.error(error);
+      this.link?.close();
+      this.link = undefined;
       platform.loadingStop();
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());
       return;
@@ -411,13 +433,10 @@ export class Match {
     if (this.disposed) return;
 
     this.audio.listen(this.container);
-    this.link = this.setup.connect(
-      {
-        message: (message) => this.onMessage(message),
-        status: (status) => (this.status = status),
-      },
-      loaded.day,
-    );
+    connectEarly(loaded.day);
+    linkReady = true;
+    for (const queued of queuedMessages) this.onMessage(queued);
+    queuedMessages.length = 0;
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
     await nextPaint();

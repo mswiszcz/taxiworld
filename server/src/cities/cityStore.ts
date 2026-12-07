@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  cityPackFilename,
   passportPage,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
   type CityId,
+  type CityPackQuality,
   type LevelId,
 } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
@@ -18,6 +20,13 @@ const DAYS_PER_CITY = 2;
 export interface LoadedCity {
   json: string;
   etag: string;
+}
+
+export interface LoadedCityPack {
+  br?: Buffer;
+  gz?: Buffer;
+  etag: string;
+  hash: string;
 }
 
 export type PickEvents = (id: CityId, day: string, signal: AbortSignal) => Promise<CityEvent[]>;
@@ -42,6 +51,7 @@ class DayCache<T> {
 
 export class CityStore {
   private readonly loaded = new Map<LevelId, Promise<LoadedCity | null>>();
+  private readonly packs = new Map<string, Promise<LoadedCityPack | null>>();
   private readonly picks = new DayCache<CityEvent[]>();
   private readonly runtimes = new DayCache<CityRuntime>();
   private readonly closing = new AbortController();
@@ -55,6 +65,10 @@ export class CityStore {
 
   load(id: LevelId): Promise<LoadedCity | null> {
     return memoised(this.loaded, id, () => this.read(id));
+  }
+
+  pack(id: LevelId, quality: CityPackQuality): Promise<LoadedCityPack | null> {
+    return memoised(this.packs, `${id}:${quality}`, () => this.readPack(id, quality));
   }
 
   async events(id: CityId, day: string): Promise<CityEventsResponse | null> {
@@ -106,14 +120,33 @@ export class CityStore {
       const json = await readFile(path, "utf8");
       const data = JSON.parse(json) as CityData;
       if (!Array.isArray(data.adSlots)) throw new Error(`${id} has no adSlots array`);
+      const hash = createHash("sha256").update(json).digest("base64url").slice(0, 22);
       return {
         json,
-        etag: `"${createHash("sha256").update(json).digest("base64url").slice(0, 22)}"`,
+        etag: `"${hash}"`,
       };
     } catch (error) {
       this.log.warn({ err: error, path }, "city data unavailable");
       return null;
     }
+  }
+
+  private async readPack(id: LevelId, quality: CityPackQuality): Promise<LoadedCityPack | null> {
+    const city = await this.load(id);
+    if (!city) return null;
+    const hash = city.etag.replaceAll('"', "");
+    const base = join(this.directory, ".baked", cityPackFilename(id, hash, quality));
+    const [br, gz] = await Promise.all([
+      readFile(`${base}.br`).catch(() => undefined),
+      readFile(`${base}.gz`).catch(() => undefined),
+    ]);
+    if (!br && !gz) return null;
+    return {
+      ...(br && { br }),
+      ...(gz && { gz }),
+      hash,
+      etag: `"${hash}-${quality}"`,
+    };
   }
 }
 
