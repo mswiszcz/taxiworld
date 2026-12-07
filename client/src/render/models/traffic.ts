@@ -1,4 +1,13 @@
-import { Box3, Group, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from "three";
+import {
+  Box3,
+  BufferAttribute,
+  Group,
+  Matrix4,
+  Mesh,
+  Vector3,
+  type BufferGeometry,
+  type Object3D,
+} from "three";
 import type { Footprint } from "../contactShadows.ts";
 import { DEFAULT_AXLES, type Axles } from "../groundTilt.ts";
 import { carLamps, type CarLamp } from "../lampHalos.ts";
@@ -133,8 +142,12 @@ export function trafficWheelGeometry(): BufferGeometry {
   const node = car?.getObjectByName(`${variant}_wheel_${corner}`);
   if (!car || !node) return bakeTinted(new Group());
   const { center, radius, width } = wheelBox(car, node);
-  return bakeTinted(node)
+  const geometry = bakeTinted(node)
     .applyMatrix4(inCar(car, node, new Matrix4()))
     .translate(-center.x, -center.y, -center.z)
     .scale(1 / radius, 1 / radius, 1 / width);
+  return geometry.setAttribute(
+    "wheel",
+    new BufferAttribute(new Float32Array(geometry.getAttribute("position").count), 1),
+  );
 }

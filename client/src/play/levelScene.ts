@@ -87,6 +87,7 @@ export class LevelScene {
   readonly words: ComicWords;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private readonly vehicleAtlas: Texture;
   private disposed = false;
 
   constructor(
@@ -94,6 +95,7 @@ export class LevelScene {
     readonly world: CollisionWorld,
     kit: PersonaKit,
   ) {
+    this.vehicleAtlas = vehicleAtlas;
     this.stage = new Stage(this.canvas, quality);
     this.stage.setSky(assets.sky);
     this.cityView = new CityView(
@@ -143,6 +145,7 @@ export class LevelScene {
   }
 
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener("resize", this.onResize);
     this.camera.dispose();
@@ -151,6 +154,7 @@ export class LevelScene {
     this.worldView.dispose();
     this.cityView.dispose();
     this.stage.dispose();
+    this.vehicleAtlas.dispose();
   }
 
   private readonly onResize = (): void => this.stage.resize();
