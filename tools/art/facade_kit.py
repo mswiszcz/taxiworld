@@ -4,7 +4,7 @@ Run: Blender --background --factory-startup --python tools/art/facade_kit.py -- 
 Writes <out_dir>/facade_kit.glb with one root per baked atlas row plus kit_door and kit_sign:
 kit_window, kit_window_arched, kit_classical, kit_curtain, kit_office (4 x 3.5 m bays), kit_shopfront,
 kit_door, kit_sign (4 x 4.2 m bays), kit_gothic (4 x 5.25 m), kit_dormer (a 4 x 2.8 m bay of mansard slope,
-unrolled, with one dormer) and kit_louvre (a 4 x 2.8 m plant-room face: two louvre panels and a steel door).
+unrolled, with one dormer).
 Each root is one flat-shaded mesh, origin at the bottom centre of the bay on the wall plane (x = 0), Blender X out
 of the wall, width along Y from -2 to +2, nothing further out than x = 0.3 or deeper than x = -RECESS. Faces turned into the wall are dropped.
 Bay roots carry their own wall (material `wall`): the bay rectangle at x = 0 with the window openings cut out,
@@ -46,7 +46,6 @@ PALETTE = {
     "office_blind": ("#8FC0E8", 0.5),
     "lead": ("#6E737A", 0.55),
     "steel": ("#9A9EA3", 0.45),
-    "vent": ("#2E3136", 0.9),
 }
 
 LIMIT = {"kit_door": 150, "kit_sign": 20}
@@ -443,46 +442,6 @@ def kit_dormer():
     return piece.build("kit_dormer", DORMER_SLOPE)
 
 
-PLANT_ROOM = 2.8
-LOUVRE_DEPTH = 0.12
-LOUVRE_PITCH = 0.11
-
-
-def louvre(piece, left, right, bottom, top):
-    def loop(e):
-        return [(left - e, bottom - e), (right + e, bottom - e), (right + e, top + e), (left - e, top + e)]
-
-    piece.opening(loop, LOUVRE_DEPTH)
-    piece.ring(loop, [(0.0, 0.09), (0.07, 0.09), (0.08, 0.07), (0.08, 0.0), (0.0, 0.0)], "steel")
-    piece.pane(loop(0), -LOUVRE_DEPTH, "vent")
-    blades = round((top - bottom) / LOUVRE_PITCH)
-    pitch = (top - bottom) / blades
-    for z in (top - i * pitch for i in range(blades)):
-        blade = [(-0.1, z), (-0.1, z - 0.025), (0.04, z - 0.115), (0.04, z - 0.09)]
-        piece.prism(blade, "Y", left, right, "steel")
-
-
-def kit_louvre():
-    door_y, door_top = (0.75, 1.7), 2.15
-    piece = Piece()
-    for left, right in ((-1.8, -0.75), (-0.55, 0.5)):
-        louvre(piece, left, right, 0.8, 2.2)
-
-    def door_loop(e):
-        return [
-            (door_y[1] + e, 0.0),
-            (door_y[1] + e, door_top + e),
-            (door_y[0] - e, door_top + e),
-            (door_y[0] - e, 0.0),
-        ]
-
-    piece.ring(door_loop, [(0.0, 0.08), (0.06, 0.08), (0.06, 0.0), (0.01, 0.0)], "steel", closed=False)
-    piece.pane([(door_y[0], 0.0), (door_y[1], 0.0), (door_y[1], door_top), (door_y[0], door_top)], 0.01, "steel")
-    piece.box((door_y[0] + 0.05, door_y[1] - 0.05), (0.06, 0.3), (0.01, 0.025), "steel")
-    piece.box((door_y[0] + 0.07, door_y[0] + 0.15), (1.0, 1.08), (0.01, 0.07), "vent")
-    return piece.build("kit_louvre", PLANT_ROOM)
-
-
 MODELS = {
     "kit_window": kit_window,
     "kit_window_arched": kit_window_arched,
@@ -494,7 +453,6 @@ MODELS = {
     "kit_shopfront": kit_shopfront,
     "kit_sign": kit_sign,
     "kit_dormer": kit_dormer,
-    "kit_louvre": kit_louvre,
 }
 
 

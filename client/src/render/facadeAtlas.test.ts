@@ -102,11 +102,10 @@ describe("loadFacadeMaps", () => {
 });
 
 describe("storeyMetres", () => {
-  describe("with the rooftop rows", () => {
-    it("tiles rows 8 and 9 at 2.8 m", () => {
-      expect([ATLAS_ROWS.dormer, ATLAS_ROWS.louvre]).toEqual([8, 9]);
+  describe("with the rooftop row", () => {
+    it("tiles row 8 at 2.8 m", () => {
+      expect(ATLAS_ROWS.dormer).toBe(8);
       expect(storeyMetres(8)).toBe(2.8);
-      expect(storeyMetres(9)).toBe(2.8);
     });
   });
 
@@ -123,7 +122,7 @@ describe("storeyMetres", () => {
 
 describe("atlasTile", () => {
   describe("with a 4096 texture limit", () => {
-    it("steps 512 down to 256 for 10 rows", () => {
+    it("steps 512 down to 256 for 9 rows", () => {
       expect(atlasTile(512, 4096)).toBe(256);
     });
   });
