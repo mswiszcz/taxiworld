@@ -2,6 +2,7 @@ import type { Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
 import { WallWatch } from "../render/vfx/comicWords.ts";
+import { SplashWatch } from "../render/vfx/splashWatch.ts";
 import type { LevelScene } from "./levelScene.ts";
 
 const TELEPORT_METRES = 12;
@@ -12,6 +13,7 @@ const BIG_LANDING = 0.8;
 export class CabFeel {
   private readonly tracker = new CabFxTracker();
   private readonly wallWatch = new WallWatch();
+  private readonly splashWatch = new SplashWatch();
   private lastPose: Pose | undefined;
   private airTime = 0;
 
@@ -47,6 +49,10 @@ export class CabFeel {
       this.sound.cue("whoosh");
     }
     return fx;
+  }
+
+  splash(splashed: boolean, car: { x: number; y: number; z: number; heading: number }): void {
+    if (this.splashWatch.update(splashed)) this.scene.effects.splash(car);
   }
 
   wall(

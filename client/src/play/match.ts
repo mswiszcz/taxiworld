@@ -1024,6 +1024,7 @@ export class Match {
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
       this.feel?.wall(step.hitWall, before, predictor.state, this.time, this.selfNet);
+      this.feel?.splash(step.splashed, predictor.state);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);

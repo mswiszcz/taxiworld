@@ -32,7 +32,23 @@ const BOOST = { seconds: 0.6, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
-const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0, scrape: 0.1 };
+const BURST_SECONDS = {
+  pickup: 0.25,
+  dropoff: 0.35,
+  coins: 0.2,
+  route: 0,
+  scrape: 0.1,
+  splash: 0.2,
+  cheer: 0.3,
+};
+const CHEERERS = [
+  [7, 4.5],
+  [10, -5],
+  [13, 5.5],
+  [16, -4.5],
+  [19, 5],
+  [22, -5.5],
+] as const;
 const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;
 const PLATE_HELD = 0.8;
@@ -278,6 +294,16 @@ function props(
       );
       return [ribbon.mesh, signs.mesh];
     }
+    case "splash":
+      effects.splash(cab);
+      return [];
+    case "cheer":
+      CHEERERS.forEach(([ahead, aside], id) => {
+        const x = cab.x + Math.cos(cab.heading) * ahead - Math.sin(cab.heading) * aside;
+        const y = cab.y + Math.sin(cab.heading) * ahead + Math.cos(cab.heading) * aside;
+        effects.pops.offer(id, x, y, world.groundHeight(x, y, cab.z), Math.hypot(ahead, aside));
+      });
+      return [];
     default:
       return [];
   }

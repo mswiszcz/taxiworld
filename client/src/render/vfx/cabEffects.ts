@@ -5,12 +5,14 @@ import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
 import { BoostFlame } from "./boostFlame.ts";
+import { CheerPops } from "./cheerPops.ts";
 import { SkidMarks } from "./skidMarks.ts";
+import { ShockRings } from "./shockRings.ts";
 import { SoftPoints } from "./softPoints.ts";
 import { SparkStreaks } from "./sparkStreaks.ts";
 import { RemoteTrails, REMOTE_RIBBONS, type RemoteSource } from "./remoteTrails.ts";
 import { SpeedTrails, trailGradient } from "./speedTrails.ts";
-import { coinTexture, confettiTexture } from "./sprites.ts";
+import { coinTexture, confettiTexture, starTexture } from "./sprites.ts";
 
 const REAR_AXLE = 1.25;
 const TRACK_HALF = 0.78;
@@ -41,8 +43,31 @@ const LANDING_ACROSS = 1.6;
 const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
 const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
+const ROAD_CHUNK = "#4a4d54";
+const CHUNK_CAPACITY = 24;
+const CHUNK_MIN = 4;
+const CHUNK_BASE = 6;
+const CHUNK_EXTRA = 4;
+const CHUNK_SIZE = [0.4, 0.45] as const;
+const CHUNK_LIFE = [0.7, 0.4] as const;
+const CHUNK_SPEED = [2.5, 3] as const;
+const CHUNK_LIFT = [3, 3.5] as const;
+const CHUNK_FLATTEN = [1.3, 0.7, 1] as const;
+const LANDING_RING = [2.8, 2.2] as const;
+const LANDING_RING_COLOR = "#f3efe6";
+const SPLASH_COLOR = "#DFF3FF";
+const SPLASH_RING = 3.6;
+const SPLASH_PUFFS = 12;
+const SPLASH_SPEED = [1.2, 2.2] as const;
+const SPLASH_LIFT = [3, 2.5] as const;
+const SPLASH_SIZE = [0.7, 0.4] as const;
+const SPLASH_LIFE = [0.6, 0.3] as const;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
+
+export function landingChunkCount(strength: number, vfx: number): number {
+  return Math.max(CHUNK_MIN, Math.round((CHUNK_BASE + CHUNK_EXTRA * strength) * vfx));
+}
 
 export interface CabPoseFx {
   x: number;
@@ -63,6 +88,9 @@ function tailPoint(pose: CabPoseFx, back: number, left: number, up: number, out:
 
 export class CabEffects {
   readonly root = new Group();
+  readonly rings: ShockRings;
+  readonly debris: ChunkPool;
+  readonly pops: CheerPops;
   private readonly smoke: ChunkPool;
   private readonly streaks: SparkStreaks;
   private readonly flame: BoostFlame;
@@ -119,7 +147,12 @@ export class CabEffects {
     this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
     const confetti = confettiTexture();
-    this.textures = [coin, confetti];
+    const star = starTexture();
+    this.textures = [coin, confetti, star];
+    this.rings = new ShockRings(reducedMotion);
+    this.debris = new ChunkPool(quality.vfx, random, "rock", CHUNK_CAPACITY);
+    this.debris.mesh.visible = false;
+    this.pops = new CheerPops(star, reducedMotion);
     this.smoke = new ChunkPool(smokeDensity, random, "puff", SMOKE_CAPACITY, reducedMotion);
     this.coins = new SoftPoints({ map: coin, capacity: 64, gravity: 16, drag: 0.4 });
     this.confettiBits = new SoftPoints({
@@ -136,11 +169,22 @@ export class CabEffects {
       this.coins.points,
       this.confettiBits.points,
       this.trails.mesh,
+      this.rings.mesh,
+      this.debris.mesh,
+      this.pops.points,
     );
   }
 
   get count(): number {
-    return this.smoke.count + this.streaks.count + this.coins.count + this.confettiBits.count;
+    return (
+      this.smoke.count +
+      this.streaks.count +
+      this.coins.count +
+      this.confettiBits.count +
+      this.rings.count +
+      this.debris.count +
+      this.pops.count
+    );
   }
 
   update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
@@ -182,7 +226,11 @@ export class CabEffects {
     at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!);
     at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!);
     this.flame.update(this.exhausts, pose.heading, dt, fx.boost, fx.dashed);
-    if (fx.landedAfter > 0) this.dust(pose, Math.min(1, fx.landedAfter / 1.5));
+    if (fx.landedAfter > 0) {
+      const strength = Math.min(1, fx.landedAfter / 1.5);
+      this.dust(pose, strength);
+      this.landing(pose, strength);
+    }
 
     const gradient = trailGradient(this.trailColor, fx.boost);
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) {
@@ -202,11 +250,16 @@ export class CabEffects {
 
     this.coins.setViewport(height, camera.fov);
     this.confettiBits.setViewport(height, camera.fov);
+    this.pops.setViewport(height, camera.fov);
     this.smoke.fadeNearEye(camera.position);
     this.smoke.update(dt);
     this.streaks.update(dt);
     this.coins.update(dt, camera.position);
     this.confettiBits.update(dt, camera.position);
+    this.rings.update(dt);
+    this.debris.update(dt);
+    this.debris.mesh.visible = this.debris.count > 0;
+    this.pops.update(dt, camera.position);
   }
 
   get boostOnset(): boolean {
@@ -256,6 +309,8 @@ export class CabEffects {
     this.streaks.expire();
     this.coins.expire();
     this.confettiBits.expire();
+    this.debris.expire();
+    this.pops.expire();
     this.skids.clear();
     this.teleported();
   }
@@ -351,12 +406,35 @@ export class CabEffects {
     }
   }
 
+  splash(pose: CabPoseFx): void {
+    this.rings.emit(pose.x, pose.y, pose.z, SPLASH_RING, SPLASH_COLOR);
+    const count = Math.ceil(SPLASH_PUFFS * this.smokeScale);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + this.random() * 0.4;
+      const out = SPLASH_SPEED[0] + this.random() * SPLASH_SPEED[1];
+      this.puff(
+        pose.x + Math.cos(angle) * 0.8,
+        pose.z + 0.1,
+        -(pose.y + Math.sin(angle) * 0.8),
+        Math.cos(angle) * out,
+        SPLASH_LIFT[0] + this.random() * SPLASH_LIFT[1],
+        -Math.sin(angle) * out,
+        SPLASH_COLOR,
+        SPLASH_LIFE[0] + this.random() * SPLASH_LIFE[1],
+        SPLASH_SIZE[0] + this.random() * SPLASH_SIZE[1],
+      );
+    }
+  }
+
   dispose(): void {
     this.smoke.dispose();
     this.streaks.dispose();
     this.flame.dispose();
     this.coins.dispose();
     this.confettiBits.dispose();
+    this.rings.dispose();
+    this.debris.dispose();
+    this.pops.dispose();
     this.skids.dispose();
     this.trails.dispose();
     for (const texture of this.textures) texture.dispose();
@@ -422,6 +500,37 @@ export class CabEffects {
       ],
       0,
     );
+  }
+
+  private landing(pose: CabPoseFx, strength: number): void {
+    this.rings.emit(
+      pose.x,
+      pose.y,
+      pose.z,
+      LANDING_RING[0] + LANDING_RING[1] * strength,
+      LANDING_RING_COLOR,
+    );
+    if (this.reducedMotion) return;
+    const count = landingChunkCount(strength, this.scale);
+    const chunks: Chunk[] = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + this.random() * 0.6;
+      const out = CHUNK_SPEED[0] + this.random() * CHUNK_SPEED[1] * (0.5 + strength);
+      chunks.push({
+        x: pose.x + Math.cos(angle) * LANDING_ALONG * 0.7,
+        y: pose.y + Math.sin(angle) * LANDING_ACROSS,
+        z: pose.z + 0.2,
+        vx: Math.cos(angle) * out,
+        vy: Math.sin(angle) * out,
+        vz: CHUNK_LIFT[0] + this.random() * CHUNK_LIFT[1] * strength,
+        color: ROAD_CHUNK,
+        size: CHUNK_SIZE[0] + this.random() * CHUNK_SIZE[1],
+        life: CHUNK_LIFE[0] + this.random() * CHUNK_LIFE[1],
+        dims: CHUNK_FLATTEN,
+      });
+    }
+    this.debris.emit(chunks, pose.z);
+    this.debris.mesh.visible = true;
   }
 
   private dust(pose: CabPoseFx, strength: number): void {

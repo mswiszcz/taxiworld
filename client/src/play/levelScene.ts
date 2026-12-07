@@ -120,6 +120,8 @@ export class LevelScene {
       Math.random,
       this.reducedMotion,
     );
+    this.worldView.onCheer = (id, x, y, z, distance) =>
+      this.effects.pops.offer(id, x, y, z, distance);
     this.words = new ComicWords(this.reducedMotion);
     this.plates = new Plates(this.reducedMotion);
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
