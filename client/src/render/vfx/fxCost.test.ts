@@ -62,7 +62,7 @@ describe("liveCost with shadows", () => {
     expect(cost(caster(), false)).toEqual({ calls: 1, triangles: BOX_TRIANGLES });
   });
 
-  it("draws a double-sided caster once in shadow", () => {
+  it("shadows a double-sided caster once", () => {
     const material = new MeshBasicMaterial({ transparent: true, side: DoubleSide });
     const mesh = Object.assign(new Mesh(new BoxGeometry(), material), { castShadow: true });
     expect(cost(mesh, true).calls).toBe(3);
