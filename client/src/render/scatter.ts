@@ -465,7 +465,8 @@ const shopfrontKind = (unit: number): ScatterKind =>
 
 const SCAFFOLD_PAVEMENT = 4.5;
 const SCAFFOLD_WALL_GAP = SCAFFOLD_HALF_DEPTH + 0.1;
-const SCAFFOLD_KEEP = 0.03;
+const SCAFFOLD_KEEP = 0.015;
+const SHOP_PROBE = 0.3;
 const PLAYGROUND_AREA = 5000;
 const PLAYGROUND_GRID = 9;
 const PLAYGROUND_INSET = 6;
@@ -479,16 +480,29 @@ const NATURE_GRID = 14;
 const NATURE_EDGE = 8;
 const NATURE_PATH = 6;
 const NATURE_KEEP_BUSY = 0.85;
-const NATURE_KEEP_QUIET = 0.3;
-const NATURE_SPREAD = 1.8;
+const NATURE_KEEP_QUIET = 0.2;
 const NATURE_WATER = 6;
-const NATURE_THEMES: readonly (readonly ScatterKind[])[] = [
-  ["flowers_yellow", "flowers_white", "grass_tuft", "grass_clump"],
-  ["grass_tuft", "grass_clump", "grass_clump"],
-  ["rock", "rock_flat", "grass_tuft", "grass_clump"],
-  ["fern", "grass_clump", "fern"],
+
+interface NatureTheme {
+  kinds: readonly ScatterKind[];
+  spread: number;
+}
+
+const NATURE_THEMES: readonly NatureTheme[] = [
+  { kinds: ["flowers_yellow", "flowers_white", "grass_tuft", "grass_clump"], spread: 1.8 },
+  { kinds: ["grass_tuft", "grass_clump", "grass_clump"], spread: 1.8 },
+  { kinds: ["rock", "rock", "rock_flat"], spread: 1.2 },
+  { kinds: ["fern", "grass_clump", "fern"], spread: 1.8 },
 ];
-const WATERSIDE_THEME: readonly ScatterKind[] = ["reeds", "reeds", "grass_clump", "grass_tuft"];
+const WATERSIDE_THEME: NatureTheme = {
+  kinds: ["reeds", "reeds", "grass_clump", "grass_tuft"],
+  spread: 1.8,
+};
+const FLOWER_BED_KEEP = 0.5;
+const FLOWER_BED_PITCH = 0.75;
+const FLOWER_BED_MIN = 1;
+const FLOWER_BED_SPAN = 1;
+const FLOWER_BED_SHARE = 0.8;
 
 const PARK_GRID = 11;
 const PARK_GRID_KEEP = 0.75;
@@ -508,13 +522,20 @@ class Placer implements FurnitureSite, DressingSite {
   private readonly walls = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly ramps: RampProp[];
   private readonly shopBuildings: ReadonlySet<number>;
+  private readonly shopFronts = new SpatialGrid<ShopSite>(16);
   readonly junctionNodes: Junction[];
 
   constructor(
     city: ScatterCity,
     private readonly world: ScatterWorld,
     keepouts: readonly Keepout[],
+    shops: readonly ShopSite[],
   ) {
+    for (const shop of shops) {
+      const [x, y] = shop.position;
+      const r = shop.width / 2;
+      this.shopFronts.insertBox(x - r, y - r, x + r, y + r, shop);
+    }
     this.footprints = new FootprintIndex(city.buildings.map((building) => building.footprint));
     for (const { footprint } of city.buildings) {
       footprint.forEach((a, i) => {
@@ -608,6 +629,17 @@ class Placer implements FurnitureSite, DressingSite {
     return d !== undefined && this.hasShops(x + nx * d, y + ny * d);
   }
 
+  bareWall([x, y]: Vec2, [tx, ty]: Vec2, halfLength: number): boolean {
+    for (const along of [-halfLength, 0, halfLength]) {
+      if (this.hasShops(x + tx * along, y + ty * along)) return false;
+    }
+    for (const shop of this.shopFronts.near(x, y, halfLength)) {
+      const gap = Math.hypot(shop.position[0] - x, shop.position[1] - y) - shop.width / 2;
+      if (gap < halfLength) return false;
+    }
+    return true;
+  }
+
   hasShops(x: number, y: number): boolean {
     return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
   }
@@ -656,6 +688,15 @@ class Placer implements FurnitureSite, DressingSite {
       if (gap < reach && (nearest === undefined || gap < nearest)) nearest = gap;
     }
     return nearest;
+  }
+
+  shaded(position: Vec2, radius: number): boolean {
+    for (const other of this.occupied.near(position[0], position[1], MAX_CANOPY_REACH + radius)) {
+      const reach = canopyReach(other.kind, other.position);
+      const gap = Math.hypot(other.position[0] - position[0], other.position[1] - position[1]);
+      if (reach > 0 && gap < reach + radius) return true;
+    }
+    return false;
   }
 
   nearWater(x: number, y: number, reach: number): boolean {
@@ -878,7 +919,7 @@ export function scatterStreetLife(
   shops: readonly ShopSite[] = [],
   dressed = true,
 ): ScatterItem[] {
-  const placer = new Placer(city, world, keepouts);
+  const placer = new Placer(city, world, keepouts, shops);
   for (const area of city.areas) {
     if (area.kind === "park") placeInPark(placer, area, density);
     if (area.kind === "plaza") placeInPlaza(placer, area, density);
@@ -1018,7 +1059,12 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
       } else if (
         front !== undefined &&
         pavement! >= SCAFFOLD_PAVEMENT &&
-        hash2(px + nx * front, py + ny * front, 45) < SCAFFOLD_KEEP * density
+        hash2(px + nx * front, py + ny * front, 45) < SCAFFOLD_KEEP * density &&
+        placer.bareWall(
+          [px + nx * (front + SHOP_PROBE), py + ny * (front + SHOP_PROBE)],
+          [tx, ty],
+          SCAFFOLD_HALF_LENGTH,
+        )
       ) {
         const d = front - SCAFFOLD_WALL_GAP;
         placer.place("scaffold", [px + nx * d, py + ny * d], toRoad);
@@ -1145,18 +1191,41 @@ function placePlayground(placer: Placer, ring: Vec2[]): void {
 function placeNatureCluster(
   placer: Placer,
   [x, y]: Vec2,
-  theme: readonly ScatterKind[],
+  { kinds, spread }: NatureTheme,
   inside: (x: number, y: number) => boolean,
 ): void {
   const count = 3 + Math.floor(hash2(x, y, 73) * 4);
   for (let k = 0; k < count; k++) {
     const angle = hash2(x, y, 80 + k) * Math.PI * 2;
-    const reach = Math.sqrt(hash2(x, y, 90 + k)) * NATURE_SPREAD;
+    const reach = Math.sqrt(hash2(x, y, 90 + k)) * spread;
     const px = x + Math.cos(angle) * reach;
     const py = y + Math.sin(angle) * reach;
     if (!inside(px, py)) continue;
-    const kind = pick(theme, hash2(px, py, 74));
+    const kind = pick(kinds, hash2(px, py, 74));
     placer.place(kind, [px, py], hash2(px, py, 75) * Math.PI * 2);
+  }
+}
+
+function placeFlowerBed(
+  placer: Placer,
+  [x, y]: Vec2,
+  radius: number,
+  inside: (x: number, y: number) => boolean,
+): void {
+  const [main, accent]: ScatterKind[] =
+    hash2(x, y, 64) < 0.5
+      ? ["flowers_yellow", "flowers_white"]
+      : ["flowers_white", "flowers_yellow"];
+  for (let ring = 0; ring * FLOWER_BED_PITCH <= radius; ring++) {
+    const count = Math.max(1, ring * 6);
+    for (let k = 0; k < count; k++) {
+      const angle = ((k + (ring % 2) * 0.5) / count) * Math.PI * 2;
+      const px = x + Math.cos(angle) * ring * FLOWER_BED_PITCH;
+      const py = y + Math.sin(angle) * ring * FLOWER_BED_PITCH;
+      if (!inside(px, py)) continue;
+      const kind = hash2(px, py, 65) < FLOWER_BED_SHARE ? main! : accent!;
+      placer.place(kind, [px, py], hash2(px, py, 66) * Math.PI * 2);
+    }
   }
 }
 
@@ -1168,9 +1237,14 @@ function placeNatureInPark(placer: Placer, park: Area, density: number): void {
     const y = gy + (hash2(gx, gy, 72) - 0.5) * NATURE_GRID * 0.8;
     if (!inside(x, y)) continue;
     const busy =
-      edgeDistance(ring, x, y) < NATURE_EDGE ||
-      placer.pathDistance(x, y, NATURE_PATH) !== undefined;
+      placer.pathDistance(x, y, NATURE_PATH) !== undefined ||
+      edgeDistance(ring, x, y) < NATURE_EDGE;
     if (hash2(x, y, 76) >= (busy ? NATURE_KEEP_BUSY : NATURE_KEEP_QUIET) * density) continue;
+    const bed = FLOWER_BED_MIN + hash2(x, y, 63) * FLOWER_BED_SPAN;
+    if (busy && hash2(x, y, 79) < FLOWER_BED_KEEP * density && !placer.shaded([x, y], bed)) {
+      placeFlowerBed(placer, [x, y], bed, inside);
+      continue;
+    }
     const theme = placer.nearWater(x, y, NATURE_WATER)
       ? WATERSIDE_THEME
       : pick(NATURE_THEMES, hash2(x, y, 77));

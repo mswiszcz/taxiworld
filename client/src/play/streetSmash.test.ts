@@ -160,6 +160,18 @@ describe("StreetSmash.update", () => {
       expect(hit).toHaveBeenCalledOnce();
     });
   });
+
+  describe("with flowers under the cab", () => {
+    it("drives through without a smash", () => {
+      const flowers: ScatterItem = { kind: "flowers_yellow", position: [0, 4.5], heading: 0 };
+      const { smash, setBroken, hit, crunch } = smashRig(() => 0, [flowers]);
+      smash.update(0, 0.016, [cabAt(0)], listener);
+      expect(smash.broken).toBe(0);
+      expect(setBroken).not.toHaveBeenCalled();
+      expect(hit).not.toHaveBeenCalled();
+      expect(crunch).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("StreetSmash.reset", () => {
