@@ -396,6 +396,10 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
     pools: () => effects.director.report(),
     boostGrade: fx === "boost" || fx === "all" ? 1 : 0,
     count: () => effects.count + particles.count,
-    dispose: () => upkeep.disposers.forEach((dispose) => dispose()),
+    dispose: () => {
+      upkeep.disposers.forEach((dispose) => dispose());
+      effects.dispose();
+      particles.dispose();
+    },
   };
 }
