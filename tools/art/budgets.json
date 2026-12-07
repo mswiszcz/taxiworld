@@ -273,6 +273,11 @@
       "assets": ["road_barrier.glb", "traffic_cone.glb"],
       "trisPerRoot": 500
     },
+    "pack garage": {
+      "assets": ["garage_set.glb"],
+      "trisPerRoot": 3000,
+      "attributes": ["uv", "_ao"]
+    },
     "pack tree": {
       "assets": ["tree_autumn.glb", "tree_round.glb", "tree_small.glb", "tree_tall.glb"],
       "trisPerRoot": 1200
@@ -346,6 +351,11 @@
         "character beard"
       ],
       "maxBytes": 1720000,
+      "onDemand": true
+    },
+    "garage set": {
+      "families": ["pack garage"],
+      "maxBytes": 262144,
       "onDemand": true
     }
   },
