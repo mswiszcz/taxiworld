@@ -2,24 +2,28 @@
 
 Usage: Blender --background --factory-startup --python tools/art/pack_traffic.py -- client/public/models
 Reads the pack from 3dmodels/package/src of the main checkout and writes traffic_pack.glb. The client samples the
-pack atlas T_SimpligonUniverse_03_A through the exported UVs; glass, paint and lamp faces sit on a white texel so
-their material colour (or the per-car tint for `paint_body`) shows unchanged.
+pack atlas T_SimpligonUniverse_03_A through the exported UVs; paint and lamp faces sit on a white texel so their
+material colour (or the per-car tint for `paint_body`) shows unchanged. Glass is `glazing` over the window gradient of
+tools/art/vehicle_atlas.py, painted into an unused corner of the pack atlas, which is written as
+pack_vehicles-{1024,512}.ktx2 next to the models directory.
 """
 
 import math
 import os
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bmesh  # noqa: E402
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
+import vehicle_atlas  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 from mathutils.bvhtree import BVHTree  # noqa: E402
 
-from common import bake_vertex_ao, empty, export, material, reset_scene  # noqa: E402
+from common import bake_vertex_ao, empty, export, material, output_dir, reset_scene  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = {
@@ -47,7 +51,9 @@ WHEEL_PROFILE = (
     ("rim", [(0.64, 0.42), (0.24, 0.42)]),
     ("hub", [(0.24, 0.42), (0.0, 0.46)]),
 )
-MATERIALS = ("body", "paint_body", "interior", "light_head", "light_brake")
+MATERIALS = ("body", "paint_body", "glazing", "light_head", "light_brake")
+GLASS_SCALE = 8
+KTX2_SIZES = (1024, 512)
 
 
 def pack_source():
@@ -84,6 +90,7 @@ class Atlas:
         self.size = self.key.shape[0]
         self.uniform = self.flat_within(SWATCH_MARGIN)
         self.white = self.white_point()
+        self.glass = self.reserve_glass()
 
     def flat_within(self, margin):
         key = self.key
@@ -107,6 +114,56 @@ class Atlas:
                 print(f"white texel block {side}px at column {cols[0]}, row {rows[0]}")
                 return self.uv(cols[0] + side // 2, rows[0] + side // 2)
         sys.exit("the pack atlas has no white block")
+
+    def reserve_glass(self):
+        """A block of the atlas's fill colour, unused by any swatch, for the window gradient and its gutter: (column,
+        row, width, height) of the cell. Swatch searches never land in it."""
+        _, _, width, height = (v * GLASS_SCALE for v in vehicle_atlas.CELLS["glass"])
+        gutter = vehicle_atlas.GUTTER * GLASS_SCALE
+        keys, counts = np.unique(self.key, return_counts=True)
+        fill = (self.key == keys[np.argmax(counts)]).astype(np.int32)
+        table = np.pad(fill.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        w, h = width + 2 * gutter, height + 2 * gutter
+        block = table[h:, w:] - table[:-h, w:] - table[h:, :-w] + table[:-h, :-w]
+        rows, cols = np.nonzero(block == w * h)
+        if not len(rows):
+            sys.exit("the pack atlas has no room for the window gradient")
+        row, col = rows[0], cols[0]
+        self.uniform[row : row + h, col : col + w] = False
+        print(f"window gradient at column {col + gutter}, row {row + gutter}")
+        return col + gutter, row + gutter, width, height
+
+    def glass_uv(self, s, t):
+        col, row, width, height = self.glass
+        s, t = min(max(s, 0.0), 1.0), min(max(t, 0.0), 1.0)
+        return (col + 0.5 + s * (width - 1)) / self.size, (row + 0.5 + t * (height - 1)) / self.size
+
+    def write(self, colour, textures):
+        """The pack atlas with the window gradient (and its edge texels as gutter) painted in, as KTX2."""
+        image = bpy.data.images.load(colour)
+        size = image.size[0]
+        flat = np.empty(size * size * 4, np.float32)
+        image.pixels.foreach_get(flat)
+        texels = flat.reshape(size, size, 4)
+        col, row, width, height = self.glass
+        gutter = vehicle_atlas.GUTTER * GLASS_SCALE
+        grey = np.array(
+            [[vehicle_atlas.glass((i + 0.5) / width, (j + 0.5) / height) for i in range(width)] for j in range(height)]
+        )
+        grey = np.pad(grey, gutter, mode="edge")
+        texels[row - gutter : row + height + gutter, col - gutter : col + width + gutter, :3] = grey[:, :, None]
+        image.pixels.foreach_set(texels.ravel())
+        os.makedirs(textures, exist_ok=True)
+        with tempfile.TemporaryDirectory() as scratch:
+            png = os.path.join(scratch, "pack_vehicles.png")
+            image.filepath_raw = png
+            image.file_format = "PNG"
+            image.save()
+            for side in KTX2_SIZES:
+                path = os.path.join(textures, f"pack_vehicles-{side}.ktx2")
+                subprocess.run([vehicle_atlas.KTX2_ENCODER, "color-uastc", png, path, str(side)], check=True)
+                print(f"wrote {path} ({os.path.getsize(path)} bytes)")
+        bpy.data.images.remove(image)
 
     def texel(self, uv):
         n = self.size
@@ -331,7 +388,7 @@ def cull_hidden(bm, wheels, stem):
 
 
 def classify(bm, atlas, stem):
-    """Material slots by MATERIALS: glass → interior, the body colour covering the largest area → paint_body (dark
+    """Material slots by MATERIALS: glass → glazing, the body colour covering the largest area → paint_body (dark
     trim greys never count: an SUV's cladding outsizes its paint), lit lamps → lights."""
     uv = bm.loops.layers.uv.active
     glass = bm.faces.layers.int["glass"]
@@ -347,7 +404,7 @@ def classify(bm, atlas, stem):
     for face in bm.faces:
         centre = face_uv(face, uv)
         if face[glass]:
-            slot = "interior"
+            slot = "glazing"
         elif atlas.colour(centre) == paint:
             slot = "paint_body"
         else:
@@ -355,12 +412,47 @@ def classify(bm, atlas, stem):
         face.material_index = MATERIALS.index(slot)
 
 
+def glaze(bm, atlas):
+    """Maps each pane onto the window gradient as vehicles.py did: faces looking mostly along X project over (y, z),
+    along Y over (x, z), straight up over (y, x); a pane is the glazing faces joined by edges that look the same way."""
+    uv = bm.loops.layers.uv.active
+    slot = MATERIALS.index("glazing")
+    panes = {face for face in bm.faces if face.material_index == slot}
+
+    def facing(face):
+        n = face.normal
+        axis = 2 if abs(n.z) > 0.9 else 0 if abs(n.x) > abs(n.y) else 1
+        return axis, n[axis] > 0
+
+    left = set(panes)
+    while left:
+        start = left.pop()
+        key, pane, stack = facing(start), [start], [start]
+        while stack:
+            for edge in stack.pop().edges:
+                for other in edge.link_faces:
+                    if other in left and facing(other) == key:
+                        left.discard(other)
+                        pane.append(other)
+                        stack.append(other)
+        a, b = {0: (1, 2), 1: (0, 2), 2: (1, 0)}[key[0]]
+        corners = [v.co for face in pane for v in face.verts]
+        lo = [min(c[i] for c in corners) for i in (a, b)]
+        span = [max(c[i] for c in corners) - lo[k] or 1.0 for k, i in enumerate((a, b))]
+        for face in pane:
+            for loop in face.loops:
+                co = loop.vert.co
+                loop[uv].uv = atlas.glass_uv((co[a] - lo[0]) / span[0], (co[b] - lo[1]) / span[1])
+
+
 def settle(bm, atlas, stem):
-    """Faces of every slot but `body` sit on the white texel; `body` faces keep their swatch, SWATCH_MARGIN texels
-    off its edges."""
+    """Faces of every slot but `body` and `glazing` sit on the white texel; `body` faces keep their swatch,
+    SWATCH_MARGIN texels off its edges."""
     uv = bm.loops.layers.uv.active
     moved = 0
     for face in bm.faces:
+        if MATERIALS[face.material_index] == "glazing":
+            continue
         if MATERIALS[face.material_index] != "body":
             set_uv(face, uv, atlas.white)
         else:
@@ -413,14 +505,28 @@ def planar_merge(bm, budget, stem):
 
 
 def collapse(obj, budget, atlas):
-    """Collapses edges evenly until the body fits the budget, then settles the UVs the collapse moved."""
+    """Collapses edges evenly until the body fits the budget, then settles the UVs the collapse moved. Vertices on
+    open edges and on material borders stay put: collapsing them tears notches into panel rims and drags paint over
+    trim, as at the hatchback's rear arch."""
     tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
     if tris <= budget:
         return
+    faces, slots = {}, {}
+    for poly in obj.data.polygons:
+        for key in poly.edge_keys:
+            faces[key] = faces.get(key, 0) + 1
+        for i in poly.vertices:
+            slots.setdefault(i, set()).add(poly.material_index)
+    rims = {i for key, count in faces.items() if count == 1 for i in key}
+    borders = {i for i, used in slots.items() if len(used) > 1}
+    group = obj.vertex_groups.new(name="rims")
+    group.add(sorted(rims | borders), 1.0, "REPLACE")
     modifier = obj.modifiers.new("collapse", "DECIMATE")
     modifier.decimate_type = "COLLAPSE"
     modifier.ratio = budget / tris * 0.995
     modifier.use_collapse_triangulate = True
+    modifier.vertex_group = group.name
+    modifier.invert_vertex_group = True
     reduced = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     obj.modifiers.clear()
     old, obj.data = obj.data, reduced
@@ -451,6 +557,7 @@ def car(variant, stem, atlas, source):
     matrices = [Matrix.Translation(placed[c]) @ (flip if c[1] == "r" else Matrix()) for c in CORNERS]
     cull_hidden(body, [(wheel, matrices)], stem)
     classify(body, atlas, stem)
+    glaze(body, atlas)
     settle(body, atlas, stem)
     budget = TRIS_PER_ROOT - 4 * sum(len(p.vertices) - 2 for p in wheel.polygons)
     planar_merge(body, budget, stem)
@@ -484,7 +591,7 @@ def slot_material(slot):
     return {
         "body": lambda: material("body", "#FFFFFF", 0.6),
         "paint_body": lambda: material("paint_body", "#FFFFFF", 0.35, 0.1),
-        "interior": lambda: material("interior", "#2B2D33", 0.9),
+        "glazing": lambda: material("glazing", "#3A5570", 0.15),
         "light_head": lambda: material("light_head", "#FFF6D8", 0.3, emission="#FFF0C0", strength=1.5),
         "light_brake": lambda: material("light_brake", "#C0101A", 0.4, emission="#FF2A2A", strength=0.3),
     }[slot]()
@@ -497,6 +604,10 @@ def build():
     atlas = Atlas(
         os.path.join(textures, "T_SimpligonUniverse_03_A.png"),
         os.path.join(textures, "T_SimpligonUniverse_03_Emissive.png"),
+    )
+    atlas.write(
+        os.path.join(textures, "T_SimpligonUniverse_03_A.png"),
+        os.path.join(os.path.dirname(os.path.abspath(output_dir())), "textures"),
     )
     roots = [car(variant, stem, atlas, source) for variant, stem in CARS.items()]
     bake_vertex_ao(roots)

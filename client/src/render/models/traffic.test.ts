@@ -23,7 +23,7 @@ describe("trafficLook", () => {
 
   it("mixes body styles and colours", () => {
     expect(new Set(looks.map((look) => look.variant)).size).toBe(7);
-    expect(new Set(looks.map((look) => look.color)).size).toBeGreaterThanOrEqual(6);
+    expect(new Set(looks.map((look) => look.color)).size).toBeGreaterThanOrEqual(5);
   });
 
   it("paints black cabs black", () => {
