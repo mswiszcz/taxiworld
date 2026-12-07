@@ -34,6 +34,7 @@ export const FX_STAGES = [
   "scrape",
   "splash",
   "cheer",
+  "all",
 ] as const;
 export type FxStage = (typeof FX_STAGES)[number];
 

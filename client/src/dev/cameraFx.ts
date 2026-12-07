@@ -33,6 +33,7 @@ const BOOST = { seconds: 0.6, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
+const WORST = { seconds: 1.4, speed: 24, burstBefore: 0.35 };
 const BURST_SECONDS = {
   pickup: 0.25,
   dropoff: 0.35,
@@ -41,6 +42,7 @@ const BURST_SECONDS = {
   scrape: 0.1,
   splash: 0.2,
   cheer: 0.3,
+  all: 0,
 };
 const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;
@@ -120,6 +122,14 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
       }));
+    case "all":
+      return approach(WORST.seconds, WORST.speed, (i) => ({
+        ...PARKED,
+        speed: WORST.speed,
+        drifting: true,
+        turbo: true,
+        dashCooldown: Math.max(0, 1 - i * STEP),
+      }));
     case "landing":
       return [
         ...Array.from({ length: frames(LANDING.airSeconds) }, (_, i) => ({
@@ -194,6 +204,11 @@ function markerEffects({ quality }: FxContext): MarkerEffects {
   return { vfx: quality.vfx, reducedMotion: false, bloom: quality.post === "full" };
 }
 
+function deliver(effects: CabEffects, cab: Pose): void {
+  effects.dropoffBurst(cab.x, cab.z, -cab.y);
+  effects.confetti(cab.x, cab.z, -cab.y, 1);
+}
+
 function plateProp(
   text: PlateText,
   anchor: PlateAnchor,
@@ -207,13 +222,27 @@ function plateProp(
   return plates.root;
 }
 
+const WORST_PROPS = ["dropoff", "coins", "route"] as const;
+
 function props(
   fx: FxStage,
   context: FxContext,
   effects: CabEffects,
   disposers: (() => void)[],
 ): Object3D[] {
+  if (fx !== "all") return stageProps(fx, context, effects, disposers, true);
+  return WORST_PROPS.flatMap((part) => stageProps(part, context, effects, disposers, false));
+}
+
+function stageProps(
+  fx: FxStage,
+  context: FxContext,
+  effects: CabEffects,
+  disposers: (() => void)[],
+  burst: boolean,
+): Object3D[] {
   const { world, city, cab, time } = context;
+  const { director } = effects;
   const at: Vec2 = [cab.x, cab.y];
   switch (fx) {
     case "pickup": {
@@ -229,22 +258,21 @@ function props(
         context,
         disposers,
       );
-      return [ring.root, plate];
+      return [director.claim("pickup", ring.root).gate, plate];
     }
     case "dropoff": {
       const beacon = new DestinationBeacon(undefined, markerEffects(context));
       const landmark = nearest(city.landmarks, at, (mark) => mark.position);
       beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
       beacon.animate(time, context.camera.position);
-      effects.dropoffBurst(cab.x, cab.z, -cab.y);
-      effects.confetti(cab.x, cab.z, -cab.y, 1);
+      if (burst) deliver(effects, cab);
       const plate = plateProp(
         dropoffPlate(PLATE_FARE * 2),
         { x: cab.x, y: cab.y, z: cab.z },
         context,
         disposers,
       );
-      return [beacon.root, plate];
+      return [director.claim("delivery", beacon.root).gate, plate];
     }
     case "coins": {
       const sites = coinSites(city, world);
@@ -266,7 +294,7 @@ function props(
       view.root.position.set(shift.x, shift.z, -shift.y);
       const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
       if (coin) effects.coinPop(coin.x + shift.x, coin.z + shift.z, -(coin.y + shift.y));
-      return [view.root];
+      return [director.claim("ambient", view.root).gate];
     }
     case "route": {
       const ribbon = new RouteRibbon(
@@ -288,7 +316,10 @@ function props(
         () => ribbon.dispose(),
         () => signs.dispose(),
       );
-      return [ribbon.mesh, signs.mesh];
+      return [
+        director.claim("ambient", ribbon.mesh).gate,
+        director.claim("ambient", signs.mesh).gate,
+      ];
     }
     case "splash":
       if (!world.isInWater(cab.x, cab.y)) throw new Error('Camera fx "splash" needs shot=water');
@@ -318,7 +349,10 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const { camera, height, cab, rival, world } = context;
   const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
   if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
-  for (const { input, back } of beats(fx, aloft)) {
+  const sequence = beats(fx, aloft);
+  const burstAt = sequence.length - frames(WORST.burstBefore);
+  for (const [step, { input, back }] of sequence.entries()) {
+    if (fx === "all" && step === burstAt) deliver(effects, cab);
     const earlier = back / BOOST.speed;
     const clearance = cab.z - world.groundHeight(cab.x, cab.y, cab.z);
     const arc = ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2;
@@ -331,7 +365,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   }
   return {
     root,
-    boostGrade: fx === "boost" ? 1 : 0,
+    boostGrade: fx === "boost" || fx === "all" ? 1 : 0,
     count: () => effects.count + particles.count,
     dispose: () => disposers.forEach((dispose) => dispose()),
   };
