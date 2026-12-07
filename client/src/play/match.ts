@@ -380,6 +380,7 @@ export class Match {
     director.measure(beacon.root, "beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
+    director.measure(this.smash.shards.mesh, "shards");
     scene.stage.scene.add(
       this.fauna.root,
       this.arrow.root,

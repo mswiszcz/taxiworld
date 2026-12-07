@@ -196,7 +196,7 @@ Landing, splash and cheer are small extras on top of the dust and puff pools. Ea
 
 ### Effect budget
 
-`FxDirector` (`render/vfx/fxDirector.ts`) keeps every **cosmetic** effect inside one budget per profile by **fixed reservations**. Gameplay objects are never arbitrated: the coins and hoops, the route ribbon, the turn signs, the pickup ring, the drop-off beacon, the lesson markers and the world plates. `director.measure` only reports their cost (`measured: true` in `fxPools`), so a drift into a drop-off never takes a coin run or the route away. Skid marks are measured the same way: they are world decals, like paint on the road, with a fixed history cap per profile. The budget below applies to the cosmetic effects alone. The table is `QualityProfile.fxBudget`:
+`FxDirector` (`render/vfx/fxDirector.ts`) keeps every **cosmetic** effect inside one budget per profile by **fixed reservations**. Gameplay objects are never arbitrated: the coins and hoops, the route ribbon, the turn signs, the pickup ring, the drop-off beacon, the lesson markers, the world plates, and the street-smash shards and comic words that answer a hit. `director.measure` only reports their cost (`measured: true` in `fxPools`), so a drift into a drop-off never takes a coin run or the route away. Skid marks are measured the same way: they are world decals, like paint on the road, with a fixed history cap per profile. The budget below applies to the cosmetic effects alone. The table is `QualityProfile.fxBudget`:
 
 | Profile | Draw calls | Live triangles |
 | ------- | ---------- | -------------- |
