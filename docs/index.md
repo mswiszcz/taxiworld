@@ -14,6 +14,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Improvement Loop]] — how an improvement loop runs, what "better" means, the ranked backlog and loop log.
 - [[Production Quality Backlog]] — reference-board audit, London quality milestones, and acceptance gates for city expansion.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.
+- [[Music Direction]] — the soundtrack's style, how the clips were generated and cut, and how to add a track.
 
 > [!note]
 > Numbers in the design come from `shared/src/` (constants, roster, physics, protocol). When code changes a rule, update the GDD in the same change.
