@@ -130,6 +130,7 @@ import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
+import type { PlateAnchor } from "../render/plates.ts";
 import { Presentation } from "./presentation.ts";
 import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
@@ -296,7 +297,12 @@ export class Match {
       badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
     });
-    this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party));
+    this.show = new Presentation(
+      this.hud,
+      this.audio.sound,
+      Boolean(this.setup.party),
+      scene.plates,
+    );
     this.touch = new TouchControls(this.touchPad);
     this.container.replaceChildren(
       el(
@@ -371,6 +377,7 @@ export class Match {
       this.smash.chunks.mesh,
       this.smash.shards.mesh,
       scene.words.root,
+      scene.plates.root,
     );
     this.ownCab = new OwnCab(scene, this.loadout, () => ({
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
@@ -634,7 +641,12 @@ export class Match {
           if (after.gold > before.gold) this.shiftGold += 1;
           this.shiftCoins += event.stampCoins;
         }
-        this.show?.dropoff(this.time, event, stampText);
+        this.show?.dropoff(
+          this.time,
+          event,
+          this.plateAnchor(this.dropoffs[event.landmark]),
+          stampText,
+        );
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
         if (followUp.resetCombo) hud.resetCombo();
         if (followUp.toast) hud.toast(followUp.toast);
@@ -814,7 +826,14 @@ export class Match {
       landmark?.name ?? "the destination",
       event.passenger,
       event.stops,
+      this.plateAnchor(customer && from),
     );
+  }
+
+  private plateAnchor(at: Vec2 | undefined): PlateAnchor {
+    const cab = this.predictor?.state;
+    const [x, y] = at ?? [cab?.x ?? 0, cab?.y ?? 0];
+    return { x, y, z: this.world?.groundHeight(x, y) ?? cab?.z ?? 0 };
   }
 
   private customerColor(id: number): string | undefined {
@@ -1182,6 +1201,7 @@ export class Match {
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
+    this.scene?.plates.update(this.time, stage.camera);
 
     stage.setSpeedBlur(
       speedBlurStrength(Math.abs(speed) / (this.spec?.maxSpeed || Infinity), scene.reducedMotion),

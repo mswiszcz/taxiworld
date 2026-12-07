@@ -921,10 +921,6 @@ h3 {
   white-space: nowrap;
 }
 
-.callout-pickup {
-  --life: 1.9s;
-}
-
 .callout-mission {
   --life: 2.2s;
 }
@@ -945,10 +941,6 @@ h3 {
   transform: rotate(-5deg);
 }
 
-.callout-dropoff .callout-title {
-  font-size: clamp(32px, 4.6vw, 60px);
-}
-
 .callout-sub {
   align-items: baseline;
   animation: slide-up 0.3s 0.12s ease-out both;
@@ -966,13 +958,6 @@ h3 {
 .callout-to {
   --stroke: 0.2em;
   font: italic 400 clamp(18px, 2.4vw, 28px) var(--display);
-}
-
-.callout-passenger {
-  --stroke: 0.2em;
-  animation: slide-up 0.3s 0.2s ease-out both;
-  font: italic 400 clamp(16px, 2vw, 22px) var(--display);
-  transform: rotate(-5deg);
 }
 
 .callout-passport {
@@ -3279,10 +3264,6 @@ html.touch .burst-main {
 
 html.touch .callout-title {
   font-size: 40px;
-}
-
-html.touch .callout-dropoff .callout-title {
-  font-size: 28px;
 }
 
 html.touch .callout-stage {
