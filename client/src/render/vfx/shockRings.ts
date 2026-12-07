@@ -12,7 +12,7 @@ import { GROUND_LAYERS } from "../groundOcclusion.ts";
 export const RING_SECONDS = 0.3;
 const CAPACITY = 4;
 const SEGMENTS = 20;
-const INNER = 0.78;
+const INNER = 0.84;
 const LIFT = 0.15;
 const START_SHARE = 0.3;
 const VANISH_FROM = 0.75;
