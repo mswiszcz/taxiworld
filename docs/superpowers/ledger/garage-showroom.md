@@ -30,18 +30,24 @@ Spec: [[2026-12-07-garage-showroom-design]]. Integration branch `feat/garage-sho
 
 ## Tasks
 
-| #   | Tier  | Task                                                       | Depends | Status | Next action |
-| --- | ----- | ---------------------------------------------------------- | ------- | ------ | ----------- |
-| G1  | opus  | showroom stage: room, lights, shots, orbit                 | —       | ready  | dispatch    |
-| G2  | opus  | garage screen: menu model, rail, strip, card, input, sound | —       | ready  | dispatch    |
-| W   | lead  | wire `onShowroom` and `onFocus` in the landing screen      | G1, G2  | wait   |             |
-| V   | opus  | visual pass on the box, desktop and phone, fixes           | W       | wait   |             |
-| R   | opus  | review of the merged range                                 | W       | wait   |             |
-| D   | haiku | docs                                                       | V, R    | wait   |             |
-| G   | lead  | gate on the merge result with main                         | all     | wait   |             |
+| #   | Tier  | Task                                                       | Depends | Status                                                          | Next action |
+| --- | ----- | ---------------------------------------------------------- | ------- | --------------------------------------------------------------- | ----------- |
+| G1  | opus  | showroom stage: room, lights, shots, orbit                 | —       | merged                                                          | none        |
+| G2  | opus  | garage screen: menu model, rail, strip, card, input, sound | —       | merged                                                          | none        |
+| W   | lead  | wire `onShowroom` and `onFocus` in the landing screen      | G1, G2  | done 5dc69886                                                   | none        |
+| V   | opus  | visual pass on the box, desktop and phone, fixes           | W       | merged, plus one review fix round (1 S1, 2 S2, 13 S3; 15 fixed) | none        |
+| R   | opus  | review of the merged range                                 | W       | done                                                            | none        |
+| D   | haiku | docs                                                       | V, R    | merged                                                          | none        |
+| G   | lead  | gate on the merge result with main                         | all     | wait                                                            |             |
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                          | Wall time | Outcome  | Notes |
-| --- | ----- | ----- | ----------------------------- | --------- | -------- | ----- |
-| 1   | haiku | recon | current garage UI and preview | 2 min     | accurate |       |
+| #   | Tier  | Kind   | Task                              | Wall time | Outcome  | Notes                                                                                                      |
+| --- | ----- | ------ | --------------------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | recon  | current garage UI and preview     | 2 min     | accurate |                                                                                                            |
+| 2   | opus  | impl   | G1 showroom stage                 | 33 min    | clean    | chose a view offset over moving the target; added `safeArea`                                               |
+| 3   | opus  | impl   | G2 garage screen and menu model   | 35 min    | fixed    | review: Save plate by mouse sent the old plate; focus lost after a request (worker miss, caught by review) |
+| 4   | opus  | visual | V visual pass on the wired result | 24 min    | accurate | reframed close shots, contrast, buy stamp, room atmosphere; found its own canvas-home bug                  |
+| 5   | opus  | review | R merged range                    | 9 min     | accurate | 1/2/13, all confirmed                                                                                      |
+| 6   | opus  | impl   | review fix round, 15 items        | 14 min    | clean    | three fixes shown by live mutation only                                                                    |
+| 7   | haiku | docs   | D docs                            | 4 min     | clean    | 4 looks-wrong lines, none blocking                                                                         |
