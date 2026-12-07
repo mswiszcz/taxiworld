@@ -12,6 +12,7 @@ from mathutils import Vector  # noqa: E402
 from contract import PART_NODE, art_check, publish, staging  # noqa: E402
 from common import (  # noqa: E402
     Builder,
+    arc,
     bake_kit_ao,
     beam,
     big_wing,
@@ -23,6 +24,7 @@ from common import (  # noqa: E402
     descendants,
     effect_anchors,
     empty,
+    lamp,
     lettering,
     material,
     output_dir,
@@ -31,7 +33,11 @@ from common import (  # noqa: E402
     quad,
     rect,
     reset_scene,
+    tyre,
+    well,
+    wheel_arch,
     wire_rim,
+    wraparound_tail,
 )
 
 HALF_LENGTH = 2.25
@@ -85,17 +91,6 @@ def materials():
     }
 
 
-def arc(axle, radius, start=math.pi, stop=0.0, steps=6):
-    return [
-        (axle + radius * math.cos(a), WHEEL_RADIUS + radius * math.sin(a))
-        for a in (start + (stop - start) * i / steps for i in range(steps + 1))
-    ]
-
-
-def wheel_arch(axle):
-    return [(axle - ARCH, ROCKER), *arc(axle, ARCH), (axle + ARCH, ROCKER)]
-
-
 def cabin_cut():
     (low_rear, low_front, low), (high_rear, _, high) = FLOORS
     return [
@@ -112,8 +107,8 @@ def side_profile():
     return [
         (-HALF_LENGTH, ROCKER + 0.1),
         (-HALF_LENGTH + 0.1, ROCKER),
-        *wheel_arch(REAR_AXLE),
-        *wheel_arch(FRONT_AXLE),
+        *wheel_arch(REAR_AXLE, WHEEL_RADIUS, ARCH, ROCKER),
+        *wheel_arch(FRONT_AXLE, WHEEL_RADIUS, ARCH, ROCKER),
         (HALF_LENGTH - 0.1, ROCKER),
         (HALF_LENGTH, ROCKER + 0.1),
         (HALF_LENGTH, 0.98),
@@ -132,10 +127,10 @@ def flare(axle, side):
     foot = ROCKER + 0.02
     points = [
         (axle - outer, foot),
-        *arc(axle, outer),
+        *arc((axle, WHEEL_RADIUS), outer),
         (axle + outer, foot),
         (axle + inner, foot),
-        *arc(axle, inner, 0.0, math.pi),
+        *arc((axle, WHEEL_RADIUS), inner, 0.0, math.pi),
         (axle - inner, foot),
     ]
     return place(profile(points, 0.02, bevel=0.01), (0, side * (HALF_WIDTH + 0.02), 0))
@@ -144,8 +139,7 @@ def flare(axle, side):
 def lower_body(body, mats):
     body.add(profile(side_profile(), HALF_WIDTH, bevel=CHAMFER), mats["paint"])
     for axle in (REAR_AXLE, FRONT_AXLE):
-        well = [(axle + ARCH, ROCKER), *arc(axle, ARCH, 0.0, math.pi), (axle - ARCH, ROCKER)]
-        body.add(profile(well, HALF_WIDTH - 0.06), mats["tyre"])
+        body.add(well(axle, WHEEL_RADIUS, ARCH, ROCKER, HALF_WIDTH - 0.06), mats["tyre"])
         for side in (1, -1):
             body.add(flare(axle, side), mats["paint"])
     for x0, x1, floor in FLOORS:
@@ -238,8 +232,7 @@ def nose(body, mats):
     for side in (1, -1):
         body.add(box((0.05, 0.44, 0.22), (front, side * 0.64, 0.88), bevel=0.015), mats["trim"])
         for y in (0.535, 0.745):
-            body.add(box((0.03, 0.2, 0.2), (front + 0.02, side * y, 0.88), bevel=0.01), mats["chrome"])
-            body.add(box((0.03, 0.17, 0.17), (front + 0.035, side * y, 0.88), bevel=0.01), mats["light_head"])
+            lamp(body, (front, side * y, 0.88), (0.17, 0.17), mats["chrome"], mats["light_head"])
         body.add(box((0.04, 0.16, 0.07), (front + 0.07, side * 0.7, 0.6), bevel=0.01), mats["light_indicator"])
         body.add(box((0.14, 0.03, 0.09), (front - 0.1, side * (HALF_WIDTH + 0.005), 0.88)), mats["light_indicator"])
 
@@ -248,12 +241,12 @@ def tail(body, mats):
     rear = -HALF_LENGTH
     body.add(box((0.03, 0.46, 0.2), (rear, 0, 0.94)), mats["trim"])
     for side in (1, -1):
-        body.add(box((0.05, 0.44, 0.26), (rear, side * 0.64, 0.94), bevel=0.015), mats["trim"])
-        body.add(box((0.18, 0.04, 0.26), (rear + 0.08, side * (HALF_WIDTH - 0.005), 0.95), bevel=0.01), mats["trim"])
-        body.add(box((0.03, 0.2, 0.2), (rear - 0.02, side * 0.74, 0.94)), mats["light_brake"])
-        body.add(box((0.03, 0.1, 0.2), (rear - 0.02, side * 0.585, 0.94)), mats["light_tail_core"])
-        body.add(box((0.03, 0.07, 0.2), (rear - 0.02, side * 0.485, 0.94)), mats["light_reverse"])
-        body.add(box((0.14, 0.03, 0.2), (rear + 0.08, side * (HALF_WIDTH + 0.02), 0.95)), mats["light_brake"])
+        lenses = (
+            (0.74, 0.2, mats["light_brake"]),
+            (0.585, 0.1, mats["light_tail_core"]),
+            (0.485, 0.07, mats["light_reverse"]),
+        )
+        wraparound_tail(body, side, rear, HALF_WIDTH, 0.94, (0.64, 0.44), lenses, mats)
     body.add(cylinder(0.025, 0.03, 6, (rear - 0.005, 0, 1.06), axis="X"), mats["chrome"])
 
 
@@ -434,7 +427,7 @@ def door_panel(mats):
     x0, x1 = DOOR
     radius = ARCH + FLARE
     start = math.acos((x0 - REAR_AXLE) / radius)
-    outline = [(x1, ROCKER + 0.04), (x1, BELT - 0.02), (x0, BELT - 0.02), *arc(REAR_AXLE, radius, start, 0.0, 4)]
+    outline = [(x1, ROCKER + 0.04), (x1, BELT - 0.02), (x0, BELT - 0.02), *arc((REAR_AXLE, WHEEL_RADIUS), radius, start, 0.0, 4)]
     outline += [(REAR_AXLE + radius, ROCKER + 0.04)]
     door = Builder()
     door.add(profile([(x - x1, z) for x, z in outline], DOOR_SKIN, bevel=0.006), mats["paint"])
@@ -477,7 +470,7 @@ def rims(wheel_name, parent, side, mats):
 
 def wheel(name, parent, loc, side, mats):
     builder = Builder()
-    builder.add(chamfer(cylinder(WHEEL_RADIUS, TYRE_WIDTH, 16, axis="Y"), 0.045), mats["tyre"])
+    builder.add(tyre(WHEEL_RADIUS, TYRE_WIDTH), mats["tyre"])
     obj = builder.object(name, parent, loc)
     rims(name, obj, side, mats)
     return obj

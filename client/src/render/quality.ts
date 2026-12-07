@@ -12,11 +12,13 @@ export interface QualityProfile {
   fxPools: FxPoolSizes;
   facadeTile: number;
   propAtlas: PropAtlasSize;
+  vehicleAtlas: VehicleAtlasSize;
   groundTexture: number;
   anisotropy: number;
   groundAnisotropy: number;
   skyTexture: SkyTextureSize;
   fullCabBuilds: number;
+  trafficWheelRange: number;
 }
 
 export interface FxPoolSizes {
@@ -28,6 +30,7 @@ export interface FxPoolSizes {
 
 export type PostLevel = "full" | "off";
 export type PropAtlasSize = 1024 | 512 | 256;
+export type VehicleAtlasSize = 512 | 256;
 export type SkyTextureSize = 4096 | 2048;
 
 export interface DeviceTraits {
@@ -49,11 +52,13 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     fxPools: { smoke: 120, sparks: 120, skids: 600, debris: 49 },
     facadeTile: 512,
     propAtlas: 1024,
+    vehicleAtlas: 512,
     groundTexture: 1024,
     anisotropy: 16,
     groundAnisotropy: 16,
     skyTexture: 4096,
     fullCabBuilds: 10,
+    trafficWheelRange: 40,
   },
   phone: {
     name: "phone",
@@ -67,11 +72,13 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     fxPools: { smoke: 58, sparks: 48, skids: 300, debris: 20 },
     facadeTile: 256,
     propAtlas: 512,
+    vehicleAtlas: 512,
     groundTexture: 512,
     anisotropy: 4,
     groundAnisotropy: 8,
     skyTexture: 2048,
     fullCabBuilds: 6,
+    trafficWheelRange: 40,
   },
   low: {
     name: "low",
@@ -85,11 +92,13 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     fxPools: { smoke: 58, sparks: 44, skids: 100, debris: 14 },
     facadeTile: 128,
     propAtlas: 256,
+    vehicleAtlas: 256,
     groundTexture: 256,
     anisotropy: 2,
     groundAnisotropy: 2,
     skyTexture: 2048,
     fullCabBuilds: 4,
+    trafficWheelRange: 25,
   },
 };
 

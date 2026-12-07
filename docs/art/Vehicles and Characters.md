@@ -15,7 +15,7 @@ Everything that moves or is alive: the ten player cabs (three taxis and seven pa
 npm run art:vehicles
 ```
 
-Runs Blender headless (`--background --factory-startup`) on `tools/art/vehicles.py` (which also builds the cab from `tools/art/cabbie.py`), writing to `client/public/models/`. The scripts are the source of truth; the GLBs are committed build output. In the Claude Code sandbox Blender has to run outside the sandbox.
+Runs Blender headless (`--background --factory-startup`) on `tools/art/vehicles.py` (which also builds the cab from `tools/art/cabbie.py`), writing to `client/public/models/`. The scripts are the source of truth; the GLBs are committed build output. The same run writes the vehicle atlas to `client/public/textures/` ([[#Vehicle atlas]]). `icecream.glb` is not byte-deterministic between runs (it predates the traffic roster), so a rerun changes its bytes. In the Claude Code sandbox Blender has to run outside the sandbox.
 
 Turntables for judging a model (Eevee, four views each):
 
@@ -33,16 +33,17 @@ To compare a model with its [[Tripo Reference Boards|reference board]], render t
   --python tools/art/board_render.py -- client/public/models/cabbie.glb cabbie <out-dir>
 ```
 
-| Script            | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `common.py`       | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `cabbie.py`       | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: 7 cm chamfered body, rounded wheel arches with flares and dark wells, proud r 0.45 wheels, tapered glasshouse, twin chrome-bezel headlamps, wraparound tail clusters (brake, glowing core, reverse cell), grille, `TAXI` sign, yellow `#FFD22E`. Exports the body-kit slot variants of [[Cab Customisation]] (`<slot>_<variant>` nodes, rims per wheel) and writes UV0 + UV1 decal space; the checker band is a decal, not geometry. Run alone: `Blender --background --factory-startup --python tools/art/cabbie.py` |
-| `vehicles.py`     | `Shape` dataclass per vehicle (the taxis in `TAXIS`, the paid cabs in `CABS`, traffic in `TRAFFIC`; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door, a `light_reverse` cell under each brake lamp), traffic variants, bus                                                                                                                                                                                                                                                                                                                                                 |
-| `turntable.py`    | Eevee renders for review                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `board_render.py` | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Script             | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `common.py`        | scene reset, sRGB materials, chamfered boxes, cylinders, side-profile extrusion, decals and block lettering, `Builder` (merges parts into one mesh with material slots), export with tri report                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `cabbie.py`        | the player cab, modelled against its reference board (`tools/art/tripo/out/cabbie/board.png`) at 4.5 × 1.8 × 1.72 m: 7 cm chamfered body, rounded wheel arches with flares and dark wells, proud r 0.45 wheels, tapered glasshouse, twin chrome-bezel headlamps, wraparound tail clusters (brake, glowing core, reverse cell), grille, `TAXI` sign, yellow `#FFD22E`. Exports the body-kit slot variants of [[Cab Customisation]] (`<slot>_<variant>` nodes, rims per wheel) and writes UV0 + UV1 decal space; the checker band is a decal, not geometry. Run alone: `Blender --background --factory-startup --python tools/art/cabbie.py` |
+| `vehicles.py`      | `Shape` dataclass per vehicle (the taxis in `TAXIS`, the paid cabs in `CABS`, traffic in `TRAFFIC`; the black cab keeps the old cab shape), taxi details (checker stripe, `TAXI` roof sign as geometry, plates, door, a `light_reverse` cell under each brake lamp), traffic variants, bus                                                                                                                                                                                                                                                                                                                                                 |
+| `vehicle_atlas.py` | the traffic vehicle atlas: `CELLS` (the one source of cell rectangles), both sheets drawn from them, the 512 px PNG in `tools/art/source/`, and the KTX2 encodes through `ktx2.sh`                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `turntable.py`     | Eevee renders for review                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `board_render.py`  | four orthographic views in the reference-board layout (frame fitted to tall or wide models), for side-by-side comparison                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 > [!note] Export settings
-> The procedural GLBs ship without normals or UVs, except the cab, which ships UV0 and UV1 (decal space, [[Cab Customisation#Decal space (UV1)]]). The cab's paint samples the per-build livery (paint, sill shading, decals) on UV1. The client projects plate UVs. An authored cab can ship normals and a neutral base-colour atlas on UV0; the game retains that atlas when replacing the paint colour (without decals for now) and uses the same atlas in the remote cab instances.
+> The procedural GLBs ship without normals. UVs: the cab ships UV0 and UV1 (decal space, [[Cab Customisation#Decal space (UV1)]]), and `traffic.glb` ships `TEXCOORD_0` on every mesh, addressing the vehicle atlas ([[#Vehicle atlas]]). The cab's paint samples the per-build livery (paint, sill shading, decals) on UV1. The client projects plate UVs. An authored cab can ship normals and a neutral base-colour atlas on UV0; the game retains that atlas when replacing the paint colour (without decals for now) and uses the same atlas in the remote cab instances.
 
 ## Files and nodes
 
@@ -61,7 +62,7 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `icecream.glb` | `icecream` | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
 | `tuktuk.glb`   | `tuktuk`   | `body`, `wheel_fl` (the single centred front wheel), `wheel_rl/rr`, `steer_fl`, `door_l`, `driver_seat`, `steering_wheel`. No `wheel_fr` or `steer_fr`. Part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>` on `fl`, `rl` and `rr`.                                                                                           |
 
-| `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name (baked whole, never animated) |
+| `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name; `{root}_wheel_fl/fr/rl/rr` (the front two under `{root}_steer_fl/fr`), one mesh shared by the four wheels of a root; `TEXCOORD_0` on every mesh. Near wheels are drawn apart, see [[#Traffic wheels]] |
 | `ped_<name>.glb`, `ped_<name>_far.glb` | `ped_<name>`, `ped_<name>_far` | `rig` with the 18 bones and the skinned mesh `figure`; six figures, a near and a far file each, made by intake ([[Model Delivery#Crowd figures]]) |
 
 ### Effect anchors
@@ -103,12 +104,12 @@ Material names are part of the contract:
 | `cabrio` (Chelsea Cabrio)     | 1902 / 2350                        | 3000                   |
 | `limo` (Mayfair Stretch)      | 2392 / 2840                        | 3000                   |
 | `pickup` (Big Tex)            | 2080 / 2528                        | 3000                   |
-| traffic cars                  | 1456–1628                          | 3000                   |
-| traffic `bus`                 | 1120                               | 3000                   |
+| traffic cars                  | 2004–2152                          | 2900                   |
+| traffic `bus`                 | 2424                               | 2900                   |
 | crowd figures, near           | 599–600                            | 600                    |
 | crowd figures, far            | 199–200                            | 200                    |
 
-The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The twenty-four GLBs of the "vehicles and characters" group (the ten cabs, `traffic`, the twelve crowd figure files and `crowd_anims`) total 1,900,036 bytes against its 2,097,152-byte cap, of which the figures are 301,924; their atlas in `textures/` is 125 KB on desktop and 50 KB on phone and low; the cap for all models, leaving out the on-demand character kit, is 3,670,016 bytes. The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
+The cab's budget is raised because there is one per player and it is the model on screen the most. The budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The twenty-four GLBs of the "vehicles and characters" group (the ten cabs, `traffic`, the twelve crowd figure files and `crowd_anims`) total 1,931,876 bytes against its 2,097,152-byte cap, of which the figures are 301,924; their atlas in `textures/` is 125 KB on desktop and 50 KB on phone and low; the cap for all models, leaving out the on-demand character kit, is 3,670,016 bytes. The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
 
 ## Client side
 
@@ -143,7 +144,46 @@ While a fare is aboard, a seated customer rides in the rear kerbside seat: `pass
 - When: `Riders` (`render/passengers.ts`) keeps the rider per cab. The passenger shows when the cab has a fare (`self.fare` / `hasFare`), a rider is booked to it, and that customer is not mid-jump: it appears when the boarding jump lands, goes at once on drop-off (the exit jump starts) or when the fare bails, and on a poach it moves to the poacher's cab once the jump out lands.
 
 - The seated figure is a `PersonaFigure` built from the persona and the character kit. Its detail levels and the rival layer are in [[Persona]]. At shift end the driver shot turns its head toward the camera: `PersonaFigure.look` yaws the `neck` and `head` bones about the seat's up axis (40 % neck, 60 % head), so the face parts, hair, glasses and hats skinned to them follow with no seam; `lookAhead` puts them back to rest.
-- Traffic is baked by `bakeTinted` into vertex colours plus a `tint` attribute; `tintMaterial` multiplies the instance colour only where `tint = 1`, so a car body changes colour while glass and tyres keep theirs. People are drawn differently, see [[#Drawing]].
+- Traffic is baked by `bakeTinted` into vertex colours plus `tint`, `glow`, `ao` and `wheel` attributes. `createTintMaterial(vehicleAtlas)` multiplies the instance colour only where `tint = 1`, so a car body changes colour while glass and tyres keep theirs, and it multiplies the atlas on every mesh. The map-free `tintMaterial` stays with the rival persona layers (`persona/rivals.ts`). People are drawn differently, see [[#Drawing]].
+
+## Traffic
+
+`traffic.glb` holds seven roots: five cars (`sedan`, `hatchback`, `van`, `estate`, `compact`), the `blackcab` and the `bus`. Each car is a `Car` spec in `TRAFFIC` (`tools/art/vehicles.py`) and shares the cab's chamfer, lamp and wheel functions. The cars run 2,004–2,152 triangles and the bus 2,424, wheels included, against a family budget of 2,900 per root.
+
+The bus has a rounded roof, window panes, a cream band, an emissive blind and wheel wells. Its open rear platform is not modelled.
+
+### Vehicle atlas
+
+One texture, `vehicles-512.ktx2` (13,564 bytes) on desktop and phone and `vehicles-256.ktx2` (6,788 bytes) on low, loaded by `loadVehicleAtlas` (`render/vehicleAtlas.ts`) and set as the map of the traffic material. Texels are an sRGB multiplier on the vertex colour. White is unchanged, so a mesh with no atlas detail maps to a white cell. Player cabs are not on this atlas.
+
+`tools/art/vehicle_atlas.py` draws the sheet from `CELLS`, the one list of cell rectangles that the UVs in `vehicles.py` map into. The cells hold the dark underside, six side panels (one per car, with dark lines from `side_marks`), glass, rims, headlamp lenses, tail lamps, the plate, two grille designs, the bumper, and the bus blind, cream band and front. Detail that would cost triangles sits here: pane dividers, door lines, grille slats and the plate.
+
+The 512 sheet is saved as `tools/art/source/vehicles_atlas.png` and encoded with `ktx2.sh`. The 256 sheet is drawn natively from the same cells, with every line at least 2 texels wide (3 on 512), so a downscale does not smear it. Regenerate with `npm run art:vehicles`.
+
+A failed atlas download fails the level load, the same as the prop atlas.
+
+### Traffic wheels
+
+Near traffic cars draw their wheels from one instanced layer. The baked wheels of those cars are hidden in the vertex shader (the `wheel` attribute marks the wheel vertices, and the instance `brake` attribute carries the hide flag). The layer uses the vehicle atlas and the traffic material, and adds one draw call in total.
+
+- Range: the horizontal distance from the camera eye. 40 m on desktop and phone, 25 m on low (`trafficWheelRange`). Beyond range the baked wheels stay and do not turn.
+- Cap: the 24 nearest cars in range, so at most 96 wheels (`WHEELED_CARS`, `NearestCars`).
+- Spin: the wheel turns by the distance the car has moved since the last frame, divided by the wheel radius. The car is tracked from its server position and heading (`TrafficWheels`), with no wire change.
+- Steer: the front wheels turn by `atan(wheelbase × yaw rate / speed)`, clamped to ±0.55 rad and smoothed over 0.2 s. Below 1 m/s they stay straight.
+- A car that leaves range and comes back starts its wheels from zero.
+
+Measured on the homelab GPU with the dev camera at 1600 × 900, from base `0f37ed81` to `e2b46a87` (phone was not re-measured at the final commit):
+
+| View      | Profile | Draw calls | Triangles             |
+| --------- | ------- | ---------- | --------------------- |
+| traffic   | desktop | 213 → 214  | 1,201,078 → 1,208,150 |
+| car close | desktop | 194 → 195  | 757,731 → 766,715     |
+| bus close | desktop | 163 → 164  | 950,401 → 959,089     |
+| traffic   | low     | 131 → 131  | 606,722 → 609,854     |
+| car close | low     | 116 → 117  | 426,913 → 431,957     |
+| bus close | low     | 79 → 80    | 421,822 → 425,762     |
+
+The low traffic preset has no car within 25 m, so the wheel layer draws nothing there. Close views add one draw call on every profile. None of this has run on a real phone. The in-game sheets are `docs/art/fidelity/phase5/traffic-roster-ingame.jpg` (base left, head right) and `traffic-roster-before.jpg`; the Blender contact sheet is `traffic-roster-cars.jpg` in the same folder.
 
 ## Crowds and customers
 
