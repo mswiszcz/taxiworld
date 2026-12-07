@@ -78,7 +78,7 @@ export function howToPlay(): HTMLElement {
       "Passport",
       "Deliver to a landmark to stamp it in your passport. A Speedy drop-off makes the stamp gold.",
       "A white postmark badge above a customer means they are going somewhere you have not stamped yet.",
-      "Stamps pay Cab Coins once. See your passport in the Garage.",
+      "Stamps pay Cab Coins once. See your passport on the main menu.",
     ),
     section(
       "Pick up",
