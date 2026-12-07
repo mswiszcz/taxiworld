@@ -364,21 +364,6 @@ def flower_planter():
     return obj
 
 
-def window_box():
-    parts = [
-        block("box", (0.24, 1.2, 0.22), (0, 0, 0.11), "wood"),
-        block("rim", (0.28, 1.24, 0.04), (0, 0, 0.24), "trunk"),
-        lump("foliage", (0, 0, 0.36), (0.12, 0.55, 0.14), "leaf", 98, subdivisions=1, jitter=0.1),
-    ]
-    roles = ["red", "pink", "white", "yellow"]
-    for i in range(7):
-        y = -0.5 + i / 6
-        parts.append(block(f"flower{i}", (0.1, 0.1, 0.04), (0.04, y, 0.46), roles[i % 4], (0, 0, 0.4 * i)))
-    obj = join("window_box", parts)
-    paint_by_normal(obj, two_tone)
-    return obj
-
-
 def fluted(name, z0, z1, outer, inner, lobes, role):
     points = []
     for i in range(lobes * 2):
@@ -1222,7 +1207,6 @@ HIGH = {
     "bush": bush,
     "hedge": hedge,
     "flower_planter": flower_planter,
-    "window_box": window_box,
     "lamp_post": lamp_post,
     "phone_box": phone_box,
     "post_box": post_box,
