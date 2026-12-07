@@ -54,6 +54,7 @@ import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
+import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import {
   birdGeometry,
@@ -164,7 +165,6 @@ export interface WorldViewFrame {
 }
 
 const SPIN_RATE = 14;
-const DOUBLE_DECKER_SCALE = 1.2;
 const SAME_LEVEL = 1.2;
 const FLOCK = 7;
 const PIGEON_HEIGHT = 4;

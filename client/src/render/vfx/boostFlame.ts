@@ -138,6 +138,7 @@ export class BoostFlame {
     const { strength, pop } = this.envelope;
     this.root.visible = strength > 0;
     if (strength <= 0) return;
+    this.rim.count = this.core.count = exhausts.length;
     this.direction.set(-Math.cos(heading), 0, Math.sin(heading));
     this.orientation.setFromUnitVectors(UP, this.direction);
     const width = strength * (1 + (this.reducedMotion ? 0 : pop * 0.5));

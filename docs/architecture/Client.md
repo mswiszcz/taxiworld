@@ -653,6 +653,8 @@ Example: the Elizabeth Tower mask (`big-ben`) with a parked cab at (−150, −2
 
 ### Staged effects
 
+`&car=<id>` stages another cab than the Hackney Classic in a capture shot (any `CAR_IDS` entry): the parked body and, with `fx`, the anchors of that model. `&exhaust=1` fits its second exhaust part. `tools/art/capture.ts` takes `--cars limo,tuktuk` and `--exhausts 0,1` and loops over them.
+
 `&blur=<0..1>` sets the desktop speed blur as a share of top speed (see [[UI and VFX#Lighting and post]]); it works with or without `fx`.
 
 `&fx=<stage>` adds one production effect around the preset cab. `src/dev/cameraFx.ts` builds the same classes gameplay uses, steps a scripted input through them at a fixed 1/60 s, then freezes, so the frame never moves. The emitters get a seeded `mulberry32` (from `@taxiworld/shared`) instead of `Math.random`, which stays the gameplay default of `CabEffects` and `Particles`. Two loads of `?shot=corner&fx=drift` differ in 0.03 % of pixels (SwiftShader noise).

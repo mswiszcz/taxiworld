@@ -96,6 +96,7 @@ export class OwnCab {
 
   private build(visible: boolean): CarRig {
     const rig = buildCar(this.loadout.car, this.seated(), this.currentTier, this.currentLook);
+    this.scene.effects.setCab(this.loadout.car, this.currentLook.parts.exhaust);
     this.driverDetail = "cab";
     rig.root.visible = visible;
     this.scene.dynamic.add(rig.root);

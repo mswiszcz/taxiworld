@@ -92,7 +92,7 @@ import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
-import { cabLabels } from "../render/cabSize.ts";
+import { cabLabels, DOUBLE_DECKER_SCALE } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
@@ -136,7 +136,6 @@ import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const HUD_BADGE_PIXELS = 72;
 const BURST_HEIGHT = 2.2;
-const DOUBLE_DECKER_SCALE = 1.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
@@ -1075,6 +1074,7 @@ export class Match {
     ownRig.root.visible = Boolean(this.predictor);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
+    const bodyScale = ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
     ownCab.place(
       pose,
       dt,
@@ -1087,7 +1087,7 @@ export class Match {
         drifting: state?.drifting ?? false,
       },
       worldView.spinAngle(ownEffects, this.time),
-      ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1,
+      bodyScale,
     );
     const own: CabPose | undefined = this.predictor
       ? {
@@ -1216,6 +1216,7 @@ export class Match {
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
     scene.effects.watchRemotes(remotes.values(), this.groundHeight);
+    scene.effects.bodyScale = bodyScale;
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);

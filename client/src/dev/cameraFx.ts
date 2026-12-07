@@ -4,6 +4,7 @@ import {
   fullMask,
   mulberry32,
   RoadGraph,
+  type CarId,
   type CityData,
   type CollisionWorld,
   type Vec2,
@@ -77,6 +78,8 @@ export interface FxContext {
   city: CityData;
   cab: Pose;
   rival?: Pose | undefined;
+  car: CarId;
+  exhaust: number;
   cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => void;
   water: (x: number, y: number) => number;
   camera: PerspectiveCamera;
@@ -362,6 +365,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const effects = new CabEffects(context.quality, particles, random, false, (x, y, z, out) =>
     context.world.groundAt(x, y, z, out),
   );
+  effects.setCab(context.car, context.exhaust);
   const upkeep: Upkeep = { disposers: [], refreshers: [] };
   const root = new Group().add(
     effects.root,

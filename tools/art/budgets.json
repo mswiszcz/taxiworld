@@ -26,7 +26,15 @@
         "steer_fr",
         "door_l",
         "driver_seat",
-        "steering_wheel"
+        "steering_wheel",
+        "fx_exhaust_0_l",
+        "fx_exhaust_0_r",
+        "fx_exhaust_1_l",
+        "fx_exhaust_1_r",
+        "fx_tail_l",
+        "fx_tail_r",
+        "fx_wheel_rl",
+        "fx_wheel_rr"
       ],
       "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
@@ -54,7 +62,15 @@
         "steer_fr",
         "door_l",
         "driver_seat",
-        "steering_wheel"
+        "steering_wheel",
+        "fx_exhaust_0_l",
+        "fx_exhaust_0_r",
+        "fx_exhaust_1_l",
+        "fx_exhaust_1_r",
+        "fx_tail_l",
+        "fx_tail_r",
+        "fx_wheel_rl",
+        "fx_wheel_rr"
       ],
       "materials": [
         "paint_*",
@@ -80,7 +96,15 @@
         "steer_fl",
         "door_l",
         "driver_seat",
-        "steering_wheel"
+        "steering_wheel",
+        "fx_exhaust_0_l",
+        "fx_exhaust_0_r",
+        "fx_exhaust_1_l",
+        "fx_exhaust_1_r",
+        "fx_tail_l",
+        "fx_tail_r",
+        "fx_wheel_rl",
+        "fx_wheel_rr"
       ],
       "materials": [
         "paint_*",
