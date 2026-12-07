@@ -1,0 +1,49 @@
+---
+title: Pack swap ledger
+tags:
+  - art
+  - ledger
+---
+
+# Pack swap ledger
+
+Replace Tripo and hand-scripted traffic, crowd, street props and trees with models from the purchased Poly Pro Universe pack (formerly Simpligon Universe). Integration branch `art/pack-trial`, worktree `.claude/worktrees/pack-trial`, base `499936bf`.
+
+## Decisions (2026-12-07, user)
+
+1. **Style:** adopt the pack's look (clean low-poly, realistic proportions). No reshaping toward the old chunky-toy direction. `docs/art/Art Direction.md` gets rewritten to it.
+2. **Scope:** pack for traffic, crowd, street props and trees. Buildings and roads stay generated from OSM. London-only models (black cab, double-decker, phone box, landmarks) stay ours, recoloured to match.
+3. **Traffic paint:** keep the runtime per-car tint. Blender splits each pack car's paint into a white `paint_*` material.
+4. **Traffic windows:** tinted dark, so interiors are deleted entirely.
+5. **Budgets:** raise moderately. Cars about 4–5k tris (interiors gone, wheels simplified); crowd figures about 1,500 tris (heavy outfits decimated). Check phone frame rate in the trial.
+6. **Licence:** the pack's models must not ship as plain extractable files. Before release, models go into an encrypted pack loaded by `client/src/render/assets.ts` `loadModel`. Source and derived files never go to a public place. Pack source lives in `3dmodels/package/` (gitignored).
+
+## Source facts (measured)
+
+- FBX: `3dmodels/package/src/FBX/Individual Assets/{Vehicle/Land,Characters,Props,Environment,...}`. Blend: `src/Blend/Assets.blend`. Textures: `src/Textures/T_SimpligonUniverse_0N_*.png` (FBX names them `TextureNN.png`: relink).
+- Cars: 9–12k tris; body + `_Door_FL/FR/RL/RR` (+`_Glass`), `_Trunk`, `_SteeringWheel`, `_Wheel_FL/FR/RL/RR`, `_Glass`, `_NumberPlate*`; one material `M_SimpligonUniverse_03_A` + `M_SimpligonUniverse_Glass_Vehicle`; atlas `T_SimpligonUniverse_03_*` 4096².
+- Characters: `Characters.fbx`, 40 meshes `SK_Char_*` on one 36-bone armature (spine…spine.03, neck, head, shoulder/upperarm/forearm/hand + 6 finger bones per side, pelvis/thigh/shin/foot/toe per side); 1.2–2.8k tris; 1.76 m; atlas `T_SimpligonUniverse_02_*_01`. Attachments (hair ~300 tris, beards, glasses, hats) are separate unskinned meshes.
+- Blender must run with the sandbox off (Metal detection crashes in the sandbox).
+
+7. **Texture route (lead, from design recon):** the client samples the pack's own atlases (Route A). `client/src/render/packAtlas.ts` loads `textures/pack_<vehicles|characters|props>-<1024|512>.ktx2` (UASTC). Re-baking into our 25–320 px cells would lose the pack's detail. Paint becomes a white `paint_body` material re-pointed at a white texel, so the runtime tint still works (the A–D variant textures differ in 47 % of texels, so they are no paint mask).
+
+## Open
+
+- Byte budgets (`totalBytes`, group `vehicles and characters`) will likely be exceeded; the lead raises them at merge from the workers' measured bytes.
+- London localisation of the vehicle atlas (NYC plates, US signs) after the trial is judged.
+- Encrypted model pack (licence) after the trial is judged.
+
+## Tasks
+
+| #   | Task                                                                                     | Tier  | Status            | Branch     | SHA | Next action   |
+| --- | ---------------------------------------------------------------------------------------- | ----- | ----------------- | ---------- | --- | ------------- |
+| T1  | Traffic cars (Blender + client)                                                          | opus  | dispatched        | pk/traffic |     | verify report |
+| T2  | Crowd figures (Blender + client)                                                         | opus  | dispatched        | pk/crowd   |     | verify report |
+| T3  | Street props and trees (Blender + client)                                                | opus  | dispatched        | pk/props   |     | verify report |
+| D   | Docs: Art Direction rewrite, Model Delivery, Vehicles and Characters, City and Landmarks | haiku | after T1–T3 merge |            |     |               |
+
+## Worker runs
+
+| #   | Tier  | Kind  | Task                                           | Wall time | Outcome  | Notes |
+| --- | ----- | ----- | ---------------------------------------------- | --------- | -------- | ----- |
+| 1   | haiku | recon | model contracts (traffic, crowd, trees, props) | 4 min     | accurate |       |
