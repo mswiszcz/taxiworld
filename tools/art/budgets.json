@@ -1,5 +1,5 @@
 {
-  "totalBytes": 4325376,
+  "totalBytes": 4718592,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -336,11 +336,12 @@
         "car",
         "trike",
         "traffic",
+        "pack traffic",
         "crowd figure",
         "crowd figure far",
         "crowd animation"
       ],
-      "maxBytes": 2097152
+      "maxBytes": 2949120
     },
     "character kit": {
       "families": [
