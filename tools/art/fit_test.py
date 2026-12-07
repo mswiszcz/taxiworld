@@ -462,12 +462,12 @@ class TestTops(unittest.TestCase):
         self.assertAlmostEqual(result.sleeve.raw + result.sleeve.delta, fit.arm_angle(MALE.lm), places=6)
 
     def test_sleeves_near_the_arm_are_not_turned(self):
-        result, _ = fitted("top_blazer", top(sleeve=27.0, arm=0.9))
+        result, _ = fitted("top_jacket", top(sleeve=27.0, arm=0.9))
         self.assertLessEqual(abs(result.sleeve.raw - fit.arm_angle(MALE.lm)), fit.SLEEVE_TOLERANCE)
         self.assertEqual(result.sleeve.delta, 0.0)
 
     def test_a_long_sleeve_reaches_the_wrist(self):
-        result, moved = fitted("top_blazer", top(arm=0.6))
+        result, moved = fitted("top_jacket", top(arm=0.6))
         bones = {bone.name: bone for bone in core.skeleton(MALE.lm)}
         wrist = sum(core.length(core.sub(bones[b].tail, bones[b].head)) for b in ("upper_arm_l", "forearm_l"))
         reach = [fit.arm_reach(p, result.sleeve) for p in moved if fit.sleeve_share(p, result.sleeve) >= 1.0]
@@ -483,7 +483,7 @@ class TestTops(unittest.TestCase):
         self.assertEqual(result.sleeve.stretch, 1.0)
 
     def test_a_sleeve_is_centred_on_the_arm(self):
-        result, moved = fitted("top_blazer", top(arm=0.6))
+        result, moved = fitted("top_jacket", top(arm=0.6))
         elbow = core.length(core.sub(*[(b.tail, b.head) for b in core.skeleton(MALE.lm) if b.name == "upper_arm_l"][0]))
         span = (fit.UPPER_ARM[0] * elbow, fit.UPPER_ARM[1] * elbow)
         garment = fit.arm_middle(moved, result.sleeve, span)
@@ -1103,6 +1103,35 @@ class TestRefusals(unittest.TestCase):
             (pieces["hair_x"]["raw"], pieces["hair_x"]["steps"]),
             ("def", [{"step": "scalp"}]),
         )
+
+
+class TestWrists(unittest.TestCase):
+    def past(self, point):
+        return [core.dot(core.sub(point, joint), along) > 0 for joint, along in fit.wrists(MALE.lm)]
+
+    def test_a_hand_tip_lies_past_its_own_wrist_only(self):
+        bones = {bone.name: bone for bone in core.skeleton(MALE.lm)}
+        self.assertEqual(self.past(bones["hand_l"].tail), [True, False])
+        self.assertEqual(self.past(bones["hand_r"].tail), [False, True])
+
+    def test_an_elbow_and_the_chest_lie_before_both(self):
+        bones = {bone.name: bone for bone in core.skeleton(MALE.lm)}
+        for point in (bones["forearm_l"].head, bones["forearm_r"].head, bones["chest"].head):
+            self.assertEqual(self.past(point), [False, False])
+
+
+class TestOnArm(unittest.TestCase):
+    def test_the_arms_are_arms(self):
+        bones = {bone.name: bone for bone in core.skeleton(MALE.lm)}
+        for name in ("forearm_l", "forearm_r", "hand_l", "hand_r"):
+            self.assertTrue(fit.on_arm(bones[name].tail, MALE.lm), name)
+
+    def test_the_trunk_and_wide_hips_are_not(self):
+        lm = MALE.lm
+        for side in (1, -1):
+            hip = (lm.cx, lm.cy + side * 1.3 * lm.shoulder_y, lm.hip)
+            self.assertFalse(fit.on_arm(hip, lm))
+        self.assertFalse(fit.on_arm((lm.cx, lm.cy, lm.shoulder), lm))
 
 
 if __name__ == "__main__":

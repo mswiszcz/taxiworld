@@ -464,17 +464,11 @@ def top_hoodie(bm):
     cube(bm, (front(0.035), 0, 0.82), (0.03, 0.2, 0.11))
 
 
-def top_bomber(bm):
+def top_jacket(bm):
     torso(bm, 0.74, 1.34, pad=0.04, bevel=0.05)
     tube(bm, (0, 0, 0.69), (0, 0, 0.76), 1.0, segments=10, squash=(front(0.04), MALE.torso[1] + 0.03))
     tube(bm, (0, 0, NECK_Z - 0.01), (0, 0, NECK_Z + 0.06), MALE.neck + 0.03, segments=10)
     sleeves(bm, 0.33, 0.028, cuff=0.018)
-
-
-def top_crop_jacket(bm):
-    torso(bm, 1.0, 1.34, pad=0.025)
-    collar(bm, spread=0.075)
-    sleeves(bm, 0.36, 0.021)
 
 
 def top_crop_star(bm):
@@ -483,34 +477,11 @@ def top_crop_star(bm):
     fan(bm, star(), 0.02, facing_front((front(0.02), 0, 1.15), 0.07))
 
 
-def top_blazer(bm):
-    torso(bm, 0.64, 1.34, pad=0.025, bevel=0.02)
-    for sign in (1, -1):
-        cube(bm, (0, sign * (MALE.torso[1] + 0.02), NECK_Z - 0.01), (2 * front(0.0), 0.1, 0.06))
-        cube(bm, (front(0.03), sign * 0.055, 1.18), (0.02, 0.06, 0.22), Matrix.Rotation(sign * math.radians(18), 4, "X"))
-    sleeves(bm, 0.37, 0.017)
-
-
-def top_tweed_jacket(bm):
-    torso(bm, 0.66, 1.34, pad=0.03, bevel=0.02)
-    band_around(bm, 0.88, 0.04)
-    for sign in (1, -1):
-        cube(bm, (front(0.035), sign * 0.09, 0.78), (0.03, 0.09, 0.09))
-    tube(bm, (0, 0, NECK_Z - 0.01), (0, 0, NECK_Z + 0.09), MALE.neck + 0.02, segments=10)
-    sleeves(bm, 0.36, 0.019)
-
-
 def top_hivis(bm):
     torso(bm, 0.74, 1.3, pad=0.03, bevel=0.02)
     for z in (0.89, 1.06):
         band_around(bm, z, 0.035)
     straps(bm, half_y=0.13)
-
-
-def top_oxford(bm):
-    torso(bm, 0.74, 1.34, pad=0.015, bevel=0.02)
-    collar(bm, spread=0.045, inset=0.0)
-    sleeves(bm, 0.37, 0.013, cuff=0.023)
 
 
 def waist(bm):
@@ -685,13 +656,9 @@ PIECES = {
         top_tank,
         top_open_shirt,
         top_hoodie,
-        top_bomber,
-        top_crop_jacket,
+        top_jacket,
         top_crop_star,
-        top_blazer,
-        top_tweed_jacket,
         top_hivis,
-        top_oxford,
         bottom_jeans,
         bottom_chinos,
         bottom_denim_shorts,

@@ -11,7 +11,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
-import { FACE_PRESETS, PERSONA_PIECE_IDS } from "../../shared/src/persona.ts";
+import { FACE_PRESETS, PERSONA_PIECE_IDS, pieceModel } from "../../shared/src/persona.ts";
 import { checkModels, describeModel, type Budgets, type ModelReport } from "./budget.ts";
 
 const FIXTURES = new URL("intake_fixtures/", import.meta.url);
@@ -42,9 +42,11 @@ function skinned(scene: Object3D): SkinnedMesh {
 
 function extent(scene: Object3D): Box3 {
   const box = new Box3();
+  scene.updateMatrixWorld(true);
   for (const mesh of skinnedMeshes(scene)) {
-    const position = mesh.geometry.getAttribute("position") as BufferAttribute;
-    box.union(new Box3().setFromBufferAttribute(position));
+    mesh.skeleton.update();
+    mesh.computeBoundingBox();
+    box.union(mesh.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
   }
   return box;
 }
@@ -93,7 +95,7 @@ function moves(mesh: SkinnedMesh, key: string): boolean {
 }
 
 describe("intake queue", () => {
-  it("lists every persona piece", () => {
+  it("lists every persona piece's model", () => {
     const listed = execFileSync(
       "python3",
       [
@@ -102,7 +104,9 @@ describe("intake queue", () => {
       ],
       { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" },
     );
-    expect([...(JSON.parse(listed) as string[])].sort()).toEqual([...PERSONA_PIECE_IDS].sort());
+    expect([...(JSON.parse(listed) as string[])].sort()).toEqual(
+      [...new Set(PERSONA_PIECE_IDS.map(pieceModel))].sort(),
+    );
   });
 });
 
@@ -113,7 +117,7 @@ describe("intake output", () => {
       (await load("body_base_female.glb")).report,
       (await load("hair_neat.glb")).report,
       (await load("hair_neat_f.glb")).report,
-      (await load("top_bomber.glb")).report,
+      (await load("top_jacket.glb")).report,
       (await load("top_two_colour.glb")).report,
       (await load("ped_casual_man.glb")).report,
       (await load("ped_casual_man_far.glb")).report,
@@ -235,7 +239,7 @@ describe("intake output", () => {
     });
 
     it("with long sleeves, weights both arms", async () => {
-      const top = skinned((await load("top_bomber.glb")).gltf.scene);
+      const top = skinned((await load("top_jacket.glb")).gltf.scene);
       const joints = top.geometry.getAttribute("skinIndex");
       const weights = top.geometry.getAttribute("skinWeight");
       const used = new Set<string>();

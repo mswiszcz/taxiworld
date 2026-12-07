@@ -8,6 +8,7 @@ import dataclasses
 import fnmatch
 import json
 import math
+import os
 import statistics
 import struct
 from dataclasses import dataclass
@@ -117,15 +118,11 @@ QUEUE = {
     "top": [
         "top_tshirt",
         "top_open_shirt",
-        "top_crop_jacket",
-        "top_bomber",
         "top_tank",
         "top_hoodie",
         "top_crop_star",
-        "top_blazer",
-        "top_tweed_jacket",
         "top_hivis",
-        "top_oxford",
+        "top_jacket",
     ],
     "bottom": ["bottom_jeans", "bottom_cargo", "bottom_chinos", "bottom_denim_shorts", "bottom_pleated_skirt"],
     "shoes": ["shoes_lightning", "shoes_sneakers", "shoes_dress", "shoes_boots"],
@@ -163,6 +160,14 @@ FAMILY_OF_KIND = {
     "animal": "animal",
     "ped": "crowd figure",
 }
+
+SKINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared", "src", "skins.json")
+with open(SKINS_PATH) as skins_file:
+    SKINS = json.load(skins_file)
+PAINTED = (SKINS["model"],)
+SKIN_SIZE = (1024, 2048)
+SKIN_PAD = 6
+SIDE_ROUNDS = 3
 
 PIECE_KINDS = tuple(kind for kind in KINDS if kind not in ("body", "animal", "ped"))
 
@@ -377,8 +382,15 @@ class Slot:
 
 
 def atlas_slots(atlas):
-    """name -> Slot for every asset of `atlas`, packed in shelves of descending cell size."""
-    entries = [(KINDS[kind].cell, name) for kind, names in QUEUE.items() if KINDS[kind].atlas == atlas for name in names]
+    """name -> Slot for every asset of `atlas`, packed in shelves of descending cell size. A `PAINTED` asset has no
+    cell: its texture is a row of the skin sheet."""
+    entries = [
+        (KINDS[kind].cell, name)
+        for kind, names in QUEUE.items()
+        if KINDS[kind].atlas == atlas
+        for name in names
+        if name not in PAINTED
+    ]
     slots, x, y, shelf = {}, 0, 0, 0
     for size, name in sorted(entries, key=lambda entry: -entry[0]):
         if x + size > ATLAS_SIZE:
@@ -392,7 +404,34 @@ def atlas_slots(atlas):
 
 
 def slot_for(name):
-    return atlas_slots(KINDS[kind_of(name)].atlas)[name]
+    return atlas_slots(KINDS[kind_of(name)].atlas).get(name)
+
+
+def skin_sides(normals, links, rounds=SIDE_ROUNDS):
+    """1 (front) or -1 (back) per face of a painted piece: the sign of x of its normal after `rounds` of averaging
+    with the faces it shares an edge with. `normals` are area-weighted, `links` the neighbours of each face. Decided
+    face by face, the seam between the front and the back painting zigzags wherever the surface runs edge-on, under
+    the arms and along the sleeves; averaged, it is one line round the silhouette."""
+    smooth = [tuple(normal) for normal in normals]
+    for _ in range(rounds):
+        smooth = [
+            tuple(sum(values) for values in zip(normals[i], *(smooth[j] for j in links[i]))) for i in range(len(smooth))
+        ]
+    return [1 if normal[0] >= 0 else -1 for normal in smooth]
+
+
+def skin_uv(point, side, lows, highs):
+    """Where a point of a painted piece lies in its row of the skin sheet, u and v from 0 to 1 with v upward: the
+    front view on the left half and the back view on the right, each as a camera straight ahead of it sees the piece,
+    its bounds `SKIN_PAD` texels inside the half."""
+    cell = (SKIN_SIZE[0] / 2, SKIN_SIZE[1] / SKINS["rows"])
+    pad = (SKIN_PAD / cell[0], SKIN_PAD / cell[1])
+    across = (point[1] - lows[1]) / (highs[1] - lows[1])
+    up = (point[2] - lows[2]) / (highs[2] - lows[2])
+    if side < 0:
+        across = 1 - across
+    u = pad[0] + across * (1 - 2 * pad[0])
+    return ((u if side > 0 else 1 + u) / 2, pad[1] + up * (1 - 2 * pad[1]))
 
 
 Vec = tuple

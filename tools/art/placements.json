@@ -59,6 +59,97 @@
     }
   },
   "pieces": {
+    "beard_braid": {
+      "raw": "7c8763d473fb",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.975707, 1.282612, 2.242974],
+          "offset": [0.446779, 0.0, -1.338641]
+        }
+      ],
+      "steps": []
+    },
+    "beard_chin": {
+      "raw": "77814d5b643c",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0, 0, 0],
+          "scale": [0.322655, 0.424144, 0.741724],
+          "offset": [0.511311, 0, -1.190297]
+        }
+      ],
+      "steps": []
+    },
+    "beard_full": {
+      "raw": "986ce6b53d47",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.75243, 0.989104, 1.729701],
+          "offset": [0.388703, 0.0, -0.960363]
+        }
+      ],
+      "steps": []
+    },
+    "beard_goatee": {
+      "raw": "ee25f5e791c5",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.354921, 0.466558, 0.815896],
+          "offset": [0.543576, 0.0, -0.990031]
+        }
+      ],
+      "steps": []
+    },
+    "beard_long": {
+      "raw": "4a1bad334156",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.865295, 1.137469, 1.989156],
+          "offset": [0.414515, 0.0, -1.212549]
+        }
+      ],
+      "steps": []
+    },
+    "beard_moustache": {
+      "raw": "ade3f9869311",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0, 0, 0],
+          "scale": [0.35492, 0.466558, 0.815897],
+          "offset": [0.543576, 0, -0.67109]
+        }
+      ],
+      "steps": []
+    },
+    "beard_short": {
+      "raw": "9262b03f1051",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "skull",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.780824, 1.026429, 1.794972],
+          "offset": [0.388702, 0.0, -0.856521]
+        }
+      ],
+      "steps": []
+    },
     "bottom_cargo": {
       "raw": "2ab670a2e669",
       "facing": "+X",
@@ -519,66 +610,6 @@
       ],
       "steps": []
     },
-    "top_blazer": {
-      "raw": "e349f7a5f9a2",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "torso",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [2.888325, 2.284444, 1.452619],
-          "offset": [0.037595, 2.8e-5, 0.492107]
-        }
-      ],
-      "steps": [
-        {
-          "step": "sleeves"
-        },
-        {
-          "step": "push"
-        }
-      ]
-    },
-    "top_bomber": {
-      "raw": "813966b63b32",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "torso",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [3.100879, 2.454581, 1.560804],
-          "offset": [0.01046, -0.001082, 0.457109]
-        }
-      ],
-      "steps": [
-        {
-          "step": "sleeves"
-        },
-        {
-          "step": "push"
-        }
-      ]
-    },
-    "top_crop_jacket": {
-      "raw": "0f0afe7ef3a0",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "torso",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [3.641651, 2.649236, 1.68458],
-          "offset": [0.031482, -0.001908, 0.437159]
-        }
-      ],
-      "steps": [
-        {
-          "step": "sleeves"
-        },
-        {
-          "step": "push"
-        }
-      ]
-    },
     "top_crop_star": {
       "raw": "7d6b45056d92",
       "facing": "+X",
@@ -643,6 +674,31 @@
         }
       ]
     },
+    "top_jacket": {
+      "raw": "8d0b18ddab69",
+      "facing": "+X",
+      "parts": [
+        {
+          "anchor": "torso",
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.427082, 2.715475, 1.7267],
+          "offset": [-0.059313, -0.001292, 0.316889]
+        }
+      ],
+      "steps": [
+        {
+          "step": "sleeves"
+        },
+        {
+          "step": "push",
+          "hands": false,
+          "layer": 0.012
+        },
+        {
+          "step": "smooth"
+        }
+      ]
+    },
     "top_open_shirt": {
       "raw": "915707e99bb4",
       "facing": "+X",
@@ -652,26 +708,6 @@
           "rotation": [0.0, 0.0, 0.0],
           "scale": [2.613145, 1.988104, 1.264184],
           "offset": [-0.027595, -0.000495, 0.435147]
-        }
-      ],
-      "steps": [
-        {
-          "step": "sleeves"
-        },
-        {
-          "step": "push"
-        }
-      ]
-    },
-    "top_oxford": {
-      "raw": "cf40fd264325",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "torso",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [3.158389, 2.428917, 1.544485],
-          "offset": [0.011474, -0.000509, 0.487572]
         }
       ],
       "steps": [
@@ -722,117 +758,6 @@
           "step": "push"
         }
       ]
-    },
-    "top_tweed_jacket": {
-      "raw": "26e2347947db",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "torso",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [2.954442, 2.15386, 1.369584],
-          "offset": [0.011702, 0.000513, 0.502829]
-        }
-      ],
-      "steps": [
-        {
-          "step": "sleeves"
-        },
-        {
-          "step": "push"
-        }
-      ]
-    },
-    "beard_moustache": {
-      "raw": "ade3f9869311",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0, 0, 0],
-          "scale": [0.35492, 0.466558, 0.815897],
-          "offset": [0.543576, 0, -0.67109]
-        }
-      ],
-      "steps": []
-    },
-    "beard_goatee": {
-      "raw": "ee25f5e791c5",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [0.354921, 0.466558, 0.815896],
-          "offset": [0.543576, 0.0, -0.990031]
-        }
-      ],
-      "steps": []
-    },
-    "beard_chin": {
-      "raw": "77814d5b643c",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0, 0, 0],
-          "scale": [0.322655, 0.424144, 0.741724],
-          "offset": [0.511311, 0, -1.190297]
-        }
-      ],
-      "steps": []
-    },
-    "beard_short": {
-      "raw": "9262b03f1051",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [0.780824, 1.026429, 1.794972],
-          "offset": [0.388702, 0.0, -0.856521]
-        }
-      ],
-      "steps": []
-    },
-    "beard_full": {
-      "raw": "986ce6b53d47",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [0.75243, 0.989104, 1.729701],
-          "offset": [0.388703, 0.0, -0.960363]
-        }
-      ],
-      "steps": []
-    },
-    "beard_long": {
-      "raw": "4a1bad334156",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [0.865295, 1.137469, 1.989156],
-          "offset": [0.414515, 0.0, -1.212549]
-        }
-      ],
-      "steps": []
-    },
-    "beard_braid": {
-      "raw": "7c8763d473fb",
-      "facing": "+X",
-      "parts": [
-        {
-          "anchor": "skull",
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [0.975707, 1.282612, 2.242974],
-          "offset": [0.446779, 0.0, -1.338641]
-        }
-      ],
-      "steps": []
     }
   }
 }

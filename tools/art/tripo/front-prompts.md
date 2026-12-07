@@ -218,26 +218,6 @@ Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered 
 Framing: exactly one object, one view only: a straight-on FRONT view, true orthographic with no perspective, camera at the object's mid-height. The whole object is visible, centred, filling about 80% of the frame with an even margin all round. Plain flat light-grey (#E6E6E6) background, even neutral lighting, no cast shadow, no floor or ground plane, no scenery, no props, no labels, no captions, no grid, no border, no watermark.
 ```
 
-### `top_crop_jacket` · portrait 2:3
-
-```text
-Subject: a separate clothing piece: the taxi driver's jacket: a cropped, waist-length long-sleeved jacket worn open, bright yellow, with a stand-up collar, a band of bold black-and-white chequerboard squares around each upper sleeve, dark ribbed cuffs and hem, over a plain white crew-neck t-shirt that shows in the gap down the front. It is shown completely on its own, floating in exactly the shape it takes when worn by a toy-proportioned 1.75 m character standing in a neutral A-pose (arms straight, about 35 degrees out from the body), but with NO body, head, neck, arms, legs, hands or skin anywhere: every opening is hollow and shows only a dark inside or the background. Symmetrical, facing the viewer, hanging straight with no wind and no dramatic folds. Large clean colour areas with simple trim, so the main colour can be tinted in the game.
-
-Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered like a professional 3D model sheet. Faceted geometry with crisp bevelled edges and clean secondary detail, large clear colour blocks instead of fine print or tiny patterns. Soft studio key light, gentle gradients and soft ambient occlusion in the creases, slight gloss on paint, plastic and glass. Saturated, vibrant, cheerful palette. Not photorealistic, not flat vector art, not voxel or blocky cube style, not clay.
-
-Framing: exactly one object, one view only: a straight-on FRONT view, true orthographic with no perspective, camera at the object's mid-height. The whole object is visible, centred, filling about 80% of the frame with an even margin all round. Plain flat light-grey (#E6E6E6) background, even neutral lighting, no cast shadow, no floor or ground plane, no scenery, no props, no labels, no captions, no grid, no border, no watermark.
-```
-
-### `top_bomber` · portrait 2:3
-
-```text
-Subject: a separate clothing piece: a bomber jacket worn zipped halfway, in one main olive-green colour, with a ribbed stand-up collar, ribbed cuffs and a ribbed waistband in a darker tone, slightly puffy sleeves and a small sleeve pocket, with a plain white t-shirt collar showing at the neck. It is shown completely on its own, floating in exactly the shape it takes when worn by a toy-proportioned 1.75 m character standing in a neutral A-pose (arms straight, about 35 degrees out from the body), but with NO body, head, neck, arms, legs, hands or skin anywhere: every opening is hollow and shows only a dark inside or the background. Symmetrical, facing the viewer, hanging straight with no wind and no dramatic folds. Large clean colour areas with simple trim, so the main colour can be tinted in the game.
-
-Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered like a professional 3D model sheet. Faceted geometry with crisp bevelled edges and clean secondary detail, large clear colour blocks instead of fine print or tiny patterns. Soft studio key light, gentle gradients and soft ambient occlusion in the creases, slight gloss on paint, plastic and glass. Saturated, vibrant, cheerful palette. Not photorealistic, not flat vector art, not voxel or blocky cube style, not clay.
-
-Framing: exactly one object, one view only: a straight-on FRONT view, true orthographic with no perspective, camera at the object's mid-height. The whole object is visible, centred, filling about 80% of the frame with an even margin all round. Plain flat light-grey (#E6E6E6) background, even neutral lighting, no cast shadow, no floor or ground plane, no scenery, no props, no labels, no captions, no grid, no border, no watermark.
-```
-
 ### `top_tank` · portrait 2:3
 
 ```text

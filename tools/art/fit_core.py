@@ -1206,6 +1206,29 @@ def held_front(kind, body):
     return back + depth
 
 
+SPARED_FOREARM = 0.25
+
+
+def wrists(lm):
+    """(joint, direction down the arm) per side: a point lies past the joint when it is further along that direction,
+    the forearm's own. The joint sits `SPARED_FOREARM` of the forearm above the wrist, where the arm starts to widen
+    into the hand."""
+    bones = {bone.name: bone for bone in core.skeleton(lm)}
+    spared = []
+    for side in core.SIDES:
+        elbow, wrist = bones[f"forearm_{side}"].head, bones[f"forearm_{side}"].tail
+        spared.append((core.lerp(wrist, elbow, SPARED_FOREARM), core.unit(core.sub(wrist, elbow))))
+    return tuple(spared)
+
+
+def on_arm(point, lm):
+    """Whether a skin point belongs to an arm: beyond the plane through the shoulder that halves the angle between the
+    upper arm and the trunk (`core.on_limb_side`). The hips, even wide ones, lie on the trunk's side of it."""
+    return any(
+        core.on_limb_side(point, bone, core.DOWN) for bone in core.skeleton(lm) if bone.name.startswith("upper_arm_")
+    )
+
+
 def pushes(depths, near, height):
     """How far each vertex of a fitted piece moves out along the body's normal. A vertex less than `CLEARANCE` of
     the height outside the skin (or under it: `depths` are signed, negative under the skin) needs to reach that

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import skins from "./skins.json" with { type: "json" };
 
 export const PERSONA_BODIES = ["male", "female"] as const;
 export type PersonaBody = (typeof PERSONA_BODIES)[number];
@@ -65,6 +66,18 @@ export const PERSONA_PIECE_IDS = [
   "gloves_fingerless",
 ] as const;
 export type PersonaPieceId = (typeof PERSONA_PIECE_IDS)[number];
+
+export const SKIN_SHEET = skins.sheet;
+export const SKIN_ROWS = skins.rows;
+
+export function pieceSkin(piece: PersonaPieceId): number | undefined {
+  const row = (skins.pieces as readonly string[]).indexOf(piece);
+  return row < 0 ? undefined : row;
+}
+
+export function pieceModel(piece: PersonaPieceId): string {
+  return pieceSkin(piece) === undefined ? piece : skins.model;
+}
 
 type TraitRow = readonly [piece: PersonaPieceId, name: string, price: number];
 type ClothRow = readonly [

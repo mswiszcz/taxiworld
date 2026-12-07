@@ -43,6 +43,7 @@ POKE_REACH = 0.04
 PUSH_ROUNDS = 3
 REFINE_ROUNDS = 4
 LONGEST_EDGE = 0.015
+SMOOTH_ROUNDS = 4
 BRIM_THICKNESS = 0.008
 LINING_DISTANCE = 0.15
 WELD = 1e-5
@@ -277,17 +278,25 @@ def refine(piece, longest):
     piece.data.update()
 
 
-def push_out(piece, body, height, front, top=math.inf):
+def push_out(piece, body, height, front, top=math.inf, spared=(), layer=0.0, lm=None):
     """Every vertex of the piece moved by `fit_core.pushes` along the body's normal averaged over the skin within
     `SMOOTHING` of the height of its nearest skin point, a smooth field, so neighbouring vertices move alike. Returns
-    the largest move. Vertices ahead of `front` (x) or above `top` (z) neither move nor need to. Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
+    the largest move. Vertices ahead of `front` (x) or above `top` (z) neither move nor need to, and neither does one
+    whose nearest skin lies past a `spared` joint ((joint, direction) pairs: the hands past the wrists). `layer`, a
+    share of the height, is room kept for a garment worn under the piece: the skin counts as that much further out, except on the
+    arms (`fit_core.on_arm` with the landmarks `lm`). Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
     direction, and a move stretches the faces around it, so `main` refines and pushes up to `PUSH_ROUNDS` times, each
     round measured afresh."""
     tree = bvh(body)
     vertices = piece.data.vertices
     nearest = [tree.find_nearest(v.co) for v in vertices]
     depths = [
-        (v.co - hit[0]).dot(hit[1]) if hit[0] is not None and v.co.x <= front and v.co.z <= top else math.inf
+        (v.co - hit[0]).dot(hit[1]) - (layer * height if layer and not fit_core.on_arm(tuple(hit[0]), lm) else 0.0)
+        if hit[0] is not None
+        and v.co.x <= front
+        and v.co.z <= top
+        and not any((hit[0] - Vector(joint)).dot(Vector(along)) > 0 for joint, along in spared)
+        else math.inf
         for v, hit in zip(vertices, nearest, strict=True)
     ]
     index = KDTree(len(vertices))
@@ -535,16 +544,21 @@ class Context:
     notes: list = dataclasses.field(default_factory=list)
 
 
-def push(piece, ctx, below=None):
+def push(piece, ctx, below=None, hands=True, layer=0.0):
     """Step `push`: the piece refined and pushed clear of the skin (`push_out`) up to `PUSH_ROUNDS` times. With
     `below`, the name of a body landmark height (long hair: `neck_top`), only what lies below it moves or counts: the
-    locks over the shoulders, while the shell over the skull keeps its shape over the scalp."""
+    locks over the shoulders, while the shell over the skull keeps its shape over the scalp. Without `hands` the skin
+    past `fit_core.wrists` pushes nothing: a cuff that ends on the wrist keeps its round opening instead of being
+    flared and crumpled by the wider hand. `layer`, a share of the body's height, keeps that much more room over the
+    skin everywhere but on the arms: a jacket's hem then sits outside the trousers instead of under their
+    waistband, and its sleeves stay as slim as they were."""
     lm = ctx.body.lm
     top = getattr(lm, below) if below else math.inf
+    spared = () if hands else fit_core.wrists(lm)
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
         refine(piece, LONGEST_EDGE * lm.height)
-        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body), top)
+        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body), top, spared, layer, lm)
         margin = max(margin, move)
         if move == 0.0:
             break
@@ -566,6 +580,22 @@ def sleeves(piece, ctx):
         f"sleeves {sleeve.raw:.0f} deg turned by {sleeve.delta:+.0f}, stretched x{sleeve.stretch:.2f}, moved "
         f"{1000 * sleeve.shift[0]:+.0f},{1000 * sleeve.shift[1]:+.0f} mm"
     )
+    return piece
+
+
+def smoothed(piece, ctx, rounds=SMOOTH_ROUNDS):
+    """Step `smooth`: the piece's surface relaxed `rounds` times, each vertex moved halfway to the middle of its
+    neighbours, the open rims (hem, cuffs, neckline) left where they are. After a push that leaves a thin sleeve
+    lumpy, since each vertex was moved off the arm by its own need."""
+    mesh = bmesh.new()
+    mesh.from_mesh(piece.data)
+    inner = [v for v in mesh.verts if not v.is_boundary]
+    for _ in range(rounds):
+        bmesh.ops.smooth_vert(mesh, verts=inner, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    mesh.to_mesh(piece.data)
+    mesh.free()
+    piece.data.update()
+    ctx.notes.append(f"smoothed {rounds} times")
     return piece
 
 
@@ -1181,6 +1211,7 @@ STEPS = {
     "sleeves": sleeves,
     "legs": legs,
     "push": push,
+    "smooth": smoothed,
     "hands": hands,
 }
 

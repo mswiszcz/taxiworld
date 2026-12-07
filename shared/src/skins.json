@@ -1,0 +1,6 @@
+{
+  "model": "top_jacket",
+  "sheet": "character_jackets",
+  "rows": 6,
+  "pieces": ["top_blazer", "top_bomber", "top_crop_jacket", "top_tweed_jacket", "top_oxford"]
+}

@@ -247,6 +247,49 @@ class TestAtlas(unittest.TestCase):
         self.assertGreater(core.slot_for("body_base_male").size, core.slot_for("hair_neat").size)
 
 
+class TestPaintedPiece(unittest.TestCase):
+    LOWS, HIGHS = (-0.2, -0.5, 0.8), (0.2, 0.5, 1.4)
+
+    def test_a_painted_piece_has_no_atlas_cell(self):
+        for name in core.PAINTED:
+            self.assertIsNone(core.slot_for(name))
+            self.assertNotIn(name, core.atlas_slots("character_kit"))
+
+    def test_every_skin_has_a_row(self):
+        self.assertLessEqual(len(core.SKINS["pieces"]), core.SKINS["rows"])
+
+    def test_a_face_takes_the_side_it_looks_to(self):
+        self.assertEqual(core.skin_sides([(1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)], [[], []]), [1, -1])
+
+    def test_with_an_edge_on_face_among_front_faces_it_joins_them(self):
+        normals = [(1.0, 0.0, 0.0), (-0.05, 1.0, 0.0), (1.0, 0.0, 0.0)]
+        self.assertEqual(core.skin_sides(normals, [[1], [0, 2], [1]]), [1, 1, 1])
+
+    def test_with_a_large_back_face_small_front_neighbours_do_not_turn_it(self):
+        normals = [(0.1, 0.0, 0.0), (-5.0, 0.0, 0.0), (0.1, 0.0, 0.0)]
+        self.assertEqual(core.skin_sides(normals, [[1], [0, 2], [1]])[1], -1)
+
+    def test_the_front_lies_in_the_left_half_and_the_back_in_the_right(self):
+        point = (0.0, 0.2, 1.0)
+        self.assertLess(core.skin_uv(point, 1, self.LOWS, self.HIGHS)[0], 0.5)
+        self.assertGreater(core.skin_uv(point, -1, self.LOWS, self.HIGHS)[0], 0.5)
+
+    def test_the_back_is_mirrored_as_seen_from_behind(self):
+        left, right = (0.0, 0.4, 1.0), (0.0, -0.4, 1.0)
+        self.assertGreater(core.skin_uv(left, 1, self.LOWS, self.HIGHS)[0], core.skin_uv(right, 1, self.LOWS, self.HIGHS)[0])
+        self.assertLess(core.skin_uv(left, -1, self.LOWS, self.HIGHS)[0], core.skin_uv(right, -1, self.LOWS, self.HIGHS)[0])
+
+    def test_the_bounds_stay_a_padding_inside_their_half(self):
+        pad_u = core.SKIN_PAD / core.SKIN_SIZE[0]
+        pad_v = core.SKIN_PAD / (core.SKIN_SIZE[1] / core.SKINS["rows"])
+        for side, first in ((1, 0.0), (-1, 0.5)):
+            corners = [core.skin_uv(p, side, self.LOWS, self.HIGHS) for p in (self.LOWS, self.HIGHS)]
+            self.assertAlmostEqual(min(u for u, _ in corners), first + pad_u)
+            self.assertAlmostEqual(max(u for u, _ in corners), first + 0.5 - pad_u)
+            self.assertAlmostEqual(min(v for _, v in corners), pad_v)
+            self.assertAlmostEqual(max(v for _, v in corners), 1 - pad_v)
+
+
 class TestLandmarks(unittest.TestCase):
     def test_the_figure_is_fitted_on_its_proportions(self):
         lm = core.fit_landmarks(mannequin())
@@ -477,7 +520,7 @@ class TestPieceFit(unittest.TestCase):
             shoulder = (0.0, sign * 0.19, 1.33)
             direction = (0.0, sign * math.sin(math.radians(35)), -math.cos(math.radians(35)))
             top += tube(shoulder, core.add(shoulder, core.mul(direction, reach)), 0.065)
-        return core.fit_problems("top_oxford", "top", top, self.lm)
+        return core.fit_problems("top_jacket", "top", top, self.lm)
 
     def test_sleeves_to_the_wrists_fit(self):
         self.assertEqual(self.sleeved(0.48), [])

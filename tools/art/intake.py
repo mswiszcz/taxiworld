@@ -786,6 +786,29 @@ def tinted(low, image, slot, kind):
     return {kind: core.zone_colour(faces, zones, kind)}
 
 
+def projected(low, material):
+    """A painted piece (`core.PAINTED`) laid into its row of the skin sheet: every face takes the front or the back
+    view (`core.skin_sides`) and its corners the UVs of that view (`core.skin_uv`), all on the one tinted material.
+    Nothing is baked: the row's paintings come from `skins.py`."""
+    mesh = low.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.faces.ensure_lookup_table()
+    normals = [tuple(face.normal * face.calc_area()) for face in bm.faces]
+    links = [sorted({other.index for edge in face.edges for other in edge.link_faces if other is not face}) for face in bm.faces]
+    bm.free()
+    sides = core.skin_sides(normals, links)
+    lows, highs = core.bounds([tuple(v.co) for v in mesh.vertices])
+    for layer in list(mesh.uv_layers):
+        mesh.uv_layers.remove(layer)
+    uvs = mesh.uv_layers.new(name="UVMap").data
+    for polygon, side in zip(mesh.polygons, sides, strict=True):
+        for i in polygon.loop_indices:
+            uvs[i].uv = core.skin_uv(tuple(mesh.vertices[mesh.loops[i].vertex_index].co), side, lows, highs)
+    mesh.materials.clear()
+    mesh.materials.append(plain(material, "#FFFFFF"))
+
+
 def halves(low, count):
     """The joined `low` cut back into its first `count` faces and the rest, as two objects."""
     rest = low.copy()
@@ -942,12 +965,16 @@ def main():
     if piece and low is None:
         print(f"intake: {name} does not collapse to the budget welded: decimated with Tripo's split seams")
     low = low or decimated(high, budget["trisPerRoot"] - face_tris, "low")
-    image, atlas_path = load_atlas(args.source, spec.atlas, slot)
-    unwrap(low, slot, *((CROWD_ANGLE, CROWD_PAD) if piece else ()))
-    height = max(v.co.z for v in low.data.vertices) - min(v.co.z for v in low.data.vertices)
-    bake(low, high, image, extrusion=0.012 * height)
+    image, zones = None, None
+    if name in core.PAINTED:
+        projected(low, spec.material)
+    else:
+        image, atlas_path = load_atlas(args.source, spec.atlas, slot)
+        unwrap(low, slot, *((CROWD_ANGLE, CROWD_PAD) if piece else ()))
+        height = max(v.co.z for v in low.data.vertices) - min(v.co.z for v in low.data.vertices)
+        bake(low, high, image, extrusion=0.012 * height)
+        zones = tinted(low, image, slot, spec.material) if piece else None
     bpy.data.objects.remove(high)
-    zones = tinted(low, image, slot, spec.material) if piece else None
 
     tag_face_parts(parts)
     select_only(low, *parts, active=low)
@@ -993,12 +1020,12 @@ def main():
             written.append(export_checked(root, f"{name}_f", models, scratch, family, core.FIT_AUTO, zones, piece))
         else:
             print(f"intake: {name}_f.glb is hand-fitted: kept (deliver with --body female to replace it, or delete it to refit)")
-    moves = stage_atlas(image, atlas_path, os.path.join(args.out, "textures") if shipped else None, scratch)
+    moves = stage_atlas(image, atlas_path, os.path.join(args.out, "textures") if shipped else None, scratch) if image else []
     publish([*written, *moves], scratch)
     for _, path in written:
         print(
             f"intake: {os.path.basename(path)} {triangles(root)} tris ({family} budget {budget['trisPerRoot']}), "
-            f"{os.path.getsize(path)} bytes, atlas slot {slot}"
+            f"{os.path.getsize(path)} bytes, {f'atlas slot {slot}' if slot else 'skin sheet row'}"
         )
     if keys:
         print(f"intake: shape keys {', '.join(keys)}")

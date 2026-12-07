@@ -10,6 +10,8 @@ import {
   defaultPersona,
   encodePersona,
   ownsItem,
+  pieceModel,
+  pieceSkin,
   personaSchema,
   randomPersona,
   sanitisePersona,
@@ -310,6 +312,31 @@ describe("ownsItem", () => {
 
   it.each(FREE_BEARDS)("with %s and no purchases is true", (beard) => {
     expect(ownsItem(beard, NONE)).toBe(true);
+  });
+});
+
+describe("pieceModel", () => {
+  const JACKETS = [
+    "top_blazer",
+    "top_bomber",
+    "top_crop_jacket",
+    "top_tweed_jacket",
+    "top_oxford",
+  ] as const;
+
+  it("draws every jacket with the one painted model", () => {
+    expect(new Set(JACKETS.map(pieceModel))).toEqual(new Set(["top_jacket"]));
+  });
+
+  it("gives each jacket a skin of its own", () => {
+    expect(new Set(JACKETS.map(pieceSkin)).size).toBe(JACKETS.length);
+  });
+
+  describe("with a piece that has its own model", () => {
+    it("keeps its file and has no skin", () => {
+      expect(pieceModel("top_hoodie")).toBe("top_hoodie");
+      expect(pieceSkin("top_hoodie")).toBeUndefined();
+    });
   });
 });
 
