@@ -1,15 +1,34 @@
 """Taxiworld facade kit: the 3D source the facade atlas is baked from (see facade_bake.py).
 
 Run: Blender --background --factory-startup --python tools/art/facade_kit.py -- <out_dir>
-Writes <out_dir>/facade_kit.glb with one root per baked atlas row plus kit_door and kit_sign:
-kit_window, kit_window_arched, kit_classical, kit_curtain, kit_office (4 x 3.5 m bays), kit_shopfront,
-kit_door, kit_sign (4 x 4.2 m bays), kit_gothic (4 x 5.25 m), kit_dormer (a 4 x 2.8 m bay of mansard slope,
-unrolled, with one dormer).
-Each root is one flat-shaded mesh, origin at the bottom centre of the bay on the wall plane (x = 0), Blender X out
-of the wall, width along Y from -2 to +2, nothing further out than x = 0.3 or deeper than x = -RECESS. Faces turned into the wall are dropped.
-Bay roots carry their own wall (material `wall`): the bay rectangle at x = 0 with the window openings cut out,
-plus the reveals that line each opening back to the recessed glass. The bake turns `wall` into a shadow catcher,
-so the building's own colour shows there in game. kit_sign is white so the client can tint it.
+Writes <out_dir>/facade_kit.glb with one root per module. London modules at real proportions, modelled in the
+Poly Pro Universe pack's language: clean low poly, crisp bevelled mouldings, flat palette colours (PALETTE, sampled
+from the pack's T_SimpligonUniverse_01_A swatches), relief that bakes to soft occlusion.
+
+  kit_window          Georgian terrace storey: two 6-over-6 sashes (0.96 x 1.75 m), stone lintel, keystone, sill
+  kit_window_arched   classical stone storey: two arched 2-over-2 sashes, architrave, keystone, imposts, string course
+  kit_classical       stucco terrace upper storey: two 2-over-2 sashes in architraves under cornice hoods on consoles
+  kit_stucco_balcony  stucco terrace first floor: French windows under hoods behind a cast-iron balcony
+  kit_stucco_ground   stucco terrace ground floor: banded rustication, 6-over-6 sashes, keystones
+  kit_mansion         mansion block storey: paired sashes with small-paned tops, stone mullion, stone bands, brick piers
+  kit_office          inter-war office storey: steel casements in flat stone surrounds
+  kit_glass           modern office storey: storey-height glazing on 1 m aluminium mullions over a spandrel
+  kit_gothic          gothic storey (4 x 5.25 m)
+  kit_shopfront       Victorian shopfront (4 x 4.2 m): pilasters with consoles, stall riser, transom lights, recessed
+                      door; the fascia between the consoles stays empty for the shader's sign
+  kit_door            Georgian door: six-panel door, fanlight, pilaster surround, two steps
+  kit_cornice         4 m run of modillion cornice, 0.7 m tall
+  kit_sign            a tintable white fascia board
+  kit_dormer          a 4 x 2.8 m bay of mansard slope, unrolled, with one dormer
+
+Storey modules are 4 x 3.5 m bays. Each root is one flat-shaded mesh, origin at the bottom centre of the bay on the
+wall plane (x = 0), Blender X out of the wall, width along Y from -2 to +2, nothing further out than x = 0.3 or
+deeper than x = -RECESS. Faces turned into the wall are dropped.
+Bay roots carry their own wall (material `wall`): the bay rectangle at x = 0 with the window openings cut out, the
+reveals that line each opening back to the recessed glass, and any relief in the wall's own material (rustication,
+piers, keystones in render). The bake turns `wall` into a shadow catcher, so the building's own colour shows there in
+game. Glass is blue enough (B - R >= 0.16) for the shader's glass mask; no other role is. kit_sign is white so the
+client can tint it.
 """
 
 import itertools
@@ -26,29 +45,27 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from citykit import _object, export, material, reset  # noqa: E402
 
 PALETTE = {
-    "frame": ("#F7F5EE", 0.6),
-    "glass": ("#2E4A6E", 0.25),
-    "glint": ("#7FA8CF", 0.25),
-    "shop_frame": ("#1F2A44", 0.5),
-    "shop_glass": ("#8FC3E6", 0.2),
-    "shop_glare": ("#D6EEFB", 0.2),
-    "door_paint": ("#23395B", 0.45),
-    "door_wood": ("#6B4426", 0.7),
-    "gold": ("#E8B84A", 0.4),
-    "step": ("#CFC8BC", 0.9),
+    "frame": ("#EEEEEE", 0.6),
+    "stone": ("#DDC59C", 0.85),
+    "glass": ("#4C668C", 0.25),
+    "glint": ("#73A2B4", 0.25),
+    "iron": ("#413F3E", 0.5),
+    "steel": ("#99A0A2", 0.45),
+    "shop_frame": ("#3F4951", 0.5),
+    "shop_glass": ("#73A2B4", 0.2),
+    "shop_glare": ("#BDC3C7", 0.2),
+    "door_paint": ("#3F4951", 0.45),
+    "door_wood": ("#7A5B45", 0.7),
+    "gold": ("#D6AD3B", 0.4),
+    "step": ("#ABA39A", 0.9),
     "sign": ("#FFFFFF", 0.6),
     "wall": ("#B9A58E", 0.9),
-    "stone": ("#F2E2B8", 0.8),
+    "gothic_stone": ("#F2E2B8", 0.8),
     "gothic_glass": ("#2A3A5C", 0.25),
-    "curtain_glass": ("#3F7FC0", 0.15),
-    "curtain_glint": ("#9CCFF5", 0.15),
-    "office_glass": ("#4F86BB", 0.2),
-    "office_blind": ("#8FC0E8", 0.5),
-    "lead": ("#6E737A", 0.55),
-    "steel": ("#9A9EA3", 0.45),
+    "lead": ("#6A6A65", 0.55),
 }
 
-LIMIT = {"kit_door": 150, "kit_sign": 20}
+LIMIT = {"kit_door": 300, "kit_sign": 20, "kit_cornice": 200}
 BAY_LIMIT = 600
 
 
@@ -183,7 +200,9 @@ def glinted(piece, half, bottom, top, x, glass, glint):
 RECESS = 0.15
 BAY_HALF = 2.0
 SASH_FRAME = 0.07
+BAR = 0.022
 ARCHITRAVE = [(0.0, 0.14), (0.07, 0.14), (0.09, 0.11), (0.09, 0.0), (0.0, 0.0)]
+SURROUND = [(0.0, 0.16), (0.05, 0.16), (0.07, 0.13), (0.07, 0.0), (0.0, 0.0)]
 
 
 def sash_frame(depth=RECESS):
@@ -208,198 +227,314 @@ def shifted(loop, centre):
     return lambda e: [(y + centre, z) for y, z in loop(e)]
 
 
-def sill(piece, half, z, role="frame"):
-    profile = [(0, z), (0.14, z), (0.14, z + 0.09), (0.11, z + 0.14), (0, z + 0.14)]
-    piece.prism(profile, "Y", -half, half, role)
+def ledge(piece, left, right, z, role="stone"):
+    profile = [(0, z), (0.12, z), (0.12, z + 0.08), (0.09, z + 0.12), (0, z + 0.12)]
+    piece.prism(profile, "Y", left, right, role)
 
 
-def lintel(piece, half, z, role="frame"):
-    profile = [(0, z), (0.16, z), (0.16, z + 0.18), (0.1, z + 0.26), (0, z + 0.26)]
-    piece.prism(profile, "Y", -half, half, role)
+def dressing(piece, left, right, z, height, depth, role="stone", bevel=0.025):
+    profile = [(0, z), (depth, z), (depth, z + height - bevel), (depth - bevel, z + height), (0, z + height)]
+    piece.prism(profile, "Y", left, right, role)
 
 
-WINDOW_HALF = 0.85
-WINDOW_BOTTOM = 0.66
-WINDOW_TOP = 2.8
+def hood(piece, left, right, z, role="frame"):
+    profile = [(0, z), (0.08, z), (0.16, z + 0.08), (0.16, z + 0.15), (0, z + 0.15)]
+    piece.prism(profile, "Y", left, right, role)
 
 
-def sash_bars(piece, half, bottom, top, mid, depth=RECESS):
-    piece.box((-0.035, 0.035), (bottom, top), (-depth + 0.02, -depth + 0.065), "frame")
-    piece.box((-half, half), (mid - 0.05, mid + 0.05), (-depth + 0.02, -depth + 0.055), "frame")
+def bars(piece, centre, inner, bottom, top, across, up, x, role="frame"):
+    for k in range(1, across):
+        y = centre - inner + 2 * inner * k / across
+        piece.box((y - BAR, y + BAR), (bottom, top), (x, x + 0.035), role)
+    for k in range(1, up):
+        z = bottom + (top - bottom) * k / up
+        piece.box((centre - inner, centre + inner), (z - BAR, z + BAR), (x, x + 0.03), role)
 
 
-def recessed_window(piece, loop):
+def sash(piece, centre, half, bottom, top, across=3, up=2, upper_only=False, depth=RECESS, role="frame"):
+    loop = shifted(rect(half, bottom, top), centre)
+    piece.opening(loop, depth)
+    piece.ring(loop, sash_frame(depth), "frame")
+    inner, x = half - SASH_FRAME, -depth + 0.02
+    low, high = bottom + SASH_FRAME, top - SASH_FRAME
+    glinted_span(piece, centre - inner, centre + inner, low, high, x, "glass", "glint")
+    if up == 0:
+        bars(piece, centre, inner, low, high, across, 3, x, role)
+        return
+    mid = (bottom + top) / 2
+    bars(piece, centre, inner, mid, high, across, up, x, role)
+    if not upper_only:
+        bars(piece, centre, inner, low, mid, across, up, x, role)
+    piece.box((centre - inner, centre + inner), (mid - 0.04, mid + 0.04), (x, x + 0.05), "frame")
+
+
+def arched_sash(piece, centre, half, bottom, spring):
+    loop = shifted(arched(half, bottom, spring), centre)
     piece.opening(loop)
-    piece.ring(loop, ARCHITRAVE, "frame")
     piece.ring(loop, sash_frame(), "frame")
+    inner = half - SASH_FRAME
+    x = -RECESS + 0.02
+    glinted_span(piece, centre - inner, centre + inner, bottom + SASH_FRAME, spring, x, "glass", "glint")
+    piece.pane([(y + centre, z) for y, z in arch_cap(inner, spring)], x, "glass")
+    piece.box((centre - BAR, centre + BAR), (bottom, spring + inner), (x, x + 0.035), "frame")
+    mid = (bottom + spring) / 2
+    piece.box((centre - inner, centre + inner), (mid - 0.04, mid + 0.04), (x, x + 0.05), "frame")
+    return loop
+
+
+TERRACE = {"half": 0.52, "bottom": 0.8, "top": 2.72}
+CENTRES = (-1.0, 1.0)
 
 
 def kit_window():
-    inner = WINDOW_HALF - SASH_FRAME
     piece = Piece()
-    recessed_window(piece, rect(WINDOW_HALF, WINDOW_BOTTOM, WINDOW_TOP))
-    glinted(piece, inner, WINDOW_BOTTOM + SASH_FRAME, WINDOW_TOP - SASH_FRAME, -RECESS + 0.02, "glass", "glint")
-    sash_bars(piece, WINDOW_HALF, WINDOW_BOTTOM, WINDOW_TOP, (WINDOW_BOTTOM + WINDOW_TOP) / 2)
-    sill(piece, WINDOW_HALF + 0.28, WINDOW_BOTTOM - 0.14)
-    lintel(piece, WINDOW_HALF + 0.3, WINDOW_TOP + 0.14)
-    piece.box((-0.16, 0.16), (WINDOW_TOP + 0.06, WINDOW_TOP + 0.5), (0.0, 0.2), "frame")
+    half, bottom, top = TERRACE["half"], TERRACE["bottom"], TERRACE["top"]
+    for c in CENTRES:
+        sash(piece, c, half, bottom, top)
+        dressing(piece, c - half - 0.14, c + half + 0.14, top, 0.24, 0.05)
+        piece.box((c - 0.1, c + 0.1), (top - 0.02, top + 0.3), (0.0, 0.07), "stone")
+        ledge(piece, c - half - 0.12, c + half + 0.12, bottom - 0.12)
     return piece.build("kit_window", 3.5)
 
 
 def kit_window_arched():
-    spring = 2.2
-    inner = WINDOW_HALF - SASH_FRAME
+    half, bottom, spring = 0.56, 0.85, 2.25
     piece = Piece()
-    recessed_window(piece, arched(WINDOW_HALF, WINDOW_BOTTOM, spring))
-    glinted(piece, inner, WINDOW_BOTTOM + SASH_FRAME, spring, -RECESS + 0.02, "glass", "glint")
-    piece.pane(arch_cap(inner, spring), -RECESS + 0.02, "glass")
-    sash_bars(piece, WINDOW_HALF, WINDOW_BOTTOM, spring + inner, (WINDOW_BOTTOM + spring) / 2)
-    sill(piece, WINDOW_HALF + 0.28, WINDOW_BOTTOM - 0.14)
-    apex = spring + WINDOW_HALF + 0.14
-    piece.box((-0.16, 0.16), (apex - 0.3, apex + 0.14), (0.0, 0.2), "frame")
+    dressing(piece, -BAY_HALF, BAY_HALF, 0.0, 0.26, 0.09, "frame")
+    for c in CENTRES:
+        loop = arched_sash(piece, c, half, bottom, spring)
+        piece.ring(loop, ARCHITRAVE, "frame")
+        apex = spring + half + 0.14
+        piece.prism(
+            [(c - 0.1, apex - 0.2), (c + 0.1, apex - 0.2), (c + 0.13, apex + 0.16), (c - 0.13, apex + 0.16)],
+            "X",
+            0.0,
+            0.12,
+            "frame",
+        )
+        for side in (-1, 1):
+            y = c + side * (half + 0.14)
+            piece.box(sorted((y, y + side * 0.14)), (spring - 0.14, spring), (0.0, 0.11), "frame")
+        ledge(piece, c - half - 0.2, c + half + 0.2, bottom - 0.12, "frame")
     return piece.build("kit_window_arched", 3.5)
 
 
-def kit_classical():
-    half, bottom, top = 0.8, 0.7, 2.55
-    piece = Piece()
-    loop = rect(half, bottom, top)
-    piece.opening(loop)
-    piece.ring(loop, [(0.0, 0.2), (0.08, 0.2), (0.1, 0.17), (0.1, 0.0), (0.0, 0.0)], "frame")
-    piece.ring(loop, sash_frame(), "frame")
-    inner = half - SASH_FRAME
-    glinted(piece, inner, bottom + SASH_FRAME, top - SASH_FRAME, -RECESS + 0.02, "glass", "glint")
-    piece.box((-0.035, 0.035), (bottom, top), (-RECESS + 0.02, -RECESS + 0.065), "frame")
-    transom = top - 0.65
-    piece.box((-half, half), (transom - 0.045, transom + 0.045), (-RECESS + 0.02, -RECESS + 0.055), "frame")
-    base = top + 0.2
-    piece.box((-1.05, 1.05), (base, base + 0.16), (0.0, 0.16), "frame")
-    piece.prism([(-1.2, base + 0.16), (1.2, base + 0.16), (0.0, base + 0.62)], "X", 0.0, 0.2, "frame")
-    sill(piece, half + 0.3, bottom - 0.2 - 0.14)
+STUCCO = {"half": 0.5, "bottom": 0.75, "top": 2.6}
+
+
+def stucco_window(piece, c, half, bottom, top, across, up):
+    sash(piece, c, half, bottom, top, across, up)
+    piece.ring(shifted(rect(half, bottom, top), c), SURROUND, "frame")
+    reach = half + 0.16
+    piece.box((c - reach, c + reach), (top + 0.16, top + 0.34), (0.0, 0.06), "frame")
+    hood(piece, c - reach - 0.12, c + reach + 0.12, top + 0.34)
     for side in (-1, 1):
-        y = side * (half + 0.12)
-        piece.box(sorted((y - 0.07, y + 0.07)), (bottom - 0.62, bottom - 0.34), (0.0, 0.11), "frame")
+        y = c + side * reach
+        piece.box(sorted((y, y + side * 0.11)), (top - 0.3, top + 0.34), (0.0, 0.12), "frame")
+
+
+def kit_classical():
+    piece = Piece()
+    for c in CENTRES:
+        stucco_window(piece, c, STUCCO["half"], STUCCO["bottom"], STUCCO["top"], 2, 1)
+        ledge(piece, c - STUCCO["half"] - 0.2, c + STUCCO["half"] + 0.2, STUCCO["bottom"] - 0.28, "frame")
     return piece.build("kit_classical", 3.5)
+
+
+def kit_stucco_balcony():
+    half, bottom, top = 0.55, 0.2, 2.7
+    piece = Piece()
+    piece.box((-BAY_HALF, BAY_HALF), (0.0, 0.12), (0.0, 0.3), "frame")
+    for c in CENTRES:
+        stucco_window(piece, c, half, bottom, top, 2, 3)
+    for z in ((0.17, 0.21), (0.92, 0.98)):
+        piece.box((-BAY_HALF, BAY_HALF), z, (0.22, 0.27), "iron")
+    for k in range(16):
+        y = -BAY_HALF + 0.125 + k * 0.25
+        piece.box((y - 0.012, y + 0.012), (0.12, 0.95), (0.235, 0.255), "iron")
+    return piece.build("kit_stucco_balcony", 3.5)
+
+
+def kit_stucco_ground():
+    half, bottom, top = STUCCO["half"], 0.9, 2.55
+    piece = Piece()
+    piece.box((-BAY_HALF, BAY_HALF), (0.0, 0.45), (0.0, 0.05), "wall")
+    clear = [(c - half - 0.08, c + half + 0.08) for c in CENTRES]
+    for k in range(1, 7):
+        lo, hi = 0.45 * k + 0.04, 0.45 * (k + 1)
+        spans = [(-BAY_HALF, BAY_HALF)]
+        if hi > bottom - 0.12 and lo < top + 0.1:
+            spans = [(-BAY_HALF, clear[0][0]), (clear[0][1], clear[1][0]), (clear[1][1], BAY_HALF)]
+        for left, right in spans:
+            joint = [(0, lo), (0.035, lo + 0.03), (0.035, hi - 0.03), (0, hi)]
+            piece.prism(joint, "Y", left, right, "wall")
+    for c in CENTRES:
+        sash(piece, c, half, bottom, top)
+        piece.prism(
+            [(c - 0.1, top - 0.02), (c + 0.1, top - 0.02), (c + 0.14, top + 0.4), (c - 0.14, top + 0.4)],
+            "X",
+            0.0,
+            0.08,
+            "wall",
+        )
+        ledge(piece, c - half - 0.1, c + half + 0.1, bottom - 0.12, "frame")
+    return piece.build("kit_stucco_ground", 3.5)
+
+
+def kit_mansion():
+    half, bottom, top, gap = 0.42, 0.85, 2.5, 0.13
+    piece = Piece()
+    for side in (-1, 1):
+        piece.box(sorted((side * BAY_HALF, side * (BAY_HALF - 0.28))), (0.0, 3.5), (0.0, 0.06), "wall")
+    ledge(piece, -BAY_HALF, BAY_HALF, bottom - 0.12)
+    dressing(piece, -BAY_HALF, BAY_HALF, top, 0.3, 0.1)
+    piece.box((-gap, gap), (bottom, top), (0.0, 0.05), "stone")
+    for c in (-(gap + half), gap + half):
+        sash(piece, c, half, bottom, top, 3, 2, upper_only=True)
+    return piece.build("kit_mansion", 3.5)
+
+
+def kit_office():
+    half, bottom, top = 0.75, 0.85, 2.65
+    piece = Piece()
+    flat = [(0.0, 0.14), (0.04, 0.14), (0.04, 0.0), (0.0, 0.0)]
+    for c in CENTRES:
+        piece.ring(shifted(rect(half, bottom, top), c), flat, "frame")
+        sash(piece, c, half, bottom, top, 3, 0, depth=0.12, role="steel")
+        ledge(piece, c - half - 0.14, c + half + 0.14, bottom - 0.12, "frame")
+    return piece.build("kit_office", 3.5)
+
+
+def kit_glass():
+    depth, bottom, top, edge = 0.1, 0.9, 3.35, 1.97
+    piece = Piece()
+    piece.opening(
+        lambda e: [(-edge - e, bottom - e), (edge + e, bottom - e), (edge + e, top + e), (-edge - e, top + e)], depth
+    )
+    for k in range(4):
+        left = -2.0 + k
+        glinted_span(piece, max(left, -edge), min(left + 1.0, edge), bottom, top, -depth, "glass", "glint")
+    for y in (-2.0, -1.0, 0.0, 1.0, 2.0):
+        piece.box((max(y - 0.04, -BAY_HALF), min(y + 0.04, BAY_HALF)), (bottom, top), (-depth, 0.06), "steel")
+    piece.box((-edge, edge), (2.72, 2.76), (-depth, -depth + 0.04), "steel")
+    piece.box((-BAY_HALF, BAY_HALF), (bottom - 0.06, bottom), (0.0, 0.06), "steel")
+    return piece.build("kit_glass", 3.5)
+
+
+def kit_door():
+    half, sill_z, spring, frame = 0.5, 0.3, 2.45, 0.16
+    piece = Piece()
+    piece.box((-1.0, 1.0), (0.0, 0.15), (0.0, 0.3), "step")
+    piece.box((-0.85, 0.85), (0.15, sill_z), (0.0, 0.18), "step")
+    profile = [(0.0, frame), (0.06, frame), (0.08, frame - 0.03), (0.08, 0.0), (0.01, 0.0)]
+    piece.ring(arched(half, sill_z, spring, open_bottom=True), profile, "frame", closed=False)
+    for side in (-1, 1):
+        y = side * (half + 0.16)
+        piece.box(sorted((y, y + side * 0.2)), (sill_z, spring + 0.1), (0.0, 0.14), "frame")
+        piece.box(sorted((y - side * 0.02, y + side * 0.24)), (spring + 0.1, spring + 0.22), (0.0, 0.17), "frame")
+    piece.pane([(-half, sill_z), (half, sill_z), (half, spring - 0.06), (-half, spring - 0.06)], 0.01, "door_paint")
+    piece.box((-half, half), (spring - 0.06, spring + 0.02), (0.01, 0.05), "frame")
+    piece.pane(arch_cap(half, spring + 0.02), 0.01, "glass")
+    for k in range(1, 4):
+        angle = math.pi * k / 4
+        dy, dz = math.cos(angle), math.sin(angle)
+        ny, nz = -dz * 0.015, dy * 0.015
+        z0 = spring + 0.02
+        piece.face(
+            [
+                (0.03, ny, z0 + nz),
+                (0.03, dy * half + ny, z0 + dz * half + nz),
+                (0.03, dy * half - ny, z0 + dz * half - nz),
+                (0.03, -ny, z0 - nz),
+            ],
+            "frame",
+            (1, 0, 0),
+        )
+    for lo, hi in ((0.5, 1.1), (1.25, 1.75), (1.9, 2.3)):
+        for side in (-1, 1):
+            piece.box(sorted((side * 0.06, side * 0.42)), (lo, hi), (0.01, 0.045), "door_paint")
+    piece.box((-0.03, 0.03), (1.15, 1.3), (0.01, 0.09), "gold")
+    return piece.build("kit_door")
+
+
+def kit_shopfront():
+    pier, sign_low, top = 0.22, 3.35, 4.02
+    glass_l, glass_r, riser, transom = -BAY_HALF + pier + 0.06, 0.45, 0.6, 2.75
+    door_l, door_r = 0.6, BAY_HALF - pier - 0.06
+    piece = Piece()
+    for side in (-1, 1):
+        y = side * BAY_HALF
+        piece.box(sorted((y, y - side * pier)), (0.0, sign_low), (0.0, 0.16), "shop_frame")
+        piece.box(sorted((y, y - side * pier)), (sign_low, top), (0.0, 0.24), "shop_frame")
+        piece.box(sorted((y, y - side * (pier + 0.04))), (sign_low - 0.12, sign_low), (0.0, 0.2), "shop_frame")
+    piece.prism(
+        [(0, top), (0.14, top), (0.26, top + 0.1), (0.26, 4.2), (0, 4.2)], "Y", -BAY_HALF, BAY_HALF, "shop_frame"
+    )
+    piece.box((glass_l - 0.06, glass_r + 0.06), (0.0, riser), (0.0, 0.1), "shop_frame")
+    for left, right in ((glass_l + 0.08, -0.82), (-0.62, glass_r - 0.08)):
+        piece.box((left, right), (0.12, riser - 0.12), (0.1, 0.12), "shop_frame")
+    piece.box((glass_l - 0.06, glass_r + 0.06), (sign_low - 0.1, sign_low), (0.0, 0.1), "shop_frame")
+    w = glass_r - glass_l
+    b, t = riser, transom
+    piece.pane([(glass_l, b), (glass_l + 0.1 * w, b), (glass_l + 0.36 * w, t), (glass_l, t)], 0.03, "shop_glass")
+    piece.pane(
+        [(glass_l + 0.1 * w, b), (glass_l + 0.24 * w, b), (glass_l + 0.5 * w, t), (glass_l + 0.36 * w, t)],
+        0.03,
+        "shop_glare",
+    )
+    piece.pane([(glass_l + 0.24 * w, b), (glass_r, b), (glass_r, t), (glass_l + 0.5 * w, t)], 0.03, "shop_glass")
+    piece.pane([(glass_l, t), (door_r, t), (door_r, sign_low - 0.1), (glass_l, sign_low - 0.1)], 0.03, "shop_glass")
+    piece.box((glass_l - 0.06, door_r + 0.06), (t - 0.05, t + 0.05), (0.03, 0.1), "shop_frame")
+    for y in (glass_l + w / 3, glass_l + 2 * w / 3):
+        piece.box((y - 0.035, y + 0.035), (b, sign_low - 0.1), (0.03, 0.09), "shop_frame")
+    for y in (glass_l + w / 6 * k for k in range(1, 6)):
+        piece.box((y - 0.02, y + 0.02), (t, sign_low - 0.1), (0.03, 0.07), "shop_frame")
+    for y in ((glass_r - 0.03, door_l + 0.03), (door_r - 0.03, door_r + 0.06)):
+        piece.box(y, (0.0, t), (0.0, 0.1), "shop_frame")
+    piece.pane([(door_l, 0.0), (door_r, 0.0), (door_r, t), (door_l, t)], 0.03, "door_wood")
+    gy0, gy1 = door_l + 0.14, door_r - 0.14
+    piece.pane([(gy0, 1.15), (gy1, 1.15), (gy1, t - 0.2), (gy0, t - 0.2)], 0.04, "shop_glass")
+    piece.box((gy0, gy1), (0.3, 0.95), (0.03, 0.06), "door_wood")
+    piece.box((door_l + 0.06, door_l + 0.11), (1.0, 1.15), (0.03, 0.09), "gold")
+    return piece.build("kit_shopfront", 4.2)
+
+
+def kit_cornice():
+    piece = Piece()
+    piece.box((-BAY_HALF, BAY_HALF), (0.0, 0.3), (0.0, 0.04), "frame")
+    piece.prism([(0, 0.3), (0.08, 0.3), (0.08, 0.36), (0.0, 0.36)], "Y", -BAY_HALF, BAY_HALF, "frame")
+    piece.prism([(0, 0.46), (0.26, 0.46), (0.28, 0.6), (0.24, 0.7), (0, 0.7)], "Y", -BAY_HALF, BAY_HALF, "frame")
+    for k in range(10):
+        y = -BAY_HALF + 0.2 + 0.4 * k
+        piece.box((y - 0.05, y + 0.05), (0.36, 0.46), (0.0, 0.22), "frame")
+    return piece.build("kit_cornice")
 
 
 def kit_gothic():
     half, bottom, spring = 0.3, 0.5, 3.9
     centres = (-0.5, 0.9)
     piece = Piece()
-    piece.box((-BAY_HALF, -1.62), (0.0, 5.25), (0.0, 0.24), "stone")
-    piece.prism([(0, 0.12), (0.12, 0.12), (0.12, 0.24), (0.07, 0.3), (0, 0.3)], "Y", -BAY_HALF, BAY_HALF, "stone")
+    piece.box((-BAY_HALF, -1.62), (0.0, 5.25), (0.0, 0.24), "gothic_stone")
+    piece.prism(
+        [(0, 0.12), (0.12, 0.12), (0.12, 0.24), (0.07, 0.3), (0, 0.3)], "Y", -BAY_HALF, BAY_HALF, "gothic_stone"
+    )
     for centre in centres:
         loop = shifted(pointed(half, bottom, spring), centre)
         piece.opening(loop)
-        piece.ring(loop, [(0.0, 0.12), (0.06, 0.12), (0.09, 0.08), (0.09, 0.0), (0.0, 0.0)], "stone")
+        piece.ring(loop, [(0.0, 0.12), (0.06, 0.12), (0.09, 0.08), (0.09, 0.0), (0.0, 0.0)], "gothic_stone")
         piece.pane(loop(0), -RECESS + 0.02, "gothic_glass")
-        piece.box((centre - 0.03, centre + 0.03), (bottom, spring + 0.5), (-RECESS + 0.02, -RECESS + 0.065), "stone")
-        piece.box((centre - half, centre + half), (2.35, 2.42), (-RECESS + 0.02, -RECESS + 0.055), "stone")
+        piece.box(
+            (centre - 0.03, centre + 0.03), (bottom, spring + 0.5), (-RECESS + 0.02, -RECESS + 0.065), "gothic_stone"
+        )
+        piece.box((centre - half, centre + half), (2.35, 2.42), (-RECESS + 0.02, -RECESS + 0.055), "gothic_stone")
         piece.prism(
             [(0, bottom - 0.12), (0.12, bottom - 0.12), (0.12, bottom - 0.03), (0, bottom)],
             "Y",
             centre - half - 0.14,
             centre + half + 0.14,
-            "stone",
+            "gothic_stone",
         )
     return piece.build("kit_gothic", 5.25)
-
-
-def kit_curtain():
-    depth, top, band = 0.1, 3.42, 0.45
-    piece = Piece()
-    for lo, hi in ((-1.94, -0.06), (0.06, 1.94)):
-        piece.opening(
-            lambda e, lo=lo, hi=hi: [(lo - e, band - e), (hi + e, band - e), (hi + e, top + e), (lo - e, top + e)],
-            depth,
-        )
-        glinted_span(piece, lo, hi, band, top, -depth, "curtain_glass", "curtain_glint")
-    for y in ((-BAY_HALF, -1.94), (-0.06, 0.06), (1.94, BAY_HALF)):
-        piece.box(y, (0.0, 3.5), (0.0, 0.12), "wall")
-    piece.box((-BAY_HALF, BAY_HALF), (band - 0.12, band), (0.0, 0.1), "wall")
-    return piece.build("kit_curtain", 3.5)
-
-
-def kit_office():
-    depth, bottom, top, blind = 0.12, 0.93, 2.84, 2.46
-    piece = Piece()
-    piece.opening(
-        lambda e: [(-1.94 - e, bottom - e), (1.94 + e, bottom - e), (1.94 + e, top + e), (-1.94 - e, top + e)], depth
-    )
-    piece.pane([(-1.94, bottom), (1.94, bottom), (1.94, blind), (-1.94, blind)], -depth, "office_glass")
-    piece.pane([(-1.94, blind), (1.94, blind), (1.94, top), (-1.94, top)], -depth, "office_blind")
-    for y in (-2.0, -1.0, 0.0, 1.0, 2.0):
-        piece.box((max(y - 0.06, -BAY_HALF), min(y + 0.06, BAY_HALF)), (bottom, top), (-depth, 0.05), "frame")
-    piece.prism(
-        [(0, bottom - 0.12), (0.12, bottom - 0.12), (0.12, bottom - 0.03), (0.08, bottom), (0, bottom)],
-        "Y",
-        -BAY_HALF,
-        BAY_HALF,
-        "frame",
-    )
-    return piece.build("kit_office", 3.5)
-
-
-def kit_door():
-    half, sill_z, spring, frame = 0.6, 0.3, 2.75, 0.22
-    profile = [(0.0, frame), (0.12, frame), (0.17, frame - 0.05), (0.17, 0.0), (0.01, 0.0)]
-    piece = Piece()
-    piece.box((-1.0, 1.0), (0.0, 0.15), (0.0, 0.3), "step")
-    piece.box((-0.9, 0.9), (0.15, sill_z), (0.0, 0.17), "step")
-    piece.ring(arched(half, sill_z, spring, open_bottom=True), profile, "frame", closed=False)
-    piece.pane([(-half, sill_z), (half, sill_z), (half, spring - 0.1), (-half, spring - 0.1)], 0.01, "door_paint")
-    piece.box((-half, half), (spring - 0.1, spring + 0.02), (0.01, 0.06), "frame")
-    piece.pane(arch_cap(half, spring + 0.02), 0.01, "glass")
-    piece.box((-0.42, 0.42), (0.55, 1.35), (0.01, 0.06), "door_paint")
-    piece.box((-0.42, 0.42), (1.55, 2.5), (0.01, 0.06), "door_paint")
-    piece.box((0.36, 0.44), (1.4, 1.5), (0.01, 0.09), "gold")
-    return piece.build("kit_door")
-
-
-def kit_shopfront():
-    glass_y, glass_z = (-1.7, 0.56), (0.55, 3.3)
-    door_y, door_top = (0.76, 1.7), 3.3
-    frame = 0.1
-    profile = [(0.0, frame), (0.1, frame), (0.1, 0.0), (0.03, 0.0)]
-    piece = Piece()
-    half, mid = (glass_y[1] - glass_y[0]) / 2, (glass_y[0] + glass_y[1]) / 2
-
-    def shop_loop(e):
-        return [(mid + y, z) for y, z in rect(half, *glass_z)(e)]
-
-    def door_loop(e):
-        return [
-            (door_y[1] + e, 0.0),
-            (door_y[1] + e, door_top + e),
-            (door_y[0] - e, door_top + e),
-            (door_y[0] - e, 0.0),
-        ]
-
-    piece.ring(shop_loop, profile, "shop_frame")
-    riser = [(0, 0), (0.12, 0), (0.12, glass_z[0] - frame - 0.04), (0.08, glass_z[0] - frame), (0, glass_z[0] - frame)]
-    piece.prism(riser, "Y", glass_y[0] - frame, glass_y[1] + frame, "shop_frame")
-    w = glass_y[1] - glass_y[0]
-    y0 = glass_y[0]
-    b, t = glass_z
-    piece.pane([(y0, b), (y0 + 0.1 * w, b), (y0 + 0.36 * w, t), (y0, t)], 0.03, "shop_glass")
-    piece.pane([(y0 + 0.1 * w, b), (y0 + 0.24 * w, b), (y0 + 0.5 * w, t), (y0 + 0.36 * w, t)], 0.03, "shop_glare")
-    piece.pane([(y0 + 0.24 * w, b), (glass_y[1], b), (glass_y[1], t), (y0 + 0.5 * w, t)], 0.03, "shop_glass")
-    piece.box((mid - 0.04, mid + 0.04), glass_z, (0.03, 0.08), "shop_frame")
-    piece.box(glass_y, (2.68, 2.76), (0.03, 0.07), "shop_frame")
-    piece.ring(door_loop, profile, "shop_frame", closed=False)
-    dy0, dy1 = door_y
-    gy0, gy1, gz0, gz1 = dy0 + 0.14, dy1 - 0.14, 1.2, door_top - 0.25
-    piece.pane([(dy0, 0.0), (dy1, 0.0), (dy1, gz0), (dy0, gz0)], 0.03, "door_wood")
-    piece.pane([(dy0, gz1), (dy1, gz1), (dy1, door_top), (dy0, door_top)], 0.03, "door_wood")
-    piece.pane([(dy0, gz0), (gy0, gz0), (gy0, gz1), (dy0, gz1)], 0.03, "door_wood")
-    piece.pane([(gy1, gz0), (dy1, gz0), (dy1, gz1), (gy1, gz1)], 0.03, "door_wood")
-    piece.pane([(gy0, gz0), (gy1, gz0), (gy1, gz1), (gy0, gz1)], 0.03, "shop_glass")
-    piece.box((dy0 + 0.06, dy0 + 0.11), (0.95, 1.15), (0.03, 0.09), "gold")
-    for side in (-1, 1):
-        piece.box(sorted((side * 1.8, side * 2.0)), (0.0, 4.02), (0.0, 0.16), "frame")
-    cornice = [(0, 4.02), (0.12, 4.02), (0.24, 4.12), (0.24, 4.2), (0, 4.2)]
-    piece.prism(cornice, "Y", -2.0, 2.0, "frame")
-    return piece.build("kit_shopfront", 4.2)
 
 
 def kit_sign():
@@ -446,11 +581,15 @@ MODELS = {
     "kit_window": kit_window,
     "kit_window_arched": kit_window_arched,
     "kit_classical": kit_classical,
+    "kit_stucco_balcony": kit_stucco_balcony,
+    "kit_stucco_ground": kit_stucco_ground,
+    "kit_mansion": kit_mansion,
     "kit_gothic": kit_gothic,
-    "kit_curtain": kit_curtain,
+    "kit_glass": kit_glass,
     "kit_office": kit_office,
     "kit_door": kit_door,
     "kit_shopfront": kit_shopfront,
+    "kit_cornice": kit_cornice,
     "kit_sign": kit_sign,
     "kit_dormer": kit_dormer,
 }

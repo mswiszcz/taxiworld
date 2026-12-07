@@ -6,7 +6,7 @@ one 4 m bay:
 
   sash.webp      kit_window          atlas row `sash`      (4 x 3.5 m)
   classical.webp kit_classical       atlas row `classical` (4 x 3.5 m)
-  glass.webp     kit_curtain         atlas row `glass`     (4 x 3.5 m)
+  glass.webp     kit_glass           atlas row `glass`     (4 x 3.5 m)
   gothic.webp    kit_gothic          atlas row `gothic`    (4 x 5.25 m)
   shopfront.webp kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
   office.webp    kit_office          atlas row `office`    (4 x 3.5 m)
@@ -40,7 +40,7 @@ from mathutils import Vector
 ROWS = {
     "sash": ("kit_window", 3.5),
     "classical": ("kit_classical", 3.5),
-    "glass": ("kit_curtain", 3.5),
+    "glass": ("kit_glass", 3.5),
     "gothic": ("kit_gothic", 5.25),
     "shopfront": ("kit_shopfront", 4.2),
     "office": ("kit_office", 3.5),
