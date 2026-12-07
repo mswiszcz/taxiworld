@@ -638,7 +638,7 @@ def reference_skeleton(out, body):
 
 def export_checked(root, output, models, scratch, family, fit=None, zones=None, packed=False):
     """Exports `root` as `<output>.glb` into scratch, marks it with its zone colours and a female piece with how it
-    was fitted, packs the vertex data when `packed` (`core.quantized`, crowd figures), and runs the art:check rules
+    was fitted, packs the vertex data when `packed` (`core.quantized`, crowd figures and kit pieces), and runs the art:check rules
     on it; returns (staged, final)."""
     filename = f"{output}.glb"
     staged = os.path.join(scratch, filename)
@@ -981,7 +981,7 @@ def main():
     models = os.path.join(args.out, "models") if shipped else os.path.join(args.source, "animals")
     scratch = staging(models)
     hand_fitted = piece and args.body == "female"
-    written = [export_checked(root, output, models, scratch, family, core.FIT_HAND if hand_fitted else None, zones)]
+    written = [export_checked(root, output, models, scratch, family, core.FIT_HAND if hand_fitted else None, zones, piece)]
     if female_points is not None:
         female_path = os.path.join(models, f"{name}_f.glb")
         existing = None
@@ -990,7 +990,7 @@ def main():
                 existing = file.read()
         if core.refit_replaces(existing):
             refit(name, kind, low, root, weights, bones, female_points)
-            written.append(export_checked(root, f"{name}_f", models, scratch, family, core.FIT_AUTO, zones))
+            written.append(export_checked(root, f"{name}_f", models, scratch, family, core.FIT_AUTO, zones, piece))
         else:
             print(f"intake: {name}_f.glb is hand-fitted: kept (deliver with --body female to replace it, or delete it to refit)")
     moves = stage_atlas(image, atlas_path, os.path.join(args.out, "textures") if shipped else None, scratch)
