@@ -771,11 +771,11 @@ describe("Simulation", () => {
       }
 
       it("measures a bus from its body", () => {
-        expect(passBeside(BUS, 1.4)).toHaveLength(1);
+        expect(passBeside(BUS, TIPS.nearMiss.distance - 0.1)).toHaveLength(1);
       });
 
       it("measures a car from its body", () => {
-        expect(passBeside(BUS + 1, 1.4)).toEqual([]);
+        expect(passBeside(BUS + 1, TIPS.nearMiss.distance - 0.1)).toEqual([]);
       });
 
       it("pays a pass 1 m ahead of a bus nose", () => {
