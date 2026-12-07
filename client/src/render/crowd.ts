@@ -32,7 +32,6 @@ export interface CrowdOptions {
   kerb: number;
   depth: number;
   density: number;
-  variants: number;
 }
 
 export interface PavementSegment {
@@ -85,8 +84,8 @@ const DEFAULTS: CrowdOptions = {
   kerb: 1.6,
   depth: 3.5,
   density: 0.7,
-  variants: 6,
 };
+const VARIANT_SPAN = 1 << 16;
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 const MAJOR_WEIGHT = 1.2;
 const ROAD_CLEARANCE = 0.8;
@@ -358,7 +357,7 @@ export class CrowdSpots {
   private member(id: number): CrowdMember {
     return {
       id,
-      variant: Math.floor(hash01(id * 7 + 1) * this.options.variants),
+      variant: Math.floor(hash01(id * 7 + 1) * VARIANT_SPAN),
       look: Math.floor(hash01(id * 13 + 2) * 1024),
       phase: hash01(id * 3 + 5) * Math.PI * 2,
     };

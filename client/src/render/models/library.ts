@@ -7,9 +7,15 @@ export const CROWD_FIGURES = [
   "ped_casual_man",
   "ped_office_man",
   "ped_old_man",
+  "ped_jacket_man",
+  "ped_suit_man",
+  "ped_street_man",
   "ped_casual_woman",
   "ped_office_woman",
   "ped_gym_woman",
+  "ped_jacket_woman",
+  "ped_old_woman",
+  "ped_skirt_woman",
 ] as const;
 export type CrowdFigure = (typeof CROWD_FIGURES)[number];
 

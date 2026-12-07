@@ -551,12 +551,12 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
   const held: [Held, Held][] = [];
   const indices: number[] = [];
   const point = new Vector3();
-  let authored = true;
+  let authored = false;
   root.traverse((object) => {
     if (!(object instanceof SkinnedMesh)) return;
     const { index, attributes } = object.geometry as BufferGeometry;
     const zone = zoneOf(object.material);
-    authored &&= !Array.isArray(object.material) && object.material.name === PACK_MATERIAL;
+    authored ||= !Array.isArray(object.material) && object.material.name === PACK_MATERIAL;
     const first = positions.length / 3;
     const count = attributes.position!.count;
     for (let vertex = 0; vertex < count; vertex++) {
