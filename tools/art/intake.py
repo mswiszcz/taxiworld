@@ -726,13 +726,13 @@ def baked_faces(mesh, slot, cell, owner):
     return faces
 
 
-def neutral_zones(cell, owner, zones, medians, mixed=(), margin=MARGIN):
+def neutral_zones(cell, owner, zones, medians, flat=(), margin=MARGIN):
     """Turns the texels of every recoloured zone, with `margin` texels around them, into the neutral grey that keeps
-    their shading (`core.neutral_texel`; `mixed` are the faces of `core.mixed_faces`)."""
+    their shading (`core.neutral_texel`); in the faces of `flat` a texel of another zone's colour turns plain."""
     spread = grown(owner, margin)
     for strays in (False, True):
         for zone in medians:
-            mask = np.isin(spread, [i for i, own in enumerate(zones) if own == zone and (i in mixed) == strays])
+            mask = np.isin(spread, [i for i, own in enumerate(zones) if own == zone and (i in flat) == strays])
             texels = [core.neutral_texel(texel, zone, medians, strays) for texel in cell[mask].tolist()]
             cell[mask] = np.array(texels).reshape(-1, 3)
 
@@ -850,7 +850,8 @@ def crowd_figure(name, high, args, budgets, slot):
     if problem:
         fail(problem)
     medians = core.zone_medians(faces, zones)
-    neutral_zones(cell, owner, zones, medians, core.mixed_faces(faces, zones, medians), 0)
+    flat = set(range(len(zones))) - core.marked_faces(faces, zones, landmarks, landmarks.height)
+    neutral_zones(cell, owner, zones, medians, flat, 0)
     store_cell(image, slot, grid, flooded(cell, owner))
     colours = core.zone_colours(faces, zones)
     zone_materials(low.data, zones, (*core.ZONES, core.DETAIL))
