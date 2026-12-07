@@ -4,6 +4,7 @@ import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
+import { WARM_HIDDEN } from "../warmHidden.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { SoftPoints } from "./softPoints.ts";
@@ -95,6 +96,10 @@ export class CabEffects {
       gravity: 5,
       drag: 1.6,
     });
+    for (const pool of [this.coins, this.confettiBits]) {
+      pool.points.visible = false;
+      pool.points.userData[WARM_HIDDEN] = true;
+    }
     this.root.add(
       this.skids.mesh,
       this.smoke.mesh,
@@ -179,6 +184,8 @@ export class CabEffects {
     this.streaks.update(dt);
     this.coins.update(dt, camera.position);
     this.confettiBits.update(dt, camera.position);
+    this.coins.points.visible = this.coins.count > 0;
+    this.confettiBits.points.visible = this.confettiBits.count > 0;
   }
 
   get boostOnset(): boolean {
