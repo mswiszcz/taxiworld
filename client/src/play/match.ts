@@ -193,6 +193,8 @@ export class Match {
   private feel: CabFeel | undefined;
   private fauna: Fauna | undefined;
   private world: CollisionWorld | undefined;
+  private readonly groundHeight = (x: number, y: number, z: number): number =>
+    this.world?.groundHeight(x, y, z) ?? z;
   private props: PropBreaks | undefined;
   private city: CityData | undefined;
   private loaded: CityEventsResponse | undefined;
@@ -1199,6 +1201,7 @@ export class Match {
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
+    scene.effects.watchRemotes(remotes.values(), this.groundHeight);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);

@@ -2174,27 +2174,31 @@ h3 {
 
 .hud-speedlines {
   --lines: 0;
-  background: repeating-conic-gradient(
-    from 0deg at 50% 55%,
-    transparent 0deg 6deg,
-    rgba(255, 255, 255, 0.5) 6deg 6.6deg,
-    transparent 6.6deg 11deg,
-    rgba(158, 240, 255, 0.4) 11deg 11.4deg
-  );
+  --streak: rgba(255, 255, 255, 0.9);
+  --streak-far: rgba(255, 255, 255, 0.55);
+  background:
+    repeating-conic-gradient(
+      from 3deg at 50% 55%,
+      transparent 0deg 8.7deg,
+      var(--streak) 8.7deg 9deg,
+      transparent 9deg 13.1deg,
+      var(--streak-far) 13.1deg 13.3deg
+    ),
+    repeating-conic-gradient(
+      from 0deg at 50% 55%,
+      transparent 0deg 11.3deg,
+      var(--streak-far) 11.3deg 11.6deg,
+      transparent 11.6deg 17.9deg
+    );
   inset: 0;
-  mask-image: radial-gradient(circle at 50% 55%, transparent 34%, #000 78%);
-  opacity: calc(var(--lines) * 0.75);
+  mask-image: radial-gradient(circle at 50% 55%, transparent 38%, #000 82%);
+  opacity: calc(var(--lines) * 0.8);
   position: absolute;
 }
 
 .hud-speedlines.is-boost {
-  background: repeating-conic-gradient(
-    from 0deg at 50% 55%,
-    transparent 0deg 6deg,
-    rgba(180, 240, 255, 0.55) 6deg 6.7deg,
-    transparent 6.7deg 11deg,
-    rgba(47, 160, 255, 0.45) 11deg 11.5deg
-  );
+  --streak: rgba(214, 246, 255, 0.95);
+  --streak-far: rgba(47, 208, 255, 0.7);
 }
 
 .hud-attribution {

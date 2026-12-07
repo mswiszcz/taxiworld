@@ -8,7 +8,8 @@ import { BoostFlame } from "./boostFlame.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { SoftPoints } from "./softPoints.ts";
 import { SparkStreaks } from "./sparkStreaks.ts";
-import { SpeedTrails } from "./speedTrails.ts";
+import { RemoteTrails, REMOTE_RIBBONS, type RemoteSource } from "./remoteTrails.ts";
+import { SpeedTrails, trailGradient } from "./speedTrails.ts";
 import { coinTexture, confettiTexture } from "./sprites.ts";
 
 const REAR_AXLE = 1.25;
@@ -20,8 +21,7 @@ const EXHAUST_HALF = 0.34;
 const EXHAUST_HEIGHT = 0.45;
 const DROPOFF_SPARKS = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
 const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
-const STREAK_BOOST = "#2fd0ff";
-const STREAK_FAST = "#9ef0ff";
+const LOCAL_RIBBONS = 2;
 const DUST = "#f3efe6";
 const SMOKE = "#f1eff6";
 const PICKUP_PUFF = "#c9e8d4";
@@ -51,6 +51,16 @@ export interface CabPoseFx {
   heading: number;
 }
 
+function tailPoint(pose: CabPoseFx, back: number, left: number, up: number, out: Vector3): Vector3 {
+  const cos = Math.cos(pose.heading);
+  const sin = Math.sin(pose.heading);
+  return out.set(
+    pose.x - cos * back - sin * left,
+    pose.z + up,
+    -(pose.y - sin * back + cos * left),
+  );
+}
+
 export class CabEffects {
   readonly root = new Group();
   private readonly smoke: ChunkPool;
@@ -61,17 +71,20 @@ export class CabEffects {
   private readonly coins: SoftPoints;
   private readonly confettiBits: SoftPoints;
   private readonly skids = new SkidMarks();
-  private readonly trails = new SpeedTrails(2);
+  private readonly trails: SpeedTrails;
+  private readonly remoteTrails: RemoteTrails;
   private readonly textures: Texture[];
   private readonly anchors = [new Vector3(), new Vector3()];
+  private readonly tail = new Vector3();
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
   private readonly smokeMotion: number;
   private trailColor: string | undefined;
+  private watched: Iterable<RemoteSource> = [];
+  private watchedGround: (x: number, y: number, z: number) => number = (_x, _y, z) => z;
   private smokeDebt = 0;
   private sparkDebt = 0;
-  private placed = false;
 
   constructor(
     quality: QualityProfile,
@@ -88,6 +101,20 @@ export class CabEffects {
       Math.ceil(SPARK_CAPACITY * Math.max(quality.vfx, SPARK_DENSITY_FLOOR)),
     );
     this.flame = new BoostFlame(random, reducedMotion);
+    this.trails = new SpeedTrails(LOCAL_RIBBONS + REMOTE_RIBBONS, reducedMotion);
+    this.remoteTrails = new RemoteTrails({
+      isLive: (slot) => this.trails.isLive(LOCAL_RIBBONS + slot),
+      drop: (slot) => this.trails.release(LOCAL_RIBBONS + slot),
+      feed: (slot, cab, reach, airborne) =>
+        this.trails.feed(
+          LOCAL_RIBBONS + slot,
+          tailPoint(cab, TAIL_BACK, 0, 0, this.tail),
+          TAIL_HEIGHT,
+          airborne,
+          reach,
+          trailGradient(cab.trail, cab.boost),
+        ),
+    });
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
@@ -120,7 +147,7 @@ export class CabEffects {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
     const at = (back: number, left: number, up: number, out: Vector3) =>
-      out.set(pose.x - cos * back - sin * left, pose.z + up, -(pose.y - sin * back + cos * left));
+      tailPoint(pose, back, left, up, out);
 
     for (const [wheel, side] of [
       [0, TRACK_HALF],
@@ -157,19 +184,21 @@ export class CabEffects {
     this.flame.update(this.exhausts, pose.heading, dt, fx.boost, fx.dashed);
     if (fx.landedAfter > 0) this.dust(pose, Math.min(1, fx.landedAfter / 1.5));
 
-    at(TAIL_BACK, TAIL_HALF, TAIL_HEIGHT, this.anchors[0]!);
-    at(TAIL_BACK, -TAIL_HALF, TAIL_HEIGHT, this.anchors[1]!);
-    if (!this.placed) {
-      this.trails.reset(this.anchors);
-      this.placed = true;
+    const gradient = trailGradient(this.trailColor, fx.boost);
+    for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) {
+      const left = ribbon === 0 ? TAIL_HALF : -TAIL_HALF;
+      this.trails.feed(
+        ribbon,
+        at(TAIL_BACK, left, 0, this.tail),
+        TAIL_HEIGHT,
+        fx.airborne,
+        fx.trailReach,
+        gradient,
+      );
     }
-    this.trails.update(
-      this.anchors,
-      camera.position,
-      fx.streaks,
-      this.trailColor ?? (fx.boost ? STREAK_BOOST : STREAK_FAST),
-      dt,
-    );
+    this.remoteTrails.update(this.watched, camera.position, dt, this.watchedGround);
+    this.watched = [];
+    this.trails.update(camera.position, dt);
 
     this.coins.setViewport(height, camera.fov);
     this.confettiBits.setViewport(height, camera.fov);
@@ -204,12 +233,20 @@ export class CabEffects {
     }
   }
 
+  watchRemotes(
+    cabs: Iterable<RemoteSource>,
+    groundHeight: (x: number, y: number, z: number) => number,
+  ): void {
+    this.watched = cabs;
+    this.watchedGround = groundHeight;
+  }
+
   setTrailColor(color: string | undefined): void {
     this.trailColor = color;
   }
 
   teleported(): void {
-    this.placed = false;
+    for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) this.trails.release(ribbon);
     this.skids.lift(0);
     this.skids.lift(1);
   }

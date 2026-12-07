@@ -171,17 +171,6 @@ const PIGEON_HEIGHT = 4;
 const PIGEON_SMOOTHING = 12;
 const PARCEL_HEIGHT = 1.4;
 const SLICK_FADE = 2;
-const TRAIL_RATE: Record<CabTier, number> = { plain: 0, chrome: 0, gold: 22, royal: 50 };
-const TRAIL_COLORS: Record<CabTier, string[]> = {
-  plain: [],
-  chrome: [],
-  gold: ["#ffd86b", "#ffb42e"],
-  royal: ["#c39bff", "#ffd86b", "#ff7bd5"],
-};
-const LOOK_TRAIL_RATE = 26;
-const LOOK_TRAIL_FROM = 10;
-const LOOK_TRAIL_FULL = 22;
-const EXHAUST_COLORS = ["#e8ffff", "#2fd0ff", "#1f6bff"];
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8, width: 0.8 };
 const CROWD_RADIUS = 100;
@@ -294,7 +283,6 @@ export class WorldView {
   private readonly glows: InstanceLayer;
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly pigeonPositions = new Map<number, [number, number]>();
-  private readonly trailDebt = new Map<number, number>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
   private sampleAbove = 0;
@@ -548,7 +536,6 @@ export class WorldView {
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
     }
     if (!own && cab.vip) this.drawEmblem("vip", frame, cab.x, cab.y, cab.z + 3.4, 1.2);
-    this.emitTrail(cab, frame.dt);
   }
 
   private drawDriver(cab: CabPose, body: Matrix4, frame: WorldViewFrame): void {
@@ -617,44 +604,6 @@ export class WorldView {
       this.bodies.delete(net);
       this.tilts.delete(net);
       this.driverLevels.forget(net);
-    }
-  }
-
-  private emitTrail(cab: CabPose, dt: number): void {
-    const turbo = cab.effects.includes("turbo");
-    const trail = cab.look.trail;
-    const speed = Math.hypot(cab.vx, cab.vy);
-    const lookRate = trail
-      ? LOOK_TRAIL_RATE *
-        Math.min(1, Math.max(0, (speed - LOOK_TRAIL_FROM) / (LOOK_TRAIL_FULL - LOOK_TRAIL_FROM)))
-      : 0;
-    const baseRate = Math.max(TRAIL_RATE[cab.tier], lookRate);
-    const rate = baseRate + (turbo ? 70 : 0);
-    if (rate === 0) return;
-    const debt = (this.trailDebt.get(cab.net) ?? 0) + rate * dt;
-    const count = Math.floor(debt);
-    this.trailDebt.set(cab.net, debt - count);
-    const cos = Math.cos(cab.heading);
-    const sin = Math.sin(cab.heading);
-    for (let i = 0; i < count; i++) {
-      const exhaust = turbo && (baseRate === 0 || i % 2 === 0);
-      const back = 2.4 + Math.random() * 0.3;
-      const side = (Math.random() - 0.5) * (exhaust ? 0.4 : 1.6);
-      const x = cab.x - cos * back - sin * side;
-      const y = cab.y - sin * back + cos * side;
-      const palette = exhaust ? EXHAUST_COLORS : trail ? [trail] : TRAIL_COLORS[cab.tier];
-      const color = palette[i % palette.length]!;
-      const push = exhaust ? 6 : 0.6;
-      this.particles.emit(
-        x,
-        cab.z + (exhaust ? 0.5 : 0.7 + Math.random() * 0.5),
-        -y,
-        -cos * push + (Math.random() - 0.5),
-        exhaust ? 0.4 : 0.6 + Math.random() * 0.4,
-        sin * push + (Math.random() - 0.5),
-        color,
-        exhaust ? 0.35 : cab.tier === "royal" ? 1.1 : 0.7,
-      );
     }
   }
 

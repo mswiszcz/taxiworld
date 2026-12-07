@@ -9,7 +9,7 @@ const cab: Pose = { x: 0, y: 0, z: 0, heading: 0 } as Pose;
 function contextFor(): FxContext {
   return {
     quality: selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 }),
-    world: undefined as never,
+    world: { groundHeight: () => 0 } as never,
     city: undefined as never,
     cab,
     camera: new PerspectiveCamera(),

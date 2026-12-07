@@ -1,3 +1,5 @@
+import { trailReach } from "./trailReach.ts";
+
 export interface CabFxInput {
   speed: number;
   topSpeed: number;
@@ -16,7 +18,8 @@ export interface CabFx {
   dashed: boolean;
   landedAfter: number;
   boost: boolean;
-  streaks: number;
+  trailReach: number;
+  airborne: boolean;
   speedLines: number;
 }
 
@@ -29,8 +32,6 @@ const SPARK_PER_SPEED = 200;
 const DASH_JUMP = 0.25;
 const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
-const STREAK_FROM = 0.72;
-const STREAK_FULL = 0.98;
 const LINES_FROM = 0.86;
 const LINES_FULL = 1.05;
 
@@ -69,9 +70,8 @@ export class CabFxTracker {
       dashed,
       landedAfter,
       boost,
-      streaks: input.turbo
-        ? 1
-        : Math.max(ramp(ratio, STREAK_FROM, STREAK_FULL), dashPush * ramp(ratio, 0.2, 0.5)),
+      trailReach: trailReach(ratio, boost, this.airTime),
+      airborne: input.airborne,
       speedLines: input.turbo ? 1 : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), dashPush * 0.7),
     };
   }

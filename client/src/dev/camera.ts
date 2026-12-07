@@ -246,6 +246,7 @@ async function start(): Promise<void> {
           world,
           city,
           cab: actors.pose,
+          rival: actors.rival,
           camera: stage.camera,
           height: stage.height,
           time: capture.CAPTURE_TIME,
