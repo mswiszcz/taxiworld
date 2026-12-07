@@ -196,7 +196,7 @@ Landing, splash and cheer are small extras on top of the dust and puff pools. Ea
 
 ### Effect budget
 
-`FxBudget` (`render/vfx/fxBudget.ts`, pure) and `FxDirector` (`render/vfx/fxDirector.ts`) keep every effect inside one budget per profile. The table is `QualityProfile.fxBudget`:
+`FxBudget` (`render/vfx/fxBudget.ts`, pure) and `FxDirector` (`render/vfx/fxDirector.ts`) keep every **cosmetic** effect inside one budget per profile. Gameplay objects are never arbitrated: the coins and hoops, the route ribbon, the turn signs, the pickup ring, the drop-off beacon and the lesson markers. `director.measure` only reports their cost (`gameplay: true` in `fxClaims`), so a drift into a drop-off never takes a coin run or the route away. The budget below applies to the cosmetic effects alone, and the world plates stay outside both. The table is `QualityProfile.fxBudget`:
 
 | Profile | Draw calls | Live triangles |
 | ------- | ---------- | -------------- |
@@ -208,25 +208,27 @@ Hit words and world plates are outside it. Shadow casters count twice (the shado
 
 **Priority.** delivery > pickup > boost > drift > ambient. `allocate` works in two passes. The first charges what each demand draws now, in priority order: a demand whose calls do not fit, or whose triangles do not fit and cannot shrink, is hidden; one that can shrink is granted what is left. Delivery is never hidden, even over the limit, and it takes the room of everything below. The second pass hands the leftover triangles to the demands that can grow, higher priority first, so a growing pool never evicts a fixed mesh of a lower category.
 
-**How effects join.** `CabEffects.director` holds a claim per effect: the tyre skids, the spark streaks and the smoke (drift), the flame and the trails (boost), the coin and confetti points (delivery), the landing rings, the debris and the cheer pops (ambient), and the shared `Particles` points (pickup, counted but never hidden). `Match` adds the drop-off beacon (delivery), the pickup ring (pickup), the route ribbon, the turn signs and the coins (ambient) through `director.claim(...).gate`, and `SchoolRun` counts its lesson markers (delivery). A claim wraps its object in a `Group`; the director only ever touches that group's `visible`, so an effect's own idle flag is never overwritten. `CabEffects.update` ends with `director.resolve()`.
+**How effects join.** `CabEffects.director` holds a claim per effect: the tyre skids, the spark streaks and the smoke (drift), the flame and the trails (boost), the coin and confetti points (delivery), the landing rings, the debris and the cheer pops (ambient), and the shared `Particles` points (pickup, counted but never hidden). `Match` and `SchoolRun` register the gameplay objects through `director.measure`. A claim wraps its object in a `Group`; the director only ever touches that group's `visible`, so an effect's own idle flag is never overwritten. `CabEffects.update` ends with `director.resolve()`.
 
-**What a refusal does.** A hidden claim stops emitting: its pool limit drops to its grant. The smoke pool (`ChunkPool.setLimit`) and the spark streaks (`SparkStreaks.setLimit`) shed their shortest-lived members when the grant falls; the plume refills from nothing when the budget returns.
+**What a refusal does.** A refused claim stops emitting: its pool limit drops to its grant. The smoke claim is made with `finish`, so its gate stays open while puffs are live: `ChunkPool.setLimit` only stops new puffs (and recycles the shortest-lived at the limit), and the live plume fades out on its own, so nothing pops; the budget is exceeded for that short tail. The spark streaks (`SparkStreaks.setLimit`) drop their shortest-lived sparks when the grant falls.
+
+**Smoke mesh.** Desktop and phone puffs are 80-triangle jittered icosahedra. Low uses a 32-triangle jittered octahedron (`ChunkPool` `leanPuff`), so the 3,000-triangle grant buys the same plume or more; a 20-triangle icosahedron was tried and read as separate faceted rocks.
 
 **Idle cost.** Nothing alive means no call: skid marks, `SoftPoints` and `Particles` are hidden when empty, the skid mesh draws only the laid segments, `SparkStreaks` keeps its live sparks packed at the front and draws exactly that many, and the point buffers draw only their live span.
 
 **Distance LOD** (`lodShare`, bands of `{ within, share }`):
 
-| What                | Bands                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| Remote boost ribbon | full reach to 30 m, half to 60 m, none beyond                                                 |
-| Coins               | every coin to 40 m (`COIN_NEAR`, never thinned, even over budget), 1/2 to 100 m, 1/4 to 180 m |
-| Hoops               | to 320 m                                                                                      |
+| What                | Bands                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| Remote boost ribbon | full reach to 30 m, half to 60 m, none beyond                                                     |
+| Coins               | every coin to 150 m (`COIN_NEAR`, never thinned, whatever the budget), 1/2 to 250 m, 1/4 to 320 m |
+| Hoops               | to 320 m                                                                                          |
 
-A far coin keeps or loses its place by a hash of its site and index, so the thinning does not flicker. The coin claim can shrink: the director's grant decides how many far coins are drawn (`CoinView.attach`).
+A far coin keeps or loses its place by a hash of its site and index, so the thinning does not flicker. Coins are gameplay, so the budget plays no part. `CoinView` casts coin shadows only on profiles with a shadow map (desktop), which saves 2 calls and about 1.5k triangles on phone and low.
 
 **Screen coverage.** `ChunkPool.fadeNearEye(position, view)` also sums the projected screen share of its puffs (`projectedShare`). Past 60 % of the view the whole pool scales down by `coverageScale`, measured on the unscaled sizes so it does not chase its own tail, one frame behind. `fadeNearEye` still hides puffs inside 2.5 m.
 
-**Staging.** `&fx=all` fires a boosted drift (24 m/s, 1.4 s), then the drop-off burst and confetti 0.35 s before the end, with the beacon, the nearest coin site and a route with its turn signs in view. `window.__camera.stats` carries `fxMeshes` (calls and triangles per drawn effect mesh) and `fxClaims` (each claim's category, demand, grant and whether it was hidden). Costs are the difference to the same shot with `fx=none`; the world plates are two sprites, counted in `calls` and subtracted for the budget.
+**Staging.** `&fx=all` fires a boosted drift (24 m/s, 1.4 s), then the drop-off burst and confetti 0.35 s before the end, with the beacon, the nearest coin site and a route with its turn signs in view. `window.__camera.stats` carries `fxMeshes` (calls and triangles per drawn effect mesh) and `fxClaims` (each claim's category, demand, grant and whether it was hidden). Costs are the difference to the same shot with `fx=none`, split into cosmetic and gameplay lines by the claim reports; the world plates are sprites and are subtracted. A stage with no frames (`route`) still shows the smoke pool's one-instance primer, which the first live update drops.
 
 ### Boost onset
 
