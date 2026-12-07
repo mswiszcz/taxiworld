@@ -1,0 +1,154 @@
+---
+title: Collision accuracy — ledger
+tags:
+  - ledger
+status: running
+updated: 2026-12-07
+---
+
+# Collision accuracy — ledger
+
+User report (2026-12-07): collisions feel laggy, and the cab sometimes collides with traffic that is far away. Integration branch `feat/collision-accuracy`, worktree `.claude/worktrees/feat-collision-accuracy`, cut from `main` `6f9d0f5c`.
+
+## Root causes (measured with a probe on the real client classes, 20 / 80 / 160 ms round trip)
+
+1. Car against car is circle against circle, radius 2.2 m each, while the drawn cars are about 4.4 m × 2.0 m. A pass with 1.0 m of air between the bodies is a hit; anything under 2.4 m of side clearance is.
+2. The own cab is drawn at predicted time. Traffic is drawn 100 ms behind the last snapshot, while the predictor collides against traffic moved forward to the input's server time. The drawn car is 200 to 350 ms (2 to 4 m) behind the car that is hit. Head-on the cab bounces 1.3 to 2.3 m early; rear-end it sinks 2.3 to 3.9 m into the drawn car. The drawn car reacts to a knock 130 to 300 ms after the cab.
+3. Sound, jolt and sparks come from `BumpWatch` over the drawn poses, not from the predictor's contact: 30 to 100 ms late head-on, 70 to 130 ms early from behind.
+
+## Decisions
+
+- User: fix all three, in the order hitbox, drawn traffic, feedback.
+- Lead: the car body for car-against-car contact is a capsule derived from the existing `radius`: half length = `radius`, half width = `CAR_WIDTH_SHARE × radius` with `CAR_WIDTH_SHARE = 0.46` (cabbie and traffic 2.2 → 1.01 m, tuk-tuk 1.5 → 0.69 m, limo 2.5 → 1.15 m). No new roster field. Walls, props, shore and pickups keep the circle `radius`.
+- Lead: `resolveCarPair` keeps its signature. The contact normal is the line between the closest points of the two capsule axes. There is no rotation response.
+- Lead: the Close Shave rule (`Simulation.observeTips`, centre distance ≤ both radii + 3 m, no touch) is unchanged. A clean side pass that used to be a crash now pays the tip.
+- Lead: cab against cab is still not predicted on the client. Out of scope.
+- Lead: near the own cab traffic is drawn at the own cab's time (snapshot position + velocity × lead). Full lead within 30 m, none beyond 60 m.
+- Lead: `Traffic.knock` keeps computing spin from the centre-to-centre direction, as today.
+- Lead: known and left alone: the server re-knocks an already knocked car when the kick is high enough, the predictor never does (it keeps the trial result).
+- Lead: the visual shove (`client/src/render/trafficClearance.ts`) stays as a last resort.
+
+## Contract
+
+### Shared (`shared/src/physics.ts`, `shared/src/constants.ts`), T1
+
+```ts
+export const CAR_WIDTH_SHARE = 0.46;
+export const TRAFFIC_FLING = { base: 1.3, perKick: 0.06, maxSpeed: 45 } as const;
+
+export type CarBody = Pick<CarState, "x" | "y" | "heading">;
+
+export interface CarContact {
+  nx: number;
+  ny: number;
+  overlap: number;
+  x: number;
+  y: number;
+}
+
+export function carContact(
+  a: CarBody,
+  aRadius: number,
+  b: CarBody,
+  bRadius: number,
+  slack?: number,
+): CarContact | null;
+
+export function resolveCarPair(
+  a: CarState,
+  aSpec: Pick<CarSpec, "radius" | "mass">,
+  b: CarState,
+  bSpec: Pick<CarSpec, "radius" | "mass">,
+): boolean;
+
+export function flungVelocity(
+  before: Pick<CarState, "vx" | "vy">,
+  after: Pick<CarState, "vx" | "vy">,
+): { vx: number; vy: number };
+```
+
+- Capsule of a car: half width `w = CAR_WIDTH_SHARE × radius`, axis from `centre − (radius − w) × (cos heading, sin heading)` to `centre + (radius − w) × (cos heading, sin heading)`.
+- `carContact`: `P` on `a`'s axis and `Q` on `b`'s axis are the closest points of the two axis segments, `d = |Q − P|`. Returns `null` when `d ≥ wA + wB + slack` (`slack` defaults to 0). Otherwise `overlap = wA + wB − d` (negative inside the slack), `(nx, ny)` is the unit vector from `P` to `Q`, and `(x, y)` is the midpoint of `P + n × wA` and `Q − n × wB`. When `d < 1e-6` (the axes cross or overlap) the old circle rule applies: the normal is the unit vector from `a`'s centre to `b`'s centre (`(1, 0)` when those are also closer than `1e-6`), `overlap = aRadius + bRadius − centre distance`, and `(x, y)` is the midpoint of the two centres. For two cars on one line this is continuous with the capsule result. It does not look at `z`.
+- `resolveCarPair`: `false` when `|a.z − b.z| > 1.2` or `carContact` is `null`. Otherwise it pushes both out along the normal by `overlap`, split by mass, and applies the same impulse as today along the normal (restitution `WALL_RESTITUTION`, only when closing).
+- `flungVelocity`: `kick = |after − before|`, `factor = base + perKick × kick`, result `before + (after − before) × factor`, scaled down to `maxSpeed` when faster. The server's `Traffic.knock` uses it.
+
+### Client predictor (`client/src/net/prediction.ts`), T1
+
+```ts
+export interface TrafficBody {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  vx: number;
+  vy: number;
+  lift: number;
+  knocked: boolean;
+}
+
+export interface TrafficContact {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  closing: number;
+  knocked: boolean;
+  after: { x: number; y: number; vx: number; vy: number };
+}
+
+class CarPredictor {
+  get contacts(): readonly TrafficContact[];
+  get trafficBodies(): readonly TrafficBody[];
+}
+```
+
+- `TrafficTrack.observe` copies `TrafficView.heading` into the body. `meetTraffic` gives the traffic car that heading.
+- `contacts`: the contacts made by the most recent `applyInput` call, in traffic list order; empty when it touched nothing. `reconcile` replays never add to it and never clear it.
+- One contact per traffic car touched in that step. `x, y` from `carContact` before the push, `z` the cab's `z`. `closing` is the speed at which the two close along the normal before the resolve (`(cab.v − car.v) · n`, can be negative). `knocked` is `true` only when this step newly knocked the car (the branch that sets `this.knocked`). `after` is then the car's position after the trial resolve and `flungVelocity(car velocity, trial velocity)`; for every other contact `after` is the car's position and velocity at that step before the resolve. All positions are at that step's time (the snapshot position moved forward by `velocity × ahead`, the `other` pose in `meetTraffic`), never the raw snapshot position.
+- `trafficBodies`: the list last given to `setTraffic`.
+
+### Drawn traffic (`client/src/net/trafficLead.ts`), T2
+
+Behaviour is fixed, internals are the worker's. See `briefs/ca-T2-lead.md`.
+
+### Feedback, T3
+
+See `briefs/ca-T3-feedback.md`.
+
+## Pitfalls (paste into every brief)
+
+- Prefix npm/npx with `npm_config_cache=$TMPDIR/npm-cache`. `tsx` cannot open its IPC pipe in the sandbox: use `node --import tsx` or run it unsandboxed.
+- The done check covers prettier, eslint, `tsc` for the touched workspaces and the scoped vitest. Verify that new tests fail first.
+- No tests for constants, catalogues, zod schemas or config. Test behaviour. Spec description at most 40 characters; contexts start with "when", "with" or "without".
+- No code comments. Never put `.env` in a command. `rg`, not `grep`. `trash`, not `rm`, as its own Bash call.
+- Client tests run in the node environment: no DOM.
+- Never pin whole-city prop counts or exact defect counts in a test. Assert the rule on a small synthetic city.
+- `shared/data/school.json` is made of plazas and service roads and has no traffic.
+- `client/src/render/riverBank.test.ts` and `client/src/render/buildings/check.london.desktop.test.ts` time out under load on this machine: if only those fail, rerun them alone once.
+- Browser checks run on the homelab box per `docs/superpowers/ledger/briefs/remote-browser.md`; take your stacks down. Driving keys reach the game only as window-dispatched events.
+- No detail on surfaces the chase camera never sees.
+- The server and the client predictor must run the same contact rules: any change to `Traffic.hit` has its twin in `CarPredictor.meetTraffic`.
+
+## Tasks
+
+| #   | Tier   | Task                                                                 | Depends | Status  | Next action |
+| --- | ------ | -------------------------------------------------------------------- | ------- | ------- | ----------- |
+| R1  | haiku  | recon: every circle user, tests that pin it, drawn sizes             | —       | done    | none        |
+| R2  | haiku  | recon: drawn traffic consumers, feedback path                        | —       | done    | none        |
+| B1  | sonnet | builder check of the contract and the T1 brief                       | —       | done    | none        |
+| T1  | opus   | capsule contact, traffic heading, predictor contacts, server twin    | B1      | pending | dispatch    |
+| T2  | opus   | draw near traffic at the cab's time, predicted knock                 | T1      | pending | brief       |
+| T3  | haiku  | feedback from predictor contacts, capsule `BumpWatch`                | T1      | pending | brief       |
+| V1  | opus   | drive on the box: side pass, head-on, rear-end, knock; console clean | T2, T3  | pending | —           |
+| RV  | opus   | review of the merged range                                           | T2, T3  | pending | —           |
+| D1  | haiku  | docs from code                                                       | RV      | pending | —           |
+| G   | lead   | gate on the merge result with current `main`                         | D1      | pending | —           |
+
+## Worker runs
+
+| #   | Tier   | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                |
+| --- | ------ | ----- | ----------------------- | --------- | -------- | ------------------------------------------------------------------------------------ |
+| R1  | haiku  | recon | circle users            | 4.5 min   | accurate | found the fake traffic heading in `meetTraffic`                                      |
+| R2  | haiku  | recon | drawn traffic consumers | 2 min     | accurate | found that brake lights, wheels and crowd derive speed from the drawn pose           |
+| B1  | sonnet | check | builder check of T1     | 2 min     | accurate | 4 real gaps: deep-overlap push, vacuous traffic tests, spin normal, frame of `after` |
