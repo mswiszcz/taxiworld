@@ -27,6 +27,7 @@ From a review of a reference speed-feel video: the reference sells speed by cont
 - Ruling: every new effect takes the seeded RNG and a reduced-motion flag, because `CabEffects` has neither today and captures must be reproducible.
 - Ruling: workers are sonnet, task reviews sonnet, halfway and final reviews opus. Effects carry no data, auth or concurrency risk.
 - Ruling: boost adds to the speed blur (the handoff left this to the lead). While boost is active the blur strength gets a floor, so boosting reads differently from merely being fast; task G does it in `speedBlur.ts`. — why: `fx=boost` stages 30 m/s, a 0.79 speed share, which gives almost no blur today, so the boost capture shows none. — cost if wrong: one constant to remove.
+- Ruling: gameplay objects are never shed or thinned where the player reads them: coins and hoops themselves (no coin within 150 m hidden), the route ribbon, turn signs, markers and plates. `FxBudget` arbitrates cosmetic effects only; the budget of 14 / 10 / 8 calls and 12k / 6k / 3k tris applies to those, and gameplay objects are measured and reported on their own line. — why: B's first version hid every coin when a drop-off met a boosted drift, and the route on phone and low. — cost if wrong: read literally, the plan puts everything under one number, and the gameplay objects' share exceeds it; the review pack reports both lines so the user can decide.
 - No `.claude/rules/pitfalls-*.md` exists. Pitfalls found in review go in the Pitfalls section below, and every brief points here.
 
 ## Inventory (main at `0f37ed81`)
