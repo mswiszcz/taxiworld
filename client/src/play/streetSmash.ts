@@ -5,6 +5,7 @@ import {
   CARS,
   TRAFFIC_CONTACT_BODY,
   adSlotProp,
+  trafficBodies,
   type AdSlot,
   type CarId,
 } from "@taxiworld/shared";
@@ -61,6 +62,7 @@ export function smashersFrom(
     ...moving,
     source: moving.net,
     radius: CARS[moving.car].radius,
+    body: CARS[moving.car],
     own: isOwn,
     traffic: false,
   });
@@ -76,6 +78,7 @@ export function smashersFrom(
       vy: Math.sin(pose.heading) * TRAFFIC_SPEED,
       heading: pose.heading,
       radius: TRAFFIC_CONTACT_BODY.heavy.radius,
+      body: trafficBodies(id).heavy,
       own: false,
       traffic: true,
     });

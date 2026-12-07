@@ -59,7 +59,7 @@ function regularTimer(position: Vec2, destinationIndex: number): number {
 }
 
 function passBy(sim: Simulation, cab: Cab): GameEvent[] {
-  park(join(sim, "b"), [0, 6]);
+  park(join(sim, "b"), [0, 3]);
   park(cab, [-40, 0]);
   cab.car.vx = 25;
   send(sim, cab.profile.id, { throttle: 1 });

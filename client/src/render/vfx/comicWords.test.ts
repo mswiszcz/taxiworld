@@ -40,7 +40,7 @@ const body = (overrides: Partial<BumpBody> = {}): BumpBody => ({
   vx: 0,
   vy: 0,
   heading: 0,
-  radius: 2.2,
+  body: { radius: 2.2 },
   ...overrides,
 });
 

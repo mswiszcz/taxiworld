@@ -719,7 +719,8 @@ describe("resolveCarPair", () => {
       const a = createCarState([0, 0]);
       const b = createCarState([1, 1.5]);
       expect(resolveCarPair(a, spec, b, spec)).toBe(true);
-      expect([a.x, b.x]).toEqual([0, 1]);
+      expect(a.x).toBeCloseTo(0, 9);
+      expect(b.x).toBeCloseTo(1, 9);
       expect(b.y - a.y).toBeCloseTo(2 * spec.radius * CAR_WIDTH_SHARE);
     });
   });
@@ -772,38 +773,39 @@ describe("resolveCarPair", () => {
 describe("carContact", () => {
   const car = (x: number, y: number, heading = 0) => ({ x, y, heading });
   const r = spec.radius;
+  const R = { radius: r };
 
   it("touches nose to tail at both radii", () => {
-    expect(carContact(car(0, 0), r, car(2 * r - 0.01, 0), r)).not.toBeNull();
-    expect(carContact(car(0, 0), r, car(2 * r + 0.01, 0), r)).toBeNull();
+    expect(carContact(car(0, 0), R, car(2 * r - 0.01, 0), R)).not.toBeNull();
+    expect(carContact(car(0, 0), R, car(2 * r + 0.01, 0), R)).toBeNull();
   });
 
   it("touches side by side under both widths", () => {
-    expect(carContact(car(0, 0), r, car(0.5, 2), r)?.ny).toBeCloseTo(1);
-    expect(carContact(car(0, 0), r, car(0, 2.5), r)).toBeNull();
+    expect(carContact(car(0, 0), R, car(0.5, 2), R)?.ny).toBeCloseTo(1);
+    expect(carContact(car(0, 0), R, car(0, 2.5), R)).toBeNull();
   });
 
   it("pushes a T-bone along the striker", () => {
     const heading = Math.PI / 3;
     const contact = carContact(
       car(0, 0, heading),
-      r,
+      R,
       car(3 * Math.cos(heading), 3 * Math.sin(heading), heading + Math.PI / 2),
-      r,
+      R,
     );
     expect(contact?.nx).toBeCloseTo(Math.cos(heading));
     expect(contact?.ny).toBeCloseTo(Math.sin(heading));
   });
 
   it("reports slack as negative overlap", () => {
-    const contact = carContact(car(0, 0), r, car(0, 2.2), r, 0.5);
+    const contact = carContact(car(0, 0), R, car(0, 2.2), R, 0.5);
     expect(contact?.overlap).toBeCloseTo(2 * r * CAR_WIDTH_SHARE - 2.2);
     expect(contact?.y).toBeCloseTo(1.1);
   });
 
   describe("when the axes cross", () => {
     it("falls back to the centres", () => {
-      const contact = carContact(car(0, 0), r, car(0.5, 0, Math.PI / 2), r);
+      const contact = carContact(car(0, 0), R, car(0.5, 0, Math.PI / 2), R);
       expect(contact).toEqual({ nx: 1, ny: 0, overlap: 2 * r - 0.5, x: 0.25, y: 0 });
     });
   });
@@ -811,26 +813,37 @@ describe("carContact", () => {
   describe("with a smaller car", () => {
     it("shrinks length and width", () => {
       const small = CARS.tuktuk.radius;
-      expect(carContact(car(0, 0), r, car(r + small - 0.01, 0), small)).not.toBeNull();
-      expect(carContact(car(0, 0), r, car(r + small + 0.01, 0), small)).toBeNull();
+      expect(carContact(car(0, 0), R, car(r + small - 0.01, 0), { radius: small })).not.toBeNull();
+      expect(carContact(car(0, 0), R, car(r + small + 0.01, 0), { radius: small })).toBeNull();
       const side = (r + small) * CAR_WIDTH_SHARE;
-      expect(carContact(car(0, 0), r, car(0, side - 0.01), small)).not.toBeNull();
-      expect(carContact(car(0, 0), r, car(0, side + 0.01), small)).toBeNull();
+      expect(carContact(car(0, 0), R, car(0, side - 0.01), { radius: small })).not.toBeNull();
+      expect(carContact(car(0, 0), R, car(0, side + 0.01), { radius: small })).toBeNull();
     });
   });
 
   describe("with parallel cars side by side", () => {
     it("touches in the middle of the overlap", () => {
-      expect(carContact(car(0, 0), r, car(0, 1.8), r)).toMatchObject({ x: 0, y: 0.9 });
-      const shifted = carContact(car(0, 0), r, car(1, 1.8), r);
+      expect(carContact(car(0, 0), R, car(0, 1.8), R)).toMatchObject({ x: 0, y: 0.9 });
+      const shifted = carContact(car(0, 0), R, car(1, 1.8), R);
       expect(shifted?.x).toBeCloseTo(0.5);
       expect(shifted?.y).toBeCloseTo(0.9);
     });
   });
 
+  describe("with an explicit half width", () => {
+    it("keeps the width and the length", () => {
+      const bus = { radius: 4.2, halfWidth: 1.3 };
+      const side = 1.3 + r * CAR_WIDTH_SHARE;
+      expect(carContact(car(0, 0), bus, car(3, side - 0.01), R)).not.toBeNull();
+      expect(carContact(car(0, 0), bus, car(3, side + 0.01), R)).toBeNull();
+      expect(carContact(car(0, 0), bus, car(4.2 + r - 0.01, 0), R)).not.toBeNull();
+      expect(carContact(car(0, 0), bus, car(4.2 + r + 0.01, 0), R)).toBeNull();
+    });
+  });
+
   describe("with a zero radius", () => {
     it("still finds a normal", () => {
-      expect(carContact(car(0, 0), 0, car(0, 0), 0, 1)).toEqual({
+      expect(carContact(car(0, 0), { radius: 0 }, car(0, 0), { radius: 0 }, 1)).toEqual({
         nx: 1,
         ny: 0,
         overlap: 0,

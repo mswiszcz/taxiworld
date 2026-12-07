@@ -1089,6 +1089,13 @@ function burnsNitro(car: CarState, input: DriveInput, grounded: boolean): boolea
 
 export type CarBody = Pick<CarState, "x" | "y" | "heading">;
 
+export interface BodyShape {
+  radius: number;
+  halfWidth?: number;
+}
+
+export type ContactBody = BodyShape & Pick<CarSpec, "mass">;
+
 export interface CarContact {
   nx: number;
   ny: number;
@@ -1104,8 +1111,12 @@ interface Axis {
   dy: number;
 }
 
-function carAxis(car: CarBody, radius: number): Axis {
-  const reach = radius * (1 - CAR_WIDTH_SHARE);
+function halfWidthOf(shape: BodyShape): number {
+  return shape.halfWidth ?? shape.radius * CAR_WIDTH_SHARE;
+}
+
+function carAxis(car: CarBody, shape: BodyShape): Axis {
+  const reach = shape.radius - halfWidthOf(shape);
   const hx = Math.cos(car.heading) * reach;
   const hy = Math.sin(car.heading) * reach;
   return { x: car.x - hx, y: car.y - hy, dx: 2 * hx, dy: 2 * hy };
@@ -1141,17 +1152,17 @@ function closestOnAxes(a: Axis, b: Axis): { s: number; t: number } {
 
 export function carContact(
   a: CarBody,
-  aRadius: number,
+  aShape: BodyShape,
   b: CarBody,
-  bRadius: number,
+  bShape: BodyShape,
   slack = 0,
 ): CarContact | null {
-  const reach = aRadius + bRadius + slack;
+  const reach = aShape.radius + bShape.radius + slack;
   if (Math.abs(b.x - a.x) >= reach || Math.abs(b.y - a.y) >= reach) return null;
-  const aWidth = aRadius * CAR_WIDTH_SHARE;
-  const bWidth = bRadius * CAR_WIDTH_SHARE;
-  const aAxis = carAxis(a, aRadius);
-  const bAxis = carAxis(b, bRadius);
+  const aWidth = halfWidthOf(aShape);
+  const bWidth = halfWidthOf(bShape);
+  const aAxis = carAxis(a, aShape);
+  const bAxis = carAxis(b, bShape);
   const { s, t } = closestOnAxes(aAxis, bAxis);
   const px = aAxis.x + aAxis.dx * s;
   const py = aAxis.y + aAxis.dy * s;
@@ -1166,7 +1177,7 @@ export function carContact(
     return {
       nx,
       ny,
-      overlap: aRadius + bRadius - centres,
+      overlap: aShape.radius + bShape.radius - centres,
       x: (a.x + b.x) / 2,
       y: (a.y + b.y) / 2,
     };
@@ -1196,15 +1207,15 @@ function rewound(car: CarMotion, seconds: number): CarBody {
 
 export function firstCarContact(
   a: CarMotion,
-  aRadius: number,
+  aShape: BodyShape,
   b: CarMotion,
-  bRadius: number,
+  bShape: BodyShape,
   dt = TICK_DT,
 ): CarTouch | null {
-  const now = carContact(a, aRadius, b, bRadius);
+  const now = carContact(a, aShape, b, bShape);
   if (!now) return null;
   const touchAt = (seconds: number) =>
-    carContact(rewound(a, seconds), aRadius, rewound(b, seconds), bRadius);
+    carContact(rewound(a, seconds), aShape, rewound(b, seconds), bShape);
   if (!(dt > 0) || touchAt(dt)) return { ...now, rewind: 0 };
   let touch: CarTouch = { ...now, rewind: 0 };
   let apart = dt;
@@ -1219,13 +1230,13 @@ export function firstCarContact(
 
 export function resolveCarPair(
   a: CarState,
-  aSpec: Pick<CarSpec, "radius" | "mass">,
+  aSpec: ContactBody,
   b: CarState,
-  bSpec: Pick<CarSpec, "radius" | "mass">,
+  bSpec: ContactBody,
   dt = TICK_DT,
 ): boolean {
   if (Math.abs(a.z - b.z) > 1.2) return false;
-  const touch = firstCarContact(a, aSpec.radius, b, bSpec.radius, dt);
+  const touch = firstCarContact(a, aSpec, b, bSpec, dt);
   if (!touch) return false;
   const { rewind } = touch;
   travel(a, -rewind);
@@ -1233,7 +1244,7 @@ export function resolveCarPair(
   bounce(a, aSpec.mass, b, bSpec.mass, touch);
   travel(a, rewind);
   travel(b, rewind);
-  const rest = rewind > 0 ? carContact(a, aSpec.radius, b, bSpec.radius) : touch;
+  const rest = rewind > 0 ? carContact(a, aSpec, b, bSpec) : touch;
   if (!rest) return true;
   const total = aSpec.mass + bSpec.mass;
   a.x -= rest.nx * rest.overlap * (bSpec.mass / total);

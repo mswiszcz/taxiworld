@@ -7,7 +7,7 @@ import {
   type PerspectiveCamera,
   type Texture,
 } from "three";
-import { carContact } from "@taxiworld/shared";
+import { carContact, type BodyShape } from "@taxiworld/shared";
 import type { TrafficContact } from "../../net/prediction.ts";
 import { toScene } from "../coords.ts";
 
@@ -239,7 +239,7 @@ export interface BumpBody {
   vx: number;
   vy: number;
   heading: number;
-  radius: number;
+  body: BodyShape;
 }
 
 export interface Bump {
@@ -270,7 +270,7 @@ export class BumpWatch {
         if (a.traffic && b.traffic) continue;
         if ((a.own && b.traffic) || (b.own && a.traffic)) continue;
         if (Math.abs(a.z - b.z) > BUMP_HEIGHT) continue;
-        const contact = carContact(a, a.radius, b, b.radius, BUMP_SLACK);
+        const contact = carContact(a, a.body, b, b.body, BUMP_SLACK);
         if (!contact) continue;
         const key = a.source < b.source ? `${a.source}:${b.source}` : `${b.source}:${a.source}`;
         this.next.add(key);

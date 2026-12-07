@@ -36,7 +36,7 @@ function finish(sim: Simulation, cab: Cab): GameEvent[] {
 }
 
 function passNear(sim: Simulation, cab: Cab): { events: GameEvent[]; nitroBeforeTip: number } {
-  park(join(sim, "b"), [0, 6]);
+  park(join(sim, "b"), [0, 3]);
   park(cab, [-40, 0]);
   cab.car.vx = 25;
   send(sim, cab.profile.id, { throttle: 1 });

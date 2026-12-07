@@ -17,6 +17,7 @@ import {
   TICK_RATE,
   CARS,
   CAR_IDS,
+  CAR_WIDTH_SHARE,
   COSMETIC_IDS,
   COSMETICS,
   baseFare,
@@ -26,6 +27,7 @@ import {
   personaSchema,
   sanitisePersona,
   shiftPayout,
+  trafficBodies,
   type CosmeticLoadout,
   type GameEvent,
   type InputMessage,
@@ -684,7 +686,7 @@ describe("Simulation", () => {
     it("tips a fast pass near another car", () => {
       const { sim } = setup();
       const cab = carrier(sim);
-      park(join(sim, "b"), [0, 6]);
+      park(join(sim, "b"), [0, 3]);
       expect(ofKind(passBy(sim, cab, 0), "tip")).toEqual([
         { kind: "tip", net: cab.net, tip: "nearMiss", amount: TIPS.nearMiss.amount, combo: 1 },
       ]);
@@ -698,10 +700,93 @@ describe("Simulation", () => {
       expect(ofKind(passBy(sim, cab, 0), "tip")).toEqual([]);
     });
 
+    describe("with air between the bodies", () => {
+      function sidePass(air: number) {
+        const { sim } = setup();
+        const cab = carrier(sim);
+        const rival = join(sim, "b");
+        const width = (cab.spec.radius + rival.spec.radius) * CAR_WIDTH_SHARE;
+        park(rival, [0, width + air]);
+        return ofKind(passBy(sim, cab, 0), "tip");
+      }
+
+      function crossAhead(air: number) {
+        const { sim } = setup();
+        const cab = carrier(sim);
+        const rival = join(sim, "b");
+        const x = rival.spec.radius + cab.spec.radius * CAR_WIDTH_SHARE + air;
+        park(rival, [0, 0]);
+        park(cab, [x, -40], Math.PI / 2);
+        cab.car.vy = 25;
+        send(sim, cab.profile.id, { throttle: 1 });
+        return ofKind(run(sim, 2.5), "tip");
+      }
+
+      it("pays a side pass with 1 m of air", () => {
+        expect(sidePass(1)).toHaveLength(1);
+      });
+
+      it("skips a side pass with 2.5 m of air", () => {
+        expect(sidePass(2.5)).toEqual([]);
+      });
+
+      it("pays a pass 1 m ahead of a nose", () => {
+        expect(crossAhead(1)).toHaveLength(1);
+      });
+
+      it("skips a pass 2.5 m ahead of a nose", () => {
+        expect(crossAhead(2.5)).toEqual([]);
+      });
+    });
+
+    describe("with a parked traffic car", () => {
+      const BUS = 4;
+      const BUS_WIDTH = trafficBodies(BUS).heavy.halfWidth!;
+      const CAB_WIDTH = CARS.cabbie.radius * CAR_WIDTH_SHARE;
+
+      function passTraffic(id: number, ahead: number, left: number, turn: number) {
+        const { sim } = setup();
+        const cab = carrier(sim);
+        const car = sim.traffic.cars.find(
+          ({ state }) => Math.hypot(state.x - 150, state.y - 150) > 200,
+        )!;
+        sim.traffic.cars.splice(0, sim.traffic.cars.length, car);
+        Object.assign(car, { id, cruise: 0, speed: 0 });
+        sim.step();
+        const { x, y, heading } = car.state;
+        const [fx, fy] = [Math.cos(heading), Math.sin(heading)];
+        park(cab, [x + fx * ahead - fy * left, y + fy * ahead + fx * left], heading + turn);
+        cab.car.vx = Math.cos(heading + turn) * 25;
+        cab.car.vy = Math.sin(heading + turn) * 25;
+        send(sim, cab.profile.id, { throttle: 1 });
+        return ofKind(run(sim, 2.5), "tip");
+      }
+
+      function passBeside(id: number, air: number) {
+        return passTraffic(id, -40, BUS_WIDTH + CAB_WIDTH + air, 0);
+      }
+
+      function crossAheadOf(id: number, air: number) {
+        return passTraffic(id, trafficBodies(id).heavy.radius + CAB_WIDTH + air, -40, Math.PI / 2);
+      }
+
+      it("measures a bus from its body", () => {
+        expect(passBeside(BUS, 1.4)).toHaveLength(1);
+      });
+
+      it("measures a car from its body", () => {
+        expect(passBeside(BUS + 1, 1.4)).toEqual([]);
+      });
+
+      it("pays a pass 1 m ahead of a bus nose", () => {
+        expect(crossAheadOf(BUS, 1)).toHaveLength(1);
+      });
+    });
+
     it("pays no tips without a fare", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      park(join(sim, "b"), [0, 6]);
+      park(join(sim, "b"), [0, 3]);
       expect(ofKind(passBy(sim, cab, 0), "tip")).toEqual([]);
     });
 
@@ -719,8 +804,8 @@ describe("Simulation", () => {
       function twoPasses(between: (sim: Simulation, cab: Cab) => void) {
         const { sim } = setup();
         const cab = carrier(sim);
-        park(join(sim, "b"), [0, 6]);
-        park(join(sim, "c"), [0, 56]);
+        park(join(sim, "b"), [0, 3]);
+        park(join(sim, "c"), [0, 53]);
         passBy(sim, cab, 0);
         between(sim, cab);
         return ofKind(passBy(sim, cab, 50), "tip");
@@ -752,7 +837,7 @@ describe("Simulation", () => {
     it("adds tips to the dropoff payment", () => {
       const { sim } = setup();
       const cab = carrier(sim);
-      park(join(sim, "b"), [0, 6]);
+      park(join(sim, "b"), [0, 3]);
       passBy(sim, cab, 0);
       const fare = cab.fare!;
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
@@ -781,7 +866,7 @@ describe("Simulation", () => {
     }
 
     function closeShave(sim: Simulation, cab: Cab) {
-      park(join(sim, "rival"), [0, 6]);
+      park(join(sim, "rival"), [0, 3]);
       park(cab, [-40, 0]);
       cab.car.vx = 25;
       send(sim, cab.profile.id, { throttle: 1 });

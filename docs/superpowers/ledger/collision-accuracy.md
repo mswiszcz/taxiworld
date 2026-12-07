@@ -155,7 +155,6 @@ See `briefs/ca-T3-feedback.md`.
 - Feedback: one bump on the contact frame for 14 of 14 new knocks. Defect: 2 to 4 bumps in 100 ms when ramming an already knocked car (F2 item 1).
 - Smoothness, 6,321 samples over 19 cars within 30 m: per-frame speed change median 0.08 m/s, 95th percentile 1.36, 99th 4.3. Defect: stopping cars slide back 0.4 to 1.1 m, six times in 150 s (F2 item 2). A knocked car jumps back about 1.5 m in its last frame (F2 item 3).
 - Brake lights not judged (cars seen from the front only). Console clean.
-- Outside this change: a traffic bus has the same body as every traffic car (radius 2.2), so its ends can be driven through. Not fixed; a per-variant traffic body is a separate task.
 
 ### F2 results (`87a53a16`)
 
@@ -181,6 +180,17 @@ See `briefs/ca-T3-feedback.md`.
 - S3 not fixed, decisions: Close Shave stays on centre distance (pays up to 5.4 m of air on a side pass, 3 m nose to tail; a tuning question for the user); drawn traffic may lead the cab by one tick; a server knock the predictor missed gives no own-cab feedback; the crossing fallback jumps from 2.02 to 3.21 m push, only reached above 60 m/s closing.
 - F1 verify (Sonnet): no S1 or S2. S3 left: `resolveCarPair` rewinds by the car's current velocity, which is not the step's real one for a cab bumped earlier in the same tick or clamped by a wall, so the cab can be displaced up to about 0.7 m until the next tick's wall check; `meetTraffic` and `resolveCarPair` both run `firstCarContact` on contact ticks.
 - F1 measured: off-centre head-ons at 0 to 2.0 m offset, 20 to 90 m/s closing and 16 tick phases all hit; server bench tick mean / p95 10.47 / 18.29 ms before F1, 8.90 / 13.25 ms after (noisy on this machine).
+
+## Bus hitbox and Close Shave
+
+Branch `feat/bus-hitbox-close-shave`, brief `briefs/bh-bus-close-shave.md`.
+
+- The bus rule moved to `shared/src/traffic.ts`: `isTrafficBus(id)` (`id % 9 === 4`) and `trafficBodies(id)` (heavy and knocked contact bodies). `trafficLook` calls it. No wire change.
+- `BodyShape` gains an optional `halfWidth`; `carContact`, `firstCarContact` and `resolveCarPair` take bodies instead of radii. Cars and cabs keep `CAR_WIDTH_SHARE × radius`.
+- Bus body: half length 4.2 m, half width 1.3 m. Measured from `client/public/models/traffic.glb`: the `bus` node and its children have no scale and the renderer draws traffic unscaled; the vertex extents are 8.37 m long and 2.70 m wide with mirrors, 2.6 m at the body.
+- Users of the per-car body: `Traffic.hit`, `Traffic.jostle` (reach = own radius + `MAX_TRAFFIC_RADIUS`), `CarPredictor.meetTraffic` (reach per car), `BumpWatch` (via `BumpBody.body`), `smashersFrom`, `Simulation.obstaclesAround`. Prop smashing and walls keep the 2.2 m circle.
+- Lane following subtracts each bus's extra half length (2 m) from the gap, so every queue keeps the 3.6 m bumper gap of two cars. Spawn spacing (18 m between centres) still leaves 9.6 m between two buses and is unchanged.
+- Close Shave: near when `carContact(cab, cab.spec, obstacle, body, 1.5)` touches, after a per-obstacle box reject. `TIPS.nearMiss.distance` is 1.5 m of air.
 
 ## Worker runs
 
