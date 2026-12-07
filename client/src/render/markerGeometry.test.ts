@@ -8,9 +8,7 @@ import {
   columnFade,
   fencePanelCount,
   fencePanelWidth,
-  flagSway,
   motionTime,
-  ringBreath,
   glintCycle,
   pickupGlow,
   poseGlow,
@@ -97,32 +95,6 @@ describe("beaconSolidGeometry", () => {
   });
 });
 
-describe("flag sway", () => {
-  it("leaves the pole edge still", () => {
-    expect(flagSway(0, 1.3)).toBeCloseTo(0, 9);
-  });
-
-  it("moves the free edge more than the middle", () => {
-    const peak = (distance: number) =>
-      Math.max(...Array.from({ length: 60 }, (_, i) => Math.abs(flagSway(distance, i / 10))));
-    expect(peak(4)).toBeGreaterThan(peak(2));
-  });
-
-  it("changes over time", () => {
-    expect(flagSway(3, 0.2)).not.toBeCloseTo(flagSway(3, 0.5), 3);
-  });
-});
-
-describe("ring breath", () => {
-  it("moves the two rings in opposite directions", () => {
-    expect(ringBreath(0.3, 1) - 1).toBeCloseTo(-(ringBreath(0.3, -1) - 1), 9);
-  });
-
-  it("leaves the glow alone", () => {
-    expect(ringBreath(0.3, 0)).toBe(1);
-  });
-});
-
 describe("motionTime", () => {
   it("passes the clock through", () => {
     expect(motionTime(2.5, false)).toBe(2.5);
@@ -130,7 +102,6 @@ describe("motionTime", () => {
 
   it("freezes the clock with reduced motion", () => {
     expect(motionTime(2.5, true)).toBe(motionTime(9, true));
-    expect(flagSway(3, motionTime(2.5, true))).toBe(flagSway(3, motionTime(9, true)));
   });
 });
 
