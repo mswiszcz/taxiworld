@@ -167,6 +167,16 @@ describe("SpeedTrails", () => {
     });
   });
 
+  describe("when a ribbon runs out in the air and returns on the ground", () => {
+    it("starts at ground height, without a hop", () => {
+      const trails = new SpeedTrails(1, false);
+      drive(trails, { reach: 10, seconds: 1, airborne: true });
+      for (let i = 0; i < 90; i++) trails.update(EYE, STEP);
+      drive(trails, { reach: 10, seconds: 0.1 });
+      expect(centre(trails, 0, 0).y).toBeCloseTo(0.15, 1);
+    });
+  });
+
   describe("with several ribbons", () => {
     it("draws them all in one mesh", () => {
       const trails = new SpeedTrails(8, false);

@@ -214,6 +214,19 @@ describe("CabEffects trails", () => {
     });
   });
 
+  describe("when the local cab is teleported", () => {
+    it("draws no streak from the old position", () => {
+      const effects = effectsFor(false);
+      const boosting = { ...quiet, trailReach: 10 };
+      for (let t = 0; t < 0.5; t += STEP) {
+        effects.update({ ...pose, x: t * 30 }, boosting, STEP, camera, 900);
+      }
+      effects.teleported();
+      effects.update({ ...pose, x: 500 }, boosting, STEP, camera, 900);
+      expect(visibleMeshes(effects)).toBe(0);
+    });
+  });
+
   describe("when a remote cab boosts out of range", () => {
     it("draws no ribbon", () => {
       const effects = effectsFor(false);
