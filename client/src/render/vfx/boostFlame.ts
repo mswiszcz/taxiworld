@@ -24,6 +24,7 @@ const CONE_SEGMENTS = { around: 8, along: 2 } as const;
 const CORE_COLORS = { base: "#e8ffff", tip: "#1a8cff" } as const;
 const RIM_COLORS = { base: "#1fb8ff", tip: "#1030ff" } as const;
 type ConeMesh = InstancedMesh<BufferGeometry, MeshBasicMaterial>;
+const GRADE_SPEED = 1.7;
 const UP = new Vector3(0, 1, 0);
 
 export function flameLength(
@@ -72,7 +73,7 @@ function cone(base: string, tip: string): BufferGeometry {
   const colors = new Float32Array(positions.count * 3);
   const mixed = new Color();
   for (let i = 0; i < positions.count; i++) {
-    mixed.copy(from).lerp(to, positions.getY(i));
+    mixed.copy(from).lerp(to, Math.min(1, positions.getY(i) * GRADE_SPEED));
     mixed.toArray(colors, i * 3);
   }
   geometry.setAttribute("color", new BufferAttribute(colors, 3));

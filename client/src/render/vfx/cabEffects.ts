@@ -29,6 +29,7 @@ const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
 const SPARK_CAPACITY = 120;
+const SPARK_DENSITY_FLOOR = 0.6;
 const SPARK_LIFE = [0.14, 0.14] as const;
 const SCRAPE_SPARKS = 28;
 const SPARK_SIZE = [0.6, 0.9] as const;
@@ -80,8 +81,11 @@ export class CabEffects {
   ) {
     this.scale = quality.vfx;
     this.smokeScale = Math.max(quality.vfx, SMOKE_DENSITY_FLOOR) * (reducedMotion ? CALM_SMOKE : 1);
-    this.sparkScale = quality.vfx * (reducedMotion ? CALM_SPARKS : 1);
-    this.streaks = new SparkStreaks(Math.ceil(SPARK_CAPACITY * quality.vfx));
+    this.sparkScale =
+      Math.max(quality.vfx, SPARK_DENSITY_FLOOR) * (reducedMotion ? CALM_SPARKS : 1);
+    this.streaks = new SparkStreaks(
+      Math.ceil(SPARK_CAPACITY * Math.max(quality.vfx, SPARK_DENSITY_FLOOR)),
+    );
     this.flame = new BoostFlame(random, reducedMotion);
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = PUFF_SIZE[quality.name];
