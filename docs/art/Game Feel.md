@@ -88,7 +88,7 @@ Close, Far and Further lean with the cab's lateral acceleration (the suspension'
 
 ## Boost onset kick
 
-On the frame the boost onset fires (`CabEffects.boostOnset`: the frame a dash or a nitro boost starts, unless the onset has to wait up to 0.2 s for the flame, see [[UI and VFX#Boost onset]]), `CabFeel` calls the chase camera's existing `kick(1, 0.35)`. The kick is momentary: it decays on the camera's own spring and sits on top of the 50 to 56 speed range, so near top speed the field of view briefly peaks above 56 and settles back. Nitro used to give no kick, only a dash did; both now do, by decision, and a nitro started in the tail of a dash kicks again. With reduced motion there is no kick at all. The camera itself is unchanged. The rest of the onset ([[UI and VFX#Boost onset]]) fires on the same frame.
+On the one frame a dash or a nitro boost starts (`CabFx.onset`), `CabFeel` calls the chase camera's existing `kick(1, 0.35)`. The kick is momentary: it decays on the camera's own spring and sits on top of the 50 to 56 speed range, so near top speed the field of view briefly peaks above 56 and settles back. Nitro used to give no kick, only a dash did; both now do, by decision, and a nitro started in the tail of a dash kicks again. With reduced motion there is no kick at all. The camera itself is unchanged. The rest of the onset ([[UI and VFX#Boost onset]]) fires on the same frame.
 
 ## Pickup and drop-off moments
 
