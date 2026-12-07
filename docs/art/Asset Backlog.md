@@ -52,7 +52,7 @@ Built against a board, as scripts in `tools/art/`, with the low-poly game model 
 
 Not assets themselves, but without them the assets above cannot be shown:
 
-- **Textured cars:** a UV atlas path for cars, as street props now have.
+- **Textured cars:** done for traffic: the cars and the bus sample the vehicle atlas ([[Vehicles and Characters#Vehicle atlas]]). Player cabs are not on it yet.
 - **Character kit:** body, clothing and hair assembly, skin tint and face decals, plus crowd animation that stays cheap on phones ([[Graphics Gap]] step 4).
 - **Compressed textures:** done. The prop atlas and the surface packs ship as KTX2 ([[Graphics Gap]] step 1).
 

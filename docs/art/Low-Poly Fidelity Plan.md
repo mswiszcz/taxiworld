@@ -5,7 +5,7 @@ tags:
   - production
   - plan
 status: proposed
-updated: 2026-12-06
+updated: 2026-12-07
 baseline: main @ 3d0ca11
 ---
 
@@ -224,11 +224,12 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
   - Delete `cutFigure` and `pedestrianParts`.
   - (VC-27, 28; vehicles T5; after 2.3.)
 - [ ] **5.4 Character kit production.** 8 hair, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes and accessories, with a second tint mask. The kit is for players (driver, rivals, editor, badge). For P0: the driver; the remaining pieces go to P1-11. The "6 crowd mixes" are no longer kit mixes: they are the six whole crowd figures of [[2026-12-06-crowd-figures-design]] (VC-02…05; vehicles T4).
-- [ ] **5.5 Traffic roster rebuild.**
+- [x] **5.5 Traffic roster rebuild.**
   - 7 shapes at 2.0–2.4k tris with the cab's chamfer, lamp and wheel functions.
   - A double-decker ≤ 2.9k with pane rows.
   - A shared 512² vehicle atlas.
   - Spinning, steering instanced wheels within 40 m.
+  - Done: cars 2,004–2,152 tris and the bus 2,424; one vehicle atlas at 512² (256² on low); one instanced wheel layer for the 24 nearest cars, within 40 m (25 m on low), one draw call in total. Busy-scene triangles grew by 8.8k on desktop and phone and 3.9k on low, measured before the inner rims were removed. See [[Vehicles and Characters#Traffic]].
   - (VC-23…25; vehicles T8.)
 - [ ] **5.6 Cab atlas and decals.** A 1024² neutral atlas with paint and decal masks, and checker as texture (saves about 600 tris). An optional original livery slot (VC-20, 32; vehicles T9).
 - [ ] **5.7 Rival driver gestures.** Remote drivers become H1 instanced figures, no longer baked into the remote cab geometry (VC-26; vehicles T10).
