@@ -468,6 +468,7 @@ export class MusicPlayer {
   private async warmMenu(): Promise<void> {
     const clips = this.clips();
     const blobs = await Promise.all(clips.map(([, clip]) => this.fetchClip(clip.url)));
+    await this.fetchSongs("menu");
     const { context } = await this.ready;
     for (const [index, [id, clip]] of clips.entries()) {
       const blob = blobs[index];
@@ -478,7 +479,6 @@ export class MusicPlayer {
         console.warn(`music: cannot decode ${clip.url}`, error);
       }
     }
-    await this.fetchSongs("menu");
   }
 
   private async warmShift(): Promise<void> {
