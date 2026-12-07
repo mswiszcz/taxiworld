@@ -6,6 +6,7 @@ import {
   type MeshStandardMaterial,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import {
   DestinationBeacon,
   GuideArrow,
