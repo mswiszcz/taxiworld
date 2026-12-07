@@ -12,8 +12,8 @@ import {
   setup,
   waitingCustomer,
 } from "../test/simulation.ts";
-import type { Cab } from "./cab.ts";
-import type { Customer, Leg } from "./customers.ts";
+import type { Cab, Fare } from "./cab.ts";
+import type { Leg } from "./customers.ts";
 import { createCityRuntime, type Simulation } from "./simulation.ts";
 import { comboMultiplier } from "./tips.ts";
 
@@ -41,18 +41,12 @@ function board(sim: Simulation, cab: Cab, passenger: PassengerKind = "regular", 
   return pickUp(sim, cab);
 }
 
-function poachBy(sim: Simulation, attacker: Cab, victim: Cab): Customer {
+function poachBy(sim: Simulation, attacker: Cab, victim: Cab): Fare {
   park(victim, [-300, LANE_Y + 40]);
   park(attacker, [-304.3, LANE_Y + 40]);
   attacker.car.vx = 15;
-  const [poach] = ofKind(sim.step(), "poach");
-  return sim.customers.all.find((customer) => customer.id === poach!.customerId)!;
-}
-
-function pickUpPoached(sim: Simulation, cab: Cab, customer: Customer) {
-  park(cab, customer.position);
   sim.step();
-  return cab.fare!;
+  return attacker.fare!;
 }
 
 function driveFrom(sim: Simulation, cab: Cab, x: number, seconds = 4) {
@@ -121,13 +115,11 @@ describe("shortcut tip", () => {
         fare.aboardSeconds = POACH.pickupImmunitySeconds;
         expect(driveFrom(sim, first, START_X)).toHaveLength(1);
 
-        const customer = poachBy(sim, second, first);
-        const stolen = pickUpPoached(sim, second, customer);
+        const stolen = poachBy(sim, second, first);
         expect(driveFrom(sim, second, START_X)).toHaveLength(1);
 
         stolen.aboardSeconds = POACH.pickupImmunitySeconds;
-        const back = poachBy(sim, first, second);
-        pickUpPoached(sim, first, back);
+        poachBy(sim, first, second);
         expect(driveFrom(sim, first, START_X)).toEqual([]);
       });
     });

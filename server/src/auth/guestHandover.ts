@@ -5,6 +5,7 @@ import type { SchoolRepository } from "../db/school.ts";
 import { lockOwner, type Queryable } from "../db/transaction.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { WalletRepository } from "../db/wallet.ts";
+import type { WheelRepository } from "../db/wheel.ts";
 import type { SessionStore } from "./sessions.ts";
 
 export interface GuestHandoverRepositories {
@@ -14,11 +15,12 @@ export interface GuestHandoverRepositories {
   passport: PassportRepository;
   school: SchoolRepository;
   loadouts: LoadoutRepository;
+  wheel?: WheelRepository;
 }
 
 export async function handOverGuest(
   client: Queryable,
-  { users, wallet, challenges, school, passport, loadouts }: GuestHandoverRepositories,
+  { users, wallet, challenges, school, passport, loadouts, wheel }: GuestHandoverRepositories,
   guestId: string,
   userId: string,
 ): Promise<void> {
@@ -29,6 +31,7 @@ export async function handOverGuest(
   await passport.transferOwner(client, guestId, userId);
   await school.transferOwner(client, guestId, userId);
   await loadouts.transferOwner(client, guestId, userId);
+  if (wheel) await wheel.transferOwner(client, guestId, userId);
   await users.alias(client, guestId, userId);
 }
 

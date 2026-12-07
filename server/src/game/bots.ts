@@ -3,6 +3,7 @@ import {
   ITEMS,
   PICKUP_RADIUS,
   POACH,
+  SURGE,
   forwardSpeedOf,
   speedOf,
   wrapAngle,
@@ -48,6 +49,7 @@ export interface BotWorld {
   readonly graph: RoadGraph;
   readonly dropoffs: readonly (Vec2 | null)[];
   readonly customers: readonly Customer[];
+  readonly surge?: { position: Vec2; radius: number } | null;
   cabs(): Iterable<Cab>;
   takePlanSlot(): boolean;
 }
@@ -156,7 +158,16 @@ export class BotPilot {
       if (reservedForOther(customer, cab.net, world.now)) continue;
       if ((this.unreachable.get(customer.id) ?? -Infinity) > world.now) continue;
       const distance = gap(customer.position, cab.car.x, cab.car.y);
-      const weighed = customer.id === current ? distance * BOT_SWITCH_CUSTOMER_RATIO : distance;
+      let weighed = customer.id === current ? distance * BOT_SWITCH_CUSTOMER_RATIO : distance;
+      if (
+        world.surge &&
+        distance <= SURGE.botPullRadius &&
+        (customer.surge ||
+          gap(customer.position, world.surge.position[0], world.surge.position[1]) <=
+            world.surge.radius)
+      ) {
+        weighed *= 0.45;
+      }
       if (weighed < best) {
         best = weighed;
         nearest = customer;

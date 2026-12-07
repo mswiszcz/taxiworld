@@ -2,6 +2,7 @@ import {
   GROUP,
   NERVOUS,
   PASSENGERS,
+  SURGE,
   TIME_BONUS,
   TOURIST,
   baseFare,
@@ -55,6 +56,7 @@ export function openFare(
     stops: 1 + later.length,
     lastScareAt: -Infinity,
     seen: new Set(passenger === "tourist" ? landmarksNear(landmarks, at) : []),
+    surge: Boolean(customer.surge),
   };
 }
 
@@ -88,16 +90,19 @@ export function sight(fare: Fare, landmarks: readonly Landmark[], at: Vec2): num
   return paid;
 }
 
-export function settle(fare: Fare, rating: FareRating): Settlement {
+export function settle(fare: Fare, rating: FareRating, comboMult = 1): Settlement {
   const group = fare.passenger === "group";
   const bonus = group
     ? fare.later.length === 0
       ? GROUP.bonusPerStop * fare.stops
       : 0
     : fare.bonus;
+  const surgeMult = fare.surge ? SURGE.fareMultiplier : 1;
   return {
     fareMoney: roundCents(
-      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor + fare.tips + bonus,
+      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * surgeMult * comboMult +
+        fare.tips +
+        bonus,
     ),
     tips: fare.tips,
     bonus,

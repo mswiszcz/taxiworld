@@ -79,4 +79,18 @@ describe("shiftPayoutLines", () => {
       });
     });
   });
+
+  describe("with first shift and coin boost bonuses", () => {
+    it("includes both bonus lines in the total", () => {
+      expect(shiftPayoutLines(10, 5, { firstShiftBonus: 100, coinBoostBonus: 15 })).toEqual({
+        lines: [
+          { label: "Cab Coins", amount: 10 },
+          { label: "shift bonus", amount: 5 },
+          { label: "first shift bonus", amount: 100 },
+          { label: "2× coin boost", amount: 15 },
+        ],
+        total: 130,
+      });
+    });
+  });
 });

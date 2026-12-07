@@ -1,6 +1,7 @@
 import {
   GROUP,
   NERVOUS,
+  SURGE,
   TIME_BONUS,
   TOURIST,
   baseFare,
@@ -191,6 +192,13 @@ describe("settle", () => {
       fareMoney: roundCents(base + TOURIST.sightTip),
       bonus: TOURIST.sightTip,
     });
+  });
+
+  it("multiplies the base fare by comboMult and surge", () => {
+    const regular = fare("regular", { surge: true });
+    expect(settle(regular, "speedy", 1.5).fareMoney).toBe(
+      roundCents(base * SURGE.fareMultiplier * 1.5),
+    );
   });
 
   describe("with a group", () => {

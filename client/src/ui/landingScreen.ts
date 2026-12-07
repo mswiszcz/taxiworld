@@ -1,5 +1,21 @@
-import { cabBuild, randomCabName, type CosmeticLoadout, type ShopState } from "@taxiworld/shared";
-import { buyItem, savePersona } from "../app/api.ts";
+import {
+  WHEEL_SLICES,
+  cabBuild,
+  randomCabName,
+  type CarId,
+  type CosmeticLoadout,
+  type ShopState,
+  type WheelState,
+} from "@taxiworld/shared";
+import {
+  buyItem,
+  claimAdCoinBoost,
+  claimAdTestDrive,
+  fetchPerks,
+  fetchWheel,
+  savePersona,
+  spinWheel,
+} from "../app/api.ts";
 import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
@@ -17,12 +33,14 @@ import type { PersonaKit } from "../render/persona/kit.ts";
 import { PersonaStage } from "../render/persona/stage.ts";
 import { accountArea, authDialog } from "./accountArea.ts";
 import { bannerSlot } from "./bannerSlot.ts";
+import { adBreak } from "./adBreak.ts";
 import { cityCard } from "./cityCard.ts";
 import { el } from "./dom.ts";
 import { errorMessage, garage } from "./garage.ts";
 import { personaEditor } from "./personaEditor.ts";
 import { personaImage } from "./portrait.ts";
 import { privacyNotice } from "./privacy.ts";
+import { createWheelModal, type WheelModal } from "./wheelModal.ts";
 
 export type LandingAction = (
   name: string | undefined,
@@ -34,6 +52,7 @@ export interface LandingCallbacks {
   drive: LandingAction;
   friends?: LandingAction;
   school?: LandingAction;
+  onTestDrive?: (car: CarId, shop: ShopState | null) => void;
   authenticated: (session: Session) => void;
   logout: () => void;
   login?: () => void;
@@ -254,6 +273,18 @@ export function renderLandingScreen(
     banner &&
     el("aside", { class: "garage-banner", "aria-label": "Advertisement" }, banner.element);
 
+  const portalAds =
+    (import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki") &&
+    platform.adsAvailable;
+  let wheelState: WheelState = {
+    freeAvailable: false,
+    adSpinsLeft: 0,
+    maxAdSpins: 3,
+    slices: WHEEL_SLICES,
+  };
+  let wheelModal: WheelModal | undefined;
+  let coinBoostShifts = 0;
+
   const shop = garage({
     session,
     city: "london",
@@ -276,6 +307,37 @@ export function renderLandingScreen(
     footer: el("footer", { class: "showroom-footer" }, privacy.button, alertLine),
     banner: bannerArea,
     preview: previewBox,
+    portalAds,
+    onOpenWheel: () => {
+      if (!session || !wheelModal) return;
+      wheelModal.open(wheelState);
+    },
+    onClaimCoinBoost: async () => {
+      if (!session || !portalAds) return undefined;
+      if (!(await adBreak(() => platform.rewarded()))) return undefined;
+      try {
+        const res = await claimAdCoinBoost(session.token);
+        coinBoostShifts = res.shiftsLeft;
+        return coinBoostShifts;
+      } catch (error) {
+        alertLine.textContent = errorMessage(error);
+        return undefined;
+      }
+    },
+    onTestDrive: async (car) => {
+      if (!session || !portalAds || !callbacks.onTestDrive) return;
+      alertLine.textContent = "";
+      if (!(await adBreak(() => platform.rewarded()))) {
+        alertLine.textContent = "No ad available right now.";
+        return;
+      }
+      try {
+        await claimAdTestDrive(session.token, car);
+        callbacks.onTestDrive(car, shopState);
+      } catch (error) {
+        alertLine.textContent = errorMessage(error);
+      }
+    },
     onShopState: (state) => {
       shopState = state;
       shopSettled = true;
@@ -307,8 +369,49 @@ export function renderLandingScreen(
     },
     done: (persona) => sync.done(persona),
   });
+  if (session && !options.party) {
+    wheelModal = createWheelModal({
+      initialState: wheelState,
+      portalAds,
+      spin: async (mode) => {
+        if (mode === "ad") {
+          if (!portalAds || !(await adBreak(() => platform.rewarded()))) return "unavailable";
+        }
+        try {
+          return await spinWheel(session.token, mode);
+        } catch {
+          return "error";
+        }
+      },
+      onReward: (response) => {
+        shopState = response.shop;
+        shop.receive(response.shop);
+        if (response.reward.kind === "boost") {
+          coinBoostShifts += response.reward.shifts;
+          shop.setPerks({ coinBoostShifts });
+        }
+      },
+      onStateChange: (next) => {
+        wheelState = next;
+        shop.setPerks({ wheelFree: next.freeAvailable });
+      },
+    });
+    void Promise.all([
+      fetchWheel(session.token).catch(() => undefined),
+      fetchPerks(session.token).catch(() => undefined),
+    ]).then(([wheel, perks]) => {
+      if (wheel) wheelState = wheel;
+      if (perks) coinBoostShifts = perks.coinBoostShifts;
+      shop.setPerks({
+        wheelFree: wheel?.freeAvailable,
+        coinBoostShifts: perks?.coinBoostShifts,
+      });
+    });
+  }
   shop.element.append(
-    ...[auth?.dialog, editor.dialog, privacy.dialog].filter((dialog) => dialog !== undefined),
+    ...[auth?.dialog, editor.dialog, privacy.dialog, wheelModal?.dialog].filter(
+      (dialog) => dialog !== undefined,
+    ),
   );
 
   try {
@@ -324,6 +427,7 @@ export function renderLandingScreen(
     element: shop.element,
     focus: () => shop.focus(),
     dispose: () => {
+      wheelModal?.dispose();
       shop.dispose();
       preview?.dispose();
       banner?.dispose();

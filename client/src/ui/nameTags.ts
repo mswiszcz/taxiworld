@@ -7,6 +7,7 @@ export interface TagState {
   name: string;
   bot: boolean;
   crown: boolean;
+  revenge?: boolean;
   tier: CabTier;
   x: number;
   y: number;
@@ -42,7 +43,7 @@ export class NameTags {
   }
 
   private tagFor(state: TagState): Tag {
-    const key = `${state.name}|${state.bot}|${state.crown}|${state.tier}`;
+    const key = `${state.name}|${state.bot}|${state.crown}|${Boolean(state.revenge)}|${state.tier}`;
     let tag = this.tags.get(state.net);
     if (!tag) {
       const element = this.spare.pop() ?? this.root.appendChild(el("div", { class: "name-tag" }));
@@ -52,11 +53,12 @@ export class NameTags {
     }
     if (tag.key !== key) {
       tag.key = key;
-      tag.element.className = `name-tag tier-${state.tier}`;
+      tag.element.className = `name-tag tier-${state.tier}${state.revenge ? " is-revenge" : ""}`;
       tag.element.replaceChildren(
         ...(state.crown ? [crownIcon("name-tag-crown")] : []),
         el("span", { class: "name-tag-name" }, state.name),
         ...(state.bot ? [el("span", { class: "name-tag-bot" }, "BOT")] : []),
+        ...(state.revenge ? [el("span", { class: "name-tag-revenge" }, "REVENGE +£25")] : []),
       );
     }
     return tag;

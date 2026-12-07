@@ -101,9 +101,14 @@ While a break runs, the ad blocker overlay blocks input and gameplay stays stopp
 
 The party moments are `midgame` effects from the pure `PartyFlow`, which `PartySession` hands to `midgameThen`. A break never delays a round: the round's clock is the server's, so if an interlude ad is still running when the next round starts, the round mounts and starts behind the overlay, and the overlay goes away when the ad ends.
 
-### Double coins
+### Rewarded placements
 
-As on CrazyGames ([[CrazyGames#Double coins]]): the server puts `shiftOver.bonus` on a `poki` cab's public shift with earnings, the results card offers "Double coins", and `rewardedBreak()` resolving true unlocks `POST /api/wallet/ad-bonus`. A cab plays as `poki` only when its `hello` says so and its socket is a portal embed ([[Server#WebSocket origins]]).
+All rewarded buttons on Poki use the non-green `.btn-reward` amber-orange style with the `videoIcon`, keep the primary continue action equal/larger, show a neutral `"No ad available right now"` message when unfilled, and grant zero reward unless `rewardedBreak()` resolves `true`.
+
+1. **Double coins (Results Card):** The server puts `shiftOver.bonus` on a `poki` cab's public shift with earnings, the results card offers `"Double coins (+N)"` (goal-anchored with `"· Unlocks <Cab>!"` when doubling reaches the next unowned cab), and `rewardedBreak()` unlocks `POST /api/wallet/ad-bonus`. A cab plays as `poki` only when its `hello` says so and its socket is a portal embed ([[Server#WebSocket origins]]).
+2. **Free 1-Shift Test Drive (Garage Cabs picker & Results Card):** `rewardedBreak()` unlocks `POST /api/wallet/ad-test-drive` (Redis 10-minute permission for one unowned cab shift).
+3. **2× Cab Coins Booster (Garage home card):** `rewardedBreak()` unlocks `POST /api/wallet/ad-coin-boost` (+2 shifts of 2× coins; cosmetic currency only, zero pay-to-win).
+4. **Daily Mystery Wheel extra spins (Garage Mystery Wheel modal):** After the daily free spin (`GET /api/wheel`), up to 3 extra spins/day unlock via `rewardedBreak()` + `POST /api/wheel/spin` (`mode: "ad"`).
 
 ### Privacy
 

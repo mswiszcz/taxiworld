@@ -7,6 +7,7 @@ import {
   cabBuild,
   parsePartyCode,
   tunedSpec,
+  type CarId,
   type LessonId,
   type LessonStars,
   type PartyLookupResponse,
@@ -206,6 +207,10 @@ function showLanding(notice?: string): void {
         const party = await createParty(session.token);
         navigate(partyPath(party.code));
         joinParty(party.code, party.ws, session, loadout);
+      },
+      onTestDrive: (car, shop) => {
+        const session = loadSession();
+        if (session) play(session, loadLoadout(), shop, false, car);
       },
       authenticated: (session) => {
         saveSession(session);
@@ -424,7 +429,14 @@ async function renewGuest(
   }
 }
 
-function play(session: Session, loadout: Loadout, shop: ShopState | null, renewed = false): void {
+function play(
+  session: Session,
+  loadout: Loadout,
+  shop: ShopState | null,
+  renewed = false,
+  testDriveCar?: CarId,
+): void {
+  const driveLoadout = testDriveCar ? { ...loadout, car: testDriveCar } : loadout;
   const container = document.createElement("div");
   container.className = "match";
   const carLocked = (message: string) => {
@@ -434,17 +446,22 @@ function play(session: Session, loadout: Loadout, shop: ShopState | null, renewe
   const match = new Match(
     container,
     session,
-    loadout,
+    driveLoadout,
     kit,
     {
       exit: () => showLanding(),
       unauthorized: () =>
-        sessionExpired(session, renewed, "Drive", (fresh) => play(fresh, loadout, shop, true)),
+        sessionExpired(session, renewed, "Drive", (fresh) =>
+          play(fresh, loadout, shop, true, testDriveCar),
+        ),
       carLocked,
+      testDrive: (car) => play(session, loadout, shop, false, car),
+      nextOwnedShift: () => play(session, loadout, shop, false),
     },
     {
       city: "london",
       shop,
+      testDrive: Boolean(testDriveCar),
       connect: (handlers, day) =>
         new GameSocket(gameSocketUrl(), {
           ...handlers,
@@ -457,9 +474,9 @@ function play(session: Session, loadout: Loadout, shop: ShopState | null, renewe
             token: session.token,
             city: "london",
             day,
-            car: loadout.car,
-            persona: loadout.persona,
-            body: loadout.body,
+            car: driveLoadout.car,
+            persona: driveLoadout.persona,
+            body: driveLoadout.body,
             platform: platform.id,
           }),
         }),

@@ -51,6 +51,7 @@ import { platform } from "../platform/index.ts";
 import type { SafeArea } from "../render/showroomShots.ts";
 import { GameAudio } from "../play/gameAudio.ts";
 import { el, setText } from "./dom.ts";
+import { videoIcon } from "./icons.ts";
 import {
   ACTION_VERBS,
   CATEGORY_ICONS,
@@ -93,12 +94,17 @@ export interface GarageOptions {
   onAction: (action: ScreenAction) => void;
   onFocus: (focus: GarageFocus) => void;
   onSafeArea: (insets: SafeArea) => void;
+  portalAds?: boolean;
+  onOpenWheel?: () => void;
+  onClaimCoinBoost?: () => Promise<number | undefined>;
+  onTestDrive?: (car: CarId) => Promise<void>;
 }
 
 export interface Garage {
   element: HTMLElement;
   /** Takes a shop state answered elsewhere (a persona item bought in the editor). */
   receive(state: ShopState): void;
+  setPerks(perks: { wheelFree?: boolean; coinBoostShifts?: number }): void;
   focus(): void;
   home(): void;
   starting(on: boolean): void;
@@ -266,6 +272,12 @@ export function garage(options: GarageOptions): Garage {
   const cardPrice = el("span", { class: "garage-price" });
   const cardState = el("span", { class: "garage-state" });
   const action = el("button", { type: "button", class: "btn btn-primary garage-action" });
+  const testDriveBtn = el(
+    "button",
+    { type: "button", class: "btn btn-reward garage-testdrive", hidden: true },
+    videoIcon("results-double-icon"),
+    "Test Drive (1 shift)",
+  );
   const lockNote = el("p", { class: "garage-lock", role: "note" });
   const plateInput = el("input", {
     id: "garage-plate",
@@ -301,6 +313,7 @@ export function garage(options: GarageOptions): Garage {
       { class: "garage-card-foot" },
       el("p", { class: "garage-card-price" }, cardPrice, cardState),
       action,
+      testDriveBtn,
     ),
   );
   const card = el(
@@ -327,12 +340,37 @@ export function garage(options: GarageOptions): Garage {
   const homeTagline = el("p", { class: "home-card-tagline" });
   const homeStats = el("div", { class: "garage-stats home-card-stats" });
   const homeCoins = el("span", { class: "home-card-coins", "aria-hidden": "true" });
+  let wheelFree = false;
+  let coinBoostShifts = 0;
+  let testDriveCar: CarId | undefined;
+  const wheelBadge = el("span", { class: "perk-badge", hidden: true }, "FREE");
+  const wheelBtn = el(
+    "button",
+    { type: "button", class: "btn home-perk-btn", hidden: true },
+    "Daily Wheel",
+    wheelBadge,
+  );
+  const boostBtn = el(
+    "button",
+    { type: "button", class: "btn btn-reward home-perk-btn", hidden: true },
+    videoIcon("results-double-icon"),
+    "2× Coins (2 shifts)",
+  );
+  const boostBadge = el("span", { class: "perk-active-badge", hidden: true });
+  const homePerks = el(
+    "div",
+    { class: "home-card-perks", hidden: true },
+    wheelBtn,
+    boostBtn,
+    boostBadge,
+  );
   const homeCard = el(
     "aside",
     { class: "home-card", "aria-label": "Your cab" },
     el("div", { class: "home-card-cab" }, homeName, homeTagline, homeStats),
     options.profile,
     homeCoins,
+    homePerks,
   );
   const hints = el("p", { class: "garage-hints", "aria-hidden": "true" });
   const stage = el("div", { class: "garage-stage", "aria-label": "Live preview" }, options.preview);
@@ -628,6 +666,26 @@ export function garage(options: GarageOptions): Garage {
     setText(homeName, spec.name);
     setText(homeTagline, spec.tagline);
     homeStats.replaceChildren(...statBars(view.level === "home" ? (view.stats ?? []) : []));
+    renderPerks();
+  }
+
+  function renderPerks(): void {
+    const canWheel = Boolean(token && options.onOpenWheel);
+    const showBoostBtn = Boolean(
+      token && options.portalAds && options.onClaimCoinBoost && coinBoostShifts <= 0,
+    );
+    const showBoostBadge = coinBoostShifts > 0;
+    wheelBtn.hidden = !canWheel;
+    wheelBadge.hidden = !wheelFree;
+    boostBtn.hidden = !showBoostBtn;
+    boostBadge.hidden = !showBoostBadge;
+    if (showBoostBadge) {
+      setText(
+        boostBadge,
+        `⚡ 2× Coins (${coinBoostShifts} shift${coinBoostShifts === 1 ? "" : "s"} left)`,
+      );
+    }
+    homePerks.hidden = !canWheel && !showBoostBtn && !showBoostBadge;
   }
 
   function renderRail(view: MenuView): void {
@@ -810,6 +868,16 @@ export function garage(options: GarageOptions): Garage {
       action.setAttribute("aria-label", `Buy ${name}: ${text}`);
       holdAction(true);
     }
+    const focusedCar =
+      view.focused?.item && isCar(view.focused.item) ? view.focused.item : undefined;
+    const canTestDrive =
+      view.level === "cabs" &&
+      (verb === "buy" || verb === "short") &&
+      focusedCar !== undefined &&
+      Boolean(token && options.portalAds && options.onTestDrive);
+    testDriveCar = canTestDrive ? focusedCar : undefined;
+    testDriveBtn.hidden = !canTestDrive;
+    testDriveBtn.disabled = busy || launching;
   }
 
   function renderPlate(): void {
@@ -923,6 +991,32 @@ export function garage(options: GarageOptions): Garage {
     render();
   });
   action.addEventListener("click", actOnCard);
+  wheelBtn.addEventListener("click", () => options.onOpenWheel?.());
+  boostBtn.addEventListener("click", () => {
+    if (busy || !options.onClaimCoinBoost) return;
+    boostBtn.disabled = true;
+    void options
+      .onClaimCoinBoost()
+      .then((shifts) => {
+        if (shifts !== undefined) {
+          coinBoostShifts = shifts;
+          renderPerks();
+        } else {
+          setText(status, "No ad available right now.");
+        }
+      })
+      .finally(() => {
+        boostBtn.disabled = false;
+      });
+  });
+  testDriveBtn.addEventListener("click", () => {
+    if (busy || !testDriveCar || !options.onTestDrive) return;
+    const car = testDriveCar;
+    testDriveBtn.disabled = true;
+    void options.onTestDrive(car).finally(() => {
+      testDriveBtn.disabled = busy || launching;
+    });
+  });
   back.addEventListener("click", () => apply("back"));
   plateForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -948,6 +1042,11 @@ export function garage(options: GarageOptions): Garage {
       accept(state);
       showBalance();
       render();
+    },
+    setPerks(perks) {
+      if (perks.wheelFree !== undefined) wheelFree = perks.wheelFree;
+      if (perks.coinBoostShifts !== undefined) coinBoostShifts = perks.coinBoostShifts;
+      renderPerks();
     },
     focus() {
       navigationOwner(menuView(context(), menu)).focus();

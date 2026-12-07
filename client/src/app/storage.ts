@@ -114,7 +114,7 @@ export function saveMuted(muted: boolean): void {
 }
 
 export function loadGuideArrow(): boolean {
-  return read(GUIDE_ARROW_KEY) === true;
+  return read(GUIDE_ARROW_KEY) !== false;
 }
 
 export function saveGuideArrow(shown: boolean): void {

@@ -38,9 +38,29 @@ export interface Payout {
   total: number;
 }
 
-export function shiftPayoutLines(walletEarned: number, payout: number, adBonus = 0): Payout {
+export interface ShiftBonusLines {
+  adBonus?: number;
+  firstShiftBonus?: number;
+  coinBoostBonus?: number;
+}
+
+export function shiftPayoutLines(
+  walletEarned: number,
+  payout: number,
+  extras: number | ShiftBonusLines = 0,
+): Payout {
+  const {
+    adBonus = 0,
+    firstShiftBonus = 0,
+    coinBoostBonus = 0,
+  } = typeof extras === "number" ? { adBonus: extras } : extras;
   const lines: PayoutLine[] = [{ label: WALLET.currency, amount: walletEarned }];
   if (payout > 0) lines.push({ label: "shift bonus", amount: payout });
+  if (firstShiftBonus > 0) lines.push({ label: "first shift bonus", amount: firstShiftBonus });
+  if (coinBoostBonus > 0) lines.push({ label: "2× coin boost", amount: coinBoostBonus });
   if (adBonus > 0) lines.push({ label: "ad bonus", amount: adBonus });
-  return { lines, total: walletEarned + payout + adBonus };
+  return {
+    lines,
+    total: walletEarned + payout + firstShiftBonus + coinBoostBonus + adBonus,
+  };
 }

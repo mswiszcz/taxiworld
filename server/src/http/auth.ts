@@ -15,6 +15,7 @@ import {
   revokeGuestSession,
   type GuestHandoverRepositories,
 } from "../auth/guestHandover.ts";
+import type { AdPerksStore } from "../game/adPerksStore.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { User } from "../db/users.ts";
@@ -58,11 +59,12 @@ async function verifyAgainstDecoy(password: string): Promise<void> {
 export interface AuthDeps extends GuestHandoverRepositories {
   pool: Pool;
   sessions: SessionStore;
+  adPerks?: AdPerksStore;
 }
 
 export function registerAuthRoutes(
   app: FastifyInstance,
-  { pool, sessions, ...repositories }: AuthDeps,
+  { pool, sessions, adPerks, ...repositories }: AuthDeps,
 ): void {
   const { users } = repositories;
   const rateLimited = { config: { rateLimit: AUTH_RATE_LIMIT } };
@@ -88,7 +90,10 @@ export function registerAuthRoutes(
     const guest = await guestSessionOf(sessions, request);
     const user = await createAccount(username, await argon2.hash(password), guest?.id);
     if (!user) return reply.code(409).send({ error: "Username is already taken" });
-    if (guest) await revokeGuestSession(sessions, guest.token, request.log);
+    if (guest) {
+      await adPerks?.transferOwner(guest.id, user.id);
+      await revokeGuestSession(sessions, guest.token, request.log);
+    }
     const response: AuthResponse = {
       token: await sessions.create(user.id),
       user: { ...user, guest: false },
@@ -126,6 +131,7 @@ export function registerAuthRoutes(
     const guest = await guestSessionOf(sessions, request);
     if (guest) {
       await inTransaction(pool, (client) => handOverGuest(client, repositories, guest.id, user.id));
+      await adPerks?.transferOwner(guest.id, user.id);
       await revokeGuestSession(sessions, guest.token, request.log);
     }
     const response: AuthResponse = {

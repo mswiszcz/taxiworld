@@ -77,6 +77,8 @@ export interface PoachFacts {
   victim: number;
   tip: number;
   bounty: number;
+  instant?: boolean;
+  revenge?: number;
 }
 
 export function poachNotice(
@@ -85,12 +87,17 @@ export function poachNotice(
   nameOf: (net: number) => string,
 ): PoachNotice | undefined {
   if (event.net === selfNet) {
-    const lines = [`POACHED! +${formatMoney(event.tip)}`];
+    const verb = event.instant ? "YOINKED" : "POACHED";
+    const lines = [`${verb}! +${formatMoney(event.tip)}`];
     if (event.bounty > 0) lines.push(`+${formatMoney(event.bounty)} BOUNTY`);
+    if (event.revenge && event.revenge > 0) lines.push(`+${formatMoney(event.revenge)} REVENGE`);
     return { lines, tone: "good" };
   }
   if (event.victim === selfNet) {
-    return { lines: [`Passenger stolen by ${nameOf(event.net)}!`], tone: "bad" };
+    const line = event.instant
+      ? `Passenger yoinked by ${nameOf(event.net)}!`
+      : `Passenger stolen by ${nameOf(event.net)}!`;
+    return { lines: [line], tone: "bad" };
   }
   return undefined;
 }

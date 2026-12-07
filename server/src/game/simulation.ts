@@ -13,6 +13,7 @@ import {
   ITEMS,
   LANDMARK_VIEWPOINTS,
   MISSIONS,
+  NERVOUS,
   NEXT_SHIFT_SECONDS,
   NITRO,
   PARTY,
@@ -23,6 +24,7 @@ import {
   RoadGraph,
   SPLASH_PENALTY_SECONDS,
   STOPPED_SPEED,
+  SURGE,
   TICK_DT,
   TICK_RATE,
   TIPS,
@@ -34,6 +36,7 @@ import {
   advanceGoal,
   applyCityEvents,
   applyEffects,
+  baseFare,
   coinSites,
   createCarState,
   dropoffPoints,
@@ -91,6 +94,7 @@ import {
 import { FareTimes, fareTimeLimit } from "./fareTime.ts";
 import {
   fareTip,
+  landmarksNear,
   nextLeg,
   openFare,
   roundCents,
@@ -107,7 +111,8 @@ import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
-import { TipTracker, type TipAward } from "./tips.ts";
+import { SurgeDirector, type ActiveSurge } from "./surge.ts";
+import { TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
 import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
@@ -260,6 +265,8 @@ interface BankedShift {
   rank: number;
   ranked: number;
   payout: number;
+  firstShiftBonus?: number;
+  coinBoostBonus?: number;
   outcome?: ShiftOutcome;
 }
 
@@ -273,6 +280,7 @@ export class Simulation implements ItemContext {
   readonly standings = new Standings();
   readonly traffic: Traffic;
   readonly world: CollisionWorld;
+  private readonly surge: SurgeDirector;
   private restores: { index: number; at: number }[] = [];
   private readonly byId = new Map<string, Cab>();
   private readonly byNet = new Map<number, Cab>();
@@ -309,8 +317,13 @@ export class Simulation implements ItemContext {
     this.items = new ItemSystem(this);
     this.world = new CollisionWorld(data);
     this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
+    this.surge = new SurgeDirector(options.city, !options.party, this.random);
     this.balanceBots();
     this.refill();
+  }
+
+  activeSurge(): ActiveSurge | null {
+    return this.surge.active(this.now);
   }
 
   get humans(): number {
@@ -369,6 +382,10 @@ export class Simulation implements ItemContext {
       lastPoachedAt: -Infinity,
       lastPoachAt: -Infinity,
       lastSmashRefillAt: -Infinity,
+      revengeTarget: null,
+      revengeUntil: -Infinity,
+      firstShiftEligible: Boolean(profile.firstShiftEligible),
+      coinBoostShifts: profile.coinBoostShifts ?? 0,
       passport: this.passportFor(profile),
       stamps: new Map(),
     };
@@ -441,7 +458,7 @@ export class Simulation implements ItemContext {
   startShift(id: string): void {
     if (this.options.party) return;
     const cab = this.byId.get(id);
-    if (cab && !cab.onShift) this.beginShift(cab, NEXT_SHIFT_SECONDS);
+    if (cab && !cab.onShift && !cab.profile.testDrive) this.beginShift(cab, NEXT_SHIFT_SECONDS);
   }
 
   // contract — startRound
@@ -490,6 +507,7 @@ export class Simulation implements ItemContext {
   step(): GameEvent[] {
     this.tick++;
     this.now += TICK_DT;
+    this.surge.step(this.now);
     this.planSlots = BOT_PLANS_PER_TICK;
     this.startDueRound();
     this.pilotBots();
@@ -559,6 +577,8 @@ export class Simulation implements ItemContext {
   }
 
   selfState(cab: Cab): SelfState {
+    const combo = cab.fare && tipFactor(cab.fare) > 0 ? cab.tips.currentCombo(this.now) : 0;
+    const revengeTarget = this.now <= cab.revengeUntil ? cab.revengeTarget : null;
     return {
       net: cab.net,
       timeLeft: cab.timeLeft,
@@ -586,6 +606,9 @@ export class Simulation implements ItemContext {
       nitro: cab.car.nitro,
       boosting: cab.car.boosting,
       wallet: cab.wallet,
+      ...(combo > 0 && { combo }),
+      ...(revengeTarget !== null && { revengeTarget }),
+      ...(cab.coinBoostShifts > 0 && { coinBoost: cab.coinBoostShifts }),
       mission: cab.mission && {
         id: cab.mission.goal.id,
         text: cab.mission.goal.text,
@@ -691,6 +714,8 @@ export class Simulation implements ItemContext {
       fare: null,
       item: null,
       effects: [],
+      revengeTarget: null,
+      revengeUntil: -Infinity,
       stamps: new Map(),
     });
     cab.tips.resetCombo();
@@ -742,11 +767,13 @@ export class Simulation implements ItemContext {
   }
 
   private botWorld(): BotWorld {
+    const surge = this.surge.active(this.now);
     return {
       now: this.now,
       graph: this.options.city.graph,
       dropoffs: this.options.city.dropoffs,
       customers: this.customers.all,
+      surge: surge && { position: surge.position, radius: SURGE.radius },
       cabs: () => this.byNet.values(),
       takePlanSlot: () => this.planSlots-- > 0,
     };
@@ -901,24 +928,63 @@ export class Simulation implements ItemContext {
 
   private poach(attacker: Cab, victim: Cab, cause: "ram" | "pigeon"): void {
     const fare = victim.fare!;
-    const dx = attacker.car.x - victim.car.x;
-    const dy = attacker.car.y - victim.car.y;
-    const length = Math.hypot(dx, dy) || 1;
-    const position: Vec2 = [
-      victim.car.x + (dx / length) * POACH.jumpOutDistance,
-      victim.car.y + (dy / length) * POACH.jumpOutDistance,
-    ];
-    const customer = this.customers.release({
-      destination: fare.destination,
-      destinationIndex: fare.destinationIndex,
-      distance: fare.distance,
-      passenger: fare.passenger,
-      later: fare.later,
-      carried: { timeLimit: fare.timeLimit, timeLeft: fare.timeLeft },
-      position,
-      reservedFor: attacker.net,
-      reservedUntil: this.now + POACH.prioritySeconds,
-    });
+    const revenge =
+      attacker.revengeTarget === victim.net && this.now <= attacker.revengeUntil
+        ? POACH.revengeBounty
+        : 0;
+    if (revenge > 0) attacker.revengeTarget = null;
+    victim.revengeTarget = attacker.net;
+    victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
+    const instant = cause === "ram" && attacker.fare === null && !this.outOfOwnTime(attacker);
+    let customerId: number;
+    if (instant) {
+      attacker.fare = {
+        customerId: fare.customerId,
+        destination: fare.destination,
+        destinationIndex: fare.destinationIndex,
+        distance: fare.distance,
+        timeLimit: fare.timeLimit,
+        timeLeft: fare.timeLeft,
+        tips: 0,
+        aboardSeconds: 0,
+        passenger: fare.passenger,
+        bonus:
+          fare.passenger === "nervous"
+            ? roundCents(baseFare(fare.distance) * NERVOUS.calmShare)
+            : 0,
+        later: [...fare.later],
+        stops: fare.stops,
+        lastScareAt: -Infinity,
+        seen: new Set(
+          fare.passenger === "tourist"
+            ? landmarksNear(this.options.city.data.landmarks, [attacker.car.x, attacker.car.y])
+            : [],
+        ),
+        surge: fare.surge,
+      };
+      customerId = fare.customerId;
+    } else {
+      const dx = attacker.car.x - victim.car.x;
+      const dy = attacker.car.y - victim.car.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const position: Vec2 = [
+        victim.car.x + (dx / length) * POACH.jumpOutDistance,
+        victim.car.y + (dy / length) * POACH.jumpOutDistance,
+      ];
+      const customer = this.customers.release({
+        destination: fare.destination,
+        destinationIndex: fare.destinationIndex,
+        distance: fare.distance,
+        passenger: fare.passenger,
+        later: fare.later,
+        carried: { timeLimit: fare.timeLimit, timeLeft: fare.timeLeft },
+        position,
+        reservedFor: attacker.net,
+        reservedUntil: this.now + POACH.prioritySeconds,
+        surge: fare.surge,
+      });
+      customerId = customer.id;
+    }
     victim.fare = null;
     victim.tips.resetCombo();
     victim.streak = dropOneTier(victim.streak);
@@ -927,15 +993,17 @@ export class Simulation implements ItemContext {
     const award = attacker.tips.pay("poach", this.now);
     const tip = award.amount;
     const bounty = this.standings.crown === victim ? POACH.crownBounty : 0;
-    attacker.money = roundCents(attacker.money + tip + bounty);
+    attacker.money = roundCents(attacker.money + tip + bounty + revenge);
     this.events.push({
       kind: "poach",
       net: attacker.net,
       victim: victim.net,
-      customerId: customer.id,
+      customerId,
       tip,
       bounty,
       cause,
+      ...(instant && { instant: true }),
+      ...(revenge > 0 && { revenge }),
     });
     attacker.stats.poaches++;
     this.refillNitro(attacker);
@@ -1093,6 +1161,7 @@ export class Simulation implements ItemContext {
       : PICKUP_RADIUS;
     const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
     if (!customer) return;
+    if (this.surge.inSurge(customer.position, this.now)) customer.surge = true;
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
     cab.fare = openFare(
       customer,
@@ -1124,7 +1193,9 @@ export class Simulation implements ItemContext {
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
     const shared = this.sharesClock(cab);
     const overtime = shared && this.inOvertime(cab);
-    const { fareMoney, tips, bonus, timeBonus: earnedTime } = settle(fare, rating);
+    const combo = tipFactor(fare) > 0 ? cab.tips.currentCombo(this.now) : 0;
+    const comboMult = fareComboMultiplier(combo);
+    const { fareMoney, tips, bonus, timeBonus: earnedTime } = settle(fare, rating, comboMult);
     const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
     const earned = roundCents(fareMoney - overtimeCut);
     const timeBonus = shared || lastFare ? 0 : earnedTime;
@@ -1151,6 +1222,8 @@ export class Simulation implements ItemContext {
       landmark,
       stamp,
       stampCoins,
+      ...(comboMult > 1 && { comboMult }),
+      ...(fare.surge && { surge: true }),
     });
     if (continues) return;
     cab.stats.fares++;
@@ -1246,7 +1319,10 @@ export class Simulation implements ItemContext {
   }
 
   private endShift(cab: Cab): void {
-    const { grade, rank, ranked, payout, outcome } = this.bank(cab, true);
+    const { grade, rank, ranked, payout, firstShiftBonus, coinBoostBonus, outcome } = this.bank(
+      cab,
+      true,
+    );
     const bonus = outcome && this.adBonusFor(cab, outcome);
     this.events.push({
       kind: "shiftOver",
@@ -1260,6 +1336,9 @@ export class Simulation implements ItemContext {
       payout,
       walletEarned: cab.wallet,
       ...(bonus && { bonus }),
+      ...(firstShiftBonus && { firstShiftBonus }),
+      ...(coinBoostBonus && { coinBoostBonus }),
+      ...(cab.profile.testDrive && { testDrive: true }),
     });
     if (this.options.party && !cab.profile.bot) this.bench(cab);
   }
@@ -1281,6 +1360,11 @@ export class Simulation implements ItemContext {
     this.endFare(cab);
     stats.money = cab.money;
     if (profile.bot) return { grade, rank, ranked, payout };
+    const qualifiesPerks = !party && stats.fares >= 1;
+    const firstShiftBonus = qualifiesPerks && cab.firstShiftEligible ? WALLET.firstShiftBonus : 0;
+    if (firstShiftBonus > 0) cab.firstShiftEligible = false;
+    const coinBoostBonus = qualifiesPerks && cab.coinBoostShifts > 0 ? cab.wallet + payout : 0;
+    if (qualifiesPerks && cab.coinBoostShifts > 0) cab.coinBoostShifts--;
     this.round?.record(profile.id, cab.money, stats.fares, grade);
     const outcome: ShiftOutcome = {
       ownerId: profile.id,
@@ -1298,6 +1382,8 @@ export class Simulation implements ItemContext {
       stats: { ...stats },
       walletEarned: cab.wallet,
       payout,
+      ...(firstShiftBonus > 0 && { firstShiftBonus }),
+      ...(coinBoostBonus > 0 && { coinBoostBonus }),
       party,
       playedAt: new Date(),
       stamps: stampViews(cab.stamps),
@@ -1308,7 +1394,15 @@ export class Simulation implements ItemContext {
       },
     };
     this.options.shifts.record(outcome);
-    return { grade, rank, ranked, payout, outcome };
+    return {
+      grade,
+      rank,
+      ranked,
+      payout,
+      ...(firstShiftBonus > 0 && { firstShiftBonus }),
+      ...(coinBoostBonus > 0 && { coinBoostBonus }),
+      outcome,
+    };
   }
 
   private refill(): void {
@@ -1327,7 +1421,12 @@ export class Simulation implements ItemContext {
     }
     const target = customerTarget(everyone.length);
     if (this.tick % TICK_RATE === 0) this.customers.refresh(watchers, seekers, this.now);
-    this.customers.replenish(target, watchers, this.now);
+    this.customers.replenish(
+      target,
+      watchers,
+      this.now,
+      this.surge.active(this.now)?.position ?? null,
+    );
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
     this.parcels.resize(parcelTarget(everyone.length));
     this.coins.resize(coinTarget(everyone.length), everyone);

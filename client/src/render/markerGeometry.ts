@@ -177,7 +177,10 @@ export function columnFade(cameraDistance: number, radius: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function beaconColumnGeometry(radius: number): BufferGeometry {
+export const GOLD_COLUMN_RGB: Rgb = [1, 0.76, 0.1];
+export const GOLD_RING_TINT: Rgb = [1.25, 0.92, 0.18];
+
+export function beaconColumnGeometry(radius: number, columnRgb: Rgb = COLUMN_RGB): BufferGeometry {
   const column = new CylinderGeometry(radius * 0.55, radius * 0.75, COLUMN_HEIGHT, 24, 1, true);
   column.translate(0, COLUMN_HEIGHT / 2, 0);
   const position = column.getAttribute("position");
@@ -185,7 +188,7 @@ export function beaconColumnGeometry(radius: number): BufferGeometry {
   for (let i = 0; i < position.count; i++) {
     const height = position.getY(i) / COLUMN_HEIGHT;
     const alpha = COLUMN_ALPHA.foot + (COLUMN_ALPHA.top - COLUMN_ALPHA.foot) * height;
-    colors.set([...COLUMN_RGB, alpha], i * 4);
+    colors.set([...columnRgb, alpha], i * 4);
   }
   column.setAttribute("color", new BufferAttribute(colors, 4));
   return strip(column, ["position", "color"]);
@@ -197,12 +200,17 @@ function breathing(geometry: BufferGeometry, side: number): BufferGeometry {
   return geometry;
 }
 
-function flatRing(inner: number, outer: number, segments: number): BufferGeometry {
+function flatRing(
+  inner: number,
+  outer: number,
+  segments: number,
+  ringTint: Rgb = RING_TINT,
+): BufferGeometry {
   const ring = new RingGeometry(inner, outer, segments).rotateX(-Math.PI / 2).translate(0, 0.3, 0);
-  return paint(ring, () => RING_TINT);
+  return paint(ring, () => ringTint);
 }
 
-export function beaconGlowGeometry(radius: number): BufferGeometry {
+export function beaconGlowGeometry(radius: number, ringTint: Rgb = RING_TINT): BufferGeometry {
   const glow = new RingGeometry(radius * GLOW_BAND.inner, radius * GLOW_BAND.outer, 24, 4);
   paint(glow.rotateX(-Math.PI / 2).translate(0, 0.12, 0), (x, _y, z) => {
     const at = Math.hypot(x, z) / radius;
@@ -211,8 +219,8 @@ export function beaconGlowGeometry(radius: number): BufferGeometry {
     return scaled(GLOW_TINT, Math.max(0, 1 - Math.abs(at - GLOW_BAND.peak) / reach));
   });
   return merge([
-    breathing(flatRing(radius - 1.1, radius, 64), 1),
-    breathing(flatRing(radius * 0.5, radius * 0.58, 48), -1),
+    breathing(flatRing(radius - 1.1, radius, 64, ringTint), 1),
+    breathing(flatRing(radius * 0.5, radius * 0.58, 48, ringTint), -1),
     breathing(glow, 0),
   ]);
 }

@@ -77,6 +77,7 @@ const ROAD_COLORS = {
 };
 
 export interface MinimapCab {
+  net?: number;
   x: number;
   y: number;
   bot: boolean;
@@ -93,6 +94,9 @@ export interface MinimapState {
   routed: boolean;
   cabs: readonly MinimapCab[];
   landmarks: readonly LandmarkMark[];
+  surge?: { position: Vec2; radius: number } | undefined;
+  revengeNet?: number | undefined;
+  time?: number;
 }
 
 interface CssSize {
@@ -255,12 +259,22 @@ export class Minimap {
     }
 
     this.landmarks(frame, state.landmarks, css, !follow);
+    if (state.surge) {
+      this.surgeZone(
+        toMap(state.surge.position),
+        (state.surge.radius / frame.metresPerPixel) * depthScale(frame, state.surge.position),
+        state.time ?? 0,
+      );
+    }
     for (const parcel of state.parcels) this.parcel(toMap([parcel.x, parcel.y]));
     for (const cab of state.cabs) {
+      const revenge = state.revengeNet !== undefined && cab.net === state.revengeNet;
       this.dot(
         toMap([cab.x, cab.y]),
-        (cab.bot ? 3 : 4) * depthScale(frame, [cab.x, cab.y]),
-        cab.bot ? "rgba(255,255,255,0.5)" : "#ffffff",
+        (revenge ? 6 : cab.bot ? 3 : 4) * depthScale(frame, [cab.x, cab.y]),
+        revenge ? "#ff3b30" : cab.bot ? "rgba(255,255,255,0.5)" : "#ffffff",
+        revenge,
+        revenge ? GOLD : INK,
       );
     }
     for (const customer of state.customers) {
@@ -270,6 +284,7 @@ export class Minimap {
         5 * depthScale(frame, [customer.x, customer.y]),
         CUSTOMER_HEX[customer.color],
         true,
+        customer.surge ? GOLD : INK,
       );
       if (state.stampCustomers.has(customer.id)) this.ring(point);
     }
@@ -724,7 +739,30 @@ export class Minimap {
     context.restore();
   }
 
-  private dot(point: Vec2, radius: number, color: string, outline = false): void {
+  private surgeZone(point: Vec2, radius: number, time: number): void {
+    const { context } = this;
+    const pulse = 1 + Math.sin(time * 4) * 0.08;
+    const r = Math.max(8, radius * pulse);
+    context.save();
+    context.beginPath();
+    context.arc(point[0], point[1], r, 0, Math.PI * 2);
+    context.fillStyle = "rgba(255, 194, 26, 0.16)";
+    context.fill();
+    context.lineWidth = 2.5;
+    context.setLineDash([5, 4]);
+    context.strokeStyle = GOLD;
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+  }
+
+  private dot(
+    point: Vec2,
+    radius: number,
+    color: string,
+    outline = false,
+    outlineColor = INK,
+  ): void {
     this.marker(point, this.markerScale, (context) => {
       context.fillStyle = color;
       context.beginPath();
@@ -732,7 +770,7 @@ export class Minimap {
       context.fill();
       if (!outline) return;
       context.lineWidth = 2;
-      context.strokeStyle = INK;
+      context.strokeStyle = outlineColor;
       context.stroke();
     });
   }

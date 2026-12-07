@@ -20,9 +20,9 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ## Shifts
 
-- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **210 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus? }`, and the cab stays in the world off shift (results card). A shift with a fare aboard is the exception, in public play and in party rounds without a shared clock: the shift stays on at 0:00 (`onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer or poach, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays in full with no time bonus and no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
-- `startShift` (ignored while on shift) starts the next shift with `NEXT_SHIFT_SECONDS` = **180 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
+- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **90 s**.
+- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus?, firstShiftBonus?, coinBoostBonus?, testDrive? }`, and the cab stays in the world off shift (results card). A shift with a fare aboard is the exception, in public play and in party rounds without a shared clock: the shift stays on at 0:00 (`onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer or poach, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays in full with no time bonus and no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- `startShift` (ignored while on shift or after a 1-shift `testDrive`) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
 
@@ -35,16 +35,16 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 | Grade | Money from |
 | ----- | ---------- |
 | E     | £0         |
-| D     | £150       |
-| C     | £300       |
-| B     | £550       |
-| A     | £775       |
-| S     | £1,175     |
+| D     | £75        |
+| C     | £150       |
+| B     | £275       |
+| A     | £400       |
+| S     | £600       |
 
-`LICENCE_GRADES`; computed by `licenceGrade()` in `server/src/game/rank.ts`. One table serves both shift lengths. It is tuned to the first shift: when that went from 135 s to 210 s, every threshold was multiplied by 210 / 135 and rounded to the nearest £25.
+`LICENCE_GRADES` and `nextLicenceGrade()`; computed by `licenceGrade()` in `server/src/game/rank.ts`. One table serves both shifts and drives the Results Card next-grade progress bar.
 
 > [!note] Shift length
-> Shifts were lengthened from 135 s / 90 s to 210 s / 180 s (party rounds 135 s → 210 s, hard cap 270 s → 420 s) so a session passes Poki's Player Fit test: average playtime above 3 minutes and at least 25 % of plays above 3 minutes ([[Distribution Platforms]]).
+> Shifts use `FIRST_SHIFT_SECONDS` = `NEXT_SHIFT_SECONDS` = **90 s** (party rounds **90 s**, hard cap **240 s**) paired with generous drop-off time bonuses (**+12 s / +6 s / +2 s**) so fast, risky runs chain past 3 minutes while average sessions stay snappy.
 
 ## Reconnect grace
 
@@ -182,7 +182,7 @@ A bot carrying a group goes to the current leg. Its goal is valid only while the
 A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS` (**9 m**; **27 m** under Hail Horn) when all hold:
 
 - on shift, not parked, with no fare;
-- speed < `STOPPED_SPEED` (**2.5 m/s**);
+- speed < `STOPPED_SPEED` (**4.5 m/s**);
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
 - not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`).
 
@@ -213,15 +213,24 @@ Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destina
 
 | Rating   | Fare time left | Time bonus |
 | -------- | -------------- | ---------- |
-| `speedy` | > 50 %         | +7.5 s     |
-| `normal` | > 20 %         | +3 s       |
-| `slow`   | ≤ 20 %         | +0 s       |
+| `speedy` | > 50 %         | +12 s      |
+| `normal` | > 20 %         | +6 s       |
+| `slow`   | ≤ 20 %         | +2 s       |
 
 ```
-earned = FARE_BASE + distance × FARE_PER_METER + tips     (5 + d × 0.02 + tips)
+earned = roundCents(baseFare(distance) × fareFactor × surgeMultiplier × comboMultiplier + tips + bonus) − overtimeCut
 ```
 
-This is the regular fare. Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
+This is the regular fare. `surgeMultiplier` is `SURGE.fareMultiplier` (**2×**) when the passenger was picked up inside an active Surge Zone, and `comboMultiplier` comes from `FARE_COMBO` (`1 + 0.15 × (combo − 1)`, capped at **2.5×**). Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
+
+### Surge zones
+
+Public worlds spawn a rotating **2× fare Surge Zone** (`SurgeDirector` in `server/src/game/surge.ts`, constants `SURGE` in `shared/src/constants.ts`; off in party worlds):
+
+- First surge starts **20 s** after world boot; subsequent surges start every `SURGE.intervalSeconds` = **75 s** on a random landmark hotspot (no immediate repeat) and stay active for `SURGE.durationSeconds` = **45 s**.
+- Any customer standing within `SURGE.radius` = **120 m** of the active landmark carries `surge = true`, paying `SURGE.fareMultiplier` = **2×** base fare on drop-off.
+- While active, `SURGE.spawnShare` = **60 %** of new customer spawns bias toward stops inside the Surge Zone, and idle bots within `SURGE.botPullRadius` = **400 m** strongly prefer Surge pickups (`0.45×` effective distance weight).
+- Snapshots carry `z: { landmark, remaining }` (`Snapshot.surge`), rendered in-world as a gold Surge beacon, a pulsing gold ring on the minimap, a top-center HUD pill banner, and a `⚡ 2× SURGE!` badge on drop-off callouts.
 
 On a last fare ([[#Shifts]]) the time bonus is 0 and a group fare does not continue to its next leg. The fare pays in full, because the overtime cut only applies to a shared clock.
 
@@ -288,11 +297,11 @@ A ram steals the passenger when, on the tick two cabs collide:
 
 Effect:
 
-- The passenger jumps out **4 m** from the victim towards the attacker as a waiting customer with the same destination, fare time and remaining time.
-- The attacker has **1.5 s** priority on them: nobody else can pick them up during that time.
-- The victim loses the fare's tips, its combo, and one streak tier.
-- The attacker gets a **Poach** tip of £3 × its combo multiplier ([[#Combo]]), plus the crown bounty when the victim wore the crown. Both are paid straight into the attacker's money (the attacker rarely carries a fare to attach tips to). `poaches` increments.
-- Event: `poach { net, victim, customerId, tip, bounty, cause: "ram" }`.
+- **Instant Yoink:** When `cause === "ram"`, the attacker carries no fare (`attacker.fare === null`), and the attacker still has shift clock time left (`!outOfOwnTime(attacker)`), the stolen passenger transfers directly into the attacker's cab (`instant: true`, bypassing street drop & poach hold) with a new fare from the current position to the same destination.
+- Otherwise, the passenger jumps out **4 m** from the victim towards the attacker as a waiting customer with the same destination, fare time and remaining time, and the attacker gets **1.5 s** priority on them.
+- The victim loses the fare's tips, its combo, and one streak tier, and marks the attacker as its **Revenge target** for `POACH.revengeWindowSeconds` = **45 s** (`SelfState.revengeTarget`, highlighted with a `REVENGE +£25` name tag and red/gold minimap dot).
+- The attacker gets a **Poach** tip of `TIPS.poach.amount` (**£10**) × its combo multiplier ([[#Combo]]), the **£10** crown bounty when the victim wore the crown, and `POACH.revengeBounty` (**£25**) if the victim was the attacker's active Revenge target. All are paid straight into the attacker's money. `poaches` increments.
+- Event: `poach { net, victim, customerId, tip, bounty, cause, instant?, revenge? }`.
 
 A VIP passenger changes the ram threshold and the pickup immunity, and the released passenger keeps its kind and unpaid legs ([[#Passenger types]]).
 
@@ -349,16 +358,17 @@ Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are dou
 | Close Shave (`nearMiss`) | Another cab or traffic car comes within 1.5 m of the cab (`TIPS.nearMiss.distance`, metres of air between the two capsule bodies, measured with `carContact` and that much slack, each obstacle with its own body, a bus with the bus body) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. A touch is a capsule contact ([[Terrain and Physics#Car pairs]]). A car in the next lane counts; one two lanes away does not. Each obstacle pays at most once every 2 s. | 2    |
 | Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                                                                                                                                                                                                                                                                                              | 1.5  |
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                                                                                                                                                                                                                                                                                                         | 0.5  |
-| Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 3    |
+| Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 10   |
 | Shortcut (`shortcut`)    | A clean run through one of London's named shortcuts, with a fare aboard. See [[#Shortcuts]].                                                                                                                                                                                                                                                                                                                                                                                                                                     | 4    |
 
 ### Combo
 
-A tip within **3 s** of the previous one raises the combo count by 1; otherwise it restarts at 1.
+A tip within `COMBO_WINDOW_SECONDS` = **5 s** of the previous one raises the combo count by 1; otherwise it restarts at 1.
 
 ```
-multiplier = min(3, 1 + 0.25 × (combo − 1))
-amount     = base × multiplier   (rounded to pennies)
+tipMultiplier  = min(3, 1 + 0.25 × (combo − 1))
+tipAmount      = base × tipMultiplier                 (rounded to pennies)
+fareMultiplier = min(2.5, 1 + 0.15 × (combo − 1))     (FARE_COMBO, applied to base fare on dropoff)
 ```
 
 The combo resets when the cab touches a **traffic** car, splashes into deep water, its fare ends (dropoff, failure, shift over) or it is poached. Wall hits and cab-vs-cab contact do not reset it.
@@ -514,15 +524,18 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                    | Paid when                                                               | Reason in ledger                                                   |
-| ------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Street coins, trails      | Collected during the shift                                              | `shift`                                                            |
-| [[#Shift payout]]         | Shift banked                                                            | `shift`                                                            |
-| [[#Missions]] reward      | Mission completed                                                       | `shift`                                                            |
-| [[#Challenges]] reward    | Goal completed for the period                                           | `challenge`                                                        |
-| [[#Driving School]] stars | A lesson reaches a star it has not paid before                          | `school`                                                           |
-| [[#Ad bonus]]             | A CrazyGames player finishes a public shift and watches the rewarded ad | `adBonus`                                                          |
-| [[#Passport]] coins       | Shift saved, for the stamps and page bonuses that shift earned          | `passport`, `passport-gold`, `passport-page`, `passport-gold-page` |
+| Source                    | Paid when                                                         | Reason in ledger                                                   |
+| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Street coins, trails      | Collected during the shift                                        | `shift`                                                            |
+| [[#Shift payout]]         | Shift banked                                                      | `shift`                                                            |
+| [[#Missions]] reward      | Mission completed                                                 | `shift`                                                            |
+| [[#Challenges]] reward    | Goal completed for the period                                     | `challenge`                                                        |
+| [[#Driving School]] stars | A lesson reaches a star it has not paid before                    | `school`                                                           |
+| [[#Ad bonus & perks]]     | A portal player finishes a public shift and watches a rewarded ad | `adBonus`                                                          |
+| First-shift bonus         | A player's very first banked shift                                | `firstShift`                                                       |
+| 2× Cab Coins boost        | Banked shift while `coinBoostShifts` > 0                          | `coinBoost`                                                        |
+| Daily Mystery Wheel       | Daily free spin or portal rewarded-ad extra spin                  | `wheel`                                                            |
+| [[#Passport]] coins       | Shift saved, for the stamps and page bonuses that shift earned    | `passport`, `passport-gold`, `passport-page`, `passport-gold-page` |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
@@ -539,15 +552,13 @@ Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/ec
 - Placement needs a full shift: a cab that leaves mid-shift is banked with its grade pay only (passed as rank 0), so quitting while ahead never pays placement. Shifts that end on the clock keep placement.
 - Grade and placement pay were multiplied by 1.5 (rounded to whole Cab Coins) when shifts went from 135 s / 90 s to 210 s / 180 s, so Cab Coins per minute of play, and with them shop progress, stay roughly where they were.
 
-### Ad bonus
+### Ad bonus & perks
 
-The CrazyGames build offers "Double coins" on the results card of a **public** shift ([[CrazyGames#Double coins]]).
-
-- Only a cab that plays as `crazygames` (build and socket both say so, [[Protocol#Platform]]) is offered it, and only when the shift paid more than 0 Cab Coins.
-- The bonus equals the shift's whole payout: `walletEarned + payout`, so the shift pays twice. It is credited under reason `adBonus` with the shift's own ref (`<owner>:<played at ISO>`), so it cannot be claimed twice.
-- The client asks only after a rewarded ad finished. An ad error or an unfilled ad gives nothing.
-- A claim lasts 10 minutes, belongs to the player who earned it and is single-use.
-- Party shifts and web players never get it. The server cannot see whether the ad was really watched, see [[CrazyGames#Known limits]].
+- **First-shift bonus**: every account/guest's very first banked shift pays `+100 Cab Coins` (`WALLET.firstShiftBonus`, ledger reason `firstShift`, ref `first-shift`).
+- **2× Cab Coins Booster**: watching a rewarded ad in the Garage (or winning the wheel's boost slice) grants `WALLET.coinBoostShifts` = **2** boosted shifts stored in Redis (`AdPerksStore`). Each banked public shift decrements the counter and pays an extra `coinBoostBonus` equal to the shift's coins (`walletEarned + payout`, reason `coinBoost`).
+- **Free 1-Shift Test Drive**: watching a rewarded ad in the Garage Cabs picker or Results Card (`POST /api/wallet/ad-test-drive`) grants a 10-minute Redis permission (`AdPerksStore`) to launch one public shift driving any unowned cab (`testDrive: true`), ending cleanly back on the player's owned cab.
+- **Daily Mystery Wheel**: every player gets 1 free spin per UTC day across `WHEEL_SLICES` (coins, Mystery cosmetic, or 2× Coins shift boost via `wheel_spins`), plus up to `WHEEL_MAX_AD_SPINS` = **3** rewarded-ad extra spins/day on portal builds.
+- **Double coins (`adBonus`)**: Portal builds (`poki` / `crazygames`) offer goal-anchored "Double coins (+N) · Unlocks `<Cab>`!" on the Results Card when the shift paid more than 0 Cab Coins (`shiftOver.bonus`), paying `walletEarned + payout` once via `POST /api/wallet/ad-bonus`. Party shifts and web players never get it.
 
 ### Missions
 
@@ -687,8 +698,8 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 | Setting                                     | Value | Constant                    |
 | ------------------------------------------- | ----- | --------------------------- |
 | Countdown before GO                         | 3 s   | `countdownSeconds`          |
-| Shift clock per human, from GO              | 210 s | `roundSeconds`              |
-| Hard cap, from GO                           | 420 s | `hardCapSeconds`            |
+| Shift clock per human, from GO              | 90 s  | `roundSeconds`              |
+| Hard cap, from GO                           | 240 s | `hardCapSeconds`            |
 | Interlude between rounds                    | 10 s  | `interludeSeconds`          |
 | Live standings refresh during a round       | 1 s   | `standingsRefreshSeconds`   |
 | Reconnect grace                             | 10 s  | `RECONNECT_GRACE_SECONDS`   |
@@ -715,7 +726,7 @@ When the host picks a shared clock length (`partyRoundMode` in `server/src/game/
   - `hardCap`: the hard cap is reached. Humans still on shift are banked on that tick.
   - `abandoned`: a listed human who had not finished leaves (their reconnect grace ran out) and fewer than `minHumans` listed humans remain, on shift or benched. A human who has finished their clock and then leaves never abandons.
 - When a human's clock runs out, the shift is banked and the cab is **benched**: parked off the road, with no collisions, pickups, parcels, coins, items or poaching. Benched cabs still count as in the round.
-- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (180 s), as in public. Bots never appear in standings.
+- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (90 s), as in public. Bots never appear in standings.
 - Each listed human's round money is recorded at round end. An abandoned round counts too.
 - After `clock` or `hardCap`: the interlude, then the next countdown. After the last round: results.
 - After `abandoned`: results at once. The game ends early, and the client shows `PARTY_NOTICES.endedEarly`.

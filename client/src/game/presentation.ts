@@ -43,6 +43,8 @@ export interface DropoffBreakdown {
   rating: FareRating;
   rows: BreakdownRow[];
   total: number;
+  comboMult?: number;
+  surge?: boolean;
 }
 
 export type DropoffResult = Omit<Extract<GameEvent, { kind: "dropoff" }>, "kind" | "net">;
@@ -55,6 +57,8 @@ export function dropoffBreakdown({
   passenger,
   tips,
   bonus,
+  comboMult,
+  surge,
 }: DropoffResult): DropoffBreakdown {
   const gross = earned + overtimeCut;
   const tipped = Math.min(Math.max(0, tips), gross);
@@ -68,7 +72,13 @@ export function dropoffBreakdown({
     rows.push({ label: kindLabel, amount: kindBonus, unit: "money" });
   if (overtimeCut > 0) rows.push({ label: "Overtime", amount: -overtimeCut, unit: "money" });
   if (timeBonus > 0) rows.push({ label: "Time bonus", amount: timeBonus, unit: "seconds" });
-  return { rating, rows, total: earned };
+  return {
+    rating,
+    rows,
+    total: earned,
+    ...(comboMult !== undefined && comboMult > 1 ? { comboMult } : {}),
+    ...(surge ? { surge: true } : {}),
+  };
 }
 
 export function clockBonusLabel(seconds: number): string | undefined {

@@ -142,12 +142,25 @@ describe("poachNotice", () => {
       const notice = poachNotice({ ...poach, bounty: 10 }, 1, names);
       expect(notice?.lines).toEqual(["POACHED! +£3.00", "+£10.00 BOUNTY"]);
     });
+
+    it("shouts yoinked and revenge when present", () => {
+      const notice = poachNotice({ ...poach, instant: true, revenge: 25 }, 1, names);
+      expect(notice).toEqual({
+        lines: ["YOINKED! +£3.00", "+£25.00 REVENGE"],
+        tone: "good",
+      });
+    });
   });
 
   describe("when you are the victim", () => {
     it("names the attacker", () => {
       const notice = poachNotice({ ...poach, net: 2, victim: 1 }, 1, names);
       expect(notice).toEqual({ lines: ["Passenger stolen by Rival!"], tone: "bad" });
+    });
+
+    it("notes instant yoinks", () => {
+      const notice = poachNotice({ ...poach, net: 2, victim: 1, instant: true }, 1, names);
+      expect(notice).toEqual({ lines: ["Passenger yoinked by Rival!"], tone: "bad" });
     });
   });
 

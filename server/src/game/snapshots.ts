@@ -13,6 +13,7 @@ import {
   type CrownTuple,
   type GameEvent,
   type SnapshotMessage,
+  type SurgeTuple,
 } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
 import type { Simulation } from "./simulation.ts";
@@ -56,6 +57,7 @@ export class SnapshotFrame {
   private readonly coins: { x: number; y: number; tuple: CoinTuple }[];
   private readonly board: BoardTuple[];
   private readonly crown: CrownTuple | null;
+  private readonly surge: SurgeTuple | null;
 
   constructor(private readonly simulation: Simulation) {
     this.cars = [...simulation.cabs()].map((cab) => encodeCar(simulation.carView(cab)));
@@ -76,6 +78,8 @@ export class SnapshotFrame {
       Math.round(crown.car.x * 100) / 100,
       Math.round(crown.car.y * 100) / 100,
     ];
+    const surge = simulation.activeSurge();
+    this.surge = surge && [surge.landmark, Math.round(surge.remaining * 10) / 10];
   }
 
   messageFor(cab: Cab): SnapshotMessage {
@@ -98,6 +102,7 @@ export class SnapshotFrame {
         .map((group) => group.tuple),
       b: this.board,
       w: this.crown,
+      z: this.surge,
       s: encodeSelf(this.simulation.selfState(cab)),
     };
   }

@@ -58,6 +58,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ],
     board: [{ net: 3, money: 123.45 }],
     crown: { net: 3, x: 12.34, y: -56.78 },
+    surge: null,
     self: {
       net: 3,
       timeLeft: 44.5,
@@ -193,6 +194,24 @@ describe("snapshot encoding", () => {
   it("packs cars into flat arrays", () => {
     const encoded = encodeSnapshot(snapshot());
     expect(encoded.c[0]).toEqual([3, 12.34, -56.78, 0.5, 1.234, 20.01, -3.5, 21, 9, 2]);
+  });
+
+  it("round-trips an active surge zone and surge customer", () => {
+    const surgeCustomer = {
+      id: 42,
+      x: 10,
+      y: 20,
+      color: "yellow" as const,
+      destination: 1,
+      passenger: "regular" as const,
+      stops: 1,
+      surge: true,
+    };
+    const original = snapshot({
+      surge: { landmark: 3, remaining: 31.4 },
+      customers: [surgeCustomer],
+    });
+    expect(decodeSnapshot(encodeSnapshot(original))).toEqual(original);
   });
 });
 

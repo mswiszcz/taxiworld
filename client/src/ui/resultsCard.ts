@@ -1,4 +1,9 @@
-import type { LicenceGrade } from "@taxiworld/shared";
+import {
+  nextLicenceGrade,
+  type CarId,
+  type ChallengesResponse,
+  type LicenceGrade,
+} from "@taxiworld/shared";
 import { doubleCoinsNotice, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
 import {
   formatCoins,
@@ -9,7 +14,7 @@ import {
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
-import { nextCab, nextCabLine } from "../game/nextCab.ts";
+import { doubleCoinsGoalLabel, nextCab, nextCabLine } from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
@@ -26,6 +31,9 @@ export interface ResultsCard {
   grade: LicenceGrade;
   payout: number;
   walletEarned: number;
+  firstShiftBonus?: number;
+  coinBoostBonus?: number;
+  testDrive?: boolean;
   guest: boolean;
   passport: ShiftPassport | undefined;
   shop: { balance: number; owned: ReadonlySet<string> };
@@ -36,8 +44,16 @@ export interface ResultsCues {
   slam(): void;
 }
 
+export interface ResultsTestDrive {
+  car: CarId;
+  name: string;
+  run: () => Promise<"started" | "unavailable" | "failed">;
+}
+
 export interface ResultsExtras {
   doubleCoins?: () => Promise<DoubleCoinsOutcome>;
+  testDrive?: ResultsTestDrive;
+  challenges?: Promise<ChallengesResponse | undefined>;
   banner?: BannerSlot;
 }
 
@@ -88,12 +104,55 @@ export function resultsView(
     ),
     el("span", { class: "results-grade-label ink" }, "Licence"),
   );
-  const payout = shiftPayoutLines(results.walletEarned, results.payout);
+  const bonusExtras = {
+    firstShiftBonus: results.firstShiftBonus,
+    coinBoostBonus: results.coinBoostBonus,
+  };
+  const payout = shiftPayoutLines(results.walletEarned, results.payout, bonusExtras);
   const wallet = el(
     "div",
     { class: "results-wallet", "aria-hidden": "true" },
     ...walletLines(payout),
   );
+  const nextGrade = nextLicenceGrade(results.money);
+  const gradeProgressPct = nextGrade
+    ? Math.min(
+        100,
+        Math.max(
+          0,
+          ((results.money - nextGrade.floor) / Math.max(1, nextGrade.target - nextGrade.floor)) *
+            100,
+        ),
+      )
+    : 100;
+  const nextGradeBar = nextGrade
+    ? el(
+        "div",
+        { class: "results-next-grade", "aria-hidden": "true" },
+        el(
+          "div",
+          { class: "results-next-grade-head" },
+          el("span", {}, `${formatMoney(nextGrade.remaining)} more for Grade ${nextGrade.grade}`),
+          el(
+            "span",
+            { class: "results-next-grade-target" },
+            `${formatMoney(results.money)} / ${formatMoney(nextGrade.target)}`,
+          ),
+        ),
+        el(
+          "div",
+          { class: "results-progress-track" },
+          el("span", {
+            class: "results-progress-fill",
+            style: `width:${gradeProgressPct.toFixed(1)}%`,
+          }),
+        ),
+      )
+    : el(
+        "p",
+        { class: "results-next-grade-top ink", "aria-hidden": "true" },
+        "Top licence S earned!",
+      );
   const keepPrompt = guestKeepPrompt(platform);
   const loginHint = guestLoginHint(platform);
   const notice = el("p", { class: "results-notice ink", role: "status" });
@@ -105,22 +164,67 @@ export function resultsView(
   };
   showNextCab(results.shop.balance);
   let disposed = false;
+  const challengeBox = el("div", { class: "results-challenges", hidden: true });
+  if (extras.challenges) {
+    void extras.challenges.then((data) => {
+      if (disposed || !data || data.daily.goals.length === 0) return;
+      challengeBox.hidden = false;
+      challengeBox.replaceChildren(
+        el("p", { class: "results-challenges-title" }, "Daily challenges"),
+        ...data.daily.goals.slice(0, 3).map((goal) => {
+          const capped = Math.min(goal.progress, goal.target);
+          const pct = goal.target > 0 ? Math.min(100, (capped / goal.target) * 100) : 0;
+          return el(
+            "div",
+            { class: `results-challenge${goal.done ? " is-done" : ""}` },
+            el(
+              "div",
+              { class: "results-challenge-row" },
+              el("span", { class: "results-challenge-text" }, goal.text),
+              el(
+                "span",
+                { class: "results-challenge-meta" },
+                goal.done ? "DONE" : `${capped}/${goal.target} · +${goal.reward}◉`,
+              ),
+            ),
+            el(
+              "div",
+              { class: "results-progress-track" },
+              el("span", { class: "results-progress-fill", style: `width:${pct.toFixed(1)}%` }),
+            ),
+          );
+        }),
+      );
+    });
+  }
+  const doubleLabel = doubleCoinsGoalLabel(payout.total, results.shop.balance, results.shop.owned);
   const double =
     extras.doubleCoins &&
-    doubleCoinsButton(payout.total, extras.doubleCoins, (outcome) => {
+    doubleCoinsButton(doubleLabel, extras.doubleCoins, (outcome) => {
       if (disposed) return;
       primary?.focus();
       if (outcome.kind !== "claimed") {
         setText(notice, doubleCoinsNotice(outcome));
         return;
       }
-      const doubled = shiftPayoutLines(results.walletEarned, results.payout, payout.total);
+      const doubled = shiftPayoutLines(results.walletEarned, results.payout, {
+        ...bonusExtras,
+        adBonus: payout.total,
+      });
       wallet.replaceChildren(...walletLines(doubled));
       showNextCab(outcome.wallet);
       setText(
         notice,
         `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
       );
+    });
+  const testDriveBtn =
+    extras.testDrive &&
+    !results.testDrive &&
+    testDriveButton(extras.testDrive.name, extras.testDrive.run, (outcome) => {
+      if (disposed) return;
+      if (outcome === "unavailable") setText(notice, "No ad available right now");
+      else if (outcome === "failed") setText(notice, "Couldn't start test drive right now.");
     });
   const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
   const passportLine = results.passport && resultsPassportLine(results.passport);
@@ -139,6 +243,12 @@ export function resultsView(
     },
     el("p", { class: "results-kicker ink", "aria-hidden": "true" }, "Meter off"),
     el("h2", { id: "results-title", class: "results-title ink" }, "Shift complete!"),
+    results.testDrive &&
+      el(
+        "p",
+        { class: "results-testdrive-note ink" },
+        "Test drive complete · Buy this cab in the Garage!",
+      ),
     summary,
     el(
       "div",
@@ -146,8 +256,10 @@ export function resultsView(
       grade,
       el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
     ),
+    nextGradeBar,
     wallet,
     nextCabNote,
+    challengeBox,
     passportLine && el("p", { class: "results-passport ink", "aria-hidden": "true" }, passportLine),
     results.guest && keepPrompt && el("p", { class: "results-register ink" }, keepPrompt),
     results.guest
@@ -155,8 +267,9 @@ export function resultsView(
       : el("p", { class: "muted" }, "Saved to your London leaderboard."),
     primary,
     double,
+    testDriveBtn,
     ...rest,
-    extras.doubleCoins && notice,
+    (extras.doubleCoins || extras.testDrive) && notice,
     extras.banner?.element,
   );
 
@@ -218,20 +331,41 @@ export function resultsView(
 }
 
 function doubleCoinsButton(
-  amount: number,
+  label: string,
   watch: () => Promise<DoubleCoinsOutcome>,
   done: (outcome: DoubleCoinsOutcome) => void,
 ): HTMLButtonElement {
   const button = el(
     "button",
-    { type: "button", class: "btn btn-primary results-double" },
+    { type: "button", class: "btn btn-reward results-double" },
     videoIcon("results-double-icon"),
-    `Double coins (+${amount})`,
+    label,
   );
   button.addEventListener("click", async () => {
     button.disabled = true;
     const outcome = await watch();
     button.hidden = true;
+    done(outcome);
+  });
+  return button;
+}
+
+function testDriveButton(
+  name: string,
+  watch: () => Promise<"started" | "unavailable" | "failed">,
+  done: (outcome: "started" | "unavailable" | "failed") => void,
+): HTMLButtonElement {
+  const button = el(
+    "button",
+    { type: "button", class: "btn btn-reward results-testdrive" },
+    videoIcon("results-double-icon"),
+    `Free test drive: ${name}`,
+  );
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const outcome = await watch();
+    if (outcome !== "started") button.disabled = false;
+    else button.hidden = true;
     done(outcome);
   });
   return button;

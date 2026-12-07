@@ -1,17 +1,28 @@
-import type { AdBonusResponse } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  CARS,
+  WALLET,
+  type AdBonusResponse,
+  type AdCoinBoostResponse,
+  type AdPerksState,
+  type AdTestDriveResponse,
+} from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
+import type { LoadoutRepository } from "../db/loadouts.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { WalletRepository } from "../db/wallet.ts";
 import type { AdBonusClaim, AdBonusStore } from "../game/adBonusStore.ts";
+import { TEST_DRIVE_TTL_SECONDS, type AdPerksStore } from "../game/adPerksStore.ts";
 import { authenticate, sessionOf } from "./authenticate.ts";
 
 export const AD_BONUS_RATE_LIMIT = { max: 30, timeWindow: "1 minute" } as const;
 
 const claimSchema = z.object({ bonus: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+const testDriveSchema = z.object({ car: z.enum(CAR_IDS) });
 const NOT_FOUND = { error: "No bonus to claim" };
 
 export interface WalletDeps {
@@ -19,13 +30,17 @@ export interface WalletDeps {
   sessions: SessionStore;
   users: UserRepository;
   wallet: WalletRepository;
+  loadouts: LoadoutRepository;
   adBonus: AdBonusStore;
+  adPerks: AdPerksStore;
 }
 
 export function registerWalletRoutes(
   app: FastifyInstance,
-  { pool, sessions, users, wallet, adBonus }: WalletDeps,
+  { pool, sessions, users, wallet, loadouts, adBonus, adPerks }: WalletDeps,
 ): void {
+  const preHandler = authenticate(sessions);
+  const rateLimited = { preHandler, config: { rateLimit: AD_BONUS_RATE_LIMIT } };
   async function ownedBy(claim: AdBonusClaim | null, ownerId: string): Promise<boolean> {
     if (!claim) return false;
     return claim.owner === ownerId || (await users.aliasOf(pool, claim.owner)) === ownerId;
@@ -56,4 +71,37 @@ export function registerWalletRoutes(
       return response;
     },
   );
+
+  app.get("/api/wallet/perks", { preHandler }, async (request) => {
+    const ownerId = sessionOf(request).identity.id;
+    const [coinBoostShifts, testDriveCar] = await Promise.all([
+      adPerks.getCoinBoost(ownerId),
+      adPerks.peekTestDrive(ownerId),
+    ]);
+    const response: AdPerksState = { coinBoostShifts, testDriveCar };
+    return response;
+  });
+
+  app.post("/api/wallet/ad-test-drive", rateLimited, async (request, reply) => {
+    const parsed = testDriveSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Choose a cab to test drive" });
+    const { car } = parsed.data;
+    if (CARS[car].price === 0) {
+      return reply.code(400).send({ error: "That cab is already free." });
+    }
+    const ownerId = sessionOf(request).identity.id;
+    if (await loadouts.owns(ownerId, car)) {
+      return reply.code(409).send({ error: "You already own that cab" });
+    }
+    await adPerks.grantTestDrive(ownerId, car);
+    const response: AdTestDriveResponse = { car, expiresInSeconds: TEST_DRIVE_TTL_SECONDS };
+    return response;
+  });
+
+  app.post("/api/wallet/ad-coin-boost", rateLimited, async (request) => {
+    const ownerId = sessionOf(request).identity.id;
+    const shiftsLeft = await adPerks.addCoinBoost(ownerId, WALLET.coinBoostShifts);
+    const response: AdCoinBoostResponse = { shiftsLeft };
+    return response;
+  });
 }

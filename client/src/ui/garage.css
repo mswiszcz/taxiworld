@@ -250,6 +250,40 @@
   display: none;
 }
 
+.home-card-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-perk-btn {
+  align-items: center;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+  padding: 7px 11px;
+}
+
+.perk-badge {
+  background: var(--go);
+  border-radius: 999px;
+  color: var(--outline);
+  font: 800 10px var(--body);
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+}
+
+.perk-active-badge {
+  align-items: center;
+  background: rgba(255, 194, 26, 0.16);
+  border: 1px solid var(--taxi);
+  border-radius: 8px;
+  color: var(--taxi);
+  display: inline-flex;
+  font: 700 12px var(--body);
+  padding: 5px 10px;
+}
+
 .garage-banner {
   display: flex;
   grid-area: ad;
@@ -718,6 +752,14 @@
   flex: none;
   flex-direction: column;
   gap: 10px;
+}
+
+.garage-testdrive {
+  align-items: center;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+  justify-content: center;
 }
 
 .garage-card-price {

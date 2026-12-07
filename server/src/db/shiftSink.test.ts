@@ -342,4 +342,13 @@ describe("DatabaseShiftSink", () => {
       expect(await wallet.balance(userId)).toBe(0);
     });
   });
+
+  it("credits firstShiftBonus once and coinBoostBonus per shift", async () => {
+    await record(
+      outcome({ firstShiftBonus: 100, coinBoostBonus: 31 }),
+      later(1, { firstShiftBonus: 100, coinBoostBonus: 0, walletEarned: 5, payout: 0 }),
+    );
+    expect(await wallet.balance(userId)).toBe(31 + 100 + 31 + 5);
+    expect(await wallet.hasFirstShiftBonus(userId)).toBe(true);
+  });
 });

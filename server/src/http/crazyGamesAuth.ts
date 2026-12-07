@@ -14,6 +14,7 @@ import {
   revokeGuestSession,
   type GuestHandoverRepositories,
 } from "../auth/guestHandover.ts";
+import type { AdPerksStore } from "../game/adPerksStore.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import {
   FALLBACK_USERNAME,
@@ -36,11 +37,12 @@ export interface CrazyGamesAuthDeps extends GuestHandoverRepositories {
   pool: Pool;
   sessions: SessionStore;
   crazyGames: CrazyGamesAuth;
+  adPerks?: AdPerksStore;
 }
 
 export function registerCrazyGamesAuthRoutes(
   app: FastifyInstance,
-  { pool, sessions, crazyGames, ...repositories }: CrazyGamesAuthDeps,
+  { pool, sessions, crazyGames, adPerks, ...repositories }: CrazyGamesAuthDeps,
 ): void {
   const { users } = repositories;
   async function createWithFreeName(client: PoolClient, name: string): Promise<User> {
@@ -102,7 +104,10 @@ export function registerCrazyGamesAuthRoutes(
         desired ?? FALLBACK_USERNAME,
         guest?.id,
       );
-      if (guest) await revokeGuestSession(sessions, guest.token, request.log);
+      if (guest) {
+        await adPerks?.transferOwner(guest.id, user.id);
+        await revokeGuestSession(sessions, guest.token, request.log);
+      }
       const username = created ? user.username : await followRename(user, desired);
       const response: AuthResponse = {
         token: await sessions.create(user.id),

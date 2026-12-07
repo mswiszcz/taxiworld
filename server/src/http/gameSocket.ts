@@ -14,6 +14,8 @@ import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
 import { isAcceptedDay, type Today } from "../cities/days.ts";
 import type { UserRepository } from "../db/users.ts";
+import type { WalletRepository } from "../db/wallet.ts";
+import type { AdPerksStore } from "../game/adPerksStore.ts";
 import type { CabProfile } from "../game/cab.ts";
 import type { FrameMetrics } from "../game/host/poolMetrics.ts";
 import { BAD_PROTOCOL_MESSAGE, parseClientMessage } from "../game/host/rawMessages.ts";
@@ -50,6 +52,8 @@ export interface GameSocketDeps {
   parties: PartyRegistry;
   origins: SocketOrigins;
   today: Today;
+  wallet?: WalletRepository;
+  adPerks?: AdPerksStore;
   frames?: FrameMetrics;
 }
 
@@ -141,14 +145,22 @@ class GameConnection implements HostClient {
       this.reject("unauthorized", "Invalid or expired session");
       return;
     }
-    const [{ loadout, owned }, passport] = await Promise.all([
+    const isPublic = message.party === undefined;
+    const [{ loadout, owned }, passport, hasFirstShift, coinBoostShifts] = await Promise.all([
       this.deps.loadouts.load(player.id, message.car),
-      message.party === undefined ? this.loadPassport(player.id, message.city) : null,
+      isPublic ? this.loadPassport(player.id, message.city) : null,
+      isPublic && this.deps.wallet ? this.deps.wallet.hasFirstShiftBonus(player.id) : true,
+      isPublic && this.deps.adPerks ? this.deps.adPerks.getCoinBoost(player.id) : 0,
     ]);
     if (this.phase !== "authenticating") return;
+    let testDrive = false;
     if (!ownsCar(owned, message.car)) {
-      this.reject("carLocked", "You don't own that cab", CLOSE_CODES.carLocked, "car locked");
-      return;
+      if (isPublic && (await this.deps.adPerks?.consumeTestDrive(player.id, message.car))) {
+        testDrive = true;
+      } else {
+        this.reject("carLocked", "You don't own that cab", CLOSE_CODES.carLocked, "car locked");
+        return;
+      }
     }
     this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
     this.connections.set(player.id, this);
@@ -162,6 +174,9 @@ class GameConnection implements HostClient {
       platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,
       passport,
+      ...(testDrive && { testDrive: true }),
+      ...(isPublic && !hasFirstShift && { firstShiftEligible: true }),
+      ...(coinBoostShifts > 0 && { coinBoostShifts }),
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
     else await this.joinCity(message.city, message.day, profile);

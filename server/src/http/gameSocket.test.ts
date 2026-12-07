@@ -591,3 +591,28 @@ describe("WebSocket /ws passport", () => {
     });
   });
 });
+
+describe("WebSocket /ws test drive", () => {
+  beforeEach(() => serve(0));
+
+  it("allows one public join with a granted test drive and locks on the second", async () => {
+    const { token } = await registerUser(app);
+    const granted = await app.inject({
+      method: "POST",
+      url: "/api/wallet/ad-test-drive",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { car: "pickup" },
+    });
+    expect(granted.statusCode).toBe(200);
+
+    const first = await connectSocket(url);
+    first.send({ ...hello(token), car: "pickup" });
+    expect(await first.next("welcome")).toMatchObject({ t: "welcome", spec: CARS.pickup });
+    first.socket.close();
+
+    const second = await connectSocket(url);
+    second.send({ ...hello(token), car: "pickup" });
+    expect(await second.next("error")).toMatchObject({ code: "carLocked" });
+    expect(await second.closed).toBe(CLOSE_CODES.carLocked);
+  });
+});
