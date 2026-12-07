@@ -11,6 +11,7 @@ import {
 import { encodePersona, type CarId, type Persona } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import type { GarageFocus } from "../game/garageFocus.ts";
+import { loadGarageSet } from "./garageSet.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadModelFile } from "./models/library.ts";
@@ -79,7 +80,7 @@ export class GaragePreview {
     this.renderer.shadowMap.enabled = true;
 
     const quality = selectQuality(deviceTraits());
-    this.room = new ShowroomRoom(this.renderer, loadGaragePack(quality));
+    this.room = new ShowroomRoom(this.renderer, loadGaragePack(quality), loadGarageSet(quality));
     this.scene.add(this.room.root, this.podium);
     this.scene.environment = this.room.environment;
     this.scene.environmentIntensity = ENVIRONMENT_STRENGTH;

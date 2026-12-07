@@ -3,7 +3,6 @@ import {
   BoxGeometry,
   BufferAttribute,
   Color,
-  CylinderGeometry,
   DataTexture,
   DirectionalLight,
   Group,
@@ -24,7 +23,10 @@ import {
   type WebGLRenderer,
 } from "three";
 import type { TextureLoad } from "./adView.ts";
+import { atlasMaterial } from "./closures.ts";
+import { GARAGE_LAYOUT, placeSet, type GarageItem, type GarageSet } from "./garageSet.ts";
 import { loadKtx2 } from "./ktx2.ts";
+import { bakeModel } from "./modelBake.ts";
 import type { QualityProfile } from "./quality.ts";
 import { ROOM } from "./showroomShots.ts";
 
@@ -35,20 +37,18 @@ const NEUTRAL = 128;
 const FLOOR = 0;
 const BLOCKS = 1;
 const SHUTTER = 2;
-const PEGBOARD = 3;
 
 const PALETTE = {
   floor: "#bdb5ab",
   wall: "#f3e6c9",
-  dado: "#8fc6ef",
-  trim: "#5b2bc2",
+  dado: "#7e8b93",
+  trim: "#33383f",
   ceiling: "#efe8dc",
-  steel: "#6a4bc9",
+  steel: "#55606b",
   lamp: "#fff3dc",
   shutter: "#e2483a",
   frame: "#4a4752",
   hazard: "#ffc42e",
-  board: "#d9a066",
   bay: "#ffc42e",
 };
 
@@ -62,7 +62,6 @@ const PANELS: [string, number, Spot, Spot][] = [
 export const ENVIRONMENT_STRENGTH = 0.15;
 const ENVIRONMENT_BLUR = 0.08;
 const STRIP_ROWS = [-5, 0, 5];
-const TIN_COUNT = 6;
 const PILLAR_SPACING = 4.4;
 const SHUTTER_AT = -1.5;
 const DADO_HEIGHT = 1.3;
@@ -93,14 +92,14 @@ export class ShowroomRoom {
   private readonly resources: { dispose(): void }[] = [];
   private readonly pack: { value: Texture | null } = { value: null };
 
-  constructor(renderer: WebGLRenderer, pack: Promise<Texture>) {
+  constructor(renderer: WebGLRenderer, pack: Promise<Texture>, set: Promise<GarageSet>) {
     this.environment = this.reflections(renderer);
     this.root.name = "showroom";
     this.root.visible = false;
     this.lights();
     this.shell();
     this.shadow();
-    this.props();
+    void set.then((pieces) => this.dress(pieces)).catch(() => undefined);
     void pack.then((texture) => {
       this.pack.value = texture;
       this.resources.push(texture);
@@ -332,108 +331,23 @@ export class ShowroomRoom {
     blob.renderOrder = 1;
   }
 
-  private props(): void {
-    const { halfLength, halfWidth } = ROOM;
-    const rubber = this.material("#2b2a30");
-    const hub = this.material("#c9c4d4");
-    const tyre = new CylinderGeometry(0.42, 0.42, 0.3, 14);
-    const tyreHub = new CylinderGeometry(0.2, 0.2, 0.31, 10);
-    this.resources.push(tyre, tyreHub);
-    const stacks: [number, number, number][] = [
-      [-halfLength + 1.2, -halfWidth + 1.1, 5],
-      [-halfLength + 2.2, -halfWidth + 0.9, 3],
-      [halfLength - 1.3, halfWidth - 1.1, 4],
-    ];
-    for (const [x, z, count] of stacks) {
-      for (let i = 0; i < count; i++) {
-        const layer = new Group();
-        layer.position.set(x + (i % 2) * 0.04, 0.15 + i * 0.3, z);
-        layer.add(new Mesh(tyre, rubber), new Mesh(tyreHub, hub));
-        this.root.add(layer);
+  private dress({ model, atlas }: GarageSet): void {
+    const material = atlasMaterial(atlas);
+    this.resources.push(material);
+    const shapes = new Map<GarageItem, BufferGeometry>();
+    for (const { item, x, y, z, turn } of placeSet(GARAGE_LAYOUT)) {
+      let shape = shapes.get(item);
+      if (!shape) {
+        const node = model.getObjectByName(item);
+        shape = node && bakeModel(node, { local: true, glowSplit: false }).solid;
+        if (!shape) continue;
+        shapes.set(item, shape);
+        this.resources.push(shape);
       }
+      const mesh = new Mesh(shape, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = turn;
+      this.root.add(mesh);
     }
-
-    const chest = new Group();
-    chest.position.set(-3, 0, -halfWidth + 0.45);
-    this.root.add(chest);
-    const red = this.material("#e2231a");
-    const handle = this.material("#d8d3e2");
-    this.block([1.6, 1.05, 0.6], red, [0, 0.6, 0], 0, chest);
-    this.block([1.66, 0.08, 0.64], this.material("#3a3442"), [0, 1.16, 0], 0, chest);
-    for (let i = 0; i < 4; i++)
-      this.block([1.3, 0.03, 0.04], handle, [0, 0.3 + i * 0.22, 0.31], 0, chest);
-    for (const x of [-0.65, 0.65]) this.block([0.1, 0.1, 0.1], rubber, [x, 0.05, 0], 0, chest);
-
-    const jack = new Group();
-    jack.position.set(7, 0, -halfWidth + 1.6);
-    jack.rotation.y = 0.5;
-    this.root.add(jack);
-    const yellow = this.material("#ffc42e");
-    this.block([1.1, 0.16, 0.42], yellow, [0, 0.12, 0], 0, jack);
-    this.block([0.3, 0.22, 0.3], yellow, [0.35, 0.3, 0], 0, jack);
-    const bar = this.block([1.2, 0.05, 0.05], handle, [-1, 0.32, 0], 0, jack);
-    bar.rotation.z = 0.35;
-
-    const orange = this.material("#ff8a00");
-    const white = this.material("#f5f5f5");
-    const cone = new CylinderGeometry(0.05, 0.22, 0.62, 12);
-    const band = new CylinderGeometry(0.135, 0.165, 0.1, 12);
-    this.resources.push(cone, band);
-    const cones: [number, number][] = [
-      [-halfLength + 1.4, SHUTTER_AT + 4.4],
-      [-halfLength + 2.1, SHUTTER_AT + 4.9],
-      [halfLength - 2.2, -halfWidth + 1.4],
-    ];
-    for (const [x, z] of cones) {
-      const piece = new Group();
-      piece.position.set(x, 0, z);
-      this.root.add(piece);
-      this.block([0.5, 0.05, 0.5], orange, [0, 0.025, 0], 0, piece);
-      const body = new Mesh(cone, orange);
-      body.position.y = 0.36;
-      const stripe = new Mesh(band, white);
-      stripe.position.y = 0.4;
-      piece.add(body, stripe);
-    }
-
-    const shelf = this.material(PALETTE.frame);
-    const tinY = 3.1;
-    this.block([10, 0.08, 0.4], shelf, [2, tinY - 0.2, -halfWidth + 0.22]);
-    const tinColours = ["#ffc42e", "#3fa9f5", "#f29bb4", "#ffc42e", "#3be37a", "#ff8a00"];
-    const tin = new CylinderGeometry(0.2, 0.2, 0.36, 12);
-    this.resources.push(tin);
-    for (let i = 0; i < TIN_COUNT; i++) {
-      const colour = tinColours[i % tinColours.length]!;
-      const can = new Mesh(tin, this.material(colour));
-      can.position.set(-2 + i * 1.6, tinY + 0.02, -halfWidth + 0.25);
-      this.root.add(can);
-    }
-
-    const board = this.surface(PALETTE.board, PEGBOARD, 1.2, 0.5);
-    const bench = new Group();
-    bench.position.set(2.5, 0, halfWidth - 0.45);
-    bench.rotation.y = Math.PI;
-    this.root.add(bench);
-    const wood = this.material("#b07a4f");
-    this.block([3.2, 0.1, 0.8], wood, [0, 0.95, 0], 0, bench);
-    for (const x of [-1.5, 1.5]) this.block([0.08, 0.95, 0.7], shelf, [x, 0.47, 0], 0, bench);
-    this.block([3.2, 1.3, 0.04], board, [0, 2, -0.38], 0, bench);
-    const tools = [handle, yellow, red, handle, this.material("#3fa9f5")];
-    tools.forEach((tool, i) => {
-      this.block([0.12, 0.5 + (i % 2) * 0.2, 0.05], tool, [-1.2 + i * 0.6, 2, -0.34], 0, bench);
-    });
-
-    this.block([0.08, 1.8, 6], board, [halfLength - 0.08, 2.5, -2]);
-    const hanging: [string, Spot][] = [
-      ["#e2231a", [0.06, 0.7, 0.16]],
-      ["#d8d3e2", [0.06, 0.5, 0.12]],
-      ["#ffc42e", [0.06, 0.9, 0.2]],
-      ["#3fa9f5", [0.06, 0.6, 0.14]],
-      ["#d8d3e2", [0.06, 0.8, 0.12]],
-      ["#3be37a", [0.06, 0.45, 0.3]],
-    ];
-    hanging.forEach(([colour, size], i) => {
-      this.block(size, this.material(colour), [halfLength - 0.15, 2.7, -4.3 + i * 0.9]);
-    });
   }
 }
