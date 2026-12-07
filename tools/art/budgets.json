@@ -128,7 +128,7 @@
       "assets": ["traffic_pack.glb"],
       "trisPerRoot": 5000,
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
-      "materials": ["paint_*", "interior", "light_head", "light_brake"],
+      "materials": ["paint_*", "glazing", "light_head", "light_brake"],
       "attributes": ["uv", "_ao"]
     },
     "crowd animation": {
