@@ -22,11 +22,7 @@ export const ATLAS_FILL = [46, 46, 46] as const;
 const UV_SLACK_PX = 0.5;
 const UV_CENTRE_SLACK_PX = 1;
 const UNBAKED_VERTEX_SHARE = 0.1;
-const TEXEL_FLOORS: readonly (readonly [RegExp, number])[] = [
-  [/_far$/, 4],
-  [/^tree_/, 8],
-  [/./, 20],
-];
+const TEXEL_FLOOR = 20;
 
 function triangleArea(a: number[], b: number[], c: number[]): number {
   const u = a.map((value, i) => b[i]! - value);
@@ -93,10 +89,11 @@ function bakeProblem(image: Image, name: string, cell: BakedCell, surface: Surfa
 }
 
 function densityProblem(image: Image, name: string, surface: Surface): string[] {
-  const floor = TEXEL_FLOORS.find(([pattern]) => pattern.test(name))![1];
   const density = texelDensity(surface, image.width);
-  return density < floor
-    ? [`${name}.glb: ${density.toFixed(1)} texels per metre on its median face, under ${floor}`]
+  return density < TEXEL_FLOOR
+    ? [
+        `${name}.glb: ${density.toFixed(1)} texels per metre on its median face, under ${TEXEL_FLOOR}`,
+      ]
     : [];
 }
 

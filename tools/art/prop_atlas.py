@@ -21,7 +21,6 @@ tools/art/ktx2.sh (`KTX2_MODES`: UASTC at 1024, ETC1S below); the client loads o
 `--preview` also writes high and textured low GLBs for tools/art/board_render.py and a street sheet.
 """
 
-import itertools
 import json
 import math
 import os
@@ -35,8 +34,6 @@ import bpy
 import numpy as np
 from bpy_extras.bmesh_utils import bmesh_linked_uv_islands
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
-from mathutils.interpolate import poly_3d_calc
 from numpy.lib.stride_tricks import sliding_window_view
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,7 +46,6 @@ from city_props import (  # noqa: E402
     barrel_parts,
     block,
     banner_pole_parts,
-    bench_slats,
     bike_rack_parts,
     cafe_set_parts,
     canopy_arc,
@@ -69,7 +65,7 @@ from city_props import (  # noqa: E402
     vault,
 )
 from citykit import _object, box, cylinder, join, reset, triangles  # noqa: E402
-from common import AO_ATTRIBUTE, bake_vertex_ao  # noqa: E402
+from common import bake_vertex_ao  # noqa: E402
 
 ATLAS = 1024
 GAP = 12
@@ -83,10 +79,10 @@ ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "props_atlas.png")
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
 AO_STRENGTH = 0.55
-GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower", "signal_red", "signal_amber", "signal_green"}
+GLOW_ROLES = {"glow", "poster_sky", "poster_warm", "poster_tower", "signal_red", "signal_amber", "signal_green"}
 SWATCHES = {
-    "iron": ("lamp_post", "#1E2124"),
-    "trunk": ("tree_tall", "#7A5233"),
+    "iron": ("traffic_light", "#1E2124"),
+    "trunk": ("flower_planter", "#7A5233"),
     "white": ("stall", "#FFFFFF"),
     "pillar_red": ("phone_box", "#D21F1A"),
 }
@@ -107,11 +103,6 @@ def drop_faces(obj, doomed):
 
 def drop_floor(obj):
     return drop_faces(obj, lambda f: f.normal.z < -0.99 and all(v.co.z < 1e-3 for v in f.verts))
-
-
-def drop_ends(obj):
-    """Without the faces along Y at its two ends, hidden against a bench end."""
-    return drop_faces(obj, lambda f: abs(f.normal.y) > 0.99)
 
 
 def turned(profile, segments, name="body"):
@@ -153,29 +144,6 @@ def pane(name, corners, role="glass"):
     bm.faces.new([bm.verts.new(c) for c in corners])
     bm.faces.new([bm.verts.new(c) for c in reversed(corners)])
     return _object(name, bm, M(role))
-
-
-def column(name, rings, seed, segments=8, jitter=0.1):
-    """Closed lumpy column through `rings` [(z, radius)], each vertex pushed in or out by `jitter`."""
-    rng = random.Random(seed)
-    bm = bmesh.new()
-    loops = []
-    for i, (z, r) in enumerate(rings):
-        phase = (i % 2) * math.pi / segments
-        loops.append(
-            [
-                bm.verts.new((r * (1 + rng.uniform(-jitter, jitter)) * math.cos(phase + 2 * math.pi * j / segments), r * (1 + rng.uniform(-jitter, jitter)) * math.sin(phase + 2 * math.pi * j / segments), z))
-                for j in range(segments)
-            ]
-        )
-    for low, high in itertools.pairwise(loops):
-        for j in range(segments):
-            k = (j + 1) % segments
-            bm.faces.new((low[j], low[k], high[k], high[j]))
-    bm.faces.new(list(reversed(loops[0])))
-    bm.faces.new(loops[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return _object(name, bm, M("leaf"))
 
 
 CUBE = {
@@ -281,22 +249,6 @@ def boat_sail():
 SWATCHED = {"pier": pier, "boat_sail": boat_sail}
 
 
-def lamp_post_low():
-    parts = [
-        turned([(0.36, 0.0), (0.36, 0.1), (0.13, 0.6), (0.135, 0.72), (0.075, 0.8), (0.065, 3.15), (0.13, 3.34), (0.08, 3.5)], 8),
-        block("lantern_base", (0.42, 0.42, 0.06), (0, 0, 3.53), "iron"),
-        box("glass", (0.36, 0.36, 0.56), (0, 0, 3.56), M("lamp_glow"), taper=1.35),
-        block("lantern_ring", (0.56, 0.56, 0.06), (0, 0, 4.15), "iron"),
-        box("cap", (0.58, 0.58, 0.24), (0, 0, 4.18), M("iron"), taper=0.3),
-        cylinder("spire", 0.07, 0.3, (0, 0, 4.42), M("iron"), segments=4, top_radius=0.0),
-    ]
-    for i in range(4):
-        a = math.pi / 4 + i * math.pi / 2
-        out = Vector((math.cos(a), math.sin(a), 0))
-        parts.append(strut(f"bracket{i}", Vector((0, 0, 3.2)) + out * 0.06, Vector((0, 0, 3.46)) + out * 0.24, 0.03, "iron", 3))
-    return parts
-
-
 def phone_box_low():
     parts = [
         drop_floor(block("plinth", (1.0, 1.0, 0.16), (0, 0, 0.08), "pillar_red")),
@@ -324,14 +276,6 @@ def post_box_low():
     return [turned(profile, 10)]
 
 
-def bench_low():
-    end = [(0.34, 0.0), (0.33, 0.42), (0.3, 0.6), (0.3, 0.7), (-0.05, 0.73), (-0.42, 0.98), (-0.36, 0.42), (-0.34, 0.0), (-0.22, 0.0), (0.0, 0.25), (0.22, 0.0)]
-    parts = [drop_ends(slat) for slat in bench_slats()]
-    for y in (-0.95, 0.95):
-        parts.append(drop_floor(prism(f"end{y}", end, "XZ", 0.05, "iron", y)))
-    return parts
-
-
 def bus_stop_low():
     parts = [
         prism("roof", canopy_arc(0.95, 0.26, 0.15, steps=3), "XZ", 3.95, "shelter_roof"),
@@ -348,16 +292,6 @@ def bus_stop_low():
         for x in (-0.66, 0.56):
             parts.append(drop_floor(block(f"post{x}{y}", (0.12, 0.12, 2.36), (x, y, 1.18), "frame")))
     return parts
-
-
-def bin_low():
-    profile = [(0.31, 0.0), (0.31, 0.07), (0.28, 0.1), (0.29, 0.98), (0.305, 1.02), (0.22, 1.08), (0.05, 1.12)]
-    return [turned(profile, 10)]
-
-
-def bollard_low():
-    profile = [(0.21, 0.0), (0.21, 0.06), (0.14, 0.13), (0.09, 0.68), (0.12, 0.72), (0.12, 0.87), (0.07, 0.95), (0.03, 0.97), (0.045, 1.03), (0.012, 1.065)]
-    return [turned(profile, 10)]
 
 
 def planter_low():
@@ -401,113 +335,6 @@ def umbrella_low(radius, top, segments):
     return _object("umbrella", bm, M("red"))
 
 
-def broad_low(seed):
-    return [
-        cylinder("trunk", 0.42, 4.2, (0, 0, 0), M("trunk"), segments=5, top_radius=0.16),
-        blob("crown", (0.0, 0.0, 5.35), (2.1, 2.1, 1.6), seed, rings=7, segments=10),
-        blob("lobe_a", (1.45, 1.1, 4.4), (1.4, 1.35, 1.2), seed + 1, segments=8),
-        blob("lobe_b", (-1.5, -1.05, 4.5), (1.4, 1.35, 1.2), seed + 2, segments=8),
-        blob("lobe_c", (1.25, -1.5, 4.9), (1.3, 1.25, 1.1), seed + 3, segments=8),
-        blob("lobe_d", (-1.15, 1.5, 4.8), (1.3, 1.3, 1.1), seed + 4, segments=8),
-        blob("top", (0.0, 0.2, 6.0), (1.1, 1.1, 0.8), seed + 5, rings=5, segments=7),
-    ]
-
-
-def tree_round_low():
-    return broad_low(11)
-
-
-def tree_autumn_low():
-    return broad_low(71)
-
-
-def tree_tall_low():
-    rings = [(2.6, 0.9), (3.7, 2.1), (4.9, 2.4), (6.1, 2.3), (7.3, 2.0), (8.4, 1.5), (9.3, 0.9), (10.3, 0.15)]
-    return [
-        cylinder("trunk", 0.34, 2.8, (0, 0, 0), M("trunk"), segments=5, top_radius=0.14),
-        column("crown", rings, 23, segments=10, jitter=0.08),
-        blob("bump_a", (1.5, 0.6, 4.2), (0.9, 0.9, 0.9), 24, segments=8),
-        blob("bump_b", (-1.4, -0.9, 6.4), (0.9, 0.9, 0.9), 25, segments=8),
-        blob("bump_c", (0.4, 1.5, 8.0), (0.7, 0.7, 0.7), 26, rings=5, segments=7),
-    ]
-
-
-def tree_small_low():
-    parts = [
-        cylinder("trunk", 0.34, 3.1, (0, 0, 0), M("trunk"), segments=5, top_radius=0.14),
-        blob("crown", (0.05, 0.0, 3.8), (1.9, 1.9, 1.0), 37, rings=7, segments=10),
-        blob("lobe_a", (1.6, 0.6, 3.3), (1.0, 1.0, 0.8), 38, segments=8),
-        blob("lobe_b", (-1.5, -0.7, 3.4), (1.0, 1.0, 0.8), 39, segments=8),
-        blob("lobe_c", (0.2, -1.6, 3.2), (0.95, 0.95, 0.75), 40, segments=8),
-        blob("lobe_d", (0.3, 0.2, 4.45), (1.0, 1.0, 0.6), 41, rings=5, segments=7),
-    ]
-    for i in range(3):
-        a = i * 2 * math.pi / 3 + 0.3
-        parts.append(strut(f"branch{i}", (0.05, 0, 2.0), (1.3 * math.cos(a), 1.3 * math.sin(a), 3.0), 0.08, "trunk", 3, 0.04))
-    return parts
-
-
-def far_tree(crown, trunk_height, trunk_radius):
-    return [
-        cylinder("trunk", trunk_radius, trunk_height, (0, 0, 0), M("trunk"), segments=4, top_radius=trunk_radius * 0.4),
-        blob("crown", *crown, 5, rings=5, segments=8),
-    ]
-
-
-def tree_round_far():
-    return far_tree(((0.0, 0.0, 5.0), (2.95, 2.85, 1.9)), 4.0, 0.35)
-
-
-def tree_autumn_far():
-    return far_tree(((0.0, 0.0, 5.0), (2.95, 2.85, 1.9)), 4.0, 0.35)
-
-
-def tree_tall_far():
-    return far_tree(((0.0, 0.0, 6.6), (2.45, 2.45, 3.7)), 3.3, 0.3)
-
-
-def tree_small_far():
-    return far_tree(((0.0, 0.0, 3.72), (2.5, 2.5, 1.28)), 3.1, 0.3)
-
-
-SEEN_RAYS = 600
-SEEN_SEED = 5
-
-
-def seen_ao(obj, tree, top):
-    """Mean `_ao` where rays from a ring of directions around the horizon first hit `obj`, the occlusion a player sees."""
-    rng = random.Random(SEEN_SEED)
-    ao = obj.data.attributes[AO_ATTRIBUTE].data
-    total, hits = 0.0, 0
-    for _ in range(SEEN_RAYS):
-        azimuth, elevation = rng.uniform(0, 2 * math.pi), math.radians(rng.uniform(-10, 30))
-        direction = Vector((math.cos(azimuth) * math.cos(elevation), math.sin(azimuth) * math.cos(elevation), math.sin(elevation)))
-        aim = Vector((rng.uniform(-3, 3), rng.uniform(-3, 3), rng.uniform(0, top)))
-        _, _, index, _ = tree.ray_cast(aim - direction * 40, direction)
-        if index is not None:
-            corners = obj.data.polygons[index].vertices
-            total += sum(ao[i].value for i in corners) / len(corners)
-            hits += 1
-    return total / hits
-
-
-def match_far_ao(far, near):
-    """The far tree takes the occlusion of the nearest point on its near model, scaled so both read alike from outside."""
-    graph = bpy.context.evaluated_depsgraph_get()
-    near_bvh, far_bvh = BVHTree.FromObject(near, graph), BVHTree.FromObject(far, graph)
-    source = near.data.attributes[AO_ATTRIBUTE].data
-    target = far.data.attributes[AO_ATTRIBUTE].data
-    for vertex in far.data.vertices:
-        point, _, index, _ = near_bvh.find_nearest(vertex.co)
-        corners = near.data.polygons[index].vertices
-        weights = poly_3d_calc([near.data.vertices[i].co for i in corners], point)
-        target[vertex.index].value = sum(weight * source[i].value for weight, i in zip(weights, corners))
-    top = max(vertex.co.z for vertex in near.data.vertices)
-    gain = seen_ao(near, near_bvh, top) / seen_ao(far, far_bvh, top)
-    for vertex in far.data.vertices:
-        target[vertex.index].value = min(1.0, target[vertex.index].value * gain)
-
-
 def bush_low():
     return [
         blob("body", (0.0, 0.0, 0.5), (0.85, 0.8, 0.5), 81, rings=4, segments=7),
@@ -539,23 +366,11 @@ def furniture(parts, capped_at=None):
 
 
 LOW = {
-    "lamp_post": (lamp_post_low, 0.08, 1.0),
     "phone_box": (phone_box_low, 0.1, 1.3),
     "post_box": (post_box_low, 0.08, 2.25),
-    "bench": (bench_low, 0.01, 5.0),
     "bus_stop": (bus_stop_low, 0.1, 0.75),
     "planter": (planter_low, 0.15, 1.0),
     "stall": (stall_low, 0.12, 1.5),
-    "bin": (bin_low, 0.06, 2.25),
-    "bollard": (bollard_low, 0.06, 2.25),
-    "tree_round": (tree_round_low, 0.5, 0.12),
-    "tree_autumn": (tree_autumn_low, 0.5, 0.12),
-    "tree_tall": (tree_tall_low, 0.5, 0.12),
-    "tree_small": (tree_small_low, 0.5, 0.12),
-    "tree_round_far": (tree_round_far, 0.6, 0.025),
-    "tree_autumn_far": (tree_autumn_far, 0.6, 0.025),
-    "tree_tall_far": (tree_tall_far, 0.6, 0.025),
-    "tree_small_far": (tree_small_far, 0.6, 0.025),
     "bush": (bush_low, 0.2, 1.0),
     "hedge": (hedge_low, 0.15, 1.0),
     "flower_planter": (flower_planter_low, 0.15, 1.3),
@@ -574,10 +389,7 @@ LOW = {
 }
 """name -> (low builder, cage extrusion in metres, texel density weight)."""
 
-BAKE_SOURCE = {"tree_round_far": "tree_round", "tree_autumn_far": "tree_autumn", "tree_tall_far": "tree_tall", "tree_small_far": "tree_small"}
-"""Far LODs bake from the high model of the tree they stand in for."""
-
-TIGHT_BAKE = {"bench", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"}
+TIGHT_BAKE = {"traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"}
 """Props whose low model follows the high one closely: they bake through the tight cage only, over their own role colours."""
 BASE_SHADE = 0.7
 BASE_CAGE = 0.005
@@ -607,13 +419,6 @@ SURFACES = {
     "leaf_dark": ("foliage", 1.5, 0.25),
     "leaf_light": ("foliage", 1.5, 0.25),
     "leaf_under": ("foliage", 1.5, 0.25),
-    "autumn": ("foliage", 1.5, 0.25),
-    "autumn_dark": ("foliage", 1.5, 0.25),
-    "autumn_light": ("foliage", 1.5, 0.25),
-    "autumn_under": ("foliage", 1.5, 0.25),
-    "blossom": ("foliage", 1.5, 0.25),
-    "blossom_light": ("foliage", 1.5, 0.25),
-    "blossom_dark": ("foliage", 1.5, 0.25),
 }
 """role -> (tile in `TILES`, its side in metres, strength): the surface multiplied into the role's baked colour."""
 PROP_SURFACES = {
@@ -659,21 +464,8 @@ def export_materials():
     return mats
 
 
-TINT_ATTRIBUTE = "_tint"
-BARK_PARTS = ("trunk", "branch")
-
-
-def mark_bark(parts):
-    """`_tint` per vertex: 0 on trunk and branches, 1 elsewhere, so an instance tint colours only the crown."""
-    for part in parts:
-        mask = part.data.attributes.new(TINT_ATTRIBUTE, "FLOAT", "POINT")
-        value = 0.0 if part.name.startswith(BARK_PARTS) else 1.0
-        mask.data.foreach_set("value", [value] * len(part.data.vertices))
-    return parts
-
-
 def build_low(name, parts):
-    obj = join(name, mark_bark(parts) if name.startswith("tree") else parts)
+    obj = join(name, parts)
     triangulate_ngons(obj)
     roles = [obj.data.materials[p.material_index].name for p in obj.data.polygons]
     flags = [role in GLOW_ROLES for role in roles]
@@ -1117,7 +909,7 @@ def main():
     scene.cycles.samples = 24
     highs, lows, roles, scales = {}, {}, {}, {}
     for name in LOW:
-        highs[name] = HIGH[BAKE_SOURCE.get(name, name)]()
+        highs[name] = HIGH[name]()
         highs[name].name = f"{name}_high"
         lows[name], roles[name] = build_low(name, LOW[name][0]())
         scales[name] = texel_scales(lows[name], roles[name])
@@ -1135,7 +927,7 @@ def main():
     with open(ATLAS_LAYOUT, "w") as out:
         out.write(re.sub(r"\[\s+([-\d.]+),\s+([-\d.]+)\s+\]", r"[\1, \2]", json.dumps(cells, indent=2)) + "\n")
     for name, low in lows.items():
-        bake(name, low, highs[name], LOW[name][1], 0.6 if name.startswith("tree") else 0.25, roles[name] if name in TIGHT_BAKE else None)
+        bake(name, low, highs[name], LOW[name][1], 0.25, roles[name] if name in TIGHT_BAKE else None)
     extend_islands(image, [lows[name] for name in TIGHT_BAKE])
     for name, low in lows.items():
         x, y, side = regions[name]
@@ -1148,8 +940,6 @@ def main():
     texels = swatch_texels(ATLAS_PNG, regions)
     swatched = {name: build_swatched(name, texels) for name in SWATCHED}
     bake_vertex_ao([*lows.values(), *swatched.values()])
-    for far, near in BAKE_SOURCE.items():
-        match_far_ao(lows[far], lows[near])
     plain = export_materials()
     for name, low in {**lows, **swatched}.items():
         set_materials(low, plain)
@@ -1163,7 +953,7 @@ def main():
         street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
 
 
-SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "tree_round_far", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"]
+SHEET = ["phone_box", "post_box", "bus_stop", "planter", "stall", "bush", "hedge", "flower_planter", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"]
 
 if __name__ == "__main__":
     main()

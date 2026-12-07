@@ -75,13 +75,6 @@ describe("checkAtlasCells", () => {
     });
   });
 
-  describe("with a tree at a tree's density", () => {
-    it("passes the model", () => {
-      const layout = { tree_oak: LAYOUT.crate! };
-      expect(checkAtlasCells(baked, layout, { tree_oak: triangle(0.6) })).toEqual([]);
-    });
-  });
-
   describe("with a cell that has no model", () => {
     it("fails the cell", () => {
       expect(checkAtlasCells(baked, LAYOUT, {})).toEqual([

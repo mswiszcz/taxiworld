@@ -71,6 +71,7 @@ import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
 import { figureGeometry } from "./models/people.ts";
+import { loadPackAtlas } from "./packAtlas.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
@@ -128,6 +129,7 @@ export interface CityViewOptions {
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  packAtlas: Texture;
   decalAtlas: Texture;
   facadeMaps: Texture;
   wallSurfaces: Texture;
@@ -147,6 +149,7 @@ export async function loadCityAssets(
   const [
     entries,
     propAtlas,
+    packAtlas,
     decalAtlas,
     facadeMaps,
     wallSurfaces,
@@ -158,6 +161,7 @@ export async function loadCityAssets(
   ] = await Promise.all([
     Promise.all(modelList.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
+    loadPackAtlas("props", quality),
     loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
@@ -170,6 +174,7 @@ export async function loadCityAssets(
   return {
     models: new Map(entries),
     propAtlas,
+    packAtlas,
     decalAtlas,
     facadeMaps,
     wallSurfaces,
@@ -203,6 +208,7 @@ export class CityView {
     {
       models,
       propAtlas,
+      packAtlas,
       decalAtlas,
       facadeMaps,
       wallSurfaces,
@@ -556,12 +562,18 @@ export class CityView {
           .map(({ position }) => position),
       }));
     }
-    this.streetLife = new StreetLife([...items, ...lamps], scatterModels, propAtlas, streetHeight, {
-      radius: settings.scatterRadius,
-      shadows,
-      lodDistance: settings.treeLodDistance,
-      standing,
-    });
+    this.streetLife = new StreetLife(
+      [...items, ...lamps],
+      scatterModels,
+      { props: propAtlas, pack: packAtlas },
+      streetHeight,
+      {
+        radius: settings.scatterRadius,
+        shadows,
+        lodDistance: settings.treeLodDistance,
+        standing,
+      },
+    );
     if (ownsAssets) {
       for (const { solid, glow } of scatterModels.values()) {
         solid?.dispose();
@@ -593,15 +605,15 @@ export class CityView {
     this.root.add(this.ambience.root);
 
     const painted = closureMaterial();
-    const atlased = withVertexAo(
-      new MeshStandardMaterial({ map: propAtlas, roughness: 0.7, flatShading: true }),
-    );
-    this.owned.push(painted, atlased);
+    const [atlased, packed] = [propAtlas, packAtlas].map((map) =>
+      withVertexAo(new MeshStandardMaterial({ map, roughness: 0.7, flatShading: true })),
+    ) as [MeshStandardMaterial, MeshStandardMaterial];
+    this.owned.push(painted, atlased, packed);
     this.smashables = new Smashables(
       city.props,
       world,
       models,
-      { atlas: atlased, vertex: painted },
+      { atlas: atlased, pack: packed, vertex: painted },
       shadows,
     );
     this.propPositions = this.smashables.positions;
