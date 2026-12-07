@@ -177,7 +177,10 @@ describe("ChunkPool puffs", () => {
   describe("when full", () => {
     it("recycles slots instead of growing", () => {
       const pool = puffPool(1, 3);
-      pool.emit(Array.from({ length: 10 }, () => puff()), 0);
+      pool.emit(
+        Array.from({ length: 10 }, () => puff()),
+        0,
+      );
       pool.update(STEP);
       expect(pool.count).toBe(3);
     });
