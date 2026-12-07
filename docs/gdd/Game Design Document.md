@@ -28,7 +28,7 @@ Taxiworld is a browser .io arcade taxi game. One real city, built from OpenStree
 | Genre      | Arcade taxi driving, .io multiplayer                                                                                                             |
 | Platform   | Web browser, desktop and mobile both first-class. No install.                                                                                    |
 | Session    | Drive within 5 s of landing. Shifts of 210 s, then 180 s, extended by fast deliveries.                                                           |
-| World      | One live city for everyone, rotating weekly, chosen by community vote. Central London is the first city.                                         |
+| World      | One live city for everyone. Central London is the only city at release; other cities, weekly rotation and the city vote come after release.      |
 | Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects |
 | Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                     |
 | Monetising | Cosmetics only. Nothing a player buys or grinds makes them faster, tougher or richer per shift.                                                  |
@@ -60,10 +60,10 @@ Mood targets, not specs. They show the energy, palette and framing we want; HUD 
 The core loop in nine panels: city select, GO!, pickup, passenger hype, traffic weaving, big jumps, style popups, high-speed drop-off, rank card.
 
 ![[sf-big-air.png]]
-San Francisco's signature: hills that turn into jumps, coin trail and ring in the air, cheering crowd, air-time popup.
+San Francisco's signature (after release): hills that turn into jumps, coin trail and ring in the air, cheering crowd, air-time popup.
 
 ![[ny-downtown-rush.png]]
-New York's signature: dense traffic, hoops over the avenue, combo counter. The lap/position race HUD is a "maybe later" mode, not core (**current design**).
+New York's signature (after release): dense traffic, hoops over the avenue, combo counter. The lap/position race HUD is a "maybe later" mode, not core (**current design**).
 
 ![[london-pickup.png]]
 Our first city and the closest target: Westminster, the Eye, a double-decker, a passenger leaping into the cab, drift smoke, minimap.
@@ -203,9 +203,10 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
 
 ### One live city, rotating weekly
 
-- Everyone plays the **same live city**. It rotates **weekly**, and the **community votes** on the next one.
+- Everyone plays the **same live city**. It rotates **weekly**, and the **community votes** on the next one. **After release.**
 - A new city every week keeps "know the real city" fresh and gives returning players a reason to come back.
-- Candidate cities from the references: New York, San Francisco, Tokyo, Rio, Paris. London exists today; it is the only city the public worlds play. Its districts exist for private parties ([[#Districts]]).
+- Candidate cities from the references, after release: New York, San Francisco, Tokyo, Rio, Paris. London is the only city at release, and the only city the public worlds play. Its districts exist for private parties ([[#Districts]]).
+- Decision 2026-12-07: London is the only city at release; other cities, rotation and the city vote come after release.
 
 ### Daily city events
 
@@ -239,12 +240,12 @@ Real elevation is exaggerated so even gentle cities get drivable hills; a hilly 
 
 Each city needs one feature that changes how it drives, so a week in it feels different:
 
-| City              | Signature                                                        | Status    |
-| ----------------- | ---------------------------------------------------------------- | --------- |
-| London            | The Thames and its bridges as chokepoints; the river as a hazard | Built     |
-| San Francisco     | Steep hills that launch you into big air                         | Candidate |
-| New York          | Dense traffic on a tight grid                                    | Candidate |
-| Tokyo, Rio, Paris | To be chosen when the city is added                              | Candidate |
+| City              | Signature                                                        | Status        |
+| ----------------- | ---------------------------------------------------------------- | ------------- |
+| London            | The Thames and its bridges as chokepoints; the river as a hazard | Built         |
+| San Francisco     | Steep hills that launch you into big air                         | After release |
+| New York          | Dense traffic on a tight grid                                    | After release |
+| Tokyo, Rio, Paris | To be chosen when the city is added                              | After release |
 
 ### Shortcuts
 
@@ -277,7 +278,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 - **Street coins** go to the wallet, not the score.
 - **Shift placement**: rank and licence grade pay out at shift end (S best). Payouts were raised by half when shifts got longer, so shop progress per minute of play stays about the same. See [[Game Rules#Shift payout]].
 - **Missions**: one goal per shift, picked at shift start and shown on the HUD. Completing it pays the wallet. See [[Game Rules#Missions]].
-- **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges are not built yet. See [[Game Rules#Challenges]].
+- **Challenges**: three daily and three weekly goals, the same for everyone. They reward style and variety, never grind (**current design**). City-specific challenges come after release. See [[Game Rules#Challenges]].
 - **Driving School**: each new star pays 10 Cab Coins once. See [[Game Rules#Driving School]].
 - **Passport**: a stamp for each landmark delivered to, gold for a Speedy drop-off. Stamps and page bonuses pay once, when the shift is saved. See [[Game Rules#Passport]].
 
