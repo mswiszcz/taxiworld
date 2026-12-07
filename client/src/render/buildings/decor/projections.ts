@@ -2,7 +2,7 @@ import { Color } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid, direction, hash2 } from "../../cityMath.ts";
 import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
-import { KIND_SURFACE, WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
+import { WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
 import type { RoadIndex, SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure } from "../exposure.ts";
 import type { PlotLook, SlicePlots } from "../plots.ts";
@@ -19,7 +19,6 @@ export type ProjectionKind = (typeof PROJECTION_KINDS)[number];
 export interface Projection extends KeepOut {
   kind: ProjectionKind;
   facade: [number, number];
-  wall: string;
 }
 
 export interface ProjectionFrame {
@@ -60,7 +59,7 @@ const MIN_BALCONY = 3;
 const SLAB = 0.15;
 const RAIL = 0.85;
 const RAIL_THICKNESS = 0.05;
-const RAILING = new Color("#2B2E33");
+const RAIL_SHADE = 0.9;
 const SOFFIT_SHADE = 0.62;
 const TOP_SHADE = 0.85;
 const BAY_PARITY = 16;
@@ -143,7 +142,6 @@ function clear(
 
 function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: number): Projection[] {
   const { exposure, facades } = frame;
-  const wall = owner.look?.wall ?? frame.style.wall;
   const whole = owner.spans.flatMap((open, edge) => {
     if (!street(frame, edge)) return [];
     const { length } = exposure[edge]!;
@@ -164,14 +162,13 @@ function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: num
     const [from, to] = [start + inset, end - inset];
     if (!clear(frame, edge, from, to, low, high)) return [];
     const facade = windowed(facades[edge]!, owner.look);
-    return [{ kind: "bayWindow", edge, from, to, low, high, facade, wall }];
+    return [{ kind: "bayWindow", edge, from, to, low, high, facade }];
   });
 }
 
 function balconies(frame: ProjectionFrame, owner: Owner, low: number): Projection[] {
   const { exposure } = frame;
   const high = low + SLAB + RAIL;
-  const wall = owner.look?.wall ?? frame.style.wall;
   return owner.spans.flatMap((open, edge) => {
     if (!street(frame, edge)) return [];
     const { length } = exposure[edge]!;
@@ -179,7 +176,7 @@ function balconies(frame: ProjectionFrame, owner: Owner, low: number): Projectio
     return open.flatMap(([start, end]): Projection[] => {
       const [from, to] = [start + inset, end - inset];
       if ((to - from) * length < MIN_BALCONY || !clear(frame, edge, from, to, low, high)) return [];
-      return [{ kind: "balcony", edge, from, to, low, high, facade: PLAIN, wall }];
+      return [{ kind: "balcony", edge, from, to, low, high, facade: PLAIN }];
     });
   });
 }
@@ -191,7 +188,6 @@ export function projectionQuads(
   projections: readonly Projection[],
 ): Record<ProjectionKind, Quad[]> {
   const trim = new Color(style.trim);
-  const surface = KIND_SURFACE[style.kind];
   const drawn: Record<ProjectionKind, Quad[]> = { bayWindow: [], balcony: [] };
   for (const projection of projections) {
     const { edge, from, to } = projection;
@@ -206,7 +202,6 @@ export function projectionQuads(
     const u = (t: number, along = 0) => (t + along / length) * span;
     if (projection.kind === "bayWindow") {
       const { low, high, facade } = projection;
-      const color = new Color(projection.wall);
       const corners = [
         { at: point(from, 0), u: u(from) },
         { at: point(from, PROJECTION_DEPTH, PROJECTION_DEPTH), u: u(from, PROJECTION_DEPTH) },
@@ -223,9 +218,9 @@ export function projectionQuads(
             [q.u, gridUv(grid, high)],
             [p.u, gridUv(grid, high)],
           ],
-          color,
+          color: trim,
           facade,
-          surface,
+          surface: WALL_SURFACE.plain,
         };
       });
       const plan = corners.map(({ at }) => at);
@@ -246,7 +241,7 @@ export function projectionQuads(
       PROJECTION_DEPTH,
       low + SLAB,
       low + SLAB + RAIL,
-      RAILING,
+      trim.clone().multiplyScalar(RAIL_SHADE),
       "rail",
     );
     drawn.balcony.push(...slab, ...rail);

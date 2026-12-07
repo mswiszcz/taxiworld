@@ -139,11 +139,8 @@ describe("planProjections", () => {
         expect(Math.floor(from * 4)).toBe(Math.floor((to - 1e-9) * 4));
     });
 
-    it("takes the plot's windows and wall", () => {
-      for (const { facade, wall } of projections) {
-        expect(facade[0]).toBe(ATLAS_ROWS.classical);
-        expect(wall).toBe("#AA6644");
-      }
+    it("takes the plot's windows", () => {
+      for (const { facade } of projections) expect(facade[0]).toBe(ATLAS_ROWS.classical);
     });
 
     it("draws the same bays every time", () => {
