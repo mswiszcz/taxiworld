@@ -431,9 +431,11 @@
   min-height: 1.45em;
   pointer-events: none;
   text-align: center;
-  text-shadow:
-    0 2px 0 var(--outline),
-    0 0 8px var(--outline);
+}
+
+.garage-status:not(:empty) {
+  background: var(--glass-strong);
+  padding: 2px 12px;
 }
 
 .garage-shop {

@@ -583,7 +583,7 @@ export function garage(options: GarageOptions): Garage {
   function apply(intent: Intent): void {
     const result = step(context(), menu, intent);
     const active = document.activeElement;
-    const keep = isNavigation(active) || panels.element.contains(active);
+    const keep = isNavigation(active) || active === back || panels.element.contains(active);
     if (result.state.category !== menu.category || result.state.level !== menu.level) {
       setText(status, "");
     }
