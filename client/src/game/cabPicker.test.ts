@@ -9,10 +9,13 @@ function shop(balance: number, owned: string[] = []): ShopState {
     cabbie: {},
     roadster: {},
     hatch: {},
-    bus: {},
     float: {},
     tuktuk: {},
     icecream: {},
+    ecar: {},
+    cabrio: {},
+    limo: {},
+    pickup: {},
   };
   return {
     balance,
@@ -35,16 +38,16 @@ describe("settledCar", () => {
   });
 
   it("keeps an owned paid cab", () => {
-    expect(settledCar("bus", shop(0, ["bus"]))).toBe("bus");
+    expect(settledCar("pickup", shop(0, ["pickup"]))).toBe("pickup");
   });
 
   describe("without ownership of a paid cab", () => {
     it("falls back to the first cab", () => {
-      expect(settledCar("bus", shop(5000))).toBe(CAR_IDS[0]);
+      expect(settledCar("pickup", shop(5000))).toBe(CAR_IDS[0]);
     });
 
     it("falls back when the shop failed", () => {
-      expect(settledCar("bus", null)).toBe(CAR_IDS[0]);
+      expect(settledCar("pickup", null)).toBe(CAR_IDS[0]);
     });
   });
 });
@@ -54,9 +57,12 @@ describe("cabPickerView", () => {
     const options = view("cabbie", "cabbie", shop(0, ["float"])).options;
     expect(options.map((option) => option.car)).toEqual(CAR_IDS);
     expect(options.filter((option) => !option.owned).map((option) => option.car)).toEqual([
-      "bus",
       "tuktuk",
       "icecream",
+      "ecar",
+      "cabrio",
+      "limo",
+      "pickup",
     ]);
   });
 
@@ -109,8 +115,8 @@ describe("cabPickerView", () => {
     });
 
     it("never drives an unconfirmed paid cab", () => {
-      const picked = view("bus", "bus", null);
-      expect(picked.selected).toBe("bus");
+      const picked = view("pickup", "pickup", null);
+      expect(picked.selected).toBe("pickup");
       expect(picked.driving).toBe(CAR_IDS[0]);
       expect(picked.driveLabel).toBe(`Drive the ${CARS[CAR_IDS[0]].name}`);
     });
@@ -118,15 +124,15 @@ describe("cabPickerView", () => {
 
   describe("with an owned paid cab stored", () => {
     it("drives it", () => {
-      const picked = view("bus", "bus", shop(0, ["bus"]));
-      expect(picked.driving).toBe("bus");
+      const picked = view("pickup", "pickup", shop(0, ["pickup"]));
+      expect(picked.driving).toBe("pickup");
       expect(picked.buyRow).toBeNull();
     });
   });
 
   describe("with every cab owned", () => {
     it("shows no buy row", () => {
-      const all = shop(0, ["bus", "float", "tuktuk", "icecream"]);
+      const all = shop(0, ["pickup", "float", "tuktuk", "icecream", "ecar", "cabrio", "limo"]);
       expect(CAR_IDS.every((car) => view(car, "cabbie", all).buyRow === null)).toBe(true);
     });
   });

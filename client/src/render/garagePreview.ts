@@ -21,7 +21,7 @@ import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
-import { STOCK_SHOT, figureSpot, previewShot, type PreviewShot } from "./previewStage.ts";
+import { PREVIEW_FOV, STOCK_SHOT, figureSpot, previewShot } from "./previewStage.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
 
 const SPIN_RATE = 0.5;
@@ -29,7 +29,7 @@ const SPIN_RATE = 0.5;
 export class GaragePreview {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(35, 1, 0.1, 100);
+  private readonly camera = new PerspectiveCamera(PREVIEW_FOV, 1, 0.1, 100);
   private readonly turntable = new Group();
   private rig: CarRig | undefined;
   private figure: PersonaFigure | undefined;
@@ -72,7 +72,7 @@ export class GaragePreview {
     floor.receiveShadow = true;
     this.turntable.rotation.y = -0.6;
     this.scene.add(floor, this.turntable);
-    this.aim(STOCK_SHOT);
+    this.aim();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
@@ -117,10 +117,11 @@ export class GaragePreview {
     this.turntable.add(this.rig.root);
     this.stand(persona);
     this.figure?.root.position.copy(figureSpot(this.rig));
-    this.aim(previewShot(this.rig));
+    this.aim();
   }
 
-  private aim({ eye, target }: PreviewShot): void {
+  private aim(): void {
+    const { eye, target } = this.rig ? previewShot(this.rig, this.camera.aspect) : STOCK_SHOT;
     this.camera.position.copy(eye);
     this.camera.lookAt(target);
   }
@@ -147,6 +148,7 @@ export class GaragePreview {
     this.renderer.setSize(clientWidth, clientHeight, false);
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
+    this.aim();
   }
 
   private readonly tick = (now: number): void => {

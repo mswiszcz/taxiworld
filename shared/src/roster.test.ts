@@ -24,7 +24,16 @@ describe("when the roster is on the road", () => {
   });
 });
 
-type Stat = "maxSpeed" | "acceleration" | "turnRate" | "driftGrip" | "mass" | "radius";
+type Stat =
+  | "maxSpeed"
+  | "acceleration"
+  | "turnRate"
+  | "driftGrip"
+  | "grip"
+  | "braking"
+  | "mass"
+  | "radius"
+  | "dashImpulse";
 
 const strictly = (stat: Stat, sign: 1 | -1) =>
   CAR_IDS.filter((id) =>
@@ -38,10 +47,6 @@ describe("with each cab's character", () => {
     expect([...lowest("maxSpeed"), ...highest("acceleration")]).toEqual(["float", "float"]);
   });
 
-  it("the bus is heaviest and slowest to go", () => {
-    expect([...highest("mass"), ...lowest("acceleration")]).toEqual(["bus", "bus"]);
-  });
-
   it("the tuk-tuk is lightest, turns tightest", () => {
     expect([...lowest("mass"), ...lowest("radius"), ...highest("turnRate")]).toEqual([
       "tuktuk",
@@ -52,5 +57,27 @@ describe("with each cab's character", () => {
 
   it("the van holds a drift best", () => {
     expect(highest("driftGrip")).toEqual(["icecream"]);
+  });
+
+  it("the electric car stops hardest", () => {
+    expect(highest("braking")).toEqual(["ecar"]);
+  });
+
+  it("the cabrio grips best", () => {
+    expect(highest("grip")).toEqual(["cabrio"]);
+  });
+
+  it("the limo corners least and is widest", () => {
+    expect(lowest("turnRate")).toEqual(["limo"]);
+    expect(highest("radius")).toEqual(["limo"]);
+    expect(CARS.limo.radius).toBe(MAX_CAR_RADIUS);
+  });
+
+  it("the pickup is heaviest and hits hardest", () => {
+    expect([...highest("mass"), ...highest("dashImpulse"), ...lowest("acceleration")]).toEqual([
+      "pickup",
+      "pickup",
+      "pickup",
+    ]);
   });
 });
