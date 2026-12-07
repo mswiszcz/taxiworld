@@ -209,8 +209,8 @@ export class Match {
   private readonly nitroGauge = new NitroGauge();
   private readonly arrow = new GuideArrow(loadGuideArrow());
   private personalGps = loadGps();
-  private beacon = new DestinationBeacon();
-  private pickupRing = new PickupRing();
+  private beacon: DestinationBeacon | undefined;
+  private pickupRing: PickupRing | undefined;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
   private readonly navigator = new Navigator();
@@ -284,6 +284,9 @@ export class Match {
 
     const scene = new LevelScene(level, world, this.kit);
     this.scene = scene;
+    const markerEffects = { vfx: quality.vfx, reducedMotion: scene.reducedMotion };
+    const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
+    const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
     this.feel = new CabFeel(scene, this.audio.sound);
     this.minimap = new Minimap(city, level.events);
     this.hud = new Hud({
@@ -361,8 +364,8 @@ export class Match {
       this.arrow.root,
       this.routeRibbon.mesh,
       this.turnSigns.mesh,
-      this.beacon.root,
-      this.pickupRing.root,
+      beacon.root,
+      pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
       this.smash.chunks.mesh,
@@ -426,9 +429,9 @@ export class Match {
     this.smash?.dispose();
     this.routeRibbon?.dispose();
     this.turnSigns?.dispose();
-    this.beacon.dispose();
+    this.beacon?.dispose();
     this.arrow.dispose();
-    this.pickupRing.dispose();
+    this.pickupRing?.dispose();
     this.fauna?.dispose();
     this.minimap?.dispose();
     this.scene?.dispose();
@@ -1164,16 +1167,16 @@ export class Match {
     );
     if (destination) {
       const [x, y] = destination.position;
-      this.beacon.show(
+      this.beacon?.show(
         x,
         y,
         world.groundHeight(x, y),
         dropoffLabel(destination.landmark.name, metres),
       );
     } else {
-      this.beacon.hide();
+      this.beacon?.hide();
     }
-    this.beacon.animate(this.time);
+    this.beacon?.animate(this.time);
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
@@ -1280,10 +1283,10 @@ export class Match {
     world: CollisionWorld,
   ): void {
     if (!customer || Math.hypot(customer.x - cx, customer.y - cy) > CLOSE_RANGE) {
-      this.pickupRing.hide();
+      this.pickupRing?.hide();
       return;
     }
-    this.pickupRing.show(
+    this.pickupRing?.show(
       customer.x,
       customer.y,
       world.groundHeight(customer.x, customer.y),

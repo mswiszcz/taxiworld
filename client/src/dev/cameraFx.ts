@@ -14,7 +14,7 @@ import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
 import { CoinView } from "../render/coinView.ts";
-import { DestinationBeacon, PickupRing } from "../render/markers.ts";
+import { DestinationBeacon, PickupRing, type MarkerEffects } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
@@ -155,6 +155,10 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] {
   return toward(0);
 }
 
+function markerEffects({ quality }: FxContext): MarkerEffects {
+  return { vfx: quality.vfx, reducedMotion: false };
+}
+
 function props(
   fx: FxStage,
   context: FxContext,
@@ -165,7 +169,7 @@ function props(
   const at: Vec2 = [cab.x, cab.y];
   switch (fx) {
     case "pickup": {
-      const ring = new PickupRing();
+      const ring = new PickupRing(undefined, markerEffects(context));
       const kx = cab.x - Math.sin(cab.heading) * KERB_OFFSET;
       const ky = cab.y + Math.cos(cab.heading) * KERB_OFFSET;
       ring.show(kx, ky, world.groundHeight(kx, ky), time);
@@ -173,7 +177,7 @@ function props(
       return [ring.root];
     }
     case "dropoff": {
-      const beacon = new DestinationBeacon();
+      const beacon = new DestinationBeacon(undefined, markerEffects(context));
       const landmark = nearest(city.landmarks, at, (mark) => mark.position);
       beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
       beacon.animate(time);

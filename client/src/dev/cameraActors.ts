@@ -14,7 +14,7 @@ import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
-import { WorldView, type Jumper } from "../render/worldView.ts";
+import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
 type Placement = readonly [x: number, y: number, heading: number];
@@ -97,6 +97,7 @@ export function cameraActors(
   fullCabBuilds: number,
   kit: PersonaKit,
   events: readonly CityEvent[],
+  eye: Vector3,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -127,7 +128,8 @@ export function cameraActors(
 
   rig.root.updateMatrixWorld(true);
   const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events);
-  actors.update({
+  const frame: WorldViewFrame = {
+    eye,
     time: CAPTURE_TIME,
     dt: 0,
     own: {
@@ -178,7 +180,14 @@ export function cameraActors(
     parcels: [],
     slicks: [],
     pigeons: [],
-  });
+  };
+  actors.update(frame);
   const root = new Group().add(rig.root, actors.root);
-  return { root, cab: rig.root, pose: cab, focus: new Vector3(cab.x, cab.z, -cab.y) };
+  return {
+    root,
+    cab: rig.root,
+    pose: cab,
+    focus: new Vector3(cab.x, cab.z, -cab.y),
+    faceCamera: () => actors.update(frame),
+  };
 }

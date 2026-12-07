@@ -3,7 +3,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  ConeGeometry,
   RingGeometry,
   SkinnedMesh,
   Vector3,
@@ -345,10 +344,4 @@ export function customerRingGeometry(): BufferGeometry {
   const ring = new RingGeometry(2.2, 2.8, 32);
   ring.rotateX(-Math.PI / 2);
   return ring;
-}
-
-export function customerMarkerGeometry(): BufferGeometry {
-  const cone = new ConeGeometry(0.45, 0.9, 4);
-  cone.rotateX(Math.PI);
-  return cone;
 }

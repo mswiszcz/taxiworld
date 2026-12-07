@@ -30,6 +30,7 @@ import {
   DestinationBeacon,
   GuideArrow,
   PickupRing,
+  type MarkerEffects,
   canvasTexture,
 } from "./markers.ts";
 
@@ -92,8 +93,8 @@ export class LessonMarkers {
   readonly root = new Group();
   private readonly course = new Group();
   private readonly arrow = new GuideArrow(true);
-  private readonly beacon = new DestinationBeacon(SCHOOL.ringRadius);
-  private readonly ring = new PickupRing(SCHOOL.ringRadius);
+  private readonly beacon: DestinationBeacon;
+  private readonly ring: PickupRing;
   private readonly cones: Cones;
   private readonly owned: (Material | Texture | PlaneGeometry)[] = [];
 
@@ -101,7 +102,10 @@ export class LessonMarkers {
     private readonly world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
     shadows: boolean,
+    effects?: MarkerEffects,
   ) {
+    this.beacon = new DestinationBeacon(SCHOOL.ringRadius, effects);
+    this.ring = new PickupRing(SCHOOL.ringRadius, effects);
     this.cones = new Cones(this.root, models, shadows);
     this.root.add(this.course, this.arrow.root, this.beacon.root, this.ring.root);
   }

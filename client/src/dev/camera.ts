@@ -175,6 +175,7 @@ async function start(): Promise<void> {
       quality.fullCabBuilds,
       createPersonaKit(quality.propAtlas),
       events,
+      stage.camera.position,
     );
   if (actors) {
     stage.scene.add(actors.root);
@@ -197,6 +198,7 @@ async function start(): Promise<void> {
       -(params.y + Math.sin((params.yaw * Math.PI) / 180) * SHADOW_FOCUS_AHEAD),
     );
     stage.focus(actors ? actors.focus : focus);
+    actors?.faceCamera();
   };
 
   const held = keyboard();

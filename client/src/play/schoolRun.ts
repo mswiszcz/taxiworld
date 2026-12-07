@@ -145,7 +145,10 @@ export class SchoolRun {
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);
     cab.rig.root.visible = true;
     const shadows = level.quality.shadowMapSize > 0;
-    const markers = new LessonMarkers(world, level.assets.models, shadows);
+    const markers = new LessonMarkers(world, level.assets.models, shadows, {
+      vfx: level.quality.vfx,
+      reducedMotion: scene.reducedMotion,
+    });
     const smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
       groundAt: scene.cityView.surface.surfaceHeight,
