@@ -33,6 +33,7 @@ from common import (  # noqa: E402
     rect,
     reset_scene,
     tyre,
+    well,
     wheel_arch,
     wire_rim,
     wraparound_tail,
@@ -137,8 +138,7 @@ def flare(axle, side):
 def lower_body(body, mats):
     body.add(profile(side_profile(), HALF_WIDTH, bevel=CHAMFER), mats["paint"])
     for axle in (REAR_AXLE, FRONT_AXLE):
-        well = [(axle + ARCH, ROCKER), *arc((axle, WHEEL_RADIUS), ARCH, 0.0, math.pi), (axle - ARCH, ROCKER)]
-        body.add(profile(well, HALF_WIDTH - 0.06), mats["tyre"])
+        body.add(well(axle, WHEEL_RADIUS, ARCH, ROCKER, HALF_WIDTH - 0.06), mats["tyre"])
         for side in (1, -1):
             body.add(flare(axle, side), mats["paint"])
     for x0, x1, floor in FLOORS:

@@ -315,6 +315,11 @@ def wheel_arch(axle, hub, radius, foot, steps=6):
     return [(axle - radius, foot), *arc((axle, hub), radius, steps=steps), (axle + radius, foot)]
 
 
+def well(axle, hub, radius, foot, half, steps=6):
+    """The dark wheel well that fills a `wheel_arch` notch, `half` wide each side."""
+    return profile([(axle + radius, foot), *arc((axle, hub), radius, 0.0, math.pi, steps), (axle - radius, foot)], half)
+
+
 def tyre(radius, width, segments=16, bevel=0.045):
     """A tyre on the Y axis, its sidewalls chamfered."""
     return chamfer(cylinder(radius, width, segments, axis="Y"), bevel)
