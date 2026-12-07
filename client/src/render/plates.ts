@@ -32,7 +32,7 @@ const POP_OVERSHOOT = 2.2;
 const TEXTURE_WIDTH = 512;
 const TEXTURE_HEIGHT = 256;
 const ASPECT_RATIO = TEXTURE_WIDTH / TEXTURE_HEIGHT;
-const TILT = 0.05;
+const TILT = 0.07;
 const RENDER_ORDER = 1001;
 
 const SHARE = 0.17;
@@ -141,8 +141,8 @@ const LOOK: Record<PlateKind, { slab: string; light: string; shade: string }> = 
   pickup: { slab: "#ffc21a", light: "#fff1a8", shade: "#d98f00" },
   dropoff: { slab: "#3be37a", light: "#c4ffd9", shade: "#14a64a" },
 };
-const DEPTH = 10;
-const SLAB = { x: 6, y: 6, width: 488, height: 226, radius: 36 };
+const DEPTH = 18;
+const SLAB = { x: 6, y: 6, width: 480, height: 220, radius: 36 };
 
 function drawPlate(context: CanvasRenderingContext2D, text: PlateText): void {
   const look = LOOK[text.kind];
@@ -167,9 +167,9 @@ function drawPlate(context: CanvasRenderingContext2D, text: PlateText): void {
   context.save();
   context.clip();
   context.fillStyle = look.light;
-  context.fillRect(SLAB.x, SLAB.y, SLAB.width, 18);
+  context.fillRect(SLAB.x, SLAB.y, SLAB.width, 26);
   context.fillStyle = look.shade;
-  context.fillRect(SLAB.x, SLAB.y + SLAB.height - 30, SLAB.width, 30);
+  context.fillRect(SLAB.x, SLAB.y + SLAB.height - 40, SLAB.width, 40);
   context.restore();
   context.beginPath();
   context.roundRect(SLAB.x, SLAB.y, SLAB.width, SLAB.height, SLAB.radius);
