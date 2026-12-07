@@ -21,13 +21,11 @@ from common import (  # noqa: E402
     beam,
     big_wing,
     box,
-    chamfer,
     clear_materials,
     cylinder,
     decal,
     empty,
     export,
-    arc,
     lamp,
     lettering,
     material,
@@ -39,6 +37,7 @@ from common import (  # noqa: E402
     reset_scene,
     spoke,
     tyre,
+    well,
     wheel_arch,
     wire_rim,
     wraparound_tail,
@@ -71,7 +70,6 @@ class Shape:
     round_lights: bool = False
     spoiler: bool = False
     b_pillar: bool = True
-    cargo_until: float | None = None
     door: tuple = (0.0, 0.0)
     sign_color: str = "#FFD23F"
     sign_at: tuple | None = None
@@ -103,8 +101,6 @@ class Shape:
 
     @property
     def cabin_back(self):
-        if self.cargo_until is not None:
-            return self.cargo_until
         return max(self.cabin_rear - 0.1, -self.length / 2 + 0.03)
 
 
@@ -161,8 +157,6 @@ def side_profile(s):
         (s.cabin_back, s.floor),
         (s.cabin_back, s.belt),
     ]
-    if s.cargo_until is not None:
-        points += [(max(s.cabin_rear - 0.1, -s.length / 2 + 0.03), s.belt)]
     if s.rear_step:
         points += [(s.cabin_back - 0.08, s.belt), (s.cabin_back - 0.08, s.deck)]
     points += [(-s.length / 2, s.deck)]
@@ -206,16 +200,13 @@ def cabin(s, builder, mats):
         mats["glass"],
     )
     rear_glass = [(s.cabin_rear, hw, belt), (s.cabin_rear, -hw, belt), (rear_top, -hw, roof), (rear_top, hw, roof)]
-    builder.add(quad(rear_glass), mats["paint" if s.cargo_until is not None else "glass"])
+    builder.add(quad(rear_glass), mats["glass"])
     for y in (hw, -hw):
         builder.add(beam((s.cabin_front, y, belt), (front_top, y, roof), 0.09), mats["paint"])
         builder.add(beam((s.cabin_rear, y, belt), (rear_top, y, roof), 0.11), mats["paint"])
         if s.b_pillar:
             mid = (front_top + rear_top) / 2 - 0.15
             builder.add(beam((mid, y, belt), (mid, y, roof), 0.1), mats["paint"])
-        if s.cargo_until is not None:
-            panel = [(s.cabin_rear, y, belt), (s.cargo_until, y, belt), (s.cargo_until, y, roof), (rear_top, y, roof)]
-            builder.add(quad(panel if y < 0 else list(reversed(panel))), mats["paint"])
     roof_length = front_top - rear_top + 0.14
     builder.add(
         box((roof_length, hw * 2 + 0.1, 0.12), ((front_top + rear_top) / 2, 0, roof + 0.05), bevel=0.04),
@@ -371,13 +362,9 @@ def sign(s, builder, mats):
         lettering("TAXI", (face, 0, roof_top + 0.2), right, (0, 0, 1), 0.17, builder, mats["sign_text"])
 
 
-def wheel(name, parent, loc, radius, mats, width=0.34, faces=None):
+def wheel(name, parent, loc, radius, mats, width, faces):
     builder = Builder()
     builder.add(cylinder(radius, width, 10, axis="Y"), mats["tyre"])
-    if faces is None:
-        builder.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
-        builder.add(cylinder(radius * 0.22, width + 0.06, 6, axis="Y"), mats["chrome"])
-        return builder.object(name, parent, loc)
     obj = builder.object(name, parent, loc)
     rims(name.rsplit("_", 1)[1], obj, radius, width, faces, mats)
     return obj
@@ -762,6 +749,7 @@ class Car:
 CHAMFER = 0.07
 ARCH_STEPS = 8
 TYRE_SEGMENTS = 16
+RIM_PROUD = 0.023
 CABIN_CHAMFER = 0.06
 CABIN_TAPER = 0.14
 GLASS_LIFT = 0.012
@@ -864,7 +852,8 @@ def cabin_shell(c):
     bm = profile(c.cabin, c.base_half)
     for v in bm.verts:
         v.co.y = math.copysign(c.glass_half(v.co.z), v.co.y)
-    return chamfer(bm, CABIN_CHAMFER)
+    bevel_edges(bm, list(bm.edges), CABIN_CHAMFER, 2)
+    return bm
 
 
 def rear_glass(c, body, mats):
@@ -876,6 +865,7 @@ def rear_glass(c, body, mats):
         body.add(decal((x, 0, 0), (0, -1, 0), (0, 0, 1), rect(u0, 1.45, u1, 2.1)), mats["glazing"], fit("glass"))
     split = rect(-0.02, c.bottom + 0.12, 0.02, c.frame[3] - 0.1)
     body.add(decal((x, 0, 0), (0, -1, 0), (0, 0, 1), split), mats["trim"], fit("dark"))
+    body.add(box((0.04, 0.5, 0.06), (-c.end - 0.015, 0, c.frame[3] - 0.18)), mats["light_brake"], fit("tail"))
 
 
 def nose_and_tail(c, body, mats):
@@ -936,13 +926,22 @@ def cabin_fittings(c, body, mats):
             lettering("TAXI", (face, 0, roof + 0.18), right, (0, 0, 1), 0.14, body, mats["sign_text"])
 
 
+def open_inside(bm):
+    """Drops the flat face looking along -Y, the side of a wheel that faces the car."""
+    bm.normal_update()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.y < -0.99], context="FACES_ONLY")
+    return bm
+
+
 def shared_wheels(name, root, mats, radius, width, axles, track, segments=TYRE_SEGMENTS):
-    """Four wheel nodes sharing one mesh, a rim face on both sides, so the file holds it once."""
+    """Four wheel nodes sharing one mesh with its rim on +Y; right-hand nodes turn it half round the vertical axis.
+
+    The barrel reaches as far inward as the rim stands proud outward, so each node's bounds stay centred on it."""
     builder = Builder(WHITE)
-    builder.add(tyre(radius, width, segments, 0.04), mats["tyre"])
-    for side in (1, -1):
-        face = (0, side * (width / 2 + 0.008), 0)
-        builder.add(cylinder(radius * 0.66, 0.03, 10, face, axis="Y"), mats["rim"], fit("rim", "Y"))
+    barrel = place(tyre(radius, width + RIM_PROUD, segments, 0.04), (0, -RIM_PROUD / 2, 0))
+    builder.add(open_inside(barrel), mats["tyre"])
+    rim = cylinder(radius * 0.66, 0.03, 10, (0, width / 2 + RIM_PROUD - 0.015, 0), axis="Y")
+    builder.add(open_inside(rim), mats["rim"], fit("rim", "Y"))
     shared = builder.object(f"{name}_wheel_fl").data
     bpy.data.objects.remove(bpy.data.objects[f"{name}_wheel_fl"])
     for axle, tag in zip(axles, "fr"):
@@ -953,10 +952,7 @@ def shared_wheels(name, root, mats, radius, width, axles, track, segments=TYRE_S
             bpy.context.scene.collection.objects.link(wheel_obj)
             wheel_obj.parent = parent
             wheel_obj.location = (0, 0, 0) if tag == "f" else loc
-
-
-def well(axle, hub, arch, foot, half):
-    return profile([(axle + arch, foot), *arc((axle, hub), arch - 0.005, 0.0, math.pi, ARCH_STEPS), (axle - arch, foot)], half)
+            wheel_obj.rotation_euler = (0, 0, 0 if side > 0 else math.pi)
 
 
 def car(name, c):
@@ -973,7 +969,7 @@ def car(name, c):
     arches = panel_uv((c.front_axle, c.rear_axle), c.wheel_radius, c.arch, side)
     body.add(profile(outline, c.half_width, bevel=CHAMFER), mats["paint"], arches)
     for axle in (c.rear_axle, c.front_axle):
-        body.add(well(axle, c.wheel_radius, c.arch, b, c.half_width - 0.06), mats["tyre"])
+        body.add(well(axle, c.wheel_radius, c.arch - 0.005, b, c.half_width - 0.06, ARCH_STEPS), mats["tyre"])
     if c.cabin:
         body.add(cabin_shell(c), mats["paint"])
     screen(c, body, mats, *c.windscreen, 1)
@@ -1186,7 +1182,7 @@ def bus():
     body = Builder(WHITE)
     body.add(bus_shell(), mats["red"], panel_uv(BUS_AXLES, BUS_WHEEL, BUS_ARCH))
     for axle in BUS_AXLES:
-        body.add(well(axle, BUS_WHEEL, BUS_ARCH, 0.3, BUS_HALF - 0.06), mats["tyre"])
+        body.add(well(axle, BUS_WHEEL, BUS_ARCH - 0.005, 0.3, BUS_HALF - 0.06, ARCH_STEPS), mats["tyre"])
     bus_panes(body, mats["glazing"])
     bus_ends(body, mats)
     bus_nose_and_tail(body, mats)
