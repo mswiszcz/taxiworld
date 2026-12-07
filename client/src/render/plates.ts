@@ -23,6 +23,9 @@ export interface PlateAnchor {
 export const PLATE_SECONDS: Record<PlateKind, number> = { pickup: 1.9, dropoff: 2.6 };
 export const CAB_CLEARANCE = 3;
 
+export const FORCED_LEAVE = 0.15;
+export const FONT_WAIT_MS = 2000;
+const NOTE_MIN_ASPECT = 1;
 const POP_SECONDS = 0.2;
 const LEAVE_SECONDS = 0.22;
 const BOB_SPEED = 6;
@@ -36,7 +39,7 @@ const TILT = 0.07;
 const RENDER_ORDER = 1001;
 
 const SHARE = 0.17;
-const MAX_WIDTH_SHARE = 0.62;
+const MAX_WIDTH_SHARE = 0.68;
 const FAR_SHARE_RATIO = 0.55;
 const NEAR = 14;
 const FAR = 45;
@@ -57,10 +60,15 @@ function easeOutBack(t: number): number {
   return 1 + (POP_OVERSHOOT + 1) * (t - 1) ** 3 + POP_OVERSHOOT * (t - 1) ** 2;
 }
 
-export function plateFrame(age: number, seconds: number, reducedMotion: boolean): PlateFrame {
+export function plateFrame(
+  age: number,
+  seconds: number,
+  reducedMotion: boolean,
+  leave = LEAVE_SECONDS,
+): PlateFrame {
   const alive = age >= 0 && age < seconds;
   if (!alive || reducedMotion) return { alive, scale: alive ? 1 : 0, bob: 0 };
-  const leaving = Math.max(0, (age - (seconds - LEAVE_SECONDS)) / LEAVE_SECONDS);
+  const leaving = Math.max(0, (age - (seconds - leave)) / leave);
   const scale = age < POP_SECONDS ? easeOutBack(age / POP_SECONDS) : 1 - leaving * leaving;
   return { alive, scale, bob: Math.sin(age * BOB_SPEED) * BOB_HEIGHT };
 }
@@ -70,25 +78,52 @@ export interface LivePlate {
   text: PlateText;
   anchor: PlateAnchor;
   born: number;
+  seconds: number;
+  leave: number;
 }
 
 export class PlateTrack {
   private live: LivePlate | undefined;
+  private next: LivePlate | undefined;
   private raised = 0;
 
+  constructor(private readonly reducedMotion = false) {}
+
   raise(text: PlateText, anchor: PlateAnchor, time: number): void {
-    this.live = { id: ++this.raised, text, anchor, born: time };
+    const plate: LivePlate = {
+      id: ++this.raised,
+      text,
+      anchor,
+      born: time,
+      seconds: PLATE_SECONDS[text.kind],
+      leave: LEAVE_SECONDS,
+    };
+    const live = this.current(time);
+    if (!live || this.reducedMotion) {
+      this.live = plate;
+      this.next = undefined;
+      return;
+    }
+    const age = time - live.born;
+    if (live.seconds - age > FORCED_LEAVE) {
+      live.seconds = age + FORCED_LEAVE;
+      live.leave = FORCED_LEAVE;
+    }
+    plate.born = live.born + live.seconds;
+    this.next = plate;
   }
 
   current(time: number): LivePlate | undefined {
-    if (this.live && time - this.live.born >= PLATE_SECONDS[this.live.text.kind]) {
-      this.live = undefined;
+    if (this.live && time - this.live.born >= this.live.seconds) {
+      this.live = this.next && time >= this.next.born ? this.next : undefined;
+      if (this.live) this.next = undefined;
     }
     return this.live;
   }
 
   clear(): void {
     this.live = undefined;
+    this.next = undefined;
   }
 }
 
@@ -135,16 +170,58 @@ export function platePlacement(
   return { position: out, height };
 }
 
+export interface FittedText {
+  text: string;
+  size: number;
+}
+
+export function fitText(
+  measure: (text: string, size: number) => number,
+  text: string,
+  maxWidth: number,
+  size: number,
+  floor: number,
+): FittedText {
+  for (let fitted = size; fitted >= floor; fitted -= STEP_SIZE) {
+    if (measure(text, fitted) <= maxWidth) return { text, size: fitted };
+  }
+  let cut = text;
+  while (cut.length > 0 && measure(`${cut}…`, floor) > maxWidth) cut = cut.slice(0, -1).trimEnd();
+  return { text: `${cut}…`, size: floor };
+}
+
 const INK = "#1b1b1f";
 const WHITE = "#ffffff";
 const LOOK: Record<PlateKind, { slab: string; light: string; shade: string }> = {
   pickup: { slab: "#ffc21a", light: "#fff1a8", shade: "#d98f00" },
   dropoff: { slab: "#3be37a", light: "#c4ffd9", shade: "#14a64a" },
 };
+const STEP_SIZE = 2;
 const DEPTH = 18;
 const SLAB = { x: 6, y: 6, width: 480, height: 220, radius: 36 };
 
-function drawPlate(context: CanvasRenderingContext2D, text: PlateText): void {
+function fitted(
+  context: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  size: number,
+  floor: number,
+): FittedText {
+  const result = fitText(
+    (value, step) => {
+      context.font = `${step}px ${DISPLAY_FONT}`;
+      return context.measureText(value).width;
+    },
+    text,
+    maxWidth,
+    size,
+    floor,
+  );
+  context.font = `${result.size}px ${DISPLAY_FONT}`;
+  return result;
+}
+
+function drawPlate(context: CanvasRenderingContext2D, text: PlateText, withNote: boolean): void {
   const look = LOOK[text.kind];
   context.clearRect(0, 0, TEXTURE_WIDTH, TEXTURE_HEIGHT);
   context.lineJoin = "round";
@@ -178,42 +255,49 @@ function drawPlate(context: CanvasRenderingContext2D, text: PlateText): void {
   context.stroke();
 
   const cx = SLAB.x + SLAB.width / 2;
-  const { note } = text;
-  const noted = note !== undefined;
+  const note = withNote ? text.note : undefined;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.font = `96px ${DISPLAY_FONT}`;
+  const title = fitted(context, text.title, 440, 96, 60);
   context.lineWidth = 18;
   context.strokeStyle = INK;
-  context.strokeText(text.title, cx, noted ? 66 : 82, 440);
+  context.strokeText(title.text, cx, note ? 66 : 82);
   context.fillStyle = WHITE;
-  context.fillText(text.title, cx, noted ? 66 : 82, 440);
+  context.fillText(title.text, cx, note ? 66 : 82);
 
-  const pillY = noted ? 140 : 170;
+  const pillY = note ? 140 : 170;
   context.beginPath();
   context.roundRect(cx - 224, pillY - 32, 448, 64, 32);
   context.fillStyle = INK;
   context.fill();
-  context.font = `44px ${DISPLAY_FONT}`;
+  const line = fitted(context, text.line, 410, 44, 30);
   context.fillStyle = WHITE;
-  context.fillText(text.line, cx, pillY + 2, 410);
+  context.fillText(line.text, cx, pillY + 2);
 
   if (note) {
-    context.font = `32px ${DISPLAY_FONT}`;
+    const small = fitted(context, note, 430, 32, 24);
     context.fillStyle = INK;
-    context.fillText(note, cx, 198, 430);
+    context.fillText(small.text, cx, 198);
   }
 }
 
+const PLACEHOLDER: PlateText = {
+  kind: "pickup",
+  title: "PICK UP!",
+  line: "+£0.00 to somewhere",
+  note: undefined,
+};
+
 export class Plates {
   readonly root = new Group();
-  private readonly track = new PlateTrack();
+  private readonly track: PlateTrack;
   private readonly sprite: Sprite;
   private readonly texture: Texture;
   private drawn = 0;
   private disposed = false;
 
   constructor(private readonly reducedMotion: boolean) {
+    this.track = new PlateTrack(reducedMotion);
     this.texture = canvasTexture(TEXTURE_WIDTH, TEXTURE_HEIGHT, () => {});
     this.sprite = new Sprite(
       new SpriteMaterial({
@@ -233,8 +317,21 @@ export class Plates {
   }
 
   async prepare(): Promise<Texture[]> {
-    await document.fonts.load(`44px ${DISPLAY_FONT}`).catch(() => undefined);
-    return this.disposed ? [] : [this.texture];
+    const fontReady = document.fonts.load(`44px ${DISPLAY_FONT}`).then(
+      () => true,
+      () => false,
+    );
+    const fontTimedOut = new Promise<false>((resolve) => setTimeout(resolve, FONT_WAIT_MS, false));
+    const loaded = await Promise.race([fontReady, fontTimedOut]);
+    if (this.disposed) return [];
+    this.paint(PLACEHOLDER, false);
+    if (!loaded) {
+      void fontReady.then((arrived) => {
+        if (!arrived || this.disposed) return;
+        this.paint(PLACEHOLDER, false);
+      });
+    }
+    return [this.texture];
   }
 
   show(text: PlateText, anchor: PlateAnchor, time: number): void {
@@ -249,10 +346,10 @@ export class Plates {
   update(time: number, camera: PerspectiveCamera): void {
     const live = this.track.current(time);
     const frame =
-      live && plateFrame(time - live.born, PLATE_SECONDS[live.text.kind], this.reducedMotion);
+      live && plateFrame(time - live.born, live.seconds, this.reducedMotion, live.leave);
     this.sprite.visible = Boolean(frame?.alive);
     if (!live || !frame?.alive) return;
-    if (live.id !== this.drawn) this.redraw(live);
+    if (live.id !== this.drawn) this.redraw(live, camera.aspect >= NOTE_MIN_ASPECT);
     const { position, height } = platePlacement(live.anchor, camera, this.sprite.position);
     position.y += frame.bob * height;
     const scaled = height * frame.scale;
@@ -266,12 +363,16 @@ export class Plates {
     this.root.clear();
   }
 
-  private redraw(live: LivePlate): void {
+  private redraw(live: LivePlate, withNote: boolean): void {
+    this.paint(live.text, withNote);
+    this.drawn = live.id;
+  }
+
+  private paint(text: PlateText, withNote: boolean): void {
     const canvas = this.texture.image as HTMLCanvasElement;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D is not available");
-    drawPlate(context, live.text);
+    drawPlate(context, text, withNote);
     this.texture.needsUpdate = true;
-    this.drawn = live.id;
   }
 }

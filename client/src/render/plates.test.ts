@@ -1,7 +1,17 @@
 import { PerspectiveCamera, Vector3 } from "three";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlateText } from "../game/objective.ts";
-import { CAB_CLEARANCE, PLATE_SECONDS, PlateTrack, platePlacement, plateFrame } from "./plates.ts";
+import {
+  CAB_CLEARANCE,
+  FONT_WAIT_MS,
+  FORCED_LEAVE,
+  PLATE_SECONDS,
+  PlateTrack,
+  Plates,
+  fitText,
+  plateFrame,
+  platePlacement,
+} from "./plates.ts";
 
 const text = (kind: PlateText["kind"]): PlateText => ({
   kind,
@@ -86,7 +96,7 @@ describe("PlateTrack", () => {
     const track = new PlateTrack();
     track.raise(text("pickup"), anchor, 0);
     track.raise(text("dropoff"), anchor, 0.5);
-    expect(track.current(0.6)?.text.kind).toBe("dropoff");
+    expect(track.current(0.7)?.text.kind).toBe("dropoff");
   });
 
   it("numbers each raise", () => {
@@ -94,7 +104,7 @@ describe("PlateTrack", () => {
     track.raise(text("pickup"), anchor, 0);
     const first = track.current(0.1)?.id;
     track.raise(text("pickup"), anchor, 1);
-    expect(track.current(1.1)?.id).not.toBe(first);
+    expect(track.current(1.2)?.id).not.toBe(first);
   });
 
   it("lets the plate go when its time is up", () => {
@@ -108,6 +118,183 @@ describe("PlateTrack", () => {
     track.raise(text("pickup"), anchor, 0);
     track.clear();
     expect(track.current(0.1)).toBeUndefined();
+  });
+});
+
+describe("PlateTrack back to back", () => {
+  const anchor = { x: 1, y: 2, z: 0 };
+
+  it("lets the old plate leave before the next pops", () => {
+    const track = new PlateTrack();
+    track.raise(text("dropoff"), anchor, 0);
+    track.raise(text("pickup"), anchor, 1);
+    expect(track.current(1 + FORCED_LEAVE / 2)?.text.kind).toBe("dropoff");
+  });
+
+  it("shrinks the old plate to nothing as it hands over", () => {
+    const track = new PlateTrack();
+    track.raise(text("dropoff"), anchor, 0);
+    track.raise(text("pickup"), anchor, 1);
+    const old = track.current(1 + FORCED_LEAVE / 2)!;
+    const start = plateFrame(1 - old.born, old.seconds, false, old.leave).scale;
+    const late = plateFrame(
+      1 + FORCED_LEAVE - 0.01 - old.born,
+      old.seconds,
+      false,
+      old.leave,
+    ).scale;
+    expect(start).toBe(1);
+    expect(late).toBeLessThan(0.2);
+  });
+
+  it("pops the next plate once the old one is gone", () => {
+    const track = new PlateTrack();
+    track.raise(text("dropoff"), anchor, 0);
+    track.raise(text("pickup"), anchor, 1);
+    const next = track.current(1 + FORCED_LEAVE + 0.01);
+    expect(next?.text.kind).toBe("pickup");
+    expect(next?.born).toBeCloseTo(1 + FORCED_LEAVE);
+  });
+
+  it("keeps only the newest of several waiting plates", () => {
+    const track = new PlateTrack();
+    track.raise(text("dropoff"), anchor, 0);
+    track.raise(text("pickup"), anchor, 1);
+    track.raise(text("dropoff"), anchor, 1.05);
+    expect(track.current(1.3)?.text.kind).toBe("dropoff");
+    expect(track.current(1.3)?.born).toBeCloseTo(1 + FORCED_LEAVE);
+  });
+
+  it("does not wait for a plate already leaving", () => {
+    const track = new PlateTrack();
+    track.raise(text("pickup"), anchor, 0);
+    const end = PLATE_SECONDS.pickup;
+    track.raise(text("dropoff"), anchor, end - 0.05);
+    expect(track.current(end + 0.01)?.text.kind).toBe("dropoff");
+  });
+
+  describe("with reduced motion", () => {
+    it("swaps at once", () => {
+      const track = new PlateTrack(true);
+      track.raise(text("dropoff"), anchor, 0);
+      track.raise(text("pickup"), anchor, 1);
+      expect(track.current(1.01)?.text.kind).toBe("pickup");
+    });
+  });
+});
+
+describe("fitText", () => {
+  const measure = (value: string, size: number) => value.length * size * 0.55;
+  const LONGEST = "+£14.50 to Guinness Open Gate Brewery London";
+
+  it("keeps a short line at full size", () => {
+    expect(fitText(measure, "+£14.50", 410, 44, 30)).toEqual({ text: "+£14.50", size: 44 });
+  });
+
+  it("steps the size down before cutting", () => {
+    const fitted = fitText(measure, "+£14.50 to Big Ben", 410, 44, 30);
+    expect(fitted.text).toBe("+£14.50 to Big Ben");
+    expect(fitted.size).toBeLessThan(44);
+    expect(measure(fitted.text, fitted.size)).toBeLessThanOrEqual(410);
+  });
+
+  describe("with the longest landmark name in London", () => {
+    it("stops at the size floor and cuts with an ellipsis", () => {
+      const fitted = fitText(measure, LONGEST, 410, 44, 30);
+      expect(fitted.size).toBe(30);
+      expect(fitted.text.endsWith("…")).toBe(true);
+      expect(measure(fitted.text, fitted.size)).toBeLessThanOrEqual(410);
+    });
+
+    it("keeps the fare at the front", () => {
+      expect(fitText(measure, LONGEST, 410, 44, 30).text.startsWith("+£14.50 to")).toBe(true);
+    });
+  });
+
+  describe("with an empty note", () => {
+    it("stays empty", () => {
+      expect(fitText(measure, "", 430, 32, 24)).toEqual({ text: "", size: 32 });
+    });
+  });
+
+  describe("with a box too narrow for anything", () => {
+    it("still returns the ellipsis", () => {
+      expect(fitText(measure, "Big Ben", 1, 44, 30)).toEqual({ text: "…", size: 30 });
+    });
+  });
+});
+
+describe("Plates font loading", () => {
+  const drawn: string[] = [];
+  let resolveFont: (() => void) | undefined;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    drawn.length = 0;
+    const context = new Proxy(
+      { measureText: (value: string) => ({ width: value.length * 8 }) },
+      {
+        get: (target, key) =>
+          key in target
+            ? target[key as keyof typeof target]
+            : (value?: unknown) => {
+                if (key === "fillText" && typeof value === "string") drawn.push(value);
+              },
+        set: () => true,
+      },
+    );
+    vi.stubGlobal("document", {
+      createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+      fonts: {
+        load: () =>
+          new Promise<void>((resolve) => {
+            resolveFont = resolve;
+          }),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("gives up waiting for the font after the timeout", async () => {
+    const plates = new Plates(false);
+    const ready = plates.prepare();
+    await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
+    await expect(ready).resolves.toHaveLength(1);
+  });
+
+  it("paints a full placeholder for the warm pass", async () => {
+    const plates = new Plates(false);
+    const ready = plates.prepare();
+    await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
+    await ready;
+    expect(drawn).toContain("PICK UP!");
+  });
+
+  it("repaints when the font arrives late", async () => {
+    const plates = new Plates(false);
+    const ready = plates.prepare();
+    await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
+    const [texture] = await ready;
+    const version = texture!.version;
+    resolveFont?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(texture!.version).toBeGreaterThan(version);
+  });
+
+  it("does not repaint after dispose", async () => {
+    const plates = new Plates(false);
+    const ready = plates.prepare();
+    await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
+    const [texture] = await ready;
+    plates.dispose();
+    const version = texture!.version;
+    resolveFont?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(texture!.version).toBe(version);
   });
 });
 

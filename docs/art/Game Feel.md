@@ -9,7 +9,7 @@ tags:
 
 # Game Feel
 
-Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and DROP-OFF COMPLETE panels of `docs/gdd/reference/storyboard.png`. Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
+Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and drop-off panels of `docs/gdd/reference/storyboard.png` (PICK UP and DROP-OFF are world plates now, see [[UI and VFX#World plates]]). Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
 
 > [!info] Rules of thumb
 > Nothing here touches gameplay or the server clock. Input is held back for at most 1.2 s (first shift only). Everything respects `prefers-reduced-motion` and the quality profile.
