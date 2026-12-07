@@ -141,6 +141,7 @@ export class TurnSigns {
   private readonly placer = new Object3D();
   private readonly ground = new WeakMap<TurnSignSpot, number>();
   private spots: TurnSignSpot[] = [];
+  private readonly shown: TurnSignSpot[] = [];
 
   constructor(
     private readonly groundAt: GroundAt,
@@ -171,9 +172,10 @@ export class TurnSigns {
   }
 
   update(time: number, along: number, range?: number): void {
-    const shown = signsAhead(this.spots, along, range);
+    const shown = signsAhead(this.spots, along, range, this.shown);
     const bob = this.reducedMotion ? 0 : Math.sin(time * BOB_RATE) * BOB;
-    shown.forEach((spot, i) => {
+    for (let i = 0; i < shown.length; i++) {
+      const spot = shown[i]!;
       toScene(spot.x, spot.y, this.ground.get(spot)! + SIGN_LIFT + bob, this.placer.position);
       this.placer.rotation.set(
         0,
@@ -182,7 +184,7 @@ export class TurnSigns {
       );
       this.placer.updateMatrix();
       this.mesh.setMatrixAt(i, this.placer.matrix);
-    });
+    }
     this.mesh.count = shown.length;
     this.mesh.instanceMatrix.needsUpdate = true;
   }

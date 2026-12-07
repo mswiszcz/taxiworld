@@ -16,6 +16,7 @@ import {
   coinSpinPhase,
   hasHoop,
   hoopGlintSpots,
+  type GlintSpot,
 } from "./coinViewLayout.ts";
 import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
@@ -32,6 +33,7 @@ export class CoinView {
   private readonly coins: InstanceLayer;
   private readonly hoops: InstanceLayer;
   private readonly glints: Glints;
+  private readonly spot: GlintSpot = { x: 0, y: 0, z: 0, phase: 0 };
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
 
   private readonly glintShare: number;
@@ -101,7 +103,7 @@ export class CoinView {
         const bob = coinBob(site.index, index, frame.time);
         const spin = frame.time * SPIN_RATE + coinSpinPhase(site.index, index);
         this.coins.push(coin.x, coin.z + bob, -coin.y, spin);
-        const spot = coinGlintSpot(site, index, frame.time, this.glintShare);
+        const spot = coinGlintSpot(site, index, frame.time, this.glintShare, this.spot);
         if (spot) this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
       });
       if (shown === 0 || !hasHoop(site)) continue;

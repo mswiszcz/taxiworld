@@ -188,4 +188,13 @@ describe("signsAhead", () => {
     const spots = [spot(10), spot(15), spot(20), spot(25)];
     expect(signsAhead(spots, 0)).toHaveLength(3);
   });
+
+  describe("when given an array to fill", () => {
+    it("replaces what it held", () => {
+      const into = [spot(1), spot(2)];
+      const result = signsAhead([spot(25)], 10, undefined, into);
+      expect(result).toBe(into);
+      expect(into.map((s) => s.along)).toEqual([25]);
+    });
+  });
 });

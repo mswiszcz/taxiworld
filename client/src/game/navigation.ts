@@ -319,8 +319,14 @@ export function signsAhead(
   spots: readonly TurnSignSpot[],
   along: number,
   range: number = SIGN_RANGE,
+  into: TurnSignSpot[] = [],
 ): TurnSignSpot[] {
-  return spots
-    .filter((spot) => spot.along - along >= SIGN_MIN_RANGE && spot.along - along <= range)
-    .slice(0, SIGN_COUNT);
+  into.length = 0;
+  for (const spot of spots) {
+    const ahead = spot.along - along;
+    if (ahead < SIGN_MIN_RANGE || ahead > range) continue;
+    into.push(spot);
+    if (into.length === SIGN_COUNT) break;
+  }
+  return into;
 }

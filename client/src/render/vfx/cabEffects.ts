@@ -152,16 +152,9 @@ export class CabEffects {
     }
 
     this.emitSparks(fx.sparkRate, pose.heading, dt, at);
-    this.flame.update(
-      [
-        at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!),
-        at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!),
-      ],
-      pose.heading,
-      dt,
-      fx.boost,
-      fx.dashed,
-    );
+    at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!);
+    at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!);
+    this.flame.update(this.exhausts, pose.heading, dt, fx.boost, fx.dashed);
     if (fx.landedAfter > 0) this.dust(pose, Math.min(1, fx.landedAfter / 1.5));
 
     at(TAIL_BACK, TAIL_HALF, TAIL_HEIGHT, this.anchors[0]!);
