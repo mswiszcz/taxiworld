@@ -31,11 +31,11 @@ Spec: [[2026-12-07-showroom-home-design]]. Integration branch `feat/showroom-hom
 
 ## Tasks
 
-| #   | Tier  | Task                                              | Depends | Status  | Next action        |
-| --- | ----- | ------------------------------------------------- | ------- | ------- | ------------------ |
-| H1  | opus  | home level, cab strip, merged screen, visual pass | —       | running | verify on report   |
-| R   | opus  | review of the merged range                        | H1      | waiting | dispatch after H1  |
-| D   | haiku | docs                                              | H1, R   | waiting | dispatch after R   |
+| #   | Tier  | Task                                              | Depends | Status  | Next action       |
+| --- | ----- | ------------------------------------------------- | ------- | ------- | ----------------- |
+| H1  | opus  | home level, cab strip, merged screen, visual pass | —       | running | verify on report  |
+| R   | opus  | review of the merged range                        | H1      | waiting | dispatch after H1 |
+| D   | haiku | docs                                              | H1, R   | waiting | dispatch after R  |
 
 ## Worker runs
 

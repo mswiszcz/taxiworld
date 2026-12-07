@@ -38,17 +38,17 @@ The user asked: "Replace the main starting screen with this garage, combine it."
 
 ### Home entries, in order
 
-| Entry | What it does |
-|---|---|
-| Drive | Starts a shift. Label follows the cab picker: "Drive", or the stand-in label when a locked cab is shown. In a party invite it reads "Join party". |
-| Play with friends | Creates a party. Hidden in a party invite or when the callback is absent. |
-| Driving School | Opens the school. Hidden in a party invite or when the callback is absent. |
-| Cabs | Opens the cab strip: ten tiles, locked ones show the price. The card shows name, tagline, the three stat bars and one action: Drive this (owned, selects it), Buy (enough coins), or the "need N more" text. For the black cab, two chips choose the body: Hackney livery, London black cab. Moving along the strip shows that cab in the room at once. |
-| Customise | Enters the existing rail: Tuning, Paint, Decals, Body kit, Extras. Works on the cab the player drives, not a locked one being looked at. |
-| Persona | Opens the existing persona editor dialog. |
-| Challenges | Existing panel. |
-| Passport | Existing panel. |
-| Leaderboard | The existing leaderboard panel, shown the way Challenges is. Hidden in a party invite. |
+| Entry             | What it does                                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Drive             | Starts a shift. Label follows the cab picker: "Drive", or the stand-in label when a locked cab is shown. In a party invite it reads "Join party".                                                                                                                                                                                                       |
+| Play with friends | Creates a party. Hidden in a party invite or when the callback is absent.                                                                                                                                                                                                                                                                               |
+| Driving School    | Opens the school. Hidden in a party invite or when the callback is absent.                                                                                                                                                                                                                                                                              |
+| Cabs              | Opens the cab strip: ten tiles, locked ones show the price. The card shows name, tagline, the three stat bars and one action: Drive this (owned, selects it), Buy (enough coins), or the "need N more" text. For the black cab, two chips choose the body: Hackney livery, London black cab. Moving along the strip shows that cab in the room at once. |
+| Customise         | Enters the existing rail: Tuning, Paint, Decals, Body kit, Extras. Works on the cab the player drives, not a locked one being looked at.                                                                                                                                                                                                                |
+| Persona           | Opens the existing persona editor dialog.                                                                                                                                                                                                                                                                                                               |
+| Challenges        | Existing panel.                                                                                                                                                                                                                                                                                                                                         |
+| Passport          | Existing panel.                                                                                                                                                                                                                                                                                                                                         |
+| Leaderboard       | The existing leaderboard panel, shown the way Challenges is. Hidden in a party invite.                                                                                                                                                                                                                                                                  |
 
 ### Always on screen
 
