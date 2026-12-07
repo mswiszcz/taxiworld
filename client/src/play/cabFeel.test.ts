@@ -21,7 +21,7 @@ const cruising: CabFxInput = {
   handbrake: false,
   airborne: false,
   airTime: 0,
-  dashCooldown: 0,
+  boosting: false,
   turbo: false,
 };
 
@@ -63,8 +63,8 @@ describe("CabFeel boost onset", () => {
   describe("when a dash starts", () => {
     it("kicks the camera once and whooshes", () => {
       const { feel, kick, cue } = feelFor();
-      feel.update(pose, { ...cruising, dashCooldown: 1 }, DT, 0, 0);
-      feel.update(pose, { ...cruising, dashCooldown: 0.9 }, DT, 0, 0);
+      feel.update(pose, { ...cruising, boosting: true }, DT, 0, 0);
+      feel.update(pose, { ...cruising, boosting: true }, DT, 0, 0);
       expect(kick).toHaveBeenCalledTimes(1);
       expect(cue).toHaveBeenCalledWith("whoosh");
     });

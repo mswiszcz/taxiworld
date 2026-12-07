@@ -546,7 +546,7 @@ export class Match {
     }
     const traffic = this.trafficTrack?.observe(snapshot.tick, snapshot.traffic) ?? [];
     if (own && this.world && this.spec) {
-      const server = { ...own, nitro: snapshot.self.nitro };
+      const server = { ...own, nitro: snapshot.self.nitro, boosting: snapshot.self.boosting };
       if (this.predictor) {
         this.predictor.setTraffic(traffic);
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
@@ -1178,7 +1178,7 @@ export class Match {
         handbrake: this.lastInput.handbrake,
         airborne: state?.airborne ?? false,
         airTime: state?.airTime ?? 0,
-        dashCooldown: state?.dashCooldown ?? 0,
+        boosting: state?.boosting ?? false,
         turbo,
       },
       dt,

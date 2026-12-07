@@ -540,7 +540,7 @@ export class SchoolRun {
         handbrake: input.handbrake,
         airborne: car.airborne,
         airTime: car.airTime,
-        dashCooldown: car.dashCooldown,
+        boosting: car.boosting,
         turbo: false,
       },
       dt,

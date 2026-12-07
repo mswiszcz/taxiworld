@@ -65,7 +65,7 @@ const PARKED: CabFxInput = {
   handbrake: false,
   airborne: false,
   airTime: 0,
-  dashCooldown: 0,
+  boosting: false,
   turbo: false,
 };
 
@@ -125,7 +125,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...PARKED,
         speed: BOOST.speed,
         turbo: true,
-        dashCooldown: Math.max(0, 1 - i * STEP),
+        boosting: i * STEP < 1,
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
       }));
@@ -135,7 +135,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         speed: WORST.speed,
         drifting: true,
         turbo: true,
-        dashCooldown: Math.max(0, 1 - i * STEP),
+        boosting: i * STEP < 1,
       }));
     case "landing":
       return [

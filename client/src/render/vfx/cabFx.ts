@@ -7,7 +7,7 @@ export interface CabFxInput {
   handbrake: boolean;
   airborne: boolean;
   airTime: number;
-  dashCooldown: number;
+  boosting: boolean;
   turbo: boolean;
 }
 
@@ -30,7 +30,6 @@ const SMOKE_PER_SPEED = 22;
 const SPARK_MIN_SPEED = 14;
 const SPARK_BASE = 220;
 const SPARK_PER_SPEED = 200;
-const DASH_JUMP = 0.25;
 const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
 const LINES_FROM = 0.86;
@@ -41,7 +40,7 @@ function ramp(value: number, from: number, to: number): number {
 }
 
 export class CabFxTracker {
-  private lastDashCooldown = 0;
+  private wasNitro = false;
   private wasAirborne = false;
   private airTime = 0;
   private boostLeft = 0;
@@ -49,8 +48,8 @@ export class CabFxTracker {
   private wasTurbo = false;
 
   update(input: CabFxInput, dt: number): CabFx {
-    const dashed = input.dashCooldown > this.lastDashCooldown + DASH_JUMP;
-    this.lastDashCooldown = input.dashCooldown;
+    const dashed = input.boosting && !this.wasNitro;
+    this.wasNitro = input.boosting;
     if (dashed) this.boostLeft = BOOST_SECONDS;
     else this.boostLeft = Math.max(0, this.boostLeft - dt);
 
@@ -84,7 +83,7 @@ export class CabFxTracker {
   }
 
   reset(): void {
-    this.lastDashCooldown = 0;
+    this.wasNitro = false;
     this.wasAirborne = false;
     this.airTime = 0;
     this.boostLeft = 0;

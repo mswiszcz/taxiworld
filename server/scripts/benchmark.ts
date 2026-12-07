@@ -88,7 +88,7 @@ for (let tick = 0; tick < WARMUP_TICKS + MEASURED_TICKS; tick++) {
         throttle: random() < 0.85 ? 1 : -1,
         steer: random() * 2 - 1,
         handbrake: random() < 0.1,
-        dash: random() < 0.1,
+        nitro: random() < 0.1,
       });
       if (random() < 0.3) world.handle(`human-${i}`, { t: "useItem" });
     }

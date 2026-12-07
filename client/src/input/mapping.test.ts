@@ -121,7 +121,7 @@ describe("DriveInputSampler", () => {
       const sampler = new DriveInputSampler();
       sampler.update({ ...NEUTRAL_CONTROLS, dashHeld: true });
       sampler.update(NEUTRAL_CONTROLS);
-      expect(sampler.sample().dash).toBe(true);
+      expect(sampler.sample().nitro).toBe(true);
     });
   });
 
@@ -130,8 +130,8 @@ describe("DriveInputSampler", () => {
       const sampler = new DriveInputSampler();
       for (const held of [true, false, true])
         sampler.update({ ...NEUTRAL_CONTROLS, dashHeld: held });
-      expect(sampler.sample().dash).toBe(true);
-      expect(sampler.sample().dash).toBe(false);
+      expect(sampler.sample().nitro).toBe(true);
+      expect(sampler.sample().nitro).toBe(false);
     });
   });
 });

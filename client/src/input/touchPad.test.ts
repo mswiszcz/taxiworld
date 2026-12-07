@@ -99,7 +99,7 @@ describe("TouchPad buttons", () => {
       pad.press(5, "dash");
       pad.release(5);
       sampler.update(pad.poll());
-      expect(sampler.sample().dash).toBe(true);
+      expect(sampler.sample().nitro).toBe(true);
     });
   });
 

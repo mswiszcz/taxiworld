@@ -258,7 +258,7 @@ describe("World", () => {
         throttle: 0,
         steer: 0,
         handbrake: false,
-        dash: false,
+        nitro: false,
       });
       steps(world, 3);
       world.disconnect("a");

@@ -20,7 +20,7 @@ const cruising: CabFxInput = {
   handbrake: false,
   airborne: false,
   airTime: 0,
-  dashCooldown: 0,
+  boosting: false,
   turbo: false,
 };
 
@@ -67,7 +67,7 @@ describe("boost onset", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   describe("with a dash", () => {
-    const dash = { ...cruising, dashCooldown: 1 };
+    const dash = { ...cruising, boosting: true };
 
     it("starts every cue on the frame it starts", () => {
       const { step, kick } = drive(false);
@@ -113,9 +113,9 @@ describe("boost onset", () => {
 
     it("kicks again for nitro in a dash", () => {
       const { step, kick } = drive(false);
-      step({ ...cruising, dashCooldown: 1 });
-      step({ ...cruising, dashCooldown: 0.9 });
-      step({ ...cruising, dashCooldown: 0.8, turbo: true });
+      step({ ...cruising, boosting: true });
+      step({ ...cruising, boosting: true });
+      step({ ...cruising, boosting: true, turbo: true });
       expect(kick).toHaveBeenCalledTimes(2);
     });
   });

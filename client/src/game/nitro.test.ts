@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { NITRO } from "@taxiworld/shared";
-import { NitroGauge, nitroFills } from "./nitro.ts";
+import { NITRO_SEGMENTS, NitroGauge, nitroFills } from "./nitro.ts";
 
 const DT = 1 / 60;
+const CHARGE = 1 / NITRO_SEGMENTS;
 
 describe("nitroFills", () => {
   it("fills one segment per charge", () => {
@@ -10,7 +11,7 @@ describe("nitroFills", () => {
   });
 
   it("splits a partial charge", () => {
-    const fills = nitroFills(NITRO.dashCost * 1.5);
+    const fills = nitroFills(CHARGE * 1.5);
     expect(fills[0]).toBe(1);
     expect(fills[1]).toBeCloseTo(0.5, 6);
     expect(fills[2]).toBe(0);
@@ -32,7 +33,7 @@ describe("nitroFills", () => {
 
 describe("NitroGauge", () => {
   it("counts whole charges", () => {
-    const view = new NitroGauge().update(NITRO.dashCost * 2.5, DT);
+    const view = new NitroGauge().update(CHARGE * 2.5, DT);
     expect(view.charges).toBe(2);
     expect(view.ready).toBe(true);
   });
@@ -43,7 +44,7 @@ describe("NitroGauge", () => {
 
   describe("when below one charge", () => {
     it("is not ready", () => {
-      const view = new NitroGauge().update(NITRO.dashCost * 0.9, DT);
+      const view = new NitroGauge().update(CHARGE * 0.9, DT);
       expect(view.ready).toBe(false);
       expect(view.charges).toBe(0);
     });
@@ -78,7 +79,7 @@ describe("NitroGauge", () => {
     it("drops at once", () => {
       const gauge = new NitroGauge();
       gauge.update(1, DT);
-      expect(gauge.update(1 - NITRO.dashCost, DT).shown).toBeCloseTo(1 - NITRO.dashCost, 9);
+      expect(gauge.update(1 - CHARGE, DT).shown).toBeCloseTo(1 - CHARGE, 9);
     });
   });
 });
