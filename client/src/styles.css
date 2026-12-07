@@ -1807,7 +1807,7 @@ h3 {
 }
 
 .is-boost .speedo-live {
-  stroke: var(--orange);
+  stroke: var(--cyan);
 }
 
 .speedo-tick {
@@ -1857,10 +1857,10 @@ h3 {
 
 .speedo-flame {
   background:
-    radial-gradient(ellipse at 85% 50%, #fff3b0 0 18%, transparent 19%),
-    radial-gradient(ellipse at 80% 50%, var(--taxi) 0 32%, transparent 33%),
-    radial-gradient(ellipse at 70% 50%, var(--orange) 0 45%, transparent 46%),
-    radial-gradient(ellipse at 60% 50%, #ff3d00 0 50%, transparent 51%);
+    radial-gradient(ellipse at 85% 50%, #e8ffff 0 18%, transparent 19%),
+    radial-gradient(ellipse at 80% 50%, var(--cyan) 0 32%, transparent 33%),
+    radial-gradient(ellipse at 70% 50%, #2fa0ff 0 45%, transparent 46%),
+    radial-gradient(ellipse at 60% 50%, #1f46ff 0 50%, transparent 51%);
   bottom: -4%;
   height: 24%;
   opacity: 0;
@@ -2206,9 +2206,9 @@ h3 {
   background: repeating-conic-gradient(
     from 0deg at 50% 55%,
     transparent 0deg 6deg,
-    rgba(255, 210, 120, 0.55) 6deg 6.7deg,
+    rgba(180, 240, 255, 0.55) 6deg 6.7deg,
     transparent 6.7deg 11deg,
-    rgba(255, 120, 60, 0.45) 11deg 11.5deg
+    rgba(47, 160, 255, 0.45) 11deg 11.5deg
   );
 }
 
@@ -3422,7 +3422,7 @@ html.touch .speedo-unit {
 }
 
 html.touch .is-boost .speedo-value {
-  color: var(--taxi);
+  color: var(--cyan);
 }
 
 html.touch .hud-nitro {

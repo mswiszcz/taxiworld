@@ -4,8 +4,10 @@ import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
+import { BoostFlame } from "./boostFlame.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { SoftPoints } from "./softPoints.ts";
+import { SparkStreaks } from "./sparkStreaks.ts";
 import { SpeedTrails } from "./speedTrails.ts";
 import { coinTexture, confettiTexture } from "./sprites.ts";
 
@@ -14,16 +16,24 @@ const TRACK_HALF = 0.78;
 const TAIL_BACK = 2.25;
 const TAIL_HALF = 0.62;
 const TAIL_HEIGHT = 0.7;
+const EXHAUST_HALF = 0.34;
 const EXHAUST_HEIGHT = 0.45;
-const FLAME = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
+const DROPOFF_SPARKS = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
 const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
-const STREAK_TURBO = "#ff7a2f";
+const STREAK_BOOST = "#2fd0ff";
 const STREAK_FAST = "#9ef0ff";
 const DUST = "#f3efe6";
 const SMOKE = "#f1eff6";
 const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
+const CALM_SPARKS = 0.4;
+const SPARK_CAPACITY = 120;
+const SPARK_DENSITY_FLOOR = 0.6;
+const SPARK_LIFE = [0.14, 0.14] as const;
+const SCRAPE_SPARKS = 28;
+const SPARK_SIZE = [0.6, 0.9] as const;
+const SCRAPE_AHEAD = 1.8;
 const SMOKE_DENSITY_FLOOR = 0.6;
 const LANDING_MIN_CLUMPS = 24;
 const LANDING_ALONG = 2.7;
@@ -44,6 +54,10 @@ export interface CabPoseFx {
 export class CabEffects {
   readonly root = new Group();
   private readonly smoke: ChunkPool;
+  private readonly streaks: SparkStreaks;
+  private readonly flame: BoostFlame;
+  private readonly exhausts = [new Vector3(), new Vector3()];
+  private readonly sparkScale: number;
   private readonly coins: SoftPoints;
   private readonly confettiBits: SoftPoints;
   private readonly skids = new SkidMarks();
@@ -56,7 +70,7 @@ export class CabEffects {
   private readonly smokeMotion: number;
   private trailColor: string | undefined;
   private smokeDebt = 0;
-  private flameDebt = 0;
+  private sparkDebt = 0;
   private placed = false;
 
   constructor(
@@ -67,6 +81,12 @@ export class CabEffects {
   ) {
     this.scale = quality.vfx;
     this.smokeScale = Math.max(quality.vfx, SMOKE_DENSITY_FLOOR) * (reducedMotion ? CALM_SMOKE : 1);
+    this.sparkScale =
+      Math.max(quality.vfx, SPARK_DENSITY_FLOOR) * (reducedMotion ? CALM_SPARKS : 1);
+    this.streaks = new SparkStreaks(
+      Math.ceil(SPARK_CAPACITY * Math.max(quality.vfx, SPARK_DENSITY_FLOOR)),
+    );
+    this.flame = new BoostFlame(random, reducedMotion);
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
@@ -83,6 +103,8 @@ export class CabEffects {
     this.root.add(
       this.skids.mesh,
       this.smoke.mesh,
+      this.streaks.mesh,
+      this.flame.root,
       this.coins.points,
       this.confettiBits.points,
       this.trails.mesh,
@@ -90,7 +112,7 @@ export class CabEffects {
   }
 
   get count(): number {
-    return this.smoke.count + this.coins.count + this.confettiBits.count;
+    return this.smoke.count + this.streaks.count + this.coins.count + this.confettiBits.count;
   }
 
   update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
@@ -128,22 +150,17 @@ export class CabEffects {
       }
     }
 
-    this.flameDebt += (fx.boost ? 90 : 0) * this.scale * dt;
-    while (this.flameDebt >= 1) {
-      this.flameDebt -= 1;
-      const point = at(TAIL_BACK, (this.random() - 0.5) * 0.5, EXHAUST_HEIGHT, this.anchors[0]!);
-      this.sparks.emit(
-        point.x,
-        point.y,
-        point.z,
-        -cos * 7 + (this.random() - 0.5) * 1.5,
-        0.6 + this.random(),
-        sin * 7 + (this.random() - 0.5) * 1.5,
-        FLAME[Math.floor(this.random() * FLAME.length)]!,
-        0.25 + this.random() * 0.15,
-      );
-    }
-    if (fx.dashed) this.flameBurst(pose, at);
+    this.emitSparks(fx.sparkRate, pose.heading, dt, at);
+    this.flame.update(
+      [
+        at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!),
+        at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!),
+      ],
+      pose.heading,
+      dt,
+      fx.boost,
+      fx.dashed,
+    );
     if (fx.landedAfter > 0) this.dust(pose, Math.min(1, fx.landedAfter / 1.5));
 
     at(TAIL_BACK, TAIL_HALF, TAIL_HEIGHT, this.anchors[0]!);
@@ -156,7 +173,7 @@ export class CabEffects {
       this.anchors,
       camera.position,
       fx.streaks,
-      this.trailColor ?? (fx.boost ? STREAK_TURBO : STREAK_FAST),
+      this.trailColor ?? (fx.boost ? STREAK_BOOST : STREAK_FAST),
       dt,
     );
 
@@ -164,8 +181,33 @@ export class CabEffects {
     this.confettiBits.setViewport(height, camera.fov);
     this.smoke.fadeNearEye(camera.position);
     this.smoke.update(dt);
+    this.streaks.update(dt);
     this.coins.update(dt, camera.position);
     this.confettiBits.update(dt, camera.position);
+  }
+
+  get boostOnset(): boolean {
+    return this.flame.onset;
+  }
+
+  scrape(pose: CabPoseFx, speed: number): void {
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
+    for (let i = 0; i < count; i++) {
+      const pace = speed * (0.2 + this.random() * 0.3);
+      this.streaks.emit(
+        pose.x + cos * SCRAPE_AHEAD,
+        pose.z + 0.4 + this.random() * 0.4,
+        -(pose.y + sin * SCRAPE_AHEAD),
+        cos * pace + (this.random() - 0.5) * 4,
+        1 + this.random() * 3,
+        -sin * pace + (this.random() - 0.5) * 4,
+        SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
+        pose.z,
+        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
+      );
+    }
   }
 
   setTrailColor(color: string | undefined): void {
@@ -180,6 +222,7 @@ export class CabEffects {
 
   expire(): void {
     this.smoke.expire();
+    this.streaks.expire();
     this.coins.expire();
     this.confettiBits.expire();
     this.skids.clear();
@@ -222,7 +265,7 @@ export class CabEffects {
         grow: 0,
       });
     }
-    this.sparks.burst(x, y + 1.2, z, Math.ceil(30 * this.scale), FLAME, 6, 0.8, 0.4);
+    this.sparks.burst(x, y + 1.2, z, Math.ceil(30 * this.scale), DROPOFF_SPARKS, 6, 0.8, 0.4);
   }
 
   confetti(x: number, y: number, z: number, strength: number): void {
@@ -279,6 +322,8 @@ export class CabEffects {
 
   dispose(): void {
     this.smoke.dispose();
+    this.streaks.dispose();
+    this.flame.dispose();
     this.coins.dispose();
     this.confettiBits.dispose();
     this.skids.dispose();
@@ -287,23 +332,31 @@ export class CabEffects {
     this.root.clear();
   }
 
-  private flameBurst(
-    pose: CabPoseFx,
+  private emitSparks(
+    rate: number,
+    heading: number,
+    dt: number,
     at: (back: number, left: number, up: number, out: Vector3) => Vector3,
   ): void {
-    const point = at(TAIL_BACK, 0, EXHAUST_HEIGHT, new Vector3());
-    const cos = Math.cos(pose.heading);
-    const sin = Math.sin(pose.heading);
-    for (let i = 0; i < 26 * this.scale; i++) {
-      this.sparks.emit(
+    this.sparkDebt += rate * this.sparkScale * dt;
+    const cos = Math.cos(heading);
+    const sin = Math.sin(heading);
+    while (this.sparkDebt >= 1) {
+      this.sparkDebt -= 1;
+      const side = this.random() < 0.5 ? 1 : -1;
+      const point = at(REAR_AXLE, side * TRACK_HALF, 0.1, this.anchors[0]!);
+      const back = 2 + this.random() * 4;
+      const out = this.random() * 3 * side;
+      this.streaks.emit(
         point.x,
         point.y,
         point.z,
-        -cos * (8 + this.random() * 5) + (this.random() - 0.5) * 3,
-        this.random() * 2,
-        sin * (8 + this.random() * 5) + (this.random() - 0.5) * 3,
-        FLAME[i % FLAME.length]!,
-        0.35 + this.random() * 0.2,
+        -cos * back - sin * out,
+        2 + this.random() * 4,
+        sin * back - cos * out,
+        SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
+        point.y - 0.1,
+        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
       );
     }
   }

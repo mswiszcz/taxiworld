@@ -72,6 +72,35 @@ describe("Particles uploads", () => {
   });
 });
 
+describe("Particles drawing", () => {
+  describe("without sparks", () => {
+    it("is not drawn", () => {
+      const particles = new Particles(4);
+      particles.update(STEP);
+      expect(particles.points.visible).toBe(false);
+    });
+  });
+
+  describe("when emitted without an update before the render", () => {
+    it("is already drawn", () => {
+      const particles = new Particles(4);
+      particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", 1);
+      expect(particles.points.visible).toBe(true);
+    });
+  });
+
+  describe("while sparks live", () => {
+    it("is drawn until the last one dies", () => {
+      const particles = new Particles(4);
+      particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", STEP * 1.5);
+      particles.update(STEP);
+      expect(particles.points.visible).toBe(true);
+      particles.update(STEP);
+      expect(particles.points.visible).toBe(false);
+    });
+  });
+});
+
 describe("Particles bursts", () => {
   function burstPositions(seed: number): number[] {
     const particles = new Particles(16, mulberry32(seed));

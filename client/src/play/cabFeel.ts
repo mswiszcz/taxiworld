@@ -57,6 +57,7 @@ export class CabFeel {
     source: number,
   ): void {
     if (!this.wallWatch.update(hitWall, speedBefore)) return;
+    this.scene.effects.scrape(car, speedBefore);
     this.scene.words.hit(
       {
         kind: "wall",
