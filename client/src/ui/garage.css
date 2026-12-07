@@ -67,12 +67,18 @@
 }
 
 .garage-stage .preview {
+  background: none;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   inset: 0;
   min-height: 0;
   position: absolute;
+}
+
+.garage-dialog .btn[aria-disabled="true"]:not(.is-short) {
+  cursor: progress;
+  opacity: 0.6;
 }
 
 .garage-icon {

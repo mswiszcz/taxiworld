@@ -24,7 +24,13 @@ import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
-import { PREVIEW_FOV, STOCK_SHOT, figureSpot, previewShot } from "./previewStage.ts";
+import {
+  PREVIEW_FOV,
+  STOCK_SHOT,
+  figureSpot,
+  previewShot,
+  type PreviewShot,
+} from "./previewStage.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
 import { ShowroomCamera } from "./showroomCamera.ts";
 import { ShowroomRoom } from "./showroomRoom.ts";
@@ -45,6 +51,9 @@ const WHEEL_ZOOM = 0.0012;
 const SHOWROOM_BACKDROP = new Color("#120c1c");
 const SETTLE_STEPS = 10;
 const SETTLE_STEP = 0.05;
+const LENS_RATE = 10;
+const LENS_SNAP = 0.001;
+const INSETS = ["left", "right", "top", "bottom"] as const;
 
 interface Showroom {
   camera: ShowroomCamera | undefined;
@@ -77,6 +86,7 @@ export class GaragePreview {
   private room: ShowroomRoom | undefined;
   private stage: Showroom | undefined;
   private safe: SafeArea = FULL_VIEW;
+  private lensSafe: SafeArea = FULL_VIEW;
   private built: CarId | undefined;
 
   constructor(
@@ -139,7 +149,8 @@ export class GaragePreview {
 
   focus(focus: GarageFocus): void {
     const stage = this.stage;
-    if (!stage || focus === stage.focus) return;
+    if (!stage) return;
+    if (focus === stage.focus) return stage.camera?.nudge();
     stage.focus = focus;
     this.placeFigure();
     this.frameShot(this.calm.matches);
@@ -147,9 +158,11 @@ export class GaragePreview {
 
   safeArea(insets: SafeArea): void {
     this.safe = { ...insets };
-    if (!this.stage) return;
-    this.lens();
-    this.frameShot(true);
+    const camera = this.stage?.camera;
+    if (!camera || camera.moved) return;
+    if (this.calm.matches) this.snapLens();
+    const shot = this.shot();
+    if (shot) camera.reframe(shot, this.calm.matches);
   }
 
   dispose(): void {
@@ -204,7 +217,12 @@ export class GaragePreview {
     if (!this.figure || !this.rig) return;
     const stage = this.stage;
     this.figure.root.position.copy(stage ? showroomFigureSpot(this.rig) : figureSpot(this.rig));
-    this.figure.root.visible = !stage || stage.focus === "whole";
+    this.figure.root.visible = this.figureShown();
+  }
+
+  private figureShown(): boolean {
+    const stage = this.stage;
+    return !stage || (stage.focus === "whole" && !stage.camera?.moved);
   }
 
   private open(): void {
@@ -225,7 +243,7 @@ export class GaragePreview {
     this.canvas.addEventListener("pointerup", this.release);
     this.canvas.addEventListener("pointercancel", this.release);
     this.canvas.addEventListener("wheel", this.wheel, { passive: false });
-    this.lens();
+    this.snapLens();
     this.frameShot(true);
   }
 
@@ -254,13 +272,40 @@ export class GaragePreview {
   }
 
   private lens(): void {
-    if (this.stage) showroomLens(this.camera, this.camera.aspect, this.safe);
+    if (this.stage) showroomLens(this.camera, this.camera.aspect, this.lensSafe);
+  }
+
+  private snapLens(): void {
+    this.lensSafe = { ...this.safe };
+    this.lens();
+  }
+
+  private easeLens(dt: number): void {
+    const camera = this.stage?.camera;
+    if (!camera || camera.moved) return;
+    const pull = 1 - Math.exp(-LENS_RATE * dt);
+    let moving = false;
+    for (const side of INSETS) {
+      const gap = this.safe[side] - this.lensSafe[side];
+      if (gap === 0) continue;
+      moving = true;
+      this.lensSafe[side] =
+        Math.abs(gap) < LENS_SNAP ? this.safe[side] : this.lensSafe[side] + gap * pull;
+    }
+    if (moving) this.lens();
+  }
+
+  private shot(): PreviewShot | undefined {
+    const stage = this.stage;
+    if (!stage || !this.marks) return undefined;
+    return showroomShot(stage.focus, this.marks, this.camera.aspect, this.safe);
   }
 
   private frameShot(cut: boolean): void {
     const stage = this.stage;
-    if (!stage || !this.marks || !this.rig) return;
-    const shot = showroomShot(stage.focus, this.marks, this.camera.aspect, this.safe);
+    const shot = this.shot();
+    if (!stage || !shot || !this.rig) return;
+    if (cut) this.snapLens();
     if (stage.camera) stage.camera.aim(shot, cut);
     else stage.camera = new ShowroomCamera(shot, cabBox(this.rig));
     this.place();
@@ -325,7 +370,7 @@ export class GaragePreview {
     this.renderer.setSize(clientWidth, clientHeight, false);
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
-    this.lens();
+    this.snapLens();
     this.aim();
   }
 
@@ -335,7 +380,9 @@ export class GaragePreview {
     const stage = this.stage;
     if (stage?.camera) {
       stage.camera.step(dt, stage.focus === "whole" && !this.calm.matches);
+      this.easeLens(dt);
       this.place();
+      if (this.figure) this.figure.root.visible = this.figureShown();
     }
     if (this.rig) {
       if (!stage && !this.calm.matches) {

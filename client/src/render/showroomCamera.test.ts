@@ -51,6 +51,67 @@ describe("ShowroomCamera", () => {
     });
   });
 
+  describe("when the free area changes", () => {
+    it("glides to the new frame", () => {
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      camera.reframe(REAR, false);
+      expect(camera.eye().distanceTo(WHOLE.eye)).toBeLessThan(1e-6);
+      run(camera, 0.6);
+      expect(camera.eye().distanceTo(REAR.eye)).toBeLessThan(1e-6);
+    });
+
+    it("retargets a running glide", () => {
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      camera.aim(WHEEL, false);
+      run(camera, 0.2);
+      const before = camera.eye();
+      camera.reframe(REAR, false);
+      expect(camera.eye().distanceTo(before)).toBeLessThan(1e-6);
+      run(camera, 0.6);
+      expect(camera.eye().distanceTo(REAR.eye)).toBeLessThan(1e-6);
+    });
+
+    describe("after a drag", () => {
+      it("keeps the player's view", () => {
+        const camera = new ShowroomCamera(WHOLE, CAB);
+        camera.drag(40, 10);
+        const before = camera.eye();
+        camera.reframe(REAR, false);
+        run(camera, 0.6);
+        expect(camera.eye().distanceTo(before)).toBeLessThan(1e-6);
+      });
+    });
+  });
+
+  describe("moved", () => {
+    it("is set by a drag", () => {
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      camera.drag(40, 0);
+      expect(camera.moved).toBe(true);
+    });
+
+    it("is set by a zoom", () => {
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      camera.zoom(1.2);
+      expect(camera.moved).toBe(true);
+    });
+
+    it("is cleared by the next shot", () => {
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      camera.drag(40, 0);
+      camera.aim(WHOLE, false);
+      expect(camera.moved).toBe(false);
+    });
+
+    describe("without player input", () => {
+      it("stays clear", () => {
+        const camera = new ShowroomCamera(WHOLE, CAB);
+        run(camera, DRIFT_AFTER + 1, true);
+        expect(camera.moved).toBe(false);
+      });
+    });
+  });
+
   describe("with a cut", () => {
     it("jumps to the shot at once", () => {
       const camera = new ShowroomCamera(WHOLE, CAB);
@@ -123,6 +184,15 @@ describe("ShowroomCamera", () => {
       const camera = new ShowroomCamera(WHOLE, CAB);
       const yaw = camera.orbit.yaw;
       run(camera, DRIFT_AFTER * 2, false);
+      expect(camera.orbit.yaw).toBe(yaw);
+    });
+
+    it("waits again after a nudge", () => {
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      run(camera, DRIFT_AFTER - 0.5, true);
+      camera.nudge();
+      const yaw = camera.orbit.yaw;
+      run(camera, 1, true);
       expect(camera.orbit.yaw).toBe(yaw);
     });
 

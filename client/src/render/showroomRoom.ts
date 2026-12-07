@@ -213,6 +213,7 @@ export class ShowroomRoom {
     magenta.position.set(-6, 2.5, 6);
     const fill = new HemisphereLight("#d6d0e4", "#2a2040", 0.7);
     this.root.add(key, back, cyan, magenta, fill);
+    this.resources.push(key, back, cyan, magenta, fill);
   }
 
   private shell(): void {
