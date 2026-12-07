@@ -172,6 +172,16 @@ describe("SparkStreaks", () => {
       expect(streaks.count).toBe(3);
     });
 
+    it("leaves a live spark alone", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.setLimit(2);
+      streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 0.1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
+      for (let t = 0; t < 0.3; t += STEP) streaks.update(STEP);
+      expect(streaks.count).toBe(1);
+    });
+
     it("takes none at zero", () => {
       const streaks = new SparkStreaks(10);
       streaks.setLimit(0);

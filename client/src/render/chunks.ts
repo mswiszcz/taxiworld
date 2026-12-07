@@ -200,7 +200,8 @@ export class ChunkPool {
     if (this.limit === 0) return;
     this.mesh.visible = true;
     for (const chunk of chunks) {
-      if (this.alive > this.limit) break;
+      if (this.alive > this.limit || (this.alive === this.limit && this.limit < this.capacity))
+        break;
       const slot = this.alive < this.limit ? this.alive++ : this.recycle();
       const s = this.state;
       const k = slot * STRIDE;

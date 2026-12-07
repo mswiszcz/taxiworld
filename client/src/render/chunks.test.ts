@@ -242,7 +242,7 @@ describe("ChunkPool puffs", () => {
 
 describe("ChunkPool puff limit", () => {
   describe("with a limit below the pool", () => {
-    it("recycles at the limit", () => {
+    it("takes no puff at the limit", () => {
       const pool = puffPool(1, 8);
       pool.setLimit(3);
       pool.emit(
@@ -251,6 +251,25 @@ describe("ChunkPool puff limit", () => {
       );
       pool.update(STEP);
       expect(pool.count).toBe(3);
+    });
+
+    it("leaves a live puff alone", () => {
+      const pool = puffPool(1, 8);
+      pool.setLimit(2);
+      pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
+      pool.emit([puff({ life: 5 })], 0);
+      run(pool, 0.3);
+      expect(pool.count).toBe(1);
+    });
+  });
+
+  describe("with a limit at the pool", () => {
+    it("recycles the shortest-lived puff", () => {
+      const pool = puffPool(1, 2);
+      pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
+      pool.emit([puff({ life: 5 })], 0);
+      run(pool, 0.3);
+      expect(pool.count).toBe(2);
     });
   });
 

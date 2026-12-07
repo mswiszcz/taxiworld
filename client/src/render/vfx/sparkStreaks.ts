@@ -88,6 +88,7 @@ export class SparkStreaks {
     size = 1,
   ): void {
     if (this.alive > this.limit || this.limit === 0) return;
+    if (this.alive === this.limit && this.limit < this.capacity) return;
     const i = this.alive < this.limit ? this.alive++ : this.replace();
     const k = i * 3;
     this.positions[k] = x;
