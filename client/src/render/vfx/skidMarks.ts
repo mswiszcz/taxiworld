@@ -5,7 +5,7 @@ const LIFT = 0.04;
 const MIN_STEP = 0.35;
 const INDICES_PER_MARK = 6;
 const FLOATS_PER_MARK = 12;
-export const SKID_RETIRE_SECONDS = 0.5;
+export const SKID_RETIRE_SECONDS = 0.25;
 
 interface Track {
   x: number;
