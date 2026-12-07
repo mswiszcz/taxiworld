@@ -34,7 +34,7 @@ describe("coinGeometry", () => {
     }
   });
 
-  it("maps both faces to the same upright picture", () => {
+  it("maps both faces to one upright picture", () => {
     const { faces } = coinGeometry();
     const position = faces.getAttribute("position");
     const uv = faces.getAttribute("uv");

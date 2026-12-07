@@ -25,13 +25,13 @@ import { DROPOFF_RADIUS } from "@taxiworld/shared";
 import { approachAngle } from "../game/angles.ts";
 import type { DropoffLabel } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
+import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import {
   breathingMaterial,
   columnMaterial,
   swayingMaterial,
   type Clock,
 } from "./markerMaterials.ts";
-import { WARM_HIDDEN } from "./warmHidden.ts";
 import {
   ATLAS_SIZE,
   beaconColumnGeometry,
@@ -290,10 +290,14 @@ export class GuideArrow {
   }
 }
 
+const COLUMN_RENDER_ORDER = GROUND_LAYERS.route + 1;
+
 export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
   private drawnLabel: DropoffLabel | undefined;
+  private readonly column: Mesh;
+  private readonly columnMaterial: MeshBasicMaterial;
   private readonly glowClock: Clock;
   private readonly swayClock: Clock;
   private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
@@ -304,7 +308,7 @@ export class DestinationBeacon {
   private readonly anchorPoint: Point3 = [0, 0, 0];
 
   constructor(
-    radius = DROPOFF_RADIUS,
+    private readonly radius = DROPOFF_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
   ) {
     const glowing = breathingMaterial();
@@ -315,13 +319,9 @@ export class DestinationBeacon {
     const columnMat = columnMaterial();
     const columnGeometry = beaconColumnGeometry(radius);
     const column = new Mesh(columnGeometry, columnMat);
-    column.onBeforeRender = (_renderer, _scene, camera) => {
-      const distance = Math.hypot(
-        camera.position.x - this.root.position.x,
-        camera.position.z - this.root.position.z,
-      );
-      columnMat.opacity = columnFade(distance, radius);
-    };
+    column.renderOrder = COLUMN_RENDER_ORDER;
+    this.column = column;
+    this.columnMaterial = columnMat;
 
     const atlas = markerAtlas();
     const swaying = swayingMaterial(atlas);
@@ -338,7 +338,6 @@ export class DestinationBeacon {
       solidGeometry,
     );
 
-    this.root.userData[WARM_HIDDEN] = true;
     this.root.add(column, glow, solid);
     this.root.visible = false;
   }
@@ -356,7 +355,13 @@ export class DestinationBeacon {
     this.root.visible = false;
   }
 
-  animate(time: number): void {
+  animate(time: number, eye: Vector3): void {
+    const fade = columnFade(
+      Math.hypot(eye.x - this.root.position.x, eye.z - this.root.position.z),
+      this.radius,
+    );
+    this.columnMaterial.opacity = fade;
+    this.column.visible = fade > 0;
     const moving = motionTime(time, this.effects.reducedMotion);
     this.glowClock.value = moving;
     this.swayClock.value = moving;
@@ -435,13 +440,13 @@ export class PickupRing {
       side: DoubleSide,
       fog: false,
     });
+    material.forceSinglePass = true;
     const { geometry, layout } = pickupGlow(radius, pickupGlowCount(effects.vfx));
     this.layout = layout;
     this.positions = geometry.getAttribute("position").array as Float32Array;
     this.glow = new Mesh(geometry, material);
     this.glow.frustumCulled = false;
     this.resources = [material, geometry];
-    this.root.userData[WARM_HIDDEN] = true;
     this.root.add(this.glow);
     this.root.visible = false;
   }

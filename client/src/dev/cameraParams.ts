@@ -30,6 +30,7 @@ export const FX_STAGES = [
   "dropoff",
   "coins",
   "route",
+  "scrape",
 ] as const;
 export type FxStage = (typeof FX_STAGES)[number];
 

@@ -12,6 +12,11 @@ function lengthOf(streaks: SparkStreaks, index: number): number {
   return scale.z;
 }
 
+function isHidden(streaks: SparkStreaks, index: number): boolean {
+  const m = streaks.mesh.instanceMatrix.array;
+  return [0, 5, 10].every((diagonal) => m[index * 16 + diagonal] === 0);
+}
+
 describe("streakLength", () => {
   it("grows with speed", () => {
     expect(streakLength(12)).toBeGreaterThan(streakLength(6));
@@ -29,7 +34,7 @@ describe("SparkStreaks", () => {
     });
   });
 
-  describe("when emitted without an update before the render", () => {
+  describe("when emitted before the frame's update", () => {
     it("is already drawn", () => {
       const streaks = new SparkStreaks(10);
       streaks.emit(0, 1, 0, 5, 2, 0, 0.3, 0);
@@ -77,7 +82,7 @@ describe("SparkStreaks", () => {
       expect(lengthOf(streaks, 0)).toBeLessThan(fresh / 2);
     });
 
-    it("falls under gravity and dies on the ground", () => {
+    it("falls under gravity, dies on the ground", () => {
       const streaks = new SparkStreaks(10);
       streaks.emit(0, 0.3, 0, 0, 0, 0, 5, 0);
       for (let t = 0; t < 1; t += STEP) streaks.update(STEP);
@@ -95,7 +100,7 @@ describe("SparkStreaks", () => {
   });
 
   describe("when the pool is full", () => {
-    it("recycles the oldest spark instead of growing", () => {
+    it("recycles the oldest spark", () => {
       const streaks = new SparkStreaks(3);
       for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
@@ -110,6 +115,38 @@ describe("SparkStreaks", () => {
       streaks.expire();
       streaks.update(STEP);
       expect(streaks.count).toBe(0);
+    });
+
+    it("does not revive them on the next emit", () => {
+      const streaks = new SparkStreaks(5);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      expect(lengthOf(streaks, 0)).toBeGreaterThan(0);
+      streaks.expire();
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      expect(isHidden(streaks, 0)).toBe(true);
+      expect(isHidden(streaks, 1)).toBe(false);
+    });
+  });
+
+  describe("when few sparks live in a big pool", () => {
+    it("draws only up to the last live slot", () => {
+      const streaks = new SparkStreaks(100);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      expect(streaks.mesh.count).toBe(2);
+    });
+
+    it("shrinks again as the last spark dies", () => {
+      const streaks = new SparkStreaks(100);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 0.05, 0);
+      streaks.update(STEP);
+      expect(streaks.mesh.count).toBe(2);
+      streaks.update(0.1);
+      expect(streaks.mesh.count).toBe(1);
     });
   });
 });

@@ -143,16 +143,6 @@ export function beaconSolidGeometry(radius: number, panels: number): BufferGeome
 export const SWAY = { amplitude: 0.14, speed: 3, ripple: 1.6 };
 export const BREATH = { amplitude: 0.06, speed: 4 };
 
-export function flagSway(distanceFromPole: number, time: number): number {
-  return (
-    Math.sin(time * SWAY.speed - distanceFromPole * SWAY.ripple) * distanceFromPole * SWAY.amplitude
-  );
-}
-
-export function ringBreath(time: number, side: number): number {
-  return 1 + side * Math.sin(time * BREATH.speed) * BREATH.amplitude;
-}
-
 export function motionTime(time: number, reducedMotion: boolean): number {
   return reducedMotion ? 0 : time;
 }
@@ -337,7 +327,7 @@ function poseShafts(
   }
 }
 
-export function glintPhase(index: number, count: number, time: number): number {
+export function glintCycle(index: number, count: number, time: number): number {
   return fract(time / GLINT_PERIOD + index / count);
 }
 
@@ -348,7 +338,7 @@ function poseGlints(
   time: number,
 ): void {
   for (let i = 0; i < count; i++) {
-    const phase = glintPhase(i, count, time);
+    const phase = glintCycle(i, count, time);
     const size = GLINT_SIZE * Math.sin(Math.PI * phase);
     const angle = i * GOLDEN_ANGLE;
     const reach =

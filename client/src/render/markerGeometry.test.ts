@@ -8,10 +8,8 @@ import {
   columnFade,
   fencePanelCount,
   fencePanelWidth,
-  flagSway,
   motionTime,
-  ringBreath,
-  glintPhase,
+  glintCycle,
   pickupGlow,
   poseGlow,
 } from "./markerGeometry.ts";
@@ -83,7 +81,7 @@ describe("beaconSolidGeometry", () => {
     }
   });
 
-  it("sways only the cloth, more toward its free edge", () => {
+  it("sways only the cloth, most at its edge", () => {
     const sway = beaconSolidGeometry(RADIUS, 24).getAttribute("sway");
     const values = Array.from({ length: sway.count }, (_, i) => sway.getX(i));
     expect(Math.min(...values)).toBe(0);
@@ -97,32 +95,6 @@ describe("beaconSolidGeometry", () => {
   });
 });
 
-describe("flag sway", () => {
-  it("leaves the pole edge still", () => {
-    expect(flagSway(0, 1.3)).toBeCloseTo(0, 9);
-  });
-
-  it("moves the free edge more than the middle", () => {
-    const peak = (distance: number) =>
-      Math.max(...Array.from({ length: 60 }, (_, i) => Math.abs(flagSway(distance, i / 10))));
-    expect(peak(4)).toBeGreaterThan(peak(2));
-  });
-
-  it("changes over time", () => {
-    expect(flagSway(3, 0.2)).not.toBeCloseTo(flagSway(3, 0.5), 3);
-  });
-});
-
-describe("ring breath", () => {
-  it("moves the two rings in opposite directions", () => {
-    expect(ringBreath(0.3, 1) - 1).toBeCloseTo(-(ringBreath(0.3, -1) - 1), 9);
-  });
-
-  it("leaves the glow alone", () => {
-    expect(ringBreath(0.3, 0)).toBe(1);
-  });
-});
-
 describe("motionTime", () => {
   it("passes the clock through", () => {
     expect(motionTime(2.5, false)).toBe(2.5);
@@ -130,12 +102,11 @@ describe("motionTime", () => {
 
   it("freezes the clock with reduced motion", () => {
     expect(motionTime(2.5, true)).toBe(motionTime(9, true));
-    expect(flagSway(3, motionTime(2.5, true))).toBe(flagSway(3, motionTime(9, true)));
   });
 });
 
 describe("columnFade", () => {
-  it("hides the column once the camera is in the zone", () => {
+  it("hides the column inside the zone", () => {
     expect(columnFade(RADIUS, RADIUS)).toBe(0);
     expect(columnFade(0, RADIUS)).toBe(0);
   });
@@ -165,7 +136,7 @@ describe("beaconColumnGeometry", () => {
     expect(geometry.boundingBox!.max.y).toBe(COLUMN_HEIGHT);
   });
 
-  it("stays a strong translucent beam at the top", () => {
+  it("stays a strong beam at the top", () => {
     const position = geometry.getAttribute("position");
     const top = Array.from({ length: color.count }, (_, i) => i).filter(
       (i) => position.getY(i) === COLUMN_HEIGHT,
@@ -224,7 +195,7 @@ describe("pickup glints", () => {
 
   it("start at zero size", () => {
     const start = glintVertices(6, 0).slice(0, 6);
-    expect(glintPhase(0, 6, 0)).toBe(0);
+    expect(glintCycle(0, 6, 0)).toBe(0);
     for (const vertex of start) expect(vertex).toEqual(start[0]);
   });
 

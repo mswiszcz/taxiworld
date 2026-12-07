@@ -16,13 +16,28 @@ const CHEVRON_REACH = 0.96;
 const GLOW_ALPHA = 0.1;
 const CORE_WHITE = 0.1;
 const CORE_GAIN = 1.2;
-const DECK_REACH = 1.5;
+export const DECK_REACH = 1.5;
 const ROUTE_STEP: Record<QualityProfile["name"], number> = { desktop: 2, phone: 3, low: 4 };
 const HUNTING = new Color("#ffc21a");
 const CARRYING = new Color("#3be37a");
 const OUTLINE = new Color("#1B1B1F");
 
 export type GroundAt = (x: number, y: number, fromZ: number) => number;
+
+export function walkDeck(
+  line: readonly Vec2[],
+  groundAt: GroundAt,
+  startZ: number,
+  visit: (point: Vec2, index: number, along: number, height: number) => void,
+): void {
+  let along = 0;
+  let height = startZ;
+  line.forEach((point, i) => {
+    if (i > 0) along += Math.hypot(point[0] - line[i - 1]![0], point[1] - line[i - 1]![1]);
+    height = i === 0 ? startZ : groundAt(point[0], point[1], height + DECK_REACH);
+    visit(point, i, along, height);
+  });
+}
 
 export function routeRibbonGeometry(
   points: readonly Vec2[],
@@ -36,15 +51,11 @@ export function routeRibbonGeometry(
   const positions = new Float32Array(line.length * 6);
   const route = new Float32Array(line.length * 4);
   const indices: number[] = [];
-  let along = 0;
-  let previous = startZ;
-  line.forEach(([x, y], i) => {
-    if (i > 0) along += Math.hypot(x - line[i - 1]![0], y - line[i - 1]![1]);
-    previous = groundAt(x, y, previous + DECK_REACH);
+  walkDeck(line, groundAt, startZ, ([x, y], i, along, height) => {
     const [nx, ny, scale] = miterNormal(line, i);
     const ox = nx * half * scale;
     const oy = ny * half * scale;
-    const z = previous + ROUTE_LIFT;
+    const z = height + ROUTE_LIFT;
     positions.set([x + ox, z, -(y + oy), x - ox, z, -(y - oy)], i * 6);
     route.set([along, 1, along, -1], i * 4);
     if (i > 0) {

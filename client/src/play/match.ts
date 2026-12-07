@@ -1195,7 +1195,7 @@ export class Match {
     } else {
       this.beacon?.hide();
     }
-    this.beacon?.animate(this.time);
+    this.beacon?.animate(this.time, stage.camera.position);
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);

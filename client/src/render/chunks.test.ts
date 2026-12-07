@@ -1,7 +1,7 @@
 import { mulberry32 } from "@taxiworld/shared";
-import { Color, Matrix4, Vector3 } from "three";
+import { Color, Matrix4, ShaderLib, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { cameraFade, ChunkPool, puffScale } from "./chunks.ts";
+import { cameraFade, ChunkPool, puffScale, selfLitFragment } from "./chunks.ts";
 import type { Chunk } from "./shatter.ts";
 
 const STEP = 1 / 60;
@@ -187,7 +187,7 @@ describe("ChunkPool puffs", () => {
   });
 
   describe("when full of longer-lived puffs", () => {
-    it("replaces the one with the least life left", () => {
+    it("replaces the one with least life left", () => {
       const pool = puffPool(1, 2);
       pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
       pool.emit([puff({ life: 5 })], 0);
@@ -241,7 +241,7 @@ describe("ChunkPool puffs", () => {
 });
 
 describe("puffScale", () => {
-  it("swells from small to a peak, then to zero", () => {
+  it("swells to a peak, then to zero", () => {
     expect(puffScale(0.5)).toBeGreaterThan(puffScale(0));
     expect(puffScale(0.5)).toBeGreaterThan(puffScale(0.9));
     expect(puffScale(1)).toBe(0);
@@ -255,10 +255,24 @@ describe("puffScale", () => {
 });
 
 describe("cameraFade", () => {
-  it("fades from hidden to visible with distance", () => {
+  it("fades in with distance", () => {
     expect(cameraFade(0)).toBe(0);
     expect(cameraFade(2.75)).toBeGreaterThan(0);
     expect(cameraFade(2.75)).toBeLessThan(1);
     expect(cameraFade(10)).toBe(1);
+  });
+});
+
+describe("selfLitFragment", () => {
+  it("lifts the lit colour before the output", () => {
+    const patched = selfLitFragment(ShaderLib.lambert.fragmentShader);
+    expect(patched.indexOf("outgoingLight = mix(")).toBeGreaterThan(-1);
+    expect(patched.indexOf("outgoingLight = mix(")).toBeLessThan(
+      patched.indexOf("#include <opaque_fragment>"),
+    );
+  });
+
+  it("refuses a shader that lost its anchor", () => {
+    expect(() => selfLitFragment("void main() {}")).toThrow(/no longer matches/);
   });
 });

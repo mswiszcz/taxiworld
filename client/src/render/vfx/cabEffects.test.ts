@@ -23,9 +23,12 @@ const landing: CabFx = { ...drifting, smokeRate: 0, skidding: false, landedAfter
 
 const pose = { x: 0, y: 0, z: 0, heading: 0 };
 
-function effectsFor(reducedMotion: boolean): CabEffects {
+const DESKTOP = { coarsePointer: false, memoryGb: 16, cores: 8 };
+const LOW = { coarsePointer: true, memoryGb: 2, cores: 2 };
+
+function effectsFor(reducedMotion: boolean, device = DESKTOP): CabEffects {
   return new CabEffects(
-    selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 }),
+    selectQuality(device),
     new Particles(undefined, mulberry32(1)),
     mulberry32(1),
     reducedMotion,
@@ -56,6 +59,14 @@ describe("CabEffects smoke", () => {
   describe("when drifting", () => {
     it("trails clumps behind the cab", () => {
       expect(smokeAfter(false, drifting, 0.5)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("on a low profile under heavy smoke", () => {
+    it("keeps the clumps it spawns", () => {
+      const heavy = { ...drifting, sparkRate: 0, smokeRate: 600 };
+      const lowSlots = Math.ceil(200 * selectQuality(LOW).vfx);
+      expect(play(effectsFor(false, LOW), heavy, 1)).toBeGreaterThan(lowSlots);
     });
   });
 

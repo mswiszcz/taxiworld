@@ -28,6 +28,15 @@ describe("coinGlintSpot", () => {
     expect(spots(1)).toHaveLength(40);
   });
 
+  describe("when given a spot to fill", () => {
+    it("fills and returns it", () => {
+      const into = { x: 0, y: 0, z: 0, phase: 0 };
+      const spot = coinGlintSpot(site("major"), 4, 0, 1, into);
+      expect(spot).toBe(into);
+      expect(into.x).toBeGreaterThan(4);
+    });
+  });
+
   describe("for a coin index past the site", () => {
     it("gives nothing", () => {
       expect(coinGlintSpot(site("major", 2), 5, 0, 1)).toBeUndefined();

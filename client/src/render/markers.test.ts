@@ -1,6 +1,19 @@
-import { Vector3, type BufferGeometry, type Mesh, type MeshStandardMaterial } from "three";
-import { describe, expect, it } from "vitest";
-import { GuideArrow, labelPlacement, type LabelView } from "./markers.ts";
+import {
+  Vector3,
+  type BufferGeometry,
+  type Mesh,
+  type MeshBasicMaterial,
+  type MeshStandardMaterial,
+} from "three";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GROUND_LAYERS } from "./groundOcclusion.ts";
+import {
+  DestinationBeacon,
+  GuideArrow,
+  PickupRing,
+  labelPlacement,
+  type LabelView,
+} from "./markers.ts";
 
 const HEADING = 0.7;
 const cab = { x: 10, y: 20, z: 2 };
@@ -170,6 +183,61 @@ describe("labelPlacement", () => {
       it("stays finite", () => {
         expect(Number.isFinite(share({ ...DESKTOP, viewportHeight: 0 }))).toBe(true);
       });
+    });
+  });
+});
+
+describe("PickupRing", () => {
+  it("draws its glow in one pass", () => {
+    const glow = new PickupRing().root.children[0] as Mesh;
+    expect((glow.material as MeshStandardMaterial).forceSinglePass).toBe(true);
+  });
+});
+
+describe("DestinationBeacon column", () => {
+  const RADIUS = 14;
+  const label = { kicker: "", title: "" };
+
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function columnSeenFrom(distance: number): Mesh {
+    const beacon = new DestinationBeacon(RADIUS);
+    beacon.show(0, 0, 0, label);
+    beacon.animate(0, new Vector3(distance, 1.5, 0));
+    return beacon.root.children[0] as Mesh;
+  }
+
+  describe("when drawn with the route ribbon", () => {
+    it("draws after it", () => {
+      expect(columnSeenFrom(175).renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
+    });
+  });
+
+  describe("when the eye is inside the zone", () => {
+    it("is not submitted", () => {
+      expect(columnSeenFrom(RADIUS / 2).visible).toBe(false);
+    });
+  });
+
+  describe("when the eye is far away", () => {
+    it("shows at full strength", () => {
+      const column = columnSeenFrom(175);
+      expect(column.visible).toBe(true);
+      expect((column.material as MeshBasicMaterial).opacity).toBe(1);
+    });
+  });
+
+  describe("when the eye is in the fade band", () => {
+    it("shows partly", () => {
+      const column = columnSeenFrom(RADIUS * 1.4);
+      expect(column.visible).toBe(true);
+      expect((column.material as MeshBasicMaterial).opacity).toBeGreaterThan(0);
+      expect((column.material as MeshBasicMaterial).opacity).toBeLessThan(1);
     });
   });
 });

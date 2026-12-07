@@ -99,12 +99,21 @@ function roundedPuff(random: () => number): BufferGeometry {
   return geometry;
 }
 
+const OPAQUE_FRAGMENT = "#include <opaque_fragment>";
+
+export function selfLitFragment(source: string): string {
+  if (!source.includes(OPAQUE_FRAGMENT)) {
+    throw new Error("MeshLambertMaterial no longer matches the anchor the self-lit puff patches");
+  }
+  return source.replace(
+    OPAQUE_FRAGMENT,
+    `outgoingLight = mix(outgoingLight, diffuseColor.rgb * ${SELF_TONE}, ${SELF_LIT.toFixed(2)});\n${OPAQUE_FRAGMENT}`,
+  );
+}
+
 function selfLit(material: MeshLambertMaterial): void {
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `outgoingLight = mix(outgoingLight, diffuseColor.rgb * ${SELF_TONE}, ${SELF_LIT.toFixed(2)});\n#include <opaque_fragment>`,
-    );
+    shader.fragmentShader = selfLitFragment(shader.fragmentShader);
   };
   material.customProgramCacheKey = () => "self-lit-puff";
 }

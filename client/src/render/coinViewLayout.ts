@@ -27,16 +27,16 @@ export function coinGlintSpot(
   index: number,
   time: number,
   share: number,
+  into: GlintSpot = { x: 0, y: 0, z: 0, phase: 0 },
 ): GlintSpot | undefined {
   const coin = site.coins[index];
   const phase = glintPhase(site.index, index, share);
   if (!coin || phase === undefined) return undefined;
-  return {
-    x: coin.x + GLINT_SIDE,
-    y: coin.z + coinBob(site.index, index, time) + GLINT_LIFT,
-    z: -coin.y,
-    phase,
-  };
+  into.x = coin.x + GLINT_SIDE;
+  into.y = coin.z + coinBob(site.index, index, time) + GLINT_LIFT;
+  into.z = -coin.y;
+  into.phase = phase;
+  return into;
 }
 
 export function hoopGlintSpots(site: CoinSite, centre: number, share: number): GlintSpot[] {

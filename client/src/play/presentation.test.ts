@@ -89,7 +89,7 @@ describe("Presentation plates", () => {
       expect(shown[0]?.text.detail).toContain("Big Ben");
     });
 
-    it("keeps the pick up announcement for screen readers", () => {
+    it("keeps the pickup screen-reader text", () => {
       const { show } = setup();
       show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
       expect(callouts.announced).toEqual([expect.stringMatching(/^Pick up! .* fare to Big Ben$/)]);
@@ -103,7 +103,7 @@ describe("Presentation plates", () => {
   });
 
   describe("on a delivery", () => {
-    it("raises exactly one drop-off plate with the fare", () => {
+    it("raises one drop-off plate with the fare", () => {
       const { show, shown } = setup();
       show.dropoff(8, RESULT, ANCHOR);
       expect(shown).toHaveLength(1);

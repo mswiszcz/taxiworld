@@ -92,7 +92,10 @@ export class Glints {
   push(x: number, y: number, z: number, phase: number, time: number): void {
     const scale = glintScale(time, phase, this.reducedMotion);
     if (this.count >= CAPACITY || scale <= 0) return;
-    this.positions.set([x, y, z], this.count * 3);
+    const k = this.count * 3;
+    this.positions[k] = x;
+    this.positions[k + 1] = y;
+    this.positions[k + 2] = z;
     this.sizes[this.count] = GLINT_SIZE * scale;
     this.count++;
   }

@@ -89,7 +89,7 @@ describe("routeTurns", () => {
     expect(turns[0]?.heading).toBeCloseTo(0);
   });
 
-  it("keeps the sharper of two close opposite bends", () => {
+  it("keeps the sharper of two close bends", () => {
     const turns = routeTurns([
       [0, 0],
       [30, 0],
@@ -99,18 +99,18 @@ describe("routeTurns", () => {
     expect(turns).toHaveLength(1);
   });
 
-  it("does not sum a long gentle arc into a turn", () => {
+  it("ignores a long gentle arc", () => {
     expect(routeTurns(trace(20, Array<number>(20).fill(2), 5, 20))).toEqual([]);
   });
 
-  it("reports a smooth corner of small segments once", () => {
+  it("reports a smooth corner once", () => {
     const turns = routeTurns(trace(30, Array<number>(10).fill(9), 2, 30));
     expect(turns).toHaveLength(1);
     expect(turns[0]?.angle).toBeCloseTo(degrees(90), 1);
     expect(turns[0]?.direction).toBe("left");
   });
 
-  it("keeps a corner whole around a small counter bend", () => {
+  it("keeps a corner whole past a counter bend", () => {
     const turns = routeTurns(trace(30, [45, -2, 47], 3, 30));
     expect(turns).toHaveLength(1);
     expect(turns[0]?.angle).toBeCloseTo(degrees(90), 1);
@@ -136,14 +136,14 @@ describe("turnSignSpot", () => {
     angle: Math.PI / 2,
   };
 
-  it("sits on the outside of the turn, facing the cab", () => {
+  it("sits outside the turn, facing the cab", () => {
     const spot = turnSignSpot(rightAngle, () => true)!;
     expect(spot.x).toBeGreaterThan(30);
     expect(spot.y).toBeLessThan(0);
     expect(spot.facing).toBeCloseTo(Math.PI);
   });
 
-  it("steps back when the first spot is blocked", () => {
+  it("steps back when its spot is blocked", () => {
     const near = turnSignSpot(rightAngle, () => true)!;
     const spot = turnSignSpot(rightAngle, (x, y) => Math.hypot(x - 30, y) > 7)!;
     expect(Math.hypot(spot.x - 30, spot.y)).toBeGreaterThan(Math.hypot(near.x - 30, near.y));
@@ -157,7 +157,7 @@ describe("turnSignSpot", () => {
 describe("turnSignSpots", () => {
   const corner = bend(90);
 
-  it("places a sign for each turn with a clear spot", () => {
+  it("signs each turn with a clear spot", () => {
     expect(turnSignSpots(corner, () => true)).toHaveLength(1);
   });
 
@@ -175,7 +175,7 @@ describe("signsAhead", () => {
     direction: "left",
   });
 
-  it("skips turns behind the cab and beyond range", () => {
+  it("skips turns behind and out of range", () => {
     const spots = [spot(5), spot(25), spot(70)];
     expect(signsAhead(spots, 10).map((s) => s.along)).toEqual([25]);
   });
@@ -187,5 +187,14 @@ describe("signsAhead", () => {
   it("shows at most three", () => {
     const spots = [spot(10), spot(15), spot(20), spot(25)];
     expect(signsAhead(spots, 0)).toHaveLength(3);
+  });
+
+  describe("when given an array to fill", () => {
+    it("replaces what it held", () => {
+      const into = [spot(1), spot(2)];
+      const result = signsAhead([spot(25)], 10, undefined, into);
+      expect(result).toBe(into);
+      expect(into.map((s) => s.along)).toEqual([25]);
+    });
   });
 });

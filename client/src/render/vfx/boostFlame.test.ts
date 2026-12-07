@@ -26,7 +26,7 @@ describe("BoostEnvelope", () => {
       expect(envelope.onset).toBe(true);
     });
 
-    it("reaches full strength within a tenth of a second", () => {
+    it("reaches full strength within 0.1 s", () => {
       const envelope = new BoostEnvelope();
       run(envelope, true, 0.1);
       expect(envelope.strength).toBeCloseTo(1, 1);
@@ -69,14 +69,14 @@ describe("flameLength", () => {
     expect(flameLength(0, 0, 1, false)).toBe(0);
   });
 
-  it("flickers between a short and a long flame", () => {
+  it("flickers between short and long", () => {
     const short = flameLength(1, 0, -1, false);
     const long = flameLength(1, 0, 1, false);
     expect(short).toBeGreaterThan(0);
     expect(long).toBeGreaterThan(short);
   });
 
-  it("never passes the cap, even popping at the longest flicker", () => {
+  it("never passes the length cap", () => {
     expect(flameLength(1, 1, 1, false)).toBeLessThanOrEqual(2.8);
   });
 
@@ -115,7 +115,7 @@ describe("BoostFlame", () => {
   });
 
   describe("when boosting", () => {
-    it("draws a cone at each exhaust, pointing backwards", () => {
+    it("draws a cone at each exhaust", () => {
       const flame = flameAfter(true, false);
       expect(flame.root.visible).toBe(true);
       expect(flame.rim.count).toBe(2);
@@ -134,7 +134,7 @@ describe("BoostFlame", () => {
       expect(matrix.determinant()).toBeGreaterThan(0);
     });
 
-    it("flickers with a seeded, repeatable pattern", () => {
+    it("flickers with a seeded pattern", () => {
       const a = flameAfter(true, false, 7);
       const b = flameAfter(true, false, 7);
       expect(tip(a, 0)).toBe(tip(b, 0));

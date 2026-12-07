@@ -55,6 +55,7 @@ export function breathingMaterial(): { material: MeshBasicMaterial; clock: Clock
     side: DoubleSide,
     fog: false,
   });
+  material.forceSinglePass = true;
   const clock = patchVertex(
     material,
     "marker-breath",

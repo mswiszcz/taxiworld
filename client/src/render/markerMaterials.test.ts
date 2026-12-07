@@ -29,10 +29,14 @@ describe("swayingMaterial", () => {
 });
 
 describe("breathingMaterial", () => {
-  it("scales the masked rings and shares its clock", () => {
+  it("scales the rings and shares its clock", () => {
     const { material, clock } = breathingMaterial();
     const shader = compile(material, ShaderLib.basic.vertexShader);
     expect(shader.vertexShader).toContain("attribute float breath;");
     expect(shader.uniforms.markerTime).toBe(clock);
+  });
+
+  it("draws in one pass", () => {
+    expect(breathingMaterial().material.forceSinglePass).toBe(true);
   });
 });

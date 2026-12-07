@@ -29,7 +29,8 @@ const SEED = 1;
 const DRIFT = { seconds: 1.2, speed: 18 };
 const BOOST = { seconds: 0.6, speed: 30 };
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
-const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
+const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0, scrape: 0.1 };
+const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;
 const PLATE_HELD = 0.8;
 const PLATE_FARE = 14.5;
@@ -203,7 +204,7 @@ function props(
       const beacon = new DestinationBeacon(undefined, markerEffects(context));
       const landmark = nearest(city.landmarks, at, (mark) => mark.position);
       beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
-      beacon.animate(time);
+      beacon.animate(time, context.camera.position);
       effects.dropoffBurst(cab.x, cab.z, -cab.y);
       effects.confetti(cab.x, cab.z, -cab.y, 1);
       const plate = plateProp(
@@ -275,6 +276,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   );
   const tracker = new CabFxTracker();
   const { camera, height, cab } = context;
+  if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
   for (const { input, back } of beats(fx)) {
     effects.update(behind(cab, back), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
