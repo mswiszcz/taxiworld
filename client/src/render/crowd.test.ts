@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
+import { CrowdSpots, GROUP_HALF_WIDTH, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
@@ -122,11 +122,13 @@ describe("CrowdSpots", () => {
 
     it("ends the lane before the prop", () => {
       expect(crowd.lane(0, 1, 0, 100)).toBeUndefined();
-      expect(crowd.lane(0, 1, 0, 90)).toMatchObject({ to: expect.closeTo(97.3) });
+      expect(crowd.lane(0, 1, 0, 90)).toMatchObject({ to: expect.closeTo(98 - GROUP_HALF_WIDTH) });
     });
 
     it("starts the lane again past the prop", () => {
-      expect(crowd.lane(0, 1, 0, 110)).toMatchObject({ from: expect.closeTo(102.7) });
+      expect(crowd.lane(0, 1, 0, 110)).toMatchObject({
+        from: expect.closeTo(102 + GROUP_HALF_WIDTH),
+      });
     });
 
     it("stands nobody in the prop", () => {
@@ -149,7 +151,10 @@ describe("CrowdSpots", () => {
         { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 5.9) < 0.6 },
         everyone,
       );
-      expect(crowd.lane(0, 1, 0, 100)).toMatchObject({ from: 0.7, to: 199.3 });
+      expect(crowd.lane(0, 1, 0, 100)).toMatchObject({
+        from: GROUP_HALF_WIDTH,
+        to: 200 - GROUP_HALF_WIDTH,
+      });
     });
   });
 

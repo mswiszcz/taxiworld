@@ -1,5 +1,6 @@
 import {
   GROUP_HALF_WIDTH,
+  MEMBER_GAP,
   hash01,
   leashed,
   type CrowdSpot,
@@ -55,7 +56,6 @@ const PAUSE_MIN = 1;
 const PAUSE_SPAN = 3;
 const LEG_MIN = 4;
 const LEG_SPAN = 16;
-const MEMBER_GAP = 0.7;
 const ZEBRA_KEEPOUT = 6;
 const ZEBRA_SPREAD = ZEBRA_LENGTH - 2 * GROUP_HALF_WIDTH;
 const RECULL_DISTANCE = 8;

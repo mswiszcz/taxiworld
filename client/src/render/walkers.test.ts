@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, GROUP_HALF_WIDTH, leashed, type CrowdSite } from "./crowd.ts";
+import {
+  CrowdSpots,
+  FIGURE_SCALE,
+  FIGURE_WIDTH,
+  GROUP_HALF_WIDTH,
+  leashed,
+  type CrowdSite,
+} from "./crowd.ts";
 import type { Mover } from "./crowdMood.ts";
 import { faunaBudget } from "./fauna/budget.ts";
 import { ZEBRA_LENGTH } from "./streetMarkings.ts";
@@ -234,6 +241,38 @@ describe("Walkers", () => {
       });
       expect(drift).toBe(0);
       expect(gait).toBeLessThan(0.05);
+    });
+  });
+
+  describe("with a group", () => {
+    function pairs(visit: (walker: Walker, first: Placement, second: Placement) => void): void {
+      let first: Placement | undefined;
+      let owner: Walker | undefined;
+      run(30, (walker, at) => {
+        if (owner === walker && first) visit(walker, first, at);
+        owner = walker;
+        first = { ...at };
+      });
+    }
+
+    it("keeps neighbours a body apart", () => {
+      let nearest = Infinity;
+      pairs((_, first, second) => {
+        nearest = Math.min(nearest, Math.hypot(second.x - first.x, second.y - first.y));
+      });
+      expect(nearest).toBeGreaterThan(FIGURE_WIDTH * FIGURE_SCALE + 0.1);
+    });
+
+    it("turns a paused pair face to face", () => {
+      let facing = 0;
+      pairs((walker, first, second) => {
+        if (walker.phase !== "pause" || walker.spot.members.length !== 2) return;
+        const toSecond = Math.atan2(second.y - first.y, second.x - first.x);
+        expect(Math.cos(first.yaw - toSecond)).toBeCloseTo(1);
+        expect(Math.cos(second.yaw - toSecond)).toBeCloseTo(-1);
+        facing += 1;
+      });
+      expect(facing).toBeGreaterThan(0);
     });
   });
 
