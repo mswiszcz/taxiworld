@@ -19,7 +19,7 @@ import type { PersonaKit } from "./persona/kit.ts";
 import type { PreviewShot } from "./previewStage.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
 import { ShowroomCamera } from "./showroomCamera.ts";
-import { ShowroomRoom } from "./showroomRoom.ts";
+import { ENVIRONMENT_STRENGTH, ShowroomRoom, loadGaragePack } from "./showroomRoom.ts";
 import {
   FULL_VIEW,
   cabBox,
@@ -33,7 +33,7 @@ import {
 
 const START_FOV = 40;
 const WHEEL_ZOOM = 0.0012;
-const SHOWROOM_BACKDROP = new Color("#120c1c");
+const SHOWROOM_BACKDROP = new Color("#f3e6c9");
 const SETTLE_STEPS = 10;
 const SETTLE_STEP = 0.05;
 const LENS_RATE = 10;
@@ -78,9 +78,11 @@ export class GaragePreview {
     this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;
 
-    this.room = new ShowroomRoom(this.renderer);
+    const quality = selectQuality(deviceTraits());
+    this.room = new ShowroomRoom(this.renderer, loadGaragePack(quality).catch(() => null));
     this.scene.add(this.room.root, this.podium);
     this.scene.environment = this.room.environment;
+    this.scene.environmentIntensity = ENVIRONMENT_STRENGTH;
     this.scene.background = SHOWROOM_BACKDROP;
     this.canvas.style.touchAction = "none";
     this.canvas.addEventListener("pointerdown", this.grab);
@@ -93,7 +95,7 @@ export class GaragePreview {
     this.resizeObserver.observe(canvas);
     this.resize();
     this.frame = requestAnimationFrame(this.tick);
-    void loadLibrary(selectQuality(deviceTraits()).propAtlas).then(() => {
+    void loadLibrary(quality.propAtlas).then(() => {
       this.ready = true;
       this.rebuild();
     });
@@ -158,7 +160,6 @@ export class GaragePreview {
     for (let step = 0; step < SETTLE_STEPS; step++) this.rig.update(SETTLE_STEP, PARKED);
     this.stand(persona);
     this.placeFigure();
-    this.room.reflect(this.rig.root);
     const swapped = car !== this.built;
     this.built = car;
     if (!this.director) return this.frameShot(true);
