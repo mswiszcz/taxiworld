@@ -165,7 +165,6 @@ export class Hud {
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly fog = el("div", { class: "hud-fog", hidden: true });
   private readonly speedLines = el("div", { class: "hud-speedlines", "aria-hidden": "true" });
-  private readonly boostGrade = el("div", { class: "hud-boost-grade", "aria-hidden": "true" });
   private readonly minimap: HTMLElement;
   readonly modal: ModalLayer;
   private now = 0;
@@ -226,7 +225,6 @@ export class Hud {
       "div",
       { class: "hud" },
       this.speedLines,
-      this.boostGrade,
       options.tags,
       this.fog,
       this.banner,
@@ -305,10 +303,6 @@ export class Hud {
     this.minimap.hidden = frame.fogged;
     this.speedLines.style.setProperty("--lines", frame.speedLines.toFixed(2));
     this.speedLines.classList.toggle("is-boost", frame.boost);
-  }
-
-  setBoostGrade(grade: number): void {
-    this.boostGrade.style.setProperty("--grade", grade.toFixed(2));
   }
 
   setMaxMph(maxMph: number): void {

@@ -11,7 +11,7 @@ const RISE_PER_SECOND = 5;
 const FALL_PER_SECOND = 1;
 const GRADE_FULL_REACH = 0.85;
 const SATURATION_LIFT = 0.5;
-const TINT = [0.6, 0.9, 1.5];
+const TINT = [0.6, 0.9, 1.5] as const;
 
 const UNIFORM_ANCHOR = "uniform sampler2D tDiffuse;";
 const SAMPLE = "gl_FragColor = texture2D( tDiffuse, vUv );";
@@ -33,7 +33,7 @@ const GRADED_SAMPLE = /* glsl */ `
 		if ( boostGrade > 0.0 ) {
 			float weight = smoothstep( ${UNTOUCHED_CENTRE.toFixed(2)}, ${GRADE_FULL_REACH.toFixed(2)}, length( fromCentre ) * 1.4142 ) * boostGrade;
 			float luma = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-			gl_FragColor.rgb = mix( vec3( luma ), gl_FragColor.rgb, 1.0 + ${SATURATION_LIFT.toFixed(2)} * weight );
+			gl_FragColor.rgb = max( vec3( 0.0 ), mix( vec3( luma ), gl_FragColor.rgb, 1.0 + ${SATURATION_LIFT.toFixed(2)} * weight ) );
 			gl_FragColor.rgb *= mix( vec3( 1.0 ), vec3( ${TINT.map((c) => c.toFixed(2)).join(", ")} ), weight );
 		}
 	}
@@ -56,13 +56,28 @@ export class BoostGrade {
   value = 0;
 
   update(boost: boolean, dt: number, reducedMotion: boolean): number {
-    const target = boost && !reducedMotion ? 1 : 0;
+    if (reducedMotion) {
+      this.value = 0;
+      return 0;
+    }
+    const target = boost ? 1 : 0;
     const step = (target > this.value ? RISE_PER_SECOND : FALL_PER_SECOND) * dt;
     this.value =
       this.value < target
         ? Math.min(target, this.value + step)
         : Math.max(target, this.value - step);
     return this.value;
+  }
+}
+
+export class SpeedFeel {
+  blur = 0;
+  grade = 0;
+  private readonly boost = new BoostGrade();
+
+  update(speedShare: number, boost: boolean, dt: number, reducedMotion: boolean): void {
+    this.grade = this.boost.update(boost, dt, reducedMotion);
+    this.blur = speedBlurStrength(speedShare, reducedMotion, this.grade);
   }
 }
 

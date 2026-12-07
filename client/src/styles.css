@@ -2201,17 +2201,13 @@ h3 {
   --streak-far: rgba(47, 208, 255, 0.7);
 }
 
-.hud-boost-grade {
+.boost-tint {
   --grade: 0;
   background: radial-gradient(circle at 50% 55%, transparent 40%, rgb(40 150 255 / 55%) 100%);
-  display: none;
   inset: 0;
   opacity: var(--grade);
+  pointer-events: none;
   position: absolute;
-}
-
-html.touch .hud-boost-grade {
-  display: block;
 }
 
 .hud-attribution {
@@ -3750,9 +3746,12 @@ html.touch .menu-option span {
     animation: none !important;
   }
 
-  .hud-speedlines,
-  .hud-boost-grade {
-    display: none !important;
+  .hud-speedlines {
+    display: none;
+  }
+
+  .boost-tint {
+    display: none;
   }
 }
 

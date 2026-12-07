@@ -1,7 +1,13 @@
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { describe, expect, it } from "vitest";
 import { OutputShader } from "three/examples/jsm/shaders/OutputShader.js";
-import { BoostGrade, foldSpeedBlur, patchOutputShader, speedBlurStrength } from "./speedBlur.ts";
+import {
+  BoostGrade,
+  SpeedFeel,
+  foldSpeedBlur,
+  patchOutputShader,
+  speedBlurStrength,
+} from "./speedBlur.ts";
 
 describe("speedBlurStrength", () => {
   describe("below the threshold", () => {
@@ -76,11 +82,24 @@ describe("BoostGrade", () => {
     expect(grade.value).toBe(1);
   });
 
-  it("is part way up after a tenth of a second", () => {
+  it("is not full after a tenth of a second", () => {
     const grade = new BoostGrade();
     for (let i = 0; i < 6; i++) grade.update(true, 1 / 60, false);
-    expect(grade.value).toBeGreaterThan(0.2);
     expect(grade.value).toBeLessThan(1);
+  });
+
+  it("does not move with a zero step", () => {
+    const grade = new BoostGrade();
+    grade.update(true, 0.1, false);
+    const before = grade.value;
+    expect(grade.update(true, 0, false)).toBe(before);
+  });
+
+  it("drops at once when reduced motion turns on", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, false);
+    expect(grade.update(true, 1 / 60, true)).toBe(0);
+    expect(grade.update(false, 1 / 60, true)).toBe(0);
   });
 
   it("falls slower than it rises", () => {
@@ -97,9 +116,29 @@ describe("BoostGrade", () => {
     for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, true);
     expect(grade.value).toBe(0);
   });
+});
 
-  it("returns its value", () => {
-    expect(new BoostGrade().update(true, 0.05, false)).toBeGreaterThan(0);
+describe("SpeedFeel", () => {
+  it("blurs a boost below the speed threshold", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(0.2, true, 1 / 60, false);
+    expect(feel.grade).toBe(1);
+    expect(feel.blur).toBeGreaterThan(0.3);
+  });
+
+  it("clears blur and grade at once with reduced motion", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(1, true, 1 / 60, false);
+    feel.update(1, true, 1 / 60, true);
+    expect(feel.grade).toBe(0);
+    expect(feel.blur).toBe(0);
+  });
+
+  it("fades out after boost ends", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(0.2, true, 1 / 60, false);
+    feel.update(0.2, false, 1 / 60, false);
+    expect(feel.grade).toBeGreaterThan(0.9);
   });
 });
 

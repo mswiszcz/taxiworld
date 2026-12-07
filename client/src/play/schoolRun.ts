@@ -29,9 +29,9 @@ import { platform } from "../platform/index.ts";
 import { CameraMoments } from "../render/cameraMoments.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { LessonMarkers } from "../render/lessonMarkers.ts";
-import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { CabPose } from "../render/worldView.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import { el } from "../ui/dom.ts";
 import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
@@ -102,6 +102,7 @@ export class SchoolRun {
   private lesson: Lesson;
   private session: LessonSession | undefined;
   private hud: SchoolHud | undefined;
+  private boostTint: BoostTint | undefined;
   private results: LessonResultsView | undefined;
   private input: DriveInput = IDLE_INPUT;
   private countdownShown: number | null | undefined;
@@ -186,12 +187,14 @@ export class SchoolRun {
         swingDoor: () => cab.rig.swingDoor(),
       }),
     };
+    const tint = (this.boostTint = new BoostTint(level.quality.post === "off"));
     this.container.replaceChildren(
       el(
         "div",
         { class: "game" },
         scene.canvas,
         el("div", { class: "game-vignette" }),
+        tint.root,
         touch.root,
         this.overlay,
         touch.rotateOverlay,
@@ -565,7 +568,9 @@ export class SchoolRun {
     scene.cityView.animate(this.time, stage.camera.position);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
-    stage.setSpeedBlur(speedBlurStrength(Math.abs(speed) / spec.maxSpeed, scene.reducedMotion));
+    this.boostTint?.set(
+      stage.driveSpeedFeel(Math.abs(speed) / spec.maxSpeed, fx.boost, dt, scene.reducedMotion),
+    );
     stage.focus(cab.rig.root.position);
     stage.render();
     this.chatter.update(
