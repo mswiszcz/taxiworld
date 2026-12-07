@@ -431,7 +431,7 @@ Panels and barriers are sheared to the terrain slope across their length (`slope
 
 ## Landmarks
 
-`LONDON_LANDMARKS` in `render/landmarks.ts` lists hero models by **city landmark id** (only placed when the city has that id) with their real latitude/longitude, projected with the city origin. Each spec can:
+`LONDON_LANDMARKS` in `render/landmarks.ts` lists hero models by **city landmark id** (a landmark is dressed when the city lists that id, or when a building of the city stands on any of its specs: a district map can hold the building without listing the landmark, as Covent Garden holds the National Gallery) with their real latitude/longitude, projected with the city origin. Each spec can:
 
 - **hide** every footprint containing its anchor point (the model replaces it; physics still uses the footprint),
 - **centre** the model on the smallest such footprint and align it to the footprint's longest edge,

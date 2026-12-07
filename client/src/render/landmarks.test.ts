@@ -67,11 +67,26 @@ describe("planLandmarks", () => {
     });
   });
 
-  describe("without the landmark id", () => {
+  describe("without the landmark id or its building", () => {
     it("places nothing", () => {
-      const plan = planLandmarks(city([tower], ["other"]), [spec], flat);
+      const plan = planLandmarks(city([], ["other"]), [spec], flat);
       expect(plan.models).toEqual([]);
-      expect(plan.hidden.size).toBe(0);
+    });
+  });
+
+  describe("with the building but not the landmark id", () => {
+    const annexe: LandmarkSpec = { landmark: "tower", model: "palace_spire", at: at(300) };
+    const plan = planLandmarks(city([tower], ["other"]), [spec, annexe], flat);
+
+    it("still dresses the building", () => {
+      expect([...plan.hidden]).toEqual([0]);
+    });
+
+    it("places the landmark's other models too", () => {
+      expect(plan.models.map((placement) => placement.model)).toEqual([
+        "elizabeth_tower",
+        "palace_spire",
+      ]);
     });
   });
 
