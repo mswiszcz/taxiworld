@@ -101,6 +101,7 @@ export class SparkStreaks {
     if (this.alive === 0 && !this.dirty) return;
     this.dirty = false;
     let alive = 0;
+    let drawn = 0;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i]! <= 0) continue;
       const k = i * 3;
@@ -116,10 +117,11 @@ export class SparkStreaks {
       }
       this.life[i] = remaining;
       alive++;
+      drawn = i + 1;
       this.draw(i, remaining);
     }
     this.alive = alive;
-    this.mesh.count = this.capacity;
+    this.mesh.count = drawn;
     this.mesh.visible = alive > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
@@ -127,6 +129,9 @@ export class SparkStreaks {
 
   expire(): void {
     this.life.fill(0);
+    for (let i = 0; i < this.capacity; i++) this.mesh.setMatrixAt(i, HIDDEN);
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = 0;
     this.alive = 0;
     this.dirty = true;
   }
