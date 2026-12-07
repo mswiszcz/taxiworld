@@ -8,8 +8,8 @@ ends up on the pack's `T_SimpligonUniverse_02_A_01` swatch atlas, so the client 
 `pack_glow` (emissive, the faces the pack lights in `T_SimpligonUniverse_02_Emissive_03`).
 
 Each prop in `PROPS` joins its parts, each turned by quarter turns so its back faces `back` and moved to `at`, then is
-scaled by `scale`, centred on its footprint and lifted so its lowest point is at z = 0; a tree keeps the pack's origin at
-its trunk foot. Parts textured from `OTHER_ATLAS` move each face to the nearest flat swatch of the atlas. Then ground
+scaled by `scale`, centred on its footprint and lifted so its lowest point is at z = 0. A tree keeps the pack's origin,
+the ground line its trunk foot and roots are buried under, and sinks `TREE_SINK` deeper so a slope shows no gap. Parts textured from `OTHER_ATLAS` move each face to the nearest flat swatch of the atlas. Then ground
 faces are dropped, the model fitted to its triangle budget, and every UV moved at least `MARGIN` texels inside its flat swatch so smaller atlas levels do not bleed the
 neighbouring swatch in. Glowing faces are moved to the flat swatch nearest `LAMP_LIGHT`. Red faces of `ACCENTED`
 props move to the white swatch with `_tint` 1. Tree crowns
@@ -55,7 +55,7 @@ class Prop(NamedTuple):
     foliage: bool = False
     """Every face is foliage, recoloured like a tree crown."""
     centred: bool = True
-    """Footprint centred on the origin; trees keep the pack's origin at the trunk foot."""
+    """Footprint centred on the origin and lowest point at z = 0; False keeps the pack's origin and sinks `TREE_SINK`."""
 
 
 CHAIR = "Interiors/Shop/SM_Props_Interior_Shop_Restaurant_Chair_02.fbx"
@@ -122,6 +122,7 @@ CROWN_TRIS = 170
 TRUNK_SIDES = 5
 TRUNK_BAND = (0.6, 1.6)
 TRUNK_INTO_CROWN = 0.3
+TREE_SINK = 0.08
 
 
 def load_rgb(path):
@@ -226,7 +227,7 @@ def centre(obj):
 
 
 def stand(obj):
-    """Lowest point at z = 0; the pack's own origin already sits at the centre of the base or the trunk foot."""
+    """Lowest point at z = 0; the pack's own origin already sits at the centre of the base."""
     transform(obj, Matrix.Translation((0, 0, -min(v.co.z for v in obj.data.vertices))))
 
 
@@ -407,7 +408,9 @@ def build(name, prop, pack, rgb, emission, other):
     transform(obj, Matrix.Diagonal((*prop.scale, 1)))
     if prop.centred:
         centre(obj)
-    stand(obj)
+        stand(obj)
+    else:
+        transform(obj, Matrix.Translation((0, 0, -TREE_SINK)))
     drop_ground_faces(obj)
     fit_budget(obj, tris_budget(f"{name}.glb")[1])
     settle_uvs(obj, rgb)
@@ -440,10 +443,10 @@ def hull(name, points, budget):
     return obj
 
 
-def trunk(name, top, radius):
+def trunk(name, bottom, top, radius):
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=TRUNK_SIDES, radius1=radius, radius2=radius * 0.6, depth=top)
-    bmesh.ops.translate(bm, vec=(0, 0, top / 2), verts=bm.verts)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=TRUNK_SIDES, radius1=radius, radius2=radius * 0.6, depth=top - bottom)
+    bmesh.ops.translate(bm, vec=(0, 0, (top + bottom) / 2), verts=bm.verts)
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < -0.9], context="FACES_ONLY")
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -486,7 +489,7 @@ def far_tree(name, near, crown, rgb, colours):
     recolour(canopy, rgb, [True] * len(canopy.data.polygons), colours)
     stem_points = [near.data.vertices[v].co for poly, leaf in zip(near.data.polygons, crown) if not leaf for v in poly.vertices if TRUNK_BAND[0] < near.data.vertices[v].co.z < TRUNK_BAND[1]]
     radius = float(np.median([Vector((c.x, c.y)).length for c in stem_points]))
-    stem = trunk(f"{name}_trunk", axis_bottom(canopy) + TRUNK_INTO_CROWN, radius)
+    stem = trunk(f"{name}_trunk", -TREE_SINK, axis_bottom(canopy) + TRUNK_INTO_CROWN, radius)
     coloured_like(stem, near, crown, False, rgb)
     stem.data.materials.append(near.data.materials[0])
     for part, value in ((canopy, 1.0), (stem, 0.0)):

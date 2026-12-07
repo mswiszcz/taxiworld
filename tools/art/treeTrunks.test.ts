@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkBark, checkCrownSupport } from "./treeTrunks.ts";
+import { checkBark, checkCrownSupport, checkTrunkFoot } from "./treeTrunks.ts";
 
 describe("checkCrownSupport", () => {
   it("passes bark that reaches into the crown", () => {
@@ -51,5 +51,35 @@ describe("checkBark", () => {
     expect(checkBark("tree_x", { heights, tint: [0, 0, 0, 0, 0, 0] })).toEqual([
       "tree_x.glb: a crown vertex near the top ignores the instance tint",
     ]);
+  });
+});
+
+describe("checkTrunkFoot", () => {
+  it("passes a foot sunk below the ground", () => {
+    const vertices = { heights: [-0.3, 0, 3, 5], tint: [0, 0, 1, 1] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([]);
+  });
+
+  it("passes a foot sunk to the limit", () => {
+    const vertices = { heights: [-0.05, 3, 5], tint: [0, 0, 1] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([]);
+  });
+
+  it("fails a foot resting on the ground", () => {
+    const vertices = { heights: [0, 3, 5], tint: [0, 0, 1] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([
+      "tree_x.glb: the trunk foot ends 0.00 m from the ground, so the tree floats",
+    ]);
+  });
+
+  it("ignores crown vertices below the foot", () => {
+    const vertices = { heights: [-1, 0.2, 3], tint: [1, 0, 0] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([
+      "tree_x.glb: the trunk foot ends 0.20 m from the ground, so the tree floats",
+    ]);
+  });
+
+  it("leaves a model with no mask to checkBark", () => {
+    expect(checkTrunkFoot("tree_x", { heights: [0, 2], tint: undefined })).toEqual([]);
   });
 });
