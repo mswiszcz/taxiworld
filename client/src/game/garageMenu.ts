@@ -19,6 +19,7 @@ import {
   type TuningSlot,
 } from "@taxiworld/shared";
 import type { Cue } from "../audio/sound.ts";
+import { HORN_VARIANTS, type HornVariant } from "./cabLook.ts";
 import { carStats, type CarStats } from "./carStats.ts";
 import { itemView, shopCosmetics, STYLE_TABS, styleLock, type ItemView } from "./garage.ts";
 import type { GarageFocus } from "./garageFocus.ts";
@@ -96,6 +97,7 @@ export interface MenuView {
   action: MenuAction;
   back: "rail" | "close";
   stats: StatBar[] | undefined;
+  horn: HornVariant | undefined;
 }
 
 export type Intent =
@@ -311,6 +313,7 @@ export function menuView(context: MenuContext, state: MenuState): MenuView {
     action: actionFor(context, { ...state, chip, tile }, chips[chip], focused, lock),
     back: browsing ? "rail" : "close",
     stats: statsFor(context, chips[chip], focused),
+    horn: browsing ? hornOf(chips[chip], focused) : undefined,
   };
 }
 
@@ -374,6 +377,12 @@ function next(context: MenuContext, state: MenuState, intent: Intent): MenuState
   }
 }
 
+function hornOf(chip: Chip | undefined, tile: Tile | undefined): HornVariant | undefined {
+  if (chip?.type !== "cosmetic" || chip.kind !== "horn" || !tile) return undefined;
+  const value = tile.item && COSMETICS[tile.item as CosmeticId].value;
+  return HORN_VARIANTS.find((variant) => variant === value) ?? "classic";
+}
+
 function moveCue(before: MenuState, after: MenuState): Cue | undefined {
   if (before.category !== after.category || before.chip !== after.chip) return "click";
   if (before.level !== after.level) return "click";
@@ -395,9 +404,15 @@ export function step(context: MenuContext, state: MenuState, intent: Intent): St
     return { state, request: action, close: false, cues: [] };
   }
   const after = next(context, state, intent);
-  const focusChanged = menuView(context, after).focus !== before.focus;
-  const cues = [moveCue(state, after), focusChanged ? "whoosh" : undefined].filter(
-    (cue): cue is Cue => cue !== undefined,
-  );
+  const view = menuView(context, after);
+  const focusChanged = view.focus !== before.focus;
+  const honk =
+    view.horn !== undefined &&
+    (before.horn === undefined || view.tile !== before.tile || view.chip !== before.chip);
+  const cues = [
+    moveCue(state, after),
+    focusChanged ? "whoosh" : undefined,
+    honk ? "horn" : undefined,
+  ].filter((cue): cue is Cue => cue !== undefined);
   return { state: after, request: undefined, close: false, cues };
 }

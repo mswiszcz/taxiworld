@@ -102,6 +102,27 @@ describe("showroomShot", () => {
     });
   }
 
+  describe("with a part in focus", () => {
+    const PARTS: [GarageFocus, "wheel" | "sign" | "plate"][] = [
+      ["wheel", "wheel"],
+      ["roof", "sign"],
+      ["plate", "plate"],
+    ];
+    for (const [focus, part] of PARTS) {
+      it(`shows the ${focus} with the body around`, () => {
+        for (const id of CAR_IDS) {
+          const cab = marks.get(id)!;
+          const camera = shotCamera(focus, cab, 1.6, DESKTOP);
+          const xs = corners(cab[part]).map((point) => point.project(camera).x);
+          const share =
+            (Math.max(...xs) - Math.min(...xs)) / (2 * (1 - DESKTOP.left - DESKTOP.right));
+          expect(share, id).toBeGreaterThan(0.1);
+          expect(share, id).toBeLessThan(0.5);
+        }
+      });
+    }
+  });
+
   describe("with menus covering the sides", () => {
     it("centres the cab in the free middle", () => {
       const cab = marks.get("cabbie")!;

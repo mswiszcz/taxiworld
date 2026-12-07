@@ -189,7 +189,12 @@ const KEY_INTENTS: Record<string, Intent> = {
 };
 
 const BALANCE_MS = 600;
+const STAMP_MS = 1400;
 const SVG = "http://www.w3.org/2000/svg";
+
+function tileKey({ category, chip, tile }: Pick<MenuState, "category" | "chip" | "tile">): string {
+  return `${category}/${chip}/${tile}`;
+}
 
 function perCar<T>(): Record<CarId, T> {
   return Object.fromEntries(CAR_IDS.map((car) => [car, {}])) as Record<CarId, T>;
@@ -278,6 +283,8 @@ export function garage({
   let lastInsets = "";
   let shownBalance = 0;
   let balanceFrame = 0;
+  let stamp: { key: string; word: string } | undefined;
+  let stampTimer = 0;
 
   const entryBalance = el("span", { class: "garage-entry-balance" }, "…");
   const entry = el(
@@ -321,6 +328,7 @@ export function garage({
         role: "tab",
         class: `garage-rail-tab${isPanel(category) ? " is-panel-tab" : ""}`,
         id: `garage-tab-${category}`,
+        "aria-label": long,
         "aria-controls": isPanel(category) ? "garage-panel" : "garage-shop",
       },
       icon(CATEGORY_ICONS[category]),
@@ -425,7 +433,7 @@ export function garage({
     ].map(([key, label]) => el("span", {}, el("kbd", {}, key!), ` ${label}`)),
   );
   const stage = el("div", { class: "garage-stage", "aria-label": "Live preview" });
-  const previewHome = preview?.parentElement;
+  let previewHome: { parent: Node; next: Node | null } | undefined;
 
   const dialog = el(
     "dialog",
@@ -479,11 +487,13 @@ export function garage({
       return setText(balance, balanceText(target));
     }
     const start = performance.now();
+    balance.classList.add("is-counting");
     const frame = (now: number) => {
       const t = Math.min(1, (now - start) / BALANCE_MS);
       shownBalance = Math.round(from + (target - from) * (1 - (1 - t) ** 3));
       setText(balance, balanceText(shownBalance));
       if (t < 1) balanceFrame = requestAnimationFrame(frame);
+      else balance.classList.remove("is-counting");
     };
     balanceFrame = requestAnimationFrame(frame);
   }
@@ -524,8 +534,32 @@ export function garage({
     else dialog.removeAttribute("aria-busy");
   }
 
-  async function run(request: () => Promise<ShopState>, done: string, cue: Cue): Promise<void> {
+  function stampResult(key: string, word: string | undefined): void {
+    clearStamp();
+    if (!word) return;
+    stamp = { key, word };
+    void card.offsetWidth;
+    card.classList.add("is-flash");
+    stampTimer = window.setTimeout(() => {
+      clearStamp();
+      if (dialog.open) render();
+    }, STAMP_MS);
+  }
+
+  function clearStamp(): void {
+    clearTimeout(stampTimer);
+    stamp = undefined;
+    card.classList.remove("is-flash");
+  }
+
+  async function run(
+    request: () => Promise<ShopState>,
+    done: string,
+    cue: Cue,
+    word?: string,
+  ): Promise<void> {
     if (busy) return;
+    const key = tileKey(menu);
     setBusy(true);
     render();
     setText(status, "Working…");
@@ -533,6 +567,7 @@ export function garage({
       accept(await request());
       setText(status, done);
       play([cue]);
+      stampResult(key, word);
     } catch (error) {
       setText(status, errorMessage(error));
       play(["fail"]);
@@ -552,7 +587,7 @@ export function garage({
     const name = itemName(item);
     const cue = DONE_CUES[request.verb];
     if (request.verb === "buy") {
-      void run(() => buyItem(auth, item), `Bought ${name}. Equip it to use it.`, cue);
+      void run(() => buyItem(auth, item), `Bought ${name}. Equip it to use it.`, cue, "Bought");
       return;
     }
     const part = isTuningPart(item) ? TUNING_PARTS[item] : undefined;
@@ -563,6 +598,7 @@ export function garage({
         () => equipItem(auth, item, perCarItem ? target : undefined),
         `${name} equipped.`,
         cue,
+        "Fitted",
       );
       return;
     }
@@ -571,7 +607,7 @@ export function garage({
       : kind && isPartSlot(kind)
         ? () => unequipPart(auth, kind, target)
         : () => unequipCosmetic(auth, kind as StyleKind);
-    void run(unequip, `${name} taken off.`, cue);
+    void run(unequip, `${name} taken off.`, cue, "Off");
   }
 
   function navigationOwner(view: MenuView): HTMLElement {
@@ -598,9 +634,10 @@ export function garage({
     const keep = isNavigation(document.activeElement);
     if (result.state.category !== menu.category) setText(status, "");
     menu = result.state;
-    play(result.cues);
     if (result.cues.includes("fail")) setText(status, action.textContent ?? "");
     const view = render();
+    if (view.horn) audio?.sound.setHorn(view.horn);
+    play(result.cues);
     if (keep) navigationOwner(view).focus({ preventScroll: true });
     if (result.request) perform(result.request);
   }
@@ -663,6 +700,7 @@ export function garage({
     strip.replaceChildren(
       ...view.tiles.map((tile, index) => {
         const focused = index === view.tile;
+        const stamped = stamp?.key === tileKey({ ...view, tile: index });
         const name = tileName(tile, chip);
         const state = tileState(tile);
         const locked = tile.view?.action === "buy" || tile.view?.action === "short";
@@ -671,7 +709,8 @@ export function garage({
           {
             id: `garage-tile-${index}`,
             role: "option",
-            class: `garage-tile${focused ? " is-focused" : ""}${tile.equipped ? " is-equipped" : ""}${locked ? " is-locked" : ""}`,
+            class: `garage-tile${focused ? " is-focused" : ""}${tile.equipped ? " is-equipped" : ""}${locked ? " is-locked" : ""}${stamped ? " is-stamped" : ""}`,
+            "data-stamp": stamped ? stamp?.word : undefined,
             "aria-selected": String(focused),
             "aria-label": state ? `${name}, ${state}` : name,
           },
@@ -1063,11 +1102,14 @@ export function garage({
     menu = openMenu(context(), menu.category);
     shownBalance = shop.balance;
     setText(balance, balanceText(shop.balance));
-    if (preview) stage.append(preview);
+    if (preview?.parentNode) {
+      previewHome = { parent: preview.parentNode, next: preview.nextSibling };
+      stage.append(preview);
+    }
     dialog.classList.toggle("is-entering", !reducedMotion());
     const view = render();
     dialog.showModal();
-    if (preview) onShowroom(true);
+    if (previewHome) onShowroom(true);
     navigationOwner(view).focus();
     window.addEventListener("resize", onResize);
   });
@@ -1078,10 +1120,12 @@ export function garage({
   dialog.addEventListener("close", () => {
     window.removeEventListener("resize", onResize);
     cancelAnimationFrame(balanceFrame);
+    clearStamp();
     onTryOn(undefined);
     if (preview && previewHome) {
       onShowroom(false);
-      previewHome.append(preview);
+      previewHome.parent.insertBefore(preview, previewHome.next);
+      previewHome = undefined;
     }
     audio?.dispose();
     audio = undefined;

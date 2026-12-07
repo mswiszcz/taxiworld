@@ -1,5 +1,8 @@
 import {
+  AdditiveBlending,
   BackSide,
+  BufferAttribute,
+  CircleGeometry,
   BoxGeometry,
   Color,
   CylinderGeometry,
@@ -41,6 +44,8 @@ const SIGN_COUNT = 6;
 const PLATE_COUNT = 7;
 const PILLAR_SPACING = 4.4;
 const SHUTTER_AT = -1.5;
+const POOL_RADIUS = 4.2;
+const HAZE_HEIGHT = 3.2;
 
 export class ShowroomRoom {
   readonly root = new Group();
@@ -53,6 +58,7 @@ export class ShowroomRoom {
     this.root.name = "showroom";
     this.lights();
     this.shell();
+    this.atmosphere();
     this.props();
   }
 
@@ -127,6 +133,69 @@ export class ShowroomRoom {
 
   private block(size: Spot, material: Material, spot: Spot, turn = 0, parent?: Object3D): Mesh {
     return this.piece(new BoxGeometry(...size), material, spot, turn, parent);
+  }
+
+  private glow(
+    geometry: BufferGeometry,
+    shade: (x: number, y: number) => number,
+    colour: string,
+  ): Mesh {
+    const tint = new Color(colour);
+    const position = geometry.getAttribute("position");
+    const colours = new Float32Array(position.count * 3);
+    for (let i = 0; i < position.count; i++) {
+      const strength = shade(position.getX(i), position.getY(i));
+      colours.set([tint.r * strength, tint.g * strength, tint.b * strength], i * 3);
+    }
+    geometry.setAttribute("color", new BufferAttribute(colours, 3));
+    const material = new MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.resources.push(material);
+    const mesh = this.piece(geometry, material, [0, 0, 0]);
+    mesh.renderOrder = 1;
+    return mesh;
+  }
+
+  private atmosphere(): void {
+    const { halfLength, halfWidth, height } = ROOM;
+    const pool = this.glow(
+      new CircleGeometry(POOL_RADIUS, 48, 0, Math.PI * 2),
+      (x, y) => 0.32 * Math.max(0, 1 - Math.hypot(x, y) / POOL_RADIUS) ** 1.6,
+      "#fff1de",
+    );
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.004;
+
+    const walls: [number, number, number, number, string][] = [
+      [0, -halfWidth + 0.5, 0, halfLength * 2, "#ff3fae"],
+      [-halfLength + 0.5, 0, Math.PI / 2, halfWidth * 2, "#3fe0ff"],
+      [halfLength - 0.5, 0, -Math.PI / 2, halfWidth * 2, "#3fe0ff"],
+      [0, halfWidth - 0.5, Math.PI, halfLength * 2, "#ff3fae"],
+    ];
+    for (const [x, z, turn, width, colour] of walls) {
+      const haze = this.glow(
+        new PlaneGeometry(width, HAZE_HEIGHT, 1, 8),
+        (_, y) => 0.17 * (1 - Math.abs(y) / (HAZE_HEIGHT / 2)) ** 2,
+        colour,
+      );
+      haze.position.set(x, 1.15, z);
+      haze.rotation.y = turn;
+    }
+
+    for (const z of STRIP_ROWS) {
+      const halo = this.glow(
+        new PlaneGeometry(halfLength * 1.6, 1.6, 1, 6),
+        (_, y) => 0.35 * (1 - Math.abs(y) / 0.8) ** 2,
+        "#fff3dc",
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, height - 0.16, z);
+    }
   }
 
   private lights(): void {
