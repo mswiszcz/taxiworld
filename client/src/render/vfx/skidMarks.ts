@@ -4,6 +4,8 @@ const SEGMENT_WIDTH = 0.28;
 const LIFT = 0.04;
 const MIN_STEP = 0.35;
 const INDICES_PER_MARK = 6;
+const FLOATS_PER_MARK = 12;
+export const SKID_RETIRE_SECONDS = 0.5;
 
 interface Track {
   x: number;
@@ -18,6 +20,9 @@ export class SkidMarks {
   private readonly tracks: (Track | undefined)[] = [];
   private cursor = 0;
   private written = 0;
+  private dropped = 0;
+  private retiring = false;
+  private dropPerSecond = 0;
 
   constructor(private readonly capacity = 600) {
     this.positions = new Float32Array(capacity * 4 * 3);
@@ -52,6 +57,7 @@ export class SkidMarks {
   }
 
   mark(wheel: number, x: number, y: number, z: number): void {
+    if (this.retiring) this.clear();
     const last = this.tracks[wheel];
     if (!last) {
       this.tracks[wheel] = { x, y, z };
@@ -63,7 +69,7 @@ export class SkidMarks {
     if (length < MIN_STEP) return;
     const sx = (-dz / length) * SEGMENT_WIDTH * 0.5;
     const sz = (dx / length) * SEGMENT_WIDTH * 0.5;
-    const k = this.cursor * 12;
+    const k = this.cursor * FLOATS_PER_MARK;
     this.positions.set(
       [
         last.x + sx,
@@ -93,13 +99,40 @@ export class SkidMarks {
     this.tracks.length = 0;
     this.cursor = 0;
     this.written = 0;
+    this.dropped = 0;
+    this.retiring = false;
     this.show();
     this.geometry.getAttribute("position").needsUpdate = true;
   }
 
+  retire(dt: number): void {
+    if (this.written === 0) return;
+    if (!this.retiring) {
+      this.straighten();
+      this.retiring = true;
+      this.dropPerSecond = this.written / SKID_RETIRE_SECONDS;
+    }
+    this.dropped += this.dropPerSecond * dt;
+    if (this.dropped >= this.written) this.clear();
+    else this.show();
+  }
+
+  private straighten(): void {
+    const oldest = this.written === this.capacity ? this.cursor : 0;
+    if (oldest === 0) return;
+    const split = oldest * FLOATS_PER_MARK;
+    const ordered = new Float32Array(this.positions.length);
+    ordered.set(this.positions.subarray(split));
+    ordered.set(this.positions.subarray(0, split), this.positions.length - split);
+    this.positions.set(ordered);
+    this.cursor = 0;
+    this.geometry.getAttribute("position").needsUpdate = true;
+  }
+
   private show(): void {
-    this.geometry.setDrawRange(0, this.written * INDICES_PER_MARK);
-    this.mesh.visible = this.written > 0;
+    const first = Math.floor(this.dropped);
+    this.geometry.setDrawRange(first * INDICES_PER_MARK, (this.written - first) * INDICES_PER_MARK);
+    this.mesh.visible = this.written > first;
   }
 
   dispose(): void {
