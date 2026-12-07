@@ -2,7 +2,7 @@
 title: Garage showroom — ledger
 tags:
   - ledger
-status: running
+status: done
 updated: 2026-12-07
 ---
 
@@ -30,15 +30,15 @@ Spec: [[2026-12-07-garage-showroom-design]]. Integration branch `feat/garage-sho
 
 ## Tasks
 
-| #   | Tier  | Task                                                       | Depends | Status                                                          | Next action |
-| --- | ----- | ---------------------------------------------------------- | ------- | --------------------------------------------------------------- | ----------- |
-| G1  | opus  | showroom stage: room, lights, shots, orbit                 | —       | merged                                                          | none        |
-| G2  | opus  | garage screen: menu model, rail, strip, card, input, sound | —       | merged                                                          | none        |
-| W   | lead  | wire `onShowroom` and `onFocus` in the landing screen      | G1, G2  | done 5dc69886                                                   | none        |
-| V   | opus  | visual pass on the box, desktop and phone, fixes           | W       | merged, plus one review fix round (1 S1, 2 S2, 13 S3; 15 fixed) | none        |
-| R   | opus  | review of the merged range                                 | W       | done                                                            | none        |
-| D   | haiku | docs                                                       | V, R    | merged                                                          | none        |
-| G   | lead  | gate on the merge result with main                         | all     | wait                                                            |             |
+| #   | Tier  | Task                                                       | Depends | Status                                                          | Next action     |
+| --- | ----- | ---------------------------------------------------------- | ------- | --------------------------------------------------------------- | --------------- |
+| G1  | opus  | showroom stage: room, lights, shots, orbit                 | —       | merged                                                          | none            |
+| G2  | opus  | garage screen: menu model, rail, strip, card, input, sound | —       | merged                                                          | none            |
+| W   | lead  | wire `onShowroom` and `onFocus` in the landing screen      | G1, G2  | done 5dc69886                                                   | none            |
+| V   | opus  | visual pass on the box, desktop and phone, fixes           | W       | merged, plus one review fix round (1 S1, 2 S2, 13 S3; 15 fixed) | none            |
+| R   | opus  | review of the merged range                                 | W       | done                                                            | none            |
+| D   | haiku | docs                                                       | V, R    | merged                                                          | none            |
+| G   | lead  | gate on the merge result with main                         | all     | gate green 0220d504 (on the box)                                | merge into main |
 
 ## Worker runs
 
