@@ -17,7 +17,7 @@ import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
 import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
-import type { ClaimReport } from "../render/vfx/fxDirector.ts";
+import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import {
   cameraSearch,
   fly,
@@ -63,7 +63,7 @@ interface CameraStats {
   dressing: DressingStats;
   fxInstances: number;
   fxMeshes: MeshCost[];
-  fxClaims: ClaimReport[];
+  fxClaims: PoolReport[];
   gpu: PassTimes | undefined;
 }
 

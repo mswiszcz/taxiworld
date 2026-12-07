@@ -20,7 +20,6 @@ const COOL_AT = 0.4;
 const WARM = new Color("#ff7a10");
 const MIN_SPEED = 1e-4;
 const FORWARD = new Vector3(0, 0, 1);
-const BOX_TRIANGLES = 12;
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
 export function streakLength(speed: number): number {
@@ -28,7 +27,6 @@ export function streakLength(speed: number): number {
 }
 
 export class SparkStreaks {
-  readonly triangles = BOX_TRIANGLES;
   readonly mesh: InstancedMesh<BoxGeometry, MeshBasicMaterial>;
   private readonly positions: Float32Array;
   private readonly velocities: Float32Array;
@@ -42,12 +40,9 @@ export class SparkStreaks {
   private readonly size = new Vector3();
   private readonly position = new Vector3();
   private readonly color = new Color();
-  private cursor = 0;
   private alive = 0;
-  private limit: number;
 
-  constructor(readonly capacity: number) {
-    this.limit = capacity;
+  constructor(private readonly capacity: number) {
     this.positions = new Float32Array(capacity * 3);
     this.velocities = new Float32Array(capacity * 3);
     this.floors = new Float32Array(capacity);
@@ -72,10 +67,6 @@ export class SparkStreaks {
     return this.alive;
   }
 
-  setLimit(limit: number): void {
-    this.limit = Math.min(this.capacity, Math.max(0, limit));
-  }
-
   emit(
     x: number,
     y: number,
@@ -87,9 +78,7 @@ export class SparkStreaks {
     floor: number,
     size = 1,
   ): void {
-    if (this.alive > this.limit || this.limit === 0) return;
-    if (this.alive === this.limit && this.limit < this.capacity) return;
-    const i = this.alive < this.limit ? this.alive++ : this.replace();
+    const i = this.alive < this.capacity ? this.alive++ : this.shortestLived();
     const k = i * 3;
     this.positions[k] = x;
     this.positions[k + 1] = y;
@@ -140,9 +129,10 @@ export class SparkStreaks {
     this.mesh.dispose();
   }
 
-  private replace(): number {
-    this.cursor = (this.cursor + 1) % this.alive;
-    return this.cursor;
+  private shortestLived(): number {
+    let shortest = 0;
+    for (let i = 1; i < this.alive; i++) if (this.life[i]! < this.life[shortest]!) shortest = i;
+    return shortest;
   }
 
   private remove(index: number): void {

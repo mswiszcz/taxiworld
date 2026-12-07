@@ -1,309 +1,238 @@
-import { BoxGeometry, Mesh, MeshBasicMaterial } from "three";
+import { BoxGeometry, InstancedMesh, Mesh, MeshBasicMaterial } from "three";
 import { describe, expect, it } from "vitest";
-import { FxDirector, HOLD_SECONDS } from "./fxDirector.ts";
+import { FxDirector, HOLD_SECONDS, type FxPool } from "./fxDirector.ts";
 
 const BOX_TRIANGLES = 12;
 const STEP = 1 / 60;
 const box = (): Mesh => new Mesh(new BoxGeometry(), new MeshBasicMaterial());
 const quiet = (): Mesh => Object.assign(box(), { visible: false });
+const states = (pools: FxPool[]): string[] => pools.map((pool) => pool.state);
 
 describe("FxDirector", () => {
-  describe("with room for every effect", () => {
-    it("grants every claim", () => {
+  describe("with room for every pool", () => {
+    it("reserves each one asked", () => {
       const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
-      const claims = [director.claim("drift", box()), director.claim("ambient", box())];
-      director.resolve();
-      expect(claims.map((claim) => claim.grant.shown)).toEqual([true, true]);
+      const pools = [director.pool("drift", quiet()), director.pool("ambient", quiet())];
+      expect(pools.map((pool) => director.ask(pool))).toEqual([true, true]);
     });
 
     it("never wraps or hides the object", () => {
       const director = new FxDirector({ calls: 0, triangles: 0 }, false);
       const mesh = box();
-      director.claim("ambient", mesh);
+      director.ask(director.pool("ambient", mesh));
       director.resolve();
       expect(mesh.parent).toBeNull();
       expect(mesh.visible).toBe(true);
     });
   });
 
-  describe("with one call short", () => {
-    it("refuses the lower priority", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      const ambient = director.claim("ambient", box());
-      const boost = director.claim("boost", box());
-      director.resolve();
-      expect(boost.grant.shown).toBe(true);
-      expect(ambient.grant.shown).toBe(false);
+  describe("with a pool's fixed cost", () => {
+    it("charges its whole capacity", () => {
+      const mesh = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 10);
+      mesh.count = 0;
+      const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
+      expect(director.pool("drift", mesh).cost).toEqual({
+        calls: 1,
+        triangles: 10 * BOX_TRIANGLES,
+      });
     });
 
-    it("asks again once calls free up", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      const boostMesh = box();
-      director.claim("boost", boostMesh);
-      const ambient = director.claim("ambient", box());
-      director.resolve();
-      boostMesh.visible = false;
-      director.resolve(HOLD_SECONDS * 2);
-      expect(ambient.grant.shown).toBe(true);
+    it("refuses a pool that cannot fit whole", () => {
+      const mesh = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 10);
+      const director = new FxDirector({ calls: 5, triangles: 9 * BOX_TRIANGLES }, false);
+      expect(director.ask(director.pool("drift", mesh))).toBe(false);
     });
   });
 
-  describe("with an effect that is idle", () => {
-    it("spends nothing", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      director.claim("delivery", quiet());
-      const ambient = director.claim("ambient", box());
-      director.resolve();
-      expect(ambient.grant.shown).toBe(true);
-    });
-
-    it("needs as many calls as it used before", () => {
-      const director = new FxDirector({ calls: 2, triangles: 1000 }, false);
-      const smoke = new Mesh(new BoxGeometry(), [new MeshBasicMaterial(), new MeshBasicMaterial()]);
-      director.claim("drift", smoke);
-      const claim = director.claim("drift", box());
-      director.resolve();
-      expect(claim.grant.shown).toBe(false);
-      smoke.visible = false;
-      director.claim("boost", box());
-      director.resolve(HOLD_SECONDS * 2);
-      director.resolve(HOLD_SECONDS * 2);
-      expect(claim.grant.shown).toBe(true);
-    });
-  });
-
-  describe("with a watched object", () => {
-    it("takes room from the lower priorities", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      director.watch("pickup", box());
-      const drift = director.claim("drift", box());
-      director.resolve();
-      expect(drift.grant.shown).toBe(false);
-    });
-
-    it("counts it even when it does not fit", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      const two = new Mesh(new BoxGeometry(), [new MeshBasicMaterial(), new MeshBasicMaterial()]);
-      director.watch("pickup", two);
-      const lower = director.claim("ambient", box());
-      director.resolve();
-      expect(lower.grant.shown).toBe(false);
-    });
-  });
-
-  describe("with a refused effect that is still drawn", () => {
-    it("charges its real cost to the ones below", () => {
-      const director = new FxDirector({ calls: 2, triangles: 1000 }, false);
-      director.claim("boost", box());
-      const live = new Mesh(new BoxGeometry(), [new MeshBasicMaterial(), new MeshBasicMaterial()]);
-      director.claim("drift", live);
-      const ambient = director.claim("ambient", box());
-      director.resolve();
-      expect(ambient.grant.shown).toBe(false);
-    });
-  });
-
-  describe("with a growing pool", () => {
-    it("grants the room that is left", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
-      const claim = director.claim("drift", box());
-      claim.growth = 500;
-      director.resolve();
-      expect(claim.grant.triangles).toBe(100);
-    });
-
-    it("grants less after a higher one took some", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
-      director.claim("boost", box());
-      const claim = director.claim("drift", box());
-      claim.growth = 500;
-      director.resolve();
-      expect(claim.grant.triangles).toBe(100 - BOX_TRIANGLES);
-    });
-  });
-
-  describe("with two claims of one category", () => {
-    const setup = (smokeRank: number, sparkRank: number) => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      const sparks = director.claim("drift", quiet(), "sparks", { rank: sparkRank });
-      const smoke = director.claim("drift", quiet(), "smoke", { rank: smokeRank });
-      director.resolve();
-      return { sparks, smoke, director };
-    };
-
-    it("serves the lower rank first", () => {
-      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
-      const sparks = director.claim("drift", box(), "sparks", { rank: 1 });
-      const smoke = director.claim("drift", box(), "smoke", { rank: 0 });
-      director.resolve();
-      expect(smoke.grant.shown).toBe(true);
-      expect(sparks.grant.shown).toBe(false);
-    });
-
-    it("lists them in rank order", () => {
-      const { director } = setup(0, 1);
-      expect(director.report().map((entry) => entry.label)).toEqual(["smoke", "sparks"]);
-    });
-  });
-
-  describe("with a budget that flips every frame", () => {
-    const flips = (frames: number): number => {
-      const director = new FxDirector({ calls: 2, triangles: 10_000 }, false);
-      const watched = box();
-      director.watch("pickup", watched);
-      director.claim("boost", box());
-      const drift = director.claim("drift", box());
-      let last = drift.grant.shown;
-      let changes = 0;
-      for (let frame = 0; frame < frames; frame++) {
-        watched.visible = frame % 2 === 0;
-        director.resolve(STEP);
-        if (drift.grant.shown !== last) changes++;
-        last = drift.grant.shown;
-      }
-      return changes;
-    };
-
-    it("does not flip the claim within the hold", () => {
-      expect(flips(Math.floor(HOLD_SECONDS / STEP) - 2)).toBeLessThanOrEqual(1);
-    });
-
-    it("flips at most once per hold afterwards", () => {
-      const seconds = 3;
-      expect(flips(Math.floor(seconds / STEP))).toBeLessThanOrEqual(
-        Math.ceil(seconds / HOLD_SECONDS),
-      );
-    });
-
-    it("does not flip the wake either", () => {
-      const director = new FxDirector({ calls: 2, triangles: 10_000 }, false);
-      const watched = box();
-      director.watch("pickup", watched);
-      const drift = director.claim("drift", quiet());
-      let changes = 0;
-      let last = true;
-      for (let frame = 0; frame < 20; frame++) {
-        watched.visible = frame % 2 === 0;
-        director.resolve(STEP);
-        const now = director.wake(drift);
-        if (now !== last) changes++;
-        last = now;
-      }
-      expect(changes).toBeLessThanOrEqual(1);
-    });
-  });
-
-  describe("with a refusal that comes while the effect is live", () => {
-    it("is held back until the hold has run out", () => {
+  describe("with idle pools and one free call", () => {
+    it("reserves only the first to ask", () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
-      const claim = director.claim("drift", box());
-      director.resolve(STEP);
-      director.watch("pickup", box());
-      director.resolve(STEP);
-      expect(claim.grant.shown).toBe(true);
-      director.resolve(HOLD_SECONDS);
-      expect(claim.grant.shown).toBe(false);
-    });
-  });
-
-  describe("with pools that wake from idle", () => {
-    const pools = (calls: number) => {
-      const director = new FxDirector({ calls, triangles: 10_000 }, false);
-      const claims = [
-        director.claim("ambient", quiet()),
-        director.claim("ambient", quiet()),
-        director.claim("ambient", quiet()),
-      ];
-      director.resolve(STEP);
-      return { director, claims };
-    };
-
-    it("wakes only as many as the free calls", () => {
-      const { director, claims } = pools(1);
-      expect(claims.map((claim) => director.wake(claim))).toEqual([true, false, false]);
+      const pools = [0, 1, 2].map(() => director.pool("ambient", quiet()));
+      expect(pools.map((pool) => director.ask(pool))).toEqual([true, false, false]);
     });
 
-    it("charges a pool once per frame", () => {
-      const { director, claims } = pools(1);
-      director.wake(claims[0]!);
-      expect(director.wake(claims[0]!)).toBe(true);
-    });
-
-    it("asks again the next frame", () => {
-      const { director, claims } = pools(1);
-      director.wake(claims[0]!);
-      director.resolve(STEP);
-      expect(director.wake(claims[1]!)).toBe(true);
-    });
-
-    it("never draws more than the limit", () => {
+    it("keeps refusing the others while held", () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
       const meshes = [quiet(), quiet(), quiet()];
-      const claims = meshes.map((mesh) => director.claim("ambient", mesh));
+      const pools = meshes.map((mesh) => director.pool("ambient", mesh));
       let worst = 0;
       for (let frame = 0; frame < 60; frame++) {
-        director.resolve(STEP);
-        claims.forEach((claim, i) => {
-          if (director.wake(claim)) meshes[i]!.visible = true;
+        pools.forEach((pool, i) => {
+          if (director.ask(pool)) meshes[i]!.visible = true;
         });
+        director.resolve(STEP);
         worst = Math.max(worst, meshes.filter((mesh) => mesh.visible).length);
       }
       expect(worst).toBe(1);
     });
+  });
 
-    it("refuses a refused pool even with a call free", () => {
+  describe("with a lower pool asking", () => {
+    it("refuses it when the higher ones hold the room", () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
-      director.claim("boost", box());
-      const drift = director.claim("drift", quiet());
-      director.resolve();
-      expect(director.wake(drift)).toBe(false);
-    });
-
-    it("refuses a live pool that was refused", () => {
-      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
-      director.claim("boost", box());
-      const drift = director.claim("drift", box());
-      director.resolve();
-      expect(director.wake(drift)).toBe(false);
-    });
-
-    it("always wakes for pickup, and charges it", () => {
-      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
-      director.claim("boost", box());
-      const drift = director.claim("drift", quiet());
-      director.resolve();
-      expect(director.wake(drift, "pickup")).toBe(true);
+      director.ask(director.pool("boost", box()));
+      expect(director.ask(director.pool("drift", quiet()))).toBe(false);
     });
   });
 
-  describe("with triangles to lend", () => {
-    it("lends what is left over", () => {
-      const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
-      director.claim("ambient", box());
-      director.resolve();
-      expect(director.lend(300)).toBe(300);
+  describe("with a lasting pool below", () => {
+    it("counts its room as taken", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      director.ask(director.pool("drift", box(), "skids", { rank: 2, lasting: true }));
+      expect(director.ask(director.pool("drift", quiet(), "sparks", { rank: 1 }))).toBe(false);
+    });
+  });
+
+  describe("with a higher pool asking", () => {
+    const crowded = () => {
+      const director = new FxDirector({ calls: 3, triangles: 10_000 }, false);
+      const smoke = director.pool("drift", box(), "smoke", { rank: 0 });
+      const sparks = director.pool("drift", box(), "sparks", { rank: 1 });
+      const skids = director.pool("drift", box(), "skids", { rank: 2, lasting: true });
+      const rings = director.pool("ambient", box(), "rings");
+      const flame = director.pool("boost", quiet(), "flame");
+      [smoke, skids, rings].forEach((pool) => director.ask(pool));
+      return { director, smoke, sparks, skids, rings, flame };
+    };
+
+    it("grants it at once", () => {
+      const { director, flame } = crowded();
+      expect(director.ask(flame)).toBe(true);
     });
 
-    it("lends no more than is left", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
-      director.claim("ambient", box());
-      director.resolve();
-      expect(director.lend(300)).toBe(100 - BOX_TRIANGLES);
+    it("revokes the lowest priority first", () => {
+      const { director, flame, smoke, skids, rings } = crowded();
+      director.ask(flame);
+      expect(states([smoke, skids, rings])).toEqual(["reserved", "reserved", "revoked"]);
     });
 
-    it("lends each triangle once a frame", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
-      director.resolve();
-      director.lend(80);
-      expect(director.lend(80)).toBe(20);
+    it("then the lowest rank, past a lasting one", () => {
+      const { director, flame, smoke, sparks, skids, rings } = crowded();
+      director.ask(sparks);
+      director.ask(flame);
+      expect(states([smoke, sparks, skids, rings])).toEqual([
+        "reserved",
+        "revoked",
+        "reserved",
+        "revoked",
+      ]);
+    });
+  });
+
+  describe("with a revoked pool", () => {
+    const revoked = () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const mesh = box();
+      const drift = director.pool("drift", mesh);
+      director.ask(drift);
+      director.ask(director.pool("delivery", quiet()));
+      return { director, drift, mesh };
+    };
+
+    it("refuses it while it still draws", () => {
+      const { director, drift } = revoked();
+      director.resolve(HOLD_SECONDS * 4);
+      expect(director.ask(drift)).toBe(false);
     });
 
-    it("lends again the next frame", () => {
-      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
-      director.resolve();
-      director.lend(100);
-      director.resolve();
-      expect(director.lend(50)).toBe(50);
+    it("lets a forced emission through", () => {
+      const { director, drift } = revoked();
+      expect(director.ask(drift, "pickup")).toBe(true);
+      expect(drift.state).toBe("revoked");
+    });
+
+    it("releases it the frame it is empty", () => {
+      const { director, drift, mesh } = revoked();
+      mesh.visible = false;
+      director.resolve(STEP);
+      expect(drift.state).toBe("idle");
+    });
+  });
+
+  describe("with delivery or pickup", () => {
+    it("grants it past the limit", () => {
+      const director = new FxDirector({ calls: 0, triangles: 0 }, false);
+      expect(director.ask(director.pool("delivery", box()))).toBe(true);
+      expect(director.ask(director.pool("pickup", box()))).toBe(true);
+    });
+
+    it("is never revoked", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const pickup = director.pool("pickup", box());
+      director.ask(pickup);
+      director.ask(director.pool("delivery", box()));
+      expect(pickup.state).toBe("reserved");
+    });
+
+    it("reserves a pool found drawing unasked", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const drift = director.pool("drift", box());
+      director.ask(drift);
+      const particles = director.pool("pickup", box());
+      director.resolve(STEP);
+      expect(states([particles, drift])).toEqual(["reserved", "revoked"]);
+    });
+  });
+
+  describe("with a lower pool found drawing unasked", () => {
+    it("lets it end without a reservation", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      director.ask(director.pool("boost", box()));
+      const ambient = director.pool("ambient", box());
+      director.resolve(STEP);
+      expect(ambient.state).toBe("revoked");
+    });
+  });
+
+  describe("with a reservation that goes empty", () => {
+    it("keeps it for the hold", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const drift = director.pool("drift", quiet());
+      director.ask(drift);
+      director.resolve(HOLD_SECONDS / 2);
+      expect(drift.state).toBe("reserved");
+      director.resolve(HOLD_SECONDS);
+      expect(drift.state).toBe("idle");
+    });
+
+    it("keeps it while anything lives", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const drift = director.pool("drift", box());
+      director.ask(drift);
+      for (let t = 0; t < HOLD_SECONDS * 4; t += STEP) director.resolve(STEP);
+      expect(drift.state).toBe("reserved");
+    });
+  });
+
+  describe("with a cost that flips every frame", () => {
+    it("never flips a reservation in a hold", () => {
+      const director = new FxDirector({ calls: 3, triangles: 10_000 }, false);
+      const flicker = box();
+      const pickup = director.pool("pickup", flicker);
+      director.ask(director.pool("boost", box()));
+      const drift = director.pool("drift", box());
+      director.ask(drift);
+      const seen = { pickup: [] as string[], drift: [] as string[] };
+      for (let frame = 0; frame < 3 / STEP; frame++) {
+        flicker.visible = frame % 2 === 0;
+        director.resolve(STEP);
+        seen.pickup.push(pickup.state);
+        seen.drift.push(drift.state);
+      }
+      const flips = (trace: string[]) =>
+        trace.filter((state, i) => i > 0 && state !== trace[i - 1]);
+      expect(flips(seen.pickup)).toHaveLength(0);
+      expect(flips(seen.drift)).toHaveLength(0);
+    });
+  });
+
+  describe("when reset", () => {
+    it("releases every reservation", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const pools = [director.pool("boost", box()), director.pool("drift", box())];
+      pools.forEach((pool) => director.ask(pool));
+      director.reset();
+      expect(states(pools)).toEqual(["idle", "idle"]);
     });
   });
 
@@ -312,7 +241,7 @@ describe("FxDirector", () => {
       const director = new FxDirector({ calls: 0, triangles: 0 }, false);
       const mesh = box();
       director.measure(mesh, "route");
-      director.claim("boost", box());
+      director.ask(director.pool("boost", box()));
       director.resolve();
       expect(mesh.visible).toBe(true);
       expect(mesh.parent).toBeNull();
@@ -321,24 +250,26 @@ describe("FxDirector", () => {
     it("takes nothing from the effect budget", () => {
       const director = new FxDirector({ calls: 1, triangles: BOX_TRIANGLES }, false);
       director.measure(box(), "route");
-      const boost = director.claim("boost", box());
       director.resolve();
-      expect(boost.grant.shown).toBe(true);
+      expect(director.ask(director.pool("boost", box()))).toBe(true);
     });
 
     it("is reported apart, with its own cost", () => {
       const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
       director.measure(box(), "route");
-      director.claim("boost", box(), "flame");
+      director.ask(director.pool("boost", box(), "flame"));
       director.resolve();
       const report = director.report();
       expect(report.find((entry) => entry.label === "route")).toMatchObject({
         gameplay: true,
         calls: 1,
         triangles: BOX_TRIANGLES,
-        shown: true,
       });
-      expect(report.find((entry) => entry.label === "flame")?.gameplay).toBe(false);
+      expect(report.find((entry) => entry.label === "flame")).toMatchObject({
+        gameplay: false,
+        state: "reserved",
+        fixed: { calls: 1, triangles: BOX_TRIANGLES },
+      });
     });
   });
 });

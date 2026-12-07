@@ -4,10 +4,10 @@ import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
-import type { CabFx } from "./cabFx.ts";
+import { OnsetGate, type CabFx } from "./cabFx.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { CheerPops } from "./cheerPops.ts";
-import { FxDirector, type FxClaim } from "./fxDirector.ts";
+import { FxDirector, type FxPool } from "./fxDirector.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { ShockRings } from "./shockRings.ts";
 import { SoftPoints } from "./softPoints.ts";
@@ -29,12 +29,8 @@ const LOCAL_RIBBONS = 2;
 const DUST = "#f3efe6";
 const SMOKE = "#f1eff6";
 const PICKUP_PUFF = "#c9e8d4";
-const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
-const SPARK_CAPACITY = 120;
-const SMOKE_GROWTH = 8;
-const SPARK_GROWTH = 24;
 const SPARK_DENSITY_FLOOR = 0.6;
 const SPARK_LIFE = [0.14, 0.14] as const;
 const SCRAPE_SPARKS = 28;
@@ -113,7 +109,7 @@ export class CabEffects {
   private readonly sparkScale: number;
   private readonly coins: SoftPoints;
   private readonly confettiBits: SoftPoints;
-  private readonly skids = new SkidMarks();
+  private readonly skids: SkidMarks;
   private readonly trails: SpeedTrails;
   private readonly remoteTrails: RemoteTrails;
   private readonly textures: Texture[];
@@ -121,14 +117,19 @@ export class CabEffects {
   private readonly ground: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
   private readonly tail = new Vector3();
   private readonly eyeView = { tanHalfFov: 1, aspect: 1 };
-  private readonly smokeClaim: FxClaim;
-  private readonly sparkClaim: FxClaim;
-  private readonly skidClaim: FxClaim;
-  private readonly ringClaim: FxClaim;
-  private readonly flameClaim: FxClaim;
-  private readonly trailClaim: FxClaim;
-  private readonly debrisClaim: FxClaim;
-  private readonly popClaim: FxClaim;
+  private readonly particlePool: FxPool;
+  private readonly coinPool: FxPool;
+  private readonly confettiPool: FxPool;
+  private readonly flamePool: FxPool;
+  private readonly trailPool: FxPool;
+  private readonly smokePool: FxPool;
+  private readonly sparkPool: FxPool;
+  private readonly skidPool: FxPool;
+  private readonly ringPool: FxPool;
+  private readonly debrisPool: FxPool;
+  private readonly popPool: FxPool;
+  private readonly onset = new OnsetGate();
+  private ignited = false;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
@@ -151,9 +152,8 @@ export class CabEffects {
     this.smokeScale = smokeDensity * (reducedMotion ? CALM_SMOKE : 1);
     this.sparkScale =
       Math.max(quality.vfx, SPARK_DENSITY_FLOOR) * (reducedMotion ? CALM_SPARKS : 1);
-    this.streaks = new SparkStreaks(
-      Math.ceil(SPARK_CAPACITY * Math.max(quality.vfx, SPARK_DENSITY_FLOOR)),
-    );
+    this.streaks = new SparkStreaks(quality.fxPools.sparks);
+    this.skids = new SkidMarks(quality.fxPools.skids);
     this.flame = new BoostFlame(random, reducedMotion);
     this.trails = new SpeedTrails(LOCAL_RIBBONS + REMOTE_RIBBONS, reducedMotion);
     this.remoteTrails = new RemoteTrails({
@@ -176,14 +176,14 @@ export class CabEffects {
     const star = starTexture();
     this.textures = [coin, confetti, star];
     this.rings = new ShockRings(reducedMotion);
-    this.debris = new ChunkPool(quality.vfx, random, "rock");
+    this.debris = new ChunkPool(1, random, "rock", quality.fxPools.debris);
     this.debris.mesh.visible = false;
     this.pops = new CheerPops(star, reducedMotion);
     this.smoke = new ChunkPool(
-      smokeDensity,
+      1,
       random,
       "puff",
-      SMOKE_CAPACITY,
+      quality.fxPools.smoke,
       reducedMotion,
       LEAN_PUFF[quality.name],
     );
@@ -194,20 +194,23 @@ export class CabEffects {
       gravity: 5,
       drag: 1.6,
     });
-    this.director = new FxDirector(quality.fxBudget, quality.shadowMapSize > 0);
-    this.director.watch("pickup", sparks.points, "particles");
-    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke", { rank: 0 });
-    this.sparkClaim = this.director.claim("drift", this.streaks.mesh, "sparks", { rank: 1 });
-    this.skidClaim = this.director.claim("drift", this.skids.mesh, "skids", { rank: 2 });
-    this.smokeClaim.growth = SMOKE_GROWTH * this.smoke.triangles;
-    this.sparkClaim.growth = SPARK_GROWTH * this.streaks.triangles;
-    this.flameClaim = this.director.claim("boost", this.flame.root, "flame");
-    this.trailClaim = this.director.claim("boost", this.trails.mesh, "trails");
-    this.director.claim("delivery", this.coins.points, "coins");
-    this.director.claim("delivery", this.confettiBits.points, "confetti");
-    this.ringClaim = this.director.claim("ambient", this.rings.mesh, "rings");
-    this.debrisClaim = this.director.claim("ambient", this.debris.mesh, "debris");
-    this.popClaim = this.director.claim("ambient", this.pops.points, "pops");
+    const director = new FxDirector(quality.fxBudget, quality.shadowMapSize > 0);
+    this.director = director;
+    this.coinPool = director.pool("delivery", this.coins.points, "coins", { rank: 0 });
+    this.confettiPool = director.pool("delivery", this.confettiBits.points, "confetti", {
+      rank: 1,
+    });
+    this.particlePool = director.pool("pickup", sparks.points, "particles");
+    this.flamePool = director.pool("boost", this.flame.root, "flame", { rank: 0 });
+    this.trailPool = director.pool("boost", this.trails.mesh, "trails", { rank: 1 });
+    this.smokePool = director.pool("drift", this.smoke.mesh, "smoke", { rank: 0 });
+    this.sparkPool = director.pool("drift", this.streaks.mesh, "sparks", { rank: 1 });
+    this.skidPool = director.pool("drift", this.skids.mesh, "skids", { rank: 2, lasting: true });
+    this.ringPool = director.pool("ambient", this.rings.mesh, "rings", { rank: 0 });
+    this.debrisPool = director.pool("ambient", this.debris.mesh, "debris", { rank: 1 });
+    this.popPool = director.pool("ambient", this.pops.points, "pops", { rank: 2 });
+    this.debris.admit = () => director.ask(this.debrisPool);
+    this.pops.admit = () => director.ask(this.popPool);
     this.root.add(
       this.skids.mesh,
       this.smoke.mesh,
@@ -224,6 +227,19 @@ export class CabEffects {
 
   get flamePop(): number {
     return this.flame.pop;
+  }
+
+  get boostOnset(): boolean {
+    return this.onset.fired;
+  }
+
+  get boostPending(): boolean {
+    return this.onset.pending;
+  }
+
+  ignite(fx: CabFx, dt: number): void {
+    this.ignited = true;
+    this.onset.update(fx.onset, fx.boost && this.director.ask(this.flamePool), dt);
   }
 
   get count(): number {
@@ -243,11 +259,13 @@ export class CabEffects {
     const sin = Math.sin(pose.heading);
     const at = (back: number, left: number, up: number, out: Vector3) =>
       tailPoint(pose, back, left, up, out);
-    const burning = fx.boost && this.director.wake(this.flameClaim);
+    if (!this.ignited) this.ignite(fx, dt);
+    this.ignited = false;
+    const burning = fx.boost && this.director.ask(this.flamePool);
     const trailReach = this.trailing(fx.trailReach);
-    const smoking = fx.smokeRate > 0 && this.director.wake(this.smokeClaim);
-    const sparking = fx.sparkRate > 0 && this.director.wake(this.sparkClaim);
-    const skidding = fx.skidding && this.director.wake(this.skidClaim);
+    const smoking = fx.smokeRate > 0 && this.director.ask(this.smokePool);
+    const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
+    const skidding = fx.skidding && this.director.ask(this.skidPool);
 
     for (const [wheel, side] of [
       [0, TRACK_HALF],
@@ -257,7 +275,6 @@ export class CabEffects {
       if (skidding) this.skids.mark(wheel, point.x, point.y, point.z);
       else this.skids.lift(wheel);
     }
-    if (!this.skidClaim.grant.shown) this.skids.retire(dt);
 
     this.smokeDebt = smoking ? this.smokeDebt + fx.smokeRate * this.smokeScale * dt : 0;
     while (this.smokeDebt >= 1) {
@@ -283,7 +300,7 @@ export class CabEffects {
     else this.sparkDebt = 0;
     at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!);
     at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!);
-    this.flame.update(this.exhausts, pose.heading, dt, burning, fx.onset && burning);
+    this.flame.update(this.exhausts, pose.heading, dt, burning, this.onset.fired && burning);
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
       this.dust(pose, strength);
@@ -320,11 +337,11 @@ export class CabEffects {
     this.debris.update(dt);
     this.debris.mesh.visible = this.debris.count > 0;
     this.pops.update(dt, camera.position);
-    this.arbitrate(dt);
+    this.director.resolve(dt);
   }
 
   scrape(pose: CabPoseFx, speed: number): void {
-    if (!this.director.wake(this.sparkClaim)) return;
+    if (!this.director.ask(this.sparkPool)) return;
     const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
     for (let i = 0; i < count; i++) {
       const heading = pose.heading + (this.random() - 0.5) * 2 * SCRAPE_CONE;
@@ -356,6 +373,7 @@ export class CabEffects {
   }
 
   teleported(): void {
+    this.onset.reset();
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) this.trails.release(ribbon);
     this.skids.lift(0);
     this.skids.lift(1);
@@ -371,13 +389,14 @@ export class CabEffects {
     this.pops.expire();
     this.skids.clear();
     this.teleported();
+    this.director.reset();
   }
 
   pickupBurst(x: number, y: number, z: number): void {
+    this.director.ask(this.particlePool);
     this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);
-    const puffing = this.director.wake(this.smokeClaim, "pickup");
-    if (puffing) this.lendPuffs(10 * this.smokeScale);
-    for (let i = 0; puffing && i < 10 * this.smokeScale; i++) {
+    this.director.ask(this.smokePool, "pickup");
+    for (let i = 0; i < 10 * this.smokeScale; i++) {
       const angle = (i / 10) * Math.PI * 2;
       this.puff(
         x + Math.cos(angle) * 2,
@@ -395,6 +414,8 @@ export class CabEffects {
 
   dropoffBurst(x: number, y: number, z: number): void {
     const count = Math.max(8, Math.ceil(24 * this.scale));
+    this.director.ask(this.coinPool);
+    this.director.ask(this.particlePool);
     for (let i = 0; i < count; i++) {
       const angle = this.random() * Math.PI * 2;
       const pace = 2 + this.random() * 3;
@@ -416,6 +437,7 @@ export class CabEffects {
 
   confetti(x: number, y: number, z: number, strength: number): void {
     const count = Math.ceil(90 * strength * this.scale);
+    this.director.ask(this.confettiPool);
     for (let i = 0; i < count; i++) {
       const angle = this.random() * Math.PI * 2;
       const pace = 2 + this.random() * 5;
@@ -435,6 +457,8 @@ export class CabEffects {
   }
 
   coinPop(x: number, y: number, z: number): void {
+    this.director.ask(this.coinPool);
+    this.director.ask(this.particlePool);
     this.coins.emit({
       x,
       y,
@@ -451,8 +475,7 @@ export class CabEffects {
   }
 
   debrisPuff(x: number, y: number, z: number): void {
-    if (!this.director.wake(this.smokeClaim)) return;
-    this.lendPuffs(6 * this.smokeScale);
+    if (!this.director.ask(this.smokePool)) return;
     for (let i = 0; i < 6 * this.smokeScale; i++) {
       this.puff(
         x + (this.random() - 0.5),
@@ -469,11 +492,11 @@ export class CabEffects {
   }
 
   splash(pose: CabPoseFx): void {
-    if (this.director.wake(this.ringClaim))
+    const puffing = this.director.ask(this.smokePool);
+    if (this.director.ask(this.ringPool))
       this.rings.emit(pose.x, pose.y, pose.z, SPLASH_RING, SPLASH_COLOR, 0, 0);
-    if (!this.director.wake(this.smokeClaim)) return;
+    if (!puffing) return;
     const count = Math.ceil(SPLASH_PUFFS * this.smokeScale);
-    this.lendPuffs(count);
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.4;
       const out = SPLASH_SPEED[0] + this.random() * SPLASH_SPEED[1];
@@ -506,21 +529,8 @@ export class CabEffects {
     this.root.clear();
   }
 
-  private arbitrate(dt: number): void {
-    this.director.resolve(dt);
-    this.smoke.setLimit(Math.floor(this.smokeClaim.grant.triangles / this.smoke.triangles));
-    this.streaks.setLimit(Math.floor(this.sparkClaim.grant.triangles / this.streaks.triangles));
-    this.debris.setLimit(this.debrisClaim.grant.shown ? this.debris.capacity : 0);
-    this.pops.open = this.popClaim.grant.shown;
-  }
-
-  private lendPuffs(count: number): void {
-    const lent = this.director.lend(Math.ceil(count) * this.smoke.triangles);
-    this.smoke.allow(Math.floor(lent / this.smoke.triangles));
-  }
-
   private trailing(reach: number): number {
-    return reach > 0 && this.director.wake(this.trailClaim) ? reach : 0;
+    return reach > 0 && this.director.ask(this.trailPool) ? reach : 0;
   }
 
   private emitSparks(
@@ -585,7 +595,7 @@ export class CabEffects {
   }
 
   private landing(pose: CabPoseFx, strength: number): void {
-    if (this.director.wake(this.ringClaim)) {
+    if (this.director.ask(this.ringPool)) {
       this.groundAt(pose.x, pose.y, pose.z, this.ground);
       this.rings.emit(
         pose.x,
@@ -597,7 +607,7 @@ export class CabEffects {
         this.ground.gy,
       );
     }
-    if (this.reducedMotion || !this.director.wake(this.debrisClaim)) return;
+    if (this.reducedMotion || !this.director.ask(this.debrisPool)) return;
     const count = landingChunkCount(strength, this.scale);
     const chunks: Chunk[] = [];
     for (let i = 0; i < count; i++) {
@@ -620,9 +630,8 @@ export class CabEffects {
   }
 
   private dust(pose: CabPoseFx, strength: number): void {
-    if (!this.director.wake(this.smokeClaim)) return;
+    if (!this.director.ask(this.smokePool)) return;
     const count = Math.max(LANDING_MIN_CLUMPS, Math.ceil((22 + 18 * strength) * this.smokeScale));
-    this.lendPuffs(count);
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
     for (let i = 0; i < count; i++) {

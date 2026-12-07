@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { mulberry32 } from "@taxiworld/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
+import { Particles } from "../render/particles.ts";
+import { selectQuality } from "../render/quality.ts";
+import { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { CabFxInput } from "../render/vfx/cabFx.ts";
 import { CabFeel } from "./cabFeel.ts";
 import type { LevelScene } from "./levelScene.ts";
@@ -25,7 +29,12 @@ function feelFor(reducedMotion: boolean) {
   const scene = {
     reducedMotion,
     camera: { kick },
-    effects: { teleported: vi.fn() },
+    effects: new CabEffects(
+      selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 }),
+      new Particles(undefined, mulberry32(1)),
+      mulberry32(1),
+      reducedMotion,
+    ),
     words: { hit: vi.fn() },
   } as unknown as LevelScene;
   const sound = { cue, thud: vi.fn() } as unknown as Sound;
@@ -33,6 +42,13 @@ function feelFor(reducedMotion: boolean) {
 }
 
 describe("CabFeel boost onset", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
   describe("when a dash starts", () => {
     it("kicks the camera once and whooshes", () => {
       const { feel, kick, cue } = feelFor(false);

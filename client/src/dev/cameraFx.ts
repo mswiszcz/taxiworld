@@ -22,7 +22,7 @@ import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
-import type { ClaimReport } from "../render/vfx/fxDirector.ts";
+import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
 import type { WorldView } from "../render/worldView.ts";
@@ -86,7 +86,7 @@ export interface FxContext {
 
 export interface StagedFx {
   root: Group;
-  claims(): ClaimReport[];
+  claims(): PoolReport[];
   boostGrade: number;
   count(): number;
   dispose(): void;

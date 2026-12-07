@@ -35,6 +35,7 @@ const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
 const LINES_FROM = 0.86;
 const LINES_FULL = 1.05;
+export const ONSET_WAIT_SECONDS = 0.2;
 
 function ramp(value: number, from: number, to: number): number {
   return Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -90,5 +91,31 @@ export class CabFxTracker {
     this.boostLeft = 0;
     this.wasBoosting = false;
     this.wasTurbo = false;
+  }
+}
+
+export class OnsetGate {
+  fired = false;
+  private waiting = false;
+  private waited = 0;
+
+  get pending(): boolean {
+    return this.waiting;
+  }
+
+  update(onset: boolean, granted: boolean, dt: number): void {
+    if (onset) {
+      this.waiting = true;
+      this.waited = 0;
+    } else if (this.waiting) {
+      this.waited += dt;
+    }
+    this.fired = this.waiting && (granted || this.waited >= ONSET_WAIT_SECONDS);
+    if (this.fired) this.waiting = false;
+  }
+
+  reset(): void {
+    this.fired = false;
+    this.waiting = false;
   }
 }

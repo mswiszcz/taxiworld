@@ -133,8 +133,8 @@ const between = (range: readonly [number, number], t: number): number =>
 
 export class ChunkPool {
   readonly mesh: InstancedMesh;
-  readonly capacity: number;
-  readonly triangles: number;
+  private readonly capacity: number;
+  admit: () => boolean = () => true;
   private readonly state: Float32Array;
   private readonly colors: Color[] = [];
   private alive = 0;
@@ -147,7 +147,6 @@ export class ChunkPool {
   private view: EyeView | undefined;
   private covered = 0;
   private crowd = 1;
-  private limit: number;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -174,8 +173,6 @@ export class ChunkPool {
       puff: () => roundedPuff(random, leanPuff),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
-    this.triangles = (this.geometry.index ?? this.geometry.getAttribute("position")).count / 3;
-    this.limit = this.capacity;
     this.state = new Float32Array(this.capacity * STRIDE);
     this.mesh = new InstancedMesh(this.geometry, this.material, this.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -192,22 +189,11 @@ export class ChunkPool {
     return this.alive;
   }
 
-  setLimit(limit: number): void {
-    this.limit = Math.min(this.capacity, Math.max(0, limit));
-  }
-
-  allow(extra: number): void {
-    if (this.limit === 0) return;
-    this.limit = Math.min(this.capacity, Math.max(this.limit, this.alive + extra));
-  }
-
   emit(chunks: readonly Chunk[], floor: number): void {
-    if (this.limit === 0) return;
+    if (!this.admit()) return;
     this.mesh.visible = true;
     for (const chunk of chunks) {
-      if (this.alive > this.limit || (this.alive === this.limit && this.limit < this.capacity))
-        break;
-      const slot = this.alive < this.limit ? this.alive++ : this.recycle();
+      const slot = this.alive < this.capacity ? this.alive++ : this.recycle();
       const s = this.state;
       const k = slot * STRIDE;
       s[k + X] = chunk.x;

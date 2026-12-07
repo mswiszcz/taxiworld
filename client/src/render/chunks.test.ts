@@ -240,139 +240,22 @@ describe("ChunkPool puffs", () => {
   });
 });
 
-describe("ChunkPool puff limit", () => {
-  describe("with a limit below the pool", () => {
-    it("takes no puff at the limit", () => {
-      const pool = puffPool(1, 8);
-      pool.setLimit(3);
-      pool.emit(
-        Array.from({ length: 6 }, () => puff()),
-        0,
-      );
-      pool.update(STEP);
-      expect(pool.count).toBe(3);
-    });
-
-    it("leaves a live puff alone", () => {
-      const pool = puffPool(1, 8);
-      pool.setLimit(2);
-      pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
-      pool.emit([puff({ life: 5 })], 0);
-      run(pool, 0.3);
-      expect(pool.count).toBe(1);
-    });
-  });
-
-  describe("when more room is allowed", () => {
-    it("takes a burst past the limit", () => {
-      const pool = puffPool(1, 40);
-      pool.setLimit(2);
-      pool.allow(10);
-      pool.emit(
-        Array.from({ length: 12 }, () => puff()),
-        0,
-      );
-      pool.update(STEP);
-      expect(pool.count).toBe(10);
-    });
-
-    it("counts the live puffs first", () => {
-      const pool = puffPool(1, 40);
-      pool.setLimit(5);
-      pool.emit(
-        Array.from({ length: 5 }, () => puff()),
-        0,
-      );
-      pool.allow(3);
-      pool.emit(
-        Array.from({ length: 6 }, () => puff()),
-        0,
-      );
-      pool.update(STEP);
-      expect(pool.count).toBe(8);
-    });
-
-    it("never passes the pool", () => {
-      const pool = puffPool(1, 4);
-      pool.setLimit(2);
-      pool.allow(99);
-      pool.emit(
-        Array.from({ length: 9 }, () => puff()),
-        0,
-      );
-      pool.update(STEP);
-      expect(pool.count).toBe(4);
-    });
-
-    it("does not lift a limit of zero", () => {
-      const pool = puffPool(1, 8);
-      pool.setLimit(0);
-      pool.allow(5);
-      pool.emit([puff()], 0);
-      pool.update(STEP);
-      expect(pool.count).toBe(0);
-    });
-  });
-
-  describe("with a limit at the pool", () => {
-    it("recycles the shortest-lived puff", () => {
-      const pool = puffPool(1, 2);
-      pool.emit([puff({ life: 0.1 }), puff({ life: 5 })], 0);
-      pool.emit([puff({ life: 5 })], 0);
-      run(pool, 0.3);
-      expect(pool.count).toBe(2);
-    });
-  });
-
-  describe("when the limit drops under the live count", () => {
-    it("lets the live puffs finish, none shed", () => {
-      const pool = puffPool(1, 8);
-      pool.emit(
-        [puff({ life: 5 }), puff({ life: 0.2 }), puff({ life: 4 }), puff({ life: 0.3 })],
-        0,
-      );
-      pool.update(STEP);
-      pool.setLimit(2);
-      pool.update(STEP);
-      expect(pool.count).toBe(4);
-    });
-
-    it("takes no puff while over the limit", () => {
-      const pool = puffPool(1, 8);
-      pool.emit(
-        [puff({ life: 5 }), puff({ life: 0.2 }), puff({ life: 4 }), puff({ life: 0.3 })],
-        0,
-      );
-      pool.update(STEP);
-      pool.setLimit(2);
-      pool.emit([puff({ life: 5 })], 0);
-      expect(pool.count).toBe(4);
-      pool.update(0.5);
-      expect(pool.count).toBe(2);
-      pool.emit([puff({ life: 5 })], 0);
-      pool.update(STEP);
-      expect(pool.count).toBe(2);
-    });
-  });
-
-  describe("with a limit of zero", () => {
+describe("ChunkPool gate", () => {
+  describe("when it refuses", () => {
     it("takes nothing", () => {
-      const pool = puffPool(1, 8);
-      pool.setLimit(0);
-      pool.emit([puff()], 0);
+      const pool = new ChunkPool(1, mulberry32(1));
+      pool.admit = () => false;
+      pool.emit([chunk()], 0);
       pool.update(STEP);
       expect(pool.count).toBe(0);
     });
   });
 
-  describe("with a limit above the pool", () => {
-    it("stays within the pool", () => {
-      const pool = puffPool(1, 2);
-      pool.setLimit(99);
-      pool.emit(
-        Array.from({ length: 5 }, () => puff()),
-        0,
-      );
+  describe("when it admits", () => {
+    it("takes the whole burst", () => {
+      const pool = new ChunkPool(1, mulberry32(1));
+      pool.admit = () => true;
+      pool.emit([chunk(), chunk({ x: 2 })], 0);
       pool.update(STEP);
       expect(pool.count).toBe(2);
     });
@@ -478,8 +361,10 @@ describe("selfLitFragment", () => {
 });
 
 describe("ChunkPool puff mesh", () => {
-  const trianglesOf = (lean?: boolean): number =>
-    new ChunkPool(1, mulberry32(1), "puff", 8, false, lean).triangles;
+  const trianglesOf = (lean?: boolean): number => {
+    const { geometry } = new ChunkPool(1, mulberry32(1), "puff", 8, false, lean).mesh;
+    return (geometry.index ?? geometry.getAttribute("position")).count / 3;
+  };
 
   it("has 80 faces by default", () => {
     expect(trianglesOf()).toBe(80);

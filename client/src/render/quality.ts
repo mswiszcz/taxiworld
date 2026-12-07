@@ -9,6 +9,7 @@ export interface QualityProfile {
   post: PostLevel;
   vfx: number;
   fxBudget: FxCost;
+  fxPools: FxPoolSizes;
   facadeTile: number;
   propAtlas: PropAtlasSize;
   groundTexture: number;
@@ -16,6 +17,13 @@ export interface QualityProfile {
   groundAnisotropy: number;
   skyTexture: SkyTextureSize;
   fullCabBuilds: number;
+}
+
+export interface FxPoolSizes {
+  smoke: number;
+  sparks: number;
+  skids: number;
+  debris: number;
 }
 
 export type PostLevel = "full" | "off";
@@ -38,6 +46,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     post: "full",
     vfx: 1,
     fxBudget: { calls: 14, triangles: 12_000 },
+    fxPools: { smoke: 110, sparks: 120, skids: 600, debris: 72 },
     facadeTile: 512,
     propAtlas: 1024,
     groundTexture: 1024,
@@ -55,6 +64,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     post: "off",
     vfx: 0.6,
     fxBudget: { calls: 10, triangles: 6000 },
+    fxPools: { smoke: 54, sparks: 48, skids: 300, debris: 30 },
     facadeTile: 256,
     propAtlas: 512,
     groundTexture: 512,
@@ -72,6 +82,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     post: "off",
     vfx: 0.35,
     fxBudget: { calls: 8, triangles: 3000 },
+    fxPools: { smoke: 56, sparks: 44, skids: 100, debris: 18 },
     facadeTile: 128,
     propAtlas: 256,
     groundTexture: 256,

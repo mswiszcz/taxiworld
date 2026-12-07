@@ -24,13 +24,20 @@ const cruising: CabFxInput = {
   turbo: false,
 };
 
-function drive(reducedMotion: boolean) {
+function drive(reducedMotion: boolean, budget?: { calls: number; triangles: number }) {
   const kick = vi.fn();
   const speedFeel = new SpeedFeel();
+  const quality = selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 });
+  const effects = new CabEffects(
+    budget ? { ...quality, fxBudget: budget } : quality,
+    new Particles(undefined, mulberry32(1)),
+    mulberry32(1),
+    reducedMotion,
+  );
   const scene = {
     reducedMotion,
     camera: { kick },
-    effects: { teleported: vi.fn() },
+    effects,
     words: { hit: vi.fn() },
     stage: {
       driveSpeedFeel: (share: number, boost: boolean, dt: number, reduced: boolean) => {
@@ -40,15 +47,10 @@ function drive(reducedMotion: boolean) {
     },
   } as unknown as LevelScene;
   const feel = new CabFeel(scene, { cue: vi.fn(), thud: vi.fn() } as unknown as Sound);
-  const effects = new CabEffects(
-    selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 }),
-    new Particles(undefined, mulberry32(1)),
-    mulberry32(1),
-    reducedMotion,
-  );
   const camera = new PerspectiveCamera();
   return {
     kick,
+    effects,
     step(input: CabFxInput) {
       const fx = feel.update(pose, input, DT, 0, 0);
       effects.update(pose, fx, DT, camera, 900);
@@ -142,6 +144,38 @@ describe("boost onset", () => {
       expect(seen.pop).toBe(0);
       expect(seen.cues.grade).toBe(0);
       expect(seen.blur).toBe(0);
+    });
+  });
+
+  describe("with the flame refused at the onset", () => {
+    const held = () => {
+      const run = drive(false, { calls: 2, triangles: 12_000 });
+      run.effects.dropoffBurst(0, 0, 0);
+      run.effects.confetti(0, 0, 0, 1);
+      return run;
+    };
+
+    it("holds every cue back", () => {
+      const { step, kick } = held();
+      const first = step({ ...cruising, turbo: true });
+      expect(kick).not.toHaveBeenCalled();
+      expect(first.cues.grade).toBe(0);
+      expect(first.cues.hudBoost).toBe(false);
+      expect(first.cues.speedLines).toBe(0);
+    });
+
+    it("fires them together after 0.2 s", () => {
+      const { step, kick } = held();
+      const frames = [step({ ...cruising, turbo: true })];
+      while (kick.mock.calls.length === 0 && frames.length < 60) {
+        frames.push(step({ ...cruising, turbo: true }));
+      }
+      const fired = frames.at(-1)!;
+      expect((frames.length - 1) * DT).toBeCloseTo(0.2, 1);
+      expect(fired.cues.grade).toBeGreaterThan(0);
+      expect(fired.cues.hudBoost).toBe(true);
+      expect(fired.cues.speedLines).toBe(1);
+      expect(frames.at(-2)!.cues.grade).toBe(0);
     });
   });
 });

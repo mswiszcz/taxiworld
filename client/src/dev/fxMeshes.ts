@@ -16,7 +16,7 @@ export interface MeshCost extends FxCost {
 
 function describe(object: Drawable, shadows: boolean): MeshCost {
   const cost = { calls: 0, triangles: 0 };
-  addDrawn(object, cost, shadows);
+  addDrawn(object, cost, { shadows });
   if (object instanceof Sprite) return { ...cost, name: "sprite", instances: 1 };
   const material = Array.isArray(object.material) ? object.material[0]! : object.material;
   const vertices = drawnVertices(object.geometry);
@@ -31,7 +31,7 @@ function describe(object: Drawable, shadows: boolean): MeshCost {
 
 export function fxMeshes(root: Object3D, shadows = false): MeshCost[] {
   const found: MeshCost[] = [];
-  visit(root, { calls: 0, triangles: 0 }, shadows, (object) => {
+  visit(root, { calls: 0, triangles: 0 }, { shadows }, (object) => {
     const cost = describe(object, shadows);
     if (cost.calls > 0) found.push(cost);
   });

@@ -100,7 +100,7 @@ describe("SparkStreaks", () => {
   });
 
   describe("when the pool is full", () => {
-    it("recycles the oldest spark", () => {
+    it("stays at its size", () => {
       const streaks = new SparkStreaks(3);
       for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
@@ -163,40 +163,15 @@ describe("SparkStreaks", () => {
     });
   });
 
-  describe("with a limit", () => {
-    it("takes no more sparks than the limit", () => {
-      const streaks = new SparkStreaks(10);
-      streaks.setLimit(3);
-      for (let i = 0; i < 8; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
-      streaks.update(STEP);
-      expect(streaks.count).toBe(3);
-    });
-
-    it("leaves a live spark alone", () => {
-      const streaks = new SparkStreaks(10);
-      streaks.setLimit(2);
+  describe("when full of longer-lived sparks", () => {
+    it("replaces the one with least life left", () => {
+      const streaks = new SparkStreaks(3);
       streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
       streaks.emit(0, 5, 0, 1, 0, 0, 0.1, 0);
       streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
       for (let t = 0; t < 0.3; t += STEP) streaks.update(STEP);
-      expect(streaks.count).toBe(1);
-    });
-
-    it("takes none at zero", () => {
-      const streaks = new SparkStreaks(10);
-      streaks.setLimit(0);
-      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
-      streaks.update(STEP);
-      expect(streaks.count).toBe(0);
-      expect(streaks.mesh.visible).toBe(false);
-    });
-
-    it("never exceeds the pool", () => {
-      const streaks = new SparkStreaks(2);
-      streaks.setLimit(50);
-      for (let i = 0; i < 5; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
-      streaks.update(STEP);
-      expect(streaks.count).toBe(2);
+      expect(streaks.count).toBe(3);
     });
   });
 });
