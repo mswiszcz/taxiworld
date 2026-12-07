@@ -24,10 +24,12 @@ import {
   FULL_VIEW,
   cabBox,
   markCab,
+  orbitFits,
   showroomLens,
   showroomFigureSpot,
   showroomShot,
   type CabMarks,
+  type Orbit,
   type PreviewShot,
   type SafeArea,
 } from "./showroomShots.ts";
@@ -211,12 +213,20 @@ export class GaragePreview {
     return showroomShot(this.shotFocus, this.marks, this.camera.aspect, this.safe);
   }
 
+  private wholeFits(orbit: Orbit): boolean {
+    if (this.shotFocus !== "whole" || !this.rig) return true;
+    return orbitFits(orbit, cabBox(this.rig), this.camera.aspect, this.lensSafe);
+  }
+
   private frameShot(cut: boolean): void {
     const shot = this.shot();
     if (!shot || !this.rig) return;
     if (cut) this.snapLens();
     if (this.director) this.director.aim(shot, cut);
-    else this.director = new ShowroomCamera(shot, cabBox(this.rig));
+    else {
+      this.director = new ShowroomCamera(shot, cabBox(this.rig));
+      this.director.fits = (orbit) => this.wholeFits(orbit);
+    }
     this.place();
   }
 

@@ -257,6 +257,18 @@ function place(camera: PerspectiveCamera, orbit: Orbit): void {
   camera.lookAt(orbit.target);
 }
 
+export function orbitFits(
+  orbit: Orbit,
+  subject: Box3,
+  aspect: number,
+  safe: Readonly<SafeArea> = FULL_VIEW,
+): boolean {
+  const camera = new PerspectiveCamera(SHOWROOM_FOV, aspect, NEAR, FAR);
+  showroomLens(camera, aspect, safe);
+  place(camera, orbit);
+  return insideSafeArea(camera, boxPoints(subject), safe);
+}
+
 export function showroomShot(
   focus: GarageFocus,
   cab: CabMarks,

@@ -15,7 +15,7 @@ import {
   RepeatWrapping,
   RingGeometry,
   Scene,
-  Vector4,
+  Vector3,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -146,7 +146,7 @@ export class ShowroomRoom {
 
   private surface(color: string, channel: number, metres: number, strength: number) {
     const material = this.material(color);
-    const mask = new Vector4(0, 0, 0, 0).setComponent(channel, strength * 2);
+    const mask = new Vector3(0, 0, 0).setComponent(channel, strength * 2);
     material.customProgramCacheKey = () => "garage-surface";
     material.onBeforeCompile = (shader) => {
       shader.uniforms.garagePack = this.pack;
@@ -170,7 +170,7 @@ export class ShowroomRoom {
           "#include <common>",
           `#include <common>
           uniform sampler2D garagePack;
-          uniform vec4 garageMask;
+          uniform vec3 garageMask;
           uniform float garageTile;
           varying vec3 vGaragePos;
           varying vec3 vGarageNormal;`,
@@ -182,7 +182,7 @@ export class ShowroomRoom {
           vec2 garageUv = garageAxis.y > 0.5 ? vGaragePos.xz
             : garageAxis.x > garageAxis.z ? vec2(vGaragePos.z, -vGaragePos.y)
             : vec2(vGaragePos.x, -vGaragePos.y);
-          diffuseColor.rgb *= 1.0 + dot(texture2D(garagePack, garageUv * garageTile) - 0.5, garageMask);`,
+          diffuseColor.rgb *= 1.0 + dot(texture2D(garagePack, garageUv * garageTile).rgb - 0.5, garageMask);`,
         );
     };
     return material;
