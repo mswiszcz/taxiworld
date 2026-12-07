@@ -667,6 +667,7 @@ export class Match {
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
         if (followUp.resetCombo) hud.resetCombo();
         if (followUp.toast) hud.toast(followUp.toast);
+        hud.gainTime(event.timeBonus);
         this.effectAtCab((x, y, z) => {
           this.scene?.effects.dropoffBurst(x, y, z);
           this.scene?.effects.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);

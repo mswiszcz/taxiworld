@@ -71,6 +71,11 @@ export function dropoffBreakdown({
   return { rating, rows, total: earned };
 }
 
+export function clockBonusLabel(seconds: number): string | undefined {
+  const shown = Math.round(seconds * 10) / 10;
+  return shown > 0 ? `+${shown}s` : undefined;
+}
+
 export interface QueuedCallout {
   seconds: number;
   priority: number;

@@ -122,6 +122,17 @@ Remote cabs get no impact sound or camera feedback; their bumps still show a hit
 
 On desktop the drop-off panel sits right of the cab (storyboard panel 9); on touch it is centred and scaled.
 
+### Clock bonus
+
+When the own cab's `dropoff` event carries a `timeBonus` above zero, the shift clock shows the gain (`Hud.gainTime`, called by `Match`). The event is the server's own record of the seconds it added, so nothing is guessed from the clock jumping. A shared party clock and the last fare at 0:00 carry no bonus and show nothing.
+
+| Piece | Look                                                                                                                                                                                                                                |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Punch | the clock digits start at 1.3 × and green (`--go`) and settle over 0.45 s on the overshoot curve `cubic-bezier(0.2, 1.6, 0.4, 1)`, scaling from their left edge; the green holds for the first 60 %                                 |
+| Chip  | "+7.5s" or "+3s" (`clockBonusLabel`, rounded to a tenth) in green beside the Time label, 13 px, 1.6 s: pops in over the first 12 %, holds, then fades and lifts 4 px over the last quarter. A new bonus replaces the chip in flight |
+
+The red pulse under 10 s animates the panel's opacity and the punch animates the digits' scale and colour, so both run together; the digits go back to red when the punch ends. With reduced motion the digits do not move or change colour, and the chip shows still for the same 1.6 s. The chip is hidden from screen readers: the drop-off tally already announces the time bonus.
+
 ### Speech bubbles
 
 World-anchored DOM bubbles with original, London-flavoured lines:
