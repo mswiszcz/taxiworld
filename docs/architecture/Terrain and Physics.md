@@ -96,6 +96,14 @@ Deck profile, tip to tip along each bridge way at 2 m steps (car following the d
 
 The steepest grade is the crest and the abutment ramps, around the 8 % of an ordinary London street at the 90th percentile.
 
+## Thames shore
+
+`Waterfront` (`shared/src/waterfront.ts`) is built from the through-river polygon. It holds three things the server and client both use.
+
+- **Shore edges**: each river edge, with its normal pointing to land. Edges within 0.3 m of the map bounds are dropped. `CollisionWorld` adds every edge as a zero-width shore wall (`shoreWalls` in `shared/src/physics.ts`), so the cab stops at the edge. Physics does not use `openShore`: the collider stays closed at bridge mouths. The parapet gap is drawn only on the client ([[City and Landmarks#Thames embankments and park grass]]).
+- **Apron tiles**: a 2 m grid out to 14 m from the edge. `groundAt` reads these tiles before the terrain (`physics.ts`), so the ground at the river follows the apron. Each shore end rises to its probe height, 9 m and 13 m out on land, and the rise fades to zero at a road's edge over 3 m. The probe rule is in [[City and Landmarks#Thames embankments and park grass]].
+- **Shared decks**: `decksOf` in `shared/src/bridgeDecks.ts` turns a bridge span into straight deck segments with heights and half-widths. `physics.ts` uses it for the bridge deck, and `openShore` uses it to find where the parapet is open.
+
 ## Stepping a car
 
 ```mermaid
@@ -115,7 +123,7 @@ stateDiagram-v2
 - **Ramps** are surfaces, not walls: hitting one from the side or the high end lifts the car onto it.
 - **Deep and shallow water**: each water area's polygon area is computed once when the `CollisionWorld` is built. At least `DEEP_WATER_M2` (**2000 m²**) is deep, anything smaller is shallow. Where a deep and a shallow area overlap, deep wins.
 - **Splash**: `!airborne && isSubmerged(x, y, z)` (deep water only), independent of each water body's level (St James's Park lake sits higher than the Thames).
-- **Thames embankment**: the server and client sample the same triangular paving surface at the Thames banks. A swept shoreline contact stops or deflects cabs approaching the retaining wall, including while airborne. Shoreline checks also cover displacement from walls, map bounds, cab collisions and traffic contacts. A bridge deck at the cab's elevation takes precedence at crossings. Closed water bodies keep their existing water behavior.
+- **Thames embankment**: the server and client sample the same triangular paving surface at the Thames banks ([[#Thames shore]]). A swept shoreline contact stops or deflects cabs approaching the retaining wall, including while airborne. Shoreline checks also cover displacement from walls, map bounds, cab collisions and traffic contacts. A bridge deck at the cab's elevation takes precedence at crossings. Closed water bodies keep their existing water behavior.
 - **School channel**: the Driving School channel is 504 m², so it is shallow water (`DEEP_WATER_M2`). See [[City Pipeline#Driving School level]].
 - **Wading**: grounded in shallow water (fountains, ornamental pools) the car keeps driving, its horizontal speed decays by `exp(−0.8·dt)` per tick. Full throttle still crosses a fountain; no splash, no event.
 

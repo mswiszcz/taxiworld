@@ -5,7 +5,7 @@ tags:
   - production
   - plan
 status: proposed
-updated: 2026-12-06
+updated: 2026-12-07
 baseline: main @ 3d0ca11
 ---
 
@@ -246,14 +246,16 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
 This is P1-04 and P1-08.
 
 - [ ] **6.1 Skyline.** Far towers as clean bands with hashed crowns. Outskirt height and colour variety. 2–3 stylised towers on the City bearing (ENV-20; environment T12).
-- [ ] **6.2 Waterfront.** River-wall parapet and coping, embankment lamps every 18 m, piers. Water colour moves to saturated blue `#3FA9F5` → `#1D7FD8` with a brighter crest. Physics must agree on the parapet (ENV-18, 19; environment T11).
-- [ ] **6.3 Landmarks.**
+- [ ] **6.2 Waterfront.** River-wall parapet and coping, embankment lamps every 18 m, piers. Water colour moves to saturated blue `#3FA9F5` → `#1D7FD8` with a brighter crest. Physics must agree on the parapet (ENV-18, 19; environment T11). _Partial:_ the parapet, coping, band, caps and bridge-mouth gaps, the water colour and the lamps are in; physics still uses the same shore edges, so it agrees. The lamps stand every 18 m on desktop, 30 m on phone and 51 m on low, by density. Not done: piers. The Thames wall is about 21 m above the water in every map, so no shore is low enough for one (measured in T5, see the ledger). `boat_sail` is an SF prop and is not in this work. The far bank's coping and lamps are only 2 to 4 px across the tall wall (measured in the run).
+- [x] **6.3 Landmarks.** Done: the tower, the Eye, the thicker pinnacles, 11 palace turrets on the river front and three viewpoints fed to fare routes. Elizabeth Tower is 4,130 triangles and the Eye 3,352, against 15,000 each. The viewpoints measure 22 %, 42 % and 37 % of frame height at the Close framing on desktop and phone ([[Phase 6 Review]]).
   - Elizabeth Tower: panel-grid shaft, chunkier belfry, clock bezel.
   - Parliament: turrets every 30–40 m, pinnacles twice as thick.
   - Eye: rim and spokes ×2–2.5 thicker.
   - Each ≤ 15k tris.
   - Plus 3 gameplay viewpoints where a landmark fills ≥ 8 % of frame height, fed to fare routes.
   - (ENV-21; AD-19; environment T13.)
+
+**Review:** [[Phase 6 Review]]. Item 6.3 is done and 6.2 is partial (no piers), as marked above. Awaiting your judgement on the captures and the open points in the review.
 
 ### Later (P2, after London passes P1)
 
