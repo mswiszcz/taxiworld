@@ -330,7 +330,7 @@ Limits (`WORD_LIMITS`): four words alive at once; one word per source every 0.25
 - **Reduced motion.** Full size at once, no bob, gone at the end.
 - **Screen readers.** The pickup line (`Pick up! £x fare to <destination>`) goes through the callout `aria-live` region; the drop-off callout still announces itself.
 - **Kept in the HUD.** The drop-off rating stamp, the counting breakdown rows (fare, tips, bonus, overtime, time bonus, total) and the passport line: the plate shows only the total. Mission callouts.
-- **Driving School.** Unchanged: it has no fare or HUD callout, and its ring and "Drop-off" beacon label already mark the stops.
+- **Driving School.** Unchanged: it has no fare or HUD callout, and its ring and DROP-OFF / DRIVING SCHOOL beacon label already mark the stops.
 - **Dev staging.** `&fx=pickup` and `&fx=dropoff` show the plate held 0.8 s after its pop.
 
 ## Passport

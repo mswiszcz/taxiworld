@@ -188,4 +188,13 @@ Lead calls (2026-12-07):
 
 ## Closed
 
-Closed 2026-12-07. All tasks merged; full gate passed on `b015a6e3` (the merge with main `a2a9c190`). Squash-merged to main at the user's request. Open for the user: ETC1S or UASTC for the prop atlas; city packs baked before this change serve the old buildings until `npm run citybake` is re-run; two school beacon defects in `lessonMarkers.ts` (label reads DROP-OFF twice, blank white flag).
+Closed 2026-12-07. All tasks merged; full gate passed on `b015a6e3` (the merge with main `a2a9c190`). Squash-merged to main at the user's request. Open for the user: city packs baked before this change serve the old buildings until `npm run citybake` is re-run.
+
+## Follow-ups (2026-12-07)
+
+Both items the close left open are done.
+
+- **Prop atlas encoding.** The desktop 1024 atlas is UASTC (`ktx2.sh color-uastc`); 512 and 256 stay ETC1S. Branch `sf2-props` at `a315c392`, after the prop surface commit `0b06dc7c`. Details in [[Textures#Prop atlas surfaces]] and [[Textures#KTX2 encoding]].
+- **Prop surfaces.** Eight Codex tiles (`wood_grain`, `barrel_staves`, `cast_iron`, `painted_steel`, `canvas`, `cast_stone`, `bark`, `chalkboard`) are projected into the baked colour of each prop role, in `prop_atlas.py` (`SURFACES`, `PROP_SURFACES`). Same layout and UVs. Commit `0b06dc7c`.
+- **School beacon label.** The lesson beacon read DROP-OFF twice. `lessonMarkers.ts` now passes `SCHOOL_NAME = "Driving School"` to `dropoffLabel`, so the label reads DROP-OFF / DRIVING SCHOOL. Commit `354b5a9e`.
+- **School beacon flag.** The blank white flag was the chequered flag on the shared `DestinationBeacon`, so it hit every beacon. `markerGeometry.ts` assumed four vertices per box face, but the cloth box has six width segments. `frontVertices()` now reads the box groups 4 and 5 through the index buffer. Commit `0598d994`, with the merge `b9843975`.
