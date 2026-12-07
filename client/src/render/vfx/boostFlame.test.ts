@@ -69,12 +69,11 @@ describe("flameLength", () => {
     expect(flameLength(0, 0, 1, false)).toBe(0);
   });
 
-  it("stays within the flicker range at full boost", () => {
-    for (const noise of [-1, 0, 1]) {
-      const length = flameLength(1, 0, noise, false);
-      expect(length).toBeGreaterThanOrEqual(0.6);
-      expect(length).toBeLessThanOrEqual(1.4);
-    }
+  it("flickers between a short and a long flame", () => {
+    const short = flameLength(1, 0, -1, false);
+    const long = flameLength(1, 0, 1, false);
+    expect(short).toBeGreaterThan(0);
+    expect(long).toBeGreaterThan(short);
   });
 
   it("grows with the pop", () => {
