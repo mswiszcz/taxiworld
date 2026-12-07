@@ -58,7 +58,6 @@ PALETTE = {
     "river_blue": ("#1D7FD8", 0.6),
     "wing_grey": ("#C3CCD6", 0.8),
     "black": ("#1B1B1F", 0.7),
-    "cone_orange": ("#FF6A00", 0.6),
     "hoarding": ("#5B2BC2", 0.8),
     "phone_glass": ("#8FA9BA", 0.3),
     "bench_wood": ("#C8742A", 0.7),
@@ -497,38 +496,6 @@ def hot_dog(face):
     return parts
 
 
-def striped_board(name, length, height, z, depth, stripes, offset=0):
-    width = length / stripes
-    return [
-        block(f"{name}{i}", (depth, width, height), (0, -length / 2 + width * (i + 0.5), z), "red" if (i + offset) % 2 == 0 else "white")
-        for i in range(stripes)
-    ]
-
-
-def road_barrier():
-    parts = striped_board("top", 2.0, 0.26, 1.02, 0.05, 8) + striped_board("low", 2.0, 0.18, 0.5, 0.05, 8, 1)
-    for y in (-0.82, 0.82):
-        parts += [
-            block(f"post{y}", (0.07, 0.07, 1.12), (0, y, 0.6), "white"),
-            block(f"foot{y}", (0.7, 0.16, 0.12), (0, y, 0.06), "black"),
-        ]
-    parts += [
-        cylinder("lamp_stem", 0.025, 0.12, (0, 0.82, 1.15), M("black"), segments=6),
-        cylinder("lamp", 0.07, 0.1, (0, 0.82, 1.26), M("glow"), segments=8),
-    ]
-    return join("road_barrier", parts)
-
-
-def traffic_cone():
-    parts = [
-        block("base", (0.46, 0.46, 0.05), (0, 0, 0.025), "black"),
-        cylinder("lower", 0.17, 0.3, (0, 0, 0.05), M("cone_orange"), segments=10, top_radius=0.125),
-        cylinder("band", 0.126, 0.14, (0, 0, 0.35), M("white"), segments=10, top_radius=0.095),
-        cylinder("upper", 0.095, 0.24, (0, 0, 0.49), M("cone_orange"), segments=10, top_radius=0.03),
-    ]
-    return join("traffic_cone", parts)
-
-
 def sign_text(body, size, at):
     curve = bpy.data.curves.new("text", type="FONT")
     curve.body = body
@@ -834,8 +801,6 @@ HIGH = {
 }
 
 MODELS = {
-    "road_barrier": (road_barrier, (4.0, 1.8, 0.6)),
-    "traffic_cone": (traffic_cone, (2.0, 0.9, 0.4)),
     "road_closed_sign": (road_closed_sign, (4.0, 1.8, 1.0)),
     "hoarding_panel": (hoarding_panel, (6.0, 2.4, 1.2)),
     "boat_tour": (boat_tour, (34, 11, 1.2)),
@@ -845,7 +810,7 @@ MODELS = {
 
 SHEETS = {
     "water": ["gull", "boat_small", "boat_tour"],
-    "closure": ["hoarding_panel", "road_barrier", "road_closed_sign", "traffic_cone"],
+    "closure": ["hoarding_panel", "road_closed_sign"],
 }
 
 

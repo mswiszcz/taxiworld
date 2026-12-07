@@ -245,9 +245,7 @@
         "boat_tour.glb",
         "gull.glb",
         "hoarding_panel.glb",
-        "road_barrier.glb",
-        "road_closed_sign.glb",
-        "traffic_cone.glb"
+        "road_closed_sign.glb"
       ],
       "trisPerRoot": 800
     },
@@ -270,6 +268,10 @@
     "pack rail": {
       "assets": ["guard_rail.glb"],
       "trisPerRoot": 260
+    },
+    "pack closure": {
+      "assets": ["road_barrier.glb", "traffic_cone.glb"],
+      "trisPerRoot": 500
     },
     "pack tree": {
       "assets": ["tree_autumn.glb", "tree_round.glb", "tree_small.glb", "tree_tall.glb"],

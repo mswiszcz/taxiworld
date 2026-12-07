@@ -1,4 +1,4 @@
-import { Group, type Object3D } from "three";
+import { Group, type Object3D, type Texture } from "three";
 import type { Shortcut, ShortcutGate, Vec2 } from "@taxiworld/shared";
 import { Cones, type PlacedCone } from "./cones.ts";
 
@@ -37,9 +37,10 @@ export class ShortcutMarkers {
     shortcuts: readonly Shortcut[],
     height: Height,
     models: ReadonlyMap<string, Object3D>,
+    packAtlas: Texture,
     shadows: boolean,
   ) {
-    this.cones = new Cones(this.root, models, shadows);
+    this.cones = new Cones(this.root, models, packAtlas, shadows);
     this.cones.draw(shortcutPosts(shortcuts, height));
   }
 

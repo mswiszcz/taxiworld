@@ -1,4 +1,11 @@
-import { Matrix4, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry } from "three";
+import {
+  Matrix4,
+  MeshStandardMaterial,
+  Quaternion,
+  Vector3,
+  type BufferGeometry,
+  type Texture,
+} from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   blockadeSpan,
@@ -43,6 +50,10 @@ export function closureMaterial(): MeshStandardMaterial {
   return withVertexAo(
     new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true }),
   );
+}
+
+export function atlasMaterial(map: Texture): MeshStandardMaterial {
+  return withVertexAo(new MeshStandardMaterial({ map, roughness: 0.7, flatShading: true }));
 }
 
 const along = (a: Vec2, b: Vec2, t: number, out = 0, heading = 0): Vec2 => [

@@ -1,6 +1,15 @@
 import type { Shortcut, ShortcutGate, Vec2 } from "@taxiworld/shared";
+import {
+  BoxGeometry,
+  Group,
+  InstancedMesh,
+  Mesh,
+  MeshStandardMaterial,
+  Texture,
+  type Object3D,
+} from "three";
 import { describe, expect, it } from "vitest";
-import { shortcutPosts } from "./shortcutMarkers.ts";
+import { ShortcutMarkers, shortcutPosts } from "./shortcutMarkers.ts";
 
 const height = (x: number, y: number): number => x / 100 + y / 10;
 
@@ -81,5 +90,26 @@ describe("shortcutPosts", () => {
         [0, 0, 5],
       ]);
     });
+  });
+});
+
+describe("ShortcutMarkers", () => {
+  it("draws its cones from the pack atlas", () => {
+    const atlas = new Texture();
+    const cone = new Group().add(new Mesh(new BoxGeometry(), new MeshStandardMaterial()));
+    const markers = new ShortcutMarkers(
+      [dash],
+      height,
+      new Map([["traffic_cone", cone]]),
+      atlas,
+      false,
+    );
+    const layers: Object3D[] = [];
+    markers.root.traverse((object) => {
+      if (object instanceof InstancedMesh) layers.push(object);
+    });
+    expect(
+      layers.map((layer) => ((layer as InstancedMesh).material as MeshStandardMaterial).map),
+    ).toEqual([atlas]);
   });
 });

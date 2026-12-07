@@ -78,6 +78,8 @@ PROPS = {
     "bush": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_03.fbx"),), (1.05, 1.05, 0.7), True),
     "hedge": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_Fence.fbx"),), (0.44, 1.0, 1.0), True),
     "guard_rail": Prop((Part("Props/City/SM_Props_Street_Barrier_01.fbx"),), (0.775, 1.0, 1.0)),
+    "road_barrier": Prop((Part("Props/Road/SM_Envr_Road_Props_Barrier_03.fbx", turn=1),), (1.0, 1.053, 1.0)),
+    "traffic_cone": Prop((Part("Props/Road/SM_Envr_Road_Props_Cone_Small.fbx"),), (0.95, 0.95, 1.6)),
 }
 ACCENTED = {"parasol"}
 """Props whose red faces move to the white swatch with `_tint` 1, so the instance tint picks their accent colour."""
