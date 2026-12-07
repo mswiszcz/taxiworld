@@ -1,3 +1,4 @@
+import { uvRect } from "./decalLayout.ts";
 import { describe, expect, it } from "vitest";
 import {
   Color,
@@ -33,6 +34,7 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
+import { DORMER_RISE } from "./roofKit/dormers.ts";
 import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { checkPieces, type Invariant } from "./buildings/check.ts";
 import { drawCity } from "./buildings/checkCity.ts";
@@ -229,8 +231,12 @@ const cityOf = (...buildings: Building[]): CityFixture => ({ ...emptyCity, build
 const bare: BuildingDecor = {
   detail: {
     cornices: false,
+    ledges: "shelf" as const,
     awnings: false,
     roofDetail: false,
+    chimneys: 0,
+    dormers: false,
+    projections: "none" as const,
     roadSpan: ROAD_SPAN,
     waterfront: "full",
   },
@@ -254,7 +260,7 @@ describe("buildCityGeometry", () => {
 
     it("emits walls, roof and edge, no floor", () => {
       const total = buildingChunks.reduce((sum, chunk) => sum + triangles(chunk), 0);
-      expect(total).toBe(110);
+      expect(total).toBe(158);
     });
 
     it("maps north to negative z", () => {
@@ -391,8 +397,12 @@ describe("buildCityGeometry", () => {
     };
     const detail: CityDetail = {
       cornices: false,
+      ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
+      chimneys: 0,
+      dormers: false,
+      projections: "none" as const,
       roadSpan: ROAD_SPAN,
       waterfront: "full",
     };
@@ -412,8 +422,12 @@ describe("buildCityGeometry", () => {
     )!;
     const detail: CityDetail = {
       cornices: false,
+      ledges: "shelf" as const,
       awnings: true,
       roofDetail: false,
+      chimneys: 0,
+      dormers: false,
+      projections: "none" as const,
       roadSpan: ROAD_SPAN,
       waterfront: "full",
     };
@@ -682,6 +696,62 @@ describe("buildCityGeometry", () => {
         .filter(([, , z]) => z > -100)
         .map(([x, y]) => y - x * 0.1);
       for (const lift of lifts) expect(lift).toBeCloseTo(ROAD_LIFT.major + MARKING_LIFT, 4);
+    });
+
+    describe("with the decal atlas uvs", () => {
+      const markings = geometry.markings!;
+      const uv = markings.getAttribute("uv");
+      const solid = uvRect("solid");
+      const inSolid = (i: number) =>
+        uv.getX(i) >= solid.u0 &&
+        uv.getX(i) <= solid.u1 &&
+        uv.getY(i) >= solid.v0 &&
+        uv.getY(i) <= solid.v1;
+      const triangles = Array.from({ length: markings.index!.count / 3 }, (_, t) =>
+        [0, 1, 2].map((k) => markings.index!.getX(t * 3 + k)),
+      );
+
+      it("gives every marking vertex a uv inside the atlas", () => {
+        expect(uv.count).toBe(markings.getAttribute("position").count);
+        for (let i = 0; i < uv.count; i++) {
+          expect(uv.getX(i)).toBeGreaterThanOrEqual(0);
+          expect(uv.getX(i)).toBeLessThanOrEqual(1);
+          expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
+          expect(uv.getY(i)).toBeLessThanOrEqual(1);
+        }
+      });
+
+      it("points plain strips at the solid cell", () => {
+        const solidVertices = triangles.filter((corners) => corners.every(inSolid));
+        expect(solidVertices.length).toBeGreaterThan(0);
+        for (const corners of triangles) {
+          expect(corners.every(inSolid) || corners.every((i) => !inSolid(i))).toBe(true);
+        }
+      });
+
+      it("cuts art decals into pieces of at most 3 m", () => {
+        const position = markings.getAttribute("position");
+        const art = triangles.filter((corners) => !corners.some(inSolid));
+        expect(art.length).toBeGreaterThan(0);
+        for (const [a, b, c] of art) {
+          for (const [p, q] of [
+            [a, b],
+            [b, c],
+            [c, a],
+          ] as const) {
+            const length = Math.hypot(
+              position.getX(p!) - position.getX(q!),
+              position.getZ(p!) - position.getZ(q!),
+            );
+            expect(length).toBeLessThanOrEqual(3);
+          }
+        }
+      });
+    });
+
+    it("faces decal quads up", () => {
+      const normal = geometry.markings!.getAttribute("normal");
+      for (let i = 0; i < normal.count; i++) expect(normal.getY(i)).toBeGreaterThan(0.9);
     });
 
     it("keeps bridges out of road ribbons", () => {
@@ -1131,8 +1201,12 @@ describe("buildCityGeometry", () => {
       it("still trims the roof edge", () => {
         const detail: CityDetail = {
           cornices: true,
+          ledges: "shelf" as const,
           awnings: true,
           roofDetail: false,
+          chimneys: 0,
+          dormers: false,
+          projections: "none" as const,
           roadSpan: ROAD_SPAN,
           waterfront: "full",
         };
@@ -1332,8 +1406,12 @@ describe("buildCityGeometry", () => {
           {
             detail: {
               cornices: true,
+              ledges: "shelf" as const,
               awnings: false,
               roofDetail: false,
+              chimneys: 0,
+              dormers: false,
+              projections: "none" as const,
               roadSpan: ROAD_SPAN,
               waterfront: "full",
             },
@@ -1450,6 +1528,137 @@ describe("buildCityGeometry", () => {
           expect(coping).toEqual([]);
         });
       });
+
+      describe("with gable copings", () => {
+        const footprint = roofed("pitched", WALL_SURFACE.slate);
+        const [x, y] = footprint[0]!;
+        const drawn = (city: CityFixture, surface = flat) => {
+          const input = drawCity(city, surface);
+          const { pieces } = input;
+          const heights = (building: number, kind: string) =>
+            pieces
+              .filter((piece) => piece.building === building && piece.kind === kind)
+              .flatMap(({ geometry }) => vertices(geometry).map(([, h]) => h));
+          return { input, pieces, heights };
+        };
+
+        describe("without a neighbour", () => {
+          it("copes the whole rake", () => {
+            const { heights } = drawn(cityOf({ height: 7, base: 0, footprint, party: [0] }));
+            const roof = heights(0, "roof");
+            const coping = heights(0, "gableCoping");
+            expect(Math.min(...coping)).toBeCloseTo(eavesOf(house(footprint, [0])));
+            expect(Math.max(...coping)).toBeCloseTo(Math.max(...roof) + 0.08);
+          });
+        });
+
+        describe("with a neighbour up to half the rake", () => {
+          const low = styledFootprint(
+            "brick",
+            9,
+            (i): Vec2[] => [
+              [x - i * 0.01, y - 8],
+              [x + 8, y - 8],
+              [x + 8, y],
+              [x - i * 0.01, y],
+            ],
+            (style) => style.roofShape === "flat",
+          );
+          const { heights } = drawn(
+            cityOf(
+              { height: 7, base: 0, footprint, party: [0] },
+              { height: 9, base: 0, footprint: low },
+            ),
+          );
+          const top = Math.max(...heights(1, "body"), ...heights(1, "parapet"));
+          const coping = heights(0, "gableCoping");
+
+          it("copes only the rake above it", () => {
+            expect(top).toBeGreaterThan(eavesOf(house(footprint, [0])));
+            expect(coping.length).toBeGreaterThan(0);
+            expect(Math.min(...coping)).toBeGreaterThanOrEqual(top + 0.08 - 1e-4);
+          });
+        });
+
+        describe("with terrace slices on a slope", () => {
+          const hill: CitySurface = { ...flat, surfaceHeight: (px) => px * 0.25 };
+          const long = styledFootprint(
+            "brick",
+            9,
+            (i): Vec2[] => [
+              [i * 40, 0],
+              [i * 40 + 24, 0],
+              [i * 40 + 24, 8],
+              [i * 40, 8],
+            ],
+            (style) => style.roofShape === "pitched",
+          );
+          const city: CityFixture = {
+            ...emptyCity,
+            buildings: [{ height: 9, base: 0, footprint: long }],
+            roads: [
+              {
+                kind: "major",
+                width: 8,
+                bridge: false,
+                points: [
+                  [long[0]![0] - 10, -5],
+                  [long[0]![0] + 34, -5],
+                ],
+              },
+            ],
+          };
+          const { input, pieces } = drawn(city, hill);
+
+          it("copes every downhill gable", () => {
+            const lines = (kind: string) =>
+              new Set(
+                pieces
+                  .filter((piece) => piece.kind === kind)
+                  .map(({ geometry }) => {
+                    const xs = vertices(geometry).map(([px]) => px);
+                    return Math.round(xs.reduce((sum, px) => sum + px, 0) / xs.length);
+                  }),
+              );
+            expect(lines("roof").size).toBeGreaterThan(2);
+            expect(lines("gableCoping").size).toBe(lines("roof").size - 1);
+          });
+
+          it("buries no coping in a sibling", () => {
+            const defects = checkPieces(input).filter((defect) => defect.kind === "gableCoping");
+            expect(defects).toEqual([]);
+          });
+        });
+
+        describe("with a slanted corner at the rake end", () => {
+          const corner: Vec2[] = [
+            [0.04, 22.47],
+            [7.18, 11.46],
+            [7.93, 10.43],
+            [11.13, 12.13],
+            [19.43, 0.04],
+            [24.06, 3.32],
+            [15.56, 15.12],
+            [16.36, 15.72],
+            [8.07, 27.47],
+          ];
+          const notched = styledFootprint(
+            "brick",
+            7,
+            (i) => corner.map(([px, py]): Vec2 => [px + i * 40, py]),
+            (style) => style.roofShape === "mansard",
+          );
+          const { input, heights } = drawn(
+            cityOf({ height: 7, base: 0, footprint: notched, party: [0] }),
+          );
+
+          it("trims the coping out of the roof", () => {
+            expect(heights(0, "gableCoping").length).toBeGreaterThan(0);
+            const defects = checkPieces(input).filter((defect) => defect.kind === "gableCoping");
+            expect(defects).toEqual([]);
+          });
+        });
+      });
     });
   });
 
@@ -1473,7 +1682,7 @@ describe("buildCityGeometry", () => {
       45,
     ];
     const lowDetail: BuildingDecor = { detail: { ...bare.detail!, roadSpan: 5 } };
-    const phone: BuildingDecor = { detail: { ...FULL_DETAIL, roofDetail: false } };
+    const phone: BuildingDecor = { detail: { ...FULL_DETAIL, roofDetail: false, chimneys: 0 } };
 
     for (const [name, footprint] of [
       ["corniced", brick],
@@ -1517,6 +1726,31 @@ describe("buildCityGeometry", () => {
           );
         });
         expect(blanked).toEqual([]);
+      });
+    });
+
+    describe("with a landmark model beside it", () => {
+      it("starts the rows above the model", () => {
+        const [footprint, height] = brick;
+        const walls: BufferGeometry[] = [];
+        buildCityGeometry(pair([footprint, height], 9), flat, {
+          hidden: new Set([1]),
+          record: (building, piece) => {
+            if (building === 0 && piece.kind === "body") walls.push(piece.geometry);
+          },
+        });
+        const bands = walls.flatMap((geometry) => {
+          const position = geometry.getAttribute("position");
+          const facade = geometry.getAttribute("facade");
+          return Array.from({ length: position.count / 3 }, (_, k) => k * 3)
+            .filter((i) => [0, 1, 2].every((v) => position.getX(i + v) > 9.9))
+            .map((i) => readGroundBand(facade.getY(i)));
+        });
+        expect(bands.length).toBeGreaterThan(0);
+        for (const band of bands) {
+          expect(band.kind).toBe("blank");
+          if (band.kind === "blank") expect(band.below).toBeGreaterThan(9);
+        }
       });
     });
 
@@ -2168,5 +2402,289 @@ describe("Pass 2 road, plaza, and bridge fixes", () => {
     );
     expect(roadVerts.some(([x]) => x > 42)).toBe(true);
     expect(roadVerts.some(([x]) => x < -2)).toBe(true);
+  });
+});
+
+describe("storey ledges", () => {
+  const ledgeTris = (roadY: number) => {
+    const road = {
+      kind: "minor" as const,
+      width: 8,
+      bridge: false,
+      points: [
+        [-40, roadY],
+        [50, roadY],
+      ] as Vec2[],
+    };
+    let tris = 0;
+    buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ height: 15, base: 0, footprint: square(0, 0, 10) }],
+        roads: [road],
+      },
+      flat,
+      {
+        record: (_, piece) => {
+          if (piece.kind === "ledge") tris += piece.geometry.getAttribute("position").count / 3;
+        },
+      },
+    );
+    return tris;
+  };
+
+  describe("with a wall behind a wide pavement", () => {
+    it("still draws its ledges", () => {
+      expect(ledgeTris(-13)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("without a street in reach", () => {
+    it("draws none", () => {
+      expect(ledgeTris(-40)).toBe(0);
+    });
+  });
+});
+
+describe("mansard dormers", () => {
+  const footprint = styledFootprint(
+    "brick",
+    12,
+    (i) => square(i * 37, 10, 12),
+    (style) => style.roofShape === "mansard",
+  );
+  const x = footprint[0]![0];
+  const streetCity = (height: number): CityFixture => ({
+    ...emptyCity,
+    buildings: [{ height, base: 0, footprint }],
+    roads: [
+      {
+        kind: "minor",
+        width: 8,
+        bridge: false,
+        points: [
+          [x - 20, 4],
+          [x + 32, 4],
+        ],
+      },
+    ],
+  });
+  const dormerFaces = (height: number, decor?: BuildingDecor) => {
+    const geometry = buildCityGeometry(streetCity(height), flat, decor).buildingChunks[0]!;
+    const facade = geometry.getAttribute("facade");
+    return faces(geometry).filter((_, f) => facade.getX(3 * f) === ATLAS_ROWS.dormer);
+  };
+  const dormers = dormerFaces(12);
+
+  it("puts the dormer row on the street slopes", () => {
+    expect(dormers.some(({ normal }) => normal.z > 0.3)).toBe(true);
+  });
+
+  it("keeps the back slope plain", () => {
+    for (const { normal } of dormers) expect(normal.z).toBeGreaterThan(-0.3);
+  });
+
+  it("lays the dormers on the slope", () => {
+    for (const { normal } of dormers) {
+      expect(normal.y).toBeGreaterThan(0.2);
+      expect(normal.y).toBeLessThan(0.95);
+    }
+  });
+
+  it("aligns the dormer bays to the window bays", () => {
+    for (const { uvs } of dormers)
+      for (const [u] of uvs) expect(u / 4 - Math.round(u / 4)).toBeCloseTo(0, 0);
+  });
+
+  describe("with eaves above the dormer cut", () => {
+    it("leaves the slopes plain", () => {
+      expect(dormerFaces(DORMER_RISE + 1)).toEqual([]);
+    });
+  });
+
+  describe("with a terrace stepping up a hill", () => {
+    const ring = (i: number): Vec2[] => [
+      [i * 997, 10],
+      [i * 997 + 60, 10],
+      [i * 997 + 60, 22],
+      [i * 997, 22],
+    ];
+    const hill = styledFootprint("brick", 12, ring, (style) => style.roofShape === "mansard");
+    const x0 = hill[0]![0];
+    const slope: CitySurface = { ...flat, surfaceHeight: (px) => Math.max(0, px - x0) * 0.6 };
+    const geometry = buildCityGeometry(
+      {
+        ...emptyCity,
+        buildings: [{ height: 12, base: 0, footprint: hill }],
+        roads: [
+          {
+            kind: "minor",
+            width: 8,
+            bridge: false,
+            points: [
+              [x0 - 20, 4],
+              [x0 + 80, 4],
+            ],
+          },
+        ],
+      },
+      slope,
+    ).buildingChunks[0]!;
+    const facade = geometry.getAttribute("facade");
+    const eaves = faces(geometry)
+      .filter((_, f) => facade.getX(3 * f) === ATLAS_ROWS.dormer)
+      .map(({ points }) => Math.min(...points.map((p) => p.y)));
+
+    it("dresses the low steps", () => {
+      expect(eaves.length).toBeGreaterThan(0);
+    });
+
+    it("leaves steps above the cut plain", () => {
+      for (const eave of eaves) expect(eave).toBeLessThanOrEqual(DORMER_RISE);
+    });
+  });
+
+  describe("without dormers in the profile", () => {
+    it("leaves the slopes plain", () => {
+      expect(dormerFaces(12, { detail: { ...FULL_DETAIL, dormers: false } })).toEqual([]);
+    });
+  });
+});
+
+const terrace = (x: number, y: number, width: number, depth: number): Vec2[] => [
+  [x, y],
+  [x + width, y],
+  [x + width, y + depth],
+  [x, y + depth],
+];
+
+describe("pilasters on undercroft slices", () => {
+  const bridge = {
+    kind: "major" as const,
+    width: 40,
+    bridge: true,
+    points: [
+      [-80, 218],
+      [80, 218],
+    ] as Vec2[],
+  };
+  const street = {
+    kind: "minor" as const,
+    width: 6,
+    bridge: false,
+    points: [
+      [-70, 204],
+      [70, 204],
+    ] as Vec2[],
+  };
+  const house = {
+    base: 0,
+    height: 15,
+    footprint: styledFootprint("brick", 15, (i) => terrace(-60 + i * 0.01, 208, 120, 20)),
+  };
+  const pilasters = (roads: CityFixture["roads"]) => {
+    let count = 0;
+    buildCityGeometry({ ...cityOf(house), roads }, slope, {
+      detail: FULL_DETAIL,
+      record: (_, { kind }) => {
+        if (kind === "pilaster") count++;
+      },
+    });
+    return count;
+  };
+
+  it("stands them on the same house in the open", () => {
+    expect(pilasters([street])).toBeGreaterThan(0);
+  });
+
+  it("stands none on the house under a bridge deck", () => {
+    expect(pilasters([street, bridge])).toBe(0);
+  });
+});
+
+describe("crossings inside plazas", () => {
+  const road = (points: Vec2[]) => ({
+    kind: "minor" as const,
+    width: 8,
+    bridge: false,
+    points,
+  });
+  const crossings = (at: number, plaza: boolean) =>
+    buildCityGeometry(
+      {
+        ...emptyCity,
+        areas: plaza ? [{ kind: "plaza", polygon: square(at - 70, -70, 140) }] : [],
+        roads: [
+          road([
+            [at - 60, 0],
+            [at, 0],
+            [at + 60, 0],
+          ]),
+          road([
+            [at, -60],
+            [at, 0],
+            [at, 60],
+          ]),
+        ],
+      },
+      flat,
+    ).crossings;
+  const at = Array.from({ length: 60 }, (_, k) => k * 10 + 300).find(
+    (x) => crossings(x, false).length > 0,
+  )!;
+
+  it("keeps the painted zebras in the open", () => {
+    expect(crossings(at, false).length).toBeGreaterThan(0);
+  });
+
+  it("drops the zebras the plaza covers", () => {
+    expect(crossings(at, true)).toEqual([]);
+  });
+});
+
+describe("chimney shares", () => {
+  const row = Array.from({ length: 16 }, (_, k) => ({
+    height: 12,
+    base: 0,
+    footprint: styledFootprint("brick", 12, (i) => square(k * 40 + i * 997, 0, 12)),
+  }));
+  const stacks = (chimneys: number) => {
+    const centres: string[] = [];
+    buildCityGeometry(cityOf(...row), flat, {
+      detail: { ...FULL_DETAIL, chimneys },
+      record: (_, { kind, geometry }) => {
+        if (kind !== "chimney") return;
+        geometry.computeBoundingBox();
+        const centre = geometry.boundingBox!.getCenter(new Vector3());
+        centres.push(
+          centre
+            .toArray()
+            .map((c) => c.toFixed(3))
+            .join(),
+        );
+      },
+    });
+    return centres;
+  };
+  const all = stacks(1);
+
+  it("stands two stacks per house at full share", () => {
+    expect(all).toHaveLength(32);
+  });
+
+  describe("with a lower share", () => {
+    const some = stacks(0.2);
+
+    it("drops stacks without moving the rest", () => {
+      expect(some.length).toBeGreaterThan(0);
+      expect(some.length).toBeLessThan(all.length);
+      for (const centre of some) expect(all).toContain(centre);
+    });
+  });
+
+  describe("with no share", () => {
+    it("stands none", () => {
+      expect(stacks(0)).toEqual([]);
+    });
   });
 });

@@ -92,9 +92,14 @@ describe("horizonSilhouettes", () => {
   });
 });
 
-const DESKTOP: RooflineDetail = { cornices: true, roofShapes: true, roofDetail: true };
-const PHONE: RooflineDetail = { cornices: true, roofShapes: true, roofDetail: false };
-const LOW: RooflineDetail = { cornices: true, roofShapes: false, roofDetail: false };
+const DESKTOP: RooflineDetail = {
+  cornices: true,
+  roofShapes: true,
+  roofDetail: true,
+  chimneys: 1,
+};
+const PHONE: RooflineDetail = { cornices: true, roofShapes: true, roofDetail: false, chimneys: 0 };
+const LOW: RooflineDetail = { cornices: true, roofShapes: false, roofDetail: false, chimneys: 0 };
 const flat = () => 0;
 const ring = ({ minX, minY, maxX, maxY }: Rect): Vec2[] => [
   [minX, minY],

@@ -8,7 +8,7 @@ import { toScene } from "./coords.ts";
 import { Spring, type SpringSettings } from "./suspension.ts";
 
 const AIR_LOOK_LIFT = 1.4;
-const BASE_FOV = 50;
+export const BASE_FOV = 50;
 const MAX_FOV = 56;
 const KICK_FOV = 9;
 const KICK_DECAY = 3.5;

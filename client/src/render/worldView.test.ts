@@ -115,7 +115,11 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
   };
 }
 
-const NO_STREET_PROPS = new PropGrid([], () => 0);
+const NO_STREET_PROPS = new PropGrid(
+  [],
+  () => 0,
+  () => 1,
+);
 
 function view(city: CityData = CITY, streetProps = NO_STREET_PROPS): WorldView {
   return new WorldView(
@@ -402,7 +406,11 @@ describe("WorldView street obstacles", () => {
     else bins.push({ kind: "bin", position: [x, y], heading: 0 });
   }
   const city: CityData = { ...CITY, props: bins };
-  const grid = new PropGrid(benches, () => 0);
+  const grid = new PropGrid(
+    benches,
+    () => 0,
+    () => 1,
+  );
   const solids = [
     ...benches.map(({ position }) => ({ position, radius: PROP_BODIES.bench.hitRadius })),
     ...bins.map(({ position }) => ({ position, radius: SMASHABLE_RADIUS.bin })),
@@ -437,7 +445,11 @@ describe("WorldView street obstacles", () => {
     it("stands the customer on the other kerb", () => {
       const stop = customer(2);
       const [kx, ky] = view().kerbPoint(stop);
-      const blocked = new PropGrid([{ kind: "bench", position: [kx, ky], heading: 0 }], () => 0);
+      const blocked = new PropGrid(
+        [{ kind: "bench", position: [kx, ky], heading: 0 }],
+        () => 0,
+        () => 1,
+      );
       const [x, y] = view(CITY, blocked).kerbPoint(stop);
       expect([x, y]).toEqual([expect.closeTo(kx), expect.closeTo(-ky)]);
     });

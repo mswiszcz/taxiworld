@@ -3,7 +3,7 @@ import type { Vec2 } from "@taxiworld/shared";
 import { direction } from "../../cityMath.ts";
 import { GROUND_FLOOR_METRES } from "../../facadeAtlas.ts";
 import { SHOP_FASCIA, SHOP_FACE, SHOP_SIGN_LINE } from "../../facades.ts";
-import { faceUv, FLAT_UV, PLAIN, quadGeometry, type Quad } from "../quads.ts";
+import { faceUv, FLAT_UV, PLAIN, quadGeometry, type Quad, type Span } from "../quads.ts";
 import { SHOP_MAX_PROJECTION, type ShopFrontage } from "./shopLayout.ts";
 
 const SIDE_PAINT = [
@@ -117,6 +117,19 @@ export function shopfrontMeshes(
     }
   }
   return quadGeometry(quads);
+}
+
+export function fasciaSpans(frontages: readonly ShopFrontage[]): Span[][] {
+  return frontages.map((bays) =>
+    bays.reduce<Span[]>((spans, shop, bay) => {
+      if (!shop) return spans;
+      const [from, to] = [bay / bays.length, (bay + 1) / bays.length];
+      const last = spans.at(-1);
+      if (last && last[1] === from) spans[spans.length - 1] = [last[0], to];
+      else spans.push([from, to]);
+      return spans;
+    }, []),
+  );
 }
 
 function addReturns(

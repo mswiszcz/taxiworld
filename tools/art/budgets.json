@@ -1,5 +1,5 @@
 {
-  "totalBytes": 3670016,
+  "totalBytes": 3932160,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -261,8 +261,69 @@
       "trisPerRoot": 250
     },
     "tree": {
-      "assets": ["tree_round.glb", "tree_small.glb", "tree_tall.glb"],
-      "trisPerRoot": 200
+      "assets": ["tree_autumn.glb", "tree_round.glb", "tree_small.glb", "tree_tall.glb"],
+      "trisPerRoot": 420
+    },
+    "tree far lod": {
+      "assets": [
+        "tree_autumn_far.glb",
+        "tree_round_far.glb",
+        "tree_small_far.glb",
+        "tree_tall_far.glb"
+      ],
+      "trisPerRoot": 90
+    },
+    "plant prop": {
+      "assets": ["bush.glb", "flower_planter.glb", "hedge.glb"],
+      "trisPerRoot": 120
+    },
+    "signal": {
+      "assets": ["traffic_light.glb"],
+      "trisPerRoot": 180
+    },
+    "signal lamp": {
+      "assets": ["signal_amber.glb", "signal_green.glb", "signal_red.glb"],
+      "trisPerRoot": 8
+    },
+    "guard rail": {
+      "assets": ["guard_rail.glb"],
+      "trisPerRoot": 60
+    },
+    "street sign": {
+      "assets": ["street_sign.glb"],
+      "trisPerRoot": 24
+    },
+    "banner pole": {
+      "assets": ["banner_pole.glb"],
+      "trisPerRoot": 80
+    },
+    "bike rack": {
+      "assets": ["bike_rack.glb"],
+      "trisPerRoot": 60
+    },
+    "cafe set": {
+      "assets": ["cafe_set.glb"],
+      "trisPerRoot": 120
+    },
+    "parasol": {
+      "assets": ["parasol.glb"],
+      "trisPerRoot": 60
+    },
+    "a-board": {
+      "assets": ["a_board.glb"],
+      "trisPerRoot": 16
+    },
+    "crate stack": {
+      "assets": ["crate_stack.glb"],
+      "trisPerRoot": 64
+    },
+    "barrel": {
+      "assets": ["barrel.glb"],
+      "trisPerRoot": 56
+    },
+    "flower cart": {
+      "assets": ["flower_cart.glb"],
+      "trisPerRoot": 180
     },
     "waterfront prop": {
       "assets": ["embankment_lamp.glb", "pier.glb", "boat_sail.glb"],
@@ -300,6 +361,6 @@
   },
   "textures": {
     "profiles": { "desktop": 4096, "phone": 2048, "low": 2048 },
-    "strips": { "textures/facade/maps": 10 }
+    "strips": { "textures/facade/maps": 9 }
   }
 }

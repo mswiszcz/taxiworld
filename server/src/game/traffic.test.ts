@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CollisionWorld,
@@ -6,26 +7,32 @@ import {
   speedOf,
   TRAFFIC_CONTACT_BODY,
   SHUT_MAX_LENGTH,
+  TRAFFIC_MAX_CARS,
   TRAFFIC_METRES_PER_CAR,
+  isBlockade,
   isShutEvent,
   trafficCuts,
   type Building,
+  type CityData,
   type CarState,
   type Road,
   type Vec2,
 } from "@taxiworld/shared";
 import { stretchEvent } from "../test/fixtures.ts";
-import { RoadNetwork, insideStretch } from "./roadNetwork.ts";
+import { RoadNetwork, insideStretch, polylineLength } from "./roadNetwork.ts";
 import {
   TRAFFIC_BODY,
   TRAFFIC_SPACING,
   Traffic,
+  carsOn,
   trafficCount,
   type Kinematic,
   type TrafficCar,
 } from "./traffic.ts";
 
 const SIDE = 250;
+const RATIO_SEEDS = [1, 2, 3, 4];
+const RATIO_BAND = [2.5, 3.5] as const;
 const DT = 1 / 30;
 
 type HeightAt = (x: number, y: number) => number;
@@ -34,12 +41,12 @@ function road(points: Vec2[], oneway = false): Road {
   return { kind: "major", width: 8, bridge: false, points, ...(oneway ? { oneway: true } : {}) };
 }
 
-function loop(oneway: boolean): Road[] {
+function loop(oneway: boolean, side = SIDE): Road[] {
   const corners: Vec2[] = [
     [0, 0],
-    [SIDE, 0],
-    [SIDE, SIDE],
-    [0, SIDE],
+    [side, 0],
+    [side, side],
+    [0, side],
   ];
   return corners.map((corner, i) => road([corner, corners[(i + 1) % 4]!], oneway));
 }
@@ -75,20 +82,127 @@ function run(target: Traffic, seconds: number): void {
 }
 
 describe("trafficCount", () => {
-  it("scales with lane length", () => {
-    expect(trafficCount(TRAFFIC_METRES_PER_CAR * 10, 100)).toBe(10);
-    expect(trafficCount(TRAFFIC_METRES_PER_CAR * 20, 100)).toBe(20);
+  it("rounds the target up to whole cars", () => {
+    expect(trafficCount(10, 100)).toBe(10);
+    expect(trafficCount(10.2, 100)).toBe(11);
   });
 
   it("caps at the maximum", () => {
-    expect(trafficCount(TRAFFIC_METRES_PER_CAR * 500, 100)).toBe(100);
+    expect(trafficCount(500, 100)).toBe(100);
+  });
+});
+
+describe("Traffic density", () => {
+  it("doubles the cars when the lanes double", () => {
+    const small = traffic(loop(true), 1000).cars.length;
+    const large = traffic(loop(true, SIDE * 2), 1000).cars.length;
+    expect(large).toBeGreaterThanOrEqual(small * 2 - 1);
+    expect(large).toBeLessThanOrEqual(small * 2);
+  });
+
+  it("stops at the cap in a city with more lanes than it allows", () => {
+    expect(traffic(loop(true, SIDE * 4), 10).cars).toHaveLength(10);
+  });
+
+  it("spawns in London what its lane length asks for", () => {
+    const london = JSON.parse(
+      readFileSync(new URL("../../../shared/data/london.json", import.meta.url), "utf8"),
+    ) as CityData;
+    const network = new RoadNetwork(london.roads, london.props.filter(isBlockade));
+    const target = network.lanes
+      .map((lane, index) => ({ lane, index }))
+      .filter(
+        ({ index }) =>
+          network.exitsFrom(index, "end").length + network.exitsFrom(index, "start").length > 0,
+      )
+      .reduce((sum, { lane }) => sum + carsOn(polylineLength(lane.points), lane.kind), 0);
+    const cars = new Traffic(
+      network,
+      TRAFFIC_MAX_CARS,
+      seeded(3),
+      ground(() => 0),
+    ).cars.length;
+    expect(cars).toBe(trafficCount(target, TRAFFIC_MAX_CARS));
+    expect(cars).toBeLessThan(TRAFFIC_MAX_CARS);
+  });
+});
+
+function minor(points: Vec2[]): Road {
+  return { ...road(points), kind: "minor" };
+}
+
+function mainStreetWithSideStreets(): Road[] {
+  const junctions = [300, 700, 1100, 1500, 1900, 2300];
+  const main = road([[0, 0], ...junctions.map((x): Vec2 => [x, 0]), [2600, 0]]);
+  const sides = junctions.flatMap((x) => [
+    minor([
+      [x, 0],
+      [x, 500],
+    ]),
+    minor([
+      [x, 0],
+      [x, -500],
+    ]),
+  ]);
+  return [main, ...sides];
+}
+
+describe("Traffic density by road class", () => {
+  const roads = mainStreetWithSideStreets();
+  const network = new RoadNetwork(roads);
+  const lengthOf = (kind: string) =>
+    network.lanes
+      .filter((lane) => lane.kind === kind)
+      .reduce((sum, lane) => sum + polylineLength(lane.points), 0);
+
+  it("spawns the sum of each class's target", () => {
+    const expected = Math.ceil(
+      carsOn(lengthOf("major"), "major") + carsOn(lengthOf("minor"), "minor"),
+    );
+    expect(
+      new Traffic(
+        network,
+        1000,
+        seeded(5),
+        ground(() => 0),
+      ).cars,
+    ).toHaveLength(expected);
+  });
+
+  it("keeps about three times the cars per metre on major roads after five minutes", () => {
+    const seen = { major: 0, minor: 0 };
+    for (const seed of RATIO_SEEDS) {
+      const target = new Traffic(
+        network,
+        1000,
+        seeded(seed),
+        ground(() => 0),
+      );
+      for (let tick = 0; tick < 300 / DT; tick++) {
+        target.step(DT);
+        if (tick % 300 !== 0) continue;
+        for (const car of target.cars) seen[network.lanes[car.lane]!.kind] += 1;
+      }
+    }
+    const ratio = seen.major / lengthOf("major") / (seen.minor / lengthOf("minor"));
+    expect(ratio).toBeGreaterThan(RATIO_BAND[0]);
+    expect(ratio).toBeLessThan(RATIO_BAND[1]);
+  });
+});
+
+describe("Traffic in the Driving School city", () => {
+  it("has no cars", () => {
+    const school = JSON.parse(
+      readFileSync(new URL("../../../shared/data/school.json", import.meta.url), "utf8"),
+    ) as CityData;
+    expect(traffic(school.roads, TRAFFIC_MAX_CARS).cars).toEqual([]);
   });
 });
 
 describe("Traffic", () => {
   it("spawns one car per stretch of lane", () => {
     expect(traffic(loop(true), 100).cars).toHaveLength(
-      Math.ceil((SIDE * 4) / TRAFFIC_METRES_PER_CAR),
+      Math.ceil((SIDE * 4) / TRAFFIC_METRES_PER_CAR.major),
     );
   });
 

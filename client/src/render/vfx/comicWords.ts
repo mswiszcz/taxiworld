@@ -50,7 +50,10 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
 
 const PROP_HITS: Readonly<Record<string, HitKind>> = {
   planter: "soft",
+  flower_planter: "soft",
   tree_small: "soft",
+  bush: "soft",
+  hedge: "soft",
   stall: "soft",
   cone: "cone",
   barrier: "barrier",

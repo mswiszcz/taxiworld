@@ -3,10 +3,12 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CityData, Vec2 } from "@taxiworld/shared";
 import {
   roofline,
+  type CityDetail,
   type GeometryRecorder,
   type PieceKind,
   type RecordedPiece,
 } from "./cityGeometry.ts";
+import { BAND } from "./buildings/decor/ledges.ts";
 import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.ts";
 import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
@@ -141,18 +143,21 @@ export function outskirtBlocks(bounds: Bounds, band: number, water: readonly Rec
 const PARK_COLOR = new Color("#6CC24A");
 const PLAIN: [number, number] = [NO_ATLAS, NO_ATLAS];
 
-export interface RooflineDetail {
-  cornices: boolean;
+export type RooflineDetail = Pick<CityDetail, "cornices" | "roofDetail" | "chimneys"> & {
   roofShapes: boolean;
-  roofDetail: boolean;
-}
+};
 
 export interface OutskirtRoofs {
   detail: RooflineDetail;
   reach: number;
 }
 
-const BARE: RooflineDetail = { cornices: false, roofShapes: false, roofDetail: false };
+const BARE: RooflineDetail = {
+  cornices: false,
+  roofShapes: false,
+  roofDetail: false,
+  chimneys: 0,
+};
 
 export function blocksGeometry(
   blocks: readonly Block[],
@@ -222,8 +227,11 @@ function blockPieces(
             top,
             top + (attic > 0 ? PARAPET_RISE : 0),
           ),
+          plots: { plots: [], joints: [] },
+          dormers: new Set(),
         },
-        detail.roofDetail,
+        { detail: detail.roofDetail, chimneys: detail.chimneys },
+        BAND,
       );
   const deck: Quad = {
     corners: ring.map((p) => at(p, top)),
@@ -240,14 +248,14 @@ function blockPieces(
   drawn("body", [body]);
   if (!line) return [body];
   drawn("parapet", line.parapets);
-  drawn("roof", line.roof ? [line.roof.geometry] : []);
+  drawn("roof", line.roof?.geometries ?? []);
   drawn("edge", line.edges);
   drawn("chimney", line.chimneys);
   drawn("roofBox", line.boxes);
   return [
     body,
     ...line.parapets,
-    ...(line.roof ? [line.roof.geometry] : []),
+    ...(line.roof?.geometries ?? []),
     ...line.edges,
     ...line.chimneys,
     ...line.boxes,

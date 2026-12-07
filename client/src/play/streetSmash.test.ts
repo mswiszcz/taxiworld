@@ -31,9 +31,10 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
   const smash = new StreetSmash({
     streetLife: {
       items,
-      grid: new PropGrid(items, groundAt),
+      grid: new PropGrid(items, groundAt, () => 1),
       setBroken,
       setGrowth,
+      sizeOf: () => 1,
     } as unknown as StreetLife,
     groundAt,
     sound: { crunch } as unknown as Sound,

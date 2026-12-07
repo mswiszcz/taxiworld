@@ -101,7 +101,7 @@ The packs are `walls-512` and `ground-512` on desktop and phone, and the 256 px 
 
 ### 6. Dressing, sky and landmarks (medium)
 
-- **Street dressing:** more trees and planters along streets, and buses in traffic. Instances already cost one draw per batch, so the cost is triangles. Keep trees at ≤ 200 tris.
+- **Street dressing:** more trees and planters along streets, and buses in traffic. Instances already cost one draw per batch, so the cost is triangles. Trees are ≤ 420 tris with a 90-tri far LOD ([[City and Landmarks#Prop atlas]]).
 - **Sky:** a painted panorama with clouds, in place of the cloud models.
 - **Landmarks:** rebuild against their boards on a landmark atlas, and check which streets frame them.
 - **Street detail:** bevelled kerbs and bolder lane markings in `roadBed` and `streetMarkings`.
@@ -119,8 +119,8 @@ Still open:
 
 - Sun-facing facades still look evenly lit.
 - Relief is subtle beyond 15 m. The code fades it from full at 10 m to none at 40 m (`RELIEF_FADE` in `render/facadeAtlas.ts`). Closed for walls by the wall layers, see [[#Wall layers (2026-12-03)]]; roofs keep the fade.
-- Dormer and louvre facade rows: art shipped (atlas rows 8 and 9, [[Textures#Facade maps]]); placement pending.
-- Chimney pots: mesh shipped (`render/models/chimneyPot.ts`, [[City and Landmarks#Buildings]]); placement pending, as instanced decoration.
+- Dormer facade row: placed on street-facing mansard slopes in plan 3.9 ([[City and Landmarks#Buildings]]). The louvre row was removed: flat-roof clutter was dropped by user decision, 2026-12-06.
+- ~~Chimney pots~~: dropped in plan 3.9 by user decision (a pot is about 3 px at the median skyline-chimney distance); the unused mesh was removed.
 - ~~Low's sky is paler than desktop's, because low has no grade pass.~~ Fixed in Fidelity Phase 1: the grade is in the tone curve on every profile.
 
 Closed by the outskirt roofs run: outskirt blocks have the city roofline with slate, clay or felt roofs within reach, and a haze band out to the edge of the band (see [[City and Landmarks#Sky, water and distance]]).
@@ -197,7 +197,7 @@ Still open:
 - Outskirt blocks snap to whole storeys since the gb-snap merge. They use the city's attic rule: 0.6 m only where a parapet band is drawn. They still do not probe their neighbours.
 - Low draws 40 % more building triangles (134 k → 188 k), since it had no wall-top edges before. Frame time on a real low-end phone is not measured.
 - A white box floating over a roof in one of the user's screenshots is not a recorded roof box (the city check finds none floating). It is unexplained.
-- A wall one window bay wide that a neighbour covers in part takes the covered band across the whole bay: 159 walls in London, 88 m of uncovered wall in total, almost all under 3 m long.
+- A wall one window bay wide that a neighbour covers in part takes the covered band across the whole bay. By the user's whole-bays rule (2026-12-03) this stays: such a wall has no whole uncovered bay, and windows are never narrowed. Walls are now drawn per exposure stretch, and every whole uncovered bay keeps its windows.
 
 ## How to judge progress
 

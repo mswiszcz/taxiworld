@@ -5,6 +5,7 @@ import type { PieceKind } from "../cityGeometry.ts";
 import { wallSpan } from "../facadeAtlas.ts";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
 import { checkPieces, type Invariant, type Piece } from "./check.ts";
+import { CORNICE, profileQuads } from "./decor/ledges.ts";
 import { PLAIN, quadGeometry, type Quad } from "./quads.ts";
 
 type Rect = [minX: number, minY: number, maxX: number, maxY: number];
@@ -305,6 +306,13 @@ describe("checkPieces on wall tops", () => {
         kind: "body",
         detail: "window row cut 1.00 m off a storey line",
       });
+    });
+
+    it("ends the rows under a stepped cornice", () => {
+      const spans = [0, 1, 2, 3].map(() => [[0, 1] as const]);
+      const quads = profileQuads(ring(HOUSE), spans, 10.5, CORNICE, { color: WALL });
+      const stepped = piece(0, "parapet", painted(quadGeometry(quads)!));
+      expect(check([body(11.1), stepped], [HOUSE], ["I2"])).toEqual([]);
     });
 
     it("reports a stretch ending inside a bay", () => {

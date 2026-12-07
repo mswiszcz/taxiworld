@@ -132,3 +132,12 @@ export function boxQuads(
   };
   return { sides, top };
 }
+
+export function clipSpans(current: readonly Span[], allowed: readonly Span[]): Span[] {
+  return current.flatMap(([from, to]) =>
+    allowed.flatMap(([low, high]): Span[] => {
+      const [start, end] = [Math.max(from, low), Math.min(to, high)];
+      return end - start > 1e-6 ? [[start, end]] : [];
+    }),
+  );
+}

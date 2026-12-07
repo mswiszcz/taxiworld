@@ -1,7 +1,16 @@
 import { PROP_RESPAWN_SECONDS, TIPS, adSlotProp, type AdSlot, type Prop } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { TEST_DAY, buildTestRuntime, profileFor, seededRandom } from "../test/fixtures.ts";
-import { join, ofKind, park, pickUp, run, send, setup } from "../test/simulation.ts";
+import {
+  join,
+  ofKind,
+  park,
+  pickUp,
+  run,
+  send,
+  setup,
+  waitingCustomer,
+} from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Simulation } from "./simulation.ts";
 import { World } from "./world.ts";
@@ -26,6 +35,7 @@ function launch(sim: Simulation, cab: Cab) {
 
 function carrier(sim: Simulation): Cab {
   const cab = join(sim, "a");
+  waitingCustomer(sim, cab.net).passenger = "regular";
   pickUp(sim, cab);
   return cab;
 }

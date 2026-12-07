@@ -31,7 +31,11 @@ const IMPACT = { x: 0, y: 0, base: 10, vx: 20, vy: 0 };
 
 describe("PropGrid", () => {
   const props = [item("lamp_post", 0, 0), item("tree_round", 30, 0), item("bench", 0, 50)];
-  const grid = new PropGrid(props, () => 0);
+  const grid = new PropGrid(
+    props,
+    () => 0,
+    () => 1,
+  );
 
   it("hits props the cab body touches", () => {
     expect(grid.hits({ x: 1.5, y: 0, z: 0, radius: 2 })).toEqual([0]);
@@ -72,15 +76,19 @@ describe("PropGrid", () => {
   });
 
   it("measures height from the prop base", () => {
-    const hilly = new PropGrid([item("bench", 0, 0)], () => 20);
+    const hilly = new PropGrid(
+      [item("bench", 0, 0)],
+      () => 20,
+      () => 1,
+    );
     expect(hilly.hits({ x: 0, y: 0, z: 20.5, radius: 2 })).toEqual([0]);
   });
 });
 
 describe("shatterChunks", () => {
   it("scales the count with the quality budget", () => {
-    expect(shatterChunks("tree_round", IMPACT, 1, seeded())).toHaveLength(26);
-    expect(shatterChunks("tree_round", IMPACT, 0.35, seeded())).toHaveLength(9);
+    expect(shatterChunks("tree_round", IMPACT, 1, seeded(), 1)).toHaveLength(26);
+    expect(shatterChunks("tree_round", IMPACT, 0.35, seeded(), 1)).toHaveLength(9);
   });
 
   it("never drops below the minimum", () => {
@@ -91,12 +99,12 @@ describe("shatterChunks", () => {
     const colours = new Set<ColorRepresentation>(
       BREAK_RECIPES.phone_box.parts.map((part) => part.color),
     );
-    const chunks = shatterChunks("phone_box", IMPACT, 1, seeded());
+    const chunks = shatterChunks("phone_box", IMPACT, 1, seeded(), 1);
     expect(chunks.every((chunk) => colours.has(chunk.color))).toBe(true);
   });
 
   it("puts leaves high and trunk low", () => {
-    const chunks = shatterChunks("tree_tall", IMPACT, 1, seeded());
+    const chunks = shatterChunks("tree_tall", IMPACT, 1, seeded(), 1);
     const height = (color: string) =>
       Math.max(...chunks.filter((c) => c.color === color).map((c) => c.z - IMPACT.base));
     const lowest = (color: string) =>
@@ -106,16 +114,27 @@ describe("shatterChunks", () => {
   });
 
   it("throws debris up and along the impact", () => {
-    const chunks = shatterChunks("bench", IMPACT, 1, seeded());
+    const chunks = shatterChunks("bench", IMPACT, 1, seeded(), 1);
     const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
     expect(meanVx).toBeGreaterThan(4);
     expect(chunks.every((chunk) => chunk.vz > 0)).toBe(true);
   });
 
+  describe("with a grown prop", () => {
+    it("throws chunks higher and larger than the base size", () => {
+      const top = (size: number) =>
+        Math.max(...shatterChunks("tree_round", IMPACT, 1, seeded(), size).map((c) => c.z));
+      const biggest = (size: number) =>
+        Math.max(...shatterChunks("tree_round", IMPACT, 1, seeded(), size).map((c) => c.size));
+      expect(top(1.2)).toBeGreaterThan(top(1));
+      expect(biggest(1.2)).toBeGreaterThan(biggest(1));
+    });
+  });
+
   describe("without impact speed", () => {
     it("bursts evenly", () => {
       const still = { ...IMPACT, vx: 0, vy: 0 };
-      const chunks = shatterChunks("tree_round", still, 1, seeded());
+      const chunks = shatterChunks("tree_round", still, 1, seeded(), 1);
       const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
       expect(Math.abs(meanVx)).toBeLessThan(2);
     });

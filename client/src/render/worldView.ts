@@ -31,7 +31,16 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
-import { CrowdSpots, FIGURE_HEIGHT, FIGURE_SCALE, PASSENGER_HEIGHT, crowdLod } from "./crowd.ts";
+import {
+  CROWD_LIMIT,
+  CROWD_RADIUS,
+  CrowdSpots,
+  FIGURE_HEIGHT,
+  FIGURE_SCALE,
+  LANE_CLEARANCE,
+  PASSENGER_HEIGHT,
+  crowdLod,
+} from "./crowd.ts";
 import {
   Reactions,
   carsNear,
@@ -181,9 +190,6 @@ const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
 const STAMP_HEIGHT = 6 + HEAD_RISE;
-const CROWD_RADIUS = 100;
-const LANE_CLEARANCE = 0.5;
-const CROWD_LIMIT = 160;
 const CHEER_SECONDS = 2.2;
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;

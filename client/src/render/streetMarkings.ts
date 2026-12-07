@@ -11,6 +11,17 @@ import {
   sliceLine,
   tangentAt,
 } from "./cityMath.ts";
+import type { DecalPlacement } from "./decalLayout.ts";
+import {
+  boxHatch,
+  dropBlockedManholes,
+  kerbDecals,
+  laneArrows,
+  turnsFor,
+  zebraDecals,
+  type Clear,
+  type RoadLine,
+} from "./streetDecals.ts";
 
 export type MarkingColor = "white" | "yellow";
 
@@ -21,6 +32,19 @@ export interface MarkingStrip {
   road: Road;
 }
 
+export interface ZebraCrossing {
+  centre: Vec2;
+  tangent: Vec2;
+  kerbs: readonly [low: number, high: number];
+  bridge: boolean;
+}
+
+export interface MarkingLayout {
+  strips: MarkingStrip[];
+  decals: DecalPlacement[];
+  crossings: ZebraCrossing[];
+}
+
 export interface Junction {
   point: Vec2;
   roads: Set<Road>;
@@ -28,22 +52,22 @@ export interface Junction {
   clearance: number;
 }
 
-export const DASH_LENGTH = 3;
-export const DASH_PERIOD = 6;
+export const DASH_LENGTH = 4.5;
+export const DASH_PERIOD = 9;
 export const ZEBRA_LENGTH = 3;
 export const ZEBRA_STRIPE = 0.6;
 export const ZEBRA_PITCH = 1.1;
 export const JUNCTION_MARGIN = 2;
-export const ZEBRA_SPACING = 28;
-const ZEBRA_CHANCE = 0.42;
-const ZEBRA_MIN_ROAD = 14;
+export const ZEBRA_SPACING = 20;
+const ZEBRA_CHANCE = 0.8;
+const ZEBRA_MIN_ROAD = 9;
 const ZEBRA_MAX_CURVE_DOT = 0.92;
 const STOP_LINE_WIDTH = 0.45;
 const STOP_LINE_OFFSET = 1.5;
 const LANE_LINE_MIN_WIDTH = 10;
-const CENTRE_WIDTH = 0.3;
-const DOUBLE_GAP = 0.22;
-const DOUBLE_WIDTH = 0.18;
+const CENTRE_WIDTH = 0.4;
+const DOUBLE_GAP = 0.3;
+const DOUBLE_WIDTH = 0.25;
 const LANE_WIDTH = 3.5;
 const MARKED: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 const JOINING: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
@@ -86,6 +110,8 @@ export interface OutgoingArm {
   length: number;
   half: number;
   angle: number;
+  inbound: boolean;
+  path: Vec2[];
 }
 
 export function outgoingArms(junction: Junction): OutgoingArm[] {
@@ -96,12 +122,16 @@ export function outgoingArms(junction: Junction): OutgoingArm[] {
     const half = road.width / 2;
     line.forEach((vertex, i) => {
       if (vertex[0] !== jx || vertex[1] !== jy) return;
-      for (const nb of [line[i - 1], line[i + 1]]) {
+      for (const [nb, leaving, path] of [
+        [line[i - 1], false, line.slice(0, i + 1).reverse()],
+        [line[i + 1], true, line.slice(i)],
+      ] as const) {
         if (!nb) continue;
         const length = Math.hypot(nb[0] - jx, nb[1] - jy);
         if (length < 1e-6) continue;
         const [ux, uy] = direction(junction.point, nb);
-        arms.push({ road, ux, uy, length, half, angle: Math.atan2(uy, ux) });
+        const inbound = !(road.oneway && leaving);
+        arms.push({ road, ux, uy, length, half, angle: Math.atan2(uy, ux), inbound, path });
       }
     });
   }
@@ -115,7 +145,7 @@ export function isContinuation(junction: Junction): boolean {
   return arms[0]!.ux * arms[1]!.ux + arms[0]!.uy * arms[1]!.uy <= -0.82;
 }
 
-function isTrueCrossing(junction: Junction): boolean {
+export function isTrueCrossing(junction: Junction): boolean {
   if (junction.arms < 3) return false;
   const arms = outgoingArms(junction);
   for (let i = 0; i < arms.length; i++) {
@@ -272,17 +302,42 @@ function clipStripToOwnRoad(
   return kept;
 }
 
-export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
+function junctionArrows(
+  frame: RoadLine,
+  s: number,
+  junction: Junction,
+  clear: Clear,
+): DecalPlacement[] {
+  const exits = outgoingArms(junction).map((arm): Vec2 => [arm.ux, arm.uy]);
+  const [tx, ty] = tangentAt(frame.line, frame.lengths, s);
+  return ([-1, 1] as const).flatMap((side) => {
+    const travel: Vec2 = [-side * tx, -side * ty];
+    return laneArrows(frame, s, junction.clearance, side, turnsFor(travel, exits), clear);
+  });
+}
+
+function crossingHatch(junction: Junction): DecalPlacement[] {
+  const arms = outgoingArms(junction).map(({ road, ux, uy }) => ({
+    road,
+    heading: [ux, uy] as Vec2,
+  }));
+  return arms.some(({ road }) => road.bridge) ? [] : boxHatch(junction.point, arms);
+}
+
+export function roadMarkings(roads: readonly Road[]): MarkingLayout {
   const junctions = findJunctions(roads);
   const segGrid = buildJoiningGrid(roads);
   const strips: MarkingStrip[] = [];
-  const crossings: { point: Vec2; junction: Junction }[] = [];
+  const decals: DecalPlacement[] = [];
+  const crossings: { point: Vec2; junction: Junction; zebra: ZebraCrossing }[] = [];
   roads.forEach((road, roadIdx) => {
     if (!MARKED.has(road.kind)) return;
     const line = dedupe(road.points);
     if (line.length < 2) return;
     const lengths = cumulativeLengths(line);
     const total = lengths.at(-1)!;
+    const frame: RoadLine = { road, line, lengths };
+    const clearOfRoads: Clear = (point) => !landsOnOtherRoad(segGrid, road, point, 0.5);
     const stops: { s: number; junction: Junction }[] = [];
     line.forEach((point, i) => {
       const junction = junctions.get(keyOf(point));
@@ -298,6 +353,10 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       for (const strip of lineMarkings(road, line, lengths, from, to)) {
         strips.push(...clipStripToOwnRoad(strip, roadIdx, segGrid));
       }
+      decals.push(...kerbDecals(frame, from, to, clearOfRoads));
+    }
+    for (const { s, junction } of stops) {
+      decals.push(...junctionArrows(frame, s, junction, clearOfRoads));
     }
     for (const { s, junction } of stops) {
       if (!hasZebra(junction) || total < ZEBRA_MIN_ROAD || (road.oneway && road.width < 5)) {
@@ -361,9 +420,15 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
             exclude,
           );
         if (crowded || hitsOther) continue;
-        crossings.push({ point: checkPt, junction });
+        crossings.push({
+          point: checkPt,
+          junction,
+          zebra: { centre: point, tangent: [tx, ty], kerbs: [vMin, vMax], bridge: road.bridge },
+        });
         const { strips: zStrips, spanMin, spanMax } = zebraSpan(road, point, tx, ty, vMin, vMax);
         strips.push(...zStrips);
+        const clearOfOthers: Clear = (p) => !landsOnOtherRoad(segGrid, road, p, 0.5, exclude);
+        decals.push(...zebraDecals(frame, centre, side as -1 | 1, vMin, vMax, clearOfOthers));
 
         const emitStop = (
           atS: number,
@@ -422,7 +487,12 @@ export function roadMarkings(roads: readonly Road[]): MarkingStrip[] {
       }
     }
   });
-  return strips;
+  for (const junction of junctions.values()) decals.push(...crossingHatch(junction));
+  return {
+    strips,
+    decals: dropBlockedManholes(decals, strips),
+    crossings: crossings.map(({ zebra }) => zebra),
+  };
 }
 
 export function freeIntervals(

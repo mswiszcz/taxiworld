@@ -44,11 +44,12 @@ import { motionRows, protestMotion } from "./crowdMotion.ts";
 import { dressed, figureLayer } from "./figures.ts";
 import { crowdRig } from "./models/crowdRig.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
-import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
+import { LONDON_LANDMARKS, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
+import { loadDecalAtlas } from "./decalAtlas.ts";
 import { figureGeometry } from "./models/people.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -56,7 +57,8 @@ import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
-import { SCATTER_KINDS, scatterStreetLife } from "./scatter.ts";
+import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName } from "./scatter.ts";
+import { placeStreetLife } from "./streetPlacement.ts";
 import {
   blocksGeometry,
   exitRects,
@@ -66,8 +68,9 @@ import {
   rectsGeometry,
   setHaze,
 } from "./skyline.ts";
+import { SIGNAL_LAMPS } from "./signals.ts";
 import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
-import { StreetLife, type StreetLifeKind } from "./streetLife.ts";
+import { StreetLife } from "./streetLife.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -82,7 +85,6 @@ const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = [
 ];
 const LAMP_SPACING = 18;
 const PIER_SEED = 6;
-const BIG_LANDMARK_KEEPOUT = 16;
 const WATER_REFLECTION = 1;
 
 export const CITY_MODELS: readonly string[] = [
@@ -91,6 +93,8 @@ export const CITY_MODELS: readonly string[] = [
   "palace_pinnacle",
   ...SCATTER_KINDS,
   ...WATERFRONT_MODELS,
+  ...FAR_LOD_KINDS.map(farModelName),
+  ...Object.values(SIGNAL_LAMPS),
   ...new Set(Object.values(SMASHABLE_MODELS).map(({ model }) => model)),
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
@@ -99,6 +103,7 @@ export const CITY_MODELS: readonly string[] = [
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  decalAtlas: Texture;
   facadeMaps: Texture;
   wallSurfaces: Texture;
   wallRelief: Texture;
@@ -115,6 +120,7 @@ export async function loadCityAssets(
   const [
     entries,
     propAtlas,
+    decalAtlas,
     facadeMaps,
     wallSurfaces,
     wallRelief,
@@ -125,6 +131,7 @@ export async function loadCityAssets(
   ] = await Promise.all([
     Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
+    loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
     loadSurfacePack("wallrelief", quality),
@@ -136,6 +143,7 @@ export async function loadCityAssets(
   return {
     models: new Map(entries),
     propAtlas,
+    decalAtlas,
     facadeMaps,
     wallSurfaces,
     wallRelief,
@@ -168,6 +176,7 @@ export class CityView {
     {
       models,
       propAtlas,
+      decalAtlas,
       facadeMaps,
       wallSurfaces,
       wallRelief,
@@ -179,6 +188,7 @@ export class CityView {
     quality: QualityProfile,
     maxTextureSize: number,
     events: readonly CityEvent[],
+    dressed = true,
   ) {
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
@@ -331,6 +341,8 @@ export class CityView {
       this.addChunked(
         geometry.markings,
         new MeshStandardMaterial({
+          map: decalAtlas,
+          alphaTest: 0.5,
           vertexColors: true,
           roughness: 0.7,
           depthWrite: false,
@@ -396,25 +408,18 @@ export class CityView {
     );
     this.root.add(this.landmarks.root);
 
-    const keepouts = [
-      ...plan.models.map((model) => ({ position: model.position, radius: BIG_LANDMARK_KEEPOUT })),
-      ...fountainSpots(city.areas).map((spot) => ({ position: spot.position, radius: 9 })),
-    ];
     const shut = new ShutZones(events);
-    const items = scatterStreetLife(
-      city,
-      {
-        isFree: (x, y, r) =>
-          !world.isBlocked(x, y, r) && !world.isInWater(x, y) && !shut.contains(x, y, r),
-      },
-      settings.density,
-      keepouts,
-    );
+    const items = placeStreetLife(city, plan, world, shut, geometry, settings.density, dressed);
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
-    const scatterModels = new Map<StreetLifeKind, BakedModel>();
-    for (const kind of [...SCATTER_KINDS, ...WATERFRONT_MODELS]) {
-      const model = models.get(kind);
-      if (model) scatterModels.set(kind, bakeModel(model));
+    const scatterModels = new Map<string, BakedModel>();
+    for (const name of [
+      ...SCATTER_KINDS,
+      ...FAR_LOD_KINDS.map(farModelName),
+      ...Object.values(SIGNAL_LAMPS),
+      ...WATERFRONT_MODELS,
+    ]) {
+      const model = models.get(name);
+      if (model) scatterModels.set(name, bakeModel(model));
     }
     const streetGround = { height: 0, gx: 0, gy: 0 };
     const streetHeight = (x: number, y: number) =>
@@ -432,6 +437,7 @@ export class CityView {
     this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
+      lodDistance: settings.treeLodDistance,
       standing,
     });
     for (const { solid, glow } of scatterModels.values()) {
@@ -498,6 +504,7 @@ export class CityView {
     this.water.offset.set(time * 0.022, time * 0.008);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
+    this.streetLife.cycleSignals(time);
     this.ambience.update(time);
   }
 

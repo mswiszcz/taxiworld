@@ -25,6 +25,49 @@ export const SHOP_PACKS: readonly ShopPack[] = [
   { tile: "london-shopfronts-9", fascia: [0.26, 0.26, 0.25, 0.25] },
 ];
 export const SHOP_VARIANTS = SHOP_PACKS.length * 4;
+
+export type Trade = "cafe" | "deli" | "florist" | "other";
+
+const SHOP_TRADES: readonly Trade[] = [
+  "cafe",
+  "other",
+  "florist",
+  "other",
+  "cafe",
+  "other",
+  "other",
+  "deli",
+  "other",
+  "cafe",
+  "other",
+  "other",
+  "other",
+  "other",
+  "deli",
+  "other",
+  "other",
+  "deli",
+  "cafe",
+  "other",
+  "other",
+  "florist",
+  "deli",
+  "other",
+  "other",
+  "other",
+  "other",
+  "cafe",
+  "cafe",
+  "other",
+  "other",
+  "cafe",
+  "florist",
+  "other",
+  "cafe",
+  "other",
+];
+
+export const shopTrade = (variant: number): Trade => SHOP_TRADES[variant] ?? "other";
 export const SHOP_SIGN_LINE = 0.75;
 export const SHOP_MASONRY_PERIOD = 5;
 
@@ -40,7 +83,6 @@ export const ATLAS_ROWS = {
   office: 6,
   arched: 7,
   dormer: 8,
-  louvre: 9,
 } as const;
 export const ATLAS_ROW_COUNT = Object.keys(ATLAS_ROWS).length;
 export const NO_ATLAS = -1;
@@ -164,6 +206,20 @@ const WARM_FLAT_ROOFS = [
   "#8A9173",
   "#968672",
 ];
+export const WALL_PALETTES = {
+  townhouse: PASTELS,
+  brick: BRICKS,
+  stucco: STUCCO,
+  civic: STONE,
+  glass: GLASS,
+  office: OFFICE,
+} as const;
+export const WINDOW_PAIRS = {
+  townhouse: [ATLAS_ROWS.sash, ATLAS_ROWS.arched],
+  brick: [ATLAS_ROWS.sash, ATLAS_ROWS.arched],
+  stucco: [ATLAS_ROWS.classical, ATLAS_ROWS.sash],
+  civic: [ATLAS_ROWS.classical, ATLAS_ROWS.arched],
+} as const;
 const GREEN_ROOF = "#6E9A4E";
 const GREEN_ROOF_AREA = 900;
 const GREEN_ROOF_CHANCE = 0.35;
@@ -200,6 +256,12 @@ export function facadeStyle(building: Building, override?: FacadeKind): FacadeSt
   return style;
 }
 
+export function roofFamily({ roofShape, roof }: FacadeStyle): readonly string[] {
+  if (roofShape === "pitched") return TILE_ROOFS;
+  if (roofShape === "flat") return [roof];
+  return WARM_FLAT_ROOFS.includes(roof) ? WARM_FLAT_ROOFS : ROOFS;
+}
+
 export function flatRoof(area: number, unit: number): string {
   if (area < GREEN_ROOF_AREA) return pick(FLAT_ROOFS, unit);
   if (unit < GREEN_ROOF_CHANCE) return GREEN_ROOF;
@@ -226,9 +288,9 @@ function kindStyle(
     case "townhouse":
       return {
         ...base,
-        wall: pick(PASTELS, roll(5)),
+        wall: pick(WALL_PALETTES.townhouse, roll(5)),
         trim: "#FFFFFF",
-        windows: roll(6) < 0.7 ? ATLAS_ROWS.sash : ATLAS_ROWS.arched,
+        windows: WINDOW_PAIRS.townhouse[roll(6) < 0.7 ? 0 : 1],
         cornice: true,
         roofShape: roofShape(roll(8), pitched * 0.45, 0.8),
         roofDetail: "chimneys",
@@ -236,9 +298,9 @@ function kindStyle(
     case "brick":
       return {
         ...base,
-        wall: pick(BRICKS, roll(5)),
+        wall: pick(WALL_PALETTES.brick, roll(5)),
         trim: "#F6EBD2",
-        windows: roll(6) < 0.8 ? ATLAS_ROWS.sash : ATLAS_ROWS.arched,
+        windows: WINDOW_PAIRS.brick[roll(6) < 0.8 ? 0 : 1],
         cornice: true,
         roofShape: roofShape(roll(8), pitched * 0.5, 0.75),
         roofDetail: "chimneys",
@@ -246,9 +308,9 @@ function kindStyle(
     case "stucco":
       return {
         ...base,
-        wall: pick(STUCCO, roll(5)),
+        wall: pick(WALL_PALETTES.stucco, roll(5)),
         trim: "#FFFFFF",
-        windows: roll(6) < 0.5 ? ATLAS_ROWS.classical : ATLAS_ROWS.sash,
+        windows: WINDOW_PAIRS.stucco[roll(6) < 0.5 ? 0 : 1],
         cornice: true,
         roofShape: roofShape(roll(8), 0, 0.45),
         roofDetail: roll(7) < 0.5 ? "chimneys" : "plant",
@@ -256,9 +318,9 @@ function kindStyle(
     case "civic":
       return {
         ...base,
-        wall: pick(STONE, roll(5)),
+        wall: pick(WALL_PALETTES.civic, roll(5)),
         trim: "#F6F0E2",
-        windows: roll(6) < 0.6 ? ATLAS_ROWS.classical : ATLAS_ROWS.arched,
+        windows: WINDOW_PAIRS.civic[roll(6) < 0.6 ? 0 : 1],
         cornice: true,
         roofDetail: "plant",
       };
@@ -276,7 +338,7 @@ function kindStyle(
     case "glass":
       return {
         ...base,
-        wall: pick(GLASS, roll(5)),
+        wall: pick(WALL_PALETTES.glass, roll(5)),
         trim: "#E8EEF2",
         roof: "#7A818C",
         windows: ATLAS_ROWS.glass,
@@ -286,7 +348,7 @@ function kindStyle(
     case "office":
       return {
         ...base,
-        wall: pick(OFFICE, roll(5)),
+        wall: pick(WALL_PALETTES.office, roll(5)),
         trim: "#F4F4F0",
         windows: ATLAS_ROWS.office,
         cornice: roll(6) < 0.5,
