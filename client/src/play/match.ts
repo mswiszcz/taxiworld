@@ -1071,6 +1071,7 @@ export class Match {
     const traffic = this.trafficLead.update({
       delayed: this.trafficBuffer.sample(renderTime),
       bodies: this.predictor?.trafficBodies ?? [],
+      knocked: this.predictor?.knockedCars ?? new Set(),
       own: this.predictor?.state,
       lead: (this.predictor?.pendingCount ?? 0) * TICK_DT + this.accumulator,
       dt,

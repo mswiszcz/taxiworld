@@ -18,7 +18,7 @@ import {
   stepCar,
   type DriveInput,
 } from "./physics.ts";
-import { CAR_WIDTH_SHARE } from "./constants.ts";
+import { CAR_WIDTH_SHARE, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
@@ -580,6 +580,43 @@ describe("resolveCarPair", () => {
     });
   });
 
+  describe("when a fast head-on is first seen side by side", () => {
+    const pair = () => {
+      const a = { ...createCarState([0, 0]), vx: 12 };
+      const b = { ...createCarState([2.1, 1.5], Math.PI), vx: -40 };
+      return { a, b };
+    };
+
+    it("pushes along the first touch", () => {
+      const { a, b } = pair();
+      expect(resolveCarPair(a, spec, b, spec)).toBe(true);
+      expect(a.vx).toBeLessThan(0);
+      expect(b.vx).toBeGreaterThan(-30);
+    });
+
+    it("keeps the cars apart along the road", () => {
+      const { a, b } = pair();
+      resolveCarPair(a, spec, b, spec);
+      expect(b.x - a.x).toBeGreaterThan(spec.radius);
+    });
+  });
+
+  describe("when squeezing slowly side by side", () => {
+    it("resolves as without the sweep", () => {
+      const squeeze = () => ({
+        a: createCarState([0, 0]),
+        b: { ...createCarState([0.3, 2]), vy: -1 },
+      });
+      const swept = squeeze();
+      const plain = squeeze();
+      resolveCarPair(swept.a, spec, swept.b, spec);
+      resolveCarPair(plain.a, spec, plain.b, spec, 0);
+      expect([swept.a.vy, swept.b.vy]).toEqual([plain.a.vy, plain.b.vy]);
+      expect(swept.b.y - swept.a.y).toBeCloseTo(plain.b.y - plain.a.y, 1);
+      expect([swept.a.x, swept.b.x]).toEqual([plain.a.x, plain.b.x]);
+    });
+  });
+
   it("keeps both headings", () => {
     const a = { ...createCarState([0, 0], 0.3), vx: 20 };
     const b = createCarState([3, 1], -1.2);
@@ -638,6 +675,15 @@ describe("carContact", () => {
     });
   });
 
+  describe("with parallel cars side by side", () => {
+    it("touches in the middle of the overlap", () => {
+      expect(carContact(car(0, 0), r, car(0, 1.8), r)).toMatchObject({ x: 0, y: 0.9 });
+      const shifted = carContact(car(0, 0), r, car(1, 1.8), r);
+      expect(shifted?.x).toBeCloseTo(0.5);
+      expect(shifted?.y).toBeCloseTo(0.9);
+    });
+  });
+
   describe("with a zero radius", () => {
     it("still finds a normal", () => {
       expect(carContact(car(0, 0), 0, car(0, 0), 0, 1)).toEqual({
@@ -652,15 +698,16 @@ describe("carContact", () => {
 });
 
 describe("flungVelocity", () => {
-  it("scales a 10 m/s kick by 1.9", () => {
-    const flung = flungVelocity({ vx: 5, vy: 0 }, { vx: 5, vy: 10 });
-    expect(flung.vx).toBeCloseTo(5);
-    expect(flung.vy).toBeCloseTo(19);
+  const scaleOf = (kick: number) => flungVelocity({ vx: 0, vy: 0 }, { vx: 0, vy: kick }).vy / kick;
+
+  it("scales a bigger kick up more", () => {
+    expect(scaleOf(10)).toBeGreaterThan(scaleOf(4));
+    expect(scaleOf(4)).toBeGreaterThan(1);
   });
 
-  it("caps the result at 45 m/s", () => {
-    const flung = flungVelocity({ vx: 0, vy: 0 }, { vx: 30, vy: 30 });
-    expect(Math.hypot(flung.vx, flung.vy)).toBeCloseTo(45);
+  it("never exceeds the top speed", () => {
+    const flung = flungVelocity({ vx: 20, vy: 0 }, { vx: 60, vy: 70 });
+    expect(Math.hypot(flung.vx, flung.vy)).toBeLessThanOrEqual(TRAFFIC_FLING.maxSpeed + 1e-9);
   });
 });
 

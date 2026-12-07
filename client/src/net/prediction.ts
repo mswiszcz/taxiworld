@@ -2,8 +2,8 @@ import {
   DECK_STEP,
   TICK_DT,
   applyEffects,
-  carContact,
   createCarState,
+  firstCarContact,
   flungVelocity,
   resolveCarPair,
   stepCar,
@@ -36,6 +36,7 @@ export interface TrafficBody {
   y: number;
   z: number;
   heading: number;
+  turn: number;
   vx: number;
   vy: number;
   lift: number;
@@ -56,6 +57,7 @@ interface Tracked {
   x: number;
   y: number;
   z: number;
+  heading: number;
   tick: number;
 }
 
@@ -113,6 +115,10 @@ export class CarPredictor {
 
   get contacts(): readonly TrafficContact[] {
     return this.touched;
+  }
+
+  get knockedCars(): ReadonlyMap<number, number> {
+    return this.knocked;
   }
 
   get trafficBodies(): readonly TrafficBody[] {
@@ -202,8 +208,9 @@ export class CarPredictor {
       const x = car.x + car.vx * ahead;
       const y = car.y + car.vy * ahead;
       if (Math.abs(x - this.car.x) >= reach || Math.abs(y - this.car.y) >= reach) continue;
-      const other = { ...this.car, x, y, z: car.z, heading: car.heading, vx: car.vx, vy: car.vy };
-      const touch = carContact(this.car, body.radius, other, TRAFFIC_CONTACT.knocked.radius);
+      const heading = car.heading + car.turn * ahead;
+      const other = { ...this.car, x, y, z: car.z, heading, vx: car.vx, vy: car.vy };
+      const touch = firstCarContact(this.car, body.radius, other, TRAFFIC_CONTACT.knocked.radius);
       const trial = { ...other };
       const pushed = { ...this.car };
       if (!touch || !resolveCarPair(pushed, body, trial, TRAFFIC_CONTACT.knocked)) continue;
@@ -279,13 +286,14 @@ export class TrafficTrack {
       const seconds = before ? (tick - before.tick) * TICK_DT : 0;
       const moving =
         before && seconds > 0 && Math.hypot(x - before.x, y - before.y) <= TELEPORT_DISTANCE;
-      seen.set(id, { x, y, z, tick });
+      seen.set(id, { x, y, z, heading, tick });
       return {
         id,
         x,
         y,
         z,
         heading,
+        turn: moving ? wrapAngle(heading - before.heading) / seconds : 0,
         vx: moving ? (x - before.x) / seconds : 0,
         vy: moving ? (y - before.y) / seconds : 0,
         lift,

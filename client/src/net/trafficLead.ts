@@ -9,6 +9,7 @@ const HOLD_DISTANCE = 0.5;
 export interface LeadFrame<T extends Pose> {
   delayed: ReadonlyMap<number, T>;
   bodies: readonly TrafficBody[];
+  knocked: Pick<ReadonlySet<number>, "has">;
   own: Pick<Pose, "x" | "y"> | undefined;
   lead: number;
   dt: number;
@@ -66,7 +67,7 @@ export class TrafficLead<T extends Pose> {
     const ahead = Math.min(Math.max(frame.lead, 0), TRAFFIC_CONTACT.lead);
     const keep = Math.exp(-dt / SETTLE_SECONDS);
     for (const [id, pose] of delayed) {
-      const placed = this.place(id, pose, bodies.get(id), own, ahead, keep, dt);
+      const placed = this.place(id, pose, bodies.get(id), own, frame.knocked, ahead, keep, dt);
       this.headings.set(id, placed.heading);
       result.set(id, { ...pose, ...placed });
     }
@@ -87,12 +88,14 @@ export class TrafficLead<T extends Pose> {
     pose: T,
     body: TrafficBody | undefined,
     own: Pick<Pose, "x" | "y">,
+    knocked: LeadFrame<T>["knocked"],
     ahead: number,
     keep: number,
     dt: number,
   ): Placed {
     const flight = this.flights.get(id);
-    if (flight && (!body || body.knocked || flight.age >= TRAFFIC_CONTACT.memory)) {
+    const confirmed = body?.knocked ?? true;
+    if (flight && (confirmed || !knocked.has(id) || flight.age >= TRAFFIC_CONTACT.memory)) {
       this.land(id, flight, body, pose);
     }
     const led = body && this.follow(id, body, ahead, keep, dt);
@@ -126,9 +129,10 @@ export class TrafficLead<T extends Pose> {
     const { vx, vy } = this.velocity(id, body);
     const tx = body.x + vx * ahead;
     const ty = body.y + vy * ahead;
+    const heading = body.heading + body.turn * ahead;
     const led = this.led.get(id);
     if (!led || Math.hypot(led.x - tx, led.y - ty) > TELEPORT_DISTANCE) {
-      const fresh = { x: tx, y: ty, heading: body.heading, ux: 0, uy: 0 };
+      const fresh = { x: tx, y: ty, heading, ux: 0, uy: 0 };
       this.led.set(id, fresh);
       return fresh;
     }
@@ -148,7 +152,7 @@ export class TrafficLead<T extends Pose> {
     }
     led.x += dx;
     led.y += dy;
-    led.heading = body.heading + wrapAngle(led.heading - body.heading) * keep;
+    led.heading = heading + wrapAngle(led.heading - heading) * keep;
     return led;
   }
 

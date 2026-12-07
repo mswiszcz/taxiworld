@@ -49,6 +49,7 @@ const body = (x: number, overrides: Partial<TrafficBody> = {}): TrafficBody => (
   y: 0,
   z: 0,
   heading: 0,
+  turn: 0,
   vx: 0,
   vy: 0,
   lift: 0,
@@ -69,6 +70,7 @@ function frame(overrides: Partial<LeadFrame<Car>> = {}): LeadFrame<Car> {
   return {
     delayed: new Map([[1, car(0)]]),
     bodies: [body(0)],
+    knocked: new Set([1]),
     own: { x: 0, y: 5 },
     lead: 0,
     dt: DT,
@@ -125,7 +127,8 @@ function stream({ truth, seconds, own, late = () => false, knocks }: Stream): Sa
     if (knock) lead.knock(knock);
     const delayed = buffer.sample(time * 1000 - 100);
     const leadSeconds = time - latest + LEAD_OVER_ARRIVAL;
-    const at = lead.update({ delayed, bodies, own, lead: leadSeconds, dt: DT }).get(1);
+    const knocked = new Set(knocks ? [1] : []);
+    const at = lead.update({ delayed, bodies, knocked, own, lead: leadSeconds, dt: DT }).get(1);
     if (at) samples.push({ time, at, aim: truth(latest + leadSeconds) });
   }
   return samples;
@@ -286,6 +289,11 @@ describe("TrafficLead", () => {
       expect(result.x).toBe(0);
     });
 
+    it("turns it by its turn rate", () => {
+      const result = drawn(new TrafficLead(), { bodies: [body(2, { turn: 2 })], lead: 0.3 });
+      expect(result.heading).toBeCloseTo(0.6);
+    });
+
     it("takes the body heading the short way", () => {
       const result = drawn(new TrafficLead(), {
         delayed: new Map([[1, car(50, 0, Math.PI - 0.1)]]),
@@ -408,6 +416,22 @@ describe("TrafficLead", () => {
     });
   });
 
+  describe("when the predictor drops the knock", () => {
+    const xs = flight(() => ({ knocked: new Set() }), handoverFrames + 2);
+
+    it("hands over to the led pose", () => {
+      expect(xs[1]).toBeGreaterThan(2);
+      expect(xs.at(-1)).toBeCloseTo(0, 6);
+    });
+  });
+
+  describe("while the predictor keeps the knock", () => {
+    it("keeps flying", () => {
+      const xs = flight(() => ({ knocked: new Set([1]) }), handoverFrames + 2);
+      expect(xs.at(-1)).toBeCloseTo(3 + 12 * (handoverFrames + 1) * DT, 6);
+    });
+  });
+
   describe("when the car loses its body mid-flight", () => {
     const xs = flight(() => ({ bodies: [], delayed: new Map([[1, car(-5)]]) }), handoverFrames + 1);
 
@@ -509,6 +533,7 @@ describe("TrafficLead with the real predictor", () => {
       const pose = lead.update({
         delayed: buffer.sample(now * 1000 - 100),
         bodies: predictor.trafficBodies,
+        knocked: predictor.knockedCars,
         own: predictor.state,
         lead: predictor.pendingCount * TICK_DT + accumulator,
         dt: DT,

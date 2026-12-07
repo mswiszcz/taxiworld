@@ -254,7 +254,7 @@ export interface Bump {
 
 const BUMP_SLACK = 0.25;
 const BUMP_HEIGHT = 1.2;
-export const BUMP_CLOSING = 3;
+const BUMP_CLOSING = 3;
 
 export class BumpWatch {
   private touching = new Set<string>();

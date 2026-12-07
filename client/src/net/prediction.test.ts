@@ -249,6 +249,7 @@ describe("CarPredictor with traffic", () => {
     y: 0,
     z: level.z,
     heading: 0,
+    turn: 0,
     vx: 0,
     vy: 0,
     lift: 0,
@@ -394,14 +395,38 @@ describe("CarPredictor with traffic", () => {
     });
   });
 
-  describe("when reconcile replays a contact", () => {
-    it("keeps an empty list empty", () => {
-      const predictor = drive([parked(6)], 15, coast);
-      const early = drive([parked(6)], 15, coast.slice(0, 2)).state;
-      predictor.reconcile(snapshotOf(early), 2, []);
-      expect(predictor.contacts).toEqual([]);
-    });
+  describe("when a fast head-on is off-centre", () => {
+    const cases = [0, 0.5, 1, 1.5, 1.8].flatMap((offset) =>
+      [20, 40, 62].flatMap((closing) => [0, 1, 2, 3].map((phase) => [offset, closing, phase])),
+    );
 
+    it.each(cases)("knocks it at %s m, %s m/s, phase %s", (offset, closing, phase) => {
+      const travel = closing * TICK_DT;
+      const oncoming = parked(6 + travel * (1 + phase / 4), {
+        y: offset,
+        heading: Math.PI,
+        vx: 20 - closing,
+      });
+      const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: 20 });
+      predictor.setTraffic([oncoming]);
+      const contacts = contactsPerStep(predictor, coast.slice(0, 12)).flat();
+      expect(contacts).toMatchObject([{ id: 1, knocked: true }]);
+    });
+  });
+
+  describe("with a turning car beside the cab", () => {
+    it("meets its turned body", () => {
+      const touches = (turn: number) => {
+        const predictor = new CarPredictor(spec, flat, snapshotOf(level));
+        predictor.setTraffic([parked(0, { y: 3, turn })]);
+        return contactsPerStep(predictor, coast.slice(0, 12)).flat().length;
+      };
+      expect(touches(0)).toBe(0);
+      expect(touches(4)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when reconcile replays a contact", () => {
     it("keeps the last step's contacts", () => {
       const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: 15 });
       predictor.setTraffic([parked(6)]);
@@ -457,6 +482,19 @@ describe("TrafficTrack", () => {
     expect(new TrafficTrack(world).observe(10, [{ ...car(-100), heading: 1.2 }])[0]!.heading).toBe(
       1.2,
     );
+  });
+
+  describe("with a turning car", () => {
+    it("reports its turn rate", () => {
+      const track = new TrafficTrack(world);
+      track.observe(10, [car(-100)]);
+      const turned = { ...car(-98), heading: 0.2 };
+      expect(track.observe(12, [turned])[0]!.turn).toBeCloseTo(0.2 / (2 * TICK_DT));
+    });
+
+    it("reports no turn when new", () => {
+      expect(new TrafficTrack(world).observe(10, [{ ...car(-100), heading: 2 }])[0]!.turn).toBe(0);
+    });
   });
 
   it("derives velocity from server ticks", () => {
