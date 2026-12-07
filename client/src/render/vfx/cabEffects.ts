@@ -544,7 +544,6 @@ export class CabEffects {
       });
     }
     this.debris.emit(chunks, pose.z);
-    this.debris.mesh.visible = true;
   }
 
   private dust(pose: CabPoseFx, strength: number): void {

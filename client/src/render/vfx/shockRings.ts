@@ -19,6 +19,7 @@ const START_SHARE = 0.3;
 const VANISH_FROM = 0.75;
 const CALM_SHARE = 0.85;
 const UP = new Vector3(0, 1, 0);
+const MAX_GRADE = 0.3;
 
 export function ringRadius(age: number, radius: number, calm: boolean): number {
   if (age >= 1) return 0;
@@ -94,8 +95,10 @@ export class ShockRings {
     this.y[slot] = y;
     this.z[slot] = z;
     this.radius[slot] = radius;
-    this.gradientX[slot] = gradientX;
-    this.gradientY[slot] = gradientY;
+    const grade = Math.hypot(gradientX, gradientY);
+    const limit = grade > MAX_GRADE ? MAX_GRADE / grade : 1;
+    this.gradientX[slot] = gradientX * limit;
+    this.gradientY[slot] = gradientY * limit;
     this.age[slot] = 0;
     this.colors[slot]!.set(color);
     this.draw(slot);

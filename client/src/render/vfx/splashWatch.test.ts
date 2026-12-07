@@ -15,10 +15,11 @@ describe("SplashWatch", () => {
   });
 
   describe("when the cab is put back on the road", () => {
-    it("does not fire as it leaves the water", () => {
+    it("fires only for the entry", () => {
       const watch = new SplashWatch();
-      watch.update(true);
-      expect(watch.update(false)).toBe(false);
+      const fired = [false, true, false, false].map((now) => watch.update(now));
+      expect(fired.filter(Boolean)).toHaveLength(1);
+      expect(fired.at(-1)).toBe(false);
     });
   });
 

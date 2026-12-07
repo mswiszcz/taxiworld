@@ -45,7 +45,7 @@ describe("ShockRings", () => {
   describe("when emitted on a slope", () => {
     it("lies along the ground, not through it", () => {
       const rings = new ShockRings(false);
-      const slope = 0.5;
+      const slope = 0.25;
       rings.emit(0, 0, 10, 4, "#ffffff", slope, 0);
       const matrix = new Matrix4();
       rings.mesh.getMatrixAt(0, matrix);
@@ -55,6 +55,32 @@ describe("ShockRings", () => {
       expect(uphill.y - (10 + slope * uphill.x)).toBeLessThan(0.5);
       expect(downhill.y - (10 + slope * downhill.x)).toBeGreaterThan(0);
       expect(downhill.y - (10 + slope * downhill.x)).toBeLessThan(0.5);
+    });
+  });
+
+  describe("when the ground gradient is a step", () => {
+    it("tips no steeper than the steepest ramp", () => {
+      const rings = new ShockRings(false);
+      rings.emit(0, 0, 0, 4, "#ffffff", 50, 0);
+      const matrix = new Matrix4();
+      rings.mesh.getMatrixAt(0, matrix);
+      const across = new Vector3(1, 0, 0)
+        .applyMatrix4(matrix)
+        .sub(new Vector3(-1, 0, 0).applyMatrix4(matrix));
+      expect(across.y / across.x).toBeLessThanOrEqual(0.3 + 1e-6);
+      expect(across.y).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when the ground rises to the north", () => {
+    it("tilts the north edge up", () => {
+      const rings = new ShockRings(false);
+      rings.emit(0, 0, 0, 4, "#ffffff", 0, 0.25);
+      const matrix = new Matrix4();
+      rings.mesh.getMatrixAt(0, matrix);
+      const north = new Vector3(0, 0, -1).applyMatrix4(matrix);
+      const south = new Vector3(0, 0, 1).applyMatrix4(matrix);
+      expect(north.y).toBeGreaterThan(south.y);
     });
   });
 

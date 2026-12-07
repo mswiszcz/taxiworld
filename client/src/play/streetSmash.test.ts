@@ -131,6 +131,13 @@ describe("StreetSmash.reset", () => {
     expect(setGrowth).toHaveBeenLastCalledWith(0, 1);
   });
 
+  it("shows a hidden debris pool on the first break", () => {
+    const { smash, chunks } = smashRig(() => 0, [bench]);
+    chunks.mesh.visible = false;
+    smash.update(0, 0.016, [cabAt(0)], listener);
+    expect(chunks.mesh.visible).toBe(true);
+  });
+
   it("lets the same item break again", () => {
     const { smash, hit } = brokenBench();
     smash.reset();
