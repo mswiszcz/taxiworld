@@ -1,3 +1,7 @@
+:root {
+  --mute-slot: 56px;
+}
+
 .mute-toggle {
   align-items: center;
   background: var(--taxi);
@@ -31,13 +35,4 @@
 .mute-toggle:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 2px;
-}
-
-@media (min-width: 701px) {
-  .mute-toggle {
-    left: 50%;
-    right: auto;
-    top: max(18px, env(safe-area-inset-top));
-    transform: translateX(-50%);
-  }
 }
