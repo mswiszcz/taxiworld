@@ -9,7 +9,7 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
+import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
 import { box, paint } from "./parts.ts";
 
 const HEAD_ROOM = 0.2;

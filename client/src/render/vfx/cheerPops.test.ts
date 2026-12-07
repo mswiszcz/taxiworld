@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Texture } from "three";
 import { describe, expect, it } from "vitest";
+import { FIGURE_HEIGHT } from "../crowd.ts";
 import { CHEER_CAP, CHEER_COOLDOWN, CHEER_RANGE, CHEER_SECONDS, CheerPops } from "./cheerPops.ts";
 
 const STEP = 1 / 60;
@@ -54,6 +55,16 @@ describe("CheerPops", () => {
       run(cheers, STEP);
       const position = cheers.points.geometry.getAttribute("position");
       expect([position.getX(0), position.getZ(0)]).toEqual([2, -3]);
+    });
+  });
+
+  describe("over the tallest figure", () => {
+    it("clears the head from the start", () => {
+      const cheers = pops();
+      cheers.offer(1, 0, 0, 0, 5);
+      run(cheers, STEP);
+      const position = cheers.points.geometry.getAttribute("position");
+      expect(position.getY(0) - 0.55 / 2).toBeGreaterThan(FIGURE_HEIGHT);
     });
   });
 
