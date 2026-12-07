@@ -6,7 +6,7 @@ Every prop in `city_props.HIGH` is the bake source for a LOW silhouette built he
 UV-unwrapped into its own square region of one 1024 px atlas, regions `GAP` px apart, the region's area set by the
 prop's surface times its texel density weight in `LOW`. Faces only seen from below the chase camera and flat glass
 get a smaller share of the region (`texel_scales`). Cycles bakes the high model's base colour times its own ambient
-occlusion onto it (selected-to-active, Emit pass, no lights, so the game still does the lighting); `TIGHT_BAKE`
+occlusion, times a tiling surface tile projected in metres (`SURFACES`: wood grain, staves, paint, stone, canvas), onto it (selected-to-active, Emit pass, no lights, so the game still does the lighting); `TIGHT_BAKE`
 props bake over their own role colours through a tight cage only (`bake`). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
@@ -583,6 +583,47 @@ BASE_CAGE = 0.005
 SEEN_BELOW = 2.6
 UNSEEN_SCALE = 0.25
 FLAT_SCALES = {"glass": 0.6}
+TILES = os.path.join(REPO, "tools", "art", "textures", "tiles")
+SURFACE_SHARPNESS = 4.0
+SURFACES = {
+    "bench_wood": ("wood_grain", 0.45, 0.5),
+    "wood": ("wood_grain", 0.45, 0.45),
+    "crate_wood": ("wood_grain", 0.5, 0.35),
+    "crate_dark": ("wood_grain", 0.5, 0.35),
+    "trunk": ("bark", 1.2, 0.3),
+    "iron": ("cast_iron", 0.5, 0.6),
+    "frame": ("cast_iron", 0.5, 0.5),
+    "black": ("cast_iron", 0.5, 0.5),
+    "pillar_red": ("painted_steel", 1.5, 0.12),
+    "cart_yellow": ("painted_steel", 1.5, 0.12),
+    "cart_yellow_dark": ("painted_steel", 1.5, 0.12),
+    "shelter_roof": ("painted_steel", 1.5, 0.12),
+    "banner": ("canvas", 0.5, 0.3),
+    "sandstone": ("cast_stone", 1.2, 0.15),
+    "sandstone_dark": ("cast_stone", 1.2, 0.15),
+    "chalk": ("chalkboard", 0.6, 0.6),
+    "leaf": ("foliage", 1.5, 0.25),
+    "leaf_dark": ("foliage", 1.5, 0.25),
+    "leaf_light": ("foliage", 1.5, 0.25),
+    "leaf_under": ("foliage", 1.5, 0.25),
+    "autumn": ("foliage", 1.5, 0.25),
+    "autumn_dark": ("foliage", 1.5, 0.25),
+    "autumn_light": ("foliage", 1.5, 0.25),
+    "autumn_under": ("foliage", 1.5, 0.25),
+    "blossom": ("foliage", 1.5, 0.25),
+    "blossom_light": ("foliage", 1.5, 0.25),
+    "blossom_dark": ("foliage", 1.5, 0.25),
+}
+"""role -> (tile in `TILES`, its side in metres, strength): the surface multiplied into the role's baked colour."""
+PROP_SURFACES = {
+    ("barrel", "wood"): ("barrel_staves", 0.8, 0.55),
+    ("cafe_set", "white"): ("painted_steel", 1.5, 0.12),
+    ("parasol", "white"): ("canvas", 0.5, 0.3),
+    ("stall", "red"): ("canvas", 0.5, 0.3),
+    ("stall", "white"): ("canvas", 0.5, 0.3),
+    ("flower_cart", "orange"): ("canvas", 0.5, 0.3),
+}
+"""(prop, role) -> surface, where a role means another material on this prop."""
 
 
 def bake_materials(image):
@@ -793,8 +834,77 @@ def unwrap(obj, region, scales):
         loop.uv = ((x + u * side) / ATLAS, (y + v * side) / ATLAS)
 
 
-def emissive(mat, ao_distance, shade=1.0):
-    """Turn `mat` into an Emission of its base colour times its own AO, scaled by `shade`; glowing materials emit their glow."""
+def surface_tile(tile):
+    """The tile `tile` from `TILES` as a linear grey image whose 2nd to 98th percentile spans 0 to 1 around a mean of 0.5."""
+    name = f"surface_{tile}"
+    if name in bpy.data.images:
+        return bpy.data.images[name]
+    source = bpy.data.images.load(os.path.join(TILES, f"{tile}.png"))
+    source.colorspace_settings.name = "Non-Color"
+    width, height = source.size
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    source.pixels.foreach_get(pixels)
+    bpy.data.images.remove(source)
+    rgb = pixels.reshape(-1, 4)[:, :3].astype(np.float64)
+    grey = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    mean = grey.mean()
+    spread = max(abs(np.percentile(grey, 2) - mean), abs(np.percentile(grey, 98) - mean))
+    grey = np.clip(0.5 + 0.5 * (grey - mean) / spread, 0.0, 1.0).astype(np.float32)
+    image = bpy.data.images.new(name, width, height, alpha=False, float_buffer=True)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(np.repeat(grey, 4))
+    return image
+
+
+def surface_factor(nodes, links, tile, metres, strength):
+    """Socket of `1 + strength * (2 * sample - 1)`: the grey tile projected on the object along its three axes, `metres` a side, blended by the normal."""
+    coords = nodes.new("ShaderNodeTexCoord")
+    point = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coords.outputs["Object"], point.inputs["Vector"])
+    normal = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coords.outputs["Normal"], normal.inputs["Vector"])
+    image = surface_tile(tile)
+
+    def op(operation, *values):
+        node = nodes.new("ShaderNodeMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, values):
+            if isinstance(value, float):
+                socket.default_value = value
+            else:
+                links.new(value, socket)
+        return node.outputs["Value"]
+
+    samples, weights = [], []
+    for axis, (u, v) in enumerate((("Y", "Z"), ("X", "Z"), ("Y", "X"))):
+        plane = nodes.new("ShaderNodeCombineXYZ")
+        links.new(point.outputs[u], plane.inputs["X"])
+        links.new(point.outputs[v], plane.inputs["Y"])
+        scaled = nodes.new("ShaderNodeVectorMath")
+        scaled.operation = "SCALE"
+        scaled.inputs["Scale"].default_value = 1.0 / metres
+        links.new(plane.outputs["Vector"], scaled.inputs[0])
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        tex.interpolation = "Linear"
+        links.new(scaled.outputs["Vector"], tex.inputs["Vector"])
+        grey = nodes.new("ShaderNodeSeparateColor")
+        links.new(tex.outputs["Color"], grey.inputs["Color"])
+        weight = op("POWER", op("ABSOLUTE", normal.outputs[axis]), SURFACE_SHARPNESS)
+        weights.append(weight)
+        samples.append(op("MULTIPLY", grey.outputs["Red"], weight))
+    total = op("ADD", op("ADD", samples[0], samples[1]), samples[2])
+    norm = op("ADD", op("ADD", weights[0], weights[1]), weights[2])
+    return op("MULTIPLY_ADD", op("DIVIDE", total, norm), 2 * strength, 1 - strength)
+
+
+def surface(prop, role):
+    return PROP_SURFACES.get((prop, role), SURFACES.get(role))
+
+
+def emissive(mat, ao_distance, shade=1.0, finish=None):
+    """Turn `mat` into an Emission of its base colour times its own AO, scaled by `shade`, and times the `finish`
+    (tile, metres, strength) surface tile when given; glowing materials emit their glow."""
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = nodes.get("Principled BSDF")
     if bsdf is None:
@@ -821,15 +931,21 @@ def emissive(mat, ao_distance, shade=1.0):
         tint.operation = "SCALE"
         tint.inputs[0].default_value = bsdf.inputs["Base Color"].default_value[:3]
         links.new(light.outputs["Value"], tint.inputs["Scale"])
+        if finish:
+            textured = nodes.new("ShaderNodeVectorMath")
+            textured.operation = "SCALE"
+            links.new(tint.outputs["Vector"], textured.inputs[0])
+            links.new(surface_factor(nodes, links, *finish), textured.inputs["Scale"])
+            tint = textured
         links.new(tint.outputs["Vector"], emit.inputs["Color"])
     nodes.remove(bsdf)
     links.new(emit.outputs["Emission"], out.inputs["Surface"])
     return mat
 
 
-def bake_source(high, ao_distance):
+def bake_source(high, ao_distance, prop):
     for slot in high.material_slots:
-        emissive(slot.material, ao_distance)
+        slot.material = emissive(slot.material.copy(), ao_distance, finish=surface(prop, slot.material.name))
 
 
 def faceted_copy(low):
@@ -845,7 +961,7 @@ def faceted_copy(low):
     return target
 
 
-def shaded_copy(low, roles, ao_distance):
+def shaded_copy(low, roles, ao_distance, prop):
     """A copy of `low` painted with its own role colours times its own AO, darkened by BASE_SHADE: what a ray that misses the high model sees."""
     base = low.copy()
     base.data = low.data.copy()
@@ -853,7 +969,7 @@ def shaded_copy(low, roles, ao_distance):
     order = list(dict.fromkeys(roles))
     base.data.materials.clear()
     for role in order:
-        base.data.materials.append(emissive(M(role).copy(), ao_distance, BASE_SHADE))
+        base.data.materials.append(emissive(M(role).copy(), ao_distance, BASE_SHADE, surface(prop, role)))
     for poly, role in zip(base.data.polygons, roles):
         poly.material_index = order.index(role)
     return base
@@ -872,23 +988,23 @@ def bake_pass(cage, reach, margin=MARGIN):
     )
 
 
-def bake(low, high, extrusion, ao_distance, roles=None):
+def bake(prop, low, high, extrusion, ao_distance, roles=None):
     """Bake into the same pixels pass by pass. With `roles`, a faceted copy of the low model takes its own shaded colours
     first and the high model follows through the tight cage only and without a margin, so no ray reaches another part
     and texels it misses keep their own colour. Without, a wide cage goes first, so rays the tight cage misses keep a
     colour."""
     if not roles:
-        bake_source(high, ao_distance)
+        bake_source(high, ao_distance, prop)
         select_only(high, low, active=low)
         for cage, reach in ((extrusion * 4, extrusion * 12), (extrusion, extrusion * 3)):
             bake_pass(cage, reach)
         return
     target = faceted_copy(low)
-    base = shaded_copy(target, roles, ao_distance)
+    base = shaded_copy(target, roles, ao_distance, prop)
     select_only(base, target, active=target)
     bake_pass(BASE_CAGE, BASE_CAGE * 2)
     bpy.data.objects.remove(base)
-    bake_source(high, ao_distance)
+    bake_source(high, ao_distance, prop)
     select_only(high, target, active=target)
     bake_pass(extrusion, extrusion * 2, margin=0)
     bpy.data.objects.remove(target)
@@ -1018,7 +1134,7 @@ def main():
     with open(ATLAS_LAYOUT, "w") as out:
         out.write(re.sub(r"\[\s+([-\d.]+),\s+([-\d.]+)\s+\]", r"[\1, \2]", json.dumps(cells, indent=2)) + "\n")
     for name, low in lows.items():
-        bake(low, highs[name], LOW[name][1], 0.6 if name.startswith("tree") else 0.25, roles[name] if name in TIGHT_BAKE else None)
+        bake(name, low, highs[name], LOW[name][1], 0.6 if name.startswith("tree") else 0.25, roles[name] if name in TIGHT_BAKE else None)
     extend_islands(image, [lows[name] for name in TIGHT_BAKE])
     for name, low in lows.items():
         x, y, side = regions[name]
