@@ -330,7 +330,7 @@ Budgets live in `tools/art/budgets.json` like every other model ([[Art Direction
 | Family              | Files         | Tris per file |
 | ------------------- | ------------- | ------------- |
 | `character body`    | `body_base_*` | 1,300         |
-| `character hair`    | `hair_*`      | 400           |
+| `character hair`    | `hair_*`      | 320           |
 | `character hat`     | `hat_*`       | 200           |
 | `character glasses` | `glasses_*`   | 100           |
 | `character top`     | `top_*`       | 450           |

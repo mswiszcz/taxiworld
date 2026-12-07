@@ -168,7 +168,7 @@
     },
     "character hair": {
       "assets": ["hair_*"],
-      "trisPerRoot": 400,
+      "trisPerRoot": 320,
       "nodes": ["piece", "hips"],
       "materials": ["hair"]
     },
