@@ -2,7 +2,7 @@
 title: Showroom home — ledger
 tags:
   - ledger
-status: running
+status: done
 updated: 2026-12-07
 ---
 
@@ -31,13 +31,23 @@ Spec: [[2026-12-07-showroom-home-design]]. Integration branch `feat/showroom-hom
 
 ## Tasks
 
-| #   | Tier  | Task                                              | Depends | Status  | Next action       |
-| --- | ----- | ------------------------------------------------- | ------- | ------- | ----------------- |
-| H1  | opus  | home level, cab strip, merged screen, visual pass | —       | running | verify on report  |
-| R   | opus  | review of the merged range                        | H1      | waiting | dispatch after H1 |
-| D   | haiku | docs                                              | H1, R   | waiting | dispatch after R  |
+| #   | Tier  | Task                                              | Status                       |
+| --- | ----- | ------------------------------------------------- | ---------------------------- |
+| H1  | opus  | home level, cab strip, merged screen, visual pass | merged                       |
+| C1  | opus  | cartoon workshop room, Codex texture pack         | merged (squash dcd9197b)     |
+| R   | opus  | review of 764c7bcc..af608cf6                      | done: 1 S2, 12 S3, all fixed |
+| D   | haiku | docs                                              | merged                       |
+
+Gate green on `7726d03a` (install, test, typecheck, lint).
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier  | Kind   | Task                                      | Outcome  | Notes                                                                                                       |
+| --- | ----- | ------ | ----------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| 1   | opus  | impl   | H1                                        | fixed    | stalled 40 min waiting on a background done check; review S2: Enter on Back acted on the item (worker miss) |
+| 2   | opus  | impl   | C1                                        | clean    | 4 Codex requests, first roll each; three WIP commits, squashed at merge                                     |
+| 3   | opus  | impl   | H1 round 2: merge room, contrast, framing | clean    |                                                                                                             |
+| 4   | opus  | review | R                                         | accurate | read-only, no browser                                                                                       |
+| 5   | opus  | impl   | H1 round 3: 15 fixes                      | clean    |                                                                                                             |
+| 6   | haiku | docs   | D                                         | clean    | found the dim-room fallback and dead sky helpers; one wrong claim (Drive width on phone)                    |
+| 7   | opus  | impl   | H1 round 4: fallback, dead code           | clean    | docs still named the deleted module: lead fixed                                                             |
