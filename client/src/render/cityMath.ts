@@ -276,6 +276,7 @@ export function ringArea(ring: readonly Vec2[]): number {
 }
 
 export const STREET_REACH = 4;
+export const FRONTAGE_REACH = 12;
 
 export function facesStreet(
   a: Vec2,

@@ -1,6 +1,6 @@
 import { Color } from "three";
-import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
-import { SpatialGrid, direction, hash2 } from "../../cityMath.ts";
+import { pointInPolygon, type RoadKind, type Vec2 } from "@taxiworld/shared";
+import { FRONTAGE_REACH, SpatialGrid, direction, facesStreet, hash2 } from "../../cityMath.ts";
 import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
 import { WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
 import type { RoadIndex, SliceEnvelope } from "../envelope.ts";
@@ -13,12 +13,18 @@ import { windowed } from "./walls.ts";
 
 export const PROJECTION_KINDS = ["bayWindow", "balcony"] as const;
 
+export const FRONTING_ROADS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
+
 export type ProjectionSet = "all" | "bays" | "none";
 export type ProjectionKind = (typeof PROJECTION_KINDS)[number];
 
-export interface Projection extends KeepOut {
-  kind: ProjectionKind;
-  facade: [number, number];
+export type Feature = "bays" | "balcony" | "none";
+export type Projection =
+  (KeepOut & { kind: "bayWindow"; facade: [number, number] }) | (KeepOut & { kind: "balcony" });
+
+export interface ProjectionPlan {
+  projections: Projection[];
+  recent: Feature[];
 }
 
 export interface ProjectionFrame {
@@ -29,11 +35,11 @@ export interface ProjectionFrame {
   facades: readonly [number, number][];
   keepOuts: readonly KeepOut[];
   roads: Pick<RoadIndex, "near">;
+  streets: Pick<RoadIndex, "near">;
   footprints: Pick<SpatialGrid<Vec2[]>, "near">;
   own: readonly Vec2[];
+  recent: readonly Feature[];
 }
-
-type Feature = "bays" | "balcony" | "none";
 
 interface Owner {
   spans: readonly Span[][];
@@ -50,7 +56,8 @@ const FEATURES: Partial<Record<FacadeKind, readonly Feature[]>> = {
   stucco: ["balcony", "bays", "none"],
 };
 const KERB_GAP = 0.2;
-const SAMPLE = 0.5;
+const SAMPLE = 0.25;
+const RUN = 2;
 const BAY_STOREYS = 2;
 const BAY_MARGIN = 0.1;
 const MIN_BAY = 3;
@@ -62,17 +69,20 @@ const RAIL_THICKNESS = 0.05;
 const RAIL_SHADE = 0.9;
 const SOFFIT_SHADE = 0.62;
 const TOP_SHADE = 0.85;
-const BAY_PARITY = 16;
+const FRONT_SHADE = 0.92;
+const CANT_SHADE = 0.84;
+const BAY_PARITY = 32;
 const FIT = 1e-6;
 
-export function planProjections(frame: ProjectionFrame, set: ProjectionSet): Projection[] {
+export function planProjections(frame: ProjectionFrame, set: ProjectionSet): ProjectionPlan {
   const { slice, style, plots } = frame;
   const features = FEATURES[style.kind];
-  if (set === "none" || slice.owner !== "city" || !features) return [];
+  const none = { projections: [], recent: [...frame.recent] };
+  if (set === "none" || slice.owner !== "city" || !features) return none;
   const { grid } = slice;
   const first = grid.ground > 0 ? 0 : 1;
   const line = (k: number) => grid.origin + grid.ground + k * grid.storey;
-  if (line(first) - slice.foot > FIRST_FLOOR_REACH) return [];
+  if (line(first) - slice.foot > FIRST_FLOOR_REACH) return none;
   const owners: Owner[] =
     plots.plots.length > 0
       ? plots.plots
@@ -84,30 +94,48 @@ export function planProjections(frame: ProjectionFrame, set: ProjectionSet): Pro
         ];
   const low = line(first) + LEDGE_RISE;
   const storeys = Math.min(BAY_STOREYS, grid.rows - first - 1);
-  let previous: Feature | undefined;
-  return owners.flatMap((owner) => {
+  const run = features.length > 2 ? 1 : RUN;
+  const recent = [...frame.recent];
+  const projections = owners.flatMap((owner) => {
     const rolled = Math.floor(owner.seed * features.length);
-    const feature = features[(rolled + (features[rolled] === previous ? 1 : 0)) % features.length]!;
-    previous = feature;
+    const repeats =
+      recent.length >= run && recent.slice(-run).every((past) => past === features[rolled]);
+    const feature = features[(rolled + (repeats ? 1 : 0)) % features.length]!;
+    recent.push(feature);
     if (feature === "bays" && storeys > 0)
-      return bayWindows(frame, owner, low, line(first + storeys) + LEDGE_RISE);
+      return bayWindows(frame, owner, low, line(first + storeys));
     if (feature === "balcony" && set === "all" && storeys > 0) return balconies(frame, owner, low);
     return [];
   });
+  return { projections, recent: recent.slice(-RUN) };
 }
 
-function street({ slice }: ProjectionFrame, edge: number): boolean {
-  const { kind, street: fronted } = slice.edges[edge]!;
-  return kind === "open" && fronted;
+function street({ slice, streets }: ProjectionFrame, edge: number): boolean {
+  const { ring, edges } = slice;
+  return (
+    edges[edge]!.kind === "open" &&
+    facesStreet(ring[edge]!, ring[(edge + 1) % ring.length]!, (x, y) =>
+      streets.near(x, y, FRONTAGE_REACH),
+    )
+  );
+}
+
+function outline(from: number, to: number, length: number, splayed: boolean): [number, number][] {
+  const splay = splayed ? PROJECTION_DEPTH / length : 0;
+  return [
+    [from, 0],
+    [from + splay, PROJECTION_DEPTH],
+    [to - splay, PROJECTION_DEPTH],
+    [to, 0],
+  ];
 }
 
 function clear(
   frame: ProjectionFrame,
   edge: number,
-  from: number,
-  to: number,
-  low: number,
-  high: number,
+  [from, to]: Span,
+  [low, high]: Span,
+  splayed: boolean,
 ): boolean {
   const { slice, exposure, keepOuts, roads, footprints, own } = frame;
   const { stretches, length } = exposure[edge]!;
@@ -125,13 +153,18 @@ function clear(
   const ring = slice.ring;
   const [a, b] = [ring[edge]!, ring[(edge + 1) % ring.length]!];
   const [dx, dy] = direction(a, b);
-  const steps = Math.max(2, Math.ceil(((to - from) * length) / SAMPLE));
-  const blocked = Array.from(
-    { length: steps + 1 },
-    (_, k) => from + ((to - from) * k) / steps,
-  ).some((t) => {
-    const x = a[0] + dx * t * length + dy * PROJECTION_DEPTH;
-    const y = a[1] + dy * t * length - dx * PROJECTION_DEPTH;
+  const corners = outline(from, to, length, splayed);
+  const samples = corners.slice(1).flatMap(([t1, out1], k) => {
+    const [t0, out0] = corners[k]!;
+    const steps = Math.max(2, Math.ceil(Math.hypot((t1 - t0) * length, out1 - out0) / SAMPLE));
+    return Array.from({ length: steps }, (_, j): [number, number] => [
+      t0 + ((t1 - t0) * (j + 1)) / steps,
+      out0 + ((out1 - out0) * (j + 1)) / steps,
+    ]).filter(([, out]) => out > 0);
+  });
+  const blocked = samples.some(([t, out]) => {
+    const x = a[0] + dx * t * length + dy * out;
+    const y = a[1] + dy * t * length - dx * out;
     return (
       roads.near(x, y, KERB_GAP) ||
       [...footprints.near(x, y, 0)].some((other) => other !== own && pointInPolygon(x, y, other))
@@ -155,12 +188,13 @@ function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: num
       open.some(([start, end]) => start <= from + FIT && to <= end + FIT),
     );
   });
-  const parity = Math.floor(owner.seed * 2 * BAY_PARITY) % 2;
+  const parity =
+    whole.length % 2 === 1 ? ((whole.length - 1) / 2) % 2 : Math.floor(owner.seed * BAY_PARITY) % 2;
   return whole.flatMap(([edge, start, end], j): Projection[] => {
     if (j % 2 !== parity) return [];
     const inset = (end - start) * BAY_MARGIN;
     const [from, to] = [start + inset, end - inset];
-    if (!clear(frame, edge, from, to, low, high)) return [];
+    if (!clear(frame, edge, [from, to], [low, high], true)) return [];
     const facade = windowed(facades[edge]!, owner.look);
     return [{ kind: "bayWindow", edge, from, to, low, high, facade }];
   });
@@ -175,8 +209,9 @@ function balconies(frame: ProjectionFrame, owner: Owner, low: number): Projectio
     const inset = BALCONY_MARGIN / length;
     return open.flatMap(([start, end]): Projection[] => {
       const [from, to] = [start + inset, end - inset];
-      if ((to - from) * length < MIN_BALCONY || !clear(frame, edge, from, to, low, high)) return [];
-      return [{ kind: "balcony", edge, from, to, low, high, facade: PLAIN }];
+      if ((to - from) * length < MIN_BALCONY || !clear(frame, edge, [from, to], [low, high], false))
+        return [];
+      return [{ kind: "balcony", edge, from, to, low, high }];
     });
   });
 }
@@ -194,20 +229,18 @@ export function projectionQuads(
     const [a, b] = [ring[edge]!, ring[(edge + 1) % ring.length]!];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [dx, dy] = direction(a, b);
-    const point = (t: number, out: number, along = 0): Vec2 => [
-      a[0] + dx * (t * length + along) + dy * out,
-      a[1] + dy * (t * length + along) - dx * out,
+    const point = (t: number, out: number): Vec2 => [
+      a[0] + dx * t * length + dy * out,
+      a[1] + dy * t * length - dx * out,
     ];
     const span = wallSpan(length);
-    const u = (t: number, along = 0) => (t + along / length) * span;
+    const u = (t: number) => t * span;
     if (projection.kind === "bayWindow") {
       const { low, high, facade } = projection;
-      const corners = [
-        { at: point(from, 0), u: u(from) },
-        { at: point(from, PROJECTION_DEPTH, PROJECTION_DEPTH), u: u(from, PROJECTION_DEPTH) },
-        { at: point(to, PROJECTION_DEPTH, -PROJECTION_DEPTH), u: u(to, -PROJECTION_DEPTH) },
-        { at: point(to, 0), u: u(to) },
-      ];
+      const corners = outline(from, to, length, true).map(([t, out]) => ({
+        at: point(t, out),
+        u: u(t),
+      }));
       const faces = corners.slice(1).map((q, k): Quad => {
         const p = corners[k]!;
         return {
@@ -218,7 +251,7 @@ export function projectionQuads(
             [q.u, gridUv(grid, high)],
             [p.u, gridUv(grid, high)],
           ],
-          color: trim,
+          color: trim.clone().multiplyScalar(k === 1 ? FRONT_SHADE : CANT_SHADE),
           facade,
           surface: WALL_SURFACE.plain,
         };

@@ -95,14 +95,26 @@ function frame(overrides: Partial<ProjectionFrame> & { rows?: number } = {}): Pr
     facades: RING.map((): [number, number] => [ATLAS_ROWS.sash, -1]),
     keepOuts: [],
     roads: { near: () => false },
+    streets: { near: (_x, y) => y < 0 },
     footprints: { near: () => new Set() },
     own: RING,
+    recent: [],
     ...rest,
   };
 }
 
 const plan = (overrides?: Parameters<typeof frame>[0], set: ProjectionSet = "all") =>
-  planProjections(frame(overrides), set);
+  planProjections(frame(overrides), set).projections;
+
+const plotted = (projections: readonly Projection[], count: number) =>
+  Array.from({ length: count }, (_, p) =>
+    projections.some(({ from }) => from >= p / count && from < (p + 1) / count),
+  );
+
+const plotsOf = (...widths: number[]) => {
+  const bounds = widths.reduce((ends, width) => [...ends, ends.at(-1)! + width / 32], [0]);
+  return { plots: widths.map((_, k) => plot(0.1, bounds[k]!, bounds[k + 1]!)), joints: [] };
+};
 
 const kinds = (projections: readonly Projection[]) => projections.map(({ kind }) => kind);
 
@@ -121,17 +133,12 @@ describe("planProjections", () => {
     it("spans the first and second floor", () => {
       for (const { low, high } of projections) {
         expect(low).toBeCloseTo(3.5 + RISE);
-        expect(high).toBeCloseTo(10.5 + RISE);
+        expect(high).toBeCloseTo(10.5);
       }
     });
 
-    it("bays every other plot", () => {
-      const plotted = [0, 1, 2, 3].map((p) =>
-        projections.some(({ from }) => from >= p / 4 && from < (p + 1) / 4),
-      );
-      expect(plotted[0]).not.toBe(plotted[1]);
-      expect(plotted[1]).not.toBe(plotted[2]);
-      expect(plotted[2]).not.toBe(plotted[3]);
+    it("breaks a run at the third alike plot", () => {
+      expect(plotted(projections, 4)).toEqual([true, true, false, true]);
     });
 
     it("keeps each bay inside its plot", () => {
@@ -140,11 +147,42 @@ describe("planProjections", () => {
     });
 
     it("takes the plot's windows", () => {
-      for (const { facade } of projections) expect(facade[0]).toBe(ATLAS_ROWS.classical);
+      for (const projection of projections)
+        if (projection.kind === "bayWindow")
+          expect(projection.facade[0]).toBe(ATLAS_ROWS.classical);
     });
 
     it("draws the same bays every time", () => {
       expect(plan()).toEqual(projections);
+    });
+  });
+
+  describe("when the last slice ended on two bays", () => {
+    it("carries the run on", () => {
+      const run = plan({ recent: ["bays", "bays"] });
+      expect(plotted(run, 4)).toEqual([false, true, true, false]);
+    });
+  });
+
+  it("hands the run to the next slice", () => {
+    expect(planProjections(frame(), "all").recent).toEqual(["none", "bays"]);
+  });
+
+  describe.each([
+    [4, 1],
+    [8, 1],
+    [12, 1],
+    [16, 2],
+  ])("with a %s m plot", (width, count) => {
+    it(`draws ${count} bay windows`, () => {
+      expect(plan({ plots: plotsOf(width) })).toHaveLength(count);
+    });
+  });
+
+  describe("with a three-bay plot", () => {
+    it("centres its bay", () => {
+      const [bay] = plan({ plots: plotsOf(12) });
+      expect(((bay!.from + bay!.to) / 2) * 32).toBeCloseTo(6);
     });
   });
 
@@ -155,14 +193,14 @@ describe("planProjections", () => {
       expect(projections.length).toBeGreaterThan(0);
       for (const { low, high } of projections) {
         expect(low).toBeCloseTo(4.2 + RISE);
-        expect(high).toBeCloseTo(4.2 + 7 + RISE);
+        expect(high).toBeCloseTo(4.2 + 7);
       }
     });
   });
 
   describe("with three storeys", () => {
     it("keeps the bay to the first floor", () => {
-      for (const { high } of plan({ rows: 3 })) expect(high).toBeCloseTo(7 + RISE);
+      for (const { high } of plan({ rows: 3 })) expect(high).toBeCloseTo(7);
     });
   });
 
@@ -179,13 +217,9 @@ describe("planProjections", () => {
     });
   });
 
-  describe("without a street on the wall", () => {
+  describe("without a driven street before the wall", () => {
     it("draws none", () => {
-      const slice = {
-        ...frame().slice,
-        edges: frame().slice.edges.map((edge) => ({ ...edge, street: false })),
-      };
-      expect(plan({ slice })).toEqual([]);
+      expect(plan({ streets: { near: () => false } })).toEqual([]);
     });
   });
 
@@ -254,6 +288,20 @@ describe("planProjections", () => {
     });
   });
 
+  describe("with a shallow neighbour beside a bay", () => {
+    it("drops that bay", () => {
+      const [bay, ...rest] = plan();
+      const x = bay!.from * 32;
+      const other: Vec2[] = [
+        [x - 5, -0.3],
+        [x + 0.2, -0.3],
+        [x + 0.2, -0.01],
+        [x - 5, -0.01],
+      ];
+      expect(plan({ footprints: { near: () => new Set([other]) } })).toEqual(rest);
+    });
+  });
+
   describe.each(["civic", "office", "glass", "gothic"] as const)("with a %s front", (kind) => {
     it("draws none", () => {
       expect(plan({ style: style(kind) })).toEqual([]);
@@ -298,7 +346,8 @@ describe("planProjections", () => {
       const fronts = seeds.map((dx) => {
         const ring = RING.map(([x, y]): Vec2 => [x + dx, y]);
         const base = frame();
-        return planProjections({ ...base, slice: { ...base.slice, ring }, plots: unsplit }, "all");
+        return planProjections({ ...base, slice: { ...base.slice, ring }, plots: unsplit }, "all")
+          .projections;
       });
       expect(fronts.some((projections) => projections.length > 0)).toBe(true);
       expect(fronts.some((projections) => projections.length === 0)).toBe(true);
@@ -353,26 +402,26 @@ describe("projections in a drawn terrace", () => {
       !facadeStyle({ height: 15, base: 0, footprint: footprint(x) }).shops,
   )!;
   const building: Building = { height: 15, base: 0, footprint: footprint(offset) };
-  const road: Road = {
-    kind: "minor",
+  const road = (kind: Road["kind"]): Road => ({
+    kind,
     width: 8,
     bridge: false,
     points: [
       [offset - 20, 4],
       [offset + 60, 4],
     ],
-  };
-  const city = { buildings: [building], roads: [road], areas: [] };
+  });
+  const city = { buildings: [building], roads: [road("minor")], areas: [] };
   const flat = {
     surfaceHeight: () => 0,
     terrainHeight: () => 0,
     deckHeight: () => 0,
     waterLevel: () => 0,
   };
-  const pieces = (profile: keyof typeof CITY_QUALITY) =>
-    drawCity(city, flat, { detail: CITY_QUALITY[profile].detail }).pieces;
-  const of = (kind: PieceKind, profile: keyof typeof CITY_QUALITY = "desktop") =>
-    pieces(profile)
+  const pieces = (profile: keyof typeof CITY_QUALITY, drawn = city) =>
+    drawCity(drawn, flat, { detail: CITY_QUALITY[profile].detail }).pieces;
+  const of = (kind: PieceKind, profile: keyof typeof CITY_QUALITY = "desktop", drawn = city) =>
+    pieces(profile, drawn)
       .filter((piece) => piece.kind === kind)
       .flatMap(({ geometry }) => {
         const position = geometry.getAttribute("position");
@@ -387,7 +436,7 @@ describe("projections in a drawn terrace", () => {
     expect(of("bayWindow").length).toBeGreaterThan(0);
   });
 
-  it("stops string courses at bay windows", () => {
+  it("runs string courses over bay windows", () => {
     const groups = (points: [number, number, number][], size: number) =>
       Array.from({ length: points.length / size }, (_, k) =>
         points.slice(k * size, (k + 1) * size),
@@ -399,14 +448,22 @@ describe("projections in a drawn terrace", () => {
     expect(bays.length).toBeGreaterThan(0);
     for (const bay of bays) {
       const [left, right] = range(bay.map(([x]) => x));
-      const [low, high] = range(bay.map(([, , h]) => h));
-      const through = ledges.filter((triangle) => {
+      const [, high] = range(bay.map(([, , h]) => h));
+      const over = ledges.filter((triangle) => {
         const [x0, x1] = range(triangle.map(([x]) => x));
         const [h0, h1] = range(triangle.map(([, , h]) => h));
-        return x1 > left + 0.01 && x0 < right - 0.01 && h1 > low + 0.01 && h0 < high - 0.01;
+        return x0 < left && x1 > right && h0 >= high - 0.01 && h1 <= high + RISE + 0.01;
       });
-      expect(through).toEqual([]);
+      expect(over.length).toBeGreaterThan(0);
     }
+  });
+
+  describe("with only a service lane in front", () => {
+    it("draws none", () => {
+      const lane = { ...city, roads: [road("service")] };
+      expect(of("bayWindow", "desktop", lane)).toEqual([]);
+      expect(of("balcony", "desktop", lane)).toEqual([]);
+    });
   });
 
   it("passes the building checks", () => {
