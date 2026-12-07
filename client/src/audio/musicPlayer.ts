@@ -34,6 +34,8 @@ const DUCK_ATTACK = 0.03;
 const DUCK_RELEASE = 0.25;
 const MIX_SMOOTHING = 0.3;
 const CUTOFF_SMOOTHING = 0.08;
+const RETRY_SECONDS = 5;
+const MAX_FAILED_LOADS = 3;
 const UNDUCKED_STINGS: ReadonlySet<StingId> = new Set(["go", "panicEnter"]);
 
 interface Deck {
@@ -107,6 +109,8 @@ export class MusicPlayer {
   private driveState?: DriveState;
   private paused = false;
   private lastTick?: number;
+  private failedLoads = 0;
+  private retryAt?: number;
   private readonly envelope = new MixEnvelope();
 
   constructor(
@@ -140,6 +144,10 @@ export class MusicPlayer {
   }
 
   setScene(scene: MusicScene): void {
+    if (scene !== this.scene) {
+      this.failedLoads = 0;
+      this.retryAt = undefined;
+    }
     this.scene = scene;
     if (scene !== "shift" && scene !== "school") this.driveState = undefined;
     if (songRole(scene) === undefined) this.timeLeft = undefined;
@@ -274,7 +282,25 @@ export class MusicPlayer {
     const blob = await this.load(song.url).catch(() => undefined);
     if (ticket !== this.ticket) return;
     this.pendingRole = undefined;
-    if (blob && this.graph) this.playSong(this.graph, song, blob);
+    if (blob && this.graph) {
+      this.failedLoads = 0;
+      this.retryAt = undefined;
+      this.playSong(this.graph, song, blob);
+      return;
+    }
+    this.failedLoads += 1;
+    this.retryAt = this.failedLoads < MAX_FAILED_LOADS ? this.clock() + RETRY_SECONDS : undefined;
+  }
+
+  private retryLoad(): void {
+    const role = songRole(this.scene);
+    if (this.retryAt === undefined || role === undefined || this.clock() < this.retryAt) return;
+    const deck = this.audibleDeck();
+    const audible = deck?.song?.role === role && !deck.audio.paused && !deck.audio.ended;
+    if (audible || this.pendingRole !== undefined || this.panic) return;
+    if (this.goPlaying && role === "shift") return;
+    this.retryAt = undefined;
+    void this.startNext(role);
   }
 
   private playSong(graph: Graph, song: SongEntry, blob: Blob): void {
@@ -387,6 +413,7 @@ export class MusicPlayer {
       else if (!panic && this.panic) this.leavePanic(graph);
     }
     this.rotate(now);
+    this.retryLoad();
     const target = this.envelope.update(dt, this.driveState, this.paused);
     graph.mix.gain.setTargetAtTime(target.gain, now, MIX_SMOOTHING);
     graph.filter.frequency.setTargetAtTime(target.cutoff, now, CUTOFF_SMOOTHING);

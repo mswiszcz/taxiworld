@@ -357,7 +357,7 @@ describe("MusicPlayer song end", () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
   });
 
-  it("tries a failed rotation once", async () => {
+  it("retries a failed rotation at the end", async () => {
     const { player, deck, load, tick } = setup({ missing: ["song/s2"] });
     player.setScene("shift");
     await flush();
@@ -365,10 +365,15 @@ describe("MusicPlayer song end", () => {
     deck(0).duration = 100;
     deck(0).currentTime = 99;
     await tick();
+    await tick(5);
     await tick();
+    expect(load.mock.calls.filter(([url]) => url === "song/s2")).toHaveLength(1);
+    load.mockImplementation(() => Promise.resolve(new Blob()));
+    deck(0).ended = true;
+    deck(0).pause();
     await tick();
-    const rotations = load.mock.calls.filter(([url]) => url === "song/s2");
-    expect(rotations).toHaveLength(1);
+    expect(load).toHaveBeenLastCalledWith("song/s2");
+    expect(deck(1).paused).toBe(false);
   });
 
   it("skips rotation for another role", async () => {
@@ -420,6 +425,109 @@ describe("MusicPlayer song end", () => {
     deck(0).currentTime = 500;
     await tick(5);
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MusicPlayer load retry", () => {
+  it("retries a failed load after 5 s", async () => {
+    const { player, deck, load, tick } = setup({ missing: ["song/m1"] });
+    player.setScene("menu");
+    await flush();
+    load.mockImplementation(() => Promise.resolve(new Blob()));
+    await tick(4);
+    expect(load).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(deck(0).paused).toBe(false);
+  });
+
+  it("stops after three failures", async () => {
+    const { player, load, tick } = setup({ missing: ["song/m1"] });
+    player.setScene("menu");
+    await flush();
+    for (let i = 0; i < 4; i += 1) await tick(5);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("resets the count on scene change", async () => {
+    const { player, load, tick } = setup({ missing: ["song/m1"] });
+    player.setScene("menu");
+    await flush();
+    for (let i = 0; i < 3; i += 1) await tick(5);
+    player.setScene("results");
+    player.setScene("menu");
+    await flush();
+    await tick(5);
+    expect(load).toHaveBeenCalledTimes(5);
+  });
+
+  it("resets the count after a play", async () => {
+    const { player, deck, load, tick } = setup({ missing: ["song/m2"] });
+    load.mockImplementationOnce(() => Promise.resolve(undefined));
+    player.setScene("menu");
+    await flush();
+    await tick(5);
+    expect(deck(0).paused).toBe(false);
+    deck(0).duration = 100;
+    deck(0).currentTime = 99;
+    await tick();
+    deck(0).ended = true;
+    deck(0).pause();
+    for (let i = 0; i < 4; i += 1) await tick(5);
+    expect(load.mock.calls.filter(([url]) => url === "song/m2")).toHaveLength(3);
+  });
+
+  it("clears the retry after a play", async () => {
+    const { player, deck, load, tick } = setup();
+    load.mockImplementationOnce(() => Promise.resolve(undefined));
+    player.setScene("menu");
+    await flush();
+    player.setScene("menu");
+    await flush();
+    deck(0).ended = true;
+    deck(0).pause();
+    await tick(5);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for a pending load", async () => {
+    const { player, load, tick } = setup({ missing: ["song/m1"] });
+    player.setScene("menu");
+    await flush();
+    load.mockImplementation(() => new Promise<Blob>(() => undefined));
+    player.setScene("menu");
+    await flush();
+    await tick(5);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits out panic and go", async () => {
+    const { player, load, stingSource, tick } = setup({ missing: ["song/s1"], warm: true });
+    await tick();
+    player.setScene("shift");
+    await flush();
+    player.setTimeLeft(5);
+    await tick(5);
+    player.setTimeLeft(undefined);
+    player.sting("go");
+    await tick(5);
+    const shiftLoads = () => load.mock.calls.filter(([url]) => url === "song/s1").length;
+    expect(shiftLoads()).toBe(1);
+    stingSource("go")?.onended?.();
+    await tick();
+    expect(shiftLoads()).toBe(2);
+  });
+
+  describe("when the scene goes silent", () => {
+    it("drops the pending retry", async () => {
+      const { player, load, tick } = setup({ missing: ["song/m1"] });
+      player.setScene("menu");
+      await flush();
+      player.setScene("silent");
+      await tick(5);
+      await tick(5);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
