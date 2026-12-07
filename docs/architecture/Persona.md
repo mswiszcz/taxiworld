@@ -158,7 +158,7 @@ The renderer is in `client/src/render/persona/`.
 - Atlas: `textures/character_kit-{1024,512,256}.ktx2`, one shared texture.
 - Skin sheet: `textures/character_jackets-{1024,512,256}.ktx2`, loaded the first time a figure wears a jacket. It holds one row per jacket, the front view on the left half and the back view on the right.
 
-One material exists per (material kind, colour, skin). Figures share it. A jacket's material maps one row of the sheet: `skinRow` clones the sheet texture (the clone shares the image) with `repeat` (1, 1/6) and `offset` (0, row/6), and the jacket model's UVs span that row. One row texture exists per jacket, shared by its colours. Every other textured material maps the kit atlas. A failed load logs one warning per file. The next request tries again.
+One material exists per (material kind, colour, skin, second colour). Figures share it. A jacket's material maps one row of the sheet: `skinRow` clones the sheet texture (the clone shares the image) with `repeat` (1, 1/6) and `offset` (0, row/6), and the jacket model's UVs span that row. One row texture exists per jacket, shared by its colours. A jacket's material is also patched to read the sheet as a skin (`tintTwice` in `skinTint.ts`, an `onBeforeCompile` hook that replaces the `map_fragment` chunk and adds one uniform): a texel's red channel is the shade and its green channel the share of the second colour, and the fragment draws shade × mix(the item's colour, its second colour, share). Every other textured material maps the kit atlas. A failed load logs one warning per file. The next request tries again.
 
 ### Piece tint
 
@@ -167,7 +167,9 @@ A piece file may hold two materials, loaded as two meshes on the same skeleton:
 - `tint`: the main area. The item's colour multiplies the atlas, whose texels there are a neutral light grey.
 - `detail`: trim that keeps its own colours (an undershirt, buttons, soles). It never takes the item colour and renders white × atlas.
 
-A jacket has only the `tint` part: its skin is a neutral grey painting (cloth, seams, ribbing, lapels) that the item's colour multiplies, so its trims are darker shades of that colour.
+A jacket has only the `tint` part: its skin is a painting of shades (cloth, seams, ribbing, lapels) drawn in the item's colour, so its trims are darker shades of that colour.
+
+An item can carry a **second colour** (`PersonaItem.second`, the sixth entry of its row in `ITEM_ROWS`): catalogue data, not chosen by the player. The areas a skin marks for it take that colour in place of the first. The three varsity items have one (cream sleeves on red and navy, pale gold on green). An item without one draws the marked areas in its main colour, so a skin's marks show only on items that name a second colour.
 
 `itemTint` (`kit.ts`) gives the item's `color`, or `HAIR_COLORS[persona.hairColor]` for a hair item and `HAIR_COLORS[persona.beardColor]` for a beard. `pieceMaterialTint` applies it: every piece material that is not `detail` takes the item's tint, so a file with one material under any other name (`hair`, `beard`) is tinted whole. Body materials do not go through this rule.
 
@@ -194,7 +196,7 @@ The own cab's driver never drops below `cab`. `cabFigureDetail` keeps it at `ful
 
 ### Rivals
 
-`RivalDrivers` (`rivals.ts`) draws other players' drivers as pre-posed instanced figures. It makes one instanced layer per model file it has seen, with per-instance colour. The five jackets are one file, so they share one layer per body and show as the plain jacket in the item's colour, without the skin. A piece file with a `detail` material gets a second layer without per-instance colour, so its trim stays white. The draw calls therefore depend on the catalogue, not on the number of players. Each rival gets its items' tints.
+`RivalDrivers` (`rivals.ts`) draws other players' drivers as pre-posed instanced figures. It makes one instanced layer per model file it has seen, with per-instance colour. The five jackets are one file, so they share one layer per body and show as the plain jacket in the item's colour, without the skin or the second colour. That is by decision: paintings on other drivers are for a future lobby, not for the game in play. A piece file with a `detail` material gets a second layer without per-instance colour, so its trim stays white. The draw calls therefore depend on the catalogue, not on the number of players. Each rival gets its items' tints.
 
 Rival cabs are not baked with a driver. The cab batch key is `car:tier:look`.
 
@@ -240,7 +242,7 @@ Intake for a piece:
 
 - Every body and piece is a Tripo delivery; no stand-in ships. The blazer, the tweed jacket and the varsity (`top_oxford`) are skins of `top_jacket`, as are the bomber and the crop jacket. `top_hivis` is its own Tripo model. See [[Tripo Queue]].
 - All jackets have one cut: waist length with a low band collar. A blazer's lapels and a tweed jacket's length are painted, not modelled.
-- A jacket skin is one grey painting times one colour. It cannot show a second colour (white varsity sleeves, a yellow-and-black checker).
+- A jacket skin is a shade times a mix of two colours. It has no third colour and nothing lighter than the item's colours.
 - Frame time against `main` is not measured: the headless browser renders in software.
 - Tall hair and hats reach into the cab's headliner when seated. From the chase camera the seat back hides most of the driver.
 - Party records in Redis written before the persona deploy have no persona for up to 10 minutes.

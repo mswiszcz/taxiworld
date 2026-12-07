@@ -30,7 +30,7 @@ How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with on
 `tools/art/tripo/models/` is **git-ignored** (rule added to `.gitignore`).
 
 - Tripo exports are large (a textured model is several MB, 36 of them are hundreds of MB) and every revision would stay in history for ever.
-- What the game needs is small and is committed: `client/public/models/<name>.glb`, the lossless atlas `tools/art/source/character_kit_atlas.png` and `client/public/textures/character_kit-{1024,512,256}.ktx2`, and for the jackets the skin sheet `tools/art/source/character_jackets.png` with `client/public/textures/character_jackets-{1024,512,256}.ktx2` ([[#Painted skins]]).
+- What the game needs is small and is committed: `client/public/models/<name>.glb`, the lossless atlas `tools/art/source/character_kit_atlas.png` and `client/public/textures/character_kit-{1024,512,256}.ktx2`, and for the jackets the skin sheet `tools/art/source/character_jackets.png` with its stamp and `client/public/textures/character_jackets-{1024,512,256}.ktx2` ([[#Painted skins]]).
 - Tripo is not deterministic, so **keep your own copy of the sources** (cloud drive, zip). Intake re-runs from them; the atlas PNG already holds every earlier bake, so redoing one asset never disturbs the others.
 
 ## Scale, origin and facing
@@ -332,7 +332,7 @@ One 1,024 px atlas for the character kit (`character_kit`), one for the crowd fi
 
 ## Painted skins
 
-The five jackets (blazer, bomber, crop jacket, tweed jacket, varsity) are one model, `top_jacket`, a plain waist-length jacket with a low band collar, and one painted **skin** each. The game picks the skin by the worn piece and multiplies it by the item's colour ([[Persona#Kit files]]). A new jacket is a new painting, not a new model.
+The five jackets (blazer, bomber, crop jacket, tweed jacket, varsity) are one model, `top_jacket`, a plain waist-length jacket with a low band collar, and one painted **skin** each. The game picks the skin by the worn piece and draws it in the item's colour and, where the skin marks it, in the item's second colour ([[Persona#Kit files]]). A new jacket is a new painting, not a new model.
 
 `shared/src/skins.json` is the single source for both sides: the `model`, the `sheet` name, its number of `rows` and the `pieces`, in row order. `intake_core.py` reads it (`SKINS`, `PAINTED`) and so does `shared/src/persona.ts`.
 
@@ -343,31 +343,48 @@ The five jackets (blazer, bomber, crop jacket, tweed jacket, varsity) are one mo
 - All faces are the tinted `top` material. The file carries no `zones` marker.
 - The female file uses the same rule on the female fit, so one painting serves both bodies.
 
-**The sheet.** `tools/art/source/character_jackets.png` is 1,024 × 2,048 px: 6 rows of 2 views, each view 512 × 341 px. Row order is `pieces` in `skins.json`; the sixth row is free. It ships as `client/public/textures/character_jackets-{1024,512,256}.ktx2` (the number is the width; the height is twice that).
+**The sheet.** `tools/art/source/character_jackets.png` is 1,024 × 2,048 px, an ordinary RGB picture made to be edited by hand:
+
+- **Layout:** 6 rows of 341 px, one jacket each, in the order of `pieces` in `skins.json` (blazer, bomber, crop jacket, tweed jacket, varsity; the sixth row is free). In a row the left half (512 px) is the front view and the right half the back view, as seen from behind.
+- **Colour rule:** a **grey** texel is cloth in the item's main colour. A **red** texel (green and blue below red; pure red shades) is cloth in the item's second colour. The **brightness (the red channel) is the shade** of both: 204 of 255 is plain cloth, darker is a line, a trim or a shadow. A half-red texel is half of each colour, so a soft edge between the two blends.
+- The dark grey `#2e2e2e` is the unbaked fill of a free row.
+
+The game does not read this file. It reads `client/public/textures/character_jackets-{1024,512,256}.ktx2` (the number is the width; the height is twice that), encoded from it by `packSkins` in `tools/art/skinSheet.ts`: the shade goes to the red and blue channels and the share of the second colour to green, stored so that the sampler's sRGB decoding returns the share. Both channels survive ETC1S at all three tiers: the shade keeps its lines, and the share shows faint ghosts of dark details only where the shade is near black, which the product hides.
+
+**Editing the sheet by hand:**
+
+1. Open `tools/art/source/character_jackets.png` in any image editor and paint in the piece's row: greys for the main colour, pure reds for the second colour, darker for lines.
+2. Keep bold details away from the left and right outline of the trunk and the long edges of the sleeves: faces edge-on to both views stretch whatever lies there.
+3. Run `npm run art:skins -- encode` (outside the sandbox). It encodes the three KTX2 files from the PNG as it lies on disk and writes `tools/art/source/character_jackets.stamp.json`, the hashes of the PNG and of the three textures.
+4. Commit the PNG, the three KTX2 files and the stamp together.
+
+`npm run art:check` compares the stamp with the files: a sheet edited without an encode, or a texture replaced on its own, fails with `run art:skins -- encode`.
 
 **Painting a skin** (`tools/art/skins.py`, Blender, run outside the sandbox):
 
 ```sh
 npm run art:skins -- refs <dir>
 npm run art:skins -- bake top_bomber <front.png> <back.png>
+npm run art:skins -- encode
 ```
 
 1. `refs` renders the shipped `top_jacket.glb`, plain grey on white, from straight ahead (`front.png`) and from straight behind (`back.png`), framed exactly as a half row reads it.
 2. An image model repaints each view as the jacket (Codex; the front first, then the back with the finished front attached so the two match). The brief: greys only, the main cloth one even light grey, every detail clearly darker and bold enough to survive 256 px, the outline unchanged, the background pure white, the design mirrored left to right. A detail on one sleeve only lands on the wrong arm in one of the views.
-3. `bake` writes the two paintings into the piece's row and encodes the three KTX2 files:
+3. `bake` writes the two paintings into the piece's row and then runs the same encode as `encode`:
    - **Seated on the model:** the painting's subject (everything darker than 0.9 against the white background) is cut out by its bounds and resized onto the bounds of the model in that view, so a repaint the image model shifted or rescaled a little still lands on the model.
-   - **Neutral:** the luminance is scaled so its median over the model is 0.8, like a baked piece's tinted zone, so an olive bomber and an olive T-shirt are the same olive.
-   - **Trimmed and flooded:** only texels that are both on the model and on the painting's subject count as painted, less a rim of 4 texels where the outline blends into the white background. Every other texel takes the mean of its filled neighbours, ring by ring out from the painting. So the background never bleeds onto an edge, and what lies just past the painted cloth continues the cloth and the band next to it: a flank edge-on to the view, and the hem of the female fit, which reads a little below the painted hem because one painting serves both bodies. (Filling along the row instead put the dark cuffs under the female hem as a second band.)
+   - **Shade and second colour:** the shade is the brightest channel of the painting. A texel counts as second colour by how far its green and blue fall below its red: below a quarter it is all main colour, above three quarters all second, so the faint tints of an image model's greys mark nothing. A painting marks second-colour areas in pure red (the varsity's sleeves were marked from its grey painting by their tone, with a one-off script).
+   - **Neutral:** the shade is scaled so its median over the model is 0.8, like a baked piece's tinted zone, so an olive bomber and an olive T-shirt are the same olive.
+   - **Trimmed and flooded:** only texels that are both on the model and on the painting's subject count as painted, less a rim of 4 texels where the outline blends into the white background. Every other texel takes the mean of its filled neighbours, ring by ring out from the painting. So the background never bleeds onto an edge, and what lies just past the painted cloth continues the cloth and the band next to it: a flank edge-on to the view, and the hem of the female fit, which reads a little below the painted hem because one painting serves both bodies. (Filling along the row instead put the dark cuffs under the female hem as a second band.) For the second colour's share, the main colour first grows 24 texels past the cloth on its own: between a trunk in the main colour and a sleeve in the second, the flank of the wider body reads well into the gap and belongs to the trunk.
 
 The paintings themselves are not committed: like the atlas, the sheet PNG holds every earlier bake, and baking one piece changes only its row.
 
 > [!warning] After changing the model
 > The skins are painted on the outline of the shipped `top_jacket.glb`. After a new raw model, a changed placement or a changed step, render `refs` again and look at every skin on the figure: a shifted hem or cuff needs the skins repainted. A small change of width does not: the bake seats each painting on the new outline and floods what it does not cover.
 
-> [!info] Limits of a multiplied grey
-> The game multiplies the skin by one colour, so a skin cannot hold a second colour or anything lighter than the cloth: stripes, lapels and trims are darker shades of the item's colour. Faces that run edge-on to both views (under the arms, the sides of the trunk and sleeves) show the cloth at the outline stretched sideways: plain cloth and level bands carry on, a slanted detail there smears.
+> [!info] Limits of a shade and two colours
+> A texel is a shade times a mix of two colours, so nothing is lighter than the item's colours and a skin has no third colour: lines, lapels and trims are darker shades. Faces that run edge-on to both views (under the arms, the sides of the trunk and sleeves) show the cloth at the outline stretched sideways: plain cloth and level bands carry on, a slanted detail there smears.
 
-`npm run art:check` fails when a listed piece's front or back holds only the unbaked fill colour, or when the UVs of `top_jacket.glb` or `top_jacket_f.glb` leave the row (`checkSkins` in `check.ts`).
+`npm run art:check` fails when the stamp does not match the sheet and its textures, when a listed piece's front or back holds only the unbaked fill colour, or when the UVs of `top_jacket.glb` or `top_jacket_f.glb` leave the row (`checkSkins` in `check.ts`).
 
 ## Budgets and contract
 
