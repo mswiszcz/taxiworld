@@ -102,6 +102,7 @@ export interface CameraParams {
   shot?: CameraShot;
   fx?: FxStage;
   car?: CarId;
+  exhaust?: number;
   blur?: number;
   day?: string;
   cab?: CabPlacement;
@@ -195,6 +196,8 @@ export function parseCameraParams(search: string): CameraParams {
   if (car !== "cabbie" && shot === "free") {
     throw new Error(`Camera car "${car}" needs a capture shot`);
   }
+  const exhaust = numberParam(query, "exhaust", 0);
+  if (exhaust !== 0 && exhaust !== 1) throw new Error(`Camera exhaust must be 0 or 1: ${exhaust}`);
   const city = choice(query, "city", CITIES, CAMERA_DEFAULTS.city);
   if (shot !== "free" && city !== "london") {
     throw new Error(`Camera shot "${shot}" uses the full "london" city`);
@@ -212,6 +215,7 @@ export function parseCameraParams(search: string): CameraParams {
     ...(shot === "free" ? {} : { shot }),
     ...(fx === "none" ? {} : { fx }),
     ...(car === "cabbie" ? {} : { car }),
+    ...(exhaust === 0 ? {} : { exhaust }),
     ...(blur > 0 ? { blur: clamp(blur, [0, 1]) } : {}),
     ...(day ? { day } : {}),
     ...(cab ? { cab } : {}),
@@ -241,6 +245,7 @@ export function cameraSearch(params: CameraParams): string {
   if (params.shot) query.set("shot", params.shot);
   if (params.fx) query.set("fx", params.fx);
   if (params.car) query.set("car", params.car);
+  if (params.exhaust) query.set("exhaust", String(params.exhaust));
   if (params.blur) query.set("blur", round(params.blur));
   if (params.day) query.set("day", params.day);
   if (params.cab) {

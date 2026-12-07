@@ -15,6 +15,7 @@ const { values } = parseArgs({
     shots: { type: "string", default: "corner,pickup,traffic" },
     fx: { type: "string", default: "none" },
     cars: { type: "string", default: "cabbie" },
+    exhausts: { type: "string", default: "0" },
     profiles: { type: "string", default: "desktop,phone,low" },
     session: { type: "string", default: "tw-capture" },
     out: { type: "string" },
@@ -65,29 +66,33 @@ try {
   for (const shot of list(values.shots)) {
     for (const fx of list(values.fx)) {
       for (const car of list(values.cars)) {
-        for (const profile of list(values.profiles)) {
-          const name = [
-            shot,
-            fx === "none" ? undefined : fx,
-            car === "cabbie" ? undefined : car,
-            profile,
-          ]
-            .filter(Boolean)
-            .join("-");
-          const query = new URLSearchParams({
-            shot,
-            profile,
-            ...(fx === "none" ? {} : { fx }),
-            ...(car === "cabbie" ? {} : { car }),
-          });
-          browser("open", `${values.url}/dev/camera.html?${query}`);
-          await waitForCamera();
-          const measured = evaluate(
-            "{ look: window.__camera.look(), stats: window.__camera.stats }",
-          );
-          browser("screenshot", join(out, `${name}.png`));
-          entries.push({ name, shot, fx, car, profile, ...(measured as object) });
-          console.log(`captured ${name}`);
+        for (const exhaust of list(values.exhausts)) {
+          for (const profile of list(values.profiles)) {
+            const name = [
+              shot,
+              fx === "none" ? undefined : fx,
+              car === "cabbie" ? undefined : car,
+              exhaust === "0" ? undefined : `exhaust${exhaust}`,
+              profile,
+            ]
+              .filter(Boolean)
+              .join("-");
+            const query = new URLSearchParams({
+              shot,
+              profile,
+              ...(fx === "none" ? {} : { fx }),
+              ...(car === "cabbie" ? {} : { car }),
+              ...(exhaust === "0" ? {} : { exhaust }),
+            });
+            browser("open", `${values.url}/dev/camera.html?${query}`);
+            await waitForCamera();
+            const measured = evaluate(
+              "{ look: window.__camera.look(), stats: window.__camera.stats }",
+            );
+            browser("screenshot", join(out, `${name}.png`));
+            entries.push({ name, shot, fx, car, exhaust, profile, ...(measured as object) });
+            console.log(`captured ${name}`);
+          }
         }
       }
     }

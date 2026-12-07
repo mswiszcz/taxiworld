@@ -13,6 +13,7 @@ function contextFor(over: Partial<FxContext> = {}): FxContext {
     city: undefined as never,
     cab,
     car: "cabbie",
+    exhaust: 0,
     camera: new PerspectiveCamera(),
     height: 0,
     time: 0,

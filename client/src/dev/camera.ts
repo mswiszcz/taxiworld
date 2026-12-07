@@ -189,6 +189,7 @@ async function start(): Promise<void> {
       stage.camera.position,
       cityView.streetLife.grid,
       params.car ?? "cabbie",
+      params.exhaust ?? 0,
     );
   if (actors) {
     stage.scene.add(actors.root);
@@ -290,6 +291,7 @@ async function start(): Promise<void> {
           city,
           cab: actors.pose,
           car: params.car ?? "cabbie",
+          exhaust: params.exhaust ?? 0,
           rival: actors.rival,
           cheer: actors.cheer,
           water: waterSurface(city.areas, cityView.surface, city.terrain.waterLevel),

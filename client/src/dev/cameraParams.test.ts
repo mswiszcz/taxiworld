@@ -86,6 +86,16 @@ describe("parseCameraParams", () => {
       expect(cameraSearch(parseCameraParams("?shot=corner&car=cabbie"))).not.toContain("car");
     });
 
+    it("keeps the second exhaust when shared", () => {
+      const staged = parseCameraParams("?shot=corner&exhaust=1");
+      expect(staged.exhaust).toBe(1);
+      expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
+    });
+
+    it("rejects an unknown exhaust", () => {
+      expect(() => parseCameraParams("?shot=corner&exhaust=2")).toThrow(/exhaust/);
+    });
+
     it("rejects an unknown car", () => {
       expect(() => parseCameraParams("?shot=corner&car=submarine")).toThrow(/"car"/);
     });

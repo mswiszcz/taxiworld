@@ -106,6 +106,7 @@ export function cameraActors(
   eye: Vector3,
   streetProps: PropGrid,
   car: CarId,
+  exhaust: number,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -113,7 +114,10 @@ export function cameraActors(
   const door = riderDoor(cab, 1);
   const passenger = tableau.passenger;
   const persona = defaultPersona("male");
-  const rig = buildCar(car, { persona, kit });
+  const rig = buildCar(car, { persona, kit }, "plain", {
+    ...DEFAULT_LOOK,
+    parts: { ...DEFAULT_LOOK.parts, exhaust },
+  });
   rig.root.position.set(cab.x, cab.z, -cab.y);
   rig.root.rotation.y = cab.heading;
   if (tableau.passenger) rig.swingDoor();

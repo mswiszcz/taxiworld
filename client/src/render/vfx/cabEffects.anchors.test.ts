@@ -9,7 +9,7 @@ import {
   type Object3D,
 } from "three";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cabBox } from "../cabSize.ts";
+import { DOUBLE_DECKER_SCALE, cabBox } from "../cabSize.ts";
 import { carModel } from "../models/testModels.ts";
 import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
@@ -28,6 +28,8 @@ const DESKTOP = { coarsePointer: false, memoryGb: 16, cores: 8 };
 const POSE = { x: 0, y: 0, z: 0, heading: 0 };
 const REAR_TOLERANCE = 0.4;
 const PACE = 30;
+const HOVER = 0.15;
+const FLAME_MESHES = 2;
 
 const drifting: CabFx = {
   smokeRate: 34,
@@ -43,18 +45,19 @@ const drifting: CabFx = {
 };
 const boosting: CabFx = { ...drifting, smokeRate: 0, skidding: false, boost: true };
 const trailing: CabFx = { ...drifting, smokeRate: 0, skidding: false, trailReach: 10 };
+const quiet: CabFx = { ...drifting, smokeRate: 0, skidding: false };
 
 const camera = new PerspectiveCamera();
 camera.position.set(0, 20, 20);
 
-function effectsFor(car: CarId): CabEffects {
+function effectsFor(car: CarId, exhaust = 0): CabEffects {
   const effects = new CabEffects(
     selectQuality(DESKTOP),
     new Particles(undefined, mulberry32(1)),
     mulberry32(1),
     false,
   );
-  effects.setCab(car);
+  effects.setCab(car, exhaust);
   return effects;
 }
 
@@ -74,6 +77,9 @@ function instancesOf(effects: CabEffects, test: (mesh: Mesh) => boolean): Vector
   return found;
 }
 
+const flamesOf = (effects: CabEffects): Vector3[] =>
+  instancesOf(effects, (mesh) => mesh.geometry.type === "ConeGeometry");
+
 function ribbonVertices(effects: CabEffects): Vector3[] {
   const found: Vector3[] = [];
   effects.root.traverse((child) => {
@@ -89,8 +95,36 @@ function ribbonVertices(effects: CabEffects): Vector3[] {
   return found;
 }
 
-const worldOf = (model: Object3D, name: string): Vector3 =>
-  model.getObjectByName(name)!.getWorldPosition(new Vector3());
+const mean = (values: number[]): number => values.reduce((sum, v) => sum + v, 0) / values.length;
+
+const nodeAt = (car: CarId, name: string): Vector3 =>
+  (models.get(car) as Object3D).getObjectByName(name)!.getWorldPosition(new Vector3());
+
+function rivalAt(car: CarId, x: number, over: Partial<RemoteSource> = {}): RemoteSource {
+  return {
+    net: 1,
+    x,
+    y: 0,
+    z: 0,
+    heading: 0,
+    vx: PACE,
+    vy: 0,
+    car,
+    effects: ["turbo"],
+    look: { trail: undefined },
+    ...over,
+  };
+}
+
+function ribbonHead(effects: CabEffects, car: CarId, over: Partial<RemoteSource> = {}): number {
+  let x = 0;
+  for (let t = 0; t < 0.3; t += STEP) {
+    x = -20 + t * PACE;
+    effects.watchRemotes([rivalAt(car, x, over)], () => 0);
+    effects.update(POSE, quiet, STEP, camera, 900);
+  }
+  return Math.max(...ribbonVertices(effects).map((at) => at.x)) - x;
+}
 
 describe("CabEffects anchors", () => {
   beforeAll(async () => {
@@ -107,11 +141,11 @@ describe("CabEffects anchors", () => {
   describe.each(CAR_IDS)("with the %s", (car) => {
     const rear = () => cabBox(models.get(car) as Object3D).min.x;
 
-    it("starts the flames at or behind the rear face", () => {
+    it("starts the flames behind the rear face", () => {
       const effects = effectsFor(car);
       play(effects, boosting, 0.2);
-      const flames = instancesOf(effects, (mesh) => mesh.geometry.type === "ConeGeometry");
-      expect(flames).toHaveLength(4);
+      const flames = flamesOf(effects);
+      expect(flames.length).toBeGreaterThan(0);
       for (const at of flames) {
         expect(at.x).toBeLessThanOrEqual(rear() + 0.001);
         expect(at.x).toBeGreaterThan(rear() - 0.15);
@@ -121,9 +155,7 @@ describe("CabEffects anchors", () => {
     it("starts the smoke at the rear tyres", () => {
       const effects = effectsFor(car);
       play(effects, drifting, 0.1);
-      const wheels = ["wheel_rl", "wheel_rr"].map((name) =>
-        worldOf(models.get(car) as Object3D, name),
-      );
+      const wheels = ["wheel_rl", "wheel_rr"].map((name) => nodeAt(car, name));
       const puffs = instancesOf(effects, (mesh) => mesh.material instanceof MeshLambertMaterial);
       expect(puffs.length).toBeGreaterThan(0);
       for (const puff of puffs) {
@@ -134,7 +166,7 @@ describe("CabEffects anchors", () => {
       }
     });
 
-    it("starts the ribbons at the tail lights", () => {
+    it("starts the ribbons behind the tail lights", () => {
       const effects = effectsFor(car);
       let x = 0;
       for (let t = 0; t < 0.3; t += STEP) {
@@ -149,30 +181,93 @@ describe("CabEffects anchors", () => {
       expect(Math.max(...vertices.map((at) => at.z))).toBeGreaterThan(0.3);
     });
 
-    it("starts a remote cab's ribbon at its own tail", () => {
-      const effects = effectsFor("cabbie");
-      const rival = (x: number): RemoteSource => ({
-        net: 1,
-        x,
-        y: 0,
-        z: 0,
-        heading: 0,
-        vx: PACE,
-        vy: 0,
-        car,
-        effects: ["turbo"],
-        look: { trail: undefined },
+    it("starts a remote ribbon at its own tail", () => {
+      const head = ribbonHead(effectsFor("cabbie"), car);
+      expect(Math.abs(head - rear())).toBeLessThan(REAR_TOLERANCE);
+    });
+
+    it("starts a remote double-decker further out", () => {
+      const plain = ribbonHead(effectsFor("cabbie"), car);
+      const decker = ribbonHead(effectsFor("cabbie"), car, {
+        effects: ["turbo", "doubleDecker"],
       });
-      let x = -20;
-      for (let t = 0; t < 0.3; t += STEP) {
-        x = -20 + t * PACE;
-        effects.watchRemotes([rival(x)], () => 0);
-        effects.update(POSE, { ...drifting, smokeRate: 0, skidding: false }, STEP, camera, 900);
+      expect(decker).toBeLessThan(plain);
+      expect(decker / plain).toBeCloseTo(DOUBLE_DECKER_SCALE, 1);
+    });
+  });
+
+  describe("with a ribbon on the ground", () => {
+    it("lies on the road", () => {
+      const effects = effectsFor("limo");
+      for (let t = 0; t < 0.5; t += STEP) {
+        effects.update({ ...POSE, x: t * PACE }, trailing, STEP, camera, 900);
       }
-      const vertices = ribbonVertices(effects);
-      expect(vertices.length).toBeGreaterThan(0);
-      const head = Math.max(...vertices.map((at) => at.x));
-      expect(Math.abs(head - (x + rear()))).toBeLessThan(REAR_TOLERANCE);
+      expect(mean(ribbonVertices(effects).map((at) => at.y))).toBeCloseTo(HOVER, 1);
+    });
+  });
+
+  describe("with a ribbon in the air", () => {
+    it("rides at the tail light height", () => {
+      const effects = effectsFor("limo");
+      for (let t = 0; t < 1; t += STEP) {
+        effects.update(
+          { ...POSE, x: t * PACE },
+          { ...trailing, airborne: true },
+          STEP,
+          camera,
+          900,
+        );
+      }
+      expect(mean(ribbonVertices(effects).map((at) => at.y))).toBeCloseTo(
+        nodeAt("limo", "fx_tail_l").y,
+        1,
+      );
+    });
+  });
+
+  describe("with the oval exhaust variant", () => {
+    it("draws one flame on the cabbie's single pipe", () => {
+      const twin = effectsFor("cabbie", 0);
+      const oval = effectsFor("cabbie", 1);
+      play(twin, boosting, 0.2);
+      play(oval, boosting, 0.2);
+      expect(flamesOf(twin)).toHaveLength(2 * FLAME_MESHES);
+      expect(flamesOf(oval)).toHaveLength(FLAME_MESHES);
+    });
+  });
+
+  describe("with a cab swapped mid-life", () => {
+    it("moves the flames to the new exhaust", () => {
+      const effects = effectsFor("tuktuk");
+      play(effects, boosting, 0.2);
+      const before = flamesOf(effects)[0]!.x;
+      effects.setCab("limo", 0);
+      play(effects, boosting, STEP);
+      expect(flamesOf(effects)[0]!.x).toBeLessThan(before - 1);
+    });
+
+    it("moves the smoke to the new tyres", () => {
+      const effects = effectsFor("limo");
+      effects.setCab("tuktuk", 0);
+      play(effects, drifting, 0.1);
+      const wheel = nodeAt("tuktuk", "wheel_rl");
+      for (const puff of instancesOf(
+        effects,
+        (mesh) => mesh.material instanceof MeshLambertMaterial,
+      )) {
+        expect(Math.abs(puff.x - wheel.x)).toBeLessThan(0.9);
+      }
+    });
+  });
+
+  describe("with a double-decker body", () => {
+    it("scales the flame start with the body", () => {
+      const plain = effectsFor("limo");
+      const decker = effectsFor("limo");
+      decker.bodyScale = DOUBLE_DECKER_SCALE;
+      play(plain, boosting, 0.2);
+      play(decker, boosting, 0.2);
+      expect(flamesOf(decker)[0]!.x / flamesOf(plain)[0]!.x).toBeCloseTo(DOUBLE_DECKER_SCALE, 3);
     });
   });
 });
