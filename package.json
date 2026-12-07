@@ -37,6 +37,7 @@
     "art:fit:propose": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/fit.py -- propose",
     "art:fit:nudge": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/fit.py -- nudge",
     "art:fit:sheet": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/fit_sheet.py --",
+    "art:skins": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/skins.py --",
     "art:kit:standin": "python3 tools/art/intake_kit.py",
     "art:check": "node tools/art/check.ts",
     "art:capture": "node tools/art/capture.ts",

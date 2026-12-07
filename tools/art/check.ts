@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
+import { checkSkinCells, checkSkinUvs, type SkinSheet } from "./skinCells.ts";
 import { TREE_MODELS, checkBark, checkTrunks } from "./treeTrunks.ts";
 import {
   checkModel,
@@ -53,7 +54,7 @@ async function modelUvs(path: string): Promise<number[]> {
   const uvs: number[] = [];
   gltf.scene.traverse((node) => {
     const uv = (node as Mesh).geometry?.getAttribute("uv");
-    if (uv) uvs.push(...uv.array);
+    for (let i = 0; uv && i < uv.count; i++) uvs.push(uv.getX(i), uv.getY(i));
   });
   return uvs;
 }
@@ -68,6 +69,23 @@ export async function checkAtlas(repo = REPO): Promise<string[]> {
   );
   const image = PNG.sync.read(readFileSync(join(repo, ATLAS_PNG)));
   return checkAtlasCells(image, layout, Object.fromEntries(entries));
+}
+
+const SKINS = "shared/src/skins.json";
+
+export async function checkSkins(repo = REPO): Promise<string[]> {
+  const skins = JSON.parse(readFileSync(join(repo, SKINS), "utf8")) as SkinSheet & {
+    model: string;
+  };
+  const image = PNG.sync.read(readFileSync(join(repo, "tools/art/source", `${skins.sheet}.png`)));
+  const models = [skins.model, `${skins.model}_f`];
+  const uvs = await Promise.all(
+    models.map((name) => modelUvs(join(repo, "client/public/models", `${name}.glb`))),
+  );
+  return [
+    ...checkSkinCells(image, skins),
+    ...models.flatMap((name, i) => checkSkinUvs(name, uvs[i]!)),
+  ];
 }
 
 function readBudgets(): Budgets {
@@ -115,6 +133,7 @@ export async function checkArt(repo = REPO): Promise<string[]> {
     ...checkModels(models, budgets),
     ...checkTextures(loadTextures(publicDir), budgets),
     ...(await checkAtlas(repo)),
+    ...(await checkSkins(repo)),
     ...(await checkTreeTrunks(repo)),
   ];
 }
