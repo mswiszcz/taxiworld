@@ -90,4 +90,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Merged: U, C, T, S, M, F, P, X, R, G, Q and main (`cfd013e4`, cab swap). Typecheck, lint and all client tests green on the merge; remote gate green at `51dbf540`. B (4.9 effect director and boost onset) is dispatched from that commit. The A brief is ready (`briefs/p4-anchors.md`). Next action: read the gate; on B's report check captures and the budget table, review (opus: it touches every effect), merge, gate; then A, V and the final review.
+Merged and gated at `51dbf540`: U, C, T, S, M, F, P, X, R, G, Q and main. B (`p4-budget`) is in fix round 1; its opus review runs in parallel (report to `/tmp/claude-501/p4/B-review-report.md`). Briefs ready: A (`p4-anchors.md`), V (`p4-review-pack.md`). Next action: on the review, send its findings to B as the next round after B answers round 1; then check captures, merge, gate; then A, V and the final review.
