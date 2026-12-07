@@ -203,7 +203,7 @@ function props(
       const beacon = new DestinationBeacon(undefined, markerEffects(context));
       const landmark = nearest(city.landmarks, at, (mark) => mark.position);
       beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
-      beacon.animate(time);
+      beacon.animate(time, context.camera.position);
       effects.dropoffBurst(cab.x, cab.z, -cab.y);
       effects.confetti(cab.x, cab.z, -cab.y, 1);
       const plate = plateProp(

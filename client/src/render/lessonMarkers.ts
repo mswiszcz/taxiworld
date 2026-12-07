@@ -118,7 +118,7 @@ export class LessonMarkers {
   update(run: LessonRun, view: MarkerView): void {
     const { lesson } = run;
     this.cones.draw(lesson.kind === "slalom" ? this.gateCones(lesson, run) : []);
-    this.showFare(run, view.time);
+    this.showFare(run, view.time, view.viewer);
     const target = lessonTarget(run);
     this.arrow.update(
       view.x,
@@ -153,7 +153,7 @@ export class LessonMarkers {
     });
   }
 
-  private showFare(run: LessonRun, time: number): void {
+  private showFare(run: LessonRun, time: number, viewer: Vector3): void {
     const target = run.lesson.kind === "fares" ? lessonTarget(run) : null;
     const pickup = run.step % 2 === 0;
     if (target && pickup) this.ring.show(...this.ground(target), time);
@@ -161,7 +161,7 @@ export class LessonMarkers {
     if (target && !pickup)
       this.beacon.show(...this.ground(target), dropoffLabel(DROPOFF_LABEL, undefined));
     else this.beacon.hide();
-    this.beacon.animate(time);
+    this.beacon.animate(time, viewer);
   }
 
   private ground([x, y]: Vec2): [number, number, number] {
