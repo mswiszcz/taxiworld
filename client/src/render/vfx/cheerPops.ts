@@ -8,7 +8,7 @@ export const CHEER_COOLDOWN = 3;
 const REMEMBERED = 32;
 const HEAD = 2.15;
 const RISE = 1.1;
-const SIZE = 0.7;
+const SIZE = 0.55;
 const GROW = 0.25;
 const COLOR = "#ffc400";
 

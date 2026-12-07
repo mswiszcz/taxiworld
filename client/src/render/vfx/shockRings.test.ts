@@ -52,9 +52,9 @@ describe("ShockRings", () => {
       const uphill = new Vector3(1, 0, 0).applyMatrix4(matrix);
       const downhill = new Vector3(-1, 0, 0).applyMatrix4(matrix);
       expect(uphill.y - (10 + slope * uphill.x)).toBeGreaterThan(0);
-      expect(uphill.y - (10 + slope * uphill.x)).toBeLessThan(0.3);
+      expect(uphill.y - (10 + slope * uphill.x)).toBeLessThan(0.5);
       expect(downhill.y - (10 + slope * downhill.x)).toBeGreaterThan(0);
-      expect(downhill.y - (10 + slope * downhill.x)).toBeLessThan(0.3);
+      expect(downhill.y - (10 + slope * downhill.x)).toBeLessThan(0.5);
     });
   });
 

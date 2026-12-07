@@ -320,6 +320,7 @@ export class CabEffects {
     this.coins.expire();
     this.confettiBits.expire();
     this.debris.expire();
+    this.rings.expire();
     this.pops.expire();
     this.skids.clear();
     this.teleported();

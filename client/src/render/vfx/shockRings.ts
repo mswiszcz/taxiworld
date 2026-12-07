@@ -14,7 +14,7 @@ export const RING_SECONDS = 0.3;
 const CAPACITY = 4;
 const SEGMENTS = 20;
 const INNER = 0.84;
-const LIFT = 0.15;
+const LIFT = 0.4;
 const START_SHARE = 0.3;
 const VANISH_FROM = 0.75;
 const CALM_SHARE = 0.85;
@@ -119,6 +119,12 @@ export class ShockRings {
     this.mesh.count = this.alive;
     this.mesh.visible = this.alive > 0;
     this.upload();
+  }
+
+  expire(): void {
+    this.alive = 0;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
   }
 
   dispose(): void {

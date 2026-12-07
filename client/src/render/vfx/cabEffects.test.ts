@@ -275,6 +275,16 @@ describe("CabEffects secondary beats", () => {
     });
   });
 
+  describe("when the cab is put back on the road", () => {
+    it("drops a ring still on show", () => {
+      const effects = effectsFor(false);
+      play(effects, landing, STEP);
+      effects.expire();
+      expect(effects.rings.count).toBe(0);
+      expect(effects.rings.mesh.visible).toBe(false);
+    });
+  });
+
   describe("when the cab lands on a slope", () => {
     it("tilts the ring along the ground", () => {
       const slope = 0.4;
