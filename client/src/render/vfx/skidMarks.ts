@@ -10,13 +10,14 @@ interface Track {
   x: number;
   y: number;
   z: number;
+  down: boolean;
 }
 
 export class SkidMarks {
   readonly mesh: Mesh;
   private readonly positions: Float32Array;
   private readonly geometry = new BufferGeometry();
-  private readonly tracks: (Track | undefined)[] = [];
+  private readonly tracks: Track[] = [];
   private cursor = 0;
   private written = 0;
 
@@ -49,44 +50,46 @@ export class SkidMarks {
   }
 
   lift(wheel: number): void {
-    this.tracks[wheel] = undefined;
+    const track = this.tracks[wheel];
+    if (track) track.down = false;
   }
 
   mark(wheel: number, x: number, y: number, z: number): void {
-    const last = this.tracks[wheel];
-    if (!last) {
-      this.tracks[wheel] = { x, y, z };
+    const last = (this.tracks[wheel] ??= { x, y, z, down: false });
+    if (!last.down) {
+      last.x = x;
+      last.y = y;
+      last.z = z;
+      last.down = true;
       return;
     }
     const dx = x - last.x;
     const dz = z - last.z;
-    const length = Math.hypot(dx, dz);
+    const length = Math.sqrt(dx * dx + dz * dz);
     if (length < MIN_STEP) return;
     const sx = (-dz / length) * SEGMENT_WIDTH * 0.5;
     const sz = (dx / length) * SEGMENT_WIDTH * 0.5;
+    const p = this.positions;
     const k = this.cursor * FLOATS_PER_MARK;
-    this.positions.set(
-      [
-        last.x + sx,
-        last.y + LIFT,
-        last.z + sz,
-        last.x - sx,
-        last.y + LIFT,
-        last.z - sz,
-        x + sx,
-        y + LIFT,
-        z + sz,
-        x - sx,
-        y + LIFT,
-        z - sz,
-      ],
-      k,
-    );
+    p[k] = last.x + sx;
+    p[k + 1] = last.y + LIFT;
+    p[k + 2] = last.z + sz;
+    p[k + 3] = last.x - sx;
+    p[k + 4] = last.y + LIFT;
+    p[k + 5] = last.z - sz;
+    p[k + 6] = x + sx;
+    p[k + 7] = y + LIFT;
+    p[k + 8] = z + sz;
+    p[k + 9] = x - sx;
+    p[k + 10] = y + LIFT;
+    p[k + 11] = z - sz;
     this.cursor = (this.cursor + 1) % this.capacity;
     this.written = Math.min(this.capacity, this.written + 1);
     this.show();
     this.geometry.getAttribute("position").needsUpdate = true;
-    this.tracks[wheel] = { x, y, z };
+    last.x = x;
+    last.y = y;
+    last.z = z;
   }
 
   clear(): void {

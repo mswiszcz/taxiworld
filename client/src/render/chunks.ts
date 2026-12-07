@@ -252,7 +252,7 @@ export class ChunkPool {
       s[k + X]! += s[k + VX]! * dt;
       s[k + Y]! += s[k + VY]! * dt;
       s[k + Z]! += s[k + VZ]! * dt;
-      const thinnest = Math.min(s[k + DX]!, s[k + DY]!, s[k + DZ]!);
+      const thinnest = Math.min(Math.min(s[k + DX]!, s[k + DY]!), s[k + DZ]!);
       const rest = s[k + FLOOR]! + s[k + SIZE]! * 0.4 * thinnest;
       if (s[k + Z]! < rest) {
         s[k + Z] = rest;
@@ -302,14 +302,17 @@ export class ChunkPool {
   private distanceToEye(k: number): number {
     const s = this.state;
     const { x, y, z } = this.eye;
-    return Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z);
+    const dx = s[k + X]! - x;
+    const dy = s[k + Z]! - y;
+    const dz = -s[k + Y]! - z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
 
   private cover(k: number, shrink: number, distance: number): void {
     if (!this.view) return;
     const s = this.state;
     const radius =
-      PUFF_RADIUS * s[k + SIZE]! * shrink * Math.max(s[k + DX]!, s[k + DY]!, s[k + DZ]!);
+      PUFF_RADIUS * s[k + SIZE]! * shrink * Math.max(Math.max(s[k + DX]!, s[k + DY]!), s[k + DZ]!);
     this.covered += projectedShare(radius, distance, this.view.tanHalfFov, this.view.aspect);
   }
 

@@ -38,12 +38,14 @@ export function drawnVertices(geometry: BufferGeometry): number {
   return Math.min(allVertices(geometry) - start, count);
 }
 
+function materialPasses(material: Material): number {
+  return material.transparent && material.side === DoubleSide && !material.forceSinglePass ? 2 : 1;
+}
+
 function passes(material: Material | Material[]): number {
-  const list = Array.isArray(material) ? material : [material];
+  if (!Array.isArray(material)) return materialPasses(material);
   let total = 0;
-  for (const one of list) {
-    total += one.transparent && one.side === DoubleSide && !one.forceSinglePass ? 2 : 1;
-  }
+  for (const one of material) total += materialPasses(one);
   return total;
 }
 

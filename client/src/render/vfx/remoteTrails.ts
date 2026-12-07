@@ -111,20 +111,25 @@ export class RemoteTrails {
     groundHeight: (x: number, y: number, z: number) => number,
   ): void {
     let slot = this.slotOf(cab.net);
-    const distance = Math.hypot(cab.x - eye.x, cab.z - eye.y, -cab.y - eye.z);
+    const ex = cab.x - eye.x;
+    const ey = cab.z - eye.y;
+    const ez = -cab.y - eye.z;
+    const distance = Math.sqrt(ex * ex + ey * ey + ez * ez);
     if (slot === FREE && distance > REMOTE_RANGE) return;
     const topSpeed = CARS[cab.car].maxSpeed;
     const airborne = cab.z - groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
     const boost = cab.effects.includes("turbo");
     const reach =
       trailReach(
-        Math.hypot(cab.vx, cab.vy) / topSpeed,
+        Math.sqrt(cab.vx * cab.vx + cab.vy * cab.vy) / topSpeed,
         boost,
         this.airSeconds(cab.net, airborne, dt),
       ) * lodShare(distance, REMOTE_BANDS);
     if (slot !== FREE) {
       const held = this.states[slot]!;
-      if (Math.hypot(cab.x - held.x, cab.y - held.y) > jumpLimit(topSpeed, dt)) {
+      const jx = cab.x - held.x;
+      const jy = cab.y - held.y;
+      if (Math.sqrt(jx * jx + jy * jy) > jumpLimit(topSpeed, dt)) {
         this.sink.drop(slot);
         held.net = FREE;
         slot = FREE;
