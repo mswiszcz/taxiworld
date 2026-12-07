@@ -44,7 +44,7 @@ const STRIPE_COLORS = ["#ffffff", "#ffd23f", "#3dff7a"] as const;
 const SIGN_HEIGHT = 3.2;
 const SIGN_SCALE: [number, number] = [5, 2.2];
 const SIGN_OUTSIDE = 2;
-const DROPOFF_LABEL = "Drop-off";
+const DROPOFF_LABEL = "Driving School";
 
 export interface MarkerView {
   x: number;
