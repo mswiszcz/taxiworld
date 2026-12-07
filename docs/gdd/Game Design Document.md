@@ -289,6 +289,10 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
 - **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
+### The garage showroom
+
+The garage is where the wallet is spent. The cab fills the screen in a night garage, lit by coloured strips, and the menus sit over it. Categories run down a rail on the left. The items of the chosen category sit on a strip along the bottom, and they fit at once: each one is tried on the cab as the player moves along the strip. The camera moves to the part being changed, such as a wheel for rims or the rear for a spoiler, and the player can drag to look around. One action button on the info card buys, fits or removes the item.
+
 ### Passport
 
 The passport rewards going everywhere. Each landmark a cab delivers a fare to gets a stamp, and a Speedy drop-off makes it gold. Completing a page pays a bonus. Waiting customers whose destination is still missing from the passport carry a stamp badge, so a player can choose to go after them. Rules and reward numbers: [[Game Rules#Passport]].
