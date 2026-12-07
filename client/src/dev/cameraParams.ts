@@ -18,7 +18,7 @@ const SHOTS = {
   stamps: { x: 38.3, y: -494, h: 5, yaw: -92, pitch: -10, fov: 60 },
   shortcut: { x: 612, y: 663.5, h: 3, yaw: -158, pitch: 5, fov: 55 },
   fare: { x: 42.5, y: -505.5, h: 1.6, yaw: 150, pitch: -4, fov: 45 },
-  water: { x: 244, y: -573, h: 6.5, yaw: 90, pitch: -16, fov: 50 },
+  water: { x: 244, y: -573, h: 4, yaw: 90, pitch: -17, fov: 44 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
 const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
