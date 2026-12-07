@@ -21,6 +21,7 @@ from common import (  # noqa: E402
     cylinder,
     decal,
     descendants,
+    effect_anchors,
     empty,
     lettering,
     material,
@@ -312,6 +313,19 @@ def exhausts(root, mats):
     oval.object("exhaust_1", root)
 
 
+def anchor_points():
+    pipe = (-HALF_LENGTH - 0.2, 0.5, 0.33)
+    lamp = (-HALF_LENGTH - 0.035, 0.66, 0.94)
+    return {
+        "exhaust_l": pipe,
+        "exhaust_r": (pipe[0], -pipe[1], pipe[2]),
+        "tail_l": lamp,
+        "tail_r": (lamp[0], -lamp[1], lamp[2]),
+        "wheel_rl": (REAR_AXLE, TRACK, 0),
+        "wheel_rr": (REAR_AXLE, -TRACK, 0),
+    }
+
+
 def skirts(root, mats):
     length = FRONT_AXLE - ARCH - (REAR_AXLE + ARCH) - 0.04
     centre = (FRONT_AXLE - ARCH + REAR_AXLE + ARCH) / 2
@@ -509,6 +523,7 @@ def cabbie():
     spoilers(root, mats)
     mirrors(root, mats)
     exhausts(root, mats)
+    effect_anchors(root, anchor_points())
     return root
 
 

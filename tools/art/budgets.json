@@ -26,7 +26,13 @@
         "steer_fr",
         "door_l",
         "driver_seat",
-        "steering_wheel"
+        "steering_wheel",
+        "fx_exhaust_l",
+        "fx_exhaust_r",
+        "fx_tail_l",
+        "fx_tail_r",
+        "fx_wheel_rl",
+        "fx_wheel_rr"
       ],
       "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
@@ -35,12 +41,45 @@
         "roadster.glb",
         "hatch.glb",
         "float.glb",
-        "icecream.glb",
         "ecar.glb",
         "cabrio.glb",
         "limo.glb",
         "pickup.glb"
       ],
+      "trisPerRoot": 3000,
+      "heaviestTris": 3000,
+      "slots": ["spoiler", "rims", "tyres", "exhaust"],
+      "nodes": [
+        "body",
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr",
+        "steer_fl",
+        "steer_fr",
+        "door_l",
+        "driver_seat",
+        "steering_wheel",
+        "fx_exhaust_l",
+        "fx_exhaust_r",
+        "fx_tail_l",
+        "fx_tail_r",
+        "fx_wheel_rl",
+        "fx_wheel_rr"
+      ],
+      "materials": [
+        "paint_*",
+        "glass",
+        "light_head",
+        "light_brake",
+        "light_reverse",
+        "rim",
+        "plate",
+        "sign_#*"
+      ]
+    },
+    "car without anchors": {
+      "assets": ["icecream.glb"],
       "trisPerRoot": 3000,
       "heaviestTris": 3000,
       "slots": ["spoiler", "rims", "tyres", "exhaust"],
@@ -80,7 +119,13 @@
         "steer_fl",
         "door_l",
         "driver_seat",
-        "steering_wheel"
+        "steering_wheel",
+        "fx_exhaust_l",
+        "fx_exhaust_r",
+        "fx_tail_l",
+        "fx_tail_r",
+        "fx_wheel_rl",
+        "fx_wheel_rr"
       ],
       "materials": [
         "paint_*",
@@ -238,7 +283,15 @@
   },
   "groups": {
     "vehicles and characters": {
-      "families": ["cab", "car", "trike", "traffic", "crowd figure", "crowd figure far"],
+      "families": [
+        "cab",
+        "car",
+        "car without anchors",
+        "trike",
+        "traffic",
+        "crowd figure",
+        "crowd figure far"
+      ],
       "maxBytes": 2097152
     },
     "character kit": {
@@ -258,7 +311,13 @@
     }
   },
   "textures": {
-    "profiles": { "desktop": 4096, "phone": 2048, "low": 2048 },
-    "strips": { "textures/facade/maps": 10 }
+    "profiles": {
+      "desktop": 4096,
+      "phone": 2048,
+      "low": 2048
+    },
+    "strips": {
+      "textures/facade/maps": 10
+    }
   }
 }

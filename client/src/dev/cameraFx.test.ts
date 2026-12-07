@@ -12,6 +12,7 @@ function contextFor(over: Partial<FxContext> = {}): FxContext {
     world: { groundHeight: () => 0, isInWater: () => false } as never,
     city: undefined as never,
     cab,
+    car: "cabbie",
     camera: new PerspectiveCamera(),
     height: 0,
     time: 0,

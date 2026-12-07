@@ -11,7 +11,7 @@ date: 2026-12-06
 How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with one command each. Everything below is checked by `tools/art/intake.py` (Blender, headless); a delivery that breaks a rule fails with a message that says which one. The rules themselves are pure Python in `tools/art/intake_core.py`, with unit tests.
 
 > [!info] Scope
-> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and ship under `client/public/`. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`.
+> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and ship under `client/public/`. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`. Cab effect anchors (`fx_*` empties) come from the vehicle scripts: [[Vehicles and Characters#Effect anchors]].
 
 ## Checklist (per file)
 

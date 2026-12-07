@@ -48,15 +48,20 @@ function spareVariant(node: Object3D, model: Object3D): boolean {
   return false;
 }
 
-export function measureCab(model: Object3D): CabBounds {
+export function cabBox(model: Object3D, include: (node: Object3D) => boolean = () => true): Box3 {
   model.updateMatrixWorld(true);
   const bounds = new Box3();
   const piece = new Box3();
   model.traverse((node) => {
-    if (!(node instanceof Mesh) || spareVariant(node, model)) return;
+    if (!(node instanceof Mesh) || spareVariant(node, model) || !include(node)) return;
     node.geometry.computeBoundingBox();
     bounds.union(piece.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld));
   });
+  return bounds;
+}
+
+export function measureCab(model: Object3D): CabBounds {
+  const bounds = cabBox(model);
   return {
     height: bounds.max.y,
     halfWidth: Math.max(bounds.max.z, -bounds.min.z),

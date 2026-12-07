@@ -64,6 +64,16 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name (baked whole, never animated) |
 | `ped_<name>.glb`, `ped_<name>_far.glb` | `ped_<name>`, `ped_<name>_far` | `rig` with the 18 bones and the skinned mesh `figure`; six figures, a near and a far file each, made by intake ([[Model Delivery#Crowd figures]]) |
 
+### Effect anchors
+
+Every cab except `icecream.glb` carries six empty nodes, `fx_exhaust_l/r`, `fx_tail_l/r` and `fx_wheel_rl/rr`, written by `effect_anchors` (`tools/art/common.py`) from `anchor_points` in `vehicles.py` and `cabbie.py`. `tools/art/budgets.json` lists them among the required nodes, so `art:check` fails a cab without them. They are empties: no geometry, nothing to draw. `cabAnchors(car)` (`render/cabAnchors.ts`) reads them once per model, in model space (x forward, y up, z right), and `CabEffects` and `RemoteTrails` place smoke, sparks, skid marks, flames and ribbons from them.
+
+- `fx_exhaust_*`: the flame starts here. `x` is the rear face of the body, so the cone leaves the bumper instead of starting inside it (`vehicles.py` bumpers reach 0.25 m behind the body, the stock tailpipe ends inside them). A cab with one tailpipe puts both anchors on it. The cab's twin or oval exhaust variant (`exhaust_0/1`) does not move them.
+- `fx_tail_*`: the tail lamps; the two local ribbons start here, and a remote cab's single ribbon starts halfway between them.
+- `fx_wheel_rl/rr`: the rear tyres' contact points, at `y = 0` under the wheel centres. Smoke, drift sparks and skid marks start here.
+
+`icecream.glb` has none: a rebuild of it differs from the committed file in its baked vertex AO (up to 0.44 on some vertices, so the bake is not reproducible), and a model is not shipped changed for anchors alone. Its family in `budgets.json` is `car without anchors`. Any cab or model that lacks an anchor gets it from `deriveAnchors`: the rear face and underside of the body without its wheels, `fx_wheel_*` from the `wheel_rl/rr` nodes. A missing library model derives them from a stand-in box. Rebuild `icecream.glb` and merge its family back into `car` when its AO bake is made deterministic.
+
 Material names are part of the contract:
 
 | Material          | Client behaviour                                                                                                                                                                                                               |

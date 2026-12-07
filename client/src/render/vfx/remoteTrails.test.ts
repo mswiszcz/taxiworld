@@ -71,6 +71,19 @@ describe("RemoteTrails", () => {
     });
   });
 
+  describe("when a cab of another model boosts", () => {
+    it("hands its model to the sink", () => {
+      const models: string[] = [];
+      const trails = new RemoteTrails({
+        isLive: () => false,
+        drop: () => undefined,
+        feed: (_slot, state) => models.push(state.car),
+      });
+      trails.update([cab(1, { car: "limo" })], EYE, STEP, ground);
+      expect(models).toEqual(["limo"]);
+    });
+  });
+
   describe("when a cab boosts between 30 m and 60 m", () => {
     it("gets a shorter ribbon", () => {
       expect(rig().step([cab(1, { x: 55 })])).toMatchObject([

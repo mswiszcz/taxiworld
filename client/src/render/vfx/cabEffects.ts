@@ -1,5 +1,6 @@
-import type { Ground } from "@taxiworld/shared";
+import type { CarId, Ground } from "@taxiworld/shared";
 import { Group, Vector3, type PerspectiveCamera, type Texture } from "three";
+import { cabAnchors, type CabAnchors } from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
@@ -16,13 +17,10 @@ import { RemoteTrails, REMOTE_RIBBONS, type RemoteSource } from "./remoteTrails.
 import { SpeedTrails, trailGradient } from "./speedTrails.ts";
 import { coinTexture, confettiTexture, starTexture } from "./sprites.ts";
 
-const REAR_AXLE = 1.25;
-const TRACK_HALF = 0.78;
-const TAIL_BACK = 2.25;
-const TAIL_HALF = 0.62;
-const TAIL_HEIGHT = 0.7;
-const EXHAUST_HALF = 0.34;
-const EXHAUST_HEIGHT = 0.45;
+const SMOKE_LIFT = 0.2;
+const SPARK_LIFT = 0.1;
+const LEFT = 0;
+const RIGHT = 1;
 const DROPOFF_SPARKS = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
 const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
 const LOCAL_RIBBONS = 2;
@@ -86,13 +84,13 @@ export interface CabPoseFx {
   heading: number;
 }
 
-function tailPoint(pose: CabPoseFx, back: number, left: number, up: number, out: Vector3): Vector3 {
+function anchorPoint(pose: CabPoseFx, anchor: Vector3, up: number, out: Vector3): Vector3 {
   const cos = Math.cos(pose.heading);
   const sin = Math.sin(pose.heading);
   return out.set(
-    pose.x - cos * back - sin * left,
+    pose.x + cos * anchor.x + sin * anchor.z,
     pose.z + up,
-    -(pose.y - sin * back + cos * left),
+    -(pose.y + sin * anchor.x - cos * anchor.z),
   );
 }
 
@@ -113,9 +111,11 @@ export class CabEffects {
   private readonly trails: SpeedTrails;
   private readonly remoteTrails: RemoteTrails;
   private readonly textures: Texture[];
-  private readonly anchors = [new Vector3(), new Vector3()];
+  private readonly wheels = [new Vector3(), new Vector3()];
+  private cab: CabAnchors = cabAnchors("cabbie");
   private readonly ground: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
   private readonly tail = new Vector3();
+  private readonly middle = new Vector3();
   private readonly eyeView = { tanHalfFov: 1, aspect: 1 };
   private readonly particlePool: FxPool;
   private readonly coinPool: FxPool;
@@ -159,15 +159,18 @@ export class CabEffects {
     this.remoteTrails = new RemoteTrails({
       isLive: (slot) => this.trails.isLive(LOCAL_RIBBONS + slot),
       drop: (slot) => this.trails.release(LOCAL_RIBBONS + slot),
-      feed: (slot, cab, reach, airborne) =>
+      feed: (slot, cab, reach, airborne) => {
+        const { tail } = cabAnchors(cab.car);
+        this.middle.lerpVectors(tail[LEFT], tail[RIGHT], 0.5);
         this.trails.feed(
           LOCAL_RIBBONS + slot,
-          tailPoint(cab, TAIL_BACK, 0, 0, this.tail),
-          TAIL_HEIGHT,
+          anchorPoint(cab, this.middle, 0, this.tail),
+          this.middle.y,
           airborne,
           this.trailing(reach),
           trailGradient(cab.trail, cab.boost),
-        ),
+        );
+      },
     });
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = PUFF_SIZE[quality.name];
@@ -225,6 +228,10 @@ export class CabEffects {
     );
   }
 
+  setCab(car: CarId): void {
+    this.cab = cabAnchors(car);
+  }
+
   get flamePop(): number {
     return this.flame.pop;
   }
@@ -257,8 +264,7 @@ export class CabEffects {
   update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
-    const at = (back: number, left: number, up: number, out: Vector3) =>
-      tailPoint(pose, back, left, up, out);
+    const { exhaust, tail, wheel } = this.cab;
     if (!this.ignited) this.ignite(fx, dt);
     this.ignited = false;
     const burning = fx.boost && this.director.ask(this.flamePool);
@@ -267,20 +273,22 @@ export class CabEffects {
     const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
     const skidding = fx.skidding && this.director.ask(this.skidPool);
 
-    for (const [wheel, side] of [
-      [0, TRACK_HALF],
-      [1, -TRACK_HALF],
-    ] as const) {
-      const point = at(REAR_AXLE, side, 0, this.anchors[wheel]!);
-      if (skidding) this.skids.mark(wheel, point.x, point.y, point.z);
-      else this.skids.lift(wheel);
+    for (const side of [LEFT, RIGHT]) {
+      const point = anchorPoint(pose, wheel[side]!, wheel[side]!.y, this.wheels[side]!);
+      if (skidding) this.skids.mark(side, point.x, point.y, point.z);
+      else this.skids.lift(side);
     }
 
     this.smokeDebt = smoking ? this.smokeDebt + fx.smokeRate * this.smokeScale * dt : 0;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
-      const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
-      const point = at(REAR_AXLE, wheel, 0.2, this.anchors[0]!);
+      const side = this.random() < 0.5 ? LEFT : RIGHT;
+      const point = anchorPoint(
+        pose,
+        wheel[side]!,
+        wheel[side]!.y + SMOKE_LIFT,
+        this.wheels[LEFT]!,
+      );
       for (let clump = 0; clump < SMOKE_CLUMP; clump++) {
         this.puff(
           point.x + (this.random() - 0.5) * 0.6,
@@ -296,10 +304,10 @@ export class CabEffects {
       }
     }
 
-    if (sparking) this.emitSparks(fx.sparkRate, pose.heading, dt, at);
+    if (sparking) this.emitSparks(fx.sparkRate, pose, dt);
     else this.sparkDebt = 0;
-    at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!);
-    at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!);
+    anchorPoint(pose, exhaust[LEFT]!, exhaust[LEFT]!.y, this.exhausts[LEFT]!);
+    anchorPoint(pose, exhaust[RIGHT]!, exhaust[RIGHT]!.y, this.exhausts[RIGHT]!);
     this.flame.update(this.exhausts, pose.heading, dt, burning, this.onset.fired && burning);
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
@@ -309,11 +317,10 @@ export class CabEffects {
 
     const gradient = trailGradient(this.trailColor, fx.boost);
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) {
-      const left = ribbon === 0 ? TAIL_HALF : -TAIL_HALF;
       this.trails.feed(
         ribbon,
-        at(TAIL_BACK, left, 0, this.tail),
-        TAIL_HEIGHT,
+        anchorPoint(pose, tail[ribbon]!, 0, this.tail),
+        tail[ribbon]!.y,
         fx.airborne,
         trailReach,
         gradient,
@@ -533,19 +540,15 @@ export class CabEffects {
     return reach > 0 && this.director.ask(this.trailPool) ? reach : 0;
   }
 
-  private emitSparks(
-    rate: number,
-    heading: number,
-    dt: number,
-    at: (back: number, left: number, up: number, out: Vector3) => Vector3,
-  ): void {
+  private emitSparks(rate: number, pose: CabPoseFx, dt: number): void {
     this.sparkDebt += rate * this.sparkScale * dt;
-    const cos = Math.cos(heading);
-    const sin = Math.sin(heading);
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
     while (this.sparkDebt >= 1) {
       this.sparkDebt -= 1;
       const side = this.random() < 0.5 ? 1 : -1;
-      const point = at(REAR_AXLE, side * TRACK_HALF, 0.1, this.anchors[0]!);
+      const tyre = this.cab.wheel[side === 1 ? LEFT : RIGHT]!;
+      const point = anchorPoint(pose, tyre, tyre.y + SPARK_LIFT, this.wheels[LEFT]!);
       const back = 2 + this.random() * 4;
       const out = this.random() * 3 * side;
       this.streaks.emit(

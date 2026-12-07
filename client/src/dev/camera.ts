@@ -175,6 +175,7 @@ async function start(): Promise<void> {
       createPersonaKit(quality.propAtlas),
       events,
       stage.camera.position,
+      params.car ?? "cabbie",
     );
   if (actors) {
     stage.scene.add(actors.root);
@@ -245,6 +246,7 @@ async function start(): Promise<void> {
           world,
           city,
           cab: actors.pose,
+          car: params.car ?? "cabbie",
           rival: actors.rival,
           cheer: actors.cheer,
           water: waterSurface(city.areas, cityView.surface, city.terrain.waterLevel),

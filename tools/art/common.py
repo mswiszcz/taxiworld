@@ -167,6 +167,12 @@ def empty(name, parent=None, loc=(0, 0, 0)):
     return obj
 
 
+def effect_anchors(root, anchors):
+    """Effect anchor empties `fx_<name>` on root; anchors maps each name to (x forward, y left, z up) metres."""
+    for name, loc in anchors.items():
+        empty(f"fx_{name}", root, loc)
+
+
 def descendants(root):
     return [root] + [child for child in root.children_recursive]
 
