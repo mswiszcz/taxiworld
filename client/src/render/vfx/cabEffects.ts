@@ -34,6 +34,8 @@ const SPARK_LIFE = [0.14, 0.14] as const;
 const SCRAPE_SPARKS = 28;
 const SPARK_SIZE = [0.6, 0.9] as const;
 const SCRAPE_AHEAD = 1.8;
+const STOCK_REAR = 2.285;
+const STOCK_TRACK = 0.78;
 const SCRAPE_CONE = 0.9;
 const SCRAPE_PACE = [0.05, 0.5] as const;
 const SMOKE_DENSITY_FLOOR = 0.6;
@@ -141,6 +143,7 @@ export class CabEffects {
     life: 0,
   };
   private readonly puffBatch = [this.puffChunk];
+  private readonly reach = { along: 1, across: 1 };
   private readonly particlePool: FxPool;
   private readonly coinPool: FxPool;
   private readonly confettiPool: FxPool;
@@ -368,14 +371,15 @@ export class CabEffects {
 
   scrape(pose: CabPoseFx, speed: number): void {
     if (!this.director.ask(this.sparkPool)) return;
+    const ahead = SCRAPE_AHEAD * this.bodyReach().along;
     const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
     for (let i = 0; i < count; i++) {
       const heading = pose.heading + (this.random() - 0.5) * 2 * SCRAPE_CONE;
       const pace = speed * (SCRAPE_PACE[0] + this.random() * (SCRAPE_PACE[1] - SCRAPE_PACE[0]));
       this.streaks.emit(
-        pose.x + Math.cos(pose.heading) * SCRAPE_AHEAD,
+        pose.x + Math.cos(pose.heading) * ahead,
         pose.z + 0.4 + this.random() * 0.4,
-        -(pose.y + Math.sin(pose.heading) * SCRAPE_AHEAD),
+        -(pose.y + Math.sin(pose.heading) * ahead),
         Math.cos(heading) * pace,
         1 + this.random() * 3,
         -Math.sin(heading) * pace,
@@ -616,6 +620,13 @@ export class CabEffects {
     this.smoke.emit(this.puffBatch, 0);
   }
 
+  private bodyReach(): { along: number; across: number } {
+    const { tail, wheel } = this.cab;
+    this.reach.along = (-tail[0].x / STOCK_REAR) * this.bodyScale;
+    this.reach.across = (Math.abs(wheel[0].z) / STOCK_TRACK) * this.bodyScale;
+    return this.reach;
+  }
+
   private landing(pose: CabPoseFx, strength: number): void {
     if (this.director.ask(this.ringPool)) {
       this.groundAt(pose.x, pose.y, pose.z, this.ground);
@@ -631,13 +642,14 @@ export class CabEffects {
     }
     if (this.reducedMotion || !this.director.ask(this.debrisPool)) return;
     const count = landingChunkCount(strength, this.scale);
+    const reach = this.bodyReach();
     const chunks: Chunk[] = [];
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.6;
       const out = CHUNK_SPEED[0] + this.random() * CHUNK_SPEED[1] * (0.5 + strength);
       chunks.push({
-        x: pose.x + Math.cos(angle) * LANDING_ALONG * 0.7,
-        y: pose.y + Math.sin(angle) * LANDING_ACROSS,
+        x: pose.x + Math.cos(angle) * LANDING_ALONG * 0.7 * reach.along,
+        y: pose.y + Math.sin(angle) * LANDING_ACROSS * reach.across,
         z: pose.z + 0.2,
         vx: Math.cos(angle) * out,
         vy: Math.sin(angle) * out,
@@ -656,13 +668,14 @@ export class CabEffects {
     const count = Math.max(LANDING_MIN_CLUMPS, Math.ceil((22 + 18 * strength) * this.smokeScale));
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
+    const reach = this.bodyReach();
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.2;
-      const along = Math.cos(angle) * LANDING_ALONG;
-      const across = Math.sin(angle) * LANDING_ACROSS;
+      const along = Math.cos(angle) * LANDING_ALONG * reach.along;
+      const across = Math.sin(angle) * LANDING_ACROSS * reach.across;
       const outX = cos * along - sin * across;
       const outY = sin * along + cos * across;
-      const pace = (2.5 + strength * 2) / Math.hypot(outX, outY);
+      const pace = (2.5 + strength * 2) / Math.sqrt(outX * outX + outY * outY);
       this.puff(
         pose.x + outX,
         pose.z + 0.15,
