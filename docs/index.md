@@ -10,7 +10,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 
 ## Game design
 
-- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, private parties, Driving School, weekly city rotation, daily city events, districts, economy and cosmetic metaprogression.
+- [[Game Design Document]] — the game we want: identity, pillars, anti-goals, .io multiplayer, private parties, Driving School, weekly city rotation (after release), daily city events, districts, economy and cosmetic metaprogression.
 - [[Improvement Loop]] — how an improvement loop runs, what "better" means, the ranked backlog and loop log.
 - [[Production Quality Backlog]] — reference-board audit, London quality milestones, and acceptance gates for city expansion.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.

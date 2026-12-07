@@ -591,7 +591,7 @@ A drop-off can earn a stamp, a page bonus, or both.
   - `shift`: the best single shift counts.
 - A goal pays its reward to the wallet once, when progress reaches its target. Later shifts in the same period do not pay again.
 - Progress is recorded when a shift banks, not live. `GET /api/challenges` returns both boards with each goal's `progress` and `done`.
-- City-specific challenges are not built.
+- City-specific challenges are not built (after release).
 
 ## Nitro
 
