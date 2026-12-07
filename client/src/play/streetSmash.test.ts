@@ -18,7 +18,7 @@ const wall: AdSlot = { id: 8, kind: "wall", position: [0, 0], heading: 0 };
 const listener = new Vector3(0, 0, 0);
 
 function cabAt(x: number, own = true): SmashingCab {
-  return { source: 3, x, y: 4.5, z: 0, vx: 20, vy: 0, radius: 1, own, traffic: false };
+  return { source: 3, x, y: 4.5, z: 0, vx: 20, vy: 0, heading: 0, radius: 1, own, traffic: false };
 }
 
 function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: ScatterItem[] = []) {

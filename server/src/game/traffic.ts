@@ -1,7 +1,9 @@
 import {
   createCarState,
   DECK_STEP,
+  flungVelocity,
   TRAFFIC_CONTACT_BODY,
+  TRAFFIC_FLING,
   resolveCarPair,
   speedOf,
   TRAFFIC_METRES_PER_CAR,
@@ -40,9 +42,6 @@ export const TRAFFIC_SLOWING = {
 export const TRAFFIC_KNOCK = {
   body: TRAFFIC_CONTACT_BODY.knocked,
   minKick: TRAFFIC_CONTACT_BODY.minKick,
-  fling: 1.3,
-  flingPerKick: 0.06,
-  maxSpeed: 45,
   spin: 1.4,
   maxSpin: 14,
   hop: 0.5,
@@ -249,25 +248,17 @@ export class Traffic {
     const distance = Math.hypot(state.x - from.x, state.y - from.y) || 1;
     const nx = (state.x - from.x) / distance;
     const ny = (state.y - from.y) / distance;
-    const rawX = after.vx - state.vx;
-    const rawY = after.vy - state.vy;
-    const kick = Math.hypot(rawX, rawY);
-    const factor = TRAFFIC_KNOCK.fling + TRAFFIC_KNOCK.flingPerKick * kick;
-    const dvx = rawX * factor;
-    const dvy = rawY * factor;
+    const kick = Math.hypot(after.vx - state.vx, after.vy - state.vy);
+    const factor = TRAFFIC_FLING.base + TRAFFIC_FLING.perKick * kick;
     const applied = kick * factor;
     const forward = nx * Math.cos(state.heading) + ny * Math.sin(state.heading);
     const side = -nx * Math.sin(state.heading) + ny * Math.cos(state.heading);
     const spin = -forward * side * applied * TRAFFIC_KNOCK.spin;
+    const flung = flungVelocity(state, after);
     state.x = after.x;
     state.y = after.y;
-    state.vx += dvx;
-    state.vy += dvy;
-    const speed = speedOf(state);
-    if (speed > TRAFFIC_KNOCK.maxSpeed) {
-      state.vx *= TRAFFIC_KNOCK.maxSpeed / speed;
-      state.vy *= TRAFFIC_KNOCK.maxSpeed / speed;
-    }
+    state.vx = flung.vx;
+    state.vy = flung.vy;
     const knock = car.knock ?? { time: 0, spin: 0, lift: 0, rise: 0, sliding: true };
     knock.time = 0;
     knock.sliding = true;

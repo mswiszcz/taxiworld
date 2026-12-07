@@ -2,7 +2,7 @@ import { AD_FACES, AD_FRAMES, adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { decksOf, type Deck } from "./bridgeDecks.ts";
 import { blockadeCorners } from "./perimeter.ts";
-import { DEEP_WATER_M2 } from "./constants.ts";
+import { CAR_WIDTH_SHARE, DEEP_WATER_M2, TICK_DT, TRAFFIC_FLING } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
 import { Waterfront, throughRiver } from "./waterfront.ts";
@@ -1087,35 +1087,195 @@ function burnsNitro(car: CarState, input: DriveInput, grounded: boolean): boolea
   return car.boosting || (grounded && car.nitro >= NITRO.igniteMin);
 }
 
+export type CarBody = Pick<CarState, "x" | "y" | "heading">;
+
+export interface CarContact {
+  nx: number;
+  ny: number;
+  overlap: number;
+  x: number;
+  y: number;
+}
+
+interface Axis {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+function carAxis(car: CarBody, radius: number): Axis {
+  const reach = radius * (1 - CAR_WIDTH_SHARE);
+  const hx = Math.cos(car.heading) * reach;
+  const hy = Math.sin(car.heading) * reach;
+  return { x: car.x - hx, y: car.y - hy, dx: 2 * hx, dy: 2 * hy };
+}
+
+function closestOnAxes(a: Axis, b: Axis): { s: number; t: number } {
+  const rx = a.x - b.x;
+  const ry = a.y - b.y;
+  const aa = a.dx * a.dx + a.dy * a.dy;
+  const ee = b.dx * b.dx + b.dy * b.dy;
+  const f = b.dx * rx + b.dy * ry;
+  if (aa <= 1e-12) return { s: 0, t: ee <= 1e-12 ? 0 : clamp(f / ee, 0, 1) };
+  const c = a.dx * rx + a.dy * ry;
+  if (ee <= 1e-12) return { s: clamp(-c / aa, 0, 1), t: 0 };
+  const ab = a.dx * b.dx + a.dy * b.dy;
+  const denominator = aa * ee - ab * ab;
+  if (denominator <= 1e-12) {
+    const from = -c / aa;
+    const to = from + ab / aa;
+    const low = Math.max(0, Math.min(from, to));
+    const high = Math.min(1, Math.max(from, to));
+    if (low <= high) {
+      const s = (low + high) / 2;
+      return { s, t: clamp((ab * s + f) / ee, 0, 1) };
+    }
+  }
+  const s = denominator > 1e-12 ? clamp((ab * f - c * ee) / denominator, 0, 1) : 0;
+  const t = (ab * s + f) / ee;
+  if (t < 0) return { s: clamp(-c / aa, 0, 1), t: 0 };
+  if (t > 1) return { s: clamp((ab - c) / aa, 0, 1), t: 1 };
+  return { s, t };
+}
+
+export function carContact(
+  a: CarBody,
+  aRadius: number,
+  b: CarBody,
+  bRadius: number,
+  slack = 0,
+): CarContact | null {
+  const reach = aRadius + bRadius + slack;
+  if (Math.abs(b.x - a.x) >= reach || Math.abs(b.y - a.y) >= reach) return null;
+  const aWidth = aRadius * CAR_WIDTH_SHARE;
+  const bWidth = bRadius * CAR_WIDTH_SHARE;
+  const aAxis = carAxis(a, aRadius);
+  const bAxis = carAxis(b, bRadius);
+  const { s, t } = closestOnAxes(aAxis, bAxis);
+  const px = aAxis.x + aAxis.dx * s;
+  const py = aAxis.y + aAxis.dy * s;
+  const qx = bAxis.x + bAxis.dx * t;
+  const qy = bAxis.y + bAxis.dy * t;
+  const gap = Math.hypot(qx - px, qy - py);
+  if (gap >= aWidth + bWidth + slack) return null;
+  if (gap < 1e-6) {
+    const centres = Math.hypot(b.x - a.x, b.y - a.y);
+    const nx = centres > 1e-6 ? (b.x - a.x) / centres : 1;
+    const ny = centres > 1e-6 ? (b.y - a.y) / centres : 0;
+    return {
+      nx,
+      ny,
+      overlap: aRadius + bRadius - centres,
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+    };
+  }
+  const nx = (qx - px) / gap;
+  const ny = (qy - py) / gap;
+  return {
+    nx,
+    ny,
+    overlap: aWidth + bWidth - gap,
+    x: (px + nx * aWidth + qx - nx * bWidth) / 2,
+    y: (py + ny * aWidth + qy - ny * bWidth) / 2,
+  };
+}
+
+type CarMotion = CarBody & Pick<CarState, "vx" | "vy">;
+
+interface CarTouch extends CarContact {
+  rewind: number;
+}
+
+const TOUCH_STEPS = 8;
+
+function rewound(car: CarMotion, seconds: number): CarBody {
+  return { x: car.x - car.vx * seconds, y: car.y - car.vy * seconds, heading: car.heading };
+}
+
+export function firstCarContact(
+  a: CarMotion,
+  aRadius: number,
+  b: CarMotion,
+  bRadius: number,
+  dt = TICK_DT,
+): CarTouch | null {
+  const now = carContact(a, aRadius, b, bRadius);
+  if (!now) return null;
+  const touchAt = (seconds: number) =>
+    carContact(rewound(a, seconds), aRadius, rewound(b, seconds), bRadius);
+  if (!(dt > 0) || touchAt(dt)) return { ...now, rewind: 0 };
+  let touch: CarTouch = { ...now, rewind: 0 };
+  let apart = dt;
+  for (let i = 0; i < TOUCH_STEPS; i++) {
+    const middle = (apart + touch.rewind) / 2;
+    const contact = touchAt(middle);
+    if (contact) touch = { ...contact, rewind: middle };
+    else apart = middle;
+  }
+  return touch;
+}
+
 export function resolveCarPair(
   a: CarState,
   aSpec: Pick<CarSpec, "radius" | "mass">,
   b: CarState,
   bSpec: Pick<CarSpec, "radius" | "mass">,
+  dt = TICK_DT,
 ): boolean {
   if (Math.abs(a.z - b.z) > 1.2) return false;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const distance = Math.hypot(dx, dy);
-  const minDistance = aSpec.radius + bSpec.radius;
-  if (distance >= minDistance) return false;
-  const nx = distance > 1e-6 ? dx / distance : 1;
-  const ny = distance > 1e-6 ? dy / distance : 0;
-  const overlap = minDistance - distance;
+  const touch = firstCarContact(a, aSpec.radius, b, bSpec.radius, dt);
+  if (!touch) return false;
+  const { rewind } = touch;
+  travel(a, -rewind);
+  travel(b, -rewind);
+  bounce(a, aSpec.mass, b, bSpec.mass, touch);
+  travel(a, rewind);
+  travel(b, rewind);
+  const rest = rewind > 0 ? carContact(a, aSpec.radius, b, bSpec.radius) : touch;
+  if (!rest) return true;
   const total = aSpec.mass + bSpec.mass;
-  a.x -= nx * overlap * (bSpec.mass / total);
-  a.y -= ny * overlap * (bSpec.mass / total);
-  b.x += nx * overlap * (aSpec.mass / total);
-  b.y += ny * overlap * (aSpec.mass / total);
-  const relative = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-  if (relative < 0) {
-    const impulse = (-(1 + WALL_RESTITUTION) * relative) / (1 / aSpec.mass + 1 / bSpec.mass);
-    a.vx -= (impulse / aSpec.mass) * nx;
-    a.vy -= (impulse / aSpec.mass) * ny;
-    b.vx += (impulse / bSpec.mass) * nx;
-    b.vy += (impulse / bSpec.mass) * ny;
-  }
+  a.x -= rest.nx * rest.overlap * (bSpec.mass / total);
+  a.y -= rest.ny * rest.overlap * (bSpec.mass / total);
+  b.x += rest.nx * rest.overlap * (aSpec.mass / total);
+  b.y += rest.ny * rest.overlap * (aSpec.mass / total);
   return true;
+}
+
+function travel(car: CarState, seconds: number): void {
+  car.x += car.vx * seconds;
+  car.y += car.vy * seconds;
+}
+
+function bounce(
+  a: CarState,
+  aMass: number,
+  b: CarState,
+  bMass: number,
+  { nx, ny }: CarContact,
+): void {
+  const relative = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+  if (relative >= 0) return;
+  const impulse = (-(1 + WALL_RESTITUTION) * relative) / (1 / aMass + 1 / bMass);
+  a.vx -= (impulse / aMass) * nx;
+  a.vy -= (impulse / aMass) * ny;
+  b.vx += (impulse / bMass) * nx;
+  b.vy += (impulse / bMass) * ny;
+}
+
+export function flungVelocity(
+  before: Pick<CarState, "vx" | "vy">,
+  after: Pick<CarState, "vx" | "vy">,
+): { vx: number; vy: number } {
+  const dvx = after.vx - before.vx;
+  const dvy = after.vy - before.vy;
+  const factor = TRAFFIC_FLING.base + TRAFFIC_FLING.perKick * Math.hypot(dvx, dvy);
+  const vx = before.vx + dvx * factor;
+  const vy = before.vy + dvy * factor;
+  const speed = Math.hypot(vx, vy);
+  const scale = speed > TRAFFIC_FLING.maxSpeed ? TRAFFIC_FLING.maxSpeed / speed : 1;
+  return { vx: vx * scale, vy: vy * scale };
 }
 
 export function bridgeSpans(bridges: readonly Road[], heightAt: HeightAt): BridgeSpan[] {

@@ -7,6 +7,8 @@ import {
   type PerspectiveCamera,
   type Texture,
 } from "three";
+import { carContact } from "@taxiworld/shared";
+import type { TrafficContact } from "../../net/prediction.ts";
 import { toScene } from "../coords.ts";
 
 export type HitKind =
@@ -236,6 +238,7 @@ export interface BumpBody {
   z: number;
   vx: number;
   vy: number;
+  heading: number;
   radius: number;
 }
 
@@ -265,25 +268,22 @@ export class BumpWatch {
       for (let j = i + 1; j < bodies.length; j++) {
         const b = bodies[j]!;
         if (a.traffic && b.traffic) continue;
+        if ((a.own && b.traffic) || (b.own && a.traffic)) continue;
         if (Math.abs(a.z - b.z) > BUMP_HEIGHT) continue;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance >= a.radius + b.radius + BUMP_SLACK) continue;
+        const contact = carContact(a, a.radius, b, b.radius, BUMP_SLACK);
+        if (!contact) continue;
         const key = a.source < b.source ? `${a.source}:${b.source}` : `${b.source}:${a.source}`;
         this.next.add(key);
         if (this.touching.has(key)) continue;
-        const nx = distance > 1e-6 ? dx / distance : 1;
-        const ny = distance > 1e-6 ? dy / distance : 0;
-        const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+        const closing = (a.vx - b.vx) * contact.nx + (a.vy - b.vy) * contact.ny;
         if (closing < BUMP_CLOSING) continue;
         const lead = b.own || (b.traffic === false && a.traffic) ? b : a;
         out.push({
           source: lead.source,
           own: a.own || b.own,
           seed: Math.min(a.source, b.source) * 7919 + Math.max(a.source, b.source),
-          x: (a.x + b.x) / 2,
-          y: (a.y + b.y) / 2,
+          x: contact.x,
+          y: contact.y,
           z: Math.max(a.z, b.z),
           closing,
         });
@@ -291,6 +291,45 @@ export class BumpWatch {
     }
     [this.touching, this.next] = [this.next, this.touching];
     return out;
+  }
+}
+
+export function trafficBump(
+  contact: Pick<TrafficContact, "id" | "x" | "y" | "z" | "closing">,
+  source: number,
+): Bump | undefined {
+  if (contact.closing < BUMP_CLOSING) return undefined;
+  return {
+    source,
+    own: true,
+    seed: source * 7919 + contact.id,
+    x: contact.x,
+    y: contact.y,
+    z: contact.z,
+    closing: contact.closing,
+  };
+}
+
+export class TrafficHits {
+  private touching = new Set<number>();
+
+  update(
+    contacts: readonly Pick<TrafficContact, "id" | "x" | "y" | "z" | "closing">[],
+    source: number,
+    out: Bump[],
+  ): Bump[] {
+    out.length = 0;
+    for (const contact of contacts) {
+      if (this.touching.has(contact.id)) continue;
+      const bump = trafficBump(contact, source);
+      if (bump) out.push(bump);
+    }
+    this.touching = new Set(contacts.map((contact) => contact.id));
+    return out;
+  }
+
+  clear(): void {
+    this.touching.clear();
   }
 }
 

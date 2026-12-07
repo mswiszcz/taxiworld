@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  CARS,
   CollisionWorld,
   createCarState,
+  stepCar,
   resolveCarPair,
   speedOf,
   TRAFFIC_CONTACT_BODY,
@@ -18,6 +20,7 @@ import {
   type Road,
   type Vec2,
 } from "@taxiworld/shared";
+import { CarPredictor } from "../../../client/src/net/prediction.ts";
 import { stretchEvent } from "../test/fixtures.ts";
 import { RoadNetwork, insideStretch, polylineLength } from "./roadNetwork.ts";
 import {
@@ -320,7 +323,11 @@ describe("Traffic", () => {
     const CAB = { radius: 2.2, mass: 1.1 };
     const LANE_Y = 2;
 
-    function struck(buildings: Building[] = []): { city: Traffic; car: TrafficCar } {
+    function struck(buildings: Building[] = []): {
+      city: Traffic;
+      car: TrafficCar;
+      world: CollisionWorld;
+    } {
       const world = new CollisionWorld({
         bounds: { minX: -50, minY: -50, maxX: SIDE + 50, maxY: SIDE + 50 },
         buildings,
@@ -331,11 +338,11 @@ describe("Traffic", () => {
       const car = city.cars[0]!;
       park(car, 0, 100, 0);
       city.step(DT);
-      return { city, car };
+      return { city, car, world };
     }
 
     function cab(x: number, y: number, vx: number, vy: number): CarState {
-      return { ...createCarState([x, y]), vx, vy };
+      return { ...createCarState([x, y], vx || vy ? Math.atan2(vy, vx) : 0), vx, vy };
     }
 
     function hitAt(speed: number): { city: Traffic; car: TrafficCar } {
@@ -360,16 +367,16 @@ describe("Traffic", () => {
       return peak;
     }
 
-    function spinFrom(angle: number): number {
+    function spinFrom(angle: number, reach: number): number {
       const { city, car } = struck();
-      const reach = 4.2;
       const from = cab(
         100 - Math.cos(angle) * reach,
         LANE_Y - Math.sin(angle) * reach,
         Math.cos(angle) * 15,
         Math.sin(angle) * 15,
       );
-      city.hit(car, from, CAB);
+      expect(city.hit(car, from, CAB)).toBe(true);
+      expect(car.knock).not.toBeNull();
       return car.knock!.spin;
     }
 
@@ -423,20 +430,21 @@ describe("Traffic", () => {
     });
 
     it("does not spin on a centred hit", () => {
-      expect(Math.abs(spinFrom(0))).toBeLessThan(1e-9);
-      expect(Math.abs(spinFrom(Math.PI / 2))).toBeLessThan(1e-9);
+      expect(Math.abs(spinFrom(0, 4.2))).toBeLessThan(1e-9);
+      expect(Math.abs(spinFrom(Math.PI / 2, 3))).toBeLessThan(1e-9);
     });
 
     it("spins more the more off-centre", () => {
-      const slight = Math.abs(spinFrom(0.2));
-      const corner = Math.abs(spinFrom(Math.PI / 4));
+      const slight = Math.abs(spinFrom(0.2, 4.2));
+      const corner = Math.abs(spinFrom(Math.PI / 4, 3.6));
       expect(slight).toBeGreaterThan(0.1);
       expect(corner).toBeGreaterThan(slight);
     });
 
     it("recovers to its lane within 6 s", () => {
       const { city, car } = struck();
-      city.hit(car, cab(97, LANE_Y - 3, 12, 10), CAB);
+      city.hit(car, cab(97, LANE_Y - 2, 12, 10), CAB);
+      expect(car.knock).not.toBeNull();
       run(city, 6);
       expect(car.knock).toBeNull();
       expect(car.state.y).toBeCloseTo(LANE_Y, 0);
@@ -465,7 +473,8 @@ describe("Traffic", () => {
         ],
       };
       const { city, car } = struck([wall]);
-      city.hit(car, cab(100, LANE_Y - 4.2, 0, 25), CAB);
+      city.hit(car, cab(100, LANE_Y - 3, 0, 25), CAB);
+      expect(car.knock).not.toBeNull();
       for (let i = 0; i < 30; i++) {
         city.step(DT);
         expect(car.state.y).toBeLessThanOrEqual(6 - TRAFFIC_BODY.radius + 0.05);
@@ -484,7 +493,8 @@ describe("Traffic", () => {
         ],
       };
       const { city, car } = struck([wall]);
-      city.hit(car, cab(100, LANE_Y - 4.2, 0, 60), CAB);
+      city.hit(car, cab(100, LANE_Y - 3, 0, 60), CAB);
+      expect(car.knock).not.toBeNull();
       for (let i = 0; i < 30; i++) {
         city.step(DT);
         expect(car.state.y).toBeLessThanOrEqual(6 - TRAFFIC_BODY.radius + 0.05);
@@ -493,10 +503,11 @@ describe("Traffic", () => {
 
     it("costs a glancing cab less speed", () => {
       const { city, car } = struck();
-      const today = cab(97, LANE_Y - 3, 20, 6);
+      const today = cab(96.3, LANE_Y - 1.7, 20, 6);
       const glancing = { ...today };
       resolveCarPair(today, CAB, { ...car.state }, TRAFFIC_BODY);
       city.hit(car, glancing, CAB);
+      expect(car.knock).not.toBeNull();
       expect(speedOf(glancing)).toBeGreaterThan(speedOf(today) + 1);
     });
 
@@ -507,6 +518,67 @@ describe("Traffic", () => {
       expect(speedOf(headOn)).toBeLessThan(12.5);
     });
 
+    it("misses a pass 3 m to the side", () => {
+      const { city, car } = struck();
+      expect(city.hit(car, cab(100, LANE_Y - 3, 15, 0), CAB)).toBe(false);
+      expect(car.knock).toBeNull();
+    });
+
+    it("hits a pass 1.5 m to the side", () => {
+      const { city, car } = struck();
+      expect(city.hit(car, cab(100, LANE_Y - 1.5, 15, 0), CAB)).toBe(true);
+    });
+
+    describe("when a fast head-on is off-centre", () => {
+      const cases = [0, 0.5, 1, 1.5, 1.8].flatMap((offset) =>
+        [20, 40, 62].flatMap((closing) => [0, 1, 2, 3].map((phase) => [offset, closing, phase])),
+      );
+
+      it.each(cases)("knocks it at %s m, %s m/s, phase %s", (offset, closing, phase) => {
+        const { city, car } = struck();
+        park(car, 0, 100, 12);
+        city.step(DT);
+        const travel = closing * DT;
+        const start = car.state.x + 6 + travel * (1 + phase / 4);
+        const from = { ...cab(start, LANE_Y + offset, 12 - closing, 0) };
+        let hit = false;
+        for (let i = 0; i < 10 && !hit; i++) {
+          from.x += from.vx * DT;
+          city.step(DT);
+          hit = city.hit(car, from, CAB);
+        }
+        expect(car.knock).not.toBeNull();
+        expect(from.x).toBeGreaterThan(car.state.x);
+      });
+    });
+
+    it("moves the cab like the predictor", () => {
+      const { city, car, world } = struck();
+      park(car, 0, 60, 10);
+      run(city, 2);
+      const spec = CARS.cabbie;
+      const start = { x: car.state.x + 4.15, y: LANE_Y + 2.6, heading: -2.4 };
+      const speed = 16;
+      const server = {
+        ...createCarState([start.x, start.y], start.heading, world),
+        vx: Math.cos(start.heading) * speed,
+        vy: Math.sin(start.heading) * speed,
+      };
+      const predictor = new CarPredictor(spec, world, server);
+      predictor.setTraffic([
+        { ...car.state, id: car.id, turn: 0, slowing: 0, lift: 0, knocked: false },
+      ]);
+      const input = { throttle: 0, steer: 0, handbrake: false, nitro: false };
+      predictor.applyInput(1, input);
+      stepCar(server, input, spec, world, DT);
+      city.step(DT);
+      expect(city.hit(car, server, spec)).toBe(true);
+      expect(predictor.contacts).toHaveLength(1);
+      for (const key of ["x", "y", "vx", "vy"] as const) {
+        expect(predictor.state[key]).toBeCloseTo(server[key], 2);
+      }
+    });
+
     it("ignores a gentle touch", () => {
       const { city, car } = struck();
       city.hit(car, cab(96, LANE_Y, 0.5, 0), CAB);
@@ -515,7 +587,8 @@ describe("Traffic", () => {
 
     it("lets a recovering car rejoin its lane under a gentle touch", () => {
       const { city, car } = struck();
-      city.hit(car, cab(97, LANE_Y - 3, 12, 10), CAB);
+      city.hit(car, cab(97, LANE_Y - 2, 12, 10), CAB);
+      expect(car.knock).not.toBeNull();
       for (let i = 0; i < 6 / DT; i++) {
         city.hit(car, cab(car.state.x - 4.2, car.state.y, 0.5, 0), CAB);
         city.step(DT);

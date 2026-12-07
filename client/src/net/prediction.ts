@@ -3,6 +3,8 @@ import {
   TICK_DT,
   applyEffects,
   createCarState,
+  firstCarContact,
+  flungVelocity,
   resolveCarPair,
   stepCar,
   tickEffects,
@@ -33,16 +35,32 @@ export interface TrafficBody {
   x: number;
   y: number;
   z: number;
+  heading: number;
+  turn: number;
   vx: number;
   vy: number;
+  slowing: number;
   lift: number;
   knocked: boolean;
+}
+
+export interface TrafficContact {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  closing: number;
+  knocked: boolean;
+  after: { x: number; y: number; vx: number; vy: number };
 }
 
 interface Tracked {
   x: number;
   y: number;
   z: number;
+  heading: number;
+  speed: number | undefined;
+  knocked: boolean;
   tick: number;
 }
 
@@ -73,6 +91,7 @@ export class CarPredictor {
   private traffic: readonly TrafficBody[] = [];
   private knocked = new Map<number, number>();
   private ackedKnocks: ReadonlyMap<number, number> = new Map();
+  private touched: TrafficContact[] = [];
   readonly offset: CorrectionOffset = { x: 0, y: 0, z: 0, heading: 0 };
 
   constructor(
@@ -97,12 +116,25 @@ export class CarPredictor {
     return this.pending.length;
   }
 
+  get contacts(): readonly TrafficContact[] {
+    return this.touched;
+  }
+
+  get knockedCars(): ReadonlyMap<number, number> {
+    return this.knocked;
+  }
+
+  get trafficBodies(): readonly TrafficBody[] {
+    return this.traffic;
+  }
+
   setTraffic(traffic: readonly TrafficBody[]): void {
     this.traffic = traffic;
   }
 
   applyInput(seq: number, input: DriveInput): StepResult {
-    const result = this.step(input, this.pending.length + 1);
+    this.touched = [];
+    const result = this.step(input, this.pending.length + 1, this.touched);
     this.pending.push({ seq, input, after: { ...this.car }, knocked: new Map(this.knocked) });
     return result;
   }
@@ -144,14 +176,14 @@ export class CarPredictor {
     this.offset.heading *= keep;
   }
 
-  private step(input: DriveInput, ticksAhead: number): StepResult {
+  private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
     const driven = applyEffects(this.spec, input, this.effects);
     const result = stepCar(this.car, driven.input, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);
     this.forgetKnocks();
     const body = applyEffects(this.spec, input, this.effects).spec;
     const { x, y } = this.car;
-    this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead));
+    this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead), touched);
     this.world.resolveShore(this.car, x, y, body.radius);
     return result;
   }
@@ -168,17 +200,32 @@ export class CarPredictor {
     }
   }
 
-  private meetTraffic(body: Pick<CarSpec, "radius" | "mass">, ahead: number): void {
+  private meetTraffic(
+    body: Pick<CarSpec, "radius" | "mass">,
+    ahead: number,
+    touched?: TrafficContact[],
+  ): void {
     const reach = body.radius + TRAFFIC_CONTACT.heavy.radius;
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
-      const x = car.x + car.vx * ahead;
-      const y = car.y + car.vy * ahead;
+      const { x, y } = trafficAhead(car, ahead);
       if (Math.abs(x - this.car.x) >= reach || Math.abs(y - this.car.y) >= reach) continue;
-      const other = { ...this.car, x, y, z: car.z, vx: car.vx, vy: car.vy };
+      const heading = car.heading + car.turn * ahead;
+      const other = { ...this.car, x, y, z: car.z, heading, vx: car.vx, vy: car.vy };
+      const touch = firstCarContact(this.car, body.radius, other, TRAFFIC_CONTACT.knocked.radius);
       const trial = { ...other };
       const pushed = { ...this.car };
-      if (!resolveCarPair(pushed, body, trial, TRAFFIC_CONTACT.knocked)) continue;
+      if (!touch || !resolveCarPair(pushed, body, trial, TRAFFIC_CONTACT.knocked)) continue;
+      const contact: TrafficContact = {
+        id: car.id,
+        x: touch.x,
+        y: touch.y,
+        z: this.car.z,
+        closing: (this.car.vx - car.vx) * touch.nx + (this.car.vy - car.vy) * touch.ny,
+        knocked: false,
+        after: { x, y, vx: car.vx, vy: car.vy },
+      };
+      touched?.push(contact);
       if (car.knocked) {
         this.car = pushed;
         continue;
@@ -190,6 +237,8 @@ export class CarPredictor {
       }
       this.car = pushed;
       this.knocked.set(car.id, TRAFFIC_CONTACT.memory);
+      contact.knocked = true;
+      contact.after = { x: trial.x, y: trial.y, ...flungVelocity(other, trial) };
     }
   }
 
@@ -221,6 +270,17 @@ export class CarPredictor {
   }
 }
 
+export function trafficAhead(
+  car: Pick<TrafficBody, "x" | "y" | "vx" | "vy" | "slowing">,
+  ahead: number,
+): { x: number; y: number } {
+  const speed = Math.hypot(car.vx, car.vy);
+  if (speed === 0) return { x: car.x, y: car.y };
+  const time = car.slowing > 0 ? Math.min(ahead, speed / car.slowing) : ahead;
+  const share = time - (car.slowing * time * time) / (2 * speed);
+  return { x: car.x + car.vx * share, y: car.y + car.vy * share };
+}
+
 function copyEffects(effects: readonly ActiveEffect[]): ActiveEffect[] {
   return effects.map((effect) => ({ kind: effect.kind, remaining: effect.remaining }));
 }
@@ -232,7 +292,7 @@ export class TrafficTrack {
 
   observe(tick: number, cars: readonly TrafficView[]): TrafficBody[] {
     const seen = new Map<number, Tracked>();
-    const bodies = cars.map(({ id, x, y, lift, knocked, deck }) => {
+    const bodies = cars.map(({ id, x, y, heading, lift, knocked, deck }) => {
       const before = this.seen.get(id);
       const from = before ? before.z + DECK_STEP : Infinity;
       const z =
@@ -240,14 +300,25 @@ export class TrafficTrack {
       const seconds = before ? (tick - before.tick) * TICK_DT : 0;
       const moving =
         before && seconds > 0 && Math.hypot(x - before.x, y - before.y) <= TELEPORT_DISTANCE;
-      seen.set(id, { x, y, z, tick });
+      const vx = moving ? (x - before.x) / seconds : 0;
+      const vy = moving ? (y - before.y) / seconds : 0;
+      const steady = moving && before.knocked === knocked;
+      const speed = steady ? Math.hypot(vx, vy) : undefined;
+      const previous = steady ? before.speed : undefined;
+      seen.set(id, { x, y, z, heading, speed, knocked, tick });
       return {
         id,
         x,
         y,
         z,
-        vx: moving ? (x - before.x) / seconds : 0,
-        vy: moving ? (y - before.y) / seconds : 0,
+        heading,
+        turn: moving ? wrapAngle(heading - before.heading) / seconds : 0,
+        vx,
+        vy,
+        slowing:
+          previous === undefined || speed === undefined
+            ? 0
+            : Math.max(0, (previous - speed) / seconds),
         lift,
         knocked,
       };
