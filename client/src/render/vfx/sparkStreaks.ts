@@ -11,9 +11,9 @@ import {
 import { WARM_HIDDEN } from "../warmHidden.ts";
 
 const GRAVITY = 16;
-const STREAK_SECONDS = 0.05;
+const STREAK_SECONDS = 0.07;
 const MIN_LENGTH = 0.14;
-const THICKNESS = 0.1;
+const THICKNESS = 0.055;
 const SHRINK_SECONDS = 0.12;
 const HOT = new Color("#fff3b0");
 const COOL_AT = 0.4;

@@ -17,12 +17,12 @@ const RISE_PER_SECOND = 20;
 const FALL_PER_SECOND = 4;
 const POP_SECONDS = 0.2;
 const LENGTH = { min: 1, max: 2.2, pop: 1 } as const;
-const CORE_SHARE = 0.72;
+const CORE_SHARE = 0.55;
 const RIM_RADIUS = 0.3;
-const CORE_RADIUS = 0.16;
+const CORE_RADIUS = 0.12;
 const CONE_SEGMENTS = { around: 8, along: 2 } as const;
 const CORE_COLORS = { base: "#e8ffff", tip: "#7fe0ff" } as const;
-const RIM_COLORS = { base: "#2fd0ff", tip: "#1f46ff" } as const;
+const RIM_COLORS = { base: "#1fb8ff", tip: "#1030ff" } as const;
 type ConeMesh = InstancedMesh<BufferGeometry, MeshBasicMaterial>;
 const UP = new Vector3(0, 1, 0);
 
