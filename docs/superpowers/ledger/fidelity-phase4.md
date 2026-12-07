@@ -71,6 +71,8 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 - Never mirror an instance with negative scale: three.js does not fix winding per instance. Rotate or flip UVs instead (task T).
 - A hidden object is skipped by `compileAsync`; mark it with `WARM_HIDDEN` (`render/warmHidden.ts`) so its material compiles at load.
 - An additive effect that reads only through bloom is invisible on phone and low. Capture on low before reporting.
+- A translucent or additive volume (column, halo, wall) covers the whole screen when the camera sits between its near wall and the scene. It must fade with camera distance; being single-sided does not help. Judge every marker from inside its zone, not only from far away (task M).
+- A worker's "same as before" about a capture is a claim to check against the base image, not a result.
 - Two branches that each pass prettier can merge into a file that does not: run `npm run lint` on every merge result.
 
 ## Worker runs
@@ -87,4 +89,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Merged: U, C, T, S, M, F (`562a7ac0`, typecheck and lint green; remote gate running). R (4.4) is dispatched from the commit that records this. Halfway review (opus) is running over `a63418c8..562a7ac0`. M is fixing the drop-off wash regression on `p4-markers` (fix round 3). P (4.10 plates) is in fix round 1. Next action: read the gate and the halfway review; turn its findings into fix dispatches; on M's and P's reports check captures, merge, gate.
+Merged: U, C, T, S, M, F (`562a7ac0`, typecheck and lint green; remote gate running). R (4.4) is dispatched from the commit that records this. Halfway review (opus) is running over `a63418c8..562a7ac0`. The drop-off wash regression is fixed and merged (`e3a1ae5`). P (4.10 plates) is in fix round 1. Next action: read the gate and the halfway review; turn its findings into fix dispatches; on M's and P's reports check captures, merge, gate.
