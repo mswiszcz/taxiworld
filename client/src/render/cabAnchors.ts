@@ -18,7 +18,7 @@ const STAND_IN_ANCHORS: CabAnchors = {
   wheel: [new Vector3(-1.25, 0, -0.8), new Vector3(-1.25, 0, 0.8)],
 };
 
-const known = new Map<string, CabAnchors>();
+const known = new Map<CarId, Map<number, CabAnchors>>();
 
 function exhaustNodes(variant: number): readonly [string, string] {
   return [`fx_exhaust_${variant}_l`, `fx_exhaust_${variant}_r`];
@@ -46,12 +46,13 @@ export function singleExhaust({ exhaust }: CabAnchors): boolean {
 }
 
 export function cabAnchors(carId: CarId, exhaustVariant: number): CabAnchors {
-  const key = `${carId}:${exhaustVariant}`;
-  const cached = known.get(key);
+  const cached = known.get(carId)?.get(exhaustVariant);
   if (cached) return cached;
   const model = modelNode(carId, carId);
   if (!model) return STAND_IN_ANCHORS;
   const anchors = readAnchors(model, exhaustVariant) ?? STAND_IN_ANCHORS;
-  known.set(key, anchors);
+  const variants = known.get(carId) ?? new Map<number, CabAnchors>();
+  variants.set(exhaustVariant, anchors);
+  known.set(carId, variants);
   return anchors;
 }

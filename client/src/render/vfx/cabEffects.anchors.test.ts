@@ -166,7 +166,7 @@ describe("CabEffects anchors", () => {
       }
     });
 
-    it("starts the ribbons behind the tail lights", () => {
+    it("starts the ribbons at the tail lights", () => {
       const effects = effectsFor(car);
       let x = 0;
       for (let t = 0; t < 0.3; t += STEP) {
@@ -186,7 +186,7 @@ describe("CabEffects anchors", () => {
       expect(Math.abs(head - rear())).toBeLessThan(REAR_TOLERANCE);
     });
 
-    it("starts a remote double-decker further out", () => {
+    it("starts a remote double-decker wider", () => {
       const plain = ribbonHead(effectsFor("cabbie"), car);
       const decker = ribbonHead(effectsFor("cabbie"), car, {
         effects: ["turbo", "doubleDecker"],
@@ -226,7 +226,7 @@ describe("CabEffects anchors", () => {
   });
 
   describe("with the oval exhaust variant", () => {
-    it("draws one flame on the cabbie's single pipe", () => {
+    it("draws one flame on a single pipe", () => {
       const twin = effectsFor("cabbie", 0);
       const oval = effectsFor("cabbie", 1);
       play(twin, boosting, 0.2);
