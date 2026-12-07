@@ -426,7 +426,9 @@ export function buildCityGeometry(
     ...banks,
     roads,
     markings: buildMarkings(markings, surface, plazas, buildingPolys),
-    crossings: markings.crossings,
+    crossings: markings.crossings.filter(
+      (crossing) => !isCovered(crossing, ...crossing.centre, plazas, buildingPolys),
+    ),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     water: buildWater(water, surface),
     ramps: buildRamps(ramps, surface),
@@ -836,9 +838,9 @@ function sliceParts(
     if (ledges) parts.push(ledges);
     drawn("ledge", ledges);
   }
-  const pilasters = quadGeometry(
-    pilasterQuads(slice, plots.joints, shopfronts, new Color(style.trim)),
-  );
+  const pilasters = slice.undercroft
+    ? undefined
+    : quadGeometry(pilasterQuads(slice, plots.joints, shopfronts, new Color(style.trim)));
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
   const depth = projectionQuads(ring, grid, style, projections);
@@ -2574,6 +2576,16 @@ function buildRoads(
   return builder.build();
 }
 
+function isCovered(
+  road: Pick<Road, "bridge">,
+  x: number,
+  y: number,
+  plazas: PolygonGrid,
+  buildingPolys: PolygonGrid,
+): boolean {
+  return !road.bridge && (plazas.contains(x, y) || buildingPolys.contains(x, y));
+}
+
 function buildMarkings(
   { strips, decals }: MarkingLayout,
   surface: CitySurface,
@@ -2582,8 +2594,6 @@ function buildMarkings(
 ): BufferGeometry | undefined {
   const { u0, v0, u1, v1 } = uvRect("solid");
   const builder = new RibbonBuilder(false, [(u0 + u1) / 2, (v0 + v1) / 2]);
-  const covered = (road: Pick<Road, "bridge">, x: number, y: number): boolean =>
-    !road.bridge && (plazas.contains(x, y) || buildingPolys.contains(x, y));
   for (const strip of strips) {
     if (strip.points.length < 2) continue;
     const mid = strip.points[Math.floor(strip.points.length / 2)]!;
@@ -2591,7 +2601,7 @@ function buildMarkings(
       strip.points.length === 2 ? (strip.points[0]![0] + strip.points[1]![0]) * 0.5 : mid[0];
     const my =
       strip.points.length === 2 ? (strip.points[0]![1] + strip.points[1]![1]) * 0.5 : mid[1];
-    if (covered(strip.road, mx, my)) continue;
+    if (isCovered(strip.road, mx, my, plazas, buildingPolys)) continue;
     const lift = (strip.road.bridge ? DECK_LIFT : ROAD_LIFT[strip.road.kind]) + MARKING_LIFT;
     const half = strip.width / 2;
     builder.add(
@@ -2607,7 +2617,7 @@ function buildMarkings(
     );
   }
   for (const decal of decals) {
-    if (covered(decal.road, ...decal.centre)) continue;
+    if (isCovered(decal.road, ...decal.centre, plazas, buildingPolys)) continue;
     const lift = (decal.road.bridge ? DECK_LIFT : ROAD_LIFT[decal.road.kind]) + MARKING_LIFT;
     const heightAt = decal.road.bridge ? surface.deckHeight : surface.surfaceHeight;
     const color = new Color(DECAL_TINTS[decal.tint]);

@@ -313,7 +313,7 @@ Rule for all tasks: building additions merge into the 256 m building chunks, and
   - The P0-21 trace rises by no more than 1 ms.
 - **Mobile:** the LOD distances above, and scatter density per profile as now.
 - **Deps:** Tech art for the LOD switch in `streetLife.ts`. Performance.
-- **Status (Phase 3.7):** ENV-15 done. ENV-16 done except `window_box`, which was not placed: plan 3.4 measured it at about 2 px at the first floor's median distance, and the building material cannot use its prop-atlas cell. Its model and atlas cell are left for removal in the optimisation phase.
+- **Status (Phase 3.7):** ENV-15 done. ENV-16 done except `window_box`, which was not placed: plan 3.4 measured it at about 2 px at the first floor's median distance, and the building material cannot use its prop-atlas cell. Its model and atlas cell are removed.
 
 ### T10 · Block dressing clusters: ENV-17 (M, build)
 

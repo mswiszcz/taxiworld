@@ -380,13 +380,6 @@ def flower_planter_low():
     ]
 
 
-def window_box_low():
-    return [
-        drop_floor(block("box", (0.24, 1.2, 0.22), (0, 0, 0.11), "wood")),
-        box("foliage", (0.2, 1.1, 0.14), (0, 0, 0.22), M("leaf"), taper=0.8),
-    ]
-
-
 def drop_top(obj, z):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
@@ -423,7 +416,6 @@ LOW = {
     "bush": (bush_low, 0.2, 0.5),
     "hedge": (hedge_low, 0.15, 0.7),
     "flower_planter": (flower_planter_low, 0.15, 1.0),
-    "window_box": (window_box_low, 0.08, 1.0),
     "traffic_light": (furniture(traffic_light_parts), 0.06, 1.0),
     "guard_rail": (furniture(guard_rail_parts), 0.06, 1.0),
     "street_sign": (furniture(street_sign_parts, capped_at=2.3), 0.05, 1.0),
@@ -730,7 +722,7 @@ def main():
         street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
 
 
-SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "window_box", "tree_round_far", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"]
+SHEET = ["tree_small", "lamp_post", "phone_box", "post_box", "bench", "bus_stop", "tree_round", "planter", "stall", "bin", "bollard", "tree_tall", "tree_autumn", "bush", "hedge", "flower_planter", "tree_round_far", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"]
 
 if __name__ == "__main__":
     main()

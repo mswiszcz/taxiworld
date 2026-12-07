@@ -83,7 +83,6 @@ export const ATLAS_ROWS = {
   office: 6,
   arched: 7,
   dormer: 8,
-  louvre: 9,
 } as const;
 export const ATLAS_ROW_COUNT = Object.keys(ATLAS_ROWS).length;
 export const NO_ATLAS = -1;

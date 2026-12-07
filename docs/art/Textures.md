@@ -104,7 +104,7 @@ On devices whose GPU has no BPTC or ASTC, UASTC transcodes to BC3 or ETC2-EAC. B
 
 Download added over `main` at `f057980` (seven WebP tiles instead of three, plus the maps file): phone 200,386 B, desktop 357,166 B, low 146,538 B.
 
-The atlas has ten rows (`ATLAS_ROWS` in `render/facades.ts`). Rows 8 (`dormer`) and 9 (`louvre`) are both 4 × 2.8 m tiles. Storey height per row (`storeyMetres` in `render/facadeAtlas.ts`) is 5.25 m for gothic, 2.8 m for dormer and louvre, and 3.5 m for the rest.
+The atlas has nine rows (`ATLAS_ROWS` in `render/facades.ts`). Row 8 (`dormer`) is a 4 × 2.8 m tile. Storey height per row (`storeyMetres` in `render/facadeAtlas.ts`) is 5.25 m for gothic, 2.8 m for dormer, and 3.5 m for the rest.
 
 The atlas and the maps share one tile size. `atlasTile` halves the wanted tile (`facadeTile`: 512, 256 or 128 px) while `tile × 10` is above the probed `MAX_TEXTURE_SIZE`, and it never goes below 128 px. `probeMaxTextureSize` (`play/match.ts`) reads the limit from a WebGL2 context, and a device without WebGL2 is treated as unlimited. The colour canvas (`facadeAtlas`) and the maps file (`loadFacadeMaps`, `maps-<tile>.ktx2`) both use the stepped-down tile.
 
@@ -125,15 +125,15 @@ The shader (`facadeMaterial` in `render/facadeAtlas.ts`) reads the maps once per
 
 GPU memory is `<tile> × 10·<tile>` texels at 1 byte each with the mip chain (4/3 of the base level). Desktop and phone assume BC7 and ETC2 at 1 byte per texel, as in the packs above.
 
-The dormer and louvre rows add these GPU memory amounts, per quality profile (MB, decimal, mip chains included):
+The dormer row adds these GPU memory amounts, per quality profile (MB, decimal, mip chains included):
 
 | Profile | Colour canvas | Maps  | Tile bitmaps |
 | ------- | ------------- | ----- | ------------ |
-| Desktop | +2.80         | +0.70 | +2.10        |
-| Phone   | +0.70         | +0.17 | +0.52        |
-| Low     | +0.17         | +0.04 | +0.13        |
+| Desktop | +1.40         | +0.35 | +1.05        |
+| Phone   | +0.35         | +0.09 | +0.26        |
+| Low     | +0.09         | +0.02 | +0.07        |
 
-The colour canvas is RGBA, so each new row costs `tile² × 4` bytes and the pair `2 × tile² × 4 × 4/3`. The maps cost `2 × tile² × 4/3`. Tile bitmaps are `2 × tile² × 4` bytes with no mip chain.
+The colour canvas is RGBA, so the row costs `tile² × 4 × 4/3` bytes with its mip chain. The maps cost `tile² × 4/3`. The tile bitmap is `tile² × 4` bytes with no mip chain.
 
 ## Rebuild
 

@@ -69,7 +69,6 @@ export const ROOFTOP_STOREY_METRES = 2.8;
 const STOREYS: Partial<Record<keyof typeof ATLAS_ROWS, number>> = {
   gothic: GOTHIC_STOREY_METRES,
   dormer: ROOFTOP_STOREY_METRES,
-  louvre: ROOFTOP_STOREY_METRES,
 };
 
 type Draw = (context: CanvasRenderingContext2D) => void;
@@ -83,7 +82,6 @@ const BAKED_TILES = [
   "office",
   "arched",
   "dormer",
-  "louvre",
 ] as const;
 type BakedTile = (typeof BAKED_TILES)[number];
 

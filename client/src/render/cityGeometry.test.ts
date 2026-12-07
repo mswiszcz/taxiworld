@@ -2545,6 +2545,97 @@ describe("mansard dormers", () => {
   });
 });
 
+const terrace = (x: number, y: number, width: number, depth: number): Vec2[] => [
+  [x, y],
+  [x + width, y],
+  [x + width, y + depth],
+  [x, y + depth],
+];
+
+describe("pilasters on undercroft slices", () => {
+  const bridge = {
+    kind: "major" as const,
+    width: 40,
+    bridge: true,
+    points: [
+      [-80, 218],
+      [80, 218],
+    ] as Vec2[],
+  };
+  const street = {
+    kind: "minor" as const,
+    width: 6,
+    bridge: false,
+    points: [
+      [-70, 204],
+      [70, 204],
+    ] as Vec2[],
+  };
+  const house = {
+    base: 0,
+    height: 15,
+    footprint: styledFootprint("brick", 15, (i) => terrace(-60 + i * 0.01, 208, 120, 20)),
+  };
+  const pilasters = (roads: CityFixture["roads"]) => {
+    let count = 0;
+    buildCityGeometry({ ...cityOf(house), roads }, slope, {
+      detail: FULL_DETAIL,
+      record: (_, { kind }) => {
+        if (kind === "pilaster") count++;
+      },
+    });
+    return count;
+  };
+
+  it("stands them on the same house in the open", () => {
+    expect(pilasters([street])).toBeGreaterThan(0);
+  });
+
+  it("stands none on the house under a bridge deck", () => {
+    expect(pilasters([street, bridge])).toBe(0);
+  });
+});
+
+describe("crossings inside plazas", () => {
+  const road = (points: Vec2[]) => ({
+    kind: "minor" as const,
+    width: 8,
+    bridge: false,
+    points,
+  });
+  const crossings = (at: number, plaza: boolean) =>
+    buildCityGeometry(
+      {
+        ...emptyCity,
+        areas: plaza ? [{ kind: "plaza", polygon: square(at - 70, -70, 140) }] : [],
+        roads: [
+          road([
+            [at - 60, 0],
+            [at, 0],
+            [at + 60, 0],
+          ]),
+          road([
+            [at, -60],
+            [at, 0],
+            [at, 60],
+          ]),
+        ],
+      },
+      flat,
+    ).crossings;
+  const at = Array.from({ length: 60 }, (_, k) => k * 10 + 300).find(
+    (x) => crossings(x, false).length > 0,
+  )!;
+
+  it("keeps the painted zebras in the open", () => {
+    expect(crossings(at, false).length).toBeGreaterThan(0);
+  });
+
+  it("drops the zebras the plaza covers", () => {
+    expect(crossings(at, true)).toEqual([]);
+  });
+});
+
 describe("chimney shares", () => {
   const row = Array.from({ length: 16 }, (_, k) => ({
     height: 12,

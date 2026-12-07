@@ -248,10 +248,6 @@
       "assets": ["bush.glb", "flower_planter.glb", "hedge.glb"],
       "trisPerRoot": 120
     },
-    "window box": {
-      "assets": ["window_box.glb"],
-      "trisPerRoot": 30
-    },
     "signal": {
       "assets": ["traffic_light.glb"],
       "trisPerRoot": 180
@@ -324,6 +320,6 @@
   },
   "textures": {
     "profiles": { "desktop": 4096, "phone": 2048, "low": 2048 },
-    "strips": { "textures/facade/maps": 10 }
+    "strips": { "textures/facade/maps": 9 }
   }
 }

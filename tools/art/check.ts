@@ -58,7 +58,7 @@ async function modelUvs(path: string): Promise<number[]> {
   return uvs;
 }
 
-export async function checkAtlas(repo = REPO, atlasPng = join(repo, ATLAS_PNG)): Promise<string[]> {
+export async function checkAtlas(repo = REPO): Promise<string[]> {
   const layout = JSON.parse(readFileSync(join(repo, ATLAS_LAYOUT), "utf8")) as AtlasLayout;
   const entries = await Promise.all(
     Object.keys(layout).map(
@@ -66,7 +66,7 @@ export async function checkAtlas(repo = REPO, atlasPng = join(repo, ATLAS_PNG)):
         [name, await modelUvs(join(repo, "client/public/models", `${name}.glb`))] as const,
     ),
   );
-  const image = PNG.sync.read(readFileSync(atlasPng));
+  const image = PNG.sync.read(readFileSync(join(repo, ATLAS_PNG)));
   return checkAtlasCells(image, layout, Object.fromEntries(entries));
 }
 
@@ -121,14 +121,12 @@ export async function checkArt(repo = REPO): Promise<string[]> {
 
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
-    options: { family: { type: "string" }, atlas: { type: "string" } },
+    options: { family: { type: "string" } },
     allowPositionals: true,
   });
   const problems = positionals.length
     ? await checkFiles(positionals, values.family)
-    : values.atlas
-      ? await checkAtlas(REPO, values.atlas)
-      : await checkArt();
+    : await checkArt();
   for (const problem of problems) console.error(problem);
   console.log(problems.length ? `art:check: ${problems.length} problems` : "art:check: ok");
   process.exitCode = problems.length ? 1 : 0;

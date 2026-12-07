@@ -12,7 +12,6 @@ one 4 m bay:
   office.webp    kit_office          atlas row `office`    (4 x 3.5 m)
   arched.webp    kit_window_arched   atlas row `arched`    (4 x 3.5 m)
   dormer.webp    kit_dormer          atlas row `dormer`    (4 x 2.8 m of unrolled mansard slope)
-  louvre.webp    kit_louvre          atlas row `louvre`    (4 x 2.8 m plant-room face)
 
 Top of the image is the top of the storey, left is -Y. The kit's `wall` faces (the wall plane around the openings
 and the reveals) become a shadow catcher: wall pixels are transparent and the shadows and occlusion the relief throws
@@ -25,7 +24,7 @@ R, G = the tangent-space normal's right (+Y) and up (+Z) components mapped to 0.
 AO_DISTANCE, A = height, x from -RECESS (0) to PROUD (1), so the wall plane sits at WALL_LEVEL. The rows are stacked
 in atlas order (rows without kit pieces stay flat, unoccluded and at wall level) into facade_maps.png next to the kit,
 flipped vertically because compressed textures ignore flipY, then encoded with `ktx2.sh data` as
-<out_dir>/maps-<tile>.ktx2, <tile> x 8 <tile> px, for every facade tile size in MAP_TILES.
+<out_dir>/maps-<tile>.ktx2, <tile> x 9 <tile> px, for every facade tile size in MAP_TILES.
 """
 
 import math
@@ -47,9 +46,8 @@ ROWS = {
     "office": ("kit_office", 3.5),
     "arched": ("kit_window_arched", 3.5),
     "dormer": ("kit_dormer", 2.8),
-    "louvre": ("kit_louvre", 2.8),
 }
-ATLAS_ORDER = ("sash", "classical", "glass", "gothic", "shopfront", "awning", "office", "arched", "dormer", "louvre")
+ATLAS_ORDER = ("sash", "classical", "glass", "gothic", "shopfront", "awning", "office", "arched", "dormer")
 BAY = 4.0
 SUN = Vector((-0.8, 0.45, -0.55))
 AO_DISTANCE = 0.35
