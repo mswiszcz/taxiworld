@@ -21,12 +21,15 @@ import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
+import type { RemoteTrailCab } from "../render/vfx/remoteTrails.ts";
 import type { FxStage } from "./cameraParams.ts";
 
 const STEP = 1 / 60;
 const SEED = 1;
 const DRIFT = { seconds: 1.2, speed: 18 };
 const BOOST = { seconds: 0.6, speed: 30 };
+const ARC_GRAVITY = 9.8;
+const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
 const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
 const KERB_OFFSET = 3;
@@ -56,6 +59,7 @@ export interface FxContext {
   world: CollisionWorld;
   city: CityData;
   cab: Pose;
+  rival?: Pose | undefined;
   camera: PerspectiveCamera;
   height: number;
   time: number;
@@ -83,7 +87,7 @@ function parked(seconds: number): Beat[] {
   return Array.from({ length: frames(seconds) }, () => ({ input: PARKED, back: 0 }));
 }
 
-function beats(fx: FxStage): Beat[] {
+function beats(fx: FxStage, aloft: boolean): Beat[] {
   switch (fx) {
     case "drift":
       return approach(DRIFT.seconds, DRIFT.speed, () => ({
@@ -97,6 +101,8 @@ function beats(fx: FxStage): Beat[] {
         speed: BOOST.speed,
         turbo: true,
         dashCooldown: Math.max(0, 1 - i * STEP),
+        airborne: aloft,
+        airTime: aloft ? (i + 1) * STEP : 0,
       }));
     case "landing":
       return [
@@ -111,11 +117,24 @@ function beats(fx: FxStage): Beat[] {
   }
 }
 
-function behind(cab: Pose, back: number): Pose {
+function behind(cab: Pose, back: number, drop = 0): Pose {
   return {
     ...cab,
+    z: cab.z - drop,
     x: cab.x - Math.cos(cab.heading) * back,
     y: cab.y - Math.sin(cab.heading) * back,
+  };
+}
+
+function boosting(pose: Pose): RemoteTrailCab {
+  return {
+    ...pose,
+    net: 1,
+    speed: BOOST.speed,
+    topSpeed: CARS.cabbie.maxSpeed,
+    boost: true,
+    height: 0,
+    trail: undefined,
   };
 }
 
@@ -245,9 +264,19 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
     ...props(fx, context, effects, disposers),
   );
   const tracker = new CabFxTracker();
-  const { camera, height, cab } = context;
-  for (const { input, back } of beats(fx)) {
-    effects.update(behind(cab, back), tracker.update(input, STEP), STEP, camera, height);
+  const { camera, height, cab, rival, world } = context;
+  const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
+  for (const { input, back } of beats(fx, aloft)) {
+    const drop = aloft ? 0.5 * ARC_GRAVITY * (back / BOOST.speed) ** 2 : 0;
+    const remotes = fx === "boost" && rival ? [boosting(behind(rival, back))] : [];
+    effects.update(
+      behind(cab, back, drop),
+      tracker.update(input, STEP),
+      STEP,
+      camera,
+      height,
+      remotes,
+    );
     particles.update(STEP, camera.position);
   }
   return {

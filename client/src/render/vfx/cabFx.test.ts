@@ -16,9 +16,9 @@ const DT = 1 / 60;
 
 describe("CabFxTracker", () => {
   describe("when cruising", () => {
-    it("emits no smoke, streaks or lines", () => {
+    it("emits no smoke, trail or lines", () => {
       const fx = new CabFxTracker().update(cruising, DT);
-      expect(fx).toMatchObject({ smokeRate: 0, skidding: false, streaks: 0, speedLines: 0 });
+      expect(fx).toMatchObject({ smokeRate: 0, skidding: false, trailReach: 0, speedLines: 0 });
     });
   });
 
@@ -119,17 +119,37 @@ describe("CabFxTracker", () => {
   });
 
   describe("with Turbo Tea", () => {
-    it("runs full streaks, lines and boost", () => {
+    it("runs full trail, lines and boost", () => {
       const fx = new CabFxTracker().update({ ...cruising, turbo: true }, DT);
-      expect(fx).toMatchObject({ boost: true, streaks: 1, speedLines: 1 });
+      expect(fx).toMatchObject({ boost: true, trailReach: 10, speedLines: 1 });
     });
   });
 
   describe("when near top speed", () => {
-    it("adds streaks and speed lines", () => {
+    it("adds a short trail and speed lines", () => {
       const fx = new CabFxTracker().update({ ...cruising, speed: 40 }, DT);
-      expect(fx.streaks).toBe(1);
+      expect(fx.trailReach).toBe(5);
       expect(fx.speedLines).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when dashing at low speed", () => {
+    it("earns the full trail until the boost ends", () => {
+      const tracker = new CabFxTracker();
+      expect(tracker.update({ ...cruising, dashCooldown: 0.5 }, DT).trailReach).toBe(10);
+      expect(tracker.update({ ...cruising, dashCooldown: 0 }, 0.7).trailReach).toBe(0);
+    });
+  });
+
+  describe("when airborne", () => {
+    it("earns the trail only after 0.35 s in the air", () => {
+      const tracker = new CabFxTracker();
+      const air = { ...cruising, airborne: true };
+      expect(tracker.update({ ...air, airTime: 0.3 }, DT)).toMatchObject({
+        trailReach: 0,
+        airborne: true,
+      });
+      expect(tracker.update({ ...air, airTime: 0.4 }, DT).trailReach).toBe(10);
     });
   });
 });

@@ -1,10 +1,11 @@
 import { mulberry32 } from "@taxiworld/shared";
-import { PerspectiveCamera } from "three";
+import { Mesh, PerspectiveCamera } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
 import { CabEffects } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
+import type { RemoteTrailCab } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
 
@@ -15,7 +16,8 @@ const drifting: CabFx = {
   dashed: false,
   landedAfter: 0,
   boost: false,
-  streaks: 0,
+  trailReach: 0,
+  airborne: false,
   speedLines: 0,
 };
 
@@ -130,6 +132,81 @@ describe("CabEffects boost", () => {
       expect(effects.boostOnset).toBe(true);
       play(effects, { ...boosting, dashed: false }, STEP);
       expect(effects.boostOnset).toBe(false);
+    });
+  });
+});
+
+describe("CabEffects trails", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", {
+      createElement: () => ({ getContext: () => context }),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 5, 0);
+
+  const remote = (net: number, over: Partial<RemoteTrailCab> = {}): RemoteTrailCab => ({
+    net,
+    x: -20,
+    y: 0,
+    z: 0,
+    heading: 0,
+    speed: 30,
+    topSpeed: 40,
+    boost: true,
+    height: 0,
+    trail: undefined,
+    ...over,
+  });
+
+  function visibleMeshes(effects: CabEffects): number {
+    let meshes = 0;
+    effects.root.traverseVisible((object) => {
+      if (object instanceof Mesh && object.geometry.getAttribute("color")) meshes++;
+    });
+    return meshes;
+  }
+
+  function trailsOf(effects: CabEffects, fx: CabFx, remotes: RemoteTrailCab[]): void {
+    for (let t = 0; t < 0.5; t += STEP) {
+      const moved = remotes.map((cab) => ({ ...cab, x: cab.x + t * 30 }));
+      effects.update({ ...pose, x: t * 30 }, fx, STEP, camera, 900, moved);
+    }
+  }
+
+  describe("when nothing is earned", () => {
+    it("draws no trail", () => {
+      const effects = effectsFor(false);
+      trailsOf(effects, quiet, [remote(1, { boost: false })]);
+      expect(visibleMeshes(effects)).toBe(0);
+    });
+  });
+
+  describe("when a remote cab boosts nearby", () => {
+    it("draws a ribbon without the local cab trailing", () => {
+      const effects = effectsFor(false);
+      trailsOf(effects, quiet, [remote(1)]);
+      expect(visibleMeshes(effects)).toBeGreaterThan(0);
+    });
+
+    it("shares the local cab's single mesh", () => {
+      const own = effectsFor(false);
+      trailsOf(own, { ...quiet, trailReach: 10 }, []);
+      const both = effectsFor(false);
+      trailsOf(both, { ...quiet, trailReach: 10 }, [remote(1), remote(2, { y: 4 })]);
+      expect(visibleMeshes(both)).toBe(visibleMeshes(own));
+    });
+  });
+
+  describe("when a remote cab boosts out of range", () => {
+    it("draws no ribbon", () => {
+      const effects = effectsFor(false);
+      trailsOf(effects, quiet, [remote(1, { x: -90 })]);
+      expect(visibleMeshes(effects)).toBe(0);
     });
   });
 });

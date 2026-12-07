@@ -187,6 +187,7 @@ export function cameraActors(
     root,
     cab: rig.root,
     pose: cab,
+    rival: tableau.rival && placed(world, tableau.rival),
     focus: new Vector3(cab.x, cab.z, -cab.y),
     faceCamera: () => actors.update(frame),
   };
