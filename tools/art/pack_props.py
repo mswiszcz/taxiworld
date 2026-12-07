@@ -76,7 +76,7 @@ PROPS = {
     "barrel": Prop((Part("Props/Farm/SM_Props_Farm_Barrel_Wood.fbx"),), (0.67, 0.67, 0.67)),
     "crate_stack": Prop((Part("Environment/Nature/Farm/SM_Props_Farm_Crate_Filled_Stall_01.fbx", back=math.pi),)),
     "bush": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_03.fbx"),), (1.05, 1.05, 0.7), True),
-    "hedge": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_Fence.fbx"),), (0.396, 1.0, 1.0), True),
+    "hedge": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_Fence.fbx"),), (0.44, 1.0, 1.0), True),
     "guard_rail": Prop((Part("Props/City/SM_Props_Street_Barrier_01.fbx"),), (0.775, 1.0, 1.0)),
 }
 ACCENTED = {"parasol"}
