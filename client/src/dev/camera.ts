@@ -28,6 +28,7 @@ import {
   type ProbeName,
 } from "./cameraParams.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
+import { fxCost, type MeshCost } from "./fxCost.ts";
 import {
   lookStats,
   probeColour,
@@ -60,6 +61,7 @@ interface CameraStats {
   triangles: number;
   dressing: DressingStats;
   fxInstances: number;
+  fxMeshes: MeshCost[];
   gpu: PassTimes | undefined;
 }
 
@@ -281,6 +283,7 @@ async function start(): Promise<void> {
       triangles: stage.renderer.info.render.triangles,
       dressing,
       fxInstances: staged?.count() ?? 0,
+      fxMeshes: staged ? fxCost(staged.root) : [],
       gpu: timer?.times,
     };
     const search = cameraSearch(params);
