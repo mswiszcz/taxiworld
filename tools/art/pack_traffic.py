@@ -37,6 +37,7 @@ DETAIL_SPAN = 24
 VIEW_DIRECTIONS = 256
 RAY_LIFT = 0.002
 PLANAR_ANGLE = 1.0
+TWIN_GAP = 0.01
 TRIM_DARKEST = 64
 WHEEL_SEGMENTS = 16
 WHEEL_PROFILE = (
@@ -294,9 +295,8 @@ def occluders(bm, wheels):
     return tree
 
 
-def seen(tree, face, directions):
-    """True when a ray leaves some point of the face, on its front side, without hitting the car."""
-    normal = face.normal
+def seen(tree, face, directions, normal):
+    """True when a ray leaves some point of the face, on the side `normal` points to, without hitting the car."""
     middle = face.calc_center_median()
     corners = [v.co for v in face.verts]
     edges = [(a + b) / 2 for a, b in zip(corners, corners[1:] + corners[:1])]
@@ -311,13 +311,23 @@ def seen(tree, face, directions):
 
 
 def cull_hidden(bm, wheels, stem):
-    """Deletes every face that no outside view reaches with glass opaque: seats, dashboard, inner panels."""
+    """Deletes every face that no outside view reaches with glass opaque: seats, dashboard, inner panels. A face
+    seen only from its back (the pack draws both sides; some lamp lenses face inward) is turned round instead,
+    unless an outward twin lies within TWIN_GAP behind it (the SUV's glass is two shells)."""
     bm.normal_update()
     tree = occluders(bm, wheels)
     directions = fibonacci_sphere(VIEW_DIRECTIONS)
-    hidden = [face for face in bm.faces if not seen(tree, face, directions)]
+    hidden, turned = [], []
+    for face in bm.faces:
+        if seen(tree, face, directions, face.normal):
+            continue
+        back = -face.normal
+        twin = tree.ray_cast(face.calc_center_median() + back * 1e-4, back, TWIN_GAP)[0] is not None
+        (turned if not twin and seen(tree, face, directions, back) else hidden).append(face)
+    for face in turned:
+        face.normal_flip()
     bmesh.ops.delete(bm, geom=hidden, context="FACES")
-    print(f"{stem}: culled {len(hidden)} hidden faces, {len(bm.faces)} left")
+    print(f"{stem}: culled {len(hidden)} hidden faces, turned {len(turned)}, {len(bm.faces)} left")
 
 
 def classify(bm, atlas, stem):
