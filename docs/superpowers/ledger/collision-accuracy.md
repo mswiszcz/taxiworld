@@ -132,23 +132,24 @@ See `briefs/ca-T3-feedback.md`.
 
 ## Tasks
 
-| #   | Tier   | Task                                                                 | Depends | Status  | Next action |
-| --- | ------ | -------------------------------------------------------------------- | ------- | ------- | ----------- |
-| R1  | haiku  | recon: every circle user, tests that pin it, drawn sizes             | —       | done    | none        |
-| R2  | haiku  | recon: drawn traffic consumers, feedback path                        | —       | done    | none        |
-| B1  | sonnet | builder check of the contract and the T1 brief                       | —       | done    | none        |
-| T1  | opus   | capsule contact, traffic heading, predictor contacts, server twin    | B1      | pending | dispatch    |
-| T2  | opus   | draw near traffic at the cab's time, predicted knock                 | T1      | pending | brief       |
-| T3  | haiku  | feedback from predictor contacts, capsule `BumpWatch`                | T1      | pending | brief       |
-| V1  | opus   | drive on the box: side pass, head-on, rear-end, knock; console clean | T2, T3  | pending | —           |
-| RV  | opus   | review of the merged range                                           | T2, T3  | pending | —           |
-| D1  | haiku  | docs from code                                                       | RV      | pending | —           |
-| G   | lead   | gate on the merge result with current `main`                         | D1      | pending | —           |
+| #   | Tier   | Task                                                                 | Depends | Status            | Next action      |
+| --- | ------ | -------------------------------------------------------------------- | ------- | ----------------- | ---------------- |
+| R1  | haiku  | recon: every circle user, tests that pin it, drawn sizes             | —       | done              | none             |
+| R2  | haiku  | recon: drawn traffic consumers, feedback path                        | —       | done              | none             |
+| B1  | sonnet | builder check of the contract and the T1 brief                       | —       | done              | none             |
+| T1  | opus   | capsule contact, traffic heading, predictor contacts, server twin    | B1      | merged `5ed5e725` | none             |
+| T2  | opus   | draw near traffic at the cab's time, predicted knock                 | T1      | running           | verify on report |
+| T3  | haiku  | feedback from predictor contacts, capsule `BumpWatch`                | T1      | running           | verify on report |
+| V1  | opus   | drive on the box: side pass, head-on, rear-end, knock; console clean | T2, T3  | pending           | —                |
+| RV  | opus   | review of the merged range                                           | T2, T3  | pending           | —                |
+| D1  | haiku  | docs from code                                                       | RV      | pending           | —                |
+| G   | lead   | gate on the merge result with current `main`                         | D1      | pending           | —                |
 
 ## Worker runs
 
-| #   | Tier   | Kind  | Task                    | Wall time | Outcome  | Notes                                                                                |
-| --- | ------ | ----- | ----------------------- | --------- | -------- | ------------------------------------------------------------------------------------ |
-| R1  | haiku  | recon | circle users            | 4.5 min   | accurate | found the fake traffic heading in `meetTraffic`                                      |
-| R2  | haiku  | recon | drawn traffic consumers | 2 min     | accurate | found that brake lights, wheels and crowd derive speed from the drawn pose           |
-| B1  | sonnet | check | builder check of T1     | 2 min     | accurate | 4 real gaps: deep-overlap push, vacuous traffic tests, spin normal, frame of `after` |
+| #   | Tier   | Kind  | Task                                | Wall time | Outcome  | Notes                                                                                |
+| --- | ------ | ----- | ----------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------ |
+| R1  | haiku  | recon | circle users                        | 4.5 min   | accurate | found the fake traffic heading in `meetTraffic`                                      |
+| R2  | haiku  | recon | drawn traffic consumers             | 2 min     | accurate | found that brake lights, wheels and crowd derive speed from the drawn pose           |
+| B1  | sonnet | check | builder check of T1                 | 2 min     | accurate | 4 real gaps: deep-overlap push, vacuous traffic tests, spin normal, frame of `after` |
+| T1  | opus   | impl  | capsule contact, predictor contacts | 20 min    | clean    | lead reran the done check: 910 + 77 tests, tsc, eslint, prettier green               |
