@@ -338,11 +338,7 @@
           "offset": [-0.074218, -0.001618, -1.068119]
         }
       ],
-      "steps": [
-        {
-          "step": "scalp"
-        }
-      ]
+      "steps": [{ "step": "scalp" }, { "step": "push", "below": "neck_top" }]
     },
     "hair_neat": {
       "raw": "7d5e23fb4935",
@@ -664,6 +660,7 @@
         }
       ],
       "steps": [
+        { "step": "lining", "sleeves": true },
         {
           "step": "sleeves"
         },

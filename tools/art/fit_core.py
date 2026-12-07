@@ -1122,6 +1122,19 @@ def head_width(body):
     return highs[1] - lows[1]
 
 
+def temple_reach(start, end_x, head, clearance):
+    """How far out (from the centre line) a straight glasses arm must end at `end_x` so that, running from `start`
+    (x, out) at the frame's side, it passes every point of `head` (x, out pairs: the head beside the arm's run, ears
+    left out) at least `clearance` further out. Never less than the start's own reach."""
+    x0, out0 = start
+    reach = out0
+    for x, out in head:
+        t = (x0 - x) / (x0 - end_x) if x0 != end_x else 1.0
+        if 0.0 < t <= 1.0:
+            reach = max(reach, out0 + (out + clearance - out0) / t)
+    return reach
+
+
 def face_plane(body, half_width, half_height):
     """The foremost x of the face behind a pair of lenses `half_width` and `half_height` (metres) about the eyes,
     the nose (`NOSE` of the body height either side of the centre line) left out: the brows, eyes and cheeks the frame

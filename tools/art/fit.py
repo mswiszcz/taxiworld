@@ -278,17 +278,17 @@ def refine(piece, longest):
     piece.data.update()
 
 
-def push_out(piece, body, height, front):
+def push_out(piece, body, height, front, top=math.inf):
     """Every vertex of the piece moved by `fit_core.pushes` along the body's normal averaged over the skin within
     `SMOOTHING` of the height of its nearest skin point, a smooth field, so neighbouring vertices move alike. Returns
-    the largest move. Vertices ahead of `front` (x) neither move nor need to. Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
+    the largest move. Vertices ahead of `front` (x) or above `top` (z) neither move nor need to. Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
     direction, and a move stretches the faces around it, so `main` refines and pushes up to `PUSH_ROUNDS` times, each
     round measured afresh."""
     tree = bvh(body)
     vertices = piece.data.vertices
     nearest = [tree.find_nearest(v.co) for v in vertices]
     depths = [
-        (v.co - hit[0]).dot(hit[1]) if hit[0] is not None and v.co.x <= front else math.inf
+        (v.co - hit[0]).dot(hit[1]) if hit[0] is not None and v.co.x <= front and v.co.z <= top else math.inf
         for v, hit in zip(vertices, nearest, strict=True)
     ]
     index = KDTree(len(vertices))
@@ -302,7 +302,7 @@ def push_out(piece, body, height, front):
         height,
     )
     for vertex, hit, move in zip(vertices, nearest, moves, strict=True):
-        if move <= 0 or hit[0] is None or vertex.co.x > front:
+        if move <= 0 or hit[0] is None or vertex.co.x > front or vertex.co.z > top:
             continue
         around = tree.find_nearest_range(hit[0], SMOOTHING * height)
         normal = sum((n for _, n, _, _ in around), Vector())
@@ -423,16 +423,27 @@ def hands(raw, ctx):
     return gloves
 
 
-def lining(piece, ctx):
+def lining(piece, ctx, sleeves=False):
     """Step `lining`: faces painted far off the piece's own colour (`LINING_DISTANCE` in linear RGB from its median face
-    colour) get that colour, flat (a lining painted another colour that shows round the face)."""
+    colour) get that colour, flat (a lining painted another colour that shows round the face). With `sleeves`, run
+    before step `sleeves`, only the faces on the sleeves (`fit_core.sleeve_share` above 0) count, against the sleeves'
+    median colour (a sleeve painted with the colour of the garment it hung against)."""
     colours = face_colours(piece)
-    hair = np.median(colours, axis=0)
-    piece.data.materials.append(flat_material(f"{piece.name}_lining", tuple(hair.tolist())))
+    faces = list(zip(piece.data.polygons, colours, strict=True))
+    if sleeves:
+        sleeve = fit_core.sleeves(ctx.moved, ctx.body)
+        if sleeve is None:
+            fail(f"{piece.name}: step lining with sleeves on a top without sleeves")
+        faces = [(p, c) for p, c in faces if fit_core.sleeve_share(tuple(p.center), sleeve) > 0.0]
+    own = np.median([c for _, c in faces], axis=0)
+    piece.data.materials.append(flat_material(f"{piece.name}_lining", tuple(own.tolist())))
     slot = len(piece.data.materials) - 1
-    for polygon, colour in zip(piece.data.polygons, colours, strict=True):
-        if np.linalg.norm(np.array(colour) - hair) > LINING_DISTANCE:
+    recoloured = 0
+    for polygon, colour in faces:
+        if np.linalg.norm(np.array(colour) - own) > LINING_DISTANCE:
             polygon.material_index = slot
+            recoloured += 1
+    ctx.notes.append(f"{recoloured} faces recoloured")
     return piece
 
 
@@ -541,13 +552,16 @@ class Context:
     notes: list = dataclasses.field(default_factory=list)
 
 
-def push(piece, ctx):
-    """Step `push`: the piece refined and pushed clear of the skin (`push_out`) up to `PUSH_ROUNDS` times."""
+def push(piece, ctx, below=None):
+    """Step `push`: the piece refined and pushed clear of the skin (`push_out`) up to `PUSH_ROUNDS` times. With
+    `below`, the name of a body landmark height (long hair: `neck_top`), only what lies below it moves or counts: the
+    locks over the shoulders, while the shell over the skull keeps its shape over the scalp."""
     lm = ctx.body.lm
+    top = getattr(lm, below) if below else math.inf
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
         refine(piece, LONGEST_EDGE * lm.height)
-        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body))
+        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body), top)
         margin = max(margin, move)
         if move == 0.0:
             break
@@ -823,8 +837,9 @@ def rebuilt_glasses(piece, ctx):
     them: a flat frame front at the raw front's foremost x with the silhouette of the raw front (`Front`), two flat
     lenses `LENS_GAP` ahead of it, two straight arms. The front's outline keeps `PLATE_CORNERS` corners, each lens's
     `LENS_CORNERS` (`fit_core.outline`, `fit_core.simplified`). Each arm runs straight from the front's side, a quarter
-    of its height over the eyes, back to the top of this body's ear (the ear's middle front to back, the forehead's
-    side), its section the raw arm's height in its middle third, within `ARM_SECTION` of the body height. The run's
+    of its height over the eyes, back to rest on top of this body's ear (the ear's middle front to back), ending just far
+    enough out that the whole arm clears the head beside it, ears left out, by `FRAME_GAP` of the body height
+    (`fit_core.temple_reach`), its section the raw arm's height in its middle third, within `ARM_SECTION` of the body height. The run's
     line gets the frame's width over the head's, its gap to the face (`face_behind`) and the worst eye-centre error."""
     body_obj, body = ctx.body_obj, ctx.body
     lm = body.lm
@@ -847,7 +862,7 @@ def rebuilt_glasses(piece, ctx):
         lens = fit_core.simplified(fit_core.outline(cells), LENS_CORNERS)
         mesh.faces.new([mesh.verts.new(corner(c, LENS_GAP)) for c in lens]).material_index = 1
     ears = fit_core.ears(body)
-    forehead = fit_core.band(body)[0] / 2
+    side_of_head = set(ears)
     section = ARM_SECTION[0] * lm.height
     arms = [v for v in front.vertices if v.x < front.foremost - front.depth]
     if arms:
@@ -860,13 +875,16 @@ def rebuilt_glasses(piece, ctx):
         edge = max(outline, key=lambda p: side * p.y)
         ear = [p for p in ears if side * (p[1] - body.eyes[1]) > 0] or [(edge.x - 0.1 * lm.height, 0.0, hinge_z)]
         start = Vector((x, edge.y - side * section / 2, hinge_z))
-        end = Vector(
-            (
-                sum(p[0] for p in ear) / len(ear),
-                body.eyes[1] + side * forehead,
-                max(p[2] for p in ear),
-            )
-        )
+        end_x, end_z = sum(p[0] for p in ear) / len(ear), max(p[2] for p in ear) + section / 2
+        low, high = min(hinge_z, end_z) - section / 2, max(hinge_z, end_z) + section / 2
+        head = [
+            (p[0], side * (p[1] - body.eyes[1]))
+            for p in body.points
+            if low <= p[2] <= high and side * (p[1] - body.eyes[1]) > 0 and p not in side_of_head
+        ]
+        clearance = fit_core.FRAME_GAP * lm.height + section / 4
+        reach = fit_core.temple_reach((x, side * (start.y - body.eyes[1])), end_x, head, clearance)
+        end = Vector((end_x, body.eyes[1] + side * reach, end_z))
         half = Vector((0.0, section / 4, 0.0)), Vector((0.0, 0.0, section / 2))
         ring = [lambda p, a=a, b=b: p + a * half[0] + b * half[1] for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
         near = [mesh.verts.new(f(start)) for f in ring]

@@ -833,6 +833,19 @@ class TestPanelFloor(unittest.TestCase):
         self.assertIsNone(fit.panel_floor([]))
 
 
+class TestTempleReach(unittest.TestCase):
+    def test_an_arm_clears_a_wider_temple(self):
+        reach = fit.temple_reach((0.1, 0.06), -0.05, [(0.0, 0.08)], 0.002)
+        at_temple = 0.06 + (reach - 0.06) * (0.1 / 0.15)
+        self.assertAlmostEqual(at_temple, 0.082, places=6)
+
+    def test_a_narrow_head_keeps_the_arm_straight(self):
+        self.assertEqual(fit.temple_reach((0.1, 0.06), -0.05, [(0.0, 0.03)], 0.002), 0.06)
+
+    def test_points_beyond_the_ear_are_ignored(self):
+        self.assertEqual(fit.temple_reach((0.1, 0.06), -0.05, [(-0.09, 0.2)], 0.002), 0.06)
+
+
 class TestBags(unittest.TestCase):
     def test_a_backpack_sits_behind_the_back(self):
         _, moved = fitted("bag_backpack", backpack())
