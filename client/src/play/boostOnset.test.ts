@@ -80,7 +80,7 @@ describe("boost onset", () => {
       expect(first.blur).toBeGreaterThan(0);
     });
 
-    it("lets the pop and the kick pass after the first frame", () => {
+    it("fires the pop and kick once", () => {
       const { step, kick } = drive(false);
       step(dash);
       const second = step(dash);
@@ -103,7 +103,7 @@ describe("boost onset", () => {
       expect(first.blur).toBeGreaterThan(0);
     });
 
-    it("takes the lines and the grade up in about 0.2 s", () => {
+    it("takes lines and grade up in 0.2 s", () => {
       const { step } = drive(false);
       let seen = step(nitro);
       for (let frame = 1; frame < 12; frame++) seen = step(nitro);
@@ -111,7 +111,7 @@ describe("boost onset", () => {
       expect(seen.cues.speedLines).toBe(1);
     });
 
-    it("kicks again for a nitro used during a dash", () => {
+    it("kicks again for nitro in a dash", () => {
       const { step, kick } = drive(false);
       step({ ...cruising, dashCooldown: 1 });
       step({ ...cruising, dashCooldown: 0.9 });
@@ -121,7 +121,7 @@ describe("boost onset", () => {
   });
 
   describe("when the boost ends", () => {
-    it("fades the lines and the class out with the grade, without a step", () => {
+    it("fades lines and class without a step", () => {
       const { step } = drive(false);
       for (let frame = 0; frame < 60; frame++) step({ ...cruising, turbo: true });
       const trail = [step(cruising)];
@@ -135,7 +135,7 @@ describe("boost onset", () => {
   });
 
   describe("with reduced motion", () => {
-    it("fires no kick, no pop and no colour pulse", () => {
+    it("fires no kick, pop or colour pulse", () => {
       const { step, kick } = drive(true);
       const seen = step({ ...cruising, turbo: true });
       expect(kick).not.toHaveBeenCalled();

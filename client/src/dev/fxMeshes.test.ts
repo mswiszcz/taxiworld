@@ -55,7 +55,7 @@ describe("fxMeshes", () => {
   });
 
   describe("with a double-sided transparent material", () => {
-    it("counts two calls, as three draws it twice", () => {
+    it("counts two calls, as three draws twice", () => {
       const material = new MeshBasicMaterial({ transparent: true, side: DoubleSide });
       const [mesh] = fxMeshes(new Group().add(new Mesh(new BoxGeometry(), material)));
       expect(mesh).toMatchObject({ calls: 2, triangles: 2 * BOX_TRIANGLES });

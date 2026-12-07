@@ -78,7 +78,7 @@ describe("RemoteTrails", () => {
       ]);
     });
 
-    it("measures range in three dimensions from the camera", () => {
+    it("measures range in 3D from the camera", () => {
       expect(rig().step([cab(1, { x: 0, y: 0, z: 66 })])).toEqual([]);
     });
   });
@@ -98,7 +98,7 @@ describe("RemoteTrails", () => {
     });
   });
 
-  describe("across frames", () => {
+  describe("with cabs across frames", () => {
     it("keeps a cab in the same slot", () => {
       const r = rig();
       const first = r.step([cab(1), cab(2)]);
@@ -108,7 +108,7 @@ describe("RemoteTrails", () => {
       expect(slotOf(second, 2)).toBe(slotOf(first, 2));
     });
 
-    it("lets the ribbon of a cab leaving range run out", () => {
+    it("lets a ribbon leaving range run out", () => {
       const r = rig();
       const slot = r.step([cab(1, { x: 59.5 })])[0]!.slot;
       const after = r.step([cab(1, { x: 60.5 })]);
@@ -116,21 +116,21 @@ describe("RemoteTrails", () => {
       expect(r.dropped).toEqual([]);
     });
 
-    it("lets the ribbon of a vanished cab run out", () => {
+    it("lets a vanished cab ribbon run out", () => {
       const r = rig();
       r.step([cab(1)]);
       expect(r.step([])).toEqual([]);
       expect(r.dropped).toEqual([]);
     });
 
-    it("keeps a retracting ribbon's slot from other cabs", () => {
+    it("keeps a retracting slot from others", () => {
       const r = rig();
       const slot = r.step([cab(1)])[0]!.slot;
       const fed = r.step([cab(2)]);
       expect(fed[0]!.slot).not.toBe(slot);
     });
 
-    it("hands a slot to another cab once its ribbon is gone", () => {
+    it("hands a gone ribbon slot to another cab", () => {
       const r = rig();
       const slot = r.step([cab(1)])[0]!.slot;
       r.live.delete(slot);
@@ -138,7 +138,7 @@ describe("RemoteTrails", () => {
       expect(r.step([cab(2)])[0]!.slot).toBe(slot);
     });
 
-    it("lets the ribbon retract after the boost ends", () => {
+    it("lets the ribbon retract after boost", () => {
       const r = rig();
       r.step([cab(1)]);
       expect(r.step([cab(1, { effects: [], vx: 10 })])).toMatchObject([{ reach: 0 }]);
@@ -147,7 +147,7 @@ describe("RemoteTrails", () => {
   });
 
   describe("when a cab jumps further than it can drive", () => {
-    it("drops the old ribbon and starts a new one", () => {
+    it("drops the old ribbon, starts a new one", () => {
       const r = rig();
       const slot = r.step([cab(1, { x: 10 })])[0]!.slot;
       const after = r.step([cab(1, { x: 28 })]);

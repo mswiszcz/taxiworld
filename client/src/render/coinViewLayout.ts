@@ -1,7 +1,8 @@
 import type { CoinSite } from "@taxiworld/shared";
 import { hoopBulbOffsets } from "./coinViewGeometry.ts";
 import { lodShare, type LodBand } from "./vfx/fxBudget.ts";
-import { glintHash, glintPhase } from "./vfx/glint.ts";
+import { hash01 } from "./hash01.ts";
+import { glintPhase } from "./vfx/glint.ts";
 
 export const COIN_NEAR = 150;
 const COIN_BANDS: readonly LodBand[] = [
@@ -25,9 +26,7 @@ export interface GlintSpot {
 }
 
 export function coinShown(site: number, index: number, distance: number): boolean {
-  return (
-    distance <= COIN_NEAR || glintHash(site + COIN_SALT, index) < lodShare(distance, COIN_BANDS)
-  );
+  return distance <= COIN_NEAR || hash01(site + COIN_SALT, index) < lodShare(distance, COIN_BANDS);
 }
 
 export const hoopShown = (distance: number): boolean => distance <= HOOP_RANGE;

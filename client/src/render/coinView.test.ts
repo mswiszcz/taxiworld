@@ -84,7 +84,7 @@ describe("CoinView", () => {
       expect(drawn(view)).toBe(0);
     });
 
-    describe("under a spent effect budget", () => {
+    describe("with a spent effect budget", () => {
       it("still draws every coin within 150 m", () => {
         const view = new CoinView([row(140)], false);
         const director = new FxDirector({ calls: 0, triangles: 0 }, false);

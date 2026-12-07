@@ -58,7 +58,7 @@ describe("speedLineLevel", () => {
     expect(speedLineLevel(0.9, 0)).toBe(0.9);
   });
 
-  it("follows the boost grade down without a step", () => {
+  it("follows the grade down without a step", () => {
     expect(speedLineLevel(0, 1)).toBe(1);
     expect(speedLineLevel(0, 0.4)).toBe(0.4);
   });

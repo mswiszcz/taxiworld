@@ -62,6 +62,7 @@ const CAMERA_HIDES = 2.5;
 const CAMERA_SHOWS = 6;
 const COVERAGE_CAP = 0.6;
 const PUFF_RADIUS = 0.5;
+const COVERAGE_RANGE = 25;
 const SELF_LIT = 0.8;
 const SELF_TONE = "vec3(0.88, 0.87, 0.97)";
 
@@ -245,9 +246,13 @@ export class ChunkPool {
       }
       if (this.puff) {
         this.driftPuff(k, dt);
-        const wanted = puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) * this.nearEye(k);
-        this.place(i, k, wanted * this.crowd);
-        this.cover(k, wanted);
+        const distance = this.eyeKnown ? this.distanceToEye(k) : Infinity;
+        const wanted =
+          puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) *
+          (this.eyeKnown ? cameraFade(distance) : 1);
+        const near = distance <= COVERAGE_RANGE;
+        this.place(i, k, near ? wanted * this.crowd : wanted);
+        if (near) this.cover(k, wanted, distance);
         i++;
         continue;
       }
@@ -302,28 +307,18 @@ export class ChunkPool {
     s[k + RY]! += s[k + SY]! * dt;
   }
 
-  private nearEye(k: number): number {
-    if (!this.eyeKnown) return 1;
-    return cameraFade(this.distanceToEye(k));
-  }
-
   private distanceToEye(k: number): number {
     const s = this.state;
     const { x, y, z } = this.eye;
     return Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z);
   }
 
-  private cover(k: number, shrink: number): void {
-    if (!this.view || !this.eyeKnown) return;
+  private cover(k: number, shrink: number, distance: number): void {
+    if (!this.view) return;
     const s = this.state;
     const radius =
       PUFF_RADIUS * s[k + SIZE]! * shrink * Math.max(s[k + DX]!, s[k + DY]!, s[k + DZ]!);
-    this.covered += projectedShare(
-      radius,
-      this.distanceToEye(k),
-      this.view.tanHalfFov,
-      this.view.aspect,
-    );
+    this.covered += projectedShare(radius, distance, this.view.tanHalfFov, this.view.aspect);
   }
 
   private place(slot: number, k: number, shrink: number): void {

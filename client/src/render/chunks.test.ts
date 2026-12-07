@@ -142,7 +142,7 @@ describe("ChunkPool puffs", () => {
     });
   });
 
-  describe("over its life", () => {
+  describe("with puffs over their life", () => {
     it("grows, then shrinks to nothing", () => {
       const pool = puffPool();
       pool.emit([puff({ life: 1 })], 0);
@@ -221,7 +221,7 @@ describe("ChunkPool puffs", () => {
     });
   });
 
-  describe("near the camera", () => {
+  describe("with puffs near the camera", () => {
     it("shrinks to nothing", () => {
       const pool = puffPool();
       pool.emit([puff({ x: 0, y: 0, z: 1 })], 0);
@@ -267,7 +267,7 @@ describe("ChunkPool puff limit", () => {
       expect(pool.count).toBe(4);
     });
 
-    it("takes no new puff until it is under the limit", () => {
+    it("takes no puff while over the limit", () => {
       const pool = puffPool(1, 8);
       pool.emit(
         [puff({ life: 5 }), puff({ life: 0.2 }), puff({ life: 4 }), puff({ life: 0.3 })],
@@ -331,6 +331,41 @@ describe("ChunkPool screen coverage", () => {
   describe("with clumps that fill the screen", () => {
     it("scales them down", () => {
       expect(crowd(400, view)).toBeLessThan(crowd(400) * 0.8);
+    });
+  });
+
+  describe("with a crowd far from the eye", () => {
+    it("leaves it alone, as it covers little", () => {
+      const farCrowd = (withView: boolean): number => {
+        const pool = puffPool(1, 400);
+        pool.emit(
+          Array.from({ length: 400 }, (_, i) => puff({ x: i * 0.01, y: 0, z: 1, size: 1.2 })),
+          0,
+        );
+        pool.fadeNearEye(new Vector3(0, 60, 0), withView ? view : undefined);
+        run(pool, STEP * 3);
+        return sizeOf(pool);
+      };
+      expect(farCrowd(true)).toBeCloseTo(farCrowd(false));
+    });
+  });
+
+  describe("when the pool refills after a crowd", () => {
+    const refilled = (withView: boolean): number => {
+      const pool = puffPool(1, 400);
+      pool.fadeNearEye(new Vector3(0, 7, 0), withView ? view : undefined);
+      const crowdOf = (life: number) =>
+        Array.from({ length: 400 }, (_, i) => puff({ x: i * 0.01, y: 0, z: 1, size: 1.2, life }));
+      pool.emit(crowdOf(0.05), 0);
+      run(pool, STEP * 6);
+      pool.update(STEP);
+      pool.emit([puff({ x: 0, y: 0, z: 1, size: 1.2 })], 0);
+      run(pool, STEP * 3);
+      return sizeOf(pool);
+    };
+
+    it("starts at full size", () => {
+      expect(refilled(true)).toBeCloseTo(refilled(false));
     });
   });
 });

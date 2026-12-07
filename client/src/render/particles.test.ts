@@ -89,7 +89,7 @@ describe("Particles drawing", () => {
     });
   });
 
-  describe("while sparks live", () => {
+  describe("when sparks live", () => {
     it("is drawn until the last one dies", () => {
       const particles = new Particles(4);
       particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", STEP * 1.5);

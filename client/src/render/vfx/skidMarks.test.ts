@@ -47,7 +47,7 @@ describe("SkidMarks submission", () => {
     });
   });
 
-  describe("after clear", () => {
+  describe("when cleared", () => {
     it("leaves the draw again", () => {
       const skids = new SkidMarks(4);
       skids.mark(0, 0, 0, 0);

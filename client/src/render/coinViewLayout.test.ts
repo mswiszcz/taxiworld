@@ -44,7 +44,7 @@ describe("coinGlintSpot", () => {
     });
   });
 
-  describe("for a coin index past the site", () => {
+  describe("with a coin index past the site", () => {
     it("gives nothing", () => {
       expect(coinGlintSpot(site("major", 2), 5, 0, 1)).toBeUndefined();
     });
@@ -73,14 +73,14 @@ describe("coinShown", () => {
   const shownAt = (distance: number): number =>
     Array.from({ length: 400 }, (_, index) => coinShown(7, index, distance)).filter(Boolean).length;
 
-  describe("within 150 m of the eye", () => {
+  describe("when within 150 m of the eye", () => {
     it("shows every coin", () => {
       expect(COIN_NEAR).toBe(150);
       expect(shownAt(COIN_NEAR)).toBe(400);
     });
   });
 
-  describe("further out", () => {
+  describe("when further out", () => {
     it("thins the coins with distance", () => {
       expect(shownAt(COIN_NEAR + 20)).toBeLessThan(400);
       expect(shownAt(COIN_NEAR + 20)).toBeGreaterThan(shownAt(COIN_NEAR + 150));

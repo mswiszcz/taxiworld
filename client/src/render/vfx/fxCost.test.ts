@@ -58,17 +58,17 @@ describe("liveCost with shadows", () => {
     expect(cost(caster(), true)).toEqual({ calls: 2, triangles: 2 * BOX_TRIANGLES });
   });
 
-  it("ignores the casting flag when shadows are off", () => {
+  it("ignores casting with shadows off", () => {
     expect(cost(caster(), false)).toEqual({ calls: 1, triangles: BOX_TRIANGLES });
   });
 
-  it("draws a transparent double-sided caster once in the shadow pass", () => {
+  it("draws a double-sided caster once in shadow", () => {
     const material = new MeshBasicMaterial({ transparent: true, side: DoubleSide });
     const mesh = Object.assign(new Mesh(new BoxGeometry(), material), { castShadow: true });
     expect(cost(mesh, true).calls).toBe(3);
   });
 
-  it("draws a multi-material mesh once in triangles", () => {
+  it("counts multi-material triangles once", () => {
     const mesh = new Mesh(new BoxGeometry(), [new MeshBasicMaterial(), new MeshBasicMaterial()]);
     expect(cost(mesh, false)).toEqual({ calls: 2, triangles: BOX_TRIANGLES });
   });

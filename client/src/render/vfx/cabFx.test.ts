@@ -134,7 +134,7 @@ describe("CabFxTracker", () => {
   });
 
   describe("when dashing at low speed", () => {
-    it("earns the full trail until the boost ends", () => {
+    it("earns the full trail till boost ends", () => {
       const tracker = new CabFxTracker();
       expect(tracker.update({ ...cruising, dashCooldown: 0.5 }, DT).trailReach).toBe(10);
       expect(tracker.update({ ...cruising, dashCooldown: 0 }, 0.7).trailReach).toBe(0);
@@ -142,7 +142,7 @@ describe("CabFxTracker", () => {
   });
 
   describe("when airborne", () => {
-    it("earns the trail only after 0.35 s in the air", () => {
+    it("earns a trail after 0.35 s in the air", () => {
       const tracker = new CabFxTracker();
       const air = { ...cruising, airborne: true };
       expect(tracker.update({ ...air, airTime: 0.3 }, DT)).toMatchObject({
@@ -184,8 +184,8 @@ describe("CabFxTracker", () => {
     });
   });
 
-  describe("after a reset", () => {
-    it("flags the onset of a boost that was running", () => {
+  describe("when reset", () => {
+    it("flags the onset of a running boost", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, turbo: true }, DT);
       tracker.reset();

@@ -108,7 +108,7 @@ describe("allocate", () => {
       expect(grants.map((grant) => grant.triangles)).toEqual([200, 800]);
     });
 
-    it("serves the smaller ask of a category first", () => {
+    it("serves the smaller ask first", () => {
       const grants = grantsFor([
         demand("drift", { calls: 0, triangles: 0, growth: 5000 }),
         demand("drift", { calls: 0, triangles: 0, growth: 300 }),
@@ -116,7 +116,7 @@ describe("allocate", () => {
       expect(grants.map((grant) => grant.triangles)).toEqual([700, 300]);
     });
 
-    it("grants nothing once the triangles are gone", () => {
+    it("grants nothing with no triangles left", () => {
       const grants = grantsFor([
         demand("boost", { triangles: 1000 }),
         demand("drift", { triangles: 50, growth: 50 }),
@@ -183,7 +183,7 @@ describe("allocate", () => {
 });
 
 describe("a refused entry that is still drawn", () => {
-  it("is charged, so a lower one cannot take its calls", () => {
+  it("is charged, so lower ones lose its calls", () => {
     const grants = grantsFor(
       [demand("boost", { calls: 2, triangles: 10 }), demand("drift", { calls: 1, triangles: 10 })],
       { calls: 2, triangles: 1000 },
@@ -204,11 +204,11 @@ describe("rooms", () => {
     return rooms;
   };
 
-  it("stays open for delivery whatever the limit", () => {
+  it("stays open for delivery", () => {
     expect(roomsFor([], { calls: 0, triangles: 0 }).delivery).toBe(true);
   });
 
-  it("closes for a category once the higher ones spend the calls", () => {
+  it("closes once higher ones spend the calls", () => {
     const rooms = roomsFor([demand("boost", { calls: 3 })]);
     expect(rooms).toMatchObject({ pickup: true, boost: true, drift: false, ambient: false });
   });
@@ -250,13 +250,13 @@ describe("projectedShare", () => {
     expect(near / far).toBeCloseTo(4);
   });
 
-  it("covers the whole view when the disc fills it", () => {
+  it("covers the view when the disc fills it", () => {
     const distance = 2;
     const radius = Math.sqrt((1.6 * (2 * distance * tanHalf) ** 2) / Math.PI);
     expect(projectedShare(radius, distance, tanHalf, 1.6)).toBeCloseTo(1);
   });
 
-  it("treats a disc at the eye as covering everything", () => {
+  it("covers everything when at the eye", () => {
     expect(projectedShare(0.5, 0, tanHalf, 1.6)).toBe(1);
   });
 });

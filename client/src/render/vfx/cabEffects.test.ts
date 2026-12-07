@@ -67,7 +67,7 @@ describe("CabEffects smoke", () => {
     });
   });
 
-  describe("on a low profile under heavy smoke", () => {
+  describe("with heavy smoke on a low profile", () => {
     it("fills the triangle budget and no more", () => {
       const heavy = { ...drifting, sparkRate: 0, smokeRate: 600 };
       const { triangles } = selectQuality(LOW).fxBudget;
@@ -205,7 +205,7 @@ describe("CabEffects trails", () => {
   });
 
   describe("when a remote cab boosts nearby", () => {
-    it("draws a ribbon without the local cab trailing", () => {
+    it("draws a ribbon without a local trail", () => {
       const effects = effectsFor(false);
       trailsOf(effects, quiet, [remote(1)]);
       expect(visibleMeshes(effects)).toBeGreaterThan(0);
@@ -376,7 +376,7 @@ describe("CabEffects draw calls", () => {
     });
   });
 
-  describe("while drifting", () => {
+  describe("when drifting", () => {
     it("submits the plume and the sparks", () => {
       const effects = effectsFor(false);
       play(effects, drifting, 0.5);

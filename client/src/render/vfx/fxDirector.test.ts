@@ -112,7 +112,7 @@ describe("FxDirector", () => {
       expect(claim.grant.triangles).toBe(100);
     });
 
-    it("grants less after a higher priority took some", () => {
+    it("grants less after a higher one took some", () => {
       const director = new FxDirector({ calls: 5, triangles: 100 }, false);
       director.claim("boost", box());
       const claim = director.claim("drift", box());
@@ -131,7 +131,7 @@ describe("FxDirector", () => {
       return { sparks, smoke, director };
     };
 
-    it("serves the lower rank first, not the first registered", () => {
+    it("serves the lower rank first", () => {
       const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
       const sparks = director.claim("drift", box(), "sparks", { rank: 1 });
       const smoke = director.claim("drift", box(), "smoke", { rank: 0 });
@@ -230,7 +230,7 @@ describe("FxDirector", () => {
   });
 
   describe("with a gameplay object", () => {
-    it("never touches it, however short the budget", () => {
+    it("never touches it", () => {
       const director = new FxDirector({ calls: 0, triangles: 0 }, false);
       const mesh = box();
       director.measure(mesh, "route");

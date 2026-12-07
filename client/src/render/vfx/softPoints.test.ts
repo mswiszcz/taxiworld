@@ -114,7 +114,7 @@ describe("SoftPoints submission", () => {
     });
   });
 
-  describe("once every puff has died", () => {
+  describe("when every puff has died", () => {
     it("leaves the draw", () => {
       const puffs = new SoftPoints({ map: new Texture(), capacity: 4 });
       puffs.emit(puff);
