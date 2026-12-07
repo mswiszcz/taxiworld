@@ -505,14 +505,28 @@ def planar_merge(bm, budget, stem):
 
 
 def collapse(obj, budget, atlas):
-    """Collapses edges evenly until the body fits the budget, then settles the UVs the collapse moved."""
+    """Collapses edges evenly until the body fits the budget, then settles the UVs the collapse moved. Vertices on
+    open edges and on material borders stay put: collapsing them tears notches into panel rims and drags paint over
+    trim, as at the hatchback's rear arch."""
     tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
     if tris <= budget:
         return
+    faces, slots = {}, {}
+    for poly in obj.data.polygons:
+        for key in poly.edge_keys:
+            faces[key] = faces.get(key, 0) + 1
+        for i in poly.vertices:
+            slots.setdefault(i, set()).add(poly.material_index)
+    rims = {i for key, count in faces.items() if count == 1 for i in key}
+    borders = {i for i, used in slots.items() if len(used) > 1}
+    group = obj.vertex_groups.new(name="rims")
+    group.add(sorted(rims | borders), 1.0, "REPLACE")
     modifier = obj.modifiers.new("collapse", "DECIMATE")
     modifier.decimate_type = "COLLAPSE"
     modifier.ratio = budget / tris * 0.995
     modifier.use_collapse_triangulate = True
+    modifier.vertex_group = group.name
+    modifier.invert_vertex_group = True
     reduced = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     obj.modifiers.clear()
     old, obj.data = obj.data, reduced

@@ -30,7 +30,7 @@ export type TrafficVariant = (typeof TRAFFIC_VARIANTS)[number];
 export type TrafficFile = "traffic" | "traffic_pack";
 
 const CARS: readonly TrafficVariant[] = TRAFFIC_VARIANTS.slice(0, 5);
-const PALETTE = ["#e2231a", "#2f6fe0", "#f2f2f2", "#19b5a5", "#8a4fd8", "#ff8a00"];
+const PALETTE = ["#2f6fe0", "#f2f2f2", "#19b5a5", "#8a4fd8", "#ff8a00"];
 const BLACK_CAB = "#1b1b1f";
 const BLACK_CAB_EVERY = 7;
 const AXLE_SPREAD = 0.32;
