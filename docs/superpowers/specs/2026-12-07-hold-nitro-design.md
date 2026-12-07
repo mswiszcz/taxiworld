@@ -117,6 +117,8 @@ Starting constants, to be tuned by driving:
 
 Only where the code differs from or adds to the design above.
 
+- **Burn ceiling.** Burn ceiling is `maxSpeed × 1.25` on every slope; the design's `max(slope cap, maxSpeed) × 1.25` would have allowed 1.56 × downhill.
+- A burn no longer ends when forward speed goes negative: wall bounces made it flicker. Only release, braking or an empty meter end it.
 - **Thrust scale.** Each car's `nitroThrust` is its old `dashImpulse` × 0.8, for example 12 → 9.6 and 14 → 11.2 (`shared/src/roster.ts`; old values in `git show 61087f5a:shared/src/roster.ts`). The target was for the starter cab to reach its ceiling from top speed in 0.8 to 1.2 s. A builder run measured 0.90 s. That measurement is not in the code.
 - **Lesson thresholds.** Three Fares: 3 stars at 36.75 s (was 37). Bridge Jump: 3 stars at 34.85 m (was 40). `shared/src/schoolLessons.ts`.
 - **Smash cooldown.** A smash refills at most once per `SMASH_REFILL_COOLDOWN_SECONDS` = 1 s per cab (`server/src/game/simulation.ts`). Added after review.

@@ -605,11 +605,11 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 | Thrust                 | `nitroThrust` per car, 8 to 13.6 m/s²                      |
 
 - Hold to burn. `input.nitro` is a level, read on every step.
-- Ignition: a burn starts on a grounded step when `nitro` is held, throttle is ≥ 0, forward speed is ≥ 0 and the meter is at least `igniteMin`.
-- A lit burn carries on while `nitro` is held, throttle is ≥ 0, forward speed is ≥ 0 and the meter is above 0. It needs no `igniteMin` once lit.
-- A burn ends on release, on braking (throttle < 0), when forward speed goes negative, or when the meter reaches 0. From empty, the meter must reach `igniteMin` again, which takes 6 s of passive regeneration.
+- Ignition: a burn starts on a grounded step when `nitro` is held, throttle is ≥ 0 and the meter is at least `igniteMin`.
+- A lit burn carries on while `nitro` is held, throttle is ≥ 0 and the meter is above 0. It needs no `igniteMin` once lit.
+- A burn ends on release, on braking (throttle < 0), or when the meter reaches 0. From empty, the meter must reach `igniteMin` again, which takes 6 s of passive regeneration.
 - Thrust: each grounded step of a burn adds `nitroThrust` × dt to forward speed, with or without throttle and with the handbrake. The meter drops by dt / `burnSeconds`.
-- Top speed: the overspeed decay does not run during a burn. Speed is clamped to `max(cap, maxSpeed) × 1.25` at all times, where `cap` is the slope-adjusted cap. On release the decay (`OVERSPEED_DECAY` 1.2 per second) brings speed back to the cap.
+- Top speed: thrust never pushes speed above `maxSpeed × 1.25` (`MAX_OVERSPEED`), on any slope. Speed already above that (downhill gravity) decays toward it at `OVERSPEED_DECAY` 1.2 per second. On release the decay brings speed back to the slope cap.
 - Air: a burn cannot start in the air. A burn that is lit when the cab leaves the ground stays lit (`boosting` stays true), but there is no thrust and no drain until the cab lands. The meter does not regenerate while lit. Releasing in the air ends the burn and regeneration resumes.
 - Spin: an active `spin` effect sets `nitro` false for the step ([[#Effects on physics]]).
 - Passive regeneration runs on every step that is not lit, so it pauses during a burn.
